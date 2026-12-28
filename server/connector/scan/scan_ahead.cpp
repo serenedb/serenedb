@@ -23,9 +23,12 @@
 #include <algorithm>
 #include <atomic>
 #include <iresearch/formats/column/column_reader.hpp>
+#include <iresearch/index/rows_ahead.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/search/filters/filter.hpp>
+#include <iresearch/search/lead/node.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
@@ -84,13 +87,6 @@ uint64_t CollectRowGroup(const irs::SegmentReader& col_reader,
   return bytes;
 }
 
-bool Cached(const irs::SegmentReader& col_reader,
-            std::span<const duckdb::FileRange> extents) {
-  return absl::c_all_of(extents, [&](const auto& extent) {
-    return col_reader.File()->Warm(extent.offset, extent.size) == extent.size;
-  });
-}
-
 void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
                   uint32_t begin, uint32_t end, uint64_t budget) {
   auto& extents = scratch.extents;
@@ -119,7 +115,7 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
         const auto kept = extents.size();
         const auto group = RowGroupRows(groups, rg);
         CollectRowGroup(columns, g.ahead_fields, group, extents);
-        if (Cached(columns, std::span{extents}.subspan(kept))) {
+        if (irs::InMemory(*columns.File(), std::span{extents}.subspan(kept))) {
           extents.resize(kept);
           continue;
         }
@@ -240,30 +236,76 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
   l.projected_rg = std::max(l.projected_rg, stop);
 }
 
+void PlanProjectedAhead(ScanGlobalState& g) {
+  if (!g.sampling.do_system_sample && g.col_filters.empty()) {
+    return;
+  }
+  for (const auto& projection : g.cs_projections) {
+    const auto field = static_cast<irs::field_id>(projection.column_id);
+    const bool filtered =
+      absl::c_any_of(g.col_filters, [&](const auto& filter) {
+        return !filter.is_score && filter.extract_path.empty() &&
+               (filter.field == field ||
+                absl::c_linear_search(filter.row_fields, field));
+      });
+    if (!filtered && !absl::c_linear_search(g.ahead_projections, field)) {
+      g.ahead_projections.push_back(field);
+    }
+  }
+}
+
 }  // namespace
 
+irs::RowsToCome FoundRows(const ScanGlobalState& g, const ScanLocalState& l,
+                          const irs::QueryBuilder& query) {
+  const bool every = RowsWanted(g) == std::numeric_limits<uint64_t>::max();
+  return {
+    .next =
+      [&query, rows = irs::lead::Node::ptr{}](uint64_t& row) mutable {
+        if (!rows) {
+          rows = query.PlanLead({});
+        }
+        if (!rows) {
+          return false;
+        }
+        row =
+          static_cast<uint64_t>(rows->Seek(static_cast<irs::doc_id_t>(row)));
+        return true;
+      },
+    .end = g.segments[l.unit.seg].groups.End(AheadEnd(g, l) - 1),
+    .bytes = every ? g.ahead_bytes : 0,
+    .max_bytes = g.ahead_bytes,
+  };
+}
+
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
-  const bool searched = g.shape == ScanShape::Stream;
+  g.ahead_bytes =
+    std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
+  g.ahead_projected =
+    !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
+      return filter.is_dynamic;
+    });
+  if (!g.Bind().IsMatchAll() ||
+      (g.shape != ScanShape::ColScan && g.shape != ScanShape::Count)) {
+    if (g.shape == ScanShape::Stream) {
+      PlanProjectedAhead(g);
+    }
+    return;
+  }
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
-      (searched ? g.ahead_projections : g.ahead_fields).push_back(filter.field);
+      g.ahead_fields.push_back(filter.field);
     }
   }
   for (const auto& projection : g.cs_projections) {
     const auto field = static_cast<irs::field_id>(projection.column_id);
-    if (g.col_filters.empty() && !searched) {
+    if (g.col_filters.empty()) {
       g.ahead_fields.push_back(field);
     } else if (!absl::c_linear_search(g.ahead_fields, field) &&
                !absl::c_linear_search(g.ahead_projections, field)) {
       g.ahead_projections.push_back(field);
     }
   }
-  g.ahead_projected =
-    !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
-      return filter.is_dynamic;
-    });
-  g.ahead_bytes =
-    std::clamp(kScanAhead / g.workers, kMinWorkerAhead, kMaxWorkerAhead);
   if (g.ahead_fields.empty()) {
     return;
   }
@@ -343,7 +385,8 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
     const auto kept = l.ahead_extents.size();
     const auto bytes =
       CollectRowGroup(columns, g.ahead_fields, group, l.ahead_extents);
-    if (Cached(columns, std::span{l.ahead_extents}.subspan(kept))) {
+    if (irs::InMemory(*columns.File(),
+                      std::span{l.ahead_extents}.subspan(kept))) {
       l.ahead_extents.resize(kept);
     } else if (!RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                              group.end)) {

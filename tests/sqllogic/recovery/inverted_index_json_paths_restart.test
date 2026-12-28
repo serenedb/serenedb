@@ -1,0 +1,240 @@
+control substitution on
+
+# The paths of segments on disk are found after a crash and after a clean
+# restart, before and after a merge numbers them again.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jps_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE jps (id INTEGER PRIMARY KEY, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jps_idx ON jps USING inverted (id, doc jps_kw);
+
+statement ok
+INSERT INTO jps
+SELECT i, json_object('a', 'a' || i, 'b', json_object('c', i)) FROM range(1000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jps;
+
+statement ok
+INSERT INTO jps
+SELECT i, json_object('b', json_object('c', i, 'd', 'd' || i), 'a', 'a' || i)
+FROM range(1000, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jps;
+
+statement ok
+INSERT INTO jps VALUES (2000, '{"only": {"here": "last"}}');
+
+# 200 keys: the index reads what it keeps about them a few keys at a time.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jps_words AS split_text() WITH (frequency, norm);
+
+statement ok
+CREATE TABLE jps_many (id INTEGER PRIMARY KEY, doc JSON)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jps_many_idx ON jps_many USING inverted (id, doc jps_words);
+
+statement ok
+INSERT INTO jps_many
+SELECT i, ('{"k' || (i % 100) || '": "word", "n' || (i % 100) || '": ' || i || '}')::JSON
+FROM range(500) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jps_many;
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+connection jps_crashed
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+connection jps_crashed
+query
+SELECT id FROM jps_idx
+WHERE (doc->'a') @@ 'a7' OR (doc->'a') @@ 'a1007' OR (doc->'b'->'d') @@ 'd1008'
+   OR (doc->'only'->'here') @@ 'last'
+ORDER BY id;
+----
+id
+7
+1007
+1008
+2000
+
+connection jps_crashed
+query
+SELECT count(*) AS n FROM jps_idx WHERE (doc->'b'->'c')::DOUBLE BETWEEN 990 AND 1009;
+----
+n
+20
+
+connection jps_crashed
+query
+SELECT DISTINCT path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jps_idx'
+ORDER BY path;
+----
+path
+$.a
+$.b
+$.b.c
+$.b.d
+$.only
+$.only.here
+
+connection jps_crashed
+query
+SELECT count(*) AS n FROM jps_idx WHERE (doc->'b'->'d') IS NULL;
+----
+n
+1001
+
+connection jps_crashed
+query
+SELECT count(*) AS n FROM jps_idx WHERE NOT ((doc->'a') @@ 'a7');
+----
+n
+1999
+
+connection jps_crashed
+query
+SELECT id, BM25(jps_many_idx.tableoid) > 0 AS scored FROM jps_many_idx
+WHERE (doc->'k0') @@ 'word' AND id < 300 OR (doc->'n99')::DOUBLE = 299
+   OR (doc->'k42') @@ 'word' AND id > 400
+ORDER BY id;
+----
+id	scored
+0	t
+100	t
+200	t
+299	t
+442	t
+
+connection jps_crashed
+statement ok
+DELETE FROM jps WHERE id = 2000 OR id % 2 = 0;
+
+connection jps_crashed
+statement ok
+VACUUM (COMPACT_TABLE) jps;
+
+connection jps_crashed
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+connection jps_crashed
+statement error connection closed
+SELECT 1;
+
+connection jps_merged
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+connection jps_merged
+query
+SELECT id FROM jps_idx
+WHERE (doc->'a') @@ 'a7' OR (doc->'a') @@ 'a8' OR (doc->'a') @@ 'a1007'
+   OR (doc->'b'->'d') @@ 'd1009' OR (doc->'only'->'here') @@ 'last'
+ORDER BY id;
+----
+id
+7
+1007
+1009
+
+connection jps_merged
+query
+SELECT count(*) AS n FROM jps_idx WHERE (doc->'b'->'c')::DOUBLE BETWEEN 990 AND 1009;
+----
+n
+10
+
+connection jps_merged
+query
+SELECT DISTINCT path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jps_idx'
+ORDER BY path;
+----
+path
+$.a
+$.b
+$.b.c
+$.b.d
+
+connection jps_merged
+query
+SELECT count(*) AS n FROM jps_idx WHERE (doc->'b'->'d') IS NULL;
+----
+n
+500
+
+connection jps_merged
+query
+SELECT count(*) AS n FROM jps_idx WHERE NOT ((doc->'a') @@ 'a7');
+----
+n
+999
+
+connection jps_merged
+query
+SELECT id, BM25(jps_many_idx.tableoid) > 0 AS scored FROM jps_many_idx
+WHERE (doc->'k0') @@ 'word' AND id < 300 OR (doc->'n99')::DOUBLE = 299
+   OR (doc->'k42') @@ 'word' AND id > 400
+ORDER BY id;
+----
+id	scored
+0	t
+100	t
+200	t
+299	t
+442	t
+
+connection jps_merged
+statement ok
+INSERT INTO jps VALUES (3000, '{"a": "a7", "z": "new"}');
+
+connection jps_merged
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+connection jps_merged
+statement error connection closed
+SELECT 1;
+
+connection jps_stopped
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+connection jps_stopped
+query
+SELECT id FROM jps_idx WHERE (doc->'a') @@ 'a7' OR (doc->'z') @@ 'new' ORDER BY id;
+----
+id
+7
+3000
+
+connection jps_stopped
+query
+SELECT id, BM25(jps_many_idx.tableoid) > 0 AS scored FROM jps_many_idx
+WHERE (doc->'k0') @@ 'word' AND id < 300 OR (doc->'n99')::DOUBLE = 299
+   OR (doc->'k42') @@ 'word' AND id > 400
+ORDER BY id;
+----
+id	scored
+0	t
+100	t
+200	t
+299	t
+442	t

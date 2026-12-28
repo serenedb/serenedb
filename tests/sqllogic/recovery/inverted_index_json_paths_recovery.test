@@ -1,0 +1,130 @@
+control substitution on
+
+# The paths of a JSON column indexed with a dictionary survive a crash: the
+# ones of flushed segments, the ones of an insert the WAL replays, and the ones
+# of an update the WAL replays with only another column written.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpr_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE jpr_t (id INTEGER PRIMARY KEY, tag VARCHAR, doc JSON);
+
+statement ok
+CREATE INDEX jpr_idx ON jpr_t USING inverted(id, tag jpr_kw, doc jpr_kw);
+
+statement ok
+INSERT INTO jpr_t VALUES (1, 'old', '{"user": {"name": "ann"}, "tags": ["red"]}');
+
+statement ok
+VACUUM (FLUSH_TABLE) jpr_t;
+
+statement ok
+SET sdb_faults = 'crash_after_commit';
+
+statement error connection closed
+INSERT INTO jpr_t VALUES (2, 'new', '{"user": {"name": "bob"}, "price": 7}');
+
+connection jpr_insert
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+connection jpr_insert
+statement ok
+VACUUM (FLUSH_TABLE) jpr_t;
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
+----
+id
+1
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE (doc->'user'->'name') @@ ts_like('bob') ORDER BY id;
+----
+id
+2
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE (doc->'price')::DOUBLE = 7 ORDER BY id;
+----
+id
+2
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx
+WHERE json_extract(doc::VARCHAR, '$.tags[*]') @@ ts_like('red')
+ORDER BY id;
+----
+id
+1
+
+connection jpr_insert
+query
+SELECT DISTINCT path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jpr_idx'
+ORDER BY path;
+----
+path
+$.price
+$.tags
+$.tags[*]
+$.user
+$.user.name
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE (doc->'price') IS NULL ORDER BY id;
+----
+id
+1
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE NOT ((doc->'user'->'name') @@ 'ann') ORDER BY id;
+----
+id
+2
+
+connection jpr_insert
+statement ok
+SET sdb_faults = 'crash_after_commit';
+
+connection jpr_insert
+statement error connection closed
+UPDATE jpr_t SET tag = 'newer' WHERE id = 1;
+
+connection jpr_update
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+RESET sdb_faults;
+
+connection jpr_update
+statement ok
+VACUUM (FLUSH_TABLE) jpr_t;
+
+connection jpr_update
+query
+SELECT id FROM jpr_idx WHERE tag @@ ts_like('newer') ORDER BY id;
+----
+id
+1
+
+connection jpr_update
+query
+SELECT id FROM jpr_idx WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
+----
+id
+1
+
+connection jpr_update
+query
+SELECT id FROM jpr_idx
+WHERE json_extract(doc::VARCHAR, '$.tags[*]') @@ ts_like('red')
+ORDER BY id;
+----
+id
+1

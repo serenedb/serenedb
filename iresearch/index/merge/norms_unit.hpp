@@ -41,14 +41,14 @@ const TermReader* MemberTerms(const SegmentView& reader, field_id id,
 const NormColumnReader* SourceNormColumn(const MergeSource& source,
                                          field_id id);
 
-bool HasNormColumn(std::span<const MergeSource> sources, field_id id);
-
 std::unique_ptr<MergeItem> MergeNormColumn(NormColumnWriter& writer,
                                            field_id id,
                                            std::span<const MergeSource> sources,
                                            const MergeOrder* order);
 
-uint64_t NormMergeBytes(MergedDocOrder order, uint64_t docs,
-                        size_t inputs) noexcept;
+NormStats PlannedNorms(std::span<const MergeSource> sources, field_id id);
+
+uint64_t NormMergeBytes(MergedDocOrder order, const NormStats& planned,
+                        uint64_t docs, size_t inputs) noexcept;
 
 }  // namespace irs

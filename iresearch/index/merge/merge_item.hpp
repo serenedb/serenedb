@@ -29,8 +29,8 @@ namespace irs {
 
 inline constexpr uint64_t kMergeStepRows = uint64_t{1} << 16;
 
-inline uint64_t PostingsStepBudget() noexcept {
-  SDB_IF_FAILURE("irs::PostingsStepBudget") { return 1; }
+inline uint64_t MergeStepBudget() noexcept {
+  SDB_IF_FAILURE("irs::MergeStepBudget") { return 1; }
   return kMergeStepRows;
 }
 

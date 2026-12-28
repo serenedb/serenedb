@@ -67,6 +67,7 @@ uint64_t Minus(uint64_t total, uint64_t part) {
 
 bool CountsPostingLists(irs::QueryKind kind) {
   return kind == irs::QueryKind::Term || kind == irs::QueryKind::Terms ||
+         kind == irs::QueryKind::CollectedTerms ||
          kind == irs::QueryKind::Boolean || kind == irs::QueryKind::Phrase;
 }
 

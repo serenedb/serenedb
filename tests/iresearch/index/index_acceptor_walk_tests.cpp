@@ -28,6 +28,7 @@
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/search/detail/term_acceptor.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
+#include <iresearch/utils/acceptor_bounds.hpp>
 #include <iresearch/utils/conjunction_acceptor.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
@@ -898,7 +899,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_is_the_intersection) {
         irs::MakePatternSource(irs::ViewCast<irs::byte_type>(kDriver),
                                irs::PatternKind::Wildcard),
         irs::TermBounds{},
-        irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
+        irs::CreateByWildcard({.id = field_id}, irs::StringLayout::kStrings,
                               irs::ViewCast<irs::byte_type>(kResidual)));
       ASSERT_TRUE(source->ok());
 
@@ -959,7 +960,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
       {
         auto source = irs::MakeConjunctionSource(
           nullptr, bounds,
-          irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
+          irs::CreateByWildcard({.id = field_id}, irs::StringLayout::kStrings,
                                 irs::ViewCast<irs::byte_type>(kResidual)));
         ASSERT_TRUE(source->ok());
         auto walk = source->Iterator(*field);
@@ -972,7 +973,7 @@ TEST_P(AcceptorWalkIndexTestCase, conjunction_source_honours_its_bounds) {
           irs::MakePatternSource(irs::ViewCast<irs::byte_type>(kDriver),
                                  irs::PatternKind::Wildcard),
           bounds,
-          irs::CreateByWildcard(field_id, irs::StringLayout::kStrings,
+          irs::CreateByWildcard({.id = field_id}, irs::StringLayout::kStrings,
                                 irs::ViewCast<irs::byte_type>(kResidual)));
         ASSERT_TRUE(source->ok());
         auto walk = source->Iterator(*field);
@@ -1418,6 +1419,19 @@ TEST(empty_term_reader_test, prefix_walk_is_empty) {
   const auto walk = reader.iterator(acceptor);
   ASSERT_NE(nullptr, walk);
   ASSERT_FALSE(walk->next());
+}
+
+TEST(empty_term_reader_test, counts_and_samples_nothing) {
+  const irs::EmptyTermReader reader{0};
+  EXPECT_EQ(0, reader.CountTerms({}, {}));
+  EXPECT_FALSE(reader.PrefetchRange({}, {}));
+  size_t visited = 0;
+  reader.SampleRuns({}, {}, 8, [&](std::span<const irs::bytes_view>) {
+    ++visited;
+    return true;
+  });
+  reader.VisitRecords([&](const irs::PostingMeta&) { ++visited; });
+  EXPECT_EQ(0, visited);
 }
 
 constexpr std::string_view kRe2Terms[]{

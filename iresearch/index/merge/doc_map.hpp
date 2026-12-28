@@ -20,8 +20,11 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <cstdint>
 #include <iterator>
+#include <span>
 #include <vector>
 
 #include "iresearch/index/segment_view.hpp"
@@ -54,6 +57,23 @@ inline uint64_t IdMapBytes(const SegmentView& reader) noexcept {
   return reader.Docs() * sizeof(doc_id_t);
 }
 
+struct SourceField {
+  field_id merged;
+  field_id source;
+};
+
+inline field_id SourceFieldOf(std::span<const SourceField> fields,
+                              field_id merged) noexcept {
+  if (!field_limits::IsPath(merged)) {
+    return merged;
+  }
+  const auto it = absl::c_lower_bound(
+    fields, merged,
+    [](const SourceField& field, field_id id) { return field.merged < id; });
+  return it != fields.end() && it->merged == merged ? it->source
+                                                    : field_limits::invalid();
+}
+
 struct MergeInput {
   explicit MergeInput(const SegmentView* reader) noexcept : reader{reader} {
     SDB_ASSERT(this->reader);
@@ -64,6 +84,7 @@ struct MergeInput {
 
   const SegmentView* reader;
   DocRemap remap;
+  std::vector<SourceField> fields;
 };
 
 using MergeDocMap = std::vector<MergeInput>;

@@ -28,6 +28,7 @@
 #include <iresearch/search/detail/table_filter.hpp>
 #include <memory>
 #include <span>
+#include <utility>
 
 namespace duckdb {
 
@@ -63,6 +64,13 @@ class ColFilterVerify : public irs::detail::TableFilter {
 
   uint64_t CountAndClear(irs::doc_id_t base, uint64_t* mask,
                          uint32_t words) final;
+
+  void ReadAhead(irs::RowsToCome rows) {
+    SDB_ASSERT(!_chain.Empty());
+    if (const auto* file = _ctx->File()) {
+      _chain.ReadAhead(*file, std::move(rows));
+    }
+  }
 
   void Rewind() final {
     if (_ctx) {

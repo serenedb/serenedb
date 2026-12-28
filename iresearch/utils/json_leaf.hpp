@@ -21,10 +21,13 @@
 #pragma once
 
 #include <absl/cleanup/cleanup.h>
+#include <absl/strings/ascii.h>
 #include <simdjson.h>
 
 #include <cstdint>
 #include <cstring>
+#include <iresearch/common/json_parser_buffers.hpp>
+#include <iresearch/formats/json_ranges.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
 #include <string_view>
 
@@ -37,6 +40,7 @@ enum class JsonLeafKind : uint8_t {
   Bool,
   Null,
   Composite,
+  RawNumber,
 };
 
 struct JsonLeaf {
@@ -48,28 +52,42 @@ struct JsonLeaf {
   };
 };
 
+JsonLeafKind ScalarKindOf(std::string_view text) noexcept;
+
+JsonLeaf ScalarOfText(std::string_view text);
+
 class JsonLeafReader {
  public:
   explicit JsonLeafReader(duckdb::ArenaAllocator& strings) noexcept
     : _strings{strings} {}
 
   JsonLeaf Read(std::string_view json) {
-    if (json.size() > 1 && json.front() == '"' && json.back() == '"') {
+    if (json.size() > 1 && json.starts_with('"') && json.ends_with('"')) {
       return StringOf(json.substr(1, json.size() - 2));
     }
-    constexpr std::string_view kSpace = " \t\n\r";
-    const auto first = json.find_first_not_of(kSpace);
-    if (first == std::string_view::npos || json[first] != '"') {
+    json.remove_prefix(duckdb::JsonSkipSpace(json.data(), json.size(), 0));
+    json = duckdb::TrimJSONToken(json);
+    if (!json.starts_with('"')) {
       return ValueOf(json);
     }
-    const auto last = json.find_last_not_of(kSpace);
-    if (first == last || json[last] != '"') {
+    if (json.size() == 1 || json.back() != '"') {
       return {};
     }
-    return StringOf(json.substr(first + 1, last - first - 1));
+    return StringOf(json.substr(1, json.size() - 2));
   }
 
  private:
+  static JsonLeaf NumberOf(std::string_view token) {
+    auto leaf = ScalarOfText(token);
+    if (leaf.kind != JsonLeafKind::Number) {
+      return {};
+    }
+    if (absl::ascii_isdigit(token.back())) {
+      leaf.kind = JsonLeafKind::RawNumber;
+    }
+    return leaf;
+  }
+
   JsonLeaf StringOf(std::string_view body) {
     if (body.find('\\') == std::string_view::npos) {
       return {.kind = JsonLeafKind::String, .string = body};
@@ -114,14 +132,15 @@ class JsonLeafReader {
     if (_parser.iterate(simdjson::padded_string_view{padded, json.size(), size})
             .get(doc) != simdjson::SUCCESS ||
         doc.type().get(type) != simdjson::SUCCESS) {
-      return {};
+      return NumberOf(json);
     }
     switch (type) {
       case simdjson::ondemand::json_type::number:
-        if (double number; doc.get_double().get(number) == simdjson::SUCCESS) {
-          return {.kind = JsonLeafKind::Number, .number = number};
+        if (simdjson::ondemand::number number;
+            doc.get_number().get(number) == simdjson::SUCCESS) {
+          return {.kind = JsonLeafKind::Number, .number = number.as_double()};
         }
-        break;
+        return NumberOf(json);
       case simdjson::ondemand::json_type::boolean:
         if (bool boolean; doc.get_bool().get(boolean) == simdjson::SUCCESS) {
           return {.kind = JsonLeafKind::Bool, .boolean = boolean};
@@ -133,7 +152,7 @@ class JsonLeafReader {
       case simdjson::ondemand::json_type::array:
         return {.kind = JsonLeafKind::Composite};
       default:
-        break;
+        return NumberOf(json);
     }
     return {};
   }

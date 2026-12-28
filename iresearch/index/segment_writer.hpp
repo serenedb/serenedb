@@ -109,6 +109,7 @@ class SegmentWriter {
     bool WithEntryTokens(Args&&... args) const {
       return _writer->WithEntryTokens(std::forward<Args>(args)...);
     }
+    PathTree& Paths() const noexcept { return _writer->Paths(); }
     ColWriter* Columns() const noexcept { return _writer->Columns(); }
 
    private:
@@ -137,7 +138,9 @@ class SegmentWriter {
     if (!slot) [[unlikely]] {
       return false;
     }
-    return WithSlot(*slot, std::forward<Func>(func));
+    const bool written = WithSlot(*slot, std::forward<Func>(func));
+    CountGrowth(*slot);
+    return written;
   }
 
   template<typename Func>
@@ -163,6 +166,8 @@ class SegmentWriter {
     return WithTarget<EntriesTarget>(id, dict, index_features, nullptr,
                                      std::forward<Func>(func));
   }
+
+  PathTree& Paths() noexcept { return _fields.Paths(); }
 
   void CopyRows(const SegmentView& source, std::span<const field_id> columns,
                 uint64_t first, uint64_t count);
@@ -280,9 +285,11 @@ class SegmentWriter {
       _token_sink->Discard();
       throw;
     }
+    CountGrowth(*slot);
     return _valid;
   }
 
+  void CountGrowth(FieldInverter& slot) noexcept;
   void CopyColumns();
   void SetDeferral() noexcept;
   void ResetState() noexcept;
@@ -302,6 +309,7 @@ class SegmentWriter {
   std::vector<CopiedRows> _copied_rows;
   KeptPart _kept;
   std::string _error;
+  uint64_t _reorder_bytes = 0;
   uint64_t _id = 0;
   doc_id_t _docs = 0;
   doc_id_t _batch_first = doc_limits::kEOF;

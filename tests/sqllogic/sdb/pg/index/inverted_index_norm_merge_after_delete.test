@@ -1,0 +1,45 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY nmd_text AS split_text() WITH (frequency, norm);
+
+statement ok
+CREATE TABLE nmd_logs (id INTEGER PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX nmd_idx ON nmd_logs USING inverted (body nmd_text);
+
+statement ok
+INSERT INTO nmd_logs VALUES (1, 'payment gateway timed out'), (2, 'order placed');
+
+statement ok
+VACUUM (FLUSH_TABLE) nmd_logs;
+
+statement ok
+INSERT INTO nmd_logs VALUES (3, 'inventory lookup timed out');
+
+statement ok
+VACUUM (FLUSH_TABLE) nmd_logs;
+
+statement ok
+VACUUM (COMPACT_TABLE) nmd_logs;
+
+statement ok
+DELETE FROM nmd_logs WHERE id < 3;
+
+statement ok
+INSERT INTO nmd_logs VALUES (4, 'search index timed out');
+
+statement ok
+VACUUM (FLUSH_TABLE) nmd_logs;
+
+statement ok
+VACUUM (COMPACT_TABLE) nmd_logs;
+
+query
+SELECT id, raw_dl(nmd_idx.tableoid) AS length FROM nmd_idx WHERE body @@ 'timed' ORDER BY id;
+----
+id	length
+3	4
+4	4
+
+statement ok
+DROP TABLE nmd_logs;

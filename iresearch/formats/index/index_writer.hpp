@@ -69,7 +69,8 @@ class IndexWriter final {
   void AddHnsw(field_id id, HnswMeta&& meta);
 #endif
 
-  void SetTerms(term_dict::TermsMeta&& terms);
+  void SetTerms(term_dict::TermsMeta&& terms,
+                std::span<const term_dict::FieldHead> heads);
 
   bool BuildVectors(const SegmentReader& columns,
                     const IndexFieldOptions* options,
@@ -83,10 +84,9 @@ class IndexWriter final {
   IndexInputs Commit(PostingsInputs postings, WrittenNorms norms);
 
  private:
-  bool Empty() const noexcept;
-
   format_utils::LazyOutput _out{kIdxFile};
   SegmentMeta _meta;
+  duckdb::MemoryStream _groups;
 #ifndef IRESEARCH_NO_VECTOR
   std::vector<std::unique_ptr<IvfWriter>> _ivf;
   std::vector<std::unique_ptr<HnswWriter>> _hnsw;

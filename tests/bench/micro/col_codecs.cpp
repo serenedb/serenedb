@@ -187,11 +187,11 @@ uint64_t Build(irs::FileTracker& tracker, Corpus corpus, const Arm& arm,
     bytes += block.byte_size;
   }
   if (meta) {
-    *meta = irs::ParseSegmentBody(
-      tracker.Written(0), irs::format_utils::View(irs::WriteSegment(
-                            tracker, [&](duckdb::BinarySerializer& out) {
-                              irs::WriteSegmentColumns(out, *reader);
-                            })));
+    auto seg_file =
+      irs::WriteSegment(tracker, {}, [&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentColumns(out, *reader);
+      });
+    *meta = irs::ReadSegment(tracker.Written(0), std::move(seg_file));
   }
   return bytes;
 }

@@ -583,7 +583,7 @@ class DocsFields final : public irs::ParserContext::FieldProvider {
   bool Resolve(std::string_view name,
                irs::ParserContext::Field& out) const final {
     if (name == "path") {
-      out = {.id = _layout->path.terms, .tokenizer = &_keyword};
+      out = {.ref = {.id = _layout->path.terms}, .tokenizer = &_keyword};
       return true;
     }
     const auto* column = name == "title"        ? &_layout->title
@@ -593,7 +593,7 @@ class DocsFields final : public irs::ParserContext::FieldProvider {
     if (!column) {
       return false;
     }
-    out = {.id = column->terms, .tokenizer = _tokenizer};
+    out = {.ref = {.id = column->terms}, .tokenizer = _tokenizer};
     return true;
   }
 

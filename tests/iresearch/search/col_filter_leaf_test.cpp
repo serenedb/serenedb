@@ -18,7 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/search/detail/lazy_bitset.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 
@@ -34,6 +36,36 @@ std::unique_ptr<irs::ByTerm> MakeFilter(std::string_view field,
   filter->mutable_options()->term = irs::ViewCast<irs::byte_type>(term);
   return filter;
 }
+
+class MultiplesGenerator : public tests::DocGeneratorBase {
+ public:
+  explicit MultiplesGenerator(irs::doc_id_t count) : _count{count} {}
+
+  const tests::Document* next() final {
+    if (_pos == _count) {
+      return nullptr;
+    }
+    _doc.clear();
+    Insert("three", _pos % 3 == 0);
+    Insert("five", _pos % 5 == 0);
+    ++_pos;
+    return &_doc;
+  }
+
+  void reset() final { _pos = 0; }
+
+ private:
+  void Insert(std::string_view name, bool multiple) {
+    auto field =
+      std::make_shared<tests::StringField>(name, multiple ? "yes" : "no");
+    field->id = tests::FieldIdFor(name);
+    _doc.insert(field);
+  }
+
+  irs::doc_id_t _count;
+  irs::doc_id_t _pos = 0;
+  tests::Document _doc;
+};
 
 class ColFilterLeafTestCase : public tests::FilterTestCaseBase {
  protected:
@@ -97,6 +129,49 @@ TEST_P(ColFilterLeafTestCase, per_segment) {
   const auto filter = MakeFilter("name", "C");
   EXPECT_EQ(Members(*filter, rdr[0]), Members(*filter, rdr[1]));
   EXPECT_EQ(1, Members(*filter, rdr[0]).size());
+}
+
+TEST_P(ColFilterLeafTestCase, count_in) {
+  constexpr auto kWindow = irs::detail::kWindowDocs;
+  constexpr irs::doc_id_t kDocs = 3 * kWindow + 100;
+  MultiplesGenerator gen{kDocs};
+  add_segment(gen);
+  auto rdr = open_reader();
+  ASSERT_EQ(1, rdr.size());
+  const irs::SegmentView& segment = rdr[0];
+  ASSERT_EQ(kDocs, segment.Docs());
+
+  const auto three = MakeFilter("three", "yes");
+  const auto five = MakeFilter("five", "yes");
+  const auto missing = MakeFilter("five", "missing");
+  const auto query = three->PrepareSegment(segment, {});
+
+  struct Range {
+    irs::doc_id_t begin;
+    irs::doc_id_t end;
+  };
+  const std::vector<std::vector<Range>> cases{
+    {{0, kDocs}},
+    {{0, 1}, {1, 15}, {15, 16}, {16, 64}, {64, 129}, {129, kWindow}},
+    {{kWindow - 1, kWindow + 1}, {kWindow + 1, 2 * kWindow}},
+    {{2 * kWindow + 7, 3 * kWindow - 7}, {3 * kWindow - 7, kDocs}},
+    {{kDocs - 50, kDocs + kWindow}, {kDocs + 1, kDocs + 2}},
+  };
+  for (const auto& ranges : cases) {
+    auto docs = irs::detail::MakeDocSet(query.get(), kDocs);
+    irs::ColFilterLeaf leaf{*five, segment};
+    irs::ColFilterLeaf none{*missing, segment};
+    for (const auto& [begin, end] : ranges) {
+      uint64_t expected = 0;
+      for (auto doc = begin; doc < std::min(end, kDocs); ++doc) {
+        expected += doc % 15 == 0;
+      }
+      docs.SkipTo(begin);
+      EXPECT_EQ(expected, leaf.CountIn(docs, begin, end))
+        << begin << ' ' << end;
+      EXPECT_EQ(0, none.CountIn(docs, begin, end)) << begin << ' ' << end;
+    }
+  }
 }
 
 static constexpr auto kTestDirs = tests::kDirParams;

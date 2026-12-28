@@ -69,7 +69,7 @@ enum class Modifier {
 
 struct ParserContext {
   struct Field {
-    irs::field_id id{irs::field_limits::invalid()};
+    irs::FieldRef ref;
     bool bytes{false};
     irs::DictRef dict;
     irs::analysis::Tokenizer* tokenizer{nullptr};
@@ -82,14 +82,11 @@ struct ParserContext {
     virtual bool Resolve(std::string_view name, Field& out) const = 0;
   };
 
-  irs::field_id default_field_id{irs::field_limits::invalid()};
-  irs::DictRef default_dict;
-  bool default_bytes{false};
+  Field default_field;
   bool has_gap{false};
   Modifier last_mod{Modifier::None};
   const FieldProvider* fields{nullptr};
   irs::BooleanFilter* current_root;
-  irs::analysis::Tokenizer* tokenizer;
   irs::ValueAnalyzer value_analyzer;
   std::optional<irs::ValueTokens<irs::TokenLayout::TermsPos>> value_tokens;
   std::string error_message;
@@ -104,10 +101,9 @@ struct ParserContext {
 
   ParserContext(irs::BooleanFilter& root, irs::field_id field_id,
                 irs::DictRef dict, irs::analysis::Tokenizer& tokenizer)
-    : default_field_id(field_id),
-      default_dict(dict),
-      current_root{&root},
-      tokenizer{&tokenizer} {}
+    : default_field{
+        .ref = {.id = field_id}, .dict = dict, .tokenizer = &tokenizer},
+      current_root{&root} {}
 
   // A clause is held back until the connector after it has been read, which
   // is what decides where it goes: `AND` makes both of the clauses it joins
@@ -168,19 +164,15 @@ struct ParserContext {
       SetThreshold(several, 1);
       return several;
     }
-    auto& f = Build<irs::ByTerm>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByTerm>();
     f.mutable_options()->term =
       tokens.empty() ? irs::bytes_view{text} : tokens.front().AsBytesView();
-    _built_is_blank = tokens.empty() && FieldTokenizer();
+    _built_is_blank = tokens.empty() && CurrentField().tokenizer;
     return f;
   }
 
   irs::ByRegexp& AddRegex(std::string_view value) {
-    auto& f = Build<irs::ByRegexp>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByRegexp>();
     f.mutable_options()->pattern = irs::ViewCast<irs::byte_type>(value);
     f.mutable_options()->bytes = Bytes();
     return f;
@@ -217,58 +209,40 @@ struct ParserContext {
       error_message = absl::StrCat("unknown field '", name, "'");
       return false;
     }
-    _list.field = field;
+    _list.field = std::move(field);
     return true;
   }
 
-  Field CurrentField() const noexcept {
-    if (irs::field_limits::valid(_list.field.id)) {
+  const Field& CurrentField() const noexcept {
+    if (irs::field_limits::valid(_list.field.ref.id)) {
       return _list.field;
     }
     const auto groups = _open | std::views::reverse;
     const auto group = absl::c_find_if(groups, [](const OpenGroup& open) {
-      return irs::field_limits::valid(open.outer.field.id);
+      return irs::field_limits::valid(open.outer.field.ref.id);
     });
-    return group == groups.end() ? Field{} : group->outer.field;
+    return group == groups.end() ? default_field : group->outer.field;
   }
 
-  irs::field_id FieldId() {
-    if (const auto field = CurrentField(); irs::field_limits::valid(field.id)) {
-      return field.id;
-    }
-    if (!irs::field_limits::valid(default_field_id)) {
+  const Field& TargetField() const {
+    const auto& field = CurrentField();
+    if (!irs::field_limits::valid(field.ref.id)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("every term must name a field: there is no default field"),
         ERR_HINT("Write field:term, e.g. title:foo OR body:bar."));
     }
-    return default_field_id;
+    return field;
   }
 
-  irs::DictRef Dict() const noexcept {
-    const auto field = CurrentField();
-    return irs::field_limits::valid(field.id) ? field.dict : default_dict;
-  }
-
-  bool Bytes() const noexcept {
-    const auto field = CurrentField();
-    return irs::field_limits::valid(field.id) ? field.bytes : default_bytes;
-  }
+  bool Bytes() const noexcept { return CurrentField().bytes; }
 
   irs::TextUnit Unit() const noexcept {
     return Bytes() ? irs::TextUnit::Byte : irs::TextUnit::Character;
   }
 
-  irs::analysis::Tokenizer* FieldTokenizer() const noexcept {
-    const auto field = CurrentField();
-    return irs::field_limits::valid(field.id) ? field.tokenizer : tokenizer;
-  }
-
   void BeginPhrase() {
-    auto& f = Build<irs::ByPhrase>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
-    phrase = &f;
+    phrase = &BuildOnField<irs::ByPhrase>();
     has_gap = false;
   }
 
@@ -441,9 +415,7 @@ struct ParserContext {
   }
 
   void BeginNGram(float threshold) {
-    auto& f = Build<irs::ByNGramSimilarity>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByNGramSimilarity>();
     f.mutable_options()->threshold = threshold;
     ngram = &f;
   }
@@ -464,9 +436,7 @@ struct ParserContext {
   }
 
   irs::ByPrefix& AddPrefix(std::string_view value) {
-    auto& f = Build<irs::ByPrefix>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByPrefix>();
     SDB_ASSERT(!value.empty() && value.back() == '*');
     value.remove_suffix(1);
     f.mutable_options()->term = Normalize(value);
@@ -474,9 +444,7 @@ struct ParserContext {
   }
 
   irs::ByWildcard& AddWildcard(std::string_view value) {
-    auto& f = Build<irs::ByWildcard>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByWildcard>();
     const auto wildcard = FindPattern(value);
     *f.mutable_options() = irs::ByWildcardOptions{
       Pattern(Normalize(value.substr(0, wildcard)), value.substr(wildcard))};
@@ -486,9 +454,7 @@ struct ParserContext {
 
   irs::ByRange& AddRange(std::string_view min_val, std::string_view max_val,
                          bool inc_min, bool inc_max) {
-    auto& f = Build<irs::ByRange>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByRange>();
     auto& range = f.mutable_options()->range;
     if (min_val == "*") {
       range.min_type = irs::BoundType::Unbounded;
@@ -560,6 +526,15 @@ struct ParserContext {
     return ref;
   }
 
+  template<typename Filter>
+  Filter& BuildOnField() {
+    const auto& field = TargetField();
+    auto& filter = Build<Filter>();
+    *filter.mutable_field() = field.ref;
+    *filter.mutable_dict() = field.dict;
+    return filter;
+  }
+
   // How many of a node's `Should` bucket a document needs. A threshold larger
   // than the bucket can never be reached, which the model spells as an
   // unsatisfiable required clause rather than as a smaller threshold.
@@ -622,9 +597,10 @@ struct ParserContext {
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
                  irs::bytes_view word) {
+    const auto& field = TargetField();
     node.Add(
       irs::TermClause{
-        .field = FieldId(), .dict = Dict(), .term = irs::bstring{word}},
+        .field = field.ref, .dict = field.dict, .term = irs::bstring{word}},
       occur);
   }
 
@@ -698,7 +674,7 @@ struct ParserContext {
   }
 
   std::span<const duckdb::string_t> Tokens(const irs::bstring& text) {
-    auto* analyzer = FieldTokenizer();
+    auto* analyzer = CurrentField().tokenizer;
     if (!analyzer) {
       return {};
     }
@@ -720,7 +696,7 @@ struct ParserContext {
     if (!tokens.empty()) {
       return irs::bstring{tokens.front().AsBytesView()};
     }
-    if (FieldTokenizer()) {
+    if (CurrentField().tokenizer) {
       return std::nullopt;
     }
     return text;
@@ -805,9 +781,7 @@ struct ParserContext {
   }
 
   irs::ByEditDistance& AddFuzzyTerm(irs::bstring value, int distance) {
-    auto& f = Build<irs::ByEditDistance>();
-    *f.mutable_field_id() = FieldId();
-    *f.mutable_dict() = Dict();
+    auto& f = BuildOnField<irs::ByEditDistance>();
     f.mutable_options()->term = std::move(value);
     f.mutable_options()->max_distance = static_cast<uint8_t>(distance);
     f.mutable_options()->max_terms = fuzzy_max_terms;

@@ -136,7 +136,7 @@ irs::Filter::ptr Either(std::string_view lhs, std::string_view rhs) {
   for (const auto term : {lhs, rhs}) {
     filter->Add(
       irs::TermClause{
-        .field = kBodyId,
+        .field = {.id = kBodyId},
         .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
       },
       irs::Occur::Should);

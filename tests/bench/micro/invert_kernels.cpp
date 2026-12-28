@@ -1643,8 +1643,8 @@ void BM_UvfBool(benchmark::State& state) {
       docs.PushBools(fmt, kChunk, doc);
       doc += kChunk;
     }
-    benchmark::DoNotOptimize(docs.Of(DictMember::False).size() +
-                             docs.Of(DictMember::True).size());
+    benchmark::DoNotOptimize(docs.Of(DictMember::False).LastBlock());
+    benchmark::DoNotOptimize(docs.Of(DictMember::True).LastBlock());
   }
   SetUvfCounters(state, nchunks);
 }
@@ -1662,7 +1662,7 @@ void BM_UvfNull(benchmark::State& state) {
       docs.PushNulls(fmt, kChunk, doc);
       doc += kChunk;
     }
-    benchmark::DoNotOptimize(docs.Of(DictMember::Nulls).size());
+    benchmark::DoNotOptimize(docs.Of(DictMember::Nulls).LastBlock());
   }
   SetUvfCounters(state, chunks.size());
 }
@@ -1707,6 +1707,7 @@ void BM_TermsMemoryHighCard(benchmark::State& state) {
       benchmark::DoNotOptimize(
         field->InvertKeywords([&](auto&& emit) { emit(v, doc); }));
     }
+    inv.CountGrowth(*field);
     state.counters["active_MB"] = inv.MemoryActive() / 1048576.0;
     state.counters["log_occ"] = static_cast<double>(field->Log().Size());
     state.counters["runs"] = static_cast<double>(field->Log().Runs().size());
@@ -1730,6 +1731,7 @@ void BM_TermsMemoryUnique(benchmark::State& state) {
       benchmark::DoNotOptimize(
         field->InvertKeywords([&](auto&& emit) { emit(v, doc); }));
     }
+    inv.CountGrowth(*field);
     state.counters["active_MB"] = inv.MemoryActive() / 1048576.0;
     state.counters["log_occ"] = static_cast<double>(field->Log().Size());
     state.counters["runs"] = static_cast<double>(field->Log().Runs().size());
@@ -1798,6 +1800,7 @@ void BM_TermsMemorySparse(benchmark::State& state) {
       benchmark::DoNotOptimize(field->InvertKeywordBlock(fmt, kChunk, doc));
       doc += kChunk;
     }
+    inv.CountGrowth(*field);
     state.counters["active_MB"] = inv.MemoryActive() / 1048576.0;
     state.counters["log_occ"] = static_cast<double>(field->Log().Size());
     state.counters["runs"] = static_cast<double>(field->Log().Runs().size());
@@ -1841,6 +1844,7 @@ void RunColumnarMemory(benchmark::State& state, IndexFeatures features,
     DrainBatches(*field, batches,
                  [](bool ok) { benchmark::DoNotOptimize(ok); });
 
+    inv.CountGrowth(*field);
     const auto active = inv.MemoryActive();
     const auto reserved = inv.MemoryReserved();
     const auto nocc = field->Log().Size();

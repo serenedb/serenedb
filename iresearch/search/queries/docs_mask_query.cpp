@@ -88,9 +88,8 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
   if (ctx.collector != nullptr && query->Kind() == QueryKind::Boolean) {
     const auto& nested = irs::utils::downCast<BooleanQuery>(*query);
     const auto stats = nested.Stats();
-    BooleanBuilder builder{segment,        nested.DeclaredMinShouldMatch(),
-                           nested.Boost(), nested.MergeType(),
-                           ctx.collector,  ctx.needs_terms};
+    BooleanBuilder builder{segment, nested.DeclaredMinShouldMatch(),
+                           nested.Boost(), nested.MergeType(), ctx};
     builder.Inherit(nested);
     builder.Add(std::move(mask), Occur::MustNot);
     result = builder.Finish();
@@ -98,9 +97,7 @@ QueryBuilder::ptr WithDocsMask(QueryBuilder::ptr query,
       const_cast<QueryBuilder&>(*result).SetStats(stats);
     }
   } else {
-    BooleanBuilder builder{segment,       0,
-                           kNoBoost,      ScoreMergeType::Sum,
-                           ctx.collector, ctx.needs_terms};
+    BooleanBuilder builder{segment, 0, kNoBoost, ScoreMergeType::Sum, ctx};
     builder.Add(std::move(query), Occur::Must);
     builder.Add(std::move(mask), Occur::MustNot);
     result = builder.Finish();

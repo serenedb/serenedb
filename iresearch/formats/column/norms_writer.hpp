@@ -21,21 +21,26 @@
 #pragma once
 
 #include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/formats/index/field_groups.hpp"
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/flush_order.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace irs {
 
-void SerializeNormColumn(duckdb::BinarySerializer& out,
-                         const NormColumnSpec& norm);
+FieldGroupsMeta WriteNormColumns(duckdb::MemoryStream& out,
+                                 std::span<const NormColumnSpec> specs);
 
 struct WrittenNorms {
+  std::shared_ptr<duckdb::InputFile> file;
   SegmentNorms norms;
   std::vector<NormColumnSpec> specs;
 };
@@ -53,7 +58,7 @@ class SegmentNormsWriter final {
 
   NormColumnWriter& Open(field_id id, uint32_t row_group_size);
   NormColumnWriter& Stream(field_id id);
-  void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
+  void Reorder(uint64_t rows, const DocOrder& order);
   uint64_t StagedBytes() const noexcept;
   WrittenNorms Commit(uint64_t rows);
 

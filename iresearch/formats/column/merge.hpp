@@ -48,6 +48,7 @@ struct MergeSource {
   const SegmentReader* col_reader;
   uint64_t alive_count;
   const DocRemap* remap = nullptr;
+  std::span<const SourceField> fields;
 };
 
 std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,

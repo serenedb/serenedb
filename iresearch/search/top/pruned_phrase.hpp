@@ -56,7 +56,7 @@ class PrunedPhrase : public Root {
                const irs::detail::ScoreArgs& args, bool stored, Args&&... slots)
     : _inputs{segment, field, args},
       _slots{std::forward<Args>(slots)...},
-      _score{_inputs.Prepare()},
+      _score{_inputs.Prepare().score},
       _bound{segment, field, args, stored},
       _fetcher{*args.fetcher},
       _admit{table},

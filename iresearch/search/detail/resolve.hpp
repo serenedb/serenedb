@@ -71,14 +71,7 @@ struct PhraseHandles {
 };
 
 inline const duckdb::InputFile* SegmentDoc(const SegmentView& segment) {
-  for (const auto id : segment.FieldIds()) {
-    for (const auto* reader : segment.Fields(id)) {
-      if (const auto* doc = reader->Handles().doc) {
-        return doc;
-      }
-    }
-  }
-  return nullptr;
+  return segment.Base().Reader().Postings().Handles().doc;
 }
 
 inline bool ResolvePhrase(const TermReader* reader, PhraseHandles& out) {

@@ -12,6 +12,7 @@ target_sources(
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
         iterators.cpp
+        json_paths.cpp
         merge/key_merge.cpp
         merge/merge_admission.cpp
         merge/merge_executor.cpp
@@ -24,6 +25,9 @@ target_sources(
         merge/term_split.cpp
         merge_writer.cpp
         norm.cpp
+        path_fields.cpp
+        path_tree.cpp
+        rows_ahead.cpp
         segment.cpp
         segment_list.cpp
         segment_meta.cpp

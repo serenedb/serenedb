@@ -1,0 +1,248 @@
+# Two conditions on an array column hold for a row when each has an element
+# that satisfies it, the same one or not.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY iac_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE iac (
+  id INTEGER PRIMARY KEY,
+  tags VARCHAR[],
+  nums DOUBLE[],
+  doc JSON,
+  tag VARCHAR
+);
+
+statement ok
+CREATE INDEX iac_idx ON iac USING inverted (
+  id, tags iac_kw, nums, ((doc->'n')::JSON[]) iac_kw, tag iac_kw
+);
+
+statement ok
+INSERT INTO iac VALUES
+  (1, ['a', 'c'], [1, 3], '{"n": [1, 3]}', 'a'),
+  (2, ['b'], [2], '{"n": [2]}', 'b'),
+  (3, ['a'], [1], '{"n": [1]}', 'c'),
+  (4, [], [], '{"n": []}', NULL),
+  (5, NULL, NULL, NULL, 'b');
+
+query
+SELECT id FROM iac_idx
+WHERE tags @@ ts_ge('c') AND tags @@ ts_le('a')
+ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM iac
+WHERE EXISTS (SELECT 1 FROM unnest(tags) AS e(v) WHERE v >= 'c')
+  AND EXISTS (SELECT 1 FROM unnest(tags) AS e(v) WHERE v <= 'a')
+ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM iac_idx
+WHERE tags @@ ts_ge('b') AND tags @@ ts_le('b')
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM iac_idx
+WHERE tags @@ ts_ge('a') AND tags @@ ts_ge('b')
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM iac_idx
+WHERE nums @@ ts_ge(3) AND nums @@ ts_le(1)
+ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM iac_idx
+WHERE nums @@ ts_gt(1) AND nums @@ ts_lt(3)
+ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM iac_idx
+WHERE ((doc->'n')::JSON[])::DOUBLE[] @@ ts_ge(3)
+  AND ((doc->'n')::JSON[])::DOUBLE[] @@ ts_le(1)
+ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM iac_idx WHERE tags @@ ts_ge('c') AND tags @@ ts_le('a');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: iac_idx; Lookup: search; Projections: id
+  Index Filter:
+    And
+      Range {Field: tags; Range: >=c}
+      Range {Field: tags; Range: <=a}
+
+# A prefix on a column of single values stays apart from a fuzzy condition on
+# an array.
+query
+SELECT id FROM iac_idx
+WHERE tag @@ ts_starts_with('b') AND tags @@ ts_levenshtein('bb', 1)
+ORDER BY id;
+----
+id
+2
+
+# A column of single values still reads one range.
+query
+SELECT id FROM iac_idx
+WHERE tag @@ ts_ge('b') AND tag @@ ts_le('b')
+ORDER BY id;
+----
+id
+2
+5
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM iac_idx WHERE tag @@ ts_ge('a') AND tag @@ ts_le('b');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: iac_idx; Lookup: search; Projections: id
+  Index Filter:
+    Range {Field: tag(string); Range: >=a, <=b}
+
+query
+SELECT id FROM iac_idx
+WHERE tag @@ ts_ge('c') AND tag @@ ts_le('a')
+ORDER BY id;
+----
+id
+
+# A prefix and an edit distance may hold in different elements too.
+statement ok
+CREATE TABLE iac_fuzzy (id INTEGER PRIMARY KEY, tags VARCHAR[]);
+
+statement ok
+CREATE INDEX iac_fuzzy_idx ON iac_fuzzy USING inverted (id, tags iac_kw);
+
+statement ok
+INSERT INTO iac_fuzzy VALUES
+  (1, ['grape', 'melon']), (2, ['rapes', 'grx']), (3, ['rapes']), (4, ['grx']);
+
+query
+SELECT id FROM iac_fuzzy_idx
+WHERE tags @@ ts_starts_with('gr') AND tags @@ ts_levenshtein('grapes', 1)
+ORDER BY id;
+----
+id
+1
+2
+
+# A NULL element leaves a negation unknown where no other element matches, also
+# on a column that is itself never NULL.
+statement ok
+CREATE TABLE iac_full (
+  id INTEGER PRIMARY KEY,
+  tags VARCHAR[] NOT NULL,
+  nums DOUBLE[] NOT NULL
+);
+
+statement ok
+CREATE INDEX iac_full_idx ON iac_full USING inverted (id, tags iac_kw, nums);
+
+statement ok
+INSERT INTO iac_full VALUES
+  (1, ['x'], [1]), (2, ['y', NULL], [2, NULL]), (3, ['y'], [2]), (4, [], []),
+  (5, ['x', NULL], [1, NULL]);
+
+query
+SELECT id FROM iac_full WHERE NOT ('x' = ANY(tags)) ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ 'x') ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM iac_full_idx WHERE tags @@ !!'x'::TSQUERY ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (nums @@ ts_ge(2)) ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ 'x' OR id = 3) ORDER BY id;
+----
+id
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ 'x' AND id < 3) ORDER BY id;
+----
+id
+3
+4
+5
+
+query
+SELECT id FROM iac_idx WHERE ((doc->'n')::JSON[])::DOUBLE[] IS NULL ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM iac_idx WHERE ((doc->'n')::JSON[])::DOUBLE[] IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+
+# The same negation beside a parameter, which builds the conditions when the
+# statement runs.
+statement ok
+PREPARE iac_full_not AS
+SELECT id FROM iac_full_idx WHERE id < $1 AND NOT (tags @@ 'x') ORDER BY id;
+
+query
+EXECUTE iac_full_not(10);
+----
+id
+3
+4
+
+query
+EXECUTE iac_full_not(4);
+----
+id
+3

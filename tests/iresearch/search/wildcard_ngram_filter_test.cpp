@@ -369,7 +369,7 @@ TEST(WildcardNGramFilterTest, ctor) {
   irs::ByWildcardNGram q;
   EXPECT_EQ(irs::Type<irs::ByWildcardNGram>::id(), q.type());
   EXPECT_EQ(irs::ByWildcardNGramOptions{}, q.options());
-  EXPECT_EQ(irs::field_limits::invalid(), q.field_id());
+  EXPECT_EQ(irs::field_limits::invalid(), q.field().id);
   EXPECT_EQ(irs::kNoBoost, q.GetBoost());
 }
 

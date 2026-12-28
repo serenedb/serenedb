@@ -23,17 +23,19 @@
 #include <algorithm>
 #include <cmath>
 #include <functional>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/optimizer/expression_heuristics.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
-#include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/resolve_field.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -465,30 +467,9 @@ void OrderUnits(ScanGlobalState& g,
 }
 
 bool ConstantCount(const irs::Filter& filter) {
-  if (filter.type() == irs::Type<irs::ByTerm>::id()) {
-    return true;
-  }
-  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
-    return false;
-  }
-  const auto& boolean = irs::utils::downCast<irs::BooleanFilter>(filter);
-  size_t terms = 0;
-  size_t others = 0;
-  for (const auto occur :
-       {irs::Occur::Must, irs::Occur::Should, irs::Occur::MustNot}) {
-    terms += boolean.Terms(occur).size();
-    for (const auto& child : boolean.Filters(occur)) {
-      if (child && child->type() == irs::Type<irs::ByTerm>::id()) {
-        ++terms;
-      } else {
-        ++others;
-      }
-      if (terms > 1 || others > 0) {
-        return false;
-      }
-    }
-  }
-  return terms == 1 && others == 0;
+  return filter.type() == irs::Type<irs::ByTerm>::id() &&
+         !irs::NamesManyFields(
+           irs::utils::downCast<irs::ByTerm>(filter).field());
 }
 
 std::optional<uint64_t> UniqueBound(const ScanGlobalState& g,
@@ -736,10 +717,15 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   }
   constexpr uint64_t kFoldSharers = 4;
   g.fold_rgs = kFoldSharers * rgs / g.workers;
+  for (const auto seg : g.segment_order) {
+    if (auto& segment = g.segments[seg]; segment.split) {
+      const uint64_t groups = segment.groups.Count();
+      segment.workers = static_cast<uint32_t>(
+        std::clamp<uint64_t>(groups * g.workers / rgs, 1, groups));
+    }
+  }
 
-  if (g.remote && (g.shape == ScanShape::Stream ||
-                   (bind.IsMatchAll() && (g.shape == ScanShape::ColScan ||
-                                          g.shape == ScanShape::Count)))) {
+  if (g.remote) {
     PlanReadAhead(g, context);
   }
 }
@@ -749,6 +735,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   if (l.units_exhausted) {
     return false;
   }
+  SDB_PARK_ONCE_ON_FAILURE("pause_scan_claim");
+  g.client_context->InterruptCheck();
   if (l.bound_keeper) {
     l.bound_keeper->Tighten();
   }

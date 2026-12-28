@@ -1,0 +1,523 @@
+# Which forms of a JSON accessor read the index and which are checked on each
+# row; json_path_accessors_matrix.py checks what they return.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jpx_en AS
+    split_text(case := 'lower') WITH (frequency, position, norm);
+
+statement ok
+CREATE TABLE jpx (id INTEGER PRIMARY KEY, doc JSON, name VARCHAR);
+
+statement ok
+CREATE INDEX jpx_idx ON jpx USING inverted (id, doc jpx_en, name jpx_en);
+
+statement ok
+INSERT INTO jpx VALUES
+  (1, '{"t": "red fox", "n": 1}', 'ann'),
+  (2, '{"t": "fox fox", "n": 2}', 'bob'),
+  (3, '{"n": 1}', 'cy'),
+  (4, NULL, 'dee'),
+  (5, '7', 'eve'),
+  (6, '"7"', 'fay'),
+  (7, 'null', 'gus');
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_idx WHERE json_extract_path(doc, 'n')::DOUBLE = 1;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.n(numeric); Values: 1}
+      Terms {Field: doc$.n(bool); Values: true}
+      Terms {Field: doc$.n(text numeric); Values: 1}
+
+# The text of a whole document reads numbers and strings alike.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_idx WHERE json_extract_string(doc::VARCHAR, '$') = '7';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_idx; Lookup: search; Projections: id; Column Filter: (json_extract_string(CAST(doc AS VARCHAR), '$') = '7')
+
+query
+SELECT id FROM jpx_idx
+WHERE json_extract_string(doc::VARCHAR, '$') = '7' ORDER BY id;
+----
+id
+5
+6
+
+query
+SELECT id FROM jpx WHERE doc #>> '{}' = '7' ORDER BY id;
+----
+id
+5
+6
+
+query
+SELECT id FROM jpx_idx WHERE doc #>> '{}' <> '7' ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM jpx_idx WHERE (doc #> '{}') IS NULL;
+----
+id
+4
+
+# The text of a path is no path, wherever it stands.
+query
+SELECT id FROM jpx_idx WHERE ((doc->>'list')::JSON[]) IS NOT NULL;
+----
+id
+
+statement error
+SELECT id FROM jpx_idx WHERE (doc->>'list')::JSON[] @@ 'x';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+query
+SELECT id FROM jpx_idx WHERE 'fox' @@ (doc->'t')::TSQUERY ORDER BY id;
+----
+id
+1
+2
+
+statement error
+SELECT id FROM jpx_idx WHERE 'fox' @@ (doc->>'t')::TSQUERY;
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
+
+query
+SELECT id FROM jpx_idx WHERE NOT ('red' @@ (doc->'t')::TSQUERY) ORDER BY id;
+----
+id
+2
+
+statement error
+SELECT id FROM jpx_idx WHERE NOT (upper(name) @@ 'ANN');
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+# A key given when the statement runs.
+statement ok
+PREPARE jpx_key AS
+SELECT id FROM jpx_idx WHERE (doc->$1)::DOUBLE = 1 ORDER BY id;
+
+query
+EXECUTE jpx_key('n');
+----
+id
+1
+3
+
+query
+EXECUTE jpx_key('nope');
+----
+id
+
+query
+EXECUTE jpx_key(NULL);
+----
+id
+
+statement ok
+CREATE TABLE jpx_given (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpx_given_idx ON jpx_given USING inverted (id, doc jpx_en);
+
+statement ok
+INSERT INTO jpx_given VALUES
+  (1, '{"size": 4, "sku": [7, 8], "name": "red fox"}'),
+  (2, '{"size": 5, "sku": [4]}'),
+  (3, '{"sku": {"0": 4}}'),
+  (4, '[4, 5]'),
+  (5, '{"0": 4}');
+
+# The value decides whether the index can answer: a segment that is a number
+# is an element of an array or a key of an object.
+statement ok
+PREPARE jpx_segment AS
+SELECT id FROM jpx_given_idx WHERE json_extract_path(doc, $1)::DOUBLE = 4;
+
+query
+EXPLAIN (FORMAT compact) EXECUTE jpx_segment('size');
+----
+QUERY PLAN
+EXECUTE
+  IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+    Index Filter:
+      Or
+        Terms {Field: doc$.size(numeric); Values: 4}
+        Terms {Field: doc$.size(text numeric); Values: 4}
+
+query
+EXECUTE jpx_segment('size');
+----
+id
+1
+
+query rowsort
+EXECUTE jpx_segment('0');
+----
+id
+4
+5
+
+statement ok
+PREPARE jpx_member(VARCHAR) AS
+SELECT id FROM jpx_given_idx WHERE (doc->$1)::DOUBLE = 4;
+
+query
+EXECUTE jpx_member('size');
+----
+id
+1
+
+query
+EXECUTE jpx_member('0');
+----
+id
+5
+
+query
+EXECUTE jpx_member(NULL);
+----
+id
+
+statement ok
+PREPARE jpx_element(VARCHAR) AS
+SELECT id FROM jpx_given_idx WHERE (doc #> ARRAY['sku', $1])::DOUBLE = 4;
+
+query rowsort
+EXECUTE jpx_element('0');
+----
+id
+2
+3
+
+query
+EXECUTE jpx_element('1');
+----
+id
+
+statement ok
+PREPARE jpx_path(VARCHAR) AS
+SELECT id FROM jpx_given_idx
+WHERE json_extract(doc::VARCHAR, '$.' || $1)::DOUBLE = 4;
+
+query
+EXECUTE jpx_path('size');
+----
+id
+1
+
+query
+EXECUTE jpx_path('sku[0]');
+----
+id
+2
+
+statement ok
+PREPARE jpx_words(VARCHAR) AS
+SELECT id FROM jpx_given_idx WHERE (doc->$1) @@ 'fox';
+
+query
+EXECUTE jpx_words('name');
+----
+id
+1
+
+query
+EXECUTE jpx_words('sku');
+----
+id
+
+# A constant expression and the argument of a macro are constant keys.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_given_idx WHERE (doc->('si' || 'ze'))::DOUBLE = 4;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.size(numeric); Values: 4}
+      Terms {Field: doc$.size(text numeric); Values: 4}
+
+statement ok
+CREATE MACRO jpx_number(attrs, field) AS (attrs->field)::DOUBLE;
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_given_idx WHERE jpx_number(doc, 'size') = 4;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: doc$.size(numeric); Values: 4}
+      Terms {Field: doc$.size(text numeric); Values: 4}
+
+# So is a key inside a view or a common table expression.
+statement ok
+CREATE VIEW jpx_given_names AS
+SELECT id, doc->'name' AS name FROM jpx_given_idx;
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM jpx_given_names WHERE name @@ 'fox';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.name; Value: fox}
+
+query
+EXPLAIN (FORMAT compact)
+WITH names AS (SELECT id, doc->'name' AS name FROM jpx_given_idx)
+SELECT id FROM names WHERE name @@ 'fox';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jpx_given_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.name; Value: fox}
+
+# A key that is itself a column, even one that holds a constant, is read for
+# each row.
+query
+SELECT id FROM (SELECT id, doc, 'size' AS field FROM jpx_given_idx) given
+WHERE (doc->field)::DOUBLE = 4;
+----
+id
+1
+
+query
+SELECT id, 'size' AS field FROM jpx_given_idx
+WHERE (doc->field)::DOUBLE = 4 OR (doc->field)::DOUBLE = 5 ORDER BY id;
+----
+id	field
+1	size
+2	size
+
+statement ok
+CREATE VIEW jpx_given_fields AS
+SELECT id, doc, 'size' AS field FROM jpx_given_idx;
+
+query
+SELECT id FROM jpx_given_fields WHERE (doc->field)::DOUBLE = 4;
+----
+id
+1
+
+query
+WITH given AS (SELECT id, doc, 'size' AS field FROM jpx_given_idx)
+SELECT id FROM given WHERE (doc->field)::DOUBLE = 4;
+----
+id
+1
+
+statement error
+SELECT id FROM (SELECT id, doc, 'name' AS field FROM jpx_given_idx) given
+WHERE (doc->field) @@ 'fox';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+statement ok
+DROP VIEW jpx_given_fields;
+
+statement ok
+DROP VIEW jpx_given_names;
+
+statement ok
+DROP TABLE jpx_given;
+
+# A negated group the index can answer in part only is checked on each row.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpx_idx
+WHERE NOT ((doc->'n')::DOUBLE = 1 AND upper(name) = 'ANN');
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: #2
+  FILTER (est=1) Expression: (NOT ((upper(name) = 'ANN') AND (CAST(json_extract(doc, 'n') AS DOUBLE) = 1)))
+    IRESEARCH_SCAN (est=7) Index: jpx_idx; Lookup: search; Projections: doc, name, id
+
+query
+SELECT id FROM jpx_idx
+WHERE NOT ((doc->'n')::DOUBLE = 1 AND upper(name) = 'ANN') ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+
+query
+SELECT id FROM jpx_idx
+WHERE NOT ((doc->'n')::DOUBLE = 1 AND id IN (1, 2, 4)) ORDER BY id;
+----
+id
+2
+3
+5
+6
+7
+
+query
+SELECT id FROM jpx_idx
+WHERE NOT ((doc->'t') @@ 'fox' AND id IN (1, 2, 4)) ORDER BY id;
+----
+id
+3
+5
+6
+7
+
+query
+SELECT id FROM jpx_idx
+WHERE NOT (name @@ 'ann' AND (doc->'n')::DOUBLE = 1) ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+
+# An explanation names the path of every clause, scored or not.
+query
+SELECT id, e.clauses[1].column::VARCHAR AS first,
+       e.clauses[2].column::VARCHAR AS second
+FROM (SELECT id, ts_explain(jpx_idx.tableoid) AS e,
+             BM25(jpx_idx.tableoid) AS s
+      FROM jpx_idx WHERE (doc->'t') @@ 'fox' AND (doc->'n')::DOUBLE = 1);
+----
+id	first	second
+1	doc$.t	doc$.n
+
+query
+SELECT id, e.clauses[1].column::VARCHAR AS first,
+       e.clauses[2].column::VARCHAR AS second
+FROM (SELECT id, ts_explain(jpx_idx.tableoid) AS e,
+             BM25(jpx_idx.tableoid) AS s
+      FROM jpx_idx
+      WHERE (doc->'t') @@ 'red' AND (doc->'t') @@ ts_starts_with('fo'));
+----
+id	first	second
+1	doc$.t	doc$.t
+
+# The terms of a JSON column are those of its scalar documents.
+query
+SELECT list_sort(ts_dict_agg(doc)) AS terms FROM jpx_idx;
+----
+terms
+{7}
+
+query
+SELECT list_sort(ts_dict_agg(name)) AS terms FROM jpx_idx
+WHERE (doc->'t') @@ 'fox';
+----
+terms
+{ann,bob}
+
+statement error
+SELECT ts_dict_agg(doc->'t') FROM jpx_idx;
+----
+db error: ERROR: ts_dict_agg() argument must be an indexed column
+
+
+# Text that holds JSON itself is read again on each row.
+statement ok
+CREATE TABLE jpx_text (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpx_text_idx ON jpx_text USING inverted (id, doc jpx_en);
+
+statement ok
+INSERT INTO jpx_text VALUES
+  (1, '{"j": "{\"c\": \"deep\"}"}'),
+  (2, '{"j": {"c": "deep"}}'),
+  (3, '{"c": "deep"}');
+
+query
+SELECT id FROM jpx_text_idx WHERE (doc->>'j')->>'$.c' = 'deep' ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+DROP TABLE jpx_text;
+
+# A JSONPath quotes and escapes keys as JSON does.
+statement ok
+CREATE TABLE jpx_quoted (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpx_quoted_idx ON jpx_quoted USING inverted (id, doc jpx_en);
+
+statement ok
+INSERT INTO jpx_quoted VALUES
+  (1, '{"a.b": "v"}'),
+  (2, '{"a": {"b": "v"}}'),
+  (3, '{"q\"uote": "v"}'),
+  (4, '{"back\\slash": "v"}'),
+  (5, '{"$": "v"}');
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."a.b"') @@ 'v';
+----
+id
+1
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."a"."b"') @@ 'v';
+----
+id
+2
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."q\"uote"') @@ 'v';
+----
+id
+3
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."back\\slash"') @@ 'v';
+----
+id
+4
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."$"') @@ 'v';
+----
+id
+5
+
+statement ok
+DROP TABLE jpx_quoted;
+
+statement ok
+DROP TABLE jpx;

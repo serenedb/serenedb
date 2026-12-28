@@ -33,7 +33,7 @@ namespace irs::term_dict {
 
 class SingleTermReader final : public TermReader {
  public:
-  SingleTermReader(SegmentReader& owner, FieldHead&& head);
+  SingleTermReader(const SegmentReader& owner, FieldHead&& head);
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
@@ -60,11 +60,15 @@ class SingleTermReader final : public TermReader {
   uint64_t total_term_freq() const noexcept final { return _total_term_freq; }
   bytes_view min() const noexcept final { return _term; }
   bytes_view max() const noexcept final { return _term; }
-  void SampleTerms(
-    uint64_t,
-    absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final {
-    const auto term = min();
-    visit({&term, 1});
+  uint64_t CountTerms(bytes_view from, bytes_view to) const final {
+    return from <= min() && (to.empty() || min() < to) ? 1 : 0;
+  }
+  void SampleRuns(
+    bytes_view from, bytes_view to, uint64_t,
+    absl::FunctionRef<bool(std::span<const bytes_view>)> visit) const final {
+    if (const auto term = min(); CountTerms(from, to) != 0) {
+      visit({&term, 1});
+    }
   }
   void SampleKeys(uint64_t, uint64_t,
                   absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>

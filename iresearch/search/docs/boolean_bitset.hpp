@@ -41,7 +41,7 @@ class BooleanBitset : public Root {
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out) final {
     constexpr auto kBits = detail::BitsetStorage::kBits;
-    const auto* const words = _set.Words();
+    const auto* const words = std::as_const(_set).Words();
     const uint64_t total = uint64_t{_set.WordCount()} * kBits;
     const uint32_t lo = min;
     const uint64_t hi = std::min<uint64_t>(
@@ -78,13 +78,7 @@ template<>
 inline constexpr FoldEmit kFoldEmit<docs::Root::ptr>{0.0, 1.0, true};
 
 template<>
-struct BitsetNode<docs::Root::ptr> {
-  static docs::Root::ptr Make(BitsetBuckets&& buckets,
-                              const duckdb::InputFile* doc, doc_id_t docs_count,
-                              TableFilter*) {
-    return std::make_unique<docs::BooleanBitset>(
-      BuildBitset(buckets, doc, docs_count));
-  }
-};
+struct BitsetNode<docs::Root::ptr>
+  : BitsetNodeOf<docs::Root::ptr, docs::BooleanBitset> {};
 
 }  // namespace irs::detail

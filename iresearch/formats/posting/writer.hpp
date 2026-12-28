@@ -179,6 +179,8 @@ class PostingsWriter final {
   static constexpr std::string_view kPosExt = "pos";
   static constexpr std::string_view kPayExt = "pay";
 
+  static constexpr uint64_t kCountedByTerm = doc_limits::kEOF - 1;
+
   struct FieldStats {
     bool has_score_bounds;
     uint32_t docs_count;
@@ -413,7 +415,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
   _writer = PrepareScoreBoundWriter(state.scorer);
   _norms = state.norms;
 
-  _docs_size = state.doc_count;
+  _docs_size = std::max(state.doc_count, state.paths);
   ReleaseDocs();
 }
 

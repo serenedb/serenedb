@@ -6,9 +6,9 @@ SET compaction_interval = 0
 # min/max/count(DISTINCT) over keyword inverted-index columns crossed with
 # WHERE acceptors, deletion masks and NULLs. min-only requests stop after the
 # first live term per segment and max-only requests seek to the greatest term
-# of a clean segment, so the cases below place dead terms at the byte-smallest
-# and byte-greatest positions and combine min/max with consumers that force
-# full enumeration.
+# of a segment while it is live, so the cases below place dead terms at the
+# byte-smallest and byte-greatest positions and combine min/max with consumers
+# that force full enumeration.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY mmx_kw AS keyword() WITH (frequency)
@@ -445,3 +445,91 @@ SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi FROM mmx4_idx
 ----
 lo	hi
 only	only
+
+# The first and the last value of a segment with deleted rows, or under a
+# WHERE on another column: both found, one of them, none of them.
+statement ok
+CREATE TABLE mmx5(sku INTEGER PRIMARY KEY, cat VARCHAR NOT NULL, tag VARCHAR NOT NULL) WITH (compaction_interval = 0)
+
+statement ok
+CREATE INDEX mmx5_idx ON mmx5 USING inverted(cat mmx_kw, tag mmx_kw)
+
+statement ok
+INSERT INTO mmx5 VALUES
+  (1, 'aa', 'x'), (2, 'bb', 'y'), (3, 'bb', 'x'), (4, 'cc', 'y'),
+  (5, 'dd', 'y'), (6, 'dd', 'x')
+
+statement ok
+DELETE FROM mmx5 WHERE sku IN (2, 4)
+
+query
+SELECT min(cat) AS mn, max(cat) AS mx FROM mmx5_idx
+----
+mn	mx
+aa	dd
+
+query
+SELECT max(cat) AS mx FROM mmx5_idx
+----
+mx
+dd
+
+query
+SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi FROM mmx5_idx
+WHERE tag @@ 'x'
+----
+lo	hi
+aa	dd
+
+query
+SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi FROM mmx5_idx
+WHERE tag @@ 'y'
+----
+lo	hi
+dd	dd
+
+statement ok
+DELETE FROM mmx5 WHERE sku = 6
+
+query
+SELECT min(cat) AS mn, max(cat) AS mx FROM mmx5_idx
+----
+mn	mx
+aa	dd
+
+query
+SELECT ts_dict_min(cat) AS lo, ts_dict_max(cat) AS hi FROM mmx5_idx
+WHERE tag @@ 'x'
+----
+lo	hi
+aa	bb
+
+query
+SELECT ts_dict_max(cat) AS hi FROM mmx5_idx WHERE tag @@ 'x'
+----
+hi
+bb
+
+statement ok
+DELETE FROM mmx5 WHERE sku = 5
+
+query
+SELECT min(cat) AS mn, max(cat) AS mx FROM mmx5_idx
+----
+mn	mx
+aa	bb
+
+query
+SELECT max(cat) AS mx FROM mmx5_idx
+----
+mx
+bb
+
+statement ok
+DELETE FROM mmx5 WHERE sku = 1
+
+query
+SELECT min(cat) AS mn, max(cat) AS mx FROM mmx5_idx
+----
+mn	mx
+bb	bb

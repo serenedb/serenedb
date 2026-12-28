@@ -24,6 +24,7 @@
 #include <absl/functional/function_ref.h>
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
@@ -38,6 +39,7 @@
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_postings.hpp"
 #include "iresearch/index/merge/merged_terms_impl.hpp"
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
@@ -49,13 +51,14 @@ template<typename Postings>
 class FieldsWriter {
  public:
   FieldsWriter(const FlushState& flush_state, const MergeDocMap& inputs,
-               const IndexFieldOptions* field_options,
                const MergeProgress& progress,
                const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
+               const PathKeys& paths,
                std::span<const std::unique_ptr<SplitDict>> splits,
                PostingsInputs& postings)
-    : _fields{inputs, progress, field_options},
+    : _fields{inputs, progress},
       _merged_norm_ids{merged_norm_ids},
+      _written_paths{paths},
       _splits{splits},
       _postings{postings} {
     _writer.prepare(flush_state, keyed_dicts);
@@ -64,7 +67,7 @@ class FieldsWriter {
   bool Step(size_t parts) {
     SDB_ASSERT(!_done);
     SDB_ASSERT(!_fields.Aborted());
-    if (_writer.Step(PostingsStepBudget())) {
+    if (_writer.Step(MergeStepBudget())) {
       return !_fields.Aborted();
     }
     _fields.ReleaseTerms();
@@ -111,12 +114,27 @@ class FieldsWriter {
       return false;
     }
     SDB_ASSERT(_next_split == _splits.size());
+    if (!_paths_reader && StartPaths()) {
+      return true;
+    }
     _writer.StartEnd();
     _ended = true;
     return true;
   }
 
  private:
+  bool StartPaths() {
+    for (const auto& head : _writer.Heads()) {
+      _written_paths.Add(head.id);
+    }
+    _paths_reader.emplace(_written_paths.Keys());
+    if (_written_paths.Keys().Empty()) {
+      return false;
+    }
+    _writer.Start(StringLayout::kStrings, *_paths_reader);
+    return true;
+  }
+
   bool StepSplit(size_t parts) {
     if (_split_part != 0) {
       _split->ReleasePart(_split_part - 1);
@@ -138,6 +156,8 @@ class FieldsWriter {
   CompoundFieldIterator<Postings> _fields;
   term_dict::FieldWriter _writer{/*compaction=*/true};
   const MergedNormIdMap& _merged_norm_ids;
+  WrittenPaths _written_paths;
+  std::optional<PathsReader> _paths_reader;
   std::span<const std::unique_ptr<SplitDict>> _splits;
   PostingsInputs& _postings;
   SplitDict* _split = nullptr;
@@ -164,16 +184,15 @@ FieldProperties MergedFieldProperties(field_id id, IndexFeatures features,
 
 PostingsSteps WritePostings(const FlushState& flush_state,
                             const MergeDocMap& inputs, MergedDocOrder order,
-                            const IndexFieldOptions* field_options,
                             const MergeProgress& progress,
                             const MergedNormIdMap& merged_norm_ids,
-                            uint64_t keyed_dicts,
+                            uint64_t keyed_dicts, const PathKeys& paths,
                             std::span<const std::unique_ptr<SplitDict>> splits,
                             PostingsInputs& postings) {
   return Resolve(order, [&]<MergedDocOrder Order>() -> PostingsSteps {
     auto writer = std::make_unique<FieldsWriter<MergedPostingsOf<Order>>>(
-      flush_state, inputs, field_options, progress, merged_norm_ids,
-      keyed_dicts, splits, postings);
+      flush_state, inputs, progress, merged_norm_ids, keyed_dicts, paths,
+      splits, postings);
     return [writer = std::move(writer)](size_t parts) {
       return writer->Step(parts);
     };

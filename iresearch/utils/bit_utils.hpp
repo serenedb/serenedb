@@ -94,6 +94,16 @@ IRS_FORCE_INLINE void ForEachSetBit(uint64_t word, Visit&& visit) {
   }
 }
 
+template<typename Visit>
+IRS_FORCE_INLINE bool AllSetBits(uint64_t word, Visit&& visit) {
+  for (; word != 0; word = PopBit(word)) {
+    if (!visit(static_cast<uint32_t>(std::countr_zero(word)))) [[unlikely]] {
+      return false;
+    }
+  }
+  return true;
+}
+
 inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
@@ -204,6 +214,18 @@ CountBlock(const uint64_t* IRS_RESTRICT dst, uint32_t begin,
                [&](uint64_t word, uint64_t bits)
                  IRS_FORCE_INLINE { total += std::popcount(word & bits); });
   return total;
+}
+
+inline uint64_t CountSharedBits(const uint64_t* IRS_RESTRICT lhs,
+                                const uint64_t* IRS_RESTRICT rhs,
+                                uint32_t begin, uint32_t end) noexcept {
+  constexpr auto kBits = BitsRequired<uint64_t>();
+  SDB_ASSERT(begin < end);
+  const auto first = begin / kBits;
+  const auto last = (end - 1) / kBits;
+  return CountBlock(lhs, first * kBits, rhs + first, last - first + 1) -
+         std::popcount(lhs[first] & rhs[first] & ~HeadMask(begin)) -
+         std::popcount(lhs[last] & rhs[last] & ~TailMask(end));
 }
 
 template<typename T>

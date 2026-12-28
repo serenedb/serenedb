@@ -39,6 +39,7 @@
 #include "iresearch/search/detail/enc_buf.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/queries/multiterm_state.hpp"
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -422,5 +423,13 @@ struct BitsetBuckets {
 
 BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
                           doc_id_t docs_count);
+
+BitsetStorage BuildUnion(std::span<const PostingClause> terms,
+                         const TermReader* field, const duckdb::InputFile* doc,
+                         doc_id_t docs_count);
+
+BitsetStorage BuildUnion(std::span<const MultiTermState::Entry> terms,
+                         const TermReader* field, const duckdb::InputFile* doc,
+                         doc_id_t docs_count);
 
 }  // namespace irs::detail

@@ -46,6 +46,7 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/search/scorers/indri_dirichlet.hpp>
+#include <iresearch/search/scorers/tfidf.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -67,6 +68,7 @@ using irs::doc_id_t;
 
 inline constexpr irs::field_id kBodyId = 1;
 inline constexpr irs::field_id kDelId = 2;
+inline constexpr irs::field_id kTitleId = 3;
 inline constexpr doc_id_t kDocs = 150000;
 
 uint64_t Mix(uint64_t x) noexcept {
@@ -116,8 +118,8 @@ inline constexpr Spec kSpecs[]{
    [](doc_id_t i) -> uint32_t { return i >= 2000 && i < 3000 ? 8 : 1; }},
 };
 
-irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
+irs::TermClause Clause(std::string_view value, irs::field_id field = kBodyId) {
+  return {.field = {.id = field},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
 }
 
@@ -150,6 +152,8 @@ std::string TermsText(doc_id_t i) {
   }
   return text;
 }
+
+std::string TitleText(doc_id_t i) { return TermsText((i + kDocs / 2) % kDocs); }
 
 std::string PhrasesText(doc_id_t i) {
   std::string text = "doc";
@@ -405,7 +409,8 @@ irs::Filter::ptr GappedOf(std::span<const std::string_view> parts) {
 class PrunedTopTest : public tests::IndexTestBase {
  protected:
   void Build(std::string (*text)(doc_id_t) = TermsText,
-             Deletes deletes = Deletes::None, doc_id_t docs = kDocs) {
+             Deletes deletes = Deletes::None, doc_id_t docs = kDocs,
+             std::string (*title_text)(doc_id_t) = nullptr) {
     _docs = docs;
     tests::IndexOptions options;
     options.scorer = _ranking;
@@ -422,8 +427,18 @@ class PrunedTopTest : public tests::IndexTestBase {
     tests::Document deleted;
     deleted.insert(body, true, false);
     deleted.insert(del, true, false);
+    auto title = std::make_shared<tests::TextField<std::string>>(
+      "title", false, irs::IndexFeatures::Norm);
+    title->id = kTitleId;
+    if (title_text) {
+      doc.insert(title, true, false);
+      deleted.insert(title, true, false);
+    }
     for (doc_id_t i = 0; i != _docs; ++i) {
       body->value(text(i));
+      if (title_text) {
+        title->value(title_text(i));
+      }
       ASSERT_TRUE(Insert(writer, Deleted(deletes, i) ? deleted : doc));
     }
     dir().Commit(writer);
@@ -912,6 +927,40 @@ TEST_P(PrunedTopTest, conjunctions_across_block_kinds) {
          {{"cluster", "mid", "dense"}, {}},
        }) {
     Check(shape);
+  }
+}
+
+TEST_P(PrunedTopTest, conjunctions_over_two_fields) {
+  const struct {
+    std::vector<std::string_view> body;
+    std::vector<std::string_view> title;
+  } shapes[]{
+    {{"mid"}, {"half"}},
+    {{"half"}, {"mid"}},
+    {{"dense"}, {"common"}},
+    {{"sparse", "half"}, {"dense"}},
+    {{"sparse", "common"}, {"half", "dense"}},
+    {{"mid", "common"}, {"half", "dense"}},
+    {{"run", "half"}, {"common", "burst"}},
+  };
+  const irs::TFIDF by_frequency;
+  for (const auto* ranking : {static_cast<const irs::Scorer*>(&_scorer),
+                              static_cast<const irs::Scorer*>(&by_frequency)}) {
+    SCOPED_TRACE(ranking == &_scorer ? "bm25" : "tfidf");
+    _ranking = ranking;
+    Build(TermsText, Deletes::None, kDocs, TitleText);
+    for (const auto& [body, title] : shapes) {
+      SCOPED_TRACE(absl::StrCat("body: ", absl::StrJoin(body, " "),
+                                ", title: ", absl::StrJoin(title, " ")));
+      irs::BooleanFilter filter;
+      for (const auto term : body) {
+        filter.Add(Clause(term), irs::Occur::Must);
+      }
+      for (const auto term : title) {
+        filter.Add(Clause(term, kTitleId), irs::Occur::Must);
+      }
+      CheckRanking(filter);
+    }
   }
 }
 
@@ -1767,6 +1816,19 @@ TEST_P(PrunedTopTest, required_term_with_sparser_optional_ones) {
          {.must = {"half"}, .should = {"holes"}},
          {.must = {"dense"}, .should = {"mid", "single"}},
          {.must = {"half"}, .should = {"edge", "rare"}},
+       }) {
+    Check(shape);
+  }
+}
+
+TEST_P(PrunedTopTest, required_term_with_optional_ones_ranked_by_frequency) {
+  const irs::TFIDF by_frequency;
+  _ranking = &by_frequency;
+  Build();
+  for (const auto& shape : std::vector<Shape>{
+         {.must = {"half"}, .should = {"dense", "mid"}},
+         {.must = {"dense"}, .should = {"half"}},
+         {.must = {"common"}, .should = {"half", "cluster", "run"}},
        }) {
     Check(shape);
   }

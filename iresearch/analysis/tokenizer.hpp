@@ -22,22 +22,26 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
 #include <iresearch/common/optional_ptr.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
+#include <limits>
 #include <memory>
 #include <string_view>
 #include <tuple>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/analysis/scan_sink.hpp"
 #include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_id.hpp"
 #include "iresearch/utils/type_info.hpp"
@@ -61,18 +65,25 @@ enum class Case : uint8_t {
 
 namespace irs::analysis {
 
+template<typename OnRow>
+IRS_FORCE_INLINE bool ForEachRow(const duckdb::UnifiedVectorFormat& fmt,
+                                 duckdb::idx_t base, uint32_t count,
+                                 OnRow on_row) {
+  for (uint32_t i = 0; i < count; ++i) {
+    if (!on_row(i, fmt.sel->get_index(base + i))) [[unlikely]] {
+      return false;
+    }
+  }
+  return true;
+}
+
 template<typename OnRow,
          typename OnNull = decltype([](uint32_t) { return true; })>
 IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
                                       duckdb::idx_t base, uint32_t count,
                                       OnRow on_row, OnNull on_null = {}) {
   if (fmt.validity.CannotHaveNull()) {
-    for (uint32_t i = 0; i < count; ++i) {
-      if (!on_row(i, fmt.sel->get_index(base + i))) [[unlikely]] {
-        return false;
-      }
-    }
-    return true;
+    return ForEachRow(fmt, base, count, std::move(on_row));
   }
   for (uint32_t i = 0; i < count; ++i) {
     const auto idx = fmt.sel->get_index(base + i);
@@ -87,23 +98,73 @@ IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
   return true;
 }
 
-template<typename OnRow,
-         typename OnNull = decltype([](uint32_t) { return true; })>
-IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
-                                      uint32_t count, OnRow on_row,
-                                      OnNull on_null = {}) {
-  return ForEachValidRow(fmt, 0, count, std::move(on_row), std::move(on_null));
-}
-
 inline bool IsIdentitySel(const duckdb::UnifiedVectorFormat& fmt) {
   return fmt.sel == duckdb::FlatVector::IncrementalSelectionVector();
+}
+
+inline constexpr auto kWordRows = BitsRequired<duckdb::validity_t>();
+
+inline uint64_t ValidRows(const duckdb::UnifiedVectorFormat& fmt,
+                          uint32_t first, uint32_t n) {
+  SDB_ASSERT(first % kWordRows == 0 && n <= kWordRows);
+  if (IsIdentitySel(fmt)) {
+    return fmt.validity.GetValidityEntryUnsafe(first / kWordRows) & LowBits(n);
+  }
+  uint64_t rows = 0;
+  for (uint32_t i = 0; i != n; ++i) {
+    rows |= uint64_t{fmt.validity.RowIsValid(fmt.sel->get_index(first + i))}
+            << i;
+  }
+  return rows;
+}
+
+template<typename OnWord>
+IRS_FORCE_INLINE bool ForEachValidityWord(
+  const duckdb::UnifiedVectorFormat& fmt, uint32_t count, OnWord on_word) {
+  SDB_ASSERT(!fmt.validity.CannotHaveNull());
+  for (uint32_t first = 0; first < count; first += kWordRows) {
+    const auto n = std::min(kWordRows, count - first);
+    if (!on_word(first, n, ValidRows(fmt, first, n))) [[unlikely]] {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<typename OnRow>
+IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
+                                      uint32_t count, OnRow on_row) {
+  if (fmt.validity.CannotHaveNull()) {
+    return ForEachRow(fmt, 0, count, std::move(on_row));
+  }
+  return ForEachValidityWord(
+    fmt, count, [&](uint32_t first, uint32_t, uint64_t rows) IRS_FORCE_INLINE {
+      return AllSetBits(rows, [&](uint32_t bit) IRS_FORCE_INLINE {
+        return on_row(first + bit, fmt.sel->get_index(first + bit));
+      });
+    });
+}
+
+template<typename OnRow, typename OnNull>
+IRS_FORCE_INLINE bool ForEachValidRow(const duckdb::UnifiedVectorFormat& fmt,
+                                      uint32_t count, OnRow on_row,
+                                      OnNull on_null) {
+  return ForEachValidRow(fmt, duckdb::idx_t{0}, count, std::move(on_row),
+                         std::move(on_null));
 }
 
 template<typename OnNull>
 IRS_FORCE_INLINE bool ForEachInvalidRow(const duckdb::UnifiedVectorFormat& fmt,
                                         uint32_t count, OnNull on_null) {
-  return ForEachValidRow(
-    fmt, count, [](uint32_t, uint32_t) { return true; }, std::move(on_null));
+  return fmt.validity.CannotHaveNull() ||
+         ForEachValidityWord(
+           fmt, count,
+           [&](uint32_t first, uint32_t n, uint64_t rows) IRS_FORCE_INLINE {
+             return AllSetBits(rows ^ LowBits(n),
+                               [&](uint32_t bit) IRS_FORCE_INLINE {
+                                 return on_null(first + bit);
+                               });
+           });
 }
 
 inline bool HasInvalidRows(const duckdb::UnifiedVectorFormat& fmt,
@@ -111,32 +172,36 @@ inline bool HasInvalidRows(const duckdb::UnifiedVectorFormat& fmt,
   if (IsIdentitySel(fmt)) {
     return !fmt.validity.CheckAllValid(count);
   }
-  if (fmt.validity.CannotHaveNull()) {
-    return false;
-  }
   return !ForEachInvalidRow(fmt, count, [](uint32_t) { return false; });
 }
 
 template<typename OnRun>
 IRS_FORCE_INLINE bool ForEachValidRun(const duckdb::UnifiedVectorFormat& fmt,
                                       uint32_t count, OnRun on_run) {
-  if (count != 0 && fmt.validity.CannotHaveNull()) {
+  if (count == 0) {
+    return true;
+  }
+  if (fmt.validity.CannotHaveNull()) {
     return on_run(0, count);
   }
-  uint32_t i = 0;
-  while (i < count) {
-    while (i < count && !fmt.validity.RowIsValid(fmt.sel->get_index(i))) {
-      ++i;
-    }
-    const uint32_t run = i;
-    while (i < count && fmt.validity.RowIsValid(fmt.sel->get_index(i))) {
-      ++i;
-    }
-    if (i != run && !on_run(run, i - run)) [[unlikely]] {
-      return false;
-    }
-  }
-  return true;
+  constexpr auto kClosed = std::numeric_limits<uint32_t>::max();
+  uint32_t run = kClosed;
+  return ForEachValidityWord(
+           fmt, count,
+           [&](uint32_t first, uint32_t n, uint64_t rows) IRS_FORCE_INLINE {
+             const auto before = (rows << 1) | uint64_t{run != kClosed};
+             return AllSetBits((rows ^ before) & LowBits(n),
+                               [&](uint32_t bit) IRS_FORCE_INLINE {
+                                 const auto row = first + bit;
+                                 if (run == kClosed) {
+                                   run = row;
+                                   return true;
+                                 }
+                                 const auto start = std::exchange(run, kClosed);
+                                 return on_run(start, row - start);
+                               });
+           }) &&
+         (run == kClosed || on_run(run, count - run));
 }
 
 struct BindContext {

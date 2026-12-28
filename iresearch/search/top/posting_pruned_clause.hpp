@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <utility>
+
 #include "iresearch/search/detail/masked_leaf.hpp"
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/search/top/pruned_leaf.hpp"
@@ -75,9 +77,13 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     const auto& recipe = _provider.recipe;
     SDB_ASSERT(recipe.segment != nullptr && recipe.field != nullptr);
     _provider.freq.value = _gather;
-    return irs::detail::PrepareScore(recipe.args, *recipe.segment,
-                                     recipe.field->meta(), _provider);
+    auto own = PrepareFieldScore(recipe.args, *recipe.segment,
+                                 recipe.field->meta(), _provider);
+    _norms = own.norms;
+    return std::move(own.score);
   }
+
+  NormColumn* Norms() const noexcept { return _norms; }
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot) noexcept {
     SDB_ASSERT(slot < kScoreBlock);
@@ -107,8 +113,11 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     return hits;
   }
 
-  void ScoreWith(const ScoreFunction& score, uint32_t* freqs, score_t* scores,
-                 uint32_t n) {
+  void ScoreWith(const ScoreFunction& score, const doc_id_t* docs,
+                 uint32_t* freqs, score_t* scores, uint32_t n) {
+    if (_norms) {
+      _norms->Fetch(docs, static_cast<scores_size_t>(n));
+    }
     _provider.freq.value = freqs;
     score.Score(scores, static_cast<scores_size_t>(n));
     _provider.freq.value = _gather;
@@ -187,6 +196,7 @@ class PostingPrunedClause : public PrunedProbeBase<InputType> {
     return _doc = _leaf.Find(std::begin(_docs), _base, target);
   }
 
+  NormColumn* _norms = nullptr;
   ABSL_CACHELINE_ALIGNED uint32_t _gather[kScoreBlock]{};
 };
 

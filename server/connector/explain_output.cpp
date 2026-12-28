@@ -35,6 +35,7 @@
 #include <iresearch/common/types/variant_iterator.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/pg/types/float.hpp>
+#include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -135,7 +136,7 @@ class Emitter {
                                 [&](duckdb::idx_t j) { Tree(*parts[j]); });
             break;
           case Field::Column:
-            String(Column(subject.field));
+            String(Column(subject));
             break;
           case Field::Expression:
             String(node.expression);
@@ -264,10 +265,11 @@ class Emitter {
     }
   }
 
-  std::string_view Column(irs::field_id field) {
-    auto [it, added] = _columns.try_emplace(field);
+  std::string_view Column(const irs::explain::SubjectView& subject) {
+    auto [it, added] = _columns.try_emplace(
+      irs::FieldRef{.id = subject.field, .path = irs::bstring{subject.path}});
     if (added) {
-      it->second = _bind.DisplayColumnName(field);
+      it->second = _bind.DisplayName(subject.field, subject.path);
     }
     return it->second;
   }
@@ -289,7 +291,7 @@ class Emitter {
 
   std::span<const Node> _rows;
   const ScanBindData& _bind;
-  irs::containers::FlatHashMap<irs::field_id, std::string> _columns;
+  irs::containers::FlatHashMap<irs::FieldRef, std::string> _columns;
   irs::containers::FlatHashMap<std::pair<irs::field_id, irs::DictRef>,
                                duckdb::LogicalType>
     _types;

@@ -99,10 +99,6 @@ class ByRange : public FilterWithField<ByRangeOptions> {
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
-  static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
-                                          const PrepareContext& ctx,
-                                          const TermReader* reader,
-                                          const options_type& options);
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,
                                           StatsArena& stats,
@@ -111,6 +107,10 @@ class ByRange : public FilterWithField<ByRangeOptions> {
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  uint64_t TermsToRead(const TermReader& reader) const final;
+
+  void AccountTerms(const SegmentView& segment, TermBudget& budget) const final;
 };
 
 }  // namespace irs

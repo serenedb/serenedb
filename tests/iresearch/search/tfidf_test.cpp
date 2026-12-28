@@ -688,7 +688,7 @@ TEST_P(TfidfTestCase, test_query) {
     // doc 0, 2, 5
     filter.Add(
       irs::TermClause{
-        .field = kField,
+        .field = {.id = kField},
         .term =
           irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("6"))},
       },
@@ -696,7 +696,7 @@ TEST_P(TfidfTestCase, test_query) {
     // doc 3, 7
     filter.Add(
       irs::TermClause{
-        .field = kField,
+        .field = {.id = kField},
         .term =
           irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("8"))},
       },

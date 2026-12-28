@@ -66,7 +66,7 @@ Root::ptr Family::MakeBoosted(
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
     auto root =
       std::make_unique<Posting<Input, BoostTerm<Input>, utils::Empty>>(
-        std::piecewise_construct, std::forward_as_tuple(ctx.fetcher),
+        std::piecewise_construct, std::forward_as_tuple(),
         std::forward_as_tuple());
     root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                   irs::detail::BoundsOf(own));

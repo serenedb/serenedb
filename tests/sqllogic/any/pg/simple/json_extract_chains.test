@@ -173,4 +173,31 @@ Ann!	2
 
 
 statement ok
+CREATE UNIQUE INDEX chain_docs_plan ON chain_docs ((doc->'user'->'plan'->>'name'));
+
+
+statement ok
+INSERT INTO chain_docs VALUES
+  (11, '{"user": {"plan": {"name": "pro"}}}'),
+  (12, '{"user": {"plan": {"size": "pro"}}}'),
+  (13, '{"user": {"name": "pro"}}'),
+  (14, '{"plan": {"name": "pro"}}');
+
+
+statement error duplicate key value violates unique constraint "chain_docs_plan"
+INSERT INTO chain_docs VALUES (15, '{"user": {"tags": [], "plan": {"size": 1, "name": "pro"}}}');
+
+
+query
+SELECT id, doc->'user'->'plan'->>'name' AS plan
+FROM chain_docs
+WHERE doc->'user'->'plan'->>'name' = 'pro' OR id = 13
+ORDER BY id;
+----
+id	plan
+11	pro
+13	NULL
+
+
+statement ok
 DROP TABLE chain_docs;

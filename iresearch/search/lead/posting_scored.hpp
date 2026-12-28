@@ -51,7 +51,9 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
                const SegmentView& segment, const TermReader& field,
                const ScoreArgs& args);
 
-  ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
+  FieldScore PrepareFieldScore() { return this->MakeDeferredScore(); }
+
+  ScoreFunction PrepareScore() { return PrepareFieldScore().score; }
 
   IRS_FORCE_INLINE void FetchScoreArgs(uint32_t slot) noexcept {
     _gather.data[slot] = _freqs.data[kBlock - _left_in_leaf - 1];

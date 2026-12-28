@@ -24,25 +24,27 @@
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/formats/index/field_groups.hpp"
 #include "iresearch/utils/lazy.hpp"
 
 namespace irs {
 
 inline constexpr std::string_view kNormExt = "nrm";
 
-NormColumnSpec DeserializeNormColumn(duckdb::BinaryDeserializer& in,
-                                     uint64_t file_size);
+inline constexpr duckdb::field_id_t kNormGroupColumns = 0;
 
 class SegmentNorms final {
  public:
   SegmentNorms() = default;
   SegmentNorms(std::shared_ptr<duckdb::InputFile> file,
                std::span<const NormColumnSpec> specs);
+  SegmentNorms(std::shared_ptr<duckdb::InputFile> file, FieldIds&& ids,
+               StoredGroups&& groups);
   SegmentNorms(SegmentNorms&&) noexcept = default;
   SegmentNorms& operator=(SegmentNorms&&) noexcept = default;
 
@@ -54,9 +56,16 @@ class SegmentNorms final {
     NormColumnMeta meta;
     Lazy<NormColumnReader> reader;
   };
+  struct ColumnGroup {
+    uint64_t MemoryBytes() const noexcept;
+
+    std::vector<std::unique_ptr<LazyColumn>> columns;
+  };
+
+  ColumnGroup Load(duckdb::BinaryDeserializer& in, size_t first) const;
 
   std::shared_ptr<duckdb::InputFile> _file;
-  containers::FlatHashMap<field_id, std::unique_ptr<LazyColumn>> _columns;
+  FieldGroups<ColumnGroup> _columns;
 };
 
 }  // namespace irs

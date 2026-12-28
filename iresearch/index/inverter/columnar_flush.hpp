@@ -26,6 +26,7 @@
 
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/index/flush_order.hpp"
+#include "iresearch/index/inverter/doc_ranges.hpp"
 #include "iresearch/index/inverter/fields_inverter.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
@@ -130,5 +131,9 @@ class ScatteredField : util::Noncopyable {
 };
 
 uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept;
+
+std::span<const doc_id_t> ReorderedDocs(const DocRanges& ranges,
+                                        const DocOrder& order,
+                                        std::vector<doc_id_t>& docs);
 
 }  // namespace irs

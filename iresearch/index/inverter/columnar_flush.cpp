@@ -199,6 +199,23 @@ uint64_t ReorderScratchBytes(const FieldInverter& field) noexcept {
   SDB_UNREACHABLE();
 }
 
+std::span<const doc_id_t> ReorderedDocs(const DocRanges& ranges,
+                                        const DocOrder& order,
+                                        std::vector<doc_id_t>& docs) {
+  docs.clear();
+  doc_id_t block[doc_limits::kBlockSize];
+  DocRangesCursor cursor{ranges};
+  while (const auto n = cursor.NextDocs(block, nullptr)) {
+    for (const auto doc : std::span{block, n}) {
+      docs.emplace_back(order.NewDoc(doc));
+    }
+  }
+  ordering::RadixSortInPlace(
+    std::span{docs},
+    ordering::OneWord{[](doc_id_t doc) { return static_cast<uint32_t>(doc); }});
+  return docs;
+}
+
 void ScatteredField::Reset(const FieldInverter& field, const DocOrder& order) {
   _field = &field;
   if (field.Log().Size() > std::numeric_limits<uint32_t>::max()) [[unlikely]] {

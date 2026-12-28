@@ -83,7 +83,7 @@ std::unique_ptr<irs::ByNGramSimilarity> NGram(
 void AddTerm(irs::BooleanFilter& filter, std::string_view term) {
   filter.Add(
     irs::TermClause{
-      .field = kBodyId,
+      .field = {.id = kBodyId},
       .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
     },
     irs::Occur::Should);
@@ -211,7 +211,7 @@ TEST_P(PerNodeScorerTest, override_on_an_excluded_branch_changes_nothing) {
     auto root = std::make_unique<irs::BooleanFilter>();
     root->Add(
       irs::TermClause{
-        .field = kBodyId,
+        .field = {.id = kBodyId},
         .term =
           irs::bstring{irs::ViewCast<irs::byte_type>(std::string_view("fox"))},
       },
@@ -221,7 +221,7 @@ TEST_P(PerNodeScorerTest, override_on_an_excluded_branch_changes_nothing) {
     } else {
       root->Add(
         irs::TermClause{
-          .field = kBodyId,
+          .field = {.id = kBodyId},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(
             std::string_view("cat"))},
         },

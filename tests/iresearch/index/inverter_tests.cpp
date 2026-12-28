@@ -322,6 +322,29 @@ TEST(InverterPackedColumnTest, RoundtripAcrossSeals) {
   verify();
 }
 
+TEST(InverterPackedColumnTest, StartsSmallAndGrowsToAFullBlock) {
+  duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
+  PackedU32Column col{arena};
+  col.Push(0);
+  EXPECT_LE(arena.SizeInBytes(), 32 * sizeof(uint32_t));
+  for (uint32_t size = 1; size != 2100; ++size) {
+    ASSERT_EQ(size, col.Size());
+    ASSERT_EQ(size - 1, col.Back());
+    if (size % 16 <= 1) {
+      uint32_t expected = 0;
+      PackedU32Column::Cursor cursor{col};
+      for (auto values = cursor.Next(); !values.empty();
+           values = cursor.Next()) {
+        for (const auto value : values) {
+          ASSERT_EQ(expected++, value) << size;
+        }
+      }
+      ASSERT_EQ(size, expected);
+    }
+    col.Push(size);
+  }
+}
+
 TEST(InverterPackedColumnTest, SequentialIdsSharedArena) {
   duckdb::ArenaAllocator arena{duckdb::Allocator::DefaultAllocator()};
   PackedU32Column ids{arena};
@@ -488,6 +511,16 @@ TEST(InverterPipelineTest, KeywordMultiValue) {
               });
 }
 
+std::vector<doc_id_t> Rows(const auto& docs) {
+  std::vector<doc_id_t> rows;
+  doc_id_t block[doc_limits::kBlockSize];
+  DocRangesCursor cursor{docs};
+  while (const auto n = cursor.NextDocs(block, nullptr)) {
+    rows.insert(rows.end(), block, block + n);
+  }
+  return rows;
+}
+
 TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
   auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
@@ -535,9 +568,8 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
 
   auto nulls = inv.Docs(9, DictLayout::String);
   nulls.PushNulls(fmt, 6, d);
-  const auto null_docs = nulls.Of(DictMember::Nulls);
   EXPECT_EQ((std::vector<doc_id_t>{d + 2, d + 5}),
-            std::vector<doc_id_t>(null_docs.begin(), null_docs.end()));
+            Rows(nulls.Of(DictMember::Nulls)));
 }
 
 void AssertSameScatter(const FieldInverter& a, const FieldInverter& b,
@@ -2369,6 +2401,145 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   AssertSameScatter(*dict_field, *dict_ref, mem);
 }
 
+std::vector<doc_id_t> Marks(const DocRanges& ranges) {
+  std::vector<doc_id_t> marks;
+  const auto* const last = ranges.LastBlock();
+  const auto* block = last;
+  do {
+    block = block->next;
+    marks.insert(marks.end(), block->marks, block->marks + block->size);
+  } while (block != last);
+  return marks;
+}
+
+TEST(DocRangesTest, KeepsConsecutiveRowsAsARange) {
+  duckdb::ArenaAllocator arena{DefaultMemory()};
+  DocRanges ranges;
+  EXPECT_TRUE(ranges.Empty());
+  EXPECT_TRUE(Rows(ranges).empty());
+  for (const doc_id_t doc : {0, 1, 2, 2, 5, 7, 8, 8, 20}) {
+    ranges.Push(arena, doc);
+  }
+  EXPECT_FALSE(ranges.Empty());
+  EXPECT_EQ((std::vector<doc_id_t>{0, ~2, 5, 7, ~8, 20}), Marks(ranges));
+  EXPECT_EQ((std::vector<doc_id_t>{0, 1, 2, 5, 7, 8, 20}), Rows(ranges));
+  EXPECT_LE(6 * sizeof(doc_id_t), arena.SizeInBytes());
+}
+
+TEST(DocRangesTest, JoinsRangesThatTouch) {
+  duckdb::ArenaAllocator arena{DefaultMemory()};
+  DocRanges ranges;
+  ranges.PushRange(arena, 3, 1);
+  EXPECT_EQ((std::vector<doc_id_t>{3}), Marks(ranges));
+  ranges.PushRange(arena, 4, 4);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~7}), Marks(ranges));
+  ranges.PushRange(arena, 8, 2);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~9}), Marks(ranges));
+  ranges.PushRange(arena, 11, 3);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~9, 11, ~13}), Marks(ranges));
+  EXPECT_EQ((std::vector<doc_id_t>{3, 4, 5, 6, 7, 8, 9, 11, 12, 13}),
+            Rows(ranges));
+  ranges.PushRange(arena, 14, 1);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~9, 11, ~14}), Marks(ranges));
+  ranges.PushRange(arena, 20, 2);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~9, 11, ~14, 20, ~21}), Marks(ranges));
+}
+
+TEST(DocRangesTest, GrowsBesideAnotherListWithoutCopies) {
+  constexpr doc_id_t kRows = 10'000;
+  duckdb::ArenaAllocator arena{DefaultMemory()};
+  DocRanges lists[2];
+  std::vector<doc_id_t> expected[2];
+  for (doc_id_t doc = 0; doc != kRows; ++doc) {
+    lists[doc % 2].Push(arena, doc);
+    expected[doc % 2].emplace_back(doc);
+  }
+  EXPECT_EQ(expected[0], Rows(lists[0]));
+  EXPECT_EQ(expected[1], Rows(lists[1]));
+  EXPECT_LT(arena.SizeInBytes(), kRows * sizeof(doc_id_t) * 5 / 4);
+}
+
+TEST(DocRangesTest, FollowsTheOrderOfASortedSegment) {
+  for (const uint32_t rows : {10U, 1000U}) {
+    SCOPED_TRACE(rows);
+    std::vector<uint32_t> new2old(rows);
+    std::iota(new2old.rbegin(), new2old.rend(), 0U);
+    const auto order = MakeDocOrder(std::move(new2old));
+    duckdb::ArenaAllocator arena{DefaultMemory()};
+    DocRanges ranges;
+    for (uint32_t row = 0; row != rows; ++row) {
+      if (row % 3 != 0) {
+        ranges.Push(arena, static_cast<doc_id_t>(row));
+      }
+    }
+    std::vector<doc_id_t> expected;
+    for (uint32_t doc = 0; doc != rows; ++doc) {
+      if ((rows - 1 - doc) % 3 != 0) {
+        expected.emplace_back(doc);
+      }
+    }
+    std::vector<doc_id_t> moved;
+    EXPECT_EQ(expected, Rows(ReorderedDocs(ranges, order, moved)));
+  }
+}
+
+TEST(DocRangesTest, KnowsWhetherItHoldsEveryRow) {
+  duckdb::ArenaAllocator arena{DefaultMemory()};
+  const auto range = [&](doc_id_t first, uint32_t count) {
+    DocRanges ranges;
+    ranges.PushRange(arena, first, count);
+    return ranges;
+  };
+  EXPECT_FALSE(DocRanges{}.Covers(0));
+  EXPECT_FALSE(DocRanges{}.Covers(1));
+  EXPECT_TRUE(range(0, 1).Covers(1));
+  EXPECT_FALSE(range(0, 1).Covers(2));
+  EXPECT_TRUE(range(0, 9).Covers(9));
+  EXPECT_FALSE(range(0, 9).Covers(10));
+  EXPECT_FALSE(range(1, 9).Covers(10));
+  auto gap = range(0, 4);
+  gap.PushRange(arena, 5, 5);
+  EXPECT_FALSE(gap.Covers(10));
+  EXPECT_TRUE(range(0, 2).Covers(2));
+  auto ends = range(0, 1);
+  ends.Push(arena, 9);
+  EXPECT_FALSE(ends.Covers(10));
+}
+
+TEST(DocRangesTest, ReadsWhatWasPushedInBlocks) {
+  std::mt19937 rng{7};
+  for (const uint32_t longest : {1U, 3U, 300U, 5000U}) {
+    SCOPED_TRACE(longest);
+    duckdb::ArenaAllocator arena{DefaultMemory()};
+    DocRanges ranges;
+    std::vector<doc_id_t> expected;
+    doc_id_t doc = 0;
+    while (expected.size() < 20'000) {
+      doc += static_cast<doc_id_t>(rng() % 3);
+      const auto count = 1 + static_cast<uint32_t>(rng() % longest);
+      if (rng() % 2 == 0) {
+        ranges.PushRange(arena, doc, count);
+      } else {
+        for (uint32_t i = 0; i != count; ++i) {
+          ranges.Push(arena, doc + static_cast<doc_id_t>(i));
+        }
+      }
+      for (uint32_t i = 0; i != count; ++i) {
+        expected.emplace_back(doc++);
+      }
+    }
+    EXPECT_EQ(expected, Rows(ranges));
+    doc_id_t block[doc_limits::kBlockSize];
+    DocRangesCursor cursor{ranges};
+    size_t read = 0;
+    while (const auto n = cursor.NextDocs(block, nullptr)) {
+      read += n;
+      ASSERT_TRUE(n == doc_limits::kBlockSize || read == expected.size());
+    }
+    EXPECT_EQ(0, cursor.NextDocs(block, nullptr));
+  }
+}
+
 TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
@@ -2398,8 +2569,7 @@ TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   docs_of.PushAll(DictMember::Nulls, 2, d + 8);
 
   const auto docs = [&](DictMember member) {
-    const auto span = inv.Docs(1, DictLayout::Json).Of(member);
-    return std::vector<doc_id_t>(span.begin(), span.end());
+    return Rows(inv.Docs(1, DictLayout::Json).Of(member));
   };
   EXPECT_EQ((std::vector<doc_id_t>{d + 2}), docs(DictMember::False));
   EXPECT_EQ((std::vector<doc_id_t>{d, d + 3}), docs(DictMember::True));
@@ -2429,11 +2599,38 @@ TEST(MemberDocsTest, FieldsHoldTheirLayoutsMembers) {
       if (IsTermMember(member)) {
         continue;
       }
-      const auto span = inv.Docs(layout + 1, dict_layout).Of(member);
       ASSERT_EQ((std::vector<doc_id_t>{value(member)}),
-                std::vector<doc_id_t>(span.begin(), span.end()));
+                Rows(inv.Docs(layout + 1, dict_layout).Of(member)));
     }
   }
+}
+
+TEST(InverterFieldTest, MemoryCountsAFieldsGrowthOnce) {
+  auto& mem = DefaultMemory();
+  FieldsInverter inv{mem};
+  EXPECT_EQ(0, inv.MemoryActive());
+  auto* field = inv.Emplace(1, StringLayout::kStrings, IndexFeatures::None);
+  const auto insert = [&](doc_id_t first) {
+    ASSERT_TRUE(field->InvertKeywords([&](auto&& emit) {
+      for (doc_id_t doc = first; doc != first + 1000; ++doc) {
+        const auto term = absl::StrCat(doc);
+        emit(MakeTermView(term), doc);
+      }
+    }));
+  };
+  insert(0);
+  const auto uncounted = inv.MemoryActive();
+  inv.CountGrowth(*field);
+  const auto counted = inv.MemoryActive();
+  EXPECT_LE(uncounted + 1000 * sizeof(duckdb::string_t), counted);
+  inv.CountGrowth(*field);
+  EXPECT_EQ(counted, inv.MemoryActive());
+
+  insert(1000);
+  inv.CountGrowth(*field);
+  EXPECT_LE(uncounted + 2000 * sizeof(duckdb::string_t), inv.MemoryActive());
+  inv.Reset();
+  EXPECT_EQ(0, inv.MemoryActive());
 }
 
 TEST(InverterFieldTest, MetaCarriesRequestedFeatures) {

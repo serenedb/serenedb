@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <compare>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -257,11 +258,14 @@ struct PackedColumn {
     irs::NormColumnWriter writer{
       1, kRgRows, [&]() -> duckdb::WriteStream& { return file; }};
     for (size_t i = 0; i != values.size(); ++i) {
-      writer.Append(i, values[i]);
+      if (values[i] != 0) {
+        writer.Append(i, values[i]);
+      }
     }
+    writer.PadTo(values.size());
     writer.Finalize();
     for (const auto& region : writer.Meta().regions) {
-      bytes += irs::NormSlotsSize(region) +
+      bytes += irs::NormDataSize(region) +
                (region.exceptions == 0 ? 0 : irs::NormTableSize(region));
     }
     data = tests::Bytes(file);
@@ -676,12 +680,128 @@ void Args(benchmark::internal::Benchmark* b) {
 BENCHMARK(Bench<Mode::Fetch>)->Apply(Args);
 BENCHMARK(Bench<Mode::Score>)->Apply(Args);
 
+constexpr size_t kPathRows = size_t{1} << 24;
+
+struct PathBatch {
+  uint32_t rows;
+  uint32_t own;
+  uint32_t gap;
+
+  auto operator<=>(const PathBatch&) const = default;
+};
+
+struct PathFixture {
+  std::vector<uint32_t> values;
+  PackedColumn column;
+  std::map<PathBatch, std::vector<irs::doc_id_t>> batches;
+
+  explicit PathFixture(uint32_t every) : values(kPathRows) {
+    std::mt19937_64 rng{every};
+    std::uniform_int_distribution<size_t> step{1, 2 * size_t{every} - 1};
+    std::uniform_int_distribution<uint32_t> length{1, 100};
+    for (auto row = step(rng); row < values.size(); row += step(rng)) {
+      values[row] = length(rng);
+    }
+    column.Build(values);
+  }
+
+  std::span<const irs::doc_id_t> Batches(const PathBatch& batch) {
+    auto& docs = batches[batch];
+    if (!docs.empty()) {
+      return docs;
+    }
+    std::mt19937_64 rng{uint64_t{batch.gap} * 104729 + batch.own};
+    std::uniform_int_distribution<size_t> start{0, values.size() - 1};
+    std::uniform_int_distribution<size_t> step{1, 2 * size_t{batch.gap} - 1};
+    std::uniform_int_distribution<uint32_t> percent{0, 99};
+    docs.reserve(kBlocks * batch.rows);
+    while (docs.size() != kBlocks * batch.rows) {
+      const auto first = docs.size();
+      for (auto row = start(rng); docs.size() != first + batch.rows;
+           row += step(rng)) {
+        const bool own = percent(rng) < batch.own;
+        while (row < values.size() && (values[row] != 0) != own) {
+          ++row;
+        }
+        if (row >= values.size()) {
+          docs.resize(first);
+          break;
+        }
+        docs.push_back(static_cast<irs::doc_id_t>(row));
+      }
+    }
+    return docs;
+  }
+};
+
+std::map<uint32_t, std::unique_ptr<PathFixture>>& PathFixtures() {
+  static std::map<uint32_t, std::unique_ptr<PathFixture>> fixtures;
+  return fixtures;
+}
+
+void BenchPath(benchmark::State& state) {
+  const auto every = static_cast<uint32_t>(state.range(0));
+  const PathBatch batch{
+    .rows = static_cast<uint32_t>(state.range(1)),
+    .own = static_cast<uint32_t>(state.range(2)),
+    .gap = static_cast<uint32_t>(state.range(3)),
+  };
+  auto& f = PathFixtures()[every];
+  if (!f) {
+    f = std::make_unique<PathFixture>(every);
+  }
+  const auto docs = f->Batches(batch);
+  std::vector<uint32_t> out(batch.rows);
+  const auto read = [&](size_t at) IRS_FORCE_INLINE {
+    f->column.reader->Get(docs.subspan(at, batch.rows), out);
+  };
+  for (size_t at = 0; at != docs.size(); at += batch.rows) {
+    read(at);
+    for (size_t i = 0; i != batch.rows; ++i) {
+      if (out[i] != f->values[docs[at + i]]) {
+        state.SkipWithError("mismatch");
+        return;
+      }
+    }
+  }
+  size_t at = 0;
+  for (auto _ : state) {
+    read(at);
+    benchmark::DoNotOptimize(out.data());
+    benchmark::ClobberMemory();
+    at += batch.rows;
+    if (at == docs.size()) {
+      at = 0;
+    }
+  }
+  state.SetItemsProcessed(static_cast<int64_t>(state.iterations()) *
+                          batch.rows);
+  state.counters["bits_per_row"] =
+    static_cast<double>(f->column.Bytes()) * 8 / static_cast<double>(kPathRows);
+}
+
+void PathArgs(benchmark::internal::Benchmark* b) {
+  for (int64_t every : {100, 1000}) {
+    for (int64_t rows : {irs::kScoreBlock, irs::kPostingBlock}) {
+      for (int64_t own : {100, 50, 0}) {
+        for (int64_t gap : {every / 10, every, every * 10}) {
+          b->Args({every, rows, own, gap});
+        }
+      }
+    }
+  }
+  b->ArgNames({"every", "rows", "own", "gap"});
+}
+
+BENCHMARK(BenchPath)->Apply(PathArgs);
+
 }  // namespace
 
 static int Main(int argc, char** argv) {
   sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     Fixtures().clear();
+    PathFixtures().clear();
     sdb::bench::StopEngine();
   };
   benchmark::Initialize(&argc, argv);

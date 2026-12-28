@@ -140,7 +140,7 @@ uint64_t IntersectionOf(std::string_view a, std::string_view b) {
 }
 
 irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
+  return {.field = {.id = kBodyId},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
 }
 

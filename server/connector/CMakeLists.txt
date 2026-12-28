@@ -21,6 +21,7 @@ target_sources(
         geo_filter_builder.cpp
         inet_filter_builder.cpp
         inet_terms.cpp
+        json_filter_builder.cpp
         search_filter_printer.cpp
         scan/col_filter_share.cpp
         scan/col_filter_verify.cpp

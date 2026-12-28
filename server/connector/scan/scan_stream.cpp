@@ -70,6 +70,9 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     l.unit_done = true;
     return;
   }
+  if (g.remote && !g.sampling.do_system_sample) {
+    l.hit_batcher->ReadAhead(FoundRows(g, l, seg_query));
+  }
   const auto span = g.UnitSpan(l.unit);
   if constexpr (Scored) {
     SDB_ENSURE(g.scorer_obj != nullptr,

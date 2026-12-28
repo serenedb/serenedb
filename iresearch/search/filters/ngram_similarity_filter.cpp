@@ -40,43 +40,40 @@ size_t MinMatchCount(size_t terms_count, float threshold) noexcept {
     size_t{1}, terms_count);
 }
 
-QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
-  const SegmentView& segment, const PrepareContext& ctx,
-  irs::field_id field_name, DictRef dict, std::span<const irs::bstring> ngrams,
-  float threshold, score_t boost) {
-  SDB_ASSERT(irs::field_limits::valid(field_name));
+namespace {
+
+QueryBuilder::ptr PrepareNGrams(const SegmentView& segment,
+                                const PrepareContext& ctx,
+                                const TermReader& field,
+                                const ByNGramSimilarityOptions& options) {
+  const auto& ngrams = options.ngrams;
   SDB_ASSERT(!ngrams.empty());
   const auto terms_count = ngrams.size();
-  const auto min_match_count = MinMatchCount(terms_count, threshold);
-  const TermReader* field = segment.Field(field_name, dict);
+  const auto min_match_count = MinMatchCount(terms_count, options.threshold);
 
   if (terms_count == 1) {
-    return ByTerm::PrepareSegment(segment, ctx, field, ngrams.front());
+    return ByTerm::PrepareSegment(segment, ctx, &field, ngrams.front());
   }
 
   auto* ngram_collector =
     ctx.collector ? &irs::utils::downCast<SlotsCollector>(*ctx.collector)
                   : nullptr;
 
-  if (!field) {
-    return QueryBuilder::Empty();
-  }
-
   NGramState state;
-  state.reader = field;
-  if (!detail::ResolvePhrase(field, state.handles)) {
+  state.reader = &field;
+  if (!detail::ResolvePhrase(&field, state.handles)) {
     return QueryBuilder::Empty();
   }
 
   if (ngram_collector) {
-    ngram_collector->Field(ctx.thread).Collect(*field);
+    ngram_collector->Field(ctx.thread).Collect(field);
   }
 
   state.metas.reserve(terms_count);
   state.positions.reserve(terms_count);
 
   size_t term_idx = 0;
-  auto term = field->iterator();
+  auto term = field.iterator();
   for (const auto& ngram : ngrams) {
     if (term->seek(ngram)) {
       state.positions.emplace_back(term->positions());
@@ -97,21 +94,31 @@ QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
   }
 
   if (state.metas.size() == 1) {
-    return MakeTermQuery(segment, field, state.metas.front(), ctx.boost * boost,
+    return MakeTermQuery(segment, &field, state.metas.front(), ctx.boost,
                          ctx.Record(), false, state.positions.front());
   }
 
   auto query = std::make_unique<NGramSimilarityQuery>(
-    segment, min_match_count, terms_count, std::move(state), ctx.boost * boost);
+    segment, min_match_count, terms_count, std::move(state), ctx.boost);
   query->SetStats(ctx.Record());
   return query;
+}
+
+}  // namespace
+
+QueryBuilder::ptr ByNGramSimilarity::PrepareSegment(
+  const SegmentView& segment, const PrepareContext& ctx) const {
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      return PrepareNGrams(segment, sub_ctx, reader, options());
+    });
 }
 
 PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(
   const Scorer* scorer, StatsArena& stats, uint32_t threads) const {
   const auto& ngrams = options().ngrams;
   const auto terms_count = ngrams.size();
-  SDB_ASSERT(irs::field_limits::valid(field_id()));
+  SDB_ASSERT(irs::field_limits::valid(field().id));
   if (terms_count == 1) {
     return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
   }
@@ -125,7 +132,7 @@ void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
   }
   const auto& ngrams = options().ngrams;
   collector->Describe(
-    field_id(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
+    field(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
 }
 
 }  // namespace irs

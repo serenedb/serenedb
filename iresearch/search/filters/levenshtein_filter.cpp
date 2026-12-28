@@ -307,37 +307,31 @@ class SelectedTermsIterator : public TermIterator {
 };
 
 QueryBuilder::ptr PrepareLevenshteinSegment(
-  const SegmentView& segment, const PrepareContext& ctx, irs::field_id field,
-  DictRef dict, const LevenshteinAutomatonOptions& options, size_t terms_limit,
-  score_t boost) {
-  const auto* reader = segment.Field(field, dict);
-  if (!reader) {
-    return QueryBuilder::Empty();
-  }
-
+  const SegmentView& segment, const PrepareContext& ctx,
+  const TermReader& reader, const LevenshteinAutomatonOptions& options) {
   auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost * boost, options.merge);
+    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;
   if (collector) {
-    collector->Field(ctx.thread).Collect(*reader);
+    collector->Field(ctx.thread).Collect(reader);
   }
 
   const auto stats = ctx.Record().stats;
-  if (!terms_limit) {
+  if (!options.max_terms) {
     AllTermsVisitor term_collector{query->State(), collector, ctx.thread, stats,
                                    ctx.needs_terms};
-    VisitImpl(segment, *reader, options, term_collector);
+    VisitImpl(segment, reader, options, term_collector);
   } else {
     AggregatedStatsVisitor aggregate_stats{query->State(), collector,
                                            ctx.thread, stats, ctx.needs_terms};
     if (options.with_ties) {
       SelectTopTerms<TiedTermsSelector<TopTermState<score_t>>>(
-        segment, *reader, options, terms_limit, aggregate_stats);
+        segment, reader, options, options.max_terms, aggregate_stats);
     } else {
       SelectTopTerms<TopTermsSelector<TopTermState<score_t>>>(
-        segment, *reader, options, terms_limit, aggregate_stats);
+        segment, reader, options, options.max_terms, aggregate_stats);
     }
   }
 
@@ -370,14 +364,6 @@ QueryBuilder::ptr ByEditDistance::PrepareSegment(const SegmentView&,
     ERR_MSG("ByEditDistance must be lowered by the optimizer before prepare"));
 }
 
-QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
-  const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
-  DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost) {
-  SDB_ASSERT(options.parametric);
-  return PrepareLevenshteinSegment(segment, ctx, id, dict, options,
-                                   options.max_terms, boost);
-}
-
 field_visitor LevenshteinAutomatonFilter::visitor(
   const LevenshteinAutomatonOptions& options) {
   if (!options.parametric) {
@@ -392,8 +378,11 @@ field_visitor LevenshteinAutomatonFilter::visitor(
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
-  return PrepareSegment(segment, ctx, field_id(), dict(), options(),
-                        GetBoost());
+  SDB_ASSERT(options().parametric);
+  return PrepareField(
+    segment, ctx, [&](const TermReader& reader, const PrepareContext& sub_ctx) {
+      return PrepareLevenshteinSegment(segment, sub_ctx, reader, options());
+    });
 }
 
 PrepareCollector::ptr LevenshteinAutomatonFilter::MakeCollectorImpl(
@@ -420,10 +409,10 @@ LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
   target += term;
 }
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
+Filter::ptr LowerLevenshtein(const FieldRef& field, DictRef dict,
                              const ByEditDistanceOptions& opts, score_t boost) {
   const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = opts.merge};
+    .field = field, .dict = dict, .boost = boost, .merge = opts.merge};
   return ExecuteLevenshtein(
     opts.max_distance, opts.provider, opts.with_transpositions, opts.prefix,
     opts.term, [] -> Filter::ptr { return std::make_unique<Empty>(); },
@@ -464,7 +453,7 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
 }
 
 TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
-  auto lowered = LowerLevenshtein(field_id(), dict(), options(), kNoBoost);
+  auto lowered = LowerLevenshtein(field(), dict(), options(), kNoBoost);
   if (!lowered) {
     return nullptr;
   }
@@ -494,6 +483,11 @@ TermIterator::ptr LevenshteinAutomatonFilter::CompileTermIterator(
                         reader, options(), limit);
   return std::make_unique<SelectedTermsIterator>(reader.iterator(),
                                                  std::move(selected));
+}
+
+uint64_t LevenshteinAutomatonFilter::TermsToRead(
+  const TermReader& reader) const {
+  return options().source->TermsToRead(reader);
 }
 
 }  // namespace irs

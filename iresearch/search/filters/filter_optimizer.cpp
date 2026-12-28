@@ -186,6 +186,9 @@ void Optimize(Filter::ptr& root, const OptimizeContext& ctx) {
     return;
   }
   RunPass(root, ctx);
+  if (optimizer::LowerCasts(root, ctx)) {
+    RunPass(root, ctx);
+  }
   optimizer::ApplyDeferral(root, ctx);
   optimizer::LowerAutomatons(root, ctx);
   optimizer::FuseConjunctions(root, ctx);

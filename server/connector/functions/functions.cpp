@@ -29,6 +29,7 @@
 #include "connector/functions/es.hpp"
 #include "connector/functions/formatting.hpp"
 #include "connector/functions/hash.hpp"
+#include "connector/functions/index_paths.hpp"
 #include "connector/functions/jobs.hpp"
 #include "connector/functions/json.hpp"
 #include "connector/functions/markdown_render.hpp"
@@ -59,6 +60,7 @@ void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterOtelFunctions(loader);
   RegisterBackupFunctions(loader);
   RegisterJobFunctions(loader);
+  RegisterIndexPathsFunction(loader);
   RegisterStackTraceFunction(loader);
   RegisterPgBinaryCopyFunction(loader);
   RegisterPgTextCopyFunctions(loader);

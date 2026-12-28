@@ -71,7 +71,7 @@ TEST_P(MergeOracleTest, RandomSegmentSets) {
   size_t next_id = 0;
   const auto segments = gen.Uniform(1, 6);
   for (size_t s = 0; s != segments; ++s) {
-    WriteSegment(*writer, gen, RandomShape(gen), next_id);
+    WriteSegment(*writer, gen, RandomShape(gen, GetParam()), next_id);
   }
   const auto reader = writer->GetSnapshot();
   auto inputs = Segments(reader);
@@ -109,7 +109,7 @@ TEST_P(ParallelMergeOracleTest, RandomSegmentSets) {
   size_t next_id = 0;
   const auto segments = gen.Uniform(1, 6);
   for (size_t s = 0; s != segments; ++s) {
-    WriteSegment(*writer, gen, RandomShape(gen), next_id);
+    WriteSegment(*writer, gen, RandomShape(gen, seed), next_id);
   }
   const auto reader = writer->GetSnapshot();
   auto inputs = Segments(reader);

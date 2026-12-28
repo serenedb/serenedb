@@ -40,6 +40,7 @@ struct FlushState {
   const SegmentNorms* norms{};
   ScorerPtr scorer = nullptr;
   const uint32_t doc_count;
+  uint32_t paths = 0;
   IndexFeatures index_features{IndexFeatures::None};
   IndexWriter* index = nullptr;
   std::span<const BasicTermReader* const> clusters;

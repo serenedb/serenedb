@@ -122,4 +122,59 @@ statement ok
 DROP TABLE ssi;
 
 statement ok
+CREATE TABLE ssi_ends (k INTEGER, tag TEXT, flag BOOLEAN, doc JSON)
+  SORTED BY (k)
+  WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1);
+
+statement ok
+CREATE INDEX ssi_ends_idx ON ssi_ends USING inverted (tag, flag, doc ssi_words);
+
+statement ok
+INSERT INTO ssi_ends VALUES
+  (2, NULL, true, '{"name": "lamp"}'),
+  (1, 'a', false, '{"size": 1}'),
+  (4, 'b', false, '{"size": 2}'),
+  (3, NULL, true, '{"name": "desk"}');
+
+query
+SELECT k FROM ssi_ends ORDER BY rowid;
+----
+k
+1
+2
+3
+4
+
+query
+SELECT k FROM ssi_ends_idx WHERE tag IS NULL ORDER BY k;
+----
+k
+2
+3
+
+query
+SELECT k FROM ssi_ends_idx WHERE flag ORDER BY k;
+----
+k
+2
+3
+
+query
+SELECT k FROM ssi_ends_idx WHERE NOT flag ORDER BY k;
+----
+k
+1
+4
+
+query
+SELECT k FROM ssi_ends_idx WHERE (doc->'name') IS NOT NULL ORDER BY k;
+----
+k
+2
+3
+
+statement ok
+DROP TABLE ssi_ends;
+
+statement ok
 DROP TEXT SEARCH DICTIONARY ssi_words;

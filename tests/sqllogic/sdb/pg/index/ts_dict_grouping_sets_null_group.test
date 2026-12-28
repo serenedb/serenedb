@@ -1,0 +1,78 @@
+# The NULL group of a grouping set over a column that is NULL in every row of
+# a segment of several row groups.
+statement ok
+CREATE TABLE tgn (id INTEGER PRIMARY KEY, s VARCHAR NOT NULL, t VARCHAR, w INTEGER)
+  WITH (compaction_interval = 0, row_group_size = 2048);
+
+statement ok
+CREATE INDEX tgn_idx ON tgn USING inverted (s, t, w);
+
+statement ok
+SET threads = 1;
+
+statement ok
+INSERT INTO tgn SELECT i, 'k' || (i % 3), NULL, i % 10
+FROM generate_series(1, 10000) g(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tgn;
+
+statement ok
+RESET threads;
+
+query
+SELECT t, s, count(*) AS n FROM tgn_idx WHERE w < 5
+GROUP BY GROUPING SETS ((t), (s)) ORDER BY ALL;
+----
+t	s	n
+NULL	k0	1666
+NULL	k1	1668
+NULL	k2	1666
+NULL	NULL	5000
+
+query
+SELECT t, s FROM tgn_idx WHERE w < 5
+GROUP BY GROUPING SETS ((t), (s)) ORDER BY ALL;
+----
+t	s
+NULL	k0
+NULL	k1
+NULL	k2
+NULL	NULL
+
+query
+SELECT t, count(*) AS n FROM tgn_idx WHERE w < 5 GROUP BY t;
+----
+t	n
+NULL	5000
+
+# Deleted rows.
+statement ok
+DELETE FROM tgn WHERE id % 7 = 0;
+
+query
+SELECT t, s, count(*) AS n FROM tgn_idx
+GROUP BY GROUPING SETS ((t), (s)) ORDER BY ALL;
+----
+t	s	n
+NULL	k0	2857
+NULL	k1	2858
+NULL	k2	2857
+NULL	NULL	8572
+
+# A segment where the column has values next to the one where it has none.
+statement ok
+INSERT INTO tgn SELECT i, 'k' || (i % 3), 't' || (i % 2), i % 10
+FROM generate_series(10001, 10010) g(i);
+
+query
+SELECT t, s, count(*) AS n FROM tgn_idx WHERE w < 5
+GROUP BY GROUPING SETS ((t), (s)) ORDER BY ALL;
+----
+t	s	n
+t0	NULL	3
+t1	NULL	2
+NULL	k0	1428
+NULL	k1	1431
+NULL	k2	1433
+NULL	NULL	4287

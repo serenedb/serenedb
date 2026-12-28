@@ -258,7 +258,7 @@ auto MakeByTermAndRange(irs::field_id field, std::string_view value,
   auto root = std::make_unique<irs::BooleanFilter>();
   // field == value
   root->Add(
-    irs::TermClause{.field = field,
+    irs::TermClause{.field = {.id = field},
                     .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}},
     irs::Occur::Must);
   // range_field <= upper_bound

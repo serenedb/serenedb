@@ -173,7 +173,7 @@ DumpColumn DumpOneColumn(const irs::SegmentReader& cs,
     }
   }
   if (stored != nullptr) {
-    out.sketch_matches_values = stored->GetCount() == rebuilt.GetCount();
+    out.sketch_matches_values = stored->log->Count() == rebuilt.log->Count();
   }
   return out;
 }

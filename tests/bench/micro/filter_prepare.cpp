@@ -267,9 +267,9 @@ void SetUpRange(irs::ByRange& f) {
 void SetUpTerms(irs::BooleanFilter& f) {
   for (size_t i = 0; i < 8; ++i) {
     const std::string term = absl::StrFormat("term_%04d", i * 37);
-    f.Add(
-      irs::TermClause{.field = kKwFieldId, .term = irs::bstring{AsBytes(term)}},
-      irs::Occur::Should);
+    f.Add(irs::TermClause{.field = {.id = kKwFieldId},
+                          .term = irs::bstring{AsBytes(term)}},
+          irs::Occur::Should);
   }
 }
 
@@ -290,7 +290,7 @@ void SetUpPhrase(irs::ByPhrase& f) {
 }
 
 void SetUpAnd(irs::BooleanFilter& a) {
-  a.Add(irs::TermClause{.field = kKwFieldId,
+  a.Add(irs::TermClause{.field = {.id = kKwFieldId},
                         .term = irs::bstring{AsBytes("term_0042")}},
         irs::Occur::Must);
 
@@ -313,14 +313,14 @@ void SetUpOr(irs::BooleanFilter& o) {
   static constexpr std::array<std::string_view, 3> kTerms{
     "term_0042", "term_0100", "term_0250"};
   for (auto t : kTerms) {
-    o.Add(
-      irs::TermClause{.field = kKwFieldId, .term = irs::bstring{AsBytes(t)}},
-      irs::Occur::Should);
+    o.Add(irs::TermClause{.field = {.id = kKwFieldId},
+                          .term = irs::bstring{AsBytes(t)}},
+          irs::Occur::Should);
   }
 }
 
 void SetUpNot(irs::BooleanFilter& n) {
-  n.Add(irs::TermClause{.field = kKwFieldId,
+  n.Add(irs::TermClause{.field = {.id = kKwFieldId},
                         .term = irs::bstring{AsBytes("term_0042")}},
         irs::Occur::MustNot);
 }

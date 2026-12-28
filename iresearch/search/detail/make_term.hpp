@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <memory>
 #include <span>
 #include <type_traits>
 #include <utility>
@@ -31,6 +32,8 @@
 #include "iresearch/search/detail/make.hpp"
 #include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/detail/plan.hpp"
+#include "iresearch/search/lead/constant_scored.hpp"
+#include "iresearch/search/probe/constant_scored.hpp"
 #include "iresearch/search/probe/plan.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/search/queries/term_query.hpp"
@@ -64,6 +67,12 @@ inline constexpr bool kLeadPlan =
 template<typename Family>
 inline constexpr bool kRootPlan = requires { requires Family::kRoot; };
 
+inline bool ScoresAlike(const MultiTermQuery& query,
+                        const ScoredCtx& ctx) noexcept {
+  return !query.Scores() || (query.MergeType() == ScoreMergeType::Max &&
+                             IsConstantScore(query.Stats(ctx).scorer));
+}
+
 template<typename Family, typename Ctx>
 typename Family::Result MakeConstantRows(const MultiTermQuery& query,
                                          const TermReader& field,
@@ -82,19 +91,18 @@ typename Family::Result MakeConstantRows(const MultiTermQuery& query,
     absorb, ctx, AllDocsScoreOf(query, Family::Scoring(ctx)));
 }
 
-template<typename Family, typename Ctx>
-typename Family::Result MakeConstantWindow(const MultiTermQuery& query,
-                                           const Ctx& ctx,
-                                           ScoreMergeType merge) {
+template<typename Family, typename Ctx, typename Score>
+typename Family::Result MakeFilledWindow(const MultiTermQuery& query,
+                                         const Ctx& ctx, ScoreMergeType merge,
+                                         Score score) {
   auto docs = query.PlanFill({}, ScoreMergeType::Noop);
   if (!docs) {
     return {};
   }
   return Family::template MakeWindow<fill::Erased, utils::Empty, utils::Empty,
                                      utils::Empty>(
-    ctx, merge, Scored{merge, AllDocsScoreOf(query, Family::Scoring(ctx))},
-    std::forward_as_tuple(std::move(docs)), std::forward_as_tuple(),
-    std::forward_as_tuple(), std::forward_as_tuple());
+    ctx, merge, std::move(score), std::forward_as_tuple(std::move(docs)),
+    std::forward_as_tuple(), std::forward_as_tuple(), std::forward_as_tuple());
 }
 
 template<typename Family, typename Ctx>
@@ -111,9 +119,11 @@ typename Family::Result MakeConstantBitset(
   } else if (!TakeBitset(terms, doc, docs_count, kFoldPostings<Result>)) {
     return {};
   }
-  return ConstantBitsetNode<Result>::Make(
-    DisjunctionBuckets(terms, &field), doc, docs_count,
-    AllDocsScoreOf(query, Family::Scoring(ctx)));
+  using Node = std::conditional_t<kProbePlan<Family>,
+                                  probe::ConstantScoredImpl<probe::BitsetDocs>,
+                                  lead::ConstantScoredImpl<lead::BitsetDocs>>;
+  return std::make_unique<Node>(AllDocsScoreOf(query, Family::Scoring(ctx)),
+                                BuildUnion(terms, &field, doc, docs_count));
 }
 
 template<typename Family, typename Ctx>
@@ -123,6 +133,7 @@ typename Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
   const auto* const field = state.Reader();
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
   if constexpr (kScoredPlan<Family, Ctx>) {
+    SDB_ASSERT(kRootPlan<Family> || !query.Docs());
     const auto* const scorer = query.Stats(Family::Scoring(ctx)).scorer;
     const auto boost = query.Boost();
     const auto merge = MergeOf(query, ctx);
@@ -130,14 +141,16 @@ typename Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
       return Family::MakePosting(ClauseOf(terms.front(), field, scorer, boost),
                                  segment, ctx, merge);
     }
-    if (IsConstantScore(scorer) && query.MergeType() == ScoreMergeType::Max) {
+    if (ScoresAlike(query, Family::Scoring(ctx))) {
       if constexpr (kProbePlan<Family> || kLeadPlan<Family>) {
         if (auto folded =
               MakeConstantBitset<Family>(query, terms, *field, ctx)) {
           return folded;
         }
       } else if constexpr (kRootPlan<Family>) {
-        return MakeConstantWindow<Family>(query, ctx, merge);
+        return MakeFilledWindow<Family>(
+          query, ctx, merge,
+          Scored{merge, AllDocsScoreOf(query, Family::Scoring(ctx))});
       } else if (merge != ScoreMergeType::Max) {
         return MakeConstantRows<Family>(query, *field, ctx, merge);
       }
@@ -169,6 +182,15 @@ typename Family::Result MakeQuery(const MultiTermQuery& query, const Ctx& ctx) {
                                               scoring, ctx, 0);
     }
   } else {
+    if (const auto* docs = query.Docs()) {
+      using Node = BitsetNode<typename Family::Result>;
+      if constexpr (requires { Node::Of(docs->Borrow()); }) {
+        return Node::Of(docs->Borrow());
+      } else {
+        return MakeFilledWindow<Family>(query, ctx, ScoreMergeType::Noop,
+                                        utils::Empty{});
+      }
+    }
     if (terms.size() == 1) {
       return Family::MakePosting(ClauseOf(terms.front(), field), segment, ctx,
                                  ScoreMergeType::Noop);

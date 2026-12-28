@@ -479,18 +479,7 @@ void SqlTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   Resolve(ctx.layout, [&]<TokenLayout Layout>() IRS_FORCE_INLINE {
-    for (uint32_t base = 0; base < count; base += kBatch) {
-      uint32_t staged = 0;
-      ForEachValidRow(fmt, duckdb::idx_t{base}, std::min(kBatch, count - base),
-                      [&](uint32_t i, uint32_t idx) {
-                        call.values[staged] = data[idx];
-                        call.rows[staged] = base + i;
-                        ++staged;
-                        return true;
-                      });
-      if (staged == 0) {
-        continue;
-      }
+    const auto run = [&](uint32_t staged) {
       call.Run(staged);
       const ResultRows rows{call.result};
       for (uint32_t v = 0; v < staged; ++v) {
@@ -502,6 +491,19 @@ void SqlTokenizer::Fill(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
         }
         sink.EndValue();
       }
+    };
+    uint32_t staged = 0;
+    ForEachValidRow(fmt, count, [&](uint32_t i, uint32_t idx) IRS_FORCE_INLINE {
+      call.values[staged] = data[idx];
+      call.rows[staged] = i;
+      if (++staged == kBatch) [[unlikely]] {
+        run(staged);
+        staged = 0;
+      }
+      return true;
+    });
+    if (staged != 0) {
+      run(staged);
     }
   });
 }

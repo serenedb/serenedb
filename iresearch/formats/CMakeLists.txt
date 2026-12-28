@@ -53,6 +53,7 @@ target_sources(
         index/term_dict_records.cpp
         index/term_dict_single.cpp
         index/term_dict_store.cpp
+        index/field_groups.cpp
         index/term_dict_walk.cpp
         piece_fields.cpp
         posting/block_codec.cpp

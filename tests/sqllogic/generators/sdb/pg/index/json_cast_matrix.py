@@ -1,8 +1,8 @@
 from sqllogic_gen import Test
 
 t = Test("Every cast of an indexed JSON path, through an inverted index and a "
-         "search table, against the same predicate on the table itself: "
-         "mismatches is always 0.", seed=5)
+         "search table, against the same predicate on a copy of the table "
+         "without an index: mismatches is always 0.", seed=5)
 
 SMALL = ["0", "-0.0", "0.1", "0.10000000149011612", "-0.4", "0.4", "0.5",
          "0.6", "1", "1.5", "2.5", "3.14", "41.5", "41.6", "42", "42.4",
@@ -60,13 +60,15 @@ for name, leaves, casts in (("jcm", SMALL, SMALL_CASTS),
     t.section(f"{name}: " + ", ".join(casts))
     t.table(name, "id INTEGER PRIMARY KEY, doc JSON")
     t.table(f"{name}_s", "id INTEGER PRIMARY KEY, doc JSON")
+    t.table(f"{name}_plain", "id INTEGER PRIMARY KEY, doc JSON")
     t.index(f"{name}_idx", name, "id, (doc->'v') jcm_kw")
     t.index(f"{name}_s_idx", f"{name}_s", "id, (doc->'v') jcm_kw")
     t.insert(name, rows(leaves))
     t.statement(f"INSERT INTO {name}_s SELECT * FROM {name}")
+    t.statement(f"INSERT INTO {name}_plain SELECT * FROM {name}")
     for cast, constants in casts.items():
         for pred in predicates(cast, constants):
-            truth = f"SELECT id FROM {name} WHERE {pred}"
+            truth = f"SELECT id FROM {name}_plain WHERE {pred}"
             t.same_rows(f"SELECT id FROM {name}_idx WHERE {pred}", truth)
             t.same_rows(f"SELECT id FROM {name}_s WHERE {pred}", truth)
 t.write()

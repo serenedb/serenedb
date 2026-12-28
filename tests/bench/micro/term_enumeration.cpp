@@ -35,6 +35,7 @@
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/utils/acceptor_bounds.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
 #include <iresearch/utils/levenshtein_utils.hpp>
 #include <iresearch/utils/regexp_acceptor.hpp>
@@ -551,7 +552,7 @@ void FusedSourceBuild(benchmark::State& state) {
   for (auto _ : state) {
     auto source = irs::MakeConjunctionSource(
       PrefixDriverSource(), PrefixDriverBounds(),
-      irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
+      irs::CreateByRegexp({.id = kKwFieldId}, irs::StringLayout::kStrings,
                           AsBytes(kRegexpPattern)));
     benchmark::DoNotOptimize(source->ok());
   }
@@ -563,7 +564,7 @@ void FusedSourceWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto source = irs::MakeConjunctionSource(
     PrefixDriverSource(), PrefixDriverBounds(),
-    irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
+    irs::CreateByRegexp({.id = kKwFieldId}, irs::StringLayout::kStrings,
                         AsBytes(kRegexpPattern)));
   size_t produced = 0;
   for (auto _ : state) {
@@ -577,7 +578,7 @@ void FusedBoundsOnlyWalk(benchmark::State& state) {
   const auto& field = FieldOf(index);
   const auto source = irs::MakeConjunctionSource(
     nullptr, PrefixDriverBounds(),
-    irs::CreateByRegexp(kKwFieldId, irs::StringLayout::kStrings,
+    irs::CreateByRegexp({.id = kKwFieldId}, irs::StringLayout::kStrings,
                         AsBytes(kRegexpPattern)));
   size_t produced = 0;
   for (auto _ : state) {

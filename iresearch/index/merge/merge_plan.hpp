@@ -56,6 +56,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -125,9 +126,12 @@ class MergeUnitItem final : public MergeItem {
 
 struct MergedMember {
   IndexFeatures features = IndexFeatures::None;
-  bytes_view single;
   bool present = false;
   bool keyed = false;
+  bool normed = false;
+  bytes_view single;
+  uint64_t terms = 0;
+  uint64_t volume = 0;
 };
 
 struct MergedField {
@@ -137,11 +141,17 @@ struct MergedField {
 
 using MergedFieldMap = containers::NodeHashMap<field_id, MergedField>;
 
-void ComputeFieldMeta(MergedFieldMap& field_meta_map,
-                      IndexFeatures& index_features, const SegmentView& reader,
-                      const IndexFieldOptions* field_options);
+std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
+                                         const IndexFieldOptions* field_options,
+                                         PathKeys& paths);
 
-uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
+void ComputeFieldMeta(MergedFieldMap& field_meta_map,
+                      IndexFeatures& index_features, const MergeInput& input);
+
+bool MergesNorms(const MergedField& field) noexcept;
+
+uint64_t KeyedDicts(const MergedFieldMap& field_meta_map,
+                    size_t paths) noexcept;
 
 std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
 
@@ -259,11 +269,15 @@ class MergePlan {
                                           std::vector<ColumnRange> unsplit,
                                           uint64_t target) const;
 
+  void AddNorms();
+
   uint64_t AddColumns();
 
   void PlanTermSplits();
 
-  void PlanUnits(std::span<const field_id> norm_fields);
+  void PlanUnits();
+
+  std::unique_ptr<MergeItem> MergeNorms(uint32_t run);
 
   std::unique_ptr<MergeItem> MergeColumn(const MergeUnit& unit);
 
@@ -291,6 +305,7 @@ class MergePlan {
   uint32_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};
   MergedFieldMap _field_meta_map;
+  PathKeys _paths;
   std::unique_ptr<KeyOrder> _key_order;
   std::vector<MergeSource> _sources;
   std::vector<uint64_t> _begins;
@@ -304,6 +319,7 @@ class MergePlan {
   std::vector<PrepUnit> _prep_units;
   std::vector<size_t> _remapped;
   std::vector<field_id> _norm_fields;
+  std::vector<uint32_t> _norm_starts;
   std::vector<std::unique_ptr<SplitDict>> _candidates;
   MergeStage _stage = MergeStage::Setup;
   std::vector<MergeUnit> _units;
@@ -317,6 +333,7 @@ class MergePlan {
   std::vector<std::unique_ptr<SplitDict>> _splits;
   std::vector<TermPartRef> _term_parts;
   uint64_t _term_volume = 0;
+  uint64_t _keyed_dicts = 0;
   bool _ivf = false;
   PostingsSteps _write_postings;
 };

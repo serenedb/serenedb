@@ -87,6 +87,19 @@ void FillBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
   });
 }
 
+template<typename Term>
+BitsetStorage ReadUnion(std::span<const Term> terms, const TermReader* field,
+                        const duckdb::InputFile* doc, doc_id_t docs_count) {
+  BitsetStorage docs{docs_count};
+  OrBits bits{docs.Words()};
+  Resolve(doc, [&]<typename Input> {
+    PostingReader<Input> reader{doc};
+    ReadTerms(terms, field, reader, bits);
+  });
+  docs.Trim();
+  return docs;
+}
+
 }  // namespace
 
 BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
@@ -102,6 +115,18 @@ BitsetStorage BuildBitset(BitsetBuckets& buckets, const duckdb::InputFile* doc,
   }
   bits.Trim();
   return bits;
+}
+
+BitsetStorage BuildUnion(std::span<const PostingClause> terms,
+                         const TermReader* field, const duckdb::InputFile* doc,
+                         doc_id_t docs_count) {
+  return ReadUnion(terms, field, doc, docs_count);
+}
+
+BitsetStorage BuildUnion(std::span<const MultiTermState::Entry> terms,
+                         const TermReader* field, const duckdb::InputFile* doc,
+                         doc_id_t docs_count) {
+  return ReadUnion(terms, field, doc, docs_count);
 }
 
 }  // namespace irs::detail

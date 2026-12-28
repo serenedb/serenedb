@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/function_ref.h>
+
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/ngram_tokenizer.hpp>
 #include <iresearch/analysis/pipeline_tokenizer.hpp>
@@ -396,16 +398,18 @@ TEST(SqlTokenizerTest, memoryUsageStaysBoundedAcrossFills) {
   ASSERT_EQ(after_column, a->MemoryUsage());
 }
 
-TEST(SqlTokenizerTest, nullRowsInColumnAreSkipped) {
-  auto a = MakeBound("upper(input)");
-  const std::vector<std::string> values{"a", "b", "c", "d"};
+std::vector<std::vector<std::string>> FillColumnWithNulls(
+  irs::analysis::Tokenizer& a, const std::vector<std::string>& values,
+  absl::FunctionRef<bool(size_t)> is_null) {
   std::vector<duckdb::string_t> vals;
-  for (const auto& v : values) {
-    vals.emplace_back(v.data(), static_cast<uint32_t>(v.size()));
+  duckdb::ValidityMask validity{static_cast<duckdb::idx_t>(values.size())};
+  for (size_t i = 0; i < values.size(); ++i) {
+    vals.emplace_back(values[i].data(),
+                      static_cast<uint32_t>(values[i].size()));
+    if (is_null(i)) {
+      validity.SetInvalid(i);
+    }
   }
-  duckdb::ValidityMask validity{static_cast<duckdb::idx_t>(vals.size())};
-  validity.SetInvalid(1);
-  validity.SetInvalid(3);
   duckdb::UnifiedVectorFormat fmt;
   fmt.sel = duckdb::FlatVector::IncrementalSelectionVector();
   fmt.data = reinterpret_cast<duckdb::const_data_ptr_t>(vals.data());
@@ -424,10 +428,46 @@ TEST(SqlTokenizerTest, nullRowsInColumnAreSkipped) {
     }
   };
   tests::FnTokenSink sink{irs::TokenLayout::Terms, collect};
-  a->Fill(fmt, static_cast<uint32_t>(vals.size()), 1, sink.writer,
-          {irs::TokenLayout::Terms});
+  a.Fill(fmt, static_cast<uint32_t>(vals.size()), 1, sink.writer,
+         {irs::TokenLayout::Terms});
   sink.writer.Finish();
-  ASSERT_EQ((std::vector<std::vector<std::string>>{{"A"}, {}, {"C"}, {}}), got);
+  return got;
+}
+
+TEST(SqlTokenizerTest, nullRowsInColumnAreSkipped) {
+  auto a = MakeBound("upper(input)");
+  ASSERT_EQ((std::vector<std::vector<std::string>>{{"A"}, {}, {"C"}, {}}),
+            FillColumnWithNulls(*a, {"a", "b", "c", "d"},
+                                [](size_t i) { return i % 2 != 0; }));
+}
+
+TEST(SqlTokenizerTest, nullRowsInLongColumnAreSkipped) {
+  auto a = MakeBound("upper(input)");
+  std::vector<std::string> values;
+  std::vector<std::vector<std::string>> expected;
+  const auto is_null = [](size_t i) { return i % 7 == 3 || i / 100 == 20; };
+  for (size_t i = 0; i < 7000; ++i) {
+    values.push_back("a" + std::to_string(i));
+    expected.emplace_back();
+    if (!is_null(i)) {
+      expected.back().push_back("A" + std::to_string(i));
+    }
+  }
+  ASSERT_EQ(expected, FillColumnWithNulls(*a, values, is_null));
+}
+
+TEST(SqlTokenizerTest, columnOfFullBatchesOrOnlyNullsEndsCleanly) {
+  auto a = MakeBound("upper(input)");
+  std::vector<std::string> values;
+  std::vector<std::vector<std::string>> expected;
+  for (size_t i = 0; i != 2 * STANDARD_VECTOR_SIZE; ++i) {
+    values.push_back("a" + std::to_string(i));
+    expected.push_back({"A" + std::to_string(i)});
+  }
+  EXPECT_EQ(expected,
+            FillColumnWithNulls(*a, values, [](size_t) { return false; }));
+  EXPECT_EQ(std::vector<std::vector<std::string>>(values.size()),
+            FillColumnWithNulls(*a, values, [](size_t) { return true; }));
 }
 
 }  // namespace

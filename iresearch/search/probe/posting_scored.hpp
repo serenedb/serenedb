@@ -60,7 +60,7 @@ class PostingProbeScored : public PostingLeaf<InputType, kProbeScoredShape> {
                const SegmentView& segment, const TermReader& field,
                const ScoreArgs& args);
 
-  ScoreFunction PrepareScore() { return this->MakeDeferredScore(); }
+  ScoreFunction PrepareScore() { return this->MakeDeferredScore().score; }
 
   void CollectScorers(std::vector<ScoreFunction>& out) {
     AppendScorer(out, PrepareScore());

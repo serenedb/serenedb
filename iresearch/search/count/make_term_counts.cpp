@@ -30,11 +30,8 @@
 
 namespace irs::count {
 
-TermCounts::ptr MakeTermCounts(detail::LazyBitset& set, const TermReader& field,
-                               size_t terms) {
-  if (terms < 2) {
-    return {};
-  }
+TermCounts::ptr MakeTermCounts(detail::LazyBitset& set,
+                               const TermReader& field) {
   return Resolve(detail::DocOf(field), [&]<typename Input> -> TermCounts::ptr {
     using Shape = TermCountsOf<Input>;
     return std::make_unique<Shape>(set, detail::DocOf(field),

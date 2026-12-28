@@ -372,7 +372,7 @@ TEST_P(ScoreConstantTest, constant_over_freq_field_steps_over_full_blocks) {
   irs::BooleanFilter filter;
   for (const auto* term : {"common", "rare"}) {
     filter.Add(
-      irs::TermClause{.field = kFreqNorm,
+      irs::TermClause{.field = {.id = kFreqNorm},
                       .term = irs::bstring{irs::ViewCast<irs::byte_type>(
                         std::string_view{term})}},
       irs::Occur::Should);

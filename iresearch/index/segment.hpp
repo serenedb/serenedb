@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <iresearch/storage/versions/storage_version.hpp>
 #include <memory>
@@ -93,11 +95,19 @@ class Segment {
   const ColumnReader* Column(field_id field) const {
     return Reader().Column(field);
   }
-  std::span<const field_id> FieldIds() const { return Reader().FieldIds(); }
+  const irs::FieldIds& FieldIds() const { return Reader().FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
     return Reader().Fields(field);
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
+  bool PrefetchField(field_id field) const {
+    return Reader().PrefetchField(field);
+  }
+  bool PrefetchPaths(field_id root, bytes_view prefix) const;
+  field_id PathField(field_id root, bytes_view path) const;
+  void VisitPaths(
+    bytes_view key_prefix,
+    absl::FunctionRef<void(field_id field, bytes_view key)> visit) const;
   const HnswIndex* Hnsw(field_id field) const { return Reader().Hnsw(field); }
   const CentroidsTree* Centroids(field_id field) const {
     return Reader().Centroids(field);

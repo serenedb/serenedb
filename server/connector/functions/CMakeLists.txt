@@ -8,6 +8,7 @@ target_sources(
         formatting.cpp
         functions.cpp
         hash.cpp
+        index_paths.cpp
         jobs.cpp
         json.cpp
         markdown_render.cpp

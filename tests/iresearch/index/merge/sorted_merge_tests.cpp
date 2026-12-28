@@ -145,7 +145,7 @@ TEST_P(SortedMergeOracleTest, RandomSortedSegmentSets) {
   size_t next_id = 0;
   const auto segments = gen.Uniform(1, 6);
   for (size_t s = 0; s != segments; ++s) {
-    WriteSegment(*writer, gen, RandomShape(gen), next_id, &spec);
+    WriteSegment(*writer, gen, RandomShape(gen, seed), next_id, &spec);
   }
   const auto reader = writer->GetSnapshot();
   auto inputs = Segments(reader);
@@ -206,7 +206,7 @@ TEST_P(UnsortedMergeOracleTest, RandomUnsortedSegmentSets) {
   size_t next_id = 0;
   const auto segments = gen.Uniform(1, 6);
   for (size_t s = 0; s != segments; ++s) {
-    WriteSegment(*writer, gen, RandomShape(gen), next_id);
+    WriteSegment(*writer, gen, RandomShape(gen, seed), next_id);
   }
   const auto reader = writer->GetSnapshot();
   const auto inputs = Segments(reader);
@@ -246,7 +246,7 @@ TEST_P(SortedFlushOracleTest, FlushedSegmentsComeOutInKeyOrder) {
   const auto spec = RandomSpec(gen);
   const uint32_t row_group_size =
     gen.Coin(0.5) ? kSmallRowGroup : DEFAULT_ROW_GROUP_SIZE;
-  const auto shape = RandomShape(gen);
+  const auto shape = RandomShape(gen, seed);
   const auto plain_dir = MemoryDir();
   const auto sorted_dir = MemoryDir();
   auto plain = MakeWriter(plain_dir, row_group_size, SketchedColumns);

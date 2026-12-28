@@ -66,7 +66,7 @@ const irs::Clauses& SubExcluded(const irs::Filter& f) {
 
 void AssertTerm(const irs::TermClause& clause, irs::field_id field,
                 std::string_view value, float boost = 0.0f) {
-  EXPECT_EQ(field, clause.field);
+  EXPECT_EQ(field, clause.field.id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{clause.term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, clause.boost);
@@ -76,7 +76,7 @@ void AssertTerm(const irs::TermClause& clause, irs::field_id field,
 void AssertPhrase(const irs::Filter& f, irs::field_id field, float boost = 0.0f,
                   irs::PosAttr::value_t slop = 0) {
   const auto& phrase = irs::utils::downCast<irs::ByPhrase>(f);
-  EXPECT_EQ(field, phrase.field_id());
+  EXPECT_EQ(field, phrase.field().id);
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, phrase.GetBoost());
   }
@@ -86,7 +86,7 @@ void AssertPhrase(const irs::Filter& f, irs::field_id field, float boost = 0.0f,
 void AssertPrefix(const irs::Filter& f, irs::field_id field,
                   std::string_view value, float boost = 0.0f) {
   const auto& prefix = irs::utils::downCast<irs::ByPrefix>(f);
-  EXPECT_EQ(field, prefix.field_id());
+  EXPECT_EQ(field, prefix.field().id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{prefix.options().term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, prefix.GetBoost());
@@ -96,7 +96,7 @@ void AssertPrefix(const irs::Filter& f, irs::field_id field,
 void AssertWildcard(const irs::Filter& f, irs::field_id field,
                     std::string_view value, float boost = 0.0f) {
   const auto& wc = irs::utils::downCast<irs::ByWildcard>(f);
-  EXPECT_EQ(field, wc.field_id());
+  EXPECT_EQ(field, wc.field().id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{wc.options().term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, wc.GetBoost());
@@ -106,7 +106,7 @@ void AssertWildcard(const irs::Filter& f, irs::field_id field,
 void AssertFuzzy(const irs::Filter& f, irs::field_id field,
                  std::string_view value, int distance, float boost = 0.0f) {
   const auto& fuzzy = irs::utils::downCast<irs::ByEditDistance>(f);
-  EXPECT_EQ(field, fuzzy.field_id());
+  EXPECT_EQ(field, fuzzy.field().id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{fuzzy.options().term}));
   EXPECT_EQ(distance, fuzzy.options().max_distance);
   EXPECT_EQ(50, fuzzy.options().max_terms);
@@ -129,7 +129,7 @@ void AssertRange(const irs::Filter& f, irs::field_id field,
                  std::string_view max, irs::BoundType max_type,
                  float boost = 0.0f) {
   const auto& range = irs::utils::downCast<irs::ByRange>(f);
-  EXPECT_EQ(field, range.field_id());
+  EXPECT_EQ(field, range.field().id);
   EXPECT_EQ(min_type, range.options().range.min_type);
   if (min_type != irs::BoundType::Unbounded) {
     EXPECT_EQ(min,
@@ -151,7 +151,7 @@ class AnyField final : public irs::ParserContext::FieldProvider {
     : _tokenizer{&tokenizer} {}
 
   bool Resolve(std::string_view, irs::ParserContext::Field& out) const final {
-    out = {.id = kFieldId, .tokenizer = _tokenizer};
+    out = {.ref = {.id = kFieldId}, .tokenizer = _tokenizer};
     return true;
   }
 
@@ -272,7 +272,7 @@ TEST_F(LuceneParserTest, ColumnOperand_RejectsDifferentFieldInGroup) {
 }
 
 TEST_F(LuceneParserTest, NoDefaultField_AllowsScopedTerms) {
-  ctx.default_field_id = irs::field_limits::invalid();
+  ctx.default_field.ref.id = irs::field_limits::invalid();
   ASSERT_TRUE(irs::ParseQuery(ctx, "title:foo OR body:(bar baz)"));
 }
 
@@ -289,7 +289,8 @@ class NamedFields final : public irs::ParserContext::FieldProvider {
     if (name != "title" && name != "body") {
       return false;
     }
-    out = {.id = name == "title" ? kTitle : kBody, .tokenizer = _tokenizer};
+    out = {.ref = {.id = name == "title" ? kTitle : kBody},
+           .tokenizer = _tokenizer};
     return true;
   }
 
@@ -301,7 +302,8 @@ irs::field_id FieldOf(const irs::Clauses& clauses, std::string_view term) {
   const auto it = absl::c_find_if(clauses.terms, [&](const auto& clause) {
     return irs::ViewCast<char>(irs::bytes_view{clause.term}) == term;
   });
-  return it == clauses.terms.end() ? irs::field_limits::invalid() : it->field;
+  return it == clauses.terms.end() ? irs::field_limits::invalid()
+                                   : it->field.id;
 }
 
 TEST_F(LuceneParserTest, NestedFieldRestoresTheGroupField) {
@@ -341,8 +343,68 @@ TEST_F(LuceneParserTest, GroupFieldSurvivesAnInnerGroup) {
   EXPECT_EQ(NamedFields::kBody, FieldOf(inner, "c"));
 }
 
+class PathFields final : public irs::ParserContext::FieldProvider {
+ public:
+  bool Resolve(std::string_view name,
+               irs::ParserContext::Field& out) const final {
+    out = {.ref = {.id = kFieldId,
+                   .path = irs::bstring{irs::ViewCast<irs::byte_type>(name)}},
+           .bytes = true,
+           .dict = irs::JsonLayout::kStrings};
+    return true;
+  }
+};
+
+TEST_F(LuceneParserTest, AClauseTakesAllOfItsField) {
+  const PathFields paths;
+  ctx.fields = &paths;
+  ctx.default_field.ref.path =
+    irs::ViewCast<irs::byte_type>(std::string_view{"doc"});
+  ASSERT_TRUE(irs::ParseQuery(
+    ctx, "K*w sku:K*w name:(K*w (size:K*w K*w)) K*w Ab-Cd sku:Ab-Cd"));
+
+  const auto on_field = [](const irs::FieldRef& field, irs::DictRef dict,
+                           std::string_view name) {
+    EXPECT_EQ(name, irs::ViewCast<char>(irs::bytes_view{field.path}));
+    EXPECT_EQ(
+      name == "doc" ? irs::StringLayout::kStrings : irs::JsonLayout::kStrings,
+      dict);
+  };
+  const auto check = [&](const irs::Filter& filter, std::string_view name) {
+    const bool named = name != "doc";
+    AssertWildcard(filter, kFieldId, named ? "K%w" : "k%w");
+    const auto& pattern = irs::utils::downCast<irs::ByWildcard>(filter);
+    on_field(pattern.field(), pattern.dict(), name);
+    EXPECT_EQ(named, pattern.options().bytes);
+  };
+  const auto& filters = Optional().filters;
+  ASSERT_EQ(5, filters.size());
+  check(*filters[0], "doc");
+  check(*filters[1], "sku");
+  const auto& group = SubOptional(*filters[2]).filters;
+  ASSERT_EQ(2, group.size());
+  check(*group[0], "name");
+  const auto& inner = SubOptional(*group[1]).filters;
+  ASSERT_EQ(2, inner.size());
+  check(*inner[0], "size");
+  check(*inner[1], "name");
+  check(*filters[3], "doc");
+
+  const auto& words = SubOptional(*filters[4]).terms;
+  ASSERT_EQ(2, words.size());
+  AssertTerm(words[0], kFieldId, "ab");
+  AssertTerm(words[1], kFieldId, "cd");
+  for (const auto& word : words) {
+    on_field(word.field, word.dict, "doc");
+  }
+  ASSERT_EQ(1, Optional().terms.size());
+  const auto& whole = Optional().terms[0];
+  AssertTerm(whole, kFieldId, "Ab-Cd");
+  on_field(whole.field, whole.dict, "sku");
+}
+
 TEST_F(LuceneParserTest, NoDefaultField_RejectsBareTerm) {
-  ctx.default_field_id = irs::field_limits::invalid();
+  ctx.default_field.ref.id = irs::field_limits::invalid();
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "foo"));
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "title:foo OR bar"));
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "title:(foo) \"bar baz\""));
@@ -2213,7 +2275,7 @@ TEST_F(LuceneParserTest, RegexKeepsItsPattern) {
   ASSERT_EQ(1, Optional().filters.size());
   const auto& regex =
     irs::utils::downCast<irs::ByRegexp>(*Optional().filters[0]);
-  EXPECT_EQ(kFieldId, regex.field_id());
+  EXPECT_EQ(kFieldId, regex.field().id);
   EXPECT_EQ("hel.o",
             irs::ViewCast<char>(irs::bytes_view{regex.options().pattern}));
 }
@@ -2459,7 +2521,7 @@ std::vector<std::string> SetTerms(
 TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
     {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
-  ctx.tokenizer = synonyms.get();
+  ctx.default_field.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "\"red car\""));
   ASSERT_EQ(1, Optional().filters.size());
   const auto& phrase =
@@ -2478,7 +2540,7 @@ TEST_F(LuceneParserTest, PhraseStacksSynonymsAtOnePosition) {
 TEST_F(LuceneParserTest, FnOrderedStacksSynonymsAtOnePosition) {
   const auto synonyms = irs::analysis::SolrSynonymsTokenizer::Make(
     {.synonyms_text = "car, automobile, auto"}, tests::MakeCtx());
-  ctx.tokenizer = synonyms.get();
+  ctx.default_field.tokenizer = synonyms.get();
   ASSERT_TRUE(irs::ParseQuery(ctx, "fn:ordered(red car)"));
   ASSERT_EQ(1, Optional().filters.size());
   const auto& phrase =
@@ -2599,7 +2661,7 @@ TEST_F(LuceneParserTest, NGram) {
   ASSERT_EQ(1, Optional().filters.size());
   const auto& ngram =
     irs::utils::downCast<irs::ByNGramSimilarity>(*Optional().filters[0]);
-  EXPECT_EQ(kFieldId, ngram.field_id());
+  EXPECT_EQ(kFieldId, ngram.field().id);
   EXPECT_FLOAT_EQ(0.6f, ngram.options().threshold);
   EXPECT_EQ(3, ngram.options().ngrams.size());
 }

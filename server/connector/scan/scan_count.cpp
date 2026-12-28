@@ -61,9 +61,9 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
       l.local_count += sub.LiveDocs();
     } else {
       const auto range = g.RangeOf(unit);
+      const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
       if (l.root_seg != unit.seg || range.begin < l.root_end) {
         FinishRoot(l);
-        const auto& seg_query = EnsureSegmentQuery(g, &l, unit.seg);
         auto* table = BeginVerify(l.col_verify, sub, g, l);
         auto plan = irs::count::MakeRoot(
           seg_query,
@@ -71,6 +71,9 @@ void RunCountScan(duckdb::TableFunctionInput&, ScanGlobalState& g,
         EnsurePlanned(plan != nullptr);
         l.root = std::move(plan);
         l.root_seg = unit.seg;
+      }
+      if (g.remote && g.ahead_fields.empty() && !l.col_verify.Empty()) {
+        l.col_verify.ReadAhead(FoundRows(g, l, seg_query));
       }
       l.local_count += l.root->Run(range.begin, range.end);
       l.local_count += l.root->Finish();

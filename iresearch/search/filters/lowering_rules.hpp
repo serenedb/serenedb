@@ -31,6 +31,8 @@ void InitPhraseSimplify();
 void InitPhraseLower();
 void InitNGramSimilarityLower();
 
+bool LowerCasts(Filter::ptr& root, const OptimizeContext& ctx);
+
 void LowerAutomatons(Filter::ptr& root, const OptimizeContext& ctx);
 
 }  // namespace irs::optimizer

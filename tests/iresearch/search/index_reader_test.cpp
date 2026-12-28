@@ -23,13 +23,17 @@
 
 #include <initializer_list>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
+#include <iresearch/formats/index/field_groups.hpp>
+#include <iresearch/index/field_meta.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/storage_versions.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iterator>
@@ -38,7 +42,9 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
+#include "filter_test_case_base.hpp"
 #include "formats/column/test_cs_helpers.hpp"
 #include "hook_file_system.hpp"
 #include "index/doc_generator.hpp"
@@ -79,11 +85,6 @@ void CommitNames(const tests::IndexDir& dir,
   dir.Commit(session);
 }
 
-irs::SegmentMeta MetaOf(const tests::IndexDir& dir,
-                        const irs::SegmentView& segment) {
-  return irs::ReadSegment(dir.Fs(), dir.Root(), segment.Base().Files());
-}
-
 std::shared_ptr<const irs::SegmentDirectory> Unowned(const tests::IndexDir& dir,
                                                      duckdb::FileSystem& fs) {
   return std::make_shared<const irs::SegmentDirectory>(
@@ -113,7 +114,7 @@ TEST(segment_test, open_segment_without_files) {
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   const auto id = irs::NextSegmentId(dir.SegmentIds());
   auto& tracker = dir.Tracker(irs::FileName(id));
-  irs::WriteSegment(tracker, [](duckdb::BinarySerializer&) {});
+  irs::WriteSegment(tracker, {}, [](duckdb::BinarySerializer&) {});
   const irs::Segment segment{dir.Directory(),
                              {.files = tracker.Written(id),
                               .rows = 0,
@@ -241,6 +242,77 @@ TEST(segment_test, reads_its_segment_file_once) {
   EXPECT_EQ(std::set<std::string>{}, fs.Take());
 }
 
+TEST(segment_test, a_boolean_reads_only_the_groups_of_its_fields) {
+  constexpr irs::field_id kFields = irs::kFieldsPerGroup + 1;
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
+  {
+    auto session = dir.Session();
+    for (const auto* value : {"A", "B"}) {
+      auto doc = session.Insert();
+      for (irs::field_id id = 1; id <= kFields; ++id) {
+        tests::StringField field{"name", value};
+        field.id = id;
+        field.index_features = irs::IndexFeatures::None;
+        ASSERT_TRUE(tests::InsertField(doc, field));
+      }
+    }
+    dir.Commit(session);
+  }
+  const auto reader = dir.Read();
+  ASSERT_EQ(1, reader.size());
+  const auto& files = reader[0].Base().Files();
+  ASSERT_EQ(0, files.kinds & irs::kDocFile);
+
+  const auto second_group = [&] {
+    const auto meta = dir.ReadMeta(files);
+    const auto& fields = meta.terms.fields;
+    EXPECT_EQ(2, fields.ends.size());
+    return meta.groups + fields.offset + fields.ends.front();
+  }();
+  const auto name = *tests::FilesOf(reader[0], irs::kSegFile).begin();
+  auto bytes = dir.ReadWhole(name);
+  ASSERT_LT(second_group, bytes.size());
+  bytes[second_group] ^= 1;
+  auto out = dir.Create(name);
+  out->WriteData(bytes.data(), bytes.size());
+  out->Close();
+
+  const auto reopened = Reopen(dir, dir.Fs(), reader[0]);
+  const irs::SegmentView segment{reopened, nullptr, nullptr, 0};
+  using Docs = std::vector<irs::doc_id_t>;
+  const auto matches = [&](irs::Occur first, irs::Occur second,
+                           std::string_view value) {
+    irs::BooleanFilter filter;
+    const auto add = [&](irs::field_id id, std::string_view term,
+                         irs::Occur occur) {
+      filter.Add(
+        irs::TermClause{
+          .field = {.id = id},
+          .dict = irs::StringLayout::kStrings,
+          .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
+        },
+        occur);
+    };
+    add(1, "A", first);
+    add(2, value, second);
+    if (first == irs::Occur::Should) {
+      filter.SetMinShouldMatch(1);
+    }
+    const tests::PreparedFilter prepared{filter, segment};
+    const auto docs = prepared.Execute(0);
+    Docs found;
+    while (!irs::doc_limits::eof(docs->Next())) {
+      found.push_back(docs->Value());
+    }
+    return found;
+  };
+  using enum irs::Occur;
+  EXPECT_EQ((Docs{0}), matches(Must, Must, "A"));
+  EXPECT_EQ((Docs{0, 1}), matches(Should, Should, "B"));
+  EXPECT_EQ((Docs{0}), matches(Must, MustNot, "B"));
+  ASSERT_SQL_ERROR(segment.Field(kFields), ERRCODE_INDEX_CORRUPTED);
+}
+
 TEST(segment_test, reads_files_at_recorded_sizes) {
   tests::IndexDir dir{TestEnv::MemoryRoot()};
   CommitNames(dir, {"A", "B", "A", "B", "A"}, irs::IndexFeatures::None);
@@ -257,7 +329,7 @@ TEST(segment_test, reads_files_at_recorded_sizes) {
               files.Size(kind))
       << name;
   }
-  EXPECT_NO_THROW(MetaOf(dir, segment));
+  EXPECT_NO_THROW(dir.ReadMeta(segment.Base().Files()));
   EXPECT_EQ("", CorruptionOf(dir, segment));
 
   for (const auto kind : {irs::kColFile, irs::kSegFile}) {

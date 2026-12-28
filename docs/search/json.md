@@ -14,7 +14,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 # Index and search JSON fields with SQL
 
-Semi-structured JSON documents are indexed and searched the same way as relational columns — by putting their sub-fields into an [inverted index](./index.md). You list the extraction expression of each JSON field you want to search in the index and cast it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. The only real decision is the storage type: keep the data as raw `JSON` text, or convert it to the shredded [`VARIANT`](../reference/sql/types/variant.md) type.
+Semi-structured JSON documents are indexed and searched the same way as relational columns — by putting their sub-fields into an [inverted index](./index.md). You list the extraction expression of each JSON field you want to search in the index and cast it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. A `JSON` column that has a dictionary in the index [indexes every path](#indexing-every-path-of-a-json-column) of its documents instead. The only real decision is the storage type: keep the data as raw `JSON` text, or convert it to the shredded [`VARIANT`](../reference/sql/types/variant.md) type.
 
 <DocCallout type="tip">
 
@@ -140,9 +140,39 @@ When the column must stay `JSON`, index a [JSON extraction expression](../refere
 
 A JSON `null` value is not SQL `NULL`. `doc -> 'k' IS NULL` matches only rows where `k` is missing, because `->` returns the JSON value `null` when `k` holds one; `doc ->> 'k' IS NULL` matches both, because `->>` returns SQL `NULL` for a JSON `null`. A cast of a JSON `null` to a number or a `BOOLEAN` is SQL `NULL` as well: `(doc -> 'k')::INTEGER IS NULL` matches rows where `k` is missing or holds `null`, and `NOT ((doc -> 'k')::INTEGER = 42)` matches neither. An index on the expression answers all of these the same way as the table does.
 
-With a dictionary, an index on a `->` extraction keeps each value as the JSON kind it has: a number, a string, a boolean or `null`. It answers a cast of the extraction to `DOUBLE` or `BOOLEAN` directly: `(doc -> 'k')::DOUBLE` compares number values and `(doc -> 'k')::BOOLEAN` compares `true` and `false`, while a value of another kind matches neither, even where the cast on the table converts it, as it does the string `"42"`. A comparison of any other cast, such as `::INTEGER`, `::REAL`, `::DATE` or `::VARCHAR`, and of the extraction itself, is checked on each row with the cast's own rules, so it gives the table's answer but does not narrow the search; `@@` still searches the string values through the index. To search such a cast through the index, index the cast expression itself, `((doc -> 'k')::INTEGER)`:
+With a dictionary, an index on a `->` extraction keeps each value as the JSON kind it has: a number, a string, a boolean or `null`, and a string also as the number or the boolean it converts to. It answers a cast of the extraction to `DOUBLE` or `BOOLEAN` directly, by the rules of the cast on the table: `(doc -> 'k')::DOUBLE = 42` matches `42` and `"42"`, `(doc -> 'k')::DOUBLE = 1` matches `1`, `"1"` and `true`, and `(doc -> 'k')::BOOLEAN` is true for `true`, for a string such as `"true"` or `"yes"`, and for every number but `0`. A value the cast fails on, such as `"abc"`, raises no error in the index: `=` and a range do not match it, `<>` and `NOT` do. A `TRY_CAST` compares the same way, except that `<>`, `NOT IN` and `IS NULL` on it are checked on each row, because it is `NULL` where the conversion fails. A comparison of any other cast, such as `::INTEGER`, `::REAL`, `::DATE` or `::VARCHAR`, and of the extraction itself, is checked on each row with the cast's own rules, so it gives the table's answer but does not narrow the search; `@@` still searches the string values through the index. To search such a cast through the index, index the cast expression itself, `((doc -> 'k')::INTEGER)`:
 
 <SqlLogicTest id="search/json/example_008" />
+
+## Indexing every path of a `JSON` column
+
+Give a `JSON` column a dictionary in the index, `USING inverted (doc dict)`, and the index keeps every path inside each document, through nested objects and arrays, without listing the paths in the index. A condition on a chain of `->` with constant keys, such as `doc -> 'user' -> 'plan'`, or on a `#>` path, uses the index for that path the way it uses an indexed `->` extraction: `@@` searches its string values through the dictionary, and a cast to `DOUBLE` or `BOOLEAN` compares its values by the rules of the cast, so `(doc -> 'price')::DOUBLE = 42` matches `42` and `"42"`. The elements of an array are `(doc -> 'tags')::JSON[]`, and a path through arrays is a JSONPath wildcard over the text, such as `json_extract(doc::VARCHAR, '$.items[*].name')`. Either matches a row when any element matches, while `doc -> 'tags'` reaches only the documents where `tags` is not an array.
+
+<SqlLogicTest id="search/json/example_009" />
+
+`@@` on the column itself searches every string of the document, under any key and in any array, and a document that is one string. Keys, numbers and booleans are not searched. Two words may be in different strings, while a phrase is in one string, or runs on from one string of an array to the next as in an array column; it needs a dictionary with positions. `NOT` matches the documents where no string matches, also the ones without any string. For [`BM25`](../reference/sql/functions/search/scoring.md) each path is a text of its own, and a document's score is the sum over its paths. The search looks a word up under every path the index holds: with a few dozen different paths that takes about as long as a search of one path, with ten thousand ten times as long or more.
+
+<SqlLogicTest id="search/json/example_011" />
+
+`IS NULL`, `NOT` and `<>` on a path use the index too. `(doc -> 'tags') IS NULL` matches the documents without `tags`, not the ones where it is `{}`, `[]` or `null`, and `doc ->> 'tags' IS NULL` matches the ones with `null` as well. `NOT ((doc -> 'plan') @@ 'pro')` and `(doc -> 'price')::DOUBLE <> 7` match only documents that have the path, also where it holds a value that is no string or does not convert to a number, except that a `null` matches no comparison with a number. A path through a wildcard is an empty list where a document has nothing at it, so its negation matches those documents, and it is `NULL` only where the document is.
+
+Every other condition on a path gives the table's answer: one on its text, which `->>` returns, and one on any other cast. The condition decides how much of the work the index does:
+
+| Checked | Conditions |
+| :--- | :--- |
+| In the index alone | With a [`keyword()`](../reference/sql/statements/create-text-search-dictionary/keyword.md) dictionary: `=`, `<>`, `IN` and `NOT IN` with a text that no number, object or array can have, such as `doc ->> 'plan' = 'pro'` |
+| On the rows the index finds | `=` and `IN` with any other text, such as `'42'`, or with another dictionary; with a `keyword()` dictionary, a pattern, such as `doc ->> 'plan' LIKE 'pro%'`, `<`, `>` and `BETWEEN` on the text; `=`, `IN`, `<`, `>` and `BETWEEN` on a cast to a number, such as `(doc ->> 'price')::INTEGER < 10`; a cast to `BOOLEAN` |
+| On every row | Everything else, such as any other `<>` or `NOT IN`, `IS NULL` on a `TRY_CAST`, a cast to another type, such as `DATE`, a path that indexes into an array, such as `doc -> 'tags' -> 0`, and a `#>` path with a key that reads as a number |
+
+<SqlLogicTest id="search/json/example_010" />
+
+`GROUP BY` on the text of a path counts its values [in the dictionary](../reference/sql/functions/search/term-dictionary.md#implicit-rewrites) when the dictionary is a `keyword()` one, instead of reading every document. The documents without the path and the ones with a `null` make the `NULL` group. A segment where the path also holds a number, an object or an array is read from the documents.
+
+<SqlLogicTest id="search/json/example_012" />
+
+Where some rows hold another kind of value at the path than the condition compares with, such as an object among numbers, the index finds every row that has the path. A pattern or a range of texts is looked up only where that takes less work than checking the rows, so not where it matches most of the texts or where another condition leaves only a few rows; `(doc -> 'plan') @@ ts_starts_with('pro')` always stays in the index. A number outside the range of the cast's type raises an error only when its row is checked.
+
+`@@` takes the path itself and not its text, `(doc -> 's') @@ 'x'` and not `doc ->> 's' @@ 'x'`. `ts_like` and `ts_regexp` on the column or on one of its paths raise an error when its dictionary generates wildcard n-grams: index the path as an expression to use them. Of two equal keys in one object, the index keeps the first, the one `->` returns. A document with a path longer than 4096 bytes, such as one nested more than 2048 arrays deep, raises an error when its row is written or the index is created. [`sdb_index_paths()`](../reference/system-catalogs/sdb-functions.md#sdb_index_paths) lists the paths an index holds.
 
 ## Indexing a `JSON` column as `VARIANT`
 

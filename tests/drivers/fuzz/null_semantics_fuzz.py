@@ -43,9 +43,8 @@ DROP TABLE IF EXISTS fz;
 DROP TEXT SEARCH DICTIONARY IF EXISTS fz_kw;
 CREATE TEXT SEARCH DICTIONARY fz_kw AS keyword() WITH (frequency);
 CREATE TABLE fz(id INTEGER PRIMARY KEY, kw VARCHAR, num INTEGER,
-                pad VARCHAR NOT NULL);
-CREATE INDEX fz_idx ON fz USING inverted(id, kw fz_kw, num, pad fz_kw)
-    WITH (compaction_interval=0);
+                pad VARCHAR NOT NULL) WITH (compaction_interval = 0);
+CREATE INDEX fz_idx ON fz USING inverted(id, kw fz_kw, num, pad fz_kw);
 INSERT INTO fz VALUES {', '.join(rows[:20])};
 INSERT INTO fz VALUES {', '.join(rows[20:])};
 """

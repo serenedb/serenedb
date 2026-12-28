@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
+#include <memory>
 #include <vector>
 
 #include "iresearch/formats/index/term_dict_format.hpp"
@@ -57,16 +58,18 @@ struct DictSections {
   std::vector<uint64_t> masks;
 };
 
-DictTrie BuildTrie(const FieldHead& head, bytes_view prefix, uint32_t blocks,
-                   const Separators& separators, DictSections&& sections);
-DictTrie ReadTrie(duckdb::InputFileReader& in, uint64_t size, uint32_t blocks,
-                  bool gated, field_id field);
+std::unique_ptr<DictTrie> BuildTrie(const FieldHead& head, bytes_view prefix,
+                                    uint32_t blocks,
+                                    const Separators& separators,
+                                    DictSections&& sections);
+std::unique_ptr<DictTrie> ReadTrie(duckdb::InputFileReader& in, uint64_t size,
+                                   uint32_t blocks, bool gated, field_id field);
 void WriteTrie(duckdb::WriteStream& out, const DictTrie& trie, bool gated);
 
 class DictIndex {
  public:
   DictIndex(bytes_view prefix, bstring&& min, bstring&& max, uint32_t blocks,
-            bool gated, DictTrie&& trie);
+            bool gated, std::unique_ptr<DictTrie> trie);
 
   uint32_t Blocks() const noexcept { return _blocks; }
   bool OneBlock() const noexcept { return _blocks == 1; }
@@ -79,24 +82,27 @@ class DictIndex {
   bytes_view MaxTerm() const noexcept { return _max; }
 
   uint32_t BlockOf(bytes_view term) const noexcept {
-    return OneBlock() ? 0 : _trie.trie.BlockOf(term);
+    return OneBlock() ? 0 : _trie->trie.BlockOf(term);
   }
   uint32_t BlockOf(Probe key) const noexcept {
     return BlockOf(KeyOf(key).substr(_prefix_size));
   }
   uint32_t BlockHolding(bytes_view term) const noexcept {
-    return OneBlock() ? 0 : _trie.trie.BlockHolding(term);
+    return OneBlock() ? 0 : _trie->trie.BlockHolding(term);
   }
   uint32_t BlockHolding(bytes_view term,
                         PrefixTrie::Finger& finger) const noexcept {
-    return OneBlock() ? 0 : _trie.trie.BlockHolding(term, finger);
+    return OneBlock() ? 0 : _trie->trie.BlockHolding(term, finger);
   }
   uint32_t FindFrom(uint32_t block, Probe key) const noexcept {
     return std::max(block, BlockOf(key));
   }
   uint32_t BlockEnd(bytes_view upper) const;
 
-  const PrefixTrie& Trie() const noexcept { return _trie.trie; }
+  const PrefixTrie& Trie() const noexcept {
+    SDB_ASSERT(!OneBlock());
+    return _trie->trie;
+  }
   bool Gated() const noexcept { return _gated; }
 
   BlockNeed NeedOf(const ByteSet& bytes) const noexcept;
@@ -104,10 +110,11 @@ class DictIndex {
     if (need.bits == 0) {
       return !need.impossible;
     }
-    return (_trie.masks[block] & need.bits) == need.bits;
+    return (_trie->masks[block] & need.bits) == need.bits;
   }
   bool MayHoldAny(const ByteSet& bytes) const noexcept {
-    const auto& held = _trie.held.words;
+    SDB_ASSERT(!OneBlock());
+    const auto& held = _trie->held.words;
     return ((bytes.words[0] & held[0]) | (bytes.words[1] & held[1]) |
             (bytes.words[2] & held[2]) | (bytes.words[3] & held[3])) != 0;
   }
@@ -115,7 +122,7 @@ class DictIndex {
  private:
   bstring _min;
   bstring _max;
-  DictTrie _trie;
+  std::unique_ptr<DictTrie> _trie;
   std::array<byte_type, kMaxOrdinalBytes> _prefix{};
   uint32_t _prefix_size;
   uint32_t _blocks;

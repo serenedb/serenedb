@@ -6976,7 +6976,7 @@ TEST(by_phrase_test, options_clear) {
 TEST(by_phrase_test, ctor) {
   irs::ByPhrase q;
   ASSERT_EQ(irs::Type<irs::ByPhrase>::id(), q.type());
-  ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
+  ASSERT_EQ(irs::field_limits::invalid(), q.field().id);
   ASSERT_EQ(irs::ByPhraseOptions{}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 

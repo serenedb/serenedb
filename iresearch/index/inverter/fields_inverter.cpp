@@ -20,15 +20,12 @@
 
 #include <absl/algorithm/container.h>
 
-#include <algorithm>
-#include <span>
+#include <utility>
 
 #include "iresearch/formats/flush_state.hpp"
 #include "iresearch/formats/index/field_writer.hpp"
 #include "iresearch/index/inverter/columnar_flush.hpp"
 #include "iresearch/index/inverter/columnar_readers.hpp"
-#include "iresearch/utils/ordering/radix_sort.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
 
 namespace irs {
 namespace {
@@ -37,86 +34,72 @@ bool HasTerms(const FieldInverter* field) noexcept {
   return field && field->Log().Size() != 0;
 }
 
-std::span<const doc_id_t> SlotDocs(std::span<const doc_id_t> docs,
-                                   const DocOrder& order,
-                                   std::vector<doc_id_t>& remapped) {
-  if (order.Empty()) {
-    return docs;
-  }
-  remapped.resize(docs.size());
-  absl::c_transform(docs, remapped.begin(),
-                    [&](doc_id_t doc) { return order.NewDoc(doc); });
-  ordering::RadixSortInPlace(
-    std::span{remapped},
-    ordering::OneWord{[](doc_id_t doc) { return static_cast<uint32_t>(doc); }});
-  return remapped;
-}
-
 }  // namespace
-
-uint64_t FieldsInverter::ReorderBytes() const noexcept {
-  uint64_t bytes = 0;
-  for (const auto& member : _terms) {
-    if (member.field) {
-      bytes = std::max(bytes, ReorderScratchBytes(*member.field));
-    }
-  }
-  return bytes;
-}
 
 void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
                            const DocOrder& order) {
   IndexFeatures index_features{IndexFeatures::None};
   uint64_t keyed_dicts = 0;
-
-  std::vector<const FieldsMap::value_type*> sorted;
-  sorted.reserve(_fields_map.size());
-  for (const auto& item : _fields_map) {
-    const auto& entry = item.second;
+  const auto is_used = [&](const FieldMembers& members) {
     bool used = false;
-    for (const auto member : LayoutMembers(entry.layout)) {
+    for (const auto member : LayoutMembers(members.layout)) {
       if (!IsTermMember(member)) {
-        used = used || !_docs[entry.docs + DocIndex(member)].empty();
-      } else if (const auto* field =
-                   _terms[entry.terms + TermIndex(member)].field;
+        used = used || !members.docs[DocIndex(member)].Empty();
+      } else if (const auto* field = members.terms[TermIndex(member)].field;
                  HasTerms(field)) {
-        if (field->Dictionary().Size() != 1) {
-          keyed_dicts += term_dict::KeyedDictsOf(field->Meta().index_features);
-        }
+        keyed_dicts += term_dict::KeyedDictsOf(field->Meta().index_features,
+                                               field->Dictionary().Size());
         index_features |= field->Meta().index_features;
         used = true;
       }
     }
-    if (used) {
-      sorted.push_back(&item);
+    return used;
+  };
+
+  std::vector<const FieldMembers*> sorted;
+  sorted.reserve(_members.size() + _path_members.size());
+  for (const auto& [_, members] : _members) {
+    if (is_used(members)) {
+      sorted.emplace_back(&members);
     }
   }
+  absl::c_sort(sorted,
+               [](const FieldMembers* lhs, const FieldMembers* rhs) noexcept {
+                 return lhs->id < rhs->id;
+               });
+  std::vector<uint32_t> path_nodes;
+  for (const auto* members : _path_members) {
+    if (members && is_used(*members)) {
+      sorted.emplace_back(members);
+      path_nodes.emplace_back(PathNumberOf(members->id));
+    }
+  }
+  state.paths = path_nodes.empty() ? 0 : _paths.Size();
   state.index_features = index_features;
-
-  absl::c_sort(sorted, [](const FieldsMap::value_type* lhs,
-                          const FieldsMap::value_type* rhs) noexcept {
-    return lhs->first < rhs->first;
-  });
+  keyed_dicts +=
+    term_dict::KeyedDictsOf(IndexFeatures::None, path_nodes.size());
 
   ScatterScratch scratch;
+  std::vector<doc_id_t> moved;
   ScatteredField scattered{_allocator, scratch};
   ColumnarTermReader terms;
-  std::vector<doc_id_t> slot_docs;
 
   fw.prepare(state, keyed_dicts);
-  for (const auto* item : sorted) {
-    const auto id = item->first;
-    const auto& entry = item->second;
-    for (const auto member : LayoutMembers(entry.layout)) {
-      const DictRef dict{.layout = entry.layout, .member = member};
+  for (const auto* members : sorted) {
+    for (const auto member : LayoutMembers(members->layout)) {
+      const DictRef dict{.layout = members->layout, .member = member};
       if (!IsTermMember(member)) {
-        if (const auto& docs = _docs[entry.docs + DocIndex(member)];
-            !docs.empty()) {
-          fw.WriteSlot(id, dict, SlotDocs(docs, order, slot_docs));
+        const auto& docs = members->docs[DocIndex(member)];
+        if (docs.Empty()) {
+          continue;
         }
+        const bool moves = !order.Empty() && !docs.Covers(order.new2old.size());
+        auto cursor = moves ? DocRangesCursor{ReorderedDocs(docs, order, moved)}
+                            : DocRangesCursor{docs};
+        fw.WriteSlot(members->id, dict, cursor);
         continue;
       }
-      if (const auto* field = _terms[entry.terms + TermIndex(member)].field;
+      if (const auto* field = members->terms[TermIndex(member)].field;
           HasTerms(field)) {
         scattered.Reset(*field, order);
         SDB_ASSERT(scattered.TermCount() != 0);
@@ -124,6 +107,11 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
         fw.write(dict, terms);
       }
     }
+  }
+  if (!path_nodes.empty()) {
+    const auto paths = _paths.KeysOf(std::move(path_nodes));
+    const PathsReader reader{paths};
+    fw.write(StringLayout::kStrings, reader);
   }
   fw.end();
 }

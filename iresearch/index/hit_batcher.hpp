@@ -32,6 +32,7 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/rows_ahead.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -58,6 +59,8 @@ class HitBatcher {
                     duckdb::ClientContext* context,
                     ColFilterStateCache* states = nullptr,
                     std::span<const ColFilterSpec> filters = {});
+
+  void ReadAhead(RowsToCome rows);
 
   void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
                      uint64_t last, std::vector<duckdb::FileRange>& out) const;
@@ -111,6 +114,7 @@ class HitBatcher {
     bool is_pk = false;
     bool extract = false;
     bool list_like = false;
+    uint64_t asked = 0;
     // The emitted batch References scratch into the output chunk, which stays
     // referenced until the consumer pulls the next batch -- so batches
     // alternate between two cache-backed buffers instead of allocating a
@@ -134,7 +138,8 @@ class HitBatcher {
   }
 
   void CloseGroup();
-  void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
+  void AskForBlocks(uint64_t anchor, duckdb::idx_t rows);
+  uint64_t CollectColumns(uint64_t row, std::vector<duckdb::FileRange>& out);
   void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
                                               duckdb::idx_t n);
@@ -168,7 +173,7 @@ class HitBatcher {
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
-  std::vector<duckdb::FileRange> _extents;
+  RowsAhead _ahead;
   std::vector<duckdb::idx_t> _absent;
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;
@@ -187,8 +192,6 @@ class HitBatcher {
   uint64_t _group_rg_end = 0;
   uint64_t _rg_cache_begin = 1;
   uint64_t _rg_cache_end = 0;
-  uint64_t _prefetched_begin = 1;
-  uint64_t _prefetched_end = 0;
 
   // Codec scans may zero-copy the output (e.g. FixedSizeScan SetData's the
   // vector straight at the pinned block), so every batch goes through

@@ -180,6 +180,10 @@ struct Header {
   uint16_t reserved4 = 0;
   uint64_t raw_bytes = 0;
 
+  bool MostlyDistinct() const noexcept {
+    return 2 * uint64_t{entry_count} > row_count;
+  }
+
   static Header Parse(duckdb::const_data_ptr_t p, duckdb::idx_t segment_size,
                       duckdb::CompressionType codec) {
     using duckdb::BitpackingPrimitives;

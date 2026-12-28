@@ -98,12 +98,10 @@ void IndexWriter::AddHnsw(field_id id, HnswMeta&& meta) {
 }
 #endif
 
-void IndexWriter::SetTerms(term_dict::TermsMeta&& terms) {
+void IndexWriter::SetTerms(term_dict::TermsMeta&& terms,
+                           std::span<const term_dict::FieldHead> heads) {
   _meta.terms = std::move(terms);
-}
-
-bool IndexWriter::Empty() const noexcept {
-  return _meta.hnsw.empty() && _meta.ivf.empty() && _meta.terms.fields.empty();
+  _meta.terms.fields = term_dict::WriteHeads(_groups, heads);
 }
 
 IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
@@ -115,17 +113,13 @@ IndexInputs IndexWriter::Commit(PostingsInputs postings, WrittenNorms norms) {
     hnsw->Flush(*this, *_workers);
   }
 #endif
-  if (Empty() && !_out.Opened() && norms.specs.empty()) {
-    return {.postings = std::move(postings), .norms = std::move(norms.norms)};
-  }
-
-  _meta.norms = std::move(norms.specs);
-  auto file = _out.Opened() ? _out.Close() : nullptr;
+  _meta.norms = WriteNormColumns(_groups, norms.specs);
   return {
-    .file = std::move(file),
+    .file = _out.Opened() ? _out.Close() : nullptr,
     .meta = std::move(_meta),
+    .groups = std::move(_groups),
     .postings = std::move(postings),
-    .norms = std::move(norms.norms),
+    .norms = std::move(norms.file),
   };
 }
 

@@ -79,13 +79,15 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _rg_col = nullptr;
   _rg_cache_begin = 1;
   _rg_cache_end = 0;
-  _prefetched_begin = 1;
-  _prefetched_end = 0;
   _col_reader = &segment.Base().Reader();
   if (_ctx) {
     _ctx->Reset(*_col_reader);
   } else {
     _ctx = std::make_unique<irs::ReadContext>(*_col_reader);
+  }
+  _ahead.Reset();
+  if (_prefetch && _ctx->File()) {
+    _ahead.Start(*_ctx->File());
   }
 
   // This segment's active pushed filters (applied in EmitFiltered). The score
@@ -157,6 +159,18 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   }
 
   _filters.FinishBind();
+}
+
+void HitBatcher::ReadAhead(RowsToCome rows) {
+  const auto* file = _ctx->File();
+  if (!file) {
+    return;
+  }
+  if (HasFilters()) {
+    _filters.ReadAhead(*file, std::move(rows));
+  } else {
+    _ahead.Start(*file, std::move(rows));
+  }
 }
 
 void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
@@ -334,33 +348,34 @@ void HitBatcher::CloseGroup() {
   }
 }
 
-void HitBatcher::PrefetchColumns(uint64_t anchor, duckdb::idx_t span) {
-  if (!_prefetch ||
-      (anchor >= _prefetched_begin && anchor + span <= _prefetched_end)) {
-    return;
+void HitBatcher::AskForBlocks(uint64_t anchor, duckdb::idx_t rows) {
+  if (_ahead.Passed(anchor + _sel.get_index(rows - 1))) [[unlikely]] {
+    _ahead.Ask(anchor, _sel, rows,
+               [&](uint64_t row, std::vector<duckdb::FileRange>& out) {
+                 return CollectColumns(row, out);
+               });
   }
-  const auto* file = _ctx ? _ctx->File() : nullptr;
-  if (!file) {
-    return;
-  }
-  _extents.clear();
+}
+
+uint64_t HitBatcher::CollectColumns(uint64_t row,
+                                    std::vector<duckdb::FileRange>& out) {
   auto end = std::numeric_limits<uint64_t>::max();
-  for (const auto& c : _columns) {
-    end = std::min(
-      end, c.reader->CollectBlocks(anchor, anchor + span - 1, _extents));
+  for (auto& c : _columns) {
+    if (row >= c.asked) {
+      c.asked = c.reader->CollectBlocks(row, row, out);
+    }
+    end = std::min(end, c.asked);
   }
-  file->Prefetch(_extents);
-  _prefetched_begin = anchor;
-  _prefetched_end = end;
+  return end;
 }
 
 void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
   const auto hits = _len - _group;
-  PrefetchColumns(anchor, span);
   _sel.Initialize(_sel_data);
   for (duckdb::idx_t i = 0; i < hits; ++i) {
     _sel.set_index(i, Row(_group + i) - anchor);
   }
+  AskForBlocks(anchor, hits);
   for (auto& c : _columns) {
     auto& out = c.is_pk ? PkOut() : Scratch(c);
     MaterializeColumn(c, anchor, span, hits, _group, out, _group,
@@ -449,7 +464,7 @@ HitBatcher::Batch HitBatcher::EmitFiltered(duckdb::DataChunk& output) {
   // Materialize the survivors of the non-filter projected columns (and PK),
   // keyed off the same anchor/span the `_sel` offsets were built against.
   if (survivors != 0) {
-    PrefetchColumns(anchor, span);
+    AskForBlocks(anchor, survivors);
   }
   for (auto& c : _columns) {
     auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
@@ -475,7 +490,7 @@ HitBatcher::Batch HitBatcher::Emit(duckdb::DataChunk& output) {
   batch.seg = _seg_idx;
   if (_ready == Pending::Dense) {
     const auto [anchor, span] = BuildSel(0, _batch);
-    PrefetchColumns(anchor, span);
+    AskForBlocks(anchor, _batch);
     for (auto& c : _columns) {
       auto& out = c.is_pk ? _pk_out->Reset() : output.data[c.slot];
       MaterializeColumn(c, anchor, span, _batch, 0, out, 0, /*dense=*/true);

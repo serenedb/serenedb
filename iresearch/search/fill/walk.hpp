@@ -21,6 +21,7 @@
 #pragma once
 
 #include <span>
+#include <type_traits>
 #include <utility>
 
 #include "iresearch/search/detail/column_collector.hpp"
@@ -80,8 +81,26 @@ class WalkDocs {
   doc_id_t _doc = doc_limits::kInvalid;
 };
 
+struct FetchedScore {
+  void Score(const doc_id_t* docs, score_t* scores, scores_size_t n) const {
+    FetchAndScore(*fetcher, score, docs, scores, n);
+  }
+
+  void ScoreBlock(const doc_id_t* docs, score_t* scores) const {
+    FetchAndScoreBlock(*fetcher, score, docs, scores);
+  }
+
+  ColumnArgsFetcher* fetcher = nullptr;
+  ScoreFunction score;
+};
+
 template<typename Leaf>
 class WalkScored {
+  static constexpr bool kOneField =
+    requires(Leaf& leaf) { leaf.PrepareFieldScore(); };
+
+  using Score = std::conditional_t<kOneField, FieldScore, FetchedScore>;
+
  public:
   static_assert(!detail::kIsErased<Leaf>);
 
@@ -89,8 +108,7 @@ class WalkScored {
   explicit WalkScored(ScoreMergeType merge, ColumnArgsFetcher& fetcher,
                       Args&&... args)
     : _leaf{std::forward<Args>(args)...},
-      _score{_leaf.PrepareScore()},
-      _fetcher{fetcher},
+      _score{Prepare(_leaf, fetcher)},
       _merge{merge} {}
 
   WalkScored(WalkScored&&) = delete;
@@ -108,20 +126,28 @@ class WalkScored {
       docs[n] = doc;
       _leaf.FetchScoreArgs(n);
       if (++n == kScoreBlock) {
-        FetchAndScoreBlock(_fetcher, _score, docs, batch);
+        _score.ScoreBlock(docs, batch);
         Settle(min, docs, batch, kScoreBlock, scores);
         n = 0;
       }
       doc = _leaf.Next();
     }
     if (n != 0) {
-      FetchAndScore(_fetcher, _score, docs, batch, n);
+      _score.Score(docs, batch, n);
       Settle(min, docs, batch, n, scores);
     }
     return _doc = doc;
   }
 
  private:
+  static Score Prepare(Leaf& leaf, ColumnArgsFetcher& fetcher) {
+    if constexpr (kOneField) {
+      return leaf.PrepareFieldScore();
+    } else {
+      return {.fetcher = &fetcher, .score = leaf.PrepareScore()};
+    }
+  }
+
   doc_id_t From(doc_id_t min) {
     SDB_ASSERT(doc_limits::valid(min));
     auto doc = _doc;
@@ -143,8 +169,7 @@ class WalkScored {
   }
 
   Leaf _leaf;
-  ScoreFunction _score;
-  ColumnArgsFetcher& _fetcher;
+  Score _score;
   ScoreMergeType _merge;
   doc_id_t _doc = doc_limits::kInvalid;
 };

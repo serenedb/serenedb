@@ -42,9 +42,6 @@ class BlockStore {
 
   void Open(const duckdb::InputFile* in, duckdb::BufferManager& buffers);
   void Bind(const TermsMeta& terms);
-  void Account(uint64_t bytes) {
-    _reservation.Resize(_reservation.Size() + bytes);
-  }
 
   bool Mapped() const noexcept { return _base; }
   const duckdb::InputFile& Input() const noexcept { return *_in; }

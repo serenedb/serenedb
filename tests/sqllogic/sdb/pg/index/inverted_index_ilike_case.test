@@ -1,0 +1,274 @@
+# ILIKE through an index ignores case as it does on the table, by what lower()
+# returns: 'İ' is an 'i' and 'K' (the Kelvin sign) a 'k', while 'ſ', 'ı', 'µ'
+# (the micro sign) and 'ς' are letters of their own.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ilc_kw AS keyword();
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY ilc_grams AS generate_wildcard_ngrams(keyword(), 3);
+
+statement ok
+CREATE TABLE ilc (id INTEGER PRIMARY KEY, name VARCHAR);
+
+statement ok
+INSERT INTO ilc VALUES
+  (1, 'İstanbul'), (2, 'istanbul'), (3, 'ISTANBUL'), (4, 'iſtanbul'),
+  (5, 'ıstanbul'), (6, 'µm'), (7, 'μm'), (8, 'ΜM'), (9, 'σας'), (10, 'ΣΑΣ'),
+  (11, '20 K'), (12, '20 k'), (13, 'STRAẞE'), (14, 'straße'), (15, NULL);
+
+statement ok
+CREATE TABLE ilc_plain AS SELECT * FROM ilc;
+
+statement ok
+CREATE INDEX ilc_kw_idx ON ilc USING inverted (id, name ilc_kw);
+
+statement ok
+CREATE INDEX ilc_grams_idx ON ilc USING inverted (id, name ilc_grams);
+
+query
+SELECT id FROM ilc_plain WHERE name ILIKE 'istan%' ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM ilc_kw_idx WHERE name ILIKE 'istan%' ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM ilc_grams_idx WHERE name ILIKE 'istan%' ORDER BY id;
+----
+id
+1
+2
+3
+
+query
+SELECT id FROM ilc_kw_idx WHERE name NOT ILIKE 'istan%' AND id < 10 ORDER BY id;
+----
+id
+4
+5
+6
+7
+8
+9
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM ilc_kw_idx WHERE name ILIKE 'istan%';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Index: ilc_kw_idx; Lookup: search; Projections: id
+  Index Filter:
+    Automaton {Field: name(string); Pattern: (?si)\\A(?-i:[iI\\xc4\\xb0])(?-i:[sS])tan.*\\z}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE 'İSTAN%';
+----
+ids
+{1,2,3}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE 'İSTAN%';
+----
+ids
+{1,2,3}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE 'İSTAN%';
+----
+ids
+{1,2,3}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '%s%';
+----
+ids
+{1,2,3,5,13,14}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '%s%';
+----
+ids
+{1,2,3,5,13,14}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '%s%';
+----
+ids
+{1,2,3,5,13,14}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE 'μ_';
+----
+ids
+{7,8}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE 'μ_';
+----
+ids
+{7,8}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE 'μ_';
+----
+ids
+{7,8}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE 'µ_';
+----
+ids
+{6}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE 'µ_';
+----
+ids
+{6}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE 'µ_';
+----
+ids
+{6}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '%ς';
+----
+ids
+{9}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '%ς';
+----
+ids
+{9}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '%ς';
+----
+ids
+{9}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '%σ%';
+----
+ids
+{9,10}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '%σ%';
+----
+ids
+{9,10}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '%σ%';
+----
+ids
+{9,10}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '% K';
+----
+ids
+{11,12}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '% K';
+----
+ids
+{11,12}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '% K';
+----
+ids
+{11,12}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '% k';
+----
+ids
+{11,12}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '% k';
+----
+ids
+{11,12}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '% k';
+----
+ids
+{11,12}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '%ß%';
+----
+ids
+{13,14}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '%ß%';
+----
+ids
+{13,14}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '%ß%';
+----
+ids
+{13,14}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE 'ı%';
+----
+ids
+{5}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE 'ı%';
+----
+ids
+{5}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE 'ı%';
+----
+ids
+{5}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_plain WHERE name ILIKE '%ſ%';
+----
+ids
+{4}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_kw_idx WHERE name ILIKE '%ſ%';
+----
+ids
+{4}
+
+query
+SELECT array_agg(id ORDER BY id) AS ids FROM ilc_grams_idx WHERE name ILIKE '%ſ%';
+----
+ids
+{4}
+
+statement ok
+DROP TABLE ilc;
+
+statement ok
+DROP TABLE ilc_plain;

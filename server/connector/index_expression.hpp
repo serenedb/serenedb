@@ -23,6 +23,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/column_binding.hpp>
 #include <iresearch/planner/expression.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/type_limits.hpp>
@@ -39,6 +40,8 @@ namespace sdb::connector {
 
 std::unique_ptr<duckdb::Expression> DeserializeBoundExpression(
   std::string_view bytes, duckdb::ClientContext& context);
+
+duckdb::ColumnBinding RowBinding(ColumnId column);
 
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& normalized, const duckdb::DataChunk& chunk,

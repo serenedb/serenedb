@@ -21,24 +21,22 @@
 #include "iresearch/index/segment_meta.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <absl/cleanup/cleanup.h>
-#include <absl/crc/crc32c.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <string>
 
-#include "iresearch/formats/column/norms_writer.hpp"
 #include "iresearch/formats/format_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs {
 namespace {
 
-constexpr size_t kChecksumBytes = sizeof(uint32_t);
+constexpr size_t kSizeBytes = sizeof(uint64_t);
 
 #ifndef IRESEARCH_NO_VECTOR
 constexpr duckdb::field_id_t kHnswId = 0;
@@ -61,17 +59,9 @@ constexpr duckdb::field_id_t kIvfMetric = 5;
 constexpr duckdb::field_id_t kIvfLevel = 6;
 #endif
 
-std::string SegFileName(const SegmentFiles& files) {
-  return FileName(FileName(files.Id(kSegFile)), kSegExt);
-}
-
 std::string SegFile(const SegmentFiles& files) {
-  return absl::StrCat("segment file '", SegFileName(files), "'");
-}
-
-[[noreturn]] void Corrupted(const SegmentFiles& files, std::string_view what) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
-                  ERR_MSG(SegFile(files), " ", what));
+  return absl::StrCat("segment file '",
+                      FileName(FileName(files.Id(kSegFile)), kSegFile), "'");
 }
 
 template<typename... Parts>
@@ -79,14 +69,11 @@ template<typename... Parts>
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED), ERR_MSG(parts...));
 }
 
-bool InRange(uint64_t offset, uint64_t size, uint64_t end) noexcept {
-  return size <= end && offset <= end - size;
-}
-
 void CheckBlockRange(const ColumnBlockMeta& m, field_id id,
                      uint64_t data_size) {
-  if (!(InRange(m.file_offset, m.byte_size, data_size) &&
-        InRange(m.shared_offset, m.shared_size, data_size))) [[unlikely]] {
+  if (!(format_utils::InRange(m.file_offset, m.byte_size, data_size) &&
+        format_utils::InRange(m.shared_offset, m.shared_size, data_size)))
+    [[unlikely]] {
     ThrowCorruptedMeta(".col reader: column data on column id ", id,
                        " out of range (offset ", m.file_offset, ", size ",
                        m.byte_size, ")");
@@ -136,7 +123,7 @@ void ReadColumns(duckdb::BinaryDeserializer& in, uint64_t size,
 #ifndef IRESEARCH_NO_VECTOR
 void CheckIndexRange(std::string_view what, field_id id, uint64_t offset,
                      uint64_t size, uint64_t idx_size) {
-  if (!InRange(offset, size, idx_size)) [[unlikely]] {
+  if (!format_utils::InRange(offset, size, idx_size)) [[unlikely]] {
     ThrowCorruptedMeta(".idx metadata: ", what, " of field ", id,
                        " out of range (offset ", offset, ", size ", size, ")");
   }
@@ -245,15 +232,11 @@ IvfEntry ReadIvf(duckdb::BinaryDeserializer& obj, uint64_t idx_size) {
 }
 #endif
 
-void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
-               const SegmentFiles& files, SegmentMeta& meta) {
+void ReadIndex(duckdb::BinaryDeserializer& in, const SegmentFiles& files,
+               SegmentMeta& meta) {
   in.ReadOptionalObject(
     kSegTerms, "terms", [&](duckdb::BinaryDeserializer& terms) {
-      meta.terms = term_dict::ReadTerms(terms, stream, files.Size(kIdxFile));
-    });
-  in.ReadOptionalObjects(
-    kSegNorms, "norms", meta.norms, [&](duckdb::BinaryDeserializer& obj) {
-      return DeserializeNormColumn(obj, files.Size(kNrmFile));
+      meta.terms = term_dict::ReadTerms(terms, files.Size(kIdxFile));
     });
 #ifndef IRESEARCH_NO_VECTOR
   in.ReadOptionalObjects(kSegHnsw, "hnsw", meta.hnsw,
@@ -265,30 +248,24 @@ void ReadIndex(duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream,
                            return ReadIvf(obj, files.Size(kIdxFile));
                          });
 #endif
+  in.ReadOptionalObject(kSegNormGroups, "norm_groups",
+                        [&](duckdb::BinaryDeserializer& groups) {
+                          meta.norms = ReadFieldGroupsMeta(groups);
+                        });
 }
 
-void CheckSegSize(const SegmentFiles& files, uint64_t size) {
-  if (size != files.Size(kSegFile)) {
-    Corrupted(files, absl::StrCat("is ", size,
-                                  " bytes, but its segment recorded it as ",
-                                  files.Size(kSegFile), " bytes"));
-  }
+[[noreturn]] void Truncated(const SegmentFiles& files) {
+  ThrowCorruptedMeta(SegFile(files), " of ", files.Size(kSegFile),
+                     " bytes is truncated");
 }
 
 }  // namespace
 
 void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
-  out.WriteOptionalObject(kSegTerms, "terms", !meta.terms.fields.empty(),
+  out.WriteOptionalObject(kSegTerms, "terms", !meta.terms.fields.ids.empty(),
                           [&](duckdb::BinarySerializer& terms) {
                             term_dict::WriteTerms(terms, meta.terms);
                           });
-  out.WriteOptionalList(
-    kSegNorms, "norms", meta.norms.size(),
-    [&](duckdb::BinarySerializer::List& list, duckdb::idx_t i) {
-      list.WriteObject([&](duckdb::BinarySerializer& obj) {
-        SerializeNormColumn(obj, meta.norms[i]);
-      });
-    });
 #ifndef IRESEARCH_NO_VECTOR
   out.WriteOptionalList(
     kSegHnsw, "hnsw", meta.hnsw.size(),
@@ -331,67 +308,75 @@ void WriteSegmentIndex(duckdb::BinarySerializer& out, const SegmentMeta& meta) {
       });
     });
 #endif
+  out.WriteOptionalObject(kSegNormGroups, "norm_groups",
+                          !meta.norms.ids.empty(),
+                          [&](duckdb::BinarySerializer& groups) {
+                            WriteFieldGroupsMeta(groups, meta.norms);
+                          });
 }
 
-SegmentMeta ParseSegmentBody(const SegmentFiles& files, std::string_view body,
-                             std::optional<duckdb::RenumberType> renumber) {
+std::shared_ptr<duckdb::InputFile> WriteSegment(FileTracker& tracker,
+                                                std::string_view groups,
+                                                format_utils::MetaWriter parts,
+                                                compression::Method method) {
+  duckdb::MemoryStream sealed;
+  format_utils::SealMeta(sealed, parts, method);
+  const auto size = sealed.GetPosition();
+  auto out = format_utils::PrepareOutput(tracker, kSegFile);
+  out->Write(
+    absl::little_endian::FromHost64(size - format_utils::kChecksumBytes));
+  out->WriteData(sealed.GetData(), size);
+  out->WriteData(reinterpret_cast<const duckdb::data_t*>(groups.data()),
+                 groups.size());
+  return format_utils::CloseOutput(*out, tracker, kSegFile);
+}
+
+std::shared_ptr<duckdb::InputFile> OpenSegmentFile(duckdb::FileSystem& fs,
+                                                   std::string_view root,
+                                                   const SegmentFiles& files,
+                                                   uint8_t kind) {
+  return format_utils::OpenInput(
+    fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
+    files.Tag(kind), duckdb::MappedFileAccess::RANDOM);
+}
+
+SegmentMeta ReadSegment(const SegmentFiles& files,
+                        std::shared_ptr<duckdb::InputFile> file,
+                        std::optional<duckdb::RenumberType> renumber) {
+  const auto size = files.Size(kSegFile);
+  if (size < kSizeBytes + format_utils::kChecksumBytes) {
+    Truncated(files);
+  }
+  if (!file->IsMapped()) {
+    file->Prefetch(0, size);
+  }
+  const auto body = absl::little_endian::Load64(file->Pin(0, kSizeBytes).Ptr());
+  if (body > size - kSizeBytes - format_utils::kChecksumBytes) {
+    Truncated(files);
+  }
+  const auto sealed = body + format_utils::kChecksumBytes;
+  const auto groups = kSizeBytes + sealed;
+  file->Hint(0, groups);
+  const auto pin = file->Pin(kSizeBytes, sealed);
   SegmentMeta meta;
-  format_utils::UnpackMeta(
-    [&] { return SegFile(files); }, body,
-    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader& stream) {
+  format_utils::ReadSealed(
+    [&] { return SegFile(files); },
+    {reinterpret_cast<const char*>(pin.Ptr()), sealed},
+    [&](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
       if (renumber) {
         in.Set(*renumber);
       }
       ReadColumns(in, files.Size(kColFile), meta);
-      ReadIndex(in, stream, files, meta);
+      ReadIndex(in, files, meta);
     });
+  if (std::max(meta.terms.fields.End(), meta.norms.End()) > size - groups) {
+    Truncated(files);
+  }
+  if (groups != size) {
+    meta.file = std::move(file);
+    meta.groups = groups;
+  }
   return meta;
-}
-
-SegmentMeta ParseSegmentMeta(const SegmentFiles& files, std::string_view bytes,
-                             std::optional<duckdb::RenumberType> renumber) {
-  if (bytes.size() < kChecksumBytes) {
-    Corrupted(files, absl::StrCat("of ", bytes.size(), " bytes is truncated"));
-  }
-  const auto body = bytes.substr(0, bytes.size() - kChecksumBytes);
-  if (static_cast<uint32_t>(absl::ComputeCrc32c(body)) !=
-      absl::little_endian::Load32(bytes.data() + body.size())) {
-    Corrupted(files, "does not match its checksum");
-  }
-  return ParseSegmentBody(files, body, renumber);
-}
-
-duckdb::MemoryStream WriteSegment(FileTracker& tracker,
-                                  format_utils::MetaWriter parts,
-                                  compression::Method method) {
-  auto body = format_utils::Serialized(parts);
-  auto out = format_utils::PrepareOutput(tracker, kSegFile);
-  format_utils::PackMeta(*out, body, method);
-  out->Write(absl::little_endian::FromHost32(out->Checksum()));
-  const auto size = out->Position();
-  tracker.Closed(kSegFile, size, out->Close());
-  return body;
-}
-
-SegmentMeta ReadSegment(duckdb::FileSystem& fs, std::string_view root,
-                        const SegmentFiles& files,
-                        std::optional<duckdb::RenumberType> renumber) {
-  const auto path = fs.JoinPath(root, SegFileName(files));
-  const auto size = files.Size(kSegFile);
-  const duckdb::WrittenFile written{size, files.Tag(kSegFile), true};
-  if (const auto blocks = fs.OpenBlockFile(path, &written)) {
-    CheckSegSize(files, blocks->GetSize());
-    blocks->Prefetch(0, size);
-    absl::Cleanup evict = [&] { blocks->Evict(0, size); };
-    const auto pin = blocks->Pin(0, size);
-    return ParseSegmentMeta(
-      files, {reinterpret_cast<const char*>(pin.Ptr()), pin.Size()}, renumber);
-  }
-  const auto handle = fs.OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
-  CheckSegSize(files, handle->GetFileSize());
-  const auto bytes = std::make_unique_for_overwrite<char[]>(size);
-  handle->Read(duckdb::QueryContext{}, bytes.get(), size, 0);
-  return ParseSegmentMeta(files, {bytes.get(), size}, renumber);
 }
 
 }  // namespace irs

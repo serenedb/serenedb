@@ -25,8 +25,12 @@
 
 #include <array>
 #include <deque>
+#include <limits>
 #include <span>
 #include <string>
+#include <type_traits>
+#include <utility>
+#include <vector>
 
 #include "iresearch/analysis/numeric_terms.hpp"
 #include "iresearch/analysis/token_batch.hpp"
@@ -38,9 +42,12 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/index/flush_order.hpp"
+#include "iresearch/index/inverter/doc_ranges.hpp"
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/index/path_fields.hpp"
+#include "iresearch/index/path_tree.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -64,7 +71,7 @@ class FieldInverter : util::Noncopyable {
     }
     SDB_ENSURE(field_options,
                "Norm-featured field requires per-field index options");
-    const auto norm_id = field_options->GetNormColumnId(id);
+    const auto norm_id = NormColumnOf(*field_options, id);
     SDB_ENSURE(field_limits::valid(norm_id),
                "GetNormColumnId must return a valid id for field ", id);
     _norms = norms;
@@ -93,9 +100,11 @@ class FieldInverter : util::Noncopyable {
     return std::visit(std::forward<Visitor>(visitor), self._log);
   }
 
-  size_t Memory() const noexcept {
-    return _dict.Memory() +
-           VisitLog([](const auto& log) { return log.BookkeepingMemory(); });
+  size_t TakeGrowth() noexcept {
+    const auto bookkeeping =
+      VisitLog([](const auto& log) { return log.BookkeepingMemory(); });
+    const auto memory = _dict.Memory() + bookkeeping;
+    return memory - std::exchange(_counted, memory);
   }
 
   template<typename ValueAt, typename P = std::remove_cvref_t<
@@ -741,6 +750,7 @@ class FieldInverter : util::Noncopyable {
   uint32_t _norm_row_group_size = 0;
   FieldMeta _meta;
   mutable std::string _error;
+  size_t _counted = 0;
   std::string _dict_id;
   uint32_t _dict_base = 0;
   uint32_t _dict_size = 0;
@@ -756,47 +766,62 @@ struct TermMember {
   uint32_t last_terms = 0;
 };
 
-using TermMembers = std::deque<TermMember>;
-using DocMembers = std::deque<std::vector<doc_id_t>>;
+struct MemberIndexes {
+  std::array<uint8_t, kDictMembers> of{};
+  uint8_t terms = 0;
+  uint8_t docs = 0;
+};
 
-inline constexpr size_t kTermMembers = 2;
-inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
+inline constexpr auto kMemberIndexes = [] {
+  MemberIndexes indexes;
+  for (size_t i = 0; i != kDictMembers; ++i) {
+    indexes.of[i] = IsTermMember(static_cast<DictMember>(i)) ? indexes.terms++
+                                                             : indexes.docs++;
+  }
+  return indexes;
+}();
 
-static_assert(IsTermMember(static_cast<DictMember>(0)) &&
-              IsTermMember(static_cast<DictMember>(kTermMembers - 1)) &&
-              !IsTermMember(static_cast<DictMember>(kTermMembers)));
+inline constexpr size_t kTermMembers = kMemberIndexes.terms;
+inline constexpr size_t kDocMembers = kMemberIndexes.docs;
 
 constexpr size_t TermIndex(DictMember member) noexcept {
   SDB_ASSERT(IsTermMember(member));
-  return static_cast<size_t>(member);
+  return kMemberIndexes.of[static_cast<size_t>(member)];
 }
 
 constexpr size_t DocIndex(DictMember member) noexcept {
   SDB_ASSERT(!IsTermMember(member));
-  return static_cast<size_t>(member) - kTermMembers;
+  return kMemberIndexes.of[static_cast<size_t>(member)];
 }
+
+struct FieldMembers {
+  field_id id = field_limits::invalid();
+  DictLayout layout = DictLayout::String;
+  std::array<TermMember, kTermMembers> terms;
+  std::array<DocRanges, kDocMembers> docs;
+};
+static_assert(std::is_trivially_destructible_v<FieldMembers>);
 
 class MemberDocs {
  public:
-  MemberDocs(DocMembers& docs, size_t first, DictLayout layout) noexcept
-    : _docs{&docs}, _first{first}, _layout{layout} {}
+  MemberDocs(FieldMembers& members, duckdb::ArenaAllocator& arena) noexcept
+    : _members{&members}, _arena{&arena} {}
 
-  void Push(DictMember member, doc_id_t doc) { PushTo(Docs(member), doc); }
+  void Push(DictMember member, doc_id_t doc) {
+    Docs(member).Push(*_arena, doc);
+  }
 
   void PushNulls(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
                  doc_id_t first_doc) {
     auto& docs = Docs(DictMember::Nulls);
     analysis::ForEachInvalidRow(fmt, count, [&](uint32_t i) {
-      PushTo(docs, first_doc + i);
+      docs.Push(*_arena, first_doc + i);
       return true;
     });
   }
 
   void PushAll(DictMember member, uint32_t count, doc_id_t first_doc) {
-    auto& docs = Docs(member);
-    for (uint32_t i = 0; i != count; ++i) {
-      PushTo(docs, first_doc + i);
-    }
+    Docs(member).PushRange(*_arena, first_doc, count);
   }
 
   void PushBools(const duckdb::UnifiedVectorFormat& fmt, uint32_t count,
@@ -805,38 +830,27 @@ class MemberDocs {
     auto& true_docs = Docs(DictMember::True);
     const auto* data = duckdb::UnifiedVectorFormat::GetData<bool>(fmt);
     analysis::ForEachValidRow(fmt, count, [&](uint32_t r, uint32_t idx) {
-      PushTo(data[idx] ? true_docs : false_docs, first_doc + r);
+      (data[idx] ? true_docs : false_docs).Push(*_arena, first_doc + r);
       return true;
     });
   }
 
-  std::span<const doc_id_t> Of(DictMember member) const noexcept {
-    const auto& docs = Docs(member);
-    return {docs.data(), docs.size()};
-  }
+  const DocRanges& Of(DictMember member) const noexcept { return Docs(member); }
 
  private:
-  static void PushTo(std::vector<doc_id_t>& docs, doc_id_t doc) {
-    SDB_ASSERT(docs.empty() || docs.back() <= doc);
-    if (docs.empty() || docs.back() != doc) {
-      docs.push_back(doc);
-    }
+  DocRanges& Docs(DictMember member) const noexcept {
+    SDB_ASSERT(Contains({.layout = _members->layout, .member = member}));
+    return _members->docs[DocIndex(member)];
   }
 
-  std::vector<doc_id_t>& Docs(DictMember member) const noexcept {
-    SDB_ASSERT(Contains({.layout = _layout, .member = member}));
-    return (*_docs)[_first + DocIndex(member)];
-  }
-
-  DocMembers* _docs;
-  size_t _first;
-  DictLayout _layout;
+  FieldMembers* _members;
+  duckdb::ArenaAllocator* _arena;
 };
 
 class FieldsInverter : util::Noncopyable {
  public:
   explicit FieldsInverter(duckdb::Allocator& allocator)
-    : _allocator{allocator}, _arena{allocator} {}
+    : _allocator{allocator}, _arena{allocator}, _paths{allocator} {}
 
   void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept {
@@ -847,7 +861,7 @@ class FieldsInverter : util::Noncopyable {
   FieldInverter* Emplace(field_id id, DictRef dict,
                          IndexFeatures index_features) {
     SDB_ASSERT(Contains(dict));
-    auto& member = _terms[Find(id, dict.layout).terms + TermIndex(dict.member)];
+    auto& member = Find(id, dict.layout).terms[TermIndex(dict.member)];
     if (member.field) {
       return member.field;
     }
@@ -862,8 +876,10 @@ class FieldsInverter : util::Noncopyable {
   }
 
   MemberDocs Docs(field_id id, DictLayout layout) {
-    return MemberDocs{_docs, Find(id, layout).docs, layout};
+    return MemberDocs{Find(id, layout), _arena};
   }
+
+  PathTree& Paths() noexcept { return _paths; }
 
   void FinalizeNorms() {
     for (auto& field : _fields) {
@@ -873,6 +889,10 @@ class FieldsInverter : util::Noncopyable {
 
   void Flush(FieldSink& fw, FlushState& state, const DocOrder& order);
 
+  void CountGrowth(FieldInverter& field) noexcept {
+    _counted += field.TakeGrowth();
+  }
+
   size_t MemoryActive() const noexcept {
     return _arena.SizeInBytes() + FieldsMemory();
   }
@@ -881,66 +901,60 @@ class FieldsInverter : util::Noncopyable {
     return _arena.AllocationSize() + FieldsMemory();
   }
 
-  uint64_t ReorderBytes() const noexcept;
-
   void Reset() noexcept {
-    for (auto& member : _terms) {
-      if (member.field) {
-        if (const auto n = member.field->Dictionary().Size()) {
-          member.last_terms = static_cast<uint32_t>(n);
+    for (auto& [_, members] : _members) {
+      for (auto& member : members.terms) {
+        if (member.field) {
+          if (const auto n = member.field->Dictionary().Size()) {
+            member.last_terms = static_cast<uint32_t>(n);
+          }
+          member.field = nullptr;
         }
-        member.field = nullptr;
       }
+      members.docs = {};
     }
-    for (auto& docs : _docs) {
-      docs = std::vector<doc_id_t>{};
-    }
+    _path_members = std::vector<FieldMembers*>{};
+    _paths.Clear();
     _fields.clear();
+    _counted = 0;
     _arena.Reset();
   }
 
  private:
-  struct Entry {
-    size_t terms = 0;
-    size_t docs = 0;
-    DictLayout layout = DictLayout::String;
-  };
-  using FieldsMap = irs::containers::FlatHashMap<field_id, Entry>;
-
-  Entry Find(field_id id, DictLayout layout) {
-    const auto [it, emplaced] = _fields_map.try_emplace(id);
-    auto& entry = it->second;
-    if (emplaced) {
-      entry = {.terms = _terms.size(), .docs = _docs.size(), .layout = layout};
-      _terms.resize(_terms.size() + kTermMembers);
-      for (size_t n = kDocMembers; n != 0; --n) {
-        _docs.emplace_back();
-      }
-    }
-    SDB_ENSURE(entry.layout == layout, "term dictionary: field ", id,
+  FieldMembers& Find(field_id id, DictLayout layout) {
+    auto& members = field_limits::IsPath(id)
+                      ? FindPath(id, layout)
+                      : _members.try_emplace(id, id, layout).first->second;
+    SDB_ENSURE(members.layout == layout, "term dictionary: field ", id,
                " is written with two layouts");
-    return entry;
+    return members;
+  }
+
+  FieldMembers& FindPath(field_id id, DictLayout layout) {
+    const auto path = PathNumberOf(id);
+    if (path >= _path_members.size()) {
+      _path_members.resize(path + 1);
+    }
+    auto*& members = _path_members[path];
+    if (!members) {
+      members = _arena.Make<FieldMembers>(id, layout);
+    }
+    return *members;
   }
 
   size_t FieldsMemory() const noexcept {
-    size_t size =
-      _fields.size() * (sizeof(FieldsMap::value_type) + sizeof(FieldInverter));
-    for (const auto& field : _fields) {
-      size += field.Memory();
-    }
-    for (const auto& docs : _docs) {
-      size += docs.capacity() * sizeof(doc_id_t);
-    }
-    return size;
+    return _counted + _fields.size() * sizeof(FieldInverter) +
+           _path_members.capacity() * sizeof(FieldMembers*) + _paths.Memory();
   }
 
   duckdb::Allocator& _allocator;
   duckdb::ArenaAllocator _arena;
   std::array<uint32_t, TokenBatch::kCapacity> _term_ids;
   std::deque<FieldInverter> _fields;
-  TermMembers _terms;
-  DocMembers _docs;
-  FieldsMap _fields_map;
+  containers::NodeHashMap<field_id, FieldMembers> _members;
+  std::vector<FieldMembers*> _path_members;
+  PathTree _paths;
+  size_t _counted = 0;
   SegmentNormsWriter* _norms = nullptr;
   const IndexFieldOptions* _field_options = nullptr;
 };

@@ -199,7 +199,6 @@ struct Data {
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
   std::string root;
-  duckdb::MemoryStream meta;
   irs::SegmentFiles files;
   irs::HnswBases hnsw;
   std::unique_ptr<irs::SegmentReader> fields;
@@ -233,16 +232,17 @@ void Write(Data& data) {
     ValuesReader{data.keys, {.docs = data.docs, .starts = data.starts}});
   writer.end();
   const auto index = idx.Commit({}, {});
-  data.meta = irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
-    irs::WriteSegmentIndex(out, index.meta);
-  });
+  irs::WriteSegment(tracker, irs::format_utils::View(index.groups),
+                    [&](duckdb::BinarySerializer& out) {
+                      irs::WriteSegmentIndex(out, index.meta);
+                    });
   data.files = tracker.Written(kSegment);
 }
 
 void Open(Data& data) {
   auto& fs = irs::Runtime::Get().Files();
-  auto meta =
-    irs::ParseSegmentBody(data.files, irs::format_utils::View(data.meta));
+  auto meta = irs::ReadSegment(
+    data.files, irs::OpenSegmentFile(fs, data.root, data.files, irs::kSegFile));
   data.fields = std::make_unique<irs::SegmentReader>(
     fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(

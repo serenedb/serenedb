@@ -646,7 +646,7 @@ TEST(by_term_test, ctor) {
   irs::ByTerm q;
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), q.type());
   ASSERT_EQ(irs::ByTermOptions{}, q.options());
-  ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
+  ASSERT_EQ(irs::field_limits::invalid(), q.field().id);
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 

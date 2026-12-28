@@ -191,9 +191,8 @@ UnionMember::ptr MakeConstantMember(const QueryBuilder& query,
   if (irs::detail::TakeBitset(
         terms, doc, docs_count,
         irs::detail::kFoldPostings<irs::detail::LeadNode::ptr>)) {
-    auto buckets = irs::detail::DisjunctionBuckets(terms, field);
     return std::make_unique<ConstantUnionMember<lead::BitsetDocs>>(
-      score, irs::detail::BuildBitset(buckets, doc, docs_count));
+      score, irs::detail::BuildUnion(terms, field, doc, docs_count));
   }
   auto docs = multi.PlanLead({});
   if (!docs) {
@@ -284,16 +283,15 @@ Root::ptr Family::Make(const TermQuery& query, const Context& ctx) {
 
 Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   const auto& state = query.State();
-  const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
-  SDB_ASSERT(terms.size() > 1);
-  if (ctx.prune && query.MergeType() == ScoreMergeType::Max &&
-      IsConstantScore(scorer)) {
+  SDB_ASSERT(query.Docs() || terms.size() > 1);
+  if (ctx.prune && irs::detail::ScoresAlike(query, ScoredOf(ctx))) {
     return irs::detail::PlanConstant<Family>(
       query, irs::detail::AllDocsScoreOf(query, ScoredOf(ctx)), ctx);
   }
   if (PruneByBounds(ctx) && query.MergeType() == ScoreMergeType::Sum) {
     const auto* const field = state.Reader();
+    const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
     if (const auto uniformity = irs::detail::UniformityOf(*field, scorer);
         uniformity == irs::detail::Terms::Bounded) {
       std::vector<irs::detail::PostingClause> clauses;

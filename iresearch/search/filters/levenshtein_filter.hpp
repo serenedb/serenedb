@@ -146,10 +146,6 @@ struct LevenshteinAutomatonOptions {
 class LevenshteinAutomatonFilter final
   : public FilterWithField<LevenshteinAutomatonOptions> {
  public:
-  static QueryBuilder::ptr PrepareSegment(
-    const SegmentView& segment, const PrepareContext& ctx, irs::field_id id,
-    DictRef dict, const LevenshteinAutomatonOptions& options, score_t boost);
-
   static field_visitor visitor(const LevenshteinAutomatonOptions& options);
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
@@ -162,9 +158,11 @@ class LevenshteinAutomatonFilter final
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
+
+  uint64_t TermsToRead(const TermReader& reader) const final;
 };
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
+Filter::ptr LowerLevenshtein(const FieldRef& field, DictRef dict,
                              const ByEditDistanceOptions& opts, score_t boost);
 
 Filter::ptr LowerExactLevenshtein(const FieldTarget& target,

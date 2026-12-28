@@ -23,7 +23,9 @@
 #pragma once
 
 #include <memory>
+#include <span>
 
+#include "iresearch/search/detail/bitset_storage.hpp"
 #include "iresearch/search/detail/estimate.hpp"
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
@@ -44,7 +46,20 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
   static QueryBuilder::ptr Finish(std::unique_ptr<MultiTermQuery> query,
                                   const PrepareContext& ctx);
 
+  static bool CollectsOnce(const SegmentView& segment, uint64_t terms,
+                           uint64_t docs) noexcept;
+
+  static QueryBuilder::ptr Collected(
+    const SegmentView& segment, std::span<const detail::PostingClause> terms,
+    uint64_t docs);
+
+  static QueryBuilder::ptr Joined(QueryBuilder::ptr lhs, QueryBuilder::ptr rhs);
+
   const MultiTermState& State() const noexcept { return _state; }
+
+  const detail::BitsetStorage* Docs() const noexcept {
+    return _docs.Owned() ? &_docs : nullptr;
+  }
 
   ScoreMergeType MergeType() const noexcept { return _merge_type; }
 
@@ -53,7 +68,10 @@ class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
+  void SetDocs(detail::BitsetStorage&& docs);
+
   MultiTermState _state;
+  detail::BitsetStorage _docs;
   score_t _boost;
   ScoreMergeType _merge_type;
 };

@@ -987,7 +987,7 @@ struct Outputs<LeafT, ColumnOutput::Values> {
       return false;
     }
     Published<duckdb::Value>::Reader constant;
-    constant.Refresh(data->Constant());
+    constant.TryRefresh(data->Constant());
     if (!constant) {
       out = Normalize({{0, entries.header.entry_count}});
     } else if (!HoldsString(*constant)) {

@@ -160,7 +160,7 @@ class RowSorter {
   }
   size_t KeptBytes() const;
   size_t MergingBytes(size_t runs) const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  size_t WritingBytes() const ABSL_LOCKS_EXCLUDED(_mutex);
+  size_t WritingBytes() const;
   size_t RunsPerThread() const;
   size_t MostRuns() const;
   size_t RowBytes() const;
@@ -183,7 +183,8 @@ class RowSorter {
                     const RowOf& row_of) const;
 
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t RoomForPieces() const;
+  bool HasRoomFor(size_t used) const;
   size_t SpillStep() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   SortedPieces TakeSmallPieces() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void JoinPieces(Local& local, SortedPieces pieces);
@@ -222,15 +223,16 @@ class RowSorter {
 
   mutable absl::Mutex _mutex;
   SortedPieces _pieces ABSL_GUARDED_BY(_mutex);
+  std::atomic<size_t> _piece_count{0};
   size_t _joined ABSL_GUARDED_BY(_mutex) = 0;
   SpilledRuns _runs ABSL_GUARDED_BY(_mutex);
   std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);
   std::shared_ptr<RunFiles> _files ABSL_GUARDED_BY(_mutex);
   size_t _in_files ABSL_GUARDED_BY(_mutex) = 0;
-  size_t _used ABSL_GUARDED_BY(_mutex) = 0;
+  std::atomic<size_t> _used{0};
   size_t _spilling ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilled ABSL_GUARDED_BY(_mutex) = 0;
-  size_t _asked_until ABSL_GUARDED_BY(_mutex) = 0;
+  std::atomic<size_t> _asked_until{0};
   bool _failed ABSL_GUARDED_BY(_mutex) = false;
 };
 

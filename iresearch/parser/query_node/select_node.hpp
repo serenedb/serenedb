@@ -66,6 +66,9 @@ class SelectNode : public QueryNode {
 
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<QueryNode> Deserialize(Deserializer& deserializer);
+
+ private:
+  void VerifyGroups(const Deserializer& deserializer) const;
 };
 
 }  // namespace duckdb

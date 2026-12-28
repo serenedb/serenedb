@@ -324,9 +324,10 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
         CopyOptionBool(option_values, option_name);
     } else if (option_name == "bloom_filter_false_positive_ratio") {
       auto val = option_values[0].GetValue<double>();
-      if (val <= 0) {
+      if (!(val > 0 && val <= 1)) {
         throw BinderException(
-          "bloom_filter_false_positive_ratio must be greater than 0");
+          "bloom_filter_false_positive_ratio must be greater than 0 and at "
+          "most 1");
       }
       bind_data->bloom_filter_false_positive_ratio = val;
     } else if (option_name == "parquet_version") {
@@ -536,7 +537,8 @@ bool IsLossyInExport(const LogicalType& type) {
          type.id() == LogicalTypeId::TIME_TZ;
 }
 
-std::optional<LogicalType> ParquetWrittenType(const LogicalType& type,
+std::optional<LogicalType> ParquetWrittenType(ClientContext&,
+                                              const LogicalType& type,
                                               CopyToType copy_to_type) {
   const bool is_export = copy_to_type == CopyToType::EXPORT_DATABASE;
   if (is_export && type.id() != LogicalTypeId::VARIANT &&

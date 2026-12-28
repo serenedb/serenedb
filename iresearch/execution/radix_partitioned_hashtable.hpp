@@ -21,6 +21,12 @@ class LocalSinkState;
 
 struct AggregatePartition;
 
+struct RowsOfTop {
+  double rows_before = 0;
+  idx_t rows = 0;
+  idx_t in_top = 0;
+};
+
 class RadixPartitionedHashTable final : public GroupingSetTable {
  public:
   RadixPartitionedHashTable(GroupingSet& grouping_set,
@@ -41,6 +47,11 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
+  bool HasManyRareGroups(const GlobalSinkState& gstate,
+                         const LocalSinkState& lstate, double rows) const;
+  RowsOfTop CountRowsOfTop(const GlobalSinkState& gstate,
+                           const LocalSinkState& lstate) const;
+  static idx_t AddedGroups(const LocalSinkState& lstate);
   static void DecideLimit(GlobalSinkState& gstate, irs::GroupLimiter limiter,
                           double expected_groups);
   static void LeaveMemoryWithin(GlobalSinkState& gstate,

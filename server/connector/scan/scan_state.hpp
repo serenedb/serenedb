@@ -29,6 +29,7 @@
 #include <atomic>
 #include <iresearch/common/random_engine.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/execution/group_counts.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/function/table_function.hpp>
 #include <iresearch/index/column_extract.hpp>
@@ -464,6 +465,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   search::ReadView view;
   size_t total_segments = 0;
   bool remote = false;
+  bool may_stop_early = false;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
@@ -528,6 +530,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::span<const std::shared_ptr<const irs::Filter>> row_leaves;
   };
   std::vector<ColFilter> col_filters;
+  irs::GroupCounts* counts = nullptr;
+  std::vector<std::vector<size_t>> first_windows;
   std::vector<ColFilter> dual_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
@@ -758,6 +762,11 @@ struct ColScanLocalState final : public ScanLocalState {
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
+  uint64_t group_begin = 0;
+  uint64_t group_end = 0;
+  size_t group_window = 0;
+  irs::HashRunWriter* run_writer = nullptr;
+  irs::WinnerReader* winner_reader = nullptr;
 };
 
 template<bool Scored>

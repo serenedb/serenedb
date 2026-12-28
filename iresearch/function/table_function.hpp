@@ -395,6 +395,7 @@ class BaseTableFunction {
   bool filter_prune = false;
   bool sampling_pushdown = false;
   bool late_materialization = false;
+  bool counts_groups = false;
   bool multi_column_filter_pushdown = false;
   bool ordered_filter_pushdown = false;
   TableFunctionReturnType return_type =

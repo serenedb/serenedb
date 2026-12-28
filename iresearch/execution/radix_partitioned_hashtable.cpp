@@ -18,6 +18,8 @@
 #include <array>
 #include <bit>
 #include <limits>
+#include <memory>
+#include <numeric>
 
 #include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/common/radix_partitioning.hpp"
@@ -192,6 +194,7 @@ struct RadixHTConfig {
 
   //! If we have this many or less threads, we grow the HT, otherwise we abandon
   static constexpr idx_t GROW_STRATEGY_THREAD_THRESHOLD = 2;
+  static constexpr idx_t PARTITIONED_CAPACITY = 32768;
   //! If we fill this many blocks per partition, we trigger a repartition
   static constexpr double BLOCK_FILL_FACTOR = 0.5;
   //! By how many bits to repartition if a repartition is triggered
@@ -767,7 +770,9 @@ bool RadixHTConfig::GrowsTables() const {
 
 idx_t RadixHTConfig::SinkCapacity() const {
   const idx_t capacity =
-    sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD ? 262144 : 32768;
+    sink.number_of_threads <= GROW_STRATEGY_THREAD_THRESHOLD
+      ? 262144
+      : PARTITIONED_CAPACITY;
   const auto& group_limit = sink.radix_ht.op.group_limit;
   if (!group_limit.TakesFirstGroups()) {
     return capacity;
@@ -1359,6 +1364,73 @@ static bool AddToFirstGroups(const RadixHTGlobalSinkState& gstate,
     JoinFirstGroups(gstate, lstate);
   }
   return lstate.first_groups->AddTo(ht, groups, payload, filter);
+}
+
+idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
+  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  const auto abandoned =
+    lstate.abandoned_data ? lstate.abandoned_data->Count() : 0;
+  return abandoned + (lstate.ht ? lstate.AddedGroups() : 0);
+}
+
+bool RadixPartitionedHashTable::HasManyRareGroups(
+  const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p,
+  const double rows) const {
+  static constexpr double LEAST_NEW_PART = 0.2;
+  static constexpr double MOST_GROUPS_PER_ROW = 100;
+  static constexpr idx_t MANY_TABLES = 4;
+  const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  const auto& ht = *lstate.ht;
+  const auto seen = lstate.SeenInTable();
+  const auto rows_per_lookup = ht.SkipsLookups()
+                                 ? 1.
+                                 : static_cast<double>(ht.GetSinkCount()) /
+                                     static_cast<double>(ht.GetLookupCount());
+  if (!lstate.looks.Compares() ||
+      seen.distinct * rows_per_lookup < LEAST_NEW_PART * seen.draws) {
+    return false;
+  }
+  const auto values = lstate.looks.RareValues(seen, MOST_GROUPS_PER_ROW * rows);
+  const auto rare_part =
+    std::min(1., irs::DrawsForDistinct(seen.distinct, values) / seen.draws);
+  const auto groups = irs::ExpectedDistinct(values, rare_part * rows);
+  if (groups < static_cast<double>(MANY_TABLES *
+                                   GroupedAggregateHashTable::ResizeThreshold(
+                                     RadixHTConfig::PARTITIONED_CAPACITY))) {
+    return false;
+  }
+  const auto bytes_of_groups =
+    groups * static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
+    static_cast<double>(ht.GetMaterializedCount());
+  return 2 * sizeof(uint64_t) * rows / rows_per_lookup <=
+         std::max(static_cast<double>(gstate.memory_limit), bytes_of_groups);
+}
+
+RowsOfTop RadixPartitionedHashTable::CountRowsOfTop(
+  const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p) const {
+  const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
+  const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
+  const auto& ht = *lstate.ht;
+  D_ASSERT(gstate.pruning);
+  const auto limit = op.group_limit.limit.GetIndex();
+  if (ht.SkipsLookups()) {
+    return {lstate.sunk_before, ht.Count(), std::min(limit, ht.Count())};
+  }
+  const auto rows = std::make_unique_for_overwrite<data_ptr_t[]>(ht.Count());
+  const auto groups = ht.GroupRows(rows.get(), ht.Count());
+  const auto counts = std::make_unique_for_overwrite<int64_t[]>(groups);
+  gstate.pruning->ReadAmounts(rows.get(), groups, counts.get(), 0);
+  const auto sum = [&](const idx_t count) {
+    return UnsafeNumericCast<idx_t>(
+      std::accumulate(counts.get(), counts.get() + count, int64_t(0)));
+  };
+  const auto all = sum(groups);
+  if (groups <= limit) {
+    return {lstate.sunk_before, all, all};
+  }
+  gstate.pruning->NthLargest(counts.get(), groups);
+  return {lstate.sunk_before, all, sum(limit)};
 }
 
 void RadixPartitionedHashTable::DecideLimit(GlobalSinkState& gstate_p,

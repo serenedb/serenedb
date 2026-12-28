@@ -15,6 +15,7 @@
 #include "iresearch/common/enums/metric_type.hpp"
 #include "iresearch/common/extra_operator_info.hpp"
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/execution/group_counts.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
@@ -68,6 +69,7 @@ class PhysicalTableScan : public PhysicalOperator {
   std::shared_ptr<DynamicTableFilterSet> dynamic_filters;
   std::shared_ptr<const sdb::catalog::RunScope> scope;
   optional_idx row_limit;
+  std::shared_ptr<irs::CountedScan> counted_scan;
   //! Virtual columns
   virtual_column_map_t virtual_columns;
 

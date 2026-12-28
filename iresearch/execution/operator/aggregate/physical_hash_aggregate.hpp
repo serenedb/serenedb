@@ -14,6 +14,7 @@
 #include <variant>
 
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/execution/group_counts.hpp"
 #include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
@@ -128,6 +129,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   std::vector<idx_t> distinct_filter;
 
   reference_map_t<const Expression, size_t> filter_indexes;
+  std::shared_ptr<irs::CountedScan> counted_scan;
 
  public:
   // Source interface
@@ -204,6 +206,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   static AggregateColumnSource AggregateColumn(PhysicalOperator& plan,
                                                idx_t column);
   bool TryFuseTopN(ClientContext& context, idx_t offset);
+  void TryCountFirst();
 
  private:
   //! When we only have distinct aggregates, we can delay adding groups to the

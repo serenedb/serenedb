@@ -1,0 +1,91 @@
+control substitution on
+
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones: these are cheap to group and would be read twice
+
+statement ok
+CREATE TABLE shapes AS
+SELECT h1 % 1000000000 AS rare,
+       hash(i // 6) % 1000000000 AS repeated,
+       CASE WHEN h2 % 8 = 0 THEN 'phrase ' || h1 % 1000000 ELSE '' END AS phrase,
+       CASE WHEN h2 % 100 < 30 THEN h3 % 10 ELSE h1 % 1000000000 END AS third_in_ten,
+       CASE WHEN h2 % 100 < 50 THEN h3 % 1000 ELSE h1 % 1000000000 END AS half_in_thousand,
+       CASE WHEN h2 % 100 < 60 THEN h3 % 10 ELSE h1 % 1000000000 END AS most_in_ten,
+       CASE WHEN h2 % 100 < 90 THEN h3 % 100 ELSE h1 % 1000000000 END AS most_in_hundred,
+       'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
+FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q;
+
+statement ok
+SET enable_profiling = 'json';
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads};
+
+foreach key rare repeated third_in_ten half_in_thousand rare,duration phrase
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/counts_first.json';
+
+query
+SELECT count(*) AS rows FROM (SELECT ${key}, count(*), sum(duration) FROM shapes WHERE CASE WHEN '${key}' = 'phrase' THEN phrase <> '' ELSE true END GROUP BY ${key} ORDER BY count(*) DESC LIMIT 10) q;
+----
+rows
+10
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+query
+SELECT regexp_extract(content, '"Counts First": *"(\w+)"', 1) AS counts_first FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+counts_first
+true
+
+endloop
+
+foreach key most_in_ten most_in_hundred few
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/counts_first.json';
+
+query
+SELECT count(*) AS rows FROM (SELECT ${key}, count(*), sum(duration) FROM shapes GROUP BY ${key} ORDER BY count(*) DESC LIMIT 10) q;
+----
+rows
+10
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+query
+SELECT regexp_extract(content, '"Counts First": *"(\w+)"', 1) AS counts_first FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+counts_first
+false
+
+endloop
+
+foreach least 1 99
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/counts_first.json';
+
+query
+SELECT count(*) AS rows FROM (SELECT rare, count(*), sum(duration) FROM shapes WHERE percent >= ${least} GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
+----
+rows
+10
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+query
+SELECT regexp_extract(content, '"Counts First": *"(\w+)"', 1) = CASE ${least} WHEN 1 THEN 'true' ELSE 'false' END AS as_expected FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+as_expected
+t
+
+endloop
+
+endloop

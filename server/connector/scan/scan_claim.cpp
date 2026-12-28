@@ -602,6 +602,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }
+  if (g.counts) {
+    threads = std::min<uint64_t>(threads, g.counts->Threads());
+  }
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
@@ -616,7 +619,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     ordered && (bind.scan_order->Skips() || limit_prunes);
   std::vector<uint32_t> live;
   std::vector<std::span<const uint32_t>> live_rgs;
-  if (order_prunes || bind.partitions_to_scan) {
+  const auto* const winners =
+    g.counts && g.counts->HasWinners() ? g.counts : nullptr;
+  if (order_prunes || bind.partitions_to_scan || winners) {
     live.reserve(row_groups);
     live_rgs.resize(g.total_segments);
     for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
@@ -637,15 +642,22 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
         live_rgs[open] = {live.data() + open_begin, count};
       }
     };
-    SelectScannedRowGroups(bind, g.reader, order_prunes, limit_prunes,
-                           [&](ScanRowGroup position) {
-                             if (position.seg != open) {
-                               close();
-                               open = position.seg;
-                               open_begin = live.size();
-                             }
-                             live.push_back(position.rg);
-                           });
+    SelectScannedRowGroups(
+      bind, g.reader, order_prunes, limit_prunes, [&](ScanRowGroup position) {
+        if (winners) {
+          const auto& first_windows = g.first_windows[position.seg];
+          if (winners->NextLive(first_windows[position.rg]) >=
+              first_windows[position.rg + 1]) {
+            return;
+          }
+        }
+        if (position.seg != open) {
+          close();
+          open = position.seg;
+          open_begin = live.size();
+        }
+        live.push_back(position.rg);
+      });
     close();
   }
   const auto live_count = [&](uint32_t seg) {

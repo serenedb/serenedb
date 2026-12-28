@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <span>
+
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
@@ -32,7 +34,7 @@ std::unique_ptr<FunctionData> BindQuantifier(BindScalarFunctionInput& input) {
 }
 
 LogicalType BindQuantifierLambda(ClientContext&,
-                                 const std::vector<LogicalType>& child_types,
+                                 std::span<const LogicalType> child_types,
                                  idx_t parameter_idx,
                                  optional_ptr<BindLambdaContext>) {
   return LambdaFunctions::BindBinaryChildren(child_types, parameter_idx);

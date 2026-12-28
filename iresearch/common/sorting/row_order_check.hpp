@@ -20,41 +20,67 @@
 
 #pragma once
 
+#include <array>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
-#include "iresearch/common/types/selection_vector.hpp"
-#include "iresearch/planner/bound_result_modifier.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 
 namespace duckdb {
 
 class RowOrderCheck {
  public:
-  RowOrderCheck()
-    : peers(STANDARD_VECTOR_SIZE), matches(STANDARD_VECTOR_SIZE) {}
+  struct Steps {
+    idx_t up = 0;
+    idx_t down = 0;
+  };
 
-  void Reset(const idx_t rows) {
-    pairs = rows ? rows - 1 : 0;
-    count = pairs;
-    all = true;
+  RowOrderCheck(std::span<const LogicalType> types,
+                std::span<const OrderModifiers> modifiers,
+                std::span<const column_t> columns, idx_t partition_keys);
+
+  void Compare(const DataChunk& rows);
+
+  const Steps& Partitions() const { return partitions; }
+  const Steps& Orders() const { return orders; }
+  Steps Rows(const bool flips_partitions) const {
+    return flips_partitions
+             ? Steps{partitions.down + orders.up, partitions.up + orders.down}
+             : Steps{partitions.up + orders.up, partitions.down + orders.down};
   }
 
-  idx_t KeepPeers(const Vector& values);
-  idx_t Peer(const idx_t i) const { return all ? i : peers.get_index(i); }
-  idx_t CountBreaks(const std::vector<BoundOrderByNode>& orders,
-                    const std::vector<column_t>& order_ids, idx_t first_order,
-                    const DataChunk& rows);
-
-  idx_t BreakBegin() const { return break_begin; }
+  idx_t BreakBegin(bool flips_partitions) const;
+  bool IsPeer(const idx_t row) const { return steps[row - 1] == 0; }
 
  private:
-  template<typename OP>
-  idx_t Compare(const Vector& values, OP&& compare);
+  static constexpr int8_t ORDER_STEP = 1;
+  static constexpr int8_t PARTITION_STEP = 2;
 
-  SelectionVector peers;
-  SelectionVector matches;
+  struct Key {
+    Key(std::span<const LogicalType> type,
+        std::span<const OrderModifiers> modifiers);
+
+    DataChunk values;
+    irs::KeyColumns words;
+  };
+
+  bool HasPeers() const;
+  void CompareKey(Key& key, const Vector& values, idx_t count, int8_t step);
+  template<typename WordOf>
+  void AddSteps(WordOf word_of, int8_t step);
+  void AddTextSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source>& text,
+                    int8_t step);
+
+  const std::vector<column_t> columns;
+  const idx_t partition_keys;
+  std::vector<std::unique_ptr<Key>> keys;
   idx_t pairs = 0;
-  idx_t count = 0;
-  idx_t break_begin = 0;
-  bool all = true;
+  std::array<int8_t, STANDARD_VECTOR_SIZE> steps;
+  Steps partitions;
+  Steps orders;
 };
 
 }  // namespace duckdb

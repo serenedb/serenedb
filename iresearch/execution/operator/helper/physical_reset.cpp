@@ -28,18 +28,20 @@
 namespace duckdb {
 
 PhysicalReset::PhysicalReset(PhysicalPlan& physical_plan, std::string_view name,
-                             SetScope scope, idx_t estimated_cardinality)
+                             SetScope scope, std::string_view statement,
+                             idx_t estimated_cardinality)
   : PhysicalOperator{
       physical_plan, TYPE, {LogicalType::BOOLEAN}, estimated_cardinality},
     _name{physical_plan.ArenaRef().MakeString(name)},
-    _scope{scope} {}
+    _scope{scope},
+    _statement{statement} {}
 
 SourceResultType PhysicalReset::GetDataInternal(ExecutionContext& context,
                                                 DataChunk&,
                                                 OperatorSourceInput&) const {
   auto& client = context.client;
   const auto name = _name.AsView();
-  PhysicalSet::WarnOutsideTransaction(client, _scope, "RESET LOCAL");
+  PhysicalSet::WarnOutsideTransaction(client, _scope, _statement);
   if (_scope == SetScope::VARIABLE) {
     client.config.user_variables.erase(name);
   } else if (name.empty()) {

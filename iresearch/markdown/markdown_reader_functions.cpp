@@ -746,7 +746,7 @@ struct MarkdownNamedParam {
 
 template<MarkdownReadKind KIND>
 static TableFunction MarkdownKindFunction(
-  const char* name, const std::vector<MarkdownNamedParam>& kind_params) {
+  const char* name, std::span<const MarkdownNamedParam> kind_params) {
   TableFunction function(name, {LogicalType::VARCHAR}, MarkdownFileScan<KIND>,
                          MarkdownFileBind<KIND>, MarkdownFileInitGlobal);
   std::vector<MarkdownNamedParam> params = {

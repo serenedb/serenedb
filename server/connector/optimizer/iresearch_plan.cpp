@@ -213,7 +213,7 @@ bool TryClaimIResearchConjunctImpl(
         deferred->declined_parameter = true;
         return false;
       }
-    } catch (const irs::SqlException&) {
+    } catch (const std::exception&) {
       deferred->declined_parameter = true;
       return false;
     }
@@ -365,8 +365,10 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
       if (column && table_backed && column_not_null(*column)) {
         column_info->nullable = false;
       }
-      if (column_info->tokenizer.analyzer->type() !=
-          irs::Type<irs::KeywordTokenizer>::id()) {
+      const auto& type = column_info->logical_type;
+      const bool has_elements = &irs::analysis::ElementType(type) != &type;
+      if (has_elements || column_info->tokenizer.analyzer->type() !=
+                            irs::Type<irs::KeywordTokenizer>::id()) {
         analyzed_fields.insert(column_info->field_id);
       }
       return column_info;
@@ -403,7 +405,7 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
 
   connector::ExpressionGetter expr_getter = [&](const duckdb::Expression& expr)
     -> std::optional<connector::SearchColumnInfo> {
-    if (!config.HasExpressionKeys() ||
+    if (!config.HasTermExpressions() ||
         SingleReferencedTableIndex(expr) != table_index) {
       return std::nullopt;
     }
@@ -972,7 +974,8 @@ bool PushdownStoredExpression(std::unique_ptr<duckdb::Expression>& expr,
   }
   auto& bind_data = scan->Bind();
   const auto& config = *bind_data.relation.config;
-  if (bind_data.ts_dict.Active() || !config.StoresExpressions() ||
+  if (bind_data.ts_dict.Active() ||
+      !config.StoresExpressionOf(expr->GetReturnType()) ||
       index.NullPadded(op, *scan)) {
     return false;
   }

@@ -136,16 +136,16 @@ void CSVSchema::MergeSchemas(CSVSchema& other, bool null_padding) {
   }
 }
 
-CSVSchema::CSVSchema(const std::vector<Identifier>& names,
-                     const std::vector<LogicalType>& types,
+CSVSchema::CSVSchema(std::span<const Identifier> names,
+                     std::span<const LogicalType> types,
                      const std::string& file_path, idx_t rows_read_p,
                      const bool empty_p)
   : rows_read(rows_read_p), empty(empty_p) {
   Initialize(names, types, file_path);
 }
 
-void CSVSchema::Initialize(const std::vector<Identifier>& names,
-                           const std::vector<LogicalType>& types,
+void CSVSchema::Initialize(std::span<const Identifier> names,
+                           std::span<const LogicalType> types,
                            const std::string& file_path_p) {
   if (!columns.empty()) {
     throw InternalException(

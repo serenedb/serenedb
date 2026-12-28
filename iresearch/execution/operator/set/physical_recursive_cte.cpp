@@ -222,9 +222,9 @@ RecursiveCTEState::~RecursiveCTEState() {
 }
 
 const RecursiveCTEPartialKeyIndex& RecursiveCTEState::GetPartialKeyIndex(
-  const std::vector<idx_t>& key_indices) const {
+  std::span<const idx_t> key_indices) const {
   for (auto& index : partial_key_indexes) {
-    if (index->key_indices == key_indices) {
+    if (absl::c_equal(index->key_indices, key_indices)) {
       return *index;
     }
   }

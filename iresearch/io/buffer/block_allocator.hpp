@@ -14,6 +14,7 @@
 #include <absl/base/no_destructor.h>
 #include <absl/synchronization/mutex.h>
 
+#include <cstdlib>
 #include <memory>
 
 #include "iresearch/io/buffer/memory_budget.hpp"
@@ -38,7 +39,7 @@ class BlockAllocator {
   static BlockAllocator& Get();
 
   static data_ptr_t AllocateUnpooled(idx_t size);
-  static void FreeUnpooled(data_ptr_t pointer);
+  static void FreeUnpooled(data_ptr_t pointer) { std::free(pointer); }
   static data_ptr_t ReallocateUnpooled(data_ptr_t pointer, idx_t new_size);
 
   //! Resize physical memory (can only be increased)

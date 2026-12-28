@@ -87,8 +87,9 @@ inline bool IsEmpty(const BoostSingle& geom) {
 class BoostGeometry {
  public:
   BoostGeometry() : parts_(1, BoostSingle{BoostPoint{}}), collection_(false) {}
-  explicit BoostGeometry(BoostSingle part)
-    : parts_(1, std::move(part)), collection_(false) {}
+  explicit BoostGeometry(BoostSingle part) : collection_(false) {
+    parts_.push_back(std::move(part));
+  }
   explicit BoostGeometry(std::vector<BoostSingle> parts)
     : parts_(std::move(parts)), collection_(true) {}
 

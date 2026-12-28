@@ -243,6 +243,9 @@ TEST(validity_mask_test, counts_every_prefix_and_range) {
       for (duckdb::idx_t from = 0; from <= to; ++from) {
         ASSERT_EQ(duckdb::CountValid(mask, from, to), prefix[to] - prefix[from])
           << "from=" << from << " to=" << to;
+        ASSERT_EQ(mask.CheckAllValid(to, from),
+                  prefix[to] - prefix[from] == to - from)
+          << "from=" << from << " to=" << to;
       }
     }
   };

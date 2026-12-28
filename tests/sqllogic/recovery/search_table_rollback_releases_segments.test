@@ -30,6 +30,17 @@ CREATE TEMP TABLE rrs_own_files AS SELECT file FROM glob(getvariable('rrs_own_di
 
 
 statement ok
+VACUUM (FLUSH_TABLE) rrs_own_files;
+
+
+query
+SELECT value AS segments FROM sdb_metrics WHERE relation_id = 'rrs_own_files'::regclass AND metric = 'num_segments';
+----
+segments
+1
+
+
+statement ok
 BEGIN;
 
 
@@ -60,6 +71,10 @@ SELECT count(*) AS left_over FROM glob(getvariable('rrs_own_dir')) g WHERE g.fil
 ----
 left_over
 0
+
+
+statement ok
+DROP TABLE rrs_own_files;
 
 
 query
@@ -118,7 +133,8 @@ CREATE MACRO rrs_re_stale() AS (
   (SELECT count(DISTINCT regexp_extract(file, '/([0-9a-f]{16})\.[^/]*$', 1))
    FROM glob('${SDB_DATADIR}/segments/*')
    WHERE regexp_extract(file, '/([0-9a-f]{16})\.[^/]*$', 1) <> '')
-  - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_segments'));
+  - (SELECT sum(value) FROM sdb_metrics JOIN pg_class ON oid = relation_id
+     WHERE metric = 'num_segments' AND relpersistence = 'p'));
 
 
 query

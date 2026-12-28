@@ -36,6 +36,10 @@
 
 namespace sdb::optimizer {
 
+bool StoredColumn(const duckdb::LogicalGet& get,
+                  const connector::ScanBindData& bind_data,
+                  const duckdb::ColumnBinding& binding);
+
 std::optional<duckdb::TableIndex> SingleReferencedTableIndex(
   const duckdb::Expression& expr);
 

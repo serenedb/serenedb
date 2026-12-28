@@ -135,11 +135,14 @@ std::shared_ptr<ReadContext> MergeReadContext(
   bool streams = false);
 
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
-  return slot.touched->load(std::memory_order_relaxed) &&
+  return slot.cache && slot.touched->load(std::memory_order_relaxed) &&
          !(slot.paired_touches && slot.paired_touches->contains(slot.touched));
 }
 
 inline bool SecondTouch(const ReadContext::CacheSlot& slot) {
+  if (!slot.cache) {
+    return false;
+  }
   if (slot.touched->load(std::memory_order_relaxed) ||
       slot.touched->exchange(true, std::memory_order_relaxed)) {
     return Touched(slot);

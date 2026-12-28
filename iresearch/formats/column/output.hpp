@@ -51,6 +51,13 @@ enum class ColumnOutput : uint8_t {
   NonZeroLength,
 };
 
+struct Answer {
+  explicit operator bool() const noexcept { return sum || bounds; }
+
+  bool sum = false;
+  bool bounds = false;
+};
+
 struct OutputArgs {
   uint32_t skip = 0;
   uint32_t take = 0;
@@ -122,6 +129,9 @@ class ScanColumn {
       _output{output} {}
 
   ScanColumn ForBlock(const duckdb::BaseStatistics& stats) const noexcept {
+    if (!Derived() || stats.GetType().id() == duckdb::LogicalTypeId::VALIDITY) {
+      return {};
+    }
     auto column = *this;
     if (_args.uncut != 0 && duckdb::StringStats::HasMaxStringLength(stats) &&
         duckdb::StringStats::MaxStringLength(stats) <= _args.uncut) {
@@ -129,7 +139,7 @@ class ScanColumn {
       return column;
     }
     column._args.ascii =
-      Derived() && stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR &&
+      stats.GetType().id() == duckdb::LogicalTypeId::VARCHAR &&
       ((_output == ColumnOutput::Substring && _args.take == 0) ||
        !duckdb::StringStats::CanContainUnicode(stats));
     if (column._args.ascii && _output == ColumnOutput::CharLength) {
@@ -168,6 +178,17 @@ class ScanColumn {
   void Derive(const duckdb::Vector& values, duckdb::idx_t count, From from,
               duckdb::Vector& out, To to) const {
     SDB_ASSERT(Derived());
+    if (values.GetType().InternalType() != duckdb::PhysicalType::VARCHAR) {
+      SDB_ASSERT(_output == ColumnOutput::NonZeroLength);
+      duckdb::UnifiedVectorFormat format;
+      values.ToUnifiedFormat(format);
+      auto& validity = duckdb::FlatVector::ValidityMutable(out);
+      for (duckdb::idx_t i = 0; i < count; ++i) {
+        validity.Set(
+          to(i), format.validity.RowIsValid(format.sel->get_index(from(i))));
+      }
+      return;
+    }
     if (KeepsType() && &out != &values) {
       duckdb::StringVector::AddHeapReference(out, values);
     }

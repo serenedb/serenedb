@@ -101,9 +101,11 @@ SereneDB keeps a [zonemap](https://en.wikipedia.org/wiki/Block_Range_Index), als
 
 With its smallest and largest value a block keeps its number of `NULL`s and, for integers and `DECIMAL`s, the exact sum of its values, or for texts and `BLOB`s the sum of their lengths in bytes. `count`, `sum`, `avg`, `min` and `max` of a whole table, and `sum` and `avg` of the `octet_length` of its texts, use these [without reading the column](../../search/visibility-and-maintenance.md#performance).
 
+Where all rows of a block pass the filters and belong to one group, the scan takes `sum`, `avg`, `min` and `max` from the block's statistics too and doesn't read the column's values there. A query without `GROUP BY` has one group. `count(column)` needs no values either: unless something else in the query uses the column, the scan only reads where it is `NULL`. With a filter `<> ''` on the text column, a block may also hold empty texts: the scan then reads only which texts are empty. The bounds of a text are stored up to 12 bytes, so `min` and `max` read blocks with longer texts. [`EXPLAIN ANALYZE`](./query-plans.md#explain-analyze) shows how many blocks a query was spared.
+
 ### The effect of ordering on zonemaps
 
-Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.
+Zonemaps work best on ordered columns. In the worst case, a column holds a random number in each row, every block spans nearly the whole range of values, and SereneDB can skip almost none of them. If queries filter selectively on some columns, or group by them, insert the data sorted by those columns. A partial order still helps. Timestamp columns are often ordered already, since rows tend to arrive in time order.
 
 Queries that need only one end of an ordered column read only that end of the table: `ORDER BY ts DESC LIMIT 100`, or the last seven days of `GROUP BY day ORDER BY day DESC LIMIT 7`. A `GROUP BY` with a plain `LIMIT` stops early too when the table is stored in the order of one of its keys. On an unordered column, these queries skip the blocks that can't hold a row of the result, so with a small limit they still read little.
 

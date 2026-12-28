@@ -777,6 +777,7 @@ struct ColScanLocalState final : public ScanLocalState {
   uint64_t counted_end = 0;
   uint64_t counted_rows = 0;
   FullScanner* scanner = nullptr;
+  std::unique_ptr<irs::SummaryWork> summary;
   irs::GenericDocsMask mask = irs::MakeGenericDocsMask(nullptr);
   uint32_t scanner_seg = std::numeric_limits<uint32_t>::max();
   bool has_mask = false;

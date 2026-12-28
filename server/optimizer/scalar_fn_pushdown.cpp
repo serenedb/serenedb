@@ -16,10 +16,12 @@
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/operator.hpp"
@@ -131,6 +133,29 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitBranches(
 }
 
 std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
+  BoundAggregateExpression& expr, std::unique_ptr<Expression>* ptr) {
+  const auto& children = expr.GetChildren();
+  if (expr.Function().GetName() != "count" || expr.IsDistinct() ||
+      expr.GetOrderBys() || children.size() != 1 ||
+      children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+    return nullptr;
+  }
+  const auto binding =
+    Resolve(downCast<BoundColumnRefExpression>(*children[0]).Binding(),
+            analyses, projections);
+  if (!binding) {
+    return nullptr;
+  }
+  auto& analysis = binding->analysis;
+  analysis.col_to_expr.try_emplace(binding->column_index, any_value.get());
+  analysis.worth_pushing.insert(binding->column_index);
+  if (auto& filter = expr.GetFilterMutable()) {
+    VisitExpression(&filter);
+  }
+  return std::move(*ptr);
+}
+
+std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
   BoundCaseExpression&, std::unique_ptr<Expression>* ptr) {
   return VisitBranches(ptr);
 }
@@ -179,13 +204,15 @@ std::unique_ptr<Expression> ScalarFnCollect::VisitReplace(
     worth_pushing.insert(binding->column_index);
   }
 
-  if (auto it = col_to_expr.find(binding->column_index);
-      it == col_to_expr.end()) {
-    // This is the first time we see the column used by a single function.
-    col_to_expr.emplace(binding->column_index, &expr);
-  } else if (it->second && !ExpressionFilter::GetColumnFunction(*it->second)
-                              ->Computes(*function)) {
-    it->second = nullptr;
+  const auto [it, first] =
+    col_to_expr.try_emplace(binding->column_index, &expr);
+  if (!first && it->second) {
+    const auto pushed = ExpressionFilter::GetColumnFunction(*it->second);
+    if (!pushed) {
+      it->second = &expr;
+    } else if (!pushed->Computes(*function)) {
+      it->second = nullptr;
+    }
   }
 
   return std::move(*ptr);
@@ -269,7 +296,9 @@ std::unique_ptr<Expression> ScalarFnReplace::VisitReplace(
 
 ScalarFnCollect::ScalarFnCollect(Analyses& analyses,
                                  const Projections& projections)
-  : analyses(analyses), projections(projections) {}
+  : analyses(analyses),
+    projections(projections),
+    any_value(std::make_unique<BoundConstantExpression>(Value::BIGINT(1))) {}
 
 ScalarFnReplace::ScalarFnReplace(Analyses& analyses,
                                  const Projections& projections)

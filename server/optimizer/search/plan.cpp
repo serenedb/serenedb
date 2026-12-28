@@ -1526,6 +1526,8 @@ void FinishSearchScans(duckdb::OptimizerPassInput&,
   }
 }
 
+}  // namespace
+
 bool StoredColumn(const duckdb::LogicalGet& get,
                   const connector::ScanBindData& bind_data,
                   const duckdb::ColumnBinding& binding) {
@@ -1548,6 +1550,8 @@ bool StoredColumn(const duckdb::LogicalGet& get,
   }
   return bind_data.relation.Stores(col_id);
 }
+
+namespace {
 
 bool CallsSearchStub(const duckdb::Expression& expr) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION &&

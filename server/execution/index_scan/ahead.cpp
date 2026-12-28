@@ -250,6 +250,9 @@ void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
   }
   for (const auto& projection : g.cs_projections) {
+    if (projection.output.Output() == irs::ColumnOutput::NonZeroLength) {
+      continue;
+    }
     const auto field = static_cast<irs::field_id>(projection.column_id);
     if (g.col_filters.empty() && !searched) {
       g.ahead_fields.push_back(field);

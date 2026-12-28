@@ -156,6 +156,8 @@ class ColFilterStateCache {
 class ColFilterChain {
  public:
   struct Col {
+    duckdb::FilterPropagateResult Check(size_t block);
+
     const irs::ColumnReader* reader = nullptr;
     irs::field_id field = 0;
     const duckdb::TableFilter* filter = nullptr;
@@ -170,6 +172,7 @@ class ColFilterChain {
     const irs::ScanFilter* split = nullptr;
     irs::ScanColumn column;
     std::optional<irs::ScanColumn> projected;
+    irs::BlockChoice* choice = nullptr;
     const duckdb::TableFilter* column_filter = nullptr;
     duckdb::TableFilterState* column_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
@@ -192,6 +195,7 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    std::vector<std::optional<duckdb::FilterPropagateResult>> verdicts;
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -213,6 +217,7 @@ class ColFilterChain {
 
   bool Empty() const noexcept { return _cols.empty() && _rows.empty(); }
   std::span<Col> Cols() noexcept { return {_cols.data(), _cols.size()}; }
+  void RememberVerdicts();
   void Clear() noexcept {
     _cols.clear();
     _rows.clear();
@@ -231,7 +236,8 @@ class ColFilterChain {
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
   bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
-                        const irs::ScanColumn& output);
+                        const irs::ScanColumn& output,
+                        irs::BlockChoice* choice = nullptr);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();

@@ -9,6 +9,7 @@ target_sources(
         search/plan.cpp
         search/plan_index.cpp
         search/scorer_options.cpp
+        search/summary_plan.cpp
         search/ts_dict_plan.cpp
         spatial_join.cpp
 )

@@ -77,7 +77,10 @@ bool IsFiniteBound(const Value& value) {
   }
 }
 
-bool TryInferConstantBounds(const BaseStatistics& stats, Value& constant) {
+}  // namespace
+
+bool StatisticsPropagator::TryInferConstantBounds(const BaseStatistics& stats,
+                                                  Value& constant) {
   if (stats.CanHaveNull() && !stats.CanHaveNoNull()) {
     constant = Value(stats.GetType());
     return true;
@@ -107,8 +110,6 @@ bool TryInferConstantBounds(const BaseStatistics& stats, Value& constant) {
   }
   return false;
 }
-
-}  // namespace
 
 std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
   ClientContext& context, const BoundFunctionExpression& func,

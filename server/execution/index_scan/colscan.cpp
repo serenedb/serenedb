@@ -44,11 +44,18 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
     const auto& segment = reader[l.unit.seg];
     std::vector<MultiColumnCheck> multi;
     BuildMultiColumnChecks(g, segment, multi);
+    if (const auto& scope = g.Bind().summary;
+        !l.summary && !scope.columns.empty()) {
+      l.summary = std::make_unique<irs::SummaryWork>(
+        scope, g.projected_columns.size(),
+        g.profile ? &g.profile->Summaries() : nullptr);
+    }
     slot = std::make_unique<FullScanner>(
       segment, g.cs_projections, l.seg_cls.active, multi, g.client_context,
-      l.filter_states, g.Bind().share_payloads, read_share);
+      l.filter_states, g.Bind().share_payloads, read_share, l.summary.get());
   }
   l.scanner = slot.get();
+  l.scanner->BeginUnit(l.doc_cursor, l.doc_end);
 }
 
 uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {

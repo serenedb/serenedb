@@ -517,6 +517,77 @@ PERFECT_HASH_GROUP_BY (est=5003) Groups: #0; Aggregates: count_star(), sum_no_ov
   IRESEARCH_SCAN (est=300000) Table: gbl_groups; Projections: many, m
 
 
+# rows that a filter keeps, with single rows between them left out: run k of the kept rows has k rows, so the key changes at every place of a block of 64; keys of every width, NULL, and two keys. b4 returns to its value at every border of such a block, z4 has runs of NULL between 0 and 5. The last column counts the groups with a wrong number of rows, for b4 the rows of 7 and for z4 those of NULL
+statement ok
+CREATE TABLE gbl_kept (keep BOOLEAN, k1 TINYINT, k2 SMALLINT, k4 INTEGER, k8 BIGINT, w8 BIGINT, f8 DOUBLE PRECISION, t TEXT, n4 INTEGER, b4 INTEGER, z4 INTEGER, h HUGEINT, d DATE) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gbl_kept
+SELECT i % 16 <> 15, k - 100, k, k, k, k * 1000000007, k, 'run ' || k, CASE WHEN k % 5 <> 0 THEN k END,
+       CASE WHEN i % 16 = 15 THEN i % 100 WHEN p % 64 = 63 THEN 7 ELSE 3 END, CASE WHEN i % 16 = 15 THEN i % 100 WHEN p // 40 % 4 = 0 THEN 0 WHEN p // 40 % 4 = 2 THEN 5 END, k * 1000000007, DATE '2026-01-01' + k::INTEGER
+FROM (SELECT i, p, CASE WHEN i % 16 = 15 THEN i % 100 ELSE ceil((sqrt(8 * (p + 1) + 1) - 1) / 2)::INTEGER END AS k FROM (SELECT i, i - i // 16 AS p FROM range(9082) r(i))) ORDER BY i;
+
+
+statement ok
+CREATE VIEW gbl_kept_counts AS
+SELECT 'k1' AS key, count(*) AS groups, count(*) FILTER (WHERE c <> k::INTEGER + 100) AS found FROM (SELECT k1 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY k1)
+UNION ALL SELECT 'k2', count(*), count(*) FILTER (WHERE c <> k) FROM (SELECT k2 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY k2)
+UNION ALL SELECT 'k4', count(*), count(*) FILTER (WHERE c <> k) FROM (SELECT k4 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY k4)
+UNION ALL SELECT 'k8', count(*), count(*) FILTER (WHERE c <> k) FROM (SELECT k8 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY k8)
+UNION ALL SELECT 'w8', count(*), count(*) FILTER (WHERE c * 1000000007 <> k) FROM (SELECT w8 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY w8)
+UNION ALL SELECT 'f8', count(*), count(*) FILTER (WHERE c <> k) FROM (SELECT f8 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY f8)
+UNION ALL SELECT 't', count(*), count(*) FILTER (WHERE 'run ' || c <> k) FROM (SELECT t AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY t)
+UNION ALL SELECT 'n4', count(*), count(*) FILTER (WHERE c <> coalesce(k, 1755)) FROM (SELECT n4 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY n4)
+UNION ALL SELECT 'b4', count(*), sum(c) FILTER (WHERE k = 7) FROM (SELECT b4 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY b4)
+UNION ALL SELECT 'z4', count(*), sum(c) FILTER (WHERE k IS NULL) FROM (SELECT z4 AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY z4)
+UNION ALL SELECT 'h', count(*), count(*) FILTER (WHERE c * 1000000007 <> k) FROM (SELECT h AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY h)
+UNION ALL SELECT 'd', count(*), count(*) FILTER (WHERE c <> k - DATE '2026-01-01') FROM (SELECT d AS k, count(*) AS c FROM gbl_kept WHERE keep GROUP BY d)
+UNION ALL SELECT 'k4, k8', count(*), count(*) FILTER (WHERE c <> k) FROM (SELECT k4 AS k, k8, count(*) AS c FROM gbl_kept WHERE keep GROUP BY k4, k8);
+
+
+query
+SELECT * FROM gbl_kept_counts ORDER BY key;
+----
+key	groups	found
+b4	2	133
+d	130	0
+f8	130	0
+h	130	0
+k1	130	0
+k2	130	0
+k4	130	0
+k4, k8	130	0
+k8	130	0
+n4	105	0
+t	130	0
+w8	130	0
+z4	3	4240
+
+
+statement ok
+VACUUM (FLUSH_TABLE) gbl_kept;
+
+
+query
+SELECT * FROM gbl_kept_counts ORDER BY key;
+----
+key	groups	found
+b4	2	133
+d	130	0
+f8	130	0
+h	130	0
+k1	130	0
+k2	130	0
+k4	130	0
+k4, k8	130	0
+k8	130	0
+n4	105	0
+t	130	0
+w8	130	0
+z4	3	4240
+
+
 # keys that don't fit a signed number, in a table without compressed keys
 statement ok
 CREATE TABLE gbl_unsigned AS SELECT 18446744073709551610::UBIGINT + (i % 5)::UBIGINT AS n FROM range(1000) t(i);

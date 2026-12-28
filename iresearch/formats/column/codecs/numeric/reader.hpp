@@ -296,7 +296,7 @@ class FrameReader {
 
   bool Admitted() noexcept {
     if (_admit < 0) {
-      _admit = _slot.touched && SecondTouch(_slot);
+      _admit = SecondTouch(_slot);
     }
     return _admit == 1;
   }
@@ -307,7 +307,7 @@ class FrameReader {
       return Data(m);
     }
     ScratchVector<uint8_t> admitted;
-    if (_slot.cache && Admitted()) {
+    if (Admitted()) {
       if (_segment_key.empty()) {
         _segment_key = SegmentCacheKey(_slot.cache_id, _slot.file_offset);
       }

@@ -1,0 +1,121 @@
+# columns with one value and NULLs: ranges of rows without a NULL, with only NULLs and with some, for values of every width
+statement ok
+CREATE TABLE one_value (id INTEGER, b BOOLEAN, i16 SMALLINT, i32 INTEGER, i64 BIGINT, i128 HUGEINT, f32 REAL, f64 DOUBLE PRECISION, n NUMERIC(20, 2), day DATE, iv INTERVAL, u UUID, short TEXT, long TEXT, list INTEGER[], pair STRUCT(x INTEGER, y TEXT)) WITH (compaction_interval = 0)
+
+
+statement ok
+INSERT INTO one_value SELECT id, b, i16, i32, i64, i128, f32, f64, n, day, iv, u, short, long, list, pair FROM (SELECT i AS id, NOT (i BETWEEN 5000 AND 11999 OR (i >= 16384 AND i % 97 = 0)) AS here FROM range(40000) r(i)) LEFT JOIN (SELECT true AS yes, true AS b, 7::SMALLINT AS i16, 70000 AS i32, 7000000000 AS i64, 170141183460469231731687303715884105727::HUGEINT AS i128, 1.5::REAL AS f32, 2.25::DOUBLE PRECISION AS f64, 123456789012.34::NUMERIC(20, 2) AS n, DATE '2026-12-28' AS day, INTERVAL '1 month 2 days' AS iv, 'ffffffff-0000-0000-0000-000000000001'::UUID AS u, 'short' AS short, 'a value that does not fit into twelve bytes' AS long, [1, NULL, 3] AS list, {'x': 5, 'y': 'in a pair'} AS pair) ON here = yes ORDER BY id
+
+
+statement ok
+VACUUM (FLUSH_TABLE) one_value
+
+
+query
+SELECT b, i16, i32, i64, i128, f32, f64, n, day, iv, u, short, long, list, pair, count(*) AS c FROM one_value GROUP BY ALL ORDER BY c
+----
+b	i16	i32	i64	i128	f32	f64	n	day	iv	u	short	long	list	pair	c
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	7244
+t	7	70000	7000000000	170141183460469231731687303715884105727	1.5	2.25	123456789012.34	2026-12-28	1 mon 2 days	ffffffff-0000-0000-0000-000000000001	short	a value that does not fit into twelve bytes	{1,NULL,3}	(5,"in a pair")	32756
+
+
+query
+SELECT i32, count(*) AS c, sum(id) AS s, min(id) AS lo, max(id) AS hi FROM one_value GROUP BY i32 ORDER BY c
+----
+i32	c	s	lo	hi
+NULL	7244	66372054	5000	39964
+70000	32756	733607946	0	39999
+
+
+query
+SELECT short, count(*) AS c, sum(id) AS s, min(id) AS lo, max(id) AS hi FROM one_value WHERE id % 3 = 0 GROUP BY short ORDER BY c
+----
+short	c	s	lo	hi
+NULL	2414	22114554	5001	39867
+short	10920	244558779	0	39999
+
+
+query
+SELECT count(b), count(i16), count(i32), count(i64), count(i128), count(f32), count(f64), count(n), count(day), count(iv), count(u), count(short), count(long), count(list), count(pair) FROM one_value
+----
+count	count	count	count	count	count	count	count	count	count	count	count	count	count	count
+32756	32756	32756	32756	32756	32756	32756	32756	32756	32756	32756	32756	32756	32756	32756
+
+
+query
+SELECT sum(i16), sum(i32), sum(i64), sum(f32), sum(f64), sum(n) FROM one_value WHERE id % 2 = 1
+----
+sum	sum	sum	sum	sum	sum
+114646	1146460000	114646000000000	24567	36850.5	2021975290444104.52
+
+
+query
+SELECT id, b, i16, i32, i64, i128, f32, f64, n, day, iv, u, short, long, list, pair FROM one_value WHERE id IN (4999, 5000, 11999, 12000) ORDER BY id
+----
+id	b	i16	i32	i64	i128	f32	f64	n	day	iv	u	short	long	list	pair
+4999	t	7	70000	7000000000	170141183460469231731687303715884105727	1.5	2.25	123456789012.34	2026-12-28	1 mon 2 days	ffffffff-0000-0000-0000-000000000001	short	a value that does not fit into twelve bytes	{1,NULL,3}	(5,"in a pair")
+5000	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+11999	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+12000	t	7	70000	7000000000	170141183460469231731687303715884105727	1.5	2.25	123456789012.34	2026-12-28	1 mon 2 days	ffffffff-0000-0000-0000-000000000001	short	a value that does not fit into twelve bytes	{1,NULL,3}	(5,"in a pair")
+
+
+statement ok
+DROP TABLE one_value
+
+
+# row groups of 8192 rows: the second holds only NULLs, so its vectors are one NULL each, and the third begins with NULLs and goes on without any
+statement ok
+CREATE TABLE one_value_groups (id INTEGER, i32 INTEGER, long TEXT, pair STRUCT(x INTEGER, y TEXT), nested STRUCT(a STRUCT(b INTEGER), c INTEGER)) WITH (compaction_interval = 0, row_group_size = 8192)
+
+
+statement ok
+INSERT INTO one_value_groups SELECT i, CASE WHEN here THEN 70000 END, CASE WHEN here THEN 'a value that does not fit into twelve bytes' END, CASE WHEN here THEN {'x': 5, 'y': 'in a pair'} END, CASE WHEN here THEN {'a': {'b': 6}, 'c': 7} END FROM (SELECT i, NOT (i BETWEEN 5000 AND 17000 OR (i >= 24576 AND i % 97 = 0)) AS here FROM range(40000) r(i)) ORDER BY i
+
+
+statement ok
+VACUUM (FLUSH_TABLE) one_value_groups
+
+
+query
+SELECT i32, long, pair, nested, count(*) AS c, sum(id) AS s FROM one_value_groups GROUP BY ALL ORDER BY c
+----
+i32	long	pair	nested	c	s
+NULL	NULL	NULL	NULL	12160	137146859
+70000	a value that does not fit into twelve bytes	(5,"in a pair")	("(6)",7)	27840	662833141
+
+
+query
+SELECT id // 2048 AS vector, count(pair) AS pairs, sum((pair).x) AS x, min((pair).y) AS y, count(nested) AS nested, sum(((nested).a).b) AS b, sum((nested).c) AS c, sum(i32) AS i32 FROM one_value_groups GROUP BY vector ORDER BY vector
+----
+vector	pairs	x	y	nested	b	c	i32
+0	2048	10240	in a pair	2048	12288	14336	143360000
+1	2048	10240	in a pair	2048	12288	14336	143360000
+2	904	4520	in a pair	904	5424	6328	63280000
+3	0	NULL	NULL	0	NULL	NULL	NULL
+4	0	NULL	NULL	0	NULL	NULL	NULL
+5	0	NULL	NULL	0	NULL	NULL	NULL
+6	0	NULL	NULL	0	NULL	NULL	NULL
+7	0	NULL	NULL	0	NULL	NULL	NULL
+8	1431	7155	in a pair	1431	8586	10017	100170000
+9	2048	10240	in a pair	2048	12288	14336	143360000
+10	2048	10240	in a pair	2048	12288	14336	143360000
+11	2048	10240	in a pair	2048	12288	14336	143360000
+12	2027	10135	in a pair	2027	12162	14189	141890000
+13	2027	10135	in a pair	2027	12162	14189	141890000
+14	2027	10135	in a pair	2027	12162	14189	141890000
+15	2027	10135	in a pair	2027	12162	14189	141890000
+16	2027	10135	in a pair	2027	12162	14189	141890000
+17	2026	10130	in a pair	2026	12156	14182	141820000
+18	2027	10135	in a pair	2027	12162	14189	141890000
+19	1077	5385	in a pair	1077	6462	7539	75390000
+
+
+query
+SELECT count(*) FROM one_value_groups WHERE (pair IS NULL) <> (id BETWEEN 5000 AND 17000 OR (id >= 24576 AND id % 97 = 0)) OR (nested IS NULL) <> (pair IS NULL) OR (i32 IS NULL) <> (pair IS NULL)
+----
+count
+0
+
+
+statement ok
+DROP TABLE one_value_groups

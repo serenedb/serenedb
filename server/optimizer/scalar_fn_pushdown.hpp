@@ -20,11 +20,14 @@ struct ScalarFnCollect final : LogicalOperatorVisitor {
 
   Analyses& analyses;
   const Projections& projections;
+  const std::unique_ptr<Expression> any_value;
   optional_ptr<const LogicalOperator> reader;
   bool some_rows = false;
 
   ScalarFnCollect(Analyses& analyses, const Projections& projections);
   void VisitOperator(LogicalOperator& op) override;
+  std::unique_ptr<Expression> VisitReplace(
+    BoundAggregateExpression& expr, std::unique_ptr<Expression>* ptr) final;
   std::unique_ptr<Expression> VisitReplace(
     BoundCaseExpression& expr, std::unique_ptr<Expression>* ptr) final;
   std::unique_ptr<Expression> VisitReplace(

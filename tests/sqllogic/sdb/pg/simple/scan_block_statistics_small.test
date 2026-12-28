@@ -1,0 +1,507 @@
+control substitution on
+
+statement ok
+SET threads = 1;
+
+
+# About a hundred to two hundred rows per block of text, so that one window of a scan spans blocks that are answered, blocks of which only the empty rows are read, and blocks that are read. Parts begin inside windows and at their borders. The first block of chapters ends before the first chapter does.
+statement ok
+CREATE TABLE sbw (
+  id INTEGER,
+  part INTEGER,
+  name TEXT,
+  chapter TEXT USING COMPRESSION lz4,
+  body TEXT USING COMPRESSION lz4,
+  note TEXT USING COMPRESSION fsst,
+  tag TEXT USING COMPRESSION fsst,
+  word TEXT USING COMPRESSION dict_fsst,
+  n INTEGER
+) WITH (compaction_interval = 0, row_group_size = 16384, block_size = 16384);
+
+
+# Bodies are missing in rows 9000 .. 9899, some are empty from row 20000 on and some missing from row 30000 on. The long ones begin 40 and 200 rows before the end of a window. One tag in a hundred is long, and one is missing where few rows of a window are read.
+statement ok
+INSERT INTO sbw
+SELECT i, i // 512, 'the long name of part ' || (i // 1500), 'chapter ' || lpad((i // 5000)::TEXT, 4, '0'),
+       CASE WHEN i BETWEEN 9000 AND 9899 OR i >= 30000 AND i // 400 % 3 = 1 AND i % 50 = 0 THEN NULL
+            WHEN i >= 20000 AND i // 300 % 4 = 2 AND i % 9 = 0 THEN ''
+            WHEN i BETWEEN 10200 AND 12999 OR i BETWEEN 14136 AND 17999 THEN left(noise, 320 + i % 100)
+            ELSE left(noise, 130 + i % 100) END,
+       right(noise, 200 + i % 60),
+       CASE WHEN i <> 10215 THEN left(noise, CASE WHEN i % 100 = 50 THEN 440 ELSE 200 + i // 300 + i % 3 END) END,
+       CASE WHEN i // 900 % 5 = 3 AND i % 30 = 0 THEN NULL WHEN i // 600 % 4 < 2 AND i % 20 = 0 THEN '' ELSE substr(noise, 100, 180 + i % 2) END,
+       CASE WHEN i // 5000 % 3 = 1 AND i % 700 = 3 THEN NULL ELSE i % 997 END
+FROM (SELECT i, (SELECT string_agg(md5((i * 16 + k)::TEXT), '') FROM range(14) r(k)) AS noise FROM range(24000) t(i)) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbw;
+
+
+statement ok
+INSERT INTO sbw
+SELECT i, i // 512, 'the long name of part ' || (i // 1500), 'chapter ' || lpad((i // 5000)::TEXT, 4, '0'),
+       CASE WHEN i BETWEEN 9000 AND 9899 OR i >= 30000 AND i // 400 % 3 = 1 AND i % 50 = 0 THEN NULL
+            WHEN i >= 20000 AND i // 300 % 4 = 2 AND i % 9 = 0 THEN ''
+            WHEN i BETWEEN 10200 AND 12999 OR i BETWEEN 14136 AND 17999 THEN left(noise, 320 + i % 100)
+            ELSE left(noise, 130 + i % 100) END,
+       right(noise, 200 + i % 60),
+       left(noise, CASE WHEN i % 100 = 50 THEN 440 ELSE 200 + i // 300 + i % 3 END),
+       CASE WHEN i // 900 % 5 = 3 AND i % 30 = 0 THEN NULL WHEN i // 600 % 4 < 2 AND i % 20 = 0 THEN '' ELSE substr(noise, 100, 180 + i % 2) END,
+       CASE WHEN i // 5000 % 3 = 1 AND i % 700 = 3 THEN NULL ELSE i % 997 END
+FROM (SELECT i, (SELECT string_agg(md5((i * 16 + k)::TEXT), '') FROM range(14) r(k)) AS noise FROM range(24000, 41000) t(i)) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbw;
+
+
+query
+SELECT column_name, count(*) > 100 AS many_blocks FROM pragma_storage_info('sbw') WHERE column_name IN ('body', 'note', 'tag', 'word') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
+----
+column_name	many_blocks
+body	t
+note	t
+tag	t
+word	t
+
+
+# Each view of the statistics has a twin that reads every row: reverse() keeps the length of a text, and neither it nor the addition can be answered from statistics.
+statement ok
+CREATE VIEW sbw_sums AS
+SELECT part, sum(octet_length(body)) AS b, avg(octet_length(note)) AS a, sum(octet_length(note)) AS s, count(note) AS c, sum(octet_length(word)) AS w, count(*) AS rows FROM sbw GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_sums_read AS
+SELECT part, sum(octet_length(reverse(body))) AS b, avg(octet_length(reverse(note))) AS a, sum(octet_length(reverse(note))) AS s, count(reverse(note)) AS c, sum(octet_length(reverse(word))) AS w, count(*) AS rows FROM sbw GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_bounds AS
+SELECT name, min(octet_length(body)) AS b1, max(octet_length(body)) AS b2, sum(octet_length(note)) AS s, min(octet_length(note)) AS a1, max(octet_length(note)) AS a2, min(n) AS n1, max(n) AS n2, min(id) AS i1, max(id) AS i2, count(id) AS c FROM sbw GROUP BY name;
+
+
+statement ok
+CREATE VIEW sbw_bounds_read AS
+SELECT name, min(octet_length(reverse(body))) AS b1, max(octet_length(reverse(body))) AS b2, sum(octet_length(reverse(note))) AS s, min(octet_length(reverse(note))) AS a1, max(octet_length(reverse(note))) AS a2, min(n + 1) - 1 AS n1, max(n + 1) - 1 AS n2, min(id + 1) - 1 AS i1, max(id + 1) - 1 AS i2, count(id + 1) AS c FROM sbw GROUP BY name;
+
+
+statement ok
+CREATE VIEW sbw_chapters AS
+SELECT chapter, min(id) AS i1, max(id) AS i2, min(n) AS n1, max(n) AS n2, sum(octet_length(name)) AS s, sum(octet_length(note)) AS n FROM sbw GROUP BY chapter;
+
+
+statement ok
+CREATE VIEW sbw_chapters_read AS
+SELECT chapter, min(id + 1) - 1 AS i1, max(id + 1) - 1 AS i2, min(n + 1) - 1 AS n1, max(n + 1) - 1 AS n2, sum(octet_length(reverse(name))) AS s, sum(octet_length(reverse(note))) AS n FROM sbw GROUP BY chapter;
+
+
+statement ok
+CREATE VIEW sbw_filled AS
+SELECT name, part, sum(octet_length(body)) AS s, avg(octet_length(body)) AS a, count(octet_length(body)) AS c, sum(octet_length(note)) AS n FROM sbw WHERE body <> '' GROUP BY name, part;
+
+
+statement ok
+CREATE VIEW sbw_filled_read AS
+SELECT name, part, sum(octet_length(reverse(body))) AS s, avg(octet_length(reverse(body))) AS a, count(octet_length(reverse(body))) AS c, sum(octet_length(reverse(note))) AS n FROM sbw WHERE reverse(body) <> '' GROUP BY name, part;
+
+
+statement ok
+CREATE VIEW sbw_words AS
+SELECT part, sum(octet_length(word)) AS s, avg(octet_length(word)) AS a, count(*) AS c, max(octet_length(note)) AS n FROM sbw WHERE word <> '' GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_words_read AS
+SELECT part, sum(octet_length(reverse(word))) AS s, avg(octet_length(reverse(word))) AS a, count(*) AS c, max(octet_length(reverse(note))) AS n FROM sbw WHERE reverse(word) <> '' GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_kept AS
+SELECT part, count(word) AS w, max(octet_length(note)) AS hi, count(*) AS c FROM sbw WHERE octet_length(word) > 100 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_kept_read AS
+SELECT part, count(word) AS w, max(octet_length(reverse(note))) AS hi, count(*) AS c FROM sbw WHERE octet_length(reverse(word)) > 100 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_long AS
+SELECT part, sum(octet_length(note)) AS s, min(octet_length(tag)) AS lo, max(octet_length(tag)) AS hi, sum(octet_length(tag)) AS t, sum(octet_length(body)) AS b, min(id) AS i1, max(id) AS i2 FROM sbw WHERE octet_length(body) >= 300 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_long_read AS
+SELECT part, sum(octet_length(reverse(note))) AS s, min(octet_length(reverse(tag))) AS lo, max(octet_length(reverse(tag))) AS hi, sum(octet_length(reverse(tag))) AS t, sum(octet_length(reverse(body))) AS b, min(id + 1) - 1 AS i1, max(id + 1) - 1 AS i2 FROM sbw WHERE octet_length(reverse(body)) >= 300 GROUP BY part;
+
+
+statement ok
+CREATE VIEW sbw_short AS
+SELECT sum(octet_length(name)) AS s, max(octet_length(name)) AS hi, min(id) AS i1, max(id) AS i2, count(*) AS c FROM sbw WHERE octet_length(body) < 300;
+
+
+statement ok
+CREATE VIEW sbw_short_read AS
+SELECT sum(octet_length(reverse(name))) AS s, max(octet_length(reverse(name))) AS hi, min(id + 1) - 1 AS i1, max(id + 1) - 1 AS i2, count(*) AS c FROM sbw WHERE octet_length(reverse(body)) < 300;
+
+
+statement ok
+CREATE VIEW sbw_all AS
+SELECT sum(octet_length(note)) AS s, min(octet_length(note)) AS lo, max(octet_length(note)) AS hi, sum(octet_length(tag)) AS t, min(octet_length(tag)) AS t1, max(octet_length(tag)) AS t2, sum(octet_length(body)) AS b, sum(octet_length(word)) AS w, min(n) AS n1, max(n) AS n2 FROM sbw;
+
+
+statement ok
+CREATE VIEW sbw_all_read AS
+SELECT sum(octet_length(reverse(note))) AS s, min(octet_length(reverse(note))) AS lo, max(octet_length(reverse(note))) AS hi, sum(octet_length(reverse(tag))) AS t, min(octet_length(reverse(tag))) AS t1, max(octet_length(reverse(tag))) AS t2, sum(octet_length(reverse(body))) AS b, sum(octet_length(reverse(word))) AS w, min(n + 1) - 1 AS n1, max(n + 1) - 1 AS n2 FROM sbw;
+
+
+# The blocks of the numbers are longer than most groups: the first lies in one, with missing numbers, and after the merge the last, which begins inside a window.
+statement ok
+CREATE VIEW sbw_numbers AS
+SELECT id // 20000 AS g, sum(n) AS s, avg(n) AS a, count(n) AS c, min(n) AS lo, max(n) AS hi, sum(id) AS ids FROM sbw GROUP BY g;
+
+
+statement ok
+CREATE VIEW sbw_numbers_read AS
+SELECT id // 20000 AS g, sum(n | 0) AS s, avg(n | 0) AS a, count(n | 0) AS c, min(n + 1) - 1 AS lo, max(n + 1) - 1 AS hi, sum(id | 0) AS ids FROM sbw GROUP BY g;
+
+
+# Rows that one side has and the other does not.
+statement ok
+CREATE MACRO sbw_differing(answered, read) AS (
+  SELECT count(*) FROM (
+    SELECT * EXCLUDE (side), sum(side) FROM (SELECT *, 1 AS side FROM query_table(answered) UNION ALL SELECT *, -1 FROM query_table(read))
+    GROUP BY ALL HAVING sum(side) <> 0));
+
+
+statement ok
+CREATE VIEW sbw_differences AS
+SELECT sbw_differing('sbw_sums', 'sbw_sums_read') AS sums,
+       sbw_differing('sbw_bounds', 'sbw_bounds_read') AS bounds,
+       sbw_differing('sbw_chapters', 'sbw_chapters_read') AS chapters,
+       sbw_differing('sbw_numbers', 'sbw_numbers_read') AS numbers,
+       sbw_differing('sbw_filled', 'sbw_filled_read') AS filled,
+       sbw_differing('sbw_words', 'sbw_words_read') AS words,
+       sbw_differing('sbw_kept', 'sbw_kept_read') AS kept,
+       sbw_differing('sbw_long', 'sbw_long_read') AS long,
+       sbw_differing('sbw_short', 'sbw_short_read') AS short,
+       sbw_differing('sbw_all', 'sbw_all_read') AS total;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+query
+SELECT * FROM sbw_all;
+----
+s	lo	hi	t	t1	t2	b	w	n1	n2
+9409100	200	259	11092143	200	440	8350347	7180000	0	996
+
+
+query
+SELECT * FROM sbw_long ORDER BY part LIMIT 3;
+----
+part	s	lo	hi	t	b	i1	i2
+19	8780	234	236	9165	13580	10200	10239
+20	117616	234	440	121800	189136	10240	10751
+21	117440	235	440	122472	189280	10752	11263
+
+
+# A query that fails and one that is cancelled while blocks are answered leave nothing behind.
+statement error
+SELECT part, sum(octet_length(note)), sum(octet_length(word)), max(10 / (id - 25001)) FROM sbw WHERE word <> '' GROUP BY part;
+----
+db error: ERROR: Division by zero in expression (10 // (id - 25001)). Use TRY(...) to return NULL for this expression.
+
+
+
+statement ok
+SET statement_timeout = '100ms';
+
+
+statement error
+SELECT part, sum(octet_length(note)), sum(octet_length(word)), max(pg_sleep(0.001 * (id % 2))::TEXT) FROM sbw WHERE word <> '' GROUP BY part;
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+
+statement ok
+RESET statement_timeout;
+
+
+statement ok
+SET threads = 4;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sbw;
+
+
+# The merge kept the row groups, so the third one begins inside a window of the others.
+query
+SELECT string_agg(start::TEXT, ' ' ORDER BY start) AS row_groups FROM pragma_storage_info('sbw') WHERE column_name = 'id' AND segment_type <> 'VALIDITY';
+----
+row_groups
+0 16384 24000 40384
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+# Values that change in place lie in windows with blocks that did not change.
+statement ok
+UPDATE sbw SET word = 'short', note = '' WHERE id % 3000 = 700;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+statement ok
+UPDATE sbw SET body = NULL, n = -1 WHERE id % 4000 = 900;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+# What is left of a window begins with the first row of a block of tags, a few or some hundred rows before the end of the window.
+statement ok
+SET VARIABLE few = (SELECT max(start) FROM pragma_storage_info('sbw') WHERE column_name = 'tag' AND segment_type <> 'VALIDITY' AND start < 16384 AND start % 2048 BETWEEN 1986 AND 2046);
+
+
+statement ok
+SET VARIABLE several = (SELECT max(start) FROM pragma_storage_info('sbw') WHERE column_name = 'tag' AND segment_type <> 'VALIDITY' AND start < 16384 AND start % 2048 BETWEEN 1650 AND 1980);
+
+
+query
+SELECT getvariable('few') % 2048 > 1985 AND getvariable('several') % 2048 > 1649 AS found;
+----
+found
+t
+
+
+statement ok
+DELETE FROM sbw WHERE id >= getvariable('few') // 2048 * 2048 AND id < getvariable('few');
+
+
+statement ok
+DELETE FROM sbw WHERE id >= getvariable('several') // 2048 * 2048 AND id < getvariable('several');
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+# Every window has a block with a deleted row beside blocks without one.
+statement ok
+DELETE FROM sbw WHERE id % 1000 = 5;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+query
+SELECT s, t, b, w FROM sbw_all;
+----
+s	t	b	w
+8520159	10180487	7310221	6503476
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sbw;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+# Without a single empty word, the filter only asks for a word.
+statement ok
+DELETE FROM sbw WHERE word = '';
+
+
+statement ok
+VACUUM (COMPACT_TABLE) sbw;
+
+
+query
+SELECT * FROM sbw_differences;
+----
+sums	bounds	chapters	numbers	filled	words	kept	long	short	total
+0	0	0	0	0	0	0	0	0	0
+
+
+# An index keeps the columns it includes in blocks of its own.
+statement ok
+CREATE INDEX sbw_idx ON sbw USING inverted (id) INCLUDE (part, body, note, n);
+
+
+query
+SELECT (SELECT count(*) FROM (
+         SELECT part, sum(octet_length(note)), avg(octet_length(note)), max(octet_length(body)), min(n) FROM sbw_idx GROUP BY part EXCEPT ALL
+         SELECT part, sum(octet_length(reverse(note))), avg(octet_length(reverse(note))), max(octet_length(reverse(body))), min(n + 1) - 1 FROM sbw GROUP BY part)) AS sums,
+       (SELECT count(*) FROM (
+         SELECT part, sum(octet_length(body)), count(*) FROM sbw_idx WHERE body <> '' GROUP BY part EXCEPT ALL
+         SELECT part, sum(octet_length(reverse(body))), count(*) FROM sbw WHERE reverse(body) <> '' GROUP BY part)) AS filled;
+----
+sums	filled
+0	0
+
+
+query
+EXPLAIN (ANALYZE, FORMAT json) SELECT part, sum(octet_length(note)), max(octet_length(body)), min(n) FROM sbw_idx GROUP BY part;
+----
+QUERY PLAN
+<REGEX>:(?s).*"Answered Blocks": "[1-9].*
+
+
+statement ok
+DROP INDEX sbw_idx;
+
+
+statement ok
+DROP TABLE sbw CASCADE;
+
+
+# The blocks of the BIGINT columns end one row before a window does, so the first row of the second block is read together with the end of the first. The turn changes inside the second block of texts and goes back to the first one inside the third.
+statement ok
+CREATE TABLE sbe (id BIGINT USING COMPRESSION uncompressed, late BIGINT USING COMPRESSION uncompressed, part BIGINT USING COMPRESSION uncompressed, gap BIGINT USING COMPRESSION uncompressed, turn INTEGER, body TEXT USING COMPRESSION lz4) WITH (compaction_interval = 0, block_size = 16384);
+
+
+statement ok
+INSERT INTO sbe SELECT i, (i = 5 OR i >= 32767)::BIGINT, CASE WHEN i < 32767 THEN i % 5 WHEN i % 4 <> 0 THEN 4 ELSE 7 END, CASE WHEN i <> 32767 THEN i END, CASE WHEN i BETWEEN 1000 AND 2047 THEN 2 ELSE 1 END, left(md5(i::TEXT) || md5((i + 1)::TEXT), 40 + (i * 7 % 24)::INTEGER) FROM range(65534) r(i) ORDER BY i;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) sbe;
+
+
+query
+SELECT column_name, (list(start ORDER BY start))[1:4] AS starts FROM pragma_storage_info('sbe') WHERE column_name IN ('body', 'gap', 'id', 'late', 'part') AND segment_type <> 'VALIDITY' GROUP BY column_name ORDER BY column_name;
+----
+column_name	starts
+body	{0,936,1872,2808}
+gap	{0,32767}
+id	{0,32767}
+late	{0,32767}
+part	{0,32767}
+
+
+query
+SELECT turn, sum(octet_length(body)) AS s, sum(octet_length(reverse(body))) AS read, count(*) AS c FROM sbe GROUP BY turn ORDER BY turn;
+----
+turn	s	read	c
+1	3321025	3321025	64486
+2	53972	53972	1048
+
+
+query
+SELECT turn, sum(octet_length(body)) AS s, count(*) AS c FROM sbe GROUP BY turn ORDER BY turn;
+----
+turn	s	c
+1	3321025	64486
+2	53972	1048
+
+
+# A block of texts that lies in two blocks of ids lies in two groups, although each of those blocks lies in one.
+query
+SELECT id // 32767 AS half, sum(octet_length(reverse(body))) AS read, count(*) AS c FROM sbe GROUP BY half ORDER BY half;
+----
+half	read	c
+0	1687495	32767
+1	1687502	32767
+
+
+query
+SELECT id // 32767 AS half, sum(octet_length(body)) AS s, count(*) AS c FROM sbe GROUP BY half ORDER BY half;
+----
+half	s	c
+0	1687495	32767
+1	1687502	32767
+
+
+# One row of the second block is read alone, and it is the missing one.
+query
+SELECT sum(gap | 0) AS read, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE late > 0;
+----
+read	turn	c
+1610465288	1	32768
+
+
+query
+SELECT sum(gap) AS s, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE late > 0;
+----
+s	turn	c
+1610465288	1	32768
+
+
+# No row holds a 5, so the division never fails.
+query
+SELECT sum(part | 0) AS read, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE CASE WHEN 10 / (part - 5) <> 0 THEN part ELSE part + 1 END > 3;
+----
+read	turn	c
+181856	2	39320
+
+
+query
+SELECT sum(part) AS s, max(turn | 0) AS turn, count(*) AS c FROM sbe WHERE CASE WHEN 10 / (part - 5) <> 0 THEN part ELSE part + 1 END > 3;
+----
+s	turn	c
+181856	2	39320
+
+
+# The statistics prove one group for a CASE whose branches agree, but its condition fails for one row in the middle of a block.
+query error
+SELECT CASE WHEN 10 / (id - 50000) > 5 THEN late ELSE late END AS late, sum(part) FROM sbe WHERE late > 0 GROUP BY 1;
+----
+db error: ERROR: Division by zero in expression (10 // (id - 50000)). Use TRY(...) to return NULL for this expression.
+
+
+query
+SELECT CASE WHEN id % 5 > 2 THEN late ELSE late END AS late, sum(part) AS s, sum(octet_length(body)) AS b FROM sbe WHERE id >= 32767 GROUP BY 1;
+----
+late	s	b
+1	155644	1687502
+
+
+statement ok
+DROP TABLE sbe;

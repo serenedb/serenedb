@@ -222,7 +222,7 @@ EXPLAIN (FORMAT compact) SELECT count(l) FROM sto_null
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: l
+  IRESEARCH_SCAN (est=7000) Table: sto_null; Projections: l IS NOT NULL
 
 query
 SELECT count(l) FROM sto_null

@@ -23,6 +23,7 @@
 #include <cmath>
 #include <vector>
 
+#include "iresearch/formats/column/covering_blocks.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/types/cast/statistics.hpp"
@@ -232,45 +233,11 @@ const irs::ColumnReader* StatsColumn(const ScanBindData& bind,
   const auto col_id = bind.columns.ids[column_index];
   const auto* column =
     StoresColumnStats(bind, col_id) ? segment.Column(col_id) : nullptr;
-  if (!column || column->DataBlocks().size() == 0 || column->RowCount() < end ||
-      column->Type().IsNested() ||
-      column->Type() != bind.columns.types[column_index]) {
-    return nullptr;
-  }
-  return column;
+  return column && irs::HoldsStatistics(*column, end) &&
+             column->Type() == bind.columns.types[column_index]
+           ? column
+           : nullptr;
 }
-
-struct CoveringBlocks {
-  CoveringBlocks() = default;
-  CoveringBlocks(const irs::ColumnReader* column_p, uint64_t begin,
-                 uint64_t end)
-    : column{column_p} {
-    if (column) {
-      first = column->Locate(begin);
-      last = column->Locate(end - 1, first);
-    }
-  }
-
-  const duckdb::BaseStatistics& FirstStatistics() const noexcept {
-    return column->DataBlocks()[first.block].statistics;
-  }
-
-  bool OneBlock() const noexcept { return first.block == last.block; }
-
-  bool HoldOnly(uint64_t begin, uint64_t end) const noexcept {
-    return first.begin == begin && last.end == end;
-  }
-
-  void MergeOthers(duckdb::BaseStatistics& stats) const {
-    for (auto block = first.block + 1; block <= last.block; ++block) {
-      stats.Merge(column->DataBlocks()[block].statistics);
-    }
-  }
-
-  const irs::ColumnReader* column = nullptr;
-  irs::BlockWindow first;
-  irs::BlockWindow last;
-};
 
 class RowGroupPartition final : public duckdb::PartitionRowGroup {
  public:
@@ -308,9 +275,9 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
   }
 
  private:
-  const CoveringBlocks& Blocks(duckdb::idx_t storage_index) {
+  const irs::CoveringBlocks& Blocks(duckdb::idx_t storage_index) {
     if (_resolved != storage_index) {
-      _blocks = CoveringBlocks{
+      _blocks = irs::CoveringBlocks{
         StatsColumn(_bind, _segment, ScanColumnOfStorage(_bind, storage_index),
                     _end),
         _begin, _end};
@@ -325,7 +292,7 @@ class RowGroupPartition final : public duckdb::PartitionRowGroup {
   uint64_t _end;
   uint64_t _live;
   duckdb::idx_t _resolved = duckdb::DConstants::INVALID_INDEX;
-  CoveringBlocks _blocks;
+  irs::CoveringBlocks _blocks;
 };
 
 struct RowGroupPartitions {
@@ -442,7 +409,7 @@ void SelectScannedRowGroups(const ScanBindData& bind,
     bind, reader,
     [&](ScanRowGroup position, uint64_t begin, uint64_t end, uint64_t live) {
       partitions.push_back({position, live});
-      const CoveringBlocks blocks{
+      const irs::CoveringBlocks blocks{
         StatsColumn(bind, reader[position.seg], column_index, end), begin, end};
       const bool holds_min_max = blocks.column && live == end - begin &&
                                  !blocks.column->Patched() &&

@@ -35,6 +35,9 @@ namespace sdb::connector {
 namespace {
 
 std::optional<irs::ScanColumn> PushedOutputOf(const duckdb::Expression& expr) {
+  if (expr.IsFoldable()) {
+    return irs::ScanColumn{irs::ColumnOutput::NonZeroLength};
+  }
   const auto function = duckdb::ExpressionFilter::GetColumnFunction(expr);
   if (!function) {
     return std::nullopt;

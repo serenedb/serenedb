@@ -147,7 +147,7 @@ EXPLAIN (FORMAT compact) SELECT count(s), sum(n) FROM sag_idx
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#1)
-  IRESEARCH_SCAN (est=150) Index: sag_idx; Lookup: search; Projections: s, n
+  IRESEARCH_SCAN (est=150) Index: sag_idx; Lookup: search; Projections: s IS NOT NULL, n
 
 query
 SELECT count(s), sum(n) FROM sag_idx

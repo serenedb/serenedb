@@ -120,6 +120,29 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 struct VariantScanState;
 struct ListScanState;
 
+struct BlockSource {
+  ScanColumn column;
+  const codecs::DecompressionFunction* functions = nullptr;
+  bool unread = false;
+  bool undecided = false;
+};
+
+enum class BlockRead : uint8_t {
+  Undecided,
+  Full,
+  Emptiness,
+  Nothing,
+};
+
+struct BlockChoice {
+  explicit BlockChoice(size_t blocks) : reads(blocks) {}
+  virtual ~BlockChoice() = default;
+
+  virtual BlockSource SourceOf(size_t block) = 0;
+
+  std::vector<BlockRead> reads;
+};
+
 class ColumnReader {
  public:
   struct VectorScratch {
@@ -158,6 +181,7 @@ class ColumnReader {
     double prefix_row_bytes = 0;
     size_t advised_end = 0;
     std::optional<ScanColumn> projected;
+    BlockChoice* choice = nullptr;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
     duckdb::SelectionVector window_sel;
@@ -476,17 +500,34 @@ class ColumnReader {
     const auto& m = _segments[block];
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
+  static bool Chooses(size_t block, const ScanState& s) noexcept {
+    return s.choice && s.choice->reads[block] != BlockRead::Full;
+  }
+  static BlockSource SourceOf(size_t block, const ScanState& s) {
+    return Chooses(block, s) ? s.choice->SourceOf(block)
+                             : BlockSource{.column = s.column};
+  }
+  const codecs::DecompressionFunction& Functions(size_t block,
+                                                 const ScanState& s) const {
+    const auto source = SourceOf(block, s);
+    return source.functions ? *source.functions
+                            : Functions(block, source.column);
+  }
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
-                 ScanState* s) const noexcept;
+                 ScanState* s) const;
   void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
+                      const codecs::DecompressionFunction& stored,
                       ScanState* s) const;
-  uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;
-  bool ReadsPrefix(size_t block, const ScanState& s) const noexcept;
-  bool ReadsShared(size_t block, const ScanState& s) const noexcept {
-    return _segments[block].shared_size != 0 && !ReadsPrefix(block, s);
+  uint64_t AheadBytes(size_t block, const ScanColumn& column,
+                      const ScanState& s) const noexcept;
+  bool ReadsPrefix(size_t block, const ScanColumn& column,
+                   const ScanState& s) const noexcept;
+  bool ReadsShared(size_t block, const ScanColumn& column,
+                   const ScanState& s) const noexcept {
+    return _segments[block].shared_size != 0 && !ReadsPrefix(block, column, s);
   }
   std::unique_ptr<codecs::ColumnSegment> Open(size_t block, ReadContext& ctx,
-                                              const ScanColumn& column = {},
+                                              const BlockSource& source = {},
                                               ScanState* s = nullptr) const;
   bool NextSegment(BlockWindow& w) const noexcept;
   bool FetchSparse(ScanState& s, uint64_t anchor,
@@ -498,7 +539,7 @@ class ColumnReader {
   bool ValiditySpanAllValid(ScanState& s, uint64_t anchor,
                             duckdb::idx_t span) const;
   bool FiltersByBlock(const ScanState& s, uint64_t anchor, duckdb::idx_t span,
-                      NullCheckKind null_check) const noexcept;
+                      NullCheckKind null_check) const;
   duckdb::idx_t FilterBlock(ScanState& s, uint64_t anchor, duckdb::idx_t span,
                             duckdb::SelectionVector& sel,
                             duckdb::idx_t sel_count,
@@ -520,7 +561,7 @@ class ColumnReader {
   bool SelectNative(ScanState& s, const duckdb::SelectionVector& sel,
                     duckdb::idx_t hits, duckdb::idx_t span, duckdb::Vector& out,
                     duckdb::idx_t at, duckdb::ScanVectorType scan_type) const;
-  bool SelectsAcross(const ScanState& s, duckdb::idx_t span) const noexcept;
+  bool SelectsAcross(const ScanState& s, duckdb::idx_t span) const;
   void SelectAcross(ScanState& s, const duckdb::SelectionVector& sel,
                     duckdb::idx_t hits, duckdb::idx_t span, duckdb::Vector& out,
                     duckdb::idx_t at) const;

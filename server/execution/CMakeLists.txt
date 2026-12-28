@@ -18,6 +18,7 @@ target_sources(
         index_scan/ann.cpp
         index_scan/barrier.cpp
         index_scan/bind.cpp
+        index_scan/block_summary.cpp
         index_scan/claim.cpp
         index_scan/col_filter_share.cpp
         index_scan/col_filter_verify.cpp
@@ -28,6 +29,7 @@ target_sources(
         index_scan/explain.cpp
         index_scan/function.cpp
         index_scan/geo_check.cpp
+        index_scan/group_keys.cpp
         index_scan/hit_batcher.cpp
         index_scan/lookup.cpp
         index_scan/offsets_collector.cpp

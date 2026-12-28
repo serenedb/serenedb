@@ -11,6 +11,7 @@ target_sources(
         column/codecs/numeric/alprd.cpp
         column/codecs/numeric/numeric.cpp
         column/codecs/registry.cpp
+        column/codecs/statistics_rows.cpp
         column/codecs/text/entry_ranges.cpp
         column/codecs/text/fsst_front.cpp
         column/codecs/text/fsst_plus.cpp

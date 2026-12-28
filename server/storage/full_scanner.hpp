@@ -35,6 +35,7 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
+#include "server/execution/index_scan/block_summary.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/filter/state.hpp"
@@ -55,7 +56,8 @@ class FullScanner {
               std::span<const irs::ColFilterSpec> filters,
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
-              bool share_payloads, double read_share = 0);
+              bool share_payloads, double read_share = 0,
+              irs::SummaryWork* summary = nullptr);
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -68,6 +70,12 @@ class FullScanner {
   uint64_t ScannedEnd() const noexcept { return _scanned_end; }
 
   double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
+
+  void BeginUnit(uint64_t begin, uint64_t end) {
+    if (_summaries) {
+      _summaries->BeginUnit(begin, end);
+    }
+  }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
@@ -107,15 +115,19 @@ class FullScanner {
   };
 
   struct Binding {
+    std::unique_ptr<const irs::ColumnReader> owned;
     const irs::ColumnReader* reader = nullptr;
     duckdb::idx_t output_slot = 0;
     bool is_list_like = false;
+    bool only_groups = false;
     std::unique_ptr<irs::ColumnReader::ScanState> state;
     std::unique_ptr<irs::ExtractBinding> extract;
   };
 
   std::shared_ptr<irs::ReadContext> _ctx;
+  std::optional<irs::Summaries> _summaries;
   std::vector<Binding> _bound;
+  bool _binds_groups = false;
   std::vector<duckdb::idx_t> _absent;
   irs::ColFilterChain _filters;
   std::vector<MultiFilter> _multi;

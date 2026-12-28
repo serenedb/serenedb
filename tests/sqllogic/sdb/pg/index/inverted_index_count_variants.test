@@ -69,7 +69,7 @@ EXPLAIN (FORMAT compact) SELECT count(x) FROM ct_idx;
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0)
-  IRESEARCH_SCAN (est=5) Index: ct_idx; Lookup: search; Projections: x
+  IRESEARCH_SCAN (est=5) Index: ct_idx; Lookup: search; Projections: x IS NOT NULL
 
 
 # EXPLAIN: count(NULL) keeps the null-skipping count(#0) over a projection

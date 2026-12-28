@@ -25,6 +25,7 @@
 #include <cstring>
 #include <limits>
 
+#include "iresearch/formats/column/patch.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
@@ -40,6 +41,14 @@ namespace {
 
 constexpr size_t kNotLoaded = std::numeric_limits<size_t>::max();
 
+void RepeatFirst(duckdb::Vector& vector, duckdb::idx_t count) {
+  if (vector.GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR) {
+    vector.Flatten();
+    vector.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  }
+  duckdb::FlatVector::SetSize(vector, duckdb::count_t(count));
+}
+
 }  // namespace
 
 FullScanner::FullScanner(
@@ -47,7 +56,8 @@ FullScanner::FullScanner(
   std::span<const irs::ColumnstoreProjection> projections,
   std::span<const irs::ColFilterSpec> filters,
   std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
-  irs::ColFilterStateCache& states, bool share_payloads, double read_share)
+  irs::ColFilterStateCache& states, bool share_payloads, double read_share,
+  irs::SummaryWork* summary)
   : _ctx{std::make_shared<irs::ReadContext>(segment.Base().Reader())},
     _context{context} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -70,6 +80,9 @@ FullScanner::FullScanner(
   // `.col` filters (the score is computed, not stored -- never a bulk filter).
   _filters.Bind(segment, *_ctx, filters, *context, states);
 
+  if (summary) {
+    _summaries.emplace(segment, *summary, *context);
+  }
   _bound.reserve(projections.size());
   for (const auto& projection : projections) {
     const auto* column_reader =
@@ -78,17 +91,20 @@ FullScanner::FullScanner(
       _absent.push_back(projection.output_slot);
       continue;
     }
+    auto* choice = _summaries
+                     ? _summaries->Add(*column_reader, projection, filters)
+                     : nullptr;
     // A projected column that is also a filter column materializes as part of
     // its filter step (decode once into this slot, then Slice) -- record the
     // slot on the filter and don't scan it again below.
     if (!projection.IsExtract() &&
         _filters.AttachOutputSlot(
           static_cast<irs::field_id>(projection.column_id),
-          projection.output_slot, projection.output)) {
+          projection.output_slot, projection.output, choice)) {
       continue;
     }
     auto& b = _bound.emplace_back();
-    b.reader = column_reader;
+    b.reader = &irs::ReaderOf(*column_reader, projection.output, b.owned);
     b.output_slot = projection.output_slot;
     if (projection.IsExtract()) {
       b.extract = std::make_unique<irs::ExtractBinding>();
@@ -97,16 +113,22 @@ FullScanner::FullScanner(
       continue;
     }
     const auto type_id = column_reader->Type().id();
-    b.is_list_like = type_id == duckdb::LogicalTypeId::LIST ||
-                     type_id == duckdb::LogicalTypeId::MAP;
+    b.is_list_like =
+      !projection.output.Derived() && (type_id == duckdb::LogicalTypeId::LIST ||
+                                       type_id == duckdb::LogicalTypeId::MAP);
     b.state = std::make_unique<irs::ColumnReader::ScanState>(
-      share_payloads ? column_reader->InitScan(_ctx)
-                     : column_reader->InitScan(*_ctx));
+      share_payloads ? b.reader->InitScan(_ctx) : b.reader->InitScan(*_ctx));
     b.state->column = projection.output;
     b.state->read_share = read_share;
+    b.state->choice = choice;
+    b.only_groups = projection.summary.only_groups;
+    _binds_groups |= b.only_groups;
   }
 
   _filters.FinishBind();
+  if (_summaries) {
+    _summaries->FinishBind(_filters);
+  }
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
@@ -152,10 +174,34 @@ duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,
 void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
                           duckdb::idx_t survivors, duckdb::DataChunk& output) {
   SDB_ASSERT(survivors != 0);
+  const bool one_group =
+    _binds_groups && _summaries->OneGroup(start_row, start_row + count);
+  const auto scan = [&](Binding& b, duckdb::idx_t rows, duckdb::Vector& out) {
+    const auto cursor = b.reader->GatherCursor(*b.state);
+    if (cursor != start_row) {
+      SDB_ASSERT(cursor <= start_row);
+      b.reader->Skip(*b.state, start_row - cursor);
+    }
+    SDB_ASSERT(duckdb::FlatVector::Validity(out).CheckAllValid(rows, 0),
+               "columnstore Scan requires an all-valid target; validity codec "
+               "AND-combines into out_vec");
+    b.reader->Scan(*b.state, out, rows);
+  };
+  const auto project_group = [&](Binding& b, duckdb::Vector& out) {
+    if (!one_group || !b.only_groups) {
+      return false;
+    }
+    scan(b, 1, out);
+    RepeatFirst(out, survivors);
+    return true;
+  };
   if (_selection == nullptr) {
     SDB_ASSERT(survivors == count);
     for (auto& b : _bound) {
       auto& out = output.data[b.output_slot];
+      if (project_group(b, out)) {
+        continue;
+      }
       if (b.extract) {
         b.extract->MaterializeContiguous(start_row, count, out);
         continue;
@@ -163,22 +209,16 @@ void FullScanner::Project(uint64_t start_row, duckdb::idx_t count,
       if (b.is_list_like) {
         duckdb::ListVector::SetListSize(out, 0);
       }
-      const auto cursor = b.reader->GatherCursor(*b.state);
-      if (cursor != start_row) {
-        SDB_ASSERT(cursor <= start_row);
-        b.reader->Skip(*b.state, start_row - cursor);
-      }
-      SDB_ASSERT(
-        duckdb::FlatVector::Validity(out).CheckAllValid(count, 0),
-        "columnstore Scan requires an all-valid target; validity codec "
-        "AND-combines into out_vec");
-      b.reader->Scan(*b.state, out, count);
+      scan(b, count, out);
     }
     FillAbsent(output);
     return;
   }
   for (auto& b : _bound) {
     auto& out = output.data[b.output_slot];
+    if (project_group(b, out)) {
+      continue;
+    }
     if (b.extract) {
       if (survivors == count) {
         b.extract->MaterializeContiguous(start_row, count, out);

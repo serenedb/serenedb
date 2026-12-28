@@ -56,6 +56,8 @@ class StatisticsPropagator {
   bool HasRemovedExpressions() const { return removed_expressions; }
   bool HasEmptiedOperators() const { return emptied_operators; }
 
+  static bool TryInferConstantBounds(const BaseStatistics& stats,
+                                     Value& constant);
   //! Evaluate a function when every argument is known to be constant from its
   //! statistics.
   static std::unique_ptr<BaseStatistics> PropagateConstantInputs(

@@ -228,6 +228,18 @@ void CopyFixedSize(data_ptr_t target, const_data_ptr_t source,
   });
 }
 
+void RepeatValue(data_ptr_t target, const_data_ptr_t value, idx_t count,
+                 idx_t size) {
+  if (count == 0) {
+    return;
+  }
+  memcpy(target, value, size);
+  for (idx_t filled = 1; filled < count; filled *= 2) {
+    memcpy(target + filled * size, target,
+           std::min(filled, count - filled) * size);
+  }
+}
+
 }  // namespace
 
 std::shared_ptr<VectorBuffer> StandardVectorBuffer::Flatten(
@@ -244,8 +256,12 @@ std::shared_ptr<VectorBuffer> StandardVectorBuffer::FlattenArrays(
   const auto value_count = count * array_size;
   auto new_data = allocated_data.GetAllocator().Allocate(
     std::max<idx_t>(STANDARD_VECTOR_SIZE, value_count) * type_size);
-  CopyFixedSize(new_data.get(), data_ptr, sel, 0, 0, count,
-                array_size * type_size);
+  if (vector_type == VectorType::CONSTANT_VECTOR) {
+    RepeatValue(new_data.get(), data_ptr, count, array_size * type_size);
+  } else {
+    CopyFixedSize(new_data.get(), data_ptr, sel, 0, 0, count,
+                  array_size * type_size);
+  }
   return CreateBuffer(std::move(new_data), count_t(value_count));
 }
 

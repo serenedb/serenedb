@@ -622,6 +622,8 @@ void Optimizer::RunBuiltInOptimizers() {
     plan = fn_pushdown.Optimize(std::move(plan));
   });
 
+  RunOptimizer(OptimizerType::SUMMARY_PUSHDOWN,
+               [&] { PushSummaries(input, plan); });
   RunOptimizer(OptimizerType::SPATIAL_JOIN,
                [&] { SpatialJoinOptimizer::Optimize(input, plan); });
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,

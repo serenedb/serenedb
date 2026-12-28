@@ -1042,7 +1042,7 @@ EXPLAIN (FORMAT compact) SELECT count(x) AS a1, sum(y) AS a2 FROM mx WHERE g < 2
 ----
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0), sum_no_overflow(#1)
-  IRESEARCH_SCAN (est=1) Table: mx; Projections: x, y; Column Filter: (g < 2)
+  IRESEARCH_SCAN (est=1) Table: mx; Projections: x IS NOT NULL, y; Column Filter: (g < 2)
 
 
 # P count/sum diffinput plain samefilter -- an input slot each
@@ -1052,7 +1052,7 @@ EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FI
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#2) FILTER (WHERE #1) Filter: #1
   PROJECTION (est=7) Projections: x, (f1 > 10), y
-    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, y
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x IS NOT NULL, y
 
 
 # P count/sum diffinput plain difffilter -- an input slot each
@@ -1062,7 +1062,7 @@ EXPLAIN (FORMAT compact) SELECT count(x) FILTER (WHERE f1 > 10) AS a1, sum(y) FI
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count(#0) FILTER (WHERE #1) Filter: #1, sum_no_overflow(#2) FILTER (WHERE #3) Filter: #3
   PROJECTION (est=7) Projections: x, (f1 > 10), y, (f2 > 10)
-    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x, f2, y
+    IRESEARCH_SCAN (est=7) Table: mx; Projections: f1, x IS NOT NULL, f2, y
 
 
 # P count/sum diffinput distinct nofilter -- an input slot each

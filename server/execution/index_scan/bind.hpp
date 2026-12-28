@@ -44,6 +44,7 @@
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/relation.hpp"
+#include "server/execution/index_scan/summary_scope.hpp"
 #include "server/execution/operator.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/search/ts_offsets.hpp"
@@ -291,6 +292,7 @@ struct ScanBindData final : duckdb::FunctionData {
   TsDictSpec ts_dict;
   PlanCacheSpec plan_cache;
   LookupSpec lookup;
+  irs::SummaryScope summary;
   std::optional<ViewSpec> view;
   bool share_payloads = false;
 

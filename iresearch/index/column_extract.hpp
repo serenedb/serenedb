@@ -46,12 +46,18 @@ struct DocRows {
   uint32_t operator[](size_t i) const noexcept { return docs[i]; }
 };
 
+struct ColumnSummary {
+  Answer answer;
+  bool only_groups = false;
+};
+
 struct ColumnstoreProjection {
   duckdb::idx_t output_slot;
   irs::field_id column_id;
   std::vector<std::string_view> extract_path;
   duckdb::LogicalType extract_scan_type = duckdb::LogicalType::INVALID;
   ScanColumn output;
+  ColumnSummary summary;
 
   bool IsExtract() const noexcept { return !extract_path.empty(); }
 };

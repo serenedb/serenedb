@@ -2083,10 +2083,11 @@ TEST_F(ColNumericCodecTest, WholeWideValueDictionariesScanAsDictionaryVectors) {
       }
     }
     using duckdb::VectorType;
-    const auto whole =
+    const auto first =
       with_nulls ? VectorType::FLAT_VECTOR : VectorType::DICTIONARY_VECTOR;
-    EXPECT_EQ(kinds,
-              (std::vector{whole, whole, whole, VectorType::FLAT_VECTOR}));
+    EXPECT_EQ(kinds, (std::vector{first, VectorType::DICTIONARY_VECTOR,
+                                  VectorType::DICTIONARY_VECTOR,
+                                  VectorType::FLAT_VECTOR}));
   }
 }
 
@@ -3608,8 +3609,8 @@ TEST_F(ColNumericCodecTest, ScansCacheDecodedFrames) {
   irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   ASSERT_NE(col, nullptr);
-  const auto scan = [&] {
-    auto state = col->InitScan(r.Ctx());
+  const auto scan = [&](irs::ReadContext& ctx) {
+    auto state = col->InitScan(ctx);
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
       duckdb::Vector out{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
@@ -3620,12 +3621,16 @@ TEST_F(ColNumericCodecTest, ScansCacheDecodedFrames) {
       }
     }
   };
-  scan();
+  irs::ReadContext uncached{r};
+  uncached.SetCache({});
+  scan(uncached);
+  scan(r.Ctx());
   EXPECT_TRUE(CachedFrames(r, *col).empty());
-  scan();
+  scan(r.Ctx());
   const auto admitted = CachedFrames(r, *col);
   ASSERT_FALSE(admitted.empty());
-  scan();
+  scan(uncached);
+  scan(r.Ctx());
   EXPECT_EQ(CachedFrames(r, *col), admitted);
 }
 

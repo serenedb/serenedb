@@ -426,6 +426,11 @@
         "name": "correlated_columns",
         "type": "idx_t",
         "serialize_skip": true
+      },
+      {
+        "name": "is_searched",
+        "type": "bool",
+        "serialize_skip": true
       }
     ],
     "constructor": [

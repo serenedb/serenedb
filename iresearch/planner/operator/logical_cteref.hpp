@@ -51,6 +51,7 @@ class LogicalCTERef : public LogicalOperator {
   std::vector<LogicalType> chunk_types;
   //! Number of correlated columns
   idx_t correlated_columns;
+  bool is_searched = false;
 
  public:
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;

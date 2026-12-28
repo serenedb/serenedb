@@ -273,6 +273,7 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.
 bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr);
+bool IsIndexOnlyPredicateName(std::string_view name);
 
 // Term-surface comparison shapes: comparisons plus the scalar pattern
 // functions, excluding the index-only match sugar.

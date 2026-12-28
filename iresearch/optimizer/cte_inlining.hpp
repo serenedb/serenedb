@@ -47,8 +47,7 @@ class CTEInlining {
 
   SubtreeInfo TryInlining(std::unique_ptr<LogicalOperator>& op);
   SubtreeInfo TryInliningCTE(std::unique_ptr<LogicalOperator>& op,
-                             const SubtreeInfo& definition,
-                             const SubtreeInfo& body);
+                             const SubtreeInfo& definition, SubtreeInfo body);
   idx_t Inline(LogicalOperator& materialized_cte,
                const std::vector<idx_t>& scan_ids,
                std::optional<PlanCopyRows> copied_rows);

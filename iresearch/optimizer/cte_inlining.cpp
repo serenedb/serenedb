@@ -180,7 +180,7 @@ CTEInlining::SubtreeInfo CTEInlining::TryInlining(
 
 CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
   std::unique_ptr<LogicalOperator>& op, const SubtreeInfo& definition,
-  const SubtreeInfo& body) {
+  SubtreeInfo body) {
   auto& cte = downCast<LogicalMaterializedCTE>(*op);
   std::vector<idx_t> scan_ids;
   auto entry = cte_scans.find(cte.table_index);
@@ -189,9 +189,13 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
     cte_scans.erase(entry);
   }
   idx_t ref_count = 0;
+  std::vector<idx_t> searched_ids;
   for (auto scan_id : scan_ids) {
-    if (scans[scan_id].op) {
+    if (const auto scan = scans[scan_id].op) {
       ref_count++;
+      if (downCast<LogicalCTERef>(*scan).is_searched) {
+        searched_ids.push_back(scan_id);
+      }
     }
   }
   D_ASSERT_V(ref_count == CountCTEReferences(*op, cte.table_index));
@@ -199,6 +203,12 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
   D_ASSERT_V(definition.base_table_references ==
              CountBaseTableReferences(*cte.children[0]));
 
+  const bool only_searched = ref_count == 1 && searched_ids.size() == 1;
+  if (ref_count > 1 && !definition.has_side_effects) {
+    const auto copies = Inline(cte, searched_ids, PlanCopyRows::MUST_MATCH);
+    body.Add(definition, copies);
+    ref_count -= copies;
+  }
   auto kept = body;
   kept.Add(definition);
   if (definition.has_side_effects) {
@@ -212,7 +222,9 @@ CTEInlining::SubtreeInfo CTEInlining::TryInliningCTE(
     RemoveCTE(op, false);
     return body;
   }
-  if (cte.materialize == CTEMaterialize::CTE_MATERIALIZE_ALWAYS) {
+  if (cte.materialize == CTEMaterialize::CTE_MATERIALIZE_ALWAYS &&
+      !(only_searched &&
+        !HasVolatileExpressionsIgnoringError(*cte.children[0]))) {
     // This CTE is always materialized, we cannot inline it
     return kept;
   }

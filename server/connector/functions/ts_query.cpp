@@ -41,9 +41,11 @@
 #include <iresearch/pg/catalog/builtin_types.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/planner/expression/bound_conjunction_expression.hpp>
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/planner/logical_operator_visitor.hpp>
 #include <iresearch/search/scorers/unscored.hpp>
 #include <iresearch/utils/down_cast.hpp>
@@ -56,6 +58,7 @@
 #include "connector/functions/ts_common.hpp"
 #include "connector/functions/ts_query_codec.hpp"
 #include "connector/optimizer/iresearch_plan.hpp"
+#include "connector/optimizer/searched_ctes.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -501,6 +504,12 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
         if (const auto* anchor = optimizer::ScoreAnchor(func)) {
           _score_anchors.push_back(anchor->Binding());
         }
+      } else if (IsIndexOnlyPredicateName(name) || ModifiedOperand(**slot)) {
+        duckdb::ExpressionIterator::VisitExpression<
+          duckdb::BoundColumnRefExpression>(
+          func, [&](const duckdb::BoundColumnRefExpression& ref) {
+            _searched_columns.push_back(ref.Binding());
+          });
       }
     }
     const auto outer = _keep;
@@ -517,14 +526,28 @@ class TSQueryFoldVisitor final : public duckdb::LogicalOperatorVisitor {
     RecordWrittenMinMatchBranches(**slot);
   }
 
+  void VisitOperator(duckdb::LogicalOperator& op) final {
+    _has_ctes |=
+      op.type == duckdb::LogicalOperatorType::LOGICAL_MATERIALIZED_CTE;
+    LogicalOperatorVisitor::VisitOperator(op);
+  }
+
   std::span<const duckdb::ColumnBinding> ScoreAnchors() const noexcept {
     return _score_anchors;
   }
 
+  std::span<const duckdb::ColumnBinding> SearchedColumns() const noexcept {
+    return _searched_columns;
+  }
+
+  bool HasCtes() const noexcept { return _has_ctes; }
+
  private:
   duckdb::ClientContext& _context;
   bool _keep = false;
+  bool _has_ctes = false;
   std::vector<duckdb::ColumnBinding> _score_anchors;
+  std::vector<duckdb::ColumnBinding> _searched_columns;
 };
 
 class ScoredPredicateGuard final : public duckdb::LogicalOperatorVisitor {
@@ -604,6 +627,10 @@ void PrepareSearchRewrites(duckdb::OptimizerPassInput& input,
     fold.VisitOperator(*plan);
     if (const auto anchors = fold.ScoreAnchors(); !anchors.empty()) {
       ScoredPredicateGuard{*plan, input.context, anchors};
+    }
+    if (const auto searched = fold.SearchedColumns();
+        fold.HasCtes() && !searched.empty()) {
+      optimizer::MarkSearchedCtes(*plan, searched);
     }
   }
 }

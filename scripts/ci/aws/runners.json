@@ -6,7 +6,6 @@
     "names": ["bulavka-1", "stiralka-1", "ranetka-1", "sushilka-1", "parilka-1"]
   },
   "on_demand_vms": 5,
-  "nightly": {"repository": "serenedb/serenedb", "workflow": "jobs-schedule.yml", "hour": 3, "inputs": {"PUBLISH": "true"}},
   "bench_vms_per_type": 2,
   "vms": {
     "test": {
@@ -32,6 +31,13 @@
       "types": ["m8g.8xlarge", "m7g.8xlarge", "m6g.8xlarge"],
       "disk_gb": 300, "volume_type": "gp3", "iops": 6000, "throughput": 500,
       "setup": "sysctl -w kernel.randomize_va_space=0"
+    },
+    "nightly": {
+      "arch": "x64",
+      "labels": ["nightly"],
+      "hours": [3, 6],
+      "types": ["c7a.large", "m7a.large", "c6a.large", "m6a.large"],
+      "disk_gb": 30, "volume_type": "gp3", "iops": 3000, "throughput": 125
     }
   }
 }

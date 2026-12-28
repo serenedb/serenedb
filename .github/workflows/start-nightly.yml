@@ -1,0 +1,27 @@
+name: auto | start the nightly at 03:00 UTC
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: start-nightly
+  cancel-in-progress: true
+
+jobs:
+  start:
+    name: Wait for a machine at 03:00 UTC and start the nightly
+    runs-on:
+      - nightly
+    timeout-minutes: 5
+    steps:
+      - name: Start the nightly
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NIGHTLY: ${{ github.api_url }}/repos/${{ github.repository }}/actions/workflows/jobs-schedule.yml
+        run: |
+          curl -fsS --retry 5 -H "Authorization: Bearer $GH_TOKEN" -d '{"ref": "main", "inputs": {"PUBLISH": "true"}}' "$NIGHTLY/dispatches"

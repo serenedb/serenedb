@@ -256,6 +256,7 @@ add_library(
     utils/containers/bitset_test.cpp
     utils/containers/lru_cache_test.cpp
     utils/containers/object_pool_test.cpp
+    utils/containers/primitive_dictionary_test.cpp
     utils/containers/ranked_multiset_test.cpp
     utils/containers/wavelet_matrix_test.cpp
     utils/debug/assert_test.cpp

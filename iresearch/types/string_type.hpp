@@ -251,7 +251,8 @@ struct string_t {
   bool operator>=(const string_t& r) const { return !(*this < r); }
 
   template<typename H>
-  friend H AbslHashValue(H state, const string_t& value) {
+  [[gnu::always_inline]] friend H AbslHashValue(H state,
+                                                const string_t& value) {
     if (value.IsInlined()) {
       return H::combine(std::move(state),
                         std::bit_cast<std::array<uint64_t, 2>>(value));

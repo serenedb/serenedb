@@ -11,9 +11,17 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
 
+#include <algorithm>
+#include <array>
 #include <bit>
+#include <functional>
+#include <memory>
+#include <span>
+#include <type_traits>
+#include <utility>
 
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -46,6 +54,7 @@ class PrimitiveDictionary {
  private:
   static constexpr idx_t LOAD_FACTOR = 2;
   static constexpr idx_t INITIAL_CAPACITY = 1024;
+  static constexpr idx_t HASHED_TOGETHER = 128;
 
   static constexpr uint32_t INVALID_INDEX = static_cast<uint32_t>(-1);
   struct primitive_dictionary_entry_t {
@@ -87,28 +96,27 @@ class PrimitiveDictionary {
   //! Insert value into dictionary (if not full)
   template<bool ADD_TO_TARGET = false>
   uint32_t Insert(SRC value) {
-    if (full) {
-      return INVALID_INDEX;
-    }
-    auto* entry = &Lookup(value);
-    if (entry->IsEmpty()) {
-      if (size + 1 > maximum_size || (ADD_TO_TARGET && !AddToTarget(value))) {
-        full = true;
-        return INVALID_INDEX;
+    return InsertHashed<ADD_TO_TARGET>(value, absl::HashOf(value));
+  }
+
+  //! Insert values into dictionary (if not full) and write their indices
+  template<bool ADD_TO_TARGET = false>
+  void Insert(std::span<const SRC> values, uint32_t* indices) {
+    std::array<uint64_t, HASHED_TOGETHER> hashes;
+    while (!values.empty()) {
+      const auto block = values.first(std::min(values.size(), hashes.size()));
+      absl::c_transform(block, hashes.begin(),
+                        [](const SRC& value) { return absl::HashOf(value); });
+      for (idx_t i = 0; i < block.size(); i++) {
+        *indices++ = InsertHashed<ADD_TO_TARGET>(block[i], hashes[i]);
       }
-      if ((size + 1) * LOAD_FACTOR > capacity) {
-        Grow();
-        entry = &Lookup(value);
-      }
-      entry->value = value;
-      entry->index = size++;
+      values = values.subspan(block.size());
     }
-    return entry->index;
   }
 
   //! Get dictionary index of an already inserted value
   uint32_t GetIndex(const SRC& value) const {
-    const auto& entry = Lookup(value);
+    const auto& entry = Lookup(value, absl::HashOf(value));
     D_ASSERT(!entry.IsEmpty());
     return entry.index;
   }
@@ -179,16 +187,38 @@ class PrimitiveDictionary {
     size = 0;
     full = false;
   }
+
+ private:
+  template<bool ADD_TO_TARGET>
+  uint32_t InsertHashed(SRC value, uint64_t hash) {
+    if (full) {
+      return INVALID_INDEX;
+    }
+    auto* entry = &Lookup(value, hash);
+    if (entry->IsEmpty()) {
+      if (size + 1 > maximum_size || (ADD_TO_TARGET && !AddToTarget(value))) {
+        full = true;
+        return INVALID_INDEX;
+      }
+      if ((size + 1) * LOAD_FACTOR > capacity) {
+        Grow();
+        entry = &Lookup(value, hash);
+      }
+      entry->value = value;
+      entry->index = size++;
+    }
+    return entry->index;
+  }
+
   //! Look up a value in the dictionary using linear probing
-  primitive_dictionary_entry_t& Lookup(const SRC& value) const {
-    auto offset = absl::HashOf(value) & capacity_mask;
+  primitive_dictionary_entry_t& Lookup(const SRC& value, uint64_t hash) const {
+    auto offset = hash & capacity_mask;
     while (!dictionary[offset].IsEmpty() && dictionary[offset].value != value) {
       ++offset &= capacity_mask;
     }
     return dictionary[offset];
   }
 
- private:
   void Grow() {
     const idx_t grown_capacity = capacity * 2;
     D_ASSERT(grown_capacity <= maximum_capacity);

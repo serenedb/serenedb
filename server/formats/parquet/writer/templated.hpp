@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <array>
+#include <span>
+
 #include "iresearch/utils/containers/primitive_dictionary.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/parquet/encoding/bss_encoder.hpp"
@@ -246,56 +249,45 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
       return;
     }
 
-    auto data_ptr = FlatVector::GetData<SRC>(vector);
+    const auto* data_ptr = FlatVector::GetData<SRC>(vector);
     const auto& validity = FlatVector::Validity(vector);
-
-    if (!parent) {
-      auto& indices = state.dictionary_indices;
+    auto& indices = state.dictionary_indices;
+    const auto insert = [&](std::span<const SRC> values) {
       const auto first_index = indices.size();
-      indices.resize(first_index + count);
-      auto index = indices.data() + first_index;
-      if (validity.CannotHaveNull()) {
-        for (idx_t i = 0; i < count; i++) {
-          *index++ = state.dictionary.template Insert<true>(data_ptr[i]);
-        }
-      } else {
-        for (idx_t i = 0; i < count; i++) {
-          if (validity.RowIsValid(i)) {
-            *index++ = state.dictionary.template Insert<true>(data_ptr[i]);
-          }
-        }
-      }
-      indices.resize(NumericCast<idx_t>(index - indices.data()));
-      return;
-    }
-
-    idx_t vector_index = 0;
+      indices.resize(first_index + values.size());
+      state.dictionary.template Insert<true>(values,
+                                             indices.data() + first_index);
+    };
 
     const bool check_parent_empty = parent && !parent->is_empty.empty();
-    const idx_t parent_index = state.definition_levels.size();
-    D_ASSERT(!check_parent_empty || parent_index < parent->is_empty.size());
-
-    const idx_t vcount = check_parent_empty ? parent->definition_levels.size() -
-                                                state.definition_levels.size()
-                                            : count;
-
     if (!check_parent_empty && validity.CannotHaveNull()) {
-      // Fast path
-      for (; vector_index < vcount; vector_index++) {
-        const auto& src_value = data_ptr[vector_index];
-        state.dictionary.template Insert<true>(src_value);
-      }
+      insert({data_ptr, count});
     } else {
+      const idx_t parent_index = state.definition_levels.size();
+      D_ASSERT(!check_parent_empty || parent_index < parent->is_empty.size());
+      const idx_t vcount = check_parent_empty
+                             ? parent->definition_levels.size() - parent_index
+                             : count;
+      std::array<SRC, 128> valid_values;
+      idx_t valid_count = 0;
+      idx_t vector_index = 0;
       for (idx_t i = 0; i < vcount; i++) {
         if (check_parent_empty && parent->is_empty[parent_index + i]) {
           continue;
         }
         if (validity.RowIsValid(vector_index)) {
-          const auto& src_value = data_ptr[vector_index];
-          state.dictionary.template Insert<true>(src_value);
+          valid_values[valid_count++] = data_ptr[vector_index];
+          if (valid_count == valid_values.size()) {
+            insert(valid_values);
+            valid_count = 0;
+          }
         }
         vector_index++;
       }
+      insert({valid_values.data(), valid_count});
+    }
+    if (parent) {
+      indices.clear();
     }
   }
 

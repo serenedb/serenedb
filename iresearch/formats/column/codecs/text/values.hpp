@@ -75,20 +75,25 @@ class Values final : public State {
 
  private:
   static constexpr uint64_t kMinRepeat = 2;
+  static constexpr uint64_t kHashedTogether = 128;
 
   using Distinct = std::vector<duckdb::string_t>;
 
+  struct Hashed {
+    const duckdb::string_t* value;
+    size_t hash;
+  };
+
   void Add(const duckdb::Vector& input);
+  uint32_t CodeOf(const Hashed& key);
 
   struct Hash {
     using is_transparent = void;
 
-    size_t operator()(const duckdb::string_t& value) const noexcept {
-      return absl::HashOf(value);
-    }
+    size_t operator()(const Hashed& key) const noexcept { return key.hash; }
 
     size_t operator()(uint32_t code) const noexcept {
-      return (*this)((*distinct)[code - 1]);
+      return absl::HashOf((*distinct)[code - 1]);
     }
 
     const Distinct* distinct;
@@ -99,9 +104,8 @@ class Values final : public State {
 
     bool operator()(uint32_t lhs, uint32_t rhs) const noexcept;
 
-    bool operator()(uint32_t code,
-                    const duckdb::string_t& value) const noexcept {
-      return (*distinct)[code - 1] == value;
+    bool operator()(uint32_t code, const Hashed& key) const noexcept {
+      return (*distinct)[code - 1] == *key.value;
     }
 
     const Distinct* distinct;

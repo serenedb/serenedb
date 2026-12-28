@@ -1402,6 +1402,76 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
   }
 }
 
+TEST_F(ColCodecsTest, EveryRowGetsTheCodeOfItsText) {
+  constexpr uint64_t kRows = 10'000;
+  tests::WriteScratch scratch{TestEnv::MemoryRoot()};
+  auto& ctx = scratch.Ctx();
+  const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
+                        uint64_t, std::string_view, std::string_view) {};
+  for (const uint64_t run : {1, 2, 127, 300}) {
+    std::mt19937_64 random{run};
+    std::vector<std::optional<std::string>> texts(kRows);
+    std::string current;
+    uint64_t bytes = 0;
+    uint64_t nulls = 0;
+    for (uint64_t row = 0; row < kRows; ++row) {
+      if (row % run == 0) {
+        const auto number = random() % 200;
+        current = absl::StrCat(
+          number % 3 == 0 ? "" : "longer than twelve bytes ", number);
+      }
+      if (random() % 7 == 0) {
+        ++nulls;
+      } else {
+        bytes += current.size();
+        texts[row] = current;
+      }
+    }
+    for (const uint64_t piece : {1, 127, 128, 129, 2048}) {
+      SCOPED_TRACE(absl::StrCat("runs of ", run, ", pieces of ", piece));
+      std::vector<irs::WriteChunk> chunks;
+      for (uint64_t at = 0; at < kRows; at += piece) {
+        const auto count = std::min(piece, kRows - at);
+        duckdb::Vector vector{duckdb::LogicalType::VARCHAR, count};
+        duckdb::FlatVector::SetSize(vector, count);
+        for (uint64_t i = 0; i < count; ++i) {
+          const auto& text = texts[at + i];
+          vector.SetValue(i, text
+                               ? duckdb::Value{*text}
+                               : duckdb::Value{duckdb::LogicalType::VARCHAR});
+        }
+        chunks.emplace_back(std::move(vector), count);
+      }
+      irs::codecs::ColumnTuning tuning;
+      irs::codecs::ColumnDataCheckpointData checkpoint{
+        .type = duckdb::LogicalType::VARCHAR,
+        .ctx = &ctx,
+        .flush = flush,
+        .tuning = tuning,
+        .rows = {chunks, kRows},
+      };
+      const auto& values = checkpoint.Get<irs::codecs::text::Values>();
+      EXPECT_EQ(values.null_count, nulls);
+      EXPECT_EQ(values.raw, bytes);
+      ASSERT_EQ(values.codes.size(), kRows);
+      for (uint64_t row = 0; row < kRows; ++row) {
+        const auto code = values.codes[row];
+        if (!texts[row]) {
+          ASSERT_EQ(code, 0u) << row;
+          continue;
+        }
+        ASSERT_GE(code, 1u) << row;
+        ASSERT_LE(code, values.distinct.size()) << row;
+        ASSERT_EQ(values.distinct[code - 1].AsView(), *texts[row]) << row;
+      }
+      absl::flat_hash_set<std::string_view> distinct;
+      for (const auto& text : values.distinct) {
+        EXPECT_TRUE(distinct.insert(text.AsView()).second) << text.AsView();
+      }
+    }
+  }
+}
+
 TEST_F(ColCodecsTest, AutoChoosesPerRowGroup) {
   using irs::codecs::Shape;
   constexpr uint64_t kSwitch = 10 * STANDARD_VECTOR_SIZE;

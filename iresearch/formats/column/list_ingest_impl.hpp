@@ -191,8 +191,7 @@ struct ListKeys::Range {
 
   template<typename H>
   friend H AbslHashValue(H h, const Range& range) {
-    return range.node.HashRange(H::combine(std::move(h), range.length),
-                                range.offset, range.length);
+    return range.node.HashRange(std::move(h), range.offset, range.length);
   }
 };
 
@@ -208,12 +207,12 @@ IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,
                                    length);
 }
 
-IRS_FORCE_INLINE void ListIngest::PushNull() {
+IRS_FORCE_INLINE uint64_t ListIngest::NullCode() {
   if (_sequence) {
     _last_code = _next_code++;
     _ends.push_back(_running);
   }
-  PushCode(_last_code);
+  return _last_code;
 }
 
 IRS_FORCE_INLINE bool ListIngest::Matches(
@@ -224,30 +223,23 @@ IRS_FORCE_INLINE bool ListIngest::Matches(
           _keys.Equal(r.chunk, r.offset, entry.offset, entry.length));
 }
 
-IRS_FORCE_INLINE uint64_t
-ListIngest::FindDirect(const duckdb::list_entry_t& entry, uint32_t& rep) {
+IRS_FORCE_INLINE bool ListIngest::IsNew(const duckdb::list_entry_t& entry,
+                                        uint64_t hash, uint32_t& rep) {
   if (entry.length > STANDARD_VECTOR_SIZE) {
-    _prev = kNoRep;
-    return kNoCode;
+    rep = kNoRep;
+    return true;
   }
-  if (_prev != kNoRep && Matches(_prev, entry)) {
-    return _code_base + _reps[_prev].code;
-  }
-  const auto hash = _keys.Hash(entry.offset, entry.length);
-  auto [head, inserted] = _heads.try_emplace(hash, kNoRep);
-  for (auto r = head->second; r != kNoRep; r = _reps[r].next) {
-    if (Matches(r, entry)) {
-      _prev = r;
-      return _code_base + _reps[r].code;
+  const auto head = _heads.try_emplace(hash, kNoRep).first;
+  for (rep = head->second; rep != kNoRep; rep = _reps[rep].next) {
+    if (Matches(rep, entry)) {
+      return false;
     }
   }
   rep = static_cast<uint32_t>(_reps.size());
-  _reps.emplace_back(ListRep{
-    entry.offset, ListKeys::kSource, static_cast<uint32_t>(entry.length),
-    static_cast<uint32_t>(_next_code - _code_base), head->second});
+  _reps.emplace_back(entry.offset, ListKeys::kSource, entry.length,
+                     _next_code - _code_base, head->second);
   head->second = rep;
-  _prev = rep;
-  return kNoCode;
+  return true;
 }
 
 }  // namespace irs

@@ -20,9 +20,11 @@
 
 #include "iresearch/formats/column/codecs/text/values.hpp"
 
-#include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
+#include <array>
+#include <span>
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/text/string_layout.hpp"
@@ -50,39 +52,59 @@ Values::Values(ColumnDataCheckpointData& data) {
   last_distinct = distinct.size();
 }
 
+uint32_t Values::CodeOf(const Hashed& key) {
+  const auto code =
+    *_codes.lazy_emplace(key, [&](const auto& construct) noexcept {
+      construct(static_cast<uint32_t>(distinct.size() + 1));
+    });
+  if (code > distinct.size()) {
+    distinct.push_back(*key.value);
+  }
+  return code;
+}
+
 void Values::Add(const duckdb::Vector& input) {
   const auto base = codes.size();
   codes.resize(base + input.size());
-  auto* out = codes.data() + base;
+  const auto values = input.Values<string_t>();
   const auto* last = _last;
-  auto last_code = _last_code;
   uint64_t nulls = 0;
   uint64_t bytes = 0;
-  for (const auto entry : input.Values<string_t>()) {
-    auto& code = out[entry.GetIndex()];
-    if (!entry.IsValid()) {
-      code = 0;
-      ++nulls;
-      continue;
+  constexpr uint32_t kNull = 0;
+  constexpr uint32_t kLast = 1;
+  std::array<uint32_t, kLast + 1 + kHashedTogether> code_of;
+  code_of[kNull] = 0;
+  code_of[kLast] = _last_code;
+  std::array<Hashed, kHashedTogether> fresh;
+  for (uint64_t begin = 0; begin < input.size(); begin += kHashedTogether) {
+    const std::span out{codes.data() + base + begin,
+                        std::min(kHashedTogether, input.size() - begin)};
+    uint32_t fresh_count = 0;
+    for (uint64_t i = 0; i < out.size(); ++i) {
+      const auto entry = values[begin + i];
+      if (!entry.IsValid()) {
+        out[i] = kNull;
+        ++nulls;
+        continue;
+      }
+      const auto& value = entry.GetValueUnsafe();
+      bytes += value.GetSize();
+      if (!last || value != *last) {
+        last = &value;
+        fresh[fresh_count++] = {&value, absl::HashOf(value)};
+      }
+      out[i] = kLast + fresh_count;
     }
-    const auto& value = entry.GetValueUnsafe();
-    bytes += value.GetSize();
-    if (last && value == *last) {
-      code = last_code;
-      continue;
+    for (uint32_t i = 0; i < fresh_count; ++i) {
+      code_of[kLast + 1 + i] = CodeOf(fresh[i]);
     }
-    last = &value;
-    last_code =
-      *_codes.lazy_emplace(value, [&](const auto& construct) noexcept {
-        construct(static_cast<uint32_t>(distinct.size() + 1));
-      });
-    if (last_code > distinct.size()) {
-      distinct.push_back(value);
+    for (auto& code : out) {
+      code = code_of[code];
     }
-    code = last_code;
+    code_of[kLast] = code_of[kLast + fresh_count];
   }
   _last = last;
-  _last_code = last_code;
+  _last_code = code_of[kLast];
   null_count += nulls;
   raw += bytes;
 }

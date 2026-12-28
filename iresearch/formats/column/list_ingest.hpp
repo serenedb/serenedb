@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -160,13 +161,25 @@ class ListIngest {
 
  private:
   static constexpr uint32_t kNoRep = std::numeric_limits<uint32_t>::max();
-  static constexpr uint64_t kNoCode = std::numeric_limits<uint64_t>::max();
   static constexpr uint64_t kProbeEvery = 8 * STANDARD_VECTOR_SIZE;
   static constexpr size_t kProbeLists = 512;
+  static constexpr size_t kReadTogether = 64;
 
   struct Fresh {
     uint32_t rep;
     size_t picked;
+  };
+
+  enum class RowKind : uint8_t {
+    Null,
+    Known,
+    Repeats,
+    LookUp,
+  };
+
+  struct Row {
+    uint64_t code_or_hash;
+    RowKind kind;
   };
 
   void Reset(uint64_t code_base, uint64_t running);
@@ -174,6 +187,17 @@ class ListIngest {
   duckdb::Vector& Tail();
 
   void FlushTail();
+
+  bool IsKnown(bool cached, duckdb::idx_t idx) const noexcept {
+    return cached && idx < _source_codes.size() && _source_codes[idx] != 0;
+  }
+
+  void ReadRows(const duckdb::UnifiedVectorFormat& parent,
+                const duckdb::list_entry_t* entries, bool cached,
+                duckdb::idx_t off, std::span<Row> rows) const;
+
+  uint64_t CodeOf(const duckdb::list_entry_t* entries, bool cached,
+                  duckdb::idx_t idx, uint64_t hash);
 
   void AddRows(const duckdb::UnifiedVectorFormat& parent,
                const duckdb::list_entry_t* entries, bool cached,
@@ -189,9 +213,7 @@ class ListIngest {
                   const duckdb::Vector& child, duckdb::idx_t off,
                   duckdb::idx_t count);
 
-  IRS_FORCE_INLINE void PushCode(uint64_t code) { _codes.push_back(code); }
-
-  inline void PushNull();
+  inline uint64_t NullCode();
 
   void AddDistinct(const duckdb::UnifiedVectorFormat& parent,
                    const duckdb::list_entry_t* entries,
@@ -201,7 +223,8 @@ class ListIngest {
   void AppendRange(const duckdb::Vector& child, uint64_t begin,
                    uint64_t length);
 
-  inline uint64_t FindDirect(const duckdb::list_entry_t& entry, uint32_t& rep);
+  inline bool IsNew(const duckdb::list_entry_t& entry, uint64_t hash,
+                    uint32_t& rep);
 
   bool TrackSource(const duckdb::Vector& vec);
 
@@ -215,7 +238,6 @@ class ListIngest {
   bool _borrow;
   bool _dedup = true;
   bool _sequence = true;
-  uint32_t _prev = kNoRep;
   uint64_t _code_base = 0;
   uint64_t _next_code = 0;
   uint64_t _last_code = 0;

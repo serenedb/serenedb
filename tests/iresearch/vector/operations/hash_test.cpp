@@ -221,7 +221,7 @@ TEST(Hash, RowsArePinnedAndHashLikeTheirValues) {
       }
     }
   }
-  EXPECT_EQ(digest, 0x99763a76e73a78eaULL);
+  EXPECT_EQ(digest, 0x03e42bf5b2604a55ULL);
 }
 
 TEST(Hash, EqualWhateverTheVectorShape) {

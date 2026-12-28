@@ -12,6 +12,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -78,6 +79,11 @@ struct IcebergPartitionInfo {
   Value value;
 
   bool operator==(const IcebergPartitionInfo& other) const = default;
+
+  template<typename H>
+  friend H AbslHashValue(H h, const IcebergPartitionInfo& partition) {
+    return H::combine(std::move(h), partition.field_id, partition.value);
+  }
 };
 
 //! The partition a file belongs to: the per-field values, plus the spec they

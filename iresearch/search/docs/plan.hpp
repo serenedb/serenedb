@@ -26,12 +26,12 @@
 #include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
-#include "iresearch/search/detail/bitset_of.hpp"
-#include "iresearch/search/detail/collect.hpp"
+#include "iresearch/search/bitset/of.hpp"
 #include "iresearch/search/docs/boolean_bitset.hpp"
 #include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/docs/walk.hpp"
 #include "iresearch/search/fill/set_leaves.hpp"
+#include "iresearch/search/plan/collect.hpp"
 
 namespace irs::docs {
 

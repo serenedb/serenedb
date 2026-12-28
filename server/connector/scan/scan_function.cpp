@@ -322,6 +322,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 
   ClassifyColumnstoreProjections(*state, bind_data);
   state->shape = DecideShape(*state, ss);
+  state->in_order = EmitsUnits(state->shape) && input.partition_info &&
+                    input.partition_info->RequiresOrder();
 
   if (state->shape == ScanShape::TsDict) {
     const auto& out = state->output_projection_ids;
@@ -528,7 +530,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
   }
-  irs::utils::downCast<ScanLocalState>(*result).worker = worker;
+  auto& local = irs::utils::downCast<ScanLocalState>(*result);
+  local.worker = worker;
+  local.batch = uint64_t{g.units.Size()} + worker;
   return result;
 }
 
@@ -786,12 +790,14 @@ duckdb::virtual_column_map_t ScanVirtualColumns(const ScanBindData& bind) {
                      duckdb::TableColumn("pk", std::move(*type))});
     }
     result.insert(
-      {kColumnIdentifierDocAddress,
+      {kColumnIdentifierRowId,
        duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
     result.insert(
       {kColumnIdentifierTableOid,
        duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
   }
+  result.insert(
+    {kColumnIdentifierDocAddress, result.at(kColumnIdentifierRowId)});
   if (bind.relation.kind == ScanKind::Table && !bind.HasPushdowns()) {
     result.insert(
       {duckdb::COLUMN_IDENTIFIER_ROW_NUMBER,

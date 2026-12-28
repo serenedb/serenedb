@@ -26,6 +26,7 @@
 
 #include "catalog/definition.hpp"
 #include "catalog/kind.hpp"
+#include "connector/column_id.hpp"
 #include "connector/relation_plan.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -333,7 +334,8 @@ TableBinding::TableBinding(QualifiedName alias, std::vector<LogicalType> types,
     row_id_columns{std::move(row_id_columns)} {
   for (const auto& [id, column] : this->virtual_columns) {
     SDB_ASSERT(id >= VIRTUAL_COLUMN_START);
-    if (id == COLUMN_IDENTIFIER_EMPTY || id == COLUMN_IDENTIFIER_ROW_NUMBER) {
+    if (id == COLUMN_IDENTIFIER_EMPTY || id == COLUMN_IDENTIFIER_ROW_NUMBER ||
+        id == sdb::connector::kColumnIdentifierDocAddress) {
       continue;
     }
     const auto own = name_index.Find(column.name);

@@ -16,6 +16,7 @@
 
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/reference_map.hpp"
+#include "iresearch/execution/operator/set/physical_cte.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/parser/group_by_node.hpp"
 #include "iresearch/planner/joinside.hpp"
@@ -127,6 +128,7 @@ class PhysicalPlanGenerator {
     materialized_ctes;
   irs::containers::FlatHashMap<TableIndex, OrderPreservationType>
     materialized_cte_orders;
+  std::vector<std::reference_wrapper<PhysicalCTE>> insertion_ordered_ctes;
   struct MaterializedCTEShape {
     bool definition_has_side_effects;
     bool contains_recursive_cte;
@@ -247,6 +249,7 @@ class PhysicalPlanGenerator {
   PhysicalOperator& CreatePlanInternal(LogicalOperator& op);
   PhysicalOperator& ResolveAndPlan(std::unique_ptr<LogicalOperator> logical);
   std::unique_ptr<PhysicalPlan> PlanInternal(LogicalOperator& logical);
+  void DropUnusedCTEOrders();
   bool PreserveInsertionOrder(PhysicalOperator& plan);
   bool UseBatchIndex(PhysicalOperator& plan);
   optional_ptr<PhysicalOperator> TryConsumeTopN(

@@ -20,8 +20,14 @@ enum class SpecialStringCharacter {
   NATIONAL_STRING,
   HEXADECIMAL_STRING,
   ESCAPE_STRING,
+  UNICODE_STRING,
   BIT_STRING,
 };
+
+inline bool HasUnicodePrefix(std::string_view text) {
+  return text.size() > 2 && (text[0] == 'U' || text[0] == 'u') &&
+         text[1] == '&' && (text[2] == '\'' || text[2] == '"');
+}
 
 struct SpecialStringInfo {
   SpecialStringCharacter type;
@@ -35,6 +41,10 @@ inline SpecialStringInfo GetSpecialStringInfo(std::string_view text) {
   char c = text[0];
   if (c == '\'') {
     return {SpecialStringCharacter::STANDARD, 1};
+  }
+
+  if (HasUnicodePrefix(text)) {
+    return {SpecialStringCharacter::UNICODE_STRING, 3};
   }
 
   // Check if second char is a quote to confirm it's a special string

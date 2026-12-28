@@ -14,6 +14,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 
 namespace duckdb {
 
@@ -81,7 +82,7 @@ class ColumnDataConsumer {
   //! Current index into "chunks"
   idx_t current_chunk_index;
   //! Chunks currently in progress
-  irs::containers::NodeHashSet<idx_t> chunks_in_progress;
+  irs::containers::FlatHashSet<idx_t> chunks_in_progress;
   //! The data has been consumed up to this chunk index
   idx_t chunk_delete_index;
 };

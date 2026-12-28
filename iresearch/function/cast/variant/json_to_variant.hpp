@@ -77,6 +77,8 @@ struct JSONObjectMembers {
 struct JSONConversionFrame {
   //! Whether this frame belongs to an OBJECT (ARRAY otherwise)
   bool is_object = false;
+  //! The keys index reserved for the OBJECT's next key
+  uint32_t key_index = 0;
   //! Iteration state of an ARRAY
   JSONNodeRange::Iterator arr_iter{};
   idx_t members_begin = 0;
@@ -85,8 +87,6 @@ struct JSONConversionFrame {
   idx_t member_index = 0;
   //! The children index reserved for the container's next child
   idx_t child_index = 0;
-  //! The keys index reserved for the OBJECT's next key
-  uint32_t key_index = 0;
 };
 
 struct JSONConversionStack {

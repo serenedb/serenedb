@@ -56,10 +56,11 @@ class SereneDBSearchDelete final : public TableWrite {
     duckdb::OperatorSinkFinalizeInput& input) const final;
 
  private:
+  duckdb::RowIdHandling _row_id_handling;
   std::string _name;
   std::vector<duckdb::idx_t> _returned;
+  duckdb::idx_t _returned_row_id = duckdb::DConstants::INVALID_INDEX;
   duckdb::idx_t _row_id = 0;
-  duckdb::RowIdHandling _row_id_handling;
 };
 
 }  // namespace sdb::connector

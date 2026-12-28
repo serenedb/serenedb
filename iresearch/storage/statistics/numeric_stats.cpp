@@ -14,7 +14,6 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <limits>
 
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
@@ -79,17 +78,9 @@ BaseStatistics NumericStats::CreateEmpty(LogicalType type) {
   BaseStatistics result(std::move(type));
   result.InitializeEmpty();
   VisitPhysicalType(result.GetType().InternalType(), [&]<typename T>() {
-    if constexpr (std::is_same_v<T, interval_t>) {
-      SetMin(result, Value::MaximumValue(result.GetType()));
-      SetMax(result, Value::MinimumValue(result.GetType()));
-    } else {
-      if constexpr (std::is_floating_point_v<T>) {
-        SetMin(result, std::numeric_limits<T>::quiet_NaN());
-      } else {
-        SetMin(result, NumericLimits<T>::Maximum());
-      }
-      SetMax(result, NumericLimits<T>::Minimum());
-    }
+    const auto [min, max] = EmptyBounds<T>();
+    SetMin(result, min);
+    SetMax(result, max);
   });
   return result;
 }

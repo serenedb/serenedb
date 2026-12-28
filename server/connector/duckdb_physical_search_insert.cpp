@@ -74,8 +74,9 @@ struct SearchUpsertLocalState final : SearchInsertLocalState {
 void AppendChunk(duckdb::ExecutionContext& context,
                  SearchInsertGlobalState& gstate,
                  SearchInsertLocalState& lstate, duckdb::DataChunk& chunk) {
-  lstate.rows.Append(context.client, gstate.table, chunk);
-  lstate.written.Add(chunk);
+  const auto& batch = lstate.partition_info.batch_index;
+  lstate.rows.Append(context.client, gstate.table, chunk, batch);
+  lstate.written.Add(chunk, batch);
 }
 
 }  // namespace
@@ -101,9 +102,13 @@ void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
 SereneDBSearchInsert::SereneDBSearchInsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk)
-  : TableWrite{plan, table.header.oid, std::move(types), estimated_cardinality,
-               return_chunk},
+  bool return_chunk, InsertOrder order)
+  : TableWrite{plan,
+               table.header.oid,
+               std::move(types),
+               estimated_cardinality,
+               return_chunk,
+               order},
     _rules{std::move(rules)} {}
 
 std::unique_ptr<duckdb::GlobalSinkState>
@@ -165,14 +170,15 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
 SereneDBSearchUpsert::SereneDBSearchUpsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, bool replace, bool in_place, search::ConflictTarget target,
-  std::vector<PatchedColumn> patched)
+  bool return_chunk, InsertOrder order, bool replace, bool in_place,
+  search::ConflictTarget target, std::vector<PatchedColumn> patched)
   : SereneDBSearchInsert{plan,
                          table,
                          std::move(rules),
                          std::move(types),
                          estimated_cardinality,
-                         return_chunk},
+                         return_chunk,
+                         order},
     _replace{replace},
     _in_place{in_place},
     _target{std::move(target)},
@@ -259,7 +265,8 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
     AppendChunk(context, gstate, lstate, chunk);
     return duckdb::SinkResultType::NEED_MORE_INPUT;
   }
-  lstate.written.Add(chunk);
+  const auto& batch = lstate.partition_info.batch_index;
+  lstate.written.Add(chunk, batch);
   std::bitset<STANDARD_VECTOR_SIZE> patched_rows;
   for (const auto& [position, row] : order) {
     patched_rows.set(row);
@@ -278,7 +285,7 @@ duckdb::SinkResultType SereneDBSearchUpsert::Sink(
   }
   if (inserted != 0) {
     chunk.Slice(lstate.kept, inserted);
-    lstate.rows.Append(context.client, gstate.table, chunk);
+    lstate.rows.Append(context.client, gstate.table, chunk, batch);
   }
   return duckdb::SinkResultType::NEED_MORE_INPUT;
 }

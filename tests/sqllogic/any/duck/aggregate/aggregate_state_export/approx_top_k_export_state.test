@@ -8,6 +8,10 @@ show-column-names false
 statement ok
 SET threads=1;
 
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
 # empty input exports a NULL state
 query
 SELECT approx_top_k(x, 3) EXPORT_STATE FROM (SELECT 'a' AS x WHERE false) t;
@@ -99,18 +103,16 @@ SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y,
 {a,b}
 
 # combine_aggr across groups, including a NULL state
-# b and c tie, and their order follows the order the UNION ALL's branches arrive in, which serened doesn't fix
-# (https://github.com/serenedb/serenedb/issues/2105): sort the list
 query
-SELECT r[1], list_sort(r) FROM (SELECT finalize(combine_aggr(s)) AS r FROM (
+SELECT finalize(combine_aggr(s)) FROM (
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (VALUES ('a'), ('b'), ('a')) t(x)
     UNION ALL
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (VALUES ('a'), ('c')) t(x)
     UNION ALL
     SELECT approx_top_k(x, 3) EXPORT_STATE AS s FROM (SELECT 'a' AS x WHERE false) t
-) t) topk;
+) t;
 ----
-a	{a,b,c}
+{a,b,c}
 
 # combining states with different k values is an error
 statement error

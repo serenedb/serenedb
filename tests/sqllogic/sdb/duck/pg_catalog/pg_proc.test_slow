@@ -38,6 +38,8 @@ query
 SELECT prokind, provolatile FROM pg_proc WHERE proname = 'random' 
 ----
 f	v
+f	v
+f	v
 
 query
 SELECT prosrc, prosqlbody FROM pg_proc WHERE proname = 'add_default1'

@@ -1,0 +1,1811 @@
+# An aggregate without GROUP BY returns a row also for an outer row that matches nothing. Whether a join above it can tell that row from no
+# row depends on the join.
+
+statement ok
+CREATE TABLE abj_o(id INT, k INT);
+
+
+statement ok
+INSERT INTO abj_o VALUES (1, 1), (2, 2), (3, 3), (4, NULL), (5, 9), (6, 1);
+
+
+statement ok
+CREATE TABLE abj_i(k INT, v INT);
+
+
+statement ok
+INSERT INTO abj_i VALUES (1, 10), (1, 20), (2, NULL), (3, 30), (3, 5);
+
+
+statement ok
+CREATE TABLE abj_b(id INT, v INT);
+
+
+statement ok
+INSERT INTO abj_b VALUES (1, 20), (2, 0), (3, 30), (4, NULL), (5, 1), (6, 2);
+
+
+# The condition is never true for NULL.
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT b.v FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m > b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	3
+2	0
+3	4
+4	0
+5	0
+6	3
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE q.m = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE q.m = b.v AND b.id < 4) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT min(b.id) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q JOIN abj_b b ON q.m = b.v AND b.id <> o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	1
+
+
+# It can be true.
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON coalesce(q.m, 1) = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m IS NOT DISTINCT FROM b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON true) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	6
+2	6
+3	6
+4	6
+5	6
+6	6
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE q.m = b.v OR b.id = 3) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	1
+3	1
+4	1
+5	1
+6	2
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE q.m IS NULL) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	0
+2	6
+3	0
+4	6
+5	6
+6	0
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE (q.m = b.v) IS NULL) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	6
+3	1
+4	6
+5	6
+6	1
+
+
+query
+SELECT o.id, (SELECT count(b.v) FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	5
+2	5
+3	5
+4	5
+5	5
+6	5
+
+
+# The row is not all NULL.
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b JOIN (SELECT count(i.v) AS n, max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.n = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT max(coalesce(q.m, -1)) FROM abj_b b JOIN (SELECT count(i.v) AS n, max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.n = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	-1
+3	30
+4	-1
+5	-1
+6	20
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b, (SELECT count(i.v) AS n, max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE q.n = b.v AND b.id > 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+# Joins that keep rows without a match.
+
+query
+SELECT o.id, (SELECT count(q.m) FROM abj_b b LEFT JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q LEFT JOIN abj_b b ON q.m = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b RIGHT JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_b b FULL JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	6
+2	7
+3	6
+4	7
+5	7
+6	6
+
+
+# Both sides are aggregates.
+
+query
+SELECT o.id, (SELECT max(p.m) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q JOIN (SELECT min(i.v) + 10 AS m FROM abj_i i WHERE i.k = o.k) p ON p.m = q.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q JOIN (SELECT min(b.v) AS m FROM abj_b b WHERE b.id = o.k) p ON p.m = q.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q JOIN (SELECT count(*) AS m FROM abj_b b WHERE b.id = o.k) p ON p.m <> q.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+# In EXISTS, LATERAL and below another aggregate.
+
+query
+SELECT o.id FROM abj_o o WHERE EXISTS (SELECT 1 FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) ORDER BY o.id;
+----
+id
+1
+3
+6
+
+
+query
+SELECT o.id FROM abj_o o WHERE NOT EXISTS (SELECT 1 FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) ORDER BY o.id;
+----
+id
+2
+4
+5
+
+
+query
+SELECT o.id, l.* FROM abj_o o LEFT JOIN LATERAL (SELECT b.id AS b, q.m FROM abj_b b JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q ON q.m = b.v) l ON true ORDER BY o.id, l.b;
+----
+id	b	m
+1	1	20
+2	NULL	NULL
+3	3	30
+4	NULL	NULL
+5	NULL	NULL
+6	1	20
+
+
+query
+SELECT o.id, l.* FROM abj_o o, LATERAL (SELECT count(*) AS n, sum(q.m) AS s FROM abj_b b, (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) q WHERE q.m >= b.v) l ORDER BY o.id;
+----
+id	n	s
+1	4	80
+2	0	NULL
+3	5	150
+4	0	NULL
+5	0	NULL
+6	4	80
+
+
+# A value that is NULL whenever the aggregate is can't tell the row from no row, any other value can.
+
+query
+SELECT o.id, (SELECT x.m - y.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, (SELECT max(b.v) AS m FROM abj_b b WHERE b.id = o.id + 1) y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT y.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, (SELECT max(b.v) AS m FROM abj_b b WHERE b.id = o.id + 1) y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	0
+2	30
+3	NULL
+4	1
+5	2
+6	NULL
+
+
+query
+SELECT o.id, (SELECT coalesce(x.m, 0) + y.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, (SELECT max(b.v) AS m FROM abj_b b WHERE b.id = o.id + 1) y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	30
+3	NULL
+4	1
+5	2
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.c + y.m FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x, (SELECT max(b.v) AS m FROM abj_b b WHERE b.id = o.id + 1) y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	31
+3	NULL
+4	1
+5	2
+6	NULL
+
+
+query
+SELECT o.id, (SELECT 1 FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT x.m * o.id FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, (SELECT max(b.v) AS m FROM abj_b b WHERE b.id = o.id + 1) y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	90
+4	NULL
+5	NULL
+6	120
+
+
+query
+SELECT o.id, (SELECT x.m / x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	10
+2	NULL
+3	15
+4	NULL
+5	NULL
+6	10
+
+
+# Neither can an aggregate that skips NULL. One that counts rows or collects values can.
+
+query
+SELECT o.id, (SELECT sum(u.s) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	30
+2	30
+3	35
+4	1
+5	2
+6	30
+
+
+query
+SELECT o.id, (SELECT count(u.s) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+
+
+query
+SELECT o.id, (SELECT array_length(array_agg(u.s), 1) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+
+
+query
+SELECT o.id, (SELECT count(*) FILTER (WHERE u.s > 5) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT max(q.m) FROM (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x GROUP BY x.m) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x GROUP BY x.m) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT max(q.n) FROM (SELECT u.s, count(*) AS n FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u GROUP BY u.s) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k EXCEPT SELECT NULL::BIGINT) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k INTERSECT SELECT NULL::BIGINT) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	0
+2	1
+3	0
+4	1
+5	1
+6	0
+
+
+# An outer join keeps the row and fills the other side with NULL.
+
+query
+SELECT o.id, (SELECT b.id FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_b b ON b.v = x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	NULL
+3	3
+4	NULL
+5	NULL
+6	1
+
+
+query
+SELECT o.id, (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_b b ON b.v = x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT coalesce(b.id, -1) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_b b ON b.v = x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	-1
+3	3
+4	-1
+5	-1
+6	1
+
+
+query
+SELECT o.id, (SELECT b.id FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_b b ON b.v IS NOT DISTINCT FROM x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	4
+3	3
+4	4
+5	4
+6	1
+
+
+query
+SELECT o.id, (SELECT x.m FROM abj_b b LEFT JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x ON b.v = x.m WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT b.id FROM abj_b b LEFT JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x ON b.v = x.m WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	2
+3	3
+4	4
+5	5
+6	6
+
+
+query
+SELECT o.id, (SELECT b.id FROM abj_b b RIGHT JOIN (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x ON b.v = x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	NULL
+3	3
+4	NULL
+5	NULL
+6	1
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x FULL JOIN (SELECT * FROM abj_b WHERE id < 3) b ON b.v = x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	3
+3	3
+4	3
+5	3
+6	2
+
+
+# A condition that is never true for NULL drops the row.
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m > 5) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	NULL
+5	NULL
+6	2
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m IS NOT NULL) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	NULL
+5	NULL
+6	2
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m IS NULL) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	1
+3	NULL
+4	0
+5	0
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m > 5 OR x.c = 0) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	0
+5	0
+6	2
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m IN (SELECT b.v FROM abj_b b)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	NULL
+5	NULL
+6	2
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m NOT IN (SELECT b.v FROM abj_b b WHERE b.v > 1)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE x.m NOT IN (SELECT b.v FROM abj_b b WHERE b.v > 100)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	1
+3	2
+4	0
+5	0
+6	2
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE (x.m IN (SELECT b.v FROM abj_b b)) IS NULL) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	1
+3	NULL
+4	0
+5	0
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE EXISTS (SELECT 1 FROM abj_b b WHERE b.v = x.m)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	NULL
+5	NULL
+6	2
+
+
+query
+SELECT o.id, (SELECT x.c FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x WHERE NOT EXISTS (SELECT 1 FROM abj_b b WHERE b.v = x.m)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	1
+3	NULL
+4	0
+5	0
+6	NULL
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_i i WHERE i.k = o.k HAVING max(i.v) > 5) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	NULL
+5	NULL
+6	2
+
+
+query
+SELECT o.id, (SELECT count(*) FROM abj_i i WHERE i.k = o.k HAVING count(*) = 0) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	0
+5	0
+6	NULL
+
+
+query
+SELECT o.id, (SELECT b.id FROM abj_b b WHERE b.id = o.id AND b.v IN (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	NULL
+3	3
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT b.id FROM abj_b b WHERE b.id = o.id AND b.v NOT IN (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	6
+
+
+# A second table multiplies the row, or it is the one that fills in.
+
+query
+SELECT o.id, (SELECT x.m + b.id FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	21
+2	NULL
+3	33
+4	NULL
+5	NULL
+6	26
+
+
+query
+SELECT o.id, (SELECT x.c + b.id FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x, abj_b b WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	3
+2	3
+3	5
+4	4
+5	5
+6	8
+
+
+query
+SELECT o.id, (SELECT b.id FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b ORDER BY x.m, b.id LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b ORDER BY b.id LIMIT 1 OFFSET 2) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT x.c FROM abj_b b LEFT JOIN (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x ON x.m > 10 WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	NULL
+3	2
+4	NULL
+5	NULL
+6	2
+
+
+query
+SELECT o.id, (SELECT x.m FROM abj_b b LEFT JOIN (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x ON x.m > 10 WHERE b.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT min(q.s) FROM (SELECT b.id % 2 AS g, sum(x.m) AS s FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b GROUP BY 1) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	60
+2	NULL
+3	90
+4	NULL
+5	NULL
+6	60
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT b.id % 2 AS g, sum(x.m) AS s FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b GROUP BY 1) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u ORDER BY u.s LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	0
+2	30
+3	35
+4	1
+5	2
+6	30
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u ORDER BY u.s DESC NULLS FIRST LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	30
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u ORDER BY u.s DESC NULLS LAST LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	30
+2	30
+3	35
+4	1
+5	2
+6	30
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u ORDER BY u.s LIMIT 1 OFFSET 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	30
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT max(t.v) FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x, LATERAL (VALUES (x.m), (-x.m)) t(v)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT max(t.v) FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x, LATERAL (VALUES (x.m), (x.c)) t(v)) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	1
+3	30
+4	0
+5	0
+6	20
+
+
+query
+SELECT o.id, (SELECT string_agg(u.s::text, ',' ORDER BY u.s) FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	0,30
+2	30
+3	35
+4	1
+5	2
+6	30
+
+
+query
+SELECT o.id, (SELECT u.c FROM (SELECT max(i.v) AS s, count(*) AS c FROM abj_i i WHERE i.k = o.k UNION ALL SELECT NULL, 7) u ORDER BY u.s, u.c DESC LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	7
+3	2
+4	7
+5	7
+6	2
+
+
+query
+SELECT o.id, (SELECT u.c FROM (SELECT max(i.v) AS s, count(*) AS c FROM abj_i i WHERE i.k = o.k UNION ALL SELECT NULL, NULL) u ORDER BY u.s, u.c LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	1
+3	2
+4	0
+5	0
+6	2
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT max(i.v) AS s, count(*) AS c FROM abj_i i WHERE i.k = o.k UNION ALL SELECT NULL, -1) u ORDER BY u.s, u.c LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT max(i.v) AS s, count(*) AS c FROM abj_i i WHERE i.k = o.k UNION ALL SELECT 3, NULL) u ORDER BY u.c + 1, u.s LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+# A unique key tells that the second table doesn't multiply it.
+
+statement ok
+CREATE TABLE abj_p(id INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO abj_p VALUES (1, 2), (2, 3), (3, 1), (4, 6), (5, 5), (6, NULL);
+
+
+query
+SELECT o.id, (SELECT x.m + p.v FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_p p WHERE p.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	22
+2	NULL
+3	31
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.c + p.v FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x, abj_p p WHERE p.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	4
+2	4
+3	3
+4	6
+5	5
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.m + q.v FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_p p, abj_p q WHERE p.id = o.id AND q.id = p.v) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	23
+2	NULL
+3	32
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.m + p.v FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x JOIN abj_p p ON p.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	22
+2	NULL
+3	31
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT p.v FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_p p ON p.id = x.m) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_p p ON p.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT coalesce(x.m, p.v) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LEFT JOIN abj_p p ON p.id = o.id) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	3
+3	30
+4	6
+5	5
+6	20
+
+
+# Every reader of a CTE has to miss nothing.
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT x.s FROM x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	30
+2	NULL
+3	35
+4	NULL
+5	NULL
+6	30
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT count(*) FROM x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT a.s + b.s FROM x a, x b) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	60
+2	NULL
+3	70
+4	NULL
+5	NULL
+6	60
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT a.s + (SELECT count(*) FROM x b) FROM x a) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	31
+2	NULL
+3	36
+4	NULL
+5	NULL
+6	31
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT count(*) FROM x a FULL JOIN x b ON a.s = b.s) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	2
+3	1
+4	2
+5	2
+6	1
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k), y AS (SELECT s FROM x UNION ALL SELECT s FROM x) SELECT sum(y.s) FROM y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	60
+2	NULL
+3	70
+4	NULL
+5	NULL
+6	60
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k), y AS (SELECT s FROM x UNION ALL SELECT s FROM x) SELECT count(*) FROM y) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT a.s + b.s FROM x a LEFT JOIN x b ON a.s = b.s) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	60
+2	NULL
+3	70
+4	NULL
+5	NULL
+6	60
+
+
+query
+SELECT o.id, (WITH x AS (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k) SELECT count(*) FROM x a, x b WHERE a.s IS NULL AND b.s IS NULL) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	0
+2	1
+3	0
+4	1
+5	1
+6	0
+
+
+# Windows, limits and unnested arrays.
+
+query
+SELECT o.id, (SELECT q.m FROM (SELECT x.m, row_number() OVER (ORDER BY x.m) AS n FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) q WHERE q.n = 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT q.n FROM (SELECT x.m, row_number() OVER (ORDER BY x.m) AS n FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+
+
+query
+SELECT o.id, (SELECT q.n FROM (SELECT u.s, row_number() OVER (ORDER BY u.s NULLS FIRST) AS n FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT 7) u) q WHERE q.s = 7 ORDER BY q.n DESC LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	2
+3	1
+4	2
+5	2
+6	1
+
+
+query
+SELECT o.id, (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x OFFSET 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT 7) u ORDER BY u.s NULLS FIRST LIMIT 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	7
+2	NULL
+3	7
+4	NULL
+5	NULL
+6	7
+
+
+query
+SELECT o.id, (SELECT unnest(ARRAY[x.m]) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, (SELECT count(*) FROM (SELECT unnest(ARRAY[x.m, 1]) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	2
+2	2
+3	2
+4	2
+5	2
+6	2
+
+
+# Subqueries over the row.
+
+query
+SELECT o.id, (SELECT (SELECT min(b.id) FROM abj_b b WHERE b.v = x.m) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	NULL
+3	3
+4	NULL
+5	NULL
+6	1
+
+
+query
+SELECT o.id, (SELECT (SELECT count(*) FROM abj_b b WHERE b.v = x.m) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	1
+2	0
+3	1
+4	0
+5	0
+6	1
+
+
+query
+SELECT o.id, (SELECT x.m + (SELECT count(*) FROM abj_b b WHERE b.v = x.m) FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	21
+2	NULL
+3	31
+4	NULL
+5	NULL
+6	21
+
+
+# A LATERAL returns the row.
+
+query
+SELECT o.id, x.m FROM abj_o o LEFT JOIN LATERAL (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x ON true ORDER BY o.id;
+----
+id	m
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, x.m, x.c FROM abj_o o LEFT JOIN LATERAL (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x ON true ORDER BY o.id;
+----
+id	m	c
+1	20	2
+2	NULL	1
+3	30	2
+4	NULL	0
+5	NULL	0
+6	20	2
+
+
+query
+SELECT o.id, x.m, x.c FROM abj_o o LEFT JOIN LATERAL (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x ON x.m > 10 ORDER BY o.id;
+----
+id	m	c
+1	20	2
+2	NULL	NULL
+3	30	2
+4	NULL	NULL
+5	NULL	NULL
+6	20	2
+
+
+query
+SELECT o.id, x.m, x.c FROM abj_o o JOIN LATERAL (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) x ON x.m > 10 ORDER BY o.id;
+----
+id	m	c
+1	20	2
+3	30	2
+6	20	2
+
+
+query
+SELECT o.id, x.m FROM abj_o o, LATERAL (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x ORDER BY o.id;
+----
+id	m
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, l.s FROM abj_o o LEFT JOIN LATERAL (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u ORDER BY u.s LIMIT 1) l ON true ORDER BY o.id;
+----
+id	s
+1	0
+2	30
+3	35
+4	1
+5	2
+6	30
+
+
+query
+SELECT o.id, l.s FROM abj_o o LEFT JOIN LATERAL (SELECT u.s FROM (SELECT sum(i.v) AS s FROM abj_i i WHERE i.k = o.k UNION ALL SELECT sum(b.v) AS s FROM abj_b b WHERE b.id = o.id + 1) u ORDER BY u.s LIMIT 2) l ON true ORDER BY o.id, l.s;
+----
+id	s
+1	0
+1	30
+2	30
+2	NULL
+3	35
+3	NULL
+4	1
+4	NULL
+5	2
+5	NULL
+6	30
+6	NULL
+
+
+query
+SELECT o.id, l.m FROM abj_o o LEFT JOIN LATERAL (SELECT x.m FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b ORDER BY b.id LIMIT 1) l ON true ORDER BY o.id;
+----
+id	m
+1	20
+2	NULL
+3	30
+4	NULL
+5	NULL
+6	20
+
+
+query
+SELECT o.id, l.m, l.id FROM abj_o o LEFT JOIN LATERAL (SELECT x.m, b.id FROM (SELECT max(i.v) AS m FROM abj_i i WHERE i.k = o.k) x, abj_b b ORDER BY b.id LIMIT 1) l ON true ORDER BY o.id;
+----
+id	m	id
+1	20	1
+2	NULL	1
+3	30	1
+4	NULL	1
+5	NULL	1
+6	20	1
+
+
+# The condition of a LEFT JOIN says nothing about the rows it keeps.
+
+statement ok
+CREATE TABLE abj_q(id INT PRIMARY KEY, ref INT);
+
+
+statement ok
+INSERT INTO abj_q VALUES (0, 0), (1, 1), (2, 2);
+
+
+query
+SELECT o.id, l.m, l.id FROM abj_o o LEFT JOIN LATERAL (SELECT a.m, p.id FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) a CROSS JOIN abj_q p LEFT JOIN abj_q q ON q.id = a.c AND q.ref = p.id) l ON true ORDER BY o.id, l.id;
+----
+id	m	id
+1	20	0
+1	20	1
+1	20	2
+2	NULL	0
+2	NULL	1
+2	NULL	2
+3	30	0
+3	30	1
+3	30	2
+4	NULL	0
+4	NULL	1
+4	NULL	2
+5	NULL	0
+5	NULL	1
+5	NULL	2
+6	20	0
+6	20	1
+6	20	2
+
+
+query
+SELECT o.id, l.m, l.id FROM abj_o o LEFT JOIN LATERAL (SELECT a.m, p.id FROM (SELECT max(i.v) AS m, count(*) AS c FROM abj_i i WHERE i.k = o.k) a CROSS JOIN abj_q p JOIN abj_q q ON q.id = a.c AND q.ref = p.id) l ON true ORDER BY o.id, l.id;
+----
+id	m	id
+1	20	2
+2	NULL	1
+3	30	2
+4	NULL	0
+5	NULL	0
+6	20	2
+
+
+query
+SELECT o.id, l.id, l.c FROM abj_o o LEFT JOIN LATERAL (SELECT q.id, a.c FROM abj_q q LEFT JOIN (SELECT max(i.v) AS m, count(i.v)::INT AS c FROM abj_i i WHERE i.k = o.k) a ON q.id = a.c WHERE a.c IS NULL) l ON true ORDER BY o.id, l.id;
+----
+id	id	c
+1	0	NULL
+1	1	NULL
+2	1	NULL
+2	2	NULL
+3	0	NULL
+3	1	NULL
+4	1	NULL
+4	2	NULL
+5	1	NULL
+5	2	NULL
+6	0	NULL
+6	1	NULL
+
+
+query
+SELECT o.id, l.id, l.m FROM abj_o o LEFT JOIN LATERAL (SELECT q.id, a.m FROM abj_q q LEFT JOIN (SELECT max(i.k) AS m FROM abj_i i WHERE i.k = o.k) a ON q.id = a.m) l ON true ORDER BY o.id, l.id;
+----
+id	id	m
+1	0	NULL
+1	1	1
+1	2	NULL
+2	0	NULL
+2	1	NULL
+2	2	2
+3	0	NULL
+3	1	NULL
+3	2	NULL
+4	0	NULL
+4	1	NULL
+4	2	NULL
+5	0	NULL
+5	1	NULL
+5	2	NULL
+6	0	NULL
+6	1	1
+6	2	NULL
+
+
+query
+SELECT o.id, l.id, l.m FROM abj_o o LEFT JOIN LATERAL (SELECT q.id, a.m FROM (SELECT max(i.k) AS m FROM abj_i i WHERE i.k = o.k) a RIGHT JOIN abj_q q ON q.id = a.m WHERE a.m IS NULL) l ON true ORDER BY o.id, l.id;
+----
+id	id	m
+1	0	NULL
+1	2	NULL
+2	0	NULL
+2	1	NULL
+3	0	NULL
+3	1	NULL
+3	2	NULL
+4	0	NULL
+4	1	NULL
+4	2	NULL
+5	0	NULL
+5	1	NULL
+5	2	NULL
+6	0	NULL
+6	2	NULL
+
+
+query
+SELECT o.id, (SELECT a.m FROM (SELECT q.id FROM abj_q q WHERE q.id < 2) q LEFT JOIN (SELECT max(i.v) AS m, count(i.v)::INT AS c FROM abj_i i WHERE i.k = o.k) a ON q.id = a.c WHERE a.c IS NULL AND q.id = 1) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	NULL
+
+
+# A subquery beside the aggregate can fail for an outer row that matches nothing, and so can the value.
+
+statement ok
+CREATE TABLE abj_r(k INT, v INT);
+
+
+statement ok
+INSERT INTO abj_r VALUES (9, 1), (9, 2);
+
+
+statement error (?i)more than one row returned by a subquery used as an expression
+SELECT o.id, (SELECT max(i.v) + (SELECT r.v FROM abj_r r WHERE r.k = o.k) FROM abj_i i WHERE i.k = o.k) FROM abj_o o;
+
+
+query
+SELECT o.id, (SELECT max(i.v) + (SELECT r.v FROM abj_r r WHERE r.k = o.k) FROM abj_i i WHERE i.k = o.k) AS r FROM abj_o o WHERE o.id <> 5 ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	NULL
+4	NULL
+6	NULL
+
+
+statement error (?i)division by zero
+SELECT o.id, (SELECT o.id / count(*) - max(i.v) FROM abj_i i WHERE i.k = o.k) FROM abj_o o;
+
+
+query
+SELECT o.id, (SELECT o.id * 10 / sum(i.v) - max(i.v) FROM abj_i i WHERE i.k = o.k) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	-20
+2	NULL
+3	-30
+4	NULL
+5	NULL
+6	-18
+
+
+# Subqueries and values above the aggregate are computed only for the keys of the outer rows: they would fail for the inner key 7.
+
+statement ok
+CREATE TABLE abj_s(k INT, v INT);
+
+
+statement ok
+INSERT INTO abj_s VALUES (1, 10), (1, 20), (7, 1000);
+
+
+statement ok
+INSERT INTO abj_r VALUES (1, 5), (1, 6), (2, 7);
+
+
+query
+SELECT o.id, (SELECT max(b.x) FROM (SELECT (SELECT r.v FROM abj_r r WHERE r.k = a.c) AS x FROM (SELECT count(s.v) AS c FROM abj_s s WHERE s.k = o.k HAVING max(s.v) > 1) a) b) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	7
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	7
+
+
+query
+SELECT o.id, l.x FROM abj_o o LEFT JOIN LATERAL (SELECT (SELECT r.v FROM abj_r r WHERE r.k = a.c) AS x FROM (SELECT count(s.v) AS c FROM abj_s s WHERE s.k = o.k HAVING max(s.v) > 1) a) l ON true ORDER BY o.id;
+----
+id	x
+1	7
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	7
+
+
+statement ok
+CREATE TABLE abj_t(k INT, v INT, w INT, z INT);
+
+
+statement ok
+INSERT INTO abj_t VALUES (1, 10, 1, 5), (3, 20, 2, 4), (7, 1000, NULL, 0);
+
+
+query
+SELECT o.id, (SELECT max(t.v) / count(t.w) FROM abj_t t WHERE t.k = o.k) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	10
+2	NULL
+3	20
+4	NULL
+5	NULL
+6	10
+
+
+query
+SELECT o.id, (SELECT max(t.v) FROM abj_t t WHERE t.k = o.k HAVING max(t.v) / count(t.w) > 15) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	NULL
+2	NULL
+3	20
+4	NULL
+5	NULL
+6	NULL
+
+
+query
+SELECT o.id, q.a FROM abj_o o JOIN LATERAL (SELECT 100 / max(t.z) AS a FROM abj_t t WHERE t.k = o.k) q ON q.a > 5 ORDER BY o.id;
+----
+id	a
+1	20
+3	25
+6	20
+
+
+query
+SELECT o.id, (SELECT q.m + o.id FROM (SELECT 100 / max(t.z) AS m FROM abj_t t WHERE t.k = o.k) q) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	21
+2	NULL
+3	28
+4	NULL
+5	NULL
+6	26
+
+
+query
+SELECT o.id, (WITH a AS (SELECT count(s.v) AS c FROM abj_s s WHERE s.k = o.k HAVING max(s.v) > 1) SELECT max(b.x) FROM (SELECT (SELECT r.v FROM abj_r r WHERE r.k = a.c) AS x FROM a) b) AS r FROM abj_o o ORDER BY o.id;
+----
+id	r
+1	7
+2	NULL
+3	NULL
+4	NULL
+5	NULL
+6	7
+
+
+statement ok
+DROP TABLE abj_t;
+
+
+statement ok
+DROP TABLE abj_s;
+
+
+statement ok
+DROP TABLE abj_q;
+
+
+statement ok
+DROP TABLE abj_r;
+
+
+statement ok
+DROP TABLE abj_o;
+
+
+statement ok
+DROP TABLE abj_i;
+
+
+statement ok
+DROP TABLE abj_b;
+
+
+statement ok
+DROP TABLE abj_p;

@@ -1,0 +1,50 @@
+statement ok
+CREATE SCHEMA atsd_s1;
+
+
+statement ok
+CREATE SCHEMA atsd_s2;
+
+
+statement ok
+CREATE TABLE atsd_s1.items (id INT NOT NULL, v TEXT, w SERIAL);
+
+
+statement ok
+CREATE SEQUENCE atsd_s1.items_id_seq OWNED BY atsd_s1.items.id;
+
+
+statement ok
+ALTER TABLE atsd_s1.items ALTER COLUMN id SET DEFAULT nextval('atsd_s1.items_id_seq'::regclass);
+
+
+statement ok
+INSERT INTO atsd_s1.items (v) VALUES ('one');
+
+
+statement ok
+ALTER TABLE atsd_s1.items SET SCHEMA atsd_s2;
+
+
+query
+INSERT INTO atsd_s2.items (v) VALUES ('two') RETURNING id, v, w;
+----
+id	v	w
+2	two	2
+
+
+query
+SELECT column_default LIKE '%atsd_s2.items_id_seq%' AS moved
+FROM information_schema.columns
+WHERE table_schema = 'atsd_s2' AND table_name = 'items' AND column_name = 'id';
+----
+moved
+t
+
+
+statement ok
+DROP SCHEMA atsd_s1;
+
+
+statement ok
+DROP SCHEMA atsd_s2 CASCADE;

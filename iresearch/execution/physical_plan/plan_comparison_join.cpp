@@ -30,6 +30,7 @@
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/joinside.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace duckdb {
 
@@ -514,8 +515,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalComparisonJoin& op) {
       return PlanAsOfJoin(op);
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return PlanComparisonJoin(op);
-    case LogicalOperatorType::LOGICAL_DELIM_JOIN:
-      return PlanDelimJoin(op);
     default:
       throw InternalException(
         "Unrecognized operator type for LogicalComparisonJoin");

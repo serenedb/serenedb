@@ -77,21 +77,21 @@ class BreakIterator {
   const SentenceExceptionLocale* exceptions = nullptr;
   BreakUnits units;
   bool tailored = false;
+  bool has_peeked = false;
+  bool done = false;
+  int32_t dictionary_status_index = 0;
 
   const uint8_t* data = nullptr;
   size_t size = 0;
 
   Boundary current{0, 0};
   Boundary peeked{0, 0};
-  bool has_peeked = false;
-  bool done = false;
   int64_t delegate_position = 0;
 
   std::vector<int64_t> dictionary_breaks;
   int64_t dictionary_start = 0;
   int64_t dictionary_limit = 0;
   int64_t dictionary_index = -1;
-  int32_t dictionary_status_index = 0;
   EngineText engine_text;
   std::vector<int32_t> engine_breaks;
   DictionaryEngines engines;

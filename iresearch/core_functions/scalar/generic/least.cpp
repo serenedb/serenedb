@@ -535,8 +535,7 @@ std::unique_ptr<BaseStatistics> PropagateLeastGreatestStats(
   auto& child_stats = input.child_stats;
   auto& return_type = input.expr.GetReturnType();
   if (BaseStatistics::GetStatsType(return_type) !=
-        StatisticsType::NUMERIC_STATS ||
-      return_type.InternalType() == PhysicalType::BOOL) {
+      StatisticsType::NUMERIC_STATS) {
     return nullptr;
   }
   for (auto& cs : child_stats) {

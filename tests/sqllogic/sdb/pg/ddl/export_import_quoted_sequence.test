@@ -1,0 +1,67 @@
+control substitution on
+
+statement ok
+CREATE TABLE "Export_Orders" (id SERIAL, v TEXT);
+
+
+statement count 2
+INSERT INTO "Export_Orders" (v) VALUES ('a'), ('b');
+
+
+statement ok
+CREATE SCHEMA "Export S";
+
+
+statement ok
+CREATE SEQUENCE "Export S"."it's.Seq" START 10;
+
+
+query
+SELECT nextval('"Export S"."it''s.Seq"') AS n;
+----
+n
+10
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/export_quoted_sequence';
+
+
+statement ok
+DROP TABLE "Export_Orders";
+
+
+statement ok
+DROP SCHEMA "Export S" CASCADE;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/export_quoted_sequence';
+
+
+statement count 1
+INSERT INTO "Export_Orders" (v) VALUES ('c');
+
+
+query
+SELECT * FROM "Export_Orders" ORDER BY id;
+----
+id	v
+1	a
+2	b
+3	c
+
+
+query
+SELECT nextval('"Export S"."it''s.Seq"') AS n;
+----
+n
+11
+
+
+statement ok
+DROP TABLE "Export_Orders";
+
+
+statement ok
+DROP SCHEMA "Export S" CASCADE;

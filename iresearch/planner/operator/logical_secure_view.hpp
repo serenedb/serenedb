@@ -38,22 +38,21 @@ class LogicalSecureView : public LogicalOperator {
                     std::vector<LogicalType> source_types,
                     const BoundAtClause* at_clause,
                     std::unique_ptr<LogicalOperator> child);
-
-  //! The name of the view - used for printing the plan
-  std::string view_name;
-  //! The filters that the optimizer pushed into the view - these are the
-  //! caller's own expressions, and they are reported as part of the boundary
-  //! node because the operators inside the view are never shown
-  std::vector<std::string> pushed_filters;
   //! Whether the statistics of the columns the view emits may escape the
   //! boundary. Set by AnalyzeStatistics
   bool propagate_statistics = false;
   //! Qualified source identity and the original positional schema used by SQL
   //! export
   bool has_source = false;
+  bool has_at_clause = false;
+  //! The name of the view - used for printing the plan
+  std::string view_name;
+  //! The filters that the optimizer pushed into the view - these are the
+  //! caller's own expressions, and they are reported as part of the boundary
+  //! node because the operators inside the view are never shown
+  std::vector<std::string> pushed_filters;
   QualifiedName source_name;
   std::vector<LogicalType> source_types;
-  bool has_at_clause = false;
   Identifier at_unit;
   Value at_value;
   //! Current child bindings and their expressions over the original positional

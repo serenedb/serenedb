@@ -14,11 +14,11 @@
 #include <functional>
 
 #include "iresearch/common/types.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 
 namespace duckdb {
 
 template<typename T>
-using perfect_map_t = irs::containers::NodeHashMap<idx_t, T, std::identity>;
+using perfect_map_t = irs::containers::FlatHashMap<idx_t, T, std::identity>;
 
 }  // namespace duckdb

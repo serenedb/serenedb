@@ -54,23 +54,25 @@ bool IsComplete(const ErrorData& error) {
 BodyName::BodyName(const sdb::catalog::Object& body) noexcept
   : noun{sdb::catalog::NounOf(body)}, name{body.header.name} {}
 
-void ThrowInBody(const irs::SqlException& error, BodyName body) {
-  if (error.error().cursorpos > 0) {
-    throw;
+void ThrowInBody(irs::SqlException& error, BodyName body) {
+  if (error.error().cursorpos <= 0) {
+    AddBody(error.context(), body);
   }
-  auto data = error.error();
-  AddBody(data.context, body);
-  throw irs::SqlException{std::move(data), error.location()};
+  throw;
+}
+
+void ThrowInBody(ExceptionWithContext& error, BodyName body) {
+  AddBody(error.Context(), body);
+  throw;
 }
 
 void ThrowInBody(const Exception& error, BodyName body) {
-  const ErrorData data{error};
-  if (IsComplete(data)) {
+  if (IsComplete(ErrorData{error})) {
     throw;
   }
-  auto info = data.ExtraInfo();
-  AddBody(info["context"], body);
-  throw Exception{info, data.Type(), data.RawMessage()};
+  ExceptionWithContext outer{error};
+  AddBody(outer.Context(), body);
+  throw outer;
 }
 
 void ThrowAt(const irs::SqlException& error, QueryLocation location) {

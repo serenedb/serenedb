@@ -36,6 +36,7 @@ class SqlException final : public std::exception {
   const char* what() const noexcept final { return _data.errmsg.c_str(); }
   const std::string& message() const noexcept { return _data.errmsg; }
   const pg::SqlErrorData& error() const noexcept { return _data; }
+  std::string& context() noexcept { return _data.context; }
   auto location() const noexcept { return _location; }
 
  private:

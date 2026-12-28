@@ -169,10 +169,7 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
     }
     throw;
   }
-  {
-    const absl::MutexLock lock(token->producer_lock);
-    ++total_tasks;
-  }
+  unfinished_tasks.fetch_add(1, std::memory_order_relaxed);
   try {
     // an executor without a query can outlive a change of the async threads, so
     // it picks the pool as it schedules
@@ -189,7 +186,7 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
       const absl::MutexLock lock(token->producer_lock);
       // We failed to schedule the task, so we decrement the total number of
       // tasks, instead of incrementing completed tasks count.
-      --total_tasks;
+      unfinished_tasks.fetch_sub(1, std::memory_order_release);
       token->producer_cv.SignalAll();
     }
     scheduled_task->Retire();
@@ -199,16 +196,13 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
 
 bool TaskExecutor::StartTask(std::unique_ptr<BaseExecutorTask>& task) {
   auto started = std::make_shared<TaskExecutorTask>(*this, std::move(task));
-  {
-    const absl::MutexLock lock(token->producer_lock);
-    ++total_tasks;
-  }
+  unfinished_tasks.fetch_add(1, std::memory_order_relaxed);
   if (scheduler.StartBlockingTask(started)) {
     return true;
   }
   {
     const absl::MutexLock lock(token->producer_lock);
-    --total_tasks;
+    unfinished_tasks.fetch_sub(1, std::memory_order_release);
     token->producer_cv.SignalAll();
   }
   task = started->Release();
@@ -223,14 +217,23 @@ void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task,
 }
 
 void TaskExecutor::FinishTask() {
+  auto unfinished = unfinished_tasks.load(std::memory_order_relaxed);
+  while (unfinished > 1 && unfinished < kEveryTaskIsAwaited) {
+    if (unfinished_tasks.compare_exchange_weak(unfinished, unfinished - 1,
+                                               std::memory_order_release,
+                                               std::memory_order_relaxed)) {
+      return;
+    }
+  }
   const absl::MutexLock lk(token->producer_lock);
-  ++completed_tasks;
+  unfinished_tasks.fetch_sub(1, std::memory_order_release);
   token->producer_cv.SignalAll();
 }
 
 void TaskExecutor::WaitForProgress() {
   static constexpr auto WAIT = absl::Milliseconds(1);
   TaskScheduler::BlockingScope blocking;
+  unfinished_tasks.fetch_or(kEveryTaskIsAwaited, std::memory_order_relaxed);
   absl::MutexLock lk(token->producer_lock);
   token->producer_cv.WaitWithTimeout(&token->producer_lock, WAIT);
 }
@@ -238,11 +241,14 @@ void TaskExecutor::WaitForProgress() {
 void TaskExecutor::DrainTasks(idx_t limit) {
   // wait for all active tasks to finish, executing queued tasks on this thread
   // where possible
+  if (limit != 1) {
+    unfinished_tasks.fetch_or(kEveryTaskIsAwaited, std::memory_order_relaxed);
+  }
   std::shared_ptr<Task> task_from_producer;
   while (true) {
     {
       absl::MutexLock lk(token->producer_lock);
-      if (total_tasks - completed_tasks < limit) {
+      if (UnfinishedTasks() < limit) {
         break;
       }
       if (!scheduler.GetTaskFromProducerLocked(*token, task_from_producer)) {
@@ -279,7 +285,7 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
   while (true) {
     {
       absl::MutexLock lk(token->producer_lock);
-      if (total_tasks == completed_tasks) {
+      if (UnfinishedTasks() == 0) {
         break;
       }
       if (interrupted.Raised()) {
@@ -289,7 +295,7 @@ bool TaskExecutor::WorkOnTasks(InterruptListeners* interrupts) {
         const auto epoch = token->epoch;
         const auto progressed =
           [&]() ABSL_EXCLUSIVE_LOCKS_REQUIRED(token->producer_lock) {
-            return total_tasks == completed_tasks || token->epoch != epoch ||
+            return UnfinishedTasks() == 0 || token->epoch != epoch ||
                    interrupted.Raised();
           };
         TaskScheduler::BlockingScope blocking;

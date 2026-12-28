@@ -426,6 +426,8 @@ void Register(duckdb::BuiltinFunctions& loader, const char* name,
   }
   scalar.SetVolatile();
   scalar.SetFallible();
+  scalar.SetRequiresOrderedExecution(true);
+  scalar.SetParallelUnsafe(true);
   scalar.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(std::move(scalar));
 }

@@ -89,9 +89,8 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
     Shape<kSql, const RelationRow<RunningMergeRow>>(
       Col<"merge_id">([](const auto& r) { return r.row.info.merge_id; }),
       Col<"relation_id">([](const auto& r) { return r.relation; }),
-      Col<"origin">([](const auto& r) {
-        return magic_enum::enum_name(r.row.info.origin);
-      }),
+      Col<"origin">(
+        [](const auto& r) { return magic_enum::enum_name(r.row.info.origin); }),
       Col<"state">([](const auto&) { return std::string_view{"running"}; }),
       Col<"started">([](const auto& r) { return r.row.info.started; }),
       Col<"elapsed_ms">([](const auto& r) { return r.row.elapsed_ms; }),
@@ -140,8 +139,8 @@ class SdbMerges final : public SystemTableScan<kSdbMergesSql> {
         SortedByStore(search::GetSearchEngine().Registry().Running()),
         SortedByStore(search::WaitingMerges()));
     }
-    for (const auto& row : MergesOf(
-           std::span<const RunningMergeRow>{_merges->running}, store)) {
+    for (const auto& row :
+         MergesOf(std::span<const RunningMergeRow>{_merges->running}, store)) {
       Emit<kRunning>({row, relation});
     }
     for (const auto& row :

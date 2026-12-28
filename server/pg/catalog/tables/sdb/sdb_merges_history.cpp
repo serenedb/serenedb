@@ -95,38 +95,39 @@ class SdbMergesHistory final : public SystemTableScan<kSdbMergesHistorySql> {
     .indexes = kStoreIndexes,
   }};
 
-  static constexpr auto kFinished = Shape<kSql,
-                                          const RelationRow<FinishedMerge>>(
-    Col<"merge_id">([](const auto& r) { return r.row.info.merge_id; }),
-    Col<"relation_id">([](const auto& r) { return r.relation; }),
-    Col<"origin">(
-      [](const auto& r) { return magic_enum::enum_name(r.row.info.origin); }),
-    Col<"outcome">([](const auto& r) { return magic_enum::enum_name(r.row.end); }),
-    Col<"started">([](const auto& r) { return r.row.info.started; }),
-    Col<"finished">([](const auto& r) { return r.row.finished; }),
-    Col<"total_ms">([](const auto& r) { return r.row.total_ms; }),
-    Col<"threads">([](const auto& r) { return r.row.info.threads; }),
-    Col<"inputs">([](const auto& r) -> const std::vector<uint64_t>& {
-      return r.row.info.inputs;
-    }),
-    Col<"input_docs">([](const auto& r) { return r.row.info.input_docs; }),
-    Col<"input_live_docs">(
-      [](const auto& r) { return r.row.info.input_live_docs; }),
-    Col<"input_bytes">([](const auto& r) { return r.row.info.input_bytes; }),
-    Col<"estimated_bytes">(
-      [](const auto& r) { return r.row.info.estimated_bytes; }),
-    Col<"output_docs">([](const auto& r) { return r.row.output_docs; }),
-    Col<"output_bytes">([](const auto& r) { return r.row.output_bytes; }),
-    Col<"prepare_ms">(&StepMs<irs::MergeStep::Prepare>),
-    Col<"norms_ms">(&StepMs<irs::MergeStep::Norms>),
-    Col<"columns_ms">(&StepMs<irs::MergeStep::Columns>),
-    Col<"columns_commit_ms">(&StepMs<irs::MergeStep::ColumnsCommit>),
-    Col<"ann_ms">(&StepMs<irs::MergeStep::Ann>),
-    Col<"postings_ms">(&StepMs<irs::MergeStep::Postings>),
-    Col<"commit_ms">(&StepMs<irs::MergeStep::Commit>),
-    Col<"peak_memory_bytes">([](const auto& r) { return r.row.peak_memory; }),
-    Col<"error">(
-      [](const auto& r) { return NonEmpty(std::string_view{r.row.error}); }));
+  static constexpr auto kFinished =
+    Shape<kSql, const RelationRow<FinishedMerge>>(
+      Col<"merge_id">([](const auto& r) { return r.row.info.merge_id; }),
+      Col<"relation_id">([](const auto& r) { return r.relation; }),
+      Col<"origin">(
+        [](const auto& r) { return magic_enum::enum_name(r.row.info.origin); }),
+      Col<"outcome">(
+        [](const auto& r) { return magic_enum::enum_name(r.row.end); }),
+      Col<"started">([](const auto& r) { return r.row.info.started; }),
+      Col<"finished">([](const auto& r) { return r.row.finished; }),
+      Col<"total_ms">([](const auto& r) { return r.row.total_ms; }),
+      Col<"threads">([](const auto& r) { return r.row.info.threads; }),
+      Col<"inputs">([](const auto& r) -> const std::vector<uint64_t>& {
+        return r.row.info.inputs;
+      }),
+      Col<"input_docs">([](const auto& r) { return r.row.info.input_docs; }),
+      Col<"input_live_docs">(
+        [](const auto& r) { return r.row.info.input_live_docs; }),
+      Col<"input_bytes">([](const auto& r) { return r.row.info.input_bytes; }),
+      Col<"estimated_bytes">(
+        [](const auto& r) { return r.row.info.estimated_bytes; }),
+      Col<"output_docs">([](const auto& r) { return r.row.output_docs; }),
+      Col<"output_bytes">([](const auto& r) { return r.row.output_bytes; }),
+      Col<"prepare_ms">(&StepMs<irs::MergeStep::Prepare>),
+      Col<"norms_ms">(&StepMs<irs::MergeStep::Norms>),
+      Col<"columns_ms">(&StepMs<irs::MergeStep::Columns>),
+      Col<"columns_commit_ms">(&StepMs<irs::MergeStep::ColumnsCommit>),
+      Col<"ann_ms">(&StepMs<irs::MergeStep::Ann>),
+      Col<"postings_ms">(&StepMs<irs::MergeStep::Postings>),
+      Col<"commit_ms">(&StepMs<irs::MergeStep::Commit>),
+      Col<"peak_memory_bytes">([](const auto& r) { return r.row.peak_memory; }),
+      Col<"error">(
+        [](const auto& r) { return NonEmpty(std::string_view{r.row.error}); }));
 
   void Row(const catalog::Object& object, const catalog::TableDefinition&) {
     Relation(object);

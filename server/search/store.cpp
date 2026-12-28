@@ -1036,8 +1036,7 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
       &self._workers);
     self._entry.emplace(
       GetSearchEngine().Registry(),
-      DescribeMerge(self._id, self._store->_serial, self._origin,
-                    self._views),
+      DescribeMerge(self._id, self._store->_serial, self._origin, self._views),
       *running);
     self._running = std::move(running);
   } catch (const std::exception& e) {

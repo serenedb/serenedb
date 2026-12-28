@@ -73,8 +73,8 @@ bool SharesRows(const irs::ColumnReader& column, size_t block) noexcept {
          column.DataBlocks()[block].tuple_count > STANDARD_VECTOR_SIZE;
 }
 
-const duckdb::TableFilter* ValueFilter(const ScanGlobalState& g,
-                                       ColScanLocalState& l) {
+duckdb::TableFilterState* ValueFilter(const ScanGlobalState& g,
+                                      ColScanLocalState& l) {
   const auto& active = l.seg_cls.active;
   if (active.size() != 1) {
     return nullptr;
@@ -84,8 +84,8 @@ const duckdb::TableFilter* ValueFilter(const ScanGlobalState& g,
       !only.row_fields.empty() || only.row_gather || only.is_dynamic) {
     return nullptr;
   }
-  const auto& state = l.filter_states.State(*g.client_context, *only.filter);
-  return state.can_throw ? nullptr : only.filter;
+  auto& state = l.filter_states.State(*g.client_context, *only.filter);
+  return state.can_throw ? nullptr : &state;
 }
 
 irs::codecs::DictionaryBlock& OpenDictionary(const irs::ColumnReader& column,
@@ -118,13 +118,12 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
     l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
     return;
   }
-  const auto* filter = c.counts_block ? ValueFilter(g, l) : nullptr;
+  auto* filter = c.counts_block ? ValueFilter(g, l) : nullptr;
   if (!filter || scanner.DeadUntil(row) > row) {
     return;
   }
   auto& block = OpenDictionary(*column, scanner.OnlyColumn(row), row);
-  const auto accepted = block.FilterEntries(
-    *filter, l.filter_states.State(*g.client_context, *filter));
+  const auto accepted = block.FilterEntries(*filter);
   if (accepted == 0) {
     l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
   } else {

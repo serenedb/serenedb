@@ -192,6 +192,7 @@ IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
                                 const uint8_t* const* codes, size_t d,
                                 float* out, size_t stride) noexcept {
   constexpr size_t kN = simd::kLanes<F>;
+  constexpr size_t kSteps = NQ == 1 && kN == 4 ? 4 : 1;
   constexpr bool kDistance = L2 && IsHalf(Q);
   constexpr bool kFolded = L2 && Q == SQ4;
   constexpr bool kSquares = L2 && !IsHalf(Q) && !kFolded;
@@ -226,13 +227,23 @@ IRS_FORCE_INLINE void ScoreTile(const ScalarWeights* const* w,
     }
   };
   size_t i = 0;
-  for (; i + kN <= d; i += kN) {
-    F c[NC];
-    for (size_t k = 0; k < NC; ++k) {
-      c[k] = LoadCodes<Q, F>(codes[k], i);
+  const auto scan = [&]<size_t Steps> IRS_FORCE_INLINE {
+    for (; i + Steps * kN <= d; i += Steps * kN) {
+      F c[Steps][NC];
+      for (size_t k = 0; k < NC; ++k) {
+        for (size_t s = 0; s < Steps; ++s) {
+          c[s][k] = LoadCodes<Q, F>(codes[k], i + s * kN);
+        }
+      }
+      for (size_t s = 0; s < Steps; ++s) {
+        step(i + s * kN, c[s]);
+      }
     }
-    step(i, c);
+  };
+  if constexpr (kSteps != 1) {
+    scan.template operator()<kSteps>();
   }
+  scan.template operator()<1>();
   if (i < d) {
     F c[NC];
     for (size_t k = 0; k < NC; ++k) {
@@ -333,9 +344,9 @@ IRS_FORCE_INLINE void ScoreRows(std::span<const ScalarWeights* const> queries,
 }
 
 template<VectorQuantization Q, bool L2, bool kGathered>
-void ScoreRowsBase(std::span<const ScalarWeights* const> queries,
-                   const RowsOf<kGathered>& row, float* out,
-                   size_t stride) noexcept {
+IRS_NO_INLINE void ScoreRowsBase(std::span<const ScalarWeights* const> queries,
+                                 const RowsOf<kGathered>& row, float* out,
+                                 size_t stride) noexcept {
 #if defined(__x86_64__)
   ScoreRows<Q, L2, simd::F32x8>(queries, row, out, stride);
 #else

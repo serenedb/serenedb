@@ -572,12 +572,11 @@ query
 EXPLAIN (FORMAT compact) SELECT tag, c FROM (SELECT tag, count(*) AS c FROM prj_v GROUP BY tag) WHERE (tag = 'a')::boost(2);
 ----
 QUERY PLAN
-PROJECTION (est=1) Projections: tag, CAST(#1 AS BIGINT)
-  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    FILTER (est=1) Expression: (sdb_inverted_index_term$tag IS NOT NULL)
-      IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
-        Index Filter:
-          Term {Field: tag(string); Value: a; Boost: 2}
+HASH_GROUP_BY (est=1) Groups: #0; Aggregates: count_star(#1)
+  FILTER (est=1) Expression: (sdb_inverted_index_term$tag IS NOT NULL)
+    IRESEARCH_SCAN (est=1) Index: prj_idx; Lookup: search; Score: bm25(k1=1.2, b=0.75); TsDict: tag; Projections: sdb_inverted_index_term$tag, sdb_inverted_index_term_count$tag
+      Index Filter:
+        Term {Field: tag(string); Value: a; Boost: 2}
 
 query
 EXPLAIN (FORMAT compact) SELECT count(*) AS c FROM prj_v WHERE (tag = 'a')::boost(2);

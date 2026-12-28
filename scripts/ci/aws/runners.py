@@ -330,7 +330,7 @@ class Cloud:
                 Name=f"/{self.name}/runners/{instance}", Type="SecureString", Tier="Advanced",
                 Tags=[{"Key": "InstanceId", "Value": instance}],
                 Policies=json.dumps([{"Type": "Expiration", "Version": "1.0", "Attributes": {"Timestamp": until}}]),
-                Value=json.dumps({"jit": jit, "setup": vm.get("setup", ""), "runner": self.github.downloads()[vm["arch"]]}))
+                Value=json.dumps({"jit": jit, "setup": vm.get("setup", ""), "pull": vm.get("pull", ""), "runner": self.github.downloads()[vm["arch"]]}))
         except Exception:
             traceback.print_exc()
             self.terminate([instance])

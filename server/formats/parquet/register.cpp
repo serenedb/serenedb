@@ -588,29 +588,9 @@ void RegisterParquet(BuiltinFunctions& loader) {
   single_file_set.AddFunction(ParquetScanFunction::GetSingleFileFunction());
   loader.AddFunction(std::move(single_file_set));
 
-  // parquet_metadata
-  ParquetMetaDataFunction meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(meta_fun));
-
-  // parquet_schema
-  ParquetSchemaFunction schema_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(schema_fun));
-
-  // parquet_key_value_metadata
-  ParquetKeyValueMetadataFunction kv_meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(kv_meta_fun));
-
-  // parquet_file_metadata
-  ParquetFileMetadataFunction file_meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(file_meta_fun));
-
-  // parquet_bloom_probe
-  ParquetBloomProbeFunction bloom_probe_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(bloom_probe_fun));
-
-  // parquet_full_metadata
-  ParquetFullMetadataFunction full_meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(full_meta_fun));
+  for (auto& function : ParquetMetadataFunctions()) {
+    loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
+  }
 
   // variant_to_parquet_variant
   loader.AddFunction(VariantColumnWriter::GetTransformFunction());

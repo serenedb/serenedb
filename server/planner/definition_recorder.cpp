@@ -45,6 +45,7 @@
 #include "server/parser/expression/window.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/keyword_reference.hpp"
+#include "server/parser/marked_name.hpp"
 #include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node/insert.hpp"
@@ -335,6 +336,9 @@ void DefinitionRecorder::StarOfValue(uint32_t node, const LogicalType& row,
 
 void DefinitionRecorder::Name(uint32_t node, uint32_t parts_after,
                               Identifier name) {
+  if (name.StartsWith(kRepeatedColumn)) {
+    name = name.GetIdentifierName().substr(kRepeatedColumn.size());
+  }
   auto& names = _answers[node].names;
   const auto known = absl::c_find_if(names, [&](const PartName& other) {
     return other.parts_after == parts_after;

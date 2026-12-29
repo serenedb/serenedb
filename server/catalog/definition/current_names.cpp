@@ -464,10 +464,17 @@ class CurrentNames final {
   template<typename Call>
   void WriteName(Call& call) const {
     auto name = NameOf(_printer, call.reference, call.GetQualifiedName());
-    if (call.reference.builtin != Kind::None && !name.IsQualified() &&
-        !_printer.CallsOnlyBuiltin(
+    const bool is_builtin = call.reference.builtin != Kind::None;
+    const auto& own = _view.Find(call.reference.oid);
+    if (!name.IsQualified() && (is_builtin || own) &&
+        !_printer.CallsOnly(
+          is_builtin ? static_cast<Oid>(irs::pg::kPgCatalogSchema)
+                     : own->header.parent,
           name.name, duckdb::WrittenArguments{call.GetArguments()})) {
-      name.schema = irs::StaticStrings::kPgCatalogSchema;
+      name = is_builtin
+               ? duckdb::QualifiedName{irs::StaticStrings::kPgCatalogSchema,
+                                       std::move(name.name)}
+               : _printer.Whole().NameOf(*own);
     }
     if (name.schema == irs::StaticStrings::kPgCatalogSchema) {
       call.reference = {};
@@ -1105,7 +1112,9 @@ std::optional<size_t> CurrentNames::PartOf(
   const auto& names = reference.ColumnNames();
   if (reference.column != 0) {
     const auto part = reference.ColumnPart();
-    const bool fits = item.columns.contains(reference.column) &&
+    const auto column = item.columns.find(reference.column);
+    const bool fits = column != item.columns.end() &&
+                      names[part] == column->second.known &&
                       (part == 0 || names[part - 1] == item.known_name);
     return fits ? std::optional{part} : std::nullopt;
   }
@@ -1578,6 +1587,22 @@ duckdb::QualifiedName CurrentNames::NameOf(const duckdb::BaseTableRef& table,
   return !name.IsQualified() && is_taken ? by(_printer.Whole()) : name;
 }
 
+std::string AliasOf(const Item& item) {
+  const auto& items = item.scope->items;
+  const auto has_name = [&](std::string_view name) {
+    return absl::c_any_of(
+      items, [&](const Item* other) { return other->known_name == name; });
+  };
+  const auto before = std::count_if(
+    items.begin(), absl::c_find(items, &item),
+    [&](const Item* other) { return other->known_name == item.known_name; });
+  if (before == 0) {
+    return std::string{item.known_name};
+  }
+  auto alias = absl::StrCat(item.known_name, "_", before);
+  return has_name(alias) ? FreeName(alias, has_name) : alias;
+}
+
 std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   std::unique_ptr<duckdb::TableRef> relation, const Item& item) const {
   const auto& columns = item.seen->columns;
@@ -1623,8 +1648,8 @@ std::unique_ptr<duckdb::TableRef> CurrentNames::ListOf(
   select->from_table = std::move(relation);
   auto statement = std::make_unique<duckdb::SelectStatement>();
   statement->node = std::move(select);
-  auto list = std::make_unique<duckdb::SubqueryRef>(
-    std::move(statement), Identifier{item.known_name});
+  auto list = std::make_unique<duckdb::SubqueryRef>(std::move(statement),
+                                                    Identifier{AliasOf(item)});
   list->lateral = is_lateral;
   list->sample = std::move(sample);
   list->column_name_alias = std::move(aliases);
@@ -1855,14 +1880,20 @@ void CurrentNames::Write(duckdb::ConstantExpression& constant) {
     case Kind::Role:
     case Kind::Tablespace:
     case Kind::Secret:
-      text = object->header.name;
+      text = text.starts_with('"')
+               ? duckdb::SQLIdentifier::ToString(object->header.name)
+               : object->header.name;
       return;
     case Kind::Function:
       text = text.contains('(') ? _printer.Signature(*object)
                                 : _printer.Name(*object);
       return;
     default: {
-      const auto rest = std::string_view{text}.substr(duckdb::EndOfName(text));
+      const auto end = duckdb::EndOfName(text);
+      if (end == 0) {
+        return;
+      }
+      const auto rest = std::string_view{text}.substr(end);
       const auto own = OwnTypesOf(*object);
       const bool marks_array =
         oid == own.array && !absl::StripAsciiWhitespace(rest).empty();

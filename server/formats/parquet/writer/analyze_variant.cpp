@@ -34,6 +34,8 @@
 
 namespace duckdb {
 
+static constexpr idx_t kMaxShreddingDepth = 32;
+
 std::unique_ptr<ParquetAnalyzeSchemaState>
 VariantColumnWriter::AnalyzeSchemaInit() {
   if (child_writers.size() == 2 && !is_analyzed) {
@@ -45,7 +47,7 @@ VariantColumnWriter::AnalyzeSchemaInit() {
 
 static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
                                   UnifiedVariantVectorData& variant, idx_t row,
-                                  uint32_t values_index) {
+                                  uint32_t values_index, idx_t depth) {
   state.total_count++;
   if (!variant.RowIsValid(row)) {
     state.type_map[static_cast<uint8_t>(VariantLogicalType::VARIANT_NULL)]++;
@@ -55,6 +57,10 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
   auto type_id = variant.GetTypeId(row, values_index);
   state.type_map[static_cast<uint8_t>(type_id)]++;
 
+  if (depth == kMaxShreddingDepth && (type_id == VariantLogicalType::OBJECT ||
+                                      type_id == VariantLogicalType::ARRAY)) {
+    return;
+  }
   if (type_id == VariantLogicalType::OBJECT) {
     if (!state.object_data) {
       state.object_data = std::make_unique<ObjectAnalyzeData>();
@@ -71,7 +77,8 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
 
       auto& key = variant.GetKey(row, child_key_index);
       auto& child_state = object_data.fields[key.AsView()];
-      AnalyzeSchemaInternal(child_state, variant, row, child_values_index);
+      AnalyzeSchemaInternal(child_state, variant, row, child_values_index,
+                            depth + 1);
     }
   } else if (type_id == VariantLogicalType::ARRAY) {
     if (!state.array_data) {
@@ -84,7 +91,8 @@ static void AnalyzeSchemaInternal(VariantAnalyzeData& state,
       auto child_values_index =
         variant.GetValuesIndex(row, i + nested_data.children_idx);
       auto& child_state = array_data.child;
-      AnalyzeSchemaInternal(child_state, variant, row, child_values_index);
+      AnalyzeSchemaInternal(child_state, variant, row, child_values_index,
+                            depth + 1);
     }
   } else if (type_id == VariantLogicalType::DECIMAL) {
     auto decimal_data =
@@ -121,7 +129,7 @@ void VariantColumnWriter::AnalyzeSchema(ParquetAnalyzeSchemaState& state_p,
   UnifiedVariantVectorData variant(recursive_format);
 
   for (idx_t i = 0; i < count; i++) {
-    AnalyzeSchemaInternal(state.analyze_data, variant, i, 0);
+    AnalyzeSchemaInternal(state.analyze_data, variant, i, 0, 0);
   }
 }
 
@@ -156,7 +164,7 @@ static void CheckPrimitive(const VariantAnalyzeData& state,
 }
 
 static bool ConstructShreddedType(const VariantAnalyzeData& state,
-                                  LogicalType& out) {
+                                  LogicalType& out, idx_t depth) {
   ShredAnalysisState result;
 
   if (state.type_map[0] == state.total_count) {
@@ -217,9 +225,13 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
     state.type_map[static_cast<uint8_t>(VariantLogicalType::OBJECT)];
   if (array_count > object_count) {
     if (array_count > result.highest_count) {
+      if (depth >= kMaxShreddingDepth) {
+        out = LogicalType::VARIANT();
+        return true;
+      }
       auto& array_data = *state.array_data;
       LogicalType child_type;
-      if (!ConstructShreddedType(array_data.child, child_type)) {
+      if (!ConstructShreddedType(array_data.child, child_type, depth + 1)) {
         return false;
       }
       out = LogicalType::LIST(child_type);
@@ -227,6 +239,10 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
     }
   } else {
     if (object_count > result.highest_count) {
+      if (depth >= kMaxShreddingDepth) {
+        out = LogicalType::VARIANT();
+        return true;
+      }
       auto& object_data = *state.object_data;
 
       //! TODO: implement some logic to determine which fields are worth
@@ -234,8 +250,11 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
       //! the field
       child_list_t<LogicalType> field_types;
       for (auto& field : object_data.fields) {
+        if (field.first.empty()) {
+          continue;
+        }
         LogicalType child_type;
-        if (!ConstructShreddedType(field.second, child_type)) {
+        if (!ConstructShreddedType(field.second, child_type, depth + 1)) {
           // cannot shred on this field - skip
           continue;
         }
@@ -260,7 +279,7 @@ void VariantColumnWriter::AnalyzeSchemaFinalize(
   const ParquetAnalyzeSchemaState& state_p) {
   auto& state = downCast<VariantAnalyzeSchemaState>(state_p);
   LogicalType shredded_type;
-  if (!ConstructShreddedType(state.analyze_data, shredded_type)) {
+  if (!ConstructShreddedType(state.analyze_data, shredded_type, 0)) {
     //! Can't shred, keep the original children
     //! Mark as analyzed to prevent re-analysis from modifying child_writers
     //! after InitializeSchemaElements has already locked in the schema

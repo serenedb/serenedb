@@ -21,18 +21,42 @@
 #include "server/parser/info/write.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include <ranges>
+#include <span>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/parser/expression/columnref.hpp"
+#include "server/parser/expression/subquery.hpp"
+#include "server/parser/query_node/select.hpp"
+#include "server/parser/statement/select.hpp"
+#include "server/parser/tableref/subquery.hpp"
 
 namespace duckdb {
 namespace {
 
 using Expressions = std::vector<std::unique_ptr<ParsedExpression>>;
+
+constexpr std::string_view kAssignedRow = "0_assigned_row_";
+
+const SelectStatement* SourceOfRow(const ParsedExpression& value) {
+  if (value.GetExpressionClass() != ExpressionClass::SUBQUERY) {
+    return nullptr;
+  }
+  const auto& node = *downCast<SubqueryExpression>(value).Subquery()->node;
+  if (node.type != QueryNodeType::SELECT_NODE) {
+    return nullptr;
+  }
+  const auto& from = downCast<SelectNode>(node).from_table;
+  return from && from->type == TableReferenceType::SUBQUERY &&
+             absl::StartsWith(from->alias, kAssignedRow)
+           ? downCast<SubqueryRef>(*from).subquery.get()
+           : nullptr;
+}
 
 template<typename Info>
 std::unique_ptr<Info> CopyOf(const std::unique_ptr<Info>& info) {
@@ -56,15 +80,49 @@ bool AreEqual(const Expressions& left, const Expressions& right) {
 
 }  // namespace
 
+std::unique_ptr<ParsedExpression> UpdateSetInfo::RowOf(
+  const Identifier& first_column, std::unique_ptr<SelectStatement> source) {
+  const Identifier row{
+    absl::StrCat(kAssignedRow, first_column.GetIdentifierName())};
+  return SubqueryExpression::Scalar(
+    SelectNode::Of(std::make_unique<ColumnRefExpression>(row),
+                   std::make_unique<SubqueryRef>(std::move(source), row)));
+}
+
+size_t UpdateSetInfo::FieldsOfRow(size_t first) const {
+  if (!SourceOfRow(*expressions[first])) {
+    return 0;
+  }
+  auto end = first + 1;
+  while (end < expressions.size() &&
+         ParsedExpression::Equals(expressions[first], expressions[end])) {
+    ++end;
+  }
+  return end - first;
+}
+
 std::string UpdateSetInfo::ToString() const {
-  return absl::StrCat(
-    "SET ", absl::StrJoin(std::views::zip(columns, expressions), ", ",
-                          [](std::string* out, const auto& change) {
-                            const auto& [column, expression] = change;
-                            absl::StrAppend(out,
-                                            SQLIdentifier::ToString(column),
-                                            " = ", expression->ToString());
-                          }));
+  std::string result{"SET "};
+  for (size_t i = 0; i < columns.size();) {
+    const auto fields = FieldsOfRow(i);
+    const auto& value = *expressions[i];
+    if (fields == 0) {
+      absl::StrAppend(&result, SQLIdentifier::ToString(columns[i++]), " = ",
+                      value.ToString());
+    } else {
+      const auto names = std::span{columns}.subspan(i, fields);
+      absl::StrAppend(&result, "(",
+                      absl::StrJoin(names, ", ",
+                                    [](std::string* out, const auto& name) {
+                                      absl::StrAppend(
+                                        out, SQLIdentifier::ToString(name));
+                                    }),
+                      ") = (", SourceOfRow(value)->ToString(), ")");
+      i += fields;
+    }
+    absl::StrAppend(&result, i < columns.size() ? ", " : "");
+  }
+  return result;
 }
 
 std::unique_ptr<UpdateSetInfo> UpdateSetInfo::Copy() const {

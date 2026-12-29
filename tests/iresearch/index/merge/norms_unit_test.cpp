@@ -182,11 +182,10 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
   tests::Reader _reader;
   std::vector<const irs::SegmentView*> _inputs;
   std::shared_ptr<const irs::SegmentView> _deleted;
-  irs::FunctionFieldOptions _field_options{
-    PlainColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions _field_options{PlainColumns,
+                                           tests::MakeNormColumnIdProvider(),
+                                           DEFAULT_ROW_GROUP_SIZE,
+                                           {}};
   irs::MergeDocMap _doc_map;
   SegmentPtr _merged;
   irs::field_id _column = irs::field_limits::invalid();

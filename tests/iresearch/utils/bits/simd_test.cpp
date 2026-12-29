@@ -26,6 +26,7 @@
 
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <initializer_list>
@@ -260,12 +261,12 @@ std::vector<long> StartupStack(std::initializer_list<const char*> environment) {
   return stack;
 }
 
-std::array<uint32_t, 10> Flags(const irs::CpuFeatures& features) {
+std::array<uint32_t, 11> Flags(const irs::CpuFeatures& features) {
   return {
     features.avx512,        features.avx512_vbmi2, features.avx512_vpopcntdq,
-    features.avx512_bitalg, features.avx512_vnni,  features.dotprod,
-    features.i8mm,          features.sve,          features.sve2,
-    features.sve_bytes};
+    features.avx512_bitalg, features.avx512_vnni,  features.avx512_ifma,
+    features.dotprod,       features.i8mm,         features.sve,
+    features.sve2,          features.sve_bytes};
 }
 #endif
 
@@ -326,7 +327,8 @@ TEST(simd_test, other_variables_keep_the_runtime_extensions) {
                        __builtin_cpu_supports("avx512vbmi2"),
        .avx512_vpopcntdq = avx512 && __builtin_cpu_supports("avx512vpopcntdq"),
        .avx512_bitalg = avx512 && __builtin_cpu_supports("avx512bitalg"),
-       .avx512_vnni = avx512 && __builtin_cpu_supports("avx512vnni")}));
+       .avx512_vnni = avx512 && __builtin_cpu_supports("avx512vnni"),
+       .avx512_ifma = avx512 && __builtin_cpu_supports("avx512ifma")}));
 #endif
 }
 
@@ -336,11 +338,11 @@ TEST(simd_test, static_initializers_see_the_detected_features) {
   const auto features =
     irs::DetectCpuFeatures(StartupStack({variable.c_str()}).data());
   EXPECT_EQ(Flags(irs::gCpuFeatures), Flags(features));
-  EXPECT_EQ(
-    tests::FeaturesAtStaticInit(),
-    (std::array{features.avx512, features.avx512_vbmi2,
-                features.avx512_vpopcntdq, features.avx512_vnni,
-                features.dotprod, features.i8mm, features.sve, features.sve2}));
+  EXPECT_EQ(tests::FeaturesAtStaticInit(),
+            (std::array{features.avx512, features.avx512_vbmi2,
+                        features.avx512_vpopcntdq, features.avx512_vnni,
+                        features.avx512_ifma, features.dotprod, features.i8mm,
+                        features.sve, features.sve2}));
 }
 #endif
 
@@ -429,6 +431,31 @@ TEST(simd_test, reduce_add_sums_every_lane) {
   ASSERT_EQ(255.f, simd::ReduceAdd(v));
   const simd::F32x8 order{1e8f, 1.f, -1e8f, 1.f, 0.f, 0.f, 0.f, 0.f};
   ASSERT_EQ((1e8f + -1e8f) + (1.f + 1.f), simd::ReduceAdd(order));
+}
+
+template<typename V>
+void CheckReduceAdd4(std::mt19937& gen) {
+  std::uniform_real_distribution<float> mantissa{-1.f, 1.f};
+  std::uniform_int_distribution<int> exponent{-24, 24};
+  std::array<V, 4> v;
+  for (auto& x : v) {
+    for (size_t i = 0; i != simd::kLanes<V>; ++i) {
+      x[i] = std::ldexp(mantissa(gen), exponent(gen));
+    }
+  }
+  const auto got = simd::ReduceAdd4(v[0], v[1], v[2], v[3]);
+  for (size_t k = 0; k != 4; ++k) {
+    ASSERT_EQ(simd::ReduceAdd(v[k]), got[k]) << simd::kLanes<V> << " " << k;
+  }
+}
+
+TEST(simd_test, reduce_add4_matches_reduce_add_bit_for_bit) {
+  std::mt19937 gen{8};
+  for (int rep = 0; rep != 1000; ++rep) {
+    CheckReduceAdd4<simd::F32x4>(gen);
+    CheckReduceAdd4<simd::F32x8>(gen);
+    CheckReduceAdd4<simd::F32x16>(gen);
+  }
 }
 
 template<typename T, size_t Bytes>

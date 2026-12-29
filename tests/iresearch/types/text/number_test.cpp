@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -50,7 +51,7 @@ void CheckWriters(auto check) {
 #endif
 #if defined(__x86_64__)
   // x86 builds include IFMA writers even on CPUs that cannot execute them.
-  if (NumberText::HasIfma()) {
+  if (irs::HasAvx512Ifma()) {
     ASSERT_NO_FATAL_FAILURE(check(NumberText::Ifma{}));
     ASSERT_NO_FATAL_FAILURE(check(NumberText::IfmaMixed{}));
   }
@@ -400,8 +401,9 @@ TEST(NumberTextTest, FloatLayoutNotation) {
   CheckFloatText<NumberText::Json>(1e20, "100000000000000000000.0");
   CheckFloatText<NumberText::Json>(1e21, "1e21");
   CheckFloatText<NumberText::Json>(1.5e300, "1.5e300");
-  CheckFloatText<NumberText::Json>(kNaN, "NaN");
-  CheckFloatText<NumberText::Json>(-kInfinity, "-Infinity");
+  CheckFloatText<NumberText::Json>(kNaN, R"("NaN")");
+  CheckFloatText<NumberText::Json>(kInfinity, R"("Infinity")");
+  CheckFloatText<NumberText::Json>(-kInfinity, R"("-Infinity")");
 }
 
 template<typename Form, typename T>

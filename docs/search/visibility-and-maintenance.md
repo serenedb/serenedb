@@ -155,6 +155,7 @@ Beyond the per-index `WITH` options, a few **`sdb_`-prefixed session settings** 
 | `sdb_hnsw_filter_mode` | `auto` | How an [HNSW](./vector-search.md#filtered-search) index answers a kNN query with a `WHERE`: `auto` picks by the predicate's estimated selectivity and, where codes are long or the rows near the query are mostly rejected, walks as `twohop`, `scan` scores every admitted row, and `walk`, `prune`, `twohop` and `bridge` force a walk shape. For measurement -- `auto` is the one to leave alone. |
 | `sdb_hnsw_column_filter` | `auto` | How an [HNSW](./vector-search.md#filtered-search) walk answers a predicate the columnstore can evaluate: `fold` evaluates one on columns the index does not index (`INCLUDE`d ones) over the whole segment before the walk, and answers one on indexed columns from the index; `read` reads the columns of each row the walk reaches, for indexed columns of a table too; `auto` reads while the walk is expected to reach few enough rows for that to cost less than the fold, or than the index for an indexed column, pricing a read by the columns' encodings. For measurement -- `auto` is the one to leave alone. |
 | `sdb_ann_rescore_width` | `-1` | For a quantized (`quant` other than `none`) [vector](./vector-search.md#rescoring) index, how far a candidate's code score may be off and still have it re-read at full precision: candidates from every segment are re-scored while their code score plus this many times the code's estimated error could still beat the `k`-th best exact score. `0` answers from the codes alone; `-1` uses a width per quantizer, listed under [Re-scoring](./vector-search.md#rescoring). Ignored for unquantized indexes. |
+| `sdb_maxsim_overfetch` | `10` | For a [multi-vector](./vector-search.md#maxsim) `maxsim()` search, how many index entries each query vector keeps, as a multiple of the `LIMIT`. A row none of the kept entries belongs to is not a candidate, so a larger value finds more of the true top at a higher cost. Must be positive. |
 | `sdb_ann_force_exact` | `false` | Skip the ANN walk and return the exact answer, for a nearest-`k` query and a distance range alike. Every row with a vector is considered; an `hnsw` index's 8-bit codes (`sq8`, `usq8`) rule out most rows before their stored vectors are read. Useful to measure recall. `false` leaves the choice to the engine, which may still answer a selective filter with an exact scan. |
 | `sdb_compact_target_segments` | `1` | How many segments `VACUUM (COMPACT_*)` leaves in a table. `0` or `1` merges every segment into one; a larger `N` splits the segments into `N` disjoint groups and merges each into one segment, so no single merge holds the whole table. Up to `threads` groups merge at once, which finishes sooner and holds that many merges in memory. A table with `N` segments or fewer is left as it is. |
 
@@ -201,15 +202,15 @@ The metrics of each table and inverted index:
 | `num_docs` | Documents in committed segments, **including** deleted-but-not-yet-compacted |
 | `num_live_docs` | Live (non-deleted) documents; `num_docs - num_live_docs` is the deleted backlog awaiting compaction |
 | `num_buffered_docs` | Committed documents held in memory, not yet written to a segment |
-| `num_segments` | On-disk segments |
-| `num_files` | Files backing the index |
-| `index_size` | On-disk index size, in bytes |
+| `num_segments` | Segments |
+| `num_files` | Files of these segments |
+| `index_size` | Size of these files, in bytes |
 | `num_failed_cleanups` | Cleanup operations that failed |
 | `num_failed_consolidations` | Consolidation (compaction) operations that failed |
 | `avg_cleanup_time_ms` | Average duration of the last few cleanups, in ms |
 | `avg_consolidation_time_ms` | Average duration of the last few consolidations, in ms |
 
-The `avg_*` values are a rolling average over a small window of the most recent successful operations. Rows cover the tables and inverted indexes in the **current database**. Join `pg_class` to resolve the name. To group the rows by relation, join `pg_index` as well: an index's rows reach its view through `indrelid`, while a table's rows carry the table's own oid. Here `my_logs` is a table with the inverted index `logs_idx`, and the rows just inserted into `my_events` are still held in memory:
+The `avg_*` values are a rolling average over a small window of the most recent successful operations. Rows cover the tables and inverted indexes in the **current database**, the session's own [temporary tables](../reference/sql/statements/create-table.md#temporary-tables) included. Join `pg_class` to resolve the name. The segments of a temporary table are in memory: keep the relations with `relpersistence = 'p'` to compare `num_segments`, `num_files` or `index_size` with what is on disk. To group the rows by relation, join `pg_index` as well: an index's rows reach its view through `indrelid`, while a table's rows carry the table's own oid. Here `my_logs` is a table with the inverted index `logs_idx`, and the rows just inserted into `my_events` are still held in memory:
 
 <SqlLogicTest id="search/visibility-and-maintenance/sdb_metrics" />
 

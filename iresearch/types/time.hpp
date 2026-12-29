@@ -39,10 +39,10 @@ class Time {
                                dtime_tz_t& result, bool& has_offset,
                                bool strict = false,
                                optional_ptr<int32_t> nanos = nullptr);
-  // No hour limit
-  static bool TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
-                                 dtime_t& result, bool strict = false,
-                                 optional_ptr<int32_t> nanos = nullptr);
+  // A result past 24:00 is for the caller to refuse
+  static bool TryConvertClock(const char* buf, idx_t len, idx_t& pos,
+                              dtime_t& result, bool strict = false,
+                              optional_ptr<int32_t> nanos = nullptr);
   static bool TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
                                dtime_t& time);
   static idx_t FieldsEnd(const char* buf, idx_t len);
@@ -60,6 +60,9 @@ class Time {
   //! Normalize a TIME_TZ by adding the offset to the time part and returning
   //! the TIME
   static dtime_t NormalizeTimeTZ(dtime_tz_t timetz);
+  //! The time at +00 of a moment that dtime_tz_t::utc_micros counts, which can
+  //! be on the day before or after
+  static dtime_tz_t FromUTCMicros(int64_t micros);
 
   //! Extract the time from a given timestamp object
   static void Convert(dtime_t time, int32_t& out_hour, int32_t& out_min,
@@ -84,11 +87,6 @@ class Time {
     }
     return value;
   }
-
- private:
-  static bool TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
-                                 dtime_t& result, bool strict,
-                                 optional_ptr<int32_t> nanos = nullptr);
 };
 
 }  // namespace duckdb

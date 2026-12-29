@@ -343,6 +343,11 @@ class VariantObjectIterator {
     return Iterator(*this, EndPos());
   }
 
+  const std::vector<VariantObjectEntry>& OrderedEntries() const {
+    D_ASSERT(order == VariantIterationOrder::LEXICOGRAPHIC);
+    return ordered_entries;
+  }
+
  private:
   //! Materializes the entry at the given raw position (before missing-field
   //! skipping)

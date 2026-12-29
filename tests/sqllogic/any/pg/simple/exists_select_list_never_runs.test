@@ -1,0 +1,49 @@
+# description: The select list of an EXISTS is never evaluated
+
+statement ok
+CREATE SEQUENCE esl_calls;
+
+statement ok
+CREATE TABLE esl_t AS SELECT g AS a FROM generate_series(1, 100) g;
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT nextval('esl_calls') FROM esl_t x WHERE x.a > o.a);
+----
+outer_rows
+99
+
+query
+SELECT nextval('esl_calls') AS call;
+----
+call
+1
+
+query
+SELECT EXISTS (SELECT nextval('esl_calls') FROM esl_t) AS found, NOT EXISTS (SELECT nextval('esl_calls') FROM esl_t) AS missing;
+----
+found	missing
+t	f
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE NOT EXISTS (SELECT nextval('esl_calls'), x.a FROM esl_t x WHERE x.a > o.a);
+----
+outer_rows
+1
+
+query
+SELECT nextval('esl_calls') AS call;
+----
+call
+2
+
+query
+SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT 1 FROM (SELECT nextval('esl_calls') AS c FROM esl_t x WHERE x.a = 7 LIMIT 1) d WHERE d.c > 0);
+----
+outer_rows
+100
+
+query
+SELECT nextval('esl_calls') AS call;
+----
+call
+4

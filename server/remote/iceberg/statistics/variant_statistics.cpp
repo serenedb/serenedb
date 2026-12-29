@@ -11,6 +11,7 @@
 
 #include "server/remote/iceberg/statistics/variant_statistics.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -392,6 +393,19 @@ struct BoundNode {
     children.emplace_back(key, std::make_unique<BoundNode>());
     return *children.back().second;
   }
+
+  const BoundNode* TryGet(const std::vector<std::string>& path) const {
+    const auto* node = this;
+    for (const auto& key : path) {
+      const auto it = absl::c_find_if(
+        node->children, [&](const auto& entry) { return entry.first == key; });
+      if (it == node->children.end()) {
+        return nullptr;
+      }
+      node = it->second.get();
+    }
+    return node;
+  }
 };
 
 void InsertPath(BoundNode& root, std::span<const std::string> segments,
@@ -418,8 +432,9 @@ Value NodeToValue(const BoundNode& node) {
 
 }  // namespace
 
-bool IcebergVariantBoundsReader::RekeyBoundsVariant(const Value& bounds_variant,
-                                                    Value& result) {
+bool IcebergVariantBoundsReader::RekeyBoundsVariant(
+  const Value& bounds_variant, const std::vector<std::string>& path,
+  Value& result) {
   if (bounds_variant.IsNull() ||
       bounds_variant.type().id() != LogicalTypeId::VARIANT) {
     return false;
@@ -458,11 +473,12 @@ bool IcebergVariantBoundsReader::RekeyBoundsVariant(const Value& bounds_variant,
                ParseJsonPathSegments(child_types[i].first.GetIdentifierName()),
                child_values[i]);
   }
-  if (root.children.empty()) {
+  const auto* node = root.TryGet(path);
+  if (root.children.empty() || !node) {
     return false;
   }
 
-  Value nested_struct = NodeToValue(root);
+  Value nested_struct = NodeToValue(*node);
   auto variant_result = nested_struct.DefaultTryCastAs(LogicalType::VARIANT());
   if (!variant_result) {
     return false;

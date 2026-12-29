@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: The difference of two timestamps far apart fits the result even when their microseconds do not
+
+statement ok
+CREATE TABLE ts AS SELECT * FROM (VALUES
+	(TIMESTAMP '290309-12-22 (BC)', TIMESTAMP '294247-01-10 04:00:54.775806'),
+	(TIMESTAMP '290309-12-22 (BC)', TIMESTAMP '2000-01-01'),
+	(TIMESTAMP '294247-01-10 04:00:54.775806', TIMESTAMP '290309-12-22 (BC) 00:00:00.000001'),
+	(TIMESTAMP '2000-01-01', TIMESTAMP '2000-01-02 12:00:00')
+) t(a, b);
+
+onlyif duckdb
+query rowsort
+SELECT b - a FROM ts
+----
+-213503982 days -04:00:54.775805
+1 day 12:00:00
+106762948 days
+213503982 days 04:00:54.775806
+
+onlyif duckdb
+query
+SELECT TIMESTAMP '290309-12-22 (BC)' - TIMESTAMP '2000-01-01'
+----
+-106762948 days
+
+skipif duckdb
+statement error
+SELECT TIMESTAMP '290309-12-22 (BC)' - TIMESTAMP '2000-01-01'
+----
+db error: ERROR: interval out of range
+
+
+# every unit matches the difference computed in HUGEINT
+query
+SELECT unit, bool_and(date_sub(unit, a, b) = (epoch_us(b)::HUGEINT - epoch_us(a)::HUGEINT) // micros) FROM ts, (VALUES ('millisecond', 1000), ('second', 1000000), ('minute', 60000000), ('hour', 3600000000), ('day', 86400000000), ('week', 604800000000)) u(unit, micros) GROUP BY unit ORDER BY unit
+----
+day	t
+hour	t
+millisecond	t
+minute	t
+second	t
+week	t
+
+query
+SELECT date_sub('hour', TIMESTAMP '290309-12-22 (BC)', TIMESTAMP '2000-01-01'), date_sub('minute', TIMESTAMP '290309-12-22 (BC)', TIMESTAMP '294247-01-10'), date_sub('millisecond', TIMESTAMP '294247-01-10 04:00:54.775806', TIMESTAMP '290309-12-22 (BC)')
+----
+2562310752	307445734080	-18446744059254775
+
+# the microseconds of such a difference do not fit a BIGINT
+statement error
+SELECT date_sub('microsecond', TIMESTAMP '290309-12-22 (BC)', TIMESTAMP '2000-01-01')
+
+statement ok
+SET TimeZone = 'UTC'
+
+query rowsort
+SELECT date_sub('millisecond', a::TIMESTAMPTZ, b::TIMESTAMPTZ) = (epoch_us(b)::HUGEINT - epoch_us(a)::HUGEINT) // 1000, date_sub('second', a::TIMESTAMPTZ, b::TIMESTAMPTZ) = (epoch_us(b)::HUGEINT - epoch_us(a)::HUGEINT) // 1000000, date_sub('minute', a::TIMESTAMPTZ, b::TIMESTAMPTZ) = (epoch_us(b)::HUGEINT - epoch_us(a)::HUGEINT) // 60000000 FROM ts
+----
+t	t	t
+t	t	t
+t	t	t
+t	t	t
+
+statement error
+SELECT date_sub('microsecond', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00+00', TIMESTAMPTZ '2000-01-01 00:00:00+00')
+
+# date_diff counts unit boundaries, date_sub whole units
+query
+SELECT date_diff('minute', TIMESTAMPTZ '290309-12-22 (BC) 00:00:30+00', TIMESTAMPTZ '294247-01-10 00:00:20+00'), date_sub('minute', TIMESTAMPTZ '290309-12-22 (BC) 00:00:30+00', TIMESTAMPTZ '294247-01-10 00:00:20+00'), date_diff('second', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00.5+00', TIMESTAMPTZ '294247-01-10 00:00:00.25+00'), date_sub('second', TIMESTAMPTZ '290309-12-22 (BC) 00:00:00.5+00', TIMESTAMPTZ '294247-01-10 00:00:00.25+00')
+----
+307445734080	307445734079	18446744044800	18446744044799

@@ -169,8 +169,8 @@ struct SelectionVector {
     return selection_data;
   }
   idx_t Capacity() const { return capacity; }
-  std::shared_ptr<SelectionData> Slice(const SelectionVector& sel,
-                                       idx_t count) const;
+  std::shared_ptr<SelectionData> Slice(const SelectionVector& sel, idx_t count,
+                                       idx_t offset = 0) const;
   idx_t SliceInPlace(const SelectionVector& sel, idx_t count);
   idx_t SelectMask(const uint64_t* mask, idx_t count,
                    const SelectionVector* sel = nullptr);

@@ -343,7 +343,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::EmptyResult(
 }
 
 void ConnectionContext::StartDeadline() {
-  query_deadline = caller_deadline;
+  auto deadline = caller_deadline;
   const auto max_execution_time =
     duckdb::Settings::Get<duckdb::MaxExecutionTimeSetting>(*this);
   if (max_execution_time > 0) {
@@ -351,10 +351,11 @@ void ConnectionContext::StartDeadline() {
       irs::BoundedTimeout(absl::Milliseconds(max_execution_time));
     const auto own = duckdb::NumericCast<duckdb::idx_t>(
       duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(limit.count()));
-    if (!query_deadline.IsValid() || own < query_deadline.GetIndex()) {
-      query_deadline = own;
+    if (!deadline.IsValid() || own < deadline.GetIndex()) {
+      deadline = own;
     }
   }
+  SetDeadline(deadline);
 }
 
 void ConnectionContext::StartQuery(std::string_view query,
@@ -412,7 +413,7 @@ duckdb::ErrorData ConnectionContext::EndQuery(QueryEnd end) {
   StopReadingProgress();
   _active_query->progress_bar.reset();
   _active_query.reset();
-  query_deadline.SetInvalid();
+  SetDeadline({});
   try {
     EndTransaction(end);
   } catch (const std::exception& ex) {
@@ -481,11 +482,14 @@ uint64_t ConnectionContext::CurrentQueryNumber() const {
   return _active_query ? _active_query->number : 0;
 }
 
+bool ConnectionContext::IsExecuting() const noexcept {
+  return !planned_properties && _active_query && _active_query->prepared;
+}
+
 duckdb::optional_ptr<const duckdb::StatementProperties>
 ConnectionContext::ActiveStatementProperties() const {
-  return _active_query && _active_query->prepared
-           ? &_active_query->prepared->properties
-           : planned_properties;
+  return IsExecuting() ? &_active_query->prepared->properties
+                       : planned_properties;
 }
 
 bool ConnectionContext::IsActiveResult(ConnectionLock& lock,
@@ -502,16 +506,14 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   for (const auto& [name, value] : ArgumentsOf(parameters)) {
     planner.parameter_data.emplace(name, value);
   }
-  const absl::Cleanup restore = [&, properties = planned_properties,
-                                 outer = SwapUses(nullptr)] {
-    planned_properties = properties;
+  const absl::Cleanup restore = [&, outer = SwapUses(nullptr)] {
     SwapUses(outer);
   };
   {
     auto timer = profiler->StartTimer<duckdb::MetricPlannerTotalTime>();
     planner.CreatePlan(std::move(statement));
   }
-  planned_properties = &planner.properties;
+  const PlanningGuard planning{*this, planner.properties};
   if (planner.properties.bound_all_parameters) {
     OnShownPlan(*planner.binder, *planner.plan, *prepared);
     planner.Optimize();
@@ -615,6 +617,7 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
   executor.SetDriverOnly(statement.properties.parallel_unsafe);
+  statement.physical_plan->SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   SDB_ASSERT(executor.GetTypes() == statement.types);
 
@@ -662,6 +665,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
   try {
     EnsureTransaction();
     StartQuery(statement.query);
+    SetDeadline({});
     ExecuteTransaction(info);
     result = EmptyResult(duckdb::StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {
@@ -669,7 +673,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
     result = std::make_unique<duckdb::QueryResult>(Failed(ex, statement.query));
   }
   _active_query.reset();
-  query_deadline.SetInvalid();
+  SetDeadline({});
   duckdb::ErrorData error;
   FinishQuery(error);
   if (error.HasError() && !result->HasError()) {
@@ -881,11 +885,13 @@ class ConnectionContext::NestedQuery final {
       std::swap(_context._read_progress_bar, _progress_bar);
     }
     std::swap(_context._active_query, _query);
+    std::swap(_context.planned_properties, _planned_properties);
     std::swap(_context.profiler, _profiler);
   }
 
   ConnectionContext& _context;
   std::unique_ptr<duckdb::ActiveQueryContext> _query;
+  duckdb::optional_ptr<const duckdb::StatementProperties> _planned_properties;
   std::shared_ptr<duckdb::QueryProfiler> _profiler;
   duckdb::optional_ptr<duckdb::ProgressBar> _progress_bar;
 };
@@ -904,22 +910,21 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(
   duckdb::Binder& binder, duckdb::BoundStatement statement) {
   binder.CheckPrivileges();
   const NestedQuery nested{*this, _active_query->query};
-  const absl::Cleanup restore = [&, properties = planned_properties] {
-    planned_properties = properties;
-  };
-  planned_properties = &binder.GetStatementProperties();
-  auto plan = duckdb::Planner::Decorrelate(binder, std::move(statement.plan));
-  duckdb::Optimizer optimizer{binder, *this};
-  plan = duckdb::Settings::Get<duckdb::EnableOptimizerSetting>(*this)
-           ? optimizer.Optimize(std::move(plan))
-           : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
   auto prepared = std::make_shared<duckdb::PreparedStatementData>(
     duckdb::StatementType::SELECT_STATEMENT);
-  prepared->names = std::move(statement.names);
-  prepared->types = std::move(statement.types);
-  prepared->properties = binder.GetStatementProperties();
-  prepared->physical_plan =
-    duckdb::PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  {
+    const PlanningGuard planning{*this, binder.GetStatementProperties()};
+    auto plan = duckdb::Planner::Decorrelate(binder, std::move(statement.plan));
+    duckdb::Optimizer optimizer{binder, *this};
+    plan = duckdb::Settings::Get<duckdb::EnableOptimizerSetting>(*this)
+             ? optimizer.Optimize(std::move(plan))
+             : optimizer.LowerMandatoryAggregateRewrites(std::move(plan));
+    prepared->names = std::move(statement.names);
+    prepared->types = std::move(statement.types);
+    prepared->properties = binder.GetStatementProperties();
+    prepared->physical_plan =
+      duckdb::PhysicalPlanGenerator{*this}.Plan(std::move(plan));
+  }
   RunToEnd(std::move(prepared));
   return GetExecutor().GetResult();
 }

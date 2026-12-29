@@ -44,6 +44,7 @@ struct ExpressionState {
   Allocator& GetAllocator();
   bool HasContext();
   ClientContext& GetContext();
+  ClientContext* TryGetContext();
   void InterruptCheck();
 
   void Verify(ExpressionExecutorState& root);

@@ -12,31 +12,3 @@ target_sources(
         operations/numeric_inplace.cpp
         operations/storage.cpp
 )
-
-sdb_unity_sources(
-    iresearch
-    vector
-    array.cpp
-    buffer.cpp
-    cache.cpp
-    constant.cpp
-    constant_selections.cpp
-    data_chunk.cpp
-    dictionary.cpp
-    flat.cpp
-    immutable_strings.cpp
-    list.cpp
-    map.cpp
-    operations/create_sort_key.cpp
-    operations/select_comparison.cpp
-    selection.cpp
-    sequence.cpp
-    shredded.cpp
-    string.cpp
-    struct.cpp
-    unified_format.cpp
-    union.cpp
-    validity_mask.cpp
-    variant.cpp
-    vector.cpp
-)

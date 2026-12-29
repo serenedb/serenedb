@@ -164,14 +164,6 @@ std::string CheckedName(ClientContext& context, const RoleAccess& role,
   return std::string{option ? option->name : name};
 }
 
-void CheckValue(ClientContext& context, std::string_view name,
-                std::string_view value) {
-  if (const auto* option = RuntimeConfig::GetOptionByName(name)) {
-    static_cast<void>(sdb::SessionSettings::ValueOf(
-      context, option->name, option->type, Value{std::string{value}}));
-  }
-}
-
 void ResetAll(const Change& change, SettingsChange& settings) {
   const auto* now = SettingsOf(change, settings.database, settings.role);
   if (!now) {
@@ -315,7 +307,7 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info) {
         context, binder.GetRunScope().get(), name);
       settings.set.emplace_back(std::move(name), std::move(value));
     } else if (change.value) {
-      CheckValue(context, name, *change.value);
+      sdb::SessionSettings::Check(context, name, Value{*change.value});
       settings.set.emplace_back(std::move(name), *change.value);
     } else {
       settings.reset.push_back(std::move(name));

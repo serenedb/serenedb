@@ -293,6 +293,16 @@ relname	origin	outcome	input_docs	input_live_docs	output_docs	inputs	threads	ord
 mrg_vacuumed	vacuum	merged	4000	3500	3500	2	t	t	t	t
 mrg_held	background	merged	4000	4000	4000	2	t	t	t	t
 
+# a filter no relation index serves skips the relations it excludes
+query
+SELECT c.relname, h.origin, h.outcome
+FROM sdb_merges_history h JOIN pg_class c ON c.oid = h.relation_id
+WHERE h.relation_id <> 'mrg_held'::regclass AND h.origin <> 'write_out'
+ORDER BY h.finished;
+----
+relname	origin	outcome
+mrg_vacuumed	vacuum	merged
+
 query
 SELECT count(*) AS listed FROM sdb_merges;
 ----

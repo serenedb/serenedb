@@ -30,6 +30,12 @@ explain_key	explain_value
 sql	<REGEX>:SELECT r0\.column1 AS x FROM .*\.public\.exported AS r0\(column0, column1, column2, column3\) WHERE \(r0\.column0 > CAST\(1 AS integer\)\)
 
 
+statement error
+EXPLAIN (SQL) SELECT id FROM exported_idx WHERE (w @@ 'cat')::boost(2.0);
+----
+<REGEX>:.*EXPLAIN \(SQL\) cannot render this query: The cast type has no SQL type representation.*
+
+
 foreach mode explain_sql_strict reset
 
 onlyif mode=explain_sql_strict

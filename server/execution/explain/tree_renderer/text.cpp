@@ -34,15 +34,7 @@
 namespace duckdb {
 namespace {
 
-//===--------------------------------------------------------------------===//
-// Render-width helpers (UTF8-aware)
-//===--------------------------------------------------------------------===//
-static idx_t RenderLength(std::string_view str) {
-  return irs::utf8_utils::RenderWidth(str);
-}
-static idx_t RenderLength(const char* str, idx_t len) {
-  return irs::utf8_utils::RenderWidth({str, len});
-}
+using irs::utf8_utils::RenderWidth;
 
 //===--------------------------------------------------------------------===//
 // Styled text primitives
@@ -83,7 +75,7 @@ class ExplainSpan {
 
  private:
   void Measure() {
-    width = RenderLength(text);
+    width = RenderWidth(text);
     leading = 0;
     while (leading < text.size() && text[leading] == ' ') {
       leading++;
@@ -584,7 +576,7 @@ static ExplainSpan TimingSpan(double seconds, double total_time) {
 //! Truncate keeping the tail visible (e.g. a qualified name's final component -
 //! the table - is the most important).
 static std::string TruncateHead(const std::string& text, idx_t max_width) {
-  if (RenderLength(text) <= max_width) {
+  if (RenderWidth(text) <= max_width) {
     return text;
   }
   if (max_width <= 1) {
@@ -594,18 +586,16 @@ static std::string TruncateHead(const std::string& text, idx_t max_width) {
   // characters as fit
   idx_t budget = max_width - 1;
   std::vector<idx_t> char_starts;
-  for (idx_t i = 0; i < text.size(); i++) {
-    if (!irs::utf8_utils::IsContinuation(text[i])) {
-      char_starts.push_back(i);
-    }
-  }
+  irs::utf8_utils::ForEachGrapheme(
+    text.data(), text.size(),
+    [&](size_t begin, size_t) { char_starts.push_back(begin); });
   char_starts.push_back(text.size());
   idx_t n = char_starts.size() - 1;
   idx_t width = 0;
   idx_t start = n;
   for (idx_t c = n; c-- > 0;) {
-    auto char_width = RenderLength(text.c_str() + char_starts[c],
-                                   char_starts[c + 1] - char_starts[c]);
+    const auto char_width = irs::utf8_utils::CharRenderWidth(
+      text.data(), text.size(), char_starts[c]);
     if (width + char_width > budget) {
       break;
     }
@@ -628,7 +618,7 @@ static std::vector<std::string> WrapValues(std::span<const std::string> values,
   for (idx_t k = 0; k < values.size(); k++) {
     std::string piece =
       k + 1 < values.size() ? absl::StrCat(values[k], ",") : values[k];
-    idx_t piece_width = RenderLength(piece);
+    idx_t piece_width = RenderWidth(piece);
     idx_t sep = cur.empty() ? 0 : 1;
     if (cur_width + sep + piece_width <= budget) {
       if (cur.empty()) {
@@ -653,7 +643,7 @@ static std::vector<std::string> WrapValues(std::span<const std::string> values,
         lines.push_back(std::move(sub[s]));
       }
       cur = std::move(sub.back());
-      cur_width = RenderLength(cur);
+      cur_width = RenderWidth(cur);
     }
   }
   if (!cur.empty() || lines.empty()) {
@@ -662,7 +652,7 @@ static std::vector<std::string> WrapValues(std::span<const std::string> values,
   if (lines.size() > max_lines) {
     lines.resize(max_lines);
     auto& last = lines.back();
-    if (RenderLength(last) + 2 > budget) {
+    if (RenderWidth(last) + 2 > budget) {
       last.resize(
         irs::utf8_utils::CutToWidth(last, budget >= 2 ? budget - 2 : 0).size());
     }
@@ -770,7 +760,7 @@ class ExplainBoxRenderer {
   static idx_t LongestValue(std::span<const std::string> values) {
     idx_t longest = 0;
     for (auto& value : values) {
-      longest = std::max<idx_t>(longest, RenderLength(value));
+      longest = std::max<idx_t>(longest, RenderWidth(value));
     }
     return longest;
   }
@@ -786,7 +776,7 @@ class ExplainBoxRenderer {
     if (entry.key == "Table") {
       return false;
     }
-    idx_t compact = RenderLength(entry.key) + 2 + LongestValue(entry.values);
+    idx_t compact = RenderWidth(entry.key) + 2 + LongestValue(entry.values);
     return compact > MAX_COMPACT_DETAIL;
   }
 
@@ -794,10 +784,10 @@ class ExplainBoxRenderer {
     idx_t longest =
       LongestValue(entry.values) + (entry.values.size() > 1 ? 1 : 0);
     if (!DetailIsNarrow(entry)) {
-      idx_t key = entry.key == "Text" ? 0 : RenderLength(entry.key) + 2;
+      idx_t key = entry.key == "Text" ? 0 : RenderWidth(entry.key) + 2;
       return key + longest;
     }
-    idx_t narrow = std::max<idx_t>(RenderLength(entry.key),
+    idx_t narrow = std::max<idx_t>(RenderWidth(entry.key),
                                    std::min<idx_t>(longest, max_content));
     return std::max<idx_t>(narrow, NARROW_MIN_WIDTH);
   }
@@ -821,7 +811,7 @@ class ExplainBoxRenderer {
 
   idx_t SubtreeDetailWidth(const ExplainDetail& entry) {
     SubtreeLines(entry);
-    return std::max<idx_t>(entry.subtree_width, RenderLength(entry.key) + 1);
+    return std::max<idx_t>(entry.subtree_width, RenderWidth(entry.key) + 1);
   }
 
   bool IsCondensed(const ExplainTreeNode& node) const {
@@ -837,7 +827,7 @@ class ExplainBoxRenderer {
     bool condensed = IsCondensed(node);
     // reserve 2 extra columns so the operator name fits in the box border
     // without being truncated
-    idx_t width = RenderLength(DisplayName(node.name, upper_case)) + 2;
+    idx_t width = RenderWidth(DisplayName(node.name, upper_case)) + 2;
     // box-art details are shown verbatim, so the box grows to fit them
     // (uncapped by MAX_BOX_CONTENT_WIDTH)
     idx_t box_art_width = 0;
@@ -846,7 +836,7 @@ class ExplainBoxRenderer {
         continue;
       }
       if (entry.section) {
-        width = std::max<idx_t>(width, RenderLength(entry.key) + 2);
+        width = std::max<idx_t>(width, RenderWidth(entry.key) + 2);
         continue;
       }
       if (entry.subtree) {
@@ -952,7 +942,7 @@ class ExplainBoxRenderer {
   }
 
   idx_t GroupedRowWidth(const ExplainTreeNode& node) {
-    return RenderLength(GroupedRowName(node)) + METRICS_GAP +
+    return RenderWidth(GroupedRowName(node)) + METRICS_GAP +
            LineWidth(GroupedMetrics(node));
   }
 
@@ -1013,7 +1003,7 @@ class ExplainBoxRenderer {
   static ExplainLine TitledBorder(const char* left, const char* right,
                                   idx_t box_width, std::string title,
                                   TreeRenderType title_type) {
-    idx_t title_width = RenderLength(title);
+    idx_t title_width = RenderWidth(title);
     ExplainLine line;
     line.emplace_back(absl::StrCat(left, "─ "), TreeRenderType::LAYOUT);
     line.emplace_back(std::move(title), title_type);
@@ -1064,7 +1054,7 @@ class ExplainBoxRenderer {
         // important) catalog/schema prefix rather than the table name itself
         // when the qualified name does not fit
         std::string key = "Table: ";
-        idx_t key_width = RenderLength(key);
+        idx_t key_width = RenderWidth(key);
         ExplainLine line;
         line.emplace_back(key, TreeRenderType::KEY);
         line.emplace_back(
@@ -1106,11 +1096,11 @@ class ExplainBoxRenderer {
         continue;
       }
       std::string key = has_key ? absl::StrCat(entry.key, ": ") : std::string();
-      idx_t key_width = RenderLength(key);
+      idx_t key_width = RenderWidth(key);
       if (has_key && key_width >= content_width) {
         key = irs::utf8_utils::TruncateToWidth(
           key, content_width >= 1 ? content_width - 1 : 1);
-        key_width = RenderLength(key);
+        key_width = RenderWidth(key);
       }
       auto value_lines =
         WrapValues(entry.values, content_width - key_width, MaxDetailLines());
@@ -1187,7 +1177,7 @@ class ExplainBoxRenderer {
                      TreeRenderType label_type, ExplainLine metrics,
                      idx_t content_width) {
     std::string text = irs::utf8_utils::TruncateToWidth(label, content_width);
-    idx_t name_width = RenderLength(text);
+    idx_t name_width = RenderWidth(text);
     idx_t metrics_width = LineWidth(metrics);
     ExplainLine line;
     line.emplace_back("│ ", TreeRenderType::LAYOUT);

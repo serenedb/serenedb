@@ -243,8 +243,6 @@ struct BoxRendererImplementation : public BoxRendererState {
   void UpdateColumnCountFooter(
     idx_t column_count,
     const irs::containers::FlatHashSet<idx_t>& pruned_columns);
-  std::string TruncateValue(const std::string& value, idx_t column_width,
-                            idx_t& pos, idx_t& current_render_width);
 
   void ComputeRowFooter(idx_t row_count, idx_t rendered_rows);
   void RenderFooter(BaseResultRenderer& ss, idx_t row_count,
@@ -449,13 +447,6 @@ std::string BoxRenderer::TruncateValue(std::string_view value,
   return std::string(value.substr(start_pos, pos - start_pos));
 }
 
-std::string BoxRendererImplementation::TruncateValue(
-  const std::string& value, idx_t column_width, idx_t& pos,
-  idx_t& current_render_width) {
-  return BoxRenderer::TruncateValue(value, column_width, pos,
-                                    current_render_width);
-}
-
 void BoxRendererImplementation::RenderValue(
   BaseResultRenderer& ss, const std::string& value, idx_t column_width,
   ResultRenderType render_mode,
@@ -482,7 +473,8 @@ void BoxRendererImplementation::RenderValue(
     // figure out how much of this value we can render
     idx_t pos = 0;
     idx_t current_render_width = config.DOTDOTDOT_LENGTH;
-    small_value = TruncateValue(value, column_width, pos, current_render_width);
+    small_value = BoxRenderer::TruncateValue(value, column_width, pos,
+                                             current_render_width);
     max_render_pos = small_value.size();
     small_value += config.DOTDOTDOT;
     render_width = current_render_width;
@@ -1751,8 +1743,8 @@ void BoxRendererImplementation::PotentiallyExpandRow(
     idx_t annotation_idx = 0;
     ResultRenderType active_render_mode = ResultRenderType::VALUE;
     row.values[c].annotations.clear();
-    row.values[c].text = TruncateValue(full_value, column_widths[c],
-                                       current_pos, current_render_width);
+    row.values[c].text = BoxRenderer::TruncateValue(
+      full_value, column_widths[c], current_pos, current_render_width);
     row.values[c].render_width = current_render_width;
     row.values[c].decomposed = true;
     // copy over annotations
@@ -1784,7 +1776,7 @@ void BoxRendererImplementation::PotentiallyExpandRow(
       current_render_width = 0;
       if (can_add_extra_row) {
         // if we can add an extra row after this row truncate it
-        extra_row.values[c].text = TruncateValue(
+        extra_row.values[c].text = BoxRenderer::TruncateValue(
           full_value, column_widths[c], current_pos, current_render_width);
       } else {
         // if we cannot add an extra row after this just throw all remaining

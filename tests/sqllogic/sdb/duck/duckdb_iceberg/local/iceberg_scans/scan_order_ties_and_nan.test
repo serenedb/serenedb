@@ -1,0 +1,126 @@
+control substitution on
+
+# description: ORDER BY ... LIMIT reads every data file that can hold one of the rows: files that tie on the first key, and files with NaN, which their bounds leave out
+
+statement ok
+SET threads = 1;
+
+
+# Two files each with a = 1 and a = 2, and in the other table NaN beside 1 and beside 4
+statement ok
+CREATE TABLE sot_rows AS SELECT name, file, a::DOUBLE AS a, b FROM (VALUES
+  ('ties', 0, '1', 1), ('ties', 0, '1', 3), ('ties', 1, '1', 2), ('ties', 1, '1', 4), ('ties', 2, '2', 1), ('ties', 2, '2', 3), ('ties', 3, '2', 2), ('ties', 3, '2', 4),
+  ('nan', 0, '1', 1), ('nan', 0, 'NaN', 10), ('nan', 1, '2', 2), ('nan', 1, '3', 3), ('nan', 2, '4', 4), ('nan', 2, 'NaN', 20), ('nan', 3, '5', 5), ('nan', 3, '6', 6)) r(name, file, a, b);
+
+
+foreach table ties nan
+
+foreach file 0 1 2 3
+
+statement ok
+COPY (SELECT a, b FROM sot_rows WHERE name = '${table}' AND file = ${file}) TO '${__TEST_DIR__}/${table}_${file}.parquet' (FIELD_IDS {a: 1, b: 2});
+
+endloop
+
+
+foreach counts with without
+
+statement ok
+COPY (
+  SELECT 1 AS status, 1::BIGINT AS snapshot_id,
+    {file_path: f.filename, file_format: 'PARQUET', partition: {}, record_count: 2::BIGINT, file_size_in_bytes: f.size, block_size_in_bytes: 1024::BIGINT,
+     null_value_counts: MAP {1: 0::BIGINT}, nan_value_counts: CASE WHEN '${counts}' = 'with' THEN MAP {1: s.nans} END,
+     lower_bounds: MAP {1: s.low}, upper_bounds: MAP {1: s.high}} AS data_file
+  FROM read_blob('${__TEST_DIR__}/${table}_*.parquet') f
+  JOIN (SELECT file, count(*) FILTER (WHERE isnan(a)) AS nans,
+          ('\x00000000' || CASE min(a) WHEN 1 THEN '0000f03f' WHEN 2 THEN '00000040' WHEN 4 THEN '00001040' WHEN 5 THEN '00001440' END)::BLOB AS low,
+          ('\x00000000' || CASE max(a) FILTER (WHERE NOT isnan(a)) WHEN 1 THEN '0000f03f' WHEN 2 THEN '00000040' WHEN 3 THEN '00000840' WHEN 4 THEN '00001040' WHEN 6 THEN '00001840' END)::BLOB AS high
+        FROM sot_rows WHERE name = '${table}' GROUP BY file) s ON f.filename.ends_with('_' || s.file || '.parquet')
+  ORDER BY f.filename
+) TO '${__TEST_DIR__}/${table}_${counts}.avro' (FORMAT AVRO,
+  METADATA {'format-version': '1', 'schema-id': '0', 'schema': '{"schema-id":0,"type":"struct","fields":[{"id":1,"name":"a","type":"double","required":false},{"id":2,"name":"b","type":"int","required":false}]}',
+    'partition-spec-id': '0', 'partition-spec': '[]'},
+  FIELD_IDS {status: 0, snapshot_id: 1, data_file: {__duckdb_field_id: 2, file_path: 100, file_format: 101, partition: 102, record_count: 103, file_size_in_bytes: 104, block_size_in_bytes: 105,
+    null_value_counts: {__duckdb_field_id: 110, key: 121, value: 122}, nan_value_counts: {__duckdb_field_id: 137, key: 138, value: 139},
+    lower_bounds: {__duckdb_field_id: 125, key: 126, value: 127}, upper_bounds: {__duckdb_field_id: 128, key: 129, value: 130}}});
+
+
+statement ok
+COPY (SELECT to_json({'format-version': 1, 'table-uuid': '026ab2cd-6cab-4022-97ce-cc72b07ef99c', location: '${__TEST_DIR__}', 'last-updated-ms': 1, 'last-column-id': 2,
+  schema: '{"schema-id":0,"type":"struct","fields":[{"id":1,"name":"a","type":"double","required":false},{"id":2,"name":"b","type":"int","required":false}]}'::JSON, 'partition-spec': []::JSON[],
+  'current-snapshot-id': 1, snapshots: [{'snapshot-id': 1, 'timestamp-ms': 1, manifests: ['${__TEST_DIR__}/${table}_${counts}.avro'], summary: {operation: 'append'}}]}))
+TO '${__TEST_DIR__}/${table}_${counts}.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+endloop
+
+endloop
+
+
+foreach counts with without
+
+query
+SELECT * FROM (SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/ties_${counts}.metadata.json') ORDER BY a, b DESC LIMIT 1)
+UNION ALL SELECT * FROM (SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/ties_${counts}.metadata.json') ORDER BY a DESC, b DESC LIMIT 1)
+UNION ALL SELECT * FROM (SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/ties_${counts}.metadata.json') ORDER BY a, b DESC LIMIT 1 OFFSET 1)
+ORDER BY a, b;
+----
+a	b
+1	3
+1	4
+2	4
+
+
+query
+SELECT b FROM iceberg_scan('${__TEST_DIR__}/ties_${counts}.metadata.json') ORDER BY a, b DESC LIMIT 5;
+----
+b
+4
+3
+2
+1
+4
+
+
+query
+SELECT b FROM iceberg_scan('${__TEST_DIR__}/ties_${counts}.metadata.json') ORDER BY a DESC, b LIMIT 3;
+----
+b
+1
+2
+3
+
+
+# NaN is larger than every other value
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/nan_${counts}.metadata.json') ORDER BY a DESC, b LIMIT 1;
+----
+a	b
+NaN	10
+
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/nan_${counts}.metadata.json') ORDER BY a DESC, b LIMIT 3;
+----
+a	b
+NaN	10
+NaN	20
+6	6
+
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/nan_${counts}.metadata.json') ORDER BY a, b DESC LIMIT 2;
+----
+a	b
+1	1
+2	2
+
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/nan_${counts}.metadata.json') ORDER BY a LIMIT 3 OFFSET 2;
+----
+a	b
+3	3
+4	4
+5	5
+
+endloop

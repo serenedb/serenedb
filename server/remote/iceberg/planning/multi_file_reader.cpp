@@ -12,7 +12,6 @@
 #include "server/remote/iceberg/planning/multi_file_reader.hpp"
 
 #include <absl/algorithm/container.h>
-
 #include <absl/strings/match.h>
 
 #include <cstdint>

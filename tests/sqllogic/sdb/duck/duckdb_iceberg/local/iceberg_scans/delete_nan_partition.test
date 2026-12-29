@@ -1,0 +1,101 @@
+control substitution on
+
+# description: Deletes in a NaN identity partition apply when the bounds of their delete manifest cover only other partitions
+
+foreach type DOUBLE FLOAT
+
+# One data file for each partition: 1, 2 and NaN with two rows
+statement ok
+COPY (SELECT 1::${type} AS x, 1 AS id) TO '${__TEST_DIR__}/${type}_data_1.parquet' (FIELD_IDS {x: 1, id: 2});
+
+
+statement ok
+COPY (SELECT 2::${type} AS x, 2 AS id) TO '${__TEST_DIR__}/${type}_data_2.parquet' (FIELD_IDS {x: 1, id: 2});
+
+
+statement ok
+COPY (SELECT 'NaN'::${type} AS x, unnest([3, 4]) AS id) TO '${__TEST_DIR__}/${type}_data_NaN.parquet' (FIELD_IDS {x: 1, id: 2});
+
+
+# The deletes remove the row of partition 2 and one of the rows of the NaN partition
+statement ok
+COPY (SELECT 2 AS id) TO '${__TEST_DIR__}/${type}_deletes_2.parquet' (FIELD_IDS {id: 2});
+
+
+statement ok
+COPY (SELECT 3 AS id) TO '${__TEST_DIR__}/${type}_deletes_NaN.parquet' (FIELD_IDS {id: 2});
+
+
+foreach kind data deletes
+
+statement ok
+COPY (SELECT 1 AS status, {content: CASE WHEN '${kind}' = 'data' THEN 0 ELSE 2 END, file_path: filename, file_format: 'PARQUET',
+    partition: {x: regexp_extract(filename, '_([^_.]+)\.parquet$', 1)::${type}}, record_count: CASE WHEN filename.ends_with('_data_NaN.parquet') THEN 2 ELSE 1 END::BIGINT,
+    file_size_in_bytes: size::BIGINT, equality_ids: CASE WHEN '${kind}' = 'deletes' THEN [2] END} AS data_file
+  FROM read_blob('${__TEST_DIR__}/${type}_${kind}_*.parquet'))
+TO '${__TEST_DIR__}/${type}_${kind}.avro' (FORMAT AVRO,
+  METADATA {'format-version': '2', 'schema-id': '0', 'schema': '{"schema-id":0,"type":"struct","fields":[{"id":1,"name":"x","type":"${type}","required":false},{"id":2,"name":"id","type":"int","required":false}]}'.lower(),
+    'partition-spec-id': '0', 'partition-spec': '[{"source-id":1,"field-id":1000,"name":"x","transform":"identity"}]', 'content': '${kind}'},
+  FIELD_IDS {status: 0, data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101, partition: {__duckdb_field_id: 102, x: 1000}, record_count: 103, file_size_in_bytes: 104, equality_ids: {__duckdb_field_id: 135, list: 136}}});
+
+endloop
+
+
+foreach nan true false NULL
+
+statement ok
+COPY (SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0 AS partition_spec_id,
+    CASE WHEN filename.ends_with('_deletes.avro') THEN 1 ELSE 0 END AS content,
+    CASE WHEN filename.ends_with('_deletes.avro') THEN 2 ELSE 1 END::BIGINT AS sequence_number,
+    sequence_number AS min_sequence_number, sequence_number AS added_snapshot_id,
+    3 AS added_files_count, 0 AS existing_files_count, 0 AS deleted_files_count, 4::BIGINT AS added_rows_count, 0::BIGINT AS existing_rows_count, 0::BIGINT AS deleted_rows_count,
+    [{contains_null: false, contains_nan: ${nan}::BOOLEAN,
+      lower_bound: CASE WHEN filename.ends_with('_deletes.avro') THEN two ELSE one END, upper_bound: two}] AS partitions
+  FROM read_blob(['${__TEST_DIR__}/${type}_data.avro', '${__TEST_DIR__}/${type}_deletes.avro']),
+    (SELECT CASE '${type}' WHEN 'FLOAT' THEN '\x0000803f'::BLOB ELSE '\x000000000000f03f'::BLOB END AS one, CASE '${type}' WHEN 'FLOAT' THEN '\x00000040'::BLOB ELSE '\x0000000000000040'::BLOB END AS two))
+TO '${__TEST_DIR__}/${type}_${nan}_list.avro' (FORMAT AVRO,
+  FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503, added_files_count: 504,
+    existing_files_count: 505, deleted_files_count: 506, added_rows_count: 512, existing_rows_count: 513, deleted_rows_count: 514,
+    partitions: {__duckdb_field_id: 507, list: {__duckdb_field_id: 508, contains_null: 509, contains_nan: {__duckdb_field_id: 518, __duckdb_nullable: true}, lower_bound: 510, upper_bound: 511}}});
+
+
+statement ok
+COPY (SELECT to_json({'format-version': 2, 'table-uuid': 'd81bca80-9892-4b99-96c9-5fa365927cb1', location: '${__TEST_DIR__}', 'last-sequence-number': 2, 'last-updated-ms': 2, 'last-column-id': 2,
+  'current-schema-id': 0, schemas: ['{"schema-id":0,"type":"struct","fields":[{"id":1,"name":"x","type":"${type}","required":false},{"id":2,"name":"id","type":"int","required":false}]}'.lower()::JSON],
+  'default-spec-id': 0, 'partition-specs': ['{"spec-id":0,"fields":[{"source-id":1,"field-id":1000,"name":"x","transform":"identity"}]}'::JSON], 'last-partition-id': 1000,
+  'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, fields: []}], 'current-snapshot-id': 2,
+  snapshots: [{'snapshot-id': 2, 'sequence-number': 2, 'timestamp-ms': 2, 'manifest-list': '${__TEST_DIR__}/${type}_${nan}_list.avro', summary: {operation: 'delete'}}]}))
+TO '${__TEST_DIR__}/${type}_${nan}.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+endloop
+
+
+foreach nan true NULL
+
+query
+SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/${type}_${nan}.metadata.json') ORDER BY id;
+----
+id	x
+1	1
+4	NaN
+
+
+query
+SELECT count(*) AS rows FROM iceberg_scan('${__TEST_DIR__}/${type}_${nan}.metadata.json') WHERE isnan(x);
+----
+rows
+1
+
+endloop
+
+
+# A delete manifest that says it has no NaN partition is skipped for it
+query
+SELECT id, x FROM iceberg_scan('${__TEST_DIR__}/${type}_false.metadata.json') ORDER BY id;
+----
+id	x
+1	1
+3	NaN
+4	NaN
+
+endloop

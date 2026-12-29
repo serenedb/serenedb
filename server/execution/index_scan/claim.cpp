@@ -744,38 +744,63 @@ void VisitReadFields(const ScanGlobalState& g, Use&& use) {
   }
 }
 
-bool SomethingIsInMemory(const ScanGlobalState& g) {
-  constexpr uint32_t kMostAsked = 16;
-  const auto asked = std::min(g.units.Size(), kMostAsked);
-  std::vector<duckdb::FileRange> blocks;
-  for (uint32_t i = 0; i != asked; ++i) {
-    const auto at = static_cast<uint32_t>((2 * uint64_t{i} + 1) *
-                                          g.units.Size() / (2 * asked));
-    const auto unit = g.units.At(g.units.RunOf(at), at);
-    const auto& columns = g.reader[unit.seg].Base().Reader();
-    const auto* const file = columns.File();
-    if (!file || !file->IsPaged()) {
+struct AskedBytes {
+  uint64_t in_memory = 0;
+  uint64_t all = 0;
+};
+
+AskedBytes AskForBlocks(const ScanGlobalState& g, uint32_t seg, UnitRows rows,
+                        AskedColumns& asked) {
+  const auto& columns = g.reader[seg].Base().Reader();
+  const auto* const file = columns.File();
+  if (!file || !file->IsPaged()) {
+    return {};
+  }
+  if (asked.seg != seg) {
+    asked.seg = seg;
+    asked.columns.clear();
+    VisitReadFields(g, [&](irs::field_id field) {
+      if (const auto* const reader = columns.Column(field)) {
+        asked.columns.push_back({.reader = reader, .window = {}});
+      }
+    });
+  }
+  AskedBytes bytes;
+  const auto ask = [&](uint64_t offset, uint64_t size) {
+    bytes.all += size;
+    bytes.in_memory += file->IsResident(offset, 1) ? size : 0;
+  };
+  for (auto& [reader, window] : asked.columns) {
+    if (reader->Type().IsNested()) {
+      asked.blocks.clear();
+      reader->CollectBlocks(rows.begin, rows.end - 1, asked.blocks);
+      for (const auto& block : asked.blocks) {
+        ask(block.offset, block.size);
+      }
       continue;
     }
-    bool found = false;
-    VisitReadFields(g, [&](irs::field_id field) {
-      const auto* const column = columns.Column(field);
-      if (found || !column) {
-        return;
+    for (auto row = rows.begin; row < rows.end; row = window.end) {
+      window = reader->Locate(row, window);
+      if (const auto& block = reader->DataBlocks()[window.block];
+          block.byte_size != 0) {
+        ask(block.file_offset, block.byte_size);
       }
-      if (column->Type().IsNested()) {
-        blocks.clear();
-        column->CollectBlocks(unit.rows.begin, unit.rows.begin, blocks);
-        found = absl::c_any_of(blocks, [&](const auto& block) {
-          return file->IsResident(block.offset, 1);
-        });
-        return;
-      }
-      const auto& block =
-        column->DataBlocks()[column->Locate(unit.rows.begin).block];
-      found = block.byte_size != 0 && file->IsResident(block.file_offset, 1);
-    });
-    if (found) {
+    }
+  }
+  return bytes;
+}
+
+bool SomethingIsInMemory(const ScanGlobalState& g) {
+  constexpr uint32_t kMostAsked = 16;
+  const auto count = std::min(g.units.Size(), kMostAsked);
+  AskedColumns asked;
+  for (uint32_t i = 0; i != count; ++i) {
+    const auto at = static_cast<uint32_t>((2 * uint64_t{i} + 1) *
+                                          g.units.Size() / (2 * count));
+    const auto unit = g.units.At(g.units.RunOf(at), at);
+    const UnitRows first_row{.begin = unit.rows.begin,
+                             .end = unit.rows.begin + 1};
+    if (AskForBlocks(g, unit.seg, first_row, asked).in_memory != 0) {
       return true;
     }
   }
@@ -1094,53 +1119,9 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   return false;
 }
 
-void FindAskedColumns(const ScanGlobalState& g,
-                      const irs::SegmentReader& columns, ScanLocalState& l) {
-  auto& asked = l.asked_columns;
-  asked.clear();
-  VisitReadFields(g, [&](irs::field_id field) {
-    if (const auto* const reader = columns.Column(field)) {
-      asked.push_back({.reader = reader, .window = {}});
-    }
-  });
-}
-
 bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
-  const auto& columns = g.reader[l.unit.seg].Base().Reader();
-  const auto* const file = columns.File();
-  if (!file) {
-    return true;
-  }
-  if (l.asked_seg != l.unit.seg) {
-    l.asked_seg = l.unit.seg;
-    FindAskedColumns(g, columns, l);
-  }
-  uint64_t bytes = 0;
-  uint64_t in_memory = 0;
-  const auto ask = [&](uint64_t offset, uint64_t size) {
-    bytes += size;
-    in_memory += file->IsResident(offset, 1) ? size : 0;
-  };
-  const auto& rows = l.unit.rows;
-  for (auto& [reader, window] : l.asked_columns) {
-    if (reader->Type().IsNested()) {
-      auto& blocks = l.ahead_extents;
-      blocks.clear();
-      reader->CollectBlocks(rows.begin, rows.end - 1, blocks);
-      for (const auto& block : blocks) {
-        ask(block.offset, block.size);
-      }
-      continue;
-    }
-    for (auto row = rows.begin; row < rows.end; row = window.end) {
-      window = reader->Locate(row, window);
-      if (const auto& block = reader->DataBlocks()[window.block];
-          block.byte_size != 0) {
-        ask(block.file_offset, block.byte_size);
-      }
-    }
-  }
-  return 2 * in_memory >= bytes;
+  const auto bytes = AskForBlocks(g, l.unit.seg, l.unit.rows, l.asked);
+  return 2 * bytes.in_memory >= bytes.all;
 }
 
 bool LeavesUnit(ScanGlobalState& g, ScanLocalState& l) {

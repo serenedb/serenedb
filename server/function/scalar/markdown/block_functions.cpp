@@ -645,8 +645,10 @@ std::string_view OwnTextToMarkdown(const MdBlockView& block, bool line_start,
       markdown_utils::IsPlainMarkdown(block.content, is_text && line_start)) {
     return block.content;
   }
-  escaped =
-    markdown_utils::EscapeMarkdownText(block.content, is_text && line_start);
+  escaped = block.element_type == Vocab::INLINE_IMAGE
+              ? markdown_utils::EscapeMarkdownLabel(block.content)
+              : markdown_utils::EscapeMarkdownText(block.content,
+                                                   is_text && line_start);
   return escaped;
 }
 
@@ -952,8 +954,8 @@ void MdBlockFunctions::RenderBlockElementToMarkdown(
   } else if (element_type == Vocab::TYPE_IMAGE) {
     // Image: ![alt](src "title")
     // Fall back to content as alt text if alt attribute is empty
-    const auto alt = markdown_utils::EscapeMarkdownText(
-      GetAttribute(attributes, "alt"), /*line_start=*/false);
+    const auto alt =
+      markdown_utils::EscapeMarkdownLabel(GetAttribute(attributes, "alt"));
     markdown_utils::AppendImage(
       out, alt.empty() ? content : std::string_view(alt),
       GetAttribute(attributes, "src"), GetAttribute(attributes, "title"));

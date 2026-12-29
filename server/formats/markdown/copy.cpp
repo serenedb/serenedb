@@ -576,7 +576,7 @@ std::string MarkdownCopyFunction::DetectAlignment(const LogicalType& type) {
     case LogicalTypeId::BOOLEAN:
       return "center";
     default:
-      return "left";
+      return "none";
   }
 }
 

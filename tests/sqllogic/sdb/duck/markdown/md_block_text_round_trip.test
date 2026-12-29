@@ -9,7 +9,9 @@ CREATE TABLE mrt_texts AS SELECT * FROM (VALUES
   ('\'), ('\\'), ('a\*b'), ('C:\dir\'), ('\[a](b)'), ('`'), ('``'), ('a`b``c'), ('`a`'), ('*a*'), ('**a**'), ('a * b'), ('_a_'), ('__a__'), ('a_b_c'),
   ('<b>'), ('</b>'), ('<!-- x -->'), ('<?x?>'), ('<a@b.c>'), ('<https://x.y>'), ('a < b > c'), ('a<b'), ('Rc<T>'),
   ('&lt;'), ('&#35;'), ('&#x23;'), ('&amp;amp;'), ('AT&T'), ('a&b;c'), ('~x~'), ('~~x~~'), ('x #'), ('x ##'), ('#'), ('##'), ('"q"'), ('it''s'), ('(a)'), ('a)'), ('(a'), ('()'),
-  ('https://x.y/a_b?c=1&d=2'), ('日本語 *'), ('é_é')) v(t);
+  ('https://x.y/a_b?c=1&d=2'), ('日本語 *'), ('é_é'),
+  ('https://x.y/a_'), ('https://x.y/*'), ('https://x.y/*a* *b*'), ('*https://x.y/*'), ('_www.x.y/_ and _'), ('ftp://x.y/_a_ `b`'), ('www.x_y.z.a/*b*'),
+  ('[https://x.y/*a*]'), ('[a] https://x.y/*a*'), ('http://a_b.c/*d*'), ('xhttp://x.y/*a*'), ('wwww.x.y/*a*'), ('https:// *a*'), ('https://*a*')) v(t);
 
 
 statement ok
@@ -193,6 +195,24 @@ SELECT md_to_html(md_blocks_to_md([mrt('block', 'lineblock', '', 1, MAP {}, 0), 
 ----
 empty_lines_of_inlines
 <p><br />\na<br />\n<br />\n<strong>b</strong></p>\n
+
+
+# a document read as blocks and written back renders as before: bare links keep their target, and a table its alignments
+query
+SELECT src FROM (VALUES ('See https://en.wikipedia.org/wiki/Foo_(bar)_'), ('See https://example.com/path_'), ('See https://example.com/*'), ('See www.example.com/x_ and *this*'),
+  ('*https://example.com/a* b'), ('https://example.com/_a_ \_b\_'), ('[https://example.com/x_](https://example.org/y_)'), ('![https://example.com/\*x\*](z.png)'), ('<https://example.com/x_>_'),
+  ('[https://example.com/x_]'), ('https://a_b.c/x_ y_'), ('# https://example.com/#_'), ('- https://example.com/a_b_'), ('https://example.com/?a=1&copy;_'),
+  (E'| a | b | c | d |\n|:--|:-:|--:|---|\n| 1 | 2 | 3 | 4 |'), (E'| a |\n|:--|\n| 1 |'), (E'| a |\n|---|\n| 1 |')) v(src)
+WHERE md_to_html(md_blocks_to_md(parse_markdown_to_md_blocks(src))) IS DISTINCT FROM md_to_html(src);
+----
+src
+
+
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(E'| left | center | right | none |\n|:-----|:------:|------:|---|\n| 1 | 2 | 3 | 4 |')) LIKE E'%|:---|:---:|---:|---|%' AS keeps_all, md_blocks_to_md(parse_markdown_to_md_blocks('See https://example.com/path_')) AS link;
+----
+keeps_all	link
+t	See https://example.com/path_\n\n
 
 
 statement ok

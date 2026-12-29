@@ -134,6 +134,22 @@ statement error (42P20)
 SELECT a FROM qec_t WHERE row_number() OVER () = 1;
 
 
+statement error (42P20)
+SELECT * FROM qec_t t JOIN qec_u u ON row_number() OVER () = 1;
+
+
+statement error (42P20)
+SELECT * FROM generate_series(1, row_number() OVER ());
+
+
+statement error (42P20)
+SELECT a FROM qec_t LIMIT row_number() OVER ();
+
+
+statement error (42809)
+SELECT row_number() FROM qec_t;
+
+
 statement error (42P10)
 SELECT a FROM qec_t ORDER BY 5;
 
@@ -336,6 +352,14 @@ SELECT interval '2147483647 days' + interval '1 day';
 
 statement error (22008)
 SELECT interval '-2147483648 days' - interval '1 day';
+
+
+statement error (22008)
+SELECT interval '-2147483648 months' - interval '1 month';
+
+
+statement error (22008)
+SELECT interval '-9223372036854775807 microseconds' - interval '2 microseconds';
 
 
 statement error (22008)

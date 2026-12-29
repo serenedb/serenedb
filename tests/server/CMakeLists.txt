@@ -57,6 +57,7 @@ add_library(
     execution/index_scan/length_scan_test.cpp
     execution/index_scan/profile_test.cpp
     execution/index_scan/score_filter_test.cpp
+    execution/index_scan/small_batches_test.cpp
     execution/index_scan/units_test.cpp
     execution/join/ie_join_test.cpp
     execution/pipeline/progress_verifier_test.cpp

@@ -229,6 +229,26 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
   return result;
 }
 
+bool KeepsSmallBatches(duckdb::ExecutionContext& context,
+                       const ScanGlobalState& g) {
+  if (!g.pushed_filters || !g.pushed_filters->HasFilters() ||
+      g.Bind().scan_order) {
+    return false;
+  }
+  using Mode = duckdb::OperatorCachingMode;
+  const auto mode =
+    duckdb::PhysicalOperator::SelectOperatorCachingMode(context);
+  if (mode == Mode::NONE || mode == Mode::PARTITIONED) {
+    return false;
+  }
+  for (size_t column = 0; column != g.projected_types.size(); ++column) {
+    if (g.in_output[column] && g.projected_types[column].IsNested()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 }  // namespace
 
 VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
@@ -464,7 +484,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 }
 
 std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* state) {
   auto& g = irs::utils::downCast<ScanGlobalState>(*state);
   const auto worker = g.worker_count.fetch_add(1, std::memory_order_relaxed);
@@ -497,14 +517,17 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
+      const auto init = [&](auto l) {
+        l->BindOffsets(g);
+        if (KeepsSmallBatches(context, g)) {
+          l->small = std::make_unique<SmallBatches>(g.in_output);
+        }
+        result = std::move(l);
+      };
       if (g.ScanScore()) {
-        auto l = std::make_unique<StreamLocalState<true>>();
-        l->BindOffsets(g);
-        result = std::move(l);
+        init(std::make_unique<StreamLocalState<true>>());
       } else {
-        auto l = std::make_unique<StreamLocalState<false>>();
-        l->BindOffsets(g);
-        result = std::move(l);
+        init(std::make_unique<StreamLocalState<false>>());
       }
       break;
     }

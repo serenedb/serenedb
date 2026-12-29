@@ -4771,8 +4771,8 @@ void FetchWithCorruptedFooter(const duckdb::LogicalType& type,
     cursor.FetchRow(row, out, 0);
     ADD_FAILURE() << "the point read accepted a corrupted footer";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), error);
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), error);
   }
 }
 
@@ -4912,9 +4912,9 @@ void OpenWithFooter(std::string_view error,
     dir.OpenIndex("nseg");
     ADD_FAILURE() << "a footer with " << error << " was accepted";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_NE(std::string_view{e.message()}.find(error), std::string_view::npos)
-      << e.message();
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED);
+    EXPECT_NE(std::string_view{e.Message()}.find(error), std::string_view::npos)
+      << e.Message();
   }
 }
 
@@ -6355,7 +6355,7 @@ TEST_F(ColumnReaderTest, UnknownCompressionIsRefused) {
     try {
       irs::DeserializeColumnMeta(deserializer);
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+      EXPECT_EQ(e.Code(), ERRCODE_FEATURE_NOT_SUPPORTED);
       message = e.what();
     }
     EXPECT_NE(std::string::npos,
@@ -6969,8 +6969,8 @@ std::string ReadWithCorruptedFooter(
   try {
     read(r, *col);
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    return std::string{e.message()};
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    return std::string{e.Message()};
   }
   return {};
 }

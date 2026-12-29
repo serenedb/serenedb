@@ -44,7 +44,9 @@
 #include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/cache/read_ahead.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "tests/iresearch/io/cache/caching_test_utils.hpp"
 #include "tests/iresearch/test_resources.hpp"
@@ -62,9 +64,9 @@ using duckdb::FileOpenFlags;
 using duckdb::FileSystem;
 using duckdb::idx_t;
 using duckdb::LocalFileSystem;
-using duckdb::NotImplementedException;
 using duckdb::OpenFileInfo;
 using duckdb::QueryContext;
+using irs::FeatureNotSupported;
 using tests::CacheLocalFileSystem;
 using tests::CachingTestFile;
 
@@ -166,7 +168,8 @@ class FailingFileSystem final : public ObservedFileSystem {
     absl::MutexLock guard(_mutex);
     if (_fail) {
       // A failed local read must surface as the same I/O exception to waiters.
-      throw duckdb::IOException("Injected read failure");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Injected read failure"));
     }
     LocalFileSystem::Read(handle, buffer, bytes, location);
   }
@@ -233,16 +236,16 @@ TEST_F(CachingFileSystemWrapperTest, RejectsWrites) {
     wrapper.OpenFile(file.WithoutValidation(), FileFlags::FILE_FLAGS_READ);
   char buffer[100] = "Attempted write data";
   EXPECT_THROW(wrapper.Write(*handle, buffer, std::strlen(buffer), 0),
-               NotImplementedException);
-  EXPECT_THROW(wrapper.Truncate(*handle, 0), NotImplementedException);
-  EXPECT_THROW(wrapper.FileSync(*handle), NotImplementedException);
-  EXPECT_THROW(wrapper.Trim(*handle, 0, 10), NotImplementedException);
+               FeatureNotSupported);
+  EXPECT_THROW(wrapper.Truncate(*handle, 0), FeatureNotSupported);
+  EXPECT_THROW(wrapper.FileSync(*handle), FeatureNotSupported);
+  EXPECT_THROW(wrapper.Trim(*handle, 0, 10), FeatureNotSupported);
   handle.reset();
   EXPECT_THROW(wrapper.OpenFile(file.Path(), FileFlags::FILE_FLAGS_WRITE),
-               NotImplementedException);
+               FeatureNotSupported);
   EXPECT_THROW(wrapper.OpenFile(file.Path(), FileFlags::FILE_FLAGS_READ |
                                                FileFlags::FILE_FLAGS_WRITE),
-               NotImplementedException);
+               FeatureNotSupported);
 }
 
 TEST_F(CachingFileSystemWrapperTest, ReusesReadsAcrossHandles) {
@@ -582,7 +585,7 @@ TEST_F(CachingFileSystemWrapperTest, ReadFailureReachesEveryWaiter) {
     char buffer[kBufferSize];
     try {
       handle->Read(QueryContext{}, buffer, kContent.size(), 0);
-    } catch (const duckdb::IOException&) {
+    } catch (const irs::IoError&) {
       return true;
     }
     return false;
@@ -601,7 +604,7 @@ TEST_F(CachingFileSystemWrapperTest, RecoversAfterTransientReadFailure) {
     auto handle = cache.wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
     char buffer[kBufferSize];
     EXPECT_THROW(handle->Read(QueryContext{}, buffer, kContent.size(), 0),
-                 duckdb::IOException);
+                 irs::IoError);
   }
 
   cache.source.FailReads(false);

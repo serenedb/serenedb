@@ -31,6 +31,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/memory_mapped_file.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 
 namespace tests {
 
@@ -85,11 +86,11 @@ class HookFileSystem : public duckdb::FileSystem {
   duckdb::FileExistence TryFileExists(
     const std::string& filename,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr,
-    duckdb::optional_ptr<duckdb::ErrorData> error = nullptr) override;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   duckdb::FileExistence TryDirectoryExists(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr,
-    duckdb::optional_ptr<duckdb::ErrorData> error = nullptr) override;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   void CreateDirectory(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;

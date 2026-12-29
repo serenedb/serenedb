@@ -34,13 +34,16 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <tuple>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "server/remote/cloud/azure/credentials.hpp"
 #include "server/remote/files/azure/config.hpp"
 #include "server/remote/files/azure/store.hpp"
+#include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/utils/system/environment.hpp"
 #include "tests/server/network/http/test_server.hpp"
 
@@ -213,7 +216,7 @@ TEST_F(AzureCredentialsTest, SignsClientCertificateAssertions) {
             "certificate-token");
   EXPECT_THROW(ClientCertificate("tenant-2", "client-3",
                                  directory.Write("empty.pem", "nothing")),
-               duckdb::InvalidConfigurationException);
+               irs::InvalidParameterValue);
 }
 
 TEST_F(AzureCredentialsTest, AsksManagedIdentityEndpoints) {
@@ -286,14 +289,14 @@ TEST_F(AzureCredentialsTest, ChainsCliAfterUnavailableSources) {
   ::chmod(az.c_str(), 0755);
   env.Set("PATH", absl::StrCat(bin, ":", cloud::Env("PATH")));
   EXPECT_EQ(Value(Chain("env; workload_identity ;cli")), "cli-token");
-  EXPECT_THROW(Chain("cli;nonsense"), duckdb::InvalidInputException);
-  EXPECT_THROW(Chain(" ; "), duckdb::InvalidInputException);
+  EXPECT_THROW(Chain("cli;nonsense"), irs::InvalidParameterValue);
+  EXPECT_THROW(Chain(" ; "), irs::InvalidParameterValue);
   directory.Write("bin/az",
                   "#!/bin/sh\necho 'Please run az login' >&2\nexit 1\n");
   try {
     Value(Chain("env;cli"));
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "env: Environment credential"))
       << error.what();
     EXPECT_TRUE(absl::StrContains(error.what(), "Please run az login"))
@@ -319,9 +322,9 @@ TEST(AzureConfigTest, ParsesUrlsAndConnectionStrings) {
   url = Url::Parse("azure://account.blob.core.windows.net/c/x");
   EXPECT_EQ(url.account, "account");
   EXPECT_EQ(url.container, "c");
-  EXPECT_THROW(Url::Parse("s3://bucket/key"), duckdb::IOException);
-  EXPECT_THROW(Url::Parse("az://container"), duckdb::IOException);
-  EXPECT_THROW(Url::Parse("az:///x"), duckdb::IOException);
+  EXPECT_THROW(Url::Parse("s3://bucket/key"), irs::InvalidParameterValue);
+  EXPECT_THROW(Url::Parse("az://container"), irs::InvalidParameterValue);
+  EXPECT_THROW(Url::Parse("az:///x"), irs::InvalidParameterValue);
 
   auto connection = ConnectionString::Parse(
     "DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=a2V5;"
@@ -339,7 +342,7 @@ TEST(AzureConfigTest, ParsesUrlsAndConnectionStrings) {
   EXPECT_EQ(connection.dfs, "https://acct.dfs.core.windows.net");
   EXPECT_EQ(connection.sas, "sv=2020&sig=abc%3D");
   EXPECT_THROW(ConnectionString::Parse("Nothing=here"),
-               duckdb::InvalidInputException);
+               irs::InvalidParameterValue);
 }
 
 TEST(AzureStoreTest, SpeaksTheDataLakeProtocol) {
@@ -416,8 +419,9 @@ TEST(AzureStoreTest, SpeaksTheDataLakeProtocol) {
 
   EXPECT_TRUE(store.MakeDirectory("made"));
   EXPECT_FALSE(store.MakeDirectory("exists"));
-  EXPECT_FALSE(store.DeleteTree("gone"));
-  EXPECT_THROW(store.UploadBegin("taken", false, true), duckdb::IOException);
+  EXPECT_FALSE(store.TryDelete("gone", true));
+  ASSERT_SQL_ERROR(std::ignore = store.UploadBegin("taken", false, true),
+                   ERRCODE_DUPLICATE_FILE);
 
   const std::string first = "hello ";
   const std::string second = "world";

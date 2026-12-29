@@ -30,7 +30,9 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/system/read_file.hpp"
 #include "server/remote/cloud/aws/credentials.hpp"
@@ -212,7 +214,7 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   try {
     Fetch({.chain = "process", .profile = "broken"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
   }
 }
@@ -296,7 +298,7 @@ TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {
   try {
     Fetch({.chain = "container"});
     FAIL();
-  } catch (const duckdb::InvalidConfigurationException& error) {
+  } catch (const irs::InvalidParameterValue& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "AWS_CONTAINER_CREDENTIALS"));
   }
   env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", server.Url("/v2/creds"));
@@ -388,7 +390,7 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   try {
     Fetch({.chain = "config", .profile = "loop"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::InvalidAuthorizationSpecification& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "too many roles"));
   }
   try {
@@ -396,7 +398,7 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
            .profile = "mid",
            .assume_role_arn = "arn:aws:iam::1:role/other"});
     FAIL();
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::InvalidParameterValue& error) {
     EXPECT_TRUE(absl::StrContains(error.what(), "Ambiguous role arn"));
   }
   env.Set("AWS_ACCESS_KEY_ID", "key-env");
@@ -411,8 +413,8 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   EXPECT_EQ(credentials->access_key_id, "key-direct");
   ASSERT_EQ(requests.size(), 1);
   EXPECT_TRUE(requests[0].starts_with("direct by key-env/")) << requests[0];
-  EXPECT_THROW(Fetch({.chain = "sts"}), duckdb::InvalidConfigurationException);
-  EXPECT_THROW(Fetch({.chain = "env;nonsense"}), duckdb::InvalidInputException);
+  EXPECT_THROW(Fetch({.chain = "sts"}), irs::InvalidParameterValue);
+  EXPECT_THROW(Fetch({.chain = "env;nonsense"}), irs::InvalidParameterValue);
   EXPECT_EQ(Fetch({.chain = " env ; config "})->access_key_id, "key-env");
 }
 
@@ -584,7 +586,7 @@ struct Counter final : cloud::Refreshing<Credentials> {
   std::optional<Credentials> Fetch() final {
     ++fetches;
     if (fail) {
-      throw duckdb::IOException("down");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("down"));
     }
     if (empty) {
       return std::nullopt;
@@ -626,8 +628,8 @@ TEST(RefreshingTest, CachesRefreshesEarlyAndBacksOff) {
 
   Counter failing;
   failing.fail = true;
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
+  EXPECT_THROW(failing.Current(), irs::IoError);
+  EXPECT_THROW(failing.Current(), irs::IoError);
   EXPECT_EQ(failing.fetches.load(), 1);
 
   Counter absent;

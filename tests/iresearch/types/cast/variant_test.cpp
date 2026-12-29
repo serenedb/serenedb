@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/types/cast/variant/to_variant.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -74,9 +75,9 @@ TEST(VariantCast, BlobBoundary) {
   EXPECT_EQ(BlobSize(kBoundary),
             std::numeric_limits<uint32_t>::max() - 100'000);
   EXPECT_THROW(BlobSize({2'000'000'000, 2'000'000'000, 295'067'278}),
-               InvalidInputException);
+               irs::ProgramLimitExceeded);
   EXPECT_THROW(BlobSize({1'600'000'000, 1'600'000'000, 1'600'000'000}),
-               InvalidInputException);
+               irs::ProgramLimitExceeded);
 }
 
 }  // namespace

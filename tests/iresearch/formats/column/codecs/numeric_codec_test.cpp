@@ -258,8 +258,8 @@ void ExpectCorrupted(Read&& read, std::string_view message) {
     read();
     ADD_FAILURE() << "a damaged segment was read";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), message);
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), message);
   }
 }
 
@@ -5568,8 +5568,8 @@ TEST_F(ColNumericCodecTest, BitPackedFramesAtAnUnalignedAddressAreRejected) {
                              COMPRESSION_BITPACKING);
     ADD_FAILURE() << "an unaligned bit-packed segment was accepted";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
-    EXPECT_EQ(e.message(), "Corrupted numeric segment: header is inconsistent");
+    EXPECT_EQ(e.Code(), ERRCODE_INDEX_CORRUPTED);
+    EXPECT_EQ(e.Message(), "Corrupted numeric segment: header is inconsistent");
   }
 }
 

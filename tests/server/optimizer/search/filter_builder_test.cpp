@@ -1210,8 +1210,8 @@ TEST_F(SearchFilterBuilderTest, test_NotBetween) {
 connector::inet_terms::Inet InetOf(std::string_view text) {
   const auto ip = ipaddress_from_string(text.data(), text.size());
   const auto value = connector::inet_terms::FromAddress(
-    static_cast<connector::inet_terms::Family>(ip.type), ip.address.upper,
-    ip.address.lower, ip.mask);
+    static_cast<connector::inet_terms::Family>(ip->type), ip->address.upper,
+    ip->address.lower, ip->mask);
   SDB_ASSERT(value);
   return *value;
 }
@@ -4643,7 +4643,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangePhrasePart) {
 
 // ---------------------------------------------------------------------------
 // RANGE negative cases. Mismatched min/max types and value-vs-column
-// type mismatches are bind-time errors (throw InvalidInputException).
+// type mismatches are bind-time errors.
 // ---------------------------------------------------------------------------
 
 TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RangeMismatchedVarcharInt) {

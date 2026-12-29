@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
@@ -39,6 +40,7 @@
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -2619,7 +2621,7 @@ TEST_F(LuceneParserTest, FnRefusalNamesTheSource) {
     try {
       irs::ParseQuery(ctx, query);
     } catch (const irs::SqlException& e) {
-      return e.message();
+      return e.Message();
     }
     return {};
   };
@@ -2759,7 +2761,7 @@ TEST_F(LuceneParserTest, FnFuzzyTermAtMostThreeEdits) {
       ADD_FAILURE() << "parsed";
     } catch (const irs::SqlException& e) {
       EXPECT_TRUE(
-        e.message().starts_with("`fn:fuzzyTerm` allows at most 3 "
+        e.Message().starts_with("`fn:fuzzyTerm` allows at most 3 "
                                 "edits, got "));
     }
   }
@@ -2787,6 +2789,14 @@ TEST_F(LuceneParserTest, FnMaxWidthOverAPair) {
 TEST_F(LuceneParserTest, FnMaxWidthTooNarrowIsRefused) {
   EXPECT_ANY_THROW(irs::ParseQuery(ctx, "fn:maxwidth(1 fn:ordered(a b))"));
 }
+
+#ifdef SDB_FAULT_INJECTION
+TEST_F(LuceneParserTest, AFailedAllocationIsOutOfMemory) {
+  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
+  ASSERT_TRUE(duckdb::FaultPoints::Arm("unpooled_allocation_failure"));
+  EXPECT_THROW(irs::ParseQuery(ctx, "hello"), irs::OutOfMemory);
+}
+#endif
 
 namespace {
 

@@ -782,6 +782,7 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   if (!found && !ref.reference && use == TableRefUse::READ &&
       !name.IsQualified() && !GetRecorder()) {
     if (const auto last = ShellScanLastResult(context, name.name)) {
+      SetAlwaysRequireRebind();
       last->alias = ref.alias.empty() ? name.name : ref.alias;
       last->column_name_alias = std::move(ref.column_name_alias);
       return Bind(*last);

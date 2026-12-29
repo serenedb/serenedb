@@ -131,6 +131,23 @@ def test_last_shows_the_rows_that_maxrows_hid(shell):
     assert result.stdout.count("(4 shown)") == 1, result.stdout
     assert result.stdout.count("│    50 │") == 1, result.stdout
 
+def test_prepared_statement_reads_the_last_result(shell):
+    test = (
+        ShellTest(shell, ["-batch", "-csv", "-noheader"])
+        .statement("SELECT 42 AS a")
+        .statement("PREPARE next AS SELECT a + 1 AS a FROM _")
+        .statement("EXECUTE next")
+        .statement("EXECUTE next")
+        .statement("SELECT 'a' || i AS a FROM range(5000) t(i)")
+        .statement("SELECT 7 AS a")
+        .statement("EXECUTE next")
+    )
+    result = test.run()
+    result.check_stderr(None)
+    lines = result.stdout.split()
+    assert lines[:3] == ["42", "43", "44"], result.stdout
+    assert lines[-2:] == ["7", "8"], result.stdout
+
 def test_last_without_a_result(shell):
     result = ShellTest(shell).statement(".last").statement("SELECT 42 AS a").run()
     result.check_stderr(None)

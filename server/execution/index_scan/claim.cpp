@@ -701,9 +701,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     ordered && (bind.scan_order->Skips() || limit_prunes);
   std::vector<uint32_t> live;
   std::vector<std::span<const uint32_t>> live_rgs;
-  const auto* const winners =
-    g.counts && g.counts->HasWinners() ? g.counts : nullptr;
-  if (order_prunes || bind.partitions_to_scan || winners) {
+  if (order_prunes || bind.partitions_to_scan) {
     live.reserve(row_groups);
     live_rgs.resize(g.total_segments);
     for (uint32_t seg = 0; seg != g.total_segments; ++seg) {
@@ -724,22 +722,15 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
         live_rgs[open] = {live.data() + open_begin, count};
       }
     };
-    SelectScannedRowGroups(
-      bind, g.reader, order_prunes, limit_prunes, [&](ScanRowGroup position) {
-        if (winners) {
-          const auto& first_windows = g.first_windows[position.seg];
-          if (winners->NextLive(first_windows[position.rg]) >=
-              first_windows[position.rg + 1]) {
-            return;
-          }
-        }
-        if (position.seg != open) {
-          close();
-          open = position.seg;
-          open_begin = live.size();
-        }
-        live.push_back(position.rg);
-      });
+    SelectScannedRowGroups(bind, g.reader, order_prunes, limit_prunes,
+                           [&](ScanRowGroup position) {
+                             if (position.seg != open) {
+                               close();
+                               open = position.seg;
+                               open_begin = live.size();
+                             }
+                             live.push_back(position.rg);
+                           });
     close();
   }
   const auto live_count = [&](uint32_t seg) {
@@ -964,6 +955,10 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   if (unit.whole) {
     return true;
   }
+  if (!MayHaveWinners(g, unit.seg, unit.rg_begin)) {
+    l.rg_units -= unit.live;
+    return false;
+  }
   if (l.checked_seg != unit.seg) {
     l.checked_seg = unit.seg;
     l.rg_checks.Clear();
@@ -1056,6 +1051,14 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                            return RowGroupDead(check, begin, end);
                          }) &&
          !MultiColumnDead(context, checks, begin, end);
+}
+
+bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg) {
+  if (!g.counts || !g.counts->HasWinners()) {
+    return true;
+  }
+  const auto& first_windows = g.first_windows[seg];
+  return g.counts->HasWinnersIn(first_windows[rg], first_windows[rg + 1]);
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {

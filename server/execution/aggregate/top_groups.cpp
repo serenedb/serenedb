@@ -247,6 +247,8 @@ bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,
       break;
     case Read::Winners: {
       const bool is_proven = _counts->IsProven();
+      ParallelFor(context, _counts->Threads(),
+                  [&](size_t thread) { _counts->Free(thread); });
       _counts.reset();
       if (is_proven) {
         return false;

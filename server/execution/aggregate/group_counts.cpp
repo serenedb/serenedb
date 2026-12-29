@@ -334,7 +334,7 @@ GroupCounts::GroupCounts(duckdb::ClientContext& context, const GroupKeys& keys,
     _writers(threads),
     _readers(threads),
     _tops(threads),
-    _live(windows / 64 + 1) {
+    _live(windows) {
   const auto block =
     duckdb::BufferManager::GetBufferManager(context).GetBlockAllocSize();
   _memory->SetMinimumReservation(threads *
@@ -355,16 +355,22 @@ WinnerReader& GroupCounts::NewReader() {
   return *reader;
 }
 
-size_t GroupCounts::NextLive(size_t window) const {
-  size_t word = window / 64;
-  uint64_t bits = _live[word] & (~uint64_t{0} << (window % 64));
-  while (bits == 0) {
-    if (++word == _live.size()) {
-      return _windows.size();
-    }
-    bits = _live[word];
+bool GroupCounts::HasWinnersIn(size_t first_window, size_t end_window) {
+  auto& known = _live[first_window];
+  auto live = known.load(std::memory_order_relaxed);
+  if (live == Liveness::Unknown) {
+    PinnedHashRuns pinned{duckdb::BufferManager::GetBufferManager(_context)};
+    const auto windows =
+      std::span{_windows}.subspan(first_window, end_window - first_window);
+    const bool has_any = absl::c_any_of(windows, [&](const auto& window) {
+      return window.runs != 0 &&
+             _winners->HasAny(
+               {pinned.Of(*window.block) + window.begin, window.runs});
+    });
+    live = has_any ? Liveness::Live : Liveness::Dead;
+    known.store(live, std::memory_order_relaxed);
   }
-  return word * 64 + static_cast<size_t>(std::countr_zero(bits));
+  return live == Liveness::Live;
 }
 
 void GroupCounts::Search(size_t thread) {
@@ -374,8 +380,6 @@ void GroupCounts::Search(size_t thread) {
   for (auto* pass = _first_pass.get(); pass; pass = pass->next.get()) {
     RunPass(*pass, thread);
   }
-  _steps.Run(3, _live.size(),
-             [&](size_t i) { MarkLive(_live.size() - 1 - i); });
 }
 
 void GroupCounts::CollectRuns() {
@@ -423,18 +427,20 @@ void GroupCounts::TakeBins() {
   const auto range = _rounds.Taken(static_cast<uint64_t>(_floor.LeastKept()));
   _takes_all = _rounds.TakesAll() && range.low == 1;
   const uint64_t least_joined = _takes_all ? _usual_load + 1 : range.low;
-  _most_left_out = 0;
-  _joined_bins = 0;
+  uint64_t most_left_out = 0;
+  size_t joined_bins = 0;
   uint64_t taken = 0;
   for (size_t bin = 0; bin < HashRun::kBins; ++bin) {
     const uint64_t load = _loads[bin];
     const bool takes = load >= range.low && load < range.high;
     const bool joins = takes && load >= least_joined;
     _joined.Set(bin, joins);
-    _joined_bins += joins;
+    joined_bins += joins;
     taken += takes ? load : 0;
-    _most_left_out = std::max(_most_left_out, load < range.low ? load : 0);
+    most_left_out = std::max(most_left_out, load < range.low ? load : 0);
   }
+  _joined_bins = joined_bins;
+  _most_left_out = most_left_out;
   const auto runs =
     static_cast<size_t>(static_cast<double>(_runs) *
                         (static_cast<double>(taken) /
@@ -530,19 +536,6 @@ bool GroupCounts::Settle() {
   _tops.clear();
   _memory->SetZero();
   return true;
-}
-
-void GroupCounts::MarkLive(size_t word) {
-  PinnedHashRuns pinned{duckdb::BufferManager::GetBufferManager(_context)};
-  const size_t end = std::min(_windows.size(), (word + 1) * 64);
-  for (size_t i = word * 64; i < end; ++i) {
-    const auto& window = _windows[i];
-    if (window.runs == 0) {
-      continue;
-    }
-    const HashRuns runs{pinned.Of(*window.block) + window.begin, window.runs};
-    _live[word] |= static_cast<uint64_t>(_winners->HasAny(runs)) << (i % 64);
-  }
 }
 
 bool GroupCounts::IsProven() const {

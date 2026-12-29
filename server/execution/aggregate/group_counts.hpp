@@ -193,14 +193,24 @@ class GroupCounts {
   HashRunWriter& NewWriter();
   void Search(size_t thread);
   bool HasWinners() const { return static_cast<bool>(_winners); }
-  size_t NextLive(size_t window) const;
+  bool HasWinnersIn(size_t first_window, size_t end_window);
   WinnerReader& NewReader();
   void AddGroups(size_t groups) {
     _groups.fetch_add(groups, std::memory_order_relaxed);
   }
   bool IsProven() const;
+  void Free(size_t thread) {
+    _writers[thread].reset();
+    _readers[thread].reset();
+  }
 
  private:
+  enum class Liveness : uint8_t {
+    Unknown,
+    Dead,
+    Live,
+  };
+
   struct Pass {
     Pass(size_t number, size_t parts, size_t threads)
       : number{number}, parts{parts}, dividers(threads) {}
@@ -220,7 +230,6 @@ class GroupCounts {
   void Divide(HashRunBlock& block, HashRunDivider& divider) const;
   void EndPass(Pass& pass);
   bool Settle();
-  void MarkLive(size_t word);
 
   duckdb::ClientContext& _context;
   duckdb::Allocator& _allocator;
@@ -235,7 +244,7 @@ class GroupCounts {
   std::atomic<size_t> _writing{0};
   std::atomic<size_t> _reading{0};
 
-  duckdb::SharedSteps _steps{4};
+  duckdb::SharedSteps _steps{3};
   std::vector<HashRunBlock*> _blocks;
   size_t _runs = 0;
   size_t _spare_ties = 0;
@@ -255,7 +264,7 @@ class GroupCounts {
   std::unique_ptr<KeyCandidates> _found;
 
   std::unique_ptr<Winners> _winners;
-  std::vector<uint64_t> _live;
+  std::vector<std::atomic<Liveness>> _live;
   std::atomic<size_t> _groups{0};
 };
 

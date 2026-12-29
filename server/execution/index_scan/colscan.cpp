@@ -122,18 +122,12 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     sampled && !g.sampling.is_percentage && g.sampling.sample_rate < 1;
   const bool reads_winners = g.counts && g.counts->HasWinners();
   while (l.doc_cursor < l.doc_end) {
-    auto dead_end = scanner.DeadUntil(l.doc_cursor);
+    const auto dead_end = scanner.DeadUntil(l.doc_cursor);
     WindowPlace place{};
     auto end = l.doc_end;
     if (g.counts) {
       place = PlaceOfCursor(g, l);
       end = std::min(end, l.group_end);
-    }
-    if (reads_winners) {
-      dead_end =
-        std::min(end, l.group_begin +
-                        (g.counts->NextLive(place.window) - l.group_window) *
-                          STANDARD_VECTOR_SIZE);
     }
     if (dead_end > l.doc_cursor) {
       l.doc_cursor = std::min<uint64_t>(dead_end, l.doc_end);
@@ -154,6 +148,10 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     duckdb::idx_t live_count = take;
     if (reads_winners) {
       live_count = SelectWinners(g, l, place, take);
+      if (live_count == 0) {
+        l.doc_cursor += take;
+        continue;
+      }
       live = &l.live_sel;
     } else if (l.has_mask) {
       l.live_sel.Initialize(l.live_sel_data);

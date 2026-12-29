@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/bind_decoder.h"
+#include "network/pg/bind_decoder.hpp"
 
 #include <absl/base/internal/endian.h>
 

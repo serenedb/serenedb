@@ -57,7 +57,7 @@ SELECT id, regexp_replace(s, 'x*', '-') FROM r ORDER BY id
 query
 SELECT id, regexp_replace(s, 'x*', '-', 'g') FROM r ORDER BY id
 ----
-1	-h-t-t-p-:-/-/-w-w-w-.-e-a-m-p-l-e-.-c-o-m-/-p-a-t-h-?-=-1-
+1	-h-t-t-p-:-/-/-w-w-w-.-e--a-m-p-l-e-.-c-o-m-/-p-a-t-h-?--=-1-
 2	-n-o- -d-i-g-i-t-s- -h-e-r-e-
 3	-a-1-b-2-2-c-3-3-3-
 4	-ü-n-ï-c-ö-d-é- -4-2- -ü-n-ï-c-ö-d-é-

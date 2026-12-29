@@ -41,28 +41,28 @@ SELECT i::UBIGINT FROM smallints WHERE i>=0 ORDER BY i
 32767
 
 query
-SELECT TRY_CAST(i AS UTINYINT)::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS UTINYINT)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS USMALLINT)::SMALLINT FROM smallints ORDER BY i
-----
-NULL
-0
-32767
-
-query
-SELECT TRY_CAST(i AS UINTEGER)::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS USMALLINT)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
 32767
 
 query
-SELECT TRY_CAST(i AS UBIGINT)::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS UINTEGER)::SMALLINT FROM smallints ORDER BY smallints.i
+----
+NULL
+0
+32767
+
+query
+SELECT TRY_CAST(i AS UBIGINT)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
@@ -70,31 +70,31 @@ NULL
 
 # -> signed
 statement error
-SELECT i::TINYINT FROM smallints ORDER BY i
+SELECT i::TINYINT FROM smallints ORDER BY smallints.i
 
 query
-SELECT TRY_CAST(i AS TINYINT)::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS TINYINT)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT i::INTEGER::SMALLINT FROM smallints ORDER BY i
+SELECT i::INTEGER::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
 32767
 
 query
-SELECT i::BIGINT::SMALLINT FROM smallints ORDER BY i
+SELECT i::BIGINT::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
 32767
 
 query
-SELECT i::HUGEINT::SMALLINT FROM smallints ORDER BY i
+SELECT i::HUGEINT::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
@@ -102,14 +102,14 @@ SELECT i::HUGEINT::SMALLINT FROM smallints ORDER BY i
 
 # -> float
 query
-SELECT i::FLOAT FROM smallints ORDER BY i
+SELECT i::FLOAT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
 32767
 
 query
-SELECT i::DOUBLE FROM smallints ORDER BY i
+SELECT i::DOUBLE FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
@@ -117,7 +117,7 @@ SELECT i::DOUBLE FROM smallints ORDER BY i
 
 # -> bool
 query
-SELECT i::BOOL FROM smallints ORDER BY i
+SELECT i::BOOL FROM smallints ORDER BY smallints.i
 ----
 t
 f
@@ -125,7 +125,7 @@ t
 
 # -> varchar
 query
-SELECT i::VARCHAR FROM smallints ORDER BY i
+SELECT i::VARCHAR FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
@@ -151,64 +151,64 @@ NULL
 
 # -> decimal casts
 statement error
-SELECT i::DECIMAL(3,0)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(3,0)::SMALLINT FROM smallints ORDER BY smallints.i
 
 query
-SELECT i::DECIMAL(9,0)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(9,0)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
 32767
 
 query
-SELECT i::DECIMAL(18,0)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(18,0)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
 32767
 
 query
-SELECT i::DECIMAL(38,0)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(38,0)::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 -32768
 0
 32767
 
 statement error
-SELECT i::DECIMAL(3,0)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(3,0)::SMALLINT FROM smallints ORDER BY smallints.i
 
 statement error
-SELECT i::DECIMAL(9,5)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(9,5)::SMALLINT FROM smallints ORDER BY smallints.i
 
 statement error
-SELECT i::DECIMAL(18,14)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(18,14)::SMALLINT FROM smallints ORDER BY smallints.i
 
 statement error
-SELECT i::DECIMAL(38,34)::SMALLINT FROM smallints ORDER BY i
+SELECT i::DECIMAL(38,34)::SMALLINT FROM smallints ORDER BY smallints.i
 
 query
-SELECT TRY_CAST(i AS DECIMAL(3,0))::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(3,0))::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(9,5))::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(9,5))::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(18,14))::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(18,14))::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0
 NULL
 
 query
-SELECT TRY_CAST(i AS DECIMAL(38,34))::SMALLINT FROM smallints ORDER BY i
+SELECT TRY_CAST(i AS DECIMAL(38,34))::SMALLINT FROM smallints ORDER BY smallints.i
 ----
 NULL
 0

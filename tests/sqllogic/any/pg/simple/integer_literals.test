@@ -119,6 +119,14 @@ s
 
 
 query
+SELECT a + -0 AS plain, a + -00 AS zero_led, a + -0x0 AS hex, a + -0_0 AS separated
+FROM (VALUES (1), (1)) t(a) GROUP BY a + 0;
+----
+plain	zero_led	hex	separated
+1	1	1	1
+
+
+query
 SELECT (a + 0xFFFF_FFFF_FFFF_FFFF)::text AS bits_64 FROM (VALUES (1)) t(a) GROUP BY a + 18446744073709551615;
 ----
 bits_64

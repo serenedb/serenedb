@@ -1,5 +1,5 @@
 CopyStatement <- 'COPY' CopyVariations
-CopyVariations <- CopyTable / CopySelect / CopyFromDatabase
+CopyVariations <- CopyTable / CopySelect / CopyFile / CopyFromDatabase
 
 CopyTable <- BaseTableName InsertColumnList? FromOrTo CopyFileName CopyOptions? WhereClause?
 FromOrTo <- CopyFrom / CopyTo
@@ -7,6 +7,7 @@ CopyFrom <- 'FROM'
 CopyTo <- 'TO'
 
 CopySelect <- Parens(SelectStatementInternal) 'TO' CopyFileName CopyOptions?
+CopyFile <- StringLiteral InsertColumnList? 'TO' CopyFileName CopyOptions?
 
 CopyFileName <- CopyFileNameExpression / CopyFileNameStringLiteral / CopyFileNameIdentifierColId / CopyFileNameIdentifier
 CopyFileNameExpression <- Parameter / ParensExpression
@@ -51,23 +52,13 @@ OrderByCopyOption <- 'ORDER' 'BY' GenericCopyOptionValue?
 PartitionedByCopyOption <- ('PARTITION' / 'PARTITIONED') 'BY' GenericCopyOptionValue?
 GenericCopyOptionList <- Parens(List(GenericCopyOption))
 GenericCopyOption <- CopyOptionName GenericCopyOptionValue?
-GenericCopyOptionValue <- GenericCopyOptionOrderList / CopyFormatKeyword / CopyBooleanKeyword / CopyVerboseKeyword / GenericCopyOptionExpression
+GenericCopyOptionValue <- GenericCopyOptionOrderList / GenericCopyOptionExpression / GenericCopyOptionKeyword
 GenericCopyOptionOrderList <- GenericCopyOptionParenthesizedExpressionList
 GenericCopyOptionExpression <- Expression
+GenericCopyOptionKeyword <- ColLabel
 GenericCopyOptionParenthesizedExpressionList <- Parens(OrderByExpressionList)
-# BINARY is a reserved keyword, so unquoted (FORMAT binary) cannot parse as a
-# value Expression; accept it explicitly (the transform maps it to "binary").
-CopyFormatKeyword <- 'BINARY'
-# ON is a reserved keyword, so (HEADER ON) cannot parse as a value Expression;
-# accept it explicitly (the transform maps it to "on", which the binder casts to
-# boolean true). OFF/TRUE/FALSE are not reserved and already parse as Expression.
-CopyBooleanKeyword <- 'ON'
-CopyVerboseKeyword <- 'VERBOSE'
 
-CopyFromDatabase <- CopyFromDatabaseWithFlag / CopyFromDatabaseWithoutFlag
-CopyFromDatabaseWithFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId CopyDatabaseFlag
-CopyFromDatabaseWithoutFlag <- 'FROM' 'DATABASE' ColId 'TO' ColId
-
+CopyFromDatabase <- 'FROM' 'DATABASE' PlaceName 'TO' PlaceName CopyDatabaseFlag?
 CopyDatabaseFlag <- Parens(SchemaOrData)
 SchemaOrData <- CopySchema / CopyData
 CopySchema <- 'SCHEMA'

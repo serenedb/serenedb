@@ -22,7 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
-#include <faiss/utils/distances.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <atomic>
@@ -34,7 +34,6 @@
 #include <limits>
 #include <mutex>
 #include <new>
-#include <pcg_random.hpp>
 #include <span>
 #include <vector>
 
@@ -44,6 +43,8 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -52,6 +53,8 @@ inline constexpr uint32_t kHnswInvalidNode =
   std::numeric_limits<uint32_t>::max();
 inline constexpr uint32_t kHnswDefaultM = 32;
 inline constexpr uint32_t kHnswDefaultEfConstruction = 200;
+inline constexpr uint32_t kHnswMaxM = 512;
+inline constexpr uint32_t kHnswMaxEfConstruction = 3200;
 inline constexpr uint32_t kHnswDefaultEfSearch = 64;
 inline constexpr uint32_t kHnswSerialWarmup = 256;
 inline constexpr size_t kHnswMinRowsPerWorker = 1024;
@@ -390,7 +393,8 @@ class HnswGraphWriter {
   std::vector<uint8_t> _processed;
 };
 
-uint32_t HnswRandomLevel(pcg32& rng, uint32_t m) noexcept;
+uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
+                         uint32_t m) noexcept;
 
 template<VectorMetric M>
 void HnswComputeDistances(const float* q, const float* base, uint32_t d,
@@ -405,31 +409,20 @@ void HnswComputeDistances(const float* q, const float* base, uint32_t d,
   size_t i = 0;
   if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
     for (; i + 4 <= ids.size(); i += 4) {
-      float d0 = 0.f;
-      float d1 = 0.f;
-      float d2 = 0.f;
-      float d3 = 0.f;
-      if constexpr (kKernel == VectorMetric::L2Sqr) {
-        faiss::fvec_L2sqr_batch_4(q, row(ids[i]), row(ids[i + 1]),
-                                  row(ids[i + 2]), row(ids[i + 3]), d, d0, d1,
-                                  d2, d3);
-      } else {
-        faiss::fvec_inner_product_batch_4(q, row(ids[i]), row(ids[i + 1]),
-                                          row(ids[i + 2]), row(ids[i + 3]), d,
-                                          d0, d1, d2, d3);
-      }
-      out[i] = kSign * d0;
-      out[i + 1] = kSign * d1;
-      out[i + 2] = kSign * d2;
-      out[i + 3] = kSign * d3;
+      const float* rows[4] = {row(ids[i]), row(ids[i + 1]), row(ids[i + 2]),
+                              row(ids[i + 3])};
+      const auto dist = kKernel == VectorMetric::L2Sqr
+                          ? L2Sqr4(q, rows, d)
+                          : InnerProduct4(q, rows, d);
+      simd::Store(out + i, kSign * dist);
     }
   }
 
   for (; i < ids.size(); ++i) {
     if constexpr (kKernel == VectorMetric::L2Sqr) {
-      out[i] = kSign * faiss::fvec_L2sqr(q, row(ids[i]), d);
+      out[i] = kSign * L2Sqr(q, row(ids[i]), d);
     } else if constexpr (kKernel == VectorMetric::InnerProduct) {
-      out[i] = faiss::fvec_inner_product(q, row(ids[i]), d);
+      out[i] = InnerProduct(q, row(ids[i]), d);
     } else {
       out[i] = ComputeDistance<kKernel>(q, row(ids[i]), d);
     }
@@ -547,9 +540,9 @@ struct HnswPanoramaDist {
         const float* x = Row(ids[i]);
         float a = acc[i];
         if constexpr (kKernel == VectorMetric::L2Sqr) {
-          a += faiss::fvec_L2sqr(q + b, x + b, w);
+          a += L2Sqr(q + b, x + b, w);
         } else {
-          a += faiss::fvec_inner_product(q + b, x + b, w);
+          a += InnerProduct(q + b, x + b, w);
         }
         if (b + w == d) {
           if constexpr (kKernel == VectorMetric::L2Sqr) {
@@ -559,7 +552,7 @@ struct HnswPanoramaDist {
           }
           continue;
         }
-        const float h = head[i] + faiss::fvec_norm_L2sqr(x + b, w);
+        const float h = head[i] + NormL2Sqr(x + b, w);
         const float x_norm2 = norms[ids[i]];
         const float slack = kHnswPanoramaSlack * x_norm2;
         const float rest = x_norm2 - h;
@@ -621,11 +614,13 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 
 inline IRS_FORCE_INLINE void HnswKeepNearest(
   std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
-  nearest.push_back(cand);
-  absl::c_push_heap(nearest, HnswNearestOrder{});
-  if (nearest.size() > ef) {
-    absl::c_pop_heap(nearest, HnswNearestOrder{});
-    nearest.pop_back();
+  constexpr HnswNearestOrder kNearer;
+  if (nearest.size() < ef) {
+    nearest.push_back(cand);
+    absl::c_push_heap(nearest, kNearer);
+  } else if (kNearer(cand, nearest.front())) {
+    ordering::ReplaceWorst<ordering::AmongEqual::Last>(std::span{nearest}, cand,
+                                                       kNearer);
   }
 }
 
@@ -1159,11 +1154,12 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
     }
   }
   absl::c_make_heap(s.frontier, HnswFrontierOrder{});
-  absl::c_make_heap(s.nearest, HnswNearestOrder{});
-  while (s.nearest.size() > ef) {
-    absl::c_pop_heap(s.nearest, HnswNearestOrder{});
-    s.nearest.pop_back();
+  if (s.nearest.size() > ef) {
+    ordering::Select(s.nearest.data(), s.nearest.size(), ef - 1,
+                     HnswNearestOrder{});
+    s.nearest.resize(ef);
   }
+  absl::c_make_heap(s.nearest, HnswNearestOrder{});
   return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
 }
 

@@ -26,7 +26,6 @@
 #include <cstdlib>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/main/query_result.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <string>
 #include <string_view>
 
@@ -42,10 +41,9 @@ void Run(duckdb::Connection& con, const std::string& sql) {
   }
 }
 
-duckdb::DatabaseInstance& Db() {
-  auto& db = irs::Runtime::Get().Db();
+void BuildTable() {
   static const bool kBuilt = [&] {
-    duckdb::Connection con{db};
+    duckdb::Connection con;
     Run(con,
         absl::StrCat(
           "CREATE TABLE frames AS SELECT i, (i * 7919) % 1000003 AS random, ",
@@ -56,14 +54,12 @@ duckdb::DatabaseInstance& Db() {
     return true;
   }();
   benchmark::DoNotOptimize(kBuilt);
-  return db;
 }
 
-void BmFrames(benchmark::State& state, std::string_view aggregate,
-              std::string_view mode) {
-  duckdb::Connection con{Db()};
+void BmFrames(benchmark::State& state, std::string_view aggregate) {
+  BuildTable();
+  duckdb::Connection con;
   Run(con, "SET threads = 1");
-  Run(con, absl::StrCat("SET debug_window_mode = '", mode, "'"));
   const auto sql = absl::StrCat("SELECT max(x) FROM (SELECT ", aggregate,
                                 " OVER (ORDER BY i ROWS ", state.range(0),
                                 " PRECEDING) AS x FROM frames)");
@@ -85,14 +81,10 @@ int Main(int argc, char** argv) {
 
 }  // namespace
 
-#define FRAME_BENCH(name, aggregate)                                     \
-  BENCHMARK_CAPTURE(BmFrames, name##_sliding, aggregate, "window")       \
-    ->RangeMultiplier(10)                                                \
-    ->Range(10, 100'000)                                                 \
-    ->Unit(benchmark::kMillisecond);                                     \
-  BENCHMARK_CAPTURE(BmFrames, name##_segment_tree, aggregate, "combine") \
-    ->RangeMultiplier(10)                                                \
-    ->Range(10, 100'000)                                                 \
+#define FRAME_BENCH(name, aggregate)                     \
+  BENCHMARK_CAPTURE(BmFrames, name##_sliding, aggregate) \
+    ->RangeMultiplier(10)                                \
+    ->Range(10, 100'000)                                 \
     ->Unit(benchmark::kMillisecond)
 
 FRAME_BENCH(max_random, "max(random)");

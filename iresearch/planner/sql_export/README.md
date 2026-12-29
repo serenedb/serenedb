@@ -24,7 +24,7 @@ SQL mode accepts supported SELECT, VALUES, and WITH queries. It does not combine
 
 PIVOT with values discovered from data is rejected because column discovery requires executing auxiliary statements. Specify the values with an explicit IN list to export supported PIVOT queries. Unresolved parameters and explicit optimizer opt-outs may also leave unsupported plan nodes.
 
-MARK joins, used by queries such as `IN` and `ANY`, support ordinary scalar comparisons and conjunctions containing only equality or only `IS NOT DISTINCT FROM` comparisons. Grouped comparisons are also supported when a prefix of null-safe grouping keys followed by one quantified comparison reconstructs the retained grouping metadata. Group types, including collations, must match in order. Grouped UNION/TUPLE quantifiers, `IS DISTINCT FROM`, ordering comparisons on nested types, other mixed or arbitrary predicates, and duplicate-eliminated input scopes remain unsupported. These restrictions preserve the distinction between false and unknown results.
+MARK joins, used by queries such as `IN` and `ANY`, support ordinary scalar comparisons and conjunctions containing only equality or only `IS NOT DISTINCT FROM` comparisons. Grouped comparisons are also supported when a prefix of null-safe grouping keys followed by one quantified comparison reconstructs the retained grouping metadata. Group types, including collations, must match in order. Grouped UNION/TUPLE quantifiers, `IS DISTINCT FROM`, ordering comparisons on nested types, and other mixed or arbitrary predicates remain unsupported. These restrictions preserve the distinction between false and unknown results.
 
 ## Execution and effects
 
@@ -67,13 +67,13 @@ Ordering, windows and UNNEST reuse suitable plain column-reference scopes. The h
 
 ### Verification
 
-The CI Query Verification configuration uses `debug_verify_statement='explain_sql'`.
+The `verify_statement_explain_sql` fault point turns this verification on.
 It executes reconstructed SQL when export succeeds and falls back for explicitly
 unsupported shapes. Errors from reconstruction and generated execution propagate normally.
 The fixtures under `test/sql/sql_export/` are ordinary tests that this configuration
 routes through generated SQL like every other test. Only fixtures that assert rejection
-diagnostics, compare verification modes, or check the verification lifecycle set
-`debug_verify_statement` themselves; `explain_sql_strict` also rejects unsupported shapes.
+diagnostics, compare verification modes, or check the verification lifecycle arm
+the fault point themselves; `verify_statement_explain_sql_strict` also rejects unsupported shapes.
 Both modes execute the generated statement once against existing expected results,
 in the transaction the verification EXPLAIN planned it in: the generated SQL encodes
 statistics and cardinalities of that snapshot, so it must not observe a later one.

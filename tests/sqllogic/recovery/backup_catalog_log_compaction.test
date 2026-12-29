@@ -215,4 +215,5 @@ ORDER BY table_name;
 table_name
 bclc_2
 bclc_3
+bclc_pin
 bclc_seed

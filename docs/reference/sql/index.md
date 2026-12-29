@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/introduction
-title: "SQL tutorial: create, query, join and search tables in SereneDB"
+title: "SQL tutorial: create, query and join tables"
 sidebar_label: SQL Introduction
 description: "Learn SQL with SereneDB step by step: create two tables, load rows, filter, sort, join and group them, change the data and search text with an index."
 sidebar_position: 4

@@ -4,10 +4,6 @@ control comparemode duckdb
 # description: Unique direct joins emit dictionary positions with NULLs and missing keys
 
 # Keep the operator logs across statements.
-statement ok
-SET VARIABLE check_perfect_activation =
-    NOT current_setting('debug_force_external') AND NOT current_setting('debug_disable_optimizer');
-
 # serened has no constant_propagation optimizer to disable.
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,statistics_propagation';
@@ -55,15 +51,14 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_perfect_activation') OR count(*)=4
+SELECT count(*)=4
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='DictionaryLookup';
 ----
 true
 
 query
-SELECT NOT getvariable('check_perfect_activation') OR
-       list_sort(list(info['total_probe_matches']::UBIGINT)) = [1,2,3,2500,5000]
+SELECT list_sort(list(info['total_probe_matches']::UBIGINT)) = [1,2,3,2500,5000]
 FROM sdb_logs_parsed('PhysicalOperator')
 WHERE class='PhysicalHashJoin' AND event='GetData';
 ----

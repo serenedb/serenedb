@@ -303,7 +303,7 @@ struct MatchSpan {
   uint32_t rightmost_slot;
 };
 
-inline MatchSpan SpanOf(const std::vector<PosAttr::value_t>& snap) noexcept {
+inline MatchSpan SpanOf(std::span<const PosAttr::value_t> snap) noexcept {
   SDB_ASSERT(!snap.empty());
   MatchSpan span{snap[0], snap[0], 0, 0};
   for (size_t i = 1; i != snap.size(); ++i) {
@@ -438,8 +438,8 @@ class PhraseSlopMatcher
       return Run<0>();
     }
 #endif
-    if constexpr (N == detail::kAnyArity) {
-      return Resolve<detail::ArityAxis<detail::kSlotArity, detail::kSlotFloor>>(
+    if constexpr (N == kAnyArity) {
+      return Resolve<ArityAxis<detail::kSlotArity, detail::kSlotFloor>>(
         _pos.size(),
         [&]<size_t Arity> IRS_FORCE_INLINE { return Run<Arity>(); });
     } else {
@@ -450,7 +450,7 @@ class PhraseSlopMatcher
  private:
   template<size_t Arity>
   bool Run() {
-    if constexpr (N == detail::kAnyArity && Arity != detail::kAnyArity) {
+    if constexpr (N == kAnyArity && Arity != kAnyArity) {
       containers::Fixed<TermPosition, Arity> slots{
         Arity, [&](TermPosition& slot, size_t i) noexcept { slot = _pos[i]; }};
       return Run<Arity>(slots);

@@ -26,6 +26,8 @@
 #include <iresearch/utils/utf8_character_utils.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
+#include <utility>
+#include <vector>
 
 #include "tests_shared.hpp"
 
@@ -364,6 +366,27 @@ TEST(utf8_utils_test, general_category_of_the_last_code_points) {
                   irs::utf8_utils::kInvalidChar32) == 0x436e);
   for (const uint32_t c : {0xFFFFu, 0x10FFFFu}) {
     EXPECT_EQ('C', irs::utf8_utils::CharPrimaryCategory(c)) << c;
+  }
+}
+
+TEST(utf8_utils_test, ascii_every_length_and_position) {
+  for (size_t size = 0; size <= irs::utf8_utils::kSimdAsciiBytes + 64; ++size) {
+    std::vector<char> text(size);
+    for (size_t i = 0; i < size; ++i) {
+      text[i] = static_cast<char>(1 + i % 127);
+    }
+    ASSERT_TRUE(irs::utf8_utils::IsAscii(text.data(), size)) << size;
+    ASSERT_EQ(size, irs::utf8_utils::AsciiPrefix(text.data(), size));
+    for (size_t at = 0; at < size; ++at) {
+      for (const char high : {'\x80', '\xFF'}) {
+        const char saved = std::exchange(text[at], high);
+        ASSERT_FALSE(irs::utf8_utils::IsAscii(text.data(), size))
+          << size << ' ' << at;
+        ASSERT_EQ(at, irs::utf8_utils::AsciiPrefix(text.data(), size))
+          << size << ' ' << at;
+        text[at] = saved;
+      }
+    }
   }
 }
 

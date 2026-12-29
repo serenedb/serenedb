@@ -63,7 +63,7 @@ connection c_ved user=zc_vedernikoff password=zc_vedernikoff_pw
 statement error
 SELECT count(*) FROM zc_pb;
 ----
-db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
+db error: ERROR: relation "zc_pb" does not exist<slt:ignore>
 
 
 # SELECT 1 FROM t reads no column of t but still scans it -> refused.
@@ -80,7 +80,7 @@ connection c_ved2 user=zc_vedernikoff password=zc_vedernikoff_pw
 statement error
 SELECT 1 FROM zc_pb;
 ----
-db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
+db error: ERROR: relation "zc_pb" does not exist<slt:ignore>
 
 
 # A constant-false predicate still reads the relation -> refused.
@@ -97,7 +97,7 @@ connection c_ved3 user=zc_vedernikoff password=zc_vedernikoff_pw
 statement error
 SELECT count(*) FROM zc_pb WHERE false;
 ----
-db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
+db error: ERROR: relation "zc_pb" does not exist<slt:ignore>
 
 
 # EXISTS over an ungranted relation is the same zero-column read -> refused.
@@ -114,7 +114,7 @@ connection c_ved4 user=zc_vedernikoff password=zc_vedernikoff_pw
 statement error
 SELECT EXISTS(SELECT 1 FROM zc_pb);
 ----
-db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
+db error: ERROR: relation "zc_pb" does not exist<slt:ignore>
 
 
 # === C7: a column-level SELECT grant on zc_pa is enough for count(*) ===
@@ -201,7 +201,7 @@ connection c_ved7 user=zc_vedernikoff password=zc_vedernikoff_pw
 statement error
 SELECT count(*) FROM zc_pa;
 ----
-db error: ERROR: Table with name zc_pa does not exist!<slt:ignore>
+db error: ERROR: relation "zc_pa" does not exist<slt:ignore>
 
 
 # ---- cleanup ----

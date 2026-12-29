@@ -7,7 +7,7 @@ control substitution on
 query rowsort
 select column_name, column_type from (DESCRIBE FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/iceberg/10eaca8a-1e1c-421e-ad6d-b232e5ee23d3-m0.avro'));
 ----
-data_file	STRUCT("content" INTEGER, file_path VARCHAR, file_format VARCHAR, "partition" "NULL", record_count BIGINT, file_size_in_bytes BIGINT, column_sizes MAP(INTEGER, BIGINT), value_counts MAP(INTEGER, BIGINT), null_value_counts MAP(INTEGER, BIGINT), nan_value_counts MAP(INTEGER, BIGINT), lower_bounds MAP(INTEGER, BLOB), upper_bounds MAP(INTEGER, BLOB), key_metadata BLOB, split_offsets BIGINT[], equality_ids INTEGER[], sort_order_id INTEGER)
+data_file	STRUCT(<slt:ignore>content<slt:ignore> INTEGER, file_path VARCHAR, file_format VARCHAR, <slt:ignore>partition<slt:ignore> "NULL", record_count BIGINT, file_size_in_bytes BIGINT, column_sizes MAP(INTEGER, BIGINT), value_counts MAP(INTEGER, BIGINT), null_value_counts MAP(INTEGER, BIGINT), nan_value_counts MAP(INTEGER, BIGINT), lower_bounds MAP(INTEGER, BLOB), upper_bounds MAP(INTEGER, BLOB), key_metadata BLOB, split_offsets BIGINT[], equality_ids INTEGER[], sort_order_id INTEGER)
 sequence_number	BIGINT
 snapshot_id	BIGINT
 status	INTEGER

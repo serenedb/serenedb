@@ -20,12 +20,12 @@
 
 #include "iresearch/formats/ivf/ivf_writer.hpp"
 
+#include <absl/random/internal/pcg_engine.h>
 #include <absl/random/random.h>
 
 #include <algorithm>
 #include <cstring>
 #include <iresearch/common/serializer/write_stream.hpp>
-#include <pcg_random.hpp>
 #include <span>
 #include <utility>
 
@@ -73,7 +73,7 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
 
   std::vector<float> train;
   size_t train_seen = 0;
-  pcg32 train_rng{kTrainSeed};
+  absl::random_internal::pcg32_oneseq_engine train_rng{kTrainSeed};
   const auto reservoir = [&] -> float* {
     size_t slot = train_seen;
     if (train_seen >= train_cap) {
@@ -264,8 +264,8 @@ IvfTermReader::IvfTermReader(
     _vectors{vectors},
     _ctx{ctx},
     _d{d},
-    _cluster_centroids{cluster_centroids},
     _normalize{normalize},
+    _cluster_centroids{cluster_centroids},
     _count{cluster_offsets.empty() ? 0 : cluster_offsets.size() - 1},
     _meta{postings_id, IndexFeatures::Vec},
     _it{std::make_unique<IvfTermIterator>(_cluster_docs, _cluster_offsets)} {

@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/data_types
     - /docs/sql/data_types/literal_types
-title: Data types
+title: "SQL data types and literals"
+sidebar_label: Data types
 description: "Look up every SQL data type in SereneDB with its aliases, compare the nested types, and write literals for numbers, strings, NULL and typed constants."
 sidebar_position: 5
 split: headings
@@ -24,7 +25,7 @@ A domain is a named type over one of these types with constraints that every val
 | :--- | :--- | :--- |
 | `BIGINT` | `INT8`, `LONG`, `INT64` | Signed integer, 8 bytes |
 | `BIGNUM` | `VARINT` | Integer of any length |
-| `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) |
+| `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) and [bit string functions](../functions/binary.md) |
 | `BLOB` | `BYTEA`, `BINARY`, `VARBINARY` | Binary data of any length, see [Binary](./binary.md) |
 | `BOOLEAN` | `BOOL`, `LOGICAL` | `true` or `false`, see [Boolean](./boolean.md) |
 | `CIDR` | | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr) |
@@ -79,7 +80,7 @@ A nested type holds several values in one field. SereneDB has seven of them, and
 
 ### Rules for Case Sensitivity
 
-Upper and lower case matter in the keys of a `MAP`. They don't matter in the field names of a `STRUCT` or a `UNION`. [Keys in nested values](../identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures) has examples.
+Upper and lower case matter in the keys of a `MAP`. The field names of a `STRUCT` and the tags of a `UNION` follow the rules for names: without quotes they fold to lowercase. [Keys in nested values](../identifiers-and-keywords.md#case-sensitivity-of-keys-in-nested-data-structures) has examples.
 
 ## Nesting
 
@@ -228,6 +229,7 @@ With an `E` or `e` before the quotes, a backslash starts an escape sequence, suc
 | `\b` | Backspace, ASCII 8 |
 | `\t` | Tab, ASCII 9 |
 | `\n` | Line feed, ASCII 10 |
+| `\v` | Vertical tab, ASCII 11 |
 | `\f` | Form feed, ASCII 12 |
 | `\r` | Carriage return, ASCII 13 |
 | `\\` | Backslash |
@@ -239,6 +241,10 @@ With an `E` or `e` before the quotes, a backslash starts an escape sequence, suc
 
 A backslash before any other character is dropped, so `E'\q'` is `q`. Two `\u` sequences that form a surrogate pair write one character.
 
+A string that goes on after a line break needs the `E` only once. Every escape sequence has to end in the part it starts in:
+
+<SqlLogicTest id="reference/sql/types/index/escapes_continued" />
+
 These sequences fail:
 
 | Cause | Error |
@@ -249,7 +255,13 @@ These sequences fail:
 | A zero byte, such as `\000` | `Null character not permitted in escape string literal` |
 | Bytes that aren't valid UTF-8, such as `\xff` | `Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch` |
 
-Strings in the form `U&'...'` are not supported. Use `\u` and `\U` in an `E'...'` string.
+#### Unicode escapes: U&'...' {#unicode-escape-string-literals}
+
+With `U&` or `u&` before the quotes, a backslash starts the code point of a Unicode character, in exactly four hexadecimal digits, or in exactly six after a plus sign. `UESCAPE` after the string chooses another escape character. A doubled escape character stands for itself, and all other sequences, such as `\n`, are errors:
+
+<SqlLogicTest id="reference/sql/types/index/unicode_escapes" />
+
+There can't be a space between `U`, `&` and the quote: `u & '1'` is the operator `&` on a column `u`. The escape character is a single one, and not a hexadecimal digit, a plus sign, a quote or white space. A name can be written [in the same way](../identifiers-and-keywords.md).
 
 #### Dollar-quoted strings {#dollar-quoted-string-literals}
 

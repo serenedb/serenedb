@@ -2240,7 +2240,7 @@ LOOKUP_TABLE_STR = """
 GPERF_INPUT = """
 
 
-%{ 
+%{
 #include <stdint.h>
 #include <string.h>
 #include "inet_html_table.hpp"

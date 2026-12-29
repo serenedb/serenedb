@@ -10,12 +10,13 @@ statement ok
 PRAGMA disable_verify_parallelism
 
 statement ok
-PRAGMA explain_output='all'
+SET explain_output='all'
 
 statement error
-PRAGMA explain_output='unknown'
+SET explain_output='unknown'
 ----
-<REGEX>:.*unrecognized value.*
+db error: ERROR: invalid value for parameter "explain_output": "unknown"
+HINT: Available values: <slt:ignore>
 
 
 statement ok
@@ -31,4 +32,4 @@ statement ok
 PRAGMA disable_print_progress_bar
 
 statement error explain_output setting cannot be NULL
-pragma explain_output =null;
+SET explain_output =null;

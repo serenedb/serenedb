@@ -445,10 +445,18 @@ ORDER BY 1, 2
 # Compare implementations
 #
 
-foreach windowmode "window" "combine" "separate"
+foreach windowmode window combine separate
 
 statement ok
-PRAGMA debug_window_mode=${windowmode}
+RESET sdb_faults
+
+onlyif windowmode=combine
+statement ok
+SET sdb_faults = 'window_mode_combine'
+
+onlyif windowmode=separate
+statement ok
+SET sdb_faults = 'window_mode_separate'
 
 query
 WITH t(r, i, p, f) AS (VALUES

@@ -98,17 +98,7 @@ TEST(TokenizerFuzz, SpecsCoverEveryTokenizerKind) {
     ASSERT_LT(cfg.config.index(), kKinds);
     seen[cfg.config.index()] = true;
   }
-  std::vector<size_t> optional;
-  if (!ModelsAvailable()) {
-    optional.push_back(
-      Config{irs::analysis::ClassificationTokenizer::Options{}}.index());
-    optional.push_back(
-      Config{irs::analysis::NearestNeighborsTokenizer::Options{}}.index());
-  }
   for (size_t i = 0; i < kKinds; ++i) {
-    if (std::find(optional.begin(), optional.end(), i) != optional.end()) {
-      continue;
-    }
     EXPECT_TRUE(seen[i]) << "TokenizerOptions alternative " << i
                          << " has no fuzz spec";
   }

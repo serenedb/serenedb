@@ -50,4 +50,4 @@ INSERT INTO other VALUES (1, 100), (3, 300);
 query
 SELECT sql FROM sdb_views() WHERE view_name = 'v2'
 ----
-CREATE SECURE VIEW public.v2 (a, b) AS SELECT i, j FROM public.integers;
+CREATE SECURE VIEW public.v2 AS SELECT i AS a, j AS b FROM public.integers;

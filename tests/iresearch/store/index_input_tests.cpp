@@ -25,8 +25,8 @@
 #include <future>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
@@ -63,11 +63,8 @@ void AppendBlocks(const std::shared_ptr<duckdb::InputFile>& file,
 class IndexInputTest : public TestBase {};
 
 TEST_F(IndexInputTest, pins_outlive_evictions) {
-  duckdb::DBConfig config;
-  config.options.maximum_memory = (kBlocks + 4) * kBlock;
-  config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db = tests::NewInstance(config);
-  duckdb::ExternalFileCache cache{*db.instance};
+  const tests::MemoryLimit limit{(kBlocks + 4) * kBlock};
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/stable");
   AppendBlocks(file, kBlocks);
   auto filler = cache.CreateUnbackedFile("memory://block_input_test/filler");
@@ -125,16 +122,13 @@ ReadWhileParked ReadWhileParkedAt(const duckdb::InputFile& file, uint64_t block,
 }
 
 TEST_F(IndexInputTest, reads_wait_for_an_eviction_writing_a_temporary_copy) {
-  duckdb::DBConfig config;
-  config.options.maximum_memory = 4 * kBlock;
-  config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db = tests::NewInstance(config);
-  duckdb::ExternalFileCache cache{*db.instance};
+  const tests::MemoryLimit limit{4 * kBlock};
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/unloading");
   AppendBlocks(file, 2);
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   ASSERT_TRUE(duckdb::FaultPoints::Arm("block_unload_before_temporary_write"));
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db.instance);
+  auto& buffer_manager = irs::Runtime::Get().Buffers();
   auto evictor = std::async(std::launch::async, [&] {
     return buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE,
                                    2 * kBlock);
@@ -150,14 +144,13 @@ TEST_F(IndexInputTest, reads_wait_for_an_eviction_writing_a_temporary_copy) {
 }
 
 TEST_F(IndexInputTest, reads_wait_for_another_reader_loading_a_spilled_block) {
-  duckdb::DBConfig config;
-  config.options.maximum_memory = 4 * kBlock;
-  config.options.temporary_directory = (test_dir() / "spill").string();
-  duckdb::DuckDB db = tests::NewInstance(config);
-  duckdb::ExternalFileCache cache{*db.instance};
+  const tests::MemoryLimit limit{4 * kBlock};
+  auto& pool = duckdb::BufferPool::Get();
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/loading");
+  const auto used = pool.GetUsedMemory();
   AppendBlocks(file, 2);
-  duckdb::BufferManager::GetBufferManager(*db.instance).SetMemoryLimit(kBlock);
+  pool.SetLimit(used + kBlock, "");
   cache.Pin(*file, 1);
   ASSERT_TRUE(cache.TryPinRange(*file, 0, kBlock).empty());
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
@@ -175,12 +168,11 @@ TEST_F(IndexInputTest, reads_wait_for_another_reader_loading_a_spilled_block) {
 #endif
 
 TEST_F(IndexInputTest, column_blocks_inside_a_cache_block_are_read_in_place) {
-  auto& db = irs::Runtime::Get().Db();
-  duckdb::ExternalFileCache cache{db};
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/columns");
   AppendBlocks(file, 2);
-  auto& buffers = duckdb::BufferManager::GetBufferManager(db);
-  irs::ReadContext ctx{db, file.get()};
+  auto& buffers = irs::Runtime::Get().Buffers();
+  irs::ReadContext ctx{file.get()};
   struct Range {
     uint64_t offset;
     uint64_t size;
@@ -200,14 +192,13 @@ TEST_F(IndexInputTest, column_blocks_inside_a_cache_block_are_read_in_place) {
 }
 
 TEST_F(IndexInputTest, column_blocks_across_cache_blocks_share_one_copy) {
-  auto& db = irs::Runtime::Get().Db();
-  duckdb::ExternalFileCache cache{db};
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/copies");
   AppendBlocks(file, 2);
-  auto& buffers = duckdb::BufferManager::GetBufferManager(db);
+  auto& buffers = irs::Runtime::Get().Buffers();
   const irs::byte_type* copied = nullptr;
   for (size_t scan = 0; scan != 2; ++scan) {
-    irs::ReadContext ctx{db, file.get()};
+    irs::ReadContext ctx{file.get()};
     auto across = ctx.RegisterColBlock(kBlock - 512, 1024);
     EXPECT_EQ(0, across->GetMemory().GetMemoryUsage());
     const auto pin = buffers.Pin(across);
@@ -223,7 +214,7 @@ TEST_F(IndexInputTest, column_blocks_across_cache_blocks_share_one_copy) {
 }
 
 TEST_F(IndexInputTest, pins_across_blocks_keep_alignment) {
-  duckdb::ExternalFileCache cache{irs::Runtime::Get().Db()};
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/aligned");
   AppendBlocks(file, 2);
 
@@ -241,7 +232,7 @@ TEST_F(IndexInputTest, pins_across_blocks_keep_alignment) {
 }
 
 TEST_F(IndexInputTest, peek_refills_an_empty_window_and_reads_cross_blocks) {
-  duckdb::ExternalFileCache cache{irs::Runtime::Get().Db()};
+  duckdb::ExternalFileCache cache;
   auto file = cache.CreateUnbackedFile("memory://block_input_test/peek");
   AppendBlocks(file, 3);
 

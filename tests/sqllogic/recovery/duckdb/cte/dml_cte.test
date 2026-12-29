@@ -15,15 +15,17 @@ CREATE TABLE t (i INTEGER, j INTEGER);
 statement ok
 CREATE TABLE dml_exchange_t (i INTEGER);
 
-# serened's RETURNING rows keep no insertion order (https://github.com/serenedb/serenedb/issues/2105): the first five were
-# 0 to 4, 2048 to 2052 or 4096 to 4100, so the record counts the rows the LIMIT keeps
 query
 WITH ins AS MATERIALIZED (
     INSERT INTO dml_exchange_t SELECT i::INTEGER FROM range(10000) tbl(i) RETURNING i
 )
-SELECT count(*) FROM (SELECT * FROM ins LIMIT 5);
+SELECT * FROM ins LIMIT 5;
 ----
-5
+0
+1
+2
+3
+4
 
 query
 SELECT count(*) FROM dml_exchange_t;
@@ -42,7 +44,7 @@ SELECT * FROM ins LIMIT 1;
 physical_plan	<REGEX>:.*PIPELINE_DEPENDENT.*Run To Completion.*true.*CTE( Scan|_SCAN).*
 
 statement ok
-PRAGMA threads=1
+SET threads=1
 
 statement ok
 TRUNCATE dml_exchange_t;
@@ -62,7 +64,7 @@ SELECT count(*) FROM dml_exchange_t;
 10000
 
 statement ok
-PRAGMA threads=4
+SET threads=4
 
 # Basic INSERT CTE with RETURNING
 query rowsort
@@ -947,8 +949,7 @@ SELECT * FROM ins;
 2	20
 
 # serened runs a WITH clause's statements on one snapshot, as PostgreSQL does: the UPDATE and the DELETE don't see the rows the INSERT wrote
-# the rows compare sorted, since serened keeps no insertion order: https://github.com/serenedb/serenedb/issues/2105
-query rowsort
+query
 SELECT * FROM t1;
 ----
 1	10
@@ -1225,19 +1226,19 @@ SELECT * FROM t;
 statement error
 CREATE VIEW v_bad AS WITH ins AS (INSERT INTO t VALUES (1, 2) RETURNING i) SELECT * FROM ins;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 statement error
 CREATE VIEW v_bad AS WITH upd AS (UPDATE t SET j = 0 RETURNING i) SELECT * FROM upd;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 statement error
 CREATE VIEW v_bad AS WITH del AS (DELETE FROM t RETURNING i) SELECT * FROM del;
 ----
-<REGEX>:.*DML statements.*are not allowed.*VIEW.*
+db error: ERROR: views must not contain data-modifying statements in WITH
 
 
 # The outer SELECT must observe rows inserted by a DML CTE in the same WITH clause.

@@ -1,0 +1,84 @@
+# EXPORT DATABASE writes a user type inside a UNION with its schema, as it does inside every other nested type.
+
+control substitution on
+
+
+statement ok
+CREATE DATABASE eiu_src;
+
+
+statement ok
+USE eiu_src;
+
+
+statement ok
+CREATE SCHEMA eiu;
+
+
+statement ok
+CREATE TYPE eiu.mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE TYPE eiu.either AS UNION(m eiu.mood, i INTEGER);
+
+
+statement ok
+CREATE TYPE eiu.listed AS UNION(ms eiu.mood[], i INTEGER);
+
+
+statement ok
+CREATE TABLE eiu_t (id INTEGER, v UNION(m eiu.mood, i INTEGER), n UNION(a INTEGER, b TEXT), e eiu.either);
+
+
+statement count 1
+INSERT INTO eiu_t VALUES (1, union_value(m := 'happy'::eiu.mood), union_value(b := 'x'), union_value(i := 3));
+
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/eiu' (FORMAT parquet);
+
+
+statement ok
+CREATE DATABASE eiu_dst;
+
+
+statement ok
+USE eiu_dst;
+
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/eiu';
+
+
+query
+SELECT id, v::TEXT AS v, n::TEXT AS n, e::TEXT AS e, union_tag(v)::TEXT AS tag FROM eiu_t;
+----
+id	v	n	e	tag
+1	happy	x	3	m
+
+
+query
+SELECT union_extract(union_value(ms := ['sad'::eiu.mood])::eiu.listed, 'ms')::TEXT AS moods;
+----
+moods
+[sad]
+
+
+query
+SELECT pg_typeof(union_extract(v, 'm'))::TEXT AS member FROM eiu_t;
+----
+member
+eiu.mood
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE eiu_src;
+
+
+statement ok
+DROP DATABASE eiu_dst;

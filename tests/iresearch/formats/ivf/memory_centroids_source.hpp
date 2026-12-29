@@ -22,12 +22,12 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <limits>
-#include <pcg_random.hpp>
 #include <span>
 #include <vector>
 
@@ -72,7 +72,7 @@ class MemoryCentroidsSource final : public irs::CentroidsSource {
     const size_t m = std::min(n, rows.size() / _d);
     std::vector<size_t> pick(n);
     absl::c_iota(pick, size_t{0});
-    pcg32 rng{kSeed};
+    absl::random_internal::pcg32_oneseq_engine rng{kSeed};
     for (size_t i = 0; i < m; ++i) {
       std::swap(pick[i], pick[absl::Uniform<size_t>(rng, i, n)]);
     }

@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/minhash
     - /docs/sql/statements/create_text_search_dictionary/minhash
-title: "minhash"
+title: "minhash: find near-duplicate documents"
+sidebar_label: minhash
 description: "Reduce a token list to a MinHash signature with minhash() to find near-duplicate documents by Jaccard similarity using an inverted index."
 split: headings
 sidebar_position: 14
@@ -10,7 +11,7 @@ sidebar_position: 14
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# minhash
+# minhash: find near-duplicate documents
 
 `minhash` reduces a list of tokens to a compact [MinHash](https://en.wikipedia.org/wiki/MinHash) signature that approximates the *set* of those tokens. Two texts with similar token sets produce overlapping signatures, so comparing signatures estimates their Jaccard similarity cheaply — the basis for approximate deduplication and near-duplicate detection across large collections.
 
@@ -27,9 +28,9 @@ The function takes two positional arguments and returns `LIST(BLOB)`:
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `tokens` | `LIST(VARCHAR)` or `LIST(BLOB)` | **required** | The token set to summarize. A NULL list yields NULL; NULL elements inside the list are skipped |
-| `num_hashes` | `INTEGER` | **required** | Signature width. Must be a foldable constant and `>= 1` |
+| `num_hashes` | `INTEGER` | **required** | Signature width, `>= 1` |
 
-`num_hashes` is read when the query is bound, so it fails there: `minhash: num_hashes must be a constant` for a non-foldable argument, `minhash: num_hashes must not be NULL`, and `minhash: num_hashes must be >= 1, got <n>`.
+`num_hashes` is read once for the whole query, so it can't come from a column. A constant, an expression over constants and a query parameter all work. `NULL` and values below 1 are errors.
 
 ## Tokenization
 

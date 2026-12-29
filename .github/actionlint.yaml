@@ -6,3 +6,4 @@ self-hosted-runner:
     - build
     - test
     - test-s3
+    - bench

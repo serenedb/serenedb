@@ -26,7 +26,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/random/random.h>
-#include <faiss/utils/distances.h>
 
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/common/serializer/binary_deserializer.hpp>
@@ -146,10 +145,6 @@ REGISTER_ATTRIBUTE(IncompatibleAttribute);
 std::string IndexTestBase::to_string(
   const testing::TestParamInfo<index_test_context>& info) {
   return std::string{std::get<0>(info.param).name};
-}
-
-duckdb::FileSystem& DatabaseFileSystem() {
-  return duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
 }
 
 std::shared_ptr<IndexDir> IndexTestBase::get_directory(
@@ -1782,7 +1777,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test default progress (false)
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     ASSERT_TRUE(InsertWithName(writer, *doc1));
     dir.Commit(writer);  // create segment0
@@ -1807,7 +1802,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test always-false progress
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     ASSERT_TRUE(InsertWithName(writer, *doc1));
     dir.Commit(writer);  // create segment0
@@ -1837,7 +1832,7 @@ TEST_P(IndexTestCase, compact_progress) {
 
   // test always-true progress
   {
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session();
 
     for (size_t size = 0; size < max_docs; ++size) {
@@ -1876,7 +1871,7 @@ TEST_P(IndexTestCase, compact_progress) {
   // +1 for pre-decrement in 'progress'
   for (size_t i = 1; i < progress_call_count; ++i) {
     size_t call_count = i;
-    tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    tests::IndexDir dir{TestEnv::MemoryRoot()};
     auto writer = dir.Session();
     for (size_t size = 0; size < max_docs; ++size) {
       ASSERT_TRUE(InsertWithName(writer, *doc1));

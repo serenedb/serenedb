@@ -36,7 +36,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
     -   [`PIVOT`](../sql/statements/pivot.md) to turn long tables to wide tables.
     -   [`UNPIVOT`](../sql/statements/unpivot.md) to turn wide tables to long tables.
 -   Defining SQL-level variables:
-    -   [`SET VARIABLE`](../sql/statements/set-variable.md#set-variable)
+    -   [`SET VARIABLE`](../sql/statements/set-variable.md#set-variable) and its shorthand `$name := value`
     -   [`RESET VARIABLE`](../sql/statements/set-variable.md#reset-variable)
 
 ## Query Features
@@ -60,7 +60,6 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 
 ## Literals and Identifiers
 
--   [Output columns of subqueries, CTEs and views that match in any case](../sql/identifiers-and-keywords.md#case-sensitivity-of-identifiers)
 -   [Underscores as digit separators in numeric literals](../sql/types/index.md#underscores-in-numeric-literals)
 
 ## Data Types
@@ -77,7 +76,7 @@ On top of standard PostgreSQL syntax, SereneDB offers several SQL extensions and
 ## Functions and Expressions
 
 -   [Dot operator for function chaining](../sql/functions/index.md#function-chaining-via-the-dot-operator): `SELECT ('hello').upper()`
--   String formatters: the [`format()` function with the `fmt` syntax](../sql/functions/text.md#format-syntax) and the [`printf()` function](../sql/functions/text.md#printf-syntax)
+-   String formatting with the [`printf()` function](../sql/functions/text.md#printf-syntax)
 -   List comprehensions
 -   [List slicing](../sql/types/arrays-and-lists.md) and indexing from the back (`[-1]`)
 -   [String slicing](../sql/functions/text.md)

@@ -36,9 +36,9 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-INSERT INTO db1.t2 DEFAULT VALUES
+INSERT INTO db1.public.t2 DEFAULT VALUES
 
 query
-SELECT * FROM db1.t2
+SELECT * FROM db1.public.t2
 ----
 0

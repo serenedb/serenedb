@@ -7,10 +7,10 @@ statement ok
 CREATE DATABASE "my""db";
 
 statement ok
-CREATE TABLE "my""db".tbl(i int);
+CREATE TABLE "my""db".public.tbl(i int);
 
 statement ok
-INSERT INTO "my""db".tbl VALUES (42)
+INSERT INTO "my""db".public.tbl VALUES (42)
 
 # use with a table name in quotes
 statement ok
@@ -51,4 +51,4 @@ statement ok
 CREATE SCHEMA """"
 
 statement ok
-USE """"
+SET search_path = """"

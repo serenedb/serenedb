@@ -6,10 +6,10 @@ control substitution on
 # description: Test system.total_memory_allocated metric.
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['system.total_memory_allocated'];
@@ -35,10 +35,10 @@ true
 
 # Test with a query that's more likely to allocate memory (large join/aggregation)
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['system.total_memory_allocated'];
@@ -64,10 +64,10 @@ true
 
 # Verify that system.total_memory_allocated only appears at root level, not in children
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['system.total_memory_allocated', 'operator.type'];
@@ -99,12 +99,35 @@ CREATE OR REPLACE TABLE metrics_children AS SELECT unnest(operator, recursive :=
 statement error
 SELECT system.total_memory_allocated FROM metrics_children;
 
-# Test disabling the metric removes it from output
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
+
+statement ok
+SET tracked_metrics = ['system.total_memory_allocated'];
+
+statement ok
+SELECT max(id) FROM (SELECT id, data FROM test ORDER BY data OFFSET 1);
+
+statement ok
+PRAGMA disable_profiling;
+
+statement ok
+CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
+
+query
+SELECT system.total_memory_allocated >= 100000 * 8 FROM metrics_output;
+----
+true
+
+# Test disabling the metric removes it from output
+statement ok
+SET enable_profiling = 'json';
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = [];
@@ -123,10 +146,10 @@ SELECT system.total_memory_allocated FROM metrics_output;
 
 # Test with a query that forces memory allocations (using memory limit to trigger spilling)
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/profiling_output.json';
+SET profiling_output = '${__TEST_DIR__}/profiling_output.json';
 
 statement ok
 SET tracked_metrics = ['system.total_memory_allocated'];

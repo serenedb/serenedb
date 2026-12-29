@@ -11,20 +11,19 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 create table input as select range as a from range(1, 4);
 
-# one COPY partitioned on i writes the 2000 files: a COPY statement per file took minutes on a busy CI runner
 statement ok
 copy (select a, i from input, range(2000) t(i)) to '${__TEST_DIR__}/many_json' (FORMAT json, PARTITION_BY (i));
 
 query
-select count(*) from read_json_auto('${__TEST_DIR__}/many_json/*/*.json');
+select count(*), sum(COLUMNS(*)) from read_json_auto('${__TEST_DIR__}/many_json/*/*.json', hive_partitioning = false);
 ----
-6000
+6000	12000
 
 # also test gzipped (issue #6588)
 statement ok
 copy (select a, i from input, range(2000) t(i)) to '${__TEST_DIR__}/many_json_gz' (FORMAT json, PARTITION_BY (i), COMPRESSION GZIP);
 
 query
-select count(*) from read_json_auto('${__TEST_DIR__}/many_json_gz/*/*.json.gz');
+select count(*), sum(COLUMNS(*)) from read_json_auto('${__TEST_DIR__}/many_json_gz/*/*.json.gz', hive_partitioning = false);
 ----
-6000
+6000	12000

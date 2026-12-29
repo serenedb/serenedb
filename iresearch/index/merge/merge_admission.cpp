@@ -24,6 +24,7 @@
 
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/helper.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <vector>
 
@@ -51,10 +52,9 @@ void MergeWaker::Detach() noexcept {
   _state = nullptr;
 }
 
-std::shared_ptr<MergeAdmission> MergeAdmission::Get(
-  duckdb::DatabaseInstance& db) {
-  return db.GetSharedObjectCache().GetOrBuild<MergeAdmission>(
-    ObjectType(), [] { return std::make_unique<MergeAdmission>(); });
+std::shared_ptr<MergeAdmission> MergeAdmission::Get() {
+  return irs::Runtime::Get().SharedObjects().GetOrBuild<MergeAdmission>(
+    {}, [] { return std::make_unique<MergeAdmission>(); });
 }
 
 bool MergeAdmission::Admit(const std::shared_ptr<MergeWaker>& waker,

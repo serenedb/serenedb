@@ -67,13 +67,14 @@ DCDC373E539B2B4C
 
 query
 SELECT hex(s) AS signature
-FROM unnest(minhash(['quick', 'brown', 'fox', 'jumps', 'over', 'the', 'lazy', 'dog'], 4)) AS s;
+FROM unnest(minhash(['quick', 'brown', 'fox', 'jumps', 'over', 'the', 'lazy', 'dog'], 4)) AS s
+ORDER BY signature;
 ----
 signature
-ABD5594B754C1286
-F68555031EFBEF27
 53D4048563BFE43C
 63D6ADEB03DCAC09
+ABD5594B754C1286
+F68555031EFBEF27
 
 
 query
@@ -219,13 +220,13 @@ db error: ERROR: minhash: num_hashes must be >= 1, got -3
 statement error
 SELECT minhash(['a'], NULL::INTEGER);
 ----
-db error: ERROR: minhash: num_hashes must not be NULL
+db error: ERROR: Argument #2 in function "minhash" must not be NULL
 
 
 statement error
 SELECT minhash(['a'], n) FROM (VALUES (2)) AS t(n);
 ----
-db error: ERROR: minhash: num_hashes must be a constant
+db error: ERROR: Argument #2 in function "minhash" must be a constant expression
 
 
 # --- Composes with any dictionary through ts_lexize ---

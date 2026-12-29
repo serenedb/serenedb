@@ -13,7 +13,7 @@ statement ok
 CREATE TABLE hello(i INTEGER);
 
 statement ok
-CREATE TABLE db1.test(a INTEGER);
+CREATE TABLE db1.public.test(a INTEGER);
 
 # DUCKDB_ERROR: <slt:ignore>Did you mean "db1.test"<slt:ignore>
 statement error
@@ -35,7 +35,7 @@ statement ok
 SET catalog_error_max_schemas=0
 
 # did you mean... error is skipped if max schemas is set to 0
-statement error Table with name blablabla does not exist
+statement error relation "blablabla" does not exist
 SELECT * FROM blablabla;
 
 statement ok
@@ -63,7 +63,7 @@ SELECT * FROM hello;
 
 
 statement ok
-SELECT * FROM ${__DATABASE__}.hello
+SELECT * FROM ${__DATABASE__}.public.hello
 
 # what if we switch default database AND default schema?
 statement ok
@@ -76,8 +76,8 @@ SELECT * FROM blablabla
 statement error
 SELECT * FROM test;
 ----
-db error: ERROR: Table with name test does not exist!
-Did you mean "public.test"?
+db error: ERROR: relation "test" does not exist
+HINT: Did you mean "public.test"?
 
 
 statement ok

@@ -34,7 +34,6 @@
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <string>
 
@@ -146,7 +145,7 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
     EXPECT_TRUE(parsed_header && parsed);
     if (parsed_header && parsed) {
       EXPECT_EQ(parsed_header->Text("alg"), "RS256");
-      EXPECT_EQ(parsed_header->Text("kid"), "key-1");
+      EXPECT_EQ(parsed_header->Text("kid"), "key\t1");
       EXPECT_EQ(parsed->Text("iss"), "robot@project.iam.gserviceaccount.com");
       EXPECT_EQ(parsed->Text("scope"), kScope);
       EXPECT_TRUE(absl::EndsWith(parsed->Text("aud"), "/token"));
@@ -156,7 +155,7 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
   }};
   const auto json = absl::StrCat(
     R"({"type": "service_account", "project_id": "project",
-        "private_key_id": "key-1", "private_key": ")",
+        "private_key_id": "key\t1", "private_key": ")",
     JsonEscape(key.pem), R"(",
         "client_email": "robot@project.iam.gserviceaccount.com",
         "token_uri": ")",
@@ -321,7 +320,7 @@ TEST(GcpCredentialsTest, AuthorizesIcebergCatalogs) {
       << head;
     return Reply{Ok(R"({"defaults": {}, "overrides": {}})")};
   }};
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   EXPECT_EQ(
     Execute(
       *connection,

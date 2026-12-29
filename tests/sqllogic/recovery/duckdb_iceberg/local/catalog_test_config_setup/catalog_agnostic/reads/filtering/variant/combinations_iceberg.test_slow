@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -33,8 +28,9 @@ insert into my_datalake.default_${__DATABASE__}.variant_combo_tbl values
 ({'a': 11, 'b': 201}::VARIANT),
 ({'a': 12, 'b': 202}::VARIANT);
 
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 # filter on 'a' prunes data file 1 (max a = 3)
 statement ok
@@ -43,6 +39,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where varian
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -55,6 +52,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where varian
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -67,6 +65,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where varian
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 2
 
 statement ok
@@ -76,6 +75,7 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.variant_combo_tbl where variant_col.a > 5 and variant_col.b < 150;
 ----
+count
 0
 
 statement ok
@@ -88,4 +88,5 @@ select * from my_datalake.default_${__DATABASE__}.variant_combo_tbl where varian
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 0

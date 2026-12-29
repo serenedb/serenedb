@@ -8,7 +8,7 @@ SET logging_storage = 'memory';
 # We directly compare to the number of bytes written in the last statement,
 # which is the block size.
 statement ok
-SET memory_limit='1000kb';
+SET GLOBAL memory_limit='1000kb';
 
 statement ok
 SET enable_logging=true;
@@ -20,7 +20,7 @@ statement ok
 CREATE DATABASE db;
 
 statement ok
-CREATE TABLE db.test AS SELECT 1;
+CREATE TABLE db.public.test AS SELECT 1;
 
 statement ok
 DROP DATABASE db;

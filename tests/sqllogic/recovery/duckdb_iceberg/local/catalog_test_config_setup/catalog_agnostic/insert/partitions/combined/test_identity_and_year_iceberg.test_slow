@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -50,20 +45,23 @@ select * from my_datalake.default_${__DATABASE__}.test_identity_and_year order b
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_identity_and_year;
 ----
+count
 40
 
 # Filter on identity partition column
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_identity_and_year where category = 'even';
 ----
+count
 20
 
 query nosort local_result
 select * from local_combined where category = 'even' and ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP order by id;
 ----
 
+# Keep Iceberg pruning decisions in memory so sdb_logs can count them.
 statement ok
-call enable_logging(level='debug');
+call enable_logging(level='debug', storage='memory');
 
 # Filter on both partition columns
 query nosort local_result
@@ -74,4 +72,5 @@ select * from my_datalake.default_${__DATABASE__}.test_identity_and_year where c
 query
 select count(*) from sdb_logs() where type ilike '%iceberg%' and message like '%skipped%data_file%';
 ----
+count
 3

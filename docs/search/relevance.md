@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/ranking
-title: Ranking
+title: "Relevance ranking: BM25, TF-IDF, boosting"
+sidebar_label: Ranking
 description: "Order full-text matches by relevance with BM25, TF-IDF or other scorers in ORDER BY. Boost clauses with ^ and enable WAND pruning with optimize_top_k."
 sidebar_position: 5
 split: headings
@@ -20,7 +21,7 @@ Most scorers weigh how often the query's terms occur in each row, which the inde
 
 ## Scoring with BM25
 
-Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer. Use it in `ORDER BY`, highest score first:
+Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer: [What is BM25](./bm25-vs-tf-idf.md#what-is-bm25) explains its formula and its `k1` and `b` parameters. Use it in `ORDER BY`, highest score first:
 
 <SqlLogicTest id="search/relevance/example_001" />
 
@@ -47,6 +48,8 @@ SereneDB ships several scorers; [`TFIDF`](../reference/sql/functions/search/scor
 The `^` operator multiplies a sub-query's contribution to the score, so you can weight some clauses above others. Here a title match is boosted so it outranks a description-only match:
 
 <SqlLogicTest id="search/relevance/example_004" />
+
+To put chosen rows above every scored match instead, see [Pinned Results](./recipes/ranking/pinned-results.md).
 
 ## Top-K queries and WAND pruning
 
@@ -109,3 +112,4 @@ To blend a lexical (BM25) ranking with a [vector](./vector-search.md) ranking �
 - [Scoring functions](../reference/sql/functions/search/scoring.md) — full scorer reference
 - [Text Analysis](./text-analysis.md#token-positions-and-feature-flags) — the `frequency` and `norm` flags scorers read
 - [BM25 vs TF-IDF](./bm25-vs-tf-idf.md) — how the two scorers differ, and parameter tuning
+- [Collapsing and Grouping Results](./recipes/results/grouping.md) — the best match per category, or the top N hits per group

@@ -33,7 +33,7 @@ connection c_ved user=dss_vedernikoff password=dss_vedernikoff_pw
 statement error
 DROP SCHEMA dss_clickclack;
 ----
-db error: ERROR: Schema with name dss_clickclack does not exist!<slt:ignore>
+db error: ERROR: schema "dss_clickclack" does not exist
 
 
 # The schema still exists after the refused drop.

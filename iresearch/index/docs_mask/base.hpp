@@ -97,39 +97,26 @@ class DocsMaskBase {
 
   doc_id_t FillOr(doc_id_t min, doc_id_t max,
                   uint64_t* IRS_RESTRICT words) noexcept {
-    Self().template Apply<false>(min, max, words);
+    Self().SetMasked(min, max, words);
     return Self().Probe(max);
   }
 
   void Remove(doc_id_t min, doc_id_t max,
               uint64_t* IRS_RESTRICT words) noexcept {
     if (Self().Probe(min) < max) {
-      Self().template Apply<true>(min, max, words);
+      Self().ClearMasked(min, max, words);
     }
   }
 
   void Remove(doc_id_t min, doc_id_t max, uint64_t* IRS_RESTRICT words,
-              score_t* IRS_RESTRICT scores, score_t reset) noexcept {
-    if (Self().Probe(min) >= max) {
-      return;
-    }
-    uint64_t dead[detail::kWindowWords];
-    const auto count = DeadWords<false>(min, max, dead);
-    for (size_t w = 0; w != count; ++w) {
-      const auto cleared = words[w] & dead[w];
-      words[w] &= ~dead[w];
-      ForEachSetBit(cleared, [&](uint32_t bit) IRS_FORCE_INLINE {
-        scores[w * 64 + bit] = reset;
-      });
-    }
-  }
+              score_t* IRS_RESTRICT scores, score_t reset) noexcept;
 
   template<bool kPadTail>
   size_t DeadWords(doc_id_t min, doc_id_t max,
                    uint64_t* IRS_RESTRICT dead) noexcept {
     const auto count = detail::WindowWords(min, max);
     std::fill_n(dead, count, uint64_t{0});
-    Self().template Apply<false>(min, max, dead);
+    Self().SetMasked(min, max, dead);
     if constexpr (kPadTail) {
       if (const uint32_t span = max - min; span % 64 != 0) {
         dead[count - 1] |= HeadMask(span);
@@ -150,20 +137,7 @@ class DocsMaskBase {
     return Refill(doc);
   }
 
-  IRS_NO_INLINE doc_id_t Refill(doc_id_t doc) noexcept {
-    if (doc_limits::eof(doc)) {
-      return doc;
-    }
-    const auto span = Self().NextMasked(doc);
-    SDB_ASSERT(doc <= span.first);
-    SDB_ASSERT(span.first < span.last || doc_limits::eof(span.first));
-    _from = doc;
-    _lo = span.first;
-    _hi = span.last;
-    _gap = span.first - doc;
-    _span = span.last - doc;
-    return span.first;
-  }
+  doc_id_t Refill(doc_id_t doc) noexcept;
 
   IRS_FORCE_INLINE Derived& Self() noexcept {
     return static_cast<Derived&>(*this);
@@ -175,5 +149,40 @@ class DocsMaskBase {
   uint32_t _gap = 0;
   uint32_t _span = 0;
 };
+
+template<typename Derived>
+void DocsMaskBase<Derived>::Remove(doc_id_t min, doc_id_t max,
+                                   uint64_t* IRS_RESTRICT words,
+                                   score_t* IRS_RESTRICT scores,
+                                   score_t reset) noexcept {
+  if (Self().Probe(min) >= max) {
+    return;
+  }
+  uint64_t dead[detail::kWindowWords];
+  const auto count = DeadWords<false>(min, max, dead);
+  for (size_t w = 0; w != count; ++w) {
+    const auto cleared = words[w] & dead[w];
+    words[w] &= ~dead[w];
+    ForEachSetBit(cleared, [&](uint32_t bit) IRS_FORCE_INLINE {
+      scores[w * 64 + bit] = reset;
+    });
+  }
+}
+
+template<typename Derived>
+doc_id_t DocsMaskBase<Derived>::Refill(doc_id_t doc) noexcept {
+  if (doc_limits::eof(doc)) {
+    return doc;
+  }
+  const auto span = Self().NextMasked(doc);
+  SDB_ASSERT(doc <= span.first);
+  SDB_ASSERT(span.first < span.last || doc_limits::eof(span.first));
+  _from = doc;
+  _lo = span.first;
+  _hi = span.last;
+  _gap = span.first - doc;
+  _span = span.last - doc;
+  return span.first;
+}
 
 }  // namespace irs

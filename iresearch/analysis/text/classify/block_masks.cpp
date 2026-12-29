@@ -46,7 +46,7 @@ size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
       [](const byte_type* block)
         IRS_FORCE_INLINE { return ClassifyUtf8LeadBlock(block); },
       [](byte_type c)
-        IRS_FORCE_INLINE { return !duckdb::Utf8Proc::IsContinuation(c); },
+        IRS_FORCE_INLINE { return !irs::utf8_utils::IsContinuation(c); },
       [&](size_t pos)
         IRS_FORCE_INLINE { bounds[n++] = static_cast<uint32_t>(pos); });
   } else {

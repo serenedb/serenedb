@@ -14,28 +14,6 @@ SELECT current_database();
 current_database
 shop
 
-# DOCS_TEST: example_002
-
-statement ok
-CREATE DATABASE IF NOT EXISTS shop;
-
-statement ok
-USE shop;
-
-statement ok
-CREATE SCHEMA IF NOT EXISTS analytics;
-
-# DOCS_TEST_BODY
-
-statement ok
-USE analytics;
-
-query
-SELECT current_schema();
-----
-current_schema
-analytics
-
 # DOCS_TEST: example_003
 
 statement ok
@@ -78,7 +56,7 @@ CREATE SCHEMA IF NOT EXISTS analytics;
 # DOCS_TEST_BODY
 
 statement ok
-USE analytics;
+USE shop.analytics;
 
 query
 SHOW search_path;
@@ -109,13 +87,28 @@ query
 SELECT current_database();
 ----
 current_database
-shop
+foo
 
 query
 SELECT current_schema();
 ----
 current_schema
-foo
+public
+
+query
+SHOW search_path;
+----
+search_path
+"$user", public
+
+statement ok
+USE shop;
+
+statement error
+USE analytics;
+----
+db error: ERROR: database "analytics" does not exist<slt:ignore>
+
 
 # DOCS_TEST_END
 

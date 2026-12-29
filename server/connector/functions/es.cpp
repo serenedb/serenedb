@@ -18,12 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/es.h"
+#include "connector/functions/es.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/call_once.h>
 #include <absl/functional/function_ref.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
+#include <fast_float/fast_float.h>
 #include <simdjson.h>
 #include <simdutf.h>
 
@@ -32,32 +33,32 @@
 #include <atomic>
 #include <cstring>
 #include <exception>
-#include <iresearch/catalog/catalog.hpp>
-#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_entry_retriever.hpp>
-#include <iresearch/catalog/permissions.hpp>
-#include <iresearch/common/enums/database_modification_type.hpp>
-#include <iresearch/common/enums/statement_type.hpp>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/common/json_parser_buffers.hpp>
+#include <iresearch/common/json_raw_reader.hpp>
 #include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/timestamp.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
-#include <iresearch/main/database_manager.hpp>
-#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/function/table/listing_function.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
-#include <iresearch/parser/expression/operator_expression.hpp>
+#include <iresearch/parser/expression/constant_expression.hpp>
+#include <iresearch/parser/parsed_data/create_dictionary_info.hpp>
 #include <iresearch/parser/parsed_data/create_index_info.hpp>
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
-#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/statement/create_statement.hpp>
+#include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/planner/binder.hpp>
-#include <iresearch/planner/expression/bound_columnref_expression.hpp>
-#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/planner/binder/statement/ddl.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -68,20 +69,26 @@
 #include <iresearch/utils/serializer.hpp>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string_view>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "connector/column_id.h"
-#include "connector/common.h"
-#include "connector/inverted_index_bind.h"
-#include "pg/connection_context.h"
-#include "search/store.h"
-#include "server/utils/simdjson_sink.h"
+#include "catalog/definition.hpp"
+#include "catalog/lookup.hpp"
+#include "catalog/relation.hpp"
+#include "catalog/rights.hpp"
+#include "catalog/view.hpp"
+#include "connector/common.hpp"
+#include "connector/table_columns.hpp"
+#include "pg/catalog/utils/lookup.hpp"
+#include "pg/connection_context.hpp"
+#include "search/index_form.hpp"
+#include "search/store.hpp"
+#include "server/utils/simdjson_sink.hpp"
 
 namespace sdb::connector {
 namespace {
+
+using duckdb::Col;
 
 constexpr std::string_view kEsSchema = "es";
 constexpr std::string_view kIdColumn = "_id";
@@ -90,49 +97,57 @@ constexpr std::string_view kSourceColumn = "_source";
 // (tokenize + lowercase, no stemming); frequency/position/norm make phrase
 // queries and scoring possible. Created lazily in the es schema.
 constexpr std::string_view kTextTokenizer = "standard";
+constexpr std::string_view kTextStages =
+  "split_text(case := 'lower') | "
+  "normalize_tokens('en_US.UTF-8', accent := false)";
 
-duckdb::optional_ptr<duckdb::SchemaCatalogEntry> EsSchema(
-  duckdb::ClientContext& context) {
-  auto& db_catalog = duckdb::Catalog::GetCatalog(
-    context, duckdb::DatabaseManager::GetDefaultDatabase(context));
-  return db_catalog.GetSchema(context, duckdb::Identifier{kEsSchema},
-                              duckdb::OnEntryNotFound::RETURN_NULL);
+duckdb::QualifiedName InEsSchema(std::string_view name) {
+  duckdb::QualifiedName result{duckdb::Identifier{name}};
+  result.schema = duckdb::Identifier{kEsSchema};
+  return result;
 }
 
-duckdb::optional_ptr<duckdb::TableCatalogEntry> FindEsTable(
-  duckdb::AclMode use, duckdb::CatalogEntryRetriever& retriever,
-  std::string_view index) {
-  auto entry = retriever.GetEntry(
-    use,
-    duckdb::EntryLookupInfo{
-      duckdb::CatalogType::TABLE_ENTRY,
-      duckdb::QualifiedName{
-        duckdb::DatabaseManager::GetDefaultDatabase(retriever.GetContext()),
-        duckdb::Identifier{kEsSchema}, duckdb::Identifier{index}}},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!entry || entry->type != duckdb::CatalogType::TABLE_ENTRY) {
-    return nullptr;
+catalog::Lookup LookupForCreate(duckdb::ClientContext& context,
+                                const catalog::RunScope* scope) {
+  const auto lookup = catalog::RunLookup(context, scope);
+  auto acting = lookup.ActsAs();
+  acting.lookups = &catalog::RoleAccess::System();
+  return {context, context.View(), lookup.Scope(), acting};
+}
+
+std::optional<catalog::LocalRelation> FindEsTable(const catalog::Lookup& lookup,
+                                                  std::string_view index,
+                                                  catalog::AclMode use) {
+  const auto name = InEsSchema(index);
+  auto found = lookup.FindRelation({.name = name, .use = use});
+  auto* table = found ? std::get_if<catalog::LocalRelation>(&*found) : nullptr;
+  if (!table || table->object->header.kind != catalog::Kind::Table) {
+    return std::nullopt;
   }
-  return &entry->Cast<duckdb::TableCatalogEntry>();
+  return std::move(*table);
 }
 
-// Every inverted index over `table`, taken off the schema entry the table
-// already names: the index set is the table's own sibling.
-void VisitInvertedIndexes(
-  duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
-  absl::FunctionRef<void(catalog::InvertedIndexEntry&)> visitor) {
-  std::vector<std::reference_wrapper<catalog::InvertedIndexEntry>> indexes;
-  table.ParentSchema(context).Scan(
-    context, duckdb::CatalogType::INDEX_ENTRY,
-    [&](duckdb::CatalogEntry& entry) {
-      auto& index = entry.Cast<duckdb::IndexCatalogEntry>();
-      if (index.table_oid == table.oid && catalog::IsInvertedIndex(index)) {
-        indexes.emplace_back(entry.Cast<catalog::InvertedIndexEntry>());
+catalog::LocalRelation GetEsTable(const catalog::Lookup& lookup,
+                                  std::string_view index,
+                                  catalog::AclMode use) {
+  auto table = FindEsTable(lookup, index, use);
+  if (!table) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                    ERR_MSG("no such index [", index, "]"));
+  }
+  return *std::move(table);
+}
+
+irs::containers::FlatHashSet<irs::field_id> TextColumns(
+  const catalog::LocalRelation& table) {
+  irs::containers::FlatHashSet<irs::field_id> columns;
+  table.version->ForEachIndex(
+    table.object->header.oid, [&](const catalog::Object& index) {
+      for (const auto& key : index.As<catalog::IndexDefinition>().form->keys) {
+        columns.insert(key.column);
       }
     });
-  for (auto& index : indexes) {
-    visitor(index.get());
-  }
+  return columns;
 }
 
 // Field names mirror the wire JSON (boost.pfr name matching in ReadObject);
@@ -262,173 +277,150 @@ CreateIndexRequest ParseCreateIndexBody(std::string_view index,
 struct EsIndexBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string body;
-};
-
-struct EsOnceState final : duckdb::GlobalTableFunctionState {
-  duckdb::RoleAccess role;
-  bool done = false;
-
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsOnceState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
-  }
+  std::shared_ptr<const catalog::RunScope> scope;
 };
 
 std::unique_ptr<duckdb::FunctionData> BindIndexArgs(
-  duckdb::TableFunctionBindInput& input) {
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input) {
   auto data = std::make_unique<EsIndexBindData>();
-  if (input.inputs[0].IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("index name cannot be NULL"));
+  if (!input.inputs.empty()) {
+    if (input.inputs[0].IsNull()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("index name cannot be NULL"));
+    }
+    data->index = input.inputs[0].GetValue<std::string>();
   }
-  data->index = input.inputs[0].GetValue<std::string>();
   if (input.inputs.size() >= 2 && !input.inputs[1].IsNull()) {
     data->body = input.inputs[1].GetValue<std::string>();
   }
-  return data;
-}
-
-std::unique_ptr<duckdb::FunctionData> EsAcknowledgedBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  auto data = BindIndexArgs(input);
   if (input.binder) {
-    input.binder->GetStatementProperties().RegisterDBModify(
-      duckdb::Catalog::GetCatalog(
-        context, duckdb::DatabaseManager::GetDefaultDatabase(context)),
-      context,
-      duckdb::DatabaseModificationType::CREATE_CATALOG_ENTRY |
-        duckdb::DatabaseModificationType::DROP_CATALOG_ENTRY);
+    data->scope = input.binder->GetRunScope();
   }
-  return_types.push_back(duckdb::LogicalType::BOOLEAN);
-  names.push_back("acknowledged");
   return data;
 }
 
-// The backfill-free tail of CREATE INDEX ... USING inverted: the table was
-// created in the same call and is empty, so after StartTasks the first
-// commit only seals the meta payload.
-void CreateTextIndex(duckdb::ClientContext& context,
-                     duckdb::TableCatalogEntry& table,
-                     std::span<const std::string_view> text_columns) {
-  {
-    duckdb::CreateTokenizerInfo tokenizer;
-    tokenizer.SetQualifiedName(
-      duckdb::QualifiedName{duckdb::Identifier{}, duckdb::Identifier{kEsSchema},
-                            duckdb::Identifier{kTextTokenizer}});
-    tokenizer.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
-    tokenizer.definition =
-      "split_text(case := 'lower') | "
-      "normalize_tokens('en_US.UTF-8', accent := false)";
-    tokenizer.options["frequency"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.options["position"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.options["norm"] = duckdb::Value::BOOLEAN(true);
-    tokenizer.permissions.owner = table.permissions.owner;
-    duckdb::Catalog::GetCatalog(
-      context, duckdb::DatabaseManager::GetDefaultDatabase(context))
-      .CreateTokenizer(context, tokenizer);
+std::unique_ptr<duckdb::FunctionData> BindIndexChange(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input) {
+  if (input.binder) {
+    input.binder->GetStatementProperties().Writes(0);
   }
-
-  const auto index_name =
-    absl::StrCat(table.name.GetIdentifierName(), kEsTextIndexSuffix);
-  duckdb::CreateIndexInfo info;
-  info.SetSchema(duckdb::Identifier{kEsSchema});
-  info.SetIndexName(duckdb::Identifier{index_name});
-  info.table = table.name;
-  info.index_type = catalog::kInvertedIndexTypeName;
-  std::vector<std::unique_ptr<duckdb::Expression>> bound_expressions;
-  bound_expressions.reserve(text_columns.size());
-  irs::containers::ReserveMore(info.column_ids, text_columns.size());
-  irs::containers::ReserveMore(info.column_opclass_options,
-                               text_columns.size());
-  irs::containers::ReserveMore(info.column_opclasses, text_columns.size());
-  irs::containers::ReserveMore(info.parsed_expressions, text_columns.size());
-  for (const auto name : text_columns) {
-    const duckdb::Identifier column{name};
-    SDB_ASSERT(table.GetColumns().ColumnExists(column));
-    const auto& definition = table.GetColumns().GetColumn(column);
-    bound_expressions.emplace_back(
-      std::make_unique<duckdb::BoundColumnRefExpression>(
-        definition.Type(), duckdb::ColumnBinding{
-                             duckdb::TableIndex{0},
-                             duckdb::ProjectionIndex{info.column_ids.size()}}));
-    info.column_ids.emplace_back(definition.Physical().index);
-    info.parsed_expressions.emplace_back(
-      std::make_unique<duckdb::ColumnRefExpression>(column));
-    info.column_opclasses.emplace_back(kTextTokenizer);
-    info.column_opclass_options.emplace_back(std::nullopt);
-  }
-  catalog::BindInvertedIndexOptions(context, info.options, false, false);
-  auto& schema = table.ParentSchema(context);
-  auto dict = ResolveOpclassTokenizer(context, schema, kTextTokenizer);
-  SDB_ASSERT(dict);
-  info.dependencies.AddDependency(*dict);
-  const auto& storage = table.Cast<catalog::SearchTableEntry>().Storage();
-  storage->ClaimLayout(context, table.name.GetIdentifierName(),
-                       search::TableChange::Layout);
-  auto entry = schema.CreateIndex(
-    schema.ParentCatalog().GetCatalogTransaction(context), info, table);
-  SDB_ASSERT(entry);
-  auto& index_entry = entry->Cast<catalog::InvertedIndexEntry>();
-  index_entry.SetConfig(BindInvertedIndexConfig(context, index_entry, table,
-                                                bound_expressions,
-                                                duckdb::LogicalType::INVALID));
-  storage->BeginIndexBuild(context, index_entry.oid, index_entry.Config())
-    .Finish();
+  return BindIndexArgs(context, input);
 }
 
-void EsCreateIndexExecute(duckdb::ClientContext& context,
-                          duckdb::TableFunctionInput& input,
-                          duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
-  if (state.done) {
-    output.SetChildCardinality(0);
-    return;
+std::unique_ptr<duckdb::FunctionData> BindRefresh(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input) {
+  auto data = std::make_unique<EsIndexBindData>();
+  if (!input.inputs[0].IsNull()) {
+    data->index = input.inputs[0].GetValue<std::string>();
   }
-  state.done = true;
-  auto& data = input.bind_data->Cast<EsIndexBindData>();
-
-  ValidateIndexName(data.index);
-  auto request = ParseCreateIndexBody(data.index, data.body);
-
-  // Through the database's own catalog: CREATE SCHEMA and CREATE TABLE are
-  // duckdb's operations, and serenedb's are the same ones.
-  auto& db_catalog = duckdb::Catalog::GetCatalog(
-    context, duckdb::DatabaseManager::GetDefaultDatabase(context));
-  auto binder = duckdb::Binder::CreateBinder(context);
-  binder->BindAsFunctionBody(state.role);
-  if (!EsSchema(context)) {
-    binder->EntryRetriever().GetEntry(
-      duckdb::AclMode::Create,
-      duckdb::EntryLookupInfo{duckdb::CatalogType::DATABASE_ENTRY,
-                              duckdb::QualifiedName{db_catalog.GetName()}},
-      duckdb::OnEntryNotFound::RETURN_NULL);
-    duckdb::CreateSchemaInfo info;
-    info.SetSchema(duckdb::Identifier{kEsSchema});
-    info.on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
-    db_catalog.AssignOwner(context, info.permissions,
-                           duckdb::CatalogType::SCHEMA_ENTRY, nullptr,
-                           binder->CreationOwner(info, db_catalog));
-    db_catalog.CreateSchema(db_catalog.GetCatalogTransaction(context), info);
+  if (input.binder) {
+    data->scope = input.binder->GetRunScope();
   }
-  auto options = std::make_unique<duckdb::CreateTableInfo>();
-  options->SetTableName(duckdb::Identifier{data.index});
-  options->SetSchema(duckdb::Identifier{kEsSchema});
-  options->on_conflict = duckdb::OnCreateConflict::IGNORE_ON_CONFLICT;
-  std::vector<std::string_view> text_columns;
+  return data;
+}
 
-  auto add_column = [&](std::string_view name, duckdb::LogicalType type) {
-    options->columns.AddColumn(
-      duckdb::ColumnDefinition{duckdb::Identifier{name}, std::move(type)});
+template<auto Run>
+class RunOnce {
+ public:
+  using Result = std::invoke_result_t<decltype(Run), duckdb::ClientContext&,
+                                      const EsIndexBindData&>;
+
+  explicit RunOnce(const EsIndexBindData& data) noexcept : _data{data} {}
+
+  const Result* Next(duckdb::ClientContext& context) {
+    if (_result) {
+      return nullptr;
+    }
+    _result.emplace(Run(context, _data));
+    return &*_result;
+  }
+  double Progress() const noexcept { return _result ? 100.0 : 0.0; }
+
+ private:
+  const EsIndexBindData& _data;
+  std::optional<Result> _result;
+};
+
+template<auto Run>
+RunOnce<Run> ListOnce(duckdb::ClientContext&,
+                      duckdb::TableFunctionInitInput& input) {
+  return RunOnce<Run>{irs::utils::downCast<EsIndexBindData>(*input.bind_data)};
+}
+
+constexpr std::tuple kAcknowledged{Col{"acknowledged", std::identity{}}};
+constexpr std::tuple kMappings{Col{"mappings", std::identity{}}};
+
+void CreateTextIndex(duckdb::ClientContext& context,
+                     const catalog::RunScope* scope, std::string_view index,
+                     std::span<const std::string_view> text_columns) {
+  const auto create = [&](duckdb::CreateStatement&& statement) {
+    const auto binder = duckdb::Binder::CreateBinder(context);
+    binder->Enter(binder->NewScope(LookupForCreate(context, scope)));
+    duckdb::RunStatement(*binder, std::move(statement));
   };
+  const auto tokenizer = InEsSchema(kTextTokenizer);
+  if (!LookupForCreate(context, scope)
+         .Find(catalog::NameSet::Dictionaries, {.name = tokenizer})) {
+    auto info = std::make_unique<duckdb::CreateDictionaryInfo>();
+    info->name = tokenizer;
+    info->stages =
+      duckdb::Parser::GetBuiltinParser().ParseSingleExpression(kTextStages);
+    for (const auto* feature : {"frequency", "position", "norm"}) {
+      info->options.emplace(feature, duckdb::ConstantExpression::Boolean(true));
+    }
+    create(duckdb::CreateStatement{std::move(info)});
+  }
 
+  auto info = std::make_unique<duckdb::CreateIndexInfo>();
+  info->name = duckdb::Identifier{absl::StrCat(index, kEsTextIndexSuffix)};
+  info->relation = InEsSchema(index);
+  info->method = catalog::kInvertedIndexTypeName;
+  info->keys.reserve(text_columns.size());
+  for (const auto column : text_columns) {
+    info->keys.push_back({
+      .expression = std::make_shared<const duckdb::ColumnRefExpression>(
+        duckdb::Identifier{column}),
+      .opclass = tokenizer,
+    });
+  }
+  create(duckdb::CreateStatement{std::move(info)});
+}
+
+bool CreateEsIndex(duckdb::ClientContext& context,
+                   const EsIndexBindData& data) {
+  ValidateIndexName(data.index);
+  const auto request = ParseCreateIndexBody(data.index, data.body);
+  const auto* scope = data.scope.get();
+
+  const duckdb::QualifiedName schema{duckdb::Identifier{kEsSchema}};
+  if (!catalog::RunLookup(context, scope)
+         .Find(catalog::NameSet::Schemas,
+               {.name = schema, .use = catalog::AclMode::Create})) {
+    auto info = std::make_unique<duckdb::CreateSchemaInfo>();
+    info->name = schema;
+    duckdb::RunStatement(context, scope,
+                         duckdb::CreateStatement{std::move(info)});
+  } else if (FindEsTable(LookupForCreate(context, scope), data.index,
+                         catalog::AclMode::NoRights)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
+                    ERR_MSG("index [", data.index, "] already exists"));
+  }
+
+  auto info = std::make_unique<duckdb::CreateTableInfo>();
+  info->name = InEsSchema(data.index);
+  info->columns.reserve(request.mappings.properties.size() + 2);
+  const auto add_column = [&](std::string_view name, duckdb::LogicalType type) {
+    info->columns.push_back({
+      .name = duckdb::Identifier{name},
+      .type = std::move(type),
+    });
+  };
   add_column(kIdColumn, duckdb::LogicalType::VARCHAR);
-  options->constraints.emplace_back(std::make_unique<duckdb::UniqueConstraint>(
-    std::vector<duckdb::Identifier>{duckdb::Identifier{kIdColumn}},
-    /*is_primary_key=*/true));
+  info->constraints.push_back({
+    .type = catalog::Constraint::Type::Primary,
+    .columns = {duckdb::Identifier{kIdColumn}},
+  });
+  std::vector<std::string_view> text_columns;
   for (const auto& [field, mapping] : request.mappings.properties) {
     ValidateFieldName(data.index, field);
     add_column(field, EsTypeToLogical(data.index, field, mapping.type));
@@ -437,112 +429,48 @@ void EsCreateIndexExecute(duckdb::ClientContext& context,
     }
   }
   add_column(kSourceColumn, duckdb::LogicalType::VARCHAR);
-
-  auto bound = binder->BindCreateTableInfo(std::move(options));
-  binder->RequirePlacement(db_catalog, bound->Base(), nullptr);
-  auto table = db_catalog.CreateTable(context, *bound);
-  if (!table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
-                    ERR_MSG("index [", data.index, "] already exists"));
-  }
+  duckdb::RunStatement(context, scope,
+                       duckdb::CreateStatement{std::move(info)});
 
   if (!text_columns.empty()) {
-    CreateTextIndex(context, table->Cast<duckdb::TableCatalogEntry>(),
-                    text_columns);
+    CreateTextIndex(context, scope, data.index, text_columns);
   }
-
-  output.SetChildCardinality(1);
-  duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
+  return true;
 }
 
-void EsDropIndexExecute(duckdb::ClientContext& context,
-                        duckdb::TableFunctionInput& input,
-                        duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
-  if (state.done) {
-    output.SetChildCardinality(0);
-    return;
-  }
-  state.done = true;
-  auto& data = input.bind_data->Cast<EsIndexBindData>();
-
+bool DropEsIndex(duckdb::ClientContext& context, const EsIndexBindData& data) {
   ValidateIndexName(data.index);
-
-  auto& db_catalog = duckdb::Catalog::GetCatalog(
-    context, duckdb::DatabaseManager::GetDefaultDatabase(context));
-  const duckdb::QualifiedName qname{db_catalog.GetName(),
-                                    duckdb::Identifier{kEsSchema},
-                                    duckdb::Identifier{data.index}};
+  const auto* scope = data.scope.get();
   // ES "no such index" covers both a missing name and a name that resolves
   // to a non-table relation, so gate the drop on an actual table existing.
-  duckdb::CatalogEntryRetriever retriever{context, state.role};
-  auto table = retriever.GetEntry(
-    duckdb::AclMode::NoRights,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TABLE_ENTRY, qname},
-    duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!table || table->type != duckdb::CatalogType::TABLE_ENTRY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data.index, "]"));
-  }
-  duckdb::Check<duckdb::AclMode::Drop>(context, state.role, *table).Require();
-  duckdb::DropInfo drop;
-  drop.type = duckdb::CatalogType::TABLE_ENTRY;
-  drop.SetQualifiedName(qname);
-  drop.cascade = true;
-  drop.if_not_found = duckdb::OnEntryNotFound::RETURN_NULL;
-  db_catalog.DropEntry(context, drop);
-
-  output.SetChildCardinality(1);
-  duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
+  GetEsTable(catalog::RunLookup(context, scope), data.index,
+             catalog::AclMode::NoRights);
+  duckdb::RunStatement(
+    context, scope,
+    duckdb::DropStatement{{
+      .objects = {duckdb::ObjectName{InEsSchema(data.index)}},
+      .cascade = true,
+      .type = duckdb::ObjectType::Table,
+    }});
+  return true;
 }
 
-std::unique_ptr<duckdb::FunctionData> EsMappingBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  auto data = BindIndexArgs(input);
-  return_types.push_back(duckdb::LogicalType::VARCHAR);
-  names.push_back("mappings");
-  return data;
-}
-
-void EsMappingExecute(duckdb::ClientContext& context,
-                      duckdb::TableFunctionInput& input,
-                      duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
-  if (state.done) {
-    output.SetChildCardinality(0);
-    return;
-  }
-  state.done = true;
-  auto& data = input.bind_data->Cast<EsIndexBindData>();
-
-  duckdb::CatalogEntryRetriever retriever{context, state.role};
-  auto table = FindEsTable(duckdb::AclMode::NoRights, retriever, data.index);
-  if (!table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data.index, "]"));
-  }
-
-  irs::containers::FlatHashSet<ColumnId> inverted_columns;
-  VisitInvertedIndexes(
-    context, *table, [&](catalog::InvertedIndexEntry& index) {
-      for (const auto id : index.column_ids) {
-        inverted_columns.insert(
-          TableColumnId(table->GetColumn(duckdb::LogicalIndex{id})));
-      }
-    });
+std::string EsMapping(duckdb::ClientContext& context,
+                      const EsIndexBindData& data) {
+  const auto table = GetEsTable(catalog::RunLookup(context, data.scope.get()),
+                                data.index, catalog::AclMode::NoRights);
+  const auto text_columns = TextColumns(table);
 
   sdb::utils::JsonBuilder sb;
   sb.AppendRaw(R"({"properties":{)");
   bool first = true;
-  for (const auto& column : table->GetColumns().Logical()) {
-    const auto name = column.Name().GetIdentifierName();
-    if (name == kIdColumn || name == kSourceColumn) {
+  for (const auto& column :
+       table.object->As<catalog::TableDefinition>().columns) {
+    if (column.name == kIdColumn || column.name == kSourceColumn) {
       continue;
     }
-    const auto es_type = LogicalToEsType(
-      column.Type(), inverted_columns.contains(TableColumnId(column)));
+    const auto es_type =
+      LogicalToEsType(column.type, text_columns.contains(column.storage));
     if (es_type.empty()) {
       continue;
     }
@@ -550,93 +478,63 @@ void EsMappingExecute(duckdb::ClientContext& context,
       sb.Comma();
     }
     first = false;
-    sb.AppendQuoted(name);
+    sb.AppendQuoted(column.name);
     sb.AppendRaw(R"(:{"type":")");
     sb.AppendRaw(es_type);
     sb.AppendRaw(R"("})");
   }
   sb.AppendRaw("}}");
-
-  output.SetChildCardinality(1);
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(output.data[0])[0] =
-    duckdb::StringVector::AddString(output.data[0], sb.View());
+  return std::string{sb.View()};
 }
 
-std::unique_ptr<duckdb::FunctionData> EsCatIndicesBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  return_types.push_back(duckdb::LogicalType::VARCHAR);
-  names.push_back("index");
-  return_types.push_back(duckdb::LogicalType::BIGINT);
-  names.push_back("docs_count");
-  return std::make_unique<duckdb::TableFunctionData>();
-}
-
-struct EsCatIndicesState final : duckdb::GlobalTableFunctionState {
-  std::vector<std::pair<std::string, uint64_t>> rows;
-  size_t offset = 0;
-  bool loaded = false;
-  duckdb::RoleAccess role;
-
-  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
-    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    auto state = std::make_unique<EsCatIndicesState>();
-    state->role = duckdb::Role(context, input.bound_role);
-    return state;
+bool RefreshEsIndex(duckdb::ClientContext& context,
+                    const EsIndexBindData& data) {
+  const auto lookup = catalog::RunLookup(context, data.scope.get());
+  if (const auto& place = context.View().Find(lookup.Scope().place);
+      place && place->header.kind == catalog::Kind::Server) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+      ERR_MSG("cannot run es_refresh on database \"", place->header.name,
+              "\": it is attached read-only"));
   }
+  if (!data.index.empty()) {
+    GetEsTable(lookup, data.index, catalog::AclMode::Maintain);
+  }
+  return true;
+}
+
+struct EsIndexRow {
+  std::string name;
+  uint64_t docs = 0;
 };
 
-void EsCatIndicesExecute(duckdb::ClientContext& context,
-                         duckdb::TableFunctionInput& input,
-                         duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsCatIndicesState>();
-  if (!state.loaded) {
-    state.loaded = true;
-    // Collect-then-resolve: reading a table's indexes opens the schema's
-    // index set from inside the relation set's own walk.
-    std::vector<std::reference_wrapper<duckdb::TableCatalogEntry>> tables;
-    if (auto schema = EsSchema(context)) {
-      duckdb::Catalog::ScanListedEntries(
-        duckdb::CatalogEntryRetriever{context, state.role}, *schema,
-        duckdb::CatalogType::TABLE_ENTRY, [&](duckdb::CatalogEntry& entry) {
-          if (entry.type == duckdb::CatalogType::TABLE_ENTRY) {
-            tables.emplace_back(entry.Cast<duckdb::TableCatalogEntry>());
-          }
-        });
-    }
-    irs::containers::ReserveMore(state.rows, tables.size());
-    for (auto table : tables) {
-      uint64_t docs_count = 0;
-      bool first = true;
-      VisitInvertedIndexes(context, table.get(),
-                           [&](catalog::InvertedIndexEntry& index) {
-                             if (!first) {
-                               return;
-                             }
-                             first = false;
-                             if (const auto& storage = index.SearchStore();
-                                 storage && storage->HasVersions()) {
-                               docs_count = storage->LiveDocs();
-                             }
-                           });
-      state.rows.emplace_back(table.get().name.GetIdentifierName(), docs_count);
-    }
-    absl::c_sort(state.rows);
-  }
+constexpr std::tuple kIndexColumns{
+  Col{"index", &EsIndexRow::name},
+  Col{"docs_count", &EsIndexRow::docs},
+};
 
-  const auto n =
-    std::min<size_t>(STANDARD_VECTOR_SIZE, state.rows.size() - state.offset);
-  auto* indexes =
-    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(output.data[0]);
-  auto* counts = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[1]);
-  for (size_t i = 0; i < n; ++i) {
-    const auto& [index, docs_count] = state.rows[state.offset + i];
-    indexes[i] = duckdb::StringVector::AddString(output.data[0], index);
-    counts[i] = static_cast<int64_t>(docs_count);
-  }
-  state.offset += n;
-  output.SetChildCardinality(n);
+duckdb::ListedRows<EsIndexRow> ListEsIndexes(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  const auto& data = irs::utils::downCast<EsIndexBindData>(*input.bind_data);
+  const auto lookup = catalog::RunLookup(context, data.scope.get());
+  const auto place = lookup.Scope().place;
+  const auto directory = pg::DirectoryView(context, place);
+  const auto& view = directory ? *directory : context.View();
+  const auto schema =
+    view.VersionOf(place).Find({place, catalog::NameSet::Schemas, kEsSchema});
+  catalog::Observer observer{view, catalog::RunRole(context, input.scope)};
+  std::vector<EsIndexRow> rows;
+  view.ForEachIn(schema, catalog::NameSet::Relations,
+                 [&](std::string_view name, const catalog::ObjectPtr& object) {
+                   if (object->header.kind == catalog::Kind::Table &&
+                       observer.Sees(*object)) {
+                     rows.push_back({
+                       .name = std::string{name},
+                       .docs = object->RunningAs<search::Store>().LiveDocs(),
+                     });
+                   }
+                 });
+  return rows;
 }
 
 // ES caps _id at 512 bytes; the empty string is rejected the same way.
@@ -674,21 +572,15 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
   auto data = std::make_unique<EsWriteBindData>();
   data->index = std::move(index);
 
-  duckdb::CatalogEntryRetriever own{context};
-  auto table =
-    FindEsTable(duckdb::AclMode::NoRights,
-                binder ? binder->EntryRetriever() : own, data->index);
-  if (!table) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data->index, "]"));
-  }
-  irs::containers::ReserveMore(return_types,
-                               table->GetColumns().LogicalColumnCount());
-  irs::containers::ReserveMore(names, table->GetColumns().LogicalColumnCount());
-  size_t i = 0;
-  for (const auto& column : table->GetColumns().Logical()) {
-    const auto name = column.Name().GetIdentifierName();
-    return_types.push_back(column.Type());
+  const auto table =
+    GetEsTable(binder ? binder->GetLookup() : catalog::SessionLookup(context),
+               data->index, catalog::AclMode::NoRights);
+  const auto& columns = table.object->As<catalog::TableDefinition>().columns;
+  irs::containers::ReserveMore(return_types, columns.size());
+  irs::containers::ReserveMore(names, columns.size());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto& name = columns[i].name;
+    return_types.push_back(columns[i].type);
     names.emplace_back(name);
     if (name == kIdColumn) {
       data->id_column = i;
@@ -697,7 +589,6 @@ std::unique_ptr<EsWriteBindData> BindWriteTarget(
     } else {
       data->field_columns.emplace(name, i);
     }
-    ++i;
   }
   return data;
 }
@@ -747,10 +638,24 @@ FieldValue ReadFieldValue(simdjson::ondemand::value& value,
 }
 
 template<typename T>
+[[gnu::noinline]] bool ParseLooseText(std::string_view text, T& out) {
+  text = absl::StripAsciiWhitespace(text);
+  const char* const end = text.data() + text.size();
+  const fast_float::parse_options options{
+    fast_float::chars_format::general |
+    fast_float::chars_format::allow_leading_plus |
+    fast_float::chars_format::no_infnan};
+  const auto [ptr, ec] =
+    fast_float::from_chars_advanced(text.data(), end, out, options);
+  return ec == std::errc{} && ptr == end;
+}
+
+template<typename T>
 bool ParseText(std::string_view text, T& out) {
   return duckdb::TextParse::Number<duckdb::TextForm::DuckDBStrict>(
            text.data(), text.size(), text.data() + text.size(), '.', out)
-    .Ok();
+           .Ok() ||
+         ParseLooseText(text, out);
 }
 
 // ES default coercion: numeric fields accept JSON strings ("42") and
@@ -801,8 +706,79 @@ double CoerceDouble(simdjson::ondemand::value& value, const FieldValue& read,
   ThrowFieldParseError(index, field, "a number");
 }
 
-// false = the value reduces to NULL (ES treats an empty string as null for
-// every non-string field type).
+constexpr std::string_view kDateShape = "0000-00-00T00:00:00";
+constexpr std::string_view kDateStart = "0000-01-01T00:00:00";
+constexpr int64_t kFirstDateYear = 1000;
+constexpr int64_t kLastDateYear = 9999;
+
+size_t DateShapeSize(std::string_view text) {
+  const auto size = std::min(text.size(), kDateShape.size());
+  size_t given = 0;
+  while (given < size &&
+         (kDateShape[given] == '0' ? absl::ascii_isdigit(text[given])
+                                   : text[given] == kDateShape[given])) {
+    ++given;
+  }
+  return given;
+}
+
+duckdb::interval_t DateStep(size_t given, std::string_view rest) {
+  using duckdb::Interval;
+  constexpr std::string_view kMs = ".000";
+  switch (given) {
+    case std::string_view{"0000"}.size():
+    case std::string_view{"0000-00"}.size():
+      return {.days = rest.empty() ? 1 : 0};
+    case std::string_view{"0000-00-00"}.size():
+      return {.days = rest.starts_with(' ') ? 0 : 1};
+    case std::string_view{"0000-00-00T"}.size():
+      return {.days = 1};
+    case std::string_view{"0000-00-00T00"}.size():
+      return {.micros = Interval::MICROS_PER_HOUR};
+    case std::string_view{"0000-00-00T00:00"}.size():
+      return {.micros = Interval::MICROS_PER_MINUTE};
+    case kDateShape.size():
+      if (!rest.starts_with('.')) {
+        return {.micros = Interval::MICROS_PER_SEC};
+      }
+      return {.micros = rest.size() <= kMs.size() ||
+                            !absl::ascii_isdigit(rest[kMs.size()])
+                          ? Interval::MICROS_PER_MSEC
+                          : 1};
+    default:
+      return {};
+  }
+}
+
+duckdb::timestamp_t LastOfStep(duckdb::timestamp_t first,
+                               duckdb::interval_t step) {
+  return first.IsFinite()
+           ? duckdb::timestamp_t{duckdb::Interval::Add(first, step).value - 1}
+           : first;
+}
+
+bool ReadInstant(std::string_view text, duckdb::timestamp_t& out) {
+  bool has_offset = false;
+  duckdb::string_t zone{nullptr, 0};
+  return duckdb::Timestamp::TryConvertTimestampTZ(
+           text.data(), text.size(), out, /*use_offset=*/true, has_offset,
+           zone) == duckdb::TimestampCastResult::SUCCESS &&
+         zone.GetSize() == 0;
+}
+
+bool ReadDocDate(std::string_view text, duckdb::timestamp_t& out) {
+  if (ReadInstant(text, out)) [[likely]] {
+    return true;
+  }
+  const auto date = EsDateFromText(text);
+  if (!date) {
+    return false;
+  }
+  out = date->first;
+  return true;
+}
+
+// false = the value reduces to NULL.
 bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
                    simdjson::ondemand::value value, std::string_view index,
                    std::string_view field) {
@@ -810,8 +786,8 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   const auto read = ReadFieldValue(value, index, field);
   const auto id = vec.GetType().id();
 
-  // ES treats an empty string as null for every non-string field type.
-  if (id != duckdb::LogicalTypeId::VARCHAR && read.type == JsonType::string &&
+  if (id != duckdb::LogicalTypeId::VARCHAR &&
+      id != duckdb::LogicalTypeId::BOOLEAN && read.type == JsonType::string &&
       read.text.empty()) {
     return false;
   }
@@ -862,7 +838,7 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
         return true;
       }
       if (read.type == JsonType::string &&
-          (read.text == "true" || read.text == "false")) {
+          (read.text == "true" || read.text == "false" || read.text.empty())) {
         duckdb::FlatVector::GetDataMutable<bool>(vec)[row] =
           read.text == "true";
         return true;
@@ -878,18 +854,14 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
         if (value.get_int64().get(ms) != simdjson::SUCCESS) {
           ThrowFieldParseError(index, field, "epoch milliseconds");
         }
-        ts = duckdb::Timestamp::FromEpochMsPossiblyInfinite(ms);
-      } else {
-        bool has_offset = false;
-        duckdb::string_t tz{nullptr, 0};
-        if (read.type != JsonType::string ||
-            duckdb::Timestamp::TryConvertTimestampTZ(
-              read.text.data(), read.text.size(), ts, /*use_offset=*/true,
-              has_offset, tz) != duckdb::TimestampCastResult::SUCCESS ||
-            tz.GetSize() != 0) {
-          ThrowFieldParseError(index, field,
-                               "an ISO-8601 date or epoch milliseconds");
-        }
+        ts = ms >= kFirstDateYear && ms <= kLastDateYear
+               ? duckdb::Timestamp::FromDatetime(
+                   duckdb::Date::FromDate(static_cast<int32_t>(ms), 1, 1),
+                   duckdb::dtime_t{0})
+               : duckdb::Timestamp::FromEpochMsPossiblyInfinite(ms);
+      } else if (read.type != JsonType::string || !ReadDocDate(read.text, ts)) {
+        ThrowFieldParseError(index, field,
+                             "an ISO-8601 date or epoch milliseconds");
       }
       duckdb::FlatVector::GetDataMutable<duckdb::timestamp_t>(vec)[row] = ts;
       return true;
@@ -899,7 +871,21 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   }
 }
 
+bool IsJson(duckdb::JSONTreeParser& raw_numbers,
+            simdjson::ondemand::value value, const char* limit) {
+  duckdb::JSONCheckVisitor checker;
+  if (value.visit(checker) == simdjson::SUCCESS) {
+    return true;
+  }
+  std::string_view text;
+  duckdb::JSONParseError error;
+  return value.raw_json().get(text) == simdjson::SUCCESS &&
+         raw_numbers.Validate(text.data(), text.size(),
+                              static_cast<size_t>(limit - text.data()), error);
+}
+
 void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
+                 duckdb::JSONTreeParser& raw_numbers, const char* limit,
                  std::string_view id, std::string_view source,
                  duckdb::DataChunk& output, duckdb::idx_t row) {
   auto& id_vec = output.data[bind.id_column];
@@ -928,14 +914,16 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
     const auto it = bind.field_columns.find(key);
-    if (it == bind.field_columns.end()) {
-      continue;  // unmapped field: lives only in _source
-    }
+    const bool mapped = it != bind.field_columns.end();
     simdjson::ondemand::value value;
-    if (field.value().get(value) != simdjson::SUCCESS) {
+    if (field.value().get(value) != simdjson::SUCCESS ||
+        (!mapped && !IsJson(raw_numbers, value, limit))) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
+    }
+    if (!mapped) {
+      continue;
     }
     if (bool is_null = false;
         value.is_null().get(is_null) == simdjson::SUCCESS && is_null) {
@@ -978,16 +966,25 @@ std::unique_ptr<duckdb::FunctionData> EsDocBind(
   return data;
 }
 
+struct EsDocState final : duckdb::GlobalTableFunctionState {
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+    duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
+    return std::make_unique<EsDocState>();
+  }
+
+  bool done = false;
+};
+
 void EsDocExecute(duckdb::ClientContext& context,
                   duckdb::TableFunctionInput& input,
                   duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
+  auto& state = irs::utils::downCast<EsDocState>(*input.global_state);
   if (state.done) {
     output.SetChildCardinality(0);
     return;
   }
   state.done = true;
-  auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   utils::JsonParser json;
   if (const auto ec =
@@ -997,7 +994,9 @@ void EsDocExecute(duckdb::ClientContext& context,
                     ERR_MSG("failed to parse document for index [", data.index,
                             "]: ", simdjson::error_message(ec)));
   }
-  WriteDocRow(data, json.Document(), data.id,
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
+  WriteDocRow(data, json.Document(), raw_numbers,
+              data.body.data() + data.body.size(), data.id,
               {data.body.data(), data.body_size}, output, 0);
   output.SetChildCardinality(1);
 }
@@ -1110,7 +1109,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::vector<size_t> starts;
   std::vector<size_t> ends;
   EarliestFailure failure;
-  absl::once_flag lines_once;
+  irs::BlockingOnce lines_once;
   std::vector<size_t> chunk_lines;
 
   duckdb::idx_t MaxThreads() const final {
@@ -1118,7 +1117,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
   }
 
   size_t LinesBefore(size_t pos) {
-    absl::call_once(lines_once, [&] {
+    lines_once.Call([&] {
       chunk_lines.resize(chunks);
       size_t lines = 0;
       for (size_t chunk = 0; chunk < chunks; ++chunk) {
@@ -1137,7 +1136,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
 
   static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
     duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-    const auto& data = input.bind_data->Cast<EsWriteBindData>();
+    const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
     auto state = std::make_unique<EsBulkState>();
     state->body = {data.body.data(), data.body_size};
     state->limit = data.body.data() + data.body.size();
@@ -1199,6 +1198,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   std::vector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
+  duckdb::JSONTreeParser raw_numbers{duckdb::JSONReadFlags::BIGNUM_AS_RAW};
   std::array<char, kEsDocIdSize> generated_id{};
   bool active = false;
   bool joined = false;
@@ -1217,7 +1217,7 @@ duckdb::OperatorPartitionData EsBulkPartitionData(
                     ERR_MSG("es_bulk: partition columns are not supported"));
   }
   return duckdb::OperatorPartitionData{
-    input.local_state->Cast<EsBulkLocalState>().chunk};
+    irs::utils::downCast<EsBulkLocalState>(*input.local_state).chunk};
 }
 
 [[noreturn]] void ThrowMalformedAction(size_t line, std::string_view detail) {
@@ -1303,14 +1303,18 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       }
       if (param_key == "_id") {
         simdjson::ondemand::value value;
-        if (param.value().get(value) != simdjson::SUCCESS) {
+        simdjson::ondemand::json_type type{};
+        if (param.value().get(value) != simdjson::SUCCESS ||
+            value.type().get(type) != simdjson::SUCCESS) {
           malformed("_id must be a string");
         }
-        id_token = value.raw_json_token();
-        if (value.get_string().get(id) != simdjson::SUCCESS) {
+        id_token = duckdb::TrimJSONToken(value.raw_json_token());
+        if (type == simdjson::ondemand::json_type::number &&
+            IsJson(local.raw_numbers, value, state.limit)) {
+          id = id_token;
+        } else if (value.get_string().get(id) != simdjson::SUCCESS) {
           malformed("_id must be a string");
         }
-        id_token = id_token.substr(0, id_token.rfind('"') + 1);
         ValidateDocId(id);
       } else if (param_key == "_index") {
         std::string_view explicit_index;
@@ -1343,7 +1347,8 @@ void WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (id.empty()) {
     id = GenerateEsDocId(local.generated_id);
   }
-  WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+  WriteDocRow(data, local.doc_json.Document(), local.raw_numbers, state.limit,
+              id, doc_line, output, row);
 
   if (auto* items = local.items) {
     auto& item = items->emplace_back();
@@ -1408,9 +1413,9 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
 
 void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
                    duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsBulkState>();
-  auto& local = input.local_state->Cast<EsBulkLocalState>();
-  const auto& data = input.bind_data->Cast<EsWriteBindData>();
+  auto& state = irs::utils::downCast<EsBulkState>(*input.global_state);
+  auto& local = irs::utils::downCast<EsBulkLocalState>(*input.local_state);
+  const auto& data = irs::utils::downCast<EsWriteBindData>(*input.bind_data);
 
   if (local.active && !state.failure.Before(local.chunk)) {
     local.pos = local.end;
@@ -1438,41 +1443,14 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   output.SetChildCardinality(row);
 }
 
-void EsRefreshExecute(duckdb::ClientContext& context,
-                      duckdb::TableFunctionInput& input,
-                      duckdb::DataChunk& output) {
-  auto& state = input.global_state->Cast<EsOnceState>();
-  if (state.done) {
-    output.SetChildCardinality(0);
-    return;
+duckdb::FunctionSignature TextArguments(
+  std::initializer_list<std::string_view> names) {
+  duckdb::FunctionSignature signature;
+  for (const auto name : names) {
+    signature.AddPositionalOnly(duckdb::Identifier{name},
+                                duckdb::LogicalType::VARCHAR);
   }
-  state.done = true;
-  auto& data = input.bind_data->Cast<EsIndexBindData>();
-  duckdb::CatalogEntryRetriever retriever{context, state.role};
-  if (!data.index.empty() &&
-      !FindEsTable(duckdb::AclMode::Maintain, retriever, data.index)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
-                    ERR_MSG("no such index [", data.index, "]"));
-  }
-  output.SetChildCardinality(1);
-  duckdb::FlatVector::GetDataMutable<bool>(output.data[0])[0] = true;
-}
-
-std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
-  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
-  std::vector<duckdb::LogicalType>& return_types,
-  std::vector<duckdb::Identifier>& names) {
-  catalog::ThrowIfReadOnly(
-    duckdb::Catalog::GetCatalog(
-      context, duckdb::DatabaseManager::GetDefaultDatabase(context)),
-    "es_refresh");
-  auto data = std::make_unique<EsIndexBindData>();
-  if (!input.inputs[0].IsNull()) {
-    data->index = input.inputs[0].GetValue<std::string>();
-  }
-  return_types.push_back(duckdb::LogicalType::BOOLEAN);
-  names.push_back("acknowledged");
-  return data;
+  return signature;
 }
 
 }  // namespace
@@ -1499,35 +1477,70 @@ bool EsBulkIsParallel(size_t body_size) noexcept {
   return body_size / kInsertBytesPerWorker >= 2;
 }
 
-void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+std::optional<EsDate> EsDateFromEpochMs(int64_t ms) {
+  using duckdb::Interval;
+  int64_t micros = 0;
+  if (!duckdb::Timestamp::TryFromEpochUnits(ms, Interval::MICROS_PER_MSEC,
+                                            micros)) {
+    return std::nullopt;
+  }
+  const duckdb::timestamp_t first{micros};
+  return EsDate{first,
+                LastOfStep(first, {.micros = Interval::MICROS_PER_MSEC})};
+}
+
+std::optional<EsDate> EsDateFromText(std::string_view text) {
+  constexpr std::string_view kYear = "0000";
+  const auto* const end = text.data() + text.size();
+  int64_t ms = 0;
+  const auto [ptr, ec] = fast_float::from_chars(text.data(), end, ms);
+  if (ec == std::errc{} && ptr == end && text.size() != kYear.size()) {
+    return EsDateFromEpochMs(ms);
+  }
+  const auto given = DateShapeSize(text);
+  const auto rest = text.substr(given);
+  const auto step = DateStep(given, rest);
+  EsDate out;
+  if (step != duckdb::interval_t{} &&
+      ReadInstant(
+        absl::StrCat(text.substr(0, given), kDateStart.substr(given), rest),
+        out.first)) {
+    out.last = LastOfStep(out.first, step);
+    return out;
+  }
+  if (!ReadInstant(text, out.first)) {
+    return std::nullopt;
+  }
+  out.last = out.first;
+  return out;
+}
+
+void RegisterEsFunctions(duckdb::BuiltinFunctions& loader) {
   const auto kVarchar = duckdb::LogicalType::VARCHAR;
 
-  loader.AddFunction(duckdb::TableFunction{"es_create_index",
-                                           {kVarchar, kVarchar},
-                                           EsCreateIndexExecute,
-                                           EsAcknowledgedBind,
-                                           EsOnceState::Init});
-  loader.AddFunction(duckdb::TableFunction{"es_drop_index",
-                                           {kVarchar},
-                                           EsDropIndexExecute,
-                                           EsAcknowledgedBind,
-                                           EsOnceState::Init});
-  loader.AddFunction(duckdb::TableFunction{"es_mapping",
-                                           {kVarchar},
-                                           EsMappingExecute,
-                                           EsMappingBind,
-                                           EsOnceState::Init});
-  loader.AddFunction(duckdb::TableFunction{"es_cat_indices",
-                                           {},
-                                           EsCatIndicesExecute,
-                                           EsCatIndicesBind,
-                                           EsCatIndicesState::Init});
+  loader.AddFunction(
+    duckdb::ListingFunction<kAcknowledged, ListOnce<CreateEsIndex>,
+                            BindIndexChange>("es_create_index",
+                                             TextArguments({"index", "body"})));
+  loader.AddFunction(
+    duckdb::ListingFunction<kAcknowledged, ListOnce<DropEsIndex>,
+                            BindIndexChange>("es_drop_index",
+                                             TextArguments({"index"})));
+  loader.AddFunction(
+    duckdb::ListingFunction<kMappings, ListOnce<EsMapping>, BindIndexArgs>(
+      "es_mapping", TextArguments({"index"})));
+  loader.AddFunction(
+    duckdb::ListingFunction<kAcknowledged, ListOnce<RefreshEsIndex>,
+                            BindRefresh>("es_refresh",
+                                         TextArguments({"index"})));
+  loader.AddFunction(
+    duckdb::ListingFunction<kIndexColumns, ListEsIndexes, BindIndexArgs>(
+      "es_cat_indices"));
   loader.AddFunction(duckdb::TableFunction{"es_doc",
                                            {kVarchar, kVarchar, kVarchar},
                                            EsDocExecute,
                                            EsDocBind,
-                                           EsOnceState::Init});
+                                           EsDocState::Init});
   duckdb::TableFunction bulk{"es_bulk",         {kVarchar, kVarchar},
                              EsBulkExecute,     EsBulkBind,
                              EsBulkState::Init, EsBulkLocalState::Init};
@@ -1539,11 +1552,6 @@ void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
       "es_bulk_source", std::move(arguments), EsBulkExecute, EsBulkSourceBind,
       EsBulkState::Init, EsBulkLocalState::Init});
   }
-  loader.AddFunction(duckdb::TableFunction{"es_refresh",
-                                           {kVarchar},
-                                           EsRefreshExecute,
-                                           EsRefreshBind,
-                                           EsOnceState::Init});
 }
 
 }  // namespace sdb::connector

@@ -1,0 +1,58 @@
+# EXPORT DATABASE names a domain's enum or composite base type with its schema, so IMPORT DATABASE recreates the
+# domain over that type, whatever the search path.
+
+control substitution on
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+CREATE SCHEMA dxb_s
+
+statement ok
+CREATE TYPE dxb_s.dxb_feel AS ENUM ('calm', 'angry')
+
+statement ok
+CREATE TYPE dxb_s.dxb_pair AS (x int, y text)
+
+statement ok
+CREATE DOMAIN dxb_f AS dxb_s.dxb_feel
+
+statement ok
+CREATE DOMAIN dxb_p AS dxb_s.dxb_pair
+
+statement ok
+CREATE TABLE dxb_t (id int, f dxb_f, p dxb_p)
+
+statement ok
+INSERT INTO dxb_t VALUES (1, 'angry', ROW(1, 'a'))
+
+statement ok
+EXPORT DATABASE '${__TEST_DIR__}/domain_export_base_schema'
+
+statement ok
+ROLLBACK
+
+statement ok
+IMPORT DATABASE '${__TEST_DIR__}/domain_export_base_schema'
+
+query
+SELECT typname, typbasetype::regtype AS base FROM pg_type WHERE typname IN ('dxb_f', 'dxb_p') ORDER BY typname
+----
+typname	base
+dxb_f	dxb_s.dxb_feel
+dxb_p	dxb_s.dxb_pair
+
+query
+SELECT id, f, (p).x AS x, (p).y AS y FROM dxb_t ORDER BY id
+----
+id	f	x	y
+1	angry	1	a
+
+statement error
+DROP TYPE dxb_s.dxb_pair
+----
+db error: ERROR: cannot drop type dxb_s.dxb_pair because other objects depend on it
+DETAIL: type dxb_p depends on type dxb_s.dxb_pair
+column p of table dxb_t depends on type dxb_p
+HINT: Use DROP ... CASCADE to drop the dependent objects too.

@@ -20,10 +20,12 @@
 
 #include <iresearch/duckdb.hpp>
 #include <limits>
+#include <memory>
 #include <vector>
 
-#include "connector/row_position.h"
+#include "connector/row_position.hpp"
 #include "gtest/gtest.h"
+#include "search/store_version.hpp"
 
 namespace {
 
@@ -73,6 +75,36 @@ TEST(RowPositionTest, FillRowPositions) {
     EXPECT_EQ(MakeRowPosition(7, static_cast<irs::doc_id_t>(10 + i)),
               static_cast<uint64_t>(from_run.GetValue(i).GetValue<int64_t>()));
   }
+}
+
+void AddRuns(search::StoreVersion& version, search::RowRuns runs) {
+  auto entry = std::make_shared<search::StoreEntry>();
+  entry->runs = std::make_shared<const search::RowRuns>(std::move(runs));
+  version.entries.push_back(std::move(entry));
+}
+
+TEST(RowPositionTest, PlacesFollowTheRunsOfASegment) {
+  search::StoreVersion version;
+  AddRuns(version, {{.row = 0, .place = 100}, {.row = 10, .place = 5}});
+  AddRuns(version, {{.row = 0, .place = 0}});
+  search::RowPlaces places{version};
+  EXPECT_EQ(100, places.Of(MakeRowPosition(0, 0)));
+  EXPECT_EQ(109, places.Of(MakeRowPosition(0, 9)));
+  EXPECT_EQ(5, places.Of(MakeRowPosition(0, 10)));
+  EXPECT_EQ(1005, places.Of(MakeRowPosition(0, 1010)));
+  EXPECT_EQ(3, places.Of(MakeRowPosition(1, 3)));
+  EXPECT_EQ(101, places.Of(MakeRowPosition(0, 1)));
+}
+
+TEST(RowPositionTest, PlacesCountFromTheFirstRowOfTheTable) {
+  search::StoreVersion version;
+  version.first_place = 1000;
+  AddRuns(version, {{.row = 0, .place = 1500}, {.row = 10, .place = 1000}});
+  AddRuns(version, {{.row = 0, .place = 1200}});
+  search::RowPlaces places{version};
+  EXPECT_EQ(0, places.Of(MakeRowPosition(0, 10)));
+  EXPECT_EQ(500, places.Of(MakeRowPosition(0, 0)));
+  EXPECT_EQ(203, places.Of(MakeRowPosition(1, 3)));
 }
 
 TEST(RowPositionTest, FillRowPositionsOfEveryLength) {

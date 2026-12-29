@@ -1,8 +1,8 @@
 import os
 
-from .common import DUCKDB_INCLUDE, camel, cpp_str
+from .common import DUCKDB_OUTPUT, camel, cpp_str
 
-ROLE_CAPABILITY = os.path.join(DUCKDB_INCLUDE, 'common', 'enums',
+ROLE_CAPABILITY = os.path.join(DUCKDB_OUTPUT, 'common', 'enums',
                                'role_capability.hpp')
 
 OPTIONS = {
@@ -92,10 +92,6 @@ def capabilities(gen, roles):
         '\treturn a;',
         '}',
         '',
-        'inline constexpr RoleCapability PREDEFINED_ROLES[] = {'
-        + ', '.join(f'RoleCapability::{capability}'
-                    for capability in names.values()) + '};',
-        '',
         'constexpr idx_t PredefinedRoleOid(RoleCapability role) {',
         '\tswitch (role) {',
     ]
@@ -105,6 +101,18 @@ def capabilities(gen, roles):
     lines += [
         '\tdefault:',
         '\t\treturn 0;',
+        '\t}',
+        '}',
+        '',
+        'constexpr RoleCapability PredefinedRoleOf(idx_t oid) {',
+        '\tswitch (oid) {',
+    ]
+    for name, capability in names.items():
+        lines += [f'\tcase {roles[name]["oid"]}:',
+                  f'\t\treturn RoleCapability::{capability};']
+    lines += [
+        '\tdefault:',
+        '\t\treturn RoleCapability::None;',
         '\t}',
         '}',
         '',

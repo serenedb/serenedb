@@ -31,7 +31,7 @@ connection a
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s1" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cids_s1"
 
 
 connection a
@@ -53,7 +53,7 @@ connection a
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s2" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cids_s2"
 
 
 connection a
@@ -85,7 +85,7 @@ connection b
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit DROP of "cids_s3" because a dependency was created after the transaction started
+db error: ERROR: could not serialize access due to concurrent update of "cids_s3"
 
 
 statement ok
@@ -113,10 +113,8 @@ DROP TABLE cids_s4.t;
 
 
 connection a
-statement error
+statement ok
 COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s4" has been deleted
 
 
 statement ok
@@ -147,7 +145,7 @@ connection a
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s5" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cids_s5"
 
 
 statement ok
@@ -179,10 +177,8 @@ DROP TRIGGER cids_trg ON cids_t;
 
 
 connection a
-statement error
+statement ok
 COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_t" has been deleted
 
 
 statement ok
@@ -220,10 +216,8 @@ DROP TABLE cids_s8.t;
 
 
 connection a
-statement error
+statement ok
 COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s8" has been deleted
 
 
 connection c
@@ -297,7 +291,7 @@ connection a
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_dep_t" has been deleted
+db error: ERROR: could not serialize access due to concurrent update of "cids_dep_t"
 
 
 connection c
@@ -338,7 +332,7 @@ connection a
 statement error
 COMMIT;
 ----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, constraint "cids_key_p_pkey" of "cids_key_p" was changed by another transaction
+db error: ERROR: could not serialize access due to concurrent update of "cids_key_p"
 
 
 connection c
@@ -376,15 +370,24 @@ ALTER TABLE cids_ren_u ADD COLUMN w INT;
 
 
 connection a
-statement error
+statement ok
 COMMIT;
-----
-db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cids_ren_u" by another transaction
 
 
 connection c
 statement ok
 ROLLBACK;
+
+
+statement ok
+INSERT INTO cids_ren_u VALUES (1);
+
+
+query
+SELECT x FROM cids_ren_v;
+----
+x
+1
 
 
 statement ok

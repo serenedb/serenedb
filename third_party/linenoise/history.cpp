@@ -4,9 +4,13 @@
 
 #include "linenoise.hpp"
 #include "terminal.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include <sys/stat.h>
+
+#if defined(_WIN32) || defined(WIN32)
+#define strdup _strdup
+#endif
 
 namespace duckdb {
 #define LINENOISE_DEFAULT_HISTORY_MAX_LEN 1000
@@ -78,7 +82,7 @@ int History::Add(const char *line, idx_t len) {
 		return 0;
 	}
 
-	if (!Utf8Proc::IsValid(line, len)) {
+	if (!irs::utf8_utils::IsValid(line, len)) {
 		// don't add invalid UTF8 to history
 		return 0;
 	}
@@ -109,6 +113,9 @@ int History::Add(const char *line, idx_t len) {
 			}
 		}
 		linecopy = (char *)malloc((len + replaced_newline_count + 1) * sizeof(char));
+		if (!linecopy) {
+			return 0;
+		}
 		idx_t pos = 0;
 		for (len = 0; line[len]; len++) {
 			if (line[len] == '\r' && line[len + 1] == '\n') {
@@ -293,7 +300,7 @@ public:
 					// \r\n - skip the next byte as well
 					SkipNewline();
 				}
-				if (line_size == 0 || !Utf8Proc::IsValid(line_buffer, line_size)) {
+				if (line_size == 0 || !irs::utf8_utils::IsValid(line_buffer, line_size)) {
 					// line is empty OR not valid UTF8
 					// move on to next line and don't add to history
 					line_size = 0;
@@ -319,7 +326,9 @@ public:
 		capacity = read_data;
 		total_read += read_data;
 		data_buffer[read_data] = '\0';
-
+		if (ferror(fp)) {
+			fprintf(stderr, "Failed to read history file \"%s\": %s\n", filename, strerror(errno));
+		}
 		if (read_data == 0) {
 			end_of_file = true;
 		}
@@ -353,9 +362,8 @@ int History::Load(const char *filename) {
 	std::string result;
 	while (reader.NextLine()) {
 		auto buf = reader.GetLine();
-		if (result.empty() && (buf[0] == '.' || buf[0] == '\\')) {
-			// if the first character is a dot or a backslash this is a dot or backslash command
-			// add the full line to the history
+		if (result.empty() && (buf[0] == '.' || buf[0] == '\\' || buf[0] == '!')) {
+			// dot command, backslash command or shell command - add the full line to the history
 			History::Add(buf);
 			continue;
 		}

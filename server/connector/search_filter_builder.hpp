@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/functional/any_invocable.h>
 #include <absl/status/status.h>
 
 #include <iresearch/main/client_context.hpp>
@@ -33,10 +34,10 @@
 #include <optional>
 #include <span>
 
-#include "catalog/catalog.h"
-#include "catalog/entry/inverted_index.h"
-#include "connector/term_dict.h"
+#include "connector/column_id.hpp"
+#include "connector/term_dict.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "search/index_form.hpp"
 
 namespace sdb::connector {
 
@@ -45,11 +46,6 @@ struct SearchColumnInfo;
 using FieldSetGetter =
   absl::AnyInvocable<std::optional<SearchColumnInfo>(std::string_view) const>;
 
-// `field_id` is the unified iresearch field id: both a plain indexed column's
-// id (`ColumnId`) and an indexed expression's id come from
-// `catalog::NextId()` / `NextNIds()` (single global tick allocator), so a
-// single uint64 fits both. Disambiguate via catalog lookup when the kind
-// matters; the writer/printer paths don't need to.
 struct SearchColumnInfo {
   irs::field_id field_id = irs::field_limits::invalid();
   // Set iff NULL rows can exist here: producers clear it when a table
@@ -59,14 +55,16 @@ struct SearchColumnInfo {
   // acceptor shapes and declines IS NULL claims.
   bool nullable = false;
   irs::DictLayout layout = irs::DictLayout::String;
+  bool column_stored = false;
   irs::field_id text = irs::field_limits::invalid();
   irs::field_id key_field = irs::field_limits::invalid();
   duckdb::LogicalType logical_type;
-  catalog::ColumnTokenizer tokenizer;
+  search::ColumnTokenizer tokenizer;
   std::optional<uint32_t> levenshtein_max_terms;
-  bool column_stored = false;
   const FieldSetGetter* index_fields = nullptr;
 };
+
+bool TermsAreValues(const SearchColumnInfo& info);
 
 // Resolves a DuckDB bound column reference (by table_index + column_index,
 // the same information the filter combiner will pass through) to a
@@ -160,9 +158,9 @@ inline void AddTerm(BoolTarget parent, irs::field_id field, irs::DictRef dict,
   parent.Add(irs::TermClause{
     .field = field,
     .dict = dict,
+    .boost = boost,
     .scorer = scorer,
     .term = irs::bstring{term},
-    .boost = boost,
   });
 }
 

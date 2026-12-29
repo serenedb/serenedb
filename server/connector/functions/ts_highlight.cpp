@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/ts_highlight.h"
+#include "connector/functions/ts_highlight.hpp"
 
 #include <absl/algorithm/container.h>
 
@@ -39,15 +39,17 @@
 #include <iresearch/planner/expression/bound_constant_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <span>
 
-#include "connector/common.h"
-#include "connector/functions/search.h"
+#include "connector/common.hpp"
+#include "connector/functions/search.hpp"
 #include "connector/functions/ts_common.hpp"
-#include "connector/highlight/highlight_options.h"
-#include "connector/highlight/highlight_types.h"
+#include "connector/highlight/highlight_options.hpp"
+#include "connector/highlight/highlight_types.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -65,7 +67,7 @@ struct TsHighlightBindData final : public duckdb::FunctionData {
     return std::make_unique<TsHighlightBindData>(*this);
   }
   bool Equals(const duckdb::FunctionData& other) const final {
-    return options == other.Cast<TsHighlightBindData>().options;
+    return options == irs::utils::downCast<TsHighlightBindData>(other).options;
   }
 };
 
@@ -88,9 +90,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitTsHighlightLocalState(
 }
 
 const TsHighlightBindData& GetBindData(duckdb::ExpressionState& state) {
-  return state.expr.Cast<duckdb::BoundFunctionExpression>()
-    .BindInfo()
-    ->Cast<TsHighlightBindData>();
+  return irs::utils::downCast<TsHighlightBindData>(
+    *irs::utils::downCast<duckdb::BoundFunctionExpression>(state.expr)
+       .BindInfo());
 }
 
 // Sliding-window pick of the max_words tokens with the most hits.
@@ -174,7 +176,9 @@ void ValidateHits(std::string_view doc, const HitsView& view) {
   bool has_prev = false;
   for (size_t i = 0; i < view.size(); ++i) {
     const auto h = view.at(i);
-    if (h.first > h.second) {
+    const bool negative_end =
+      h.second > doc_size && static_cast<int32_t>(h.second) < 0;
+    if (h.first > h.second || negative_end) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: malformed offset pair (start=", h.first,
@@ -309,6 +313,13 @@ double SloppyWeight(uint32_t hit_offset_in_passage) noexcept {
   return 1.0 / (1.0 + static_cast<double>(hit_offset_in_passage));
 }
 
+highlight::HitRange WholeCharacters(std::string_view doc,
+                                    highlight::HitRange hit) noexcept {
+  return {
+    irs::utf8_utils::CharacterStart(doc, hit.first),
+    hit.second == 0 ? 0 : irs::utf8_utils::CharacterEnd(doc, hit.second - 1)};
+}
+
 std::span<const highlight::Passage> GetPassages(
   BreakIterator& sentence_iter, std::string_view doc, HitsView view,
   size_t max_fragments, std::vector<highlight::Passage>& passages) {
@@ -325,7 +336,8 @@ std::span<const highlight::Passage> GetPassages(
   for (size_t cursor = 0; cursor < view.size();) {
     highlight::Passage passage;
     const auto hit_start = view[cursor].first;
-    const auto start = sentence_iter.Preceding(size_t{hit_start} + 1);
+    const auto start =
+      sentence_iter.Preceding(irs::utf8_utils::CharacterEnd(doc, hit_start));
     passage.range.byte_start =
       start == BreakIterator::DONE ? 0 : static_cast<uint32_t>(start);
     const auto end = sentence_iter.Next();
@@ -372,9 +384,9 @@ duckdb::string_t RenderHighlightAll(duckdb::Vector& result,
   size_t pos = 0;
   uint32_t cursor = 0;
   for (size_t i = 0; i < view.size();) {
-    auto [start, end] = view[i++];
+    auto [start, end] = WholeCharacters(doc, view[i++]);
     while (i < view.size() && view[i].first <= end) {
-      end = std::max(end, view[i++].second);
+      end = std::max(end, WholeCharacters(doc, view[i++]).second);
     }
     Append(dst, pos, doc.substr(cursor, start - cursor));
     Append(dst, pos, opts.start_sel);
@@ -408,8 +420,8 @@ duckdb::string_t RenderPassages(duckdb::Vector& result, std::string_view doc,
   const size_t wrap_size = opts.start_sel.size() + opts.stop_sel.size();
   size_t upper = (passages.size() - 1) * opts.fragment_delim.size();
   for (const auto& passage : passages) {
-    upper += (passage.range.byte_end - passage.range.byte_start) +
-             opts.max_words * wrap_size;
+    const size_t bytes = passage.range.byte_end - passage.range.byte_start;
+    upper += bytes + std::min<size_t>(opts.max_words, bytes) * wrap_size;
   }
 
   auto target = duckdb::StringVector::EmptyString(result, upper);
@@ -461,8 +473,8 @@ void RenderChunk(HighlightState& state, duckdb::DataChunk& args,
 // rewrite into this at bind time via the hooks below.
 void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                         duckdb::Vector& result) {
-  auto& local_state = duckdb::ExecuteFunctionState::GetFunctionState(state)
-                        ->Cast<TsHighlightLocalState>();
+  auto& local_state = irs::utils::downCast<TsHighlightLocalState>(
+    *duckdb::ExecuteFunctionState::GetFunctionState(state));
   auto& bind = GetBindData(state);
   RenderChunk(local_state.state, args, bind.options, result);
 }
@@ -470,14 +482,7 @@ void TsHighlightOffsets(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 std::unique_ptr<duckdb::FunctionData> TsHighlightBind(
   duckdb::BindScalarFunctionInput& input) {
   auto bind = std::make_unique<TsHighlightBindData>();
-  auto& args = input.GetArguments();
-
-  if (args.size() == 3) {
-    if (!args[2]->IsFoldable()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-        ERR_MSG("ts_highlight: options must be a constant expression"));
-    }
+  if (input.GetArguments().size() == 3) {
     auto val = input.GetConstant(2);
     if (!val.IsNull()) {
       bind->options =
@@ -541,9 +546,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
       input.context, std::move(children[opts_idx]), list_type));
     duckdb::FunctionBinder binder(input.context);
     duckdb::ErrorData err;
-    auto bound = binder.BindScalarFunction(duckdb::Identifier{DEFAULT_SCHEMA},
-                                           duckdb::Identifier{kTsHighlight},
-                                           std::move(postings_args), err);
+    auto bound =
+      binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
     if (!bound) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -581,8 +585,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
   duckdb::FunctionBinder offsets_binder(input.context);
   duckdb::ErrorData offsets_err;
   auto offsets_call = offsets_binder.BindScalarFunction(
-    duckdb::Identifier{DEFAULT_SCHEMA}, duckdb::Identifier{kOffsets},
-    std::move(offsets_args), offsets_err);
+    kOffsets, std::move(offsets_args), offsets_err);
   if (!offsets_call) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -600,9 +603,8 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
 
   duckdb::FunctionBinder binder(input.context);
   duckdb::ErrorData err;
-  auto bound = binder.BindScalarFunction(duckdb::Identifier{DEFAULT_SCHEMA},
-                                         duckdb::Identifier{kTsHighlight},
-                                         std::move(postings_args), err);
+  auto bound =
+    binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
   if (!bound) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ts_highlight(): failed to rewrite to POSTINGS "

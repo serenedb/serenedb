@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test aws extension with different chain configs
@@ -28,15 +24,18 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+statement ok
+COPY (SELECT i FROM range(10) t(i)) TO 's3://test-bucket-public/${__DATABASE__}/public.parquet';
+
 # should only run in CI when the test server is available.
 # then we have access to invalid AWS ACCESS KEYS and SECRET KEYS
 # override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 statement ok
-set s3_region='us-east-2';
+RESET s3_access_key_id;
 
 # set endpoint to the correct default, otherwise it will pick up the env variable
 statement ok
-set s3_endpoint='s3.amazonaws.com';
+RESET s3_secret_access_key;
 
 # see duckdb-internal/issues/6620
 # env vars for access_key_id and secret_key_id are used
@@ -51,5 +50,12 @@ SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/par
 statement ok
 set enable_global_s3_configuration=false;
 
-statement ok
-SELECT * FROM read_parquet('s3://coiled-datasets/timeseries/20-years/parquet/part.0.parquet') LIMIT 5;
+query
+SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/public.parquet') ORDER BY i LIMIT 5;
+----
+i
+0
+1
+2
+3
+4

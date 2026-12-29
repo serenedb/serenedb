@@ -1,0 +1,250 @@
+control substitution on
+
+# description: A single-quoted name is only accepted where it stands alone, not after a qualification
+
+# the name of a new entry can be written as a string literal
+statement ok
+CREATE SCHEMA 's1';
+
+statement ok
+CREATE TABLE 't1'(i INTEGER);
+
+statement ok
+CREATE VIEW 'v1' AS SELECT 42 AS i;
+
+statement ok
+CREATE SEQUENCE 'seq1';
+
+statement ok
+CREATE MACRO 'm1'(a) AS a + 1;
+
+statement ok
+CREATE TYPE 'ty1' AS ENUM ('a');
+
+query
+SELECT m1(i) AS m FROM v1;
+----
+m
+43
+
+query
+SELECT count(*) FROM (SHOW TABLES FROM '${__DATABASE__}');
+----
+count
+2
+
+# but not after a schema or a catalog
+statement error
+CREATE SCHEMA public.'1';
+----
+db error: ERROR: syntax error at or near "'1'"
+
+
+statement error
+CREATE TABLE public.'t2'(i INTEGER);
+----
+db error: ERROR: syntax error at or near "'t2'"
+
+
+statement error
+CREATE TABLE ${__DATABASE__}.public.'t2'(i INTEGER);
+----
+db error: ERROR: syntax error at or near "'t2'"
+
+
+statement error
+CREATE VIEW public.'v2' AS SELECT 42;
+----
+db error: ERROR: syntax error at or near "'v2'"
+
+
+statement error
+CREATE VIEW public.'' AS SELECT 42;
+----
+db error: ERROR: syntax error at or near "''"
+
+
+statement error
+CREATE SEQUENCE public.'seq2';
+----
+db error: ERROR: syntax error at or near "'seq2'"
+
+
+statement error
+CREATE MACRO public.'m2'(a) AS a;
+----
+db error: ERROR: syntax error at or near "'m2'"
+
+
+statement error
+CREATE TYPE public.'ty2' AS ENUM ('a');
+----
+db error: ERROR: syntax error at or near "'ty2'"
+
+
+statement error
+DROP SCHEMA ${__DATABASE__}.'s1';
+----
+db error: ERROR: syntax error at or near "'s1'"
+
+
+statement error
+SHOW TABLES FROM ${__DATABASE__}.'public';
+----
+db error: ERROR: syntax error at or near "'public'"
+
+
+# the owner of a sequence is not a string literal
+statement error
+ALTER SEQUENCE seq1 OWNED BY 't1';
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+ALTER SEQUENCE seq1 OWNED BY public.'t1';
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+# a table reference is a path where it stands alone, never the name of a table
+statement ok
+CREATE TABLE "'t1'"(i INTEGER);
+
+statement ok
+INSERT INTO t1 VALUES (1);
+
+statement error
+SELECT i FROM 't1';
+----
+db error: ERROR: No reader can read the file "t1"
+HINT: If this file is a supported file format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet
+
+
+statement error
+SELECT i FROM public.'t1';
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+SELECT i FROM ${__DATABASE__}.public.'t1';
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+INSERT INTO public.'t1' VALUES (2);
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+UPDATE public.'t1' SET i = 2;
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+DELETE FROM public.'t1';
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+ALTER TABLE public.'t1' ADD COLUMN j INTEGER;
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+DROP TABLE public.'t1';
+----
+db error: ERROR: syntax error at or near "'t1'"
+
+
+statement error
+DROP VIEW IF EXISTS public.'v1';
+----
+db error: ERROR: syntax error at or near "'v1'"
+
+
+# quoted identifiers keep working after a qualification
+query
+SELECT i FROM public."t1";
+----
+i
+1
+
+query
+SELECT count(*) FROM public."'t1'";
+----
+count
+0
+
+# a name is not empty
+statement error
+SHOW TABLES FROM '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SHOW TABLES FROM "";
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+CREATE SCHEMA '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+ALTER TABLE t1 RENAME TO '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT [1 FOR '' IN [1, 2]];
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT [x FOR x, '' IN [1, 2]];
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT list_transform([1, 2], LAMBDA '': 1);
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+PIVOT (SELECT 1 AS k, 'a' AS c, 2 AS v) ON c USING sum(v) GROUP BY '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT * FROM (SELECT 1) t('');
+----
+db error: ERROR: zero-length delimited identifier
+
+
+statement error
+SELECT 1 AS '';
+----
+db error: ERROR: zero-length delimited identifier
+
+
+query
+PIVOT (SELECT 1 AS k, 'a' AS c, 2 AS v) ON c USING sum(v) GROUP BY 'k';
+----
+k	a
+1	2

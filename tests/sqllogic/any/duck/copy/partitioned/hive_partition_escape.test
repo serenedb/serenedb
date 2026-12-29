@@ -45,10 +45,11 @@ value with strings	1
 statement ok
 ALTER TABLE weird_tbl RENAME COLUMN key TO "=/ \\/"
 
-# this column name won't work with automatic HIVE partition due to the equal character 
+# DuckDB doesn't decode the column name it reads from the path
 statement ok
 COPY weird_tbl TO '${__TEST_DIR__}/escaped_partitions_names' (FORMAT PARQUET, PARTITION_BY("=/ \\/"))
 
+onlyif duckdb
 statement error
 select "=/ \\/", COUNT(*)
 from parquet_scan('${__TEST_DIR__}/escaped_partitions_names/**/*.parquet')
@@ -57,6 +58,20 @@ ORDER BY ALL
 ----
 <slt:ignore>Referenced column "=/ \\/" not found in FROM clause!<slt:ignore>
 
+
+skipif duckdb
+query
+select "=/ \\/", COUNT(*)
+from parquet_scan('${__TEST_DIR__}/escaped_partitions_names/**/*.parquet')
+GROUP BY ALL
+ORDER BY ALL
+----
+/	1
+===	3
+?:&	1
+\\/\\/	1
+value with strings	1
+🦆	1
 
 # if we write the partition column on files, it can be read
 statement ok
@@ -135,3 +150,14 @@ ORDER BY id
 ----
 (empty)	1
 a b%2Fc	2
+
+statement ok
+COPY (SELECT 1 AS id, 'Berlin' AS "Straße", 'New York' AS "home city") TO '${__TEST_DIR__}/escaped_partitions_columns' (FORMAT PARQUET, PARTITION_BY ("Straße", "home city"))
+
+skipif duckdb
+query
+select id, "Straße", "home city"
+from read_parquet('${__TEST_DIR__}/escaped_partitions_columns/**/*.parquet', hive_partitioning = true)
+WHERE "home city" = 'New York'
+----
+1	Berlin	New York

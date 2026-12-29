@@ -1,0 +1,51 @@
+# Files whose columns come in another order get the type each column has under its name, not at its position.
+
+control substitution on
+
+
+statement ok
+COPY (SELECT 10 AS id, 'Ana' AS customer) TO '${__TEST_DIR__}/cao_a.csv' (FORMAT csv, HEADER true);
+
+
+statement ok
+COPY (SELECT 'Ben' AS customer, 9 AS id) TO '${__TEST_DIR__}/cao_b.csv' (FORMAT csv, HEADER true);
+
+
+query
+SELECT id, customer, pg_typeof(id)::TEXT AS type FROM read_csv(['${__TEST_DIR__}/cao_a.csv', '${__TEST_DIR__}/cao_b.csv']) ORDER BY id;
+----
+id	customer	type
+9	Ben	bigint
+10	Ana	bigint
+
+
+statement ok
+COPY (SELECT 1 AS p, 2 AS q) TO '${__TEST_DIR__}/cao_c.csv' (FORMAT csv, HEADER true);
+
+
+statement ok
+COPY (SELECT 'x' AS q, 3 AS p) TO '${__TEST_DIR__}/cao_d.csv' (FORMAT csv, HEADER true);
+
+
+query
+SELECT p, q, pg_typeof(p)::TEXT AS p_type, pg_typeof(q)::TEXT AS q_type FROM read_csv(['${__TEST_DIR__}/cao_c.csv', '${__TEST_DIR__}/cao_d.csv']) ORDER BY p;
+----
+p	q	p_type	q_type
+1	2	bigint	text
+3	x	bigint	text
+
+
+statement ok
+COPY (SELECT 9 AS "Id", 'Ben' AS "Customer") TO '${__TEST_DIR__}/cao_e.csv' (FORMAT csv, HEADER true);
+
+
+statement ok
+COPY (SELECT 'Ana' AS customer, 10 AS id) TO '${__TEST_DIR__}/cao_f.csv' (FORMAT csv, HEADER true);
+
+
+query
+SELECT "Id", "Customer", pg_typeof("Id")::TEXT AS type FROM read_csv(['${__TEST_DIR__}/cao_e.csv', '${__TEST_DIR__}/cao_f.csv']) ORDER BY "Id";
+----
+Id	Customer	type
+9	Ben	bigint
+10	Ana	bigint

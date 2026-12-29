@@ -1,9 +1,7 @@
 control substitution on
 
-# Renames that lose the write-write conflict or are rolled back must leave the
-# storage names, the dependent indexes and the physical index names exactly as
-# the winning or restored version has them; the WAL written afterwards and the
-# checkpoint must both replay.
+# Renames that lose a conflict or are rolled back leave the names exactly as the
+# winning or restored version has them, also after a crash and a checkpoint.
 
 statement ok
 CREATE SCHEMA rcr;
@@ -27,16 +25,23 @@ statement ok
 ALTER TABLE rcr.t RENAME TO t2;
 
 connection s2
-statement error
-ALTER TABLE rcr.t RENAME TO t3;
-----
-db error: ERROR: table "t" is being changed by another transaction
-HINT: Retry once that transaction commits or rolls back.
+statement ok
+BEGIN;
 
+connection s2
+statement ok
+ALTER TABLE rcr.t RENAME TO t3;
 
 connection s1
 statement ok
 COMMIT;
+
+connection s2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "t"
+
 
 connection s2
 statement ok
@@ -60,15 +65,23 @@ statement ok
 ALTER INDEX rcr.rcr_t_v RENAME TO rcr_t_v2;
 
 connection s2
-statement error
-ALTER INDEX rcr.rcr_t_v RENAME TO rcr_t_v3;
-----
-db error: ERROR: could not serialize access due to concurrent update of "rcr_t_v"
+statement ok
+BEGIN;
 
+connection s2
+statement ok
+ALTER INDEX rcr.rcr_t_v RENAME TO rcr_t_v3;
 
 connection s1
 statement ok
 COMMIT;
+
+connection s2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "rcr_t_v"
+
 
 connection s2
 statement ok
@@ -92,15 +105,23 @@ statement ok
 ALTER SCHEMA rcr RENAME TO rcr2;
 
 connection s2
-statement error
-ALTER SCHEMA rcr RENAME TO rcr3;
-----
-db error: ERROR: could not serialize access due to concurrent update of "rcr"
+statement ok
+BEGIN;
 
+connection s2
+statement ok
+ALTER SCHEMA rcr RENAME TO rcr3;
 
 connection s1
 statement ok
 COMMIT;
+
+connection s2
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "rcr"
+
 
 connection s2
 statement ok

@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -33,6 +28,14 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_identity_transform values (11, 20);
 
 #TODO verify data_file structure
+
+# Only the post-ALTER file should have a partition summary for the new specification.
+query
+SELECT partition_field_transform, lower_bound, upper_bound
+FROM iceberg_partition_stats('my_datalake.default_${__DATABASE__}.alter_table_partitioned_identity_transform');
+----
+partition_field_transform	lower_bound	upper_bound
+identity	20	20
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_identity_transform;
@@ -67,15 +70,18 @@ SELECT
 FROM my_datalake.default_${__DATABASE__}.alter_table_partitioned_struct_identity
 ORDER BY id;
 ----
+id	category
 1	alpha
 2	beta
 
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-SELECT spec.fields[1].transform
+SELECT spec.fields[1].transform::VARCHAR
 FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.alter_table_partitioned_struct_identity'),
 unnest(metadata."partition-specs"::VARIANT[]) AS t(spec)
 WHERE try_cast(spec."spec-id" AS INTEGER) = metadata."default-spec-id";
 ----
+transform
 identity
 
 statement ok
@@ -105,15 +111,18 @@ SELECT
 FROM my_datalake.default_${__DATABASE__}.alter_table_partitioned_struct_transform
 ORDER BY id;
 ----
+id	ts
 1	2020-01-01 01:02:03
 2	2021-02-02 02:03:04
 
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-SELECT spec.fields[1].transform
+SELECT spec.fields[1].transform::VARCHAR
 FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.alter_table_partitioned_struct_transform'),
 unnest(metadata."partition-specs"::VARIANT[]) AS t(spec)
 WHERE try_cast(spec."spec-id" AS INTEGER) = metadata."default-spec-id";
 ----
+transform
 year
 
 statement ok
@@ -132,6 +141,14 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform values (11, '2023-07-07'::DATE);
 
 #TODO verify data_file structure
+
+# Iceberg counts days, months and years from 1970-01-01. The new row is dated 2023-07-07.
+query
+SELECT partition_field_transform, lower_bound, upper_bound
+FROM iceberg_partition_stats('my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform');
+----
+partition_field_transform	lower_bound	upper_bound
+day	19545	19545
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
@@ -153,6 +170,13 @@ insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_tra
 
 #TODO verify data_file structure
 
+query
+SELECT partition_field_transform, lower_bound, upper_bound
+FROM iceberg_partition_stats('my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform');
+----
+partition_field_transform	lower_bound	upper_bound
+month	642	642
+
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;
 
@@ -172,6 +196,13 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform values (11, '2023-07-07'::DATE);
 
 #TODO verify data_file structure
+
+query
+SELECT partition_field_transform, lower_bound, upper_bound
+FROM iceberg_partition_stats('my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform');
+----
+partition_field_transform	lower_bound	upper_bound
+year	53	53
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform;

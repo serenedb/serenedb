@@ -41,7 +41,7 @@ WHERE parentExists;
 ----
 
 statement ok
-PRAGMA explain_output='optimized_only'
+SET explain_output='optimized_only'
 
 statement ok
 create table t0 as select range a from range(300);

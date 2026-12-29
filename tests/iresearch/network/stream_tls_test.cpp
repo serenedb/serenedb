@@ -41,6 +41,8 @@
 #include <optional>
 #include <string>
 #include <thread>
+#include <utility>
+#include <vector>
 
 #include "network/http_server.hpp"
 
@@ -48,6 +50,22 @@ namespace irs::network {
 namespace {
 
 using TimePtr = std::unique_ptr<ASN1_TIME, decltype(&ASN1_TIME_free)>;
+
+int Listen(uint16_t& port) {
+  const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  sockaddr_in address{};
+  address.sin_family = AF_INET;
+  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+  EXPECT_EQ(
+    ::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)),
+    0);
+  socklen_t size = sizeof(address);
+  EXPECT_EQ(
+    ::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size), 0);
+  EXPECT_EQ(::listen(listener, 4), 0);
+  port = ntohs(address.sin_port);
+  return listener;
+}
 
 struct Authority {
   EVP_PKEY* key = EVP_EC_gen("P-256");
@@ -202,19 +220,9 @@ TEST_F(StreamTlsTest, RevocationListRejectsARevokedServer) {
 }
 
 TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
-  const int listener = ::socket(AF_INET, SOCK_STREAM, 0);
+  uint16_t port = 0;
+  const int listener = Listen(port);
   absl::Cleanup close_listener = [&] { ::close(listener); };
-  sockaddr_in address{};
-  address.sin_family = AF_INET;
-  address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
-  ASSERT_EQ(
-    ::bind(listener, reinterpret_cast<sockaddr*>(&address), sizeof(address)),
-    0);
-  socklen_t size = sizeof(address);
-  ASSERT_EQ(
-    ::getsockname(listener, reinterpret_cast<sockaddr*>(&address), &size), 0);
-  ASSERT_EQ(::listen(listener, 1), 0);
-  const auto port = ntohs(address.sin_port);
 
   std::string body(32 << 20, '\0');
   for (size_t i = 0; i < body.size(); ++i) {
@@ -268,6 +276,78 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
   std::move(join).Invoke();
   EXPECT_EQ(received.size(), body.size());
   EXPECT_TRUE(received == body);
+}
+
+TEST_F(StreamTlsTest, EachConnectionResumesWithASessionOfItsOwn) {
+  uint16_t port = 0;
+  const int listener = Listen(port);
+  auto* context = SSL_CTX_new(TLS_server_method());
+  SSL_CTX_use_certificate(context, _leaf.cert);
+  SSL_CTX_use_PrivateKey(context, _leaf.key);
+  std::vector<std::pair<int, SSL*>> served;
+  std::thread peer{[&] {
+    const auto serve = [&](int fd) {
+      auto* ssl = SSL_new(context);
+      SSL_set_fd(ssl, fd);
+      if (SSL_accept(ssl) == 1) {
+        SSL_write(ssl, "ok", 2);
+      }
+      served.emplace_back(fd, ssl);
+    };
+    serve(::accept(listener, nullptr, nullptr));
+    const int left = ::accept(listener, nullptr, nullptr);
+    const int right = ::accept(listener, nullptr, nullptr);
+    char hello;
+    ::recv(left, &hello, 1, MSG_PEEK);
+    ::recv(right, &hello, 1, MSG_PEEK);
+    serve(left);
+    serve(right);
+    serve(::accept(listener, nullptr, nullptr));
+  }};
+  absl::Cleanup stop = [&] {
+    ::shutdown(listener, SHUT_RDWR);
+    peer.join();
+    for (const auto [fd, ssl] : served) {
+      SSL_free(ssl);
+      ::close(fd);
+    }
+    SSL_CTX_free(context);
+    ::close(listener);
+  };
+  const auto open = [&](Stream& stream) {
+    return stream.Connect("127.0.0.1", port) &&
+           stream.StartTls("127.0.0.1", port, {.ca_file = _ca});
+  };
+  const auto read_ok = [](Stream& stream) {
+    char ok[2];
+    return stream.ReadExactly(ok) && std::string_view{ok, 2} == "ok";
+  };
+
+  Stream first{_pool.Next()};
+  ASSERT_TRUE(open(first)) << first.Error();
+  EXPECT_FALSE(SSL_session_reused(first.Tls()));
+  ASSERT_TRUE(read_ok(first)) << first.Error();
+
+  Stream one{_pool.Next()};
+  Stream other{_pool.Next()};
+  bool other_open = false;
+  std::thread opener{[&] { other_open = open(other); }};
+  const bool one_open = open(one);
+  opener.join();
+  ASSERT_TRUE(one_open) << one.Error();
+  ASSERT_TRUE(other_open) << other.Error();
+  EXPECT_TRUE(SSL_session_reused(one.Tls()));
+  EXPECT_TRUE(SSL_session_reused(other.Tls()));
+  EXPECT_NE(SSL_get_session(one.Tls()), SSL_get_session(other.Tls()));
+  ASSERT_TRUE(read_ok(one)) << one.Error();
+  ASSERT_TRUE(read_ok(other)) << other.Error();
+  first.Close();
+  one.Close();
+  other.Close();
+
+  Stream last{_pool.Next()};
+  ASSERT_TRUE(open(last)) << last.Error();
+  EXPECT_TRUE(SSL_session_reused(last.Tls()));
 }
 
 }  // namespace

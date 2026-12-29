@@ -1,9 +1,7 @@
 add_library_unity(
   duckdb_expression_binders
   OBJECT
-  alter_binder.cpp
   base_select_binder.cpp
-  check_binder.cpp
   column_alias_binder.cpp
   constant_binder.cpp
   group_binder.cpp
@@ -11,8 +9,8 @@ add_library_unity(
   lateral_binder.cpp
   match_recognize_binder.cpp
   qualify_binder.cpp
+  row_binder.cpp
   scope_resolution.cpp
-  index_binder.cpp
   insert_binder.cpp
   order_binder.cpp
   projection_binder.cpp
@@ -21,7 +19,10 @@ add_library_unity(
   select_bind_state.cpp
   table_function_binder.cpp
   update_binder.cpp
-  where_binder.cpp)
+  where_binder.cpp
+)
 set(ALL_OBJECT_FILES
-    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_expression_binders>
-    PARENT_SCOPE)
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_expression_binders>
+    PARENT_SCOPE
+)

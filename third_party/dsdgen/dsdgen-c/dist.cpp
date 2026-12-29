@@ -575,10 +575,7 @@ int dist_op(void *dest, int op, const char *d_name, int vset, int wset, int stre
 		index = vset - 1;
 		dt = wset - 1;
 		if (index >= d->length || index < 0) {
-			fprintf(stderr, "Runtime ERROR: Distribution over-run/under-run\n");
-			fprintf(stderr, "Check distribution definitions and usage for %s.\n", d->name);
-			fprintf(stderr, "index = %d, length=%d.\n", index, d->length);
-			exit(1);
+			INTERNAL("Distribution over-run/under-run");
 		}
 		char_val = dist->strings + dist->value_sets[dt][index];
 	}
@@ -726,21 +723,6 @@ int distsize(const char *name) {
  * Assumptions:
  * Side Effects:
  * TODO:
- */
-
-/*
- * Routine:
- * Purpose:
- * Algorithm:
- * Data Structures:
- *
- * Params:
- * Returns:
- * Called By:
- * Calls:
- * Assumptions:
- * Side Effects:
- * TODO: None
  */
 
 /*

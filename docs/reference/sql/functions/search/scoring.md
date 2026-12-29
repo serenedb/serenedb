@@ -68,6 +68,14 @@ See [token positions and feature flags](../../../../search/text-analysis.md#toke
 A single index scan can apply only one scorer function. Two different scorers over the same index in one `SELECT` raise `Only one scorer function is allowed per inverted index`. To compute several scores for the same rows, combine the per-scorer queries with `UNION`.
 :::
 
+## Scoring the rows of a subquery {#subqueries}
+
+An outer query can score the rows that a subquery, a `WITH` query, `DISTINCT` or a join passes on, also next to correlated subqueries. Pass the `tableoid` on under a name of its own and give that name to the scorer:
+
+<SqlLogicTest id="sql/functions/full_text_search/bm25_subquery" />
+
+`GROUP BY`, `UNION` and the other set operations, and recursive queries make rows that stand for several rows of the index, or for none. Over such rows a scorer fails with `bm25() requires an inverted index scan in the same sub-query`: compute the score below them and pass on the value.
+
 ## Choosing a scorer
 
 | If you want… | Use |
@@ -102,8 +110,8 @@ The [Okapi BM25](https://en.wikipedia.org/wiki/Okapi_BM25) relevance score.
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
-| `k1` | `FLOAT` | `1.2` | Term-frequency saturation. Higher = extra occurrences keep mattering; lower = they saturate sooner. |
-| `b` | `FLOAT` | `0.75` | Document-length normalization, in `[0, 1]`. `b = 0` disables it (a.k.a. BM15); `b = 1` fully normalizes by length. |
+| `k1` | `FLOAT` | `1.2` | Term-frequency saturation. Higher = extra occurrences keep mattering; lower = they saturate sooner. A negative or infinite value fails. |
+| `b` | `FLOAT` | `0.75` | Document-length normalization, in `[0, 1]`. `b = 0` disables it (a.k.a. BM15); `b = 1` fully normalizes by length. A value outside the range fails. |
 
 **How it works.** A term contributes more when it appears often in a document and rarely across the collection, but each extra occurrence adds ever less (controlled by `k1`), and the contribution is scaled down for long documents (controlled by `b`). It is the standard relevance model for full-text search — start here and tune only if results need it.
 

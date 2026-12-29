@@ -67,7 +67,7 @@ store.apply_hybrid_search_index(index_config=HybridIndexConfig(...))  # or a cus
 The method keeps an index that the table already has, also when that index covers only the vectors. To replace it, call [`drop_vector_index()`](./indexes.md#drop_vector_index) first.
 
 :::caution
-**A hybrid query has no fallback.** Both branches select from the combined index *by name*, and `@@` only resolves against an indexed column. If the combined index does not exist, the query fails — unlike a dense search, which quietly falls back to an exact table scan. The error is `Table with name my_docslangchainvectorindex does not exist!` when the table has no index, and `@@ requires an inverted-indexed column on one side` when its index covers only the vectors.
+**A hybrid query has no fallback.** Both branches select from the combined index *by name*, and `@@` only resolves against an indexed column. If the combined index does not exist, the query fails — unlike a dense search, which quietly falls back to an exact table scan. The error is `relation "my_docslangchainvectorindex" does not exist` when the table has no index, and `@@ requires an inverted-indexed column on one side` when its index covers only the vectors.
 
 So the one thing still worth checking is that the two sides agree in intent: a store carrying a `HybridSearchConfig` needs a combined index to have been built for its table. Giving the store a search config does not create one.
 :::

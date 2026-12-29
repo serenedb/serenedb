@@ -1,0 +1,129 @@
+# description: Test that the block manager reclaims index memory after UPSERT.
+
+statement ok
+CREATE TABLE tbl AS SELECT i FROM range(10000) tbl(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CREATE TEMP VIEW block_usage AS
+SELECT pg_database_size(current_database()) AS database_bytes,
+       pg_relation_size('tbl') AS table_bytes,
+       (database_bytes + block_size - 1) // block_size AS total_blocks
+FROM pragma_database_size() WHERE database_name = current_database();
+
+query
+SELECT total_blocks > 0 AS has_storage FROM block_usage;
+----
+has_storage
+t
+
+# Block count and used block count before index creation.
+
+statement ok
+CREATE TEMP TABLE blocks_tbl AS SELECT * FROM block_usage;
+
+statement ok
+CREATE UNIQUE INDEX idx ON tbl(i);
+
+query
+SELECT i FROM tbl WHERE i = 5000;
+----
+i
+5000
+
+statement ok
+CHECKPOINT;
+
+# Block count and used block count after index creation.
+
+statement ok
+CREATE TEMP TABLE blocks_idx AS SELECT * FROM block_usage;
+
+statement ok
+DELETE FROM tbl;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+VACUUM (COMPACT_TABLE) tbl;
+
+# Block count and used block count after deleting from the table.
+
+statement ok
+CREATE TEMP TABLE blocks_del_tbl AS SELECT * FROM block_usage;
+
+statement ok
+INSERT INTO tbl SELECT i FROM range(10000) tbl(i);
+
+statement ok
+CHECKPOINT;
+
+statement ok
+VACUUM (COMPACT_TABLE) tbl;
+
+# Loop while DELETE + INSERT in tx.
+
+loop i 0 10
+
+connection con1
+statement ok
+BEGIN;
+
+connection con1
+statement ok
+DELETE FROM tbl;
+
+# We should not have significantly move blocks than in previous iterations.
+
+query
+SELECT current.total_blocks < blocks_del_tbl.total_blocks + 6 AS reclaimed
+FROM block_usage AS current, blocks_del_tbl;
+----
+reclaimed
+t
+
+connection con1
+statement ok
+INSERT INTO tbl SELECT i FROM range(10000) tbl(i);
+
+connection con1
+statement ok
+COMMIT;
+
+connection con1
+statement ok
+CHECKPOINT;
+
+connection con1
+statement ok
+VACUUM (COMPACT_TABLE) tbl;
+
+# We should not have significantly move blocks than in previous iterations.
+
+query
+SELECT current.total_blocks < blocks_idx.total_blocks + 6 AS reclaimed,
+       current.table_bytes < 2 * blocks_idx.table_bytes AS single_copy
+FROM block_usage AS current, blocks_idx;
+----
+reclaimed	single_copy
+t	t
+
+endloop
+
+statement ok
+DROP INDEX idx;
+
+statement ok
+VACUUM (COMPACT_TABLE) tbl;
+
+# Same block count as before the index creation.
+
+query
+SELECT current.total_blocks < blocks_tbl.total_blocks + 4 AS reclaimed
+FROM block_usage AS current, blocks_tbl;
+----
+reclaimed
+t

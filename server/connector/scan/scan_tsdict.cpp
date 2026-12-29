@@ -30,12 +30,13 @@
 #include <iresearch/search/docs/family.hpp>
 #include <iresearch/search/fill/make.hpp>
 #include <iresearch/search/queries/term_state.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 
-#include "connector/scan/scan_plan.h"
-#include "connector/scan/scan_state.h"
-#include "connector/term_dict.h"
+#include "connector/scan/scan_plan.hpp"
+#include "connector/scan/scan_state.hpp"
+#include "connector/term_dict.hpp"
 
 namespace sdb::connector {
 
@@ -112,6 +113,7 @@ struct TsDictLocalState final : public ScanLocalState {
   ScanGlobalState::TsDictCounts* CountsFor(ScanGlobalState& g) const;
 
   irs::DocRange _range;
+  uint32_t _term_ordinal = 0;
   ScanGlobalState* _g = nullptr;
   const ScanGlobalState::TsDictCounts* _counts = nullptr;
   const TsDictField* _emit_fields = nullptr;
@@ -119,7 +121,6 @@ struct TsDictLocalState final : public ScanLocalState {
   uint32_t _bound_seg = std::numeric_limits<uint32_t>::max();
   irs::doc_id_t _bound_end = 0;
   bool _segment_live = false;
-  uint32_t _term_ordinal = 0;
   bool _from_counts = false;
 };
 
@@ -166,9 +167,9 @@ struct TsDictEmitContext {
   duckdb::StringHeap* term_heap;
   duckdb::StringHeap* raw_heap;
   bool needs_meta;
+  TsDictLocalState::CountMode count_mode;
   const irs::TermBoost* boost;
   TsDictLocalState* state;
-  TsDictLocalState::CountMode count_mode;
   duckdb::idx_t row;
   duckdb::idx_t end_row;
 };
@@ -605,9 +606,9 @@ duckdb::idx_t TsDictLocalState::EmitField(duckdb::DataChunk& output,
       .term_heap = heap(TsDictColumn::Term),
       .raw_heap = heap(TsDictColumn::TermRaw),
       .needs_meta = count_data || freq_data,
+      .count_mode = _cursor_mode,
       .boost = score_data ? irs::get<irs::TermBoost>(*_cursor) : nullptr,
       .state = this,
-      .count_mode = _cursor_mode,
       .row = output_start,
       .end_row = output_start + field_capacity}};
     while (emitter.ctx.row < emitter.ctx.end_row) {
@@ -751,7 +752,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> MakeTsDictLocal(
 void RunTsDictScan(duckdb::ClientContext&, ScanGlobalState& g,
                    duckdb::LocalTableFunctionState& lstate,
                    duckdb::DataChunk& output) {
-  auto& l = lstate.Cast<TsDictLocalState>();
+  auto& l = irs::utils::downCast<TsDictLocalState>(lstate);
   for (;;) {
     duckdb::idx_t collected = 0;
     bool exhausted = false;

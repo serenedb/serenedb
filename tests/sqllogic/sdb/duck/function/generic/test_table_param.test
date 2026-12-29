@@ -21,7 +21,7 @@ SELECT * FROM summary((SELECT * FROM a))
 [42, 420]	42	420
 
 statement ok
-pragma threads=4
+SET threads=4
 
 # as above
 query rowsort

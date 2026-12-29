@@ -28,9 +28,8 @@
 #include <chrono>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -217,9 +216,9 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
       if (!merged.present) {
         merged = {
           .features = features,
-          .single = term_reader->min(),
           .present = true,
           .keyed = term_reader->size() != 1,
+          .single = term_reader->min(),
         };
         continue;
       }
@@ -244,7 +243,7 @@ std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
   return std::make_unique<RemapItem>(input);
 }
 
-std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
+std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
   std::vector<MergeSource> sources;
   sources.reserve(inputs.size());
   for (const auto& input : inputs) {
@@ -266,15 +265,11 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
     _tracker{tracker},
     _doc_map{doc_map},
     _scorer{options.scorer},
-    _db{_directory->Db()},
-    _cache{_db.GetObjectCache().GetMaxMemory(),
-           duckdb::BufferManager::GetBufferManager(_db).GetBufferPool()},
     _field_options{options.field_options},
     _serial{options.workers
               ? std::nullopt
               : std::optional<irs::Workers>{std::in_place,
-                                            duckdb::TaskScheduler::GetScheduler(
-                                              _db)}},
+                                            Runtime::Get().Scheduler()}},
     _workers{options.workers ? options.workers : &*_serial},
     _progress{[this, outer = progress] {
       if (Aborted()) {
@@ -455,8 +450,8 @@ uint64_t MergePlan::AddColumns() {
     for (uint32_t part = 0; part != parts; ++part) {
       MergeUnit unit{
         .kind = MergeUnitKind::ColumnCopy,
-        .id = id,
         .part = part,
+        .id = id,
         .slot = slot,
       };
       for (auto i = starts[part]; i != starts[part + 1]; ++i) {
@@ -540,7 +535,7 @@ void MergePlan::PlanTermSplits() {
       candidate.key, FieldProperties{.index_features = candidate.features},
       std::move(candidate.inputs), parts,
       SplitDict::Target{
-        .fs = _db.GetInternalFileSystem(),
+        .fs = irs::Runtime::Get().InternalFiles(),
         .root = _part_root,
         .norms = &_norms.norms,
         .scorer = _scorer,
@@ -589,12 +584,13 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
       _ivf = ivf;
     }
   }
-  uint64_t term_buffer = 0;
+  TermFootprint widest_term;
   if (permuted) {
     for (const auto& input : _doc_map) {
-      term_buffer += InputTermBuffer(*input.reader);
+      widest_term.Add(WidestTerm(*input.reader));
     }
   }
+  const uint64_t term_buffer = widest_term.Bytes();
   uint64_t input_bytes = 0;
   for (const auto& input : _doc_map) {
     input_bytes += input.reader->Base().Bytes();
@@ -613,9 +609,9 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
     part_costs.push_back(bytes);
     AddUnit({
       .kind = MergeUnitKind::TermPart,
+      .part = i,
       .id = split.Key().id,
       .cost = bytes,
-      .part = i,
       .memory = bytes + split.DocsBytes() + term_buffer,
     });
   }
@@ -628,8 +624,8 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
     }
     AddUnit({
       .kind = MergeUnitKind::Postings,
-      .cost = cost,
       .part = link,
+      .cost = cost,
       .memory = term_buffer,
     });
   }
@@ -891,7 +887,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
 
 bool MergePlan::Plan() {
   SDB_ASSERT(!_key_order || _key_order->Order().Rows() == _docs);
-  _col_writer = std::make_unique<ColWriter>(_db, _tracker, WriteTier::Merge);
+  _col_writer = std::make_unique<ColWriter>(_tracker, WriteTier::Merge);
   _col_writer->SetFieldOptions(_field_options);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);

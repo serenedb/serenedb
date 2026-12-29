@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 # description: Test order preservation for materialized CTE scans
 
 skipif postgres
@@ -9,7 +5,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=4;
+SET threads=4;
 
 statement ok
 CREATE TABLE cte_order_batch AS SELECT i FROM range(1000000) tbl(i);
@@ -24,6 +20,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 5 OFFSET 500000;
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*
 
 query
@@ -34,11 +31,13 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t;
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: DIRECT.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
 
 query
 SELECT count(*), min(i), max(i) FROM cte_order_direct;
 ----
+count	min	max
 1000000	0	999999
 
 query rowsort
@@ -47,6 +46,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 5 OFFSET 500000;
 ----
+i
 500000
 500001
 500002
@@ -59,6 +59,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t WHERE i % 100000 = 0;
 ----
+i
 0
 100000
 200000
@@ -70,32 +71,30 @@ SELECT i FROM t WHERE i % 100000 = 0;
 800000
 900000
 
-query
+statement count 10
 CREATE TABLE cte_order_sparse AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i FROM cte_order_batch WHERE i % 100000 = 0
 )
 SELECT i FROM t;
-----
-10
 
 query
 SELECT count(*), min(i), max(i) FROM cte_order_sparse;
 ----
+count	min	max
 10	0	900000
 
-query
+statement count 0
 CREATE TABLE cte_order_empty AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i FROM cte_order_batch WHERE false
 )
 SELECT i FROM t;
-----
-0
 
 query
 SELECT count(*) FROM cte_order_empty;
 ----
+count
 0
 
 query
@@ -104,6 +103,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT (SELECT i FROM t LIMIT 1 OFFSET 500000), (SELECT sum(i) FROM t);
 ----
+i	sum
 500000	499999500000
 
 query
@@ -112,6 +112,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT (SELECT i FROM t LIMIT 1 OFFSET 100000), (SELECT i FROM t LIMIT 1 OFFSET 900000);
 ----
+i	i
 100000	900000
 
 query rowsort
@@ -122,6 +123,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 5 OFFSET 250000;
 ----
+i
 250000
 250001
 250002
@@ -144,6 +146,7 @@ WITH t AS MATERIALIZED (
 )
 SELECT i FROM t;
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
 
 query rowsort
@@ -154,6 +157,7 @@ WITH t AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 5 OFFSET 5000;
 ----
+i
 5000
 5001
 5002
@@ -172,6 +176,7 @@ loop i 0 5
 query
 EXECUTE ordered_cte;
 ----
+i
 300000
 
 endloop
@@ -184,13 +189,14 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 5;
 ----
+i
 9999
 9998
 9997
 9996
 9995
 
-query
+statement count 10000
 CREATE TABLE cte_order_sorted_copy AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i
@@ -198,12 +204,11 @@ WITH t(i) AS MATERIALIZED (
 	ORDER BY i DESC
 )
 SELECT i FROM t;
-----
-10000
 
 query rowsort
 SELECT i FROM cte_order_sorted_copy LIMIT 5;
 ----
+i
 9995
 9996
 9997
@@ -221,6 +226,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 5;
 ----
+i
 9999
 9998
 9997
@@ -235,6 +241,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT (SELECT i FROM t LIMIT 1), (SELECT i FROM t LIMIT 1);
 ----
+i	i
 9999	9999
 
 statement ok
@@ -248,6 +255,7 @@ WITH t(i, j) AS MATERIALIZED (
 )
 SELECT j FROM t LIMIT 5;
 ----
+j
 10000
 9999
 9998
@@ -262,6 +270,7 @@ WITH t(i, j) AS MATERIALIZED (
 )
 SELECT count(*) FROM t;
 ----
+count
 10000
 
 statement ok
@@ -273,6 +282,7 @@ WITH t(i) AS MATERIALIZED (
 )
 SELECT i FROM t LIMIT 3 OFFSET 1;
 ----
+i
 2
 3
 4

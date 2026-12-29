@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 skipif postgres
@@ -48,6 +44,7 @@ SET SESSION preserve_insertion_order = true;
 query rowsort
 SELECT * FROM t1 ORDER BY i;
 ----
+i	a
 1	{1,2,3}
 2	{4,NULL,6}
 3	NULL
@@ -56,6 +53,7 @@ SELECT * FROM t1 ORDER BY i;
 query rowsort
 SELECT * FROM t1 as a JOIN t1 as b ON (a.a IS DISTINCT FROM b.a) ORDER BY a.i, b.i;
 ----
+i	a	i	a
 1	{1,2,3}	2	{4,NULL,6}
 1	{1,2,3}	3	NULL
 1	{1,2,3}	4	{7,8,9}
@@ -72,16 +70,19 @@ SELECT * FROM t1 as a JOIN t1 as b ON (a.a IS DISTINCT FROM b.a) ORDER BY a.i, b
 query
 SELECT * FROM t1 WHERE a = array_value(1,2,3);
 ----
+i	a
 1	{1,2,3}
 
 query
 SELECT * FROM t1 WHERE a[1] = 4;
 ----
+i	a
 2	{4,NULL,6}
 
 query
 SELECT * FROM t1 LIMIT 1 OFFSET 1;
 ----
+i	a
 2	{4,NULL,6}
 
 # Now try with > than vector size elements
@@ -118,16 +119,19 @@ SET SESSION preserve_insertion_order = true;
 query rowsort
 SELECT * FROM t2 WHERE i = 5;
 ----
+i	a
 5	{5,6,7}
 
 query rowsort
 SELECT * FROM t2 WHERE i = 3000;
 ----
+i	a
 3000	{3000,3001,3002}
 
 query rowsort
 SELECT * FROM t2 WHERE i = 1200;
 ----
+i	a
 1200	{1200,1201,1202}
 
 statement ok

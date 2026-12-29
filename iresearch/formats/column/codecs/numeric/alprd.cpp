@@ -45,7 +45,7 @@
 
 #include "iresearch/formats/column/codecs/codecs.hpp"
 #include "iresearch/formats/column/codecs/numeric/alp_primitives.hpp"
-#include "iresearch/formats/column/codecs/numeric/alp_scan.tpp"
+#include "iresearch/formats/column/codecs/numeric/alp_scan.hpp"
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -529,11 +529,9 @@ class AlpRdCompressionState {
       FlushSegment();
     }
 
-    if (_nulls_idx) {
-      _stats_writer.SetHasNull();
-    }
+    _stats_writer.AddNulls(_nulls_idx);
+    _stats_writer.AddValues(_vector_idx - _nulls_idx);
     if (_vector_idx != _nulls_idx) {
-      _stats_writer.SetHasValid();
       for (idx_t i = 0; i < _vector_idx; ++i) {
         _stats_writer.UpdateMinMax(std::bit_cast<T>(_input_vector[i]));
       }
@@ -634,13 +632,13 @@ class AlpRdCompressionState {
   uint32_t _actual_dictionary_size_bytes = 0;
   uint32_t _next_vector_byte_index_start = 0;
   duckdb::StatsWriter<T> _stats_writer;
+  uint16_t _exceptions_count = 0;
   idx_t _vector_idx = 0;
   idx_t _nulls_idx = 0;
   idx_t _data_bytes_used = 0;
   idx_t _metadata_offset = kBlockSize;
   Exact _input_vector[kVectorSize] = {};
   uint16_t _vector_null_positions[kVectorSize] = {};
-  uint16_t _exceptions_count = 0;
   idx_t _left_bit_packed_size = 0;
   idx_t _right_bit_packed_size = 0;
   uint32_t _right_parts_encoded[kVectorSize * 2] = {};

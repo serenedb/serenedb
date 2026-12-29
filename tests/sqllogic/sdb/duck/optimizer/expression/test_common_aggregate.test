@@ -13,7 +13,7 @@ statement ok
 INSERT INTO integers VALUES (1), (2), (3)
 
 statement ok
-PRAGMA explain_output = 'OPTIMIZED_ONLY';
+SET explain_output = 'OPTIMIZED_ONLY';
 
 # all of these are identical, i.e. this gets folded into a single count aggregate
 statement ok
@@ -46,7 +46,7 @@ INSERT INTO integers VALUES (NULL)
 
 # now there are two counts!
 query
-EXPLAIN SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers;
+EXPLAIN SELECT COUNT(*), COUNT(), SUM(i), COUNT(i), SUM(i) / COUNT(i) FROM integers WHERE i IS DISTINCT FROM 2;
 ----
 logical_opt	<REGEX>:.*AGGREGATE.*count.*count.*
 

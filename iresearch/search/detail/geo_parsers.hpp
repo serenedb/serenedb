@@ -78,7 +78,7 @@ struct SourceWkbParser {
     const std::string_view bytes{reinterpret_cast<const char*>(value.data()),
                                  value.size()};
     shape = {};
-    return irs::geo::ParseShapeWKB(bytes, shape);
+    return irs::geo::ParseShapeWKBFromIndex(bytes, shape);
   }
 };
 

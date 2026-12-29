@@ -40,8 +40,12 @@ CALL postgres_query('s', 'SELECT 1')
 ----
 1
 
-statement error Execution without a Transaction is not possible if a Transaction already started
+statement error
 CALL postgres_query('s', 'SELECT 1', use_transaction=false)
+----
+db error: ERROR: cannot run a statement outside of a transaction on server "s"
+DETAIL: The current transaction has used the server already.
+
 
 statement ok
 ROLLBACK
@@ -54,5 +58,8 @@ CALL postgres_query('s', 'SELECT 1', use_transaction=false)
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s2 (TYPE POSTGRES, READ_ONLY)
 
-statement error Execution without a Transaction is not possible in Read Only Mode
+statement error
 CALL postgres_query('s2', 'SELECT 1', use_transaction=false)
+----
+db error: ERROR: cannot run a statement outside of a transaction on server "s2"
+DETAIL: The server is read-only, which only a transaction can guarantee.

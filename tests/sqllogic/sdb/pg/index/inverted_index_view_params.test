@@ -1452,9 +1452,23 @@ id	body
 
 
 # CSV `rejects_table` / `rejects_scan` / `rejects_limit` (paired with
-# store_rejects=true; ignore_errors required so rejects don't abort).
-statement ok
+# store_rejects=true; ignore_errors required so rejects don't abort). They make
+# tables of the session, so only a view of the session can have them.
+statement error
 CREATE VIEW p_csv_rejtbl_v AS
+  SELECT * FROM read_csv('${__TEST_DIR__}/p_csv_av.csv',
+                          header=true, ignore_errors=true,
+                          store_rejects=true,
+                          rejects_table='view_rejects',
+                          rejects_scan='view_reject_scans',
+                          rejects_limit=100);
+----
+db error: ERROR: store_rejects is not allowed in a stored definition
+DETAIL: It creates tables in pg_temp.
+
+
+statement ok
+CREATE TEMPORARY VIEW p_csv_rejtbl_v AS
   SELECT * FROM read_csv('${__TEST_DIR__}/p_csv_av.csv',
                           header=true, ignore_errors=true,
                           store_rejects=true,

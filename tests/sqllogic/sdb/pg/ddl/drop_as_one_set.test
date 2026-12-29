@@ -1,0 +1,86 @@
+# A statement that drops several objects drops them as one set: what one of them
+# needs may go with it, in whatever order they are named.
+
+statement ok
+CREATE TABLE das_a (x INT);
+
+
+statement ok
+CREATE TABLE das_b (x INT);
+
+
+statement ok
+CREATE TRIGGER das_g AFTER INSERT ON das_a FOR EACH ROW INSERT INTO das_b VALUES (NEW.x);
+
+
+statement error
+DROP TABLE das_b;
+----
+db error: ERROR: cannot drop table das_b because other objects depend on it
+DETAIL: trigger das_g on table das_a depends on table das_b
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP TABLE das_b, das_a;
+
+
+statement ok
+CREATE VIEW das_v AS SELECT 1 AS a;
+
+
+statement ok
+CREATE VIEW das_w AS SELECT a FROM das_v;
+
+
+statement ok
+DROP VIEW das_v, das_w;
+
+
+# DROP OWNED: a function, the index that calls it, a view over both.
+statement ok
+CREATE ROLE das_owner;
+
+
+statement ok
+GRANT CREATE ON SCHEMA public TO das_owner;
+
+
+statement ok
+SET ROLE das_owner;
+
+
+statement ok
+CREATE FUNCTION das_f(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT x * 2';
+
+
+statement ok
+CREATE TABLE das_t (a INT);
+
+
+statement ok
+CREATE INDEX das_i ON das_t (das_f(a));
+
+
+statement ok
+CREATE VIEW das_o AS SELECT das_f(a) AS b FROM das_t;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP OWNED BY das_owner;
+
+
+query
+SELECT (SELECT count(*) FROM pg_class WHERE relname LIKE 'das\_%') AS relations,
+       (SELECT count(*) FROM pg_proc WHERE proname = 'das_f') AS functions;
+----
+relations	functions
+0	0
+
+
+statement ok
+DROP ROLE das_owner;

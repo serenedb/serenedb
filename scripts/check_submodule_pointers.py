@@ -16,13 +16,14 @@ A submodule origin/main does not have yet (a new dependency) only has to
 satisfy rule 1.
 
 A gitlink that breaks rule 1 is pending, not failed, when it is the head
-of an open fork PR into main's version branch or a newer one, or the
-head of a fork branch vYYYY.MM.DD-wip whose vYYYY.MM.DD is newer than
-main's version branch (an upstream update, which scripts/land.sh turns
-into the version branch vYYYY.MM.DD): the PR is waiting for it to land:
-the script exits 3, which the PR's pre-commit job turns into a pending
-`pre-commit` status. --rev checks the gitlinks of a commit instead of
-the index, --base compares with another commit.
+of an open fork PR into main's version branch or a newer one, wherever
+the PR's branch lives, or the head of a fork branch vYYYY.MM.DD-wip
+whose vYYYY.MM.DD is newer than main's version branch (an upstream
+update, which scripts/land.sh turns into the version branch
+vYYYY.MM.DD): the PR is waiting for it to land: the script exits 3,
+which gives the PR a pending `pre-commit` status. --rev checks the
+gitlinks of a commit instead of the index, --base compares with another
+commit.
 --reachable also checks that every gitlink, changed or not, can be
 fetched from its URL, all of them at once. A fetch that stalls or fails
 is tried again, unless the remote says it does not have the commit.
@@ -34,6 +35,7 @@ GitHub compare API. If neither works it fails closed.
 import argparse
 import concurrent.futures
 import functools
+import itertools
 import json
 import os
 import re
@@ -54,6 +56,7 @@ FETCH_SECONDS = 30
 
 EXCLUDED = {
     "third_party/cmocka",  # upstream remote, no serenedb version branches
+    "third_party/postgres",  # upstream remote, no serenedb version branches
     "third_party/yaclib",  # upstream remote, no serenedb version branches
 }
 
@@ -295,20 +298,16 @@ class Unreachable(Exception):
 
 
 def open_fork_pr(repo: str, sha: str) -> tuple[str, str] | None:
-    code, body = api_get(f"repos/{repo}/commits/{sha}/pulls")
-    if code in (404, 422):
-        return None
-    if code != 200 or not isinstance(body, list):
-        raise Unreachable(f"cannot list the pull requests of {sha} on {repo}")
-    for pr in body:
-        base = pr.get("base", {}).get("ref", "")
-        if (
-            pr.get("state") == "open"
-            and pr.get("head", {}).get("sha") == sha
-            and VERSION_BRANCH.match(base)
-        ):
-            return f"{repo}#{pr['number']} into {base}", base
-    return None
+    for page in itertools.count(1):
+        code, body = api_get(f"repos/{repo}/pulls?state=open&per_page=100&page={page}")
+        if code != 200 or not isinstance(body, list):
+            raise Unreachable(f"cannot list the open pull requests of {repo}")
+        for pr in body:
+            base = pr["base"]["ref"]
+            if pr["head"]["sha"] == sha and VERSION_BRANCH.match(base):
+                return f"{repo}#{pr['number']} into {base}", base
+        if len(body) < 100:
+            return None
 
 
 def validate_api(
@@ -423,12 +422,12 @@ def check(path: str, override_sha: str | None, rev: str | None) -> str:
     return status
 
 
-def fetch(work: str, url: str, sha: str) -> str | None:
+def fetch(work: str, url: str, *shas: str) -> str | None:
     error = ""
     for attempt in range(FETCH_ATTEMPTS):
         time.sleep(2 * attempt)
         proc = subprocess.Popen(
-            ["git", "-C", work, "fetch", "-q", "--depth", "1", "--filter=tree:0", url, sha],
+            ["git", "-C", work, "fetch", "-q", "--depth", "1", "--filter=tree:0", url, *shas],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.PIPE,
             text=True,
@@ -437,7 +436,7 @@ def fetch(work: str, url: str, sha: str) -> str | None:
         try:
             _, error = proc.communicate(timeout=FETCH_SECONDS)
         except subprocess.TimeoutExpired:
-            os.killpg(proc.pid, signal.SIGKILL)
+            os.killpg(proc.pid, signal.SIGTERM)
             proc.communicate()
             error = f"no answer within {FETCH_SECONDS} s"
             continue

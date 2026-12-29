@@ -3,7 +3,7 @@ show-column-names false
 # description: Test a=b OR (a IS NULL AND b IS NULL) to a IS NOT DISTINCT FROM b
 
 statement ok
-PRAGMA explain_output = 'PHYSICAL_ONLY'
+SET explain_output = 'PHYSICAL_ONLY'
 
 statement ok
 CREATE TABLE test(i INTEGER, j INTEGER, k integer);

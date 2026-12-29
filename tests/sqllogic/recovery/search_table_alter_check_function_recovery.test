@@ -157,7 +157,8 @@ connection restarted
 statement error
 INSERT INTO stcf_checked VALUES (2, -1, 2);
 ----
-db error: ERROR: CHECK constraint failed on table "stcf_checked" with expression CHECK(stcf_fs.stcf_pos(a))
+db error: ERROR: new row for relation "stcf_checked" violates check constraint "stcf_checked_a_check"
+DETAIL: Failing row contains (2, -1, 2).
 
 
 connection restarted
@@ -234,4 +235,5 @@ connection restarted_app database=stcf_app
 statement error
 INSERT INTO stcf_t VALUES (2, -1, 2);
 ----
-db error: ERROR: CHECK constraint failed on table "stcf_t" with expression CHECK(stcf_app_pos(a))
+db error: ERROR: new row for relation "stcf_t" violates check constraint "stcf_t_a_check"
+DETAIL: Failing row contains (2, -1, 2).

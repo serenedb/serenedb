@@ -1,0 +1,115 @@
+"Deleting an absent ID preserves the other documents on both URLs":
+  - do: &mapped
+      indices.create:
+        index: spec_bulk
+        body:
+          mappings:
+            properties:
+              size: {type: integer}
+  - do:
+      index: {index: spec_bulk, id: keep, body: {size: 7}}
+  - do:
+      bulk:
+        method: POST
+        body: &global [{delete: {_index: spec_bulk, _id: absent}}]
+  - &no_errors {match: {errors: false}}
+  - &missing {match: {items.0.delete.status: 404}}
+  - &not_found {match: {items.0.delete.result: not_found}}
+  - do:
+      bulk: {method: PUT, body: *global}
+  - *no_errors
+  - *missing
+  - *not_found
+  - do:
+      bulk:
+        method: POST
+        index: spec_bulk
+        body: &scoped [{delete: {_id: absent}}]
+  - *no_errors
+  - *missing
+  - *not_found
+  - do:
+      bulk: {method: PUT, index: spec_bulk, body: *scoped}
+  - *no_errors
+  - *missing
+  - *not_found
+  - do: &refresh
+      indices.refresh: {index: spec_bulk}
+  - do: &count
+      count: {index: spec_bulk}
+  - match: {count: 1}
+  - do:
+      catch: missing
+      get: {index: spec_bulk, id: absent}
+  - match: {found: false}
+  - do:
+      get: {index: spec_bulk, id: keep}
+  - match: {_source: {size: 7}}
+
+"Rejected bulk parameters leave the index empty":
+  - do: *mapped
+  - do:
+      catch: bad_request
+      bulk:
+        method: POST
+        index: spec_bulk
+        refresh: invalid
+        body: [{index: {_id: refresh}}, {size: 1}]
+  - match: {error.type: illegal_argument_exception}
+  - do:
+      catch: bad_request
+      bulk:
+        method: POST
+        index: spec_bulk
+        timeout: invalid
+        body: [{index: {_id: timeout}}, {size: 2}]
+  - match: {error.type: illegal_argument_exception}
+  - do:
+      catch: bad_request
+      bulk:
+        method: POST
+        index: spec_bulk
+        wait_for_active_shards: invalid
+        body: [{index: {_id: shards}}, {size: 3}]
+  - match: {error.type: illegal_argument_exception}
+  - do:
+      bulk:
+        method: POST
+        index: spec_bulk
+        pipeline: absent
+        body: [{index: {_id: pipeline}}, {size: 4}]
+  - match: {errors: true}
+  - match: {items.0.index.status: 400}
+  - match: {items.0.index.error.type: illegal_argument_exception}
+  - do:
+      bulk:
+        method: POST
+        index: spec_bulk
+        require_data_stream: true
+        body: [{index: {_id: stream}}, {size: 5}]
+  - match: {errors: true}
+  - match: {items.0.index.status: 404}
+  - match: {items.0.index.error.type: resource_not_found_exception}
+  - do: *refresh
+  - do: *count
+  - match: {count: 0}
+  - do: {catch: missing, get: {index: spec_bulk, id: refresh}}
+  - do: {catch: missing, get: {index: spec_bulk, id: timeout}}
+  - do: {catch: missing, get: {index: spec_bulk, id: shards}}
+  - do: {catch: missing, get: {index: spec_bulk, id: pipeline}}
+  - do: {catch: missing, get: {index: spec_bulk, id: stream}}
+
+"An empty pipeline list is returned when requested":
+  - do: *mapped
+  - do:
+      bulk:
+        method: POST
+        index: spec_bulk
+        list_executed_pipelines: true
+        body: [{index: {_id: direct}}, {size: 9}]
+  - *no_errors
+  - match: {items.0.index.status: 201}
+  - match: {items.0.index.executed_pipelines: []}
+  - do:
+      get: {index: spec_bulk, id: direct}
+  - match: {_source: {size: 9}}

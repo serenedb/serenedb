@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
 # description: Test IPv6 inet type
 
 query
@@ -97,6 +96,24 @@ SELECT '::ffff:0:192.0.2.128/96'::INET, '::ffff:0:c000:280/96'::INET;
 ----
 inet	inet
 ::ffff:0:c000:280/96	::ffff:0:c000:280/96
+
+query
+SELECT '::ffff:0:192.0.2.128/96'::INET::TEXT AS dotted, '::ffff:0:c000:280/96'::INET::TEXT AS hex;
+----
+dotted	hex
+::ffff:0:c000:280/96	::ffff:0:c000:280/96
+
+query
+SELECT host('::1.2.0.1'::INET) AS low_one, host('::1.2.0.2'::INET) AS low_two, host('::5:1'::INET) AS hex, host('::1.0.0.0'::INET) AS zeros, host('::1:0:0'::INET) AS five_words;
+----
+low_one	low_two	hex	zeros	five_words
+::1.2.0.1	::1.2.0.2	::0.5.0.1	::1.0.0.0	::1:0:0
+
+query
+SELECT abbrev('::1.2.0.1/96'::INET) AS abbrev, '::1.2.0.1/96'::INET::TEXT AS text;
+----
+abbrev	text
+::1.2.0.1/96	::1.2.0.1/96
 
 # quibble with too many digits
 statement error invalid input syntax for type inet

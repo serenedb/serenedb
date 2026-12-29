@@ -1,20 +1,22 @@
 ---
 redirect_from:
     - /docs/cookbook/search/reranking
-title: Reranking Search Results with an LLM or a Cross-Encoder
+title: "Rerank search results with an LLM in SQL"
 sidebar_label: Reranking
 sidebar_position: 6
-description: "Rerank keyword, vector or hybrid search results in SQL. Take the top candidates, rate each one with ai_rerank or a cross-encoder reranker, and sort them again."
+description: "Rerank keyword, vector or hybrid search results in SQL: take the top candidates, rate each with ai_rerank or a cross-encoder and sort them again."
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Reranking Search Results with an LLM or a Cross-Encoder
+# Rerank search results with an LLM in SQL
 
 Reranking sorts the first results of a search again with a slower and more accurate model. The search finds candidates in the whole table. The reranker then reads each candidate together with the query and rates how well it answers.
 
 This recipe reranks a keyword search and a hybrid search in SQL with [`ai_rerank`](../../../reference/sql/functions/ai.md#ai_rerank), which asks a chat model. It then does the same with a cross-encoder model in Python.
+
+Reranking is often the last retrieval step of a [vector database for RAG](https://serenedb.com/use-cases/rag-database), before the passages reach the chat model.
 
 The examples use a local [Ollama](https://ollama.com/) server with the `all-minilm` embedding model and the `qwen2.5:7b` chat model. Any provider with an OpenAI-compatible API works too, see [Providers](../../../reference/sql/functions/ai.md#providers):
 
@@ -57,9 +59,9 @@ The fused rows become the candidates for the reranker:
 
 ## Pass the search text from an application
 
-`ai_rerank` takes the query as a constant, and a bound parameter raises an error. Store the text in a session setting and read it with `current_setting`. With `true` as its last argument, `set_config` keeps the value until the transaction ends:
+The text a user typed is a parameter of the statement, for the search and for `ai_rerank` alike:
 
-<SqlLogicTest id="search/recipes/ranking/reranking_ollama/setting" />
+<SqlLogicTest id="search/recipes/ranking/reranking_ollama/parameter" />
 
 The same search from Python with [psycopg](../../../integrations/drivers/python.md):
 
@@ -71,19 +73,17 @@ SELECT id, title
 FROM (
     SELECT id, title, body
     FROM articles
-    WHERE body @@ %s
+    WHERE body @@ %(text)s
     ORDER BY BM25(articles.tableoid) DESC
     LIMIT 20
 ) AS candidates
-ORDER BY ai_rerank(current_setting('app.search'), body, secret_name := 'local_chat') DESC
+ORDER BY ai_rerank(%(text)s, body, secret_name := 'local_chat') DESC
 LIMIT 3
 """
 
 
 def search(conn, text):
-    with conn.transaction():
-        conn.execute("SELECT set_config('app.search', %s, true)", (text,))
-        return conn.execute(SEARCH, (text,)).fetchall()
+    return conn.execute(SEARCH, {"text": text}).fetchall()
 
 
 with psycopg.connect("host=localhost port=7890 dbname=postgres user=postgres") as conn:

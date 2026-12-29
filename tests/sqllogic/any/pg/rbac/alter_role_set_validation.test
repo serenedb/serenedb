@@ -18,18 +18,10 @@ ALTER ROLE arsv_r IN DATABASE postgres SET arsv_nosuch = 1;
 db error: ERROR: unrecognized configuration parameter "arsv_nosuch"<slt:ignore>
 
 
-onlyif postgres
 statement error
 ALTER ROLE ALL SET arsv_nosuch = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "arsv_nosuch"<slt:ignore>
-
-
-skipif postgres
-statement error
-ALTER ROLE ALL SET arsv_nosuch = 1;
-----
-db error: ERROR: syntax error at or near "ALL"
 
 
 statement error
@@ -49,7 +41,8 @@ skipif postgres
 statement error
 ALTER ROLE arsv_r SET extra_float_digits = 'abc';
 ----
-db error: ERROR: Failed to cast value: Could not convert string 'abc' to INT32
+db error: ERROR: invalid value for parameter "extra_float_digits": "abc"
+HINT: The parameter has the type INTEGER.
 
 
 statement ok

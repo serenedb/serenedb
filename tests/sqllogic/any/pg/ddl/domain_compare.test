@@ -151,10 +151,8 @@ arr	app	has
 {1,-1}	{1,-5}	f
 {2,-1}	{2,-5}	f
 
-# The type of the result: the base type, unless every input is the same domain. serenedb describes a domain over a
-# built-in type by the base type.
+# The type of the result: the base type, unless every input is the same domain.
 
-skipif serenedb
 query
 SELECT pg_typeof(COALESCE(v, 1)) AS c1, pg_typeof(COALESCE(v, NULL)) AS c2, pg_typeof(COALESCE(v, '7')) AS c3,
        pg_typeof(COALESCE(v, v)) AS c4 FROM t_cmp LIMIT 1;
@@ -162,15 +160,6 @@ SELECT pg_typeof(COALESCE(v, 1)) AS c1, pg_typeof(COALESCE(v, NULL)) AS c2, pg_t
 c1	c2	c3	c4
 integer	integer	integer	d_cmp_pos
 
-onlyif serenedb
-query
-SELECT pg_typeof(COALESCE(v, 1)) AS c1, pg_typeof(COALESCE(v, NULL)) AS c2, pg_typeof(COALESCE(v, '7')) AS c3,
-       pg_typeof(COALESCE(v, v)) AS c4 FROM t_cmp LIMIT 1;
-----
-c1	c2	c3	c4
-integer	integer	integer	integer
-
-skipif serenedb
 query
 SELECT pg_typeof(CASE WHEN id = 1 THEN v ELSE NULL END) AS c1, pg_typeof(CASE WHEN id = 1 THEN v ELSE v END) AS c2
 FROM t_cmp LIMIT 1;
@@ -178,41 +167,17 @@ FROM t_cmp LIMIT 1;
 c1	c2
 integer	d_cmp_pos
 
-onlyif serenedb
-query
-SELECT pg_typeof(CASE WHEN id = 1 THEN v ELSE NULL END) AS c1, pg_typeof(CASE WHEN id = 1 THEN v ELSE v END) AS c2
-FROM t_cmp LIMIT 1;
-----
-c1	c2
-integer	integer
-
-skipif serenedb
 query
 SELECT pg_typeof(array_append(a, 5)) AS t1, pg_typeof(ARRAY[v, -1]) AS t2, pg_typeof(ARRAY[v, v]) AS t3 FROM t_cmp LIMIT 1;
 ----
 t1	t2	t3
 integer[]	integer[]	d_cmp_pos[]
 
-onlyif serenedb
-query
-SELECT pg_typeof(array_append(a, 5)) AS t1, pg_typeof(ARRAY[v, -1]) AS t2, pg_typeof(ARRAY[v, v]) AS t3 FROM t_cmp LIMIT 1;
-----
-t1	t2	t3
-integer[]	integer[]	integer[]
-
-skipif serenedb
 query
 SELECT pg_typeof(x) FROM (SELECT v AS x FROM t_cmp UNION ALL SELECT v FROM t_cmp) s LIMIT 1;
 ----
 pg_typeof
 d_cmp_pos
-
-onlyif serenedb
-query
-SELECT pg_typeof(x) FROM (SELECT v AS x FROM t_cmp UNION ALL SELECT v FROM t_cmp) s LIMIT 1;
-----
-pg_typeof
-integer
 
 query
 SELECT pg_typeof(x) FROM (SELECT v AS x FROM t_cmp UNION ALL SELECT 3) s LIMIT 1;
@@ -252,19 +217,11 @@ FROM t_cmp_dd;
 bx	xb	bc	ba	ab	ac	ca	bb
 0	0	0	0	0	0	0	1
 
-skipif serenedb
 query
 SELECT pg_typeof(COALESCE(b, a)) AS ba, pg_typeof(COALESCE(a, b)) AS ab, pg_typeof(COALESCE(b, b)) AS bb FROM t_cmp_dd;
 ----
 ba	ab	bb
 integer	integer	d_cmp_2
-
-onlyif serenedb
-query
-SELECT pg_typeof(COALESCE(b, a)) AS ba, pg_typeof(COALESCE(a, b)) AS ab, pg_typeof(COALESCE(b, b)) AS bb FROM t_cmp_dd;
-----
-ba	ab	bb
-integer	integer	integer
 
 # A domain over an enum combines with the enum over the enum.
 
@@ -288,7 +245,6 @@ CREATE TYPE comp_cmp AS (f d_cmp_pos, g text);
 statement ok
 CREATE TABLE t_cmp_comp (c comp_cmp, ca comp_cmp[], da d_cmp_pos[]);
 
-skipif serenedb
 query
 SELECT attname, format_type(atttypid, atttypmod) AS type, attndims FROM pg_attribute
 WHERE attrelid = 't_cmp_comp'::regclass AND attnum > 0 ORDER BY attnum;
@@ -298,21 +254,9 @@ c	comp_cmp	0
 ca	comp_cmp[]	1
 da	d_cmp_pos[]	1
 
-onlyif serenedb
-query
-SELECT attname, format_type(atttypid, atttypmod) AS type, attndims FROM pg_attribute
-WHERE attrelid = 't_cmp_comp'::regclass AND attnum > 0 ORDER BY attnum;
-----
-attname	type	attndims
-c	comp_cmp	0
-ca	comp_cmp[]	1
-da	integer[]	1
+# A window function result has the base type, as the result of a scalar or an aggregate function does: lag takes its
+# default value without the checks of the domain.
 
-# In PostgreSQL a window function result has the base type, as the result of a scalar or an aggregate function does:
-# lag takes its default value without the checks of the domain. serenedb casts the default to the type of the column,
-# so the domain checks it.
-
-skipif serenedb
 query
 SELECT lag(v, 1, -5) OVER (ORDER BY id) AS l, pg_typeof(lag(v, 1, -5) OVER (ORDER BY id)) AS t FROM t_cmp ORDER BY id;
 ----
@@ -320,29 +264,13 @@ l	t
 -5	integer
 1	integer
 
-onlyif serenedb
-query error
-SELECT lag(v, 1, -5) OVER (ORDER BY id) AS l, pg_typeof(lag(v, 1, -5) OVER (ORDER BY id)) AS t FROM t_cmp ORDER BY id;
-----
-db error: ERROR: value for domain d_cmp_pos violates check constraint "d_cmp_pos_check"
+# Without another type to combine with, lag keeps the domain.
 
-
-# Without another type to combine with, lag keeps the domain in PostgreSQL; serenedb gives it the base type, as for
-# any other function result.
-
-skipif serenedb
 query
 SELECT pg_typeof(lag(v) OVER (ORDER BY id)) AS t FROM t_cmp LIMIT 1;
 ----
 t
 d_cmp_pos
-
-onlyif serenedb
-query
-SELECT pg_typeof(lag(v) OVER (ORDER BY id)) AS t FROM t_cmp LIMIT 1;
-----
-t
-integer
 
 # The recursive term of a recursive CTE takes the types of its first term, a domain included, and the domain checks
 # the values it takes. PostgreSQL refuses the differing types instead.
@@ -353,9 +281,9 @@ WITH RECURSIVE r(n) AS (SELECT 1::d_cmp_pos UNION ALL SELECT n + 1 FROM r WHERE 
 SELECT n, pg_typeof(n) AS t FROM r ORDER BY n;
 ----
 n	t
-1	integer
-2	integer
-3	integer
+1	d_cmp_pos
+2	d_cmp_pos
+3	d_cmp_pos
 
 onlyif serenedb
 statement error db error: ERROR: value for domain d_cmp_pos violates check constraint "d_cmp_pos_check"

@@ -42,8 +42,6 @@ enum class VersionKind : uint8_t {
   GcsGeneration,
 };
 
-inline constexpr std::string_view kGcsGenerationTag = "gcs-generation:";
-
 struct Version {
   VersionKind kind = VersionKind::None;
   std::string value;
@@ -127,6 +125,7 @@ struct Attempts {
   http::RetryBudget budget;
   std::shared_ptr<const void> prepared;
   std::shared_ptr<const void> credential;
+  const http::Options* options = nullptr;
   bool refreshed = false;
   bool redirected = false;
 };
@@ -147,9 +146,9 @@ struct ListPage {
 
 struct UploadPolicy {
   bool adaptive = true;
+  uint32_t max_parts = 0;
   uint64_t min_part = 0;
   uint64_t max_part = 0;
-  uint32_t max_parts = 0;
   uint64_t max_object = 0;
   bool checksum = false;
   bool incremental = false;
@@ -299,13 +298,14 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
     Prepare(call, url, headers, attempts);
     failure = {};
     Capture<Sink> capture{sink, failure};
-    auto result = http::Send({.method = call.method,
-                              .url = url,
-                              .headers = headers.View(),
-                              .body = call.body,
-                              .expected_bytes = call.expected_bytes,
-                              .budget = &attempts.budget},
-                             _options, capture);
+    auto result =
+      http::Send({.method = call.method,
+                  .url = url,
+                  .headers = headers.View(),
+                  .body = call.body,
+                  .expected_bytes = call.expected_bytes,
+                  .budget = &attempts.budget},
+                 attempts.options ? *attempts.options : _options, capture);
     if (result.interrupted) {
       throw duckdb::InterruptException();
     }
@@ -331,7 +331,5 @@ std::optional<duckdb::timestamp_t> FreshUntil(const http::Headers& headers,
                                               const http::Options& options);
 
 void ReadMeta(const http::Head& head, ObjectMeta& meta);
-
-std::string_view StripQuotes(std::string_view etag) noexcept;
 
 }  // namespace irs::httpfs

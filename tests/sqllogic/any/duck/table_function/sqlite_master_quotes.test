@@ -1,5 +1,15 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
-show-column-names false
+# SereneDB lists its tables, indexes and views in its own catalog functions
+skipif duckdb
+statement ok
+CREATE TEMP VIEW sqlite_master AS
+SELECT 'table' AS type, table_name AS name, table_name AS tbl_name, 0 AS rootpage, replace(sql, 'public.', '') AS sql
+FROM sdb_tables WHERE database_name = current_database()
+UNION ALL
+SELECT 'index', index_name, table_name, 0, replace(sql, 'public.', '')
+FROM sdb_indexes WHERE database_name = current_database()
+UNION ALL
+SELECT 'view', view_name, view_name, 0, replace(sql, 'public.', '')
+FROM sdb_views WHERE database_name = current_database() AND NOT internal;
 
 # description: Test correct quotes in sqlite_master
 
@@ -10,6 +20,7 @@ CREATE TABLE "a b c"("d e" INTEGER, f INTEGER);
 query
 SELECT * FROM sqlite_master;
 ----
+type	name	tbl_name	rootpage	sql
 table	a b c	a b c	0	CREATE TABLE "a b c"("d e" INTEGER, f INTEGER);
 
 statement ok
@@ -22,6 +33,7 @@ CREATE TABLE "inte""gers"(i INTEGER);
 query
 SELECT * FROM sqlite_master;
 ----
+type	name	tbl_name	rootpage	sql
 table	inte"gers	inte"gers	0	CREATE TABLE "inte""gers"(i INTEGER);
 
 statement ok
@@ -34,6 +46,7 @@ CREATE TABLE integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"))
 query
 SELECT * FROM sqlite_master;
 ----
+type	name	tbl_name	rootpage	sql
 table	integers	integers	0	CREATE TABLE integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"));
 
 statement ok
@@ -46,4 +59,5 @@ CREATE TABLE "1a"(a1 INTEGER, a2 INTEGER);
 query
 SELECT * FROM sqlite_master;
 ----
+type	name	tbl_name	rootpage	sql
 table	1a	1a	0	CREATE TABLE "1a"(a1 INTEGER, a2 INTEGER);

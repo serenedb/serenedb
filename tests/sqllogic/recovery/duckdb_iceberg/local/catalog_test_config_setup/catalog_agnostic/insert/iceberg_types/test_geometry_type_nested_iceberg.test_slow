@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -35,9 +30,11 @@ create table my_datalake.default_${__DATABASE__}.geometry_type (goe_type GEOMETR
 statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_type VALUES ('POINT(1 2)'::GEOMETRY), ('LINESTRING Z (5 5 5, 10 10 10)'::GEOMETRY);
 
+# Geometry reaches the client as WKB. The cast prints it as DuckDB does.
 query rowsort
-select * from my_datalake.default_${__DATABASE__}.geometry_type;
+select goe_type::VARCHAR from my_datalake.default_${__DATABASE__}.geometry_type;
 ----
+goe_type
 LINESTRING Z (5 5 5, 10 10 10)
 POINT (1 2)
 
@@ -48,8 +45,9 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_list VALUES (ARRAY['POINT(1 2)'::GEOMETRY, 'LINESTRING(0 0, 1 1)'::GEOMETRY]);
 
 query
-select * from my_datalake.default_${__DATABASE__}.geometry_list;
+select geo_type_list::VARCHAR[] from my_datalake.default_${__DATABASE__}.geometry_list;
 ----
+geo_type_list
 {"POINT (1 2)","LINESTRING (0 0, 1 1)"}
 
 statement ok
@@ -59,7 +57,8 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_in_struct VALUES ({'label': 'point', 'geom': 'POINT(1 2)'::GEOMETRY}), ({'label': 'line', 'geom': 'LINESTRING(0 0, 1 1)'::GEOMETRY});
 
 query rowsort
-select * from my_datalake.default_${__DATABASE__}.geometry_in_struct;
+select geo_struct::STRUCT(label VARCHAR, geom VARCHAR) from my_datalake.default_${__DATABASE__}.geometry_in_struct;
 ----
+geo_struct
 (line,"LINESTRING (0 0, 1 1)")
 (point,"POINT (1 2)")

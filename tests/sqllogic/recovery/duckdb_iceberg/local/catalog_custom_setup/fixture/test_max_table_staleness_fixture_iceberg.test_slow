@@ -1,0 +1,184 @@
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py default_$__DATABASE__ spark_written_upper_lower_bounds
+
+# description: Test iceberg deletes
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '5 minutes'
+);
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# request to table
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# no new requests to the catalog
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '10 seconds'
+);
+
+# an attachment with the same login knows what the one before it has loaded
+statement ok
+call sdb_clear_server_cache('my_datalake');
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# just 1 catalog request to the table
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# no new requests to the table
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '4 hours'
+);
+
+statement ok
+call sdb_clear_server_cache('my_datalake');
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# just 1 catalog request to the table
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# no new requests to the table
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement ok
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '10 seconds'
+);
+
+statement ok
+call sdb_clear_server_cache('my_datalake');
+
+statement ok
+call truncate_sdb_logs();
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# request to table
+query
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+sleep 11s
+
+statement ok
+FROM my_datalake.default_${__DATABASE__}.spark_written_upper_lower_bounds;
+
+# table staleness has passed, so another request is made to the table metadata endpoint
+query rowsort
+select replace(replace(request.url, '${ICEBERG_REST_URL}', 'http://127.0.0.1:8181'), 'default_${__DATABASE__}', 'default')[26:] from sdb_logs_parsed('http') where request.url not like '%.avro' and request.url not like '%.parquet';
+----
+replace
+namespaces/default/tables/spark_written_upper_lower_bounds
+namespaces/default/tables/spark_written_upper_lower_bounds
+
+statement error
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS 'blah blah'
+);
+----
+db error: ERROR: invalid value for option "max_staleness": "blah blah"
+
+
+statement error
+ATTACH OR REPLACE '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    MAX_STALENESS '1000000 years'
+);
+----
+db error: ERROR: invalid value for option "max_staleness": "1000000 years"

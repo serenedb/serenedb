@@ -18,10 +18,13 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
+#include <absl/time/clock.h>
+#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -29,11 +32,12 @@
 #include <condition_variable>
 #include <fstream>
 #include <iresearch/common/file_system.hpp>
+#include <iresearch/httpfs/http_file_system.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/connection.hpp>
-#include <iresearch/runtime/runtime.hpp>
 #include <iterator>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -109,8 +113,7 @@ class Objects {
       const auto copy = head.find("\r\nx-amz-copy-source: ");
       if (copy == std::string::npos) {
         _objects[path] = body;
-        return Reply{
-          "HTTP/1.1 200 OK\r\nETag: \"put\"\r\nContent-Length: 0\r\n\r\n"};
+        return Reply{"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"};
       }
       const auto begin =
         copy + std::string_view{"\r\nx-amz-copy-source: "}.size();
@@ -197,6 +200,21 @@ std::string Execute(duckdb::Connection& connection, const std::string& sql) {
   return out;
 }
 
+void CreateAzureSecret(duckdb::Connection& connection, std::string_view name,
+                       std::string_view key, std::string_view proxy,
+                       std::string_view scope,
+                       std::string_view kind = "SECRET") {
+  Execute(connection,
+          absl::StrCat("CREATE OR REPLACE ", kind, " ", name,
+                       " (TYPE azure, CONNECTION_STRING "
+                       "'DefaultEndpointsProtocol=http;AccountName=account;"
+                       "AccountKey=",
+                       key,
+                       ";BlobEndpoint=http://files.invalid/account;', "
+                       "HTTP_PROXY '",
+                       proxy, "', SCOPE '", scope, "')"));
+}
+
 bool Has(const Seen& seen, std::string_view header) {
   return absl::StrContains(seen.head, absl::StrCat("\r\n", header, "\r\n"));
 }
@@ -208,7 +226,7 @@ TEST(HttpfsTest, ReadsHuggingFaceFromAnotherHub) {
   hub.Add("/datasets/owner/repo/resolve/main/data/a.csv", "x\n1\n");
   hub.Add("/api/datasets/owner/repo/tree/main/data",
           R"([{"type": "file", "path": "data/a.csv", "size": 4}])");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection, absl::StrCat("SET hf_endpoint = '", hub.Url("/"), "'"));
   {
     const auto output = Execute(
@@ -245,7 +263,7 @@ TEST(HttpfsTest, HuggingFaceListingFollowsALinkWithTrailingSeparators) {
           R"([{"type": "file", "path": "data/b.csv"}])");
   hub.Add("/datasets/owner/repo/resolve/main/data/a.csv", "x\n1\n");
   hub.Add("/datasets/owner/repo/resolve/main/data/b.csv", "x\n2\n");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection, absl::StrCat("SET hf_endpoint = '", hub.Url("/"), "'"));
   const auto output = Execute(
     *connection,
@@ -275,7 +293,7 @@ TEST(HttpfsTest, HuggingFaceGlobListsOnlyDirectoriesItCanMatch) {
     hub.Add(absl::StrCat(kTree, directory), "[]");
   }
   hub.Add("/datasets/owner/repo/resolve/main/en/train/a.csv", "x\n7\n");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection, absl::StrCat("SET hf_endpoint = '", hub.Url("/"), "'"));
   const auto output = Execute(
     *connection,
@@ -295,7 +313,7 @@ TEST(HttpfsTest, HuggingFaceGlobListsOnlyDirectoriesItCanMatch) {
 TEST(HttpfsTest, SignsGcssPathsForCloudStorage) {
   Objects store;
   store.Add("/bucket/file.txt", "hello");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(
     *connection,
     absl::StrCat("CREATE SECRET httpfs_gcss (TYPE gcs, KEY_ID "
@@ -321,7 +339,7 @@ TEST(HttpfsTest, ReopensAGcsObjectAtTheGenerationOfItsVersionTag) {
   for (const auto* name : {"/bucket/a.bin", "/bucket/b.bin", "/bucket/c.bin"}) {
     store.Add(name, std::string(4096, 'x'));
   }
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(
     *connection,
     absl::StrCat("CREATE SECRET httpfs_generation (TYPE gcs, KEY_ID "
@@ -377,7 +395,7 @@ TEST(HttpfsTest, SendsEncryptionAndPayerHeaders) {
   Certificate certificate;
   Objects store{&certificate};
   store.Add("/bucket/sealed.txt", "sealed");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection,
           absl::StrCat("SET ca_cert_file = '", certificate.path, "'"));
   Execute(
@@ -434,7 +452,7 @@ TEST(HttpfsTest, PinsVersionsAndChecksTheEtag) {
   Objects store;
   store.Add("/bucket/data.csv", "x\n1\n2\n");
   store.version = "v7";
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(
     *connection,
     absl::StrCat("CREATE SECRET httpfs_versions (TYPE s3, KEY_ID 'k', "
@@ -487,7 +505,7 @@ TEST(HttpfsTest, TakesUrlParametersOnlyWhenEnabled) {
   Objects store;
   store.Add("/bucket/data.txt", "parsed");
   store.Add("/bucket/data.txt%3Fs3_access_key_id%3Durl", "literal");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(
     *connection,
     absl::StrCat("CREATE SECRET httpfs_parameters (TYPE s3, KEY_ID 'k', "
@@ -523,7 +541,7 @@ TEST(HttpfsTest, TakesUrlParametersOnlyWhenEnabled) {
 
 TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
   cloud::test::Directory directory;
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   const auto local = directory.Path("data.parquet");
   Execute(*connection,
           absl::StrCat("COPY (SELECT range AS x FROM range(1000000)) TO '",
@@ -560,10 +578,67 @@ TEST(HttpfsTest, DownloadsWholeFilesWhenRangesAreIgnored) {
   }
 }
 
+TEST(HttpfsTest, KeepsDataAsLongAsTheHeadersOfItsResponseAllow) {
+  Objects store;
+  auto connection = std::make_unique<duckdb::Connection>();
+  const auto now = absl::Now();
+  const auto date = [&](std::string_view name, absl::Duration offset) {
+    return absl::StrCat(name, ": ",
+                        absl::FormatTime("%a, %d %b %Y %H:%M:%S GMT",
+                                         now + offset, absl::UTCTimeZone()),
+                        "\r\n");
+  };
+  size_t files = 0;
+  const auto kept = [&](std::string headers) {
+    const auto path = absl::StrCat("/files/", ++files, ".csv");
+    store.Add(path, "x\n1\n2\n", std::move(headers));
+    const auto reads = [&] {
+      const auto output = Execute(
+        *connection,
+        absl::StrCat("SELECT sum(x) FROM read_csv('", store.Url(path), "')"));
+      EXPECT_EQ(output, "3\t\n");
+      return absl::c_count_if(store.Requests(), [&](const Seen& seen) {
+        return seen.method == "GET" && seen.target == path;
+      });
+    };
+    const auto first = reads();
+    EXPECT_NE(first, 0);
+    return reads() == first;
+  };
+  constexpr auto kHour = absl::Hours(1);
+  EXPECT_TRUE(kept(""));
+  EXPECT_TRUE(kept("Cache-Control: max-age=3600\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=0\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=soon\r\n"));
+  EXPECT_TRUE(kept("Cache-Control: max-age=0, s-maxage=3600\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=3600, s-maxage=0\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=3600\r\nAge: 3600\r\n"));
+  EXPECT_FALSE(kept("Cache-Control: max-age=3600\r\n" + date("Date", -kHour)));
+  EXPECT_TRUE(kept("Cache-Control: max-age=7200\r\n" + date("Date", -kHour)));
+  EXPECT_TRUE(kept(date("Expires", kHour)));
+  EXPECT_FALSE(kept(date("Expires", -kHour)));
+  EXPECT_TRUE(kept(date("Date", -kHour) + date("Expires", kHour)));
+  EXPECT_FALSE(kept("Cache-Control: max-age=0\r\n" + date("Expires", kHour)));
+  EXPECT_FALSE(kept("Expires: 0\r\n"));
+  EXPECT_FALSE(kept("Expires: Sat, 31 Feb 2099 00:00:00 GMT\r\n"));
+}
+
+TEST(HttpfsTest, ReadsWithoutAnOpener) {
+  Objects store;
+  store.Add("/files/read.txt", "read");
+  HttpFileSystem fs;
+  auto handle = fs.OpenFile(store.Url("/files/read.txt"),
+                            duckdb::FileFlags::FILE_FLAGS_READ);
+  std::string data(4, '\0');
+  handle->Read(data.data(), data.size(), 0);
+  EXPECT_EQ(data, "read");
+  handle->Close();
+}
+
 TEST(HttpfsTest, MovesObjectsWithAServerSideCopy) {
   Objects store;
   store.Add("/bucket/dir/from.txt", "moved");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(
     *connection,
     absl::StrCat("CREATE SECRET httpfs_move (TYPE s3, KEY_ID 'k', "
@@ -593,7 +668,7 @@ TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {
   const std::string content(1 << 21, 'x');
   store.Add("/devstoreaccount1/bucket/known.bin", content);
   store.together = 2;
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection,
           absl::StrCat("CREATE SECRET httpfs_known (TYPE azure, "
                        "CONNECTION_STRING 'DefaultEndpointsProtocol=http;"
@@ -629,10 +704,61 @@ TEST(HttpfsTest, ReadsRangesOfAnAzureBlobAtOnce) {
   EXPECT_FALSE(store.apart);
 }
 
+TEST(HttpfsTest, DeletesAzureBlobsThroughTheProxyOfEachSecret) {
+  Objects first;
+  Objects second;
+  auto connection = std::make_unique<duckdb::Connection>();
+  CreateAzureSecret(*connection, "httpfs_first", "a2V5", first.Url(""),
+                    "az://bucket/first/");
+  CreateAzureSecret(*connection, "httpfs_second", "a2V5", second.Url(""),
+                    "az://bucket/second/");
+  auto& context = *connection->context;
+  context.RunFunctionInTransaction([&] {
+    duckdb::FileSystem::GetFileSystem(context).RemoveFiles(
+      {"az://bucket/first/a.txt", "az://bucket/second/b.txt"});
+  });
+  Execute(*connection, "DROP SECRET httpfs_first");
+  Execute(*connection, "DROP SECRET httpfs_second");
+  auto deleted = [](Objects& proxy) {
+    std::vector<std::string> targets;
+    for (const auto& seen : proxy.Requests()) {
+      targets.push_back(absl::StrCat(seen.method, " ", seen.target));
+    }
+    return targets;
+  };
+  EXPECT_EQ(deleted(first),
+            (std::vector<std::string>{
+              "DELETE http://files.invalid/account/bucket/first/a.txt"}));
+  EXPECT_EQ(deleted(second),
+            (std::vector<std::string>{
+              "DELETE http://files.invalid/account/bucket/second/b.txt"}));
+}
+
+TEST(HttpfsTest, RetriesAnAzureReadThroughTheProxyOfTheReplacedSecret) {
+  Objects fresh;
+  fresh.Add("http://files.invalid/account/bucket/data.txt", "fresh");
+  auto connection = std::make_unique<duckdb::Connection>();
+  auto other = std::make_unique<duckdb::Connection>();
+  std::atomic<bool> replaced = false;
+  Server stale{[&](const std::string&, const std::string&) {
+    if (!replaced.exchange(true)) {
+      CreateAzureSecret(*other, "httpfs_replaced", "bmV3", fresh.Url(""),
+                        "az://bucket/", "PERSISTENT SECRET");
+    }
+    return Reply{"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n"};
+  }};
+  CreateAzureSecret(*connection, "httpfs_replaced", "b2xk", stale.Url(""),
+                    "az://bucket/", "PERSISTENT SECRET");
+  const auto output = Execute(
+    *connection, "SELECT content FROM read_text('az://bucket/data.txt')");
+  Execute(*connection, "DROP PERSISTENT SECRET httpfs_replaced");
+  EXPECT_EQ(output, "fresh\t\n");
+}
+
 TEST(HttpfsTest, SendsRequestsThroughTheProxy) {
   Objects proxy;
   proxy.Add("http://files.invalid/data.txt", "proxied");
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection, absl::StrCat("SET http_proxy = '", proxy.Url(""), "'"));
   Execute(*connection, "SET http_proxy_username = 'user'");
   Execute(*connection, "SET http_proxy_password = 'secret'");
@@ -681,7 +807,7 @@ TEST(HttpfsTest, AssumesRolesThroughTheProxyAndAsksTheContainerDirectly) {
           "Expiration": "2099-01-01T00:00:00Z"})")};
   }};
   env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", container.Url("/v2/creds"));
-  auto connection = Runtime::Get().CreateConnection();
+  auto connection = std::make_unique<duckdb::Connection>();
   Execute(*connection, absl::StrCat("SET http_proxy = '", proxy.Url(""), "'"));
   const auto assumed =
     Execute(*connection,

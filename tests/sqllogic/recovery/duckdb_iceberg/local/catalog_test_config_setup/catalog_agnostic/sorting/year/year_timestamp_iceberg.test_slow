@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 skipif postgres
@@ -38,12 +34,14 @@ alter table my_datalake.default_${__DATABASE__}.sort_year_timestamp set sorted b
 	id asc nulls last
 );
 
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-SELECT sort_order.fields[1].transform
+SELECT sort_order.fields[1].transform::VARCHAR
 FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.sort_year_timestamp'),
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
+transform
 year
 
 statement ok
@@ -78,6 +76,7 @@ from my_datalake.default_${__DATABASE__}.sort_year_timestamp
 where filename = getvariable('file_path')
 order by file_row_number;
 ----
+id	ts
 1	2019-07-04 03:00:00
 2	2020-12-31 05:00:00
 3	2021-01-01 09:00:00

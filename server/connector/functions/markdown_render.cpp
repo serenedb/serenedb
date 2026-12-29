@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "connector/functions/markdown_render.h"
+#include "connector/functions/markdown_render.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -42,12 +42,14 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <utf8proc_wrapper.hpp>
 #include <utility>
 #include <vector>
+
+#include "iresearch/utils/utf8_grapheme.hpp"
 
 namespace sdb::connector {
 
@@ -190,7 +192,7 @@ struct Run {
 
 size_t Width(std::string_view text) {
   try {
-    return duckdb::Utf8Proc::RenderWidth(text);
+    return irs::utf8_utils::RenderWidth(text);
   } catch (...) {
     return text.size();
   }
@@ -241,7 +243,7 @@ std::string_view TakeWidth(std::string_view& text, size_t max_width) {
   duckdb::idx_t used = 0;
   duckdb::BoxRenderer::TruncateValue(text, max_width, pos, used);
   if (pos == 0) {
-    pos = duckdb::Utf8Proc::NextGraphemeCluster(text.data(), text.size(), 0);
+    pos = irs::utf8_utils::NextGraphemeBoundary(text.data(), text.size(), 0);
   }
   const auto head = text.substr(0, pos);
   text.remove_prefix(pos);
@@ -253,7 +255,7 @@ struct Line {
   size_t width = 0;
 };
 
-std::vector<Line> WrapLines(const std::vector<Run>& runs, int32_t width) {
+std::vector<Line> WrapLines(std::span<const Run> runs, int32_t width) {
   std::vector<Line> lines;
   if (runs.empty()) {
     return lines;
@@ -346,7 +348,7 @@ std::vector<Line> WrapLines(const std::vector<Run>& runs, int32_t width) {
   return lines;
 }
 
-void WrapRuns(std::string& out, const std::vector<Run>& runs, int32_t width) {
+void WrapRuns(std::string& out, std::span<const Run> runs, int32_t width) {
   for (const auto& line : WrapLines(runs, width)) {
     absl::StrAppend(&out, line.text, "\n");
   }
@@ -748,7 +750,7 @@ class Renderer {
     for (const auto column : widths) {
       total += column + 3;
     }
-    const auto shrink = [&](const std::vector<size_t>& limits) {
+    const auto shrink = [&](std::span<const size_t> limits) {
       while (total > budget) {
         auto widest = widths.size();
         for (size_t i = 0; i < widths.size(); ++i) {
@@ -766,7 +768,7 @@ class Renderer {
     };
     shrink(floors);
     shrink(std::vector<size_t>(columns, kMinTableColumn));
-    const auto row_lines = [&](const std::vector<Cell>& cells) {
+    const auto row_lines = [&](std::span<const Cell> cells) {
       std::vector<std::vector<Line>> wrapped(columns);
       size_t height = 1;
       for (size_t i = 0; i < cells.size(); ++i) {
@@ -919,8 +921,7 @@ std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
 
 }  // namespace
 
-void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::BuiltinFunctions loader{db};
+void RegisterMarkdownRenderFunctions(duckdb::BuiltinFunctions& loader) {
   duckdb::ScalarFunction render{"sdb_md_to_ansi",
                                 {},
                                 duckdb::LogicalType::VARCHAR,

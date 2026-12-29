@@ -39,10 +39,6 @@
 namespace irs::httpfs {
 namespace {
 
-using duckdb::DefaultLogType;
-using duckdb::Logger;
-using duckdb::LogLevel;
-
 bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
@@ -314,7 +310,7 @@ void ListingGlob::ScanTop() const {
   Append(page);
 }
 
-void ListingGlob::Emit(std::vector<duckdb::OpenFileInfo>& files) const {
+void ListingGlob::Emit(std::span<duckdb::OpenFileInfo> files) const {
   for (auto& file : files) {
     const auto parts = SplitPath(file.path);
     if (!MatchGlob(parts, _parts, false)) {

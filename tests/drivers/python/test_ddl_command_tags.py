@@ -182,6 +182,48 @@ def test_create_table_as_pivot_command_tag():
         c.close()
 
 
+def test_create_table_as_without_query_command_tag():
+    name = f"cmdtag_ctas_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for prepare in (False, True):
+                for statement, tag, rowcount in (
+                    (f"CREATE TABLE {name} AS SELECT 1 AS a WITH NO DATA", "CREATE TABLE AS", -1),
+                    (f"CREATE TABLE IF NOT EXISTS {name} AS SELECT 2 AS a", "CREATE TABLE AS", -1),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                    (f"CREATE TABLE IF NOT EXISTS {name} AS SELECT 2 AS a", "SELECT 1", 1),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                    (f"CREATE TABLE {name} AS SELECT 1 AS a LIMIT 0", "SELECT 0", 0),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                    (f"CREATE TABLE {name} AS SELECT 1 AS a WITH DATA", "SELECT 1", 1),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                ):
+                    cur.execute(statement, prepare=prepare)
+                    assert (cur.statusmessage, cur.rowcount) == (tag, rowcount), (prepare, statement)
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {name}")
+        c.close()
+
+
+def test_prepared_create_table_as_command_tag_of_each_run():
+    name = f"cmdtag_ctas_again_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    other = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        other.execute(f"CREATE TABLE {name} (a INT)")
+        for tag, rowcount in (("CREATE TABLE AS", -1), ("SELECT 2", 2), ("CREATE TABLE AS", -1)):
+            cur = c.execute(f"CREATE TABLE IF NOT EXISTS {name} AS SELECT * FROM generate_series(1, 2)", prepare=True)
+            assert (cur.statusmessage, cur.rowcount) == (tag, rowcount)
+            if tag == "CREATE TABLE AS":
+                other.execute(f"DROP TABLE {name}")
+    finally:
+        other.execute(f"DROP TABLE IF EXISTS {name}")
+        other.close()
+        c.close()
+
+
 def test_permission_command_tags():
     prefix = f"cmdtag_priv_{os.getpid()}"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -200,6 +242,9 @@ def test_permission_command_tags():
                 (f"CREATE TYPE {prefix}_ty AS ENUM ('a')", "CREATE TYPE"),
                 (f"ALTER TYPE {prefix}_ty OWNER TO {prefix}_r", "ALTER TYPE"),
                 (f"DROP TYPE {prefix}_ty", "DROP TYPE"),
+                (f"CREATE DOMAIN {prefix}_d AS INT", "CREATE DOMAIN"),
+                (f"ALTER DOMAIN {prefix}_d OWNER TO {prefix}_r", "ALTER DOMAIN"),
+                (f"DROP DOMAIN {prefix}_d", "DROP DOMAIN"),
                 (f"CREATE VIEW {prefix}_v AS SELECT 1 AS a", "CREATE VIEW"),
                 (f"CREATE FUNCTION {prefix}_f() RETURNS INT AS $$ SELECT 1 $$ LANGUAGE sql", "CREATE FUNCTION"),
                 (f"CREATE PROCEDURE {prefix}_p() AS $$ SELECT 1 $$ LANGUAGE sql", "CREATE PROCEDURE"),

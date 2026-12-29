@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/expand_path
     - /docs/sql/statements/create_text_search_dictionary/path-hierarchy
-title: "expand_path"
+title: "expand_path: index path and domain prefixes"
+sidebar_label: expand_path
 description: "Split a path into its cumulative prefixes, so a search for `/usr` finds `/usr/local/bin`. A reverse mode handles domain names such as `docs.serenedb.com`."
 split: headings
 sidebar_position: 5
@@ -10,7 +11,7 @@ sidebar_position: 5
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# expand_path
+# expand_path: index path and domain prefixes
 
 The `expand_path` template tokenizes a hierarchical path into every prefix along the way, so a value indexed at `/usr/local/bin` is also found by a search for `/usr` or `/usr/local`.
 

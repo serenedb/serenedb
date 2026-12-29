@@ -6,7 +6,7 @@ control substitution on
 # description: CTE input preservation must not prevent pruning unrelated join inputs
 
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 statement ok
 CREATE TABLE v(id INTEGER PRIMARY KEY);
@@ -23,7 +23,7 @@ SET disabled_optimizers = ${disabled};
 # Check both planning stages without depending on the complete plan shape.
 
 statement ok
-PRAGMA explain_output='optimized_only';
+SET explain_output='optimized_only';
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -49,7 +49,7 @@ WHERE a.k = 1;
 logical_opt	<!REGEX>:.*unused_payload.*
 
 statement ok
-PRAGMA explain_output='physical_only';
+SET explain_output='physical_only';
 
 query
 EXPLAIN SELECT b.value
@@ -140,4 +140,4 @@ statement ok
 RESET disabled_optimizers;
 
 statement ok
-RESET debug_verify_column_bindings;
+SET sdb_faults = '-verify_column_bindings';

@@ -9,6 +9,8 @@ hand, from the PostgreSQL source in third_party/postgres:
                                    table shapes, index keys
   src/backend/catalog/*.sql        what initdb creates after bootstrap:
                                    views, information_schema, privileges
+  src/backend/catalog/sql_features.txt
+                                   information_schema.sql_features
   src/bin/initdb/initdb.c          the privileges initdb sets itself
   src/include/parser/kwlist.h      keywords
   src/backend/catalog/objectaddress.c
@@ -38,30 +40,42 @@ types SereneDB supports), in server/pg/catalog/tables/<schema>/<table>.cpp (whic
 views are tables), in server/pg/catalog/table_functions/pg_catalog/<name>.cpp
 (the set-returning functions behind PostgreSQL views), in
 server/pg/catalog/views/<schema>/<view>.cpp (view bodies SereneDB writes) and
-in scripts/pg_catalog/privileges.py (which PostgreSQL object type each of
-DuckDB's catalog entry types is, where SereneDB keeps it, and what each
-predefined role allows).
-Those outputs are server/pg/catalog/generated/*.gen.inc,
-iresearch/pg/catalog/generated/*.gen.inc, iresearch/catalog/privileges.hpp and
+in scripts/pg_catalog/privileges.py (which PostgreSQL object type each kind of
+object is, on which level SereneDB keeps it, and what each predefined role
+allows).
+Those outputs live in third_party/postgres-cmake, at the paths that the code
+including them spells: server/pg/catalog/generated/*.gen.inc,
+iresearch/pg/catalog/generated/*.gen.inc, server/catalog/privileges.hpp and
 iresearch/common/enums/role_capability.hpp.
 
-Three outputs come from this repository alone: generated/registry.gen.inc,
-which registers each file in server/pg/catalog/tables, table_functions and
-views, and generated/table_declarations.gen.inc and view_declarations.gen.inc,
-which declare what those files define. docs/reference/postgresql-compatibility/data-types.md
+Three outputs come from this repository alone and stay in
+server/pg/catalog/generated: registry.gen.inc, which registers each file in
+server/pg/catalog/tables, table_functions and views, and
+table_declarations.gen.inc and view_declarations.gen.inc, which declare what
+those files define. docs/reference/postgresql-compatibility/data-types.md
 must list every PostgreSQL type. --check verifies every output is current
 without writing anything; without the third_party/postgres submodule it checks
 only those three, and not whether the type page lists every PostgreSQL type.
+
+third_party/postgres-cmake/generated_from names the PostgreSQL commit the
+outputs come from, and --check fails while the submodule points elsewhere, with
+or without its checkout. The submodule is upstream PostgreSQL and is not
+checked out by default: `git submodule update --init --checkout
+third_party/postgres` fetches it.
 """
 
 import argparse
 import os
 import sys
 
+import generated_from
 from pg_catalog import (builtins, claims, control, functions, privileges,
                         relations, roles, source, time_zones, views)
-from pg_catalog.common import REPO_ROOT, write
+from pg_catalog.common import PG_OUTPUT_DIR, REPO_ROOT, write
 from pg_catalog.generator import Generator
+
+SUBMODULE = 'third_party/postgres'
+STAMP = os.path.join(PG_OUTPUT_DIR, 'generated_from')
 
 
 def outputs():
@@ -88,7 +102,8 @@ def main():
     args = parser.parse_args()
     if not args.check and not source.available():
         parser.error('third_party/postgres has no catalog sources; run '
-                     'git submodule update --init third_party/postgres')
+                     'git submodule update --init --checkout '
+                     'third_party/postgres')
     texts = outputs()
     if args.check:
         stale = [path for path, text in texts.items()
@@ -96,9 +111,12 @@ def main():
         for path in stale:
             print(f'{os.path.relpath(path, REPO_ROOT)} is stale; rerun '
                   f'scripts/generate_pg_catalog.py', file=sys.stderr)
-        return 1 if stale else 0
+        moved = generated_from.check(STAMP, SUBMODULE,
+                                     'scripts/generate_pg_catalog.py')
+        return 1 if stale or moved else 0
     for path, text in texts.items():
         write(path, text)
+    generated_from.write(STAMP, SUBMODULE)
     return 0
 
 

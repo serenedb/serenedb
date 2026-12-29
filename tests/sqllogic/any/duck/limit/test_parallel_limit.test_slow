@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
-show-column-names false
-
 control substitution on
 
 # description: Test parallel limit execution
@@ -10,7 +7,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-PRAGMA threads=8
+SET threads=8
 
 statement ok
 CREATE TABLE other_table AS SELECT 337 i UNION ALL SELECT 948247 UNION ALL SELECT 1779793 UNION ALL SELECT 4779793;
@@ -23,6 +20,7 @@ CREATE ${table_type} integers AS SELECT * FROM range(10000000) tbl(i);
 query rowsort
 SELECT * FROM integers LIMIT 5
 ----
+i
 0
 1
 2
@@ -32,6 +30,7 @@ SELECT * FROM integers LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>1978321 OR i=334 LIMIT 5
 ----
+i
 1978322
 1978323
 1978324
@@ -41,6 +40,7 @@ SELECT * FROM integers WHERE i>1978321 OR i=334 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>1978321 LIMIT 5
 ----
+i
 1978322
 1978323
 1978324
@@ -50,6 +50,7 @@ SELECT * FROM integers WHERE i>1978321 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>4978321 LIMIT 5
 ----
+i
 4978322
 4978323
 4978324
@@ -60,6 +61,7 @@ SELECT * FROM integers WHERE i>4978321 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>4978321 LIMIT 5 OFFSET 100000;
 ----
+i
 5078322
 5078323
 5078324
@@ -69,6 +71,7 @@ SELECT * FROM integers WHERE i>4978321 LIMIT 5 OFFSET 100000;
 query rowsort
 SELECT * FROM integers WHERE i>4978321 LIMIT 5 OFFSET 1000000;
 ----
+i
 5978322
 5978323
 5978324
@@ -77,8 +80,9 @@ SELECT * FROM integers WHERE i>4978321 LIMIT 5 OFFSET 1000000;
 
 # insertion order preservation with window functions
 query rowsort
-SELECT i, lead(i, 1) over () FROM integers LIMIT 5 OFFSET 4978321;
+SELECT i, lead(i, 1) over () AS lead FROM integers LIMIT 5 OFFSET 4978321;
 ----
+i	lead
 4978321	4978322
 4978322	4978323
 4978323	4978324
@@ -87,8 +91,9 @@ SELECT i, lead(i, 1) over () FROM integers LIMIT 5 OFFSET 4978321;
 
 # large lead
 query rowsort
-SELECT i, lead(i, 100000) over () FROM integers LIMIT 5 OFFSET 4978321;
+SELECT i, lead(i, 100000) over () AS lead FROM integers LIMIT 5 OFFSET 4978321;
 ----
+i	lead
 4978321	5078321
 4978322	5078322
 4978323	5078323
@@ -99,6 +104,7 @@ SELECT i, lead(i, 100000) over () FROM integers LIMIT 5 OFFSET 4978321;
 query rowsort
 SELECT * FROM integers WHERE i IN (SELECT * FROM other_table)
 ----
+i
 1779793
 337
 4779793
@@ -107,6 +113,7 @@ SELECT * FROM integers WHERE i IN (SELECT * FROM other_table)
 query rowsort
 (SELECT * FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT * FROM integers WHERE i>4978321 LIMIT 5)
 ----
+i
 1978322
 1978323
 1978324

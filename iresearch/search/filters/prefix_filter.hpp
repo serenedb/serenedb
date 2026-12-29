@@ -37,9 +37,7 @@ struct FilterVisitor;
 struct ByPrefixFilterOptions {
   bstring term;
 
-  bool operator==(const ByPrefixFilterOptions& rhs) const noexcept {
-    return term == rhs.term;
-  }
+  bool operator==(const ByPrefixFilterOptions& rhs) const noexcept = default;
 };
 
 struct ByPrefixOptions : ByPrefixFilterOptions {
@@ -48,9 +46,7 @@ struct ByPrefixOptions : ByPrefixFilterOptions {
 
   ScoreMergeType merge{ScoreMergeType::Max};
 
-  bool operator==(const ByPrefixOptions& rhs) const noexcept {
-    return filter_options::operator==(rhs) && merge == rhs.merge;
-  }
+  bool operator==(const ByPrefixOptions& rhs) const noexcept = default;
 };
 
 struct PrefixAcceptor {

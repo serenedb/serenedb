@@ -22,9 +22,8 @@
 #include <absl/container/flat_hash_set.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_format.h>
+#include <absl/random/internal/pcg_engine.h>
 #include <absl/strings/str_split.h>
-#include <faiss/VectorTransform.h>
-#include <faiss/utils/distances.h>
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -40,9 +39,10 @@
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
+#include <iresearch/formats/ivf/knn.hpp>
+#include <iresearch/index/vector_kernels.hpp>
 #include <iresearch/utils/shuffle.hpp>
 #include <memory>
-#include <pcg_random.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -281,7 +281,7 @@ std::vector<float> SampleRows(const Matrix& base, size_t n, uint32_t d,
                               bool normalize) {
   std::vector<size_t> order(base.n);
   absl::c_iota(order, size_t{0});
-  pcg32 rng{kSampleSeed};
+  absl::random_internal::pcg32_oneseq_engine rng{kSampleSeed};
   irs::Shuffle<size_t>(order, rng);
   std::vector<float> rows(n * d);
   for (size_t i = 0; i < n; ++i) {
@@ -302,8 +302,8 @@ double NodeObjective(irs::VectorMetric metric, std::span<const float> rows,
   std::vector<int64_t> label(n);
   double total = 0;
   if (irs::VectorMetricIsAngular(metric)) {
-    faiss::knn_inner_product(rows.data(), centroids.data(), d, n, k, 1,
-                             score.data(), label.data());
+    irs::NearestIP(rows.data(), n, centroids.data(), k, d, score.data(),
+                   label.data());
     for (size_t i = 0; i < n; ++i) {
       double xx = 0;
       for (const float x : rows.subspan(i * d, d)) {
@@ -312,8 +312,8 @@ double NodeObjective(irs::VectorMetric metric, std::span<const float> rows,
       total += xx > 0 ? 1.0 - score[i] / std::sqrt(xx) : 1.0;
     }
   } else {
-    faiss::knn_L2sqr(rows.data(), centroids.data(), d, n, k, 1, score.data(),
-                     label.data());
+    irs::NearestL2(rows.data(), n, centroids.data(), k, d, score.data(),
+                   label.data());
     for (const float s : score) {
       total += s;
     }
@@ -364,14 +364,9 @@ int RunNode(const Options& opts, Matrix base) {
   double rotate_s = 0;
   if (opts.algo == irs::ClusteringAlgo::FlatSuperKMeans) {
     rotation = irs::MakeRotation(d, kTrainSeed);
-    faiss::RandomRotationMatrix basis{static_cast<int>(d), static_cast<int>(d)};
-    basis.A = rotation;
-    basis.is_orthonormal = true;
-    basis.is_trained = true;
     std::vector<float> rotated(rows.size());
     const auto start = std::chrono::steady_clock::now();
-    basis.apply_noalloc(static_cast<faiss::idx_t>(n), rows.data(),
-                        rotated.data());
+    irs::ApplyRotation(rotation.data(), d, n, rows.data(), rotated.data());
     rotate_s = Seconds(start);
   }
   std::vector<double> times;
@@ -423,17 +418,27 @@ std::vector<int32_t> SubsetGroundTruth(irs::VectorMetric metric,
     irs::NormalizeRows(q.data(), nq, d);
     x = normalized.data();
   }
-  std::vector<float> score(nq * at);
-  std::vector<int64_t> label(nq * at);
+  std::vector<float> norms;
   if (metric == irs::VectorMetric::L2Sqr) {
-    faiss::knn_L2sqr(q.data(), x, d, nq, n, at, score.data(), label.data());
-  } else {
-    faiss::knn_inner_product(q.data(), x, d, nq, n, at, score.data(),
-                             label.data());
+    norms.resize(n);
+    irs::NormsL2Sqr(x, n, d, norms.data());
   }
-  std::vector<int32_t> ids(label.size());
-  for (size_t i = 0; i < label.size(); ++i) {
-    ids[i] = static_cast<int32_t>(label[i]);
+  std::vector<float> score(n);
+  std::vector<int32_t> order(n);
+  std::vector<int32_t> ids(nq * at);
+  for (size_t i = 0; i < nq; ++i) {
+    irs::InnerProducts(q.data() + i * d, x, d, n, score.data());
+    if (!norms.empty()) {
+      for (size_t j = 0; j < n; ++j) {
+        score[j] = 2.f * score[j] - norms[j];
+      }
+    }
+    absl::c_iota(order, int32_t{0});
+    absl::c_partial_sort(order, order.begin() + static_cast<ptrdiff_t>(at),
+                         [&](int32_t l, int32_t r) {
+                           return score[l] > score[r];
+                         });
+    std::copy_n(order.begin(), at, ids.begin() + static_cast<ptrdiff_t>(i * at));
   }
   return ids;
 }

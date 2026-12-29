@@ -121,28 +121,13 @@ char *strdup(const char *);
 #define MAXINT INT_MAX
 #endif /* MACOS */
 
-#define INTERNAL(m)                                                                                                    \
-	{ fprintf(stderr, "ERROR: %s\n\tFile: %s\n\tLine: %d\n", m, __FILE__, __LINE__); }
+[[noreturn, gnu::cold, gnu::noinline]] void dsdgen_internal_error(const char *message, const char *file, int line);
+[[noreturn, gnu::cold, gnu::noinline]] void dsdgen_out_of_memory(const char *file, int line);
 
-#define OPEN_CHECK(var, path)                                                                                          \
-	if ((var) == NULL) {                                                                                               \
-		fprintf(stderr, "Open failed for %s at %s:%d\n", path, __FILE__, __LINE__);                                    \
-		exit(1);                                                                                                       \
-	}
+#define INTERNAL(m) dsdgen_internal_error(m, __FILE__, __LINE__)
 
-#ifdef MEM_TEST
 #define MALLOC_CHECK(v)                                                                                                \
 	if (v == NULL) {                                                                                                   \
-		fprintf(stderr, "Malloc Failed at %d in %s\n", __LINE__, __FILE__);                                            \
-		exit(1);                                                                                                       \
-	} else {                                                                                                           \
-		fprintf(stderr, "Add (%x) %d at %d in %s\n", sizeof(*v), v, __LINE__, __FILE__);                               \
+		dsdgen_out_of_memory(__FILE__, __LINE__);                                                                      \
 	}
-#else
-#define MALLOC_CHECK(v)                                                                                                \
-	if (v == NULL) {                                                                                                   \
-		fprintf(stderr, "Malloc Failed at %d in %s\n", __LINE__, __FILE__);                                            \
-		exit(1);                                                                                                       \
-	}
-#endif /* MEM_TEST */
 #endif

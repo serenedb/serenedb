@@ -43,18 +43,11 @@ SELECT check_clause FROM information_schema.check_constraints WHERE constraint_n
 check_clause
 (VALUE > 0)
 
-skipif serenedb
 query
 SELECT table_name, column_name FROM information_schema.column_domain_usage WHERE domain_name = 'd_is';
 ----
 table_name	column_name
 t_is	v
-
-onlyif serenedb
-query
-SELECT table_name, column_name FROM information_schema.column_domain_usage WHERE domain_name = 'd_is';
-----
-table_name	column_name
 
 # pg_type, pg_attribute and pg_typeof describe domains, domains over domains and arrays of domains.
 
@@ -93,7 +86,6 @@ dom_cat_txt	textout	textsend
 statement ok
 CREATE TABLE dom_cat_t (a dom_cat, b dom_cat_txt, c dom_cat[], d dom_cat_e, e dom_cat_over);
 
-skipif serenedb
 query
 SELECT attname, format_type(atttypid, atttypmod) AS t, attlen, attalign, attcollation::regcollation AS coll FROM pg_attribute WHERE attrelid = 'dom_cat_t'::regclass AND attnum > 0 ORDER BY attnum;
 ----
@@ -104,30 +96,11 @@ c	dom_cat[]	-1	i	-
 d	dom_cat_e	4	i	-
 e	dom_cat_over	4	i	-
 
-onlyif serenedb
-query
-SELECT attname, format_type(atttypid, atttypmod) AS t, attlen, attalign, attcollation::regcollation AS coll FROM pg_attribute WHERE attrelid = 'dom_cat_t'::regclass AND attnum > 0 ORDER BY attnum;
-----
-attname	t	attlen	attalign	coll
-a	integer	4	i	-
-b	text	-1	i	"C"
-c	integer[]	-1	i	-
-d	dom_cat_e	4	i	-
-e	integer	4	i	-
-
-skipif serenedb
 query
 SELECT pg_typeof(a) AS a, pg_typeof(b) AS b, pg_typeof(c) AS c, pg_typeof(d) AS d, pg_typeof(e) AS e FROM (SELECT 1::dom_cat AS a, 'q'::dom_cat_txt AS b, ARRAY[1]::dom_cat[] AS c, 'x'::dom_cat_e AS d, 2::dom_cat_over AS e) s;
 ----
 a	b	c	d	e
 dom_cat	dom_cat_txt	dom_cat[]	dom_cat_e	dom_cat_over
-
-onlyif serenedb
-query
-SELECT pg_typeof(a) AS a, pg_typeof(b) AS b, pg_typeof(c) AS c, pg_typeof(d) AS d, pg_typeof(e) AS e FROM (SELECT 1::dom_cat AS a, 'q'::dom_cat_txt AS b, ARRAY[1]::dom_cat[] AS c, 'x'::dom_cat_e AS d, 2::dom_cat_over AS e) s;
-----
-a	b	c	d	e
-integer	text	integer[]	dom_cat_e	integer
 
 # A domain reports the output and send functions and the category of its base type, an enum or
 # a composite type included.
@@ -312,3 +285,26 @@ SELECT obj_description('d_cmt'::regtype, 'pg_type') IS NULL AS n;
 ----
 n
 t
+
+# COMMENT ON DOMAIN refuses a type that is not a domain, as ALTER DOMAIN does; COMMENT ON TYPE takes a domain too.
+
+statement ok
+CREATE TYPE d_cmt_enum AS ENUM ('a', 'b');
+
+statement error db error: ERROR: "?d_cmt_enum"? is not a domain
+COMMENT ON DOMAIN d_cmt_enum IS 'x';
+
+query
+SELECT obj_description('d_cmt_enum'::regtype, 'pg_type') IS NULL AS n;
+----
+n
+t
+
+statement ok
+COMMENT ON TYPE d_cmt IS 'positive';
+
+query
+SELECT obj_description('d_cmt'::regtype, 'pg_type') AS d;
+----
+d
+positive

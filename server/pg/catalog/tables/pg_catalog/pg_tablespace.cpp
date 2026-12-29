@@ -18,14 +18,17 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "catalog/entry/tablespace.h"
-#include "pg/catalog/engine/system_table.h"
-#include "pg/catalog/tables/tables.h"
+#include "pg/catalog/tables/tables.hpp"
+
+using sdb::catalog::Object;
 
 namespace sdb::pg {
 namespace {
 
+constexpr catalog::Kind kTablespaces[] = {catalog::Kind::Tablespace};
+
 constexpr SystemIndex kTablespaceIndexes[] = {
+  {kPgTablespaceSql["oid"], SystemLookup::Object},
   {kPgTablespaceSql["spcname"], SystemLookup::Object},
 };
 
@@ -35,26 +38,24 @@ class PgTablespace final : public SystemTableScan<kPgTablespaceSql> {
 
   static constexpr duckdb::idx_t kRows = 10;
 
-  static constexpr std::tuple kSources{CatalogSetSource{
-    SystemCatalog::Cluster, duckdb::CatalogType::TABLESPACE_ENTRY,
-    kTablespaceIndexes}};
+  static constexpr std::tuple kSources{CatalogSource{
+    .scope = SystemScope::Instance,
+    .kinds = kTablespaces,
+    .indexes = kTablespaceIndexes,
+    .builtin = true,
+  }};
 
   static constexpr auto kTablespace =
-    Shape<kSql, const catalog::TablespaceCatalogEntry>(
-      Col<"oid">(&duckdb::CatalogEntry::oid),
-      Col<"spcname">(&duckdb::CatalogEntry::name),
-      Col<"spcowner">(
-        [](const auto& tablespace) { return tablespace.permissions.owner; }),
-      Col<"spcacl">(
-        [](const auto& tablespace) { return AclOf(tablespace.permissions); }));
+    Shape<kSql, const Object>(Col<"oid">(kOid), Col<"spcname">(kName),
+                              Col<"spcowner">(kOwner), Col<"spcacl">(kAcl));
 
-  void Row(const catalog::TablespaceCatalogEntry& tablespace) {
-    Emit<kTablespace>(tablespace);
+  void Row(const Object& object, const catalog::TablespaceDefinition&) {
+    Emit<kTablespace>(object);
   }
 };
 
 }  // namespace
 
-SystemTable gPgTablespace = SystemTableOf<PgTablespace>();
+constinit const SystemTable gPgTablespace = SystemTableOf<PgTablespace>();
 
 }  // namespace sdb::pg

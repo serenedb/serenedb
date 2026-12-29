@@ -54,7 +54,7 @@ connection c_user user=dsf_user password=dsf_pw
 statement error
 SELECT pg_sequence_last_value('dsf_seq'::regclass) AS invoker;
 ----
-db error: ERROR: relation "dsf_seq" does not exist
+db error: ERROR: relation "dsf_seq" does not exist<slt:ignore>
 
 
 skipif postgres

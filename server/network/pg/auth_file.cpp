@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "network/pg/auth_file.h"
+#include "network/pg/auth_file.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -33,7 +33,6 @@
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/path.hpp>
 #include <iresearch/common/query_context.hpp>
-#include <iresearch/main/database.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
@@ -85,9 +84,7 @@ constinit const re2::LazyRE2 kQuoted = {
   re2::RE2::Latin1,
 };
 
-duckdb::FileSystem& Fs() {
-  return irs::Runtime::Get().Db().GetInternalFileSystem();
-}
+duckdb::FileSystem& Fs() { return irs::Runtime::Get().InternalFiles(); }
 
 std::string_view StripCr(std::string_view line) {
   return line.substr(0, line.find_last_not_of('\r') + 1);

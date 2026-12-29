@@ -1,13 +1,18 @@
-from testlib.bench import api
+from testlib.bench import api, our_format
 
 PART = "https://public-pme.s3.eu-west-3.amazonaws.com/text_bench/part_000.parquet"
 TIED = ("top_k", "recent")
+REPO = "serenedb/searchbench"
+PUBLISHED_ON = "GCP n2-standard-32"
+TIMEOUT = 60
 
 
 class SearchBench(api.SqlBenchmark):
     name = "searchbench"
+    queries = "queries.pin"
     scales = {"smoke": 10_000_000, "ci": 100_000_000, "1b": None}
     large_scale = "1b"
+    published_rows = True
     cost = {"smoke": 600.0, "ci": 1800.0, "1b": 7200.0}
     disk_gb = {"smoke": (0.5, 3.0), "ci": (4.5, 15.0), "1b": (42.0, 125.0)}
 
@@ -37,3 +42,24 @@ class SearchBench(api.SqlBenchmark):
 
     def substitutions(self, env):
         return {"files": api.sql_string(self.parquet)}
+
+    def published(self, run):
+        checkout = run.clone("searchbench", "lib", "serenedb")
+        run.takes(checkout / "serenedb", "SERENED_BIN")
+        python = run.venv(run.work / "venv", "-r", str(checkout / "lib" / "requirements.txt"))
+        measured = run.work / "results.json"
+        measured.unlink(missing_ok=True)
+        run.sh(["./benchmark.sh", "--index"], checkout / "serenedb",
+               {"SERENED_BIN": run.binary(), "SEARCHBENCH_DATASET": f"otel_logs_{run.scale}",
+                "SEARCHBENCH_DATA_DIR": str(run.work / "data"), "SEARCHBENCH_RESULTS": str(measured),
+                "SEARCHBENCH_PYTHON": str(python)})
+        return run.load(measured)
+
+    def query_sources(self, checkout, entry=""):
+        return our_format.query_sources(checkout, "serenedb/queries.sql")
+
+    def compare(self, result, machine, checkout):
+        found, data = our_format.compare(REPO, result, checkout, self.name, TIMEOUT)
+        if found and machine != PUBLISHED_ON:
+            found["note"] = f"The published results are from {PUBLISHED_ON}, not {machine}."
+        return found, data

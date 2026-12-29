@@ -5,11 +5,11 @@ control comparemode duckdb
 statement ok
 create table t (i int, j int as (1));
 
-# duckdb_columns should return the stringified generated column expression as 'column_default'
+# serened has the expression of a generated column in generation_expression alone, as PostgreSQL's information_schema does
 query rowsort
 select column_default from sdb_columns;
 ----
-CAST(1 AS INTEGER)
+NULL
 NULL
 
 # is_generated should be false for regular columns and true for generated columns
@@ -24,7 +24,7 @@ query
 select column_name, generation_expression from sdb_columns order by column_index;
 ----
 i	NULL
-j	CAST(1 AS INTEGER)
+j	1
 
 # information_schema.columns should reflect is_generated as 'ALWAYS'/'NEVER'
 query
@@ -38,4 +38,4 @@ query
 select column_name, generation_expression from information_schema.columns where table_name = 't' order by ordinal_position;
 ----
 i	NULL
-j	CAST(1 AS INTEGER)
+j	1

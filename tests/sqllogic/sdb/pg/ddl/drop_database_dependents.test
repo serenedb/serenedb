@@ -32,10 +32,10 @@ statement error
 DROP DATABASE ddd_dependents;
 ----
 db error: ERROR: cannot drop database ddd_dependents because other objects depend on it
-DETAIL: view ddd_v depends on database ddd_dependents
-column x of table ddd_two depends on database ddd_dependents
-default value for column c of table ddd_two depends on database ddd_dependents
-default value for column d of table ddd_two depends on database ddd_dependents
+DETAIL: view ddd_v depends on table ddd_dependents.public.t
+default value for column c of table ddd_two depends on sequence ddd_dependents.public.s
+default value for column d of table ddd_two depends on sequence ddd_dependents.public.s
+column x of table ddd_two depends on type ddd_dependents.public.e
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -95,7 +95,7 @@ statement error
 DROP TABLE ddd_source;
 ----
 db error: ERROR: cannot drop table ddd_source because other objects depend on it
-DETAIL: view v depends on table ddd_source
+DETAIL: view ddd_reader.public.v depends on table ddd_source
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
@@ -105,3 +105,40 @@ DROP DATABASE ddd_reader;
 
 statement ok
 DROP TABLE ddd_source;
+
+
+# A view that is made while its database goes: the second to commit loses.
+statement ok
+CREATE DATABASE ddd_racing;
+
+
+statement ok
+CREATE TABLE ddd_racing.public.t (a INTEGER);
+
+
+connection other
+statement ok
+BEGIN;
+
+
+connection other
+statement ok
+CREATE VIEW ddd_racing_view AS SELECT a FROM ddd_racing.public.t;
+
+
+statement ok
+DROP DATABASE ddd_racing;
+
+
+connection other
+statement error
+COMMIT;
+----
+db error: ERROR: could not serialize access due to concurrent update of "t"
+
+
+query
+SELECT count(*) AS views FROM pg_class WHERE relname = 'ddd_racing_view';
+----
+views
+0

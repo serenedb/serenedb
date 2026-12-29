@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Confirm that writes only send the HEAD required by output cleanup
@@ -50,7 +46,7 @@ CREATE SECRET s1 (
 )
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 copy (select 1 as a) to 's3://test-bucket/${__DATABASE__}/test-file.parquet'
@@ -58,6 +54,7 @@ copy (select 1 as a) to 's3://test-bucket/${__DATABASE__}/test-file.parquet'
 query
 select cast(count(*) between 1 and 2 as integer) FROM sdb_logs_parsed('HTTP') WHERE request.type = 'HEAD'
 ----
+int4
 1
 
 statement ok
@@ -69,4 +66,5 @@ copy (select random() as a FROM range(8000000)) to 's3://test-bucket/${__DATABAS
 query
 select cast(count(*) between 1 and 2 as integer) FROM sdb_logs_parsed('HTTP') WHERE request.type = 'HEAD'
 ----
+int4
 1

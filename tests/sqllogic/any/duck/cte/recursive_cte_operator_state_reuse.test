@@ -3,9 +3,6 @@ show-column-names false
 # description: Operator states reused between recursive CTE iterations start every iteration afresh
 
 statement ok
-SET debug_enable_caching_operators=true
-
-statement ok
 CREATE TABLE small AS SELECT range AS x FROM range(3)
 
 # the list of lists is read as text: its lists differ in length, which PostgreSQL's binary array format can't carry

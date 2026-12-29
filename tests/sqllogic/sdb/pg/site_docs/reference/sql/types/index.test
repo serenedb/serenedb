@@ -363,6 +363,17 @@ SELECT
 two_lines	accent
 first line\nsecond line	café
 
+# DOCS_TEST: escapes_continued
+
+# DOCS_TEST_BODY
+
+query
+SELECT E'Ships within two days,\n'
+    'and it\'s free of charge' AS note;
+----
+note
+Ships within two days,\nand it's free of charge
+
 # DOCS_TEST_END
 
 query
@@ -382,6 +393,7 @@ statement error
 SELECT E'\u00e';
 ----
 db error: ERROR: invalid Unicode escape
+HINT: Unicode escapes must be \uXXXX or \UXXXXXXXX.
 
 
 statement error
@@ -413,6 +425,17 @@ SELECT E'\xff';
 ----
 db error: ERROR: Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
 
+
+# DOCS_TEST: unicode_escapes
+# DOCS_TEST_BODY
+query
+SELECT
+    U&'caf\00E9' AS four_digits,
+    U&'\+01F418' AS six_digits,
+    U&'caf!00E9 \ !!' UESCAPE '!' AS other_character;
+----
+four_digits	six_digits	other_character
+café	🐘	café \\ !
 
 # DOCS_TEST: dollar_quotes
 

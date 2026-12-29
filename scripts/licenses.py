@@ -154,7 +154,7 @@ def raw_string(text):
 
 def source(rows, contributors):
     names = {}
-    lines = ['#include "server/utils/credits.h"', "", "#include <array>", "",
+    lines = ['#include "server/utils/credits.hpp"', "", "#include <array>", "",
              "namespace sdb::credits {", "namespace {", ""]
     for _, _, text in rows:
         if text is not None and text not in names:

@@ -1,0 +1,77 @@
+control substitution on
+
+# The old compression ratio was ignored. The writer now limits the number
+# of distinct values. Keep the two original 100,000-row inputs and check
+# dictionary pages on either side of the ten-entry boundary.
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE test AS SELECT 'thisisaverylongstringbutitrepeatsmanytimessoitshighlycompressible' || (range % 10) i FROM range(100000);
+
+# A negative entry limit is invalid. Zero disables dictionary encoding.
+foreach limit -2 -1
+
+statement error
+COPY test TO '${__TEST_DIR__}/dictionary.parquet' (DICTIONARY_SIZE_LIMIT ${limit});
+----
+<REGEX>:.*dictionary_size_limit must be greater than 0 or 0 to disable.*
+
+
+endloop
+
+statement ok
+COPY test TO '${__TEST_DIR__}/dictionary.parquet';
+
+query
+SELECT dictionary_page_offset IS NULL AS plain FROM parquet_metadata('${__TEST_DIR__}/dictionary.parquet');
+----
+plain
+f
+
+foreach limit 10 20
+
+statement ok
+COPY test TO '${__TEST_DIR__}/dictionary.parquet' (DICTIONARY_SIZE_LIMIT ${limit});
+
+query
+SELECT dictionary_page_offset IS NULL AS plain FROM parquet_metadata('${__TEST_DIR__}/dictionary.parquet');
+----
+plain
+f
+
+endloop
+
+foreach limit 0 9
+
+statement ok
+COPY test TO '${__TEST_DIR__}/dictionary.parquet' (DICTIONARY_SIZE_LIMIT ${limit});
+
+query
+SELECT dictionary_page_offset IS NULL AS plain FROM parquet_metadata('${__TEST_DIR__}/dictionary.parquet');
+----
+plain
+t
+
+endloop
+
+statement ok
+CREATE OR REPLACE TABLE test AS SELECT 'coolstring' || range i FROM range(100000);
+
+statement ok
+COPY test TO '${__TEST_DIR__}/dictionary.parquet';
+
+query
+SELECT dictionary_page_offset IS NULL AS plain FROM parquet_metadata('${__TEST_DIR__}/dictionary.parquet');
+----
+plain
+t
+
+statement ok
+COPY test TO '${__TEST_DIR__}/dictionary.parquet' (DICTIONARY_SIZE_LIMIT 0);
+
+query
+SELECT dictionary_page_offset IS NULL AS plain FROM parquet_metadata('${__TEST_DIR__}/dictionary.parquet');
+----
+plain
+t

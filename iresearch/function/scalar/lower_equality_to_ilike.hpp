@@ -24,11 +24,12 @@
 
 namespace duckdb {
 
-//! ILIKE is lower(x) LIKE lower(pattern), so lower(x) = c, for a constant c that is ASCII, already lowercase and
-//! free of LIKE wildcards and backslashes, is x ILIKE c (and <> is NOT ILIKE). Applied only to filters that are
+//! ILIKE is lower(x) LIKE lower(pattern), so lower(x) = c, for a constant c
+//! that is ASCII, already lowercase and free of LIKE wildcards and backslashes,
+//! is x ILIKE c (and <> is NOT ILIKE). Applied only to filters that are
 //! evaluated at runtime, after index matching saw lower(x).
 struct LowerEqualityToILike {
-	static void Rewrite(std::unique_ptr<Expression> &expr);
+  static void Rewrite(std::unique_ptr<Expression>& expr);
 };
 
-} // namespace duckdb
+}  // namespace duckdb

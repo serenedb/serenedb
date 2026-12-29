@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
-#include <fsst.h>
 
 #include <algorithm>
 #include <array>
@@ -36,6 +35,7 @@
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
@@ -223,7 +223,7 @@ inline uint32_t BlockEntries(bytes_view block) {
   return BlockVarint<uint32_t>(p, end);
 }
 
-inline BlockView Parse(bytes_view block, const duckdb_fsst_decoder_t* fsst) {
+inline BlockView Parse(bytes_view block, const fsst::Decoder* fsst) {
   const auto* p = block.data();
   const auto* const end = p + block.size();
   BlockView view{};
@@ -389,11 +389,10 @@ IRS_FORCE_INLINE inline Header HeaderAt(const BlockView& view,
   return header;
 }
 
-inline bytes_view SymbolAt(const duckdb_fsst_decoder_t& decoder,
-                           size_t code) noexcept {
+inline bytes_view SymbolAt(const fsst::Decoder& decoder, size_t code) noexcept {
   static_assert(std::endian::native == std::endian::little);
-  return {reinterpret_cast<const byte_type*>(&decoder.symbol[code]),
-          decoder.len[code]};
+  return {reinterpret_cast<const byte_type*>(&decoder.symbols[code]),
+          decoder.lengths[code]};
 }
 
 struct Symbol {
@@ -401,20 +400,20 @@ struct Symbol {
   uint32_t len;
 };
 
-IRS_FORCE_INLINE inline Symbol NextSymbol(const duckdb_fsst_decoder_t& decoder,
+IRS_FORCE_INLINE inline Symbol NextSymbol(const fsst::Decoder& decoder,
                                           const byte_type* codes,
                                           size_t& i) noexcept {
   const size_t code = codes[i++];
-  if (code != FSST_ESC) [[likely]] {
+  if (code != fsst::kEscape) [[likely]] {
     return {
       .word = absl::little_endian::Load64(SymbolAt(decoder, code).data()),
-      .len = decoder.len[code],
+      .len = decoder.lengths[code],
     };
   }
   return {.word = codes[i++], .len = 1};
 }
 
-inline size_t DecodeInto(const duckdb_fsst_decoder_t& decoder, bytes_view codes,
+inline size_t DecodeInto(const fsst::Decoder& decoder, bytes_view codes,
                          byte_type* out, size_t limit) noexcept {
   size_t pos = 0;
   for (size_t i = 0; i != codes.size() && pos < limit;) {
@@ -425,7 +424,7 @@ inline size_t DecodeInto(const duckdb_fsst_decoder_t& decoder, bytes_view codes,
   return pos;
 }
 
-inline void DecodeRange(const duckdb_fsst_decoder_t& decoder, bytes_view codes,
+inline void DecodeRange(const fsst::Decoder& decoder, bytes_view codes,
                         size_t from, size_t to, byte_type* out) noexcept {
   size_t pos = 0;
   for (size_t i = 0; i != codes.size() && pos < to;) {
@@ -454,10 +453,9 @@ inline void RestartBytes(const BlockView& view, const byte_type* rest,
   }
 }
 
-inline void BytesBefore(const BlockView& view,
-                        const duckdb_fsst_decoder_t* decoder, uint32_t entry,
-                        const byte_type* data, uint32_t lcp, uint32_t count,
-                        byte_type* out) noexcept {
+inline void BytesBefore(const BlockView& view, const fsst::Decoder* decoder,
+                        uint32_t entry, const byte_type* data, uint32_t lcp,
+                        uint32_t count, byte_type* out) noexcept {
   SDB_ASSERT(count <= lcp);
   if (entry % kRestartInterval == 0) {
     SDB_ASSERT(lcp >= view.prefix);
@@ -527,9 +525,9 @@ struct CodedCompared {
 };
 
 template<bool Materialize>
-IRS_FORCE_INLINE CodedCompared
-CompareCoded(const duckdb_fsst_decoder_t& decoder, bytes_view codes, Probe rest,
-             byte_type* out) noexcept {
+IRS_FORCE_INLINE CodedCompared CompareCoded(const fsst::Decoder& decoder,
+                                            bytes_view codes, Probe rest,
+                                            byte_type* out) noexcept {
   size_t pos = 0;
   for (size_t i = 0; i != codes.size();) {
     const auto [symbol, len] = NextSymbol(decoder, codes.data(), i);
@@ -654,7 +652,7 @@ inline uint32_t RestartsNotAfter(const BlockView& view, Probe probe,
 
 IRS_FORCE_INLINE inline Order Locate(const byte_type* suffix, uint32_t size,
                                      uint32_t lcp, Probe probe,
-                                     const duckdb_fsst_decoder_t* fsst,
+                                     const fsst::Decoder* fsst,
                                      size_t& matched) noexcept {
   if (lcp != matched) {
     return lcp > matched ? Order::Less : Order::Greater;
@@ -674,7 +672,7 @@ struct Bound {
 };
 
 inline Bound VarLowerBound(const BlockView& view, Probe probe,
-                           const duckdb_fsst_decoder_t* fsst,
+                           const fsst::Decoder* fsst,
                            uint32_t from = 0) noexcept {
   const auto prefixed = ComparePrefix(view, probe);
   if (prefixed.order == Order::Greater) {
@@ -796,23 +794,24 @@ struct PendingSuffix {
   bool restart = false;
 };
 
-inline uint32_t Find(const BlockView& view, Probe key,
-                     const duckdb_fsst_decoder_t* fsst,
-                     uint32_t& from) noexcept {
+struct Found {
+  uint32_t entry;
+  bool equal;
+};
+
+inline Found Find(const BlockView& view, Probe key, const fsst::Decoder* fsst,
+                  uint32_t& from) noexcept {
   if (!view.fixed) {
     const auto bound = VarLowerBound(view, key, fsst, from);
     from = bound.restarts == 0 ? 0 : bound.restarts - 1;
-    return bound.equal ? bound.entry : kNoEntry;
-  }
-  if (key.size != size_t{view.prefix} + view.stride ||
-      PaddedMismatch(Prefix(view).data(), key.data, view.prefix) !=
-        view.prefix) {
-    return kNoEntry;
+    return {.entry = bound.entry, .equal = bound.equal};
   }
   const auto [entry, at] = FixedLowerBound(view, key, from);
   from = entry / kFixedHeadInterval;
-  if (entry == view.count) {
-    return kNoEntry;
+  if (entry == view.count || key.size != size_t{view.prefix} + view.stride ||
+      PaddedMismatch(Prefix(view).data(), key.data, view.prefix) !=
+        view.prefix) {
+    return {.entry = entry, .equal = false};
   }
   const auto* rest = key.data + view.prefix;
   const bool equal =
@@ -821,13 +820,12 @@ inline uint32_t Find(const BlockView& view, Probe key,
           LoadStride(rest, view.stride)
       : PaddedMismatch(view.keys + uint64_t{entry} * view.stride, rest,
                        view.stride) == view.stride;
-  return equal ? entry : kNoEntry;
+  return {.entry = entry, .equal = equal};
 }
 
 class BlockCursor {
  public:
-  explicit BlockCursor(const duckdb_fsst_decoder_t* fsst) noexcept
-    : _fsst{fsst} {}
+  explicit BlockCursor(const fsst::Decoder* fsst) noexcept : _fsst{fsst} {}
 
   void Open(bytes_view block, uint32_t limit) {
     ++_generation;
@@ -842,7 +840,7 @@ class BlockCursor {
     _sp = _view.suffixes;
   }
 
-  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst; }
+  const fsst::Decoder* Fsst() const noexcept { return _fsst; }
   uint64_t Generation() const noexcept { return _generation; }
   bytes_view Key() const noexcept {
     SDB_ASSERT(_pending.count == 0);
@@ -878,10 +876,10 @@ class BlockCursor {
       if (!_view.coded || last->restart) {
         return data[0];
       }
-      if (data[0] == FSST_ESC) {
+      if (data[0] == fsst::kEscape) {
         return data[1];
       }
-      return static_cast<byte_type>(_fsst->symbol[data[0]]);
+      return static_cast<byte_type>(_fsst->symbols[data[0]]);
     }
     Materialize();
     return depth < _size ? _key[depth] : -1;
@@ -1306,7 +1304,7 @@ class BlockCursor {
     uint32_t count = 0;
   };
 
-  const duckdb_fsst_decoder_t* _fsst;
+  const fsst::Decoder* _fsst;
   uint64_t _generation = 0;
   BlockView _view{};
   const byte_type* _sp = nullptr;

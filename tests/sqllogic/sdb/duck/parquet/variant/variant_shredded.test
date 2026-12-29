@@ -15,7 +15,7 @@ from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_timestamp_n
 query
 from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_float_negative.parquet';
 ----
-1	-10.109999656677246
+1	-10.11
 
 # Int64 - negative
 query
@@ -99,7 +99,7 @@ from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_binary.parq
 query
 from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_float_positive.parquet';
 ----
-1	10.109999656677246
+1	10.11
 
 # double - positive
 query

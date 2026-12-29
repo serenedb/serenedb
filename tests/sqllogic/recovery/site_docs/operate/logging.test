@@ -7,7 +7,7 @@ control substitution on
 query
 CALL enable_logging(storage = 'memory');
 ----
-Success
+success
 
 statement ok
 -- Run some queries...
@@ -20,7 +20,7 @@ SELECT * FROM sdb_logs;
 query
 CALL disable_logging();
 ----
-Success
+success
 
 # DOCS_TEST: example_003
 
@@ -29,7 +29,7 @@ Success
 query
 CALL truncate_sdb_logs();
 ----
-Success
+success
 
 # DOCS_TEST: example_004
 
@@ -38,7 +38,7 @@ Success
 query
 CALL enable_logging(level = 'debug');
 ----
-Success
+success
 
 # DOCS_TEST: example_005
 
@@ -47,7 +47,7 @@ Success
 query
 CALL enable_logging('HTTP');
 ----
-Success
+success
 
 # DOCS_TEST: example_006
 
@@ -56,7 +56,7 @@ Success
 query
 CALL enable_logging(['HTTP', 'QueryLog']);
 ----
-Success
+success
 
 # DOCS_TEST: example_007
 
@@ -85,7 +85,7 @@ DESCRIBE FROM sdb_logs_parsed('HTTP');
 query
 CALL enable_logging(storage = 'stdout');
 ----
-Success
+success
 
 # DOCS_TEST: example_010
 
@@ -97,7 +97,7 @@ Success
 query
 CALL enable_logging(storage = 'file', storage_config = {'path': '${__TEST_DIR__}/path/to/store/logs'});
 ----
-Success
+success
 
 # DOCS_TEST: example_011
 
@@ -109,7 +109,7 @@ Success
 query
 CALL enable_logging(storage_path = '${__TEST_DIR__}/path/to/store/logs');
 ----
-Success
+success
 
 # DOCS_TEST: example_012
 
@@ -130,7 +130,7 @@ query
 -- denormalized: creates `${__TEST_DIR__}/logs.csv`
 CALL enable_logging(storage_path = '${__TEST_DIR__}/logs.csv');
 ----
-Success
+success
 
 # DOCS_TEST: example_013
 
@@ -139,7 +139,7 @@ Success
 query
 CALL enable_logging(storage_config = {'buffer_size': 0});
 ----
-Success
+success
 
 # DOCS_TEST: example_014
 
@@ -148,7 +148,7 @@ Success
 query
 CALL enable_logging(storage_buffer_size = 0);
 ----
-Success
+success
 
 # DOCS_TEST: example_015
 
@@ -157,7 +157,7 @@ Success
 query
 CALL enable_logging(storage = 'stdout', storage_buffer_size = 2048);
 ----
-Success
+success
 
 # DOCS_TEST: example_016
 
@@ -169,7 +169,7 @@ Success
 query
 CALL enable_logging(storage_path = '${__TEST_DIR__}/mylogs', storage_buffer_size = 0);
 ----
-Success
+success
 
 # DOCS_TEST: example_017
 
@@ -189,16 +189,16 @@ query
 -- regular invocation
 CALL enable_logging(storage = 'file', storage_config = {'path': '${__TEST_DIR__}/path/to/store/logs'});
 ----
-Success
+success
 
 query
 -- using shorthand for common path storage config param
 CALL enable_logging(storage = 'file', storage_path = '${__TEST_DIR__}/path/to/store/logs');
 ----
-Success
+success
 
 query
 -- omitting `storage = 'file'`: a `path` in `storage_config` implies it
 CALL enable_logging(storage_config = {'path': '${__TEST_DIR__}/path/to/store/logs'});
 ----
-Success
+success

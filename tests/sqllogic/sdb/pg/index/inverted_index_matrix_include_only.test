@@ -95,8 +95,7 @@ db error: ERROR: syntax error at or near "("
 # ============================================================================
 # g22 -- INCLUDE_ONLY column-scalar coverage for missing types.
 #
-# included::Validate (server/catalog/inverted_index.cpp:282-333) accepts a
-# wide whitelist that g6 sampled but did not exhaust. This block pins
+# INCLUDE takes many types that g6 sampled but did not exhaust. This block pins
 # INCLUDE-only acceptance for the remaining accepted leaves and the
 # container shapes that g7 / g9 didn't put in INCLUDE position:
 #

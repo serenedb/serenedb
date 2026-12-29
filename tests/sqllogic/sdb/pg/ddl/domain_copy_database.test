@@ -1,0 +1,113 @@
+# COPY FROM DATABASE recreates the domains of the source in the target: a domain over a domain, over an enum and
+# inside a composite type refer to the copies, which work once the source is gone.
+
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS dcd_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS dcd_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE dcd_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE dcd_dst_${__DATABASE__};
+
+
+statement ok
+USE dcd_src_${__DATABASE__};
+
+
+statement ok
+CREATE DOMAIN dcd_d1 AS int4 CHECK (VALUE > 0);
+
+
+statement ok
+CREATE DOMAIN dcd_d2 AS dcd_d1 CHECK (VALUE < 100);
+
+
+statement ok
+CREATE TYPE dcd_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE DOMAIN dcd_dm AS dcd_mood;
+
+
+statement ok
+CREATE TYPE dcd_pair AS (x dcd_d1, y text);
+
+
+statement ok
+CREATE TABLE dcd_t (id int4, v dcd_d2, m dcd_dm, p dcd_pair);
+
+
+statement ok
+INSERT INTO dcd_t VALUES (1, 5, 'happy', ROW(1, 'a')), (2, 50, 'sad', ROW(2, 'b'));
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE dcd_src_${__DATABASE__} TO dcd_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dcd_src_${__DATABASE__};
+
+
+statement ok
+USE dcd_dst_${__DATABASE__};
+
+
+query
+SELECT id, v, m::text AS m, (p).x AS x, (p).y AS y FROM dcd_t ORDER BY id;
+----
+id	v	m	x	y
+1	5	happy	1	a
+2	50	sad	2	b
+
+query
+SELECT typname, typbasetype::regtype AS base FROM pg_type WHERE typname IN ('dcd_d2', 'dcd_dm') ORDER BY typname;
+----
+typname	base
+dcd_d2	dcd_d1
+dcd_dm	dcd_mood
+
+query
+SELECT 50::dcd_d2 AS v;
+----
+v
+50
+
+statement error
+SELECT 0::dcd_d2;
+----
+db error: ERROR: value for domain dcd_d2 violates check constraint "dcd_d1_check"
+
+
+statement error
+SELECT 200::dcd_d2;
+----
+db error: ERROR: value for domain dcd_d2 violates check constraint "dcd_d2_check"
+
+
+statement error
+INSERT INTO dcd_t (id, p) VALUES (3, ROW(0, 'c'));
+----
+db error: ERROR: value for domain dcd_d1 violates check constraint "dcd_d1_check"
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dcd_dst_${__DATABASE__};

@@ -1,0 +1,174 @@
+# What stands after RETURN is a query of its own: it aggregates and returns rows
+# for one call, never over the rows of the query that calls the function.
+
+statement ok
+CREATE TABLE sfre_t (g INT, v BIGINT);
+
+
+statement ok
+INSERT INTO sfre_t VALUES (1, 10), (1, 20), (2, 30);
+
+
+statement ok
+CREATE FUNCTION sfre_sum(x BIGINT) RETURNS BIGINT LANGUAGE sql RETURN sum(x);
+
+
+statement ok
+CREATE FUNCTION sfre_plus(x BIGINT) RETURNS BIGINT LANGUAGE sql RETURN sum(x) + max(x) + x;
+
+
+statement ok
+CREATE FUNCTION sfre_count() RETURNS BIGINT LANGUAGE sql RETURN count(*);
+
+
+statement ok
+CREATE FUNCTION sfre_definer(x BIGINT) RETURNS BIGINT LANGUAGE sql SECURITY DEFINER RETURN sum(x);
+
+
+statement ok
+CREATE FUNCTION sfre_first(x INT) RETURNS INT LANGUAGE sql RETURN unnest(ARRAY[x, x + 1]);
+
+
+statement ok
+CREATE FUNCTION sfre_series(x INT) RETURNS SETOF INT LANGUAGE sql RETURN generate_series(1, x);
+
+
+query
+SELECT v, sfre_sum(v) AS sum, sfre_plus(v) AS plus, sfre_count() AS count, sfre_definer(v) AS definer FROM sfre_t ORDER BY v;
+----
+v	sum	plus	count	definer
+10	10	30	1	10
+20	20	60	1	20
+30	30	90	1	30
+
+
+query
+SELECT g, sfre_sum(sum(v)::BIGINT) AS of_group, sum(sfre_sum(v)) AS of_calls FROM sfre_t GROUP BY g ORDER BY g;
+----
+g	of_group	of_calls
+1	30	30
+2	30	30
+
+
+query
+SELECT g, sfre_first(g) AS first FROM sfre_t ORDER BY v;
+----
+g	first
+1	1
+1	1
+2	2
+
+
+query
+SELECT sfre_series(g) AS rows FROM sfre_t WHERE g = 2 ORDER BY 1;
+----
+rows
+1
+2
+
+
+query
+SELECT s, f FROM sfre_sum(7) AS s, sfre_first(8) AS f;
+----
+s	f
+7	8
+
+
+# PostgreSQL has an internal error for a window function here.
+
+skipif postgres
+statement ok
+CREATE FUNCTION sfre_number(x BIGINT) RETURNS BIGINT LANGUAGE sql RETURN x + row_number() OVER ();
+
+
+skipif postgres
+query
+SELECT v, sfre_number(v) AS number FROM sfre_t ORDER BY v;
+----
+v	number
+10	11
+20	21
+30	31
+
+
+skipif postgres
+statement ok
+DROP FUNCTION sfre_number;
+
+
+# A function is no aggregate and no window function.
+
+statement error OVER specified, but sfre_sum is not a window function nor an aggregate function
+SELECT sfre_sum(v) OVER () FROM sfre_t;
+
+
+statement error (DISTINCT specified, but sfre_sum is not an aggregate function|"DISTINCT", "FILTER", and "ORDER BY" are only applicable)
+SELECT sfre_sum(DISTINCT v) FROM sfre_t;
+
+
+statement error (FILTER specified, but sfre_sum is not an aggregate function|"DISTINCT", "FILTER", and "ORDER BY" are only applicable)
+SELECT sfre_sum(v) FILTER (WHERE v > 10) FROM sfre_t;
+
+
+statement error (ORDER BY specified, but sfre_sum is not an aggregate function|"DISTINCT", "FILTER", and "ORDER BY" are only applicable)
+SELECT sfre_sum(v ORDER BY v) FROM sfre_t;
+
+
+# An argument may be any expression where the body has a LIMIT.
+
+statement ok
+CREATE FUNCTION sfre_limit(n INT) RETURNS SETOF BIGINT LANGUAGE sql AS 'SELECT v FROM sfre_t ORDER BY v LIMIT n OFFSET n - 1';
+
+
+statement ok
+CREATE FUNCTION sfre_nth(n INT) RETURNS BIGINT LANGUAGE sql AS 'SELECT v FROM sfre_t ORDER BY v OFFSET n - 1 LIMIT 1';
+
+
+query
+SELECT l, sfre_nth(1 + 1) AS nth FROM sfre_limit(1 + 1) l ORDER BY l;
+----
+l	nth
+20	20
+30	20
+
+
+# The result type can't be left out.
+
+statement error
+CREATE FUNCTION sfre_untyped(x INT) LANGUAGE sql AS 'SELECT x';
+----
+db error: ERROR: function result type must be specified
+
+
+statement error
+CREATE FUNCTION sfre_untyped(x INT) LANGUAGE sql RETURN x;
+----
+db error: ERROR: function result type must be specified
+
+
+# The body may call the function that is replaced. The rest of it is checked as always.
+
+statement ok
+CREATE FUNCTION sfre_down(n INT) RETURNS INT LANGUAGE sql AS 'SELECT n';
+
+
+statement ok
+CREATE OR REPLACE FUNCTION sfre_down(n INT) RETURNS INT LANGUAGE sql AS 'SELECT CASE WHEN n > 0 THEN sfre_down(n - 1) ELSE 0 END';
+
+
+statement error (column "nosuch" does not exist|Referenced column "nosuch" was not found)
+CREATE OR REPLACE FUNCTION sfre_down(n INT) RETURNS INT LANGUAGE sql AS 'SELECT sfre_down(n - 1) + nosuch';
+
+
+statement ok
+DROP FUNCTION sfre_sum, sfre_plus, sfre_count, sfre_definer, sfre_first, sfre_series, sfre_limit, sfre_nth, sfre_down;
+
+
+# A counted row needs its table.
+
+statement error (missing FROM-clause entry for table "sfre_t"|Referenced table "sfre_t" not found)
+SELECT count(sfre_t.*);
+
+
+statement ok
+DROP TABLE sfre_t;

@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <typeinfo>
 
@@ -385,8 +386,10 @@ Ptr QueryProfile::WrapRootAs(Ptr root, uint32_t id, uint64_t ticks,
   if (!root || !WrapsRoot(id)) {
     return root;
   }
+  SDB_IF_FAILURE("profile_zero_ticks") { ticks = 0; }
   auto& slot = Plan(id, typeid(*root));
-  slot.plan_ticks.fetch_add(ticks, std::memory_order_relaxed);
+  slot.plan_ticks.fetch_add(std::max<uint64_t>(ticks, 1),
+                            std::memory_order_relaxed);
   return std::make_unique<Wrapper>(std::move(root), slot, std::move(checks));
 }
 

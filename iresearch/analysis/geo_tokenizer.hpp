@@ -100,13 +100,13 @@ class GeoTokenizer : private util::Noncopyable {
   template<TokenLayout Layout>
   void EmitTerms(TokenSink& sink);
 
+  bool _wkb_input = false;
   S2RegionCoverer _coverer;
   std::vector<S2CellId> _covering;
   S2CellId _point_id = S2CellId::None();
   simdjson::ondemand::parser _json_parser;
   std::unique_ptr<char[]> _json_buf;
   size_t _json_cap = 0;
-  bool _wkb_input = false;
 };
 
 class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
@@ -221,13 +221,13 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
 
   void Store(TokenSink& sink) final;
 
+  irs::geo::coding::Options _s2_coding{irs::geo::coding::Options::Invalid};
+  Type _type;
+  Coding _coding;
   irs::geo::ShapeContainer _shape;
   S2Point _centroid;
   std::vector<S2LatLng> _cache;
   Encoder _encoder;
-  irs::geo::coding::Options _s2_coding{irs::geo::coding::Options::Invalid};
-  Type _type;
-  Coding _coding;
 };
 
 extern template class TypedTokenizer<GeoPointTokenizer>;

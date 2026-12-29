@@ -44,6 +44,21 @@ UPDATE chu.default.dup SET val = 'same' WHERE id = 1;
 statement error
 UPDATE chu.default.dup SET val = val || '!' WHERE id = 1;
 
+statement error
+UPDATE chu.default.dup SET val = DEFAULT WHERE id = 1;
+----
+db error: ERROR: cannot update rows of "default.dup" on server "chu"
+DETAIL: Several rows share a value of the key `id`, so it does not identify a row.
+
+
+query
+SELECT id, val FROM chu.default.dup ORDER BY ALL;
+----
+id	val
+1	a
+1	b
+2	c
+
 # Mutations keyed on the UNIQUE id work normally.
 statement ok
 UPDATE chu.default.dup SET val = 'updated' WHERE id = 2;

@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/expressions/subqueries
-title: "Subqueries: scalar, EXISTS and correlated subqueries"
+title: "Subqueries: scalar, EXISTS and correlated"
 sidebar_label: Subqueries
 description: "Use scalar, ARRAY and correlated subqueries in SQL expressions. Compare a value with a subquery using ALL or ANY, and test for rows with EXISTS or IN."
 split: headings
@@ -20,7 +20,7 @@ Subqueries are parenthesized query expressions that appear as part of a larger, 
 
 <RailroadDiagram source={RailroadSource} production="rrdiagram1" />
 
-Scalar subqueries are subqueries that return a single value. They can be used anywhere where an expression can be used. If a scalar subquery returns more than a single value, an error is raised.
+Scalar subqueries are subqueries that return a single value. They can be used anywhere where an expression can be used. If a scalar subquery returns more than a single value, an error is raised. In a `SELECT` list, a scalar subquery without an alias is named after its column.
 
 Consider the following table:
 

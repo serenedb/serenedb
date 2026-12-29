@@ -3,7 +3,7 @@ show-column-names false
 # description: test statistics propagation for non-numeric cast
 
 statement ok
-pragma disabled_optimizers='expression_rewriter';
+SET disabled_optimizers='expression_rewriter';
 
 statement ok
 CREATE TABLE t(n_name VARCHAR);

@@ -98,7 +98,7 @@ skipif postgres
 statement error
 INSERT INTO ednc_vault SELECT amount FROM ednc_notes, ednc_ledger;
 ----
-db error: ERROR: Table with name ednc_vault does not exist!<slt:ignore>
+db error: ERROR: relation "ednc_vault" does not exist<slt:ignore>
 
 
 onlyif postgres
@@ -112,7 +112,7 @@ skipif postgres
 statement error
 UPDATE ednc_vault SET secret = (SELECT count(*) FROM ednc_notes);
 ----
-db error: ERROR: Table with name ednc_vault does not exist!<slt:ignore>
+db error: ERROR: relation "ednc_vault" does not exist<slt:ignore>
 
 
 statement ok

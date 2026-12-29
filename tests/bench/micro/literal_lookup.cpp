@@ -41,6 +41,7 @@
 #include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #ifdef SDB_ENABLE_TRIVIAL_BIMAP
 #include "duckdb/common/trivial_map.hpp"
 #endif  // SDB_ENABLE_TRIVIAL_BIMAP
@@ -4860,8 +4861,7 @@ SetT MakeStringTSet(const std::string_view (&a)[N]) {
   }
   return s;
 }
-using StringTCsSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringHash,
-                                         duckdb::StringEquality>;
+using StringTCsSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringHash>;
 using StringTCiSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringCIHash,
                                          duckdb::StringCIEquality>;
 template<std::size_t N>

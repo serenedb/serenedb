@@ -1,0 +1,50 @@
+query
+SELECT current_schema() AS s;
+----
+s
+public
+
+query
+SELECT set_config('search_path', '', false) AS p;
+----
+p
+(empty)
+
+query
+SELECT current_schema() IS NULL AS no_schema, current_schemas(false) AS schemas;
+----
+no_schema	schemas
+t	{}
+
+statement error
+CREATE TABLE cse_t (i INT);
+----
+db error: ERROR: no schema has been selected to create in<slt:ignore>
+
+
+statement ok
+SET search_path TO '';
+
+
+query
+SELECT current_schema() IS NULL AS no_schema;
+----
+no_schema
+t
+
+statement ok
+SET search_path TO public;
+
+
+statement ok
+CREATE FUNCTION public.cse_f() RETURNS text LANGUAGE sql SET search_path = '' AS $$ SELECT current_schema()::text $$;
+
+
+query
+SELECT public.cse_f() IS NULL AS no_schema, current_schema() AS s;
+----
+no_schema	s
+t	public
+
+statement ok
+DROP FUNCTION public.cse_f();

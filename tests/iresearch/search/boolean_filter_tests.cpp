@@ -105,9 +105,9 @@ void AddTerm(irs::BooleanFilter& root, irs::Occur occur, irs::field_id field,
              const irs::Scorer* scorer = nullptr) {
   root.Add(
     irs::TermClause{.field = field,
+                    .boost = boost,
                     .scorer = scorer,
-                    .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
-                    .boost = boost},
+                    .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
     occur);
 }
 
@@ -4098,7 +4098,7 @@ TEST(AndAcceptorFusion_test, joins_a_fuzzy_one_that_compares_bytes) {
   auto& fuzzy = Append<irs::ByEditDistance>(*root, irs::Occur::Must,
                                             kFieldTestField, "a\xC3\xA9");
   fuzzy.mutable_options()->max_distance = 1;
-  fuzzy.mutable_options()->bytes = true;
+  fuzzy.mutable_options()->unit = irs::TextUnit::Byte;
 
   irs::Filter::ptr filter = std::move(root);
   irs::Optimize(filter, {.fuse_acceptor_intersections = true});

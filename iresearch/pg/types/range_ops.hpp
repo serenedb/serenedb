@@ -71,8 +71,8 @@ using Multirange = std::vector<Range<T>>;
 
 struct Int4Range {
   using Element = int32_t;
-  static constexpr std::string_view kName = kInt4rangeAlias;
-  static constexpr std::string_view kMultirangeName = kInt4multirangeAlias;
+  static constexpr std::string_view kName = "int4range";
+  static constexpr std::string_view kMultirangeName = "int4multirange";
   static constexpr bool kDiscrete = true;
   static duckdb::LogicalType Type() { return INT4RANGE(); }
   static duckdb::LogicalType MultirangeType() { return INT4MULTIRANGE(); }
@@ -88,8 +88,8 @@ struct Int4Range {
 
 struct Int8Range {
   using Element = int64_t;
-  static constexpr std::string_view kName = kInt8rangeAlias;
-  static constexpr std::string_view kMultirangeName = kInt8multirangeAlias;
+  static constexpr std::string_view kName = "int8range";
+  static constexpr std::string_view kMultirangeName = "int8multirange";
   static constexpr bool kDiscrete = true;
   static duckdb::LogicalType Type() { return INT8RANGE(); }
   static duckdb::LogicalType MultirangeType() { return INT8MULTIRANGE(); }
@@ -105,8 +105,8 @@ struct Int8Range {
 
 struct NumRange {
   using Element = int64_t;
-  static constexpr std::string_view kName = kNumrangeAlias;
-  static constexpr std::string_view kMultirangeName = kNummultirangeAlias;
+  static constexpr std::string_view kName = "numrange";
+  static constexpr std::string_view kMultirangeName = "nummultirange";
   static constexpr bool kDiscrete = false;
   static duckdb::LogicalType Type() { return NUMRANGE(); }
   static duckdb::LogicalType MultirangeType() { return NUMMULTIRANGE(); }
@@ -114,8 +114,8 @@ struct NumRange {
 
 struct DateRange {
   using Element = duckdb::date_t;
-  static constexpr std::string_view kName = kDaterangeAlias;
-  static constexpr std::string_view kMultirangeName = kDatemultirangeAlias;
+  static constexpr std::string_view kName = "daterange";
+  static constexpr std::string_view kMultirangeName = "datemultirange";
   static constexpr bool kDiscrete = true;
   static duckdb::LogicalType Type() { return DATERANGE(); }
   static duckdb::LogicalType MultirangeType() { return DATEMULTIRANGE(); }
@@ -131,8 +131,8 @@ struct DateRange {
 
 struct TsRange {
   using Element = duckdb::timestamp_t;
-  static constexpr std::string_view kName = kTsrangeAlias;
-  static constexpr std::string_view kMultirangeName = kTsmultirangeAlias;
+  static constexpr std::string_view kName = "tsrange";
+  static constexpr std::string_view kMultirangeName = "tsmultirange";
   static constexpr bool kDiscrete = false;
   static duckdb::LogicalType Type() { return TSRANGE(); }
   static duckdb::LogicalType MultirangeType() { return TSMULTIRANGE(); }
@@ -140,8 +140,8 @@ struct TsRange {
 
 struct TstzRange {
   using Element = duckdb::timestamp_tz_t;
-  static constexpr std::string_view kName = kTstzrangeAlias;
-  static constexpr std::string_view kMultirangeName = kTstzmultirangeAlias;
+  static constexpr std::string_view kName = "tstzrange";
+  static constexpr std::string_view kMultirangeName = "tstzmultirange";
   static constexpr bool kDiscrete = false;
   static duckdb::LogicalType Type() { return TSTZRANGE(); }
   static duckdb::LogicalType MultirangeType() { return TSTZMULTIRANGE(); }
@@ -750,19 +750,23 @@ V Field(const duckdb::RecursiveUnifiedVectorFormat& range, duckdb::idx_t child,
 template<typename T>
 Range<T> ReadRange(const duckdb::RecursiveUnifiedVectorFormat& range,
                    duckdb::idx_t index) {
-  const bool lower_finite = Field<bool>(range, kRangeLowerFiniteChild, index);
+  const bool empty = !Field<bool>(range, kRangeNonemptyChild, index);
+  const bool lower =
+    !empty && Field<bool>(range, kRangeLowerFiniteChild, index);
+  const bool upper =
+    !empty && !Field<bool>(range, kRangeUpperInfiniteChild, index);
   return {
-    .lower = {.value = Field<T>(range, kRangeLowerChild, index),
-              .infinite = !lower_finite,
+    .lower = {.value = lower ? Field<T>(range, kRangeLowerChild, index) : T{},
+              .infinite = !lower,
               .inclusive =
-                lower_finite &&
-                !Field<bool>(range, kRangeLowerExclusiveChild, index),
+                lower && !Field<bool>(range, kRangeLowerExclusiveChild, index),
               .lower = true},
-    .upper = {.value = Field<T>(range, kRangeUpperChild, index),
-              .infinite = Field<bool>(range, kRangeUpperInfiniteChild, index),
-              .inclusive = Field<bool>(range, kRangeUpperInclusiveChild, index),
+    .upper = {.value = upper ? Field<T>(range, kRangeUpperChild, index) : T{},
+              .infinite = !empty && !upper,
+              .inclusive =
+                upper && Field<bool>(range, kRangeUpperInclusiveChild, index),
               .lower = false},
-    .empty = !Field<bool>(range, kRangeNonemptyChild, index),
+    .empty = empty,
   };
 }
 
@@ -825,6 +829,9 @@ struct RangeCastData final : duckdb::BoundCastData {
 struct RangeCastState final : InputState {
   std::unique_ptr<duckdb::FunctionLocalState> element;
 };
+
+bool HasAllFields(const duckdb::RecursiveUnifiedVectorFormat& range,
+                  duckdb::idx_t index);
 
 std::unique_ptr<duckdb::FunctionLocalState> InitRangeCast(
   duckdb::CastLocalStateParameters& parameters);

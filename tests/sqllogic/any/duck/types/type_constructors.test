@@ -9,6 +9,17 @@ SELECT typeof(NULL::VARCHAR), typeof(NULL::VARCHAR(10));
 ----
 VARCHAR	VARCHAR
 
+query
+SELECT 'abc'::VARCHAR('nocase') = 'ABC', 'abc'::VARCHAR(10) = 'ABC';
+----
+t	f
+
+statement error
+SELECT 'abc'::VARCHAR('nope');
+----
+<REGEX>:.*(Collation with name nope does not exist|collation "nope" .*does not exist).*
+
+
 statement error
 SELECT NULL::VARCHAR(10, 20);
 ----
@@ -23,7 +34,7 @@ CREATE TYPE no_modifiers AS INTEGER;
 statement error
 SELECT NULL::no_modifiers(1);
 ----
-<REGEX>:.*Type "no_modifiers" does not take any type parameters.*
+<REGEX>:.*(Type "no_modifiers" does not take any type parameters|type modifier is not allowed for type "no_modifiers").*
 
 
 # a constructor's own errors are reported, not swallowed by overload matching

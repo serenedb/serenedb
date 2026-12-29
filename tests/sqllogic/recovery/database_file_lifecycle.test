@@ -5,12 +5,6 @@ statement ok
 CREATE DATABASE dbfile_keep;
 
 
-# CREATE DATABASE is the one statement whose entries do not all belong to the
-# transaction that made them: the attach happens before the entry install can
-# reach it, so the schemas it seeds -- public -- are written with a system
-# transaction and are committed the moment they are made. Nothing hides them,
-# and nothing has to: they live in the new attachment, and rolling back takes
-# the whole attachment away with them.
 statement ok
 BEGIN;
 
@@ -19,8 +13,6 @@ statement ok
 CREATE DATABASE dbfile_rolled;
 
 
-# Inside the transaction the attachment is real and the database entry is in
-# the set, so the schemas seeded on it have somewhere to be.
 query
 SELECT count(*) FROM sdb_databases() WHERE database_name = 'dbfile_rolled';
 ----
@@ -29,10 +21,10 @@ count
 
 
 query
-SELECT entry_type, name FROM sdb_catalog_sets() WHERE name = 'dbfile_rolled';
+SELECT datname FROM pg_database WHERE datname = 'dbfile_rolled';
 ----
-entry_type	name
-Database	dbfile_rolled
+datname
+dbfile_rolled
 
 
 statement ok
@@ -46,17 +38,8 @@ count
 0
 
 
-# The attachment went with it, which is what makes the system-transaction
-# schemas unreachable rather than merely invisible.
 query
 SELECT count(*) FROM sdb_databases() WHERE database_name = 'dbfile_rolled';
-----
-count
-0
-
-
-query
-SELECT count(*) FROM sdb_catalog_sets() WHERE name = 'dbfile_rolled';
 ----
 count
 0

@@ -60,7 +60,7 @@ class CpuGroups {
   bool ShareCores(size_t threads) const { return threads > _count * _cores; }
   bool ShareCaches(size_t threads) const { return threads > _count; }
 
-  Seat SeatOf(int64_t cpu) const;
+  Seat SeatOf(size_t cpu) const;
   Seat CurrentSeat() const;
 
  private:

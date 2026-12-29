@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <cstdint>
 #include <span>
@@ -93,7 +93,7 @@ class Values final : public State {
     size_t operator()(const Hashed& key) const noexcept { return key.hash; }
 
     size_t operator()(uint32_t code) const noexcept {
-      return absl::HashOf((*distinct)[code - 1]);
+      return absl::StableHash((*distinct)[code - 1]);
     }
 
     const Distinct* distinct;

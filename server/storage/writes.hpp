@@ -182,25 +182,23 @@ enum class KeyConflict : uint8_t {
 
 class ProposedKeys {
  public:
-  static constexpr unsigned kShardBits = 6;
-  static constexpr size_t kShards = size_t{1} << kShardBits;
+  static constexpr size_t kShards = 64;
 
   struct Shard {
     mutable absl::Mutex mutex;
-    irs::containers::FlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq> keys
-      ABSL_GUARDED_BY(mutex);
+    irs::containers::FlatHashSet<HashedKey> keys ABSL_GUARDED_BY(mutex);
     duckdb::StringHeap heap ABSL_GUARDED_BY(mutex);
 
-    bool Insert(std::string_view key, size_t hash)
-      ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
+    bool Insert(const HashedKey& key) ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
   };
 
-  static constexpr size_t ShardIndex(size_t hash) noexcept {
-    return hash >> (64 - kShardBits);
+  static size_t ShardIndex(const HashedKey& key) noexcept {
+    constexpr unsigned kBetweenSlotAndTag = 40;
+    return (key.hash >> kBetweenSlotAndTag) % kShards;
   }
 
   Shard& At(size_t index) noexcept { return _shards[index]; }
-  Shard& Of(size_t hash) noexcept { return At(ShardIndex(hash)); }
+  Shard& Of(const HashedKey& key) noexcept { return At(ShardIndex(key)); }
   bool Contains(const HashedKey& key) const;
 
  private:
@@ -211,8 +209,7 @@ class ConflictArbiter {
  public:
   struct Scratch {
     std::vector<connector::ConstraintKeyEncoder> encoders;
-    std::vector<std::string_view> keys;
-    std::vector<size_t> hashes;
+    std::vector<std::optional<HashedKey>> keys;
     std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
     std::vector<std::string_view> sorted;
     std::vector<uint32_t> rest;

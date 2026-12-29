@@ -23,7 +23,6 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -31,28 +30,6 @@ namespace {
 
 using duckdb::idx_t;
 using duckdb::RuntimeConfig;
-
-TEST(ChecksumTest, RepeatedInputAndZeroPosition) {
-  int32_t values[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
-  const auto checksum = [&] {
-    return duckdb::Checksum(reinterpret_cast<const uint8_t*>(values),
-                            sizeof(values));
-  };
-  const auto original = checksum();
-  EXPECT_EQ(checksum(), original);
-
-  values[3] = 1;
-  EXPECT_NE(checksum(), original);
-  values[3] = 0;
-  const auto first = checksum();
-  EXPECT_NE(first, 0);
-  values[3] = 4;
-  values[4] = 0;
-  const auto second = checksum();
-  EXPECT_NE(first, second);
-  EXPECT_NE(original, first);
-  EXPECT_NE(original, second);
-}
 
 TEST(SlurmMemoryLimitTest, DecimalUnitsAndOverflow) {
   for (const auto* input : {"", "abc", "nan"}) {

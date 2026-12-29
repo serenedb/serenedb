@@ -28,6 +28,8 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/hash/scatter.hpp"
+
 namespace irs {
 
 inline double ExpectedDistinct(double values, double draws) {
@@ -100,17 +102,16 @@ class DifferentKeys {
  public:
   void Start(size_t most) {
     _slots.assign(std::bit_ceil(2 * std::max<size_t>(most, 1)), kFree);
-    _shift = std::countl_zero(uint64_t{_slots.size() - 1});
+    _shift = ScatterShift(_slots.size());
     _has_free = false;
     _count = 0;
   }
   void Add(uint64_t key) {
-    constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
     if (key == kFree) {
       _count += !std::exchange(_has_free, true);
       return;
     }
-    size_t at = key * kSpread >> _shift;
+    size_t at = ScatteredSlot(key, _shift);
     while (_slots[at] != kFree && _slots[at] != key) {
       at = (at + 1) & (_slots.size() - 1);
     }

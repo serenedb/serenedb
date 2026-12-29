@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 #include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
@@ -42,6 +41,7 @@
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/memory/huge_page_allocator.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/sort/select.hpp"
@@ -92,7 +92,7 @@ class HnswVisited {
       }
     } else if (_slots.size() < slots) {
       _slots.assign(slots, 0);
-      _shift = 64 - std::countr_zero(slots);
+      _shift = ScatterShift(slots);
     }
   }
 
@@ -107,7 +107,7 @@ class HnswVisited {
       return SetWord(id);
     }
     const auto mask = _slots.size() - 1;
-    for (auto i = Slot(id);; i = (i + 1) & mask) {
+    for (auto i = ScatteredSlot(id, _shift);; i = (i + 1) & mask) {
       const auto key = _slots[i];
       if (key == id + 1) {
         return true;
@@ -132,7 +132,7 @@ class HnswVisited {
       return false;
     }
     const auto mask = _slots.size() - 1;
-    for (auto i = Slot(id);; i = (i + 1) & mask) {
+    for (auto i = ScatteredSlot(id, _shift);; i = (i + 1) & mask) {
       const auto key = _slots[i];
       if (key == id + 1) {
         return true;
@@ -147,8 +147,6 @@ class HnswVisited {
 
  private:
   size_t Words() const noexcept { return (_n + 63) / 64; }
-
-  size_t Slot(uint32_t id) const noexcept { return absl::HashOf(id) >> _shift; }
 
   void Clear() noexcept {
     for (const auto w : _dirty) {
@@ -189,11 +187,11 @@ class HnswVisited {
       return;
     }
     std::vector<uint32_t> slots(size, 0);
-    _shift = 64 - std::countr_zero(size);
+    _shift = ScatterShift(size);
     const auto mask = size - 1;
     for (auto& used : _used) {
       const auto key = _slots[used];
-      auto i = Slot(key - 1);
+      auto i = ScatteredSlot(key - 1, _shift);
       while (slots[i] != 0) {
         i = (i + 1) & mask;
       }

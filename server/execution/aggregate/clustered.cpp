@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -119,8 +120,7 @@ struct SlotTab {
 };
 
 static inline uint64_t slot_hash(uint64_t gid) {
-  return ((gid * 3217161767) ^ (gid >> ClusteredAggr::HASHTAB_LOG2)) &
-         (ClusteredAggr::HASHTAB_SZ - 1);
+  return irs::ScatteredSlot(gid, irs::ScatterShift(ClusteredAggr::HASHTAB_SZ));
 }
 
 bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
@@ -191,7 +191,7 @@ bool ClusteredAggr::TryClustered(const uint64_t* group_ids, sel_t count,
   };
 
   auto hash_store = [&](SlotTab& st, uint64_t gid, sel_t pos) -> Slot {
-    uint64_t hash = slot_hash(gid) & GID_MASK;
+    uint64_t hash = slot_hash(gid);
     Slot s = st.tab[hash];
     if (s.val.i64 == FREE_SLOT) [[unlikely]] {  // first insert
       s = new_run(st, gid, st.n_runs * HALF_VEC);

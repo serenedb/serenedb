@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -31,6 +30,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -232,7 +232,7 @@ bool HashGrouping::SortsFaster() const {
 
   std::array<idx_t, SAMPLED> sampled;
   for (idx_t i = 0; i < SAMPLED; ++i) {
-    sampled[i] = absl::HashOf(i) % (count - 1);
+    sampled[i] = irs::ScatteredPlace(i, count - 1);
     __builtin_prefetch(locations[sampled[i]] + hash_offset);
     __builtin_prefetch(locations[sampled[i] + 1] + hash_offset);
   }

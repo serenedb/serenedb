@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <cstring>
@@ -258,6 +258,7 @@ TEST(string_type_test, shrinks_to_what_was_written) {
 TEST(string_type_test, hashes_like_its_bytes) {
   for (uint32_t size = 0; size <= kMaxSize; ++size) {
     const auto text = kText.substr(0, size);
-    ASSERT_EQ(absl::HashOf(text), absl::HashOf(duckdb::string_t{text})) << size;
+    ASSERT_EQ(absl::StableHash(text), absl::StableHash(duckdb::string_t{text}))
+      << size;
   }
 }

@@ -167,6 +167,7 @@
 #include <absl/container/flat_hash_map.h>
 #include <absl/container/flat_hash_set.h>
 #include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <benchmark/benchmark.h>
 
 #include <algorithm>
@@ -861,7 +862,7 @@ IRS_NO_INLINE size_t HashLongTerm(const duckdb::string_t& term) noexcept {
 
 IRS_FORCE_INLINE uint32_t TermHash32(const duckdb::string_t& term) noexcept {
   if (term.GetSize() <= duckdb::string_t::INLINE_LENGTH) [[likely]] {
-    return static_cast<uint32_t>(absl::HashOf(InlineTermHandle(term)));
+    return static_cast<uint32_t>(absl::StableHash(InlineTermHandle(term)));
   }
   return static_cast<uint32_t>(HashLongTerm(term));
 }

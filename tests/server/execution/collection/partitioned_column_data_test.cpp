@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <array>
 #include <cstdint>
@@ -79,7 +79,7 @@ TEST(PartitionedColumnData, EveryRowGoesIntoThePartitionOfItsHash) {
       local->InitializeAppendState(state);
       for (const auto count : kChunkSizes) {
         fill(count, [&](duckdb::idx_t row) {
-          return absl::HashOf(row) % partition_count;
+          return absl::StableHash(row) % partition_count;
         });
         local->Append(state, chunk);
         fill(count, [](duckdb::idx_t row) { return row % 2; });

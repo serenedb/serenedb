@@ -21,6 +21,8 @@
 #include <atomic>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <span>
 #include <string>
 #include <thread>
 #include <vector>
@@ -102,6 +104,42 @@ TEST_F(BlockCopyStoreTest, CopiesGoOnlyWhereThatMakesEnoughRoom) {
   copies.files.IncreaseSizeOnDisk(3 * kBytes);
   EXPECT_EQ(copies.store.Bytes(), 0);
   EXPECT_EQ(copies.files.Room(), 0);
+}
+
+TEST_F(BlockCopyStoreTest, ACopyWithSwappedPagesIsDamaged) {
+  constexpr size_t kPages = 4;
+  constexpr size_t kSpace = 4 * kPages * kBytes;
+  Copies copies{test_dir(), kSpace};
+  duckdb::FileBuffer buffer{duckdb::BlockAllocator::Get(),
+                            duckdb::FileBufferType::MANAGED_BUFFER,
+                            kPages * kBytes, 0};
+  const std::span bytes{reinterpret_cast<char*>(buffer.InternalBuffer()),
+                        buffer.AllocSize()};
+  for (size_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = static_cast<char>(i * 7 + i / kBytes);
+  }
+  const duckdb::BlockCopyName name{1, 2};
+  const auto read = [&] {
+    return copies.store.Read({}, name, duckdb::FileBufferType::MANAGED_BUFFER,
+                             bytes.size(), nullptr);
+  };
+  ASSERT_TRUE(copies.store.TryWrite({}, name, buffer, kSpace));
+  const auto copy = read();
+  ASSERT_TRUE(copy);
+  EXPECT_EQ(0, std::memcmp(copy->InternalBuffer(), bytes.data(), bytes.size()));
+
+  const auto path = std::filesystem::path{copies.directory} /
+                    duckdb::BlockCopyStore::DIRECTORY / name.ToString();
+  const auto header = std::filesystem::file_size(path) - bytes.size();
+  {
+    std::fstream file{path, std::ios::in | std::ios::out | std::ios::binary};
+    file.seekp(static_cast<std::streamoff>(header));
+    file.write(bytes.data() + kBytes, kBytes);
+    file.write(bytes.data(), kBytes);
+    ASSERT_TRUE(file);
+  }
+  EXPECT_FALSE(read());
+  EXPECT_FALSE(copies.store.Contains(name));
 }
 
 }  // namespace

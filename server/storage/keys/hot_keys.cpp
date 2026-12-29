@@ -26,19 +26,19 @@
 
 namespace sdb::search {
 
-void HotKeys::Add(irs::field_id field, std::string_view key,
+void HotKeys::Add(irs::field_id field, const HashedKey& key,
                   irs::doc_id_t doc) {
   absl::MutexLock lock{&_mutex};
   auto& entry = _fields[field];
   const auto [it, inserted] =
-    entry.newest.try_emplace(MakeHashedKey(key), irs::doc_limits::kInvalid);
+    entry.newest.try_emplace(key, irs::doc_limits::kInvalid);
   if (!inserted) {
     entry.previous.emplace(doc, it->second);
     it->second = doc;
     return;
   }
   absl::Cleanup erase = [&] { entry.newest.erase(it); };
-  it->first.key = _keys.AddBlob(key.data(), key.size());
+  it->first.key = _keys.AddBlob(key.key.AsView());
   std::move(erase).Cancel();
   it->second = doc;
 }
@@ -49,7 +49,7 @@ void HotKeys::Clear() noexcept {
   _keys.Destroy();
 }
 
-void HotKeys::ForEach(irs::field_id field, std::string_view key,
+void HotKeys::ForEach(irs::field_id field, const HashedKey& key,
                       absl::FunctionRef<bool(irs::doc_id_t)> visit) const {
   absl::ReaderMutexLock lock{&_mutex};
   const auto found = _fields.find(field);
@@ -57,7 +57,7 @@ void HotKeys::ForEach(irs::field_id field, std::string_view key,
     return;
   }
   const auto& entry = found->second;
-  const auto it = entry.newest.find(MakeHashedKey(key));
+  const auto it = entry.newest.find(key);
   if (it == entry.newest.end()) {
     return;
   }

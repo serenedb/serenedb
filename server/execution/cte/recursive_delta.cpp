@@ -11,9 +11,8 @@
 
 #include "server/execution/cte/recursive_delta.hpp"
 
-#include <absl/hash/hash.h>
-
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/hash/scatter.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/cte/recursive_keyed_state.hpp"
@@ -115,12 +114,17 @@ void RecursiveCTEGroupAddressSet::Resize(idx_t capacity) {
   }
 }
 
+idx_t RecursiveCTEGroupAddressSet::FirstSlot(data_ptr_t address) const {
+  return irs::ScatteredSlot(reinterpret_cast<uintptr_t>(address),
+                            irs::ScatterShift(entries.size()));
+}
+
 bool RecursiveCTEGroupAddressSet::Insert(data_ptr_t address) {
   D_ASSERT(address);
   if (entries.empty() || occupied_slots.size() + 1 > entries.size() / 2) {
     Resize(entries.empty() ? 8 : entries.size() * 2);
   }
-  auto entry = absl::HashOf(address) & (entries.size() - 1);
+  auto entry = FirstSlot(address);
   while (entries[entry]) {
     if (entries[entry] == address) {
       return false;
@@ -136,7 +140,7 @@ bool RecursiveCTEGroupAddressSet::Contains(data_ptr_t address) const {
   if (occupied_slots.empty()) {
     return false;
   }
-  auto entry = absl::HashOf(address) & (entries.size() - 1);
+  auto entry = FirstSlot(address);
   while (entries[entry]) {
     if (entries[entry] == address) {
       return true;

@@ -12,7 +12,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <array>
@@ -96,7 +96,7 @@ class PrimitiveDictionary {
   //! Insert value into dictionary (if not full)
   template<bool ADD_TO_TARGET = false>
   uint32_t Insert(SRC value) {
-    return InsertHashed<ADD_TO_TARGET>(value, absl::HashOf(value));
+    return InsertHashed<ADD_TO_TARGET>(value, absl::StableHash(value));
   }
 
   //! Insert values into dictionary (if not full) and write their indices
@@ -105,8 +105,9 @@ class PrimitiveDictionary {
     std::array<uint64_t, HASHED_TOGETHER> hashes;
     while (!values.empty()) {
       const auto block = values.first(std::min(values.size(), hashes.size()));
-      absl::c_transform(block, hashes.begin(),
-                        [](const SRC& value) { return absl::HashOf(value); });
+      absl::c_transform(block, hashes.begin(), [](const SRC& value) {
+        return absl::StableHash(value);
+      });
       for (idx_t i = 0; i < block.size(); i++) {
         *indices++ = InsertHashed<ADD_TO_TARGET>(block[i], hashes[i]);
       }
@@ -116,7 +117,7 @@ class PrimitiveDictionary {
 
   //! Get dictionary index of an already inserted value
   uint32_t GetIndex(const SRC& value) const {
-    const auto& entry = Lookup(value, absl::HashOf(value));
+    const auto& entry = Lookup(value, absl::StableHash(value));
     D_ASSERT(!entry.IsEmpty());
     return entry.index;
   }
@@ -235,7 +236,7 @@ class PrimitiveDictionary {
       if (entry.IsEmpty()) {
         continue;
       }
-      auto offset = absl::HashOf(entry.value) & grown_mask;
+      auto offset = absl::StableHash(entry.value) & grown_mask;
       while (!grown_dictionary[offset].IsEmpty()) {
         ++offset &= grown_mask;
       }

@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <cstring>
@@ -123,7 +123,7 @@ class TermDictionary : util::Noncopyable {
   }
 
   static uint32_t TermHash(const duckdb::string_t& term) noexcept {
-    return static_cast<uint32_t>(absl::HashOf(term));
+    return static_cast<uint32_t>(absl::StableHash(term));
   }
 
   IRS_FORCE_INLINE uint32_t InsertHashed(const HashedTerm& key) {

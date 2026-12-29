@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <atomic>
@@ -563,11 +564,7 @@ class SizeEstimator {
 
  private:
   static double Jitter(uint64_t stratum) noexcept {
-    uint64_t z = stratum + 1;
-    z = (z ^ (z >> 30)) * 0xBF58476D1CE4E5B9ULL;
-    z = (z ^ (z >> 27)) * 0x94D049BB133111EBULL;
-    z ^= z >> 31;
-    return static_cast<double>(z >> 11) * 0x1.0p-53;
+    return static_cast<double>(absl::StableHash(stratum + 1) >> 11) * 0x1.0p-53;
   }
 
   std::string_view Assemble(const Profile& p, size_t first, size_t end) {

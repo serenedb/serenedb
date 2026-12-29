@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <array>
 #include <cstdint>
@@ -153,7 +154,7 @@ void ExpectHashedLikeTheirColumn(const duckdb::LogicalType& type,
   absl::c_copy(values, duckdb::FlatVector::GetDataMutable<T>(column));
   std::vector<duckdb::hash_t> expected;
   absl::c_transform(values, std::back_inserter(expected),
-                    [](const T& value) { return absl::HashOf(value); });
+                    [](const T& value) { return absl::StableHash(value); });
   EXPECT_EQ(HashAll({&column, 1}, values.size()), expected) << type.ToString();
 }
 
@@ -169,14 +170,14 @@ void ExpectNumbersHashedLikeTheirColumn(const duckdb::LogicalType& type) {
 }  // namespace
 
 TEST(Hash, StringsArePinned) {
-  EXPECT_EQ(absl::HashOf(std::string_view{}),
-            absl::HashOf(duckdb::string_t{kBytes.data(), 0}));
+  EXPECT_EQ(absl::StableHash(std::string_view{}),
+            absl::StableHash(duckdb::string_t{kBytes.data(), 0}));
   uint64_t digest = 0;
   for (uint32_t size = 0; size <= kLongest; ++size) {
     for (uint32_t at = 0; at < 64; at += 7) {
       const char* data = kBytes.data() + at;
-      const auto hash = absl::HashOf(duckdb::string_t{data, size});
-      ASSERT_EQ(hash, absl::HashOf(std::string_view{data, size}))
+      const auto hash = absl::StableHash(duckdb::string_t{data, size});
+      ASSERT_EQ(hash, absl::StableHash(std::string_view{data, size}))
         << size << " " << at;
       digest = digest * 31 + hash;
     }
@@ -215,7 +216,8 @@ TEST(Hash, RowsArePinnedAndHashLikeTheirValues) {
     for (size_t count = 1; first + count <= columns.size(); ++count) {
       const auto hashes = HashAll(columns.subspan(first, count), kRows);
       for (duckdb::idx_t row = 0; row < kRows; ++row) {
-        ASSERT_EQ(hashes[row], absl::HashOf(RowValues{rows, first, count, row}))
+        ASSERT_EQ(hashes[row],
+                  absl::StableHash(RowValues{rows, first, count, row}))
           << "first " << first << " count " << count << " row " << row;
         digest = digest * 31 + hashes[row];
       }
@@ -312,7 +314,7 @@ TEST(Hash, ConstantsBesideLongFlatVectors) {
   }
   const auto hashes = HashAll(columns, kLong);
   for (duckdb::idx_t i = 0; i < kLong; ++i) {
-    ASSERT_EQ(hashes[i], absl::HashOf(int32_t{-7}, bigints[i])) << i;
+    ASSERT_EQ(hashes[i], absl::StableHash(int32_t{-7}, bigints[i])) << i;
   }
 }
 
@@ -437,7 +439,7 @@ TEST(Hash, ValuesHashLikeValueMapsCompare) {
   const duckdb::ValueEquality equal;
   for (const auto& a : values) {
     for (const auto& b : values) {
-      EXPECT_EQ(absl::HashOf(a) == absl::HashOf(b), equal(a, b))
+      EXPECT_EQ(absl::StableHash(a) == absl::StableHash(b), equal(a, b))
         << a.ToString() << " " << b.ToString();
     }
   }

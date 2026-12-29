@@ -19,6 +19,7 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/planner/expression/expression.hpp"
@@ -28,6 +29,8 @@ namespace duckdb {
 template<typename T>
 class ExpressionKey {
  public:
+  using absl_container_hash = irs::containers::KeptHash;
+
   explicit ExpressionKey(const std::type_identity_t<T>& expr,
                          std::optional<hash_t> hash = std::nullopt)
     : expr(expr), hash(hash) {}

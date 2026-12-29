@@ -20,7 +20,7 @@
 
 #include "iresearch/formats/column/codecs/text/values.hpp"
 
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <algorithm>
 #include <array>
@@ -91,7 +91,7 @@ void Values::Add(const duckdb::Vector& input) {
       bytes += value.GetSize();
       if (!last || value != *last) {
         last = &value;
-        fresh[fresh_count++] = {&value, absl::HashOf(value)};
+        fresh[fresh_count++] = {&value, absl::StableHash(value)};
       }
       out[i] = kLast + fresh_count;
     }

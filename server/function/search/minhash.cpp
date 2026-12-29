@@ -21,7 +21,7 @@
 #include "server/function/search/minhash.hpp"
 
 #include <absl/base/internal/endian.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 
 #include <iterator>
 
@@ -108,7 +108,7 @@ void MinHashFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
         continue;
       }
       const auto& token = element.GetValue();
-      sketch.Insert(absl::HashOf(token));
+      sketch.Insert(absl::StableHash(token));
     }
     const auto row_offset = offset;
     const auto produced =

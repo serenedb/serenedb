@@ -16,6 +16,7 @@
 #include <optional>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/aggregate.hpp"
 #include "server/function/window/aggregation_mode.hpp"
@@ -62,10 +63,6 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
     hash_t hash;
   };
 
-  struct HashRow {
-    inline size_t operator()(const HashedRow& key) const { return key.hash; }
-  };
-
   struct EqualRow {
     explicit EqualRow(WindowNaiveLocalState& state) : state(state) {}
 
@@ -76,7 +73,9 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
     WindowNaiveLocalState& state;
   };
 
-  using RowSet = irs::containers::FlatHashSet<HashedRow, HashRow, EqualRow>;
+  using RowSet =
+    irs::containers::FlatHashSet<HashedRow, irs::containers::KeptHash,
+                                 EqualRow>;
 
   using OrderedRow = std::pair<idx_t, idx_t>;
 
@@ -285,7 +284,7 @@ void WindowNaiveLocalState::Evaluate(ExecutionContext& context,
   auto fdata = FlatVector::GetDataMutable<data_ptr_t>(statef);
   auto pdata = FlatVector::GetDataMutable<data_ptr_t>(statep);
 
-  RowSet row_set(STANDARD_VECTOR_SIZE, HashRow(), EqualRow(*this));
+  RowSet row_set(STANDARD_VECTOR_SIZE, RowSet::hasher(), EqualRow(*this));
 
   const auto update = [&](data_ptr_t agg_state, const idx_t f) {
     // Seek to the current position

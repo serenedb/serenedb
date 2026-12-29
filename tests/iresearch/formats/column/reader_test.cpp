@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <absl/strings/str_cat.h>
 #include <sys/mman.h>
 #include <unistd.h>
@@ -3155,7 +3155,7 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr irs::field_id kWide = 1;
   const auto value = [](uint64_t row) {
-    return static_cast<int64_t>(absl::HashOf(row));
+    return static_cast<int64_t>(absl::StableHash(row));
   };
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {

@@ -43,9 +43,7 @@ class RelationStatsExtractor {
  private:
   ClientContext& context;
   relation_stats_cte_callback_t cte_callback;
-  irs::containers::NodeHashMap<
-    std::reference_wrapper<LogicalOperator>, RelationStats,
-    ReferenceHashFunction<LogicalOperator>, ReferenceEquality<LogicalOperator>>
+  irs::containers::NodeHashMap<ReferenceKey<LogicalOperator>, RelationStats>
     cache;
   reference_set_t<LogicalOperator> active_operators;
   reference_set_t<LogicalOperator> failed_operators;

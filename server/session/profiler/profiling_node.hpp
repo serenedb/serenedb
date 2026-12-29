@@ -110,10 +110,8 @@ class OperatorProfiler {
   //! The stack of Physical Operators that are currently active
   optional_ptr<const PhysicalOperator> active_operator;
   //! A mapping of physical operators to profiled operator information.
-  irs::containers::NodeHashMap<std::reference_wrapper<const PhysicalOperator>,
-                               OperatorMetrics,
-                               ReferenceHashFunction<const PhysicalOperator>,
-                               ReferenceEquality<const PhysicalOperator>>
+  irs::containers::NodeHashMap<ReferenceKey<const PhysicalOperator>,
+                               OperatorMetrics>
     operator_metrics;
 };
 

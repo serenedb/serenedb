@@ -21,21 +21,19 @@
 #include "iresearch/utils/system/cpu_groups.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
-#include <sched.h>
 
 #include <algorithm>
 #include <string>
 #include <string_view>
-#include <thread>
 #include <tuple>
 #include <utility>
 
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/system/cache_sizes.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -173,20 +171,15 @@ const CpuGroups& CpuGroups::OfProcess() {
   return kGroups;
 }
 
-CpuGroups::Seat CpuGroups::SeatOf(int64_t cpu) const {
+CpuGroups::Seat CpuGroups::SeatOf(size_t cpu) const {
   if (const auto it = _seats.find(cpu); it != _seats.end()) {
     return it->second;
   }
-  const size_t thread = absl::HashOf(std::this_thread::get_id());
-  return {thread % _count, thread / _count % _cores, _cores};
+  return {cpu % _count, cpu / _count % _cores, _cores};
 }
 
 CpuGroups::Seat CpuGroups::CurrentSeat() const {
-#ifdef __linux__
-  return SeatOf(sched_getcpu());
-#else
-  return SeatOf(-1);
-#endif
+  return SeatOf(duckdb::TaskScheduler::GetEstimatedCPUId());
 }
 
 }  // namespace irs

@@ -28,6 +28,7 @@ class RecursiveCTEGroupAddressSet {
 
  private:
   void Resize(idx_t capacity);
+  idx_t FirstSlot(data_ptr_t address) const;
 
   std::vector<data_ptr_t> entries;
   std::vector<idx_t> occupied_slots;

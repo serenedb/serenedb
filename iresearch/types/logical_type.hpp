@@ -23,6 +23,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -368,6 +369,8 @@ struct LogicalTypeInfo {
 };
 
 struct LogicalType {
+  using absl_container_hash = irs::containers::KeptHash;
+
   LogicalType();
   LogicalType(LogicalTypeId
                 id);  // NOLINT: Allow implicit conversion from `LogicalTypeId`

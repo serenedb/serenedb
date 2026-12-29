@@ -158,7 +158,7 @@ void KeyProbe::ForEach(std::string_view key,
     }
   }
   for (const auto& hot : _hots) {
-    hot.keys->ForEach(_field, key, [&](irs::doc_id_t doc) {
+    hot.keys->ForEach(_field, HashedKey{key}, [&](irs::doc_id_t doc) {
       if (doc >= hot.docs || (hot.removed && hot.removed->Contains(doc))) {
         return true;
       }

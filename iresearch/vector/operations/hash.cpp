@@ -13,7 +13,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
-#include <absl/hash/hash.h>
 #include <absl/hash/stable_hash.h>
 
 #include <algorithm>
@@ -296,8 +295,8 @@ const hash_t* LoadHashes(const Column& column, const sel_t* rows, idx_t begin,
                          idx_t count, hash_t* out) {
   ForEachRow<T>(column, rows, begin, count,
                 [&](idx_t i, const T& value, bool valid) IRS_FORCE_INLINE {
-                  out[i] =
-                    valid ? absl::HashOf(value) : VectorOperations::kNullHash;
+                  out[i] = valid ? absl::StableHash(value)
+                                 : VectorOperations::kNullHash;
                 });
   return out;
 }

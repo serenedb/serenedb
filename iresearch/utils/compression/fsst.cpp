@@ -49,7 +49,9 @@ constexpr uint32_t kCodeBase = 256;
 constexpr uint32_t kCodeMax = 512;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
 constexpr uint32_t kLenBits = 12;
-constexpr uint32_t kHashSize = 1024;
+constexpr uint32_t kSlotBits = 10;
+constexpr uint32_t kSlots = 1 << kSlotBits;
+constexpr uint32_t kSlotMultiplier = 0x85EBCA77;
 constexpr uint32_t kNoPrefix = 1 << 16;
 constexpr uint64_t kIclFree =
   (uint64_t{15} << 28) | (uint64_t{kCodeMask} << 16);
@@ -57,8 +59,13 @@ constexpr size_t kSampleTarget = size_t{1} << 14;
 constexpr size_t kSampleMax = 2 * kSampleTarget;
 constexpr size_t kSampleLine = 512;
 
-constexpr uint64_t Hash(uint64_t w) noexcept {
-  return (w * 2971215073ULL) ^ ((w * 2971215073ULL) >> 15);
+constexpr uint64_t NextRandom(uint64_t last) noexcept {
+  return (last * 2971215073ULL) ^ ((last * 2971215073ULL) >> 15);
+}
+
+IRS_FORCE_INLINE constexpr size_t SlotOf(uint64_t text) noexcept {
+  const auto start = static_cast<uint32_t>(text & 0xFFFFFF);
+  return start * kSlotMultiplier >> (32 - kSlotBits);
 }
 
 struct Symbol {
@@ -89,10 +96,6 @@ IRS_FORCE_INLINE uint8_t First(const Symbol& s) noexcept {
 
 IRS_FORCE_INLINE uint16_t First2(const Symbol& s) noexcept {
   return static_cast<uint16_t>(s.num);
-}
-
-IRS_FORCE_INLINE size_t HashOf(const Symbol& s) noexcept {
-  return Hash(s.num & 0xFFFFFF);
 }
 
 IRS_FORCE_INLINE Symbol SymbolOf(const uint8_t* begin,
@@ -143,14 +146,14 @@ struct Table {
         const uint16_t b = First2(s);
         short_codes[b] = static_cast<uint16_t>((1 << kLenBits) | (b & 255));
       } else {
-        hash[HashOf(s) & (kHashSize - 1)] = {.num = 0, .icl = kIclFree};
+        hash[SlotOf(s.num)] = {.num = 0, .icl = kIclFree};
       }
     }
     count = 0;
   }
 
   bool HashInsert(const Symbol& s) noexcept {
-    Symbol& slot = hash[HashOf(s) & (kHashSize - 1)];
+    Symbol& slot = hash[SlotOf(s.num)];
     if (slot.icl < kIclFree) {
       return false;
     }
@@ -176,7 +179,7 @@ struct Table {
   }
 
   uint32_t FindLongest(const Symbol& s) const noexcept {
-    const Symbol& slot = hash[HashOf(s) & (kHashSize - 1)];
+    const Symbol& slot = hash[SlotOf(s.num)];
     if (slot.icl <= s.icl && slot.num == (s.num & KeptBits(slot.icl))) {
       return Code(slot);
     }
@@ -248,7 +251,7 @@ struct Table {
   uint16_t short_codes[65536];
   uint16_t byte_codes[256];
   Symbol symbols[kCodeMax];
-  Symbol hash[kHashSize];
+  Symbol hash[kSlots];
   uint16_t count = 0;
   uint16_t suffix_lim = kCodeMax;
   uint16_t terminator = 0;
@@ -278,9 +281,9 @@ Sample MakeSample(size_t n, const size_t* lengths,
   sample.buffer = std::make_unique_for_overwrite<uint8_t[]>(kSampleMax);
   uint8_t* buf = sample.buffer.get();
   const uint8_t* const lim = buf + kSampleTarget;
-  uint64_t rnd = Hash(4637947);
+  uint64_t rnd = NextRandom(4637947);
   while (buf < lim) {
-    rnd = Hash(rnd);
+    rnd = NextRandom(rnd);
     size_t line = rnd % n;
     while (lengths[line] == 0) {
       if (++line == n) {
@@ -288,7 +291,7 @@ Sample MakeSample(size_t n, const size_t* lengths,
       }
     }
     const size_t chunks = 1 + ((lengths[line] - 1) / kSampleLine);
-    rnd = Hash(rnd);
+    rnd = NextRandom(rnd);
     const size_t chunk = kSampleLine * (rnd % chunks);
     const size_t length = std::min(lengths[line] - chunk, kSampleLine);
     std::memcpy(buf, strings[line] + chunk, length);
@@ -304,7 +307,7 @@ struct Builder {
     : sample{sample}, counters{counters}, table{table} {}
 
   uint32_t Random(size_t i) const noexcept {
-    return static_cast<uint32_t>(1 + (Hash((i + 1) * frac) & 127));
+    return static_cast<uint32_t>(1 + (NextRandom((i + 1) * frac) & 127));
   }
 
   int CompressCount() noexcept {
@@ -334,7 +337,7 @@ struct Builder {
         start = cur;
         if (cur < end - 7) {
           uint64_t word = Load64(cur);
-          const Symbol s = table.hash[Hash(word & 0xFFFFFF) & (kHashSize - 1)];
+          const Symbol s = table.hash[SlotOf(word)];
           code2 = table.short_codes[word & 0xFFFF] & kCodeMask;
           word &= KeptBits(s.icl);
           if ((s.icl < kIclFree) & (s.num == word)) {
@@ -531,7 +534,7 @@ IRS_FORCE_INLINE const uint8_t* CompressRun(const Encoder& encoder,
       cur += 2;
       continue;
     }
-    const Symbol s = table.hash[Hash(word & 0xFFFFFF) & (kHashSize - 1)];
+    const Symbol s = table.hash[SlotOf(word)];
     out[1] = static_cast<uint8_t>(word);
     word &= KeptBits(s.icl);
     if (s.icl < kIclFree && s.num == word) {
@@ -603,7 +606,7 @@ IRS_FORCE_INLINE void Step(const Table& table, const uint8_t*& cur,
                            uint8_t*& out) noexcept {
   const uint64_t word = Load64(cur);
   const uint32_t code = table.short_codes[word & 0xFFFF];
-  const Symbol s = table.hash[Hash(word & 0xFFFFFF) & (kHashSize - 1)];
+  const Symbol s = table.hash[SlotOf(word)];
   const bool match = (s.icl < kIclFree) & (s.num == (word & KeptBits(s.icl)));
   out[0] = static_cast<uint8_t>(match ? Code(s) : code);
   out[1] = static_cast<uint8_t>(word);
@@ -880,10 +883,10 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE void JobStep(
     code[k] = simd::Gather64<2>(table.short_codes, word[k] & 0xFFFF);
   }
   for (size_t k = 0; k < kUnroll; ++k) {
-    pos[k] = (word[k] & 0xFFFFFF) * 2971215073ULL;
+    pos[k] = (word[k] & 0xFFFFFF) * uint64_t{kSlotMultiplier};
   }
   for (size_t k = 0; k < kUnroll; ++k) {
-    pos[k] = ((pos[k] ^ (pos[k] >> 15)) & (kHashSize - 1)) << 4;
+    pos[k] = ((pos[k] >> (32 - kSlotBits)) & (kSlots - 1)) * sizeof(Symbol);
   }
   for (size_t k = 0; k < kUnroll; ++k) {
     icl[k] = simd::Gather64<1>(hash + 8, pos[k]);

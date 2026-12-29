@@ -192,11 +192,11 @@ static auto RelaxedTypeMatch(MAP& map, const LogicalType& type)
       return map.find(any_array);
     }
     case LogicalTypeId::DECIMAL:
-      return map.find(LogicalTypeId::DECIMAL);
+      return map.find(LogicalType{LogicalTypeId::DECIMAL});
     case LogicalTypeId::ENUM:
-      return map.find(LogicalTypeId::ENUM);
+      return map.find(LogicalType{LogicalTypeId::ENUM});
     default:
-      return map.find(LogicalType::ANY);
+      return map.find(LogicalType{LogicalTypeId::ANY});
   }
 }
 

@@ -24,7 +24,6 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
-#include <absl/hash/hash.h>
 
 #include <bitset>
 #include <deque>
@@ -343,8 +342,7 @@ struct ArbitratedProbe {
   const ProposedKeys& proposed;
 
   bool Exists(std::string_view key) const {
-    return (proposed.Contains(MakeHashedKey(key)) ? unseen : existing)
-      .Exists(key);
+    return (proposed.Contains(HashedKey{key}) ? unseen : existing).Exists(key);
   }
 };
 
@@ -1979,7 +1977,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
   }
   for (const auto& row : keyed) {
-    w.buffered_keys.Add(row.field, row.key.AsView(), row.doc);
+    w.buffered_keys.Add(row.field, HashedKey{row.key}, row.doc);
   }
   w.keyed_rows = rows;
   w.checked_segments = w.own_segments.size();
@@ -2125,17 +2123,13 @@ void ConflictArbiter::Encode(duckdb::DataChunk& chunk,
       scratch.encoders.emplace_back(_context, arbiter.key);
     }
   }
-  scratch.keys.assign(count * width, {});
-  scratch.hashes.resize(count * width);
+  scratch.keys.assign(count * width, std::nullopt);
   for (size_t a = 0; a != width; ++a) {
     const auto values =
       scratch.encoders[a].Encode(chunk, column_ids).Values<duckdb::string_t>();
     for (duckdb::idx_t row = 0; row != count; ++row) {
       if (const auto entry = values[row]; entry.IsValid()) {
-        const auto& value = entry.GetValue();
-        const auto key = value.AsView();
-        scratch.keys[row * width + a] = key;
-        scratch.hashes[row * width + a] = absl::HashOf(key);
+        scratch.keys[row * width + a].emplace(entry.GetValue());
       }
     }
   }
@@ -2159,9 +2153,8 @@ void ConflictArbiter::ForEachHolder(
     const auto& arbiter = _arbiters[a];
     rows.clear();
     for (duckdb::idx_t row = 0; row != count; ++row) {
-      if (const auto key = scratch.keys[row * width + a];
-          !found[row] && key.data()) {
-        rows.emplace_back(key, row);
+      if (const auto& key = scratch.keys[row * width + a]; key && !found[row]) {
+        rows.emplace_back(key->key.AsView(), row);
       }
     }
     absl::c_sort(rows);
@@ -2180,50 +2173,49 @@ void ConflictArbiter::ForEachHolder(
     if (!own) {
       continue;
     }
-    for (const auto& [key, row] : rows) {
+    for (const auto row : std::views::values(rows)) {
       if (found[row]) {
         continue;
       }
-      _w.buffered_keys.ForEach(arbiter.field, key, [&](irs::doc_id_t doc) {
-        if (doc >= _own->docs ||
-            (_own->removed && _own->removed->Contains(doc))) {
-          return true;
-        }
-        found.set(row);
-        visit(row, KeyHolder{.segment = _own->index, .doc = doc});
-        return false;
-      });
+      _w.buffered_keys.ForEach(
+        arbiter.field, *scratch.keys[row * width + a], [&](irs::doc_id_t doc) {
+          if (doc >= _own->docs ||
+              (_own->removed && _own->removed->Contains(doc))) {
+            return true;
+          }
+          found.set(row);
+          visit(row, KeyHolder{.segment = _own->index, .doc = doc});
+          return false;
+        });
     }
   }
 }
 
-bool ProposedKeys::Shard::Insert(std::string_view key, size_t hash) {
-  const auto [it, inserted] = keys.insert({
-    .key = duckdb::string_t{key},
-    .hash = hash,
-  });
+bool ProposedKeys::Shard::Insert(const HashedKey& key) {
+  const auto [it, inserted] = keys.insert(key);
   if (inserted) {
     absl::Cleanup erase = [&] ABSL_NO_THREAD_SAFETY_ANALYSIS {
       keys.erase(it);
     };
-    it->key = heap.AddBlob(key.data(), key.size());
+    it->key = heap.AddBlob(key.key.AsView());
     std::move(erase).Cancel();
   }
   return inserted;
 }
 
 bool ProposedKeys::Contains(const HashedKey& key) const {
-  const auto& shard = _shards[ShardIndex(key.hash)];
+  const auto& shard = _shards[ShardIndex(key)];
   absl::ReaderMutexLock lock{&shard.mutex};
   return shard.keys.contains(key);
 }
 
 bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
   const auto width = _arbiters.size();
+  const auto keys = std::span{scratch.keys}.subspan(row * width, width);
   absl::InlinedVector<ProposedKeys::Shard*, 4> shards;
   for (size_t a = 0; a != width; ++a) {
-    if (const auto at = row * width + a; scratch.keys[at].data()) {
-      shards.push_back(&_arbiters[a].proposed->Of(scratch.hashes[at]));
+    if (keys[a]) {
+      shards.push_back(&_arbiters[a].proposed->Of(*keys[a]));
     }
   }
   absl::c_sort(shards);
@@ -2237,22 +2229,14 @@ bool ConflictArbiter::Propose(const Scratch& scratch, duckdb::idx_t row) {
     }
   };
   for (size_t a = 0; a != width; ++a) {
-    const auto at = row * width + a;
-    const auto key = scratch.keys[at];
-    if (key.data() && _arbiters[a]
-                        .proposed->Of(scratch.hashes[at])
-                        .keys.contains(HashedKey{
-                          .key = duckdb::string_t{key},
-                          .hash = scratch.hashes[at],
-                        })) {
+    if (keys[a] &&
+        _arbiters[a].proposed->Of(*keys[a]).keys.contains(*keys[a])) {
       return false;
     }
   }
   for (size_t a = 0; a != width; ++a) {
-    if (const auto at = row * width + a; scratch.keys[at].data()) {
-      _arbiters[a]
-        .proposed->Of(scratch.hashes[at])
-        .Insert(scratch.keys[at], scratch.hashes[at]);
+    if (keys[a]) {
+      _arbiters[a].proposed->Of(*keys[a]).Insert(*keys[a]);
     }
   }
   return true;
@@ -2263,11 +2247,14 @@ void ConflictArbiter::ProposeByShard(
   const std::bitset<STANDARD_VECTOR_SIZE>& skip, duckdb::idx_t count,
   absl::FunctionRef<void(duckdb::idx_t row, bool inserted)> proposed) {
   const auto width = _arbiters.size();
+  const auto key_of = [&](duckdb::idx_t row) -> const auto& {
+    return scratch.keys[row * width + arbiter];
+  };
   const auto proposes = [&](duckdb::idx_t row) {
-    return !skip[row] && scratch.keys[row * width + arbiter].data();
+    return !skip[row] && key_of(row);
   };
   const auto shard_of = [&](duckdb::idx_t row) {
-    return ProposedKeys::ShardIndex(scratch.hashes[row * width + arbiter]);
+    return ProposedKeys::ShardIndex(*key_of(row));
   };
   std::array<uint32_t, ProposedKeys::kShards + 1> starts{};
   for (duckdb::idx_t row = 0; row != count; ++row) {
@@ -2294,8 +2281,7 @@ void ConflictArbiter::ProposeByShard(
     auto& shard = keys.At(s);
     absl::MutexLock lock{&shard.mutex};
     for (auto i = starts[s]; i != starts[s + 1]; ++i) {
-      const auto at = rows[i] * width + arbiter;
-      proposed(rows[i], shard.Insert(scratch.keys[at], scratch.hashes[at]));
+      proposed(rows[i], shard.Insert(*key_of(rows[i])));
     }
   }
 }
@@ -2311,7 +2297,7 @@ duckdb::idx_t ConflictArbiter::Admit(
   std::bitset<STANDARD_VECTOR_SIZE> admit;
   if (_arbiters.size() == 1) {
     for (duckdb::idx_t row = 0; row != count; ++row) {
-      admit[row] = !held[row] && !scratch.keys[row].data();
+      admit[row] = !held[row] && !scratch.keys[row];
     }
     ProposeByShard(
       scratch, 0, held, count,

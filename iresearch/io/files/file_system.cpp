@@ -31,7 +31,6 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/string/util.hpp"

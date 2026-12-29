@@ -19,7 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
+#include <absl/hash/stable_hash.h>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -43,7 +43,7 @@ namespace {
 double EstimatedRowsPerGroup(size_t rows, size_t rows_per_group) {
   std::vector<duckdb::hash_t> hashes(rows);
   for (size_t i = 0; i != rows; ++i) {
-    hashes[i] = absl::HashOf(uint64_t{i / rows_per_group});
+    hashes[i] = absl::StableHash(uint64_t{i / rows_per_group});
   }
   std::mt19937_64 rng{rows};
   absl::c_shuffle(hashes, rng);

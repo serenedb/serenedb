@@ -11,40 +11,41 @@
 
 #pragma once
 
-#include <absl/hash/hash.h>
+#include <concepts>
+#include <functional>
+#include <utility>
 
-#include <vector>
-
-#include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/helper.hpp"
 
 namespace duckdb {
 
 template<typename T>
-struct ReferenceHashFunction {
-  uint64_t operator()(const std::reference_wrapper<T>& ref) const {
-    return absl::HashOf(&ref.get());
-  }
-};
+class ReferenceKey {
+ public:
+  ReferenceKey(T& object) noexcept : object(&object) {}
+  template<typename U>
+    requires std::convertible_to<U*, T*>
+  ReferenceKey(std::reference_wrapper<U> reference) noexcept
+    : object(&reference.get()) {}
 
-template<typename T>
-struct ReferenceEquality {
-  bool operator()(const std::reference_wrapper<T>& a,
-                  const std::reference_wrapper<T>& b) const {
-    return &a.get() == &b.get();
+  T& get() const noexcept { return *object; }
+  operator T&() const noexcept { return *object; }
+
+  bool operator==(const ReferenceKey& other) const = default;
+  template<typename H>
+  friend H AbslHashValue(H state, const ReferenceKey& key) {
+    return H::combine(std::move(state), key.object);
   }
+
+ private:
+  T* object;
 };
 
 template<typename T, typename TGT>
-using reference_map_t =
-  irs::containers::FlatHashMap<std::reference_wrapper<T>, TGT,
-                               ReferenceHashFunction<T>, ReferenceEquality<T>>;
+using reference_map_t = irs::containers::FlatHashMap<ReferenceKey<T>, TGT>;
 
 template<typename T>
-using reference_set_t =
-  irs::containers::FlatHashSet<std::reference_wrapper<T>,
-                               ReferenceHashFunction<T>, ReferenceEquality<T>>;
+using reference_set_t = irs::containers::FlatHashSet<ReferenceKey<T>>;
 
 }  // namespace duckdb

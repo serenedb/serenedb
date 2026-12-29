@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/kept_hash.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
@@ -153,12 +154,6 @@ class InsertionOrderPreservingMap {
     size_t hash;
   };
 
-  struct Hash {
-    using is_transparent = void;
-
-    size_t operator()(const auto& slot) const noexcept { return slot.hash; }
-  };
-
   struct Equal {
     using is_transparent = void;
 
@@ -171,7 +166,7 @@ class InsertionOrderPreservingMap {
   };
 
   std::vector<value_type> _entries;
-  irs::containers::FlatHashSet<Slot, Hash, Equal> _index;
+  irs::containers::FlatHashSet<Slot, irs::containers::KeptHash, Equal> _index;
 };
 
 }  // namespace duckdb

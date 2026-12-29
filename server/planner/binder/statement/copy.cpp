@@ -43,6 +43,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
+#include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder/table_function.hpp"
 #include "server/planner/index_vector.hpp"
@@ -208,8 +209,8 @@ static std::vector<std::unique_ptr<Expression>> CopySelectColumns(
   const BoundStatement& select_node) {
   auto bindings = select_node.plan->GetColumnBindings();
   std::vector<std::unique_ptr<Expression>> select_list;
-  select_list.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
+  select_list.reserve(select_node.names.size());
+  for (idx_t i = 0; i < select_node.names.size(); i++) {
     select_list.push_back(std::make_unique<BoundColumnRefExpression>(
       select_node.names[i], select_node.types[i], bindings[i]));
   }
@@ -218,16 +219,32 @@ static std::vector<std::unique_ptr<Expression>> CopySelectColumns(
 
 static void ProjectCopySelect(
   Binder& binder, BoundStatement& select_node,
+  std::vector<BoundOrderByNode>& orders,
   std::vector<std::unique_ptr<Expression>> select_list) {
-  SDB_ASSERT(select_list.size() == select_node.names.size());
-  for (idx_t i = 0; i < select_list.size(); i++) {
+  const auto written = select_list.size();
+  SDB_ASSERT(written == select_node.names.size());
+  for (idx_t i = 0; i < written; i++) {
     select_list[i]->SetAlias(select_node.names[i]);
+  }
+  const auto columns = select_node.plan->GetColumnBindings();
+  for (auto& order : orders) {
+    ExpressionIterator::VisitExpressionClassMutable(
+      order.expression, ExpressionClass::BOUND_REF,
+      [&](std::unique_ptr<Expression>& input) {
+        const auto index = downCast<BoundReferenceExpression>(*input).Index();
+        input = std::make_unique<BoundColumnRefExpression>(
+          input->GetReturnType(), columns[index]);
+      });
+    auto key = std::make_unique<BoundReferenceExpression>(
+      order.expression->GetReturnType(), select_list.size());
+    select_list.push_back(std::exchange(order.expression, std::move(key)));
   }
   auto projection = std::make_unique<LogicalProjection>(
     binder.GenerateTableIndex(), std::move(select_list));
   projection->children.push_back(std::move(select_node.plan));
   projection->ResolveOperatorTypes();
-  select_node.types = projection->types;
+  select_node.types.assign(projection->types.begin(),
+                           projection->types.begin() + written);
   select_node.plan = std::move(projection);
 }
 
@@ -720,7 +737,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
       }
     }
     if (changed) {
-      ProjectCopySelect(*this, select_node, std::move(select_list));
+      ProjectCopySelect(*this, select_node, resolved_options.order_columns,
+                        std::move(select_list));
     }
   }
 
@@ -729,7 +747,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
                                CopySelectColumns(select_node), copy_to_type};
     auto new_select_list = function.copy_to_select(input);
     if (!new_select_list.empty()) {
-      ProjectCopySelect(*this, select_node, std::move(new_select_list));
+      ProjectCopySelect(*this, select_node, resolved_options.order_columns,
+                        std::move(new_select_list));
     }
   }
 
@@ -798,6 +817,12 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   copy->names = unique_column_names;
   copy->query_names = select_node.names;
   copy->expected_types = select_node.types;
+  if (select_node.plan->GetColumnBindings().size() !=
+      select_node.types.size()) {
+    for (const auto& order : copy->order_columns) {
+      copy->expected_types.push_back(order.expression->GetReturnType());
+    }
+  }
 
   copy->AddChild(std::move(select_node.plan));
 

@@ -2977,8 +2977,9 @@ PartitionedCopy::PartitionedCopy(const PhysicalCopyToFile& op_p,
                                                    op.partition_columns.end());
   for (idx_t col_idx = 0; col_idx < op.expected_types.size(); col_idx++) {
     raw_columns.push_back(col_idx);
-    if (op.write_partition_columns ||
-        part_col_set.find(col_idx) == part_col_set.end()) {
+    if (col_idx < op.names.size() &&
+        (op.write_partition_columns ||
+         part_col_set.find(col_idx) == part_col_set.end())) {
       write_columns.push_back(col_idx);
       write_types.push_back(op.expected_types[col_idx]);
     }

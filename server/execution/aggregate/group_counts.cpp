@@ -287,6 +287,9 @@ size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
       }
     });
   }
+  if (count == 0) {
+    return 0;
+  }
   if (window.passed_rows != 0) {
     _passed_rows.SelectMask(words + window.passed_rows, STANDARD_VECTOR_SIZE);
     const auto* const passed = _passed_rows.data();

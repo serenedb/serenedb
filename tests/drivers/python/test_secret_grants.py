@@ -254,6 +254,26 @@ def test_an_address_cannot_name_another_store(lake: _Lake) -> None:
             admin.execute("RESET s3_enable_deprecated_url_parameters")
 
 
+def test_a_bucket_cannot_name_another_host(lake: _Lake) -> None:
+    options = "TYPE s3, KEY_ID 'lake', SECRET 'secret', URL_STYLE 'vhost', SCOPE 's3://'"
+    port = lake.store.endpoint.rpartition(":")[2]
+    with (lake.connect() as admin, lake.connect("analyst") as analyst,
+          FakeS3() as other):
+        other.replace("", "orders.csv", b"n\n1\n")
+        admin.execute(f"CREATE PERSISTENT SECRET lake ({options}, ENDPOINT 'localhost:{port}')")
+        admin.execute("GRANT USAGE ON SECRET lake TO analyst")
+        for end_of_host in ("#", "?", "\\"):
+            with pytest.raises(psycopg.Error):
+                _count(analyst, f"'s3://{other.endpoint}{end_of_host}/orders.csv'")
+        assert not other.signers
+        assert set(lake.signers()) == {"lake"}
+
+        admin.execute("CREATE OR REPLACE PERSISTENT SECRET lake "
+                      f"({options}, ENDPOINT 'local host')")
+        with pytest.raises(psycopg.Error, match="Invalid S3 endpoint host"):
+            _count(analyst, "'s3://lake/orders.csv'")
+
+
 def test_a_file_cannot_name_one_elsewhere(lake: _Lake, tmp_path: Path) -> None:
     schema = {"type": "struct", "schema-id": 0,
               "fields": [{"id": 1, "name": "n", "required": False, "type": "int"}]}

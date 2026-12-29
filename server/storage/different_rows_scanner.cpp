@@ -253,12 +253,12 @@ bool DifferentRowsScanner::SetFilter(uint64_t& end, std::span<Filter> filters) {
 bool DifferentRowsScanner::StopAtUpdatedRow(uint64_t begin, uint64_t& end) {
   const auto vector_end = begin + STANDARD_VECTOR_SIZE;
   for (const auto& column : _columns) {
-    const auto updated = column.patch ? column.patch->NextRow(begin) : end;
+    const auto updated = column.patch ? column.patch->NextRow(begin, end) : end;
     if (updated < std::min(vector_end, end)) {
       _resume_at = vector_end;
       return false;
     }
-    end = std::min(end, updated);
+    end = updated;
   }
   return true;
 }

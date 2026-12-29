@@ -21,7 +21,6 @@
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/cleanup/cleanup.h>
 
 #include <array>
 #include <bit>
@@ -481,12 +480,25 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   bool lasting = _empty.Records();
   bool leaves_out = _known != nullptr;
   auto rows_offered = span;
+  Col* last = nullptr;
+  duckdb::idx_t offered = 0;
+  const auto note_last = [&] {
+    if (last && last->lasting) {
+      if (offered == rows_given) {
+        note(last->empty);
+      }
+    } else if (last) {
+      lasting = lasting && survivors == offered;
+    }
+    last = nullptr;
+  };
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
+    note_last();
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
     const bool looks_up = f.scan.st.every_entry_filtered &&
                           anchor >= f.checked.begin &&
@@ -500,13 +512,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     if (survivors == 0) {
       break;
     }
-    const absl::Cleanup note_filter = [&, offered = survivors] {
-      if (!f.lasting) {
-        lasting = lasting && survivors == offered;
-      } else if (offered == rows_given) {
-        note(f.empty);
-      }
-    };
+    last = &f;
+    offered = survivors;
     f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound
@@ -596,6 +603,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   if (_adaptive) {
     _adaptive->EndFilter(timing);
   }
+  note_last();
   if (lasting) {
     note(_empty);
   }

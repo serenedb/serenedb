@@ -444,16 +444,12 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
     }
     ref = &child;
   }
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF ||
-      bound.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+  const auto* val = duckdb::BoundConstantExpression::TryGetNotNull(bound);
+  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF || !val ||
+      !val->type().IsNumeric()) {
     return kNone;
   }
-  const auto& val =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(bound).GetValue();
-  if (val.IsNull() || !val.type().IsNumeric()) {
-    return kNone;
-  }
-  const double c = val.GetValue<double>();
+  const double c = val->GetValue<double>();
   if (std::isnan(c)) {
     return kNone;
   }

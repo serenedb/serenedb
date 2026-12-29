@@ -91,17 +91,9 @@ bool MatchesStructFieldProjection(const Expression& expr,
     return false;
   }
 
-  auto& field_arg = extract_expr.GetChildren()[1];
-  if (field_arg->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& field_constant = downCast<BoundConstantExpression>(*field_arg);
-  if (field_constant.GetValue().IsNull() ||
-      field_constant.GetValue().type() != LogicalTypeId::VARCHAR) {
-    return false;
-  }
-
-  return StringValue::Get(field_constant.GetValue()) == field_name;
+  const auto* name =
+    BoundConstantExpression::TryGetText(*extract_expr.GetChildren()[1]);
+  return name && *name == field_name;
 }
 
 struct ListComprehensionMatch {

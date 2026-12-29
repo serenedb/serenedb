@@ -42,17 +42,6 @@ bool IsStringColumnRef(const Expression& expr) {
          !expr.GetReturnType().IsNamed();
 }
 
-const std::string* StringConstant(const Expression& expr) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull() || value.type().id() != LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  return &StringValue::Get(value);
-}
-
 bool RawCompare(ExpressionType type, std::string_view field,
                 const std::string& constant) {
   const string_t left(field.data(), UnsafeNumericCast<uint32_t>(field.size()));
@@ -86,7 +75,7 @@ bool CollectRawPattern(const Expression& expr, bool negated,
   if (children.size() != 2 || !IsStringColumnRef(*children[0])) {
     return false;
   }
-  auto pattern = StringConstant(*children[1]);
+  auto pattern = BoundConstantExpression::TryGetText(*children[1]);
   if (!pattern) {
     return false;
   }

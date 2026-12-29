@@ -537,29 +537,18 @@ std::unique_ptr<FilterExecutor> TryCreateComparisonExecutor(
       return nullptr;
   }
 
-  auto& left = BoundComparisonExpression::Left(func);
-  auto& right = BoundComparisonExpression::Right(func);
-  optional_ptr<const BoundConstantExpression> constant;
-  optional_ptr<const Expression> column;
-  if (IsColumnReferenceExpression(left) &&
-      right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    column = &left;
-    constant = &downCast<BoundConstantExpression>(right);
-  } else if (IsColumnReferenceExpression(right) &&
-             left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    column = &right;
-    comparison_type = FlipComparisonExpression(comparison_type);
-    constant = &downCast<BoundConstantExpression>(left);
-  }
-  if (!constant) {
+  const auto [column, constant, type] =
+    BoundComparisonExpression::ConstantOnTheRight(func);
+  const auto* value = BoundConstantExpression::TryGet(constant);
+  if (!value || !IsColumnReferenceExpression(column)) {
     return nullptr;
   }
-  const auto column_type = column->GetReturnType().InternalType();
-  const auto constant_type = constant->GetValue().type().InternalType();
-  if (column_type != constant_type || !PrimitiveTypes::Contains(column_type)) {
+  const auto column_type = column.GetReturnType().InternalType();
+  if (column_type != value->type().InternalType() ||
+      !PrimitiveTypes::Contains(column_type)) {
     return nullptr;
   }
-  return MakeComparisonFilter(comparison_type, constant->GetValue());
+  return MakeComparisonFilter(type, *value);
 }
 
 std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
@@ -576,14 +565,11 @@ std::unique_ptr<FilterExecutor> TryCreateBetweenExecutor(
   std::vector<std::unique_ptr<FilterExecutor>> children;
   const auto add = [&](const Expression& bound,
                        ExpressionType comparison_type) {
-    if (bound.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* constant = BoundConstantExpression::TryGet(bound);
+    if (!constant || constant->type().InternalType() != column_type) {
       return false;
     }
-    const auto& constant = downCast<BoundConstantExpression>(bound).GetValue();
-    if (constant.type().InternalType() != column_type) {
-      return false;
-    }
-    children.push_back(MakeComparisonFilter(comparison_type, constant));
+    children.push_back(MakeComparisonFilter(comparison_type, *constant));
     return true;
   };
   if (!add(BoundBetweenExpression::LowerBound(func),
@@ -608,17 +594,12 @@ std::unique_ptr<FilterExecutor> TryCreateInExecutor(
   }
   std::vector<Value> literals;
   for (idx_t i = 1; i < expressions.size(); i++) {
-    if (expressions[i]->GetExpressionClass() !=
-        ExpressionClass::BOUND_CONSTANT) {
+    const auto* constant = BoundConstantExpression::TryGet(*expressions[i]);
+    if (!constant || constant->type().InternalType() != type) {
       return nullptr;
     }
-    const auto& constant =
-      downCast<BoundConstantExpression>(*expressions[i]).GetValue();
-    if (constant.type().InternalType() != type) {
-      return nullptr;
-    }
-    if (!constant.IsNull()) {
-      literals.push_back(constant);
+    if (!constant->IsNull()) {
+      literals.push_back(*constant);
     }
   }
   return MakeInFilter(type, std::move(literals));

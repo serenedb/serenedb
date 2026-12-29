@@ -15,6 +15,8 @@
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 
+#include <span>
+
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/add.hpp"
@@ -658,20 +660,16 @@ FilterPushdownResult FilterCombiner::TryPushdownPrefixFilter(
   if (function_name != "prefix" && function_name != "^@") {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
+  const auto* prefix =
+    BoundConstantExpression::TryGetNotNull(*func.GetChildren()[1]);
   if (func.GetChildren()[0]->GetExpressionClass() !=
         ExpressionClass::BOUND_COLUMN_REF ||
-      func.GetChildren()[1]->GetExpressionType() !=
-        ExpressionType::VALUE_CONSTANT) {
+      !prefix) {
     // we need prefix(col, 'literal') in order to push this down
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   auto& column_ref = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
-  auto& constant_value_expr =
-    downCast<BoundConstantExpression>(*func.GetChildren()[1]);
-  if (constant_value_expr.GetValue().IsNull()) {
-    return FilterPushdownResult::NO_PUSHDOWN;
-  }
-  auto prefix_string = StringValue::Get(constant_value_expr.GetValue());
+  auto prefix_string = StringValue::Get(*prefix);
   if (prefix_string.empty()) {
     // empty prefix - skip
     return FilterPushdownResult::NO_PUSHDOWN;
@@ -737,40 +735,32 @@ FilterPushdownResult FilterCombiner::TryPushdownLikeFilter(
   if (function_name != "~~" && !case_insensitive && !glob && !escape_argument) {
     return FilterPushdownResult::NO_PUSHDOWN;
   }
+  const auto* pattern =
+    BoundConstantExpression::TryGetNotNull(*func.GetChildren()[1]);
   if (func.GetChildren()[0]->GetExpressionClass() !=
         ExpressionClass::BOUND_COLUMN_REF ||
       func.GetChildren()[0]->GetReturnType().id() != LogicalTypeId::VARCHAR ||
-      func.GetChildren()[1]->GetExpressionType() !=
-        ExpressionType::VALUE_CONSTANT) {
+      !pattern) {
     // we need col LIKE 'literal' in order to generate extra filters
     return FilterPushdownResult::NO_PUSHDOWN;
   }
   bool has_escape = true;
   char escape = '\\';
   if (escape_argument) {
-    if (func.GetChildren()[2]->GetExpressionType() !=
-        ExpressionType::VALUE_CONSTANT) {
+    const auto* escape_value =
+      BoundConstantExpression::TryGetNotNull(*func.GetChildren()[2]);
+    if (!escape_value || StringValue::Get(*escape_value).size() > 1) {
       return FilterPushdownResult::NO_PUSHDOWN;
     }
-    auto& escape_value =
-      downCast<BoundConstantExpression>(*func.GetChildren()[2]).GetValue();
-    if (escape_value.IsNull() || StringValue::Get(escape_value).size() > 1) {
-      return FilterPushdownResult::NO_PUSHDOWN;
-    }
-    has_escape = !StringValue::Get(escape_value).empty();
-    escape = has_escape ? StringValue::Get(escape_value)[0] : '\0';
+    has_escape = !StringValue::Get(*escape_value).empty();
+    escape = has_escape ? StringValue::Get(*escape_value)[0] : '\0';
   }
 
   //! This is a like function.
   auto& column_ref = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
-  auto& constant_value_expr =
-    downCast<BoundConstantExpression>(*func.GetChildren()[1]);
   auto proj_index = column_ref.Binding().column_index;
 
-  if (constant_value_expr.GetValue().IsNull()) {
-    return FilterPushdownResult::NO_PUSHDOWN;
-  }
-  auto& like_string = StringValue::Get(constant_value_expr.GetValue());
+  auto& like_string = StringValue::Get(*pattern);
   std::string prefix;
   bool equality = true;
   for (idx_t i = 0; i < like_string.size(); i++) {
@@ -854,35 +844,20 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
   auto& column_ref = downCast<BoundColumnRefExpression>(*func.GetChildren()[0]);
   auto proj_index = column_ref.Binding().column_index;
 
-  //! check if all children are const expr
-  bool children_constant = true;
-  for (size_t i{1}; i < func.GetChildren().size(); i++) {
-    if (func.GetChildren()[i]->GetExpressionType() !=
-        ExpressionType::VALUE_CONSTANT) {
-      children_constant = false;
-      break;
-    }
-    auto& const_value_expr =
-      downCast<BoundConstantExpression>(*func.GetChildren()[i]);
-    if (const_value_expr.GetValue().IsNull()) {
-      // cannot simplify NULL values
-      children_constant = false;
-      break;
-    }
-  }
-  if (!children_constant) {
-    // all children must be constant
+  const auto values = std::span(func.GetChildren()).subspan(1);
+  if (!absl::c_all_of(values, [](const auto& value) {
+        return BoundConstantExpression::TryGetNotNull(*value) != nullptr;
+      })) {
+    // all children must be constants, and NULL values can't be simplified
     return FilterPushdownResult::NO_PUSHDOWN;
   }
-  auto& fst_const_value_expr =
-    downCast<BoundConstantExpression>(*func.GetChildren()[1]);
-  auto& type = fst_const_value_expr.GetValue().type();
+  const auto& first = *BoundConstantExpression::TryGet(*values.front());
+  auto& type = first.type();
 
-  if (func.GetChildren().size() == 2 && TypeSupportsConstantFilter(type)) {
+  if (values.size() == 1 && TypeSupportsConstantFilter(type)) {
     // col IN (literal) is equivalent to an equality comparison - push that down
     auto bound_eq_comparison = CreateComparisonExpression(
-      *func.GetChildren()[0], ExpressionType::COMPARE_EQUAL,
-      fst_const_value_expr.GetValue());
+      *func.GetChildren()[0], ExpressionType::COMPARE_EQUAL, first);
     table_filters.PushFilter(proj_index, std::make_unique<ExpressionFilter>(
                                            std::move(bound_eq_comparison)));
     return FilterPushdownResult::PUSHED_DOWN_FULLY;
@@ -893,11 +868,9 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
   // e.g. if we have x IN (1, 2, 3, 4, 5) we transform this into x >= 1 AND x <=
   // 5
   std::vector<Value> in_list;
-  for (idx_t i = 1; i < func.GetChildren().size(); i++) {
-    auto& const_value_expr =
-      downCast<BoundConstantExpression>(*func.GetChildren()[i]);
-    D_ASSERT(!const_value_expr.GetValue().IsNull());
-    in_list.push_back(const_value_expr.GetValue());
+  in_list.reserve(values.size());
+  for (auto& value : values) {
+    in_list.push_back(*BoundConstantExpression::TryGet(*value));
   }
   if (type.IsIntegral() && IsDenseRange(in_list)) {
     // dense range! turn this into x >= min AND x <= max
@@ -956,14 +929,14 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
     const auto [column, constant, comparison_type] =
       BoundComparisonExpression::ConstantOnTheRight(
         downCast<BoundFunctionExpression>(*child));
+    const auto* value = BoundConstantExpression::TryGet(constant);
     if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
-        constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+        !value) {
       // child of OR filter is not simple so we do not push the or filter down
       // at all
       return FilterPushdownResult::NO_PUSHDOWN;
     }
     const auto& column_ref = downCast<BoundColumnRefExpression>(column);
-    const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
     if (!proj_id.IsValid()) {
       proj_id = column_ref.Binding().column_index;
       col_type = column_ref.GetReturnType();
@@ -974,9 +947,9 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
     // a comparison with NULL (i.e. EQUAL, NOT_EQUAL) is never true unless it is
     // [NOT] DISTINCT FROM: in a chain of OR conditions we can just ignore it
     auto& filters = conj_filter->GetChildrenMutable();
-    if (!value.IsNull()) {
+    if (!value->IsNull()) {
       filters.push_back(
-        CreateComparisonExpression(column_ref, comparison_type, value));
+        CreateComparisonExpression(column_ref, comparison_type, *value));
     } else if (ComparisonAcceptsNulls(comparison_type)) {
       filters.push_back(std::make_unique<BoundOperatorExpression>(
         comparison_type == ExpressionType::COMPARE_DISTINCT_FROM

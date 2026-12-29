@@ -67,15 +67,8 @@ T Constant(const duckdb::Value& value) {
 
 template<typename T>
 std::optional<T> Constant(const duckdb::Expression& expr) {
-  if (expr.GetExpressionType() != duckdb::ExpressionType::VALUE_CONSTANT) {
-    return std::nullopt;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull()) {
-    return std::nullopt;
-  }
-  return Constant<T>(value);
+  const auto* value = duckdb::BoundConstantExpression::TryGetNotNull(expr);
+  return value ? std::optional(Constant<T>(*value)) : std::nullopt;
 }
 
 struct SystemRange {
@@ -223,15 +216,12 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     }
     std::vector<T> set;
     for (const auto& child : std::span{children}.subspan(1)) {
-      if (child->GetExpressionType() !=
-          duckdb::ExpressionType::VALUE_CONSTANT) {
+      const auto* value = duckdb::BoundConstantExpression::TryGet(*child);
+      if (!value) {
         return false;
       }
-      const auto& value =
-        irs::utils::downCast<duckdb::BoundConstantExpression>(*child)
-          .GetValue();
-      if (!value.IsNull()) {
-        set.emplace_back(Constant<T>(value));
+      if (!value->IsNull()) {
+        set.emplace_back(Constant<T>(*value));
       } else if (type == duckdb::ExpressionType::COMPARE_NOT_IN) {
         return false;
       }

@@ -1806,31 +1806,18 @@ static bool TryGetComparisonBloomFilterLeaf(
     return false;
   }
 
-  auto& comparison = downCast<BoundFunctionExpression>(expr);
-  auto& left = BoundComparisonExpression::Left(comparison);
-  auto& right = BoundComparisonExpression::Right(comparison);
-  optional_ptr<const Expression> column_expr;
-  optional_ptr<const BoundConstantExpression> constant;
-  if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    constant = downCast<BoundConstantExpression>(left);
-    column_expr = &right;
-  } else if (right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    constant = downCast<BoundConstantExpression>(right);
-    column_expr = &left;
-  } else {
-    return false;
-  }
-  if (constant->GetValue().IsNull()) {
+  const auto [column, constant, type] =
+    BoundComparisonExpression::ConstantOnTheRight(
+      downCast<BoundFunctionExpression>(expr));
+  const auto* value = BoundConstantExpression::TryGetNotNull(constant);
+  if (!value ||
+      !TryGetNestedBloomFilterLeaf(column_reader, column, leaf_reader) ||
+      leaf_reader->Type() != value->type()) {
     return false;
   }
 
-  if (!TryGetNestedBloomFilterLeaf(column_reader, *column_expr, leaf_reader) ||
-      leaf_reader->Type() != constant->GetValue().type()) {
-    return false;
-  }
-
-  leaf_filter = ExpressionFilter::CreateComparisonFilter(comparison_type,
-                                                         constant->GetValue());
+  leaf_filter =
+    ExpressionFilter::CreateComparisonFilter(comparison_type, *value);
   return true;
 }
 
@@ -1852,19 +1839,18 @@ static bool TryGetInBloomFilterLeaf(ColumnReader& column_reader,
   std::vector<Value> values;
   values.reserve(children.size() - 1);
   for (idx_t child_idx = 1; child_idx < children.size(); child_idx++) {
-    if (children[child_idx]->GetExpressionClass() !=
-        ExpressionClass::BOUND_CONSTANT) {
+    const auto* constant =
+      BoundConstantExpression::TryGet(*children[child_idx]);
+    if (!constant) {
       return false;
     }
-    auto& constant =
-      downCast<BoundConstantExpression>(*children[child_idx]).GetValue();
-    if (constant.IsNull()) {
+    if (constant->IsNull()) {
       continue;
     }
-    if (leaf_reader->Type() != constant.type()) {
+    if (leaf_reader->Type() != constant->type()) {
       return false;
     }
-    values.push_back(constant);
+    values.push_back(*constant);
   }
   if (values.empty()) {
     return false;

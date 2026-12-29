@@ -53,8 +53,8 @@ namespace duckdb {
 
 bool TryFoldConstant(ClientContext& context, const Expression& expr,
                      Value& value) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    value = downCast<BoundConstantExpression>(expr).GetValue();
+  if (const auto* constant = BoundConstantExpression::TryGet(expr)) {
+    value = *constant;
     return true;
   }
   return expr.IsFoldable() &&

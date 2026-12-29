@@ -150,10 +150,6 @@ bool TakesAliasesAsNames(const ScalarFunctionSet& functions) {
   });
 }
 
-bool IsConstant(const Expression& expr) {
-  return expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-}
-
 bool IsPlannerOnly(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION &&
          downCast<BoundFunctionExpression>(expr).Function().IsPlannerOnly();
@@ -163,10 +159,10 @@ bool FoldInputs(ClientContext& context, Expression& expr, bool foldable) {
   bool folded = true;
   ExpressionIterator::EnumerateChildren(
     expr, [&](std::unique_ptr<Expression>& input) {
-      if (IsConstant(*input) ||
+      if (BoundConstantExpression::TryGet(*input) ||
           input->GetReturnType().id() == LogicalTypeId::LAMBDA ||
           (BoundCastExpression::IsCast(*input) &&
-           IsConstant(BoundCastExpression::Child(
+           BoundConstantExpression::TryGet(BoundCastExpression::Child(
              downCast<BoundFunctionExpression>(*input))))) {
         return;
       }
@@ -191,8 +187,8 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
   if (type.id() == LogicalTypeId::SQLNULL) {
     return true;
   }
-  if (IsConstant(argument)) {
-    return downCast<BoundConstantExpression>(argument).GetValue().IsNull();
+  if (const auto* value = BoundConstantExpression::TryGet(argument)) {
+    return value->IsNull();
   }
   if (type.id() == LogicalTypeId::LAMBDA || !argument.IsFoldable()) {
     return false;
@@ -245,9 +241,9 @@ LogicalType WithoutAny(const LogicalType& type) {
 }
 
 Value FoldArgument(ClientContext& context, const Expression& argument) {
-  return IsConstant(argument)
-           ? downCast<BoundConstantExpression>(argument).GetValue()
-           : ExpressionExecutor::EvaluateScalar(context, argument, true);
+  const auto* value = BoundConstantExpression::TryGet(argument);
+  return value ? *value
+               : ExpressionExecutor::EvaluateScalar(context, argument, true);
 }
 
 Value PlaceArgument(ClientContext& context, const Expression& argument,

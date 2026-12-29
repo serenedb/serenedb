@@ -56,6 +56,12 @@ std::optional<int64_t> BoundConstantExpression::TryGetInt64(
   return value ? std::optional(value->GetValue<int64_t>()) : std::nullopt;
 }
 
+std::optional<bool> BoundConstantExpression::TryGetBoolean(
+  const Expression& expr) {
+  const auto* value = TryGetNotNull(expr, LogicalTypeId::BOOLEAN);
+  return value ? std::optional(BooleanValue::Get(*value)) : std::nullopt;
+}
+
 void BoundConstantExpression::SetReturnType(LogicalType type) {
   D_ASSERT(value.type() == type);
   value = value.WithType(type);

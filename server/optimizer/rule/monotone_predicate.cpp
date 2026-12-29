@@ -34,6 +34,7 @@
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/optimizer/compressed_materialization/bucket_composition.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -189,12 +190,7 @@ bool IsGregorian(const BoundFunctionExpression& func, const Expression& input) {
 
 DatePartSpecifier ConstantPart(const Expression& expr) {
   auto part = DatePartSpecifier::INVALID;
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    const auto& value = downCast<BoundConstantExpression>(expr).GetValue();
-    if (!value.IsNull() && value.type().id() == LogicalTypeId::VARCHAR) {
-      TryGetDatePartSpecifier(StringValue::Get(value), part);
-    }
-  }
+  TryGetConstantPart(expr, part);
   return part;
 }
 
@@ -249,15 +245,12 @@ optional_idx ArithmeticInput(const BoundFunctionExpression& func,
   }
   const idx_t input = children[0]->IsFoldable() ? 1 : 0;
   auto& constant = *children[1 - input];
+  const auto* constant_value = BoundConstantExpression::TryGetNotNull(constant);
   if (children[input]->IsFoldable() || !constant.IsFoldable() ||
-      (input == 1 && !allow_constant_left) ||
-      constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      (input == 1 && !allow_constant_left) || !constant_value) {
     return optional_idx();
   }
-  const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
-  if (value.IsNull()) {
-    return optional_idx();
-  }
+  const auto& value = *constant_value;
   const auto& input_type = children[input]->GetReturnType();
   if (integral_handled_elsewhere && input_type.IsIntegral() &&
       value.type().IsIntegral()) {
@@ -316,15 +309,11 @@ bool AddZones(const std::vector<std::unique_ptr<Expression>>& children,
     if (children[i]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
       continue;
     }
-    if (children[i]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* zone = BoundConstantExpression::TryGetText(*children[i]);
+    if (!zone) {
       return false;
     }
-    const auto& zone =
-      downCast<BoundConstantExpression>(*children[i]).GetValue();
-    if (zone.IsNull()) {
-      return false;
-    }
-    zones.push_back(StringValue::Get(zone));
+    zones.push_back(*zone);
   }
   return true;
 }

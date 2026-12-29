@@ -31,13 +31,10 @@ namespace duckdb {
 bool StatisticsPropagator::ExpressionIsConstant(Expression& expr,
                                                 const Value& val) {
   Value expr_value;
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    expr_value = downCast<BoundConstantExpression>(expr).GetValue();
-  } else if (expr.IsFoldable()) {
-    if (!ExpressionExecutor::TryEvaluateFoldable(context, expr, expr_value)) {
-      return false;
-    }
-  } else {
+  if (const auto* constant = BoundConstantExpression::TryGet(expr)) {
+    expr_value = *constant;
+  } else if (!expr.IsFoldable() || !ExpressionExecutor::TryEvaluateFoldable(
+                                     context, expr, expr_value)) {
     return false;
   }
   D_ASSERT(expr_value.type() == val.type());
@@ -190,9 +187,8 @@ void StatisticsPropagator::UpdateFilterStatistics(
   if (entry == statistics_map.end()) {
     return;
   }
-  if (other.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    UpdateFilterStatistics(*entry->second, type,
-                           downCast<BoundConstantExpression>(other).GetValue());
+  if (const auto* constant = BoundConstantExpression::TryGet(other)) {
+    UpdateFilterStatistics(*entry->second, type, *constant);
   } else if (other.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
     auto other_entry =
       statistics_map.find(downCast<BoundColumnRefExpression>(other).Binding());

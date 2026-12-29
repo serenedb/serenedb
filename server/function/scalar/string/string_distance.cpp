@@ -909,10 +909,8 @@ CheckedFunction CheckedFunctionOf(const BoundFunctionExpression& call) {
     return function;
   }
   const auto& limit = *children[kStrings];
-  return IsConstant(limit) &&
-             downCast<BoundConstantExpression>(limit).GetValue().IsNull()
-           ? function
-           : CheckedFunction{};
+  const auto* value = BoundConstantExpression::TryGet(limit);
+  return value && value->IsNull() ? function : CheckedFunction{};
 }
 
 bool HoldsEveryDistance(const LogicalType& type) {

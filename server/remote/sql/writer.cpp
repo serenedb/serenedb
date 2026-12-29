@@ -175,15 +175,13 @@ bool AppendList(const SqlDialect& dialect, std::string& out,
   absl::StrAppend(&out, subject, " IN (");
   std::string_view separator;
   for (const auto& entry : values) {
-    if (entry->GetExpressionClass() !=
-        duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value = duckdb::BoundConstantExpression::TryGet(*entry);
+    if (!value) {
       return false;
     }
-    const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(*entry).GetValue();
     out += std::exchange(separator, ", ");
-    if (!HasLiteral(value.type()) ||
-        !AppendConstant(dialect, out, value, collated)) {
+    if (!HasLiteral(value->type()) ||
+        !AppendConstant(dialect, out, *value, collated)) {
       return false;
     }
   }
@@ -436,16 +434,13 @@ bool AppendFilter(const SqlDialect& dialect, std::string& out,
     const auto [operand, constant, type] =
       duckdb::BoundComparisonExpression::ConstantOnTheRight(
         irs::utils::downCast<duckdb::BoundFunctionExpression>(filter));
-    if (constant.GetExpressionClass() !=
-        duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value = duckdb::BoundConstantExpression::TryGet(constant);
+    if (!value) {
       return false;
     }
     const auto subject = SubjectOf(dialect, column, operand);
-    const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(constant)
-        .GetValue();
-    return !subject.empty() && HasLiteral(value.type()) &&
-           AppendComparison(dialect, out, subject, type, value);
+    return !subject.empty() && HasLiteral(value->type()) &&
+           AppendComparison(dialect, out, subject, type, *value);
   }
   if (const auto child =
         duckdb::ExpressionFilter::GetOptionalFilterChild(filter)) {

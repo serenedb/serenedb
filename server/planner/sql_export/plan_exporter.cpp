@@ -48,8 +48,8 @@ static LogicalPlanVerificationIssue UnsupportedOperator(
 
 static std::optional<Value> ConstantSQLInput(const Expression& expression,
                                              LogicalOperator& input) {
-  if (expression.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return downCast<BoundConstantExpression>(expression).GetValue();
+  if (const auto* value = BoundConstantExpression::TryGet(expression)) {
+    return *value;
   }
   if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
     return ConstantSQLInput(*wrapped, input);

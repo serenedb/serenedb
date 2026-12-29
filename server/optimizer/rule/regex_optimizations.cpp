@@ -294,13 +294,12 @@ std::unique_ptr<Expression> RegexpReplaceExtractRule::Apply(
 
   std::string options_str = "k";
   if (root.GetChildrenMutable().size() == 4) {
-    auto& options_const =
-      downCast<BoundConstantExpression>(*root.GetChildrenMutable()[3]);
-    if (options_const.GetValue().IsNull() ||
-        options_const.GetValue().type().id() != LogicalTypeId::VARCHAR) {
+    const auto* options =
+      BoundConstantExpression::TryGetText(*root.GetChildrenMutable()[3]);
+    if (!options) {
       return nullptr;
     }
-    options_str = StringValue::Get(options_const.GetValue()) + options_str;
+    options_str = *options + options_str;
   }
 
   std::vector<std::unique_ptr<Expression>> extract_children;

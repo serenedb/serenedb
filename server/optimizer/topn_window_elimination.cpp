@@ -614,19 +614,13 @@ bool TopNWindowElimination::CanOptimize(LogicalOperator& op) {
 
   auto& filter_comparison =
     downCast<BoundFunctionExpression>(*filter.expressions[0]);
-  auto& right = BoundComparisonExpression::Right(filter_comparison);
-  if (right.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return false;
-  }
-  auto& filter_value = downCast<BoundConstantExpression>(right);
-  if (filter_value.GetValue().type() != LogicalType::BIGINT) {
-    return false;
-  }
-  if (filter_value.GetValue().IsNull()) {
+  const auto* filter_value = BoundConstantExpression::TryGetNotNull(
+    BoundComparisonExpression::Right(filter_comparison));
+  if (!filter_value || filter_value->type() != LogicalType::BIGINT) {
     return false;
   }
 
-  const auto bigint_value = filter_value.GetValue().GetValue<int64_t>();
+  const auto bigint_value = filter_value->GetValue<int64_t>();
   switch (comparison) {
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
       if (bigint_value < 1) {

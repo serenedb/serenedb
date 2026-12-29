@@ -548,9 +548,8 @@ namespace {
 
 bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
                        duckdb::Value& out) {
-  if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    out =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
+  if (const auto* value = duckdb::BoundConstantExpression::TryGet(expr)) {
+    out = *value;
     return !out.IsNull();
   }
   if (!expr.IsFoldable()) {
@@ -630,11 +629,8 @@ bool StrictOverNull(const duckdb::Expression& expr) {
   return absl::c_any_of(
     irs::utils::downCast<duckdb::BoundFunctionExpression>(expr).GetChildren(),
     [](const auto& child) {
-      return child->GetExpressionClass() ==
-               duckdb::ExpressionClass::BOUND_CONSTANT &&
-             irs::utils::downCast<duckdb::BoundConstantExpression>(*child)
-               .GetValue()
-               .IsNull();
+      const auto* value = duckdb::BoundConstantExpression::TryGet(*child);
+      return value && value->IsNull();
     });
 }
 
@@ -858,15 +854,14 @@ std::unique_ptr<duckdb::Expression> PushdownOffsetsCall(
     if (func.GetChildren().size() != 2) {
       return kDefaultOffsetsLimit;
     }
-    auto& arg1 = *func.GetChildren()[1];
-    if (arg1.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value =
+      duckdb::BoundConstantExpression::TryGet(*func.GetChildren()[1]);
+    if (!value) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_offsets() second argument must be an integer literal"));
     }
-    const auto raw = irs::utils::downCast<duckdb::BoundConstantExpression>(arg1)
-                       .GetValue()
-                       .GetValue<int32_t>();
+    const auto raw = value->GetValue<int32_t>();
     if (raw < 0) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -2155,16 +2150,11 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
     const auto [left, right, type] =
       duckdb::BoundComparisonExpression::ConstantOnTheRight(cmp);
     const auto* col = CastOfIntegerColumn(left);
-    if (!col ||
-        right.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+    const auto* value = duckdb::BoundConstantExpression::TryGetNotNull(right);
+    if (!col || !value || !IsPlainInteger(value->type())) {
       return expr;
     }
-    const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(right).GetValue();
-    if (value.IsNull() || !IsPlainInteger(value.type())) {
-      return expr;
-    }
-    return CompareIntegerColumn(*col, type, value);
+    return CompareIntegerColumn(*col, type, *value);
   }
   if (expr->GetExpressionType() == ExpressionType::COMPARE_BETWEEN &&
       expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
@@ -2172,24 +2162,17 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr);
     const auto* col =
       CastOfIntegerColumn(duckdb::BoundBetweenExpression::Input(between));
-    const auto& lower = duckdb::BoundBetweenExpression::LowerBound(between);
-    const auto& upper = duckdb::BoundBetweenExpression::UpperBound(between);
-    if (!col ||
-        lower.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT ||
-        upper.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-      return expr;
-    }
-    const auto& lo =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(lower).GetValue();
-    const auto& hi =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(upper).GetValue();
-    if ((!lo.IsNull() && !IsPlainInteger(lo.type())) ||
-        (!hi.IsNull() && !IsPlainInteger(hi.type()))) {
+    const auto* lo = duckdb::BoundConstantExpression::TryGet(
+      duckdb::BoundBetweenExpression::LowerBound(between));
+    const auto* hi = duckdb::BoundConstantExpression::TryGet(
+      duckdb::BoundBetweenExpression::UpperBound(between));
+    if (!col || !lo || !hi || (!lo->IsNull() && !IsPlainInteger(lo->type())) ||
+        (!hi->IsNull() && !IsPlainInteger(hi->type()))) {
       return expr;
     }
     const auto& type = col->GetReturnType();
-    auto lo_fitted = lo.DefaultTryCastAs(type);
-    auto hi_fitted = hi.DefaultTryCastAs(type);
+    auto lo_fitted = lo->DefaultTryCastAs(type);
+    auto hi_fitted = hi->DefaultTryCastAs(type);
     if (lo_fitted && hi_fitted && !lo_fitted->IsNull() &&
         !hi_fitted->IsNull()) {
       return duckdb::BoundBetweenExpression::Create(
@@ -2204,10 +2187,11 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
     return std::make_unique<duckdb::BoundConjunctionExpression>(
       ExpressionType::CONJUNCTION_AND,
       CompareIntegerColumn(
-        *col, duckdb::BoundBetweenExpression::LowerComparisonType(between), lo),
+        *col, duckdb::BoundBetweenExpression::LowerComparisonType(between),
+        *lo),
       CompareIntegerColumn(
         *col, duckdb::BoundBetweenExpression::UpperComparisonType(between),
-        hi));
+        *hi));
   }
   return expr;
 }

@@ -228,12 +228,11 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
   }
   auto& function = downCast<BoundFunctionExpression>(expr);
   auto& children = function.GetChildren();
-  if (children.size() != 2 ||
-      children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& key = downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (key.IsNull() || key.type().id() != LogicalTypeId::VARCHAR) {
+  const auto* key = children.size() != 2
+                      ? nullptr
+                      : BoundConstantExpression::TryGetNotNull(
+                          *children[1], LogicalTypeId::VARCHAR);
+  if (!key) {
     return false;
   }
   auto& name = function.Function().GetName();
@@ -241,7 +240,7 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     if (!PathOf(*children[0], path, text) || text) {
       return false;
     }
-    path.push_back(StringValue::Get(key));
+    path.push_back(StringValue::Get(*key));
     return true;
   }
   const bool is_member = name == "json_extract_path_text";
@@ -253,7 +252,7 @@ bool PathOf(const Expression& expr, std::vector<std::string>& path,
     return false;
   }
   text = true;
-  return is_member ? ParseMemberName(key, path) : ParseJsonPath(key, path);
+  return is_member ? ParseMemberName(*key, path) : ParseJsonPath(*key, path);
 }
 
 LogicalTypeId WalkLeaf(const LogicalType& type) {
@@ -361,12 +360,11 @@ bool CollectWalk(const Expression& expr, idx_t column,
       } else if (type == ExpressionType::COMPARE_IN) {
         predicate.check = JsonPathCheck::IN_LIST;
         for (idx_t i = 1; i < children.size(); i++) {
-          if (children[i]->GetExpressionClass() !=
-              ExpressionClass::BOUND_CONSTANT) {
+          const auto* value = BoundConstantExpression::TryGet(*children[i]);
+          if (!value) {
             return false;
           }
-          predicate.constants.push_back(
-            downCast<BoundConstantExpression>(*children[i]).GetValue());
+          predicate.constants.push_back(*value);
         }
       } else {
         return false;
@@ -383,8 +381,8 @@ bool CollectWalk(const Expression& expr, idx_t column,
       }
       const auto [input, constant, type] =
         BoundComparisonExpression::ConstantOnTheRight(function);
-      if (constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
-          !WalkLeafType(input.GetReturnType())) {
+      const auto* value = BoundConstantExpression::TryGet(constant);
+      if (!value || !WalkLeafType(input.GetReturnType())) {
         return false;
       }
       JsonPathPredicate predicate{
@@ -393,8 +391,7 @@ bool CollectWalk(const Expression& expr, idx_t column,
           predicate.path.empty()) {
         return false;
       }
-      predicate.constants.push_back(
-        downCast<BoundConstantExpression>(constant).GetValue());
+      predicate.constants.push_back(*value);
       FinishWalk(predicate, input.GetReturnType());
       out.push_back(std::move(predicate));
       return true;

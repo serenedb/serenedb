@@ -317,12 +317,8 @@ static bool IsInvalidMapKeyDefault(const ColumnMapResult& mapping) {
   if (!mapping.default_value) {
     return false;
   }
-  auto& expr = *mapping.default_value;
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& constant_expr = downCast<BoundConstantExpression>(expr);
-  return constant_expr.GetValue().IsNull();
+  const auto* value = BoundConstantExpression::TryGet(*mapping.default_value);
+  return value && value->IsNull();
 }
 
 static ColumnMapResult MapNestedColumn(
@@ -1128,14 +1124,15 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
       auto& comparison = downCast<BoundFunctionExpression>(expr);
       auto& left = BoundComparisonExpression::Left(comparison);
       auto& right = BoundComparisonExpression::Right(comparison);
-      if (right.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+      const auto* value = BoundConstantExpression::TryGet(right);
+      if (!value) {
         return nullptr;
       }
       auto lhs = RewriteMappedValueExpression(left, mapping, target_type);
       if (!lhs.expr || !lhs.type || lhs.type->IsNested()) {
         return nullptr;
       }
-      auto constant = downCast<BoundConstantExpression>(right).GetValue();
+      auto constant = *value;
       if (!TryCastConstant(constant, *lhs.type)) {
         return nullptr;
       }
@@ -1188,13 +1185,12 @@ static std::unique_ptr<Expression> TryCastFilterExpression(
             op.GetExpressionType(), op.GetReturnType());
           result->GetChildrenMutable().push_back(std::move(lhs.expr));
           for (idx_t i = 1; i < op.GetChildren().size(); i++) {
-            if (op.GetChildren()[i]->GetExpressionType() !=
-                ExpressionType::VALUE_CONSTANT) {
+            const auto* value =
+              BoundConstantExpression::TryGet(*op.GetChildren()[i]);
+            if (!value) {
               return nullptr;
             }
-            auto constant =
-              downCast<BoundConstantExpression>(*op.GetChildren()[i])
-                .GetValue();
+            auto constant = *value;
             if (!TryCastConstant(constant, *lhs.type)) {
               return nullptr;
             }

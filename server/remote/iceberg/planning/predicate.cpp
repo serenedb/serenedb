@@ -314,13 +314,12 @@ static bool MatchBoundsExpression(ClientContext& context,
     const auto [input, constant, comparison_type] =
       BoundComparisonExpression::ConstantOnTheRight(
         downCast<BoundFunctionExpression>(expr));
-    if (constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* value = BoundConstantExpression::TryGet(constant);
+    if (!value) {
       return true;
     }
     if (IsDirectReference(input)) {
-      return MatchBoundsConstant(
-        downCast<BoundConstantExpression>(constant).GetValue(), comparison_type,
-        stats, transform);
+      return MatchBoundsConstant(*value, comparison_type, stats, transform);
     }
     return transform.Type() != IcebergTransformType::IDENTITY ||
            !IsVariantReference(input) ||
@@ -370,15 +369,11 @@ static bool MatchBoundsExpression(ClientContext& context,
             return true;
           }
           for (idx_t i = 1; i < bound_operator_expr.GetChildren().size(); i++) {
-            if (bound_operator_expr.GetChildren()[i]->GetExpressionClass() !=
-                ExpressionClass::BOUND_CONSTANT) {
-              return true;
-            }
-            auto& value = downCast<BoundConstantExpression>(
-                            *bound_operator_expr.GetChildren()[i])
-                            .GetValue();
-            if (MatchBoundsConstant(value, ExpressionType::COMPARE_EQUAL, stats,
-                                    transform)) {
+            const auto* value = BoundConstantExpression::TryGet(
+              *bound_operator_expr.GetChildren()[i]);
+            if (!value ||
+                MatchBoundsConstant(*value, ExpressionType::COMPARE_EQUAL,
+                                    stats, transform)) {
               return true;
             }
           }

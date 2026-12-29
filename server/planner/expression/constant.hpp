@@ -38,6 +38,7 @@ class BoundConstantExpression : public Expression {
   //! The text of a VARCHAR constant
   static const std::string* TryGetText(const Expression& expr);
   static std::optional<int64_t> TryGetInt64(const Expression& expr);
+  static std::optional<bool> TryGetBoolean(const Expression& expr);
   void SetReturnType(LogicalType type) override;
   std::string ToString() const override;
 

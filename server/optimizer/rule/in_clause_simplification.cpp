@@ -78,12 +78,10 @@ std::unique_ptr<Expression> InClauseSimplificationRule::Apply(
 }
 
 static bool IsEnumText(const std::unique_ptr<Expression>& expr) {
-  if (expr->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& constant = downCast<BoundConstantExpression>(*expr).GetValue();
-  return constant.IsNull() || constant.type().id() == LogicalTypeId::VARCHAR ||
-         constant.type().id() == LogicalTypeId::ENUM;
+  const auto* constant = BoundConstantExpression::TryGet(*expr);
+  return constant && (constant->IsNull() ||
+                      constant->type().id() == LogicalTypeId::VARCHAR ||
+                      constant->type().id() == LogicalTypeId::ENUM);
 }
 
 static optional_ptr<const Expression> GetEnumInProbe(const Expression& expr) {

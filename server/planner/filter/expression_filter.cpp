@@ -180,24 +180,21 @@ ExpressionFilter::GetLengthComparison(const Expression& expr) {
   auto [input, right, comparison] =
     BoundComparisonExpression::ConstantOnTheRight(
       downCast<BoundFunctionExpression>(expr));
-  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return std::nullopt;
-  }
   auto& type = input.GetReturnType();
-  auto& value = downCast<BoundConstantExpression>(right).GetValue();
-  if (value.IsNull() || value.type() != type) {
+  const auto* value = BoundConstantExpression::TryGetNotNull(right);
+  if (!value || value->type() != type) {
     return std::nullopt;
   }
   std::optional<ColumnFunction> function;
   int64_t constant = 0;
   if (type == LogicalType::VARCHAR || type == LogicalType::BLOB) {
-    if (!StringValue::Get(value).empty()) {
+    if (!StringValue::Get(*value).empty()) {
       return std::nullopt;
     }
     function = ColumnFunction{irs::ColumnOutput::ByteLength, &input};
   } else if (type == LogicalType::BIGINT) {
     function = GetColumnFunction(input);
-    constant = BigIntValue::Get(value);
+    constant = BigIntValue::Get(*value);
   }
   if (!function) {
     return std::nullopt;
@@ -752,18 +749,18 @@ static FilterPropagateResult CheckComparisonStatistics(
   if (!filter_stats) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+  const auto* constant = BoundConstantExpression::TryGet(right);
+  if (!constant) {
     const auto right_stats =
       TryGetFilterStats(context_p, right, input_stats, owned_stats);
     return right_stats ? StatisticsPropagator::PropagateComparison(
                            *filter_stats, *right_stats, comparison_type)
                        : FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& constant = downCast<BoundConstantExpression>(right).GetValue();
-  if (constant.IsNull()) {
+  if (constant->IsNull()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto comparison_constant = constant;
+  auto comparison_constant = *constant;
   const bool variant_comparison =
     filter_stats->GetType().id() == LogicalTypeId::VARIANT ||
     comparison_constant.type().id() == LogicalTypeId::VARIANT;
@@ -801,15 +798,11 @@ static FilterPropagateResult CheckComparisonStatistics(
 static FilterPropagateResult CheckBetweenStatistics(
   optional_ptr<ClientContext> context_p, const BoundFunctionExpression& between,
   std::span<const BaseStatistics> input_stats) {
-  auto& lower = BoundBetweenExpression::LowerBound(between);
-  auto& upper = BoundBetweenExpression::UpperBound(between);
-  if (lower.GetExpressionType() != ExpressionType::VALUE_CONSTANT ||
-      upper.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  auto& lower_val = downCast<BoundConstantExpression>(lower).GetValue();
-  auto& upper_val = downCast<BoundConstantExpression>(upper).GetValue();
-  if (lower_val.IsNull() || upper_val.IsNull()) {
+  const auto* lower_val = BoundConstantExpression::TryGetNotNull(
+    BoundBetweenExpression::LowerBound(between));
+  const auto* upper_val = BoundConstantExpression::TryGetNotNull(
+    BoundBetweenExpression::UpperBound(between));
+  if (!lower_val || !upper_val) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
@@ -825,10 +818,10 @@ static FilterPropagateResult CheckBetweenStatistics(
   }
   auto lower_res = CheckZonemapAgainstConstants(
     *between_stats, BoundBetweenExpression::LowerComparisonType(between),
-    {&lower_val, 1});
+    {lower_val, 1});
   auto upper_res = CheckZonemapAgainstConstants(
     *between_stats, BoundBetweenExpression::UpperComparisonType(between),
-    {&upper_val, 1});
+    {upper_val, 1});
   if (between_stats->CanHaveNull()) {
     if (lower_res == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
         upper_res == FilterPropagateResult::FILTER_ALWAYS_FALSE) {
@@ -957,14 +950,13 @@ static FilterPropagateResult CheckInOperatorStatistics(
   std::vector<Value> values;
   values.reserve(op_expr.GetChildren().size() - 1);
   for (idx_t i = 1; i < op_expr.GetChildren().size(); i++) {
-    if (op_expr.GetChildren()[i]->GetExpressionType() !=
-        ExpressionType::VALUE_CONSTANT) {
+    const auto* value =
+      BoundConstantExpression::TryGet(*op_expr.GetChildren()[i]);
+    if (!value) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    auto& value =
-      downCast<BoundConstantExpression>(*op_expr.GetChildren()[i]).GetValue();
-    if (!value.IsNull()) {
-      values.push_back(value);
+    if (!value->IsNull()) {
+      values.push_back(*value);
     }
   }
   if (values.empty()) {

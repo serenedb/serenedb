@@ -192,16 +192,13 @@ bool BoundWindowExpression::KeysAreCompatible(
 void BoundWindowExpression::RetainSQLRange(optional_ptr<const Expression> start,
                                            optional_ptr<const Expression> end,
                                            const LogicalType& order_type) {
-  sql_range_start =
-    start && start->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-      ? ConstantExpression::FromValue(
-          downCast<BoundConstantExpression>(*start).GetValue())
-      : nullptr;
-  sql_range_end =
-    end && end->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT
-      ? ConstantExpression::FromValue(
-          downCast<BoundConstantExpression>(*end).GetValue())
-      : nullptr;
+  const auto literal = [](optional_ptr<const Expression> bound) {
+    const auto* value =
+      bound ? BoundConstantExpression::TryGet(*bound) : nullptr;
+    return value ? ConstantExpression::FromValue(*value) : nullptr;
+  };
+  sql_range_start = literal(start);
+  sql_range_end = literal(end);
   sql_range_order_type = order_type;
 }
 

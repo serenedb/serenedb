@@ -70,15 +70,10 @@ double IntervalShare(const Domain& domain, Interval interval) {
 }
 
 std::optional<double> NumberOf(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return std::nullopt;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  if (value.IsNull() || !value.type().IsNumeric()) {
-    return std::nullopt;
-  }
-  return value.GetValue<double>();
+  const auto* value = duckdb::BoundConstantExpression::TryGetNotNull(expr);
+  return value && value->type().IsNumeric()
+           ? std::optional(value->GetValue<double>())
+           : std::nullopt;
 }
 
 bool IsColumn(const duckdb::Expression& expr) {

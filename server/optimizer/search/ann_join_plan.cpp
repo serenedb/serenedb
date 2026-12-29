@@ -48,18 +48,9 @@ namespace sdb::optimizer {
 namespace {
 
 bool AlwaysTrue(const duckdb::Expression* condition) {
-  if (!condition) {
-    return true;
-  }
-  if (condition->GetExpressionClass() !=
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(*condition)
-      .GetValue();
-  return value.type() == duckdb::LogicalType::BOOLEAN && !value.IsNull() &&
-         value.GetValue<bool>();
+  return !condition ||
+         duckdb::BoundConstantExpression::TryGetBoolean(*condition)
+           .value_or(false);
 }
 
 bool IsCorrelated(const duckdb::Expression& expr) {

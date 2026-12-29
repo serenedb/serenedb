@@ -75,38 +75,26 @@ static optional_ptr<const Expression> RangeOffset(
   if (!origin_matches_endpoint) {
     return nullptr;
   }
-  const bool has_literal_offset =
-    literal && literal->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-  const bool endpoint_is_order =
-    has_literal_offset && Expression::Equals(*endpoint, *order.expression);
-  if (endpoint_is_order) {
-    auto& value = downCast<BoundConstantExpression>(*literal).GetValue();
-    if (!value.IsNull() && value.type().IsNumeric() &&
-        value == Value::Numeric(value.type(), 0)) {
-      return literal.get();
-    }
+  const auto* original =
+    literal ? BoundConstantExpression::TryGetNotNull(*literal) : nullptr;
+  const bool is_number = original && original->type().IsNumeric();
+  if (is_number && Expression::Equals(*endpoint, *order.expression) &&
+      *original == Value::Numeric(original->type(), 0)) {
+    return literal.get();
   }
   auto input = origin->Match(*endpoint, *frame.order);
   if (!input) {
     return nullptr;
   }
   auto& offset = *input;
-  const bool offset_is_constant =
-    offset.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT;
-  if (offset_is_constant &&
-      downCast<BoundConstantExpression>(offset).GetValue().IsNull()) {
+  const auto* current = BoundConstantExpression::TryGet(offset);
+  if (current && current->IsNull()) {
     return nullptr;
   }
-  if (has_literal_offset && offset_is_constant) {
-    auto& original = downCast<BoundConstantExpression>(*literal).GetValue();
-    auto& current = downCast<BoundConstantExpression>(offset).GetValue();
-    const bool has_numeric_offsets =
-      original.type().IsNumeric() && current.type().IsNumeric();
-    if (!original.IsNull() && has_numeric_offsets && original == current) {
-      return literal.get();
-    }
-  }
-  return &offset;
+  return is_number && current && current->type().IsNumeric() &&
+             *original == *current
+           ? literal.get()
+           : &offset;
 }
 
 static WindowSQLFrame ReconstructWindowFrame(

@@ -1070,22 +1070,13 @@ std::unique_ptr<duckdb::Expression> NotNullOf(
 // the enumerated field (the ts_dict claim then turns it into a term acceptor
 // or a term post-filter). Anything else between the aggregate and the scan
 // consumes document rows, which the term-dict scan no longer produces.
-bool IsConstantTrue(const duckdb::Expression& expr) {
-  if (expr.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& value =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(expr).GetValue();
-  return value.type().id() == duckdb::LogicalTypeId::BOOLEAN &&
-         !value.IsNull() && duckdb::BooleanValue::Get(value);
-}
-
 bool IsAlwaysTrueFilter(const duckdb::LogicalFilter& filter) {
   if (filter.expressions.empty()) {
     return false;
   }
   for (const auto& expr : filter.expressions) {
-    if (!IsConstantTrue(*expr)) {
+    if (!duckdb::BoundConstantExpression::TryGetBoolean(*expr).value_or(
+          false)) {
       return false;
     }
   }

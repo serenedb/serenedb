@@ -130,8 +130,8 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateConstantInputs(
     auto& child = *func.GetChildren()[idx];
     auto& stats = child_stats[idx];
     Value value;
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      value = downCast<BoundConstantExpression>(child).GetValue();
+    if (const auto* constant = BoundConstantExpression::TryGet(child)) {
+      value = *constant;
     } else if (!TryInferConstantBounds(stats, value)) {
       return nullptr;
     }
@@ -174,13 +174,12 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
     auto& cs = child_stats[i];
     const auto props = func.Function().GetArgProperties(i);
 
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      auto& v = downCast<BoundConstantExpression>(child).GetValue();
-      if (v.IsNull()) {
+    if (const auto* value = BoundConstantExpression::TryGet(child)) {
+      if (value->IsNull()) {
         return nullptr;
       }
-      lo_args[i] = v;
-      hi_args[i] = v;
+      lo_args[i] = *value;
+      hi_args[i] = *value;
       continue;
     }
 

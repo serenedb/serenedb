@@ -115,16 +115,14 @@ CMExpressionType CMUtils::GetExpressionType(const Expression& expression) {
 static std::unique_ptr<Expression> CompareUncompressed(
   const BoundFunctionExpression& comparison) {
   auto& compressed = BoundComparisonExpression::Left(comparison);
-  auto& constant = BoundComparisonExpression::Right(comparison);
+  const auto* constant = BoundConstantExpression::TryGet(
+    BoundComparisonExpression::Right(comparison));
   if (CMUtils::GetExpressionType(compressed) != CMExpressionType::CAST ||
-      !compressed.GetReturnType().IsIntegral() ||
-      constant.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+      !compressed.GetReturnType().IsIntegral() || !constant) {
     return nullptr;
   }
   auto& column = *CMUtils::GetWrappedInput(compressed);
-  auto value =
-    downCast<BoundConstantExpression>(constant).GetValue().DefaultTryCastAs(
-      column.GetReturnType());
+  auto value = constant->DefaultTryCastAs(column.GetReturnType());
   return value && column.GetReturnType().IsIntegral()
            ? BoundComparisonExpression::Create(
                comparison.GetExpressionType(), column.Copy(),

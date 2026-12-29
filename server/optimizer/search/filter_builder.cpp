@@ -526,10 +526,8 @@ irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
 }
 
 bool IsNullConstant(const duckdb::Expression& expr) {
-  return expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT &&
-         irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
-           .GetValue()
-           .IsNull();
+  const auto* value = duckdb::BoundConstantExpression::TryGet(expr);
+  return value && value->IsNull();
 }
 
 bool ContainsNullConstant(const duckdb::Expression& expr) {
@@ -1782,14 +1780,12 @@ const duckdb::BoundFunctionExpression* AsTSQueryOr(
 
 std::unique_ptr<duckdb::Expression> TryParseFoldedOrChain(
   duckdb::ClientContext& context, const duckdb::Expression& expr) {
-  const auto& unwrapped = UnwrapTSQueryCast(expr);
-  if (unwrapped.GetExpressionClass() !=
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
+  const auto* value =
+    duckdb::BoundConstantExpression::TryGet(UnwrapTSQueryCast(expr));
+  if (!value) {
     return nullptr;
   }
-  const auto parts = TryGetTSQueryParts(
-    irs::utils::downCast<duckdb::BoundConstantExpression>(unwrapped)
-      .GetValue());
+  const auto parts = TryGetTSQueryParts(*value);
   if (!parts || HasModifiers(*parts)) {
     return nullptr;
   }
@@ -2358,11 +2354,7 @@ const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr) {
     cur = &duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
   }
-  if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(*cur)
-            .GetValue();
+  return duckdb::BoundConstantExpression::TryGet(*cur);
 }
 
 bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
@@ -2632,11 +2624,7 @@ const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
     }
     cur = &child;
   }
-  if (cur->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  return &irs::utils::downCast<duckdb::BoundConstantExpression>(*cur)
-            .GetValue();
+  return duckdb::BoundConstantExpression::TryGet(*cur);
 }
 
 namespace {
@@ -3467,11 +3455,9 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
     return;
   }
 
-  if (unwrapped.GetExpressionClass() ==
-      duckdb::ExpressionClass::BOUND_CONSTANT) {
-    const auto& val =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(unwrapped)
-        .GetValue();
+  if (const auto* constant =
+        duckdb::BoundConstantExpression::TryGet(unwrapped)) {
+    const auto& val = *constant;
     if (val.IsNull()) {
       RejectSlopOnNonPhrase(ctx);
       AddFilter<irs::Empty>(parent);

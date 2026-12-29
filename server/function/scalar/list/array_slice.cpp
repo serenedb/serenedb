@@ -391,11 +391,9 @@ bool CheckIfParamIsEmpty(std::unique_ptr<duckdb::Expression>& param) {
       return true;
     }
   }
-  if (param->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    auto& value = downCast<BoundConstantExpression>(*param).GetValue();
-    if (!value.IsNull() && ListValue::GetChildren(value).empty()) {
-      return true;
-    }
+  const auto* value = BoundConstantExpression::TryGetNotNull(*param);
+  if (value && ListValue::GetChildren(*value).empty()) {
+    return true;
   }
   // the user has entered a list instead of a BIGINT
   throw BinderException(
@@ -474,18 +472,6 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
     bound_function.GetReturnType(), begin_is_empty, end_is_empty, from_zero);
 }
 
-bool TryGetConstantSliceIndex(const Expression& expression, int64_t& result) {
-  if (expression.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  auto& value = downCast<BoundConstantExpression>(expression).GetValue();
-  if (value.IsNull()) {
-    return false;
-  }
-  result = value.GetValue<int64_t>();
-  return true;
-}
-
 std::unique_ptr<BaseStatistics> ArraySlicePropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& expr = input.expr;
@@ -496,20 +482,21 @@ std::unique_ptr<BaseStatistics> ArraySlicePropagateStats(
   }
 
   auto& bind_data = downCast<ListSliceBindData>(*input.bind_data);
-  int64_t begin = 0;
-  if (!bind_data.begin_is_empty &&
-      (!TryGetConstantSliceIndex(*children[1], begin) || begin < 0)) {
+  const auto begin = bind_data.begin_is_empty
+                       ? 0
+                       : BoundConstantExpression::TryGetInt64(*children[1]);
+  if (!begin || *begin < 0) {
     return nullptr;
   }
-  idx_t start_character_index = begin > 0 ? NumericCast<idx_t>(begin - 1) : 0;
+  idx_t start_character_index = *begin > 0 ? NumericCast<idx_t>(*begin - 1) : 0;
 
   optional_idx character_count;
   if (!bind_data.end_is_empty) {
-    int64_t end = 0;
-    if (!TryGetConstantSliceIndex(*children[2], end) || end < 0) {
+    const auto end = BoundConstantExpression::TryGetInt64(*children[2]);
+    if (!end || *end < 0) {
       return nullptr;
     }
-    auto end_character_count = NumericCast<idx_t>(end);
+    auto end_character_count = NumericCast<idx_t>(*end);
     character_count = end_character_count > start_character_index
                         ? (end_character_count - start_character_index)
                         : 0;
@@ -529,9 +516,8 @@ std::unique_ptr<ParsedExpression> ArraySliceUnbind(FunctionUnbindInput& input) {
     if (child.GetReturnType().id() != LogicalTypeId::LIST) {
       continue;
     }
-    if (child.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      auto& value = downCast<BoundConstantExpression>(child).GetValue();
-      if (!value.IsNull() && ListValue::GetChildren(value).empty()) {
+    if (const auto* value = BoundConstantExpression::TryGet(child)) {
+      if (!value->IsNull() && ListValue::GetChildren(*value).empty()) {
         continue;
       }
     } else if (child.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {

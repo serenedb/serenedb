@@ -145,13 +145,10 @@ std::unique_ptr<Expression> BoundCastExpression::AddCastToType(
   Binder& binder, std::unique_ptr<Expression> expr,
   const LogicalType& target_type, bool try_cast) {
   std::string name;
-  if (expr->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-      irs::pg::IsRegLike(target_type)) {
-    const auto& value = downCast<BoundConstantExpression>(*expr).GetValue();
-    if (!value.IsNull() &&
-        value.type().InternalType() == PhysicalType::VARCHAR) {
-      name = StringValue::Get(value);
-    }
+  const auto* value = BoundConstantExpression::TryGetNotNull(*expr);
+  if (value && irs::pg::IsRegLike(target_type) &&
+      value->type().InternalType() == PhysicalType::VARCHAR) {
+    name = StringValue::Get(*value);
   }
   auto cast = AddContextCastToType(binder.context, std::move(expr), target_type,
                                    try_cast, &binder);

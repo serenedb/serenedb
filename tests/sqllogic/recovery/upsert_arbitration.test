@@ -93,12 +93,12 @@ EXPLAIN (FORMAT compact) INSERT INTO ua_rep VALUES (1, 1, 'e') ON CONFLICT (k) D
 ----
 QUERY PLAN
 MERGE_INTO
-  PROJECTION (est=1) Projections: k, a, b, a, rowid
+  PROJECTION (est=1) Projections: k, a, b, rowid
     HASH_JOIN (est=1) Join Type: RIGHT; Conditions: k = k
       IRESEARCH_SCAN (est=4) Table: ua_rep; Projections: k, rowid
       COLUMN_DATA_SCAN (est=1)
   UPDATE Table: ua_rep; Row Ids: ASSUME_UNIQUE; Patched Columns: a
-    PROJECTION (est=1) Projections: #3, #4
+    PROJECTION (est=1) Projections: a, #3
       MERGE_ACTION_SOURCE (est=1) Action: WHEN MATCHED THEN UPDATE
   INSERT
     PROJECTION (est=1) Projections: #0, #1, #2

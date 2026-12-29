@@ -29,10 +29,10 @@
 
 #include "iresearch/types/interval.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/network/http/status_code.hpp"
-#include "server/remote/files/http_exception.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -88,8 +88,8 @@ bool Store::Directory(std::string_view, const http::Headers&) const {
 }
 
 void Store::Unsupported(std::string_view what) const {
-  throw duckdb::NotImplementedException("%s is not supported for '%s'",
-                                        std::string{what}, Display({}));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(what, " is not supported for '", Display({}), "'"));
 }
 
 void Store::List(std::string_view, bool, std::string_view, uint32_t,
@@ -154,9 +154,9 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s for HTTP %s to '%s'", failure.error,
-                              std::string{method},
-                              failure.url.empty() ? display : failure.url);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG(failure.error, " for HTTP ", method, " to '",
+                            failure.url.empty() ? display : failure.url, "'"));
   }
   THROW_SQL_ERROR(
     ERR_REMOTE(), ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),

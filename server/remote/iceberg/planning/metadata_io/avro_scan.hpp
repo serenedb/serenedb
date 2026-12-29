@@ -14,7 +14,6 @@
 #include "iresearch/types/column_index.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/vector.hpp"

@@ -12,6 +12,8 @@
 #include "server/execution/collection/partitioned_column_data.hpp"
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/formats/multi_file/hive_partitioning.hpp"
@@ -38,8 +40,9 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
       return std::make_unique<RadixPartitionedColumnData>(
         downCast<RadixPartitionedColumnData>(*this));
     default:
-      throw NotImplementedException(
-        "CreateShared for this type of PartitionedColumnData");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("CreateShared for this type of PartitionedColumnData"));
   }
 }
 
@@ -124,8 +127,9 @@ void PartitionedColumnData::BuildPartitionSel(
         state.partition_indices)] = list_entry_t(0, append_count);
       break;
     default:
-      throw InternalException(
-        "Unexpected VectorType in PartitionedTupleData::Append");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected VectorType in PartitionedTupleData::Append"));
   }
 
   // Early out: check if everything belongs to a single partition

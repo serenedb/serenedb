@@ -22,7 +22,9 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -273,8 +275,10 @@ void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
             bit_width = 128;
             break;
           default:
-            throw NotImplementedException(
-              "Unsupported internal type for a DECIMAL converted to Arrow");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG(
+                "Unsupported internal type for a DECIMAL converted to Arrow"));
         }
       }
 
@@ -415,7 +419,8 @@ void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
           child.format = "I";
           break;
         default:
-          throw InternalException("Unsupported Enum Internal Type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported Enum Internal Type"));
       }
       root_holder.nested_children.emplace_back();
       root_holder.nested_children.back().resize(1);
@@ -433,8 +438,8 @@ void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
       // It is possible we can export this type as a registered extension
       auto success = SetArrowExtension(root_holder, child, type, context);
       if (!success) {
-        throw NotImplementedException("Unsupported Arrow type %s",
-                                      type.ToString());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Unsupported Arrow type ", type.ToString()));
       }
     }
   }

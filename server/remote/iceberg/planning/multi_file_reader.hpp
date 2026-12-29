@@ -18,6 +18,8 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/planner/filter/table_filter.hpp"
@@ -63,9 +65,11 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
     absl::MutexLock guard(equality_delete_read_state_lock);
     auto& cached_state = equality_delete_read_states[file_list_idx];
     if (cached_state) {
-      throw InternalException(
-        "Equality-delete state was initialized twice for file-list index %llu",
-        file_list_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Equality-delete state was initialized twice for file-list index ",
+          file_list_idx));
     }
     cached_state = std::move(read_state);
   }
@@ -75,9 +79,11 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
     absl::MutexLock guard(equality_delete_read_state_lock);
     auto entry = equality_delete_read_states.find(file_list_idx);
     if (entry == equality_delete_read_states.end()) {
-      throw InternalException(
-        "Equality-delete state was not initialized for file-list index %llu",
-        file_list_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Equality-delete state was not initialized for file-list index ",
+          file_list_idx));
     }
     return *entry->second;
   }

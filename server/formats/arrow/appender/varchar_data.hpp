@@ -13,6 +13,8 @@
 
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/appender/scalar_data.hpp"
 #include "server/formats/arrow/string_view_type.hpp"
@@ -102,13 +104,14 @@ struct ArrowVarcharData {
     if (!LARGE_STRING && total > std::numeric_limits<int32_t>::max()) {
       D_ASSERT(append_data.options.arrow_offset_size ==
                ArrowOffsetSize::REGULAR);
-      throw InvalidInputException(
-        "Arrow Appender: The maximum total string size for regular string "
-        "buffers is "
-        "%u but the offset of %lu exceeds this.\n* SET "
-        "arrow_large_buffer_size=true to use large string "
-        "buffers",
-        std::numeric_limits<int32_t>::max(), total);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Arrow Appender: The maximum total string size for regular "
+                "string buffers is ",
+                std::numeric_limits<int32_t>::max(), " but the offset of ",
+                total,
+                " exceeds this.\n* SET arrow_large_buffer_size=true to use "
+                "large string buffers"));
     }
     aux_buffer.reserve(total + OP::WRITE_SLACK);
     auto aux = aux_buffer.data();

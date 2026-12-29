@@ -15,6 +15,8 @@
 
 #include "iresearch/io/files/compression_type.hpp"
 #include "iresearch/types/type_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "server/formats/json/enums.hpp"
@@ -56,7 +58,8 @@ struct DateFormatMap {
       formats.back().format_specifier, formats.back());
     if (!error.empty()) {
       formats.pop_back();
-      throw InvalidInputException(error);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(error));
     }
   }
 

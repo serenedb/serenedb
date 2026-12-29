@@ -15,7 +15,10 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_list.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/json/engine.hpp"
@@ -106,7 +109,9 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileBind(
       if (JSONScan::ParseOption(context, kv.first, kv.second, options)) {
         continue;
       }
-      throw NotImplementedException("Unimplemented option %s", kv.first);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented option ",
+                              SQLQuotedIdentifier::ToString(kv.first)));
     }
     if (options.auto_detect_specified && !options.auto_detect &&
         !options.format_specified) {

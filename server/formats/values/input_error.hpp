@@ -26,8 +26,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 
 namespace irs::pg {

@@ -27,7 +27,7 @@
 #include <string>
 #include <vector>
 
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"

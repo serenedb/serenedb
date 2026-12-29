@@ -23,10 +23,11 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -457,7 +458,9 @@ void ParquetScanFunction::ParseOption(ClientContext& context,
                                       const Identifier& key, const Value& val,
                                       ParquetOptions& options) {
   if (val.IsNull()) {
-    throw BinderException("Cannot use NULL as argument to %s", key);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Cannot use NULL as argument to ",
+                            SQLQuotedIdentifier::ToString(key)));
   }
   if (key == "binary_as_string") {
     options.binary_as_string = BooleanValue::Get(val);

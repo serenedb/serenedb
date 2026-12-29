@@ -31,6 +31,8 @@
 
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -42,8 +44,9 @@ BlockCodec ArrowIpcBlockCodec(ArrowIpcCodec codec) {
     case ArrowIpcCodec::LZ4_FRAME:
       return BlockCodec::LZ4_FRAME;
     default:
-      throw InternalException(
-        "an uncompressed Arrow IPC body has no block codec");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("an uncompressed Arrow IPC body has no block codec"));
   }
 }
 
@@ -1568,7 +1571,8 @@ void ArrowIpcDecoder::Validate(const ArrowArray& batch,
 void ArrowIpcDecoder::DecodeDictionary(const ArrowIpcMessage& message,
                                        const ArrowIpcBody& body) {
   if (message.type != ArrowIpcMessageType::DICTIONARY_BATCH) {
-    throw InternalException("DecodeDictionary takes a dictionary batch");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("DecodeDictionary takes a dictionary batch"));
   }
   const auto tree_index = tree.DictionaryTree(message.dictionary_id);
   if (tree_index == DConstants::INVALID_INDEX) {
@@ -1604,7 +1608,8 @@ void ArrowIpcDecoder::DecodeBatch(const ArrowIpcMessage& message,
                                   std::span<const idx_t> columns,
                                   ArrowArray& out) {
   if (message.type != ArrowIpcMessageType::RECORD_BATCH) {
-    throw InternalException("DecodeBatch takes a record batch");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("DecodeBatch takes a record batch"));
   }
   const auto& root = tree.Root();
   const auto count = columns.empty() ? root.children.size() : columns.size();
@@ -1744,7 +1749,8 @@ void ArrowIpcDecoder::ColumnStarts(const ArrowIpcMessage& message,
   const auto& root = tree.Root();
   const auto count = *absl::c_max_element(columns) + 1;
   if (count > root.children.size()) {
-    throw InternalException("A projected Arrow IPC column is out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("A projected Arrow IPC column is out of range"));
   }
   ArrowIpcBody body;
   State state{message, body};
@@ -1971,8 +1977,9 @@ Ref EncodeType(FlatBufferBuilder& builder, const ArrowSchema& schema,
 
 Ref EncodeField(FlatBufferBuilder& builder, const ArrowSchema& schema) {
   if (schema.dictionary) {
-    throw NotImplementedException(
-      "Arrow IPC output does not write dictionary encoded fields");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Arrow IPC output does not write dictionary encoded fields"));
   }
   std::vector<Ref> children;
   for (int64_t i = 0; i < schema.n_children; i++) {
@@ -2124,7 +2131,8 @@ void ArrowIpcEncoder::Collect(const ArrowArray& batch,
   out.buffers.clear();
   const auto& root = tree.Root();
   if (static_cast<idx_t>(batch.n_children) != root.children.size()) {
-    throw InternalException("Arrow IPC batch does not match its schema");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Arrow IPC batch does not match its schema"));
   }
   for (idx_t i = 0; i < root.children.size(); i++) {
     CollectField(*batch.children[i], root.children[i], out);
@@ -2135,7 +2143,8 @@ void ArrowIpcEncoder::CollectField(const ArrowArray& array, idx_t field_index,
                                    ArrowIpcCollectedBatch& out) const {
   const auto& field = tree.Field(field_index);
   if (array.offset != 0) {
-    throw InternalException("Arrow IPC output takes arrays without an offset");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Arrow IPC output takes arrays without an offset"));
   }
   const auto length = array.length;
   out.nodes.push_back({length, std::max<int64_t>(array.null_count, 0)});
@@ -2181,9 +2190,10 @@ void ArrowIpcEncoder::CollectField(const ArrowArray& array, idx_t field_index,
     case ArrowIpcLayout::VIEW:
     case ArrowIpcLayout::LIST_VIEW:
     case ArrowIpcLayout::LARGE_LIST_VIEW:
-      throw NotImplementedException(
-        "Arrow IPC output does not write the Arrow view type \"%s\"",
-        field.format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Arrow IPC output does not write the Arrow view type \"",
+                field.format, "\""));
     default:
       break;
   }

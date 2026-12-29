@@ -23,6 +23,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 
 #include <cstring>
 
@@ -30,7 +31,9 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -73,33 +76,38 @@ UploadConfig UploadConfig::Create(const UploadPolicy& policy,
                                   uint64_t max_file_size, uint64_t max_parts) {
   if (policy.min_part == 0 || policy.max_part < policy.min_part ||
       policy.max_parts == 0) {
-    throw duckdb::InvalidConfigurationException(
-      "Invalid multipart upload policy");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid multipart upload policy"));
   }
   if (policy.adaptive &&
       (policy.min_part % kBlock != 0 || policy.max_part % kBlock != 0)) {
-    throw duckdb::InvalidConfigurationException(
-      "Adaptive multipart upload part sizes must be block aligned");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Adaptive multipart upload part sizes must be block aligned"));
   }
   if (max_file_size == 0) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize must be greater than zero");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_uploader_max_filesize must be greater than zero"));
   }
   if (max_parts == 0 || max_parts > policy.max_parts) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_parts_per_file must be between 1 and %llu",
-      static_cast<unsigned long long>(policy.max_parts));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_uploader_max_parts_per_file must be between 1 and ",
+              policy.max_parts));
   }
   const auto required =
     max_file_size / max_parts + (max_file_size % max_parts != 0);
   if (required > policy.max_part) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize exceeds the size supported by "
-      "s3_uploader_max_parts_per_file");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("s3_uploader_max_filesize exceeds the size "
+                            "supported by s3_uploader_max_parts_per_file"));
   }
   if (policy.max_object != 0 && max_file_size > policy.max_object) {
-    throw duckdb::InvalidInputException(
-      "s3_uploader_max_filesize exceeds the provider's maximum object size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "s3_uploader_max_filesize exceeds the provider's maximum object size"));
   }
   UploadConfig result{
     .max_file_size = max_file_size,
@@ -159,10 +167,11 @@ class Upload::PartTask final : public duckdb::BaseExecutorTask {
 
   void Cancel() final {
     try {
-      _upload.Latch(duckdb::ErrorData{duckdb::IOException(
-                      "Upload of part %llu of \"%s\" was dropped before it ran",
-                      static_cast<unsigned long long>(_part.number),
-                      _upload._store->Display(_upload._key))},
+      _upload.Latch(MakeSqlError(SQL_ERROR_DATA(
+                      ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Upload of part ", _part.number, " of \"",
+                              _upload._store->Display(_upload._key),
+                              "\" was dropped before it ran"))),
                     false);
     } catch (...) {
     }
@@ -256,7 +265,7 @@ void Upload::BeginWrite() {
     Throw(failure);
   }
   if (message) {
-    throw duckdb::IOException(message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(message));
   }
 }
 
@@ -294,7 +303,7 @@ std::unique_ptr<Upload::Buffered> Upload::BeginFinalize(bool& done) {
     Throw(failure);
   }
   if (message) {
-    throw duckdb::IOException(message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(message));
   }
   return result;
 }
@@ -382,7 +391,8 @@ void Upload::Release() {
 void Upload::Fail(std::exception_ptr error, bool ambiguous) {
   Latch(std::move(error), ambiguous);
   Release();
-  throw duckdb::InternalException("A failed upload did not rethrow its error");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("A failed upload did not rethrow its error"));
 }
 
 void Upload::ThrowIfFailed() {
@@ -427,9 +437,9 @@ uint64_t Upload::Append(Buffered& buffered, duckdb::const_data_ptr_t data,
 void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
                      uint64_t size) {
   if (_parts.size() >= _config.max_parts) {
-    throw duckdb::IOException(
-      "Upload exceeds the configured maximum of %llu multipart parts",
-      static_cast<unsigned long long>(_config.max_parts));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Upload exceeds the configured maximum of ",
+                            _config.max_parts, " multipart parts"));
   }
   absl::crc32c_t crc{0};
   if (_config.checksum) {
@@ -449,9 +459,9 @@ void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
 void Upload::Reserve(std::vector<Part>& parts,
                      std::unique_ptr<Buffered> buffered) {
   if (_parts.size() >= _config.max_parts) {
-    throw duckdb::IOException(
-      "Upload exceeds the configured maximum of %llu multipart parts",
-      static_cast<unsigned long long>(_config.max_parts));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Upload exceeds the configured maximum of ",
+                            _config.max_parts, " multipart parts"));
   }
   if (_config.checksum) {
     _crc = absl::ConcatCrc32c(_crc, buffered->crc, buffered->size);
@@ -493,9 +503,10 @@ std::vector<Upload::Part> Upload::Prepare(
                       ERR_MSG("Writes must be sequential: expected offset ",
                               expected, ", got ", location));
     } else if (size > _config.max_file_size - _next_offset) {
-      throw duckdb::IOException(
-        "Upload exceeds the configured maximum file size of %llu bytes",
-        static_cast<unsigned long long>(_config.max_file_size));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("Upload exceeds the configured maximum file size of ",
+                _config.max_file_size, " bytes"));
     } else if (hold && (!_buffered || _buffered->Held())) {
       if (size != 0) {
         if (_buffered &&
@@ -642,7 +653,8 @@ std::string Upload::Complete(bool last) {
     absl::MutexLock lock{&_mutex};
     for (const auto& part : _parts) {
       if (part.id.empty()) {
-        throw duckdb::IOException("The multipart upload is missing a part");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("The multipart upload is missing a part"));
       }
     }
     upload = _upload;

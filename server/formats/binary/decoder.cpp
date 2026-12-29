@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/binary/header.hpp"
 #include "server/formats/copy/batch_builder.hpp"
 #include "server/formats/csv/fields.hpp"

@@ -14,6 +14,8 @@
 #include <optional>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
@@ -38,7 +40,8 @@ template<typename T>
 static T ReadRequiredField(
   const char* name, const typename VectorIterator<T>::ValueEntry& entry) {
   if (!entry.IsValid()) {
-    throw InvalidConfigurationException("required field '%s' is NULL!", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("required field '", name, "' is NULL!"));
   }
   return entry.GetValueUnsafe();
 }
@@ -60,8 +63,9 @@ static std::optional<idx_t> ReadOptionalCount(
   }
   auto value = entry.GetValueUnsafe();
   if (value < 0) {
-    throw InvalidConfigurationException(
-      "manifest_file field '%s' cannot be negative", name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("manifest_file field '", name, "' cannot be negative"));
   }
   return NumericCast<idx_t>(value);
 }

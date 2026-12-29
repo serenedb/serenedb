@@ -12,6 +12,8 @@
 #include "server/formats/arrow/scanner/scan_arrow_ipc.hpp"
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 #include "server/formats/arrow/ipc/stream_factory.hpp"
 #include "server/formats/arrow/scan.hpp"
@@ -51,8 +53,9 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
     return_types = res->arrow_table.GetTypes();
     res->all_types = return_types;
     if (return_types.empty()) {
-      throw InvalidInputException(
-        "Provided table/dataframe must have at least one column");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Provided table/dataframe must have at least one column"));
     }
 
     return std::move(res);

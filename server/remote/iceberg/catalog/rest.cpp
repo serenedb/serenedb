@@ -642,7 +642,7 @@ void IcebergRest::ThrowRefused(const RemoteCall& call,
                                const IcebergRequest& request,
                                const irs::http::Response& response) const {
   THROW_SQL_ERROR(
-    ERR_CODE(SqlStateOf(response.status)),
+    ERR_REMOTE(), ERR_CODE(SqlStateOf(response.status)),
     ERR_MSG("server \"", call.server.header.name, "\" answered with ",
             DescribeStatus(response.status), ": ", ReasonOf(response)),
     ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",
@@ -875,7 +875,7 @@ IcebergOutcome IcebergRest::Change(RemoteCall& call, IcebergRequest request,
     return IcebergOutcome::Conflict;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(SqlStateOf(response.status)),
+    ERR_REMOTE(), ERR_CODE(SqlStateOf(response.status)),
     ERR_MSG("Failed to commit Iceberg transaction: server \"",
             call.server.header.name, "\" answered with ", reason),
     ERR_DETAIL("The request was ", irs::http::MethodName(request.method), " ",

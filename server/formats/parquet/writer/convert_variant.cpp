@@ -14,7 +14,9 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -146,9 +148,10 @@ LogicalType VariantColumnWriter::TransformTypedValueRecursive(
     case LogicalTypeId::MAP:
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::ARRAY:
-      throw BinderException(
-        "'%s' can't appear inside a 'typed_value' shredded type!",
-        type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("'", type.ToString(),
+                "' can't appear inside a 'typed_value' shredded type!"));
     default:
       return type;
   }
@@ -183,10 +186,11 @@ static std::unique_ptr<FunctionData> BindTransform(
       ExpressionBinder::GetExpressionReturnType(shredding);
     expr_return_type = LogicalType::NormalizeType(expr_return_type);
     if (expr_return_type.id() != LogicalTypeId::VARCHAR) {
-      throw BinderException(
-        "Optional second argument 'shredding' has to be of type VARCHAR, i.e: "
-        "'STRUCT(my_field BOOLEAN)', found type: '%s' instead",
-        expr_return_type);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Optional second argument 'shredding' has to be of type "
+                "VARCHAR, i.e: 'STRUCT(my_field BOOLEAN)', found type: '",
+                expr_return_type.ToString(), "' instead"));
     }
     auto type_str = input.GetNonNullConstant(1);
     auto shredded_type = input.GetNamedType(StringValue::Get(type_str));

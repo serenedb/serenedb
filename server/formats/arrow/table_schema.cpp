@@ -17,7 +17,9 @@
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/schema_metadata.hpp"
@@ -34,8 +36,9 @@ T ParseArrowFormatInteger(std::string_view text, std::string_view format) {
   if (fast_float::from_chars_advanced(text.data(), text.data() + text.size(),
                                       value, kStoSyntax)
         .ec != std::errc{}) {
-    throw InvalidInputException("Invalid number in Arrow format string: \"%s\"",
-                                format);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid number in Arrow format string: \"", format, "\""));
   }
   return value;
 }
@@ -125,20 +128,22 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
       extra_info.pop_back();
     }
     if (extra_info.size() != 2) {
-      throw InvalidInputException(
-        "Decimal format of Arrow object is incomplete, it is missing the scale "
-        "and width. Current format: %s",
-        format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Decimal format of Arrow object is incomplete, it is missing "
+                "the scale and width. Current format: ",
+                format));
     }
     const std::vector<std::string_view> parameters =
       absl::StrSplit(extra_info[1], ',', absl::SkipEmpty());
     // Parameters must always be 2 or 3 values (i.e., width, scale and an
     // optional bit-width)
     if (parameters.size() != 2 && parameters.size() != 3) {
-      throw InvalidInputException(
-        "Decimal format of Arrow object is incomplete, it is missing the scale "
-        "or width. Current format: %s",
-        format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Decimal format of Arrow object is incomplete, it is missing "
+                "the scale or width. Current format: ",
+                format));
     }
     const auto width = ParseArrowFormatInteger<uint64_t>(parameters[0], format);
     const auto scale = ParseArrowFormatInteger<uint64_t>(parameters[1], format);
@@ -148,8 +153,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
       bitwidth = ParseArrowFormatInteger<uint64_t>(parameters[2], format);
     }
     if (width > 38 || bitwidth > 128) {
-      throw NotImplementedException(
-        "Unsupported Internal Arrow Type for Decimal %s", format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported Internal Arrow Type for Decimal ", format));
     }
     switch (bitwidth) {
       case 32:
@@ -173,9 +179,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
                                NumericCast<uint8_t>(scale)),
           std::make_unique<ArrowDecimalInfo>(DecimalBitWidth::DECIMAL_256));
       default:
-        throw NotImplementedException(
-          "Unsupported bit-width value of %d  for Arrow Decimal type",
-          bitwidth);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Unsupported bit-width value of ", bitwidth,
+                                "  for Arrow Decimal type"));
     }
   } else if (format == "u") {
     return std::make_unique<ArrowType>(
@@ -265,8 +271,10 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
     // Arrow C Data Interface spec: fixed-size binary is "w:NN", colon always at
     // position 1
     if (format.size() <= 2 || format[1] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow fixed-size binary format string: \"%s\"", format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid Arrow fixed-size binary format string: \"", format,
+                "\""));
     }
     auto fixed_size = NumericCast<idx_t>(
       ParseArrowFormatInteger<int>(std::string_view(format).substr(2), format));
@@ -292,7 +300,8 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(std::string& format) {
       type_info =
         std::make_unique<ArrowDateTimeInfo>(ArrowDateTimeType::SECONDS);
     } else {
-      throw NotImplementedException(" Timestamptz precision of not accepted");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG(" Timestamptz precision of not accepted"));
     }
     return std::make_unique<ArrowType>(LogicalType::TIMESTAMP_TZ,
                                        std::move(type_info));
@@ -324,8 +333,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     // Arrow C Data Interface spec: fixed-size list is "+w:NN", colon always at
     // position 2
     if (format.size() <= 3 || format[2] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow fixed-size list format string: \"%s\"", format);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid Arrow fixed-size list format string: \"",
+                              format, "\""));
     }
     auto fixed_size = NumericCast<idx_t>(
       ParseArrowFormatInteger<int>(std::string_view(format).substr(3), format));
@@ -352,19 +362,22 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     return struct_type;
   } else if (format[0] == '+' && format[1] == 'u') {
     if (format[2] != 's') {
-      throw NotImplementedException(
-        "Unsupported Internal Arrow Type: \"%c\" Union", format[2]);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported Internal Arrow Type: \"",
+                              std::string_view(&format[2], 1), "\" Union"));
     }
     if (format[3] != ':') {
-      throw InvalidInputException(
-        "Invalid Arrow sparse union format string: \"%s\"", format);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid Arrow sparse union format string: \"", format, "\""));
     }
 
     child_list_t<LogicalType> members;
     std::vector<std::shared_ptr<ArrowType>> children;
     if (schema.n_children == 0) {
-      throw InvalidInputException(
-        "Attempted to convert a UNION with no fields, which is not supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Attempted to convert a UNION with no fields, "
+                              "which is not supported"));
     }
     for (idx_t type_idx = 0; type_idx < static_cast<idx_t>(schema.n_children);
          type_idx++) {
@@ -422,7 +435,8 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
                                              ArrowVariableSizeType::NORMAL);
     return std::make_unique<ArrowType>(map_type, std::move(map_type_info));
   }
-  throw NotImplementedException("Unsupported Internal Arrow Type %s", format);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unsupported Internal Arrow Type ", format));
 }
 
 std::unique_ptr<ArrowType> ArrowType::CreateListType(

@@ -31,6 +31,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/reader/buffer.hpp"
 #include "server/formats/rows/stream.hpp"
 
@@ -89,9 +92,9 @@ idx_t ReadFileToEnd(ClientContext& context, FileHandle& handle,
       handle.Read(context, data.get() + size, capacity - size));
     if (read == 0) {
       if (!until_end) {
-        throw IOException(
-          "Failed to read file '%s' at offset %llu, unexpected EOF", path,
-          size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                        ERR_MSG("Failed to read file '", path, "' at offset ",
+                                size, ", unexpected EOF"));
       }
       break;
     }

@@ -18,7 +18,8 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/remote/iceberg/math.hpp"
 
@@ -353,8 +354,9 @@ Value IcebergHash::TruncateValue(const Value& v, idx_t width) {
       return Value(s.substr(0, length));
     }
     default:
-      throw NotImplementedException("iceberg_truncate: unsupported type %s",
-                                    v.type().ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("iceberg_truncate: unsupported type ", v.type().ToString()));
   }
 }
 

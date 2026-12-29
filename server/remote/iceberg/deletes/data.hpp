@@ -13,6 +13,9 @@
 
 #include <roaring/roaring64.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/remote/iceberg/metadata/file_identity.hpp"
 
@@ -48,7 +51,9 @@ struct IcebergDeleteData
   explicit IcebergDeleteData(IcebergDeleteType type)
     : type(type), invalid_rows(roaring::api::roaring64_bitmap_create()) {
     if (!invalid_rows) {
-      throw OutOfMemoryException("Failed to allocate Iceberg delete bitmap");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                      ERR_MSG("Failed to allocate Iceberg delete bitmap",
+                              irs::pg::kOutOfMemoryAdvice));
     }
   }
   IcebergDeleteData(IcebergDeleteType type, const IcebergFileIdentity& file)

@@ -15,7 +15,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/execution/explain/tree_renderer/compact.hpp"
 #include "server/execution/explain/tree_renderer/graphviz.hpp"
@@ -91,12 +92,15 @@ static const ProfilerPrintFormatEntry& LookupProfilerPrintFormat(
       return entry;
     }
   }
-  throw InvalidInputException(
-    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
-    absl::StrJoin(PRINT_FORMATS, ", ",
-                  [](std::string* out, const ProfilerPrintFormatEntry& entry) {
-                    out->append(entry.name);
-                  }));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("\"", name,
+            "\" is not a valid FORMAT argument, valid options are: ",
+            absl::StrJoin(
+              PRINT_FORMATS, ", ",
+              [](std::string* out, const ProfilerPrintFormatEntry& entry) {
+                out->append(entry.name);
+              })));
 }
 
 std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(

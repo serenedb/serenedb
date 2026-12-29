@@ -11,6 +11,8 @@
 
 #include "server/execution/projection/tableinout_function.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -212,7 +214,8 @@ OperatorFinalizeResultType PhysicalTableInOutFunction::FinalExecute(
   auto& gstate = downCast<TableInOutGlobalState>(gstate_p);
   auto& state = downCast<TableInOutLocalState>(state_p);
   if (!projected_input.empty()) {
-    throw InternalException("FinalExecute not supported for project_input");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FinalExecute not supported for project_input"));
   }
   TableFunctionInput data(bind_data.get(), state.local_state.get(),
                           gstate.global_state.get());

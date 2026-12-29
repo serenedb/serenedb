@@ -38,9 +38,8 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/app/run_history.hpp"
@@ -429,7 +428,7 @@ class Refresh final {
         ERR_MSG("reindex \"", _index->header.name,
                 "\": removing dead rows by key failed, falling back to a "
                 "rescan: ",
-                error.RawMessage())));
+                error.Message())));
       rows.clear();
       return false;
     }

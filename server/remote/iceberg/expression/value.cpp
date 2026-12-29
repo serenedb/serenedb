@@ -19,7 +19,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -30,7 +31,8 @@ static Value TransformPartitionValueFromBlob(const string_t& blob,
                                              const LogicalType& type) {
   auto result = IcebergValue::DeserializeValue(blob, type);
   if (result.HasError()) {
-    throw InvalidConfigurationException(result.GetError());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(result.GetError()));
   }
   return result.GetValue();
 }
@@ -84,9 +86,10 @@ Value IcebergValue::TransformPartitionValue(const Value& value,
                                              type);
     }
     default:
-      throw NotImplementedException(
-        "TransformPartitionValue: Value: '%s' -> '%s'", value.ToString(),
-        type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("TransformPartitionValue: Value: '", value.ToString(), "' -> '",
+                type.ToString(), "'"));
   }
 }
 
@@ -174,9 +177,10 @@ static DeserializeResult DeserializeDecimal(const string_t& blob,
       return DeserializeHugeintDecimal(blob, width, scale);
     }
     default:
-      throw InternalException(
-        "DeserializeDecimal not implemented for physical type '%s'",
-        magic_enum::enum_name(physical_type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DeserializeDecimal not implemented for physical type '",
+                magic_enum::enum_name(physical_type), "'"));
   }
 }
 
@@ -500,8 +504,9 @@ SerializeResult IcebergValue::SerializeValue(
     case LogicalTypeId::DATE: {
       date_t val = input_value.GetValue<date_t>();
       if (val == date_t::infinity() || val == date_t::ninfinity()) {
-        throw ConversionException(
-          "Cannot write infinity/-infinity for date type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Cannot write infinity/-infinity for date type"));
       }
       int32_t epoch_days = Date::EpochDays(val);
       auto serialized_const_data_ptr =
@@ -515,8 +520,9 @@ SerializeResult IcebergValue::SerializeValue(
     case LogicalTypeId::TIMESTAMP: {
       timestamp_t val = input_value.GetValue<timestamp_t>();
       if (val == timestamp_t::infinity() || val == timestamp_t::ninfinity()) {
-        throw ConversionException(
-          "Cannot write infinity/-infinity for timestamp type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Cannot write infinity/-infinity for timestamp type"));
       }
       int64_t micros_since_epoch = val.value;
       auto serialized_const_data_ptr =
@@ -531,8 +537,9 @@ SerializeResult IcebergValue::SerializeValue(
       timestamp_tz_t val = input_value.GetValue<timestamp_tz_t>();
       if (val == timestamp_tz_t::infinity() ||
           val == timestamp_tz_t::ninfinity()) {
-        throw ConversionException(
-          "Cannot write infinity/-infinity for date type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Cannot write infinity/-infinity for date type"));
       }
       // Get the timestamp component (microseconds since epoch in UTC)
       int64_t micros_since_epoch = val.value;
@@ -547,8 +554,9 @@ SerializeResult IcebergValue::SerializeValue(
     case LogicalTypeId::TIMESTAMP_NS: {
       timestamp_ns_t val = input_value.GetValue<timestamp_ns_t>();
       if (!Value::IsFinite(val)) {
-        throw ConversionException(
-          "Cannot write infinity/-infinity for timestamp_ns type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Cannot write infinity/-infinity for timestamp_ns type"));
       }
       int64_t nanos_since_epoch = val.value;
       auto serialized_const_data_ptr =
@@ -560,8 +568,9 @@ SerializeResult IcebergValue::SerializeValue(
     case LogicalTypeId::TIMESTAMP_TZ_NS: {
       timestamp_tz_ns_t val = input_value.GetValue<timestamp_tz_ns_t>();
       if (!Value::IsFinite(val)) {
-        throw ConversionException(
-          "Cannot write infinity/-infinity for timestamptz_ns type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("Cannot write infinity/-infinity for timestamptz_ns type"));
       }
       int64_t nanos_since_epoch = val.value;
       auto serialized_const_data_ptr =
@@ -643,8 +652,9 @@ SerializeResult IcebergValue::SerializeValue(
       const auto& hex = StringValue::Get(input_value);
       std::string bytes;
       if (!absl::HexStringToBytes(hex, &bytes)) {
-        throw ConversionException(
-          "Cannot write a blob bound from '%s': it is not a hex string", hex);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Cannot write a blob bound from '", hex,
+                                "': it is not a hex string"));
       }
       return SerializeResult(
         column_type,

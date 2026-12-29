@@ -21,7 +21,7 @@
 #pragma once
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {

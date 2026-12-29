@@ -18,7 +18,7 @@
 
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/aggregate/hashtable.hpp"

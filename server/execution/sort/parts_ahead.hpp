@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -32,7 +33,6 @@
 #include "iresearch/parallel/operator_result_type.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/row_format.hpp"
 #include "server/execution/sort/row_merge.hpp"

@@ -18,6 +18,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
@@ -334,8 +336,9 @@ void PhysicalColumnDataScan::BuildPipelines(Pipeline& current,
     case PhysicalOperatorType::RECURSIVE_RECURRING_CTE_SCAN:
     case PhysicalOperatorType::RECURSIVE_CTE_SCAN:
       if (!meta_pipeline.HasRecursiveCTE()) {
-        throw InternalException(
-          "Recursive CTE scan found without recursive CTE node");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Recursive CTE scan found without recursive CTE node"));
       }
       break;
     default:

@@ -12,6 +12,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -126,8 +128,9 @@ static void MarkJoinNested(const Vector& left, const Vector& right,
           return VectorOperations::NotDistinctFrom(
             left_reference, right, nullptr, rcount, nullptr, nullptr);
         default:
-          throw InternalException(
-            "Unsupported comparison type for MarkJoinNested");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Unsupported comparison type for MarkJoinNested"));
       }
     }();
     if (count > 0) {
@@ -186,7 +189,8 @@ static void MarkJoinSwitch(const Vector& left, const Vector& right,
       return TemplatedMarkJoin<string_t, OP>(left, right, lcount, rcount,
                                              found_match);
     default:
-      throw NotImplementedException("Unimplemented type for mark join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented type for mark join!"));
   }
 }
 
@@ -226,7 +230,8 @@ static void MarkJoinComparisonSwitch(const Vector& left, const Vector& right,
       return MarkJoinSwitch<DistinctFrom>(left, right, lcount, rcount,
                                           found_match);
     default:
-      throw NotImplementedException("Unimplemented comparison type for join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented comparison type for join!"));
   }
 }
 

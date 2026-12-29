@@ -19,11 +19,12 @@
 //
 //===----------------------------------------------------------------------===/
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -59,8 +60,9 @@ struct ReadHead {
 
   void CheckBounds(CachingFileHandle& file_handle) const {
     if (GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(
-        "Prefetch registered requested for bytes outside file");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Prefetch registered requested for bytes outside file"));
     }
   }
 
@@ -129,8 +131,9 @@ struct ReadHead {
     }
     while (offset >= pin_start + pins[pin].Size()) {
       if (pin + 1 == pins.size()) {
-        throw InternalException(
-          "ReadHead: offset %llu is outside the %llu bytes read", offset, size);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("ReadHead: offset ", offset, " is outside the ",
+                                size, " bytes read"));
       }
       pin_start += pins[pin].Size();
       pin++;
@@ -217,10 +220,11 @@ struct ReadAheadBuffer {
     }
 
     if (read_head.GetEnd() > file_handle.GetFileSize()) {
-      throw std::runtime_error(absl::StrCat(
-        "Prefetch registered for bytes outside file: ", file_handle.GetPath(),
-        ", attempted range: [", pos, ", ", read_head.GetEnd(),
-        "), file size: ", file_handle.GetFileSize()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Prefetch registered for bytes outside file: ",
+                              file_handle.GetPath(), ", attempted range: [",
+                              pos, ", ", read_head.GetEnd(),
+                              "), file size: ", file_handle.GetFileSize()));
     }
   }
 

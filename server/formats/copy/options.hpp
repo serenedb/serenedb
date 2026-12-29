@@ -30,7 +30,6 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/formats/csv/reader/option.hpp"

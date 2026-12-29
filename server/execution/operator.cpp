@@ -17,6 +17,8 @@
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -156,21 +158,25 @@ OperatorResultType PhysicalOperator::Execute(ExecutionContext& context,
                                              DataChunk& input, DataChunk& chunk,
                                              GlobalOperatorState& gstate,
                                              OperatorState& state) const {
-  throw InternalException("Calling Execute on a node that is not an operator!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling Execute on a node that is not an operator!"));
 }
 
 OperatorFinalizeResultType PhysicalOperator::FinalExecute(
   ExecutionContext& context, DataChunk& chunk, GlobalOperatorState& gstate,
   OperatorState& state) const {
-  throw InternalException(
-    "Calling FinalExecute on a node that is not an operator!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
 
 OperatorFinalResultType PhysicalOperator::OperatorFinalize(
   Pipeline& pipeline, Event& event, ClientContext& context,
   OperatorFinalizeInput& input) const {
-  throw InternalException(
-    "Calling FinalExecute on a node that is not an operator!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
 // LCOV_EXCL_STOP
 
@@ -203,15 +209,17 @@ SourceResultType PhysicalOperator::GetData(ExecutionContext& context,
 SourceResultType PhysicalOperator::GetDataInternal(
   ExecutionContext& context, DataChunk& chunk,
   OperatorSourceInput& input) const {
-  throw InternalException(
-    "Calling GetDataInternal on a node that is not a source!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling GetDataInternal on a node that is not a source!"));
 }
 
 OperatorPartitionData PhysicalOperator::GetPartitionData(
   ExecutionContext& context, DataChunk& chunk, GlobalSourceState& gstate,
   LocalSourceState& lstate, const OperatorPartitionInfo& partition_info) const {
-  throw InternalException(
-    "Calling GetPartitionData on a node that does not support it");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling GetPartitionData on a node that does not support it"));
 }
 
 TableFunctionParallelism PhysicalOperator::SourceParallelism() const {
@@ -242,7 +250,8 @@ void PhysicalOperator::LocalSourceFinished(ExecutionContext& context,
 SinkResultType PhysicalOperator::Sink(ExecutionContext& context,
                                       DataChunk& chunk,
                                       OperatorSinkInput& input) const {
-  throw InternalException("Calling Sink on a node that is not a sink!");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Calling Sink on a node that is not a sink!"));
 }
 
 // LCOV_EXCL_STOP
@@ -328,7 +337,8 @@ void PhysicalOperator::BuildPipelines(Pipeline& current,
   }
 
   if (children.size() != 1) {
-    throw InternalException("Operator not supported in BuildPipelines");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Operator not supported in BuildPipelines"));
   }
 
   if (IsSink()) {
@@ -365,7 +375,8 @@ PhysicalOperator::GetSources() const {
   }
 
   if (children.size() != 1) {
-    throw InternalException("Operator not supported in GetSource");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Operator not supported in GetSource"));
   }
 
   if (IsSink()) {

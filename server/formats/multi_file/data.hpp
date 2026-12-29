@@ -18,7 +18,9 @@
 
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "server/parser/expression/constant.hpp"
 
@@ -236,8 +238,9 @@ struct MultiFileLocalIndex {
   }
   idx_t GetIndex() const {
     if (!IsValid()) {
-      throw InternalException(
-        "MultiFileLocalIndex::GetIndex called on invalid index");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("MultiFileLocalIndex::GetIndex called on invalid index"));
     }
     return index;
   }

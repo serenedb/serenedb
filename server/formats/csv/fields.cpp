@@ -28,6 +28,7 @@
 #include <cstring>
 
 #include "iresearch/types/blob.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 

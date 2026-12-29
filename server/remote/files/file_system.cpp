@@ -34,9 +34,10 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "server/remote/files/http_exception.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
 #include "server/session/connection_context.hpp"
@@ -151,9 +152,10 @@ class Targets {
   void Commit(size_t size) {
     if (_index == _targets.size()) {
       if (size != 0) {
-        throw duckdb::HTTPException(
-          "Server sent back more data than expected, `SET force_download=true` "
-          "might help in this case");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+                        ERR_MSG("Server sent back more data than expected, "
+                                "`SET force_download=true` might help in this "
+                                "case"));
       }
       return;
     }
@@ -704,10 +706,11 @@ void RemoteFileSystem::LoadMeta(RemoteHandle& handle) {
   }
   if (failure.status == 404 && flags.OpenForWriting()) {
     if (!flags.CreateFileIfNotExists() && !flags.OverwriteExistingFile()) {
-      throw duckdb::IOException(
-        "Unable to open URL \"%s\" for writing: file does not exist and "
-        "CREATE flag is not set",
-        handle.path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG(
+          "Unable to open URL \"", handle.path,
+          "\" for writing: file does not exist and CREATE flag is not set"));
     }
     handle.meta.size = 0;
     handle.initialized = true;
@@ -794,9 +797,10 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     if (actual.IsSet() && (actual.kind != VersionKind::GcsGeneration ||
                            actual.value != *expected)) {
       ForgetChanged(handle);
-      throw duckdb::HTTPException(absl::StrCat(
-        "GCS generation on reading file \"", handle.path, "\" was initially ",
-        *expected, " and now it returned ", actual.value));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+                      ERR_MSG("GCS generation on reading file \"", handle.path,
+                              "\" was initially ", *expected,
+                              " and now it returned ", actual.value));
     }
     return;
   }
@@ -826,14 +830,15 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     return;
   }
   ForgetChanged(handle);
-  throw duckdb::HTTPException(absl::StrCat(
-    "ETag on reading file \"", handle.path, "\" was initially ", read.etag,
-    " and now it returned ", *etag,
-    ", this likely means the remote file has changed.\nFor parquet or similar "
-    "single table sources, consider retrying the query, for persistent "
-    "FileHandles such as databases consider `DETACH` and re-`ATTACH` \nYou "
-    "can disable checking etags via `SET unsafe_disable_etag_checks = "
-    "true;`"));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    ERR_MSG("ETag on reading file \"", handle.path, "\" was initially ",
+            read.etag, " and now it returned ", *etag,
+            ", this likely means the remote file has changed.\nFor parquet or "
+            "similar single table sources, consider retrying the query, for "
+            "persistent FileHandles such as databases consider `DETACH` and "
+            "re-`ATTACH` \nYou can disable checking etags via `SET "
+            "unsafe_disable_etag_checks = true;`"));
 }
 
 void RemoteFileSystem::CheckCached(RemoteHandle& handle,
@@ -852,20 +857,22 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
                     SameTag(read.etag, data.meta.etag) || DropCondition(handle);
   if (!version || !etag) {
     ForgetChanged(handle);
-    throw duckdb::HTTPException(
-      absl::StrCat("Cached contents of file \"", handle.path,
-                   "\" do not match the version captured when it was opened"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      ERR_MSG("Cached contents of file \"", handle.path,
+              "\" do not match the version captured when it was opened"));
   }
 }
 
 void RemoteFileSystem::ConditionFailed(RemoteHandle& handle) {
   ForgetChanged(handle);
   const auto& read = handle.read;
-  throw duckdb::HTTPException(
-    absl::StrCat(read.condition == Condition::ETag ? "ETag" : "Object version",
-                 " on reading file \"", handle.path,
-                 "\" changed after it was opened: the server rejected ",
-                 read.condition_value));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    ERR_MSG(read.condition == Condition::ETag ? "ETag" : "Object version",
+            " on reading file \"", handle.path,
+            "\" changed after it was opened: the server rejected ",
+            read.condition_value));
 }
 
 std::shared_ptr<const Download::Data> RemoteFileSystem::FullDownload(
@@ -1067,10 +1074,11 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
       prober = false;
       return false;
     }
-    throw duckdb::HTTPException(
-      "Content-Length from server mismatches requested range, server may not "
-      "support range requests. You can try to resolve this by enabling `SET "
-      "force_download=true`");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      ERR_MSG("Content-Length from server mismatches requested range, server "
+              "may not support range requests. You can try to resolve this by "
+              "enabling `SET force_download=true`"));
   }
   if (!ok) {
     if (failure.status == 412 && condition != Condition::None) {
@@ -1085,14 +1093,12 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
     Confirm(handle);
   }
   if (!sink.targets.Full()) {
-    throw duckdb::IOException(
-      "Short read for HTTP GET to '%s': requested range bytes=%llu-%llu (%llu "
-      "bytes), but received %llu bytes",
-      handle.store->Display(handle.key),
-      static_cast<unsigned long long>(location),
-      static_cast<unsigned long long>(location + capacity - 1),
-      static_cast<unsigned long long>(capacity),
-      static_cast<unsigned long long>(sink.targets.Written()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Short read for HTTP GET to '", handle.store->Display(handle.key),
+              "': requested range bytes=", location, "-",
+              location + capacity - 1, " (", capacity, " bytes), but received ",
+              sink.targets.Written(), " bytes"));
   }
   if (prober) {
     state.Resolve(Ranges::Supported);
@@ -1119,15 +1125,17 @@ void RemoteFileSystem::ReadAt(RemoteHandle& handle,
     return;
   }
   if (size > std::numeric_limits<uint64_t>::max() - location) {
-    throw duckdb::IOException("HTTP read range overflow for file \"%s\"",
-                              handle.path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("HTTP read range overflow for file \"", handle.path, "\""));
   }
   auto from_cache = [&](const Download::Data& data) {
     CheckCached(handle, data);
     if (data.meta.size < location + size) {
-      throw duckdb::IOException(
-        "Cached file length can't satisfy the requested Read. You can try to "
-        "resolve this by enabling `SET force_download=true`");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("Cached file length can't satisfy the requested Read. You can "
+                "try to resolve this by enabling `SET force_download=true`"));
     }
     duckdb::FileReadTargetWriter writer{targets, progress};
     writer.Publish();
@@ -1149,11 +1157,13 @@ void RemoteFileSystem::ReadAt(RemoteHandle& handle,
     if (data->meta.size != reported) {
       handle.state->download.Invalidate();
       handle.query->Forget(handle.path);
-      throw duckdb::HTTPException(absl::StrCat(
-        "The size reported by HEAD for '", handle.path, "' was ", reported,
-        " bytes, but the full GET downloaded ", data->meta.size,
-        " bytes. You can try to resolve this by enabling `SET "
-        "force_download=true`"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+        ERR_MSG("The size reported by HEAD for '", handle.path, "' was ",
+                reported, " bytes, but the full GET downloaded ",
+                data->meta.size,
+                " bytes. You can try to resolve this by enabling `SET "
+                "force_download=true`"));
     }
     from_cache(*data);
   }
@@ -1241,7 +1251,8 @@ int64_t RemoteFileSystem::Read(duckdb::FileHandle& handle, void* buffer,
 void RemoteFileSystem::Write(duckdb::FileHandle& handle, void* buffer,
                              int64_t nr_bytes, duckdb::idx_t location) {
   if (nr_bytes < 0) {
-    throw duckdb::InternalException("Write size cannot be negative");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Write size cannot be negative"));
   }
   WriteAt(irs::utils::downCast<RemoteHandle>(handle),
           static_cast<duckdb::const_data_ptr_t>(buffer),
@@ -1274,8 +1285,8 @@ void RemoteFileSystem::WriteAt(RemoteHandle& handle,
                                uint64_t location, uint32_t crc32c,
                                std::unique_ptr<duckdb::FileWriteHold> hold) {
   if (!handle.flags.OpenForWriting() || !handle.upload) {
-    throw duckdb::NotImplementedException("Writing to '%s' is not supported",
-                                          handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Writing to '", handle.path, "' is not supported"));
   }
   auto claim = handle.upload->Write(data, size, location,
                                     absl::crc32c_t{crc32c}, std::move(hold));

@@ -13,7 +13,8 @@
 
 #include <absl/strings/match.h>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace iceberg_avro_codec {
@@ -30,11 +31,11 @@ bool Compresses(std::string_view property_value) {
       absl::EqualsIgnoreCase(property_value, "uncompressed")) {
     return false;
   }
-  throw NotImplementedException(
-    "Unsupported value '%s' for 'write.manifest.compression-codec'; supported: "
-    "'gzip'/'deflate' and "
-    "'none'/'uncompressed'",
-    property_value);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Unsupported value '", property_value,
+            "' for 'write.manifest.compression-codec'; supported: "
+            "'gzip'/'deflate' and 'none'/'uncompressed'"));
 }
 
 }  // namespace

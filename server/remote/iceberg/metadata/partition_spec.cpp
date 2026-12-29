@@ -16,6 +16,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 
 namespace duckdb {
@@ -32,8 +34,9 @@ IcebergPartitionSpecField IcebergPartitionSpecField::ParseFromJson(
     result.partition_field_id = assigned_field_id.GetIndex();
   } else {
     if (!field.field_id) {
-      throw InvalidConfigurationException(
-        "Partition field '%s' is missing 'field-id'", field.name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Partition field '", field.name, "' is missing 'field-id'"));
     }
     result.partition_field_id = *field.field_id;
   }
@@ -77,10 +80,10 @@ IcebergPartitionSpec IcebergPartitionSpec::ParseFromJson(
   bool assign_field_ids = iceberg_version == 1 && missing_field_ids > 0;
   if (assign_field_ids && missing_field_ids != fields.size()) {
     // ids assigned by position could collide with the ones that are set
-    throw InvalidConfigurationException(
-      "Cannot parse partition spec %d with missing field IDs: %d missing of %d "
-      "fields",
-      result.spec_id, missing_field_ids, fields.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Cannot parse partition spec ", result.spec_id,
+                            " with missing field IDs: ", missing_field_ids,
+                            " missing of ", fields.size(), " fields"));
   }
   irs::containers::ReserveMore(result.fields, fields.size());
   for (idx_t i = 0; i < fields.size(); i++) {

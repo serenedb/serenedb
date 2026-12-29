@@ -18,6 +18,8 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -81,7 +83,8 @@ PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(
 
       default:
         // COMPARE EQUAL not supported with merge join
-        throw NotImplementedException("Unimplemented join type for merge join");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Unimplemented join type for merge join"));
     }
   }
 }
@@ -513,7 +516,8 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(
       PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
       break;
     default:
-      throw NotImplementedException("Unimplemented join type for merge join");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented join type for merge join"));
   }
 }
 
@@ -658,8 +662,9 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
     case JoinType::OUTER:
       return ResolveComplexJoin(context, input, chunk, state);
     default:
-      throw NotImplementedException(
-        "Unimplemented type for piecewise merge loop join!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unimplemented type for piecewise merge loop join!"));
   }
 }
 

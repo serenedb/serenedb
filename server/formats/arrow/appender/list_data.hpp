@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
@@ -93,13 +95,14 @@ struct ArrowListData {
       if (std::is_same<BUFTYPE, int32_t>::value == true &&
           (uint64_t)last_offset + list_length >
             std::numeric_limits<int32_t>::max()) {
-        throw InvalidInputException(
-          "Arrow Appender: The maximum combined list offset for regular list "
-          "buffers is "
-          "%u but the offset of %lu exceeds this.\n* SET "
-          "arrow_large_buffer_size=true to use large list "
-          "buffers",
-          std::numeric_limits<int32_t>::max(), last_offset);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Arrow Appender: The maximum combined list offset for "
+                  "regular list buffers is ",
+                  std::numeric_limits<int32_t>::max(), " but the offset of ",
+                  last_offset,
+                  " exceeds this.\n* SET arrow_large_buffer_size=true to use "
+                  "large list buffers"));
       }
       last_offset += list_length;
       offset_data[offset_idx] = last_offset;

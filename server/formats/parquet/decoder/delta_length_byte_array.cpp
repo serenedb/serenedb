@@ -12,11 +12,11 @@
 #include "server/formats/parquet/decoder/delta_length_byte_array.hpp"
 
 #include <memory>
-#include <stdexcept>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -37,9 +37,9 @@ DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader& reader)
 void DeltaLengthByteArrayDecoder::InitializePage() {
   reads_lengths = reader.ReadsByteLengths();
   if (reader.Type().InternalType() != PhysicalType::VARCHAR && !reads_lengths) {
-    throw std::runtime_error(
-      "Delta Length Byte Array encoding is only supported for string/blob "
-      "data");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Delta Length Byte Array encoding is only "
+                            "supported for string/blob data"));
   }
   // read the binary packed lengths
   auto& block = *reader.block;
@@ -95,11 +95,11 @@ void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
   auto result_data =
     FlatVector::Writer<int64_t>(result, read_count, result_offset);
   if (!HAS_DEFINES && length_idx + read_count > byte_array_count) {
-    throw IOException(
-      "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte array "
-      "lengths "
-      "(attempted read of %d from %d entries) - corrupt file?",
-      length_idx + read_count, byte_array_count);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between "
+                            "values and byte array lengths (attempted read of ",
+                            length_idx + read_count, " from ", byte_array_count,
+                            " entries) - corrupt file?"));
   }
   idx_t skip_bytes = 0;
   for (idx_t row_idx = 0; row_idx < read_count; row_idx++) {
@@ -109,11 +109,12 @@ void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
         continue;
       }
       if (length_idx >= byte_array_count) {
-        throw IOException(
-          "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte "
-          "array lengths "
-          "(attempted read of %d from %d entries) - corrupt file?",
-          length_idx, byte_array_count);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values "
+                  "and byte array lengths (attempted read of ",
+                  length_idx, " from ", byte_array_count,
+                  " entries) - corrupt file?"));
       }
     }
     const auto str_len = length_data[length_idx++];
@@ -133,11 +134,12 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
   if (!HAS_DEFINES) {
     // Fast path: take this out of the loop below
     if (length_idx + read_count > byte_array_count) {
-      throw IOException(
-        "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte "
-        "array lengths (attempted "
-        "read of %d from %d entries) - corrupt file?",
-        length_idx + read_count, byte_array_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and "
+                "byte array lengths (attempted read of ",
+                length_idx + read_count, " from ", byte_array_count,
+                " entries) - corrupt file?"));
     }
   }
 
@@ -164,11 +166,12 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
         continue;
       }
       if (length_idx >= byte_array_count) {
-        throw IOException(
-          "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte "
-          "array lengths (attempted "
-          "read of %d from %d entries) - corrupt file?",
-          length_idx, byte_array_count);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values "
+                  "and byte array lengths (attempted read of ",
+                  length_idx, " from ", byte_array_count,
+                  " entries) - corrupt file?"));
       }
     }
     const auto& str_len = length_data[length_idx++];
@@ -210,11 +213,12 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
   if (!HAS_DEFINES) {
     // Fast path: take this out of the loop below
     if (length_idx + skip_count > byte_array_count) {
-      throw IOException(
-        "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte "
-        "array lengths (attempted "
-        "read of %d from %d entries) - corrupt file?",
-        length_idx + skip_count, byte_array_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and "
+                "byte array lengths (attempted read of ",
+                length_idx + skip_count, " from ", byte_array_count,
+                " entries) - corrupt file?"));
     }
   }
 
@@ -225,11 +229,12 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
         continue;
       }
       if (length_idx >= byte_array_count) {
-        throw IOException(
-          "DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and byte "
-          "array lengths (attempted "
-          "read of %d from %d entries) - corrupt file?",
-          length_idx, byte_array_count);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values "
+                  "and byte array lengths (attempted read of ",
+                  length_idx, " from ", byte_array_count,
+                  " entries) - corrupt file?"));
       }
     }
     skip_bytes += length_data[length_idx++];

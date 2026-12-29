@@ -11,6 +11,9 @@
 
 #include "server/remote/iceberg/metadata/field_mapping.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 void IcebergFieldMapping::ParseFieldMappings(
@@ -26,8 +29,9 @@ void IcebergFieldMapping::ParseFieldMappings(
     auto& mapping = mappings.back();
 
     if (!names.IsValid()) {
-      throw InvalidInputException(
-        "Corrupt metadata.json file, field-mapping is missing names!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Corrupt metadata.json file, field-mapping is missing names!"));
     }
     auto current_mapping_index = mapping_index;
 

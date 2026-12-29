@@ -15,7 +15,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/session/result/batched_buffered_data.hpp"
 #include "server/session/result/format.hpp"

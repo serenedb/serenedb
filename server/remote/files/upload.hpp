@@ -30,7 +30,6 @@
 #include "iresearch/io/buffer/handle.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "server/remote/files/store.hpp"
 
 namespace duckdb {

@@ -16,6 +16,8 @@
 
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/rows/stream.hpp"
@@ -29,8 +31,9 @@ ArrowIPCStreamFactory::ArrowIPCStreamFactory(Allocator& allocator_p)
 std::unique_ptr<ArrowArrayStreamWrapper> ArrowIPCStreamFactory::ProduceStream(
   ArrowStreamParameters& parameters) {
   if (!reader) {
-    throw InternalException(
-      "IpcStreamReader was not initialized or was already moved");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("IpcStreamReader was not initialized or was already moved"));
   }
 
   const auto column_indexes = ProjectedColumnIndexes(parameters);
@@ -71,7 +74,8 @@ std::vector<idx_t> ArrowIPCStreamFactory::ProjectedColumnIndexes(
 
 void ArrowIPCStreamFactory::GetFileSchema(ArrowSchemaWrapper& schema) const {
   if (!reader) {
-    throw InternalException("IpcStreamReader is no longer valid");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("IpcStreamReader is no longer valid"));
   }
 
   ArrowSchemaCopy(*(reader->GetBaseSchema()), *(&schema.arrow_schema));
@@ -83,8 +87,9 @@ BufferIPCStreamFactory::BufferIPCStreamFactory(
 
 void BufferIPCStreamFactory::InitReader() {
   if (reader) {
-    throw InternalException(
-      "ArrowArrayStream or IpcStreamReader already initialized");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
   }
   reader = std::make_unique<IPCBufferStreamReader>(buffers, allocator);
 }
@@ -104,8 +109,9 @@ FileIPCStreamFactory::FileIPCStreamFactory(ClientContext& context,
 
 void FileIPCStreamFactory::InitReader() {
   if (reader) {
-    throw InternalException(
-      "ArrowArrayStream or IpcStreamReader already initialized");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("ArrowArrayStream or IpcStreamReader already initialized"));
   }
   reader = OpenReader();
 }

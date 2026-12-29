@@ -20,12 +20,13 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <string>
 #include <string_view>
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/log/logging.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

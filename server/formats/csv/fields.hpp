@@ -24,6 +24,7 @@
 
 #include <string_view>
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/icu/utf8_validation.hpp"
 #include "server/formats/copy/from.hpp"
 

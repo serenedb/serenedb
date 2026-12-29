@@ -17,6 +17,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "server/execution/pipeline/progress_verifier.hpp"
 
@@ -276,9 +278,10 @@ bool PipelineExecutor::TryFlushCachingOperators(ExecutionBudget& chunk_budget) {
       case OperatorResultType::FINISHED:
         break;
       default:
-        throw InternalException(
-          "Unexpected OperatorResultType (%s) in TryFlushCachingOperators",
-          magic_enum::enum_name(push_result));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unexpected OperatorResultType (",
+                                magic_enum::enum_name(push_result),
+                                ") in TryFlushCachingOperators"));
     }
   }
   return true;
@@ -318,10 +321,10 @@ OperatorPartitionData PipelineExecutor::ToPipelinePartitionData(
                                source_data.batch_index + 1);
   result.partition_data = source_data.partition_data;
   if (result.batch_index >= max_batch_index) {
-    throw InternalException(
-      "Pipeline batch index - invalid batch index %llu returned by source "
-      "operator",
-      source_data.batch_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Pipeline batch index - invalid batch index ",
+              source_data.batch_index, " returned by source operator"));
   }
   return result;
 }
@@ -330,20 +333,24 @@ idx_t PipelineExecutor::MapExternalMinBatchIndex(
   optional_idx source_min_batch_index) const {
   D_ASSERT(pipeline.IsExternalInput());
   if (!source_min_batch_index.IsValid()) {
-    throw InternalException(
-      "External pipeline did not provide a minimum batch index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External pipeline did not provide a minimum batch index"));
   }
   auto min_batch_offset = source_min_batch_index.GetIndex();
   if (min_batch_offset >= PipelineBuildState::BATCH_INCREMENT) {
-    throw InternalException(
-      "External pipeline minimum batch index is outside its pipeline");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External pipeline minimum batch index is outside its pipeline"));
   }
   auto min_batch_index = pipeline.GetBaseBatchIndex() + min_batch_offset;
   auto& partition_info = local_sink_state->partition_info;
   if (min_batch_index < partition_info.min_batch_index.GetIndex()) {
-    throw InternalException(
-      "External pipeline minimum batch index decreased from %llu to %llu",
-      partition_info.min_batch_index.GetIndex(), min_batch_index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("External pipeline minimum batch index decreased from ",
+              partition_info.min_batch_index.GetIndex(), " to ",
+              min_batch_index));
   }
   return min_batch_index;
 }
@@ -356,15 +363,17 @@ SinkNextBatchType PipelineExecutor::NextBatch(
   if (pipeline.IsExternalInput()) {
     auto min_batch_index = MapExternalMinBatchIndex(external_min_batch_index);
     if (min_batch_index > next_data.batch_index) {
-      throw InternalException(
-        "External pipeline minimum batch index %llu exceeds current batch "
-        "index %llu",
-        min_batch_index, next_data.batch_index);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("External pipeline minimum batch index ", min_batch_index,
+                " exceeds current batch index ", next_data.batch_index));
     }
     mapped_external_min_batch_index = min_batch_index;
   } else if (external_min_batch_index.IsValid()) {
-    throw InternalException(
-      "Source-driven pipeline received an external minimum batch index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Source-driven pipeline received an external minimum batch index"));
   }
   if (!force &&
       next_data.batch_index == partition_info.batch_index.GetIndex()) {
@@ -378,10 +387,11 @@ SinkNextBatchType PipelineExecutor::NextBatch(
   const auto any_order = required_partition_info.any_batch_order;
   if (!any_order &&
       partition_info.batch_index.GetIndex() > next_data.batch_index) {
-    throw InternalException(
-      "Pipeline batch index - gotten lower batch index %llu (down from "
-      "previous batch index of %llu)",
-      next_data.batch_index, partition_info.batch_index.GetIndex());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Pipeline batch index - gotten lower batch index ",
+              next_data.batch_index, " (down from previous batch index of ",
+              partition_info.batch_index.GetIndex(), ")"));
   }
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
   if (TryDebugBlock(debug_blocked_next_batch_count, interrupt_state)) {
@@ -508,7 +518,8 @@ PipelineExecuteResult PipelineExecutor::Execute(TaskExecutionMode mode) {
 
       result = ExecutePushInternal(source_chunk, chunk_budget);
     } else {
-      throw InternalException("Unexpected state reached in pipeline executor");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected state reached in pipeline executor"));
     }
 
     // SINK INTERRUPT
@@ -794,8 +805,10 @@ PipelineExecuteResult PipelineExecutor::FlushAndFinalize(
 
 PipelineExecuteResult PipelineExecutor::PushFinalize() {
   if (finalized) {
-    throw InternalException(
-      "Calling PushFinalize on a pipeline that has been finalized already");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Calling PushFinalize on a pipeline that has been finalized already"));
   }
 
   D_ASSERT(local_sink_state);

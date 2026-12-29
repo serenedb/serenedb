@@ -15,7 +15,8 @@
 #include <memory>
 
 #include "iresearch/types/logical_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "parquet_types.h"
 
@@ -44,7 +45,8 @@ static std::unique_ptr<ColumnReader> CreateDecimalReaderInternal(
       return std::make_unique<DecimalColumnReader<double, FIXED>>(reader,
                                                                   schema);
     default:
-      throw InternalException("Unrecognized type for Decimal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized type for Decimal"));
   }
 }
 

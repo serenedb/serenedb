@@ -20,7 +20,9 @@
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/csv/grammar.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/values/parsers.hpp"
@@ -172,8 +174,9 @@ bool CSVSniffer::CanYouCastIt(ClientContext& context, const string_t value,
   const auto value_size = number.size();
   if (type.id() == LogicalTypeId::DECIMAL && decimal_separator != ',' &&
       decimal_separator != '.') {
-    throw InvalidInputException(
-      "Decimals can only have ',' and '.' as decimal separators");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Decimals can only have ',' and '.' as decimal separators"));
   }
   if (ParsesTextDirectly(type, '\0', true)) {
     auto parse_context = StrictParseContext(dialect_options, decimal_separator);

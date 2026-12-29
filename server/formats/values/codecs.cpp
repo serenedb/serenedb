@@ -22,6 +22,8 @@
 
 #include <absl/strings/match.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -80,8 +82,9 @@ ValueRendering ValueRenderingFromString(const std::string& name,
   if (absl::EqualsIgnoreCase(name, "postgres")) {
     return ValueRendering::POSTGRES;
   }
-  throw InvalidInputException("%s must be 'duckdb' or 'postgres', got '%s'",
-                              option, name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(option, " must be 'duckdb' or 'postgres', got '", name, "'"));
 }
 
 std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext& context,

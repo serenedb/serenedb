@@ -22,10 +22,11 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <exception>
+
 #include "iresearch/io/files/compressed_file_system.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/compression/block_codecs.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/formats/csv/reader/buffer_manager.hpp"
 #include "server/formats/rows/ranges.hpp"

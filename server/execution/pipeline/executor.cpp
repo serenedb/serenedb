@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <chrono>
+#include <exception>
 #include <thread>
 
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -21,6 +22,8 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/execution/context.hpp"
@@ -144,7 +147,8 @@ static std::shared_ptr<Event> CreatePipelineScheduleEvent(
       return std::make_shared<PipelineCompleteEvent>(stage.pipeline->executor,
                                                      initial_schedule);
     default:
-      throw InternalException("Unsupported pipeline schedule stage");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported pipeline schedule stage"));
   }
 }
 
@@ -154,7 +158,8 @@ void Executor::ScheduleEventsInternal(ScheduleEventData& event_data) {
 
   auto schedule = BuildPipelineSchedule(event_data.meta_pipelines);
   if (schedule->HasCycle(PipelineScheduleGraph::SCHEDULED)) {
-    throw InternalException("Cyclic dependency in pipeline schedule");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cyclic dependency in pipeline schedule"));
   }
   if (event_data.initial_schedule && recursive_ctes.empty()) {
     ScheduleRuntimeFilters(*schedule);
@@ -654,10 +659,11 @@ QueryResultState Executor::ExecuteTask(
         if (!HasError()) {
           // This is very much unexpected, TASK_ERROR means this executor should
           // have an Error
-          throw InternalException(
-            "A task executed within Executor::ExecuteTask, from own producer, "
-            "returned "
-            "TASK_ERROR without setting error on the Executor");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("A task executed within Executor::ExecuteTask, from own "
+                    "producer, returned TASK_ERROR without setting error on "
+                    "the Executor"));
         }
       }
     }

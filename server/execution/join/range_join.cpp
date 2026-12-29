@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -525,8 +527,9 @@ idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
       return VectorOperations::Equals(left, right, sel, count, true_sel,
                                       nullptr);
     default:
-      throw InternalException(
-        "Unsupported comparison type for PhysicalRangeJoin");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported comparison type for PhysicalRangeJoin"));
   }
 }
 

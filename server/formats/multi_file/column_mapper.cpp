@@ -15,7 +15,10 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -167,11 +170,12 @@ struct FieldIdMapper : public ColumnMapper {
     ClientContext& context, const MultiFileColumnDefinition& column) {
     auto& default_val = column.default_expression;
     if (!default_val) {
-      throw InvalidInputException(
-        "Field %s (field id %d) is missing from the file schema and has no "
-        "default "
-        "expression",
-        column.name, column.GetIdentifierFieldId());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Field ", SQLQuotedIdentifier::ToString(column.name), " (field id ",
+          column.GetIdentifierFieldId(),
+          ") is missing from the file schema and has no default expression"));
     }
     auto binder = Binder::CreateBinder(context);
     ConstantBinder constant_binder(*binder, context, "default value",
@@ -254,15 +258,16 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(
                     column.name.GetIdentifierName());
   }
   auto& file_name = reader.GetFileName();
-  throw InvalidInputException(
-    "Failed to read file \"%s\": schema mismatch in glob: column \"%s\" was "
-    "read from "
-    "the original file \"%s\", but could not be found in file "
-    "\"%s\".\nCandidate names: "
-    "%s\nIf you are trying to "
-    "read files with different schemas, try setting union_by_name=True",
-    file_name, global_column_name, multi_file_list.GetFirstFile().path,
-    file_name, candidate_names);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Failed to read file \"", file_name,
+            "\": schema mismatch in glob: column \"", global_column_name,
+            "\" was read from the original file \"",
+            multi_file_list.GetFirstFile().path,
+            "\", but could not be found in file \"", file_name,
+            "\".\nCandidate names: ", candidate_names,
+            "\nIf you are trying to read files with different schemas, try "
+            "setting union_by_name=True"));
 }
 
 //! Check if a column is trivially mappable (i.e. the column is effectively
@@ -322,10 +327,10 @@ static ColumnMapResult MapColumnList(
   std::unique_ptr<MultiFileIndexMapping> mapping, const bool is_root) {
   const idx_t expected_list_children = 1;
   if (global_column.children.size() != expected_list_children) {
-    throw InvalidInputException(
-      "Mismatch between field id children in global_column.children (%d) and "
-      "list child in type",
-      global_column.children.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Mismatch between field id children in global_column.children (",
+              global_column.children.size(), ") and list child in type"));
   }
 
   auto nested_mapper =
@@ -461,10 +466,10 @@ static ColumnMapResult MapColumnMap(
   std::unique_ptr<MultiFileIndexMapping> mapping, const bool is_root) {
   const idx_t expected_map_children = 2;
   if (global_column.children.size() != expected_map_children) {
-    throw InvalidInputException(
-      "Mismatch between field id children in global_column.children (%d) and "
-      "map children in type",
-      global_column.children.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Mismatch between field id children in global_column.children (",
+              global_column.children.size(), ") and map children in type"));
   }
 
   D_ASSERT(local_column.children.size() == 1);
@@ -500,9 +505,10 @@ static ColumnMapResult MapColumnMap(
                                             global_index, *nested_mapper, i,
                                             global_component, local_key_value);
     if (name == "key" && IsInvalidMapKeyDefault(map_result)) {
-      throw InvalidInputException(
-        "'key' of MAP did not map to a value and the registered DEFAULT is "
-        "NULL, which is not allowed");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("'key' of MAP did not map to a value and the registered "
+                "DEFAULT is NULL, which is not allowed"));
     }
 
     if (map_result.column_index) {
@@ -557,9 +563,10 @@ static ColumnMapResult MapColumnStruct(
   std::unique_ptr<MultiFileIndexMapping> mapping, const bool is_root) {
   auto& struct_children = StructType::GetChildTypes(global_column.type);
   if (struct_children.size() != global_column.children.size()) {
-    throw InvalidInputException(
-      "Mismatch between field id children in global_column.children and struct "
-      "children in type");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Mismatch between field id children in global_column.children "
+              "and struct children in type"));
   }
 
   auto nested_mapper =
@@ -793,9 +800,11 @@ static ColumnMapResult MapColumnToLocal(
   // nested type - check if the field identifiers match and if we need to remap
   D_ASSERT(global_column.type.IsNested());
   if (global_column.type.id() != local_column.type.id()) {
-    throw BinderException(
-      "Failed to map file-column of type '%s' to result-column of type '%s'",
-      local_column.type, global_column.type);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Failed to map file-column of type '",
+              local_column.type.ToString(), "' to result-column of type '",
+              global_column.type.ToString(), "'"));
   }
 
   switch (global_column.type.id()) {
@@ -809,12 +818,14 @@ static ColumnMapResult MapColumnToLocal(
       return MapColumnMap(context, global_column, global_index, local_column,
                           local_idx, mapper, std::move(mapping), is_root);
     case LogicalTypeId::ARRAY: {
-      throw NotImplementedException("Can't map an ARRAY with nested children!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Can't map an ARRAY with nested children!"));
     }
     default:
-      throw NotImplementedException(
-        "MapColumn for children of type %s not implemented",
-        global_column.type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("MapColumn for children of type ",
+                global_column.type.ToString(), " not implemented"));
   }
 }
 
@@ -930,9 +941,9 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
       // virtual column - look it up in the virtual column entry map
       auto virtual_entry = virtual_columns.find(global_column_id);
       if (virtual_entry == virtual_columns.end()) {
-        throw InternalException(
-          "Virtual column id %d not found in virtual columns map",
-          global_column_id);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Virtual column id ", global_column_id,
+                                " not found in virtual columns map"));
       }
       auto& virtual_column_type = virtual_entry->second.type;
       // check if this column is constant for the entire file
@@ -977,10 +988,10 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
               continue;
             }
             if (seen_virtual_column) {
-              throw InternalException(
-                "GetVirtualColumnExpression is only allowed to return one "
-                "virtual "
-                "column id for the EXPRESSION result");
+              THROW_SQL_ERROR(
+                ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                ERR_MSG("GetVirtualColumnExpression is only allowed to return "
+                        "one virtual column id for the EXPRESSION result"));
             }
             seen_virtual_column = true;
             MultiFileLocalColumnId local_id(reader.columns.size());
@@ -1135,7 +1146,8 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMapping(
       return CreateColumnMappingByMapper(field_id_map);
     }
     default: {
-      throw InternalException("Unsupported MultiFileColumnMappingMode type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported MultiFileColumnMappingMode type"));
     }
   }
 }
@@ -1171,10 +1183,11 @@ Value MultiFileColumnMapper::GetConstantValue(
     }
   }
   auto& global_column = global_columns[global_column_id];
-  throw InternalException(
-    "Column %s is not present in the file, but no constant_map entry exists "
-    "for it!",
-    global_column.name);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG(
+      "Column ", SQLQuotedIdentifier::ToString(global_column.name),
+      " is not present in the file, but no constant_map entry exists for it!"));
 }
 
 ReaderInitializeType MultiFileColumnMapper::EvaluateConstantFilters(
@@ -1482,9 +1495,9 @@ std::unique_ptr<TableFilterSet> MultiFileColumnMapper::CreateFilters(
 
     auto local_it = global_to_local.find(global_index);
     if (local_it == global_to_local.end()) {
-      throw InternalException(
-        "Error in 'EvaluateConstantFilters', this filter should not end up in "
-        "CreateFilters!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Error in 'EvaluateConstantFilters', this filter "
+                              "should not end up in CreateFilters!"));
     }
     auto& map_entry = local_it->second;
     auto local_id = MultiFileLocalIndex(map_entry.mapping.index.GetIndex());

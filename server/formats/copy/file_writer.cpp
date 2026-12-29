@@ -26,6 +26,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace duckdb {
@@ -162,8 +164,10 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
                       compression != FileCompressionType::UNCOMPRESSED),
     separator(std::move(separator_p)) {
   if (level && !pieced) {
-    throw InvalidInputException(
-      "COMPRESSION_LEVEL needs a gzip or zstd compressed file: %s", path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("COMPRESSION_LEVEL needs a gzip or zstd compressed file: ",
+              path));
   }
   file = OpenCopyFile(context, fs, path,
                       pieced ? FileCompressionType::UNCOMPRESSED : compression,

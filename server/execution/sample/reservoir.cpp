@@ -14,6 +14,8 @@
 #include <absl/numeric/int128.h>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -65,7 +67,8 @@ idx_t ReservoirSample::GetActiveSampleCount() const {
     case SamplingState::RESERVOIR:
       return base_reservoir_sample->reservoir_weights.size();
     default:
-      throw InternalException("Sampling State is INVALID");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Sampling State is INVALID"));
   }
 }
 
@@ -175,9 +178,9 @@ idx_t ReservoirSample::FillReservoir(DataChunk& chunk) {
   idx_t ingested_count = 0;
   if (!reservoir_chunk) {
     if (chunk.size() > FIXED_SAMPLE_SIZE) {
-      throw InternalException(
-        "Creating sample with DataChunk that is larger than the fixed sample "
-        "size");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Creating sample with DataChunk that is larger "
+                              "than the fixed sample size"));
     }
     reservoir_chunk = CreateNewSampleChunk(chunk.GetTypes());
   }
@@ -422,7 +425,9 @@ void ReservoirSample::Verify() {
     } else {
       index_count[pair.second] += 1;
       base_reservoir_copy->reservoir_weights.pop();
-      throw InternalException("Duplicate selection index in reservoir weights");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Duplicate selection index in reservoir weights"));
     }
   }
   // TODO: Verify the Sel as well. No duplicate indices.

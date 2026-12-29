@@ -17,8 +17,11 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/file_readers.hpp"
 #include "server/formats/markdown/reader.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -103,11 +106,14 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
       return;
     } else if (markdown_path.find("://") != std::string::npos &&
                markdown_path.find("file://") != 0) {
-      throw InvalidInputException(
-        "Remote file does not exist or is not accessible: %s", markdown_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Remote file does not exist or is not accessible: ",
+                markdown_path));
     } else {
-      throw InvalidInputException("File or directory does not exist: %s",
-                                  markdown_path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("File or directory does not exist: ", markdown_path));
     }
   };
 
@@ -128,8 +134,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
     if (!HasExtension(file.path, kMarkdownExtensions) &&
         file.path != "/dev/stdin") {
       if (!ignore_errors) {
-        throw InvalidInputException("File is not a markdown file: %s",
-                                    file.path);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("File is not a markdown file: ", file.path));
       }
       context.WarnUser(
         absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
@@ -140,7 +146,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
           .value_or(true)) {
       markdown_files.push_back(std::move(file));
     } else if (!ignore_errors) {
-      throw InvalidInputException("File does not exist: %s", file.path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("File does not exist: ", file.path));
     } else {
       context.WarnUser(
         absl::StrCat("Skipped ", file.path, ", it does not exist"));

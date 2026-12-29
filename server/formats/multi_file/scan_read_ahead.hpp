@@ -22,7 +22,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/async_result.hpp"

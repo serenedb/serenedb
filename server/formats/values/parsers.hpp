@@ -22,6 +22,8 @@
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
 namespace duckdb {
@@ -182,7 +184,8 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
           return fn(ParsedAs<hugeint_t>(),
                     DecimalParser<hugeint_t>{limit, separator, width, scale});
         default:
-          throw InternalException("Invalid physical type for a decimal");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Invalid physical type for a decimal"));
       }
     }
     default:
@@ -195,7 +198,8 @@ bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
                      FN&& fn) {
   return VisitValueParser<FORM>(
     type, context, std::forward<FN>(fn), [&]() -> bool {
-      throw InternalException("No value parser for %s", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("No value parser for ", type.ToString()));
     });
 }
 

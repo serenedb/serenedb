@@ -36,12 +36,15 @@
 #include <openssl/pkcs12.h>
 #include <openssl/x509.h>
 
+#include <cerrno>
+#include <cstring>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/object.hpp"
 #include "iresearch/utils/system/read_file.hpp"
@@ -178,10 +181,10 @@ class Certificate final : public cloud::TokenSource {
       }
     }
     if (!certificate || _key.empty()) {
-      throw duckdb::InvalidConfigurationException(
-        "The client certificate '%s' needs a certificate and its private key "
-        "in PEM or an unencrypted PKCS#12 file",
-        path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("The client certificate '", path,
+                              "' needs a certificate and its private key in "
+                              "PEM or an unencrypted PKCS#12 file"));
     }
     const auto size = i2d_X509(certificate.get(), nullptr);
     std::string der;
@@ -425,9 +428,10 @@ class Chained final : public cloud::TokenSource {
         errors.push_back(absl::StrCat(name, ": ", ex.Message()));
       }
     }
-    throw duckdb::IOException(
-      "No Azure credential of the chain '%s' provided a token: %s", _name,
-      absl::StrJoin(errors, "; "));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("No Azure credential of the chain '", _name,
+              "' provided a token: ", absl::StrJoin(errors, "; ")));
   }
 
  private:
@@ -461,8 +465,8 @@ std::shared_ptr<cloud::TokenSource> Item(std::string_view item,
   if (item == "default") {
     return Chain("env;workload_identity;managed_identity;cli", proxy);
   }
-  throw duckdb::InvalidInputException("Unknown credential provider found: %s",
-                                      std::string{item});
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown credential provider found: ", item));
 }
 
 }  // namespace
@@ -506,8 +510,9 @@ std::shared_ptr<cloud::TokenSource> Chain(std::string_view chain,
     Item(items.back(), proxy);
   }
   if (items.empty()) {
-    throw duckdb::InvalidInputException(
-      "The Azure credential chain '%s' names no provider", std::string{chain});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The Azure credential chain '", chain, "' names no provider"));
   }
   auto name = absl::StrJoin(items, ";");
   return Shared(absl::StrCat("chain\n", name), proxy, [&] {

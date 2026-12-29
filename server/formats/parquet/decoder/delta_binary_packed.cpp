@@ -12,8 +12,9 @@
 #include "server/formats/parquet/decoder/delta_binary_packed.hpp"
 
 #include <memory>
-#include <stdexcept>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/column_reader.hpp"
@@ -51,8 +52,9 @@ void DeltaBinaryPackedDecoder::Read(uint8_t* defines, idx_t read_count,
       break;
 
     default:
-      throw std::runtime_error(
-        "DELTA_BINARY_PACKED should only be INT32 or INT64");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DELTA_BINARY_PACKED should only be INT32 or INT64"));
   }
   // Plain() will put NULLs in the right place
   reader.Plain(decoded_data_buffer, defines, read_count, result_offset, result);
@@ -69,8 +71,9 @@ void DeltaBinaryPackedDecoder::Skip(uint8_t* defines, idx_t skip_count) {
       break;
 
     default:
-      throw std::runtime_error(
-        "DELTA_BINARY_PACKED should only be INT32 or INT64");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("DELTA_BINARY_PACKED should only be INT32 or INT64"));
   }
 }
 

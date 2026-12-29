@@ -35,6 +35,8 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "server/formats/csv/encoder.hpp"
 
@@ -674,8 +676,9 @@ struct ValueBinder {
       case LogicalTypeId::UUID:
         return BindForm<FORM, UuidText>();
       default:
-        throw InternalException("ValueTextColumn: no text for type %s",
-                                type.ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ValueTextColumn: no text for type ", type.ToString()));
     }
   }
 };

@@ -22,6 +22,8 @@
 #include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -1629,17 +1631,19 @@ void TextTreeRenderer::Configure(
     } else if (name == "thousand_separator") {
       auto separator = value.ToString();
       if (separator.size() > 1) {
-        throw InvalidInputException(
-          "Renderer setting \"%s\" must be a single character, got \"%s\"",
-          name, separator);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Renderer setting \"", name,
+                  "\" must be a single character, got \"", separator, "\""));
       }
       config.thousand_separator = separator.empty() ? '\0' : separator[0];
     } else if (name == "decimal_separator") {
       auto separator = value.ToString();
       if (separator.size() != 1) {
-        throw InvalidInputException(
-          "Renderer setting \"%s\" must be a single character, got \"%s\"",
-          name, separator);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Renderer setting \"", name,
+                  "\" must be a single character, got \"", separator, "\""));
       }
       config.decimal_separator = separator[0];
     } else if (name == "expand_all") {
@@ -1652,10 +1656,10 @@ void TextTreeRenderer::Configure(
       } else if (casing == "title") {
         config.upper_case_operators = false;
       } else {
-        throw InvalidInputException(
-          "Renderer setting \"%s\" must be either 'title' or 'upper', got "
-          "\"%s\"",
-          name, casing);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Renderer setting \"", name,
+                                "\" must be either 'title' or 'upper', got \"",
+                                casing, "\""));
       }
     }
     // unrecognized settings are ignored - they may be intended for a different

@@ -32,8 +32,8 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
@@ -100,10 +100,10 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
       dictionary_size += key.GetSize();
     }
     if (dictionary_size >= std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "The total length of the dictionary exceeds a 4 byte value (uint32_t), "
-        "failed "
-        "to export VARIANT to Parquet");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("The total length of the dictionary exceeds a 4 byte value "
+                "(uint32_t), failed to export VARIANT to Parquet"));
     }
 
     auto byte_length = CalculateByteLength(dictionary_size);
@@ -196,8 +196,9 @@ static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
     case LogicalTypeId::UUID:
       return {VariantLogicalType::UUID};
     default:
-      throw BinderException("Type '%s' can't be translated to a VARIANT type",
-                            type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Type '", type.ToString(),
+                              "' can't be translated to a VARIANT type"));
   }
 }
 
@@ -397,9 +398,10 @@ static idx_t AnalyzeValueData(
       } else if (decimal_data.width <= 38) {
         total_size += sizeof(uhugeint_t);
       } else {
-        throw InvalidInputException(
-          "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT",
-          decimal_data.width, decimal_data.scale);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Can't convert VARIANT DECIMAL(", decimal_data.width, ", ",
+                  decimal_data.scale, ") to Parquet VARIANT"));
       }
       break;
     }
@@ -439,9 +441,10 @@ static idx_t AnalyzeValueData(
     case VariantLogicalType::TIME_MICROS_TZ:
     case VariantLogicalType::TIME_NANOS:
     default:
-      throw InvalidInputException(
-        "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-        magic_enum::enum_name(type_id));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Can't convert VARIANT of type '",
+                magic_enum::enum_name(type_id), "' to Parquet VARIANT"));
   }
 
   return total_size;
@@ -614,9 +617,10 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
         VariantUtils::DecodeDecimalData(variant, row, values_index);
 
       if (decimal_data.width > 38) {
-        throw InvalidInputException(
-          "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT",
-          decimal_data.width, decimal_data.scale);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Can't convert VARIANT DECIMAL(", decimal_data.width, ", ",
+                  decimal_data.scale, ") to Parquet VARIANT"));
       } else if (decimal_data.width <= 4) {
         // DuckDB uses INT16 to store small decimals, but parquet only supports
         // DECIMAL4 at minimum, so here we promote to INT32.
@@ -645,10 +649,11 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
         memcpy(value_data, decimal_data.value_ptr, sizeof(hugeint_t));
         value_data += sizeof(hugeint_t);
       } else {
-        throw InternalException(
-          "Uncovered VARIANT(DECIMAL) -> Parquet VARIANT conversion for type "
-          "'DECIMAL(%d, %d)'",
-          decimal_data.width, decimal_data.scale);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Uncovered VARIANT(DECIMAL) -> Parquet VARIANT conversion "
+                  "for type 'DECIMAL(",
+                  decimal_data.width, ", ", decimal_data.scale, ")'"));
       }
       break;
     }
@@ -690,9 +695,10 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
     case VariantLogicalType::TIME_MICROS_TZ:
     case VariantLogicalType::TIME_NANOS:
     default:
-      throw InvalidInputException(
-        "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-        magic_enum::enum_name(type_id));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Can't convert VARIANT of type '",
+                magic_enum::enum_name(type_id), "' to Parquet VARIANT"));
   }
 }
 
@@ -715,9 +721,9 @@ static void WriteValueData(
     auto child_indices =
       GetChildIndices(variant, row, nested_data, shredding_state);
     if (nested_data.child_count && child_indices.empty()) {
-      throw InternalException(
-        "The entire should be omitted, should have been handled by the Analyze "
-        "step already");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("The entire should be omitted, should have been "
+                              "handled by the Analyze step already"));
     }
     auto num_elements = child_indices.size();
 

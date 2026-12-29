@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -27,7 +29,8 @@ class RleBpDecoder {
       current_value_(0),
       literal_count_(0) {
     if (bit_width >= 64) {
-      throw std::runtime_error("Decode bit width too large");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Decode bit width too large"));
     }
     byte_encoded_len = ((bit_width_ + 7) / 8);
     max_val = (uint64_t(1) << bit_width_) - 1;
@@ -171,8 +174,9 @@ class RleBpDecoder {
       buffer_.unsafe_inc(byte_encoded_len);
       // sanity check
       if (repeat_count_ > 0 && current_value_ > max_val) {
-        throw std::runtime_error(
-          "Payload value bigger than allowed. Corrupted file?");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Payload value bigger than allowed. Corrupted file?"));
       }
     }
   }

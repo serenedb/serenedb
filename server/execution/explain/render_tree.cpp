@@ -13,6 +13,7 @@
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
 
 #include "server/execution/aggregate/hash_aggregate.hpp"

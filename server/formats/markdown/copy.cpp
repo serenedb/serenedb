@@ -21,7 +21,8 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -124,10 +125,10 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
       } else if (mode_str == "blocks" || mode_str == "md_block") {
         result->markdown_mode = WriteMarkdownBindData::MarkdownMode::BLOCKS;
       } else {
-        throw InvalidInputException(
-          "Invalid markdown_mode: '%s'. Expected 'table', 'document', "
-          "'blocks', or 'md_block'",
-          mode_str);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid markdown_mode: '", mode_str,
+                  "'. Expected 'table', 'document', 'blocks', or 'md_block'"));
       }
     } else if (loption == "null_value") {
       result->null_value = StringValue::Get(value[0]);
@@ -181,12 +182,14 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
     // Validate required columns for document mode
     if (result->level_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Document mode requires a '%s' column",
-                                  result->level_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Document mode requires a '",
+                              result->level_column, "' column"));
     }
     if (result->title_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Document mode requires a '%s' column",
-                                  result->title_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Document mode requires a '",
+                              result->title_column, "' column"));
     }
     // content_column is optional - sections can have empty content
   }
@@ -202,12 +205,14 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
     // Validate required columns for blocks mode
     if (result->element_type_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Blocks mode requires a '%s' column",
-                                  result->element_type_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Blocks mode requires a '",
+                              result->element_type_column, "' column"));
     }
     if (result->content_col_idx == DConstants::INVALID_INDEX) {
-      throw InvalidInputException("Blocks mode requires a '%s' column",
-                                  result->content_column);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Blocks mode requires a '",
+                              result->content_column, "' column"));
     }
     // level, encoding, attributes are optional
   }

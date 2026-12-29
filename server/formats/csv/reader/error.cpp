@@ -16,7 +16,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "server/formats/csv/read_csv.hpp"
@@ -79,10 +80,10 @@ void CSVErrorHandler::ThrowOverRejectLimit() {
       absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
                    ") rows due to data type incompatibility"));
   }
-  throw InvalidInputException(
-    "skipped more than REJECT_LIMIT (%llu) rows due to data type "
-    "incompatibility\n%s",
-    reject_tolerance, errors.back().error_message);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
+                          ") rows due to data type incompatibility\n",
+                          errors.back().error_message));
 }
 
 static idx_t EarliestOf(std::span<const CSVError> list) {
@@ -226,8 +227,9 @@ void CSVErrorHandler::ErrorIfAny() {
   }
   auto& earliest = errors[EarliestError()];
   if (!CanGetLine(earliest.error_info.boundary_idx)) {
-    throw InternalException(
-      "Failed to get error information for boundary index");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Failed to get error information for boundary index"));
   }
   ThrowError(earliest);
 }
@@ -269,9 +271,9 @@ CSVError CSVErrorHandler::GetFirstError(CSVErrorType error_type) {
       return er;
     }
   }
-  throw InternalException(
-    "CSVErrorHandler::GetFirstError was called without having an appropriate "
-    "error type");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("CSVErrorHandler::GetFirstError was called without "
+                          "having an appropriate error type"));
 }
 
 idx_t CSVErrorHandler::GetSize() {

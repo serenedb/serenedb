@@ -16,6 +16,8 @@
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/remote/iceberg/expression/hash.hpp"
@@ -31,8 +33,10 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowInvalidBucketCount(int32_t num_buckets) {
-  throw InvalidInputException(
-    "iceberg_bucket: modulo must be a positive integer, got %d", num_buckets);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("iceberg_bucket: modulo must be a positive integer, got ",
+            num_buckets));
 }
 
 template<typename T, auto Hash>

@@ -12,6 +12,8 @@
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 
 namespace duckdb {
@@ -52,8 +54,9 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
   auto spec = metadata.partition_specs.find(spec_id);
   if (spec == metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(
-      "'partition_spec_id' %d doesn't exist in the metadata", spec_id);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("'partition_spec_id' ", spec_id,
+                            " doesn't exist in the metadata"));
   }
   irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
   for (idx_t i = 0; i < spec->second.fields.size(); i++) {

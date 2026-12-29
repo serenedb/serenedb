@@ -15,6 +15,8 @@
 #include <absl/strings/match.h>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
@@ -408,8 +410,9 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
   if (entry != shared_state->data_file_partitions.end()) {
     return entry->second;
   }
-  throw InvalidConfigurationException(
-    "Could not find data file '%s' in manifest entries", file_path);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
 }
 
 std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
@@ -446,9 +449,10 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
     auto& delete_manifest = delete_manifests[delete_file.manifest_idx].entry;
     auto& entries = delete_manifest.GetManifestEntries();
     if (delete_file.entry_idx >= entries.size()) {
-      throw InternalException(
-        "Delete manifest entry index %llu is out of bounds for manifest %llu",
-        delete_file.entry_idx, delete_file.manifest_idx);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Delete manifest entry index ", delete_file.entry_idx,
+                " is out of bounds for manifest ", delete_file.manifest_idx));
     }
     auto& delete_entry = entries[delete_file.entry_idx];
     if (IcebergDeletePlanner::DeleteEntryMatchesFilters(

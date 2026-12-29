@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 
 namespace duckdb {
@@ -95,7 +97,8 @@ struct CSVOption {  // NOLINT: work-around bug in clang-tidy
 
   template<typename U>
   std::string FormatValueInternal(const U& val) const {
-    throw InternalException("Type not accepted as CSV Option.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Type not accepted as CSV Option."));
   }
 
   std::string FormatValueInternal(const std::string& val) const { return val; }
@@ -122,7 +125,8 @@ struct CSVOption {  // NOLINT: work-around bug in clang-tidy
       case NewLineIdentifier::NOT_SET:
         return "Single-Line File";
       default:
-        throw InternalException("Invalid Newline Detected.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Invalid Newline Detected."));
     }
   }
 

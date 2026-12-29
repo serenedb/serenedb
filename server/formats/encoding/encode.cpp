@@ -24,7 +24,8 @@
 
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/csv/fields.hpp"
 #include "simdutf.h"
@@ -81,7 +82,8 @@ std::optional<TextEncoding> CopyOutputEncoding(const std::string& name) {
   if (name == "utf-32be") {
     return TextEncoding::UTF32_BE;
   }
-  throw InternalException("COPY has no encoder for \"%s\"", name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("COPY has no encoder for \"", name, "\""));
 }
 
 CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {}

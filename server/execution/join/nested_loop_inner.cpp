@@ -11,6 +11,8 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/join/nested_loop.hpp"
 
 namespace duckdb {
@@ -155,7 +157,8 @@ static idx_t NestedLoopJoinTypeSwitch(const Vector& left, const Vector& right,
         left, right, left_size, right_size, lpos, rpos, lvector, rvector,
         current_match_count);
     default:
-      throw InternalException("Unimplemented type for join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for join!"));
   }
 }
 
@@ -199,7 +202,8 @@ idx_t NestedLoopJoinComparisonSwitch(
         left, right, left_size, right_size, lpos, rpos, lvector, rvector,
         current_match_count);
     default:
-      throw NotImplementedException("Unimplemented comparison type for join!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented comparison type for join!"));
   }
 }
 

@@ -18,6 +18,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/appender/list.hpp"
 #include "server/formats/arrow/buffer.hpp"
@@ -301,7 +303,8 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
           InitializeAppenderForType<ArrowScalarData<hugeint_t>>(append_data);
           break;
         default:
-          throw InternalException("Unsupported internal decimal type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported internal decimal type"));
       }
       break;
     case LogicalTypeId::VARCHAR:
@@ -334,7 +337,8 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
           InitializeAppenderForType<ArrowEnumData<uint32_t>>(append_data);
           break;
         default:
-          throw InternalException("Unsupported internal enum type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unsupported internal enum type"));
       }
       break;
     case LogicalTypeId::INTERVAL:
@@ -376,8 +380,9 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
       InitializeAppenderForType<ArrowMapData<int32_t>>(append_data);
       break;
     default:
-      throw NotImplementedException(
-        "Unsupported type in Arrow Conversion: %s\n", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unsupported type in Arrow Conversion: ",
+                              type.ToString(), "\n"));
   }
 }
 

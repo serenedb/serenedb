@@ -11,6 +11,9 @@
 
 #include "server/formats/arrow/ipc/buffer_stream_reader.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 namespace ext_arrow {
 
@@ -44,8 +47,9 @@ ArrowIpcMessageType IPCBufferStreamReader::ReadNextMessage() {
 data_ptr_t IPCBufferStreamReader::ReadData(data_ptr_t ptr, idx_t size) {
   if (cur_buffer.pos > static_cast<idx_t>(cur_buffer.size) ||
       size > static_cast<idx_t>(cur_buffer.size) - cur_buffer.pos) {
-    throw IOException(
-      "Arrow IPC buffer is truncated, it ends inside a message");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Arrow IPC buffer is truncated, it ends inside a message"));
   }
   data_ptr_t cur_ptr = cur_buffer.ptr + cur_buffer.pos;
   cur_buffer.pos += size;

@@ -12,6 +12,7 @@
 #include "server/execution/pipeline/executor_task.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/execution/pipeline/executor.hpp"
 #include "server/execution/thread_context.hpp"
 

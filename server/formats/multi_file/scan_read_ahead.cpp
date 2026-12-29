@@ -17,6 +17,8 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/table_function.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/settings/settings.hpp"
@@ -260,9 +262,10 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(
         if (HasPendingJobs()) {
           // with no producers left the held-back jobs can never be admitted,
           // their rows would be lost
-          throw InternalException(
-            "Read-ahead exhausted with jobs still held back, "
-            "batch indexes must be gapless from 0");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Read-ahead exhausted with jobs still held back, batch "
+                    "indexes must be gapless from 0"));
         }
         return ScanReadAheadAcquire::EXHAUSTED;
       }
@@ -333,9 +336,9 @@ void ScanReadAhead::PushJob(std::unique_ptr<ScanReadAheadJob> job,
   // order
   if (job->batch_index < next_batch_index ||
       !pending_jobs.emplace(job->batch_index, std::move(job)).second) {
-    throw InternalException(
-      "Read-ahead jobs must have unique batch indexes, assigned densely from "
-      "0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Read-ahead jobs must have unique batch indexes, "
+                            "assigned densely from 0"));
   }
   AdmitPendingJobs();
 }
@@ -344,9 +347,9 @@ void ScanReadAhead::SkipBatch(idx_t batch_index) {
   absl::MutexLock guard(lock);
   if (batch_index < next_batch_index ||
       !pending_jobs.emplace(batch_index, nullptr).second) {
-    throw InternalException(
-      "Read-ahead jobs must have unique batch indexes, assigned densely from "
-      "0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Read-ahead jobs must have unique batch indexes, "
+                            "assigned densely from 0"));
   }
   AdmitPendingJobs();
 }

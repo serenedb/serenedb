@@ -23,15 +23,13 @@
 #include <bit>
 #include <cstdint>
 #include <exception>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
-#include "server/formats/copy/options.hpp"
 #include "server/formats/values/deserialize.hpp"
 #include "server/formats/values/input_error.hpp"
 

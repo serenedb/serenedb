@@ -33,7 +33,8 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -465,12 +466,14 @@ static Value ConvertParquetGeoStatsTypes(
     const auto geom_type = (type % 1000);
     const auto vert_type = (type / 1000);
     if (geom_type < 1 || geom_type > 7) {
-      throw InvalidInputException(
-        "Unsupported geometry type in Parquet geo metadata");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Unsupported geometry type in Parquet geo metadata"));
     }
     if (vert_type < 0 || vert_type > 3) {
-      throw InvalidInputException(
-        "Unsupported geometry vertex type in Parquet geo metadata");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Unsupported geometry vertex type in Parquet geo metadata"));
     }
     type_set.Add(static_cast<GeometryType>(geom_type),
                  static_cast<VertexType>(vert_type));
@@ -514,11 +517,11 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
 
   auto& row_group = meta_data->row_groups[row_group_idx];
   if (row_group.columns.size() != column_schemas.size()) {
-    throw InvalidInputException(
-      "Failed to read file \"%s\": metadata is corrupt. Row group %llu has "
-      "%llu columns instead of %llu",
-      reader.file.path, row_group_idx, row_group.columns.size(),
-      column_schemas.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Failed to read file \"", reader.file.path,
+                            "\": metadata is corrupt. Row group ",
+                            row_group_idx, " has ", row_group.columns.size(),
+                            " columns instead of ", column_schemas.size()));
   }
 
   auto& column = row_group.columns[col_idx];
@@ -982,8 +985,9 @@ void ParquetBloomProbeProcessor::InitializeInternal(ClientContext& context,
   }
 
   if (!probe_column_idx.IsValid()) {
-    throw InvalidInputException("Column %s not found in %s", probe_column_name,
-                                reader.file.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Column ", probe_column_name, " not found in ",
+                            reader.file.path));
   }
 
   transport =
@@ -1180,8 +1184,9 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(
     auto probe_bind_data = std::make_unique<ParquetBloomProbeBindData>();
     D_ASSERT(input.inputs.size() == 3);
     if (input.inputs[1].IsNull() || input.inputs[2].IsNull()) {
-      throw InvalidInputException(
-        "Can't have NULL parameters for parquet_bloom_probe");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Can't have NULL parameters for parquet_bloom_probe"));
     }
     probe_bind_data->probe_column_name =
       input.inputs[1]
@@ -1241,7 +1246,8 @@ std::unique_ptr<LocalTableFunctionState> ParquetMetaDataOperator::InitLocal(
       break;
     }
     default:
-      throw InternalException("Unsupported ParquetMetadataOperatorType");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ParquetMetadataOperatorType"));
   }
   return res;
 }

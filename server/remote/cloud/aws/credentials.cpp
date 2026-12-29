@@ -31,11 +31,15 @@
 #include <absl/time/clock.h>
 #include <unistd.h>
 
+#include <cerrno>
+#include <cstring>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/json/object.hpp"
@@ -614,18 +618,18 @@ std::optional<Credentials> FromProfile(const Files& files,
   }
   auto role = files.Get(profile, "role_arn");
   if (!role.empty() && !role_override.empty()) {
-    throw duckdb::InvalidInputException(
-      "Ambiguous role arn. Role_arn '%s' defined in profile '%s'. Role_arn "
-      "'%s' defined in secret statement",
-      std::string{role}, std::string{profile}, std::string{role_override});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Ambiguous role arn. Role_arn '", role,
+                            "' defined in profile '", profile, "'. Role_arn '",
+                            role_override, "' defined in secret statement"));
   }
   auto external = files.Get(profile, "external_id");
   if (!external.empty() && !external_override.empty()) {
-    throw duckdb::InvalidInputException(
-      "Ambiguous external id. external_id '%s' defined in profile '%s'. "
-      "external_id '%s' defined in secret statement",
-      std::string{external}, std::string{profile},
-      std::string{external_override});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Ambiguous external id. external_id '", external,
+              "' defined in profile '", profile, "'. external_id '",
+              external_override, "' defined in secret statement"));
   }
   if (role.empty()) {
     role = role_override;
@@ -863,10 +867,11 @@ std::optional<Credentials> Provider::Fetch() {
     if (item != "env" && item != "config" && item != "sso" &&
         item != "process" && item != "web_identity" && item != "container" &&
         item != "instance" && item != "sts") {
-      throw duckdb::InvalidInputException(
-        "Unknown provider found while parsing AWS credential chain string: "
-        "'%s'",
-        std::string{item});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Unknown provider found while parsing AWS credential chain string: '",
+          item, "'"));
     }
   }
   for (const auto item : items) {
@@ -895,19 +900,22 @@ std::optional<Credentials> Provider::Fetch() {
         if (ContainerConfigured()) {
           credentials = Container();
         } else if (items.size() == 1) {
-          throw duckdb::InvalidConfigurationException(
-            "Chain value 'container' requires container credentials to be "
-            "available: AWS_CONTAINER_CREDENTIALS_RELATIVE_URI or "
-            "AWS_CONTAINER_CREDENTIALS_FULL_URI must be set in the "
-            "environment (ECS and EKS Pod Identity set these automatically)");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Chain value 'container' requires container credentials to "
+                    "be available: AWS_CONTAINER_CREDENTIALS_RELATIVE_URI or "
+                    "AWS_CONTAINER_CREDENTIALS_FULL_URI must be set in the "
+                    "environment (ECS and EKS Pod Identity set these "
+                    "automatically)"));
         }
       } else if (item == "instance") {
         credentials = Instance();
       } else {
         if (_options.assume_role_arn.empty()) {
-          throw duckdb::InvalidConfigurationException(
-            "Chain value 'STS' is only supported with an ASSUME_ROLE_ARN "
-            "value. If the selected profile uses STS, add \"CHAIN 'config'\"");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Chain value 'STS' is only supported with an "
+                                  "ASSUME_ROLE_ARN value. If the selected "
+                                  "profile uses STS, add \"CHAIN 'config'\""));
         }
         auto source = SharedProvider({.proxy = _options.proxy})->Current();
         if (!source) {

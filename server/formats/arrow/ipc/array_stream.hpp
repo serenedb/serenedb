@@ -13,7 +13,6 @@
 
 #include <functional>
 
-#include "iresearch/utils/error/data.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
 namespace duckdb {

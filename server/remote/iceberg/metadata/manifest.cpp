@@ -19,6 +19,8 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
@@ -224,8 +226,8 @@ std::string_view IcebergManifestEntryContentTypeToString(
     case IcebergManifestEntryContentType::EQUALITY_DELETES:
       return "EQUALITY_DELETES";
     default:
-      throw InvalidConfigurationException(
-        "Invalid Manifest Entry Content Type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid Manifest Entry Content Type"));
   }
 }
 
@@ -239,7 +241,8 @@ std::string_view IcebergManifestEntryStatusTypeToString(
     case IcebergManifestEntryStatusType::DELETED:
       return "DELETED";
     default:
-      throw InvalidConfigurationException("Invalid matifest entry type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid matifest entry type"));
   }
 }
 
@@ -309,11 +312,12 @@ IcebergDataFile::GetExtendedPartitionInfo(
       auto source_type = IcebergPartitionConstants::GetType(
         field.source_id, target_schema, metadata.GetSchemas());
       if (!source_type) {
-        throw InvalidConfigurationException(
-          "Partition %s with field_id %llu in data_file %s with source_id %llu "
-          "not found in any table schema",
-          field.GetPartitionSpecFieldName(), field.partition_field_id,
-          file_path, field.source_id);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Partition ", field.GetPartitionSpecFieldName(),
+                  " with field_id ", field.partition_field_id, " in data_file ",
+                  file_path, " with source_id ", field.source_id,
+                  " not found in any table schema"));
       }
       field_id_to_partition_spec_and_source_type.emplace(
         field.partition_field_id,
@@ -326,9 +330,9 @@ IcebergDataFile::GetExtendedPartitionInfo(
   for (auto& info : partition_info) {
     auto it = field_id_to_partition_spec_and_source_type.find(info.field_id);
     if (it == field_id_to_partition_spec_and_source_type.end()) {
-      throw InvalidConfigurationException(
-        "Partition field_id %llu not found in any partition spec",
-        info.field_id);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Partition field_id ", info.field_id,
+                              " not found in any partition spec"));
     }
     auto& resolved = it->second;
     IcebergExtendedPartitionInfo extended;
@@ -477,13 +481,13 @@ sequence_number_t IcebergManifestEntry::GetSequenceNumber(
   const IcebergManifestFile& manifest_file) const {
   if (!sequence_number) {
     if (status != IcebergManifestEntryStatusType::ADDED) {
-      throw InvalidConfigurationException(
-        "'manifest_entry.sequence_number' is only allowed to be NULL for ADDED "
-        "entries");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("'manifest_entry.sequence_number' is only "
+                              "allowed to be NULL for ADDED entries"));
     }
     if (!manifest_file.sequence_number) {
-      throw InvalidConfigurationException(
-        "'manifest_file.sequence_number' is not set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("'manifest_file.sequence_number' is not set"));
     }
     return *manifest_file.sequence_number;
   }
@@ -494,13 +498,13 @@ sequence_number_t IcebergManifestEntry::GetFileSequenceNumber(
   const IcebergManifestFile& manifest_file) const {
   if (!file_sequence_number) {
     if (status != IcebergManifestEntryStatusType::ADDED) {
-      throw InvalidConfigurationException(
-        "'manifest_entry.file_sequence_number' is only allowed to be NULL for "
-        "ADDED entries");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("'manifest_entry.file_sequence_number' is only "
+                              "allowed to be NULL for ADDED entries"));
     }
     if (!manifest_file.sequence_number) {
-      throw InvalidConfigurationException(
-        "'manifest_file.sequence_number' is not set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("'manifest_file.sequence_number' is not set"));
     }
     return *manifest_file.sequence_number;
   }
@@ -608,9 +612,10 @@ static void WritePartitionValue(Vector& vector, idx_t row_idx,
   auto cast_value =
     value.DefaultTryCastAs(vector.GetType(), &error_message, true);
   if (!cast_value) {
-    throw InvalidInputException("Could not cast partition value %s to %s",
-                                value.type().ToString(),
-                                vector.GetType().ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Could not cast partition value ", value.type().ToString(),
+              " to ", vector.GetType().ToString()));
   }
   vector.SetValue(row_idx, *cast_value);
 }
@@ -672,9 +677,11 @@ static LogicalType PartitionStructType(
           break;
         case IcebergTransformType::INVALID:
         case IcebergTransformType::VOID:
-          throw InvalidInputException("Cannot use this transform type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Cannot use this transform type"));
         default:
-          throw InvalidInputException("Unrecognized transform");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("Unrecognized transform"));
       }
     }
   }
@@ -712,9 +719,9 @@ idx_t WriteToFile(const IcebergTableMetadata& table_metadata,
                   ClientContext& context) {
   auto& manifest_file = manifest_entry.file;
   if (!manifest_entry.manifest_metadata) {
-    throw InternalException(
-      "Manifest entry for '%s' is missing typed manifest metadata",
-      manifest_file.manifest_path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Manifest entry for '", manifest_file.manifest_path,
+                            "' is missing typed manifest metadata"));
   }
   auto& manifest_entries = manifest_entry.GetManifestEntries();
   auto& entry_metadata = *manifest_entry.manifest_metadata;
@@ -916,8 +923,9 @@ idx_t WriteToFile(const IcebergTableMetadata& table_metadata,
   for (auto key : required_keys) {
     auto entry = manifest_metadata.find(key);
     if (entry == manifest_metadata.end()) {
-      throw InvalidInputException("Manifest metadata missing required key '%s'",
-                                  key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Manifest metadata missing required key '", key, "'"));
     }
     metadata_values.emplace_back(key, entry->second);
   }
@@ -991,9 +999,10 @@ idx_t WriteToFile(const IcebergTableMetadata& table_metadata,
   }
   auto& stats = file.Close();
   if (stats.row_count != manifest_entries.size()) {
-    throw InternalException(
-      "Avro copy for manifest failed, expected %d written, found only %d",
-      manifest_entries.size(), stats.row_count);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Avro copy for manifest failed, expected ",
+                            manifest_entries.size(), " written, found only ",
+                            stats.row_count));
   }
   return stats.file_size_bytes;
 }

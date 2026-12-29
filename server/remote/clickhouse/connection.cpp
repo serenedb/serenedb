@@ -418,7 +418,7 @@ void ClickHouseExchange::ThrowRemote(std::string_view message) const {
       column && _object && *column < _object->columns.size()) {
     ThrowChanged(*column);
   }
-  THROW_SQL_ERROR(ERR_CODE(SqlStateOf(message)),
+  THROW_SQL_ERROR(ERR_REMOTE(), ERR_CODE(SqlStateOf(message)),
                   ERR_MSG("ClickHouse error ", _op, ": ", message),
                   ERR_CONTEXT("remote SQL command: ", _sql));
 }

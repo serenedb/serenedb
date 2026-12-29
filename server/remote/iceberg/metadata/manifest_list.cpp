@@ -19,7 +19,8 @@
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "re2/re2.h"
@@ -46,7 +47,8 @@ std::string_view IcebergManifestContentTypeToString(
     case IcebergManifestContentType::DELETE:
       return "DELETE";
     default:
-      throw InvalidConfigurationException("Invalid Manifest Content Type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid Manifest Content Type"));
   }
 }
 
@@ -79,8 +81,9 @@ irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
 
   auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
   if (!partition_spec) {
-    throw InvalidConfigurationException(
-      absl::StrCat("Cannot find partition spec with id ", partition_spec_id));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Cannot find partition spec with id ", partition_spec_id));
   }
   result.emplace("partition-spec", partition_spec->FieldsToJSONString());
   result.emplace("partition-spec-id", absl::StrCat(partition_spec_id));
@@ -121,7 +124,8 @@ void IcebergManifestFile::SetCountsFromEntries(
         *manifest_counts.deleted_rows_count += entry.data_file.record_count;
         break;
       default:
-        throw InvalidConfigurationException("Invalid manifest entry status");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Invalid manifest entry status"));
     }
   }
 }
@@ -214,8 +218,9 @@ static void CollectDeleteManifestMetrics(
       break;
     }
     case IcebergManifestEntryContentType::DATA: {
-      throw InvalidConfigurationException(
-        "Encountered data_file.content == DATA in DELETE manifest");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Encountered data_file.content == DATA in DELETE manifest"));
     }
   }
 }
@@ -225,8 +230,9 @@ static void CollectDataManifestMetrics(
   IcebergManifestEntryMetrics& metrics) {
   auto& data_file = manifest_entry.data_file;
   if (data_file.content != IcebergManifestEntryContentType::DATA) {
-    throw InvalidConfigurationException(
-      "Encountered data_file.content != DATA in DATA manifest");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Encountered data_file.content != DATA in DATA manifest"));
   }
   metrics.files_count++;
   metrics.rows_count += data_file.record_count;
@@ -305,8 +311,9 @@ static IcebergManifestListEntry CreateManifestListEntry(
   auto partition_spec_it =
     table_metadata.partition_specs.find(manifest_partition_spec_id);
   if (partition_spec_it == table_metadata.partition_specs.end()) {
-    throw InvalidConfigurationException(absl::StrCat(
-      "Cannot find partition spec with id ", manifest_partition_spec_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Cannot find partition spec with id ",
+                            manifest_partition_spec_id));
   }
   auto& partition_spec = partition_spec_it->second;
   if (partition_spec.IsPartitioned()) {
@@ -358,9 +365,10 @@ void ManifestPartitions::Create(
   // Check if any entry has partition info
   for (auto& entry : manifest_entries) {
     if (entry.data_file.partition_info.empty()) {
-      throw InvalidInputException(
-        "Manifest file contains entries without partition info even though "
-        "there is a partition spec");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Manifest file contains entries without partition info even "
+                "though there is a partition spec"));
     }
   }
 
@@ -570,7 +578,8 @@ static void WriteManifestCount(VectorWriter<T>& writer,
                                const char* name) {
   if (!count) {
     if (required) {
-      throw InvalidConfigurationException("manifest_file.%s is not set", name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("manifest_file.", name, " is not set"));
     }
     writer.WriteNull();
     return;
@@ -610,8 +619,8 @@ struct ManifestListVectorWriters {
     manifest_length.WriteValue(manifest.manifest_length);
     partition_spec_id.WriteValue(manifest.partition_spec_id);
     if (!manifest.added_snapshot_id) {
-      throw InvalidConfigurationException(
-        "manifest_file.added_snapshot_id is not set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("manifest_file.added_snapshot_id is not set"));
     }
     added_snapshot_id.WriteValue(*manifest.added_snapshot_id);
     IcebergManifestCounts empty_counts;
@@ -633,8 +642,8 @@ struct ManifestListVectorWriters {
     if (content) {
       content->WriteValue(static_cast<int32_t>(manifest.content));
       if (!manifest.sequence_number) {
-        throw InvalidConfigurationException(
-          "manifest_file.sequence_number is not set");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("manifest_file.sequence_number is not set"));
       }
       sequence_number->WriteValue(*manifest.sequence_number);
       if (!manifest.min_sequence_number) {
@@ -652,8 +661,8 @@ struct ManifestListVectorWriters {
       D_ASSERT(next_row_id);
       if (!manifest.counts || !manifest.counts->added_rows_count ||
           !manifest.counts->existing_rows_count) {
-        throw InvalidConfigurationException(
-          "manifest_file row counts are not set");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("manifest_file row counts are not set"));
       }
       row_id = static_cast<int64_t>(*next_row_id);
       *next_row_id += *manifest.counts->added_rows_count;
@@ -860,8 +869,9 @@ void IcebergManifestList::LoadManifestFiles(
     return;
   }
   if (snapshot.manifest_list.empty()) {
-    throw InvalidConfigurationException(
-      "Snapshot must contain either 'manifest-list' or 'manifests'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
   }
 
   auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
@@ -879,10 +889,12 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
   const IcebergOptions& options) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.snapshot_id) {
-    throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("snapshot.snapshot_id is not set"));
   }
   if (!snapshot.sequence_number) {
-    throw InvalidConfigurationException("snapshot.sequence_number is not set");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("snapshot.sequence_number is not set"));
   }
   auto ret = std::make_unique<IcebergManifestList>(
     *snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);

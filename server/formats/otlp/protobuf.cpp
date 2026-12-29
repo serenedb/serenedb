@@ -21,6 +21,7 @@
 #include "server/formats/otlp/protobuf.hpp"
 
 #include <absl/strings/escaping.h>
+#include <absl/strings/str_cat.h>
 #include <simdutf.h>
 
 #include <cstdint>
@@ -29,9 +30,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/formats/protobuf.hpp"
 
 // Wire format:      https://protobuf.dev/programming-guides/encoding/

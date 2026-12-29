@@ -16,6 +16,8 @@
 
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_character_utils.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -393,8 +395,9 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
           GenerateColumnName(dialect_options.num_cols, col));
       }
     } else if (best_header_row.size() < dialect_options.num_cols) {
-      throw InternalException(
-        "Detected header has number of columns inferior to dialect detection");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Detected header has number of columns inferior "
+                              "to dialect detection"));
     }
 
   } else {

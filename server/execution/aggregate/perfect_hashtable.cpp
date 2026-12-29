@@ -19,6 +19,8 @@
 #include <limits>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -267,14 +269,13 @@ bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
 }
 
 [[noreturn]] IRS_NO_INLINE void ThrowOutside(uintptr_t group, idx_t groups) {
-  throw InvalidInputException(
-    "Perfect hash aggregate: aggregate group %llu exceeded total groups "
-    "%llu. This "
-    "likely means that the statistics in your data source are corrupt.\n* "
-    "PRAGMA "
-    "disable_optimizer to disable optimizations that rely on correct "
-    "statistics",
-    group, groups);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("Perfect hash aggregate: aggregate group ", group,
+            " exceeded total groups ", groups,
+            ". This likely means that the statistics in your data source are "
+            "corrupt.\n* PRAGMA disable_optimizer to disable optimizations "
+            "that rely on correct statistics"));
 }
 
 }  // namespace

@@ -15,6 +15,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -371,8 +373,9 @@ idx_t ColumnDataCollectionSegment::ReadVector(ChunkManagementState& state,
         ReadVector(state, GetChildIndex(vdata.child_index, child_idx),
                    child_vectors[child_idx]);
       if (child_count != vcount) {
-        throw InternalException(
-          "Column Data Collection: mismatch in struct child sizes");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Column Data Collection: mismatch in struct child sizes"));
       }
     }
   } else if (internal_type == PhysicalType::VARCHAR) {

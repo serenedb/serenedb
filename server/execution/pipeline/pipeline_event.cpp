@@ -11,6 +11,7 @@
 
 #include "server/execution/pipeline/pipeline_event.hpp"
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {

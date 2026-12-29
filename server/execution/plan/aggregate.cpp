@@ -15,6 +15,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/partitioned_aggregate.hpp"
@@ -216,8 +218,10 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
         case PhysicalType::UINT64:
           return GetRangeHugeint<uint64_t>(nstats);
         default:
-          throw InternalException(
-            "Unsupported type for perfect hash (should be caught before)");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG(
+              "Unsupported type for perfect hash (should be caught before)"));
       }
     }();
 

@@ -14,7 +14,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/files/compressed_file_system.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/formats/copy/options.hpp"

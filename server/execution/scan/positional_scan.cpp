@@ -14,6 +14,8 @@
 #include <utility>
 
 #include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -36,7 +38,8 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan& physical_plan,
     auto& left_scan = downCast<PhysicalPositionalScan>(left);
     child_tables = std::move(left_scan.child_tables);
   } else {
-    throw InternalException("Invalid left input for PhysicalPositionalScan");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid left input for PhysicalPositionalScan"));
   }
 
   if (right.type == PhysicalOperatorType::TABLE_SCAN) {
@@ -48,7 +51,8 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan& physical_plan,
     std::move(right_tables.begin(), right_tables.end(),
               std::back_inserter(child_tables));
   } else {
-    throw InternalException("Invalid right input for PhysicalPositionalScan");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid right input for PhysicalPositionalScan"));
   }
 }
 
@@ -97,9 +101,9 @@ class PositionalTableScanner {
           source_result = table.GetData(context, source, source_input);
           source_count = source.size();
           if (source_result == SourceResultType::BLOCKED) {
-            throw NotImplementedException(
-              "Unexpected interrupt from table Source in "
-              "PositionalTableScanner refill");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                            ERR_MSG("Unexpected interrupt from table Source in "
+                                    "PositionalTableScanner refill"));
           }
         }
       }

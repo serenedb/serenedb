@@ -15,7 +15,8 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
@@ -184,8 +185,10 @@ template<typename OP>
 static idx_t SelectComparison(const Vector&, const Vector&,
                               const SelectionVector&, idx_t, SelectionVector*,
                               SelectionVector*) {
-  throw NotImplementedException(
-    "Unsupported list comparison operand for RowMatcher::GetMatchFunction");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(
+      "Unsupported list comparison operand for RowMatcher::GetMatchFunction"));
 }
 
 template<>
@@ -402,9 +405,10 @@ MatchFunction RowMatcher::GetMatchFunction(const LogicalType& type,
       // Same logic as for lists
       return GetListMatchFunction<NO_MATCH_SEL>(predicate);
     default:
-      throw InternalException(
-        "Unsupported PhysicalType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(type.InternalType()));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported PhysicalType for RowMatcher::GetMatchFunction: ",
+                magic_enum::enum_name(type.InternalType())));
   }
 }
 
@@ -437,9 +441,10 @@ MatchFunction RowMatcher::GetMatchFunction(const ExpressionType predicate) {
       result.function = TemplatedMatch<NO_MATCH_SEL, T, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported ExpressionType for RowMatcher::GetMatchFunction: ",
+                magic_enum::enum_name(predicate)));
   }
   return result;
 }
@@ -490,9 +495,11 @@ MatchFunction RowMatcher::GetStructMatchFunction(
       result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
       return result;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetStructMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
 
   result.child_functions.reserve(StructType::GetChildCount(type));
@@ -533,9 +540,11 @@ MatchFunction RowMatcher::GetListMatchFunction(const ExpressionType predicate) {
       result.function = GenericNestedMatch<NO_MATCH_SEL, LessThanEquals>;
       break;
     default:
-      throw InternalException(
-        "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: %s",
-        magic_enum::enum_name(predicate));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unsupported ExpressionType for RowMatcher::GetListMatchFunction: ",
+          magic_enum::enum_name(predicate)));
   }
   return result;
 }

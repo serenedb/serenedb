@@ -826,7 +826,7 @@ uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
     return _row_count;
   }
   if (Patched()) {
-    const auto& patch = utils::downCast<PatchedColumnReader>(*this).Patch();
+    const auto& patch = *utils::downCast<PatchedColumnReader>(*this).Patch();
     return std::min(_row_count, _patch_base->DifferentRows(false) +
                                   patch.Count() * STANDARD_VECTOR_SIZE);
   }

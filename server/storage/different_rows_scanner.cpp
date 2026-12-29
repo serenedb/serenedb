@@ -182,7 +182,8 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
     }
     const irs::ColumnPatch* patch = nullptr;
     if (reader->Patched()) {
-      patch = &irs::utils::downCast<irs::PatchedColumnReader>(*reader).Patch();
+      patch =
+        irs::utils::downCast<irs::PatchedColumnReader>(*reader).Patch().get();
       reader = reader->PatchBase();
     }
     const auto type = reader->Type().InternalType();

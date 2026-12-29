@@ -395,6 +395,9 @@ j	{"a": 100}	67
 big	101	100
 big	102	100
 
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
 query
 EXPLAIN (FORMAT compact)
 SELECT * FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) l JOIN (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) r USING (c);
@@ -402,13 +405,14 @@ SELECT * FROM (SELECT c, count(*) AS n FROM vt WHERE c <> 'c1' GROUP BY c) l JOI
 QUERY PLAN
 PROJECTION (est=3195) Projections: c, n, n
   CTE (est=5056) CTE Name: __common_subplan_1; Table Index: 20; Execution Mode: PIPELINE_DEPENDENT
-    PROJECTION (est=5056) Projections: __internal_decompress_string(#0), #1
-      HASH_GROUP_BY (est=5056) Groups: #0; Aggregates: count_star(#1)
-        PROJECTION (est=8000) Projections: __internal_compress_string_ubigint(c), sdb_value_count
-          IRESEARCH_SCAN (est=8000) Table: vt; Value Counts: all; Projections: c, sdb_value_count; Column Filter: (c != 'c1')
+    HASH_GROUP_BY (est=5056) Groups: #0; Aggregates: count_star(#1)
+      IRESEARCH_SCAN (est=8000) Table: vt; Value Counts: all; Projections: c, sdb_value_count; Column Filter: (c != 'c1')
     HASH_JOIN (est=3195) Join Type: INNER; Conditions: c = c
       CTE_SCAN (est=5056) CTE Index: 20
       CTE_SCAN (est=5056) CTE Index: 20
+
+statement ok
+RESET disabled_optimizers;
 
 query
 SELECT count(*) AS groups, sum(l.n) AS counted, sum(r.n) AS counted_again, sum(m.n) AS with_rows, max(m.last) AS last

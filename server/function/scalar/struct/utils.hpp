@@ -40,6 +40,16 @@ struct StructExtractBindData : public FunctionData {
   }
 };
 
+//! Returns the field its bind data names
+void ExtractFieldFunction(DataChunk& args, ExpressionState& state,
+                          Vector& result);
+
+//! Binds the constant name of a field of a "struct" or "union", whose fields
+//! start at `first_field`
+std::unique_ptr<FunctionData> BindNamedField(BindScalarFunctionInput& input,
+                                             std::string_view kind,
+                                             idx_t first_field);
+
 inline bool TryGetStructExtractChildIndex(const BoundFunctionExpression& func,
                                           idx_t& child_idx) {
   if (func.Function().GetName() == "struct_extract_at") {

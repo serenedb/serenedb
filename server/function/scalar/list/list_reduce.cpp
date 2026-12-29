@@ -430,19 +430,6 @@ LogicalType ListReduceBindLambda(
                             bind_lambda_context);
 }
 
-std::unique_ptr<FunctionLocalState> ListReduceInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  if (!bind_data) {
-    return nullptr;
-  }
-  if (expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
-    return nullptr;
-  }
-  return std::make_unique<ListReduceLocalState>(
-    state, downCast<ListLambdaBindData>(*bind_data), expr);
-}
-
 }  // namespace
 
 void LambdaFunctions::ListReduceFunction(DataChunk& args,
@@ -505,17 +492,11 @@ void LambdaFunctions::ListReduceFunction(DataChunk& args,
 }
 
 ScalarFunctionSet ListReduceFun::GetFunctions() {
-  ScalarFunction fun({}, LogicalType::ANY, LambdaFunctions::ListReduceFunction,
-                     ListReduceBind, nullptr, ListReduceInitLocalState);
-  fun.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
-    .AddParameter("lambda", LogicalType::LAMBDA);
-
-  fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
-  fun.SetSerializeCallback(ListLambdaBindData::Serialize);
-  fun.SetDeserializeCallback(ListLambdaBindData::Deserialize);
+  auto fun = LambdaFunctions::ForElements(
+    LogicalType::ANY, LambdaFunctions::ListReduceFunction, ListReduceBind);
+  fun.SetInitStateCallback(
+    LambdaFunctions::InitLocalState<ListReduceLocalState>);
   fun.SetBindLambdaCallback(ListReduceBindLambda);
-  fun.SetFallible();
 
   ScalarFunctionSet set;
   set.AddFunction(fun);

@@ -204,52 +204,28 @@ static std::unique_ptr<BaseStatistics> ListExtractStats(
 }
 
 ScalarFunctionSet ListExtractFun::GetFunctions() {
-  ScalarFunctionSet list_extract_set("list_extract");
-
-  // the arguments and return types are actually set in the binder function
-  ScalarFunction lfun(
-    {LogicalType::LIST(LogicalType::TEMPLATE("T")), LogicalType::BIGINT},
-    LogicalType::TEMPLATE("T"), ListExtractFunction, ListExtractBind,
-    ListExtractStats);
-
-  lfun.GetSignature().GetParameter(0).SetName("list");
-  lfun.GetSignature().GetParameter(1).SetName("index");
-
-  ScalarFunction sfun({LogicalType::VARCHAR, LogicalType::BIGINT},
-                      LogicalType::VARCHAR, ListExtractFunction,
-                      StringExtractBind);
-  sfun.GetSignature().GetParameter(0).SetName("string");
-  sfun.GetSignature().GetParameter(1).SetName("index");
-
-  lfun.SetFallible();
-  list_extract_set.AddFunction(lfun);
-  list_extract_set.AddFunction(sfun);
-  return list_extract_set;
+  ScalarFunctionSet functions;
+  const auto element = LogicalType::TEMPLATE("T");
+  ScalarFunction list({}, element, ListExtractFunction, ListExtractBind,
+                      ListExtractStats);
+  list.GetSignature()
+    .AddParameter("list", LogicalType::LIST(element))
+    .AddParameter("index", LogicalType::BIGINT);
+  functions.AddFunction(std::move(list));
+  ScalarFunction string({}, LogicalType::VARCHAR, ListExtractFunction,
+                        StringExtractBind);
+  string.GetSignature()
+    .AddParameter("string", LogicalType::VARCHAR)
+    .AddParameter("index", LogicalType::BIGINT);
+  functions.AddFunction(std::move(string));
+  return functions;
 }
 
 ScalarFunctionSet ArrayExtractFun::GetFunctions() {
-  ScalarFunctionSet array_extract_set("array_extract");
-
-  // the arguments and return types are actually set in the binder function
-  ScalarFunction lfun(
-    {LogicalType::LIST(LogicalType::TEMPLATE("T")), LogicalType::BIGINT},
-    LogicalType::TEMPLATE("T"), ListExtractFunction, ListExtractBind,
-    ListExtractStats);
-
-  lfun.GetSignature().GetParameter(0).SetName("list");
-  lfun.GetSignature().GetParameter(1).SetName("index");
-
-  ScalarFunction sfun({}, LogicalType::VARCHAR, ListExtractFunction,
-                      StringExtractBind);
-  sfun.GetSignature()
-    .AddParameter("string", LogicalType::VARCHAR)
-    .AddParameter("index", LogicalType::BIGINT);
-
-  array_extract_set.AddFunction(lfun);
-  array_extract_set.AddFunction(sfun);
-  array_extract_set.AddFunction(GetKeyExtractFunction());
-  array_extract_set.AddFunction(GetIndexExtractFunction());
-  return array_extract_set;
+  auto functions = ListExtractFun::GetFunctions();
+  functions.AddFunction(GetKeyExtractFunction());
+  functions.AddFunction(GetIndexExtractFunction());
+  return functions;
 }
 
 }  // namespace duckdb

@@ -286,19 +286,6 @@ struct ListQuantifierFunctor {
   }
 };
 
-std::unique_ptr<FunctionLocalState> LambdaFunctions::ListLambdaInitLocalState(
-  ExpressionState& state, const BoundFunctionExpression& expr,
-  FunctionData* bind_data) {
-  if (!bind_data) {
-    return nullptr;
-  }
-  if (expr.GetChildren()[0]->GetReturnType().id() == LogicalTypeId::SQLNULL) {
-    return nullptr;
-  }
-  return std::make_unique<LambdaExecuteInfo>(
-    state, downCast<ListLambdaBindData>(*bind_data), expr);
-}
-
 static void SliceBatchInput(Vector& target, Vector& source,
                             const bool consecutive, const idx_t first,
                             const SelectionVector& sel, const idx_t count,
@@ -406,10 +393,11 @@ LogicalType LambdaFunctions::DetermineListChildType(
   return child_type;
 }
 
-LogicalType LambdaFunctions::BindBinaryChildren(
-  std::span<const LogicalType> function_child_types,
-  const idx_t parameter_idx) {
-  auto list_type = DetermineListChildType(function_child_types[0]);
+static LogicalType BindElementAndPosition(
+  ClientContext&, std::span<const LogicalType> function_child_types,
+  idx_t parameter_idx, optional_ptr<BindLambdaContext>) {
+  auto list_type =
+    LambdaFunctions::DetermineListChildType(function_child_types[0]);
 
   switch (parameter_idx) {
     case 0:
@@ -420,6 +408,23 @@ LogicalType LambdaFunctions::BindBinaryChildren(
       throw BinderException(
         "This lambda function only supports up to two lambda parameters!");
   }
+}
+
+ScalarFunction LambdaFunctions::ForElements(LogicalType return_type,
+                                            scalar_function_t execute,
+                                            bind_scalar_function_t bind) {
+  ScalarFunction function({}, std::move(return_type), std::move(execute), bind,
+                          nullptr, InitLocalState<LambdaExecuteInfo>);
+  function.GetSignature()
+    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
+    .AddParameter("lambda", LogicalType::LAMBDA);
+  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  function.SetSerializeCallback(ListLambdaBindData::Serialize);
+  function.SetDeserializeCallback(ListLambdaBindData::Deserialize);
+  function.SetBindLambdaCallback(BindElementAndPosition);
+  // the lambda expression that is executed for every element can throw
+  function.SetFallible();
+  return function;
 }
 
 static bool IsSingleElementRun(const LambdaFunctions::LambdaInfo& info) {

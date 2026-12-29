@@ -171,7 +171,8 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
   const irs::SegmentView& segment,
   std::span<const irs::ColumnstoreProjection> projections,
   irs::ReadContext& ctx) {
-  std::unique_ptr<DifferentRowsScanner> scanner{new DifferentRowsScanner{ctx}};
+  std::unique_ptr<DifferentRowsScanner> scanner{
+    new DifferentRowsScanner{ctx, segment.Deleted()}};
   for (const auto& projection : projections) {
     const auto* reader =
       segment.Column(static_cast<irs::field_id>(projection.column_id));
@@ -229,7 +230,10 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
     read_ahead();
   }
   if (_columns.empty()) {
-    return DifferentRows{.scanned = end - begin, .count = 1};
+    return DifferentRows{
+      .scanned = end - begin,
+      .count = DeletedIn(begin, end) != end - begin,
+    };
   }
   if (auto* column = OnlyChangingColumn(begin, end)) {
     const auto rows = ScanColumn(*column, begin, end, most, output);
@@ -264,7 +268,7 @@ DifferentRowsScanner::Column* DifferentRowsScanner::OnlyChangingColumn(
       return nullptr;
     }
   }
-  if (!changing) {
+  if (!changing || DeletedIn(listed.begin, listed.end) != 0) {
     return nullptr;
   }
   const bool whole = begin == listed.begin && listed.end <= until;
@@ -395,7 +399,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
         duckdb::VectorType::CONSTANT_VECTOR);
     }
   }
-  if (_filter) {
+  if (_filter || !_dead_rows.empty()) {
     rows.count = KeepPassing(rows.count, _columns, output);
   }
   return rows;
@@ -415,8 +419,10 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
     _resume_at = runs.end;
     return false;
   }
+  const bool every_value_is_live =
+    !stats.CanHaveNull() && DeletedIn(begin, runs.end) == 0;
   if (TooMany(runs, 1) ||
-      (stats.CanHaveNull() && _filter->column_state->can_throw)) {
+      (_filter->column_state->can_throw && !every_value_is_live)) {
     Pause(begin, runs.end);
     return false;
   }
@@ -479,7 +485,26 @@ bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end) {
   }
   _rows_per_run = std::min<uint64_t>(rows / runs, kMostRowsPerRun);
   _pause = STANDARD_VECTOR_SIZE;
+  MarkLive(begin, end);
   return true;
+}
+
+void DifferentRowsScanner::MarkLive(uint64_t begin, uint64_t end) {
+  _live.clear();
+  if (DeletedIn(begin, end) == 0) {
+    return;
+  }
+  _live.resize(_merged.size() + 1);
+  _deleted->Words(begin / kBits, _live);
+  const auto shift = begin % kBits;
+  unsigned long long carry = 0;
+  for (size_t word = 0; word != _merged.size(); ++word) {
+    const auto live =
+      ~(_live[word] >> shift | _live[word + 1] << 1 << (kBits - 1 - shift));
+    const auto ends = _merged[word];
+    const auto carried = __builtin_addcll(live & ~ends, ~ends, carry, &carry);
+    _live[word] = (live | carried) & ends;
+  }
 }
 
 bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
@@ -519,6 +544,14 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
         duckdb::ValidityMask{valid.words.data(), count}, rows.count, 0, count);
     }
   }
+  if (!_live.empty()) {
+    const auto live = PickMerged(_live, merged, _merged_before);
+    for (duckdb::idx_t i = 0; live.count != count && i != count; ++i) {
+      if (!live[i]) {
+        _dead_rows.push_back(rows.count + i);
+      }
+    }
+  }
   rows.scanned += merged.size() * kBits - std::countl_zero(merged.back());
   rows.count += count;
   return all;
@@ -535,8 +568,23 @@ duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,
                                                 duckdb::DataChunk& output) {
   duckdb::SelectionVector passed;
   auto kept = count;
-  _filter->column_state->executor->FilterSelection(
-    passed, output.data[_filtered->slot], count, kept);
+  if (!_dead_rows.empty()) {
+    passed.Initialize(count);
+    kept = 0;
+    auto dead = _dead_rows.begin();
+    for (duckdb::idx_t row = 0; row != count; ++row) {
+      if (dead != _dead_rows.end() && *dead == row) {
+        ++dead;
+      } else {
+        passed.set_index(kept++, row);
+      }
+    }
+    _dead_rows.clear();
+  }
+  if (_filter) {
+    _filter->column_state->executor->FilterSelection(
+      passed, output.data[_filtered->slot], count, kept);
+  }
   if (kept != count) {
     for (const auto& column : columns) {
       auto& out = output.data[column.slot];

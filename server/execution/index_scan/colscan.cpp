@@ -91,10 +91,13 @@ std::optional<DifferentRows> ScanDifferent(ScanGlobalState& g,
   const auto rows = l.scanner->ScanDifferent(
     l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
   if (rows) {
-    l.doc_cursor += rows->scanned;
-    l.produced_rows += rows->scanned - rows->count;
+    const auto next = l.doc_cursor + rows->scanned;
+    const auto live =
+      rows->scanned - DeletedRows(g.reader[l.unit.seg], l.doc_cursor, next);
+    l.doc_cursor = next;
+    l.produced_rows += live - rows->count;
     if (rows->count == 0) {
-      l.ahead_produced += rows->scanned;
+      l.ahead_produced += live;
     }
   }
   return rows;
@@ -115,7 +118,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
     if (l.doc_cursor >= l.ahead_check) [[unlikely]] {
       MoveReadAhead(g, l, l.doc_cursor);
     }
-    if (l.skips_repeats) {
+    if (scanner.CanSkipRepeats()) {
       if (const auto rows = ScanDifferent(g, l, output)) {
         if (rows->count == 0) {
           output.Reset();
@@ -201,8 +204,6 @@ void RunColScan(duckdb::ClientContext&, duckdb::TableFunctionInput&,
     l.has_mask = static_cast<bool>(sub.Deleted());
     l.mask = irs::MakeGenericDocsMask(sub);
     OpenScanner(g, l);
-    l.skips_repeats = l.scanner->CanSkipRepeats() &&
-                      DeletedRows(sub, l.doc_cursor, l.doc_end) == 0;
   }
   output.SetChildCardinality(0);
 }

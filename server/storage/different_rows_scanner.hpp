@@ -31,6 +31,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
@@ -81,7 +82,12 @@ class DifferentRowsScanner {
  private:
   static constexpr uint64_t kNone = std::numeric_limits<uint64_t>::max();
 
-  explicit DifferentRowsScanner(irs::ReadContext& ctx) : _ctx{ctx} {}
+  DifferentRowsScanner(irs::ReadContext& ctx, const irs::DocumentMask* deleted)
+    : _ctx{ctx}, _deleted{deleted} {}
+
+  uint64_t DeletedIn(uint64_t begin, uint64_t end) const noexcept {
+    return _deleted ? _deleted->CountInRange(begin, end) : 0;
+  }
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
   Column* OnlyChangingColumn(uint64_t begin, uint64_t& end);
@@ -96,6 +102,7 @@ class DifferentRowsScanner {
     absl::FunctionRef<void()> read_ahead);
   bool JudgeRuns(uint64_t begin, uint64_t end);
   bool MergeRuns(uint64_t begin, uint64_t end);
+  void MarkLive(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   void Pause(uint64_t begin, uint64_t end);
   duckdb::idx_t KeepPassing(duckdb::idx_t count,
@@ -103,6 +110,7 @@ class DifferentRowsScanner {
                             duckdb::DataChunk& output);
 
   irs::ReadContext& _ctx;
+  const irs::DocumentMask* _deleted;
   std::vector<Column> _columns;
   Filter* _filter = nullptr;
   Column* _filtered = nullptr;
@@ -114,6 +122,8 @@ class DifferentRowsScanner {
 
   irs::ScratchVector<uint64_t> _merged;
   irs::ScratchVector<uint32_t> _merged_before;
+  irs::ScratchVector<uint64_t> _live;
+  irs::ScratchVector<duckdb::sel_t> _dead_rows;
   uint64_t _rows_per_run = 0;
   uint64_t _pause = STANDARD_VECTOR_SIZE;
   uint64_t _judged_end = 0;

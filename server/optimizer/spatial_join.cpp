@@ -405,9 +405,8 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
 
   if (spatial_join->join_type == JoinType::INNER && !extra_predicates.empty()) {
     // Create a filter on top of the spatial join for the extra predicates
-    auto filter = std::make_unique<LogicalFilter>();
-    filter->expressions = std::move(extra_predicates);
-    filter->children.push_back(std::move(spatial_join));
+    auto filter = std::make_unique<LogicalFilter>(std::move(extra_predicates),
+                                                  std::move(spatial_join));
 
     // Replace the operator
     plan = std::move(filter);

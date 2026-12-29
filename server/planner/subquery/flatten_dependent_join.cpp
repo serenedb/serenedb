@@ -1435,10 +1435,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(
           Value::BIGINT(grouping_value)));
       }
       auto empty_projection_index = binder.GenerateTableIndex();
-      auto empty_projection = std::make_unique<LogicalProjection>(
-        empty_projection_index, std::move(empty_exprs));
-      empty_projection->children.push_back(std::move(empty_child));
-      empty_results = std::move(empty_projection);
+      empty_results = std::make_unique<LogicalProjection>(
+        empty_projection_index, std::move(empty_exprs), std::move(empty_child));
       for (idx_t i = 0; i < special_count + grouping_count; i++) {
         empty_result_bindings.emplace_back(empty_projection_index,
                                            ProjectionIndex(i));
@@ -1589,9 +1587,8 @@ FlattenDependentJoins::PushDownFullOuterJoin(
   }
 
   auto projection_index = binder.GenerateTableIndex();
-  auto projection = std::make_unique<LogicalProjection>(projection_index,
-                                                        std::move(expressions));
-  projection->children.push_back(std::move(plan));
+  auto projection = std::make_unique<LogicalProjection>(
+    projection_index, std::move(expressions), std::move(plan));
   auto projection_bindings = projection->GetColumnBindings();
   left_state.replacement_graph.Merge(right_state.replacement_graph);
   for (idx_t i = 0; i < payload_bindings.size(); i++) {

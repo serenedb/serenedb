@@ -106,10 +106,7 @@ static void AddFilterToOperator(std::unique_ptr<LogicalOperator>& child,
     return;
   }
 
-  auto new_filter = std::make_unique<LogicalFilter>();
-  new_filter->expressions.push_back(std::move(filter));
-  new_filter->children.push_back(std::move(child));
-  child = std::move(new_filter);
+  child = std::make_unique<LogicalFilter>(std::move(filter), std::move(child));
 }
 
 static bool GetExpressionColumnBindings(Expression& expr,
@@ -2970,8 +2967,8 @@ class OuterRowsInPlaceOfKeys {
     }
 
     auto result = std::make_unique<LogicalProjection>(
-      binder.GenerateTableIndex(), std::vector<std::unique_ptr<Expression>>());
-    result->children.push_back(std::move(join.children[1]));
+      binder.GenerateTableIndex(), std::vector<std::unique_ptr<Expression>>(),
+      std::move(join.children[1]));
     result->children[0]->ResolveOperatorTypes();
     const auto inputs = result->children[0]->GetColumnBindings();
     for (auto& output : old_outputs) {

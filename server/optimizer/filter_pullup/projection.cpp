@@ -26,18 +26,6 @@
 
 namespace duckdb {
 
-static void RevertFilterPullup(
-  LogicalProjection& proj,
-  std::vector<std::unique_ptr<Expression>>& expressions) {
-  std::unique_ptr<LogicalFilter> filter = std::make_unique<LogicalFilter>();
-  for (idx_t i = 0; i < expressions.size(); ++i) {
-    filter->expressions.push_back(std::move(expressions[i]));
-  }
-  expressions.clear();
-  filter->children.push_back(std::move(proj.children[0]));
-  proj.children[0] = std::move(filter);
-}
-
 static void ReplaceExpressionBinding(
   std::vector<std::unique_ptr<Expression>>& proj_expressions, Expression& expr,
   TableIndex proj_table_idx) {
@@ -91,7 +79,8 @@ void FilterPullup::ProjectSetOperation(LogicalProjection& proj) {
   // we must skip filter pullup because adding new columns to these operators
   // will change the result
   if (copy_proj_expressions.size() > proj.expressions.size()) {
-    RevertFilterPullup(proj, filters_expr_pullup);
+    proj.children[0] =
+      GeneratePullupFilter(std::move(proj.children[0]), filters_expr_pullup);
     return;
   }
 
@@ -116,13 +105,15 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupProjection(
       std::make_move_iterator(kept),
       std::make_move_iterator(filters_expr_pullup.end()));
     filters_expr_pullup.erase(kept, filters_expr_pullup.end());
-    RevertFilterPullup(proj, search_filters);
+    proj.children[0] =
+      GeneratePullupFilter(std::move(proj.children[0]), search_filters);
   }
   if (!filters_expr_pullup.empty()) {
     for (auto& expr : filters_expr_pullup) {
       if (expr->CanThrow()) {
         // Keep fallible predicates and their guards below the projection.
-        RevertFilterPullup(proj, filters_expr_pullup);
+        proj.children[0] = GeneratePullupFilter(std::move(proj.children[0]),
+                                                filters_expr_pullup);
         return op;
       }
     }

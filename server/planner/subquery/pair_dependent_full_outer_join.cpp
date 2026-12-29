@@ -332,8 +332,8 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
       right_side.types[i], right_ref.payload_bindings[i]));
   }
   auto output = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(output_expressions));
-  output->children.push_back(std::move(final_join));
+    binder.GenerateTableIndex(), std::move(output_expressions),
+    std::move(final_join));
   auto output_bindings = output->GetColumnBindings();
 
   PairDependentJoinPlan result;

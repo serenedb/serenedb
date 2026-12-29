@@ -696,9 +696,7 @@ void CompressedMaterialization::BucketDateTruncGroups(
 
   auto projection = std::make_unique<LogicalProjection>(
     optimizer.binder.GenerateTableIndex(), std::move(projections));
-  if (op->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(op->estimated_cardinality);
-  }
+  projection->CopyEstimateFrom(*op);
   const bool was_root = RefersToSameObject(*op, *root);
   projection->children.push_back(std::move(op));
   op = std::move(projection);

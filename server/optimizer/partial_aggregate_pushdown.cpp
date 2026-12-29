@@ -579,10 +579,7 @@ static std::unique_ptr<LogicalProjection> BuildFinalProjection(
 
   auto projection =
     std::make_unique<LogicalProjection>(proj_index, std::move(expressions));
-  if (upper_aggr->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(upper_aggr->estimated_cardinality);
-  }
-  projection->children.push_back(std::move(upper_aggr));
+  projection->PutOnTopOf(std::move(upper_aggr));
   projection->ResolveOperatorTypes();
   return projection;
 }
@@ -1141,9 +1138,8 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   count_result->SetAlias(count_alias);
   expressions.push_back(std::move(count_result));
 
-  auto projection = std::make_unique<LogicalProjection>(projection_index,
-                                                        std::move(expressions));
-  projection->children.push_back(std::move(upper));
+  auto projection = std::make_unique<LogicalProjection>(
+    projection_index, std::move(expressions), std::move(upper));
   projection->ResolveOperatorTypes();
   CopyCardinality(*projection, aggr);
   AddReplacement(replacement_map,

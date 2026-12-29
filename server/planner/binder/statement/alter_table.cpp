@@ -1123,10 +1123,10 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
       });
     add(ExpressionType::OPERATOR_NOT, std::move(check));
   }
-  auto filter =
-    std::make_unique<LogicalFilter>(BoundConjunctionExpression::Create(
-      ExpressionType::CONJUNCTION_OR, std::move(violated)));
-  filter->children.push_back(std::move(rows));
+  auto filter = std::make_unique<LogicalFilter>(
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_OR,
+                                       std::move(violated)),
+    std::move(rows));
   auto first = std::make_unique<LogicalLimit>(BoundLimitNode::ConstantValue(1),
                                               BoundLimitNode{});
   first->children.push_back(std::move(filter));

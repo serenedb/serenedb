@@ -574,9 +574,7 @@ static ProjectionRewrite RebuildProjection(
   auto table_index = optimizer.binder.GenerateTableIndex();
   auto replacement =
     std::make_unique<LogicalProjection>(table_index, std::move(expressions));
-  if (projection.has_estimated_cardinality) {
-    replacement->SetEstimatedCardinality(projection.estimated_cardinality);
-  }
+  replacement->CopyEstimateFrom(projection);
   replacement->children.push_back(std::move(projection.children[0]));
   optional_ptr<LogicalOperator> replacement_ptr = *replacement;
   *projection_ptr = std::move(replacement);
@@ -731,9 +729,7 @@ static void ApplyLiftPlacement(
   auto compute_table_index = optimizer.binder.GenerateTableIndex();
   auto compute_projection = std::make_unique<LogicalProjection>(
     compute_table_index, std::move(compute_expressions));
-  if (target.has_estimated_cardinality) {
-    compute_projection->SetEstimatedCardinality(target.estimated_cardinality);
-  }
+  compute_projection->CopyEstimateFrom(target);
   compute_projection->children.push_back(std::move(*target_ptr));
 
   std::vector<std::unique_ptr<Expression>> restore_expressions;
@@ -751,9 +747,7 @@ static void ApplyLiftPlacement(
   auto restore_table_index = optimizer.binder.GenerateTableIndex();
   auto restore_projection = std::make_unique<LogicalProjection>(
     restore_table_index, std::move(restore_expressions));
-  if (target.has_estimated_cardinality) {
-    restore_projection->SetEstimatedCardinality(target.estimated_cardinality);
-  }
+  restore_projection->CopyEstimateFrom(target);
   restore_projection->children.push_back(std::move(compute_projection));
   optional_ptr<LogicalOperator> restore_ptr = *restore_projection;
   *target_ptr = std::move(restore_projection);
@@ -1028,10 +1022,7 @@ static void ApplyPlacementGroup(
   for (auto& placement : group.placements) {
     lower_projection->expressions.push_back(std::move(placement.expression));
   }
-  if (lower_projection->children[0]->has_estimated_cardinality) {
-    lower_projection->SetEstimatedCardinality(
-      lower_projection->children[0]->estimated_cardinality);
-  }
+  lower_projection->CopyEstimateFrom(*lower_projection->children[0]);
   target = std::move(lower_projection);
 
   BindingReplacementGraph replacements;
@@ -1155,10 +1146,7 @@ static void PlaceDistinctKeys(
   }
   auto projection =
     std::make_unique<LogicalProjection>(table_index, std::move(keys));
-  if (child->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(child->estimated_cardinality);
-  }
-  projection->children.push_back(std::move(child));
+  projection->PutOnTopOf(std::move(child));
   if (!PlaceExpressions(optimizer, statistics_map, *projection)) {
     child = std::move(projection->children[0]);
     return;

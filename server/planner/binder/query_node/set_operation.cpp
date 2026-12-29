@@ -318,10 +318,9 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
     for (auto& expr : child_reorder_expressions) {
       child_types.push_back(expr->GetReturnType());
     }
-    auto child_projection = std::make_unique<LogicalProjection>(
-      GenerateTableIndex(), std::move(child_reorder_expressions));
-    child_projection->children.push_back(std::move(child.plan));
-    child.plan = std::move(child_projection);
+    child.plan = std::make_unique<LogicalProjection>(
+      GenerateTableIndex(), std::move(child_reorder_expressions),
+      std::move(child.plan));
     child.types = std::move(child_types);
   }
 }

@@ -474,10 +474,7 @@ bool LateMaterialization::TryLookupJoin(
   }
   auto proj = std::make_unique<LogicalProjection>(final_index,
                                                   std::move(final_proj_list));
-  if (join->has_estimated_cardinality) {
-    proj->SetEstimatedCardinality(join->estimated_cardinality);
-  }
-  proj->children.push_back(std::move(join));
+  proj->PutOnTopOf(std::move(join));
   op = std::move(proj);
   final_projections.insert(final_index);
 
@@ -689,36 +686,24 @@ bool LateMaterialization::TryLateMaterialization(
     // final projection
     auto proj = std::make_unique<LogicalProjection>(proj_index,
                                                     std::move(final_proj_list));
-    if (join->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(join->estimated_cardinality);
-    }
-    proj->children.push_back(std::move(join));
+    proj->PutOnTopOf(std::move(join));
 
     for (auto& order : final_orders) {
       ReplaceTableReferences(order.expression, proj_index);
     }
     auto order = std::make_unique<LogicalOrder>(std::move(final_orders));
-    if (proj->has_estimated_cardinality) {
-      order->SetEstimatedCardinality(proj->estimated_cardinality);
-    }
-    order->children.push_back(std::move(proj));
+    order->PutOnTopOf(std::move(proj));
 
     op = std::move(order);
   } else {
     // for limit/sample we order on row-id, so we need to order BEFORE the final
     // projection because the final projection removes row-ids
     auto order = std::make_unique<LogicalOrder>(std::move(final_orders));
-    if (join->has_estimated_cardinality) {
-      order->SetEstimatedCardinality(join->estimated_cardinality);
-    }
-    order->children.push_back(std::move(join));
+    order->PutOnTopOf(std::move(join));
 
     auto proj = std::make_unique<LogicalProjection>(proj_index,
                                                     std::move(final_proj_list));
-    if (order->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(order->estimated_cardinality);
-    }
-    proj->children.push_back(std::move(order));
+    proj->PutOnTopOf(std::move(order));
 
     op = std::move(proj);
     final_projections.insert(proj_index);

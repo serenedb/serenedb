@@ -556,9 +556,9 @@ TopNWindowElimination::CreateProjectionOperator(
     }
   }
 
-  auto logical_projection = std::make_unique<LogicalProjection>(
-    optimizer.binder.GenerateTableIndex(), std::move(proj_exprs));
-  logical_projection->children.push_back(std::move(op));
+  auto logical_projection =
+    std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(),
+                                        std::move(proj_exprs), std::move(op));
   logical_projection->ResolveOperatorTypes();
 
   return std::unique_ptr<LogicalOperator>(std::move(logical_projection));
@@ -951,9 +951,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
                                                new_binding);
   }
 
-  auto set_projection =
-    std::make_unique<LogicalProjection>(proj_table, std::move(proj_exprs));
-  set_projection->children.push_back(std::move(op));
+  auto set_projection = std::make_unique<LogicalProjection>(
+    proj_table, std::move(proj_exprs), std::move(op));
   set_projection->ResolveOperatorTypes();
 
   return std::unique_ptr<LogicalOperator>(std::move(set_projection));
@@ -1384,9 +1383,9 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructLHS(
       projs.push_back(std::make_unique<BoundColumnRefExpression>(
         column_type, ColumnBinding{lhs_get->table_index, column_idx}));
     }
-    auto projection = std::make_unique<LogicalProjection>(
-      optimizer.binder.GenerateTableIndex(), std::move(projs));
-    projection->children.push_back(std::move(lhs_get));
+    auto projection =
+      std::make_unique<LogicalProjection>(optimizer.binder.GenerateTableIndex(),
+                                          std::move(projs), std::move(lhs_get));
     return std::unique_ptr<LogicalOperator>(std::move(projection));
   }
   return std::unique_ptr<LogicalOperator>(std::move(lhs_get));

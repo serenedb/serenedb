@@ -206,10 +206,7 @@ void RemoveUnusedColumns::ApplyRecursiveProjections(
     }
     auto projection = std::make_unique<LogicalProjection>(
       binder.GenerateTableIndex(), std::move(expressions));
-    if (child->has_estimated_cardinality) {
-      projection->SetEstimatedCardinality(child->estimated_cardinality);
-    }
-    projection->children.push_back(std::move(child));
+    projection->PutOnTopOf(std::move(child));
     child = std::move(projection);
   }
   std::vector<LogicalType> internal_types;
@@ -957,11 +954,7 @@ void RemoveUnusedColumns::PruneOperator(
             }
             auto new_projection = std::make_unique<LogicalProjection>(
               binder.GenerateTableIndex(), std::move(expressions));
-            if (child->has_estimated_cardinality) {
-              new_projection->SetEstimatedCardinality(
-                child->estimated_cardinality);
-            }
-            new_projection->children.push_back(std::move(child));
+            new_projection->PutOnTopOf(std::move(child));
             op.children[child_idx] = std::move(new_projection);
           }
 
@@ -1194,10 +1187,9 @@ void RemoveUnusedColumns::PruneOperator(
           }
         }
 
-        auto projection = std::make_unique<LogicalProjection>(
-          binder.GenerateTableIndex(), std::move(expressions));
-        projection->children.push_back(std::move(cte.children[0]));
-        cte.children[0] = std::move(projection);
+        cte.children[0] = std::make_unique<LogicalProjection>(
+          binder.GenerateTableIndex(), std::move(expressions),
+          std::move(cte.children[0]));
 
         lhs_child_optimizer.VisitOperator(cte.children[0]);
 

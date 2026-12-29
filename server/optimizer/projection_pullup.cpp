@@ -103,10 +103,7 @@ void ProjectionPullup::InsertProjectionBelowOp(
     }
     auto new_projection =
       std::make_unique<LogicalProjection>(proj_index, std::move(expressions));
-    if (child->has_estimated_cardinality) {
-      new_projection->SetEstimatedCardinality(child->estimated_cardinality);
-    }
-    new_projection->children.push_back(std::move(child));
+    new_projection->PutOnTopOf(std::move(child));
     child = std::move(new_projection);
 
     if (!reads_by_position) {

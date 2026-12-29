@@ -113,6 +113,17 @@ void LogicalOperator::SetEstimatedCardinality(idx_t _estimated_cardinality) {
   has_estimated_cardinality = true;
 }
 
+void LogicalOperator::CopyEstimateFrom(const LogicalOperator& other) {
+  if (other.has_estimated_cardinality) {
+    SetEstimatedCardinality(other.estimated_cardinality);
+  }
+}
+
+void LogicalOperator::PutOnTopOf(std::unique_ptr<LogicalOperator> child) {
+  CopyEstimateFrom(*child);
+  children.push_back(std::move(child));
+}
+
 // LCOV_EXCL_START
 std::string LogicalOperator::ColumnBindingsToString(
   const std::vector<ColumnBinding>& bindings) {

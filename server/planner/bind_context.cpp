@@ -1230,8 +1230,8 @@ std::unique_ptr<ParsedExpression> BindContext::PresenceOf(
     std::vector<std::unique_ptr<Expression>> values;
     values.push_back(
       std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true)));
-    auto row = std::make_unique<LogicalProjection>(added, std::move(values));
-    row->children.push_back(
+    auto row = std::make_unique<LogicalProjection>(
+      added, std::move(values),
       std::make_unique<LogicalDummyScan>(binder.GenerateTableIndex()));
     *side.plan =
       LogicalCrossProduct::Create(std::move(*side.plan), std::move(row));

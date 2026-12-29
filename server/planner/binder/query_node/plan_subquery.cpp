@@ -1089,10 +1089,8 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
         };
       hoist(*operand_ptr);
     }
-    auto projection = std::make_unique<LogicalProjection>(
-      projection_index, std::move(expressions));
-    projection->children.push_back(std::move(child));
-    child = std::move(projection);
+    child = std::make_unique<LogicalProjection>(
+      projection_index, std::move(expressions), std::move(child));
 
     // rewrite the join's remaining references to the child's columns
     CorrelatedColumnBindingReplacer replacer;

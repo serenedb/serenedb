@@ -1159,8 +1159,8 @@ class CommonSubplanFinder {
 
           // Place the projection on top
           auto proj = std::make_unique<LogicalProjection>(
-            optimizer.binder.GenerateTableIndex(), std::move(select_list));
-          proj->children.emplace_back(std::move(cte_refs.back()));
+            optimizer.binder.GenerateTableIndex(), std::move(select_list),
+            std::move(cte_refs.back()));
           cte_refs.back() = std::move(proj);
           new_bindings = cte_refs.back()->GetColumnBindings();
         }
@@ -1195,9 +1195,7 @@ class CommonSubplanFinder {
       }
       auto materialized_projection = std::make_unique<LogicalProjection>(
         optimizer.binder.GenerateTableIndex(),
-        std::move(materialized_select_list));
-      materialized_projection->children.emplace_back(
-        std::move(materialized_subplan));
+        std::move(materialized_select_list), std::move(materialized_subplan));
       auto cte = std::make_unique<LogicalMaterializedCTE>(
         Identifier(cte_name), cte_index, materialized_column_count,
         std::move(materialized_projection), std::move(remainder),

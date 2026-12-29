@@ -224,8 +224,8 @@ static void ProjectCopySelect(
     select_list[i]->SetAlias(select_node.names[i]);
   }
   auto projection = std::make_unique<LogicalProjection>(
-    binder.GenerateTableIndex(), std::move(select_list));
-  projection->children.push_back(std::move(select_node.plan));
+    binder.GenerateTableIndex(), std::move(select_list),
+    std::move(select_node.plan));
   projection->ResolveOperatorTypes();
   select_node.types = projection->types;
   select_node.plan = std::move(projection);

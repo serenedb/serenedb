@@ -201,9 +201,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
       branch_group_index, branch_aggregate_index, std::move(branch_aggregates));
     branch_aggregate->groups = std::move(branch_groups);
     branch_aggregate->children.push_back(std::move(branch_child));
-    if (aggr.has_estimated_cardinality) {
-      branch_aggregate->SetEstimatedCardinality(aggr.estimated_cardinality);
-    }
+    branch_aggregate->CopyEstimateFrom(aggr);
 
     std::vector<std::unique_ptr<Expression>> projection_expressions;
     projection_expressions.reserve(group_count + aggregate_count +
@@ -235,10 +233,9 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
           Value::BIGINT(GetGroupingValue(grouping_set, grouping_function))));
     }
 
-    auto projection = std::make_unique<LogicalProjection>(
-      optimizer.binder.GenerateTableIndex(), std::move(projection_expressions));
-    projection->children.push_back(std::move(branch_aggregate));
-    branches[grouping_set_idx] = std::move(projection);
+    branches[grouping_set_idx] = std::make_unique<LogicalProjection>(
+      optimizer.binder.GenerateTableIndex(), std::move(projection_expressions),
+      std::move(branch_aggregate));
   }
 
   const idx_t column_count =
@@ -248,9 +245,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
     std::make_unique<LogicalSetOperation>(
       union_index, column_count, std::move(branches),
       LogicalOperatorType::LOGICAL_UNION, true);
-  if (aggr.has_estimated_cardinality) {
-    result->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  result->CopyEstimateFrom(aggr);
 
   auto cte_name =
     Identifier(absl::StrCat("__grouping_sets_input_cte_", cte_index.index));
@@ -259,9 +254,7 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
   result = std::make_unique<LogicalMaterializedCTE>(
     std::move(cte_name), cte_index, input_types.size(), std::move(input),
     std::move(result), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-  if (aggr.has_estimated_cardinality) {
-    result->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  result->CopyEstimateFrom(aggr);
 
   for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
     replacement_map[ColumnBinding(aggr.group_index,
@@ -413,9 +406,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       optimizer.binder.GenerateTableIndex(),
       optimizer.binder.GenerateTableIndex(), std::move(level_aggregates));
     level.aggregate->groups = std::move(level_groups);
-    if (aggr.has_estimated_cardinality) {
-      level.aggregate->SetEstimatedCardinality(aggr.estimated_cardinality);
-    }
+    level.aggregate->CopyEstimateFrom(aggr);
     if (level_child) {
       level.aggregate->children.push_back(std::move(level_child));
     }
@@ -494,10 +485,9 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
         Value::BIGINT(grouping_value)));
     }
 
-    auto branch = std::make_unique<LogicalProjection>(
-      optimizer.binder.GenerateTableIndex(), std::move(proj_exprs));
-    branch->children.push_back(std::move(branch_child));
-    branches[level.grouping_set_idx] = std::move(branch);
+    branches[level.grouping_set_idx] = std::make_unique<LogicalProjection>(
+      optimizer.binder.GenerateTableIndex(), std::move(proj_exprs),
+      std::move(branch_child));
   }
 
   // from here on the rewrite can no longer fail - we can start modifying the
@@ -512,9 +502,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
     std::make_unique<LogicalSetOperation>(
       union_index, column_count, std::move(branches),
       LogicalOperatorType::LOGICAL_UNION, true);
-  if (aggr.has_estimated_cardinality) {
-    result->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  result->CopyEstimateFrom(aggr);
 
   // wrap the result in the materialized CTEs, finest level outermost so that
   // coarser levels can reference it
@@ -531,9 +519,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
       std::move(cte_name), level.cte_index, level.output_types.size(),
       std::move(definition), std::move(result),
       CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-    if (aggr.has_estimated_cardinality) {
-      cte->SetEstimatedCardinality(aggr.estimated_cardinality);
-    }
+    cte->CopyEstimateFrom(aggr);
     result = std::move(cte);
   }
 

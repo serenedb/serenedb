@@ -222,10 +222,7 @@ void CommonSubExpressionOptimizer::ExtractCommonSubExpressions(
   // create a projection node as the child of this node
   auto projection = std::make_unique<LogicalProjection>(
     state.projection_index, std::move(state.expressions));
-  if (op.children[0]->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(op.children[0]->estimated_cardinality);
-  }
-  projection->children.push_back(std::move(op.children[0]));
+  projection->PutOnTopOf(std::move(op.children[0]));
   op.children[0] = std::move(projection);
 }
 

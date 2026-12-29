@@ -323,9 +323,7 @@ void ColumnLifetimeAnalyzer::AddVerificationProjection(
   // Create a projection and swap the operators accordingly
   auto projection =
     std::make_unique<LogicalProjection>(table_index, std::move(expressions));
-  if (child->has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(child->estimated_cardinality);
-  }
+  projection->CopyEstimateFrom(*child);
   projection->children.emplace_back(std::move(child));
   child = std::move(projection);
 

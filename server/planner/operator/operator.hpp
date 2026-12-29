@@ -109,6 +109,8 @@ class LogicalOperator {
   void AddChild(std::unique_ptr<LogicalOperator> child);
   virtual idx_t EstimateCardinality(ClientContext& context);
   void SetEstimatedCardinality(idx_t _estimated_cardinality);
+  void CopyEstimateFrom(const LogicalOperator& other);
+  void PutOnTopOf(std::unique_ptr<LogicalOperator> child);
   void SetParamsEstimatedCardinality(
     InsertionOrderPreservingMap<std::string>& result) const;
   void SetParamsEstimatedCardinality(

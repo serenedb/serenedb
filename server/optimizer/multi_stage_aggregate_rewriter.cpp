@@ -168,10 +168,8 @@ static std::unique_ptr<LogicalOperator> CreateProjection(
       ColumnBinding(child_aggregate_index, ProjectionIndex(aggregate_idx))));
   }
   projection_index = optimizer.binder.GenerateTableIndex();
-  auto projection = std::make_unique<LogicalProjection>(
-    projection_index, std::move(projection_expressions));
-  projection->children.push_back(std::move(child));
-  return std::move(projection);
+  return std::make_unique<LogicalProjection>(
+    projection_index, std::move(projection_expressions), std::move(child));
 }
 
 static BranchResult CreateDistinctBranch(
@@ -241,9 +239,7 @@ static BranchResult CreateDistinctBranch(
     final_group_index, final_aggregate_index, std::move(final_aggregates));
   final->groups = std::move(final_groups);
   final->children.push_back(std::move(distinct));
-  if (aggr.has_estimated_cardinality) {
-    final->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  final->CopyEstimateFrom(aggr);
 
   BranchResult result;
   result.aggregate_indices = set.aggregate_indices;
@@ -576,10 +572,8 @@ static BranchResult CreateRewriteBranch(
   BranchResult result;
   result.aggregate_indices = set.aggregate_indices;
   result.table_index = optimizer.binder.GenerateTableIndex();
-  auto projection = std::make_unique<LogicalProjection>(
-    result.table_index, std::move(projection_expressions));
-  projection->children.push_back(std::move(current));
-  result.plan = std::move(projection);
+  result.plan = std::make_unique<LogicalProjection>(
+    result.table_index, std::move(projection_expressions), std::move(current));
 
   for (idx_t stage_idx = outputs.size(); stage_idx > 0; stage_idx--) {
     auto& output = outputs[stage_idx - 1];
@@ -630,9 +624,7 @@ static BranchResult CreateRegularBranch(
     std::move(regular_aggregates));
   regular->groups = std::move(regular_groups);
   regular->children.push_back(std::move(input));
-  if (aggr.has_estimated_cardinality) {
-    regular->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  regular->CopyEstimateFrom(aggr);
 
   BranchResult result;
   result.aggregate_indices = aggregate_indices;
@@ -931,9 +923,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
   std::unique_ptr<LogicalOperator> result = std::make_unique<LogicalProjection>(
     final_projection_index, std::move(projection_expressions));
   result->children.push_back(std::move(joined));
-  if (aggr.has_estimated_cardinality) {
-    result->SetEstimatedCardinality(aggr.estimated_cardinality);
-  }
+  result->CopyEstimateFrom(aggr);
 
   if (needs_cte) {
     // DEFAULT keeps the shared input eligible for direct streaming fan-out
@@ -944,9 +934,7 @@ bool MultiStageAggregateRewriter::TryRewrite(
       std::move(cte_name), cte_index, input_types.size(),
       std::move(op->children[0]), std::move(result),
       CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
-    if (aggr.has_estimated_cardinality) {
-      result->SetEstimatedCardinality(aggr.estimated_cardinality);
-    }
+    result->CopyEstimateFrom(aggr);
   }
 
   result->ResolveOperatorTypes();

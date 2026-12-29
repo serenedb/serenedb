@@ -28,6 +28,13 @@ LogicalProjection::LogicalProjection(
                     std::move(select_list)),
     table_index(table_index) {}
 
+LogicalProjection::LogicalProjection(
+  TableIndex table_index, std::vector<std::unique_ptr<Expression>> select_list,
+  std::unique_ptr<LogicalOperator> child)
+  : LogicalProjection(table_index, std::move(select_list)) {
+  children.push_back(std::move(child));
+}
+
 static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
   LogicalOperator& child) {
   auto bindings = child.GetColumnBindings();
@@ -43,10 +50,8 @@ static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateIdentity(
   TableIndex table_index, std::unique_ptr<LogicalOperator> child) {
   child->ResolveOperatorTypes();
-  auto projection = std::make_unique<LogicalProjection>(
-    table_index, IdentityExpressions(*child));
-  projection->children.push_back(std::move(child));
-  return projection;
+  return std::make_unique<LogicalProjection>(
+    table_index, IdentityExpressions(*child), std::move(child));
 }
 
 std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(

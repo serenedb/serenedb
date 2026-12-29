@@ -28,6 +28,10 @@ class LogicalFilter : public LogicalOperator {
  public:
   explicit LogicalFilter(std::unique_ptr<Expression> expression);
   LogicalFilter();
+  LogicalFilter(std::unique_ptr<Expression> expression,
+                std::unique_ptr<LogicalOperator> child);
+  LogicalFilter(std::vector<std::unique_ptr<Expression>> predicates,
+                std::unique_ptr<LogicalOperator> child);
 
   std::vector<ProjectionIndex> projection_map;
   bool compares_lookup = false;

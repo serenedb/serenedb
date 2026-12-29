@@ -153,9 +153,7 @@ std::unique_ptr<LogicalProjection> CMHelper::CreateProjection(
   const auto table_index = optimizer.binder.GenerateTableIndex();
   auto projection =
     std::make_unique<LogicalProjection>(table_index, std::move(projections));
-  if (source.has_estimated_cardinality) {
-    projection->SetEstimatedCardinality(source.estimated_cardinality);
-  }
+  projection->CopyEstimateFrom(source);
   return projection;
 }
 

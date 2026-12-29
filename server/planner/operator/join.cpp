@@ -120,9 +120,7 @@ void LogicalJoin::MoveJoinState(LogicalJoin& source, LogicalJoin& target) {
   target.mark_index = source.mark_index;
   target.left_projection_map = std::move(source.left_projection_map);
   target.right_projection_map = std::move(source.right_projection_map);
-  if (source.has_estimated_cardinality) {
-    target.SetEstimatedCardinality(source.estimated_cardinality);
-  }
+  target.CopyEstimateFrom(source);
 }
 
 }  // namespace duckdb

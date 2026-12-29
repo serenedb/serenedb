@@ -257,9 +257,7 @@ void RemoveDuplicateGroups::VisitOperator(LogicalOperator& op) {
     }
     auto proj = std::move(pp->second);
     pending_projections.erase(pp);
-    if (child_slot->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(child_slot->estimated_cardinality);
-    }
+    proj->CopyEstimateFrom(*child_slot);
     proj->children.emplace_back(std::move(child_slot));
     proj->ResolveOperatorTypes();
     child_slot = std::move(proj);

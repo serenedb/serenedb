@@ -522,10 +522,8 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     }
     columns.push_back(std::make_unique<BoundColumnRefExpression>(
       LogicalType::BIGINT, ColumnBinding{window_index, ProjectionIndex{0}}));
-    auto projection =
-      std::make_unique<LogicalProjection>(index, std::move(columns));
-    projection->children.push_back(std::move(window));
-    result.plan = std::move(projection);
+    result.plan = std::make_unique<LogicalProjection>(index, std::move(columns),
+                                                      std::move(window));
     return result;
   }
   bind_context.AddGenericBinding(window_index, alias, {name},

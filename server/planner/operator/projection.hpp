@@ -39,6 +39,9 @@ class LogicalProjection : public LogicalOperator {
  public:
   LogicalProjection(TableIndex table_index,
                     std::vector<std::unique_ptr<Expression>> select_list);
+  LogicalProjection(TableIndex table_index,
+                    std::vector<std::unique_ptr<Expression>> select_list,
+                    std::unique_ptr<LogicalOperator> child);
 
   TableIndex table_index;
 

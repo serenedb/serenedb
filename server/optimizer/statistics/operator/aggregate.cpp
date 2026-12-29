@@ -642,8 +642,7 @@ void StatisticsPropagator::TryExecuteAggregates(
 
     // Create LogicalProjection above the aggregate
     auto projection = std::make_unique<LogicalProjection>(
-      proj_index, std::move(proj_expressions));
-    projection->children.push_back(std::move(node_ptr));
+      proj_index, std::move(proj_expressions), std::move(node_ptr));
 
     ColumnBindingReplacer replacer;
     for (idx_t i = 0; i < aggr.expressions.size(); i++) {

@@ -20,14 +20,8 @@
 
 #include "server/execution/aggregate/hash_runs.hpp"
 
-#include <absl/algorithm/container.h>
-
 #include <bit>
 #include <cstring>
-#include <functional>
-#include <iterator>
-
-#include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
 

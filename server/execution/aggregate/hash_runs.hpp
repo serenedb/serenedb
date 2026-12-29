@@ -20,15 +20,15 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <memory>
 #include <span>
-#include <utility>
 #include <vector>
 
 #include "iresearch/types/hash.hpp"

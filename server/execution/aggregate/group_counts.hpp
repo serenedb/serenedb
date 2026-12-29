@@ -27,7 +27,6 @@
 #include <limits>
 #include <memory>
 #include <span>
-#include <utility>
 #include <vector>
 
 #include "iresearch/io/buffer/block_handle.hpp"

@@ -23,18 +23,13 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <cstring>
-#include <functional>
-#include <iterator>
-#include <utility>
 
 #include "iresearch/io/buffer/memory_tag.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
-#include "iresearch/utils/sort/select.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"

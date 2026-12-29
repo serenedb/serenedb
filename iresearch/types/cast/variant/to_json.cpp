@@ -28,7 +28,6 @@
 #include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/operator/cast.hpp"
-#include "iresearch/types/text/decimal.hpp"
 #include "iresearch/types/text/timestamp.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/uuid.hpp"
@@ -217,16 +216,14 @@ struct JSONConverterBase {
   template<typename T>
   static void VisitDecimal(T val, uint32_t width, uint32_t scale,
                            VariantJSONWriter& json) {
-    const auto digits = static_cast<uint8_t>(width);
     const auto fraction = static_cast<uint8_t>(scale);
     json.Scalar(NumberText::SLACK, false, [&](char* out) {
       if constexpr (std::is_same_v<T, hugeint_t>) {
-        return NumberText::WriteDecimal<hugeint_t>(val, digits, fraction, out);
+        return NumberText::WriteDecimal<hugeint_t>(
+          val, static_cast<uint8_t>(width), fraction, out);
       } else {
-        return digits <= kJsonDecimalWidth
-                 ? JsonDecimalWriter<T>{digits, fraction}(out, val)
-                 : NumberText::WriteDecimalWith<NumberText::Default>(
-                     val, fraction, out);
+        return NumberText::WriteDecimalWith<NumberText::Default>(val, fraction,
+                                                                 out);
       }
     });
   }
@@ -311,7 +308,7 @@ struct NodeJSONConverter : JSONConverterBase<TEXT> {
 }  // namespace
 
 VariantJSONWriter::VariantJSONWriter(optional_ptr<ClientContext> context_p)
-  : writer(JSONWriteFlags::ALLOW_INF_AND_NAN), context(context_p) {}
+  : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
 
 VariantJSONWriter::~VariantJSONWriter() = default;
 

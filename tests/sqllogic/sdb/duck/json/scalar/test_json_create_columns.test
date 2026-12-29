@@ -87,40 +87,40 @@ FROM (
     FROM range(100000) r(i)
 )
 ----
-f5b136a8f2f07153f08a6b435f0511cb
+6bf4b56c5d66cc0a0f22839196241b09
 
-# a DECIMAL of up to 15 digits is written as the double it converts to
+# a DECIMAL is written as its text
 query
 SELECT to_json({'a': 17.00::DECIMAL(4,2), 'b': 0.10::DECIMAL(3,2), 'c': -0.5::DECIMAL(2,1), 'd': 0.00001::DECIMAL(15,6), 'e': 0.000000000000001::DECIMAL(15,15), 'f': 999999999999999::DECIMAL(15,0), 'g': 0::DECIMAL(15,7), 'h': 0.0001::DECIMAL(15,4), 'i': -0.00009::DECIMAL(15,5), 'j': 12345678901234567.89::DECIMAL(19,2), 'k': 1.5::DECIMAL(38,10), 'l': 99999999999999.9::DECIMAL(15,1), 'm': 1234.5678::DECIMAL(9,4), 'n': 12::DECIMAL(4,0)})
 ----
-{"a":17.0,"b":0.1,"c":-0.5,"d":0.00001,"e":1e-15,"f":999999999999999.0,"g":0.0,"h":0.0001,"i":-0.00009,"j":12345678901234567.89,"k":1.5000000000,"l":99999999999999.9,"m":1234.5678,"n":12.0}
+{"a":17.00,"b":0.10,"c":-0.5,"d":0.000010,"e":0.000000000000001,"f":999999999999999,"g":0.0000000,"h":0.0001,"i":-0.00009,"j":12345678901234567.89,"k":1.5000000000,"l":99999999999999.9,"m":1234.5678,"n":12}
 
 query
-SELECT count(*), count(*) FILTER (WHERE to_json(d) <> to_json(d::DOUBLE))
+SELECT count(*), count(*) FILTER (WHERE to_json(d)::TEXT <> d::TEXT)
 FROM (SELECT (((i * 7919 + 13) % 2000000000000000 - 1000000000000000)::DOUBLE / 100)::DECIMAL(15,2) AS d FROM range(100000) r(i))
 ----
 100000	0
 
 query
-SELECT count(*), count(*) FILTER (WHERE to_json(d) <> to_json(d::DOUBLE))
+SELECT count(*), count(*) FILTER (WHERE to_json(d)::TEXT <> d::TEXT)
 FROM (SELECT (((i * 7919 + 13) % 2000000000000000 - 1000000000000000)::DOUBLE / 1e15)::DECIMAL(15,15) AS d FROM range(100000) r(i))
 ----
 100000	0
 
 query
-SELECT count(*), count(*) FILTER (WHERE to_json(d) <> to_json(d::DOUBLE))
+SELECT count(*), count(*) FILTER (WHERE to_json(d)::TEXT <> d::TEXT)
 FROM (SELECT (((i * 7919 + 13) % 2000000000 - 1000000000)::DOUBLE / 1e9)::DECIMAL(9,9) AS d FROM range(100000) r(i))
 ----
 100000	0
 
 query
-SELECT count(*), count(*) FILTER (WHERE to_json(d) <> to_json(d::DOUBLE))
+SELECT count(*), count(*) FILTER (WHERE to_json(d)::TEXT <> d::TEXT)
 FROM (SELECT (((i * 7919 + 13) % 19999 - 9999)::DOUBLE / 10)::DECIMAL(4,1) AS d FROM range(30000) r(i))
 ----
 30000	0
 
 query
-SELECT count(*), count(*) FILTER (WHERE to_json(d) <> to_json(d::DOUBLE))
+SELECT count(*), count(*) FILTER (WHERE to_json(d)::TEXT <> d::TEXT)
 FROM (SELECT ((i * 7919 + 13) % 2000000000000000 - 1000000000000000)::DOUBLE::DECIMAL(15,0) AS d FROM range(100000) r(i))
 ----
 100000	0

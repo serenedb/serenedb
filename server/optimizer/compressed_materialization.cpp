@@ -359,23 +359,29 @@ std::unique_ptr<CompressExpression> CMHelper::CreateIntegralCastCompress(
     CompressedMaterializationType::CAST);
 }
 
+// the compression functions are registered for (de)serialization only - their
+// bind throws, so they are constructed and specialized here rather than
+// resolved through the catalog
+template<typename... Arguments>
+static std::unique_ptr<Expression> CallOf(const ScalarFunction& function,
+                                          const LogicalType& return_type,
+                                          Arguments&&... arguments) {
+  BoundScalarFunction bound_function(function);
+  bound_function.SetReturnType(return_type);
+  std::vector<std::unique_ptr<Expression>> children;
+  children.reserve(sizeof...(arguments));
+  (children.push_back(std::forward<Arguments>(arguments)), ...);
+  return std::make_unique<BoundFunctionExpression>(
+    std::move(bound_function), std::move(children), nullptr);
+}
+
 std::unique_ptr<CompressExpression> CMHelper::CreateIntegralFunctionCompress(
   std::unique_ptr<Expression> input, const LogicalType& source_type,
   const LogicalType& target_type, const Value& min, const uint64_t range,
   const BaseStatistics& stats) {
-  // the compression functions are registered for (de)serialization only - their
-  // bind throws, so they are constructed and specialized here rather than
-  // resolved through the catalog
-  auto compress_function =
-    CMIntegralCompressFun::GetFunction(source_type, target_type);
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.emplace_back(std::move(input));
-  arguments.emplace_back(std::make_unique<BoundConstantExpression>(min));
-
-  BoundScalarFunction bound_function(compress_function);
-  bound_function.SetReturnType(target_type);
-  auto compress_expr = std::make_unique<BoundFunctionExpression>(
-    std::move(bound_function), std::move(arguments), nullptr);
+  auto compress_expr = CallOf(
+    CMIntegralCompressFun::GetFunction(source_type, target_type), target_type,
+    std::move(input), std::make_unique<BoundConstantExpression>(min));
 
   auto compress_stats = BaseStatistics::CreateEmpty(target_type);
   compress_stats.CopyBase(stats);
@@ -1082,18 +1088,10 @@ bool CMHelper::GetStringCompressInfo(const BaseStatistics& stats,
 std::unique_ptr<CompressExpression> CMHelper::CreateStringFunctionCompress(
   std::unique_ptr<Expression> input, const LogicalType& target_type,
   std::unique_ptr<BaseStatistics> compress_stats) {
-  auto compress_function = CMStringCompressFun::GetFunction(target_type);
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.emplace_back(std::move(input));
-
-  BoundScalarFunction bound_function(compress_function);
-  bound_function.SetReturnType(target_type);
-
-  auto compress_expr = std::make_unique<BoundFunctionExpression>(
-    std::move(bound_function), std::move(arguments), nullptr);
   return std::make_unique<CompressExpression>(
-    std::move(compress_expr), std::move(compress_stats),
-    CompressedMaterializationType::FUNCTION);
+    CallOf(CMStringCompressFun::GetFunction(target_type), target_type,
+           std::move(input)),
+    std::move(compress_stats), CompressedMaterializationType::FUNCTION);
 }
 
 std::unique_ptr<CompressExpression>
@@ -1137,14 +1135,8 @@ CompressedMaterialization::GetGeometryCompress(
   }
 
   const auto target_type = LogicalType::UHUGEINT;
-  auto compress_function = CMGeometryPointCompressFun::GetFunction();
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.emplace_back(std::move(input));
-
-  BoundScalarFunction bound_function(compress_function);
-  bound_function.SetReturnType(target_type);
-  auto compress_expr = std::make_unique<BoundFunctionExpression>(
-    std::move(bound_function), std::move(arguments), nullptr);
+  auto compress_expr = CallOf(CMGeometryPointCompressFun::GetFunction(),
+                              target_type, std::move(input));
 
   auto compress_stats = BaseStatistics::CreateEmpty(target_type);
   compress_stats.CopyBase(stats);
@@ -1316,52 +1308,29 @@ std::unique_ptr<Expression> CompressedMaterialization::GetGeometryDecompress(
   std::unique_ptr<Expression> input, const LogicalType& result_type,
   const BaseStatistics& stats) {
   D_ASSERT(result_type.id() == LogicalTypeId::GEOMETRY);
-  auto decompress_function = CMGeometryPointDecompressFun::GetFunction();
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.emplace_back(std::move(input));
-
-  BoundScalarFunction bound_function(decompress_function);
-  bound_function.SetReturnType(result_type);
-  auto result = std::make_unique<BoundFunctionExpression>(
-    std::move(bound_function), std::move(arguments), nullptr);
-  return std::move(result);
+  return CallOf(CMGeometryPointDecompressFun::GetFunction(), result_type,
+                std::move(input));
 }
 
 std::unique_ptr<Expression> CompressedMaterialization::GetIntegralDecompress(
   std::unique_ptr<Expression> input, const LogicalType& result_type,
   const BaseStatistics& stats) {
   D_ASSERT(!stats.CanHaveNoNull() || NumericStats::HasMinMax(stats));
-  auto decompress_function =
-    CMIntegralDecompressFun::GetFunction(input->GetReturnType(), result_type);
-  const auto min =
+  auto min =
     !stats.CanHaveNoNull() ? Value(result_type) : NumericStats::Min(stats);
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.emplace_back(std::move(input));
-  arguments.emplace_back(std::make_unique<BoundConstantExpression>(min));
-
-  BoundScalarFunction bound_function(decompress_function);
-  bound_function.SetReturnType(result_type);
-
-  auto result = std::make_unique<BoundFunctionExpression>(
-    std::move(bound_function), std::move(arguments), nullptr);
-  return std::move(result);
+  const auto function =
+    CMIntegralDecompressFun::GetFunction(input->GetReturnType(), result_type);
+  return CallOf(function, result_type, std::move(input),
+                std::make_unique<BoundConstantExpression>(std::move(min)));
 }
 
 std::unique_ptr<Expression> CompressedMaterialization::GetStringDecompress(
   std::unique_ptr<Expression> input, const LogicalType& result_type,
   const BaseStatistics& stats) {
   D_ASSERT(!stats.CanHaveNoNull() || StringStats::HasMaxStringLength(stats));
-  auto decompress_function =
+  const auto function =
     CMStringDecompressFun::GetFunction(input->GetReturnType());
-  std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.emplace_back(std::move(input));
-
-  BoundScalarFunction bound_function(decompress_function);
-  bound_function.SetReturnType(result_type);
-
-  auto result = std::make_unique<BoundFunctionExpression>(
-    std::move(bound_function), std::move(arguments), nullptr);
-  return std::move(result);
+  return CallOf(function, result_type, std::move(input));
 }
 
 std::unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(

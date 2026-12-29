@@ -1955,77 +1955,21 @@ void CTERefPruner::VisitOperator(LogicalOperator& op) {
   VisitOperatorExpressions(op);
 }
 
-bool BaseColumnPruner::HandleStructExtract(
-  std::unique_ptr<Expression>& expr_p,
+bool BaseColumnPruner::HandleFieldExtract(
+  std::unique_ptr<Expression>& expr_p, ColumnIndex field,
   optional_ptr<BoundColumnRefExpression>& colref,
   std::reference_wrapper<ColumnIndex>& path_ref,
   std::vector<ReferencedExtractComponent>& expressions) {
-  auto& function = downCast<BoundFunctionExpression>(*expr_p);
-  auto& child = function.GetChildrenMutable()[0];
-  D_ASSERT(child->GetReturnType().id() == LogicalTypeId::STRUCT);
-  auto& bind_data = downCast<StructExtractBindData>(*function.BindInfo());
-  // struct extract, check if left child is a bound column ref
+  auto& child =
+    downCast<BoundFunctionExpression>(*expr_p).GetChildrenMutable()[0];
   if (child->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    // column reference - check if it is a struct
-    auto& ref = downCast<BoundColumnRefExpression>(*child);
-    if (ref.GetReturnType().id() != LogicalTypeId::STRUCT) {
-      return false;
-    }
-    colref = &ref;
-    auto& path = path_ref.get();
-    path.AddChildIndex(ColumnIndex(bind_data.index));
-    path_ref = path.GetChildIndex(0);
-    expressions.emplace_back(expr_p);
-    return true;
-  }
-  // not a column reference - try to handle this recursively
-  if (!HandleExtractRecursive(child, colref, path_ref, expressions)) {
+    colref = &downCast<BoundColumnRefExpression>(*child);
+  } else if (!HandleExtractRecursive(child, colref, path_ref, expressions)) {
+    // not a column reference - and not an extract from one either
     return false;
   }
   auto& path = path_ref.get();
-  path.AddChildIndex(ColumnIndex(bind_data.index));
-  path_ref = path.GetChildIndex(0);
-
-  expressions.emplace_back(expr_p);
-  return true;
-}
-
-bool BaseColumnPruner::HandleVariantExtract(
-  std::unique_ptr<Expression>& expr_p,
-  optional_ptr<BoundColumnRefExpression>& colref,
-  std::reference_wrapper<ColumnIndex>& path_ref,
-  std::vector<ReferencedExtractComponent>& expressions) {
-  auto& function = downCast<BoundFunctionExpression>(*expr_p);
-  auto& child = function.GetChildrenMutable()[0];
-  D_ASSERT(child->GetReturnType().id() == LogicalTypeId::VARIANT);
-  auto& bind_data = downCast<VariantExtractBindData>(*function.BindInfo());
-  if (bind_data.component.lookup_mode != VariantChildLookupMode::BY_KEY) {
-    //! We don't push down variant extract on ARRAY values
-    return false;
-  }
-  // variant extract, check if left child is a bound column ref
-  if (child->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
-    // column reference - check if it is a variant
-    auto& ref = downCast<BoundColumnRefExpression>(*child);
-    if (ref.GetReturnType().id() != LogicalTypeId::VARIANT) {
-      return false;
-    }
-    colref = &ref;
-
-    auto& path = path_ref.get();
-    path.AddChildIndex(ColumnIndex(bind_data.component.key));
-    path_ref = path.GetChildIndex(0);
-
-    expressions.emplace_back(expr_p);
-    return true;
-  }
-  // not a column reference - try to handle this recursively
-  if (!HandleExtractRecursive(child, colref, path_ref, expressions)) {
-    return false;
-  }
-
-  auto& path = path_ref.get();
-  path.AddChildIndex(ColumnIndex(bind_data.component.key));
+  path.AddChildIndex(std::move(field));
   path_ref = path.GetChildIndex(0);
 
   expressions.emplace_back(expr_p);
@@ -2055,9 +1999,19 @@ bool BaseColumnPruner::HandleExtractRecursive(
   auto child_type = child->GetReturnType().id();
   switch (child_type) {
     case LogicalTypeId::STRUCT:
-      return HandleStructExtract(expr_p, colref, path_ref, expressions);
-    case LogicalTypeId::VARIANT:
-      return HandleVariantExtract(expr_p, colref, path_ref, expressions);
+      return HandleFieldExtract(
+        expr_p,
+        ColumnIndex(
+          downCast<StructExtractBindData>(*function.BindInfo()).index),
+        colref, path_ref, expressions);
+    case LogicalTypeId::VARIANT: {
+      const auto& component =
+        downCast<VariantExtractBindData>(*function.BindInfo()).component;
+      //! We don't push down variant extract on ARRAY values
+      return component.lookup_mode == VariantChildLookupMode::BY_KEY &&
+             HandleFieldExtract(expr_p, ColumnIndex(component.key), colref,
+                                path_ref, expressions);
+    }
     default:
       return false;
   }

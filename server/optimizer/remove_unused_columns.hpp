@@ -138,16 +138,10 @@ class BaseColumnPruner : public LogicalOperatorVisitor {
     std::unique_ptr<Expression>* expression,
     optional_ptr<std::unique_ptr<Expression>> cast_expression = nullptr);
 
-  bool HandleStructExtract(
-    std::unique_ptr<Expression>& expr,
-    optional_ptr<BoundColumnRefExpression>& colref,
-    std::reference_wrapper<ColumnIndex>& path_ref,
-    std::vector<ReferencedExtractComponent>& expressions);
-  bool HandleVariantExtract(
-    std::unique_ptr<Expression>& expr,
-    optional_ptr<BoundColumnRefExpression>& colref,
-    std::reference_wrapper<ColumnIndex>& path_ref,
-    std::vector<ReferencedExtractComponent>& expressions);
+  bool HandleFieldExtract(std::unique_ptr<Expression>& expr, ColumnIndex field,
+                          optional_ptr<BoundColumnRefExpression>& colref,
+                          std::reference_wrapper<ColumnIndex>& path_ref,
+                          std::vector<ReferencedExtractComponent>& expressions);
   bool HandleExtractRecursive(
     std::unique_ptr<Expression>& expr,
     optional_ptr<BoundColumnRefExpression>& colref,

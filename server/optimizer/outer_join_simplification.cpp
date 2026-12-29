@@ -71,36 +71,23 @@ void OuterJoinSimplification::AddRequiredColumns(
 }
 
 bool OuterJoinSimplification::GetColumnBinding(const Expression& expr,
-                                               ColumnBinding& binding) {
+                                               ColumnBinding& binding,
+                                               bool preserves_nulls) {
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     if (!BoundCastExpression::IsCast(expr)) {
       return false;
     }
     auto& cast = downCast<BoundFunctionExpression>(expr);
-    return GetColumnBinding(BoundCastExpression::Child(cast), binding);
-  }
-  auto& colref = downCast<BoundColumnRefExpression>(expr);
-  binding = colref.Binding();
-  return true;
-}
-
-bool OuterJoinSimplification::GetNullPreservingColumnBinding(
-  const Expression& expr, ColumnBinding& binding) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-    if (!BoundCastExpression::IsCast(expr)) {
+    if (preserves_nulls &&
+        (BoundCastExpression::IsTryCast(cast) ||
+         !BoundCastExpression::CastIsInvertible(
+           BoundCastExpression::SourceType(cast), cast.GetReturnType()))) {
       return false;
     }
-    auto& cast = downCast<BoundFunctionExpression>(expr);
-    if (BoundCastExpression::IsTryCast(cast) ||
-        !BoundCastExpression::CastIsInvertible(
-          BoundCastExpression::SourceType(cast), cast.GetReturnType())) {
-      return false;
-    }
-    return GetNullPreservingColumnBinding(BoundCastExpression::Child(cast),
-                                          binding);
+    return GetColumnBinding(BoundCastExpression::Child(cast), binding,
+                            preserves_nulls);
   }
-  auto& colref = downCast<BoundColumnRefExpression>(expr);
-  binding = colref.Binding();
+  binding = downCast<BoundColumnRefExpression>(expr).Binding();
   return true;
 }
 
@@ -110,7 +97,7 @@ bool OuterJoinSimplification::GetNullPreservingColumnBinding(
 
 void OuterJoinSimplification::HandleExpression(const Expression& expr) {
   ColumnBinding binding;
-  if (GetColumnBinding(expr, binding)) {
+  if (GetColumnBinding(expr, binding, false)) {
     null_filtered_columns.insert(binding);
   }
 }
@@ -149,7 +136,7 @@ void OuterJoinSimplification::HandleFilterExpression(const Expression& expr) {
 
 bool OuterJoinSimplification::HandleIsNullExpression(const Expression& expr) {
   ColumnBinding binding;
-  if (GetNullPreservingColumnBinding(expr, binding)) {
+  if (GetColumnBinding(expr, binding, true)) {
     null_required_columns.insert(binding);
     return true;
   }
@@ -164,7 +151,7 @@ bool OuterJoinSimplification::IsNullFilter(const Expression& expr,
   }
   auto& is_null = downCast<BoundOperatorExpression>(expr);
   auto& child = *is_null.GetChildren()[0];
-  return GetNullPreservingColumnBinding(child, binding);
+  return GetColumnBinding(child, binding, true);
 }
 
 void OuterJoinSimplification::InitializeRequiredColumns(LogicalOperator& op) {
@@ -191,24 +178,11 @@ std::vector<ColumnBinding> OuterJoinSimplification::GetRightBindings(
                                       join.right_projection_map);
 }
 
-bool OuterJoinSimplification::HasNullRequiredColumns(
-  const std::vector<ColumnBinding>& bindings) {
-  for (const auto& binding : bindings) {
-    if (null_required_columns.find(binding) != null_required_columns.end()) {
-      return true;
-    }
-  }
-  return false;
-}
-
-bool OuterJoinSimplification::HasRequiredColumns(
-  const std::vector<ColumnBinding>& bindings) {
-  for (const auto& binding : bindings) {
-    if (required_columns.find(binding) != required_columns.end()) {
-      return true;
-    }
-  }
-  return false;
+static bool HoldsAny(const column_binding_set_t& columns,
+                     const std::vector<ColumnBinding>& bindings) {
+  return absl::c_any_of(bindings, [&](const ColumnBinding& binding) {
+    return columns.contains(binding);
+  });
 }
 
 void OuterJoinSimplification::EraseNullRequiredColumns(LogicalOperator& child) {
@@ -231,8 +205,8 @@ bool OuterJoinSimplification::TryConvertLeftToAntiJoin(
   }
 
   auto right_bindings = GetRightBindings(join);
-  if (!HasNullRequiredColumns(right_bindings) ||
-      HasRequiredColumns(right_bindings)) {
+  if (!HoldsAny(null_required_columns, right_bindings) ||
+      HoldsAny(required_columns, right_bindings)) {
     return false;
   }
 
@@ -243,7 +217,7 @@ bool OuterJoinSimplification::TryConvertLeftToAntiJoin(
       continue;
     }
     ColumnBinding rhs_binding;
-    if (!GetColumnBinding(condition.GetRHS(), rhs_binding)) {
+    if (!GetColumnBinding(condition.GetRHS(), rhs_binding, false)) {
       continue;
     }
     match_non_null_rhs.insert(rhs_binding);

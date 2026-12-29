@@ -38,27 +38,15 @@ struct ExpressionCosts {
   bool operator<(const ExpressionCosts& p) const { return cost < p.cost; }
 };
 
-std::vector<ExpressionCosts> ReorderAlways(
-  std::span<std::unique_ptr<Expression>> expressions) {
-  std::vector<ExpressionCosts> expression_costs;
-  expression_costs.reserve(expressions.size());
-  for (auto& expr : expressions) {
-    expression_costs.push_back({nullptr, ExpressionHeuristics::Cost(*expr)});
-    expression_costs.back().expr = std::move(expr);
-  }
-  sort(expression_costs.begin(), expression_costs.end());
-  return expression_costs;
-}
-
-std::vector<ExpressionCosts> ReorderSafe(
-  std::span<std::unique_ptr<Expression>> expressions) {
+std::vector<ExpressionCosts> Reorder(
+  std::span<std::unique_ptr<Expression>> expressions, bool failing_stay) {
   std::vector<ExpressionCosts> expression_costs;
   expression_costs.reserve(expressions.size());
   idx_t block = 0;
   for (auto& expr : expressions) {
     expression_costs.push_back({nullptr, ExpressionHeuristics::Cost(*expr)});
     expression_costs.back().expr = std::move(expr);
-    if (expression_costs.back().expr->CanThrow()) {
+    if (failing_stay && expression_costs.back().expr->CanThrow()) {
       if (expression_costs.size() - 1 - block > 1) {
         sort(expression_costs.begin() + NumericCast<int64_t>(block),
              expression_costs.end() - 1);
@@ -159,13 +147,13 @@ void ExpressionHeuristics::ReorderExpressions(
     case FilterReorder::NEVER:
       return;
     case FilterReorder::SAFE:
-      expression_costs = ReorderSafe(expressions);
+      expression_costs = Reorder(expressions, true);
       break;
     case FilterReorder::FAST:
       expression_costs = ReorderFast(expressions);
       break;
     case FilterReorder::ALWAYS:
-      expression_costs = ReorderAlways(expressions);
+      expression_costs = Reorder(expressions, false);
       break;
   }
   for (idx_t i = 0; i < expression_costs.size(); i++) {

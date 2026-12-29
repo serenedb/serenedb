@@ -17,6 +17,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -759,31 +760,14 @@ class AggregateExecutor {
       UnifiedVectorFormat idata, sdata;
       input.ToUnifiedFormat(idata);
       states.ToUnifiedFormat(sdata);
-      if (idata.sel->IsSet()) {
-        if (sdata.sel->IsSet()) {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, true, true>(
+      irs::ResolveFlags(
+        {idata.sel->IsSet(), sdata.sel->IsSet()},
+        [&]<bool HAS_ISEL, bool HAS_SSEL> IRS_FORCE_INLINE {
+          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, HAS_ISEL, HAS_SSEL>(
             UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
             (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
             count);
-        } else {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, true, false>(
-            UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-            (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
-            count);
-        }
-      } else {
-        if (sdata.sel->IsSet()) {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, false, true>(
-            UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-            (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
-            count);
-        } else {
-          UnaryScatterLoop<STATE_TYPE, INPUT_TYPE, OP, false, false>(
-            UnifiedVectorFormat::GetData<INPUT_TYPE>(idata), aggr_input_data,
-            (STATE_TYPE**)sdata.data, *idata.sel, *sdata.sel, idata.validity,
-            count);
-        }
-      }
+        });
     }
   }
 

@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -656,18 +657,12 @@ static ColumnDataStringAppendInfo AnalyzeColumnDataStringAppendInternal(
 static ColumnDataStringAppendInfo AnalyzeColumnDataStringAppend(
   const UnifiedVectorFormat& source_data, const idx_t offset,
   const idx_t vector_remaining, const idx_t block_size) {
-  const auto has_selection = source_data.sel->IsSet();
-  const auto all_valid = source_data.validity.CannotHaveNull();
-  if (has_selection) {
-    return all_valid ? AnalyzeColumnDataStringAppendInternal<true, true>(
-                         source_data, offset, vector_remaining, block_size)
-                     : AnalyzeColumnDataStringAppendInternal<true, false>(
-                         source_data, offset, vector_remaining, block_size);
-  }
-  return all_valid ? AnalyzeColumnDataStringAppendInternal<false, true>(
-                       source_data, offset, vector_remaining, block_size)
-                   : AnalyzeColumnDataStringAppendInternal<false, false>(
-                       source_data, offset, vector_remaining, block_size);
+  return irs::ResolveFlags(
+    {source_data.sel->IsSet(), source_data.validity.CannotHaveNull()},
+    [&]<bool HAS_SELECTION, bool ALL_VALID> IRS_FORCE_INLINE {
+      return AnalyzeColumnDataStringAppendInternal<HAS_SELECTION, ALL_VALID>(
+        source_data, offset, vector_remaining, block_size);
+    });
 }
 
 template<>

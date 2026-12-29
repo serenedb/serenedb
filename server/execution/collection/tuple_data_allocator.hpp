@@ -141,16 +141,13 @@ class TupleDataAllocator {
     TupleDataSegment& segment, arena_vector<BufferHandle>& pinned_row_handles,
     buffer_handle_map_t& handles, const ContinuousIdSet& block_ids,
     arena_vector<TupleDataBlock>& blocks, TupleDataPinProperties properties);
-  //! Create a row/heap block, store the handle in pin_state so the block stays
-  //! pinned
-  void CreateRowBlock(TupleDataSegment& segment, TupleDataPinState& pin_state);
-  void CreateHeapBlock(TupleDataSegment& segment, TupleDataPinState& pin_state,
-                       idx_t size);
-  //! Pins the given row block
-  BufferHandle& PinRowBlock(TupleDataPinState& state, uint32_t row_block_index);
-  //! Pins the given heap block
-  BufferHandle& PinHeapBlock(TupleDataPinState& state,
-                             uint32_t heap_block_index);
+  //! Create a row/heap block, store the handle so the block stays pinned
+  void CreateBlock(arena_vector<TupleDataBlock>& blocks,
+                   arena_vector<BufferHandle>& pinned_handles,
+                   buffer_handle_map_t& handles, idx_t size);
+  //! Pins the given row/heap block
+  BufferHandle& PinBlock(std::span<TupleDataBlock> blocks,
+                         buffer_handle_map_t& handles, uint32_t block_index);
   //! Gets the pointer to the rows for the given chunk part
   data_ptr_t GetRowPointer(TupleDataPinState& state,
                            const TupleDataChunkPart& part);

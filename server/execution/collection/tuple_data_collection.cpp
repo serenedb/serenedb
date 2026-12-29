@@ -286,14 +286,9 @@ void TupleDataCollection::InitializeChunkState(
                                             std::move(column_ids));
 }
 
-void TupleDataCollection::InitializeChunkState(
-  TupleDataChunkState& chunk_state, std::span<const LogicalType> types,
-  std::vector<column_t> column_ids) {
-  if (column_ids.empty()) {
-    GetAllColumnIDsInternal(column_ids, types.size());
-  }
-  InitializeVectorFormat(chunk_state.vector_data, types);
-
+static void InitializeCachedCasts(TupleDataChunkState& chunk_state,
+                                  std::span<const LogicalType> types,
+                                  std::span<const column_t> column_ids) {
   chunk_state.cached_cast_vectors.clear();
   chunk_state.cached_cast_vector_cache.clear();
   for (auto& col : column_ids) {
@@ -310,6 +305,17 @@ void TupleDataCollection::InitializeChunkState(
       chunk_state.cached_cast_vector_cache.emplace_back();
     }
   }
+}
+
+void TupleDataCollection::InitializeChunkState(
+  TupleDataChunkState& chunk_state, std::span<const LogicalType> types,
+  std::vector<column_t> column_ids) {
+  if (column_ids.empty()) {
+    GetAllColumnIDsInternal(column_ids, types.size());
+  }
+  InitializeVectorFormat(chunk_state.vector_data, types);
+
+  InitializeCachedCasts(chunk_state, types, column_ids);
 
   chunk_state.column_ids = std::move(column_ids);
 }
@@ -700,21 +706,7 @@ void TupleDataCollection::InitializeScan(
 
   auto& chunk_state = state.chunk_state;
 
-  for (auto& col : column_ids) {
-    auto& type = layout.GetTypes()[col];
-
-    if (TypeVisitor::Contains(type, LogicalTypeId::ARRAY)) {
-      auto cast_type = ArrayType::ConvertToList(type);
-      chunk_state.cached_cast_vector_cache.push_back(
-        std::make_unique<VectorCache>(Allocator::DefaultAllocator(),
-                                      cast_type));
-      chunk_state.cached_cast_vectors.push_back(
-        std::make_unique<Vector>(*chunk_state.cached_cast_vector_cache.back()));
-    } else {
-      chunk_state.cached_cast_vectors.emplace_back();
-      chunk_state.cached_cast_vector_cache.emplace_back();
-    }
-  }
+  InitializeCachedCasts(chunk_state, layout.GetTypes(), column_ids);
 
   state.chunk_state.column_ids = std::move(column_ids);
 }

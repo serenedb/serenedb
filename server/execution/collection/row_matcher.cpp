@@ -17,6 +17,7 @@
 
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/execution/collection/tuple_data_collection.hpp"
@@ -79,27 +80,14 @@ static idx_t TemplatedMatch(Vector&, const TupleDataVectorFormat& lhs_format,
                             std::span<const MatchFunction>,
                             SelectionVector* no_match_sel,
                             idx_t& no_match_count) {
-  if (lhs_format.unified.validity.CannotHaveNull()) {
-    if (rhs_layout.CannotHaveNull()) {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, true, true>(
+  return irs::ResolveFlags(
+    {lhs_format.unified.validity.CannotHaveNull(), rhs_layout.CannotHaveNull()},
+    [&]<bool LHS_ALL_VALID, bool RHS_ALL_VALID> IRS_FORCE_INLINE {
+      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, LHS_ALL_VALID,
+                                RHS_ALL_VALID>(
         lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
         no_match_sel, no_match_count);
-    } else {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, true, false>(
-        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-        no_match_sel, no_match_count);
-    }
-  } else {
-    if (rhs_layout.CannotHaveNull()) {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, false, true>(
-        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-        no_match_sel, no_match_count);
-    } else {
-      return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, false, false>(
-        lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-        no_match_sel, no_match_count);
-    }
-  }
+    });
 }
 
 template<bool NO_MATCH_SEL, typename OP>

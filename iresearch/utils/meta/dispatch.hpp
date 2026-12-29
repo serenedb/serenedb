@@ -325,6 +325,25 @@ IRS_FORCE_INLINE decltype(auto) ResolvePins(
   return ResolvePinsFrom<NoPins, As...>(selectors, std::forward<F>(f));
 }
 
+namespace dispatch {
+
+template<size_t I, bool... Known, size_t N, typename F>
+IRS_FORCE_INLINE decltype(auto) FlagsFrom(const bool (&flags)[N], F& f) {
+  if constexpr (I == N) {
+    return f.template operator()<Known...>();
+  } else {
+    return flags[I] ? FlagsFrom<I + 1, Known..., true>(flags, f)
+                    : FlagsFrom<I + 1, Known..., false>(flags, f);
+  }
+}
+
+}  // namespace dispatch
+
+template<size_t N, typename F>
+IRS_FORCE_INLINE decltype(auto) ResolveFlags(const bool (&flags)[N], F&& f) {
+  return dispatch::FlagsFrom<0>(flags, f);
+}
+
 #define IRS_DISPATCH_CASE(V)                                      \
   case (V):                                                       \
     if constexpr ((V) < N) {                                      \

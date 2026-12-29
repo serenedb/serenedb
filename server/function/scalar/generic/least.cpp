@@ -13,6 +13,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -137,21 +138,12 @@ bool TryDenseLeastGreatest(DataChunk& args, Vector& result) {
       continue;
     }
     auto first_data = DenseInputData<T>(*first);
-    const auto first_constant =
-      first->GetVectorType() == VectorType::CONSTANT_VECTOR;
-    if (first_constant && constant) {
-      DenseLeastGreatestPair<T, OP, true, true>(first_data, input_data,
-                                                result_data, count);
-    } else if (first_constant) {
-      DenseLeastGreatestPair<T, OP, true, false>(first_data, input_data,
-                                                 result_data, count);
-    } else if (constant) {
-      DenseLeastGreatestPair<T, OP, false, true>(first_data, input_data,
-                                                 result_data, count);
-    } else {
-      DenseLeastGreatestPair<T, OP, false, false>(first_data, input_data,
-                                                  result_data, count);
-    }
+    irs::ResolveFlags(
+      {first->GetVectorType() == VectorType::CONSTANT_VECTOR, constant},
+      [&]<bool LEFT_CONSTANT, bool RIGHT_CONSTANT> IRS_FORCE_INLINE {
+        DenseLeastGreatestPair<T, OP, LEFT_CONSTANT, RIGHT_CONSTANT>(
+          first_data, input_data, result_data, count);
+      });
     folded = true;
   }
   return true;

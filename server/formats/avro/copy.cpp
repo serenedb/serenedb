@@ -31,6 +31,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -674,15 +675,14 @@ class AvroValueEncoder final : public AvroColumnEncoder {
 
   void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
              const const_data_ptr_t* limits) const override {
-    if constexpr (std::is_same_v<OP, AvroBytesOp>) {
-      if (limits) {
-        nullable ? WriteRows<true, true>(begin, end, cursors, limits)
-                 : WriteRows<false, true>(begin, end, cursors, limits);
-        return;
-      }
-    }
-    nullable ? WriteRows<true, false>(begin, end, cursors, limits)
-             : WriteRows<false, false>(begin, end, cursors, limits);
+    const bool has_limits = std::is_same_v<OP, AvroBytesOp> && limits;
+    irs::ResolveFlags(
+      {nullable, has_limits},
+      [&]<bool NULLABLE, bool LIMITED> IRS_FORCE_INLINE {
+        if constexpr (!LIMITED || std::is_same_v<OP, AvroBytesOp>) {
+          WriteRows<NULLABLE, LIMITED>(begin, end, cursors, limits);
+        }
+      });
   }
 
  private:

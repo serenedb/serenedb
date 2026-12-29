@@ -471,22 +471,14 @@ void TemplatedConstructSortKey(SortKeyVectorData& vector_data,
         info.decodes_exactly && DecodeExactly<OP>(vector_data, chunk);
     }
   }
-  const auto all_valid = vector_data.format.validity.CannotHaveNull();
-  const auto no_sels =
+  const bool no_sels =
     !chunk.has_result_index && !vector_data.format.sel->IsSet();
-  if (all_valid && no_sels) {
-    TemplatedConstructSortKeyDispatchFlip<OP, true, true>(vector_data, chunk,
-                                                          info);
-  } else if (all_valid) {
-    TemplatedConstructSortKeyDispatchFlip<OP, true, false>(vector_data, chunk,
-                                                           info);
-  } else if (no_sels) {
-    TemplatedConstructSortKeyDispatchFlip<OP, false, true>(vector_data, chunk,
-                                                           info);
-  } else {
-    TemplatedConstructSortKeyDispatchFlip<OP, false, false>(vector_data, chunk,
-                                                            info);
-  }
+  irs::ResolveFlags(
+    {vector_data.format.validity.CannotHaveNull(), no_sels},
+    [&]<bool ALL_VALID, bool NO_SELS> IRS_FORCE_INLINE {
+      TemplatedConstructSortKeyDispatchFlip<OP, ALL_VALID, NO_SELS>(
+        vector_data, chunk, info);
+    });
 }
 
 void ConstructSortKeyStruct(SortKeyVectorData& vector_data, SortKeyChunk chunk,

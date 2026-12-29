@@ -25,6 +25,18 @@
 #include "server/execution/collection/tuple_data_collection.hpp"
 
 namespace duckdb {
+namespace {
+
+struct LocalSelection {
+  explicit LocalSelection(const SelectionVector& sel) : rows(sel.data()) {}
+
+  idx_t get_index(idx_t i) const { return rows ? rows[i] : i; }
+  idx_t get_index_unsafe(idx_t i) const { return rows[i]; }
+
+  const sel_t* rows;
+};
+
+}  // namespace
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
@@ -155,15 +167,17 @@ template<bool ALL_VALID, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL>
 void ComputeStringHeapSizesInternal(
   idx_t* const heap_sizes, const UnifiedVectorFormat& source_vector_data,
   const SelectionVector& append_sel, const idx_t append_count) {
+  const LocalSelection local_append_sel(append_sel);
   const auto source_data =
     UnifiedVectorFormat::GetData<string_t>(source_vector_data);
-  const auto& source_sel = *source_vector_data.sel;
+  const LocalSelection source_sel(*source_vector_data.sel);
   const auto& source_validity = source_vector_data.validity;
 
   // Fully branchless loop
   const auto null_string_size = StringHeapSize(NullValue<string_t>());
   for (idx_t i = 0; i < append_count; i++) {
-    const auto append_idx = HAS_APPEND_SEL ? append_sel.get_index_unsafe(i) : i;
+    const auto append_idx =
+      HAS_APPEND_SEL ? local_append_sel.get_index_unsafe(i) : i;
     const auto source_idx =
       HAS_SOURCE_SEL ? source_sel.get_index_unsafe(append_idx) : append_idx;
     const auto valid =
@@ -194,43 +208,15 @@ void TupleDataCollection::ComputeHeapSizes(Vector& heap_sizes_v,
   switch (type) {
     case PhysicalType::VARCHAR: {
       // Only non-inlined strings are stored in the heap
-      if (source_validity.CannotHaveNull()) {
-        if (append_sel.IsSet()) {
-          if (source_sel.IsSet()) {
-            ComputeStringHeapSizesInternal<true, true, true>(
+      irs::ResolveFlags(
+        {source_validity.CannotHaveNull(), append_sel.IsSet(),
+         source_sel.IsSet()},
+        [&]<bool ALL_VALID, bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL>
+          IRS_FORCE_INLINE {
+            ComputeStringHeapSizesInternal<ALL_VALID, HAS_APPEND_SEL,
+                                           HAS_SOURCE_SEL>(
               heap_sizes, source_vector_data, append_sel, append_count);
-          } else {
-            ComputeStringHeapSizesInternal<true, true, false>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          }
-        } else {
-          if (source_sel.IsSet()) {
-            ComputeStringHeapSizesInternal<true, false, true>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          } else {
-            ComputeStringHeapSizesInternal<true, false, false>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          }
-        }
-      } else {
-        if (append_sel.IsSet()) {
-          if (source_sel.IsSet()) {
-            ComputeStringHeapSizesInternal<false, true, true>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          } else {
-            ComputeStringHeapSizesInternal<false, true, false>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          }
-        } else {
-          if (source_sel.IsSet()) {
-            ComputeStringHeapSizesInternal<false, false, true>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          } else {
-            ComputeStringHeapSizesInternal<false, false, false>(
-              heap_sizes, source_vector_data, append_sel, append_count);
-          }
-        }
-      }
+          });
       break;
     }
     case PhysicalType::STRUCT: {
@@ -326,119 +312,86 @@ void TupleDataCollection::WithinCollectionComputeHeapSizes(
   }
 }
 
-void TupleDataCollection::ComputeFixedWithinCollectionHeapSizes(
-  Vector& heap_sizes_v, const Vector& source_v, TupleDataVectorFormat&,
-  const SelectionVector& append_sel, const idx_t append_count,
-  const UnifiedVectorFormat& list_data) {
-  // Parent list data
-  const auto list_sel = *list_data.sel;
+template<typename F>
+IRS_FORCE_INLINE static void ForEachParentList(
+  const UnifiedVectorFormat& list_data, const SelectionVector& append_sel,
+  const idx_t append_count, F&& f) {
+  const LocalSelection list_sel(*list_data.sel);
+  const LocalSelection row_sel(append_sel);
   const auto list_entries =
     UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
   const auto& list_validity = list_data.validity;
-
-  // Target
-  auto heap_sizes = FlatVector::GetDataMutable<idx_t>(heap_sizes_v);
-
-  D_ASSERT(TypeIsConstantSize(source_v.GetType().InternalType()));
-  const auto type_size = GetTypeIdSize(source_v.GetType().InternalType());
   for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
+    const auto list_idx = list_sel.get_index(row_sel.get_index(i));
     if (!list_validity.RowIsValid(list_idx)) {
       continue;  // Original list entry is invalid - no need to serialize the
                  // child
     }
-
-    // Get the current list length
-    const auto& list_length = list_entries[list_idx].length;
-    if (list_length == 0) {
-      continue;
+    const auto& list_entry = list_entries[list_idx];
+    if (list_entry.length != 0) {
+      f(i, list_entry.offset, list_entry.length);
     }
-
-    // Size is validity mask and all values
-    auto& heap_size = heap_sizes[i];
-    heap_size += ValidityBytes::SizeInBytes(list_length);
-    heap_size += list_length * type_size;
   }
+}
+
+void TupleDataCollection::ComputeFixedWithinCollectionHeapSizes(
+  Vector& heap_sizes_v, const Vector& source_v, TupleDataVectorFormat&,
+  const SelectionVector& append_sel, const idx_t append_count,
+  const UnifiedVectorFormat& list_data) {
+  auto heap_sizes = FlatVector::GetDataMutable<idx_t>(heap_sizes_v);
+
+  D_ASSERT(TypeIsConstantSize(source_v.GetType().InternalType()));
+  const auto type_size = GetTypeIdSize(source_v.GetType().InternalType());
+  ForEachParentList(list_data, append_sel, append_count,
+                    [&](idx_t i, idx_t, idx_t list_length) IRS_FORCE_INLINE {
+                      // Size is validity mask and all values
+                      heap_sizes[i] += ValidityBytes::SizeInBytes(list_length) +
+                                       list_length * type_size;
+                    });
 }
 
 void TupleDataCollection::StringWithinCollectionComputeHeapSizes(
   Vector& heap_sizes_v, const Vector&, TupleDataVectorFormat& source_format,
   const SelectionVector& append_sel, const idx_t append_count,
   const UnifiedVectorFormat& list_data) {
-  // Parent list data
-  const auto list_sel = *list_data.sel;
-  const auto list_entries =
-    UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
-  const auto& list_validity = list_data.validity;
-
   // Source
   const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
+  const LocalSelection source_sel(*source_data.sel);
   const auto data = UnifiedVectorFormat::GetData<string_t>(source_data);
   const auto& source_validity = source_data.validity;
 
   // Target
   auto heap_sizes = FlatVector::GetDataMutable<idx_t>(heap_sizes_v);
 
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
-    if (!list_validity.RowIsValid(list_idx)) {
-      continue;  // Original list entry is invalid - no need to serialize the
-                 // child
-    }
+  ForEachParentList(
+    list_data, append_sel, append_count,
+    [&](idx_t i, idx_t list_offset, idx_t list_length) IRS_FORCE_INLINE {
+      // Size is validity mask and all string sizes
+      auto& heap_size = heap_sizes[i];
+      heap_size += ValidityBytes::SizeInBytes(list_length);
+      heap_size += list_length * TupleDataWithinListFixedSize<string_t>();
 
-    // Get the current list entry
-    const auto& list_entry = list_entries[list_idx];
-    const auto& list_offset = list_entry.offset;
-    const auto& list_length = list_entry.length;
-    if (list_length == 0) {
-      continue;
-    }
-
-    // Size is validity mask and all string sizes
-    auto& heap_size = heap_sizes[i];
-    heap_size += ValidityBytes::SizeInBytes(list_length);
-    heap_size += list_length * TupleDataWithinListFixedSize<string_t>();
-
-    // Plus all the actual strings
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      const auto child_source_idx = source_sel.get_index(list_offset + child_i);
-      if (source_validity.RowIsValid(child_source_idx)) {
-        heap_size += data[child_source_idx].GetSize();
+      // Plus all the actual strings
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        const auto child_source_idx =
+          source_sel.get_index(list_offset + child_i);
+        if (source_validity.RowIsValid(child_source_idx)) {
+          heap_size += data[child_source_idx].GetSize();
+        }
       }
-    }
-  }
+    });
 }
 
 void TupleDataCollection::StructWithinCollectionComputeHeapSizes(
   Vector& heap_sizes_v, const Vector& source_v,
   TupleDataVectorFormat& source_format, const SelectionVector& append_sel,
   const idx_t append_count, const UnifiedVectorFormat& list_data) {
-  // Parent list data
-  const auto list_sel = *list_data.sel;
-  const auto list_entries =
-    UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
-  const auto& list_validity = list_data.validity;
-
-  // Target
   auto heap_sizes = FlatVector::GetDataMutable<idx_t>(heap_sizes_v);
-
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
-    if (!list_validity.RowIsValid(list_idx)) {
-      continue;  // Original list entry is invalid - no need to serialize the
-                 // child
-    }
-
-    // Get the current list length
-    const auto& list_length = list_entries[list_idx].length;
-    if (list_length == 0) {
-      continue;
-    }
-
-    // Size is just the validity mask
-    heap_sizes[i] += ValidityBytes::SizeInBytes(list_length);
-  }
+  ForEachParentList(list_data, append_sel, append_count,
+                    [&](idx_t i, idx_t, idx_t list_length) IRS_FORCE_INLINE {
+                      // Size is just the validity mask
+                      heap_sizes[i] += ValidityBytes::SizeInBytes(list_length);
+                    });
 
   // Recurse
   auto& struct_sources = StructVector::GetEntries(source_v);
@@ -488,14 +441,14 @@ void TupleDataCollection::CollectionWithinCollectionComputeHeapSizes(
   TupleDataVectorFormat& source_format, const SelectionVector& append_sel,
   const idx_t append_count, const UnifiedVectorFormat& list_data) {
   // Parent list data
-  const auto list_sel = *list_data.sel;
+  const auto& list_sel = *list_data.sel;
   const auto list_entries =
     UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
   const auto& list_validity = list_data.validity;
 
   // Source
   const auto& child_list_data = source_format.unified;
-  const auto child_list_sel = *child_list_data.sel;
+  const LocalSelection child_list_sel(*child_list_data.sel);
   const auto child_list_entries =
     UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(child_list_data);
   const auto& child_list_validity = child_list_data.validity;
@@ -508,33 +461,17 @@ void TupleDataCollection::CollectionWithinCollectionComputeHeapSizes(
   // ConstantVector::ZeroSelectionVector because it may need to be longer than
   // STANDARD_VECTOR_SIZE
   idx_t sum_of_sizes = 0;
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
-    if (!list_validity.RowIsValid(list_idx)) {
-      continue;
-    }
-
-    // Get the current list entry
-    const auto& list_entry = list_entries[list_idx];
-    const auto& list_offset = list_entry.offset;
-    const auto& list_length = list_entry.length;
-    if (list_length == 0) {
-      continue;
-    }
-
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      const auto child_list_idx =
-        child_list_sel.get_index(list_offset + child_i);
-      if (!child_list_validity.RowIsValid(child_list_idx)) {
-        continue;
+  ForEachParentList(
+    list_data, append_sel, append_count,
+    [&](idx_t, idx_t list_offset, idx_t list_length) IRS_FORCE_INLINE {
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        const auto child_list_idx =
+          child_list_sel.get_index(list_offset + child_i);
+        if (child_list_validity.RowIsValid(child_list_idx)) {
+          sum_of_sizes += child_list_entries[child_list_idx].length;
+        }
       }
-
-      const auto& child_list_entry = child_list_entries[child_list_idx];
-      const auto& child_list_length = child_list_entry.length;
-
-      sum_of_sizes += child_list_length;
-    }
-  }
+    });
 
   const auto child_list_child_count = std::max<idx_t>(
     sum_of_sizes, source_v.GetType().InternalType() == PhysicalType::LIST
@@ -773,9 +710,10 @@ static void TupleDataTemplatedScatterInternal(
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat&,
   std::span<const TupleDataScatterFunction>) {
+  const LocalSelection local_append_sel(append_sel);
   // Source
   const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
+  const LocalSelection source_sel(*source_data.sel);
   const auto data = UnifiedVectorFormat::GetData<T>(source_data);
   const auto& validity = source_data.validity;
 
@@ -794,7 +732,8 @@ static void TupleDataTemplatedScatterInternal(
 
   const auto null_value = NullValue<T>();
   for (idx_t i = 0; i < append_count; i++) {
-    const auto append_idx = HAS_APPEND_SEL ? append_sel.get_index_unsafe(i) : i;
+    const auto append_idx =
+      HAS_APPEND_SEL ? local_append_sel.get_index_unsafe(i) : i;
     const auto source_idx =
       HAS_SOURCE_SEL ? source_sel.get_index_unsafe(append_idx) : append_idx;
     const auto& target_location = target_locations[i];
@@ -818,51 +757,16 @@ static void TupleDataTemplatedScatter(
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& dummy_arg,
   std::span<const TupleDataScatterFunction> child_functions) {
-  if (append_sel.IsSet()) {
-    if (source_format.unified.sel->IsSet()) {
-      if (source_format.unified.validity.CannotHaveNull()) {
-        TupleDataTemplatedScatterInternal<T, true, true, true>(
+  irs::ResolveFlags(
+    {append_sel.IsSet(), source_format.unified.sel->IsSet(),
+     source_format.unified.validity.CannotHaveNull()},
+    [&]<bool HAS_APPEND_SEL, bool HAS_SOURCE_SEL, bool ALL_VALID>
+      IRS_FORCE_INLINE {
+        TupleDataTemplatedScatterInternal<T, HAS_APPEND_SEL, HAS_SOURCE_SEL,
+                                          ALL_VALID>(
           source, source_format, append_sel, append_count, layout,
           row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      } else {
-        TupleDataTemplatedScatterInternal<T, true, true, false>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      }
-    } else {
-      if (source_format.unified.validity.CannotHaveNull()) {
-        TupleDataTemplatedScatterInternal<T, true, false, true>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      } else {
-        TupleDataTemplatedScatterInternal<T, true, false, false>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      }
-    }
-  } else {
-    if (source_format.unified.sel->IsSet()) {
-      if (source_format.unified.validity.CannotHaveNull()) {
-        TupleDataTemplatedScatterInternal<T, false, true, true>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      } else {
-        TupleDataTemplatedScatterInternal<T, false, true, false>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      }
-    } else {
-      if (source_format.unified.validity.CannotHaveNull()) {
-        TupleDataTemplatedScatterInternal<T, false, false, true>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      } else {
-        TupleDataTemplatedScatterInternal<T, false, false, false>(
-          source, source_format, append_sel, append_count, layout,
-          row_locations, heap_locations, col_idx, dummy_arg, child_functions);
-      }
-    }
-  }
+      });
 }
 
 static void TupleDataStructScatter(
@@ -871,9 +775,10 @@ static void TupleDataStructScatter(
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& dummy_arg,
   std::span<const TupleDataScatterFunction> child_functions) {
+  const LocalSelection local_append_sel(append_sel);
   // Source
   const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
+  const LocalSelection source_sel(*source_data.sel);
   const auto& validity = source_data.validity;
 
   // Target
@@ -887,7 +792,8 @@ static void TupleDataStructScatter(
   // Set validity of the STRUCT in this layout
   if (validity.CanHaveNull()) {
     for (idx_t i = 0; i < append_count; i++) {
-      const auto source_idx = source_sel.get_index(append_sel.get_index(i));
+      const auto source_idx =
+        source_sel.get_index(local_append_sel.get_index(i));
       if (!validity.RowIsValid(source_idx)) {
         D_ASSERT(layout.CanHaveNull());
         ValidityBytes(target_locations[i], layout.ColumnCount())
@@ -930,74 +836,18 @@ static void TupleDataStructScatter(
 //------------------------------------------------------------------------------
 // List Scatter
 //------------------------------------------------------------------------------
-static void TupleDataListScatter(
+template<typename COLLECTION_VECTOR>
+static void TupleDataCollectionScatter(
   const Vector& source, const TupleDataVectorFormat& source_format,
   const SelectionVector& append_sel, const idx_t append_count,
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat&,
   std::span<const TupleDataScatterFunction> child_functions) {
-  // Source
-  const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
-  const auto data =
-    UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(source_data);
-  const auto& validity = source_data.validity;
-
-  // Target
-  const auto target_locations = FlatVector::GetData<data_ptr_t>(row_locations);
-  const auto target_heap_locations =
-    FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
-
-  // Precompute mask indexes
-  idx_t entry_idx;
-  idx_t idx_in_entry;
-  ValidityBytes::GetEntryIndex(col_idx, entry_idx, idx_in_entry);
-
-  // Set validity of the LIST in this layout, and store pointer to where it's
-  // stored
-  const auto offset_in_row = layout.GetOffsets()[col_idx];
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto source_idx = source_sel.get_index(append_sel.get_index(i));
-    if (validity.RowIsValid(source_idx)) {
-      auto& target_heap_location = target_heap_locations[i];
-      Store<data_ptr_t>(target_heap_location,
-                        target_locations[i] + offset_in_row);
-
-      // Store list length and skip over it
-      Store<uint64_t>(data[source_idx].length, target_heap_location);
-      target_heap_location += sizeof(uint64_t);
-    } else {
-      D_ASSERT(layout.CanHaveNull());
-      Store<data_ptr_t>(nullptr, target_locations[i] + offset_in_row);
-      ValidityBytes(target_locations[i], layout.ColumnCount())
-        .SetInvalidUnsafe(entry_idx, idx_in_entry);
-    }
-  }
-
-  // Recurse
-  D_ASSERT(child_functions.size() == 1);
-  auto& child_source = ListVector::GetChild(source);
-  auto& child_format = source_format.children[0];
-  const auto& child_function = child_functions[0];
-  child_function.function(child_source, child_format, append_sel, append_count,
-                          layout, row_locations, heap_locations, col_idx,
-                          source_format.unified,
-                          child_function.child_functions);
-}
-
-//------------------------------------------------------------------------------
-// Array Scatter
-//------------------------------------------------------------------------------
-static void TupleDataArrayScatter(
-  const Vector& source, const TupleDataVectorFormat& source_format,
-  const SelectionVector& append_sel, const idx_t append_count,
-  const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
-  const idx_t col_idx, const UnifiedVectorFormat&,
-  std::span<const TupleDataScatterFunction> child_functions) {
+  const LocalSelection local_append_sel(append_sel);
   // Source
   // The Array vector has fake list_entry_t's set by this point, so this is fine
   const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
+  const LocalSelection source_sel(*source_data.sel);
   const auto data =
     UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(source_data);
   const auto& validity = source_data.validity;
@@ -1016,7 +866,7 @@ static void TupleDataArrayScatter(
   // stored
   const auto offset_in_row = layout.GetOffsets()[col_idx];
   for (idx_t i = 0; i < append_count; i++) {
-    const auto source_idx = source_sel.get_index(append_sel.get_index(i));
+    const auto source_idx = source_sel.get_index(local_append_sel.get_index(i));
     if (validity.RowIsValid(source_idx)) {
       auto& target_heap_location = target_heap_locations[i];
       Store<data_ptr_t>(target_heap_location,
@@ -1035,7 +885,7 @@ static void TupleDataArrayScatter(
 
   // Recurse
   D_ASSERT(child_functions.size() == 1);
-  auto& child_source = ArrayVector::GetChild(source);
+  auto& child_source = COLLECTION_VECTOR::GetChild(source);
   auto& child_format = source_format.children[0];
   const auto& child_function = child_functions[0];
   child_function.function(child_source, child_format, append_sel, append_count,
@@ -1054,15 +904,9 @@ static void TupleDataTemplatedWithinCollectionScatter(
   const TupleDataLayout&, Vector&, Vector& heap_locations, const idx_t,
   const UnifiedVectorFormat& list_data,
   std::span<const TupleDataScatterFunction>) {
-  // Parent list data
-  const auto& list_sel = *list_data.sel;
-  const auto list_entries =
-    UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
-  const auto& list_validity = list_data.validity;
-
   // Source
   const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
+  const LocalSelection source_sel(*source_data.sel);
   const auto data = UnifiedVectorFormat::GetData<T>(source_data);
   const auto& source_validity = source_data.validity;
 
@@ -1070,45 +914,35 @@ static void TupleDataTemplatedWithinCollectionScatter(
   const auto target_heap_locations =
     FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
 
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
-    if (!list_validity.RowIsValid(list_idx)) {
-      continue;  // Original list entry is invalid - no need to serialize the
-                 // child
-    }
+  ForEachParentList(
+    list_data, append_sel, append_count,
+    [&](idx_t i, idx_t list_offset, idx_t list_length) IRS_FORCE_INLINE {
+      // Initialize validity mask and skip heap pointer over it
+      auto& target_heap_location = target_heap_locations[i];
+      auto child_mask =
+        InitializeListValidity(target_heap_location, list_length);
 
-    // Get the current list entry
-    const auto& list_entry = list_entries[list_idx];
-    const auto& list_offset = list_entry.offset;
-    const auto& list_length = list_entry.length;
-    if (list_length == 0) {
-      continue;
-    }
+      // Get the start to the fixed-size data and skip the heap pointer over it
+      const auto child_data_location = target_heap_location;
+      target_heap_location += list_length * TupleDataWithinListFixedSize<T>();
 
-    // Initialize validity mask and skip heap pointer over it
-    auto& target_heap_location = target_heap_locations[i];
-    auto child_mask = InitializeListValidity(target_heap_location, list_length);
-
-    // Get the start to the fixed-size data and skip the heap pointer over it
-    const auto child_data_location = target_heap_location;
-    target_heap_location += list_length * TupleDataWithinListFixedSize<T>();
-
-    // Store the data and validity belonging to this list entry
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      const auto child_source_idx = source_sel.get_index(list_offset + child_i);
-      if (source_validity.RowIsValid(child_source_idx)) {
-        TupleDataWithinListValueStore<T>(
-          data[child_source_idx],
-          child_data_location + child_i * TupleDataWithinListFixedSize<T>(),
-          target_heap_location);
-      } else {
-        memset(
-          child_data_location + child_i * TupleDataWithinListFixedSize<T>(), 0,
-          TupleDataWithinListFixedSize<T>());
-        child_mask.SetInvalidUnsafe(child_i);
+      // Store the data and validity belonging to this list entry
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        const auto child_source_idx =
+          source_sel.get_index(list_offset + child_i);
+        if (source_validity.RowIsValid(child_source_idx)) {
+          TupleDataWithinListValueStore<T>(
+            data[child_source_idx],
+            child_data_location + child_i * TupleDataWithinListFixedSize<T>(),
+            target_heap_location);
+        } else {
+          memset(
+            child_data_location + child_i * TupleDataWithinListFixedSize<T>(),
+            0, TupleDataWithinListFixedSize<T>());
+          child_mask.SetInvalidUnsafe(child_i);
+        }
       }
-    }
-  }
+    });
 }
 
 static void TupleDataStructWithinCollectionScatter(
@@ -1117,15 +951,9 @@ static void TupleDataStructWithinCollectionScatter(
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t, const UnifiedVectorFormat& list_data,
   std::span<const TupleDataScatterFunction> child_functions) {
-  // Parent list data
-  const auto& list_sel = *list_data.sel;
-  const auto list_entries =
-    UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
-  const auto& list_validity = list_data.validity;
-
   // Source
   const auto& source_data = source_format.unified;
-  const auto& source_sel = *source_data.sel;
+  const LocalSelection source_sel(*source_data.sel);
   const auto& source_validity = source_data.validity;
 
   // Target
@@ -1133,33 +961,23 @@ static void TupleDataStructWithinCollectionScatter(
     FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
 
   // Initialize the validity of the STRUCTs
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
-    if (!list_validity.RowIsValid(list_idx)) {
-      continue;  // Original list entry is invalid - no need to serialize the
-                 // child
-    }
+  ForEachParentList(
+    list_data, append_sel, append_count,
+    [&](idx_t i, idx_t list_offset, idx_t list_length) IRS_FORCE_INLINE {
+      // Initialize validity mask and skip the heap pointer over it
+      auto& target_heap_location = target_heap_locations[i];
+      auto child_mask =
+        InitializeListValidity(target_heap_location, list_length);
 
-    // Get the current list entry
-    const auto& list_entry = list_entries[list_idx];
-    const auto& list_offset = list_entry.offset;
-    const auto& list_length = list_entry.length;
-    if (list_length == 0) {
-      continue;
-    }
-
-    // Initialize validity mask and skip the heap pointer over it
-    auto& target_heap_location = target_heap_locations[i];
-    auto child_mask = InitializeListValidity(target_heap_location, list_length);
-
-    // Store the validity belonging to this list entry
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      const auto child_source_idx = source_sel.get_index(list_offset + child_i);
-      if (!source_validity.RowIsValid(child_source_idx)) {
-        child_mask.SetInvalidUnsafe(child_i);
+      // Store the validity belonging to this list entry
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        const auto child_source_idx =
+          source_sel.get_index(list_offset + child_i);
+        if (!source_validity.RowIsValid(child_source_idx)) {
+          child_mask.SetInvalidUnsafe(child_i);
+        }
       }
-    }
-  }
+    });
 
   // Recurse through the children
   auto& struct_sources = StructVector::GetEntries(source);
@@ -1182,15 +1000,9 @@ static void TupleDataCollectionWithinCollectionScatter(
   const TupleDataLayout& layout, Vector& row_locations, Vector& heap_locations,
   const idx_t col_idx, const UnifiedVectorFormat& list_data,
   std::span<const TupleDataScatterFunction> child_functions) {
-  // Parent list data
-  const auto& list_sel = *list_data.sel;
-  const auto list_entries =
-    UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(list_data);
-  const auto& list_validity = list_data.validity;
-
   // Source
   const auto& child_list_data = child_list_format.unified;
-  const auto& child_list_sel = *child_list_data.sel;
+  const LocalSelection child_list_sel(*child_list_data.sel);
   const auto child_list_entries =
     UnifiedVectorFormat::GetDataUnsafe<list_entry_t>(child_list_data);
   const auto& child_list_validity = child_list_data.validity;
@@ -1199,43 +1011,32 @@ static void TupleDataCollectionWithinCollectionScatter(
   const auto target_heap_locations =
     FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
 
-  for (idx_t i = 0; i < append_count; i++) {
-    const auto list_idx = list_sel.get_index(append_sel.get_index(i));
-    if (!list_validity.RowIsValid(list_idx)) {
-      continue;  // Original list entry is invalid - no need to serialize the
-                 // child list
-    }
+  ForEachParentList(
+    list_data, append_sel, append_count,
+    [&](idx_t i, idx_t list_offset, idx_t list_length) IRS_FORCE_INLINE {
+      // Initialize validity mask and skip heap pointer over it
+      auto& target_heap_location = target_heap_locations[i];
+      auto child_mask =
+        InitializeListValidity(target_heap_location, list_length);
 
-    // Get the current list entry
-    const auto& list_entry = list_entries[list_idx];
-    const auto& list_offset = list_entry.offset;
-    const auto& list_length = list_entry.length;
-    if (list_length == 0) {
-      continue;
-    }
+      // Get the start to the fixed-size data and skip the heap pointer over it
+      const auto child_data_location = target_heap_location;
+      target_heap_location += list_length * sizeof(uint64_t);
 
-    // Initialize validity mask and skip heap pointer over it
-    auto& target_heap_location = target_heap_locations[i];
-    auto child_mask = InitializeListValidity(target_heap_location, list_length);
-
-    // Get the start to the fixed-size data and skip the heap pointer over it
-    const auto child_data_location = target_heap_location;
-    target_heap_location += list_length * sizeof(uint64_t);
-
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      const auto child_list_idx =
-        child_list_sel.get_index(list_offset + child_i);
-      if (child_list_validity.RowIsValid(child_list_idx)) {
-        const auto& child_list_length =
-          child_list_entries[child_list_idx].length;
-        Store<uint64_t>(child_list_length,
-                        child_data_location + child_i * sizeof(uint64_t));
-      } else {
-        Store<uint64_t>(0, child_data_location + child_i * sizeof(uint64_t));
-        child_mask.SetInvalidUnsafe(child_i);
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        const auto child_list_idx =
+          child_list_sel.get_index(list_offset + child_i);
+        if (child_list_validity.RowIsValid(child_list_idx)) {
+          const auto& child_list_length =
+            child_list_entries[child_list_idx].length;
+          Store<uint64_t>(child_list_length,
+                          child_data_location + child_i * sizeof(uint64_t));
+        } else {
+          Store<uint64_t>(0, child_data_location + child_i * sizeof(uint64_t));
+          child_mask.SetInvalidUnsafe(child_i);
+        }
       }
-    }
-  }
+    });
 
   // Recurse
   D_ASSERT(child_functions.size() == 1);
@@ -1284,7 +1085,7 @@ TupleDataScatterFunction TupleDataCollection::GetScatterFunction(
           result.function =
             within_collection
               ? TupleDataCollectionWithinCollectionScatter<ListVector>
-              : TupleDataListScatter;
+              : TupleDataCollectionScatter<ListVector>;
           result.child_functions.emplace_back(
             GetScatterFunction(ListType::GetChildType(type), true));
           break;
@@ -1292,7 +1093,7 @@ TupleDataScatterFunction TupleDataCollection::GetScatterFunction(
           result.function =
             within_collection
               ? TupleDataCollectionWithinCollectionScatter<ArrayVector>
-              : TupleDataArrayScatter;
+              : TupleDataCollectionScatter<ArrayVector>;
           result.child_functions.emplace_back(
             GetScatterFunction(ArrayType::GetChildType(type), true));
           break;
@@ -1359,6 +1160,8 @@ static void TupleDataTemplatedGatherInternal(
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector>,
   std::span<const TupleDataGatherFunction>) {
+  const LocalSelection local_scan_sel(scan_sel);
+  const LocalSelection local_target_sel(target_sel);
   // Source
   const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1374,8 +1177,10 @@ static void TupleDataTemplatedGatherInternal(
   const auto offset_in_row = layout.GetOffsets()[col_idx];
   const auto column_count = layout.ColumnCount();
   for (idx_t i = 0; i < scan_count; i++) {
-    const auto source_idx = HAS_SCAN_SEL ? scan_sel.get_index_unsafe(i) : i;
-    const auto target_idx = HAS_TARGET_SEL ? target_sel.get_index_unsafe(i) : i;
+    const auto source_idx =
+      HAS_SCAN_SEL ? local_scan_sel.get_index_unsafe(i) : i;
+    const auto target_idx =
+      HAS_TARGET_SEL ? local_target_sel.get_index_unsafe(i) : i;
     const auto& source_row = source_locations[source_idx];
     target_data[target_idx] = Load<T>(source_row + offset_in_row);
     if (!ALL_VALID &&
@@ -1395,51 +1200,15 @@ static void TupleDataTemplatedGather(
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> list_vector,
   std::span<const TupleDataGatherFunction> child_functions) {
-  if (scan_sel.IsSet()) {
-    if (target_sel.IsSet()) {
-      if (layout.CannotHaveNull()) {
-        TupleDataTemplatedGatherInternal<T, true, true, true>(
+  irs::ResolveFlags(
+    {scan_sel.IsSet(), target_sel.IsSet(), layout.CannotHaveNull()},
+    [&]<bool HAS_SCAN_SEL, bool HAS_TARGET_SEL, bool ALL_VALID>
+      IRS_FORCE_INLINE {
+        TupleDataTemplatedGatherInternal<T, HAS_SCAN_SEL, HAS_TARGET_SEL,
+                                         ALL_VALID>(
           layout, row_locations, col_idx, scan_sel, scan_count, target,
           target_sel, list_vector, child_functions);
-      } else {
-        TupleDataTemplatedGatherInternal<T, true, true, false>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      }
-    } else {
-      if (layout.CannotHaveNull()) {
-        TupleDataTemplatedGatherInternal<T, true, false, true>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      } else {
-        TupleDataTemplatedGatherInternal<T, true, false, false>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      }
-    }
-  } else {
-    if (target_sel.IsSet()) {
-      if (layout.CannotHaveNull()) {
-        TupleDataTemplatedGatherInternal<T, false, true, true>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      } else {
-        TupleDataTemplatedGatherInternal<T, false, true, false>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      }
-    } else {
-      if (layout.CannotHaveNull()) {
-        TupleDataTemplatedGatherInternal<T, false, false, true>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      } else {
-        TupleDataTemplatedGatherInternal<T, false, false, false>(
-          layout, row_locations, col_idx, scan_sel, scan_count, target,
-          target_sel, list_vector, child_functions);
-      }
-    }
-  }
+      });
 }
 
 static void TupleDataStructGather(
@@ -1447,6 +1216,8 @@ static void TupleDataStructGather(
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> dummy_vector,
   std::span<const TupleDataGatherFunction> child_functions) {
+  const LocalSelection local_scan_sel(scan_sel);
+  const LocalSelection local_target_sel(target_sel);
   // Source
   const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1465,7 +1236,7 @@ static void TupleDataStructGather(
     FlatVector::GetDataMutable<data_ptr_t>(struct_row_locations);
   const auto offset_in_row = layout.GetOffsets()[col_idx];
   for (idx_t i = 0; i < scan_count; i++) {
-    const auto source_idx = scan_sel.get_index(i);
+    const auto source_idx = local_scan_sel.get_index(i);
     const auto& source_row = source_locations[source_idx];
 
     // Set the validity
@@ -1474,7 +1245,7 @@ static void TupleDataStructGather(
           ValidityBytes(source_row, layout.ColumnCount())
             .GetValidityEntryUnsafe(entry_idx),
           idx_in_entry)) {
-      const auto target_idx = target_sel.get_index(i);
+      const auto target_idx = local_target_sel.get_index(i);
       target_validity.SetInvalid(target_idx);
     }
 
@@ -1506,6 +1277,8 @@ static void TupleDataListGather(
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector>,
   std::span<const TupleDataGatherFunction> child_functions) {
+  const LocalSelection local_scan_sel(scan_sel);
+  const LocalSelection local_target_sel(target_sel);
   // Source
   const auto source_locations = FlatVector::GetData<data_ptr_t>(row_locations);
 
@@ -1528,9 +1301,9 @@ static void TupleDataListGather(
   auto list_size_before = ListVector::GetListSize(target);
   uint64_t target_list_offset = list_size_before;
   for (idx_t i = 0; i < scan_count; i++) {
-    const auto& source_row = source_locations[scan_sel.get_index(i)];
+    const auto& source_row = source_locations[local_scan_sel.get_index(i)];
 
-    const auto target_idx = target_sel.get_index(i);
+    const auto target_idx = local_target_sel.get_index(i);
     if (layout.CannotHaveNull() ||
         ValidityBytes::RowIsValid(
           ValidityBytes(source_row, layout.ColumnCount())
@@ -1566,88 +1339,29 @@ static void TupleDataListGather(
 //------------------------------------------------------------------------------
 // Collection Gather
 //------------------------------------------------------------------------------
-template<typename T>
-static void TupleDataTemplatedWithinCollectionGather(
-  const TupleDataLayout&, Vector& heap_locations, const idx_t list_size_before,
-  const SelectionVector&, const idx_t scan_count, Vector& target,
-  const SelectionVector& target_sel, optional_ptr<Vector> list_vector,
-  std::span<const TupleDataGatherFunction>) {
+template<typename F>
+IRS_FORCE_INLINE static void ForEachGatheredList(
+  const Vector& list_vector, Vector& heap_locations,
+  const idx_t list_size_before, const idx_t scan_count,
+  const SelectionVector& target_sel, F&& f) {
   // List parent
   const auto list_entries =
-    FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
-  const auto& list_validity = FlatVector::Validity(*list_vector);
+    FlatVector::GetDataUnsafe<list_entry_t>(list_vector);
+  const auto& list_validity = FlatVector::Validity(list_vector);
+
+  const LocalSelection rows(target_sel);
 
   // Source
   const auto source_heap_locations =
     FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
 
-  // Target
-  const auto target_data = FlatVector::GetDataMutable<T>(target);
-  auto& target_validity = FlatVector::ValidityMutable(target);
-
   uint64_t target_offset = list_size_before;
   for (idx_t i = 0; i < scan_count; i++) {
-    const auto target_idx = target_sel.get_index(i);
+    const auto target_idx = rows.get_index(i);
     if (!list_validity.RowIsValid(target_idx)) {
       continue;
     }
-
-    const auto& list_length = list_entries[target_idx].length;
-    if (list_length == 0) {
-      continue;
-    }
-
-    // Initialize validity mask
-    auto& source_heap_location = source_heap_locations[i];
-    ValidityBytes source_mask(source_heap_location, list_length);
-    source_heap_location += ValidityBytes::SizeInBytes(list_length);
-
-    // Get the start to the fixed-size data and skip the heap pointer over it
-    const auto source_data_location = source_heap_location;
-    source_heap_location += list_length * TupleDataWithinListFixedSize<T>();
-
-    // Load the child validity and data belonging to this list entry
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      if (source_mask.RowIsValidUnsafe(child_i)) {
-        auto& target_value = target_data[target_offset + child_i];
-        target_value = TupleDataWithinListValueLoad<T>(
-          source_data_location + child_i * TupleDataWithinListFixedSize<T>(),
-          source_heap_location);
-        TupleDataValueVerify(target.GetType(), target_value);
-      } else {
-        target_validity.SetInvalid(target_offset + child_i);
-      }
-    }
-    target_offset += list_length;
-  }
-}
-
-static void TupleDataStructWithinCollectionGather(
-  const TupleDataLayout& layout, Vector& heap_locations,
-  const idx_t list_size_before, const SelectionVector& scan_sel,
-  const idx_t scan_count, Vector& target, const SelectionVector& target_sel,
-  optional_ptr<Vector> list_vector,
-  std::span<const TupleDataGatherFunction> child_functions) {
-  // List parent
-  const auto list_entries =
-    FlatVector::GetDataUnsafe<list_entry_t>(*list_vector);
-  const auto& list_validity = FlatVector::Validity(*list_vector);
-
-  // Source
-  const auto source_heap_locations =
-    FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
-
-  // Target
-  auto& target_validity = FlatVector::ValidityMutable(target);
-
-  uint64_t target_offset = list_size_before;
-  for (idx_t i = 0; i < scan_count; i++) {
-    const auto target_idx = target_sel.get_index(i);
-    if (!list_validity.RowIsValid(target_idx)) {
-      continue;
-    }
-
-    const auto& list_length = list_entries[target_idx].length;
+    const auto list_length = list_entries[target_idx].length;
     if (list_length == 0) {
       continue;
     }
@@ -1657,14 +1371,61 @@ static void TupleDataStructWithinCollectionGather(
     ValidityBytes source_mask(source_heap_location, list_length);
     source_heap_location += ValidityBytes::SizeInBytes(list_length);
 
-    // Load the child validity belonging to this list entry
-    for (idx_t child_i = 0; child_i < list_length; child_i++) {
-      if (!source_mask.RowIsValidUnsafe(child_i)) {
-        target_validity.SetInvalid(target_offset + child_i);
-      }
-    }
+    f(source_mask, source_heap_location, target_offset, list_length);
     target_offset += list_length;
   }
+}
+
+template<typename T>
+static void TupleDataTemplatedWithinCollectionGather(
+  const TupleDataLayout&, Vector& heap_locations, const idx_t list_size_before,
+  const SelectionVector&, const idx_t scan_count, Vector& target,
+  const SelectionVector& target_sel, optional_ptr<Vector> list_vector,
+  std::span<const TupleDataGatherFunction>) {
+  const auto target_data = FlatVector::GetDataMutable<T>(target);
+  auto& target_validity = FlatVector::ValidityMutable(target);
+
+  ForEachGatheredList(
+    *list_vector, heap_locations, list_size_before, scan_count, target_sel,
+    [&](const ValidityBytes& source_mask, data_ptr_t& source_heap_location,
+        uint64_t target_offset, idx_t list_length) IRS_FORCE_INLINE {
+      // Get the start to the fixed-size data and skip the heap pointer over it
+      const auto source_data_location = source_heap_location;
+      source_heap_location += list_length * TupleDataWithinListFixedSize<T>();
+
+      // Load the child validity and data belonging to this list entry
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        if (source_mask.RowIsValidUnsafe(child_i)) {
+          auto& target_value = target_data[target_offset + child_i];
+          target_value = TupleDataWithinListValueLoad<T>(
+            source_data_location + child_i * TupleDataWithinListFixedSize<T>(),
+            source_heap_location);
+          TupleDataValueVerify(target.GetType(), target_value);
+        } else {
+          target_validity.SetInvalid(target_offset + child_i);
+        }
+      }
+    });
+}
+
+static void TupleDataStructWithinCollectionGather(
+  const TupleDataLayout& layout, Vector& heap_locations,
+  const idx_t list_size_before, const SelectionVector& scan_sel,
+  const idx_t scan_count, Vector& target, const SelectionVector& target_sel,
+  optional_ptr<Vector> list_vector,
+  std::span<const TupleDataGatherFunction> child_functions) {
+  auto& target_validity = FlatVector::ValidityMutable(target);
+  ForEachGatheredList(
+    *list_vector, heap_locations, list_size_before, scan_count, target_sel,
+    [&](const ValidityBytes& source_mask, data_ptr_t&, uint64_t target_offset,
+        idx_t list_length) IRS_FORCE_INLINE {
+      // Load the child validity belonging to this list entry
+      for (idx_t child_i = 0; child_i < list_length; child_i++) {
+        if (!source_mask.RowIsValidUnsafe(child_i)) {
+          target_validity.SetInvalid(target_offset + child_i);
+        }
+      }
+    });
 
   // Recurse
   auto& struct_targets = StructVector::GetEntries(target);
@@ -1805,45 +1566,20 @@ static void TupleDataCastToArray(Vector& cast_vector, Vector& target,
 
 // A gather function that wraps another gather function and casts the result to
 // the target array type
-static void TupleDataCastToArrayListGather(
+template<tuple_data_gather_function_t GATHER>
+static void TupleDataCastToArrayGather(
   const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
   const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
   const SelectionVector& target_sel, optional_ptr<Vector> cached_cast_vector,
   std::span<const TupleDataGatherFunction> child_functions) {
-  if (cached_cast_vector) {
-    // Reuse the cached cast vector
-    TupleDataListGather(layout, row_locations, col_idx, scan_sel, scan_count,
-                        *cached_cast_vector, target_sel, cached_cast_vector,
-                        child_functions);
-    TupleDataCastToArray(*cached_cast_vector, target, target_sel, scan_count);
-  } else {
-    // Otherwise, create a new temporary cast vector
-    Vector cast_vector(ArrayType::ConvertToList(target.GetType()));
-    TupleDataListGather(layout, row_locations, col_idx, scan_sel, scan_count,
-                        cast_vector, target_sel, &cast_vector, child_functions);
-    TupleDataCastToArray(cast_vector, target, target_sel, scan_count);
+  std::optional<Vector> new_cast_vector;
+  if (!cached_cast_vector) {
+    cached_cast_vector =
+      new_cast_vector.emplace(ArrayType::ConvertToList(target.GetType()));
   }
-}
-
-static void TupleDataCastToArrayStructGather(
-  const TupleDataLayout& layout, Vector& row_locations, const idx_t col_idx,
-  const SelectionVector& scan_sel, const idx_t scan_count, Vector& target,
-  const SelectionVector& target_sel, optional_ptr<Vector> cached_cast_vector,
-  std::span<const TupleDataGatherFunction> child_functions) {
-  if (cached_cast_vector) {
-    // Reuse the cached cast vector
-    TupleDataStructGather(layout, row_locations, col_idx, scan_sel, scan_count,
-                          *cached_cast_vector, target_sel, cached_cast_vector,
-                          child_functions);
-    TupleDataCastToArray(*cached_cast_vector, target, target_sel, scan_count);
-  } else {
-    // Otherwise, create a new temporary cast vector
-    Vector cast_vector(ArrayType::ConvertToList(target.GetType()));
-    TupleDataStructGather(layout, row_locations, col_idx, scan_sel, scan_count,
-                          cast_vector, target_sel, &cast_vector,
-                          child_functions);
-    TupleDataCastToArray(cast_vector, target, target_sel, scan_count);
-  }
+  GATHER(layout, row_locations, col_idx, scan_sel, scan_count,
+         *cached_cast_vector, target_sel, cached_cast_vector, child_functions);
+  TupleDataCastToArray(*cached_cast_vector, target, target_sel, scan_count);
 }
 
 //------------------------------------------------------------------------------
@@ -1915,12 +1651,12 @@ TupleDataGatherFunction TupleDataCollection::GetGatherFunction(
     // within a list (or has now become a list)
     switch (new_type.InternalType()) {
       case PhysicalType::LIST:
-        function = TupleDataCastToArrayListGather;
+        function = TupleDataCastToArrayGather<TupleDataListGather>;
         child_functions.push_back(TupleDataGetGatherFunctionInternal(
           ListType::GetChildType(new_type), true));
         break;
       case PhysicalType::STRUCT:
-        function = TupleDataCastToArrayStructGather;
+        function = TupleDataCastToArrayGather<TupleDataStructGather>;
         for (const auto& child_type : StructType::GetChildTypes(new_type)) {
           child_functions.push_back(
             TupleDataGetGatherFunctionInternal(child_type.second, false));

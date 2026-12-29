@@ -19,6 +19,7 @@ CHECK_JOBS = {"bugfix": "bugfix"}
 COVERAGE_ROWS = 40
 UNCOVERED_CHARS = 4000
 KEEP_RUNS = 30
+RESULTS = {"abandoned": "GitHub had no machine for it"}
 
 
 def job_keys(job, keys):
@@ -30,8 +31,8 @@ def job_keys(job, keys):
 
 
 def failed_jobs(needs):
-    return {job: info.get("result") for job, info in (needs or {}).items()
-            if info.get("result") in ("failure", "cancelled")}
+    return {job: RESULTS.get(info.get("result"), info.get("result")) for job, info in (needs or {}).items()
+            if info.get("result") not in ("success", "skipped")}
 
 
 def statuses(needs):

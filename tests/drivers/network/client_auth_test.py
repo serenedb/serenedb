@@ -1052,7 +1052,11 @@ def run(binary):
               "jwt:alice@example.com")
         latin = os.path.join(os.fsencode(srv.datadir), "clés".encode("latin-1"))
         os.makedirs(latin)
-        shutil.copy(keys, os.path.join(latin, "clé.json".encode("latin-1")))
+        accented = os.urandom(32)
+        with open(os.path.join(latin, "clé.json".encode("latin-1")),
+                  "w") as out:
+            json.dump({"keys": [{"kty": "oct", "kid": "hs",
+                                 "k": b64url(accented)}]}, out)
         with open(os.path.join(latin, b"rules.conf"), "wb") as out:
             out.write(("local all all jwt map=mail jwt_jwks_path=clé.json "
                        f"jwt_issuers={issuer.url} jwt_audiences=db-api\n")
@@ -1062,7 +1066,7 @@ def run(binary):
         su("SELECT pg_reload_conf()")
         check("jwt, a key file with a latin-1 name and directory",
               login(f"{local} user=alice",
-                    hs256_token(jwt_claims, rotated, "hs")),
+                    hs256_token(jwt_claims, accented, "hs")),
               "jwt:alice@example.com")
         issuer.jwks["keys"].append({"kty": "oct", "kid": "hs",
                                     "k": b64url(secret)})

@@ -458,7 +458,7 @@ FileType MemoryFileSystem::GetFileType(FileHandle& handle) {
 
 FileExistence MemoryFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
   absl::MutexLock guard(lock);
   for (const auto& entry : files) {
@@ -515,9 +515,9 @@ bool MemoryFileSystem::ListFiles(
   return !entries.empty();
 }
 
-FileExistence MemoryFileSystem::TryFileExists(const std::string& filename,
-                                              optional_ptr<FileOpener> opener,
-                                              optional_ptr<ErrorData> error) {
+FileExistence MemoryFileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   return Find(filename) ? FileExistence::EXISTS : FileExistence::MISSING;
 }
 

@@ -764,7 +764,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
     partition_path_expression =
       partition_path_binder.Bind(resolved_options.partition_path);
     if (partition_path_expression->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
 
@@ -922,7 +922,7 @@ std::vector<Value> BindCopyOption(ClientContext& context,
   }
   auto bound_expr = option_binder.Bind(expr);
   if (bound_expr->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (names_columns) {
     option_binder.EnableSQLValueFunctions();

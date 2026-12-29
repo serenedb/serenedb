@@ -195,7 +195,7 @@ InsertOutcome Failed(const irs::pg::SqlErrorData& error) {
   }
 }
 
-InsertOutcome NotPrepared(const duckdb::ErrorData& error) {
+InsertOutcome NotPrepared(const irs::pg::SqlErrorData& error) {
   auto outcome = Failed(error);
   if (outcome.code != kCodePermissionDenied) {
     outcome.status = HttpStatus::ServiceUnavailable;

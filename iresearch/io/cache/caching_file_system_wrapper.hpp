@@ -105,7 +105,7 @@ class CachingFileSystemWrapper
 
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,
-    optional_ptr<ErrorData> error = nullptr) override;
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   void CreateDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr) override;
   bool CreateDirectoryExtended(
@@ -128,9 +128,9 @@ class CachingFileSystemWrapper
                 optional_ptr<FileOpener> opener = nullptr) override;
   void CopyFile(const std::string& source, const std::string& target,
                 optional_ptr<FileOpener> opener = nullptr) override;
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener = nullptr,
-                              optional_ptr<ErrorData> error = nullptr) override;
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener = nullptr,
+    optional_ptr<irs::pg::SqlErrorData> error = nullptr) override;
   bool IsPipe(const std::string& filename,
               optional_ptr<FileOpener> opener = nullptr) override;
   void RemoveFile(const std::string& filename,

@@ -166,7 +166,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(
   auto& arguments = input.GetArguments();
   if (arguments[0]->HasParameter() ||
       arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   const auto& arg_type = arguments[0]->GetReturnType().id();
@@ -257,7 +257,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(
   auto& arguments = input.GetArguments();
   if (arguments[0]->HasParameter() ||
       arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   const auto list_type =
     ArrayType::ConvertDimensionsToList(arguments[0]->GetReturnType());

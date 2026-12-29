@@ -224,7 +224,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
       function, "UNNEST() for correlated expressions is not supported yet"));
   }
 
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   if (function.GetArguments().empty()) {
     return BindResult(
       BinderException(function, "UNNEST() requires at least one argument"));
@@ -260,7 +260,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
     auto alias = absl::AsciiStrToLower(args[i].GetName().GetIdentifierName());
     auto const_child =
       expression_binder.BindChild(args[i].GetExpressionMutable(), depth, error);
-    if (error.HasError()) {
+    if (error) {
       return BindResult(std::move(error));
     }
     if (!const_child->IsFoldable()) {
@@ -313,7 +313,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
         bound_child = expression_binder.BindChild(
           args[i].GetExpressionMutable(), depth, error);
       }
-      if (error.HasError()) {
+      if (error) {
         return BindResult(std::move(error));
       }
       bound_child = BoundCastExpression::AddArrayCastToList(
@@ -323,7 +323,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
       LogicalType return_type;
       switch (child_type.id()) {
         case LogicalTypeId::UNKNOWN:
-          throw ParameterNotResolvedException();
+          throw irs::ParameterNotResolved{};
         case LogicalTypeId::LIST:
           return_type = ListType::GetChildType(child_type);
           break;
@@ -361,7 +361,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
                                         : std::vector<Identifier>{};
   auto child =
     expression_binder.BindChild(args[0].GetExpressionMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   child = BoundCastExpression::AddArrayCastToList(context, std::move(child));
@@ -376,7 +376,7 @@ BindResult UnnestBinder::Bind(FunctionExpression& function, idx_t depth,
 
   switch (child_type.id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::LIST:
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
@@ -487,7 +487,7 @@ static BindResult BindRowsOfCall(ExpressionBinder& expression_binder,
       "true) to unnest multiple levels");
   }
   auto rows = rows_of_call();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::unique_ptr<Expression> list;
   {
     unnest_level++;
@@ -560,9 +560,9 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
     return ExpressionBinder::BindStar(expr, depth, root_expression);
   }
   auto parsed = expr.Expression()->Copy();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto struct_expr = BindChild(expr.ExpressionMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   if (!StructType::IsStruct(struct_expr->GetReturnType())) {
@@ -591,7 +591,7 @@ BindResult SelectBinder::BindStar(StarExpression& expr, idx_t depth,
     if (!source) {
       auto copy = parsed->Copy();
       source = BindChild(copy, depth, error);
-      if (error.HasError()) {
+      if (error) {
         return BindResult(std::move(error));
       }
     }

@@ -639,9 +639,9 @@ static bool ExistsOrThrow(FileExistence existence,
   }
 }
 
-FileExistence FileSystem::TryDirectoryExists(const std::string& directory,
-                                             optional_ptr<FileOpener> opener,
-                                             optional_ptr<ErrorData> error) {
+FileExistence FileSystem::TryDirectoryExists(
+  const std::string& directory, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   if (error) {
     *error = ErrorData(NotImplementedException(
       "%s: DirectoryExists is not implemented!", GetName()));
@@ -808,9 +808,9 @@ void FileSystem::CopyFile(const std::string& source, const std::string& target,
   throw NotImplementedException("%s: CopyFile is not implemented!", GetName());
 }
 
-FileExistence FileSystem::TryFileExists(const std::string& filename,
-                                        optional_ptr<FileOpener> opener,
-                                        optional_ptr<ErrorData> error) {
+FileExistence FileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   if (error) {
     *error = ErrorData(
       NotImplementedException("%s: FileExists is not implemented!", GetName()));
@@ -847,7 +847,7 @@ bool FileSystem::TryRemoveFile(const std::string& filename,
 
 void FileSystem::RemoveFiles(std::span<const std::string> filenames,
                              optional_ptr<FileOpener> opener) {
-  ErrorData first;
+  std::exception_ptr first;
   for (const auto& filename : filenames) {
     try {
       TryRemoveFile(filename, opener);
@@ -857,8 +857,8 @@ void FileSystem::RemoveFiles(std::span<const std::string> filenames,
       }
     }
   }
-  if (first.HasError()) {
-    first.Throw();
+  if (first) {
+    std::rethrow_exception(first);
   }
 }
 

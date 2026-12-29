@@ -213,10 +213,10 @@ void ExpressionBinder::CompareAsOneType(
   }
 }
 
-bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
-                                         std::unique_ptr<Expression>& left,
-                                         std::unique_ptr<Expression>& right,
-                                         ErrorData& error) {
+bool ExpressionBinder::PrepareComparison(
+  ExpressionType comparison_type, std::unique_ptr<Expression>& left,
+  std::unique_ptr<Expression>& right,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   auto left_sql_type = ExpressionBinder::GetExpressionReturnType(*left);
   auto right_sql_type = ExpressionBinder::GetExpressionReturnType(*right);
   // cast the input types to the same type
@@ -264,11 +264,10 @@ bool IsRowOf(const ComparisonExpression& comparison,
          downCast<FunctionExpression>(side).FunctionName() == "row";
 }
 
-std::unique_ptr<Expression> CompareValues(ExpressionBinder& binder,
-                                          ExpressionType type,
-                                          std::unique_ptr<Expression> left,
-                                          std::unique_ptr<Expression> right,
-                                          ErrorData& error) {
+std::unique_ptr<Expression> CompareValues(
+  ExpressionBinder& binder, ExpressionType type,
+  std::unique_ptr<Expression> left, std::unique_ptr<Expression> right,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   return binder.PrepareComparison(type, left, right, error)
            ? BoundComparisonExpression::Create(type, std::move(left),
                                                std::move(right))
@@ -292,7 +291,8 @@ bool IsRowComparison(ExpressionType type) {
 std::unique_ptr<Expression> CreateRowComparison(
   ExpressionBinder& binder, ExpressionType type,
   std::vector<std::unique_ptr<Expression>>& left,
-  std::vector<std::unique_ptr<Expression>>& right, ErrorData& error) {
+  std::vector<std::unique_ptr<Expression>>& right,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   if (left.size() != right.size()) {
     error = std::make_unique<irs::pg::SqlErrorData>(
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -320,7 +320,8 @@ std::unique_ptr<Expression> CreateRowComparison(
 //! compared.
 std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(
   ExpressionType comparison_type, std::unique_ptr<Expression> left,
-  std::unique_ptr<Expression> right, ErrorData& error) {
+  std::unique_ptr<Expression> right,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   if (IsRowComparison(comparison_type) && ComparesAsRow(*left) &&
       ComparesAsRow(*right)) {
     return CreateRowComparison(
@@ -335,12 +336,12 @@ std::unique_ptr<Expression> ExpressionBinder::CreateBoundComparison(
 BindResult ExpressionBinder::BindExpression(ComparisonExpression& expr,
                                             idx_t depth) {
   // first try to bind the children of the case expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const bool of_rows =
     IsRowOf(expr, expr.Left()) && IsRowOf(expr, expr.Right());
   auto left = BindChild(expr.LeftMutable(), depth, error);
   auto right = BindChild(expr.RightMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
 

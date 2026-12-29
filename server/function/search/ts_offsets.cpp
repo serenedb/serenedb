@@ -350,7 +350,7 @@ std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   SDB_ASSERT(arguments.size() == 3 || arguments.size() == 4);
 
   if (arguments[2]->HasParameter()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   const auto dict_name = duckdb::StringValue::Get(input.GetNonNullConstant(0));
   const auto* dict = BindDictionary(input, dict_name);

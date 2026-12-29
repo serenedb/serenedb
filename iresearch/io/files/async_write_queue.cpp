@@ -293,8 +293,9 @@ void AsyncWriteQueue::DrainRequests() {
   ScheduleTasksInternal();
 }
 
-void AsyncWriteQueue::CompleteRequest(AsyncWriteRequest& request, idx_t size,
-                                      optional_ptr<const ErrorData> error) {
+void AsyncWriteQueue::CompleteRequest(
+  AsyncWriteRequest& request, idx_t size,
+  optional_ptr<const irs::pg::SqlErrorData> error) {
   if (request.completion) {
     request.completion(request.offset, size, error);
   }
@@ -383,7 +384,7 @@ void AsyncWriteQueue::VerifyDrained() const {
 }
 
 void AsyncWriteQueue::CancelPendingRequestsAfterFailure(
-  const ErrorData& error) noexcept {
+  const irs::pg::SqlErrorData& error) noexcept {
   std::deque<PendingRequest> requests;
   {
     absl::MutexLock guard(lock);
@@ -495,7 +496,7 @@ ManagedAsyncWriteQueue::~ManagedAsyncWriteQueue() {
 
 ManagedAsyncWriteQueue::AccountedWriteAdoption
 ManagedAsyncWriteQueue::TryAdoptAccountedWrite(AsyncWriteRequest& request,
-                                               ErrorData& error) {
+                                               irs::pg::SqlErrorData& error) {
   try {
     if (!write_queue->IsAsync()) {
       throw InternalException(
@@ -642,17 +643,18 @@ bool ManagedAsyncWriteQueue::TakePendingWriteRequest(AsyncWriteRequest& request,
 
 AsyncWriteCompletionCallback ManagedAsyncWriteQueue::CreateCompletionAccounting(
   const AsyncWriteCompletionCallback& user_completion) {
-  return [this, user_completion](idx_t offset, idx_t size,
-                                 optional_ptr<const ErrorData> error) {
-    CompleteSubmittedWrite(offset, size, error);
-    if (user_completion) {
-      user_completion(offset, size, error);
-    }
-  };
+  return
+    [this, user_completion](idx_t offset, idx_t size,
+                            optional_ptr<const irs::pg::SqlErrorData> error) {
+      CompleteSubmittedWrite(offset, size, error);
+      if (user_completion) {
+        user_completion(offset, size, error);
+      }
+    };
 }
 
 void ManagedAsyncWriteQueue::CompleteSubmittedWrite(
-  idx_t offset, idx_t size, optional_ptr<const ErrorData> error) {
+  idx_t offset, idx_t size, optional_ptr<const irs::pg::SqlErrorData> error) {
   (void)offset;
   bool refill = false;
   {
@@ -747,7 +749,7 @@ void ManagedAsyncWriteQueue::VerifyDrained() const {
 }
 
 void ManagedAsyncWriteQueue::CancelPendingWritesAfterFailure(
-  const ErrorData& error) noexcept {
+  const irs::pg::SqlErrorData& error) noexcept {
   std::deque<PendingWrite> writes;
   {
     absl::MutexLock guard(lock);
@@ -1102,7 +1104,7 @@ void ManagedAsyncWriteStreamQueue::SchedulePendingWritesInternal(
     }
 
     auto request_size = request.Size();
-    ErrorData adoption_error;
+    irs::pg::SqlErrorData adoption_error;
     auto adoption =
       write_queue->TryAdoptAccountedWrite(request, adoption_error);
     if (adoption == ManagedAsyncWriteQueue::AccountedWriteAdoption::REJECTED) {
@@ -1224,7 +1226,8 @@ idx_t ManagedAsyncWriteStreamQueue::SubmittedByteWindow() const {
 bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
   AsyncWriteRequest& request, SchedulePolicy policy) {
   AsyncWriteCompletionCallback completion =
-    [this](idx_t offset, idx_t size, optional_ptr<const ErrorData> error) {
+    [this](idx_t offset, idx_t size,
+           optional_ptr<const irs::pg::SqlErrorData> error) {
       CompleteSubmittedWrite(offset, size, error);
     };
 
@@ -1333,7 +1336,7 @@ ManagedAsyncWriteStreamQueue::CreateMaterializedPayload(idx_t end, idx_t size) {
 }
 
 void ManagedAsyncWriteStreamQueue::CompleteSubmittedWrite(
-  idx_t offset, idx_t size, optional_ptr<const ErrorData> error) {
+  idx_t offset, idx_t size, optional_ptr<const irs::pg::SqlErrorData> error) {
   (void)offset;
   SDB_IF_FAILURE("async_write_fails_during_handover") {
     const auto last_taken = [&] {

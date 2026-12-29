@@ -635,7 +635,8 @@ void BindContext::ThrowAmbiguous(
             "\" can refer to either:\n", absl::StrJoin(sets, "", list)));
 }
 
-ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
+irs::pg::SqlErrorData BindContext::NotFound(
+  const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
@@ -649,8 +650,8 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
                                   "Candidate tables")));
 }
 
-ErrorData BindContext::NotFound(const QualifiedNameView& table,
-                                const Identifier& column) const {
+irs::pg::SqlErrorData BindContext::NotFound(const QualifiedNameView& table,
+                                            const Identifier& column) const {
   const auto is_meant = Meant(table);
   const auto found = absl::c_find_if(
     bindings_list, [&](const auto& binding) { return is_meant(*binding); });

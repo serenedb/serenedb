@@ -89,7 +89,7 @@ class FileRowSource : public RowSource {
   mutable bool started ABSL_GUARDED_BY(ahead_lock) = false;
   mutable bool producing ABSL_GUARDED_BY(ahead_lock) = false;
   mutable bool ended ABSL_GUARDED_BY(ahead_lock) = false;
-  mutable ErrorData error ABSL_GUARDED_BY(ahead_lock);
+  mutable std::exception_ptr error ABSL_GUARDED_BY(ahead_lock);
   mutable std::unique_ptr<TaskExecutor> executor;
 };
 

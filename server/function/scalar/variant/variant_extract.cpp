@@ -81,7 +81,7 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
   }
   const auto& path = *arguments[1];
   if (path.GetReturnType().IsUnknown()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (path.GetReturnType().id() != LogicalTypeId::VARCHAR &&
       !path.GetReturnType().IsIntegral()) {

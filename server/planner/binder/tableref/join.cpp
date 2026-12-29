@@ -228,11 +228,11 @@ std::unique_ptr<Expression> CompareSides(Binder& left, Binder& right,
   ExpressionBinder expression_binder{left, left.context};
   auto left_side = BindSide(left, column.left);
   auto right_side = BindSide(right, column.right);
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto condition = expression_binder.CreateBoundComparison(
     type, std::move(left_side), std::move(right_side), error);
   if (!condition) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return condition;
 }

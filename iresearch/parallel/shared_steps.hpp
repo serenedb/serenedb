@@ -98,7 +98,7 @@ class SharedSteps {
   void ThrowIfFailed() {
     if (has_failed.load(std::memory_order_relaxed)) {
       const absl::MutexLock guard(lock);
-      error.Throw();
+      std::rethrow_exception(error);
     }
   }
 
@@ -120,7 +120,7 @@ class SharedSteps {
   absl::Mutex lock;
   std::vector<Step> steps;
   std::atomic<bool> has_failed{false};
-  ErrorData error ABSL_GUARDED_BY(lock);
+  std::exception_ptr error ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

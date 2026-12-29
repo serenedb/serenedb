@@ -44,8 +44,7 @@ int RunDocsBuilder(int argc, char* argv[]) {
     StartEmbedded(true);
     return docs::BuildDocsIndex(argv[1], argv[2]) ? EXIT_SUCCESS : EXIT_FAILURE;
   } catch (const std::exception& e) {
-    SDB_ERROR(STARTUP, "cannot build the docs index: ",
-              duckdb::ErrorData{e}.RawMessage());
+    SDB_ERROR(STARTUP, "cannot build the docs index: ", e.what());
     return EXIT_FAILURE;
   }
 }

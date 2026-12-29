@@ -982,7 +982,7 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
   }
   switch (type.id()) {
     case duckdb::LogicalTypeId::UNKNOWN:
-      throw duckdb::ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case duckdb::LogicalTypeId::INTEGER_LITERAL:
       type = duckdb::IntegerLiteral::GetType(type);
       break;

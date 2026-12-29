@@ -36,7 +36,7 @@ class CastDecoder final : public ValueDecoder {
   explicit CastDecoder(ClientContext& context_p) : context(context_p) {}
 
   bool Decode(Vector& text, Vector& out, idx_t offset, idx_t count,
-              ErrorData& error) final {
+              irs::pg::SqlErrorData& error) final {
     std::string message;
     Vector slice(text, offset, offset + count);
     Vector result(out.GetType(), count);

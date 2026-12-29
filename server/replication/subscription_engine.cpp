@@ -300,7 +300,7 @@ void SubscriptionState::Serve() {
       _configuration = std::move(configuration);
     } catch (const std::exception& ex) {
       SDB_WARN(REPLICATION, "subscription '", name,
-               "' cannot start: ", duckdb::ErrorData{ex}.RawMessage());
+               "' cannot start: ", ex.what());
       client.reset();
     }
     if (!client) {
@@ -313,15 +313,14 @@ void SubscriptionState::Serve() {
     try {
       client->RunClient();
     } catch (const std::exception& ex) {
-      SDB_WARN(REPLICATION, "subscription '", name,
-               "' failed: ", duckdb::ErrorData{ex}.RawMessage());
+      SDB_WARN(REPLICATION, "subscription '", name, "' failed: ", ex.what());
     }
     const auto disable = [&] {
       try {
         Disable(name);
       } catch (const std::exception& ex) {
         SDB_WARN(REPLICATION, "subscription '", name,
-                 "' disable failed: ", duckdb::ErrorData{ex}.RawMessage());
+                 "' disable failed: ", ex.what());
       }
     };
     bool restart = false;

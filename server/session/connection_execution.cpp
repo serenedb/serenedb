@@ -393,14 +393,14 @@ void ConnectionContext::ResumeQuery(bool failure_keeps_block) {
   }
 }
 
-duckdb::ErrorData ConnectionContext::EndQuery(QueryEnd end) {
+irs::pg::SqlErrorData ConnectionContext::EndQuery(QueryEnd end) {
   if (end == QueryEnd::Failed && _active_query->failure_keeps_block) {
     end = QueryEnd::Abandoned;
   }
   if (_active_query->executor) {
     _active_query->executor->CancelTasks();
   }
-  duckdb::ErrorData error;
+  irs::pg::SqlErrorData error;
   if (end != QueryEnd::Failed && _session->HasTransaction()) {
     try {
       _session->Active().EndStatement(*this);
@@ -425,7 +425,7 @@ duckdb::ErrorData ConnectionContext::EndQuery(QueryEnd end) {
   return error;
 }
 
-void ConnectionContext::FinishQuery(duckdb::ErrorData& error) {
+void ConnectionContext::FinishQuery(irs::pg::SqlErrorData& error) {
   {
     absl::MutexLock lock{_query_progress_lock};
     _query_progress.Initialize();
@@ -677,7 +677,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
   }
   _active_query.reset();
   SetDeadline({});
-  duckdb::ErrorData error;
+  irs::pg::SqlErrorData error;
   FinishQuery(error);
   if (error.errcode && !result->HasError()) {
     result->SetError(std::move(error));

@@ -105,7 +105,7 @@ BindResult ExpressionBinder::BindExpression(
   std::move(pop_lambda_binding).Invoke();
 
   if (result.HasError()) {
-    result.error.Throw();
+    irs::ThrowSqlError(std::move(*result.error));
   }
 
   auto bound_lambda = std::make_unique<BoundLambdaExpression>(

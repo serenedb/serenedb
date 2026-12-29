@@ -97,7 +97,7 @@ void LogManager::FlushStorage() {
       Printer::Print(OutputStream::STREAM_STDERR,
                      absl::StrCat("could not write the log, its entries are "
                                   "dropped until a write succeeds: ",
-                                  ErrorData{ex}.RawMessage()));
+                                  ex.what()));
     }
   }
 }

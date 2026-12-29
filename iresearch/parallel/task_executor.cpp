@@ -132,11 +132,13 @@ TaskExecutor::~TaskExecutor() {
   }
 }
 
-void TaskExecutor::PushError(ErrorData error) {
+void TaskExecutor::PushError(irs::pg::SqlErrorData error) {
   error_manager.PushError(std::move(error));
 }
 
-ErrorData TaskExecutor::GetError() { return error_manager.GetError(); }
+irs::pg::SqlErrorData TaskExecutor::GetError() {
+  return error_manager.GetError();
+}
 
 void TaskExecutor::ScheduleTask(std::unique_ptr<BaseExecutorTask> task) {
   // wrap before taking ownership of a slot, so that a failure to allocate the

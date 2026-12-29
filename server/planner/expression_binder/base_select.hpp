@@ -72,9 +72,9 @@ class BaseSelectBinder : public ExpressionBinder {
   BindResult BindAggregate(FunctionExpression& expr,
                            const sdb::catalog::Object& function,
                            idx_t depth) override;
-  std::unique_ptr<Expression> BindAggregateInput(const ParsedExpression& input,
-                                                 idx_t depth,
-                                                 ErrorData& error) override;
+  std::unique_ptr<Expression> BindAggregateInput(
+    const ParsedExpression& input, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error) override;
 
   BindResult BindGroupingFunction(OperatorExpression& op, idx_t depth) override;
 

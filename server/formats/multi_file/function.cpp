@@ -483,7 +483,7 @@ class MultiFileFunction : public TableFunction {
   //! drains the opens it scheduled before it goes away - without a read-ahead
   //! to report to, the error only marks the scan as failed
   static void PushAsyncOpenError(MultiFileGlobalState& gstate,
-                                 ErrorData error) {
+                                 irs::pg::SqlErrorData error) {
     if (gstate.read_ahead) {
       gstate.read_ahead->PushError(std::move(error));
     }

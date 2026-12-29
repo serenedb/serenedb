@@ -241,7 +241,7 @@ class ScanReadAhead {
                                   std::unique_ptr<ScanReadAheadJob>& job);
 
   //! Push an error onto the async executor
-  void PushError(ErrorData error);
+  void PushError(irs::pg::SqlErrorData error);
 
   //! Schedule a file-open closure on the async pool, opening files ahead of
   //! decoding cancel_fn runs instead when the open is retired without running,

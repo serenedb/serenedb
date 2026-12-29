@@ -401,7 +401,7 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
   const auto chosen =
     infer_parameters ? InferAndChoose(cheapest, arguments) : optional_idx{};
   if (!chosen.IsValid()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   return chosen.GetIndex();
 }
@@ -509,10 +509,9 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
   return left.size() == 1 ? optional_idx{left.front()} : optional_idx{};
 }
 
-ErrorData OverloadError(const Identifier& name,
-                        std::span<const SimpleFunction* const> functions,
-                        std::span<const ArgumentType> arguments,
-                        std::span<const uint32_t> cheapest) {
+irs::pg::SqlErrorData OverloadError(
+  const Identifier& name, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest) {
   const auto types = ToCallTypes(arguments);
   if (cheapest.empty()) {
     std::vector<std::string> candidates;

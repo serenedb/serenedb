@@ -49,7 +49,7 @@ struct JSONParserBuffers {
   }
 
   void ThrowIfFailed(simdjson::error_code code) {
-    if (code == simdjson::MEMALLOC && error.HasError()) [[unlikely]] {
+    if (code == simdjson::MEMALLOC && error) [[unlikely]] {
       ThrowError();
     }
   }
@@ -59,7 +59,7 @@ struct JSONParserBuffers {
 
   Allocator& allocator;
   simdjson::buffer_allocator callbacks;
-  ErrorData error;
+  std::exception_ptr error;
 };
 
 inline std::string_view TrimJSONToken(std::string_view token) {

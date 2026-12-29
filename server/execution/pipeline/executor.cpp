@@ -791,7 +791,7 @@ std::vector<LogicalType> Executor::GetTypes() {
   return physical_plan->GetTypes();
 }
 
-void Executor::PushError(ErrorData exception) {
+void Executor::PushError(irs::pg::SqlErrorData exception) {
   // push the exception onto the stack
   error_manager.PushError(std::move(exception));
   // interrupt execution of any other pipelines that belong to this executor
@@ -809,7 +809,7 @@ void Executor::PushError(ErrorData exception) {
 
 bool Executor::HasError() { return error_manager.HasError(); }
 
-ErrorData Executor::GetError() { return error_manager.GetError(); }
+irs::pg::SqlErrorData Executor::GetError() { return error_manager.GetError(); }
 
 void Executor::ThrowException() { error_manager.ThrowException(); }
 

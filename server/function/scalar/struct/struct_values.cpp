@@ -74,7 +74,7 @@ static std::unique_ptr<FunctionData> StructValuesBind(
   auto& arguments = input.GetArguments();
   const auto arg_type = arguments[0]->GetReturnType();
   if (arg_type == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (!StructType::IsStruct(arg_type)) {
     throw BinderException(

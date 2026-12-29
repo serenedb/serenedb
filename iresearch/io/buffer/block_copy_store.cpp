@@ -52,8 +52,7 @@ void RemoveCopy(const std::string& path) noexcept {
   try {
     irs::Runtime::Get().Files().TryRemoveFile(path);
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "could not remove '", path,
-             "': ", ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "could not remove '", path, "': ", e.what());
   }
 }
 

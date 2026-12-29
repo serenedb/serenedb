@@ -588,7 +588,7 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
   }
   switch (child_type.id()) {
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     case LogicalTypeId::INTEGER_LITERAL:
       child_type = IntegerLiteral::GetType(child_type);
       break;

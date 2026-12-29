@@ -37,7 +37,7 @@ class IpcArrayStream {
       func();
       return 0;
     } catch (std::exception& e) {
-      last_msg = ErrorData(e).RawMessage();
+      last_msg = e.what();
       return EIO;
     }
   }

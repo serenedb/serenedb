@@ -362,7 +362,7 @@ void ScanReadAhead::AdmitPendingJobs() {
   }
 }
 
-void ScanReadAhead::PushError(ErrorData error) {
+void ScanReadAhead::PushError(irs::pg::SqlErrorData error) {
   executor->PushError(std::move(error));
 }
 

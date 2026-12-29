@@ -214,7 +214,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   // we set the inside_window flag to true to prevent binding nested window
   // functions
   inside_window = true;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<std::unique_ptr<Expression>> bound_args;
   for (auto& child : window.GetArgumentsMutable()) {
     bound_args.push_back(BindChild(child.GetExpressionMutable(), depth, error));
@@ -241,7 +241,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
 
     // If the frame is a RANGE frame and the type is a time,
     // then we have to convert the time to a timestamp to avoid wrapping.
-    if (!is_range || error.HasError()) {
+    if (!is_range || error) {
       bound_orders.push_back(std::move(bound_order));
       continue;
     }
@@ -265,7 +265,7 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
   }
 
   inside_window = false;
-  if (error.HasError()) {
+  if (error) {
     // failed to bind children of window function
     return BindResult(std::move(error));
   }
@@ -321,8 +321,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
       func, std::move(arguments), error, nullptr);
     // No function found, throw an error
     if (!window_bound_aggregate) {
-      error.AddQueryLocation(window);
-      error.Throw();
+      SetLocation(*error, window);
+      irs::ThrowSqlError(std::move(*error));
     }
 
     // create the aggregate
@@ -348,8 +348,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
       func, std::move(arguments), error, order_types, arg_order_types);
 
     if (!window_bound_function) {
-      error.AddQueryLocation(window);
-      error.Throw();
+      SetLocation(*error, window);
+      irs::ThrowSqlError(std::move(*error));
     }
 
     // TODO: Move this into the binder

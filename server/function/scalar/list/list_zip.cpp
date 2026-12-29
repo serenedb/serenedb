@@ -193,7 +193,7 @@ static std::unique_ptr<FunctionData> ListZipBind(
           std::make_pair(std::string(), LogicalTypeId::SQLNULL));
         break;
       case LogicalTypeId::UNKNOWN:
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       default:
         throw BinderException("Parameter type needs to be List");
     }

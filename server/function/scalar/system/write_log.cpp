@@ -72,7 +72,7 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
   for (idx_t i = 1; i < arguments.size(); i++) {
     auto& arg = arguments[i];
     if (arg->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     const auto name = input.GetArgumentName(i);
     if (name == "disable_logging") {

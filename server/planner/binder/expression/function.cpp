@@ -232,7 +232,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
         bind_lambda_expression(lambda_expr_rebind, depth, rebind_child_types,
                                &bind_lambda_function, bind_lambda_context);
       if (bind_lambda_result.HasError()) {
-        bind_lambda_result.error.Throw();
+        irs::ThrowSqlError(std::move(*bind_lambda_result.error));
       }
     }
 
@@ -250,7 +250,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       lambda_expr_rebind, depth, function_child_types,
       &result.override_bind_lambda, *result.override_bind_lambda_context);
     if (bind_lambda_result.HasError()) {
-      bind_lambda_result.error.Throw();
+      irs::ThrowSqlError(std::move(*bind_lambda_result.error));
     }
     result.did_rebind = true;
   }
@@ -440,7 +440,8 @@ bool ExpressionBinder::HoldsLambda(const ParsedExpression& expr) {
 }
 
 std::unique_ptr<Expression> ExpressionBinder::BindLambdaSource(
-  std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error) {
+  std::unique_ptr<ParsedExpression>& expr, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   if (expr->GetExpressionClass() == ExpressionClass::LAMBDA) {
     return std::make_unique<BoundConstantExpression>(
       Value(SourceOf(binder, *expr))
@@ -618,11 +619,11 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
   if (row.HasError()) {
     return;
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto is_there = std::make_unique<BoundOperatorExpression>(
     ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
   is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
-  if (error.HasError()) {
+  if (error) {
     row = BindResult(std::move(error));
     return;
   }
@@ -635,7 +636,7 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
 IRS_NO_INLINE BindResult ExpressionBinder::BindOverLambdaSource(
   FunctionExpression& function, const Object& func, idx_t depth) {
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   for (auto& arg : function.GetArgumentsMutable()) {
     auto child = IsLambdaArgument(arg)
                    ? BindLambdaSource(arg.GetExpressionMutable(), depth, error)
@@ -741,7 +742,7 @@ BindResult ExpressionBinder::BindAggregateInEnclosingScope(
   // Moving the original aside also keeps `aggregate` valid throughout, since it
   // aliases the node `expr_ptr` held on entry.
   auto original = std::move(expr_ptr);
-  ErrorData bind_error;
+  std::unique_ptr<irs::pg::SqlErrorData> bind_error;
   for (optional_idx scope = owner; scope.IsValid();
        scope = ResolveAggregateOwner(aggregate, scope.GetIndex() + 1)) {
     expr_ptr = original->Copy();
@@ -749,7 +750,7 @@ BindResult ExpressionBinder::BindAggregateInEnclosingScope(
     if (!result.HasError()) {
       return result;
     }
-    if (!bind_error.HasError()) {
+    if (!bind_error) {
       // report the innermost owner's error: that is the level the arguments
       // actually name
       bind_error = std::move(result.error);
@@ -763,12 +764,12 @@ BindResult ExpressionBinder::BindCall(
   const Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
   bool is_operator, QueryLocation location) {
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto result = FunctionBinder{binder}.BindScalarFunction(
     function, std::move(arguments), error, is_operator);
   if (!result) {
-    error.AddQueryLocation(location);
-    error.Throw();
+    SetLocation(*error, location);
+    irs::ThrowSqlError(std::move(*error));
   }
   return BindResult(std::move(result));
 }
@@ -776,7 +777,7 @@ BindResult ExpressionBinder::BindCall(
 BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
                                           const Object& func, idx_t depth) {
   // bind the children of the function expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   // bind each child
   std::vector<std::unique_ptr<Expression>> bound_children;
@@ -785,7 +786,7 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
       function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error));
   }
 
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
 
@@ -850,7 +851,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
   std::vector<LogicalType> function_child_types;
   std::vector<std::unique_ptr<Expression>> bound_children(
     function.GetArguments().size());
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   for (idx_t i = 0; i < function.GetArguments().size(); i++) {
     if (i == lambda_expr_idx) {
@@ -860,7 +861,7 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
 
     bound_children[i] = BindChild(
       function.GetArgumentsMutable()[i].GetExpressionMutable(), depth, error);
-    if (error.HasError()) {
+    if (error) {
       return BindResult(std::move(error));
     }
 
@@ -895,7 +896,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   std::vector<LogicalType> function_child_types, idx_t depth) {
   const auto& overload = *ScalarsOf(func).functions.front();
   auto bind_lambda_function = overload.GetBindLambdaCallback();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   std::unique_ptr<ParsedExpression> lambda_expr_copy;
   constexpr std::string_view kListReduce = "list_reduce";
@@ -1017,8 +1018,8 @@ BindResult ExpressionBinder::BindLambdaFunction(
   auto result = FunctionBinder{binder}.BindScalarFunction(
     func, std::move(children), error, function.IsOperator());
   if (!result) {
-    error.AddQueryLocation(function);
-    error.Throw();
+    SetLocation(*error, function);
+    irs::ThrowSqlError(std::move(*error));
   }
   if (result->GetExpressionClass() == ExpressionClass::BOUND_PARAMETER) {
     return BindResult(std::move(result));

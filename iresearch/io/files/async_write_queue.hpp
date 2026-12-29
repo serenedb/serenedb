@@ -65,7 +65,7 @@ using AsyncWriteBuffer = AsyncWritePayload;
 //! Completion callback for one physical async write request. The error is set
 //! when the write failed.
 using AsyncWriteCompletionCallback = std::function<void(
-  idx_t offset, idx_t size, optional_ptr<const ErrorData> error)>;
+  idx_t offset, idx_t size, optional_ptr<const irs::pg::SqlErrorData> error)>;
 
 //! One positional physical write request.
 class AsyncWriteRequest {
@@ -162,7 +162,7 @@ class AsyncWriteQueue {
   void WriteRequest(AsyncWriteRequest request);
   //! Invoke a completion callback outside the queue lock.
   void CompleteRequest(AsyncWriteRequest& request, idx_t size,
-                       optional_ptr<const ErrorData> error);
+                       optional_ptr<const irs::pg::SqlErrorData> error);
   //! Write bytes to the target at the assigned physical offset.
   void WriteBuffer(data_ptr_t buffer, idx_t size, idx_t offset);
   //! Throw if a mutating API is used after Close().
@@ -171,7 +171,8 @@ class AsyncWriteQueue {
   void VerifyDrained() const;
   //! Fail and discard queued requests after an async write failure once all
   //! scheduled tasks have stopped.
-  void CancelPendingRequestsAfterFailure(const ErrorData& error) noexcept;
+  void CancelPendingRequestsAfterFailure(
+    const irs::pg::SqlErrorData& error) noexcept;
 
  private:
   ClientContext& client_context;
@@ -306,7 +307,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! external pending bytes. The request is consumed if and only if ACCEPTED is
   //! returned.
   AccountedWriteAdoption TryAdoptAccountedWrite(AsyncWriteRequest& request,
-                                                ErrorData& error);
+                                                irs::pg::SqlErrorData& error);
   //! Track bytes held by a wrapper before they become positional requests.
   void AddExternalPendingBytes(idx_t bytes, bool update_memory = true);
   //! Stop tracking wrapper-held bytes that will never become positional
@@ -340,7 +341,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
     const AsyncWriteCompletionCallback& user_completion);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
-                              optional_ptr<const ErrorData> error);
+                              optional_ptr<const irs::pg::SqlErrorData> error);
 
   //! Throw if a mutating API is used after Close().
   void VerifyOpen() const;
@@ -348,7 +349,8 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   void VerifyDrained() const;
   //! Fail and discard queued writes after an async write failure once all
   //! submitted writes have stopped.
-  void CancelPendingWritesAfterFailure(const ErrorData& error) noexcept;
+  void CancelPendingWritesAfterFailure(
+    const irs::pg::SqlErrorData& error) noexcept;
 
   //! Write bytes to the managed target at the assigned physical offset.
   void Write(data_ptr_t buffer, idx_t size, idx_t offset) override;

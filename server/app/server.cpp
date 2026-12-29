@@ -114,8 +114,8 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     irs::CrashHandler::SetState("starting");
     rc = body();
   } catch (const std::exception& ex) {
-    SDB_ERROR(GENERAL, "serened terminated because of an exception: ",
-              duckdb::ErrorData{ex}.RawMessage());
+    SDB_ERROR(GENERAL,
+              "serened terminated because of an exception: ", ex.what());
   } catch (...) {
     SDB_ERROR(GENERAL,
               "serened terminated because of an exception of unknown type");

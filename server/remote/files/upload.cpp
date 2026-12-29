@@ -379,7 +379,7 @@ void Upload::Release() {
   Throw(failure);
 }
 
-void Upload::Fail(duckdb::ErrorData error, bool ambiguous) {
+void Upload::Fail(std::exception_ptr error, bool ambiguous) {
   Latch(std::move(error), ambiguous);
   Release();
   throw duckdb::InternalException("A failed upload did not rethrow its error");

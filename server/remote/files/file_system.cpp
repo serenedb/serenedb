@@ -1372,7 +1372,7 @@ bool RemoteFileSystem::TryGetNetworkThroughput(
 
 duckdb::FileExistence RemoteFileSystem::TryFileExists(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     duckdb::OpenFileInfo file{path};
     auto handle =

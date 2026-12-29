@@ -1151,7 +1151,7 @@ std::unique_ptr<BucketRewrite> TimeOfDayRewrite(
     arguments.push_back(template_input->Copy());
     arguments.push_back(std::make_unique<BoundConstantExpression>(format));
     FunctionBinder binder(context);
-    ErrorData error;
+    std::unique_ptr<irs::pg::SqlErrorData> error;
     shell = binder.BindScalarFunction("strftime", std::move(arguments), error);
   }
   if (!shell) {

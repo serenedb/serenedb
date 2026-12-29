@@ -21,7 +21,7 @@ namespace duckdb {
 
 BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
   // first try to bind the children of the case expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<
     std::pair<std::unique_ptr<Expression>, std::unique_ptr<Expression>>>
     checks;
@@ -43,7 +43,7 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
     checks.emplace_back(std::move(when_expr), std::move(then_expr));
   }
   auto else_expr = BindChild(expr.ElseMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   // the children have been successfully resolved

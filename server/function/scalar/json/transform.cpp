@@ -159,7 +159,7 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
   bool cast;
   if (context && options.rendering != ValueRendering::NATIVE &&
       source.GetType().id() == LogicalTypeId::VARCHAR) {
-    ErrorData error;
+    irs::pg::SqlErrorData error;
     cast = MakeValueDecoder(*context, result.GetType(), options.rendering)
              ->Decode(source, result, 0, count, error);
     if (!cast) {

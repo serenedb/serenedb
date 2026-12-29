@@ -152,7 +152,7 @@ static void ExtractPivotExpressions(BindContext& source,
             macro_binding &&
             macro_binding->FindParameter(
               child_colref, child_colref.ColumnNames().size() - 1)) {
-          throw ParameterNotResolvedException();
+          throw irs::ParameterNotResolved{};
         }
         throw BinderException(
           child_colref, "PIVOT expression cannot contain qualified columns");
@@ -644,7 +644,7 @@ static void BindPivotConstantInList(std::unique_ptr<ParsedExpression>& expr,
     ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
       *expr, [](const ColumnRefExpression& column) {
         if (column.MacroParameter().IsValid()) {
-          throw ParameterNotResolvedException();
+          throw irs::ParameterNotResolved{};
         }
       });
   }

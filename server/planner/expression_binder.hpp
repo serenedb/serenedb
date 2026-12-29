@@ -116,7 +116,7 @@ struct BindResult {
   bool HasError() const { return static_cast<bool>(error); }
 
   std::unique_ptr<Expression> expression;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 };
 
 #define BIND_ERROR(...) \
@@ -239,10 +239,12 @@ class ExpressionBinder {
   //! them
   std::unique_ptr<Expression> CreateBoundComparison(
     ExpressionType comparison_type, std::unique_ptr<Expression> left,
-    std::unique_ptr<Expression> right, ErrorData& error);
+    std::unique_ptr<Expression> right,
+    std::unique_ptr<irs::pg::SqlErrorData>& error);
   bool PrepareComparison(ExpressionType comparison_type,
                          std::unique_ptr<Expression>& left,
-                         std::unique_ptr<Expression>& right, ErrorData& error);
+                         std::unique_ptr<Expression>& right,
+                         std::unique_ptr<irs::pg::SqlErrorData>& error);
   void CompareAsOneType(
     const ParsedExpression& expr, std::span<std::unique_ptr<Expression>> sides,
     std::string_view clause,
@@ -316,7 +318,8 @@ class ExpressionBinder {
   //! bind, returns null; the first error encountered is recorded in the
   //! accumulator.
   [[nodiscard]] std::unique_ptr<Expression> BindChild(
-    std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error);
+    std::unique_ptr<ParsedExpression>& expr, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error);
   static void ExtractCorrelatedExpressions(Binder& binder, Expression& expr);
 
   //! Bind the given expression. Unlike Bind(), this does *not* mute the given
@@ -525,9 +528,11 @@ class ExpressionBinder {
   void LiftCallerExpressions(std::unique_ptr<ParsedExpression>& expr,
                              idx_t depth);
   std::unique_ptr<Expression> BindSubqueryArgument(
-    const ParsedExpression& argument, idx_t depth, ErrorData& error);
+    const ParsedExpression& argument, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error);
   virtual std::unique_ptr<Expression> BindAggregateInput(
-    const ParsedExpression& input, idx_t depth, ErrorData& error);
+    const ParsedExpression& input, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error);
   void BindInCaller(std::unique_ptr<ParsedExpression>& expr, idx_t depth);
   void ScanMacroArgument(ParsedExpression& argument, MacroArgumentScan& scan);
   const MacroArgumentScan& ScanMacroArgument(
@@ -545,7 +550,8 @@ class ExpressionBinder {
   //! FunctionSignature::LambdaSourceType(), and a list literal as a list whose
   //! lambdas are bound so
   std::unique_ptr<Expression> BindLambdaSource(
-    std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error);
+    std::unique_ptr<ParsedExpression>& expr, idx_t depth,
+    std::unique_ptr<irs::pg::SqlErrorData>& error);
 
   virtual void ThrowIfUnnestInLambda(const ColumnBinding& column_binding);
 };

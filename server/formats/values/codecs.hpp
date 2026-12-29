@@ -36,7 +36,7 @@ class ValueDecoder {
   virtual ~ValueDecoder() = default;
 
   virtual bool Decode(Vector& text, Vector& out, idx_t offset, idx_t count,
-                      ErrorData& error) = 0;
+                      irs::pg::SqlErrorData& error) = 0;
 };
 
 ValueRendering ValueRenderingFromString(const std::string& name,

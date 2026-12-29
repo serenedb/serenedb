@@ -58,7 +58,7 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   D_ASSERT(bound_function.GetArguments().size() == 2);
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::UNION) {
     throw BinderException("union_extract can only take a union parameter");

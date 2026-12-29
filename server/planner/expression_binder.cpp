@@ -218,13 +218,14 @@ BindResult ExpressionBinder::BindInEnclosingScope(
 }
 
 std::unique_ptr<Expression> ExpressionBinder::BindChild(
-  std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error) {
+  std::unique_ptr<ParsedExpression>& expr, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   if (!expr) {
     return nullptr;
   }
   auto result = Bind(expr, depth);
   if (result.HasError()) {
-    if (!error.HasError()) {
+    if (!error) {
       error = std::move(result.error);
     }
     return nullptr;
@@ -252,7 +253,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
   // resolved where it occurs
   auto bind_result = Bind(expr, 0, root_expression);
   if (bind_result.HasError()) {
-    bind_result.error.Throw();
+    irs::ThrowSqlError(std::move(*bind_result.error));
   }
   std::unique_ptr<Expression> result = std::move(bind_result.expression);
   if (target_type.id() != LogicalTypeId::INVALID) {
@@ -262,7 +263,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(
   } else {
     if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN &&
         !KeepsUnknownType()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   if (result_type) {

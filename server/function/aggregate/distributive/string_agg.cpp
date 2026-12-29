@@ -210,7 +210,7 @@ std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput& input) {
   // Check if any argument is of UNKNOWN type (parameter not yet bound)
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   auto separator_val = input.GetConstant(1);

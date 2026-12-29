@@ -287,7 +287,7 @@ std::optional<FileMetadata> CachingFileSystemWrapper::GetStatsIfExists(
 //===----------------------------------------------------------------------===//
 FileExistence CachingFileSystemWrapper::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   return underlying_file_system.TryDirectoryExists(directory, opener, error);
 }
 
@@ -355,7 +355,7 @@ void CachingFileSystemWrapper::CopyFile(const std::string& source,
 
 FileExistence CachingFileSystemWrapper::TryFileExists(
   const std::string& filename, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   return underlying_file_system.TryFileExists(filename, opener, error);
 }
 

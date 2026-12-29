@@ -403,13 +403,13 @@ void JobState::Execute(duckdb::ClientContext& caller,
   }
 }
 
-duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
-                                uint64_t timer) {
+irs::pg::SqlErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
+                                    uint64_t timer) {
   SDB_PARK_ONCE_ON_FAILURE("pause_job_started");
   auto& run = work.run;
   run.manual = static_cast<bool>(caller);
   run.start = duckdb::Timestamp::GetCurrentTimestamp();
-  duckdb::ErrorData error;
+  irs::pg::SqlErrorData error;
   try {
     RunWork(work, caller);
   } catch (const std::exception& ex) {

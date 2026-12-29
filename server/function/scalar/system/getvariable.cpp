@@ -40,7 +40,7 @@ std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput& input) {
   auto& function = input.GetBoundFunction();
 
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   auto variable_name = input.GetConstant(0);
   Value value;

@@ -128,7 +128,7 @@ static void EnumCodeFunction(DataChunk& input, ExpressionState& state,
 
 static void CheckEnumParameter(const Expression& expr) {
   if (expr.HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 }
 

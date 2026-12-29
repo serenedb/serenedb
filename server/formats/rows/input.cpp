@@ -330,7 +330,7 @@ void FileRowSource::Produce() const {
     }
     AllocatedData bytes;
     idx_t got = 0;
-    ErrorData failure;
+    std::exception_ptr failure;
     try {
       bytes = BufferAllocator::Get(manager.context)
                 .Allocate(STREAM_CHUNK_BYTES + RowWindow::PADDING);
@@ -341,7 +341,7 @@ void FileRowSource::Produce() const {
       failure = std::current_exception();
     }
     absl::MutexLock guard(ahead_lock);
-    if (failure.HasError()) {
+    if (failure) {
       error = std::move(failure);
       ended = true;
       producing = false;
@@ -419,8 +419,8 @@ idx_t FileRowSource::View(idx_t offset, idx_t want,
     }
     await(absl::Condition(&settled));
   }
-  if (error.HasError() && produced_to <= offset) {
-    error.Throw();
+  if (error && produced_to <= offset) {
+    std::rethrow_exception(error);
   }
   const idx_t end = offset + want;
   idx_t covered = 0;

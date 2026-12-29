@@ -45,7 +45,7 @@ struct IcebergDeleteExecutionContext {
 struct IcebergDeleteFileLoadState {
   absl::Mutex lock;
   bool complete = false;
-  ErrorData error;
+  std::exception_ptr error;
   std::shared_ptr<IcebergEqualityDeleteFile> equality_delete;
   position_delete_map_t positional_deletes;
 };

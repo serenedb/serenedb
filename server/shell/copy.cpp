@@ -111,7 +111,7 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
 
   duckdb::FileExistence TryFileExists(
     const std::string& path, optional_ptr<duckdb::FileOpener> opener,
-    optional_ptr<duckdb::ErrorData> error) override {
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     return CanHandleFile(path) ? duckdb::FileExistence::EXISTS
                                : duckdb::FileExistence::MISSING;
   }

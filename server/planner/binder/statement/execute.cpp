@@ -61,7 +61,7 @@ using Arguments = identifier_map_t<BoundParameterData>;
 struct RefusedArgument {
   Identifier name;
   LogicalType wanted;
-  ErrorData error;
+  std::exception_ptr error;
   bool has_cast;
 };
 

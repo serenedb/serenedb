@@ -112,9 +112,9 @@ class OpenerFileSystem : public FileSystem {
     GetFileSystem().SyncFiles(paths, GetOpener());
   }
 
-  FileExistence TryDirectoryExists(const std::string& directory,
-                                   optional_ptr<FileOpener> opener,
-                                   optional_ptr<ErrorData> error) override {
+  FileExistence TryDirectoryExists(
+    const std::string& directory, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessDirectory(directory, FileUse::Find);
@@ -216,9 +216,9 @@ class OpenerFileSystem : public FileSystem {
     return FileSystem::ExpandPath(path, GetOpener());
   }
 
-  FileExistence TryFileExists(const std::string& filename,
-                              optional_ptr<FileOpener> opener,
-                              optional_ptr<ErrorData> error) override {
+  FileExistence TryFileExists(
+    const std::string& filename, optional_ptr<FileOpener> opener,
+    optional_ptr<irs::pg::SqlErrorData> error) override {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessFile(filename, FileUse::Find);

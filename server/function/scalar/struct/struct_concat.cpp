@@ -56,7 +56,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(
     const auto& arg = arguments[arg_idx];
 
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
 
     if (!StructType::IsStruct(arg->GetReturnType())) {

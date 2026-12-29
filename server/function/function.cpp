@@ -415,7 +415,7 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
              " has no argument ", index);
   const auto& argument = *_arguments[index];
   if (IsUnresolved(argument)) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (!argument.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

@@ -897,7 +897,7 @@ void SegmentPrimitiveFunction(ListSegmentFunctions& functions) {
 void GetSegmentDataFunctions(ListSegmentFunctions& functions,
                              const LogicalType& type) {
   if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   auto physical_type = type.InternalType();

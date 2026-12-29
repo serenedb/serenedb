@@ -1055,7 +1055,7 @@ LogicalType LogicalType::NormalizeType(const LogicalType& type) {
     case LogicalTypeId::INTEGER_LITERAL:
       return IntegerLiteral::GetType(type);
     case LogicalTypeId::UNKNOWN:
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     default:
       return type;
   }

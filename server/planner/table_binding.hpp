@@ -111,7 +111,8 @@ struct Binding {
   NameMatch OtherSpelling(const SoughtColumn& sought) const;
   void AddColumnAlias(const Identifier& column_alias, column_t column_index);
 
-  virtual ErrorData ColumnNotFoundError(const Identifier& column_name) const;
+  virtual irs::pg::SqlErrorData ColumnNotFoundError(
+    const Identifier& column_name) const;
   virtual BindResult Bind(ColumnRefExpression& colref, idx_t depth);
   virtual const sdb::catalog::Relation* GetRelation() const { return nullptr; }
   virtual ColumnSource SourceOf(column_t column) const;
@@ -210,7 +211,8 @@ struct TableBinding final : public Binding {
   }
 
   BindResult Bind(ColumnRefExpression& colref, idx_t depth) final;
-  ErrorData ColumnNotFoundError(const Identifier& column_name) const final;
+  irs::pg::SqlErrorData ColumnNotFoundError(
+    const Identifier& column_name) const final;
   const sdb::catalog::Relation* GetRelation() const final {
     return relation ? &*relation : nullptr;
   }

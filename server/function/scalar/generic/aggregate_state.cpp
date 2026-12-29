@@ -279,7 +279,7 @@ std::unique_ptr<ExportAggregateBindData> BindExportedAggregate(
   auto& functions =
     aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   FunctionBinder function_binder(context);
   auto best_function = function_binder.BindFunction(functions.name, functions,
                                                     argument_types, error);
@@ -858,7 +858,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   auto& context = input.GetClientContext();
   for (idx_t i = 1; i < arguments.size(); i++) {
     if (arguments[i]->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (!arguments[i]->IsFoldable()) {
       throw BinderException(

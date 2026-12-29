@@ -208,7 +208,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   // first bind the child of the aggregate expression (if any)
   this->bound_aggregate = true;
   std::unique_ptr<Expression> bound_filter;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
 
   inside_aggregate_filter = true;
   this->inside_aggregate = true;
@@ -275,7 +275,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     }
   }
 
-  if (!error.HasError() && ordered_set_agg && !bound_arguments.empty()) {
+  if (!error && ordered_set_agg && !bound_arguments.empty()) {
     NegatePercentileFractions(
       context, bound_arguments.back(),
       negate_fractions &&
@@ -284,7 +284,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
 
   inside_aggregate = false;
   TruncateBoundColumns(initial_bound_column_count);
-  if (error.HasError()) {
+  if (error) {
     // the arguments decided that this level owns the aggregate, so a child that
     // does not bind here is an error
     return BindResult(std::move(error));
@@ -368,8 +368,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     aggr.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT);
   // No function found, throw an error
   if (!aggregate) {
-    error.AddQueryLocation(aggr);
-    error.Throw();
+    SetLocation(*error, aggr);
+    irs::ThrowSqlError(std::move(*error));
   }
 
   // If the function cannot be used as an aggregate, but can be used as a window

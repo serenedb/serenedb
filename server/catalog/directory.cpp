@@ -213,7 +213,7 @@ bool RemoveOwner(const Ownership& owners, const std::string& path) noexcept
     return true;
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "could not release tablespace location '", path,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+             "': ", e.what());
     return false;
   }
 }
@@ -263,7 +263,7 @@ void ReleaseLocation(Oid tablespace) noexcept {
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL,
              "could not log the release of the location of tablespace ",
-             tablespace, ": ", duckdb::ErrorData{e}.RawMessage());
+             tablespace, ": ", e.what());
   }
 }
 
@@ -346,8 +346,7 @@ bool RemoveTree(const std::string& path) noexcept {
     }
     SDB_WARN(GENERAL, "could not remove '", path, "': it is still there");
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "could not remove '", path,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "could not remove '", path, "': ", e.what());
   }
   return false;
 }
@@ -591,9 +590,8 @@ bool AddDroppedStores(std::vector<std::string>& stores) {
         stores.push_back(std::move(store));
       }
     } catch (const std::exception& e) {
-      SDB_WARN(
-        STARTUP, "could not read the owner of the location '", path,
-        "' of a dropped tablespace: ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(STARTUP, "could not read the owner of the location '", path,
+               "' of a dropped tablespace: ", e.what());
     }
     return false;
   });

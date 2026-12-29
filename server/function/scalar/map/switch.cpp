@@ -46,7 +46,7 @@ std::unique_ptr<FunctionData> SwitchBind(BindScalarFunctionInput& input) {
   D_ASSERT(map_index < arguments.size());
   auto& cases = arguments[map_index];
   if (cases->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (cases->IsFoldable() &&
       ExpressionExecutor::EvaluateScalar(context, *cases).IsNull()) {

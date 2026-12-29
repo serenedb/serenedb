@@ -368,7 +368,7 @@ std::unique_ptr<FunctionData> BindListConcat(
     }
     all_null = false;
     if (return_type.id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     const bool is_element = roles[i] != ListConcatRole::List;
     if (is_element ||
@@ -467,7 +467,7 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(
   }
   if (list_concat) {
     if (has_unknown) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     return BindListConcat(context, bound_function, arguments, is_operator);
   }

@@ -430,8 +430,7 @@ Image BuildImage(std::span<const Doc> docs) {
     }
     return image;
   } catch (const std::exception& e) {
-    SDB_ERROR(STARTUP, "cannot build the docs index: ",
-              duckdb::ErrorData{e}.RawMessage());
+    SDB_ERROR(STARTUP, "cannot build the docs index: ", e.what());
     return {};
   }
 }

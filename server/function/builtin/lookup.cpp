@@ -125,11 +125,11 @@ std::unique_ptr<BoundAggregateExpression> BindBuiltinAggregate(
   for (const auto& child : children) {
     types.push_back({.name = {}, .type = &child->GetReturnType()});
   }
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     ChooseOverload(context, functions.name, functions, types, error);
   if (!chosen.IsValid()) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return FunctionBinder{context}.BindAggregateFunction(
     functions.GetFunctionByOffset(chosen.GetIndex()), std::move(children),

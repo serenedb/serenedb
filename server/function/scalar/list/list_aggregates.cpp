@@ -355,7 +355,7 @@ std::unique_ptr<FunctionData> ListAggregateBind(
   }
 
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST &&
       arguments[0]->GetReturnType().id() != LogicalTypeId::MAP) {
@@ -377,7 +377,7 @@ std::unique_ptr<FunctionData> ListAggregateBind(
     aggregate->As<sdb::catalog::AggregateDefinition>().functions;
 
   // find a matching aggregate function
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<LogicalType> types;
   types.push_back(child_type);
   // push any extra arguments into the type list

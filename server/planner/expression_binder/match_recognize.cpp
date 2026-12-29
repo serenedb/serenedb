@@ -817,12 +817,12 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(
       std::make_unique<BoundReferenceExpression>(operand_type, 0U));
   }
   FunctionBinder function_binder(binder);
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto bound =
     function_binder.BindAggregateFunction(function, std::move(children), error);
   if (!bound) {
-    error.AddQueryLocation(expr);
-    error.Throw();
+    SetLocation(*error, expr);
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto return_type = bound->GetReturnType();
   const auto slot = inputs.supplied++;

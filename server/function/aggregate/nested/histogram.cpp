@@ -271,7 +271,7 @@ std::unique_ptr<FunctionData> HistogramBindFunction(
   D_ASSERT(arguments.size() == 1);
 
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   function.ReplaceImplementation(
     GetHistogramFunction(arguments[0]->GetReturnType()));

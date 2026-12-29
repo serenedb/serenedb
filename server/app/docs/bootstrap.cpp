@@ -68,7 +68,7 @@ bool BuildDocsIndex(const std::filesystem::path& corpus,
                                        corpus.string());
   } catch (const std::exception& e) {
     SDB_ERROR(STARTUP, "cannot read the docs corpus '", corpus.string(),
-              "': ", duckdb::ErrorData{e}.RawMessage());
+              "': ", e.what());
     return false;
   }
   std::vector<Doc> docs;

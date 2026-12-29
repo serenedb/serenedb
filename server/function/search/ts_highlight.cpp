@@ -545,7 +545,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
     postings_args.emplace_back(duckdb::BoundCastExpression::AddCastToType(
       input.context, std::move(children[opts_idx]), list_type));
     duckdb::FunctionBinder binder(input.context);
-    duckdb::ErrorData err;
+    std::unique_ptr<irs::pg::SqlErrorData> err;
     auto bound =
       binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
     if (!bound) {
@@ -583,7 +583,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
   }
 
   duckdb::FunctionBinder offsets_binder(input.context);
-  duckdb::ErrorData offsets_err;
+  std::unique_ptr<irs::pg::SqlErrorData> offsets_err;
   auto offsets_call = offsets_binder.BindScalarFunction(
     kOffsets, std::move(offsets_args), offsets_err);
   if (!offsets_call) {
@@ -602,7 +602,7 @@ std::unique_ptr<duckdb::Expression> RewriteToPostings(
   }
 
   duckdb::FunctionBinder binder(input.context);
-  duckdb::ErrorData err;
+  std::unique_ptr<irs::pg::SqlErrorData> err;
   auto bound =
     binder.BindScalarFunction(kTsHighlight, std::move(postings_args), err);
   if (!bound) {

@@ -298,7 +298,7 @@ void AzureFileSystem::RemoveDirectory(
 
 duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
   const std::string& directory, duckdb::optional_ptr<duckdb::FileOpener> opener,
-  duckdb::optional_ptr<duckdb::ErrorData> error) {
+  duckdb::optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     const auto path = DirectoryKey(directory) + "/";
     auto store = Open(path, opener);

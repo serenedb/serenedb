@@ -125,7 +125,7 @@ optional_idx ChooseForCall(
   ClientContext& context, const FunctionSet<T>& functions,
   const std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>&
     arguments,
-  ErrorData& error) {
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   ArgumentTypes types;
   types.reserve(arguments.size());
   bool infer_parameters = true;
@@ -746,7 +746,7 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
       continue;
     }
     if (argument->GetReturnType().IsUnknown() && HoldsAny(type)) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (argument->GetReturnType().id() == LogicalTypeId::VARIANT &&
         HoldsAny(type)) {
@@ -1106,7 +1106,7 @@ std::unique_ptr<Expression> BindChosen(
   std::unique_ptr<Expression> bound;
   try {
     bound = BindScalar(context, binder, function, std::move(call), is_operator);
-  } catch (const ParameterNotResolvedException&) {
+  } catch (const irs::ParameterNotResolved&) {
     if (!TryAssumeResultType(binder)) {
       throw;
     }
@@ -1234,7 +1234,7 @@ void FunctionBinder::PlaceConstants(
 
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
-  ErrorData& error, bool is_operator) const {
+  std::unique_ptr<irs::pg::SqlErrorData>& error, bool is_operator) const {
   const auto* function =
     catalog::Builtins::Get().Find(catalog::Kind::ScalarFunction, builtin);
   SDB_ENSURE(function, "there is no builtin function ", builtin);
@@ -1244,19 +1244,19 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   std::string_view builtin, std::vector<std::unique_ptr<Expression>> children,
   bool is_operator) const {
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto bound =
     BindScalarFunction(builtin, std::move(children), error, is_operator);
   if (!bound) {
-    error.Throw();
+    irs::ThrowSqlError(std::move(*error));
   }
   return bound;
 }
 
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   const catalog::Object& function,
-  std::vector<std::unique_ptr<Expression>> children, ErrorData& error,
-  bool is_operator) const {
+  std::vector<std::unique_ptr<Expression>> children,
+  std::unique_ptr<irs::pg::SqlErrorData>& error, bool is_operator) const {
   const auto& functions =
     function.As<catalog::ScalarFunctionDefinition>().functions;
   if (TakesAliasesAsNames(functions)) {
@@ -1289,7 +1289,7 @@ std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
 std::unique_ptr<Expression> FunctionBinder::BindScalarFunction(
   const catalog::Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-  ErrorData& error, bool is_operator) const {
+  std::unique_ptr<irs::pg::SqlErrorData>& error, bool is_operator) const {
   const auto& functions =
     function.As<catalog::ScalarFunctionDefinition>().functions;
   if (TakesAliasesAsNames(functions) &&
@@ -1330,8 +1330,8 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
 std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   const catalog::Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-  ErrorData& error, std::unique_ptr<Expression> filter,
-  AggregateType type) const {
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  std::unique_ptr<Expression> filter, AggregateType type) const {
   const auto& functions = function.As<catalog::AggregateDefinition>().functions;
   const auto chosen = ChooseForCall(_context, functions, arguments, error);
   if (!chosen.IsValid()) {
@@ -1342,7 +1342,7 @@ std::unique_ptr<BoundAggregateExpression> FunctionBinder::BindAggregateFunction(
   try {
     return BindAggregate(_context, _binder, overload,
                          Call{std::move(arguments)}, std::move(filter), type);
-  } catch (const ParameterNotResolvedException&) {
+  } catch (const irs::ParameterNotResolved&) {
     if (!TryAssumeResultType(_binder)) {
       throw;
     }
@@ -1367,7 +1367,8 @@ std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
 std::unique_ptr<BoundWindowExpression> FunctionBinder::BindWindowFunction(
   const catalog::Object& function,
   std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments,
-  ErrorData& error, const std::vector<LogicalType>& order_types,
+  std::unique_ptr<irs::pg::SqlErrorData>& error,
+  const std::vector<LogicalType>& order_types,
   const std::vector<LogicalType>& argument_order_types) const {
   const auto& functions =
     function.As<catalog::WindowFunctionDefinition>().functions;

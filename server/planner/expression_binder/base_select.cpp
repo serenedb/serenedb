@@ -37,7 +37,8 @@ BaseSelectBinder::BaseSelectBinder(Binder& binder, ClientContext& context,
   : ExpressionBinder(binder, context), node(node) {}
 
 std::unique_ptr<Expression> BaseSelectBinder::BindAggregateInput(
-  const ParsedExpression& input, idx_t depth, ErrorData& error) {
+  const ParsedExpression& input, idx_t depth,
+  std::unique_ptr<irs::pg::SqlErrorData>& error) {
   const bool aggregate = inside_aggregate;
   const auto bound_columns = GetBoundColumns().size();
   inside_aggregate = true;

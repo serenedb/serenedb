@@ -38,7 +38,7 @@ std::optional<bool> ListedDirectory(const OpenFileInfo& file) {
 
 template<auto Probe>
 std::optional<bool> ExistsIfSupported(FileSystem& fs, const std::string& path) {
-  ErrorData error;
+  irs::pg::SqlErrorData error;
   const auto status = (fs.*Probe)(path, nullptr, &error);
   if (!error.errcode) {
     return status == FileExistence::EXISTS;

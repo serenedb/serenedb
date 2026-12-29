@@ -85,7 +85,7 @@ std::unique_ptr<duckdb::FunctionData> BindThresholds(
   const auto thresholds =
     duckdb::ArrayType::ConvertToList(input.GetArguments()[1]->GetReturnType());
   if (thresholds.IsUnknown()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   if (thresholds.id() != duckdb::LogicalTypeId::LIST) {
     return nullptr;

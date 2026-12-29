@@ -231,7 +231,7 @@ class RemoteFileSystem : public duckdb::FileSystem {
     duckdb::NetworkThroughputEstimate& result) override;
   duckdb::FileExistence TryFileExists(
     const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener,
-    duckdb::optional_ptr<duckdb::ErrorData> error) override;
+    duckdb::optional_ptr<irs::pg::SqlErrorData> error) override;
 
   void Forget(std::string_view path);
   std::unique_ptr<RemoteHandle> OpenRemote(

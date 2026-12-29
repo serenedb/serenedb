@@ -30,7 +30,7 @@ class TaskErrorManager {
     }
   }
 
-  ErrorData GetError() {
+  irs::pg::SqlErrorData GetError() {
     absl::MutexLock elock(error_lock);
     SDB_ASSERT(first.errcode);
     return first;

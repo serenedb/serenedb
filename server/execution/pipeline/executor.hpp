@@ -79,9 +79,9 @@ class Executor {
   std::vector<LogicalType> GetTypes();
 
   //! Push a new error
-  void PushError(ErrorData exception);
+  void PushError(irs::pg::SqlErrorData exception);
 
-  ErrorData GetError();
+  irs::pg::SqlErrorData GetError();
 
   //! True if an error has been thrown
   bool HasError();

@@ -86,10 +86,9 @@ optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
                                 std::span<const ArgumentType> arguments,
                                 std::span<const uint32_t> cheapest);
 
-ErrorData OverloadError(const Identifier& name,
-                        std::span<const SimpleFunction* const> functions,
-                        std::span<const ArgumentType> arguments,
-                        std::span<const uint32_t> cheapest);
+irs::pg::SqlErrorData OverloadError(
+  const Identifier& name, std::span<const SimpleFunction* const> functions,
+  std::span<const ArgumentType> arguments, std::span<const uint32_t> cheapest);
 [[noreturn]] void ThrowUnknownParameter(
   const Identifier& name, std::span<const SimpleFunction* const> functions,
   const Identifier& argument, QueryLocation location);
@@ -172,7 +171,8 @@ template<typename T>
 optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             const FunctionSet<T>& set,
                             std::span<const ArgumentType> arguments,
-                            ErrorData& error, bool infer_parameters = false) {
+                            std::unique_ptr<irs::pg::SqlErrorData>& error,
+                            bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
   if (set.functions.size() > 1 &&
       (cheapest.size() > 1 || HasUntypedBesideTyped(arguments))) {

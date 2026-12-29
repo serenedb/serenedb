@@ -271,7 +271,7 @@ void VirtualFileSystem::SyncFiles(std::span<const std::string> paths,
 // need to look up correct fs for this
 FileExistence VirtualFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     return FindFileSystem(directory).TryDirectoryExists(directory, opener,
                                                         error);
@@ -328,9 +328,9 @@ void VirtualFileSystem::CopyFile(const std::string& source,
   FindFileSystem(source).CopyFile(source, target, opener);
 }
 
-FileExistence VirtualFileSystem::TryFileExists(const std::string& filename,
-                                               optional_ptr<FileOpener> opener,
-                                               optional_ptr<ErrorData> error) {
+FileExistence VirtualFileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   try {
     return FindFileSystem(filename).TryFileExists(filename, opener, error);
   } catch (const irs::SqlError& ex) {

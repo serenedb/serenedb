@@ -251,12 +251,12 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
       absl::StrSplit(absl::StripSuffix(options.version_name_format, ","), ',');
   }
   std::vector<std::string> tried_paths;
-  ErrorData refused;
+  irs::pg::SqlErrorData refused;
   for (const auto try_format : version_name_formats) {
     url = fs.JoinPath(meta_path, MetadataFileName(try_format, table_version,
                                                   compression_suffix));
     tried_paths.push_back(url);
-    ErrorData error;
+    irs::pg::SqlErrorData error;
     switch (fs.TryFileExists(url, nullptr, &error)) {
       case FileExistence::EXISTS:
         return url;

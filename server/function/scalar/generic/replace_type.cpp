@@ -27,7 +27,7 @@ static std::unique_ptr<Expression> BindReplaceTypeFunction(
   if (from.id() == LogicalTypeId::UNKNOWN ||
       to.id() == LogicalTypeId::UNKNOWN) {
     // parameters - unknown return type
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (to.id() == LogicalTypeId::SQLNULL) {
     throw InvalidInputException(

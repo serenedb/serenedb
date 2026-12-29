@@ -27,7 +27,7 @@ std::unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput& input) {
   }
 
   if (LogicalTypeId::UNKNOWN == arguments[0]->GetReturnType().id()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   if (LogicalTypeId::UNION != arguments[0]->GetReturnType().id()) {

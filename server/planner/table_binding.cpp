@@ -475,7 +475,7 @@ optional_idx TableBinding::RowIdColumn() const {
   return optional_idx();
 }
 
-ErrorData TableBinding::ColumnNotFoundError(
+irs::pg::SqlErrorData TableBinding::ColumnNotFoundError(
   const Identifier& column_name) const {
   return SQL_ERROR_DATA(
     ERR_CODE(ERRCODE_UNDEFINED_COLUMN),

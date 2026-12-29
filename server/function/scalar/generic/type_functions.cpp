@@ -69,7 +69,7 @@ static std::unique_ptr<FunctionData> BindGetTypeFunction(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments[0]->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
   return nullptr;
@@ -113,7 +113,7 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
   for (auto& child : input.children) {
     std::string name = child->GetAlias().GetIdentifierName();
     if (child->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (!child->IsFoldable()) {
       throw BinderException(

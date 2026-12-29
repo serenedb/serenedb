@@ -466,7 +466,7 @@ namespace {
 
 static void CompleteDeleteFileLoads(
   std::span<const std::shared_ptr<IcebergDeleteFileLoadState>> loads,
-  const ErrorData& error) {
+  const std::exception_ptr& error) {
   for (auto& load : loads) {
     {
       absl::MutexLock guard(load->lock);
@@ -522,7 +522,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   // builders. Keep the existing batched Parquet scan for newly selected delete
   // files.
   if (!scan_entries.empty()) {
-    ErrorData error;
+    std::exception_ptr error;
     try {
       auto scanned = IcebergDeleteFileScanner::ScanFiles(context, scan_entries);
       for (auto& entry : scanned.equality_delete_data) {

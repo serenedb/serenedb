@@ -59,7 +59,7 @@ auto Fatally(const catalog::ServerDirectory& layout, Prepare&& prepare) {
     return prepare();
   } catch (const std::exception& e) {
     SDB_FATAL(STARTUP, "cannot prepare server directory '", layout.directory,
-              "': ", duckdb::ErrorData{e}.RawMessage());
+              "': ", e.what());
   }
 }
 

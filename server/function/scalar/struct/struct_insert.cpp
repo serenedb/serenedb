@@ -50,7 +50,7 @@ static std::unique_ptr<FunctionData> StructInsertBind(
   auto& arguments = input.GetArguments();
   for (const auto& argument : arguments) {
     if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {

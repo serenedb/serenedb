@@ -98,7 +98,7 @@ LogicalType ExpressionBinder::ResolveOperatorType(
     case ExpressionType::OPERATOR_IS_NOT_NULL:
       // IS (NOT) NULL always returns a boolean, and does not cast its children
       if (!children[0]->GetReturnType().IsValid()) {
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       }
       return LogicalType::BOOLEAN;
     case ExpressionType::COMPARE_IN:
@@ -152,7 +152,7 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
   OperatorExpression& op,
   std::vector<std::reference_wrapper<ParsedExpression>>& children, idx_t owner,
   idx_t depth) {
-  ErrorData bind_error;
+  std::unique_ptr<irs::pg::SqlErrorData> bind_error;
   for (optional_idx scope = owner; scope.IsValid();
        scope = ResolveOuterGroup(children, scope.GetIndex() + 1)) {
     // BindGroupingFunction qualifies the children against the scope binding
@@ -167,7 +167,7 @@ BindResult ExpressionBinder::BindGroupingInEnclosingScope(
       ExtractCorrelatedExpressions(binder, *result.expression);
       return result;
     }
-    if (!bind_error.HasError()) {
+    if (!bind_error) {
       bind_error = std::move(result.error);
     }
   }
@@ -196,7 +196,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   // Bind the children of the operator expression. We already create bound
   // expressions. Only those children that trigger an error are not yet bound.
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<std::unique_ptr<Expression>> children;
   if (operator_type == ExpressionType::OPERATOR_TRY) {
     D_ASSERT(op.GetChildrenMutable().size() == 1);
@@ -214,7 +214,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     }
   }
 
-  if (error.HasError()) {
+  if (error) {
     if (ReadsAsLambda(op)) {
       error->errhint = LAMBDA_SYNTAX_HINT;
     }
@@ -273,7 +273,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
       auto& name_exp = *children[1];
       const auto& extract_expr_type = extract_exp.GetReturnType();
       if (TypeVisitor::Contains(extract_expr_type, LogicalTypeId::UNKNOWN)) {
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       }
       if (!HasFields(extract_expr_type)) {
         return BIND_ERROR(

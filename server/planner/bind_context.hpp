@@ -169,9 +169,9 @@ class BindContext {
                                    const SoughtColumn& column);
   optional_ptr<Binding> GetBinding(TableIndex index);
   NearestTable FindNearest(const QualifiedNameView& table);
-  ErrorData NotFound(const QualifiedNameView& table) const;
-  ErrorData NotFound(const QualifiedNameView& table,
-                     const Identifier& column) const;
+  irs::pg::SqlErrorData NotFound(const QualifiedNameView& table) const;
+  irs::pg::SqlErrorData NotFound(const QualifiedNameView& table,
+                                 const Identifier& column) const;
 
   void SetPlan(LogicalOperator& plan) { plans.assign(1, &plan); }
   std::unique_ptr<ParsedExpression> PresenceOf(const Binding& table,

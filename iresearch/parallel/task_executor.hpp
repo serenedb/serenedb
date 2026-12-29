@@ -85,7 +85,7 @@ class TaskExecutor {
   ~TaskExecutor();
 
   //! Push an error into the TaskExecutor
-  void PushError(ErrorData error);
+  void PushError(irs::pg::SqlErrorData error);
   //! Whether or not any task has encountered an error
   bool HasError() { return error_manager.HasError(); }
   //! Throw an error that was encountered during execution (if HasError() is
@@ -93,7 +93,7 @@ class TaskExecutor {
   void ThrowError() { error_manager.ThrowException(); }
   //! Get the first error that was encountered during execution (if HasError()
   //! is true)
-  ErrorData GetError();
+  irs::pg::SqlErrorData GetError();
   //! Whether the executor has been cancelled
   bool IsCancelled() const { return cancelled; }
 

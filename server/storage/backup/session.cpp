@@ -94,8 +94,7 @@ void Discard(std::string_view name) noexcept {
   try {
     Drop(name);
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL, "cannot remove the backup \"", name,
-             "\": ", duckdb::ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "cannot remove the backup \"", name, "\": ", e.what());
   }
 }
 

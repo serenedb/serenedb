@@ -265,12 +265,12 @@ std::unique_ptr<Expression> ExpressionBinder::BindElementOperator(
   const std::string_view symbol = expr.Operator();
   if (const auto comparison = OperatorToExpressionType(symbol);
       comparison != ExpressionType::INVALID) {
-    ErrorData error;
+    std::unique_ptr<irs::pg::SqlErrorData> error;
     auto result = CreateBoundComparison(comparison, std::move(left),
                                         std::move(element), error);
     if (!result) {
-      error.AddQueryLocation(expr);
-      error.Throw();
+      SetLocation(*error, expr);
+      irs::ThrowSqlError(std::move(*error));
     }
     return result;
   }
@@ -302,16 +302,16 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
   const bool is_subquery =
     expr.Array().GetExpressionClass() == ExpressionClass::SUBQUERY;
   auto left_copy = is_membership ? expr.Left().Copy() : nullptr;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto left = BindChild(expr.LeftMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   const auto left_type = GetExpressionReturnType(*left);
   CastUnknownArray(expr.ArrayMutable(), left_type);
   auto array_copy = is_membership ? expr.Array().Copy() : nullptr;
   auto array = BindChild(expr.ArrayMutable(), depth, error);
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   if (array->GetReturnType().id() == LogicalTypeId::SQLNULL) {
@@ -321,7 +321,7 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
   }
   array = BoundCastExpression::AddArrayCastToList(context, std::move(array));
   if (array->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (array->GetReturnType().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),

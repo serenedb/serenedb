@@ -101,7 +101,7 @@ extern "C" WINBASEAPI BOOL QueryFullProcessImageNameW(HANDLE, DWORD, LPWSTR,
 namespace duckdb {
 
 static FileExistence StatFailure(const std::string& path, int error_code,
-                                 optional_ptr<ErrorData> error) {
+                                 optional_ptr<irs::pg::SqlErrorData> error) {
   if (error_code == ENOENT || error_code == ENOTDIR) {
     return FileExistence::MISSING;
   }
@@ -119,7 +119,7 @@ static bool IsPipeOrThrow(const std::string& path, bool stat_ok, bool is_pipe,
   if (stat_ok) {
     return is_pipe;
   }
-  ErrorData error;
+  irs::pg::SqlErrorData error;
   if (StatFailure(path, error_code, &error) == FileExistence::MISSING) {
     return false;
   }
@@ -127,9 +127,9 @@ static bool IsPipeOrThrow(const std::string& path, bool stat_ok, bool is_pipe,
 }
 
 #ifndef _WIN32
-FileExistence LocalFileSystem::TryFileExists(const std::string& filename,
-                                             optional_ptr<FileOpener> opener,
-                                             optional_ptr<ErrorData> error) {
+FileExistence LocalFileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   if (filename.empty()) {
     return FileExistence::MISSING;
   }
@@ -230,9 +230,9 @@ static std::wstring NormalizePathAndConvertToUnicode(
   return WINDOWS_LOCAL_LONG_PATH_PREFIX + abs_path;
 }
 
-FileExistence LocalFileSystem::TryFileExists(const std::string& filename,
-                                             optional_ptr<FileOpener> opener,
-                                             optional_ptr<ErrorData> error) {
+FileExistence LocalFileSystem::TryFileExists(
+  const std::string& filename, optional_ptr<FileOpener> opener,
+  optional_ptr<irs::pg::SqlErrorData> error) {
   auto unicode_path = NormalizePathAndConvertToUnicode(*this, filename, opener);
   const wchar_t* wpath = unicode_path.c_str();
   struct _stati64 status;  // typos:ignore
@@ -882,7 +882,7 @@ void LocalFileSystem::Truncate(FileHandle& handle, int64_t new_size) {
 
 FileExistence LocalFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   if (directory.empty()) {
     return FileExistence::MISSING;
   }
@@ -2035,7 +2035,7 @@ static DWORD WindowsGetFileAttributes(const std::wstring& filename) {
 
 FileExistence LocalFileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
-  optional_ptr<ErrorData> error) {
+  optional_ptr<irs::pg::SqlErrorData> error) {
   DWORD attrs = WindowsGetFileAttributes(*this, directory, opener);
   if (attrs != INVALID_FILE_ATTRIBUTES) {
     return (attrs & FILE_ATTRIBUTE_DIRECTORY) ? FileExistence::EXISTS

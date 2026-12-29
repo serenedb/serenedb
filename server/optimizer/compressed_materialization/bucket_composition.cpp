@@ -1226,7 +1226,7 @@ std::unique_ptr<BucketRewrite> CoordinateBucketRewrite(
   arguments.push_back(std::make_unique<BoundConstantExpression>(
     Value(DateTruncPartName(period))));
   arguments.push_back(input.Copy());
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto truncation = FunctionBinder(context).BindScalarFunction(
     "date_trunc", std::move(arguments), error);
   if (!truncation ||

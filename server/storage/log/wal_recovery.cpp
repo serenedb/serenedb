@@ -105,8 +105,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
           segment.Reader();
         } catch (const std::exception& e) {
           SDB_WARN(SEARCH, "segment ", segment.Id(),
-                   ": opening its files after startup failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+                   ": opening its files after startup failed: ", e.what());
         }
       });
       for (const auto& version : versions) {
@@ -116,8 +115,8 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
         try {
           version->LoadStats();
         } catch (const std::exception& e) {
-          SDB_WARN(SEARCH, "loading statistics after startup failed: ",
-                   duckdb::ErrorData{e}.RawMessage());
+          SDB_WARN(SEARCH,
+                   "loading statistics after startup failed: ", e.what());
         }
       }
       SDB_INFO(SEARCH, "opened ", segments.size(), " segment(s) of ",

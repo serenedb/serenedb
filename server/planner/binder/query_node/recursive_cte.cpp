@@ -126,7 +126,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
   // Create temporary binder to bind expressions
   auto aggregate_binder = Binder::CreateBinder(context, this);
   aggregate_binder->FinishSubqueryBind();
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   FunctionBinder function_binder(*aggregate_binder);
   aggregate_binder->bind_context.AddBinding(std::make_unique<Binding>(
     BindingType::BASE, ctename, result.types, names, setop_index));

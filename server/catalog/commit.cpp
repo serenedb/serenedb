@@ -132,8 +132,7 @@ void Wake(const Object& object, void (Running::*call)()) noexcept {
     (*object.running.*call)();
   } catch (const std::exception& e) {
     SDB_WARN(GENERAL, "\"", object.header.name, "\" (oid ", object.header.oid,
-             ") was changed, but its work could not go on: ",
-             duckdb::ErrorData{e}.RawMessage());
+             ") was changed, but its work could not go on: ", e.what());
   }
 }
 

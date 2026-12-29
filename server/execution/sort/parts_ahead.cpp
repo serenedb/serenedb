@@ -59,8 +59,8 @@ duckdb::SourceResultType PartsAhead::Next(
     std::optional<size_t> part;
     {
       const absl::MutexLock lock{&_reader.lock};
-      if (_error.HasError()) {
-        _error.Throw();
+      if (_error) {
+        std::rethrow_exception(_error);
       }
       if (!slot.is_filled) {
         _ahead = std::min(2 * _ahead, _slots.size());
@@ -87,7 +87,7 @@ duckdb::SourceResultType PartsAhead::Next(
 }
 
 std::optional<size_t> PartsAhead::TakePart() {
-  if (_next == EndAhead() || _error.HasError()) {
+  if (_next == EndAhead() || _error) {
     return std::nullopt;
   }
   if (!_free.empty()) {

@@ -587,7 +587,7 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
   for (idx_t arg_idx = 0; arg_idx < 3; arg_idx++) {
     auto& arg = arguments[arg_idx];
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
     if (arg->GetReturnType().id() == LogicalTypeId::SQLNULL && arg_idx == 2) {
       // remap target can be NULL

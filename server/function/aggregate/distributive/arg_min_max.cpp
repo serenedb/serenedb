@@ -961,7 +961,7 @@ std::unique_ptr<FunctionData> ArgMinMaxNBind(
   auto& arguments = input.GetArguments();
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   ExpressionBinder::PushCollation(context, arguments[1],

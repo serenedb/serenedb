@@ -196,8 +196,7 @@ void WriteWhole(duckdb::FileSystem& fs, const std::string& path,
     try {
       fs.TryRemoveFile(target);
     } catch (const std::exception& e) {
-      SDB_WARN(GENERAL, "could not remove '", target,
-               "': ", duckdb::ErrorData{e}.RawMessage());
+      SDB_WARN(GENERAL, "could not remove '", target, "': ", e.what());
     }
   };
   fs.MoveFile(target, path);
@@ -231,7 +230,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
     return true;
   } catch (const std::exception& e) {
     SDB_WARN(IRESEARCH, "Failed to remove index files of '", root,
-             "': ", duckdb::ErrorData{e}.RawMessage());
+             "': ", e.what());
     return false;
   }
 }

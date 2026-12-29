@@ -684,7 +684,7 @@ std::unique_ptr<FunctionData> ApproxTopKBind(
   auto& arguments = input.GetArguments();
   for (auto& arg : arguments) {
     if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     }
   }
   // k must be constant

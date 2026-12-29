@@ -568,7 +568,7 @@ CallArguments Binder::BindArguments(const Object& function,
     result.input_types = result.input.types;
     if (waits_for_values) {
       if (absl::c_linear_search(result.input_types, LogicalType::UNKNOWN)) {
-        throw ParameterNotResolvedException{};
+        throw irs::ParameterNotResolved{};
       }
       parameters->rebind |= reads_no_columns;
     }
@@ -610,7 +610,7 @@ CallArguments Binder::BindArguments(const Object& function,
     TableFunctionBinder binder{*this, context, function.header.name};
     auto bound = binder.Bind(expression);
     if (bound->HasParameter()) {
-      throw ParameterNotResolvedException{};
+      throw irs::ParameterNotResolved{};
     }
     if (!bound->IsScalar()) {
       THROW_SQL_ERROR(
@@ -653,7 +653,7 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
   FunctionBinder binder{*this};
   std::vector<Value> parameters;
   named_argument_map_t named_parameters;
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   const auto chosen =
     arguments.in_out
       ? binder.BindFunction(name, functions, arguments.input_types, error)
@@ -661,8 +661,8 @@ BoundStatement Binder::BindTableFunction(TableFunctionRef& ref,
                             arguments.named, parameters, named_parameters,
                             error);
   if (!chosen.IsValid()) {
-    error.AddQueryLocation(ref);
-    error.Throw();
+    SetLocation(*error, ref);
+    irs::ThrowSqlError(std::move(*error));
   }
   const auto& overload = functions.GetFunctionByOffset(chosen.GetIndex());
 

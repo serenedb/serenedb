@@ -1618,7 +1618,7 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
   auto& column = global.columns[column_idx];
   auto& parse = parse_chunk.data[parse_slots[column_idx]];
   auto& result = output.data[column.output_column];
-  ErrorData decode_error;
+  irs::pg::SqlErrorData decode_error;
   if (decoders[column_idx]->Decode(parse, result, from, count, decode_error)) {
     return;
   }

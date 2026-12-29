@@ -141,7 +141,7 @@ class Upload {
   void BeginWrite();
   std::unique_ptr<Buffered> BeginFinalize(bool& done);
   void Release();
-  void Latch(duckdb::ErrorData error, bool ambiguous)
+  void Latch(std::exception_ptr error, bool ambiguous)
     ABSL_LOCKS_EXCLUDED(_mutex);
   void LatchLocked(std::exception_ptr error, bool ambiguous)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

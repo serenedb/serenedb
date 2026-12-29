@@ -521,7 +521,7 @@ RoutineCall ChooseRoutine(Binder& binder,
     auto& expression = each.GetExpressionMutable();
     if (typed && how.binder && index < how.bind_in_place.size() &&
         how.bind_in_place[index] && !expression->HasParameter()) {
-      ErrorData error;
+      std::unique_ptr<irs::pg::SqlErrorData> error;
       auto copy = expression->Copy();
       argument.bound = how.binder.get_mutable()->BindChild(copy, depth, error);
       if (argument.bound) {

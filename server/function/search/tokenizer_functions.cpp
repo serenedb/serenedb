@@ -875,7 +875,7 @@ TokenizerValue TakeValueFrom(duckdb::Binder& binder,
     return value;
   }
   if (expr->HasParameter()) {
-    throw duckdb::ParameterNotResolvedException{};
+    throw irs::ParameterNotResolved{};
   }
   if (!expr->IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -1112,7 +1112,7 @@ std::unique_ptr<duckdb::Expression> RewriteLambdaCall(
                             type.ToString()));
   }
   duckdb::FunctionBinder binder{input.context};
-  duckdb::ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   auto filtered = binder.BindScalarFunction(duckdb::Identifier{"list_filter"},
                                             std::move(children), error);
   if (!filtered) {

@@ -624,7 +624,7 @@ void Binder::ExpandStarExpression(
     if (!result->IsFoldable()) {
       // cannot resolve parameters here
       if (star->Expression()->HasParameter()) {
-        throw ParameterNotResolvedException();
+        throw irs::ParameterNotResolved{};
       } else {
         throw BinderException("Unsupported expression in COLUMNS");
       }

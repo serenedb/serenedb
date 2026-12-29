@@ -45,7 +45,7 @@ struct IcebergManifestScanningState {
 struct IcebergDeleteManifestLoadState {
   absl::Mutex lock;
   bool complete = false;
-  ErrorData error;
+  std::exception_ptr error;
   std::vector<idx_t> manifest_indexes;
   std::vector<IcebergManifestListEntry> manifests;
   std::shared_ptr<IcebergManifestScanningState> scan_state;
@@ -338,7 +338,7 @@ void IcebergManifestStore::ReadDeleteManifests(
   if (new_load) {
     //! At least one of the manifests we need aren't referenced yet, need to
     //! start a scan for it/them
-    ErrorData load_error;
+    std::exception_ptr load_error;
     try {
       auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests,
                                          context.options, context.path,

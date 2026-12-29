@@ -580,7 +580,7 @@ void ConnectionContext::NameTimeout(irs::pg::SqlErrorData& error) const {
   }
 }
 
-void ConnectionContext::ProcessError(duckdb::ErrorData& error,
+void ConnectionContext::ProcessError(irs::pg::SqlErrorData& error,
                                      std::string_view query) const {
   NameTimeout(error);
   if (ERRCODE_TO_CATEGORY(error.errcode) == ERRCODE_INTERNAL_ERROR &&

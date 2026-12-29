@@ -43,7 +43,7 @@ static void StructExtractFunction(DataChunk& args, ExpressionState& state,
 static const child_list_t<LogicalType>& FieldsToExtract(
   const LogicalType& type) {
   if (type.id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (!StructType::IsStruct(type)) {
     throw BinderException(

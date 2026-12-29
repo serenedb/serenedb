@@ -246,7 +246,8 @@ class QueryResult : public BaseQueryResult {
   //! way an interrupt is recorded, and reports it as an error state
   QueryResultState Cancelled();
   void CompleteInternal(sdb::ConnectionLock& lock);
-  void HandleFetchFailure(sdb::ConnectionLock& lock, ErrorData error);
+  void HandleFetchFailure(sdb::ConnectionLock& lock,
+                          irs::pg::SqlErrorData error);
   //! Ends the query and records a commit failure on this result without
   //! throwing
   void EndQuery(sdb::ConnectionLock& lock);

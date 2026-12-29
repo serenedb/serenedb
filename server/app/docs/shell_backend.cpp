@@ -814,8 +814,8 @@ void RegisterShellDocsBackend() {
          try {
            return session->Run(request, out);
          } catch (const std::exception& e) {
-           out = absl::StrCat("Could not read the documentation: ",
-                              duckdb::ErrorData{e}.RawMessage(), "\n");
+           out =
+             absl::StrCat("Could not read the documentation: ", e.what(), "\n");
            return false;
          }
        },

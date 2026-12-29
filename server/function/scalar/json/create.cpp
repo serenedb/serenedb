@@ -320,7 +320,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(
   for (idx_t i = 0; i < arguments.size(); i++) {
     auto& type = arguments[i]->GetReturnType();
     if (arguments[i]->HasParameter()) {
-      throw ParameterNotResolvedException();
+      throw irs::ParameterNotResolved{};
     } else if (object && i % 2 == 0) {
       if (type != LogicalType::VARCHAR) {
         throw BinderException(
@@ -368,7 +368,7 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(
   }
   auto arg_id = arguments[0]->GetReturnType().id();
   if (arguments[0]->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (arg_id != LogicalTypeId::LIST && arg_id != LogicalTypeId::ARRAY &&
       arg_id != LogicalTypeId::SQLNULL) {
@@ -386,7 +386,7 @@ static std::unique_ptr<FunctionData> RowToJSONBind(
   }
   auto arg_id = arguments[0]->GetReturnType().id();
   if (arguments[0]->HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (arg_id == LogicalTypeId::TUPLE) {
     auto& children = StructType::GetChildTypes(arguments[0]->GetReturnType());
@@ -411,7 +411,7 @@ static bool BindJSONCopyFormat(ClientContext& context, Expression& argument,
                                std::string& format_string,
                                StrfTimeFormat& format) {
   if (argument.HasParameter()) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (!argument.IsFoldable()) {
     throw InvalidInputException(

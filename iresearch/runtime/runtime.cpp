@@ -84,8 +84,7 @@ void OpenLog(duckdb::LogManager& logs) {
   try {
     logs.SetConfig(std::move(config), options);
   } catch (const std::exception& ex) {
-    SDB_FATAL(STARTUP,
-              "cannot set up the log: ", duckdb::ErrorData{ex}.RawMessage());
+    SDB_FATAL(STARTUP, "cannot set up the log: ", ex.what());
   }
   log::SetLogger(&logs.GlobalLogger());
 }

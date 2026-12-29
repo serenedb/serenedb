@@ -25,7 +25,7 @@ std::unique_ptr<Expression> BindCastToTypeFunction(
   auto& return_type = input.children[1]->GetReturnType();
   if (return_type.id() == LogicalTypeId::UNKNOWN) {
     // parameter - unknown return type
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (return_type.id() == LogicalTypeId::SQLNULL) {
     throw InvalidInputException("cast_to_type cannot be used to cast to NULL");

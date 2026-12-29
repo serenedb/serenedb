@@ -694,7 +694,7 @@ static void ExecuteLambda(DataChunk& args, ExpressionState& state,
 
 void LambdaFunctions::RequireLambda(const Expression& argument) {
   if (argument.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
   if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
     throw BinderException("Invalid lambda expression!");
@@ -714,7 +714,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(
   }
   // prepared statements
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-    throw ParameterNotResolvedException();
+    throw irs::ParameterNotResolved{};
   }
 
   arguments[0] =

@@ -768,3 +768,43 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def test_a_cold_distinct_reads_the_values_and_not_which_row_has_which(tmp_path: Path) -> None:
+    datadir = tmp_path / "data"
+
+    def cold(query: str) -> tuple[list, int]:
+        server = _Server(datadir)
+        try:
+            assert server.wait_ready(), server.output()
+            for path in (datadir / "segments").iterdir():
+                fd = os.open(path, os.O_RDONLY)
+                try:
+                    os.fsync(fd)
+                    os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+                finally:
+                    os.close(fd)
+            with server.connect() as conn:
+                conn.execute("SET threads = 1")
+                _, before = _faults_and_reads(server.proc.pid)
+                rows = conn.execute(query).fetchall()
+                return rows, _faults_and_reads(server.proc.pid)[1] - before
+        finally:
+            server.stop()
+
+    server = _Server(datadir)
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(
+                "CREATE TABLE visits WITH (compaction_interval = 0) AS "
+                "SELECT hash(i) AS visitor, 'country ' || hash(i, 1) % 200 AS country "
+                "FROM range(4000000) t(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) visits")
+    finally:
+        server.stop()
+    counted, whole = cold("SELECT country, count(*) FROM visits GROUP BY country")
+    countries, needed = cold("SELECT DISTINCT country FROM visits")
+    assert sorted(row[0] for row in counted) == sorted(row[0] for row in countries)
+    assert len(countries) == 200
+    assert 0 < needed * 3 < whole, (needed, whole)

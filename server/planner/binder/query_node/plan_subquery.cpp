@@ -1573,6 +1573,7 @@ void RecursiveDependentJoinPlanner::Plan(Binder& binder,
 
 std::unique_ptr<Expression> RecursiveDependentJoinPlanner::VisitReplace(
   BoundSubqueryExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
+  VisitExpressionChildren(expr);
   return binder.PlanSubquery(expr, root);
 }
 

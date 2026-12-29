@@ -24,7 +24,7 @@ query
 SELECT ts_lexize('des_disc', 'c a b') AS disc, ts_lexize('des_median', 'c a b') AS median, ts_lexize('des_cont', 'c aaa b') AS cont, ts_lexize('des_mad', 'c aaa b') AS mad, ts_lexize('des_json', 'c a') AS json;
 ----
 disc	median	cont	mad	json
-{b}	{b}	{short}	{even}	{"[\"c\",\"a\"]"}
+{b}	{b}	{short}	{even}	{"[\\"c\\",\\"a\\"]"}
 
 
 # lists that are long enough for several threads

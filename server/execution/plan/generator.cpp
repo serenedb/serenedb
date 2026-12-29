@@ -26,6 +26,7 @@
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/command/execute.hpp"
 #include "server/execution/cte/cte.hpp"
 #include "server/execution/filter/filter.hpp"
 #include "server/execution/join/blockwise_nl_join.hpp"
@@ -180,6 +181,13 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
       break;
     case PhysicalOperatorType::UNION:
       break;
+    case PhysicalOperatorType::EXECUTE: {
+      const auto& execute = downCast<PhysicalExecute>(op);
+      if (!execute.prepared->physical_plan) {
+        SetDistinctLimits(execute.plan, needs, cte_scans);
+      }
+      return;
+    }
     case PhysicalOperatorType::CTE_SCAN:
       D_ASSERT(!cte_scans.contains(op));
       cte_scans.emplace(op, needs);

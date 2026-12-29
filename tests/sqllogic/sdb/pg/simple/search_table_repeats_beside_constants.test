@@ -128,3 +128,82 @@ version 1	note 0	note 9
 version 2	note 0	note 9
 
 endloop
+
+statement ok
+CREATE TABLE rep_turns (
+  id INTEGER, t TEXT USING COMPRESSION dict_fsst, n INTEGER USING COMPRESSION dict_lz4, r INTEGER USING COMPRESSION rle
+) WITH (compaction_interval = 0, row_group_size = 16384, block_size = 16384)
+
+statement ok
+CREATE TABLE rep_turns_rows (
+  id INTEGER, t TEXT USING COMPRESSION uncompressed, n INTEGER USING COMPRESSION uncompressed, r INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_turns rep_turns_rows
+
+statement count 65536
+INSERT INTO ${table}
+SELECT i, CASE WHEN i % 16384 < 6000 AND i // 16384 <> 1 THEN md5((i % 700)::TEXT) || md5((i % 700 + 1)::TEXT) ELSE repeat('one long text ', 5) END,
+  CASE WHEN i % 49152 < 16384 THEN 1 WHEN i % 77 <> 5 THEN i % 50 END, CASE WHEN i % 49152 < 16384 THEN 5 ELSE i // 100 END
+FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+endloop
+
+query
+SELECT count(*) FILTER (start < 16384) AS first_row_group, count(*) FILTER (start >= 16384 AND start < 32768) AS second, string_agg(DISTINCT compression, ',' ORDER BY compression) AS compression
+FROM pragma_storage_info('rep_turns') WHERE column_name = 't' AND segment_type <> 'VALIDITY'
+----
+first_row_group	second	compression
+2	1	Constant,DICT_FSST
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT t, n FROM rep_turns) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT r, t FROM rep_turns) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT t, n FROM rep_turns WHERE t LIKE '%long%') q
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=64850, rows=1515, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=64850, rows=1515, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=65536, rows=17838, time=0.000000s) Projections: t, CAST(n AS TINYINT)
+              TABLE_SCAN (est=65536, rows=17838, time=0.000000s) Table: rep_turns; Projections: t, n
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=65465, rows=6971, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=65465, rows=6971, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=65536, rows=17952, time=0.000000s) Projections: CAST(r AS SMALLINT), t
+              TABLE_SCAN (est=65536, rows=17952, time=0.000000s) Table: rep_turns; Projections: r, t
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=12969, rows=51, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=12969, rows=51, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=13107, rows=10438, time=0.000000s) Projections: t, CAST(n AS TINYINT)
+              TABLE_SCAN (est=13107, rows=10438, time=0.000000s) Table: rep_turns; Projections: t, n
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: t; Check: contains(t, 'long')}
+
+foreach columns t,n n,t t,r r,t n,r,t
+
+foreach rows TRUE t<>'x' (t)LIKE'%long%' t<'5' n=1 (n)ISNULL n>40 r=5 r>200 id<>70
+
+query
+WITH scanned AS (SELECT DISTINCT ${columns} FROM rep_turns WHERE ${rows}),
+  reference AS (SELECT DISTINCT ${columns} FROM rep_turns_rows WHERE ${rows})
+SELECT count(*) AS different
+FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
+----
+different
+0
+
+endloop
+
+endloop

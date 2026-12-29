@@ -24,6 +24,13 @@ rounded	digits	truncated	absolute	up	down	rest
 numeric	numeric	numeric	numeric	numeric	numeric	numeric
 
 
+query
+SELECT coalesce(price + NULL, price) AS kept, coalesce(NULL - price, 0.5 * price) AS half, coalesce(price * NULL::numeric, price) AS typed, int8_sum(NULL, 7) AS sum, int8_sum(1.25, NULL) AS first FROM null_prices WHERE price IS NOT NULL ORDER BY price;
+----
+kept	half	typed	sum	first
+1.255	0.6275	1.255	7	1.25
+
+
 statement ok
 CREATE TABLE null_results AS SELECT id, price * NULL AS a, round(NULL::numeric, 2) AS b FROM null_prices;
 

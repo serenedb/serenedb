@@ -205,6 +205,11 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
          value.IsNull();
 }
 
+std::unique_ptr<Expression> NullOf(const LogicalType& type) {
+  return std::make_unique<BoundConstantExpression>(
+    Value{type.IsComplete() ? type : LogicalType{LogicalTypeId::SQLNULL}});
+}
+
 bool NeedsCast(const LogicalType& source, const LogicalType& target) {
   if (target.id() == LogicalTypeId::ANY || source == target) {
     return false;
@@ -648,10 +653,28 @@ LogicalType DeclaredType(const LogicalType& type) {
   return generic.IsComplete() ? generic : LogicalType{LogicalTypeId::UNKNOWN};
 }
 
-std::unique_ptr<Expression> NullOf(const LogicalType& type) {
-  const auto result = type.IsComplete() ? type : DeclaredType(type);
-  return std::make_unique<BoundConstantExpression>(
-    Value{result.IsUnknown() ? LogicalType{LogicalTypeId::SQLNULL} : result});
+LogicalType NumericOf(ClientContext& context, const ScalarFunction& function,
+                      const Call& call) {
+  const auto& parameters = function.GetSignature().GetParameters();
+  const auto count = std::min(parameters.size(), call.positional.size());
+  uint8_t whole = 0;
+  uint8_t scale = 0;
+  for (idx_t i = 0; i < count; ++i) {
+    auto& argument = *call.positional[i];
+    uint8_t width = 0;
+    uint8_t digits = 0;
+    if (parameters[i].GetType().id() == LogicalTypeId::DECIMAL &&
+        argument.GetReturnType().GetDecimalProperties(width, digits) &&
+        !FoldsToNull(context, argument, true)) {
+      whole = std::max<uint8_t>(whole, width - digits);
+      scale = std::max(scale, digits);
+    }
+  }
+  if (whole + scale == 0) {
+    return DeclaredType(function.GetReturnType());
+  }
+  return LogicalType::DECIMAL(
+    std::min<uint8_t>(whole + scale, DecimalType::MaxWidth()), scale);
 }
 
 void ApplyDeclaredTypes(ClientContext& context,
@@ -1076,8 +1099,12 @@ std::unique_ptr<Expression> BindScalar(
 std::unique_ptr<Expression> NullResult(
   ClientContext& context, const std::shared_ptr<const ScalarFunction>& function,
   Call call) {
-  if (!function->GetReturnType().IsTemplated()) {
-    return NullOf(function->GetReturnType());
+  const auto& declared = function->GetReturnType();
+  if (declared.id() == LogicalTypeId::DECIMAL && !declared.IsComplete()) {
+    return NullOf(NumericOf(context, *function, call));
+  }
+  if (!declared.IsTemplated()) {
+    return NullOf(declared);
   }
   BoundScalarFunction bound{function};
   Prepare(context, *function, bound, call);

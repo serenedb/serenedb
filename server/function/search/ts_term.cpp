@@ -47,7 +47,8 @@ void BuildFtsTerm(BoolTarget parent, const FilterContext& ctx,
   };
   // SetupTermClause declines for unsupported column types (it is shared with
   // the speculative comparison path); under ts_* syntax that is a user error.
-  const auto exact = ExactColumnValue(column_info.logical_type, value);
+  const auto exact =
+    ExactColumnValue(ctx.client_context, column_info.logical_type, value);
   SDB_ASSERT(exact);
   if (auto s = SetupTermClause(clause, column_info, *exact); !s.ok()) {
     THROW_SQL_ERROR(

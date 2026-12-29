@@ -72,3 +72,23 @@ SET sdb_faults = '-force_external';
 
 statement ok
 RESET debug_verification;
+
+# the elements of an array have to be a flat vector, whatever form their cast leaves them in
+statement ok
+SET debug_verification = true;
+
+statement ok
+SET debug_verification_mode = 'verify_vectors';
+
+query
+SELECT CAST(s AS VARIANT[2]) AS elements FROM (VALUES ('[1, 2]'), ('[3, "x"]')) t(s);
+----
+elements
+{"\\"1\\"","\\"2\\""}
+{"\\"3\\"","\\"x\\""}
+
+statement ok
+RESET debug_verification_mode;
+
+statement ok
+RESET debug_verification;

@@ -86,8 +86,8 @@ struct RowComparisonState final : public FunctionLocalState {
     const auto& children = expr.GetChildren();
     const auto width = children.size() / 2;
     for (idx_t pair = 0; pair < width; pair++) {
-      dense.push_back(pair == 0 || (EvaluatesForFree(*children[pair]) &&
-                                    EvaluatesForFree(*children[width + pair])));
+      dense.push_back(EvaluatesForFree(*children[pair]) &&
+                      EvaluatesForFree(*children[width + pair]));
     }
   }
 
@@ -195,7 +195,7 @@ void RowComparisonFunction(DataChunk& args, ExpressionState& state,
   while (any_tied) {
     pair++;
     const auto last = pair + 1 == width;
-    const auto lazy = !lstate.dense[pair];
+    const auto lazy = executor.lazy_columns || !lstate.dense[pair];
     auto& left = args.data[pair];
     auto& right = args.data[width + pair];
     auto rows = count;
@@ -260,7 +260,8 @@ RowMask MatchRowComparison(DataChunk& args, ExpressionState& state) {
   RowMask tied(count, true);
   for (idx_t pair = 0; pair < width && tied.Any(); pair++) {
     const bool is_last = pair + 1 == width;
-    const bool on_all_rows = lstate.dense[pair];
+    const bool on_all_rows =
+      pair == 0 || (!executor.lazy_columns && lstate.dense[pair]);
     const auto rows =
       on_all_rows ? count : tied.Select(nullptr, &lstate.tied_rows, nullptr);
     const auto* sel = on_all_rows ? nullptr : &lstate.tied_rows;

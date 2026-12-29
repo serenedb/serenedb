@@ -261,9 +261,8 @@ void PhysicalLookupJoin::FetchColumns(ExecutionContext& context,
     const auto local_state =
       lookup.init_local(context, input, sink.lookup_state.get());
     DataChunk fetched;
-    fetched.InitializeEmpty({types.begin() + first, types.begin() + end});
-    for (auto& values : fetched.data) {
-      values.Reference(Vector(values.GetType(), sink.count));
+    for (idx_t c = first; c < end; c++) {
+      fetched.data.emplace_back(types[c], sink.count);
     }
     TableFunctionInput data(source.bind_data.get(), local_state.get(),
                             sink.lookup_state.get());

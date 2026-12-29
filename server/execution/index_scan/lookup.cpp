@@ -90,12 +90,14 @@ std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
   const auto count = outputs.empty() ? g.cs_projections.size() : outputs.size();
   state->columns.reserve(count);
   for (duckdb::idx_t c = 0; c < count; ++c) {
+    const auto output = outputs.empty() ? c : outputs[c];
     const auto column = absl::c_lower_bound(
-      g.cs_projections, outputs.empty() ? c : outputs[c],
+      g.cs_projections, output,
       [](const irs::ColumnstoreProjection& projection, duckdb::idx_t output) {
         return projection.output_slot < output;
       });
-    SDB_ASSERT(column != g.cs_projections.end());
+    SDB_ASSERT(column != g.cs_projections.end() &&
+               column->output_slot == output);
     state->columns.push_back(&*column);
   }
   return state;
@@ -106,10 +108,8 @@ void FetchRows(const irs::ColumnReader& column, irs::ReadContext& ctx,
                std::span<const irs::doc_id_t> docs,
                duckdb::SelectionVector& sel, duckdb::Vector& values,
                duckdb::idx_t at) {
-  const uint64_t span = docs.back() - docs.front() + 1;
-  if ((docs.size() == 1 ||
-       docs.size() * irs::column_internal::kPointDensity < span) &&
-      !column.Type().IsNested()) {
+  if (irs::column_internal::ReadsPoints(column, docs.size(),
+                                        docs.back() - docs.front() + 1)) {
     irs::ColumnReader::PointReader{ctx, column, output}.FetchRows(docs, values,
                                                                   at);
     return;

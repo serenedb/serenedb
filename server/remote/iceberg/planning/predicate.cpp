@@ -13,6 +13,9 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+#include <bit>
+
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -26,6 +29,7 @@
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/visitor.hpp"
+#include "server/remote/iceberg/expression/hash.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 
 namespace duckdb {
@@ -441,10 +445,66 @@ static bool MatchBoundsExpression(ClientContext& context,
   }
 }
 
+template<typename T>
+static void IncludeWrappedPartition(int32_t width, int64_t first_key,
+                                    int64_t last_key, int64_t& lower,
+                                    int64_t& upper) {
+  constexpr T kMinimum = NumericLimits<T>::Minimum();
+  const auto wrapped = IcebergHash::TruncateInteger(width, kMinimum);
+  if (wrapped < first_key || wrapped > last_key) {
+    return;
+  }
+  lower = std::min<int64_t>(lower, kMinimum);
+  if (first_key == last_key) {
+    upper = kMinimum - (kMinimum % width) - 1;
+  }
+}
+
+static IcebergPredicateStats TruncatedSourceBounds(
+  const IcebergPredicateStats& stats, int32_t width) {
+  const auto first_key = stats.lower_bound->GetValue<int64_t>();
+  const auto last_key = stats.upper_bound->GetValue<int64_t>();
+  auto result = stats;
+  if (width > (1 << 30) && first_key <= NumericLimits<int32_t>::Maximum() &&
+      last_key >= NumericLimits<int32_t>::Minimum()) {
+    result.lower_bound.reset();
+    result.upper_bound.reset();
+    return result;
+  }
+  const bool is_bigint =
+    stats.lower_bound->type().id() == LogicalTypeId::BIGINT ||
+    stats.upper_bound->type().id() == LogicalTypeId::BIGINT;
+  const auto maximum = is_bigint ? NumericLimits<int64_t>::Maximum()
+                                 : NumericLimits<int32_t>::Maximum();
+  auto lower = first_key;
+  auto upper = std::min<int64_t>(last_key, maximum - (width - 1)) + width - 1;
+  IncludeWrappedPartition<int32_t>(width, first_key, last_key, lower, upper);
+  if (is_bigint) {
+    IncludeWrappedPartition<int64_t>(width, first_key, last_key, lower, upper);
+  }
+  const auto type = is_bigint ? LogicalType::BIGINT : LogicalType::INTEGER;
+  result.SetLowerBound(Value::Numeric(type, lower));
+  result.SetUpperBound(Value::Numeric(type, upper));
+  return result;
+}
+
 bool IcebergPredicate::MatchBounds(ClientContext& context,
                                    const ExpressionFilter& filter,
                                    const IcebergPredicateStats& stats,
                                    const IcebergTransform& transform) {
+  if (transform.Type() == IcebergTransformType::TRUNCATE &&
+      !std::has_single_bit(transform.GetTruncateWidth()) && stats.lower_bound &&
+      stats.upper_bound && !stats.lower_bound->IsNull() &&
+      !stats.upper_bound->IsNull()) {
+    const auto type = stats.lower_bound->type().id();
+    if (type == LogicalTypeId::INTEGER || type == LogicalTypeId::BIGINT) {
+      return MatchBoundsExpression(
+        context, filter.expr,
+        TruncatedSourceBounds(
+          stats, NumericCast<int32_t>(transform.GetTruncateWidth())),
+        IcebergTransform::Identity());
+    }
+  }
   return MatchBoundsExpression(context, filter.expr, stats, transform);
 }
 

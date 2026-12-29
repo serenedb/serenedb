@@ -46,12 +46,16 @@ using Column = DifferentRowsScanner::Column;
 
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
 
-bool TooMany(uint64_t runs, uint64_t rows, double passing) {
-  return 5 * runs > 2 * passing * rows;
+constexpr uint64_t kRowsPerChunk = STANDARD_VECTOR_SIZE / 2;
+constexpr double kEveryRow =
+  1 + static_cast<double>(kRowsPerChunk) / STANDARD_VECTOR_SIZE;
+
+bool TooMany(uint64_t runs, uint64_t rows, double effort) {
+  return 5 * runs > 2 * effort * rows;
 }
 
-bool TooMany(const FrameRuns& runs, double passing) {
-  return TooMany(runs.first + runs.ends.size(), runs.end - runs.begin, passing);
+bool TooMany(const FrameRuns& runs, double effort) {
+  return TooMany(runs.first + runs.ends.size(), runs.end - runs.begin, effort);
 }
 
 DifferentRows ReadFrame(Column& column, const FrameRuns& runs, uint64_t begin,
@@ -93,16 +97,22 @@ std::optional<DifferentRows> ReadRuns(Column& column, uint64_t begin,
   return rows;
 }
 
-uint64_t RowsOfRuns(const FrameRuns& runs, uint64_t begin,
-                    const duckdb::SelectionVector& picked,
-                    duckdb::idx_t count) {
-  const auto first = static_cast<uint32_t>(begin - runs.begin);
+uint64_t EffortOfRows(const FrameRuns& runs, uint64_t begin,
+                      const duckdb::SelectionVector& picked,
+                      duckdb::idx_t count) {
   uint64_t rows = 0;
+  uint64_t chunks = 0;
+  uint64_t next_chunk = 0;
   for (duckdb::idx_t i = 0; i != count; ++i) {
     const auto run = picked.get_index(i);
-    rows += runs.ends[run] - (run == 0 ? first : runs.ends[run - 1]);
+    const auto first = run == 0 ? begin : runs.begin + runs.ends[run - 1];
+    const auto end = runs.begin + runs.ends[run];
+    const auto chunk = std::max(next_chunk, first / STANDARD_VECTOR_SIZE);
+    next_chunk = irs::math::DivCeil64(end, STANDARD_VECTOR_SIZE);
+    rows += end - first;
+    chunks += next_chunk - chunk;
   }
-  return rows;
+  return rows + kRowsPerChunk * chunks;
 }
 
 uint64_t ReadNulls(Column& column, uint64_t begin, uint64_t rows) {
@@ -258,18 +268,22 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   if (begin < _resume_at) {
     return std::nullopt;
   }
-  const bool judges = SetFilter(end, filters);
+  if (!SetFilter(end, filters)) {
+    _resume_at = end;
+    return std::nullopt;
+  }
   LocateBlocks(begin, end);
   const auto blocks_end = end;
   if (!StopAtUpdatedRow(begin, end)) {
     return std::nullopt;
   }
-  const auto rows =
-    judges ? ScanBlocks(begin, end, most, output, read_ahead) : std::nullopt;
+  const auto rows = ScanBlocks(begin, end, most, output, read_ahead);
   if (!rows) {
-    _resume_at = blocks_end;
-    _rows_per_run = 0;
-  } else if (rows->count != 0) {
+    _resume_at = std::max(_resume_at, blocks_end);
+    return std::nullopt;
+  }
+  _pause = 0;
+  if (rows->count != 0) {
     WriteConstants(begin, rows->count, output);
   }
   return rows;
@@ -387,24 +401,30 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
     const auto room = most - rows.count;
     auto stop =
       std::min(end, row + STANDARD_VECTOR_SIZE + room * _rows_per_run);
-    double passing = 1;
+    double effort = kEveryRow;
     if (_filtered) {
       if (row >= _judged.end && !JudgeRuns(row, end)) {
         break;
       }
-      passing = _judged.passing;
-      if (passing == 0) {
+      effort = _judged.effort;
+      if (effort == 0) {
         rows.scanned = std::min(end, _judged.end) - begin;
+        break;
+      }
+      if (TooMany(1, kBits, effort)) {
         break;
       }
       stop = std::min(stop, _judged.end);
       read_ahead();
     }
-    if (!MergeRuns(row, stop, passing) || !WriteMerged(output, rows)) {
+    if (!MergeRuns(row, stop, effort) || !WriteMerged(output, rows)) {
       break;
     }
   }
   if (rows.scanned == 0) {
+    _resume_at = end + _pause;
+    _pause = 2 * _pause + end - begin;
+    _rows_per_run = 0;
     return std::nullopt;
   }
   if (rows.count == 0) {
@@ -429,12 +449,13 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
     return false;
   }
   if (runs->begin > begin) {
-    _judged = {.end = runs->begin, .passing = 0};
+    _judged = {.end = runs->begin, .effort = 0};
     return true;
   }
   const bool every_value_is_live =
     !stats.CanHaveNull() && DeletedIn(begin, runs->end) == 0;
-  if (TooMany(*runs, 1) || (column.filter->can_throw && !every_value_is_live)) {
+  if (TooMany(*runs, kEveryRow) ||
+      (column.filter->can_throw && !every_value_is_live)) {
     return false;
   }
   auto& values = irs::ResetScratch(
@@ -451,21 +472,24 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   column.filter->executor->FilterSelection(passed, values, judged, kept);
   const bool nulls_pass =
     nulls != 0 && kept != 0 && passed.get_index(kept - 1) == read.count;
-  const auto kept_runs = kept - nulls_pass;
-  const auto rows =
-    RowsOfRuns(*runs, begin, passed, kept_runs) + (nulls_pass ? nulls : 0);
+  auto effort = EffortOfRows(*runs, begin, passed, kept - nulls_pass);
+  if (nulls_pass) {
+    const auto chunks =
+      irs::math::DivCeil64(read.scanned, STANDARD_VECTOR_SIZE);
+    effort += nulls + kRowsPerChunk * std::min(nulls, chunks);
+  }
   _judged = {
     .end = begin + read.scanned,
-    .passing = std::min(1.0, static_cast<double>(rows) / read.scanned),
+    .effort = std::min(kEveryRow, static_cast<double>(effort) / read.scanned),
   };
   return true;
 }
 
 bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end,
-                                     double passing) {
+                                     double effort) {
   for (auto* column : _changing) {
     const auto runs = column->reader->Runs(column->state, begin);
-    if (!runs || TooMany(*runs, passing)) {
+    if (!runs || TooMany(*runs, effort)) {
       return false;
     }
     column->runs = *runs;
@@ -484,7 +508,7 @@ bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end,
     _merged.begin(), _merged.end(), _merged_before.begin() + 1, std::plus{},
     [](uint64_t ends) { return static_cast<uint32_t>(std::popcount(ends)); });
   const auto runs = _merged_before.back();
-  if (TooMany(runs - 1, rows, passing)) {
+  if (TooMany(runs - 1, rows, effort)) {
     return false;
   }
   _rows_per_run = rows / runs;

@@ -89,7 +89,7 @@ class DifferentRowsScanner {
 
   struct Judged {
     uint64_t end = 0;
-    double passing = 1;
+    double effort = 0;
   };
 
   explicit DifferentRowsScanner(const irs::DocumentMask* deleted)
@@ -116,7 +116,7 @@ class DifferentRowsScanner {
     uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
     absl::FunctionRef<void()> read_ahead);
   bool JudgeRuns(uint64_t begin, uint64_t end);
-  bool MergeRuns(uint64_t begin, uint64_t end, double passing);
+  bool MergeRuns(uint64_t begin, uint64_t end, double effort);
   void MarkLive(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
@@ -127,6 +127,7 @@ class DifferentRowsScanner {
   std::vector<Column*> _constant;
   Column* _filtered = nullptr;
   uint64_t _resume_at = 0;
+  uint64_t _pause = 0;
 
   irs::ScratchVector<uint64_t> _merged;
   irs::ScratchVector<uint32_t> _merged_before;

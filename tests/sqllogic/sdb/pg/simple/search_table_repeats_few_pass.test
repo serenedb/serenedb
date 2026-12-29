@@ -5,20 +5,22 @@ SET threads = 1
 
 statement ok
 CREATE TABLE rep_few_runs (
-  long INTEGER USING COMPRESSION rle, gaps INTEGER USING COMPRESSION rle, short INTEGER USING COMPRESSION rle, middle INTEGER USING COMPRESSION rle
-) WITH (compaction_interval = 0, row_group_size = 65536)
+  long INTEGER USING COMPRESSION rle, gaps INTEGER USING COMPRESSION rle, short INTEGER USING COMPRESSION rle, middle INTEGER USING COMPRESSION rle,
+  spread INTEGER USING COMPRESSION rle, late INTEGER USING COMPRESSION rle
+) WITH (compaction_interval = 0, row_group_size = 16384)
 
 statement ok
 CREATE TABLE rep_few_rows (
   long INTEGER USING COMPRESSION uncompressed, gaps INTEGER USING COMPRESSION uncompressed, short INTEGER USING COMPRESSION uncompressed,
-  middle INTEGER USING COMPRESSION uncompressed
-) WITH (compaction_interval = 0, row_group_size = 65536)
+  middle INTEGER USING COMPRESSION uncompressed, spread INTEGER USING COMPRESSION uncompressed, late INTEGER USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
 
 foreach table rep_few_runs rep_few_rows
 
 statement count 262144
 INSERT INTO ${table}
-SELECT i // 1000 % 50, CASE WHEN i // 10000 % 3 <> 1 THEN i // 1000 % 50 END, i // 6 % 5000, i // 300
+SELECT i // 1000 % 50, CASE WHEN i // 10000 % 3 <> 1 THEN i // 1000 % 50 END, i // 6 % 5000, i // 300, i // 12 % 13,
+  CASE WHEN i < 65536 THEN i // 5 % 1000 ELSE i // 1000 END
 FROM generate_series(0, 262143) t(i)
 
 statement ok
@@ -35,6 +37,8 @@ SELECT count(*) FROM (SELECT DISTINCT long, short FROM rep_few_runs WHERE long =
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT long, short FROM rep_few_runs WHERE long < 40) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT long, middle FROM rep_few_runs WHERE long < 5) q
 UNION ALL SELECT count(*) FROM (SELECT DISTINCT gaps, middle FROM rep_few_runs WHERE gaps IS NULL) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT spread, middle FROM rep_few_runs WHERE spread = 3) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT long, late FROM rep_few_runs WHERE long % 10 = 0) q
 ----
 QUERY PLAN
 QUERY (time=0.0000s)
@@ -52,8 +56,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=47044, rows=20080, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=47044, rows=20080, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=52428, rows=35502, time=0.000000s) Projections: CAST(long AS TINYINT), CAST(short AS SMALLINT)
-              TABLE_SCAN (est=52428, rows=35502, time=0.000000s) Table: rep_few_runs; Projections: long, short
+            PROJECTION (est=52428, rows=35510, time=0.000000s) Projections: CAST(long AS TINYINT), CAST(short AS SMALLINT)
+              TABLE_SCAN (est=52428, rows=35510, time=0.000000s) Table: rep_few_runs; Projections: long, short
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                 Column Filter:
                   Column {Field: long; Check: long < 40}
@@ -68,13 +72,29 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=29772, rows=306, time=0.000000s) Projections: 42
           PERFECT_HASH_GROUP_BY (est=29772, rows=306, time=0.000000s) Groups: #0, #1
-            PROJECTION (est=52428, rows=308, time=0.000000s) Projections: CAST(gaps AS TINYINT), CAST(middle AS SMALLINT)
-              TABLE_SCAN (est=52428, rows=308, time=0.000000s) Table: rep_few_runs; Projections: gaps, middle
+            PROJECTION (est=52428, rows=312, time=0.000000s) Projections: CAST(gaps AS TINYINT), CAST(middle AS SMALLINT)
+              TABLE_SCAN (est=52428, rows=312, time=0.000000s) Table: rep_few_runs; Projections: gaps, middle
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
                 Column Filter:
                   Column {Field: gaps; Check: gaps IS NULL}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=9127, rows=874, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=9127, rows=874, time=0.000000s) Groups: #0, #1
+            PROJECTION (est=20165, rows=1683, time=0.000000s) Projections: CAST(spread AS TINYINT), CAST(middle AS SMALLINT)
+              TABLE_SCAN (est=20165, rows=1683, time=0.000000s) Table: rep_few_runs; Projections: spread, middle
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: spread; Check: spread = 3}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=4964, rows=1007, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=4964, rows=1007, time=0.000000s) Groups: #0, #1
+            PROJECTION (est=5243, rows=12016, time=0.000000s) Projections: CAST(long AS TINYINT), CAST(late AS SMALLINT)
+              TABLE_SCAN (est=5243, rows=12016, time=0.000000s) Table: rep_few_runs; Projections: long, late
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: long; Check: (long % 10) = 0}
 
-foreach rows long=5 long<5 long<40 (gaps)ISNULL (gaps)NOTNULL gaps=7 coalesce(gaps,7)=7 short<100 middle=70
+foreach rows long=5 long<5 long<40 (gaps)ISNULL (gaps)NOTNULL gaps=7 coalesce(gaps,7)=7 short<100 middle=70 spread=3 spread<9 long%10=0
 
 query
 WITH scanned AS (SELECT DISTINCT long, gaps, short FROM rep_few_runs WHERE ${rows}),
@@ -86,8 +106,8 @@ different
 0
 
 query
-WITH scanned AS (SELECT DISTINCT gaps, middle FROM rep_few_runs WHERE ${rows}),
-  reference AS (SELECT DISTINCT gaps, middle FROM rep_few_rows WHERE ${rows})
+WITH scanned AS (SELECT DISTINCT gaps, middle, late FROM rep_few_runs WHERE ${rows}),
+  reference AS (SELECT DISTINCT gaps, middle, late FROM rep_few_rows WHERE ${rows})
 SELECT count(*) AS different
 FROM ((FROM scanned EXCEPT ALL FROM reference) UNION ALL (FROM reference EXCEPT ALL FROM scanned))
 ----
@@ -103,11 +123,15 @@ SELECT 'few rows pass' AS q, count(*) AS n, sum(short) AS s FROM (SELECT DISTINC
 UNION ALL SELECT 'most rows pass', count(*), sum(short) FROM (SELECT DISTINCT long, short FROM ${table} WHERE long < 40) q
 UNION ALL SELECT 'few rows pass, longer runs', count(*), sum(middle) FROM (SELECT DISTINCT long, middle FROM ${table} WHERE long < 5) q
 UNION ALL SELECT 'only NULLs pass', count(*), sum(middle) FROM (SELECT DISTINCT gaps, middle FROM ${table} WHERE gaps IS NULL) q
+UNION ALL SELECT 'few rows pass, but in every chunk', count(*), sum(middle) FROM (SELECT DISTINCT spread, middle FROM ${table} WHERE spread = 3) q
+UNION ALL SELECT 'longer runs only later', count(*), sum(late) FROM (SELECT DISTINCT long, late FROM ${table} WHERE long % 10 = 0) q
 ----
 q	n	s
 few rows pass	502	1298249
 most rows pass	20080	50189960
 few rows pass, longer runs	120	50940
 only NULLs pass	306	137547
+few rows pass, but in every chunk	874	381501
+longer runs only later	1007	101110
 
 endloop

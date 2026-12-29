@@ -82,6 +82,7 @@ class PhysicalSpatialJoin final : public PhysicalJoin {
   SpatialJoinConditions conditions;
   PairFilter cheap;
   PairFilter costly;
+  PairFilter counted;
   std::vector<SpatialFilterTarget> filter_targets;
 
   std::shared_ptr<TupleDataLayout> layout;

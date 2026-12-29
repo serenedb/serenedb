@@ -65,6 +65,24 @@ class BoxTree {
       return simd::MoveMask(meets);
     }
 
+    std::array<float, kFanout> SquaredGapsTo(const Box& box) const noexcept {
+      using Lanes = simd::Vec<float, kFanout>;
+      constexpr auto kInfinity = std::numeric_limits<float>::infinity();
+      constexpr auto kLargest = std::numeric_limits<float>::max();
+      Lanes sum{};
+      for (size_t axis = 0; axis != Axes; ++axis) {
+        const auto below = box.low[axis] - simd::Load<Lanes>(high[axis].data());
+        const auto above = simd::Load<Lanes>(low[axis].data()) - box.high[axis];
+        auto gap = below > above ? below : above;
+        gap = gap > 0 ? gap : Lanes{};
+        sum += gap * gap;
+      }
+      const auto first = simd::Load<Lanes>(low[0].data());
+      sum = sum < kLargest ? sum : Lanes{} + kLargest;
+      sum = first < kInfinity ? sum : Lanes{} + kInfinity;
+      return std::bit_cast<std::array<float, kFanout>>(sum);
+    }
+
     Box Bounds() const noexcept {
       auto bounds = Box::Nothing();
       for (size_t axis = 0; axis != Axes; ++axis) {
@@ -114,6 +132,16 @@ class BoxTree {
   const Box& Bounds() const noexcept { return _bounds; }
   size_t Levels() const noexcept { return _levels.size(); }
   const Node* Level(size_t level) const noexcept { return _levels[level]; }
+  Box BoxOf(uint32_t entry) const noexcept {
+    const auto& node = _levels[0][entry / kFanout];
+    const auto child = entry % kFanout;
+    Box box;
+    for (size_t axis = 0; axis != Axes; ++axis) {
+      box.low[axis] = node.low[axis][child];
+      box.high[axis] = node.high[axis][child];
+    }
+    return box;
+  }
 
  private:
   template<typename BoxAt>

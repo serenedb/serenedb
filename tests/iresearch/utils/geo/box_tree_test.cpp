@@ -40,6 +40,7 @@
 #include "iresearch/utils/geo/globe_box.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/hilbert.hpp"
+#include "iresearch/utils/geo/nearest_walk.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -51,6 +52,8 @@ using irs::geo::BoxPlace;
 using irs::geo::BoxTree;
 using irs::geo::BoxWalk;
 using irs::geo::FloatBox;
+using irs::geo::NearestAsk;
+using irs::geo::NearestWalk;
 using irs::geo::Point;
 using irs::geo::ShapePair;
 
@@ -191,6 +194,93 @@ double WidthOfLeaves(std::span<const BoxPlace<2>> places) {
     width += leaf.high[0] - leaf.low[0] + leaf.high[1] - leaf.low[1];
   }
   return width;
+}
+
+template<size_t Axes>
+double SquaredGap(const FloatBox<Axes>& left, const FloatBox<Axes>& right) {
+  double sum = 0;
+  for (size_t axis = 0; axis != Axes; ++axis) {
+    const auto gap = std::max({0., double{left.low[axis]} - right.high[axis],
+                               double{right.low[axis]} - left.high[axis]});
+    sum += gap * gap;
+  }
+  return sum;
+}
+
+template<size_t Axes>
+void ExpectNearest(const std::vector<FloatBox<Axes>>& entries,
+                   const FloatBox<Axes>& asked, const NearestAsk& ask) {
+  auto places = PlacesOf<Axes>(entries);
+  OrderByPlace(std::span{places}, irs::Serial);
+  const BoxTree<Axes> tree{static_cast<uint32_t>(entries.size()),
+                           [&](uint32_t at) { return *places[at].box; },
+                           duckdb::Allocator::DefaultAllocator(), irs::Serial};
+  std::vector<double> gaps;
+  for (const auto& entry : entries) {
+    const auto gap = SquaredGap(entry, asked);
+    if (entry.low[0] != kInfinity && gap > ask.above && gap <= ask.farthest) {
+      gaps.push_back(gap);
+    }
+  }
+  absl::c_sort(gaps);
+  const bool has_enough = gaps.size() >= ask.entries;
+  if (has_enough) {
+    gaps.erase(absl::c_upper_bound(gaps, gaps[ask.entries - 1]), gaps.end());
+  }
+  NearestWalk<Axes> walk;
+  walk.Find(
+    tree, asked, ask,
+    [&](uint32_t entry, double) {
+      return SquaredGap(*places[entry].box, asked);
+    },
+    [](double gap) { return gap; });
+  std::vector<double> found;
+  for (const auto& [gap, entry] : walk.Found()) {
+    EXPECT_EQ(gap, SquaredGap(*places[entry].box, asked));
+    found.push_back(gap);
+  }
+  absl::c_sort(found);
+  EXPECT_EQ(gaps, found);
+  EXPECT_EQ(has_enough, walk.FoundEnough(ask));
+}
+
+TEST(GeoNearestWalk, FindsWhatASortFinds) {
+  std::mt19937_64 random{817697818920};
+  for (const size_t count : {1, 5, 16, 17, 300, 5000}) {
+    for (const float size : {0.0F, 3.0F}) {
+      auto entries = RandomBoxes<2>(random, count, 100, size);
+      const auto in_space = RandomBoxes<3>(random, count, 1, size / 100);
+      if (count > 10) {
+        entries[3] = FloatBox<2>::Nowhere();
+        entries[4] = FloatBox<2>::Everything();
+        entries[5] = entries[6];
+      }
+      for (const auto& asked : RandomBoxes<2>(random, 20, 110, size)) {
+        for (const size_t wanted : {1, 2, 10, 1000}) {
+          ExpectNearest(entries, asked, {.entries = wanted});
+          ExpectNearest(entries, asked, {.entries = wanted, .above = 9});
+          ExpectNearest(entries, asked, {.entries = wanted, .farthest = 25});
+        }
+      }
+      for (const auto& asked : RandomBoxes<3>(random, 20, 1, 0.1F)) {
+        ExpectNearest(in_space, asked, {.entries = 3});
+      }
+    }
+  }
+}
+
+TEST(GeoNearestWalk, FindsAllThatAreEquallyFar) {
+  std::vector<FloatBox<2>> entries;
+  for (int x = -20; x <= 20; ++x) {
+    for (int y = -20; y <= 20; ++y) {
+      entries.push_back({{static_cast<float>(x), static_cast<float>(y)},
+                         {static_cast<float>(x), static_cast<float>(y)}});
+    }
+  }
+  const FloatBox<2> center{{0, 0}, {0, 0}};
+  for (const size_t wanted : {1, 2, 5, 6, 9, 10, 100}) {
+    ExpectNearest(entries, center, {.entries = wanted});
+  }
 }
 
 TEST(GeoBoxOrder, StaysTightBesideFarShapes) {

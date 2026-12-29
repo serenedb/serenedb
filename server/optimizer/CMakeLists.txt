@@ -1,6 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
+        nearest_join.cpp
         search/ann_join_plan.cpp
         search/filter_builder.cpp
         search/filter_printer.cpp
@@ -11,7 +12,9 @@ target_sources(
         search/plan_index.cpp
         search/scorer_options.cpp
         search/ts_dict_plan.cpp
+        spatial_conditions.cpp
         spatial_join.cpp
+        spatial_subquery.cpp
 )
 
 sdb_unity_sources(

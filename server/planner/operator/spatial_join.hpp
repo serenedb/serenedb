@@ -43,6 +43,7 @@ struct SpatialJoinConditions {
   irs::geo::ShapeRule rule;
   std::vector<std::unique_ptr<Expression>> cheap;
   std::vector<std::unique_ptr<Expression>> costly;
+  std::vector<std::unique_ptr<Expression>> counted;
   std::string text;
 };
 

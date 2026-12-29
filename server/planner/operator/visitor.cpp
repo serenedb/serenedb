@@ -206,7 +206,8 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
           callback(&side->distance);
         }
       }
-      for (auto* group : {&conditions.cheap, &conditions.costly}) {
+      for (auto* group :
+           {&conditions.cheap, &conditions.costly, &conditions.counted}) {
         for (auto& condition : *group) {
           callback(&condition);
         }

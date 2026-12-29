@@ -31,6 +31,11 @@ class ClientContext;
 }  // namespace duckdb
 namespace sdb::optimizer {
 
+bool CanJoinByShapes(duckdb::ClientContext& context,
+                     const duckdb::Expression& condition,
+                     duckdb::LogicalOperator& left,
+                     duckdb::LogicalOperator& right);
+
 void PlanSpatialJoins(duckdb::ClientContext& context,
                       std::unique_ptr<duckdb::LogicalOperator>& plan);
 

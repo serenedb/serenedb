@@ -56,6 +56,7 @@ class Globe {
   double ShortestPerRadian(bool use_spheroid) const noexcept;
   double LongestPerRadian(bool use_spheroid) const noexcept;
   S1ChordAngle ReachOf(double distance, bool use_spheroid) const;
+  double WidestGap(double gap, bool use_spheroid) const noexcept;
 
  private:
   Spheroid _spheroid;
@@ -143,6 +144,8 @@ class GlobeDistance {
   std::optional<GlobeNearest> Between(const GlobeShape& left,
                                       const GlobeShape& right,
                                       S1ChordAngle limit);
+  double GapBetween(const GlobeShape& left, const GlobeShape& right,
+                    double limit);
 
   bool Within(const Globe& globe, const GlobeShape& left,
               const GlobeShape& right, double distance, bool use_spheroid);

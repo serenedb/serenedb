@@ -40,6 +40,8 @@ struct ShapeRule {
   std::optional<Globe> globe;
   std::optional<Relation> relation;
   double distance = 0;
+  uint32_t nearest = 0;
+  bool wants_all_ties = false;
   bool use_spheroid = false;
   bool decides = true;
 };
@@ -78,6 +80,7 @@ class ShapeJoin {
                                 duckdb::idx_t count,
                                 const double* distances) = 0;
     virtual size_t Next(std::span<ShapePair> pairs, const bool* skipped) = 0;
+    virtual void Confirm(std::span<const ShapePair>) {}
   };
 
   class Checker {

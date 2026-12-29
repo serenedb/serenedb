@@ -75,6 +75,8 @@ Sort by `<->` to get the nearest shapes. An [index of the column](../../../searc
 
 <SqlLogicTest id="reference/sql/functions/geometry/nearest" />
 
+To find the nearest rows of a table for every row of another one, see [below](#nearest-rows-for-every-row).
+
 ## Constructing Geometries
 
 | Name | Description |
@@ -939,9 +941,19 @@ A join on a condition between shapes tests only the pairs of rows whose shapes a
 
 A distance may be a constant, a parameter, an expression over the columns of one of the tables, or the sum of one such expression for each table, as in `ST_DWithin(a.geom, b.geom, a.radius + b.radius)`. The shapes may be columns or expressions, and [`GEOGRAPHY`](#geography-functions) values work too. All types of join and any further conditions are supported. If one of these is an equality of columns that leaves few pairs, the join looks for equal values first, as a `HASH_JOIN`.
 
+`EXISTS` and `NOT EXISTS` with a subquery on such a condition join in the same way.
+
 An `OR` between two such conditions makes the join test every pair of rows. A `UNION` of two joins is faster.
 
 <SqlLogicTest id="reference/sql/functions/geometry/joins_on_shapes" />
+
+#### Nearest rows for every row {#nearest-rows-for-every-row}
+
+A `LATERAL` subquery that sorts by `<->` or `ST_Distance` finds the nearest rows of one table for each row of another, without comparing all pairs:
+
+<SqlLogicTest id="reference/sql/functions/geometry/nearest_join" />
+
+`row_number()` and `rank()` in a window ordered by the distance, `DISTINCT ON`, `min` of the distance and `arg_min` by it work in the same way. The subquery may have further conditions and sort keys, and needs no index. The table that is searched is held in memory. The query plan shows a `SPATIAL_JOIN` with a condition such as `nearest 1 by`.
 
 ## Deriving New Geometries
 

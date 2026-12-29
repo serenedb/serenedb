@@ -21,12 +21,8 @@
 #include "iresearch/utils/geo/shape_join.hpp"
 
 #include <absl/base/optimization.h>
-#include <absl/base/thread_annotations.h>
-#include <absl/synchronization/mutex.h>
 
 #include <algorithm>
-#include <array>
-#include <atomic>
 #include <cmath>
 #include <limits>
 #include <type_traits>
@@ -35,178 +31,25 @@
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_order.hpp"
-#include "iresearch/utils/geo/box_rows.hpp"
-#include "iresearch/utils/geo/globe_box.hpp"
+#include "iresearch/utils/geo/join_entries.hpp"
+#include "iresearch/utils/geo/nearest_probe.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 namespace irs::geo {
 namespace {
 
-using duckdb::string_t;
+using join::Column;
+using join::Entries;
+using join::Entry;
+using join::KeptRows;
+using join::OnGlobe;
+using join::OnPlane;
+using join::PreparedShapes;
+using join::ShapeBoxes;
+using join::ShapeReader;
 
 constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-
-class OnPlane {
- public:
-  using Place = Point;
-
-  static constexpr size_t kAxes = 2;
-
-  explicit OnPlane(const ShapeRule&) {}
-
-  static double ReachOf(double distance) noexcept {
-    constexpr double kRounding = 1 + 1e-15;
-    return distance < 0 ? kInfinity : distance * kRounding;
-  }
-
-  static const Place& PlaceOf(const Point& point) noexcept { return point; }
-
-  static FloatBox<2> BoxOf(const Place& place) noexcept {
-    return Rounded({place.x, place.x, std::isnan(place.x)},
-                   {place.y, place.y, std::isnan(place.y)});
-  }
-
-  static std::optional<FloatBox<2>> BoxOf(const GeometryRow& row) {
-    const auto found = RangesOf<2>(row);
-    return found.empty
-             ? std::nullopt
-             : std::optional{Rounded(found.ranges[0], found.ranges[1])};
-  }
-
- private:
-  static FloatBox<2> Rounded(const Range& xs, const Range& ys) noexcept {
-    auto box = FloatBox<2>::Everything();
-    if (!xs.nan) {
-      box.low[0] = RoundedDown(xs.min);
-      box.high[0] = RoundedUp(xs.max);
-    }
-    if (!ys.nan) {
-      box.low[1] = RoundedDown(ys.min);
-      box.high[1] = RoundedUp(ys.max);
-    }
-    return box;
-  }
-};
-
-class OnGlobe {
- public:
-  using Place = S2Point;
-
-  static constexpr size_t kAxes = 3;
-
-  explicit OnGlobe(const ShapeRule& rule)
-    : _globe{*rule.globe}, _use_spheroid{rule.use_spheroid} {}
-
-  double ReachOf(double distance) const {
-    return std::sqrt(
-      _globe.ReachOf(std::max(distance, 0.0), _use_spheroid).length2());
-  }
-
-  static Place PlaceOf(const Point& degrees) { return PointAt(degrees); }
-
-  static FloatBox<3> BoxOf(const Place& place) noexcept {
-    return BoxInSpace(place);
-  }
-
-  static std::optional<FloatBox<3>> BoxOf(const GeometryRow& row) {
-    SphereBox found;
-    row.Read(found);
-    return found.VertexCount() == 0 ? std::nullopt
-                                    : std::optional{BoxInSpace(found.Extent())};
-  }
-
- private:
-  Globe _globe;
-  bool _use_spheroid;
-};
-
-template<typename Space>
-class ShapeBoxes {
- public:
-  using Box = FloatBox<Space::kAxes>;
-  using Place = typename Space::Place;
-
-  void Read(const Space& space, const ShapeJoin::Probed& probed,
-            duckdb::idx_t count, double reach, bool keeps_empty) {
-    _count = 0;
-    const auto* const distances = probed.distances;
-    const auto add = [&](duckdb::idx_t row, Box box) {
-      auto grows_by = reach;
-      if (distances) {
-        if (std::isnan(distances[row])) {
-          return;
-        }
-        grows_by += space.ReachOf(distances[row]);
-      }
-      _boxes[row] = grows_by > 0 ? box.Grown(grows_by) : box;
-      _rows[_count++] = static_cast<uint32_t>(row);
-    };
-    const auto& points = probed.points;
-    _has_places = points.IsReadable();
-    for (duckdb::idx_t row = 0; _has_places && row != count; ++row) {
-      if (!points.IsValid(row)) {
-        continue;
-      }
-      const auto point = points.At(row);
-      const bool empty = PointColumn::IsEmpty(point);
-      if (!empty || keeps_empty) {
-        _places[row] = space.PlaceOf(point);
-        add(row, empty ? Box::Nowhere() : space.BoxOf(_places[row]));
-      }
-    }
-    for (duckdb::idx_t row = 0; !_has_places && row != count; ++row) {
-      if (!probed.shapes.IsValid(row)) {
-        continue;
-      }
-      if (const auto box = space.BoxOf(GeometryRow{probed.shapes, row})) {
-        add(row, *box);
-      } else if (keeps_empty) {
-        add(row, Box::Nowhere());
-      }
-    }
-  }
-
-  std::span<const uint32_t> Rows() const noexcept {
-    return std::span{_rows}.first(_count);
-  }
-  const Box* Boxes() const noexcept { return _boxes.data(); }
-  const Place* Places() const noexcept {
-    return _has_places ? _places.data() : nullptr;
-  }
-
- private:
-  std::array<Box, STANDARD_VECTOR_SIZE> _boxes;
-  std::array<Place, STANDARD_VECTOR_SIZE> _places;
-  std::array<uint32_t, STANDARD_VECTOR_SIZE> _rows;
-  size_t _count = 0;
-  bool _has_places = false;
-};
-
-template<typename T>
-class Column {
- public:
-  Column() = default;
-  Column(duckdb::Allocator& allocator, size_t size)
-    : _memory{allocator.Allocate(size * sizeof(T))} {}
-
-  T* Data() noexcept { return reinterpret_cast<T*>(_memory.get()); }
-  const T* Data() const noexcept {
-    return reinterpret_cast<const T*>(_memory.get());
-  }
-
- private:
-  duckdb::AllocatedData _memory;
-};
-
-template<typename Space>
-struct Entry {
-  FloatBox<Space::kAxes> box;
-  ShapeJoin::Row row;
-  double distance;
-  typename Space::Place place;
-};
 
 template<typename Space>
 class CollectorOf final : public ShapeJoin::Collector {
@@ -218,18 +61,18 @@ class CollectorOf final : public ShapeJoin::Collector {
   };
 
   CollectorOf(const Space& space, duckdb::Allocator& allocator, double reach,
-              size_t shape_offset, bool keeps_empty)
+              size_t shape_offset, KeptRows kept)
     : _space{space},
       _allocator{allocator},
       _reach{reach},
       _shape_offset{shape_offset},
-      _keeps_empty{keeps_empty} {}
+      _kept{kept} {}
 
   std::span<const uint32_t> Read(const duckdb::Vector& shapes,
                                  duckdb::idx_t count,
                                  const double* distances) final {
     const ShapeJoin::Probed probed{shapes, count, distances};
-    _found.Read(_space, probed, count, _reach, _keeps_empty);
+    _found.Read(_space, probed, count, _reach, _kept);
     _distances = distances;
     return _found.Rows();
   }
@@ -256,8 +99,8 @@ class CollectorOf final : public ShapeJoin::Collector {
           entry->place = places[row];
         } else {
           _largest = std::max(
-            _largest,
-            duckdb::Load<string_t>(*rows_read + _shape_offset).GetSize());
+            _largest, duckdb::Load<duckdb::string_t>(*rows_read + _shape_offset)
+                        .GetSize());
         }
         ++rows_read;
         ++entry;
@@ -293,120 +136,20 @@ class CollectorOf final : public ShapeJoin::Collector {
   double _reach;
   size_t _shape_offset;
   size_t _largest = 0;
-  bool _keeps_empty;
+  KeptRows _kept;
   bool _only_points = true;
   bool _has_distances = false;
   ShapeBoxes<Space> _found;
 };
 
-template<typename Shape>
-class PreparedShapes {
- public:
-  static constexpr size_t kLeastBytes = 1024;
-
-  PreparedShapes(uint32_t entries, duckdb::SharedBudget* budget)
-    : _shapes{std::make_unique<std::atomic<const Shape*>[]>(entries)},
-      _uses{std::make_unique<std::atomic<uint8_t>[]>(entries)},
-      _budget{budget} {}
-
-  PreparedShapes(const PreparedShapes&) = delete;
-  PreparedShapes& operator=(const PreparedShapes&) = delete;
-
-  ~PreparedShapes() {
-    if (_budget) {
-      _budget->Free(_charged.load(std::memory_order_relaxed));
-    }
-  }
-
-  const Shape* Peek(uint32_t entry) const noexcept {
-    return _shapes[entry].load(std::memory_order_acquire);
-  }
-
-  const Shape* Find(uint32_t entry, const string_t& blob, uint8_t few_uses) {
-    auto& uses = _uses[entry];
-    if (const auto used = uses.load(std::memory_order_relaxed);
-        used < few_uses) {
-      uses.store(static_cast<uint8_t>(used + 1), std::memory_order_relaxed);
-      return nullptr;
-    }
-    return _is_full.load(std::memory_order_relaxed) ? nullptr
-                                                    : Prepare(entry, blob);
-  }
-
- private:
-  struct alignas(ABSL_CACHELINE_SIZE) Stripe {
-    absl::Mutex mutex;
-    std::vector<std::unique_ptr<const Shape>> shapes ABSL_GUARDED_BY(mutex);
-  };
-
-  const Shape* Prepare(uint32_t entry, const string_t& blob) {
-    auto& stripe = _stripes[entry % _stripes.size()];
-    absl::MutexLock preparing{stripe.mutex};
-    auto& slot = _shapes[entry];
-    if (const auto* const shape = slot.load(std::memory_order_relaxed)) {
-      return shape;
-    }
-    if (!HasRoomFor(blob.GetSize())) {
-      _is_full.store(true, std::memory_order_relaxed);
-      return nullptr;
-    }
-    auto shape = std::make_unique<Shape>();
-    shape->Read(GeometryRow{blob});
-    shape->PrepareToShare();
-    const auto* const shared =
-      stripe.shapes.emplace_back(std::move(shape)).get();
-    slot.store(shared, std::memory_order_release);
-    return shared;
-  }
-
-  bool HasRoomFor(size_t blob_bytes) noexcept {
-    if (!_budget) {
-      return true;
-    }
-    constexpr size_t kBytesPerByte = 6;
-    constexpr size_t kPartOfMemory = 4;
-    const auto bytes = kBytesPerByte * blob_bytes;
-    if (_charged.load(std::memory_order_relaxed) + bytes >
-          _budget->Limit() / kPartOfMemory ||
-        _budget->TryCharge(bytes)) {
-      return false;
-    }
-    _charged.fetch_add(bytes, std::memory_order_relaxed);
-    return true;
-  }
-
-  std::unique_ptr<std::atomic<const Shape*>[]> _shapes;
-  std::unique_ptr<std::atomic<uint8_t>[]> _uses;
-  duckdb::SharedBudget* _budget;
-  std::atomic<size_t> _charged = 0;
-  std::atomic<bool> _is_full = false;
-  std::array<Stripe, 64> _stripes;
-};
-
 template<typename Space, typename Shape>
-struct Entries {
-  string_t BlobOf(uint32_t entry) const noexcept {
-    return duckdb::Load<string_t>(rows.Data()[entry] + shape_offset);
-  }
-
-  ShapeRule rule;
-  Space space;
-  size_t shape_offset;
-  std::optional<BoxTree<Space::kAxes>> tree;
-  std::unique_ptr<PreparedShapes<Shape>> prepared;
-  Column<ShapeJoin::Row> rows;
-  Column<double> distances;
-  Column<typename Space::Place> places;
-  uint32_t count = 0;
-  bool have_distances = false;
-  bool are_points = false;
-};
-
-template<typename Space, typename Shape>
-class CheckerOf : public ShapeJoin::Checker {
+class CheckerOf : public ShapeJoin::Checker,
+                  protected ShapeReader<Space, Shape> {
  protected:
+  using ShapeReader<Space, Shape>::_entries;
+
   explicit CheckerOf(const Entries<Space, Shape>& entries)
-    : _entries{entries} {}
+    : ShapeReader<Space, Shape>{entries} {}
 
   template<typename Holds>
   size_t KeepIf(std::span<ShapePair> pairs, bool one_per_row,
@@ -435,40 +178,6 @@ class CheckerOf : public ShapeJoin::Checker {
     return kept;
   }
 
-  const Shape& ShapeOfRow(const ShapeJoin::Probed& probed, uint32_t row) {
-    if (_batch != probed.batch || _row != row) {
-      _shape_of_row.Read(GeometryRow{probed.shapes, row});
-      _batch = probed.batch;
-      _row = row;
-    }
-    return _shape_of_row;
-  }
-
-  const Shape* PreparedEntry(uint32_t entry, uint8_t few_uses) const {
-    if (!_entries.prepared) {
-      return nullptr;
-    }
-    if (const auto* const shape = _entries.prepared->Peek(entry)) {
-      return shape;
-    }
-    const auto blob = _entries.BlobOf(entry);
-    return blob.GetSize() >= PreparedShapes<Shape>::kLeastBytes
-             ? _entries.prepared->Find(entry, blob, few_uses)
-             : nullptr;
-  }
-
-  const Shape& ShapeOfEntry(uint32_t entry) {
-    constexpr uint8_t kFewUses = 2;
-    if (const auto* const shape = PreparedEntry(entry, kFewUses)) {
-      return *shape;
-    }
-    if (_entry != entry) {
-      _shape_of_entry.Read(GeometryRow{_entries.BlobOf(entry)});
-      _entry = entry;
-    }
-    return _shape_of_entry;
-  }
-
   double DistanceOf(const ShapeJoin::Probed& probed,
                     const ShapePair& pair) const noexcept {
     if (!probed.distances && !_entries.have_distances) {
@@ -479,15 +188,13 @@ class CheckerOf : public ShapeJoin::Checker {
                                     : 0);
   }
 
-  const Entries<Space, Shape>& _entries;
-
  private:
   template<typename OnPrepared>
   void PrefetchShapes(std::span<const ShapePair> pairs,
                       OnPrepared&& on_prepared) const {
     constexpr size_t kRowsAhead = 12;
     constexpr size_t kShapesAhead = 4;
-    constexpr size_t kMostBytes = 8 * ABSL_CACHELINE_SIZE;
+    constexpr size_t kMostBytes = 32 * ABSL_CACHELINE_SIZE;
     const auto prepared = [&](const ShapePair& pair) {
       return _entries.prepared ? _entries.prepared->Peek(pair.entry) : nullptr;
     };
@@ -508,12 +215,6 @@ class CheckerOf : public ShapeJoin::Checker {
       }
     }
   }
-
-  Shape _shape_of_row;
-  Shape _shape_of_entry;
-  uint64_t _batch = 0;
-  uint32_t _row = 0;
-  uint32_t _entry = std::numeric_limits<uint32_t>::max();
 };
 
 class RelationChecker final : public CheckerOf<OnPlane, RelateShape> {
@@ -692,8 +393,8 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
 template<typename Space, typename Shape>
 class ProbeOf final : public ShapeJoin::Probe {
  public:
-  ProbeOf(const Entries<Space, Shape>& entries, bool keeps_empty)
-    : _entries{entries}, _keeps_empty{keeps_empty} {}
+  ProbeOf(const Entries<Space, Shape>& entries, KeptRows kept)
+    : _entries{entries}, _kept{kept} {}
 
   const ShapeJoin::Probed& Begin(const duckdb::Vector& shapes,
                                  duckdb::idx_t count,
@@ -703,7 +404,7 @@ class ProbeOf final : public ShapeJoin::Probe {
     if (!_entries.tree) {
       return probed;
     }
-    _boxes.Read(_entries.space, probed, count, /*reach=*/0, _keeps_empty);
+    _boxes.Read(_entries.space, probed, count, /*reach=*/0, _kept);
     if constexpr (std::is_same_v<Space, OnGlobe>) {
       probed.on_globe = _boxes.Places();
     }
@@ -726,7 +427,7 @@ class ProbeOf final : public ShapeJoin::Probe {
   uint64_t _batches = 0;
   std::optional<ShapeJoin::Probed> _probed;
   BoxWalk<Space::kAxes> _walk;
-  bool _keeps_empty;
+  KeptRows _kept;
   ShapeBoxes<Space> _boxes;
 };
 
@@ -741,10 +442,12 @@ class JoinOf final : public ShapeJoin {
     duckdb::Allocator& allocator) const final {
     const auto& rule = _entries.rule;
     const auto touching = rule.globe ? 2 * Globe::kTouching : 0;
+    const auto reach =
+      rule.nearest != 0
+        ? 0
+        : _entries.space.ReachOf(rule.relation ? touching : rule.distance);
     return std::make_unique<CollectorOf<Space>>(
-      _entries.space, allocator,
-      _entries.space.ReachOf(rule.relation ? touching : rule.distance),
-      _entries.shape_offset, KeepsEmpty());
+      _entries.space, allocator, reach, _entries.shape_offset, Kept());
   }
 
   void Finish(std::span<const std::unique_ptr<Collector>> collectors,
@@ -807,15 +510,26 @@ class JoinOf final : public ShapeJoin {
       return entry.box;
     };
     _entries.tree.emplace(_entries.count, take, allocator, parallel);
-    if (_entries.rule.decides &&
+    const bool finds_nearest = _entries.rule.nearest != 0;
+    if ((_entries.rule.decides || finds_nearest) &&
         largest >= PreparedShapes<Shape>::kLeastBytes) {
       _entries.prepared = std::make_unique<PreparedShapes<Shape>>(
         _entries.count, allocator.Budget());
     }
+    for (uint32_t entry = 0; finds_nearest && entry != count; ++entry) {
+      if (!_entries.tree->BoxOf(entry).IsFinite()) {
+        _entries.without_place.push_back(entry);
+      }
+    }
   }
 
   std::unique_ptr<Probe> StartProbing() const final {
-    return std::make_unique<ProbeOf<Space, Shape>>(_entries, KeepsEmpty());
+    if constexpr (!std::is_same_v<Shape, RelateShape>) {
+      if (_entries.rule.nearest != 0) {
+        return std::make_unique<join::NearestProbe<Space, Shape>>(_entries);
+      }
+    }
+    return std::make_unique<ProbeOf<Space, Shape>>(_entries, Kept());
   }
 
   std::unique_ptr<Checker> StartChecking() const final {
@@ -829,7 +543,7 @@ class JoinOf final : public ShapeJoin {
   }
   std::optional<FloatBox<2>> Bounds() const noexcept final {
     if constexpr (Space::kAxes == 2) {
-      if (_entries.tree && !KeepsEmpty()) {
+      if (_entries.tree && Kept() == KeptRows::WithPlace) {
         return _entries.tree->Bounds();
       }
     }
@@ -837,8 +551,12 @@ class JoinOf final : public ShapeJoin {
   }
 
  private:
-  bool KeepsEmpty() const noexcept {
-    return _entries.rule.relation == Relation::Equals;
+  KeptRows Kept() const noexcept {
+    if (_entries.rule.nearest != 0) {
+      return KeptRows::All;
+    }
+    return _entries.rule.relation == Relation::Equals ? KeptRows::WithShape
+                                                      : KeptRows::WithPlace;
   }
 
   Entries<Space, Shape> _entries;

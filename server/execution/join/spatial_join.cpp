@@ -246,7 +246,8 @@ class SpatialJoinOperatorState final : public CachingOperatorState {
       _probe{_shapes.StartProbing()},
       _checker{_shapes.StartChecking()},
       _cheap{context, op.cheap},
-      _costly{context, op.costly} {
+      _costly{context, op.costly},
+      _counted{context, op.counted} {
     std::vector<LogicalType> types;
     const auto& input = op.children[0].get().GetTypes();
     for (const auto column : op.left_output) {
@@ -282,6 +283,7 @@ class SpatialJoinOperatorState final : public CachingOperatorState {
         break;
       }
       const auto kept = Check(input, pairs.first(candidates), one_per_row);
+      Confirm(input, pairs.first(kept));
       Mark(pairs.first(kept));
       if (EmitsPairs(_op.join_type)) {
         _found += kept;
@@ -336,6 +338,19 @@ class SpatialJoinOperatorState final : public CachingOperatorState {
                             one_per_row && _costly.IsEmpty());
     }
     return Filter(_costly, input, pairs.first(kept));
+  }
+
+  void Confirm(const DataChunk& input, std::span<const ShapePair> pairs) {
+    if (_op.conditions.rule.nearest == 0) {
+      return;
+    }
+    if (_counted.IsEmpty()) {
+      _probe->Confirm(pairs);
+      return;
+    }
+    _counted_pairs.assign(pairs.begin(), pairs.end());
+    const auto counted = Filter(_counted, input, _counted_pairs);
+    _probe->Confirm(std::span{_counted_pairs}.first(counted));
   }
 
   size_t Filter(PairFilterState& filter, const DataChunk& input,
@@ -396,6 +411,8 @@ class SpatialJoinOperatorState final : public CachingOperatorState {
   std::unique_ptr<ShapeJoin::Checker> _checker;
   PairFilterState _cheap;
   PairFilterState _costly;
+  PairFilterState _counted;
+  std::vector<ShapePair> _counted_pairs;
   DataChunk _left;
   SelectionVector _rows{STANDARD_VECTOR_SIZE};
   Vector _stored_rows{LogicalType::POINTER};
@@ -530,6 +547,7 @@ PhysicalSpatialJoin::PhysicalSpatialJoin(PhysicalPlan& physical_plan,
   };
   cheap = filter_of(conditions.cheap);
   costly = filter_of(conditions.costly);
+  counted = filter_of(conditions.counted);
 
   if (PropagatesBuildSide(join_type)) {
     stored.push_back(LogicalType::BOOLEAN);

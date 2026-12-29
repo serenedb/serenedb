@@ -130,6 +130,16 @@ S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid) const {
            : S1ChordAngle::Infinity();
 }
 
+double Globe::WidestGap(double gap, bool use_spheroid) const noexcept {
+  const auto stretch =
+    LongestPerRadian(use_spheroid) / ShortestPerRadian(use_spheroid);
+  const auto angle =
+    2 * std::asin(std::min(1.0, std::sqrt(gap) / 2)) * stretch + kReachSlack;
+  const auto chord = 2 * std::sin(std::min(angle, std::numbers::pi) / 2);
+  return angle < std::numbers::pi ? chord * chord
+                                  : std::numeric_limits<double>::infinity();
+}
+
 GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
                                      S1ChordAngle reach) {
   if (shape.IsEmpty() || shape.IsEverywhere() || !(reach.length2() < 4)) {
@@ -166,6 +176,15 @@ GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
     _west = west;
     _east = east;
   }
+}
+
+double GlobeDistance::GapBetween(const GlobeShape& left,
+                                 const GlobeShape& right, double limit) {
+  const auto farthest = limit < 4 ? S1ChordAngle::FromLength2(limit).Successor()
+                                  : S1ChordAngle::Infinity();
+  const auto nearest = Between(left, right, farthest);
+  return nearest ? (PointAt(nearest->left) - PointAt(nearest->right)).Norm2()
+                 : std::numeric_limits<double>::infinity();
 }
 
 std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,

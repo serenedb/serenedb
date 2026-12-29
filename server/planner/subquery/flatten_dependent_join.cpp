@@ -413,14 +413,8 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(
     RemoveDummyScanBindings(*op.children[0], output.left_payload);
     RemoveDummyScanBindings(*op.children[1], output.right_payload);
     for (auto& binding : state) {
-      auto left_entry = absl::c_find(output.left_payload, binding);
-      if (left_entry != output.left_payload.end()) {
-        output.left_payload.erase(left_entry);
-      }
-      auto right_entry = absl::c_find(output.right_payload, binding);
-      if (right_entry != output.right_payload.end()) {
-        output.right_payload.erase(right_entry);
-      }
+      std::erase(output.left_payload, binding);
+      std::erase(output.right_payload, binding);
     }
     // Phase 1: prepare the left side in the current flattener context.
     auto outer_state = PrepareDependentJoinLeft(plan, std::move(state));
@@ -2227,13 +2221,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownGet(
                                      result.replacement_graph);
   // find position of each correlated binding in the child's output
   for (auto& binding : result.bindings) {
-    auto it = absl::c_find(child_bindings, binding);
-    if (it == child_bindings.end()) {
-      throw InternalException(
-        "Flatten dependent joins - correlated binding not found in child "
-        "output");
-    }
-    const auto position = NumericCast<idx_t>(it - child_bindings.begin());
+    const auto position =
+      ColumnBinding::IndexOf(child_bindings, binding).GetIndex();
     get.projected_input.push_back(position);
     binding = fixed_bindings[position];
   }

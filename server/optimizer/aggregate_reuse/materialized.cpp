@@ -54,11 +54,9 @@ static optional_ptr<LogicalGet> FindSource(
 
 static std::optional<TableColumnOrigin> FindBindingOrigin(
   LogicalOperator& op, const ColumnBinding& binding) {
-  auto bindings = op.GetColumnBindings();
-  auto entry = absl::c_find(bindings, binding);
-  if (entry != bindings.end()) {
-    auto result = GetTableColumnOrigin(
-      op, NumericCast<idx_t>(entry - bindings.begin()), true);
+  const auto index = ColumnBinding::IndexOf(op.GetColumnBindings(), binding);
+  if (index.IsValid()) {
+    auto result = GetTableColumnOrigin(op, index.GetIndex(), true);
     if (result) {
       return result;
     }

@@ -71,12 +71,11 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::LimitBindingFailure(
 LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(
   const ColumnBinding& binding, LogicalOperator& input,
   const LogicalPlanVerificationPath& path) {
-  auto bindings = input.GetColumnBindings();
-  auto found = absl::c_find(bindings, binding);
-  if (found == bindings.end()) {
+  const auto found = ColumnBinding::IndexOf(input.GetColumnBindings(), binding);
+  if (!found.IsValid()) {
     return LimitBindingFailure(path);
   }
-  auto column = NumericCast<idx_t>(found - bindings.begin());
+  const auto column = found.GetIndex();
   if (input.type == LogicalOperatorType::LOGICAL_PROJECTION) {
     return ExportLimitExpression(
       *input.expressions[column], *input.children[0],
@@ -94,9 +93,9 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(
   for (idx_t child_index = 0; child_index < input.children.size();
        child_index++) {
     auto& child = *input.children[child_index];
-    auto child_bindings = child.GetColumnBindings();
-    auto child_column = absl::c_find(child_bindings, binding);
-    if (child_column == child_bindings.end()) {
+    const auto child_column =
+      ColumnBinding::IndexOf(child.GetColumnBindings(), binding);
+    if (!child_column.IsValid()) {
       continue;
     }
     auto child_path =
@@ -122,8 +121,7 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ResolveLimitColumn(
     scalar->from_table =
       std::make_unique<BaseTableRef>(sources[source_index].name);
     scalar->select_list.push_back(std::make_unique<ColumnRefExpression>(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(
-        NumericCast<idx_t>(child_column - child_bindings.begin()))));
+      LogicalPlanSQLExportHelpers::FieldIdentifier(child_column.GetIndex())));
     auto subquery = std::make_unique<SubqueryExpression>();
     subquery->SubqueryMutable() = std::make_unique<SelectStatement>();
     subquery->SubqueryMutable()->node = std::move(scalar);
@@ -158,17 +156,14 @@ LimitSQLExporter::LimitExpressionResult LimitSQLExporter::ExportLimitExpression(
       issues = resolved.GetIssues();
       return {};
     }
-    auto bindings = input.GetColumnBindings();
-    auto found = absl::c_find(bindings, binding);
-    D_ASSERT(found != bindings.end());
+    const auto column =
+      ColumnBinding::IndexOf(input.GetColumnBindings(), binding).GetIndex();
     std::vector<Identifier> names{
       context.NextRelationAlias(),
       LogicalPlanSQLExportHelpers::FieldIdentifier(0)};
     replacements.emplace_back(names, std::move(resolved.GetValue()));
     return ResolvedSQLColumnReference{
-      std::move(names),
-      input.types[NumericCast<idx_t>(found - bindings.begin())],
-      {}};
+      std::move(names), input.types[column], {}};
   };
   auto result = BoundExpressionSQLExporter::ExportAtPath(
     expression, expression_context, expression_path);

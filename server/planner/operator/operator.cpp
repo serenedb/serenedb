@@ -286,6 +286,19 @@ std::vector<LogicalType> LogicalOperator::MapTypes(
   }
 }
 
+void LogicalOperator::KeepBindings(std::vector<ProjectionIndex>& projection_map,
+                                   LogicalOperator& child,
+                                   std::span<const ColumnBinding> bindings) {
+  const auto child_bindings = child.GetColumnBindings();
+  for (const auto& binding : bindings) {
+    const ProjectionIndex index(
+      ColumnBinding::IndexOf(child_bindings, binding).GetIndex());
+    if (!absl::c_linear_search(projection_map, index)) {
+      projection_map.push_back(index);
+    }
+  }
+}
+
 std::vector<ColumnBinding> LogicalOperator::MapBindings(
   const std::vector<ColumnBinding>& bindings,
   const std::vector<ProjectionIndex>& projection_map) {

@@ -45,21 +45,6 @@ LateMaterialization::LateMaterialization(Optimizer& optimizer)
     Settings::Get<LateMaterializationLookupMaxRowsSetting>(optimizer.context);
 }
 
-static void MapThroughProjectionMap(
-  std::vector<ProjectionIndex>& projection_map, LogicalOperator& child,
-  const std::vector<ColumnBinding>& bindings) {
-  auto child_bindings = child.GetColumnBindings();
-  for (auto& binding : bindings) {
-    auto entry = absl::c_find(child_bindings, binding);
-    D_ASSERT(entry != child_bindings.end());
-    ProjectionIndex child_index(
-      NumericCast<idx_t>(entry - child_bindings.begin()));
-    if (!absl::c_linear_search(projection_map, child_index)) {
-      projection_map.push_back(child_index);
-    }
-  }
-}
-
 std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
   std::unique_ptr<LogicalOperator>& op,
   const std::vector<ProjectionIndex>& indexes) {
@@ -118,8 +103,8 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
         if (filter.HasProjectionMap()) {
           // if the filter has a projection map, we need to project the new
           // column
-          MapThroughProjectionMap(filter.projection_map, *filter.children[0],
-                                  bindings);
+          LogicalOperator::KeepBindings(filter.projection_map,
+                                        *filter.children[0], bindings);
         }
         break;
       }
@@ -135,8 +120,8 @@ std::vector<ColumnBinding> LateMaterialization::ConstructRHS(
   if (op->type == LogicalOperatorType::LOGICAL_TOP_N) {
     auto& top_n = downCast<LogicalTopN>(*op);
     if (top_n.HasProjectionMap()) {
-      MapThroughProjectionMap(top_n.projection_map, *top_n.children[0],
-                              bindings);
+      LogicalOperator::KeepBindings(top_n.projection_map, *top_n.children[0],
+                                    bindings);
     }
   }
   return bindings;

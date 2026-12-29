@@ -76,15 +76,6 @@ static BindingReplacementGraph CreateConstructedBindingReplacements(
   return result;
 }
 
-static optional_idx FindBindingIndex(const std::vector<ColumnBinding>& bindings,
-                                     const ColumnBinding& binding) {
-  auto entry = absl::c_find(bindings, binding);
-  if (entry == bindings.end()) {
-    return optional_idx();
-  }
-  return NumericCast<idx_t>(entry - bindings.begin());
-}
-
 static bool GetBoundColumnRefBinding(const Expression& expr,
                                      ColumnBinding& binding) {
   if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
@@ -1064,7 +1055,7 @@ static bool ExpressionReferencesBinding(
   return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& colref) {
       return colref.Depth() == 0 &&
-             FindBindingIndex(bindings, colref.Binding()).IsValid();
+             ColumnBinding::IndexOf(bindings, colref.Binding()).IsValid();
     });
 }
 
@@ -1125,7 +1116,7 @@ static bool CapturesThrowingReplacement(
       if (colref.Depth() != 0) {
         return false;
       }
-      const auto index = FindBindingIndex(bindings, colref.Binding());
+      const auto index = ColumnBinding::IndexOf(bindings, colref.Binding());
       return index.IsValid() &&
              SubqueryValue::CanThrow(*expressions[index.GetIndex()]);
     });
@@ -1181,7 +1172,7 @@ static optional_idx FindDomainOutput(const Expression& expression,
                                      const GeneratedDomainRef& domain) {
   ColumnBinding binding;
   return GetBoundColumnRefBinding(expression, binding)
-           ? FindBindingIndex(domain.output_bindings, binding)
+           ? ColumnBinding::IndexOf(domain.output_bindings, binding)
            : optional_idx();
 }
 
@@ -1197,7 +1188,7 @@ static bool DoesNotObserveKeys(const Expression& expression,
     case ExpressionClass::BOUND_COLUMN_REF: {
       auto& column = downCast<BoundColumnRefExpression>(expression);
       return column.Depth() == 0 &&
-             !FindBindingIndex(keys, column.Binding()).IsValid();
+             !ColumnBinding::IndexOf(keys, column.Binding()).IsValid();
     }
     case ExpressionClass::BOUND_LAMBDA:
     case ExpressionClass::BOUND_LAMBDA_REF:
@@ -1236,7 +1227,7 @@ static bool OnlyConditionsReadKeys(
   }
   return join_type != JoinType::SINGLE ||
          absl::c_all_of(keys, [&](const ColumnBinding& key) {
-           return FindBindingIndex(correlated_keys, key).IsValid();
+           return ColumnBinding::IndexOf(correlated_keys, key).IsValid();
          });
 }
 
@@ -1270,7 +1261,7 @@ static bool CanSubstituteKeys(
   keys.erase(
     std::remove_if(keys.begin(), keys.end(),
                    [&](const ColumnBinding& key) {
-                     return !FindBindingIndex(published, key).IsValid();
+                     return !ColumnBinding::IndexOf(published, key).IsValid();
                    }),
     keys.end());
   // Only the candidate's layout is final; ancestor projection maps can still
@@ -1291,7 +1282,7 @@ static bool CanSubstituteKeys(
         for (idx_t index = 0; index < expressions.size(); index++) {
           ColumnBinding binding;
           if (GetBoundColumnRefBinding(*expressions[index], binding) &&
-              FindBindingIndex(keys, binding).IsValid()) {
+              ColumnBinding::IndexOf(keys, binding).IsValid()) {
             aliases.push_back(outputs[index]);
           } else if (!DoesNotObserveKeys(*expressions[index], keys)) {
             return false;
@@ -1338,7 +1329,7 @@ static bool CanSubstituteKeys(
           keys.clear();
         } else if (std::next(entry) == path.rend()) {
           std::erase_if(keys, [&](const ColumnBinding& key) {
-            return FindBindingIndex(unpublished, key).IsValid();
+            return ColumnBinding::IndexOf(unpublished, key).IsValid();
           });
         }
         break;
@@ -1375,7 +1366,7 @@ static bool CanSubstituteKeys(
         const auto inputs = op.children[entry->second]->GetColumnBindings();
         const auto outputs = op.GetColumnBindings();
         for (auto& key : keys) {
-          const auto column = FindBindingIndex(inputs, key);
+          const auto column = ColumnBinding::IndexOf(inputs, key);
           if (!column.IsValid()) {
             return false;
           }
@@ -1475,7 +1466,8 @@ struct GeneratedDomainReplacement {
       }
       ColumnBinding source_binding;
       if (GetBoundColumnRefBinding(domain_expression, source_binding) &&
-          FindBindingIndex(domain.source_bindings, source_binding).IsValid()) {
+          ColumnBinding::IndexOf(domain.source_bindings, source_binding)
+            .IsValid()) {
         if (!AddExpressionReplacement(source_bindings, source_expressions,
                                       source_binding, base_expression.Copy())) {
           return false;
@@ -1799,7 +1791,7 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
   consumer_path.emplace_back(correlated_join, 1);
   const auto published = correlated_join.GetColumnBindings();
   for (auto& binding : correlated_join.children[1]->GetColumnBindings()) {
-    if (!FindBindingIndex(published, binding).IsValid()) {
+    if (!ColumnBinding::IndexOf(published, binding).IsValid()) {
       unpublished_bindings.push_back(binding);
     }
   }
@@ -2965,7 +2957,7 @@ class OuterRowsInPlaceOfKeys {
     for (auto& output : old_outputs) {
       const auto entry = current.find(output);
       const auto source = entry == current.end() ? output : entry->second;
-      const auto index = FindBindingIndex(inputs, source);
+      const auto index = ColumnBinding::IndexOf(inputs, source);
       D_ASSERT(index.IsValid());
       replacements.Add(
         output, ColumnBinding(result->table_index,
@@ -3242,8 +3234,8 @@ DependentJoinCTERewriter::MaterializeDomain(
   dedup_column_indices.reserve(domain_columns.size());
   for (auto& expr : domain_columns) {
     dedup_column_indices.push_back(
-      FindBindingIndex(left_bindings,
-                       downCast<BoundColumnRefExpression>(*expr).Binding())
+      ColumnBinding::IndexOf(
+        left_bindings, downCast<BoundColumnRefExpression>(*expr).Binding())
         .GetIndex());
   }
 

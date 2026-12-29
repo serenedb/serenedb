@@ -78,6 +78,11 @@ class LogicalOperator {
   static std::vector<ColumnBinding> MapBindings(
     const std::vector<ColumnBinding>& types,
     const std::vector<ProjectionIndex>& projection_map);
+  //! Adds columns of the child to a projection map. An empty map keeps all
+  //! columns already, so it isn't passed here.
+  static void KeepBindings(std::vector<ProjectionIndex>& projection_map,
+                           LogicalOperator& child,
+                           std::span<const ColumnBinding> bindings);
 
   //! Resolve the types of the logical operator and its children
   void ResolveOperatorTypes();

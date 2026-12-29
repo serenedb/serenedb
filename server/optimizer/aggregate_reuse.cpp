@@ -111,11 +111,10 @@ std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator& op,
     }
     auto binding = op.GetColumnBindings()[output_idx];
     for (auto& child : op.children) {
-      auto bindings = child->GetColumnBindings();
-      auto entry = absl::c_find(bindings, binding);
-      if (entry != bindings.end()) {
-        return GetTableColumnOrigin(
-          *child, NumericCast<idx_t>(entry - bindings.begin()), allow_filtered);
+      const auto index =
+        ColumnBinding::IndexOf(child->GetColumnBindings(), binding);
+      if (index.IsValid()) {
+        return GetTableColumnOrigin(*child, index.GetIndex(), allow_filtered);
       }
     }
     return std::nullopt;
@@ -436,14 +435,13 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
   const LogicalType& state_type, bool apply) {
   if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(*op);
-    auto bindings = projection.GetColumnBindings();
-    auto key_entry = absl::c_find(bindings, key_binding);
-    if (projection.children.size() != 1 || key_entry == bindings.end()) {
+    const auto key_idx =
+      ColumnBinding::IndexOf(projection.GetColumnBindings(), key_binding);
+    if (projection.children.size() != 1 || !key_idx.IsValid()) {
       return std::nullopt;
     }
-    auto key_idx = NumericCast<idx_t>(key_entry - bindings.begin());
-    auto child_idx = GetDirectReferenceIndex(*projection.expressions[key_idx],
-                                             *projection.children[0]);
+    auto child_idx = GetDirectReferenceIndex(
+      *projection.expressions[key_idx.GetIndex()], *projection.children[0]);
     if (!child_idx.IsValid()) {
       return std::nullopt;
     }
@@ -466,13 +464,13 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
   }
   if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
     auto& filter = downCast<LogicalFilter>(*op);
-    auto bindings = filter.GetColumnBindings();
-    auto key_entry = absl::c_find(bindings, key_binding);
-    if (filter.children.size() != 1 || key_entry == bindings.end()) {
+    const auto key_idx =
+      ColumnBinding::IndexOf(filter.GetColumnBindings(), key_binding);
+    if (filter.children.size() != 1 || !key_idx.IsValid()) {
       return std::nullopt;
     }
     auto child_bindings = filter.children[0]->GetColumnBindings();
-    idx_t child_key_idx = NumericCast<idx_t>(key_entry - bindings.begin());
+    auto child_key_idx = key_idx.GetIndex();
     if (!filter.projection_map.empty()) {
       child_key_idx = filter.projection_map[child_key_idx].GetIndex();
     }

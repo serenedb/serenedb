@@ -764,8 +764,7 @@ TopNWindowElimination::GenerateAggregatePayload(
       // The child operator could have multiple or no table indexes. Therefore,
       // we must find the right type first
       const auto child_column_idx =
-        static_cast<idx_t>(absl::c_find(window_child_bindings, binding) -
-                           window_child_bindings.begin());
+        ColumnBinding::IndexOf(window_child_bindings, binding).GetIndex();
       aggregate_args.push_back(std::make_unique<BoundColumnRefExpression>(
         Identifier(column_id), window_child_types[child_column_idx], binding));
     }
@@ -1296,16 +1295,8 @@ TopNWindowElimination::TryPrepareLateMaterialization(
       case LogicalOperatorType::LOGICAL_FILTER: {
         if (op.HasProjectionMap()) {
           auto& filter = downCast<LogicalFilter>(op);
-          const auto child_bindings = op.children[0]->GetColumnBindings();
-          for (const auto& rowid_binding : rhs_rowid_bindings) {
-            auto entry = absl::c_find(child_bindings, rowid_binding);
-            D_ASSERT(entry != child_bindings.end());
-            const ProjectionIndex projection_idx(
-              NumericCast<idx_t>(entry - child_bindings.begin()));
-            if (!absl::c_linear_search(filter.projection_map, projection_idx)) {
-              filter.projection_map.push_back(projection_idx);
-            }
-          }
+          LogicalOperator::KeepBindings(filter.projection_map, *op.children[0],
+                                        rhs_rowid_bindings);
         }
         break;
       }
@@ -1320,16 +1311,8 @@ TopNWindowElimination::TryPrepareLateMaterialization(
           // An empty map already projects every column, including the newly
           // added row ID.
           if (!projection_map.empty()) {
-            const auto child_bindings = op_child.GetColumnBindings();
-            for (const auto& rowid_binding : rhs_rowid_bindings) {
-              auto entry = absl::c_find(child_bindings, rowid_binding);
-              D_ASSERT(entry != child_bindings.end());
-              const ProjectionIndex projection_idx(
-                NumericCast<idx_t>(entry - child_bindings.begin()));
-              if (!absl::c_linear_search(projection_map, projection_idx)) {
-                projection_map.push_back(projection_idx);
-              }
-            }
+            LogicalOperator::KeepBindings(projection_map, op_child,
+                                          rhs_rowid_bindings);
           }
         }
         break;

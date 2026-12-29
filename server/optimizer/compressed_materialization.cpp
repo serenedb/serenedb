@@ -868,8 +868,7 @@ void CompressedMaterialization::CreateDecompressProjection(
   if (casts_only &&
       LogicalProjection::TryInline(
         parent, decompress_exprs, [&](const BoundColumnRefExpression& ref) {
-          return optional_idx(NumericCast<idx_t>(
-            absl::c_find(bindings, ref.Binding()) - bindings.begin()));
+          return ColumnBinding::IndexOf(bindings, ref.Binding());
         })) {
     return;
   }

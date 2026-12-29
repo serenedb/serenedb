@@ -49,19 +49,10 @@ static bool IsSupportedUnnestTop(LogicalOperatorType type) {
          type == LogicalOperatorType::LOGICAL_UNNEST;
 }
 
-static optional_idx FindBindingIndex(const std::vector<ColumnBinding>& bindings,
-                                     const ColumnBinding& binding) {
-  auto entry = absl::c_find(bindings, binding);
-  if (entry == bindings.end()) {
-    return optional_idx();
-  }
-  return NumericCast<idx_t>(entry - bindings.begin());
-}
-
 static idx_t CountUniqueBindings(const std::vector<ColumnBinding>& bindings) {
   std::vector<ColumnBinding> unique_bindings;
   for (auto& binding : bindings) {
-    if (!FindBindingIndex(unique_bindings, binding).IsValid()) {
+    if (!ColumnBinding::IndexOf(unique_bindings, binding).IsValid()) {
       unique_bindings.push_back(binding);
     }
   }
@@ -238,7 +229,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
     }
     auto current_bindings = projection.GetColumnBindings();
     for (auto& binding : traced_bindings) {
-      auto binding_idx = FindBindingIndex(current_bindings, binding);
+      auto binding_idx = ColumnBinding::IndexOf(current_bindings, binding);
       if (!binding_idx.IsValid()) {
         continue;
       }
@@ -271,10 +262,10 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
   auto aggregate_bindings = aggregate.GetColumnBindings();
   auto aggregate_child_bindings = aggregate.children[0]->GetColumnBindings();
   for (auto& binding : traced_bindings) {
-    auto aggregate_idx = FindBindingIndex(aggregate_bindings, binding);
+    auto aggregate_idx = ColumnBinding::IndexOf(aggregate_bindings, binding);
     optional_idx source_idx;
     if (!aggregate_idx.IsValid()) {
-      source_idx = FindBindingIndex(aggregate_child_bindings, binding);
+      source_idx = ColumnBinding::IndexOf(aggregate_child_bindings, binding);
     } else {
       if (aggregate_idx.GetIndex() >= aggregate.groups.size()) {
         return false;
@@ -287,7 +278,8 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
       if (colref.Depth() != 0) {
         return false;
       }
-      source_idx = FindBindingIndex(aggregate_child_bindings, colref.Binding());
+      source_idx =
+        ColumnBinding::IndexOf(aggregate_child_bindings, colref.Binding());
     }
     if (!source_idx.IsValid() ||
         source_idx.GetIndex() >= source_bindings.size()) {
@@ -321,7 +313,7 @@ static bool JoinsEachRowWithItself(
   for (auto& op : path) {
     auto& projection = downCast<LogicalProjection>(*op.get());
     const auto column =
-      FindBindingIndex(projection.GetColumnBindings(), binding);
+      ColumnBinding::IndexOf(projection.GetColumnBindings(), binding);
     if (!column.IsValid() ||
         projection.expressions[column.GetIndex()]->GetExpressionType() !=
           ExpressionType::BOUND_COLUMN_REF) {
@@ -331,10 +323,10 @@ static bool JoinsEachRowWithItself(
                 *projection.expressions[column.GetIndex()])
                 .Binding();
   }
-  const auto key = FindBindingIndex(dedup_bindings, binding);
-  const auto column =
-    FindBindingIndex(join.children[domain_side]->GetColumnBindings(),
-                     downCast<BoundColumnRefExpression>(domain_key).Binding());
+  const auto key = ColumnBinding::IndexOf(dedup_bindings, binding);
+  const auto column = ColumnBinding::IndexOf(
+    join.children[domain_side]->GetColumnBindings(),
+    downCast<BoundColumnRefExpression>(domain_key).Binding());
   const auto domain_bindings = domain.GetColumnBindings();
   if (!key.IsValid() || !column.IsValid() ||
       column.GetIndex() >= domain_bindings.size() ||

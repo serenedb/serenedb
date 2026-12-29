@@ -493,22 +493,11 @@ static void RemapParentProjectionMap(
 
 static void ExposeBinding(LogicalOperator& op, idx_t child_index,
                           const ColumnBinding& binding) {
-  auto& child = *op.children[child_index];
-  auto child_bindings = child.GetColumnBindings();
-  auto entry = absl::c_find(child_bindings, binding);
-  if (entry == child_bindings.end()) {
-    throw InternalException("Projection placement lost binding %s",
-                            binding.ToString());
-  }
   auto projection_map =
     LogicalOperatorVisitor::GetProjectionMap(op, child_index);
-  if (!projection_map || projection_map->empty()) {
-    return;
-  }
-  auto projection_index =
-    ProjectionIndex(NumericCast<idx_t>(entry - child_bindings.begin()));
-  if (!absl::c_linear_search(*projection_map, projection_index)) {
-    projection_map->push_back(projection_index);
+  if (projection_map && !projection_map->empty()) {
+    LogicalOperator::KeepBindings(*projection_map, *op.children[child_index],
+                                  {&binding, 1});
   }
 }
 
@@ -704,22 +693,16 @@ static void ApplyLiftPlacement(
       continue;
     }
     auto current_binding = ResolveBinding(old_binding, binding_replacements);
-    auto current_entry = absl::c_find(current_target_bindings, current_binding);
-    if (current_entry == current_target_bindings.end()) {
-      throw InternalException("Projection placement lost target binding %s",
-                              current_binding.ToString());
-    }
-    auto compute_entry = absl::c_find(compute_inputs, current_binding);
-    idx_t compute_idx;
-    if (compute_entry == compute_inputs.end()) {
-      compute_idx = compute_inputs.size();
+    const auto target_column =
+      ColumnBinding::IndexOf(current_target_bindings, current_binding)
+        .GetIndex();
+    const auto known = ColumnBinding::IndexOf(compute_inputs, current_binding);
+    const auto compute_idx =
+      known.IsValid() ? known.GetIndex() : compute_inputs.size();
+    if (!known.IsValid()) {
       compute_inputs.push_back(current_binding);
-      auto type_idx =
-        NumericCast<idx_t>(current_entry - current_target_bindings.begin());
       compute_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-        target.types[type_idx], current_binding));
-    } else {
-      compute_idx = NumericCast<idx_t>(compute_entry - compute_inputs.begin());
+        target.types[target_column], current_binding));
     }
     restore_indexes.push_back(compute_idx);
   }

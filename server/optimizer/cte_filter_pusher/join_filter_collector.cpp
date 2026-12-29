@@ -186,8 +186,8 @@ void CTEJoinFilterCollector::PushFilter(
         auto child_bindings = child->GetColumnBindings();
         auto child_keys = target_keys;
         for (auto& key : child_keys) {
-          auto position = absl::c_find(bindings, key) - bindings.begin();
-          key = child_bindings[position];
+          key =
+            child_bindings[ColumnBinding::IndexOf(bindings, key).GetIndex()];
         }
         PushFilter(*child, source, source_keys, std::move(child_keys),
                    comparisons);

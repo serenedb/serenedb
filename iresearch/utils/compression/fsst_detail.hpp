@@ -24,6 +24,7 @@
 #include <absl/base/internal/endian.h>
 #include <absl/hash/hash.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
@@ -33,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
@@ -42,6 +44,55 @@ namespace irs::fsst::detail {
 inline constexpr uint32_t kMaxLength = 8;
 inline constexpr uint64_t kVersion = 20190218;
 inline constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
+
+IRS_FORCE_INLINE inline uint64_t KeptBits(uint64_t word) noexcept {
+  return ~uint64_t{0} >> static_cast<uint8_t>(word);
+}
+
+//! Up to eight bytes and, in one word, their length, their code and how many
+//! bits of the eight bytes they leave unused, from the highest bits down. Two
+//! words compare like the lengths, and a free slot of a hash table is above
+//! them all.
+template<typename Word, uint32_t kCodeMask>
+struct PackedSymbol {
+  static constexpr Word kFree = (Word{15} << 28) | (Word{kCodeMask} << 16);
+
+  static constexpr Word Pack(uint32_t code, uint32_t length) noexcept {
+    return (Word{length} << 28) | (Word{code} << 16) |
+           ((kMaxLength - length) * 8);
+  }
+  IRS_FORCE_INLINE static PackedSymbol Of(const uint8_t* begin,
+                                          const uint8_t* end) noexcept {
+    const auto length =
+      std::min(kMaxLength, static_cast<uint32_t>(end - begin));
+    return {.num = LoadPartial64(begin, length),
+            .word = Pack(kCodeMask, length)};
+  }
+  //! Takes the symbol unless the slot has one
+  IRS_FORCE_INLINE bool Claim(const PackedSymbol& s) noexcept {
+    if (word < kFree) {
+      return false;
+    }
+    *this = {.num = s.num & KeptBits(s.word), .word = s.word};
+    return true;
+  }
+
+  IRS_FORCE_INLINE friend uint32_t Length(const PackedSymbol& s) noexcept {
+    return static_cast<uint32_t>(s.word >> 28);
+  }
+  IRS_FORCE_INLINE friend uint32_t Code(const PackedSymbol& s) noexcept {
+    return static_cast<uint32_t>(s.word >> 16) & kCodeMask;
+  }
+  IRS_FORCE_INLINE friend PackedSymbol Concat(const PackedSymbol& a,
+                                              const PackedSymbol& b) noexcept {
+    return {
+      .num = (b.num << (8 * Length(a))) | a.num,
+      .word = Pack(kCodeMask, std::min(kMaxLength, Length(a) + Length(b)))};
+  }
+
+  uint64_t num = 0;
+  Word word = 0;
+};
 
 template<uint32_t kCodes>
 class Counters {

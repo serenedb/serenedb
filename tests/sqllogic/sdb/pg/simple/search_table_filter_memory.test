@@ -422,10 +422,40 @@ connection fm_older
 statement ok
 COMMIT;
 
+# Five row groups hold a row that is found, the sixth is that of the deleted row 20000.
+
 statement ok
 UPDATE fm SET line = 'a needle again' WHERE id IN (5, 100000);
 
+statement ok
+SET enable_profiling = 'json';
+
 foreach run 1 2
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_updated_${run}.json';
+
+query
+SELECT count(*) AS n FROM fm WHERE line LIKE '%needle%';
+----
+n
+5
+
+endloop
+
+statement ok
+RESET enable_profiling;
+
+statement ok
+RESET profiling_output;
+
+query
+SELECT parse_filename(filename, true) AS run, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
+FROM read_text('${__TEST_DIR__}/fm_updated_*.json') ORDER BY 1;
+----
+run	row_groups_scanned
+fm_updated_1	6
+fm_updated_2	6
 
 query
 SELECT id, line FROM fm WHERE line LIKE '%needle%' ORDER BY id;
@@ -433,6 +463,21 @@ SELECT id, line FROM fm WHERE line LIKE '%needle%' ORDER BY id;
 id	line
 5	a needle again
 85536	line 39265 needle
+100000	a needle again
+151072	line 3279 needle
+216608	line 67296 needle
+
+statement ok
+UPDATE fm SET line = CASE WHEN id = 5 THEN 'nothing' ELSE 'one needle more' END WHERE id IN (5, 6, 85536);
+
+foreach run 1 2
+
+query
+SELECT id, line FROM fm WHERE line LIKE '%needle%' ORDER BY id;
+----
+id	line
+6	one needle more
+85536	one needle more
 100000	a needle again
 151072	line 3279 needle
 216608	line 67296 needle

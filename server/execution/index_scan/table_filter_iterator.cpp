@@ -103,6 +103,7 @@ std::vector<RowFilter> LastingFilters(std::span<const ColFilterSpec> specs) {
         .field = spec.field,
         .filter = spec.lasting,
         .path = spec.extract_path,
+        .updates = spec.updates,
       });
     }
   }

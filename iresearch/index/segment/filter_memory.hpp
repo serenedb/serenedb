@@ -39,6 +39,8 @@
 
 namespace irs {
 
+class ColumnPatch;
+
 class LastingFilter {
  public:
   virtual ~LastingFilter() = default;
@@ -57,6 +59,7 @@ struct RowFilter {
   field_id field;
   const LastingFilter* filter;
   std::span<const std::string_view> path;
+  const ColumnPatch* updates = nullptr;
 };
 
 class FilterMemory {

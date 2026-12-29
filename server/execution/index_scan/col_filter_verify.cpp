@@ -134,8 +134,12 @@ void ClassifySegmentColFilters(
       continue;
     }
     const auto* column = seg.Column(spec.field);
-    if (column != nullptr && !column->Patched()) {
+    if (column != nullptr) {
       spec.lasting = cf.lasting.get();
+      if (column->Patched()) {
+        spec.updates =
+          irs::utils::downCast<irs::PatchedColumnReader>(*column).Patch().get();
+      }
     }
     if (spec.row_gather) {
       if (column == nullptr) {

@@ -114,6 +114,7 @@ struct ColFilterSpec {
   const duckdb::BaseStatistics* stats = nullptr;
   const irs::ScanFilter* split = nullptr;
   const LastingFilter* lasting = nullptr;
+  const ColumnPatch* updates = nullptr;
 };
 
 std::vector<RowFilter> LastingFilters(std::span<const ColFilterSpec> specs);

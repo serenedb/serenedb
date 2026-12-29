@@ -29,6 +29,7 @@
 #include <mutex>
 #include <utility>
 
+#include "iresearch/formats/column/patch.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 
@@ -44,6 +45,21 @@ void VisitWords(uint64_t first, uint64_t last, Visit visit) {
     visit(first / 64, (~uint64_t{0} >> (64 - (next - first))) << (first % 64));
     first = next;
   }
+}
+
+uint64_t UpdatedPieces(std::span<const RowFilter> filters, uint64_t word) {
+  static_assert(ColumnPatch::kChunkRows == 64 * kPieceRows);
+  uint64_t pieces = 0;
+  for (const auto& filter : filters) {
+    const auto* rows =
+      filter.updates ? filter.updates->FindChunk(word) : nullptr;
+    if (rows) {
+      for (const auto row : rows->offsets) {
+        pieces |= uint64_t{1} << (row / kPieceRows);
+      }
+    }
+  }
+  return pieces;
 }
 
 }  // namespace
@@ -114,11 +130,11 @@ bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
     return true;
   }
   entry.filters.reserve(filters.size());
-  for (const auto& [field, filter, path] : filters) {
+  for (const auto& filter : filters) {
     entry.filters.push_back({
-      .field = field,
-      .filter = filter->Share(),
-      .path = {path.begin(), path.end()},
+      .field = filter.field,
+      .filter = filter.filter->Share(),
+      .path = {filter.path.begin(), filter.path.end()},
     });
   }
   entry.pieces = std::make_shared<std::atomic<uint64_t>[]>(words);
@@ -137,8 +153,14 @@ bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
 void EmptyRows::Recall(FilterMemory& memory, std::span<const RowFilter> filters,
                        uint64_t rows, bool records) {
   _records = records ? &memory : nullptr;
-  if (memory.Recall(filters, rows, _pieces)) {
-    _rows = rows;
+  if (!memory.Recall(filters, rows, _pieces)) {
+    return;
+  }
+  _rows = rows;
+  if (absl::c_any_of(filters, [](const auto& f) { return f.updates; })) {
+    for (size_t word = 0; word != _pieces.size(); ++word) {
+      _pieces[word] &= ~UpdatedPieces(filters, word);
+    }
   }
 }
 
@@ -241,7 +263,7 @@ template<typename Without>
 void EmptyRun::Mark(uint64_t end, Without without) {
   const auto first = math::DivCeil64(_begin, kPieceRows);
   VisitWords(first, end / kPieceRows, [&](uint64_t word, uint64_t bits) {
-    bits = without(word, bits);
+    bits = without(word, bits) & ~UpdatedPieces(_filters, word);
     if (bits == 0 || !Open()) {
       return;
     }

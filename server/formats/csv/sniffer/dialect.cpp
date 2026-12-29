@@ -9,10 +9,12 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
 #include <memory>
+#include <tuple>
 
 #include "iresearch/parallel/task_executor.hpp"
 #include "server/formats/csv/reader/options.hpp"
@@ -24,90 +26,86 @@ namespace {
 constexpr idx_t NEW_LINE_PIECE = 1 << 16;
 constexpr idx_t NEW_LINE_FIRST_PIECE = 1 << 10;
 
-std::vector<ErrorData> ForEachCandidate(
-  ClientContext& context, idx_t count, const std::function<void(idx_t)>& work) {
-  std::vector<ErrorData> errors(count);
+void CountAll(ClientContext& context,
+              std::span<const std::shared_ptr<CsvColumnCounter>> counters,
+              bool parallel) {
   std::atomic<idx_t> next{0};
   const auto run = [&] {
-    for (idx_t index = next++; index < count; index = next++) {
+    for (idx_t index = next++; index < counters.size(); index = next++) {
+      auto& counter = *counters[index];
       try {
-        work(index);
+        counter.ParseChunk();
       } catch (std::exception& ex) {
-        errors[index] = ErrorData(ex);
+        counter.failure = ErrorData(ex);
       }
     }
   };
   const idx_t tasks =
-    std::min<idx_t>(count, TaskScheduler::QueryThreads(context));
+    parallel
+      ? std::min<idx_t>(counters.size(), TaskScheduler::QueryThreads(context))
+      : 1;
   if (tasks <= 1) {
     run();
-    return errors;
+    return;
   }
   TaskExecutor executor(context);
   for (idx_t task = 0; task < tasks; task++) {
     executor.ScheduleTask(run, "CsvSniffCandidateTask");
   }
   executor.WorkOnTasks();
-  return errors;
 }
 
-std::vector<ErrorData> CountCandidates(
-  ClientContext& context,
-  std::span<const std::unique_ptr<CsvColumnCounter>> counters,
-  std::span<const idx_t> indices, CsvCandidateBytes& bytes) {
-  std::vector<idx_t> leaders;
-  std::vector<idx_t> leader_of(indices.size());
-  for (idx_t task = 0; task < indices.size(); task++) {
-    leader_of[task] = task;
-    for (auto leader : leaders) {
-      if (counters[indices[leader]]->group == counters[indices[task]]->group) {
-        leader_of[task] = leader;
-        break;
-      }
-    }
-    if (leader_of[task] == task) {
-      leaders.push_back(task);
-    }
-  }
-  std::vector<ErrorData> errors(indices.size());
-  auto leader_errors = ForEachCandidate(
-    context, leaders.size(),
-    [&](idx_t index) { counters[indices[leaders[index]]]->ParseChunk(); });
-  for (idx_t index = 0; index < leaders.size(); index++) {
-    errors[leaders[index]] = std::move(leader_errors[index]);
-  }
-  std::vector<idx_t> alone;
-  for (idx_t task = 0; task < indices.size(); task++) {
-    const idx_t leader_task = leader_of[task];
-    if (leader_task == task) {
+void CountCandidates(ClientContext& context,
+                     std::span<CsvDialectCandidate> candidates,
+                     CsvCandidateBytes& bytes) {
+  std::vector<std::shared_ptr<CsvColumnCounter>> shared;
+  std::vector<std::unique_ptr<CsvColumnCounter>> before;
+  std::vector<idx_t> shared_of(candidates.size(), DConstants::INVALID_INDEX);
+  for (idx_t i = 0; i < candidates.size(); i++) {
+    const auto& dialect = candidates[i].dialect;
+    const auto& counter = candidates[i].counter;
+    if (counter->FinishedFile()) {
       continue;
     }
-    auto& leader = *counters[indices[leader_task]];
-    auto& member = *counters[indices[task]];
-    if (!errors[leader_task].HasError() && !leader.error_handler->AnyErrors() &&
-        bytes.Covers(leader.CountedTo()) &&
-        bytes.Counting(member.Dialect()) == bytes.Counting(leader.Dialect())) {
-      member.CountLike(leader);
-      continue;
+    const auto index =
+      NumericCast<idx_t>(absl::c_find(shared, counter) - shared.begin());
+    if (index == shared.size()) {
+      counter->error_handler = std::make_shared<CSVErrorHandler>(true);
+      shared.push_back(counter);
+      before.emplace_back();
     }
-    member.group = bytes.NewGroup();
-    alone.push_back(task);
+    if (!before[index] && dialect != counter->Dialect()) {
+      before[index] =
+        std::make_unique<CsvColumnCounter>(*counter, counter->Dialect());
+    }
+    shared_of[i] = index;
   }
-  auto alone_errors = ForEachCandidate(context, alone.size(), [&](idx_t index) {
-    counters[indices[alone[index]]]->ParseChunk();
-  });
-  for (idx_t index = 0; index < alone.size(); index++) {
-    errors[alone[index]] = std::move(alone_errors[index]);
+  const bool parallel = !bytes.SmallFile();
+  CountAll(context, shared, parallel);
+  std::vector<std::shared_ptr<CsvColumnCounter>> alone;
+  for (idx_t i = 0; i < candidates.size(); i++) {
+    const auto& dialect = candidates[i].dialect;
+    auto& counter = candidates[i].counter;
+    if (shared_of[i] != DConstants::INVALID_INDEX &&
+        dialect != counter->Dialect() &&
+        (counter->failure.HasError() || counter->error_handler->AnyErrors() ||
+         !bytes.Covers(counter->CountedTo()) ||
+         bytes.Counting(dialect) != bytes.Counting(counter->Dialect()))) {
+      counter = alone.emplace_back(
+        std::make_shared<CsvColumnCounter>(*before[shared_of[i]], dialect));
+    }
   }
-  return errors;
+  CountAll(context, alone, parallel);
 }
 
-void Rejoin(CsvColumnCounter& candidate, const ErrorData& error,
+void Rejoin(CsvColumnCounter& counter,
             const std::shared_ptr<CSVErrorHandler>& shared) {
-  shared->Absorb(*candidate.error_handler);
-  candidate.error_handler = shared;
-  if (error.HasError()) {
-    error.Throw();
+  if (counter.error_handler != shared) {
+    shared->Absorb(*counter.error_handler);
+    counter.error_handler = shared;
+  }
+  if (counter.failure.HasError()) {
+    counter.failure.Throw();
   }
 }
 
@@ -216,58 +214,56 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
   }
 }
 
-void CSVSniffer::GenerateStateMachineSearchSpace(
-  std::vector<std::unique_ptr<CsvColumnCounter>>& column_count_scanners,
-  const DialectCandidates& dialect_candidates) {
-  // Generate state machines for all option combinations
-  NewLineIdentifier new_line_id;
-  if (options.dialect_options.state_machine_options.new_line.IsSetByUser()) {
-    new_line_id =
-      options.dialect_options.state_machine_options.new_line.GetValue();
-  } else {
-    new_line_id = DetectNewLineDelimiter(*buffer_manager, options);
-  }
-  idx_t first_start = 0;
-  bool iterator_set = false;
-  for (const auto& comment : dialect_candidates.comment_candidates) {
-    for (const auto quote_escape_candidate :
+std::vector<CsvDialectCandidate> CSVSniffer::GenerateSearchSpace(
+  const DialectCandidates& dialect_candidates) const {
+  D_ASSERT(buffer_manager);
+  auto& dialect = options.dialect_options.state_machine_options;
+  const auto new_line = dialect.new_line.IsSetByUser()
+                          ? dialect.new_line.GetValue()
+                          : DetectNewLineDelimiter(*buffer_manager, options);
+  std::vector<CsvDialectCandidate> search_space;
+  search_space.reserve(dialect_candidates.comment_candidates.size() *
+                       dialect_candidates.quote_escape_candidates.size() *
+                       dialect_candidates.delim_candidates.size());
+  for (const auto comment : dialect_candidates.comment_candidates) {
+    for (const auto [quote, escape] :
          dialect_candidates.quote_escape_candidates) {
       for (const auto& delimiter : dialect_candidates.delim_candidates) {
-        D_ASSERT(buffer_manager);
-        CSVStateMachineOptions state_machine_options(
-          delimiter, quote_escape_candidate.quote,
-          quote_escape_candidate.escape, comment, new_line_id,
-          options.dialect_options.state_machine_options.strict_mode.GetValue());
-        auto sniffing_state_machine =
-          std::make_shared<CSVStateMachine>(options, state_machine_options);
-        if (options.dialect_options.skip_rows.IsSetByUser()) {
-          if (!iterator_set) {
-            first_start = CsvColumnCounter::SkipRows(
-              *buffer_manager, *sniffing_state_machine,
-              options.dialect_options.skip_rows.GetValue());
-            iterator_set = true;
-          }
-          column_count_scanners.emplace_back(std::make_unique<CsvColumnCounter>(
-            buffer_manager, std::move(sniffing_state_machine),
-            std::make_shared<CSVErrorHandler>(true),
-            CSVReaderOptions::sniff_size, first_start));
-          continue;
-        }
-        column_count_scanners.emplace_back(std::make_unique<CsvColumnCounter>(
-          buffer_manager, std::move(sniffing_state_machine),
-          std::make_shared<CSVErrorHandler>(true),
-          CSVReaderOptions::sniff_size));
+        auto& candidate = search_space.emplace_back(
+          CSVStateMachineOptions(delimiter, quote, escape, comment, new_line,
+                                 dialect.strict_mode.GetValue()));
+        candidate.dialect =
+          RowDialect::DuckDB(CsvGrammar::For(candidate.options));
       }
     }
   }
+  return search_space;
 }
 
-// Returns true if a comment is acceptable
-bool AreCommentsAcceptable(const CsvColumnCounts& result, idx_t num_cols,
-                           const CSVReaderOptions& options) {
-  if (options.dialect_options.state_machine_options.comment.IsSetByUser()) {
-    return true;
+void CSVSniffer::ShareCounters(std::span<CsvDialectCandidate> search_space,
+                               const CsvCandidateBytes& bytes) const {
+  auto& skip_rows = options.dialect_options.skip_rows;
+  const idx_t start = CsvColumnCounter::SkipRows(
+    *buffer_manager, search_space.front().dialect,
+    skip_rows.IsSetByUser() ? skip_rows.GetValue() : 0);
+  std::vector<std::pair<RowDialect, std::shared_ptr<CsvColumnCounter>>> shared;
+  for (auto& candidate : search_space) {
+    const auto counting = bytes.Counting(candidate.dialect);
+    auto known = absl::c_find_if(
+      shared, [&](const auto& entry) { return entry.first == counting; });
+    if (known == shared.end()) {
+      known = shared.emplace(
+        known, counting,
+        std::make_shared<CsvColumnCounter>(
+          *buffer_manager, options, candidate.dialect, detection_error_handler,
+          CSVReaderOptions::sniff_size, start));
+    }
+    candidate.counter = known->second;
   }
+}
+
+static bool HasValidComments(const CsvColumnCounts& counts, idx_t num_cols,
+                             bool null_padding) {
   // For a comment to be acceptable, we want 3/5th's the majority of unmatched
   // in the columns
   constexpr double min_majority = 0.6;
@@ -278,159 +274,165 @@ bool AreCommentsAcceptable(const CsvColumnCounts& result, idx_t num_cols,
   // valid comments are all lines where the number of columns does not fit our
   // expected number of columns.
   double valid_comments = 0;
-  for (idx_t i = 0; i < result.result_position; i++) {
-    if (result.column_counts[i].is_comment ||
-        result.column_counts[i].is_mid_comment) {
+  for (const auto& row : counts.rows) {
+    if (row.IsComment() || row.IsMidComment()) {
       detected_comments++;
-      if (result.column_counts[i].number_of_columns != num_cols &&
-          result.column_counts[i].is_comment) {
+      if (row.columns != num_cols && row.IsComment()) {
         has_full_line_comment = true;
         valid_comments++;
       }
-      if ((result.column_counts[i].number_of_columns == num_cols ||
-           (result.column_counts[i].number_of_columns <= num_cols &&
-            options.null_padding)) &&
-          result.column_counts[i].is_mid_comment) {
+      if ((row.columns == num_cols ||
+           (row.columns <= num_cols && null_padding)) &&
+          row.IsMidComment()) {
         valid_comments++;
       }
     }
   }
   // If we do not encounter at least one full line comment, we do not consider
   // this comment option.
-  if (valid_comments == 0 || !has_full_line_comment) {
-    // this is only valid if our comment character is \0
-    if (result.state_machine.state_machine_options.comment.GetValue() == '\0') {
-      return true;
-    }
-    return false;
-  }
-  if (result.state_machine.state_machine_options.comment.GetValue() != '\0' &&
-      valid_comments / detected_comments >= min_majority) {
-    return true;
-  }
-  return valid_comments / detected_comments >= min_majority;
+  return has_full_line_comment &&
+         valid_comments / detected_comments >= min_majority;
 }
 
-void CSVSniffer::AnalyzeDialectCandidate(
-  std::unique_ptr<CsvColumnCounter> scanner, CandidateStats& stats,
-  std::vector<std::unique_ptr<CsvColumnCounter>>& successful_candidates) {
+CsvSampleShape CSVSniffer::SampleShape(const CsvColumnCounts& counts) {
+  CsvSampleShape shape;
+  const auto& rows = counts.rows;
+  auto& num_cols = shape.num_cols;
+  const bool ignore_errors = options.ignore_errors.GetValue();
+  // If we are ignoring errors and not null_padding, we pick the most frequent
+  // number of columns as the right one
+  const bool use_most_frequent_columns = ignore_errors && !options.null_padding;
+  if (use_most_frequent_columns) {
+    num_cols = counts.MostFrequentColumns();
+  } else if (!rows.empty()) {
+    num_cols = rows[0].columns;
+  }
+  const bool skips_rows = options.dialect_options.skip_rows.IsSetByUser();
+  bool first_valid = false;
+  const auto start_at = [&](idx_t row) {
+    first_valid = true;
+    num_cols = rows[row].columns;
+    shape.empty_lines = rows[row].empty_lines;
+    shape.dirty_notes = row + shape.empty_lines;
+    shape.dirty_notes_minus_comments = shape.dirty_notes - shape.comment_rows;
+  };
+  idx_t header_idx = 0;
+  for (idx_t row = 0; row < rows.size(); row++) {
+    const idx_t columns = rows[row].columns;
+    const bool last_value_always_empty = counts.LastValueAlwaysEmpty(row);
+    if (set_columns.IsCandidateUnacceptable(columns, options.null_padding,
+                                            ignore_errors,
+                                            last_value_always_empty)) {
+      max_columns_found_error = std::max(max_columns_found_error, columns);
+      return shape;
+    }
+    if (rows[row].IsComment()) {
+      shape.comment_rows++;
+    } else if (last_value_always_empty &&
+               columns == rows[header_idx].columns + 1) {
+      // we allow for the first row to miss one column IF
+      // last_value_always_empty is true This is so we can sniff files that have
+      // an extra delimiter on the data part. e.g., C1|C2\n1|2|\n3|4|
+      shape.consistent_rows++;
+    } else if (num_cols < columns && (!skips_rows || shape.comment_rows > 0) &&
+               (!set_columns.IsSet() || options.null_padding) &&
+               (!first_valid || (!use_most_frequent_columns))) {
+      // we use the maximum number of num_cols that we find, all rows up to this
+      // point will need padding
+      start_at(row);
+      header_idx = row;
+      shape.padding_count = 0;
+      shape.consistent_rows = 1;
+    } else if (columns == num_cols || use_most_frequent_columns) {
+      if (!first_valid) {
+        start_at(row);
+      }
+      if (columns != num_cols) {
+        shape.ignored_rows++;
+      }
+      shape.consistent_rows++;
+    } else if (num_cols >= columns) {
+      // we are missing some columns, we can parse this as long as we add
+      // padding
+      shape.padding_count++;
+    }
+  }
+  max_columns_found_error = std::max(max_columns_found_error, num_cols);
+  // Calculate the total number of consistent rows after adding padding.
+  shape.consistent_rows += shape.padding_count;
+  // If the number of rows is consistent with the calculated value after
+  // accounting for the start row.
+  shape.rows_consistent = shape.consistent_rows +
+                            shape.dirty_notes_minus_comments +
+                            shape.comment_rows - shape.empty_lines ==
+                          rows.size();
+  shape.valid_comments =
+    shape.comment_rows > 0 &&
+    HasValidComments(counts, num_cols, options.null_padding);
+  // For our columns to match, we either don't have them manually set, or they
+  // match in value with the sniffed value
+  const bool columns_match_set =
+    !set_columns.IsSet() || num_cols == set_columns.Size() ||
+    (num_cols == set_columns.Size() + 1 && counts.LastValueAlwaysEmpty(0));
+  shape.acceptable =
+    columns_match_set && (options.null_padding || shape.padding_count == 0);
+  return shape;
+}
+
+void CSVSniffer::AnalyzeDialectCandidate(CsvDialectCandidate candidate,
+                                         CandidateStats& stats) {
+  auto& scanner = *candidate.counter;
   // The sniffed_column_counts variable keeps track of the number of columns
   // found for each row
-  auto& sniffed_column_counts = scanner->GetResult();
-  idx_t dirty_notes = 0;
-  idx_t dirty_notes_minus_comments = 0;
-  idx_t empty_lines = 0;
+  auto& sniffed_column_counts = scanner.GetResult();
   if (sniffed_column_counts.error) {
-    if (!scanner->error_handler->HasError(MAXIMUM_LINE_SIZE)) {
+    if (!scanner.error_handler->HasError(MAXIMUM_LINE_SIZE)) {
       all_fail_max_line_size = false;
     } else {
-      line_error = scanner->error_handler->GetFirstError(MAXIMUM_LINE_SIZE);
+      line_error = scanner.error_handler->GetFirstError(MAXIMUM_LINE_SIZE);
     }
     // This candidate has an error (i.e., over maximum line size or never
     // unquoting quoted values)
     return;
   }
   all_fail_max_line_size = false;
-  idx_t consistent_rows = 0;
-  idx_t num_cols = sniffed_column_counts.result_position == 0
-                     ? 1
-                     : sniffed_column_counts[0].number_of_columns;
-  const bool ignore_errors = options.ignore_errors.GetValue();
-  // If we are ignoring errors and not null_padding, we pick the most frequent
-  // number of columns as the right one
-  const bool use_most_frequent_columns = ignore_errors && !options.null_padding;
-  if (use_most_frequent_columns) {
-    num_cols = sniffed_column_counts.GetMostFrequentColumnCount();
+  if (!scanner.shape) {
+    scanner.shape = SampleShape(sniffed_column_counts);
   }
-  idx_t padding_count = 0;
-  idx_t comment_rows = 0;
-  idx_t ignored_rows = 0;
-  const bool allow_padding = options.null_padding;
-  bool first_valid = false;
-  if (sniffed_column_counts.result_position > stats.rows_read) {
-    stats.rows_read = sniffed_column_counts.result_position;
-  }
-  const bool first_last_value_empty =
-    sniffed_column_counts.result_position == 0 ||
-    sniffed_column_counts[0].last_value_always_empty;
-  if (set_columns.IsCandidateUnacceptable(num_cols, options.null_padding,
-                                          ignore_errors,
-                                          first_last_value_empty)) {
-    max_columns_found_error =
-      num_cols > max_columns_found_error ? num_cols : max_columns_found_error;
-    // Not acceptable
+  const auto& shape = *scanner.shape;
+  const bool comments_are_acceptable =
+    options.dialect_options.state_machine_options.comment.IsSetByUser() ||
+    candidate.options.comment.GetValue() == '\0' || shape.valid_comments;
+  if (!shape.acceptable || !comments_are_acceptable) {
     return;
   }
-  idx_t header_idx = 0;
-  for (idx_t row = 0; row < sniffed_column_counts.result_position; row++) {
-    if (set_columns.IsCandidateUnacceptable(
-          sniffed_column_counts[row].number_of_columns, options.null_padding,
-          ignore_errors, sniffed_column_counts[row].last_value_always_empty)) {
-      max_columns_found_error =
-        sniffed_column_counts[row].number_of_columns > max_columns_found_error
-          ? sniffed_column_counts[row].number_of_columns
-          : max_columns_found_error;
-      // Not acceptable
-      return;
+  const auto* best = candidates.empty() ? nullptr : candidates[0].counter.get();
+  auto& skip_rows = options.dialect_options.skip_rows;
+  const bool ignore_errors = options.ignore_errors.GetValue();
+  const bool strict_mode = candidate.options.strict_mode.GetValue();
+  // If skip rows are set by the user, and we found dirty notes, we only accept
+  // a candidate if either null_padding or ignore_errors is set
+  const bool refuse_dirty_notes =
+    skip_rows.IsSetByUser() && !options.null_padding && !ignore_errors;
+  const idx_t num_cols = shape.num_cols;
+  const idx_t dirty_notes = shape.dirty_notes;
+  const idx_t consistent_rows = shape.consistent_rows;
+  const idx_t padding_count = shape.padding_count;
+  const idx_t comment_rows = shape.comment_rows;
+  const auto accept = [&](idx_t rows_to_skip) {
+    auto state_machine =
+      std::make_shared<CSVStateMachine>(options, candidate.options);
+    auto& dialect = state_machine->dialect_options;
+    dialect.num_cols = num_cols;
+    if (skip_rows.IsSetByUser()) {
+      dialect.skip_rows = skip_rows.GetValue();
+    } else if (!options.null_padding) {
+      dialect.skip_rows = rows_to_skip;
     }
-    if (sniffed_column_counts[row].is_comment) {
-      comment_rows++;
-    } else if (sniffed_column_counts[row].last_value_always_empty &&
-               sniffed_column_counts[row].number_of_columns ==
-                 sniffed_column_counts[header_idx].number_of_columns + 1) {
-      // we allow for the first row to miss one column IF
-      // last_value_always_empty is true This is so we can sniff files that have
-      // an extra delimiter on the data part. e.g., C1|C2\n1|2|\n3|4|
-      consistent_rows++;
-    } else if (num_cols < sniffed_column_counts[row].number_of_columns &&
-               (!options.dialect_options.skip_rows.IsSetByUser() ||
-                comment_rows > 0) &&
-               (!set_columns.IsSet() || options.null_padding) &&
-               (!first_valid || (!use_most_frequent_columns))) {
-      // all rows up to this point will need padding
-      if (!first_valid) {
-        first_valid = true;
-        sniffed_column_counts.state_machine.dialect_options.rows_until_header =
-          row;
-      }
-      padding_count = 0;
-      // we use the maximum number of num_cols that we find
-      num_cols = sniffed_column_counts[row].number_of_columns;
-      dirty_notes = row + sniffed_column_counts[row].empty_lines;
-      empty_lines = sniffed_column_counts[row].empty_lines;
-      dirty_notes_minus_comments = dirty_notes - comment_rows;
-      header_idx = row;
-      consistent_rows = 1;
-    } else if (sniffed_column_counts[row].number_of_columns == num_cols ||
-               (use_most_frequent_columns)) {
-      if (!first_valid) {
-        first_valid = true;
-        sniffed_column_counts.state_machine.dialect_options.rows_until_header =
-          row;
-        dirty_notes = row + sniffed_column_counts[row].empty_lines;
-        empty_lines = sniffed_column_counts[row].empty_lines;
-        dirty_notes_minus_comments = dirty_notes - comment_rows;
-        num_cols = sniffed_column_counts[row].number_of_columns;
-      }
-      if (sniffed_column_counts[row].number_of_columns != num_cols) {
-        ignored_rows++;
-      }
-      consistent_rows++;
-    } else if (num_cols >= sniffed_column_counts[row].number_of_columns) {
-      // we are missing some columns, we can parse this as long as we add
-      // padding
-      padding_count++;
-    }
-  }
-
-  if (sniffed_column_counts.state_machine.options.dialect_options.skip_rows
-        .IsSetByUser()) {
-    sniffed_column_counts.state_machine.dialect_options.rows_until_header +=
-      sniffed_column_counts.state_machine.options.dialect_options.skip_rows
-        .GetValue();
-  }
-  // Calculate the total number of consistent rows after adding padding.
-  consistent_rows += padding_count;
+    lines_sniffed = sniffed_column_counts.rows.size();
+    candidate.state_machine = std::move(state_machine);
+    candidates.push_back(std::move(candidate));
+  };
 
   // Whether there are more values (rows) available that are consistent,
   // exceeding the current best.
@@ -451,18 +453,8 @@ void CSVSniffer::AnalyzeDialectCandidate(
   // If there was only a single column before, and the new number of columns
   // exceeds that.
   const bool single_column_before =
-    max_columns_found < 2 &&
-    num_cols > max_columns_found * successful_candidates.size();
+    max_columns_found < 2 && num_cols > max_columns_found * candidates.size();
 
-  // If the number of rows is consistent with the calculated value after
-  // accounting for skipped rows and the start row.
-  const bool rows_consistent =
-    consistent_rows +
-      (dirty_notes_minus_comments -
-       options.dialect_options.skip_rows.GetValue()) +
-      comment_rows - empty_lines ==
-    sniffed_column_counts.result_position -
-      options.dialect_options.skip_rows.GetValue();
   // If there are more than one consistent row.
   const bool more_than_one_row = consistent_rows > 1;
 
@@ -471,97 +463,56 @@ void CSVSniffer::AnalyzeDialectCandidate(
 
   // If the start position is valid.
   const bool start_good =
-    !successful_candidates.empty() &&
-    dirty_notes <= successful_candidates.front()
-                     ->GetStateMachine()
-                     .dialect_options.skip_rows.GetValue();
-
-  // If padding happened but it is not allowed.
-  const bool invalid_padding = !allow_padding && padding_count > 0;
-
-  const bool comments_are_acceptable =
-    AreCommentsAcceptable(sniffed_column_counts, num_cols, options);
+    best && dirty_notes <=
+              candidates[0].state_machine->dialect_options.skip_rows.GetValue();
 
   const bool quoted =
-    scanner->ever_quoted && sniffed_column_counts.state_machine.dialect_options
-                                .state_machine_options.quote.GetValue() != '\0';
+    scanner.EverQuoted() && candidate.options.quote.GetValue() != '\0';
 
-  const bool quoted_tie = quoted && !successful_candidates.empty() &&
-                          !successful_candidates.front()->ever_quoted &&
+  const bool quoted_tie = quoted && best && !best->EverQuoted() &&
                           consistent_rows == stats.best_consistent_rows &&
                           num_cols == max_columns_found;
-
-  // For our columns to match, we either don't have them manually set, or they
-  // match in value with the sniffed value
-  const bool columns_match_set =
-    num_cols == set_columns.Size() ||
-    (num_cols == set_columns.Size() + 1 && first_last_value_empty) ||
-    !set_columns.IsSet();
-
-  max_columns_found_error =
-    num_cols > max_columns_found_error ? num_cols : max_columns_found_error;
 
   // If rows are consistent and no invalid padding happens, this is the best
   // suitable candidate if one of the following is valid:
   // - There's a single column before.
   // - There are more values, and no additional padding is required.
   // - There's more than one column and less padding is required.
-  if (columns_match_set &&
-      (rows_consistent || (set_columns.IsSet() && ignore_errors)) &&
+  if ((shape.rows_consistent || (set_columns.IsSet() && ignore_errors)) &&
       (single_column_before ||
        ((more_values || more_columns) && !require_more_padding) ||
        (more_than_one_column && require_less_padding) ||
-       (quoted && comment_rows == 0) || quoted_tie) &&
-      !invalid_padding && comments_are_acceptable) {
-    if (!successful_candidates.empty() && set_columns.IsSet() &&
+       (quoted && comment_rows == 0) || quoted_tie)) {
+    if (best && set_columns.IsSet() &&
         max_columns_found == set_columns.Size() &&
         consistent_rows <= stats.best_consistent_rows) {
       // We have a candidate that fits our requirements better
-      if (successful_candidates.front()->ever_quoted || !scanner->ever_quoted) {
+      if (best->EverQuoted() || !scanner.EverQuoted()) {
         return;
       }
     }
-    auto& sniffing_state_machine = scanner->GetStateMachine();
-
-    if (!successful_candidates.empty() &&
-        successful_candidates.front()->ever_quoted) {
+    if (best && best->EverQuoted()) {
       // Give preference to quoted boys.
-      if (!scanner->ever_quoted) {
+      if (!scanner.EverQuoted()) {
         return;
-      } else {
-        // Give preference to one that got escaped
-        if (!scanner->ever_escaped &&
-            successful_candidates.front()->ever_escaped &&
-            sniffing_state_machine.dialect_options.state_machine_options
-              .strict_mode.GetValue()) {
+      }
+      // Give preference to one that got escaped
+      if (!scanner.EverEscaped() && best->EverEscaped() && strict_mode) {
+        return;
+      }
+      if (stats.best_consistent_rows == consistent_rows &&
+          num_cols >= max_columns_found) {
+        // If both have not been escaped, this might get solved later on.
+        if (refuse_dirty_notes && dirty_notes != 0) {
           return;
         }
-        if (stats.best_consistent_rows == consistent_rows &&
-            num_cols >= max_columns_found) {
-          // If both have not been escaped, this might get solved later on.
-          sniffing_state_machine.dialect_options.num_cols = num_cols;
-          if (options.dialect_options.skip_rows.IsSetByUser()) {
-            // If skip rows are set by the user, and we found dirty notes, we
-            // only accept it if either null_padding or ignore_errors is set
-            if (dirty_notes != 0 && !options.null_padding &&
-                !options.ignore_errors.GetValue()) {
-              return;
-            }
-            sniffing_state_machine.dialect_options.skip_rows =
-              options.dialect_options.skip_rows.GetValue();
-          } else if (!options.null_padding) {
-            sniffing_state_machine.dialect_options.skip_rows = dirty_notes;
-          }
-          sniffing_state_machine.dialect_options.num_cols = num_cols;
-          lines_sniffed = sniffed_column_counts.result_position;
-          successful_candidates.emplace_back(std::move(scanner));
-          max_columns_found = num_cols;
-          return;
-        }
+        accept(dirty_notes);
+        max_columns_found = num_cols;
+        return;
       }
     }
     if (max_columns_found == num_cols &&
-        (ignored_rows > stats.min_ignored_rows)) {
+        shape.ignored_rows > stats.min_ignored_rows) {
       return;
     }
     if (max_columns_found > 1 && num_cols > max_columns_found &&
@@ -573,92 +524,50 @@ void CSVSniffer::AnalyzeDialectCandidate(
       return;
     }
     if (quoted && num_cols < max_columns_found) {
-      if (scanner->ever_escaped &&
-          sniffing_state_machine.dialect_options.state_machine_options
-            .strict_mode.GetValue()) {
-        for (auto& candidate : successful_candidates) {
-          if (candidate->ever_quoted && candidate->ever_escaped) {
-            return;
-          }
-        }
-
-      } else {
-        for (auto& candidate : successful_candidates) {
-          if (candidate->ever_quoted) {
-            return;
-          }
+      const bool escaped = scanner.EverEscaped() && strict_mode;
+      for (auto& other : candidates) {
+        if (other.counter->EverQuoted() &&
+            (!escaped || other.counter->EverEscaped())) {
+          return;
         }
       }
     }
     stats.best_consistent_rows = consistent_rows;
     max_columns_found = num_cols;
     stats.prev_padding_count = padding_count;
-    stats.min_ignored_rows = ignored_rows;
-
-    if (options.dialect_options.skip_rows.IsSetByUser()) {
-      // If skip rows are set by the user, and we found dirty notes, we only
-      // accept it if either null_padding or ignore_errors is set we have
-      // comments
-      if (dirty_notes - empty_lines != 0 && !options.null_padding &&
-          !options.ignore_errors.GetValue() && comment_rows == 0) {
-        return;
-      }
-      sniffing_state_machine.dialect_options.skip_rows =
-        options.dialect_options.skip_rows.GetValue();
-    } else if (!options.null_padding) {
-      sniffing_state_machine.dialect_options.skip_rows =
-        dirty_notes_minus_comments;
+    stats.min_ignored_rows = shape.ignored_rows;
+    if (refuse_dirty_notes && dirty_notes != shape.empty_lines &&
+        comment_rows == 0) {
+      return;
     }
-    successful_candidates.clear();
-    sniffing_state_machine.dialect_options.num_cols = num_cols;
-    lines_sniffed = sniffed_column_counts.result_position;
-    successful_candidates.emplace_back(std::move(scanner));
+    candidates.clear();
+    accept(shape.dirty_notes_minus_comments);
     return;
   }
   // If there's more than one row and column, the start is good, rows are
   // consistent, no additional padding is required, and there is no invalid
   // padding, and there is not yet a candidate with the same quote, we add this
   // state_machine as a suitable candidate.
-  if (columns_match_set && more_than_one_row && more_than_one_column &&
-      start_good && rows_consistent && !require_more_padding &&
-      !invalid_padding && num_cols == max_columns_found &&
-      comments_are_acceptable) {
-    auto& sniffing_state_machine = scanner->GetStateMachine();
-
-    if (options.dialect_options.skip_rows.IsSetByUser()) {
-      // If skip rows are set by the user, and we found dirty notes, we only
-      // accept it if either null_padding or ignore_errors is set
-      if (dirty_notes != 0 && !options.null_padding &&
-          !options.ignore_errors.GetValue()) {
-        return;
-      }
-      sniffing_state_machine.dialect_options.skip_rows =
-        options.dialect_options.skip_rows.GetValue();
-    } else if (!options.null_padding) {
-      sniffing_state_machine.dialect_options.skip_rows = dirty_notes;
-    }
-    sniffing_state_machine.dialect_options.num_cols = num_cols;
-    lines_sniffed = sniffed_column_counts.result_position;
-    successful_candidates.emplace_back(std::move(scanner));
+  if (more_than_one_row && more_than_one_column && start_good &&
+      shape.rows_consistent && !require_more_padding &&
+      num_cols == max_columns_found &&
+      !(refuse_dirty_notes && dirty_notes != 0)) {
+    accept(dirty_notes);
   }
 }
 
-bool CSVSniffer::RefineCandidateNextChunk(CsvColumnCounter& candidate) const {
-  auto& sniffed_column_counts = candidate.GetResult();
-  for (idx_t i = 0; i < sniffed_column_counts.result_position; i++) {
-    if (set_columns.IsSet()) {
-      return !set_columns.IsCandidateUnacceptable(
-        sniffed_column_counts[i].number_of_columns, options.null_padding,
-        options.ignore_errors.GetValue(),
-        sniffed_column_counts[i].last_value_always_empty);
-    }
-    if (max_columns_found != sniffed_column_counts[i].number_of_columns &&
-        (!options.null_padding && !options.ignore_errors.GetValue() &&
-         !sniffed_column_counts[i].is_comment)) {
-      return false;
-    }
+bool CSVSniffer::RefineCandidateNextChunk(const CsvColumnCounts& counts) const {
+  const auto& rows = counts.rows;
+  const bool ignore_errors = options.ignore_errors.GetValue();
+  if (set_columns.IsSet()) {
+    return rows.empty() || !set_columns.IsCandidateUnacceptable(
+                             rows[0].columns, options.null_padding,
+                             ignore_errors, counts.LastValueAlwaysEmpty(0));
   }
-  return true;
+  return options.null_padding || ignore_errors ||
+         absl::c_all_of(rows, [&](const auto& row) {
+           return row.columns == max_columns_found || row.IsComment();
+         });
 }
 
 void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
@@ -669,48 +578,41 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
     // No candidates to refine
     return;
   }
-  if (candidates.size() == 1 || candidates[0]->FinishedFile()) {
+  if (candidates.size() == 1 || candidates[0].counter->FinishedFile()) {
     // Only one candidate nothing to refine, or all candidates already checked
     return;
   }
 
   for (idx_t i = 1; i <= options.sample_size_chunks; i++) {
-    std::vector<std::unique_ptr<CsvColumnCounter>> successful_candidates;
+    const bool last = i == options.sample_size_chunks;
     bool done = candidates.empty();
     std::vector<idx_t> sniffed_rows;
-    std::vector<idx_t> refined;
-    for (idx_t index = 0; index < candidates.size(); index++) {
-      auto& candidate = *candidates[index];
-      sniffed_rows.push_back(candidate.GetResult().result_position);
-      if (!candidate.FinishedFile() && i != options.sample_size_chunks) {
-        candidate.error_handler = std::make_shared<CSVErrorHandler>(true);
-        refined.push_back(index);
-      }
+    std::vector<bool> finished;
+    for (const auto& candidate : candidates) {
+      sniffed_rows.push_back(candidate.counter->GetResult().rows.size());
+      finished.push_back(last || candidate.counter->FinishedFile());
     }
-    const auto errors =
-      CountCandidates(buffer_manager->context, candidates, refined, bytes);
-    std::vector<uint8_t> passed(refined.size());
-    for (idx_t task = 0; task < refined.size(); task++) {
-      passed[task] = !errors[task].HasError() &&
-                     RefineCandidateNextChunk(*candidates[refined[task]]);
+    if (!last) {
+      CountCandidates(buffer_manager->context, candidates, bytes);
     }
-    idx_t task = 0;
+    std::vector<CsvDialectCandidate> successful_candidates;
     for (idx_t index = 0; index < candidates.size(); index++) {
-      auto& cur_candidate = candidates[index];
+      auto& counter = candidates[index].counter;
       if (successful_candidates.empty()) {
         lines_sniffed += sniffed_rows[index];
       }
-      if (task == refined.size() || refined[task] != index) {
+      if (finished[index]) {
         // we finished the file or our chunk sample successfully
-        if (!cur_candidate->GetResult().error) {
-          successful_candidates.push_back(std::move(cur_candidate));
-        }
         done = true;
-        continue;
+      } else {
+        Rejoin(*counter, detection_error_handler);
       }
-      Rejoin(*cur_candidate, errors[task], detection_error_handler);
-      if (passed[task++] && !cur_candidate->GetResult().error) {
-        successful_candidates.push_back(std::move(cur_candidate));
+      const auto& result = counter->GetResult();
+      const bool known_to_fit =
+        finished[index] || (!successful_candidates.empty() &&
+                            successful_candidates.back().counter == counter);
+      if (!result.error && (known_to_fit || RefineCandidateNextChunk(result))) {
+        successful_candidates.push_back(std::move(candidates[index]));
       }
     }
     candidates = std::move(successful_candidates);
@@ -721,55 +623,28 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
   // If we have multiple candidates with quotes set, we will give the preference
   // to ones that have actually quoted values, otherwise we will choose quotes =
   // \0
-  std::vector<std::unique_ptr<CsvColumnCounter>> successful_candidates =
-    std::move(candidates);
-  if (!successful_candidates.empty()) {
-    bool ever_quoted = false;
-    for (idx_t i = 0; i < successful_candidates.size(); i++) {
-      std::unique_ptr<CsvColumnCounter> cc_best_candidate =
-        std::move(successful_candidates[i]);
-      if (cc_best_candidate->ever_quoted) {
-        if (cc_best_candidate->ever_escaped) {
-          // It can't be better than this
-          candidates.clear();
-          candidates.push_back(std::move(cc_best_candidate));
-          return;
-        }
-        if (!ever_quoted) {
-          ever_quoted = true;
-          candidates.clear();
-        }
-        candidates.push_back(std::move(cc_best_candidate));
-      } else if (!ever_quoted) {
-        candidates.push_back(std::move(cc_best_candidate));
-      }
-    }
-  }
   if (candidates.size() > 1) {
-    successful_candidates = std::move(candidates);
-    for (idx_t i = 0; i < successful_candidates.size(); i++) {
-      if (successful_candidates[i]
-            ->state_machine->state_machine_options.quote ==
-          successful_candidates[i]
-            ->state_machine->state_machine_options.escape) {
-        candidates.push_back(std::move(std::move(successful_candidates[i])));
-        return;
-      }
-    }
-    candidates.push_back(std::move(std::move(successful_candidates[0])));
+    const auto rank = [](const CsvDialectCandidate& candidate) {
+      const auto& counter = *candidate.counter;
+      const bool escaped = counter.EverQuoted() && counter.EverEscaped();
+      return std::tuple(
+        escaped, counter.EverQuoted(),
+        !escaped && candidate.options.quote == candidate.options.escape);
+    };
+    auto best = std::move(*absl::c_max_element(
+      candidates,
+      [&](const auto& a, const auto& b) { return rank(a) < rank(b); }));
+    candidates.clear();
+    candidates.push_back(std::move(best));
   }
 }
 
 NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(
   CSVBufferManager& buffer_manager, const CSVReaderOptions& options) {
-  auto& dialect = options.dialect_options.state_machine_options;
-  const CSVStateMachine state_machine(
-    options, CSVStateMachineOptions(
-               dialect.delimiter.GetValue(), dialect.quote.GetValue(),
-               dialect.escape.GetValue(), dialect.comment.GetValue(),
-               NewLineIdentifier::CARRY_ON, false));
-  RowLineBreakSearch search(RowDialect::DuckDB(CsvGrammar::For(state_machine)),
-                            true);
+  auto dialect = options.dialect_options.state_machine_options;
+  dialect.new_line = NewLineIdentifier::CARRY_ON;
+  dialect.strict_mode = false;
+  RowLineBreakSearch search(RowDialect::DuckDB(CsvGrammar::For(dialect)), true);
   const bool sniffing = buffer_manager.sniffing;
   buffer_manager.sniffing = true;
   auto buffer = buffer_manager.GetBuffer(0);
@@ -788,50 +663,38 @@ NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(
            : search.Kind();
 }
 
-// Dialect Detection consists of five steps:
+// Dialect Detection consists of three steps:
 // 1. Generate a search space of all possible dialects
-// 2. Generate a state machine for each dialect
-// 3. Analyze the first chunk of the file and find the best dialect candidates
-// 4. Analyze the remaining chunks of the file and find the best dialect
+// 2. Analyze the first chunk of the file and find the best dialect candidates
+// 3. Analyze the remaining chunks of the file and find the best dialect
 // candidate
-void CSVSniffer::DetectDialect() {
+std::optional<CSVError> CSVSniffer::DetectDialect() {
   // Variables for Dialect Detection
   DialectCandidates dialect_candidates(
     options.dialect_options.state_machine_options);
   CandidateStats stats;
-  // Vector of CSV State Machines
-  std::vector<std::unique_ptr<CsvColumnCounter>> csv_state_machines;
-  // Step 1: Generate state machines
-  GenerateStateMachineSearchSpace(csv_state_machines, dialect_candidates);
+  // Step 1: Generate the search space
+  auto search_space = GenerateSearchSpace(dialect_candidates);
   // Step 2: Analyze all candidates on the first chunk
-  CsvCandidateBytes bytes(*buffer_manager, csv_state_machines);
-  std::vector<idx_t> all(csv_state_machines.size());
-  for (idx_t index = 0; index < all.size(); index++) {
-    all[index] = index;
-  }
-  const auto errors =
-    CountCandidates(buffer_manager->context, csv_state_machines, all, bytes);
-  for (idx_t index = 0; index < csv_state_machines.size(); index++) {
-    Rejoin(*csv_state_machines[index], errors[index], detection_error_handler);
-    AnalyzeDialectCandidate(std::move(csv_state_machines[index]), stats,
-                            candidates);
+  CsvCandidateBytes bytes(*buffer_manager, search_space);
+  ShareCounters(search_space, bytes);
+  CountCandidates(buffer_manager->context, search_space, bytes);
+  for (auto& candidate : search_space) {
+    Rejoin(*candidate.counter, detection_error_handler);
+    AnalyzeDialectCandidate(std::move(candidate), stats);
   }
   // Step 3: Loop over candidates and find if they can still produce good
   // results for the remaining chunks
   RefineCandidates(bytes);
 
-  // if no dialect candidate was found, we throw an exception
-  if (candidates.empty()) {
-    CSVError error;
-    if (all_fail_max_line_size) {
-      error = line_error;
-    } else {
-      error =
-        CSVError::SniffingError(options, dialect_candidates.Print(),
-                                max_columns_found_error, set_columns, false);
-    }
-    error_handler->Error(error, true);
+  if (!candidates.empty()) {
+    return std::nullopt;
   }
+  if (all_fail_max_line_size) {
+    return line_error;
+  }
+  return CSVError::SniffingError(options, dialect_candidates.Print(),
+                                 max_columns_found_error, set_columns, false);
 }
 
 }  // namespace duckdb

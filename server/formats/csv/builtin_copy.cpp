@@ -18,7 +18,6 @@
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/formats/copy/rows_writer.hpp"
 #include "server/formats/csv/read_csv.hpp"
-#include "server/formats/csv/sniffer/schema_discovery.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 #include "server/formats/csv/writer.hpp"
 #include "server/formats/multi_file/reader.hpp"

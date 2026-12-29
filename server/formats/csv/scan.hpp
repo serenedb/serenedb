@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <optional>
 #include <span>
 
 #include "iresearch/utils/sync/atomic.hpp"
@@ -57,9 +58,17 @@ enum class CsvSniffDecode : uint8_t {
   SKIP,
 };
 
+enum class CsvSniffMode : uint8_t {
+  DETECT,
+  COMPARE,
+  MATCH_PLAIN_ROWS,
+};
+
 struct CsvSniffColumn {
   CsvSniffDecode decode = CsvSniffDecode::STRINGS;
   LogicalType type;
+  bool long_years = false;
+  bool checking = false;
 };
 
 struct CsvNullMatcher {
@@ -133,7 +142,7 @@ struct CsvScanSource {
   idx_t file_row_number = DConstants::INVALID_INDEX;
   optional_ptr<std::atomic<idx_t>> bytes_read;
   optional_ptr<TableFilterSet> filters;
-  bool sniffing = false;
+  std::optional<CsvSniffMode> sniffing;
   bool placeholder = false;
 };
 
@@ -258,13 +267,14 @@ class CsvScan {
   bool UsedUnstrictness() const {
     return used_unstrictness || cursor.unstrict || cursor.extras_dropped;
   }
-  bool EverQuoted() const { return cursor.ever_quoted; }
-  bool EverEscaped() const { return cursor.ever_escaped; }
+  bool AtEnd() const { return reader.Finished() && reader.Ready() == 0; }
+  bool PlainRows() const { return plain_rows; }
+  bool HintsAtOtherDialect() const { return other_dialect; }
   void SniffColumns(std::vector<CsvSniffColumn> columns,
                     const ValueParseContext& context);
   bool SniffPassed(idx_t column) const {
     return sniff_columns[column].decode == CsvSniffDecode::CHECK &&
-           sniff_checking[column];
+           sniff_columns[column].checking;
   }
 
   static bool NeedsFlushCast(const CsvScanColumn& column);
@@ -287,6 +297,11 @@ class CsvScan {
                         const std::shared_ptr<RowBytes>& window, bool hold);
   LeanSource LeanSourceFor(const CsvScanColumn& column, idx_t first,
                            bool selected_only, const RowBytes& window) const;
+  bool MatchesPlainRows() const {
+    return source.sniffing == CsvSniffMode::MATCH_PLAIN_ROWS;
+  }
+  bool FindOtherDialect(idx_t first, idx_t count) const;
+  bool ColumnParses(idx_t column, idx_t first, idx_t count) const;
   bool SniffDecodes(idx_t column, idx_t first, idx_t count, bool utf8_valid,
                     DataChunk& output);
   void SniffStrings(idx_t column, idx_t end, DataChunk& output);
@@ -357,6 +372,8 @@ class CsvScan {
   bool counting = false;
   bool chunk_open = false;
   bool used_unstrictness = false;
+  bool plain_rows = true;
+  bool other_dialect = false;
   idx_t lean_rows = DConstants::INVALID_INDEX;
   idx_t chunk_rows = 0;
   idx_t chunk_decoded = 0;
@@ -398,8 +415,6 @@ class CsvScan {
   std::string number_buffer;
   std::vector<CsvSniffColumn> sniff_columns;
   ValueParseContext sniff_context{};
-  std::vector<bool> sniff_checking;
-  std::vector<std::unique_ptr<Vector>> sniff_scratch;
   std::vector<std::pair<idx_t, std::shared_ptr<RowBytes>>> sniff_batches;
 };
 

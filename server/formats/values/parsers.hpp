@@ -65,6 +65,18 @@ struct FloatParser {
   char separator;
 };
 
+struct DoubleCheck {
+  [[gnu::always_inline]] bool operator()(const char* value, idx_t size,
+                                         double& out) const {
+    return TextParse::PlainDecimalSyntax(value, size, limit, separator) ||
+           TextParse::Float<TextForm::DuckDBStrict>(value, size, limit,
+                                                    separator, out)
+             .Ok();
+  }
+  const char* limit;
+  char separator;
+};
+
 template<typename T>
 struct DecimalParser {
   [[gnu::always_inline]] bool operator()(const char* value, idx_t size,
@@ -197,6 +209,17 @@ bool WithValueParser(const LogicalType& type, const ValueParseContext& context,
     type, context, std::forward<FN>(fn), [&]() -> bool {
       throw InternalException("No value parser for %s", type.ToString());
     });
+}
+
+template<typename FN>
+bool WithValueCheck(const LogicalType& type, const ValueParseContext& context,
+                    FN&& fn) {
+  if (type.id() == LogicalTypeId::DOUBLE) {
+    return fn(ParsedAs<double>(),
+              DoubleCheck{context.limit, context.separator});
+  }
+  return WithValueParser<TextForm::DuckDBStrict>(type, context,
+                                                 std::forward<FN>(fn));
 }
 
 bool HasValueParser(const LogicalType& type);

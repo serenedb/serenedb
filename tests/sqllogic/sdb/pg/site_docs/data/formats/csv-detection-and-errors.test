@@ -20,6 +20,28 @@ id	name	value
 1	alpha	10
 2	beta	20
 
+# DOCS_TEST: several_files
+
+statement ok
+COPY (SELECT encode(E'shop,day,total\nBoston,01/25/2020,10\nBoston,02/03/2020,20\n')) TO '${__TEST_DIR__}/data_formats_csv_detection_boston.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'Sales report\nshop;day;total\nBerlin;25.01.2020;30\n''Berlin; Mitte'';03.02.2020;40\n')) TO '${__TEST_DIR__}/data_formats_csv_detection_berlin.csv' (FORMAT blob);
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv(['boston.csv', 'berlin.csv']) ORDER BY total;
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv(['${__TEST_DIR__}/data_formats_csv_detection_boston.csv', '${__TEST_DIR__}/data_formats_csv_detection_berlin.csv']) ORDER BY total;
+----
+shop	day	total
+Boston	2020-01-25	10
+Boston	2020-02-03	20
+Berlin	2020-01-25	30
+Berlin; Mitte	2020-02-03	40
+
 # DOCS_TEST: sniff_csv
 
 statement ok

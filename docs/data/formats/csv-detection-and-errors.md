@@ -161,6 +161,31 @@ Timestamp forms tried for `timestampformat`, first match wins:
 
 </div>
 
+### Several files
+
+When one `read_csv` reads [several files](../many-files.md), the names and types of the columns come from the first files. The rest is detected for each file on its own: the lines above its header, its delimiter and quotes, and the form of its dates and timestamps. So one read can combine files that different tools wrote, such as `boston.csv`:
+
+```csv
+shop,day,total
+Boston,01/25/2020,10
+Boston,02/03/2020,20
+```
+
+And `berlin.csv`:
+
+```csv
+Sales report
+shop;day;total
+Berlin;25.01.2020;30
+'Berlin; Mitte';03.02.2020;40
+```
+
+Both are read with their own form:
+
+<SqlLogicTest id="data/formats/csv-detection-and-errors/several_files" />
+
+If the dates of a file could be in more than one form, such as `03/04/2020`, the day and the month are read in the order of the first file that has dates. An option you set applies to every file.
+
 ## `sniff_csv` function
 
 `sniff_csv(filename)` runs detection alone and returns what it found as one row. Its optional `sample_size` parameter sets how many lines to sample.

@@ -246,6 +246,35 @@ void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
   }
 }
 
+template<typename T, typename PARSE>
+bool LeanParses(const LeanSource& source, idx_t count, PARSE parse) {
+  D_ASSERT(!source.rows);
+  const LeanFields fields(source);
+  T out;
+  for (idx_t row = source.first; row < source.first + count; row++) {
+    const char* value;
+    idx_t size;
+    bool quoted;
+    switch (fields.Locate(row, value, size, quoted)) {
+      case LeanField::VALUE:
+        if ((quoted && source.doubled &&
+             memchr(value, source.escape_probe, size)) ||
+            !parse(value, size, out)) {
+          return false;
+        }
+        break;
+      case LeanField::RETRY:
+      case LeanField::ESCAPED:
+        return false;
+      case LeanField::NULL_VALUE:
+      case LeanField::SKIPPED:
+      case LeanField::EMPTY:
+        break;
+    }
+  }
+  return true;
+}
+
 void LeanRawPredicates(const LeanSource& source, idx_t count,
                        std::span<const RawPredicate> predicates,
                        const RawContains* contains,
@@ -457,7 +486,8 @@ CsvScanGlobal::CsvScanGlobal(ClientContext& context_p,
                              CsvScanSource source_p)
   : context(context_p), options(options_p), source(std::move(source_p)) {
   auto& state_machine = *source.state_machine;
-  grammar = CsvGrammar::For(state_machine);
+  grammar =
+    CsvGrammar::For(state_machine.dialect_options.state_machine_options);
   copy = options.copy_rules.get();
   if (!copy && options.escape_sequences) {
     auto rules = std::make_shared<CopyFromRules>();
@@ -915,9 +945,8 @@ bool CsvScan::ScanLean(DataChunk& output, idx_t max_rows) {
       chunk_decoded = 0;
       held = nullptr;
       chunk_open = true;
-      sniff_checking.resize(sniff_columns.size());
-      for (idx_t i = 0; i < sniff_columns.size(); i++) {
-        sniff_checking[i] = sniff_columns[i].decode == CsvSniffDecode::CHECK;
+      for (auto& column : sniff_columns) {
+        column.checking = column.decode == CsvSniffDecode::CHECK;
       }
     }
     const auto result = reader.Advance(chunk_rows + 1);
@@ -930,6 +959,10 @@ bool CsvScan::ScanLean(DataChunk& output, idx_t max_rows) {
       if (rows > 0) {
         DecodeLeanBatch(chunk_rows, rows, output);
         chunk_decoded = chunk_rows + rows;
+        if (!plain_rows) {
+          chunk_open = false;
+          return false;
+        }
       }
       if (tail != DConstants::INVALID_INDEX) {
         ReportCopyTail(tail);
@@ -2129,7 +2162,18 @@ void CsvScan::LeanReport(idx_t first, idx_t count) {
     anomaly != fields.anomalies.end() && anomaly->row < end_row + base;
   const bool events =
     event != fields.events.cend() && event->row < end_row + base;
-  if (!lean_errors && !anomalies && !events && !cursor.long_rows) {
+  const bool reported = lean_errors || anomalies || events || cursor.long_rows;
+  if (MatchesPlainRows()) {
+    const bool starts_at_once =
+      first > 0 || reader.emitted_rows > 0 ||
+      (cursor.anchor + fields.rows[0] == global.start &&
+       (fields.ends[global.num_columns - 1] & ROW_FIELD_MASK) > fields.rows[0]);
+    plain_rows = plain_rows && starts_at_once && !reported &&
+                 !used_unstrictness &&
+                 unfinished_row == DConstants::INVALID_INDEX;
+    return;
+  }
+  if (!reported) {
     return;
   }
   lean_errors = false;
@@ -2383,6 +2427,9 @@ void CsvScan::DecodeLeanBatch(idx_t first, idx_t count, DataChunk& output) {
   const idx_t valid_to = ValidTo(cursor.anchor + fields.rows[first], to);
   const bool hold = bytes.get() != held;
   ClearRowState(first, count);
+  const bool compares =
+    source.sniffing == CsvSniffMode::COMPARE || MatchesPlainRows();
+  other_dialect = other_dialect || (compares && FindOtherDialect(first, count));
   const bool sniff = !sniff_columns.empty();
   if (sniff &&
       (sniff_batches.empty() || sniff_batches.back().second != bytes)) {
@@ -2443,52 +2490,102 @@ void CsvScan::FinishLeanChunk(idx_t count, DataChunk& output) {
 void CsvScan::SniffColumns(std::vector<CsvSniffColumn> columns,
                            const ValueParseContext& context) {
   D_ASSERT(columns.size() == global.columns.size());
-  sniff_checking.assign(columns.size(), false);
-  sniff_scratch.resize(columns.size());
   for (idx_t i = 0; i < columns.size(); i++) {
-    auto& column = columns[i];
-    if (column.decode != CsvSniffDecode::CHECK) {
-      continue;
-    }
-    if (global.columns[i].force_not_null) {
-      column.decode = CsvSniffDecode::STRINGS;
-      continue;
-    }
-    if (!sniff_scratch[i] || sniff_scratch[i]->GetType() != column.type) {
-      sniff_scratch[i] =
-        std::make_unique<Vector>(column.type, STANDARD_VECTOR_SIZE);
+    if (columns[i].decode == CsvSniffDecode::CHECK &&
+        global.columns[i].force_not_null) {
+      columns[i].decode = CsvSniffDecode::STRINGS;
     }
   }
   sniff_columns = std::move(columns);
   sniff_context = context;
 }
 
-bool CsvScan::SniffDecodes(idx_t column, idx_t first, idx_t count,
-                           bool utf8_valid, DataChunk& output) {
-  if (sniff_columns[column].decode == CsvSniffDecode::SKIP) {
-    return !utf8_valid;
-  }
-  if (!sniff_checking[column]) {
+bool CsvScan::FindOtherDialect(idx_t first, idx_t count) const {
+  const auto& dialect = options.dialect_options.state_machine_options;
+  const idx_t columns = global.num_columns;
+  const idx_t shift = cursor.anchor - bytes->offset;
+  const char* const data = bytes->data;
+  const idx_t from = fields.rows[first] + shift;
+  const idx_t to = first + count < fields.row_count
+                     ? fields.rows[first + count] + shift
+                     : cursor.pos - bytes->offset;
+  const std::string_view text(data + from, to - from);
+  const auto occurs = [&](char byte) {
+    return byte != '\0' && text.contains(byte);
+  };
+  const char doubled[] = {grammar.quote, grammar.quote};
+  if ((MatchesPlainRows() && !dialect.comment.IsSetByUser() &&
+       occurs(grammar.comment)) ||
+      (grammar.quote != '\0' && grammar.escape == '\0' &&
+       !dialect.escape.IsSetByUser() &&
+       text.contains(std::string_view(doubled, sizeof(doubled))))) {
     return true;
   }
-  if (utf8_valid) {
-    const auto source =
-      LeanSourceFor(global.columns[column], first, false, *bytes);
-    auto context = sniff_context;
-    context.limit = source.limit;
-    retry.clear();
-    auto& scratch = *sniff_scratch[column];
-    WithValueParser<TextForm::DuckDBStrict>(
-      sniff_columns[column].type, context, [&](auto parsed, auto parse) {
-        LeanValues<typename decltype(parsed)::type>(source, count, false,
-                                                    scratch, parse, retry);
-        return true;
-      });
-    if (retry.empty()) {
+  const auto opens_field = [&](char quote) {
+    if (quote == grammar.quote || !occurs(quote)) {
       return false;
     }
+    for (idx_t row = first; row < first + count; row++) {
+      for (idx_t column = 0; column < columns; column++) {
+        idx_t begin = FieldBegin(column, row) + shift;
+        idx_t end =
+          (fields.ends[row * columns + column] & ROW_FIELD_MASK) + shift;
+        if (begin < end && LeanUnquote(data, quote, DConstants::INVALID_INDEX,
+                                       grammar.empty_space, begin, end)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  };
+  return !dialect.quote.IsSetByUser() &&
+         (opens_field('"') || opens_field('\''));
+}
+
+bool CsvScan::ColumnParses(idx_t column, idx_t first, idx_t count) const {
+  const auto& sniffed = sniff_columns[column];
+  const auto values =
+    LeanSourceFor(global.columns[column], first, false, *bytes);
+  if (sniffed.type.id() == LogicalTypeId::SQLNULL) {
+    return LeanParses<bool>(values, count,
+                            [](const char*, idx_t, bool&) { return false; });
   }
-  sniff_checking[column] = false;
+  auto context = sniff_context;
+  context.limit = values.limit;
+  return WithValueCheck(
+    sniffed.type, context, [&]<typename T>(ParsedAs<T>, auto parse) {
+      if constexpr (std::is_same_v<T, date_t> ||
+                    std::is_same_v<T, timestamp_t>) {
+        if (sniffed.long_years) {
+          const auto year_100 =
+            Cast::Operation<date_t, T>(Date::FromDate(100, 1, 1));
+          return LeanParses<T>(
+            values, count, [&](const char* value, idx_t size, T& out) {
+              return parse(value, size, out) && out >= year_100;
+            });
+        }
+      }
+      return LeanParses<T>(values, count, parse);
+    });
+}
+
+bool CsvScan::SniffDecodes(idx_t column, idx_t first, idx_t count,
+                           bool utf8_valid, DataChunk& output) {
+  auto& sniffed = sniff_columns[column];
+  if (sniffed.decode == CsvSniffDecode::SKIP) {
+    return !utf8_valid;
+  }
+  if (!sniffed.checking) {
+    return true;
+  }
+  if (utf8_valid && ColumnParses(column, first, count)) {
+    return false;
+  }
+  if (MatchesPlainRows()) {
+    plain_rows = false;
+    return false;
+  }
+  sniffed.checking = false;
   SniffStrings(column, first, output);
   return true;
 }
@@ -2507,16 +2604,17 @@ void CsvScan::SniffStrings(idx_t column, idx_t end, DataChunk& output) {
 }
 
 void CsvScan::FinishSniffChunk(idx_t count, idx_t max_rows, DataChunk& output) {
+  const bool continues = (count < max_rows || rows_failed) &&
+                         !(reader.Finished() && reader.Ready() == chunk_rows);
   for (idx_t i = 0; i < sniff_columns.size(); i++) {
     auto& column = sniff_columns[i];
-    if (column.decode == CsvSniffDecode::CHECK && count < max_rows) {
-      if (sniff_checking[i]) {
-        SniffStrings(i, count, output);
-      }
-      column.decode = CsvSniffDecode::STRINGS;
-      continue;
+    if (column.checking && continues) {
+      SniffStrings(i, count, output);
+      column.checking = false;
     }
-    if (sniff_checking[i] || column.decode == CsvSniffDecode::SKIP) {
+    if (column.decode == CsvSniffDecode::CHECK && !column.checking) {
+      column.decode = CsvSniffDecode::STRINGS;
+    } else if (column.decode != CsvSniffDecode::STRINGS) {
       FlatVector::ValidityMutable(Target(i, output)).SetAllInvalid(count);
     }
   }

@@ -16,11 +16,20 @@ FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/glob_dif_dialect/14166/__2000.
 2000-01-01	10	80.9189441112103
 2000-01-02	5	109.16581782022259
 
+onlyif duckdb
 query rowsort
 FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/glob_dif_dialect/14166/__2000.csv','${TEST_RESOURCES}/duckdb/data/csv/glob_dif_dialect/14166/matching_types.csv']);
 ----
 2000-01-01	10	80.9189441112103
 2000-01-02	5	109.16581782022259
+
+skipif duckdb
+query rowsort
+FROM read_csv(['${TEST_RESOURCES}/duckdb/data/csv/glob_dif_dialect/14166/__2000.csv','${TEST_RESOURCES}/duckdb/data/csv/glob_dif_dialect/14166/matching_types.csv']);
+----
+2000-01-01	10	80.9189441112103
+2000-01-02	5	109.16581782022259
+2003-01-02	5	109.16581782022259
 
 # Globbing with different dialects
 query

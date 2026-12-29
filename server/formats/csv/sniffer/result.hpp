@@ -29,13 +29,9 @@ struct SnifferResult {
 };
 
 struct AdaptiveSnifferResult : SnifferResult {
-  AdaptiveSnifferResult(std::vector<LogicalType> return_types_p,
-                        std::vector<Identifier> names_p,
-                        bool more_than_one_row_p)
-    : SnifferResult(std::move(return_types_p), std::move(names_p)),
-      more_than_one_row(more_than_one_row_p) {}
-  bool more_than_one_row;
-  SnifferResult ToSnifferResult() { return {return_types, names}; }
+  bool more_than_one_row = false;
+  bool other_dialect = false;
+  std::shared_ptr<CSVStateMachine> state_machine;
 };
 
 }  // namespace duckdb

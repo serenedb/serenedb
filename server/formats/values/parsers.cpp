@@ -42,11 +42,10 @@ bool ParsesTextDirectly(const LogicalType& type, char thousands_separator,
 
 bool ValueParses(const LogicalType& type, const char* value, idx_t size,
                  const ValueParseContext& context) {
-  return WithValueParser<TextForm::DuckDBStrict>(
-    type, context, [&](auto parsed, auto parse) {
-      typename decltype(parsed)::type out;
-      return parse(value, size, out);
-    });
+  return WithValueCheck(type, context, [&](auto parsed, auto parse) {
+    typename decltype(parsed)::type out;
+    return parse(value, size, out);
+  });
 }
 
 }  // namespace duckdb

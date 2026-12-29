@@ -288,6 +288,43 @@ struct DigitPlaces {
                                  17, 18, 19);
 }
 
+struct DecimalShape {
+  int64_t minus;
+  idx_t has_dot;
+  idx_t dot;
+};
+
+[[gnu::always_inline]] inline bool FindDecimalShape(irs::simd::U8x16& chars,
+                                                    const char* value,
+                                                    idx_t size, char separator,
+                                                    DecimalShape& shape) {
+  namespace simd = irs::simd;
+  static constexpr idx_t kChars = DigitPlaces::kChars;
+  if (size - 1 >= 2 * kChars) {
+    return false;
+  }
+  shape.minus =
+    static_cast<int64_t>(uint64_t{static_cast<uint8_t>(value[0] ^ '-')} - 1) >>
+    63;
+  chars =
+    (chars - uint8_t{'0'}) ^
+    std::bit_cast<simd::U8x16>(simd::U64x2{
+      static_cast<uint64_t>(shape.minus) & static_cast<uint8_t>('-' - '0'), 0});
+  uint64_t numeric = simd::MoveMask(chars < uint8_t{10});
+  if (size > kChars) {
+    const auto last =
+      simd::Load<simd::U8x16>(value + size - kChars) - uint8_t{'0'};
+    numeric |= uint64_t{simd::MoveMask(last < uint8_t{10})} << (size - kChars);
+  }
+  const uint64_t size_bit = uint64_t{1} << size;
+  const uint64_t other = (size_bit - 1) & ~numeric;
+  shape.has_dot = other != 0;
+  shape.dot = std::countr_zero(other | size_bit);
+  return (other & (other - 1)) == 0 &&
+         (!shape.has_dot || value[shape.dot] == separator) &&
+         size + shape.minus != shape.has_dot;
+}
+
 template<typename T>
 [[gnu::always_inline]] inline bool FastDecimal(irs::simd::U8x16 chars,
                                                const char* value, idx_t size,
@@ -297,29 +334,11 @@ template<typename T>
   static constexpr idx_t kChars = DigitPlaces::kChars;
   static constexpr bool kNarrow = sizeof(T) <= sizeof(int64_t);
   using Number = std::conditional_t<kNarrow, uint64_t, unsigned __int128>;
-  if (size - 1 >= 2 * kChars) {
+  DecimalShape shape;
+  if (!FindDecimalShape(chars, value, size, separator, shape)) {
     return false;
   }
-  const auto minus =
-    static_cast<int64_t>(uint64_t{static_cast<uint8_t>(value[0] ^ '-')} - 1) >>
-    63;
-  chars = (chars - uint8_t{'0'}) ^
-          std::bit_cast<simd::U8x16>(simd::U64x2{
-            static_cast<uint64_t>(minus) & static_cast<uint8_t>('-' - '0'), 0});
-  uint64_t numeric = simd::MoveMask(chars < uint8_t{10});
-  if (size > kChars) {
-    const auto last =
-      simd::Load<simd::U8x16>(value + size - kChars) - uint8_t{'0'};
-    numeric |= uint64_t{simd::MoveMask(last < uint8_t{10})} << (size - kChars);
-  }
-  const uint64_t size_bit = uint64_t{1} << size;
-  const uint64_t other = (size_bit - 1) & ~numeric;
-  const idx_t has_dot = other != 0;
-  const idx_t dot = std::countr_zero(other | size_bit);
-  if ((other & (other - 1)) != 0 || (has_dot && value[dot] != separator) ||
-      size + minus == has_dot) {
-    return false;
-  }
+  const auto [minus, has_dot, dot] = shape;
   const idx_t cut = dot + has_dot + scale;
   const idx_t end = std::min(size, cut);
   Number number;
@@ -591,6 +610,20 @@ struct TextParse {
       }
     }
     return true;
+  }
+
+  [[gnu::always_inline]] static bool PlainDecimalSyntax(const char* value,
+                                                        idx_t size,
+                                                        const char* limit,
+                                                        char separator) {
+    if (value + 8 > limit || LeadingZero(value, size)) {
+      return false;
+    }
+    auto chars = FirstChars(value, size);
+    DecimalShape shape;
+    return FindDecimalShape(chars, value, size, separator, shape) &&
+           (!shape.has_dot || (shape.dot > static_cast<idx_t>(-shape.minus) &&
+                               shape.dot + 1 < size));
   }
 
   static bool DecimalSyntax(const char* value, idx_t size, char separator) {

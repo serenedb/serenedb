@@ -202,6 +202,9 @@ static constexpr uint8_t ROW_COUNT_COMMENT = 2;
 static constexpr uint8_t ROW_COUNT_MID_COMMENT = 4;
 
 struct RowCount {
+  bool IsComment() const { return (flags & ROW_COUNT_COMMENT) != 0; }
+  bool IsMidComment() const { return (flags & ROW_COUNT_MID_COMMENT) != 0; }
+
   idx_t columns;
   idx_t empty_lines;
   idx_t begin;

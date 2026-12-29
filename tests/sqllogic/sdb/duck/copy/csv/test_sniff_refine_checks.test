@@ -74,3 +74,15 @@ SELECT column_name, column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_
 ----
 column0	BIGINT
 column1	VARCHAR
+
+foreach broken 2300 2499 2501 2700 4095 4096 4097
+
+statement ok
+COPY (SELECT encode(string_agg(CASE i WHEN 2500 THEN '1.5,half' WHEN ${broken} THEN '7,too,many,columns' ELSE i || ',text' END || chr(10), '' ORDER BY i)) FROM range(6000) t(i)) TO '${__TEST_DIR__}/refine_broken_row.csv' (FORMAT blob);
+
+query
+SELECT count(*), sum(column0) + ${broken}, count(*) FILTER (column0 = 1.5 AND column1 = 'half') FROM read_csv('${__TEST_DIR__}/refine_broken_row.csv', ignore_errors = true);
+----
+5999	17994501.5	1
+
+endloop

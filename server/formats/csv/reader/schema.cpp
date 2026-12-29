@@ -85,14 +85,13 @@ bool CSVSchema::CanWeCastIt(LogicalTypeId source, LogicalTypeId destination) {
   }
 }
 
-void CSVSchema::MergeSchemas(CSVSchema& other, bool null_padding) {
+void CSVSchema::MergeSchemas(const CSVSchema& other, bool null_padding) {
   // TODO: We could also merge names, maybe by giving preference to
   // non-generated names?
   const std::array<LogicalType, 6> candidates_by_specificity = {
     LogicalType::BOOLEAN, LogicalType::BIGINT, LogicalType::HUGEINT,
     LogicalType::BIGNUM,  LogicalType::DOUBLE, LogicalType::VARCHAR};
-  const auto names = SpellLike(StringsToIdentifiers(GetNames()),
-                               StringsToIdentifiers(other.GetNames()));
+  const auto names = SpellLike(GetNames(), other.GetNames());
   identifier_map_t<idx_t> positions;
   positions.reserve(names.size());
   for (idx_t i = 0; i < names.size(); i++) {
@@ -163,16 +162,18 @@ void CSVSchema::Initialize(std::span<const Identifier> names,
   }
 }
 
-std::vector<std::string> CSVSchema::GetNames() const {
-  std::vector<std::string> names;
+std::vector<Identifier> CSVSchema::GetNames() const {
+  std::vector<Identifier> names;
+  names.reserve(columns.size());
   for (auto& column : columns) {
-    names.push_back(column.name.GetIdentifierName());
+    names.push_back(column.name);
   }
   return names;
 }
 
 std::vector<LogicalType> CSVSchema::GetTypes() const {
   std::vector<LogicalType> types;
+  types.reserve(columns.size());
   for (auto& column : columns) {
     types.push_back(column.type);
   }
@@ -196,8 +197,7 @@ bool CSVSchema::SchemasMatch(std::string& error_message,
                              const std::string& cur_file_path,
                              bool is_minimal_sniffer) const {
   D_ASSERT(sniffer_result.names.size() == sniffer_result.return_types.size());
-  sniffer_result.names = SpellLike(StringsToIdentifiers(GetNames()),
-                                   std::move(sniffer_result.names));
+  sniffer_result.names = SpellLike(GetNames(), std::move(sniffer_result.names));
   irs::containers::FlatHashMap<std::string, TypeIdxPair> current_schema;
 
   for (idx_t i = 0; i < sniffer_result.names.size(); i++) {

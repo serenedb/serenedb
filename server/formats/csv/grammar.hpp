@@ -27,12 +27,12 @@
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/string/csv_quoting.hpp"
 #include "server/formats/csv/reader/state.hpp"
-#include "server/formats/csv/reader/state_machine.hpp"
+#include "server/formats/csv/reader/state_machine_options.hpp"
 
 namespace duckdb {
 
 struct CsvGrammar {
-  static CsvGrammar For(const CSVStateMachine& state_machine);
+  static CsvGrammar For(const CSVStateMachineOptions& dialect);
 
   char EscapeProbe() const { return quoted_escape ? escape : quote; }
 

@@ -1,0 +1,144 @@
+control substitution on
+
+statement ok
+COPY (SELECT encode(E'a,b\n1,"x"\n2,"say ""hi"""\n')) TO '${__TEST_DIR__}/double_quotes.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\n3,''y''\n4, ''it''''s''\n')) TO '${__TEST_DIR__}/single_quotes.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\n5,''tis\n6,it''s 5"\n')) TO '${__TEST_DIR__}/no_quotes.csv' (FORMAT blob);
+
+foreach first no_quotes double_quotes single_quotes
+
+query rowsort
+SELECT DISTINCT * FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/no_quotes.csv', '${__TEST_DIR__}/double_quotes.csv', '${__TEST_DIR__}/single_quotes.csv'], files_to_sniff = 1);
+----
+a	b
+1	x
+2	say "hi"
+3	y
+4	it's
+5	'tis
+6	it's 5"
+
+
+endloop
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/double_quotes.csv', '${__TEST_DIR__}/single_quotes.csv'], quote = '"');
+----
+a	b
+1	x
+2	say "hi"
+3	'y'
+4	 'it''s'
+
+
+statement ok
+COPY (SELECT encode(E'a,b\n1,"x"\n2,"y"\n')) TO '${__TEST_DIR__}/no_doubled_quotes.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\n' || string_agg(i || CASE i WHEN 2900 THEN ',"say ""hi"""' ELSE ',"x"' END || E'\n', '' ORDER BY i)) FROM range(10, 3000) t(i)) TO '${__TEST_DIR__}/late_doubled_quotes.csv' (FORMAT blob);
+
+foreach first no_quotes single_quotes no_doubled_quotes
+
+foreach options files_to_sniff=1 files_to_sniff=-1 names=['a','b']
+
+query
+SELECT count(*), max(b) FILTER (a = 2900) FROM read_csv(['${__TEST_DIR__}/${first}.csv', '${__TEST_DIR__}/late_doubled_quotes.csv'], ${options});
+----
+count	max
+2992	say "hi"
+
+
+endloop
+
+endloop
+
+query
+SELECT count(*), max(b) FILTER (a = 2900) FROM read_csv(['${__TEST_DIR__}/no_doubled_quotes.csv', '${__TEST_DIR__}/late_doubled_quotes.csv'], quote = '"');
+----
+count	max
+2992	say "hi"
+
+
+query
+SELECT count(*), max(b) FILTER (a = 2900) FROM read_csv(['${__TEST_DIR__}/no_doubled_quotes.csv', '${__TEST_DIR__}/late_doubled_quotes.csv'], columns = {'a': 'BIGINT', 'b': 'VARCHAR'});
+----
+count	max
+2992	say "hi"
+
+
+statement ok
+COPY (SELECT encode(E'a,b\n' || string_agg(i || CASE i WHEN 12 THEN ',"say ""hi"""' ELSE ',"x"' END || E'\n', '' ORDER BY i)) FROM range(10, 3000) t(i)) TO '${__TEST_DIR__}/early_doubled_quotes.csv' (FORMAT blob);
+
+foreach files '${__TEST_DIR__}/early_doubled_quotes.csv' ['${__TEST_DIR__}/no_doubled_quotes.csv','${__TEST_DIR__}/early_doubled_quotes.csv']
+
+query
+SELECT max(b) FILTER (a = 12) FROM read_csv(${files}, strict_mode = false);
+----
+max
+say "hi"
+
+
+endloop
+
+statement ok
+COPY (SELECT encode(E'a|b\nx|07:27:01\n')) TO '${__TEST_DIR__}/bars.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a|b\n"a ""b"" c"|07:27:02\n')) TO '${__TEST_DIR__}/bars_and_quotes.csv' (FORMAT blob);
+
+query rowsort
+SELECT b FROM read_csv(['${__TEST_DIR__}/bars.csv', '${__TEST_DIR__}/bars_and_quotes.csv'], strict_mode = false, files_to_sniff = 1);
+----
+b
+07:27:01
+07:27:02
+
+
+
+statement ok
+COPY (SELECT encode(E'a,b\n7,x\n# a note, with, commas\n8,y\n')) TO '${__TEST_DIR__}/comments.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'a,b\n9,x#y\n10,z\n')) TO '${__TEST_DIR__}/no_comments.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/comments.csv', '${__TEST_DIR__}/no_comments.csv', '${__TEST_DIR__}/comments.csv']);
+----
+a	b
+10	z
+7	x
+7	x
+8	y
+8	y
+9	x#y
+
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/comments.csv', '${__TEST_DIR__}/no_comments.csv'], comment = '#');
+----
+a	b
+10	z
+7	x
+8	y
+9	x
+
+
+statement ok
+COPY (SELECT encode(E'one line\nanother, longer line\nthe third\n')) TO '${__TEST_DIR__}/lines.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'"x",1\n"y",2\n')) TO '${__TEST_DIR__}/quoted_and_two_columns.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/lines.csv', '${__TEST_DIR__}/quoted_and_two_columns.csv'], header = false);
+----
+column0
+"x",1
+"y",2
+another, longer line
+one line
+the third

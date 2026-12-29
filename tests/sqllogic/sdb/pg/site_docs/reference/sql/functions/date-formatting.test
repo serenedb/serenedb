@@ -392,11 +392,13 @@ SELECT
 gmt	ut	uct	z	zulu	tz_offset	of_offset	tzh_tzm
 14:07:00	14:07:00	14:07:00	14:07:00	14:07:00	08:37:00	08:37:00	16:37:00
 
-statement error
-SELECT to_timestamp('2024-03-05 14:07 PST', 'YYYY-MM-DD HH24:MI TZ');
+query
+SELECT
+    to_timestamp('2024-07-05 14:07 PST', 'YYYY-MM-DD HH24:MI TZ') AS pst,
+    to_timestamp('2024-07-05 14:07 cet', 'YYYY-MM-DD HH24:MI TZ') AS cet;
 ----
-db error: ERROR: invalid value "PST" for "TZ"
-DETAIL: Time zone abbreviation is not recognized.
+pst	cet
+2024-07-05 22:07:00+00	2024-07-05 13:07:00+00
 
 
 # DOCS_TEST: reading_rules

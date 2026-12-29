@@ -3067,10 +3067,11 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
     mapping.faults = 0;
   };
 
+  irs::ColumnReader::CodesPlace codes_place;
   const auto check_entries_from = [&](size_t block) {
     auto state = col.InitScan(r.Ctx());
     state.column = c.output;
-    state.unread_codes.emplace();
+    state.unread_codes = &codes_place;
     size_t asked = 0;
     for (auto b = block; b != blocks.size(); ++b) {
       const auto entries = col.Entries(state, b * c.row_group, nullptr);
@@ -3131,6 +3132,12 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   const auto unread = unread_from(middle + 1);
   ASSERT_NO_FATAL_FAILURE(check_entries_from(middle));
   EXPECT_GE(2 * unread_from(middle + 1), unread);
+
+  ASSERT_NO_FATAL_FAILURE(forget());
+  ASSERT_NO_FATAL_FAILURE(check_entries_from(0));
+  if (codes.front().size >= duckdb::InputFile::HINT_CHUNK) {
+    EXPECT_GT(unread_from(0), unread_from(1));
+  }
 
   duckdb::PageResidency::Invalidate();
   auto every_row = col.InitScan(r.Ctx());

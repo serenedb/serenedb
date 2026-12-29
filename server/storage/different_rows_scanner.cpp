@@ -182,10 +182,12 @@ PickedBits PickMerged(std::span<const uint64_t> bits,
 std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
   const irs::SegmentView& segment,
   std::span<const irs::ColumnstoreProjection> projections,
-  irs::ReadContext& ctx) {
+  irs::ReadContext& ctx,
+  std::span<irs::ColumnReader::CodesPlace> unread_codes) {
   std::unique_ptr<DifferentRowsScanner> scanner{
     new DifferentRowsScanner{segment.Deleted()}};
-  for (const auto& projection : projections) {
+  for (size_t i = 0; i != projections.size(); ++i) {
+    const auto& projection = projections[i];
     const auto* reader =
       segment.Column(static_cast<irs::field_id>(projection.column_id));
     if (!reader) {
@@ -210,7 +212,7 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
       .patch = patch,
     });
     column.state.column = projection.output;
-    column.state.unread_codes.emplace();
+    column.state.unread_codes = &unread_codes[i];
   }
   return scanner;
 }
@@ -262,9 +264,8 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   if (!StopAtUpdatedRow(begin, end)) {
     return std::nullopt;
   }
-  const auto rows = judges
-                      ? ScanBlocks(begin, end, most, output, read_ahead)
-                      : std::nullopt;
+  const auto rows =
+    judges ? ScanBlocks(begin, end, most, output, read_ahead) : std::nullopt;
   if (!rows) {
     _resume_at = blocks_end;
     _rows_per_run = 0;
@@ -433,8 +434,7 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   }
   const bool every_value_is_live =
     !stats.CanHaveNull() && DeletedIn(begin, runs->end) == 0;
-  if (TooMany(*runs, 1) ||
-      (column.filter->can_throw && !every_value_is_live)) {
+  if (TooMany(*runs, 1) || (column.filter->can_throw && !every_value_is_live)) {
     return false;
   }
   auto& values = irs::ResetScratch(

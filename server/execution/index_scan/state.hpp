@@ -786,6 +786,7 @@ struct ColScanLocalState final : public ScanLocalState {
   bool has_mask = false;
   uint64_t chunks = 0;
   std::vector<std::unique_ptr<FullScanner>> full_scanners;
+  std::vector<irs::ColumnReader::CodesPlace> unread_codes;
   std::shared_ptr<duckdb::SelectionData> live_sel_data;
   duckdb::SelectionVector live_sel;
 };

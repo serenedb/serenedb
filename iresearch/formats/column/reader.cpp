@@ -402,7 +402,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  if (s->unread_codes && s->unread_codes->end != 0) {
+  if (s->unread_codes && s->unread_codes->end != 0 && file->IsPaged()) {
     ReadaheadEntries(block, *file, *s);
     return;
   }
@@ -513,13 +513,13 @@ void ColumnReader::ReadaheadEntries(size_t block, const duckdb::InputFile& file,
   constexpr uint64_t kPage = duckdb::PageResidency::kPageSize;
   constexpr uint64_t kRequest = duckdb::InputFile::HINT_CHUNK;
   constexpr auto kNone = std::numeric_limits<uint64_t>::max();
-  auto& codes = *s.unread_codes;
   const auto last = s.opened_block + 1 == block ? _segments.size() : block + 1;
   auto b = std::max(block, s.advised_end);
-  if (block < codes.newest_part || b >= last) {
+  if (block < s.newest_part || b >= last) {
     return;
   }
-  codes.newest_part = b;
+  s.newest_part = b;
+  const auto& codes = *s.unread_codes;
   const auto share = codes.end - codes.begin;
   const auto begin = codes.begin + std::min(codes.begin, share) * kGuessMargin;
   const auto end = codes.end - std::min(1 - codes.end, share) * kGuessMargin;
@@ -571,7 +571,7 @@ void ColumnReader::ReadaheadEntries(size_t block, const duckdb::InputFile& file,
   }
   s.advised_end = b;
   if (!asked) {
-    codes.unseen_block = b;
+    s.unseen_block = b;
   }
 }
 
@@ -598,7 +598,7 @@ void ColumnReader::PrefetchEntries(size_t block, const ReadContext& ctx,
     file->Hint(m.file_offset + end, m.byte_size - end);
   };
   see(block);
-  auto& next = codes.unseen_block;
+  auto& next = s.unseen_block;
   for (next = std::max(next, block + 1);
        next < s.advised_end &&
        BytesInMemory(*file, _segments[next].file_offset, 1);

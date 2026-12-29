@@ -52,13 +52,14 @@ struct MultiColumnCheck {
 
 class FullScanner {
  public:
-  FullScanner(const irs::SegmentView& segment,
-              std::span<const irs::ColumnstoreProjection> projections,
-              std::span<const irs::ColFilterSpec> filters,
-              std::span<const MultiColumnCheck> multi,
-              duckdb::ClientContext* context, irs::ColFilterStateCache& states,
-              bool share_payloads, double read_share = 0,
-              bool skip_repeats = false);
+  FullScanner(
+    const irs::SegmentView& segment,
+    std::span<const irs::ColumnstoreProjection> projections,
+    std::span<const irs::ColFilterSpec> filters,
+    std::span<const MultiColumnCheck> multi, duckdb::ClientContext* context,
+    irs::ColFilterStateCache& states, bool share_payloads,
+    double read_share = 0,
+    std::vector<irs::ColumnReader::CodesPlace>* unread_codes = nullptr);
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;

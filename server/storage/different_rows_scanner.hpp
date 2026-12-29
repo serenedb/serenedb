@@ -69,7 +69,8 @@ class DifferentRowsScanner {
   static std::unique_ptr<DifferentRowsScanner> Create(
     const irs::SegmentView& segment,
     std::span<const irs::ColumnstoreProjection> projections,
-    irs::ReadContext& ctx);
+    irs::ReadContext& ctx,
+    std::span<irs::ColumnReader::CodesPlace> unread_codes);
 
   std::optional<DifferentRows> Scan(uint64_t begin, uint64_t end,
                                     duckdb::idx_t most,
@@ -101,9 +102,10 @@ class DifferentRowsScanner {
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
   bool StopAtUpdatedRow(uint64_t begin, uint64_t& end);
   void LocateBlocks(uint64_t begin, uint64_t& end);
-  std::optional<DifferentRows> ScanBlocks(
-    uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
-    absl::FunctionRef<void()> read_ahead);
+  std::optional<DifferentRows> ScanBlocks(uint64_t begin, uint64_t end,
+                                          duckdb::idx_t most,
+                                          duckdb::DataChunk& output,
+                                          absl::FunctionRef<void()> read_ahead);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end, duckdb::idx_t most,

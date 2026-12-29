@@ -139,11 +139,9 @@ class ColumnReader {
     duckdb::Vector vector;
   };
 
-  struct UnreadCodes {
+  struct CodesPlace {
     double begin = 0;
     double end = 0;
-    size_t newest_part = 0;
-    size_t unseen_block = 0;
   };
 
   struct ScanState {
@@ -164,7 +162,9 @@ class ColumnReader {
     double read_share = 0;
     double prefix_row_bytes = 0;
     size_t advised_end = 0;
-    std::optional<UnreadCodes> unread_codes;
+    CodesPlace* unread_codes = nullptr;
+    size_t newest_part = 0;
+    size_t unseen_block = 0;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;

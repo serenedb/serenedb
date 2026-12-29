@@ -412,9 +412,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
         duckdb::VectorType::CONSTANT_VECTOR);
     }
   }
-  if (_filtered || !_dead_rows.empty()) {
-    rows.count = KeepPassing(rows.count, output);
-  }
+  rows.count = KeepPassing(rows.count, output);
   return rows;
 }
 
@@ -543,12 +541,9 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
     }
   }
   if (!_live.empty()) {
-    const auto live = PickMerged(_live, merged, _merged_before);
-    for (duckdb::idx_t i = 0; live.count != count && i != count; ++i) {
-      if (!live[i]) {
-        _dead_rows.push_back(rows.count + i);
-      }
-    }
+    auto live = PickMerged(_live, merged, _merged_before);
+    _live_rows.SliceInPlace(duckdb::ValidityMask{live.words.data(), count},
+                            rows.count, 0, count);
   }
   rows.scanned += merged.size() * kBits - std::countl_zero(merged.back());
   rows.count += count;
@@ -559,18 +554,10 @@ duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,
                                                 duckdb::DataChunk& output) {
   duckdb::SelectionVector passed;
   auto kept = count;
-  if (!_dead_rows.empty()) {
-    passed.Initialize(count);
-    kept = 0;
-    auto dead = _dead_rows.begin();
-    for (duckdb::idx_t row = 0; row != count; ++row) {
-      if (dead != _dead_rows.end() && *dead == row) {
-        ++dead;
-      } else {
-        passed.set_index(kept++, row);
-      }
-    }
-    _dead_rows.clear();
+  if (!_live_rows.CheckAllValid(count)) {
+    passed.Initialize(STANDARD_VECTOR_SIZE);
+    kept = passed.SelectMask(_live_rows.GetData(), count);
+    _live_rows.Reset();
   }
   if (_filtered) {
     _filtered->filter->executor->FilterSelection(

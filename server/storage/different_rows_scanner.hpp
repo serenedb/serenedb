@@ -134,7 +134,7 @@ class DifferentRowsScanner {
   irs::ScratchVector<uint64_t> _merged;
   irs::ScratchVector<uint32_t> _merged_before;
   irs::ScratchVector<uint64_t> _live;
-  irs::ScratchVector<duckdb::sel_t> _dead_rows;
+  duckdb::ValidityMask _live_rows;
   uint64_t _rows_per_run = 0;
   WholeBlock _whole;
   Judged _judged;

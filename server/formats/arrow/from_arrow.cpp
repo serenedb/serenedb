@@ -9,15 +9,18 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
 #include <bit>
 #include <cstring>
+#include <span>
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/limits.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -27,6 +30,7 @@
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -684,20 +688,9 @@ static idx_t FindRunIndex(const VectorIterator<RUN_END_TYPE>& run_ends,
   //    3, 4 -> 1
   //       5 -> 2
   // 6, 7 .. -> 3 (3 == count [not found])
-  idx_t begin = 0;
-  idx_t end = count;
-  while (begin < end) {
-    idx_t middle = (begin + end) / 2;
-    // begin < end implies middle < end
-    if (offset >= static_cast<idx_t>(run_ends[middle].GetValue())) {
-      // keep searching in [middle + 1, end)
-      begin = middle + 1;
-    } else {
-      // offset < run_ends[middle], so keep searching in [begin, middle)
-      end = middle;
-    }
-  }
-  return begin;
+  return irs::PartitionIndex(0, count, [&](idx_t run) {
+    return static_cast<idx_t>(run_ends[run].GetValue()) <= offset;
+  });
 }
 
 template<typename RUN_END_TYPE, typename VALUE_TYPE>
@@ -718,62 +711,22 @@ static void FlattenRunEnds(Vector& result,
 
   // Now construct the result vector from the run_ends and the values
 
+  const bool can_have_null = values_data.CanHaveNull();
   auto run = FindRunIndex(run_ends_data, compressed_size, scan_offset);
-  idx_t logical_index = scan_offset;
-  idx_t index = 0;
-  if (!values_data.CanHaveNull()) {
-    // None of the compressed values are NULL
-    for (; run < compressed_size; ++run) {
-      auto run_end_entry = run_ends_data[run];
-      auto value_entry = values_data[run];
-      auto& value = value_entry.GetValue();
-      auto run_end = static_cast<idx_t>(run_end_entry.GetValueUnsafe());
-
-      D_ASSERT(run_end > (logical_index + index));
-      auto to_scan = run_end - (logical_index + index);
-      // Cap the amount to scan so we don't go over size
-      to_scan = std::min<idx_t>(to_scan, (count - index));
-
-      for (idx_t i = 0; i < to_scan; i++) {
-        result_data[index + i] = value;
-      }
-      index += to_scan;
-      if (index >= count) {
-        if (logical_index + index >= run_end) {
-          // The last run was completed, forward the run index
-          ++run;
-        }
-        break;
-      }
+  for (idx_t index = 0; index < count && run < compressed_size; ++run) {
+    const auto run_end =
+      static_cast<idx_t>(run_ends_data[run].GetValueUnsafe()) - scan_offset;
+    D_ASSERT(run_end > index);
+    // Cap the end so we don't go over size
+    const auto end = std::min(run_end, count);
+    const auto value_entry = values_data[run];
+    if (can_have_null && !value_entry.IsValid()) {
+      validity.SetInvalidRange(index, end);
+      index = end;
+      continue;
     }
-  } else {
-    for (; run < compressed_size; ++run) {
-      auto run_end_entry = run_ends_data[run];
-      auto value_entry = values_data[run];
-      auto run_end = static_cast<idx_t>(run_end_entry.GetValueUnsafe());
-
-      D_ASSERT(run_end > (logical_index + index));
-      auto to_scan = run_end - (logical_index + index);
-      // Cap the amount to scan so we don't go over size
-      to_scan = std::min<idx_t>(to_scan, (count - index));
-
-      if (value_entry.IsValid()) {
-        auto& value = value_entry.GetValue();
-        for (idx_t i = 0; i < to_scan; i++) {
-          result_data[index + i] = value;
-          validity.SetValid(index + i);
-        }
-      } else {
-        validity.SetInvalidRange(index, index + to_scan);
-      }
-      index += to_scan;
-      if (index >= count) {
-        if (logical_index + index >= run_end) {
-          // The last run was completed, forward the run index
-          ++run;
-        }
-        break;
-      }
+    for (auto& value = value_entry.GetValue(); index < end; ++index) {
+      result_data[index] = value;
     }
   }
 }
@@ -1206,151 +1159,53 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
   }
 }
 
-template<typename T>
-static void SetSelectionVectorLoop(SelectionVector& sel, data_ptr_t indices_p,
-                                   idx_t size) {
-  auto indices = reinterpret_cast<T*>(indices_p);
-  for (idx_t row = 0; row < size; row++) {
-    sel.set_index(row, UnsafeNumericCast<idx_t>(indices[row]));
-  }
-}
+//! The types that the indices of a dictionary can have
+using DictionaryIndexTypes =
+  irs::TypeAxis<LogicalTypeEntry<LogicalTypeId::UTINYINT, uint8_t>,
+                LogicalTypeEntry<LogicalTypeId::TINYINT, int8_t>,
+                LogicalTypeEntry<LogicalTypeId::USMALLINT, uint16_t>,
+                LogicalTypeEntry<LogicalTypeId::SMALLINT, int16_t>,
+                LogicalTypeEntry<LogicalTypeId::UINTEGER, uint32_t>,
+                LogicalTypeEntry<LogicalTypeId::INTEGER, int32_t>,
+                LogicalTypeEntry<LogicalTypeId::UBIGINT, uint64_t>,
+                LogicalTypeEntry<LogicalTypeId::BIGINT, int64_t>>;
 
-template<typename T>
-static void SetSelectionVectorLoopWithChecks(SelectionVector& sel,
-                                             data_ptr_t indices_p, idx_t size) {
-  auto indices = reinterpret_cast<T*>(indices_p);
-  for (idx_t row = 0; row < size; row++) {
-    if (indices[row] > std::numeric_limits<uint32_t>::max()) {
-      throw ConversionException(
-        "Only indices that fit on an uint32 are supported");
-    }
-    sel.set_index(row, NumericCast<idx_t>(indices[row]));
-  }
-}
-
-template<typename T>
-static void SetMaskedSelectionVectorLoop(SelectionVector& sel,
-                                         data_ptr_t indices_p, idx_t size,
-                                         ValidityMask& mask,
-                                         idx_t last_element_pos) {
-  auto indices = reinterpret_cast<T*>(indices_p);
-  for (idx_t row = 0; row < size; row++) {
-    if (mask.RowIsValid(row)) {
-      sel.set_index(row, UnsafeNumericCast<idx_t>(indices[row]));
-    } else {
-      //! Need to point out to last element
-      sel.set_index(row, last_element_pos);
-    }
-  }
-}
-
-static void SetSelectionVector(SelectionVector& sel, data_ptr_t indices_p,
-                               const LogicalType& logical_type, idx_t size,
-                               ValidityMask* mask = nullptr,
-                               idx_t last_element_pos = 0) {
+//! A NULL points to the last element
+static void SetSelectionVector(SelectionVector& sel, const_data_ptr_t indices_p,
+                               const LogicalType& index_type, idx_t size,
+                               const ValidityMask& mask,
+                               idx_t last_element_pos) {
   sel.Initialize(size);
-
-  if (mask) {
-    switch (logical_type.id()) {
-      case LogicalTypeId::UTINYINT:
-        SetMaskedSelectionVectorLoop<uint8_t>(sel, indices_p, size, *mask,
-                                              last_element_pos);
-        break;
-      case LogicalTypeId::TINYINT:
-        SetMaskedSelectionVectorLoop<int8_t>(sel, indices_p, size, *mask,
-                                             last_element_pos);
-        break;
-      case LogicalTypeId::USMALLINT:
-        SetMaskedSelectionVectorLoop<uint16_t>(sel, indices_p, size, *mask,
-                                               last_element_pos);
-        break;
-      case LogicalTypeId::SMALLINT:
-        SetMaskedSelectionVectorLoop<int16_t>(sel, indices_p, size, *mask,
-                                              last_element_pos);
-        break;
-      case LogicalTypeId::UINTEGER:
-        if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
-          //! Its guaranteed that our indices will point to the last element, so
-          //! just throw an error
-          throw ConversionException(
-            "Only indices that fit on an uint32 are supported");
-        }
-        SetMaskedSelectionVectorLoop<uint32_t>(sel, indices_p, size, *mask,
-                                               last_element_pos);
-        break;
-      case LogicalTypeId::INTEGER:
-        SetMaskedSelectionVectorLoop<int32_t>(sel, indices_p, size, *mask,
-                                              last_element_pos);
-        break;
-      case LogicalTypeId::UBIGINT:
-        if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
-          //! Its guaranteed that our indices will point to the last element, so
-          //! just throw an error
-          throw ConversionException(
-            "Only indices that fit on an uint32 are supported");
-        }
-        SetMaskedSelectionVectorLoop<uint64_t>(sel, indices_p, size, *mask,
-                                               last_element_pos);
-        break;
-      case LogicalTypeId::BIGINT:
-        if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
-          //! Its guaranteed that our indices will point to the last element, so
-          //! just throw an error
-          throw ConversionException(
-            "Only indices that fit on an uint32 are supported");
-        }
-        SetMaskedSelectionVectorLoop<int64_t>(sel, indices_p, size, *mask,
-                                              last_element_pos);
-        break;
-
-      default:
-        throw NotImplementedException(
-          "(Arrow) Unsupported type for selection vectors %s",
-          logical_type.ToString());
-    }
-
-  } else {
-    switch (logical_type.id()) {
-      case LogicalTypeId::UTINYINT:
-        SetSelectionVectorLoop<uint8_t>(sel, indices_p, size);
-        break;
-      case LogicalTypeId::TINYINT:
-        SetSelectionVectorLoop<int8_t>(sel, indices_p, size);
-        break;
-      case LogicalTypeId::USMALLINT:
-        SetSelectionVectorLoop<uint16_t>(sel, indices_p, size);
-        break;
-      case LogicalTypeId::SMALLINT:
-        SetSelectionVectorLoop<int16_t>(sel, indices_p, size);
-        break;
-      case LogicalTypeId::UINTEGER:
-        SetSelectionVectorLoop<uint32_t>(sel, indices_p, size);
-        break;
-      case LogicalTypeId::INTEGER:
-        SetSelectionVectorLoop<int32_t>(sel, indices_p, size);
-        break;
-      case LogicalTypeId::UBIGINT:
-        if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
-          //! We need to check if our indexes fit in a uint32_t
-          SetSelectionVectorLoopWithChecks<uint64_t>(sel, indices_p, size);
-        } else {
-          SetSelectionVectorLoop<uint64_t>(sel, indices_p, size);
-        }
-        break;
-      case LogicalTypeId::BIGINT:
-        if (last_element_pos > std::numeric_limits<uint32_t>::max()) {
-          //! We need to check if our indexes fit in a uint32_t
-          SetSelectionVectorLoopWithChecks<int64_t>(sel, indices_p, size);
-        } else {
-          SetSelectionVectorLoop<int64_t>(sel, indices_p, size);
-        }
-        break;
-      default:
+  irs::ResolveOr<DictionaryIndexTypes>(
+    index_type.id(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      const std::span indices{reinterpret_cast<const T*>(indices_p), size};
+      const auto too_large = [](T index) {
+        return static_cast<uint64_t>(index) > std::numeric_limits<sel_t>::max();
+      };
+      const bool has_null = mask.CanHaveNull();
+      if (last_element_pos > std::numeric_limits<sel_t>::max() &&
+          (has_null || absl::c_any_of(indices, too_large))) {
         throw ConversionException(
-          "(Arrow) Unsupported type for selection vectors %s",
-          logical_type.ToString());
-    }
-  }
+          "Only indices that fit on an uint32 are supported");
+      }
+      if (has_null) {
+        for (idx_t row = 0; row < size; row++) {
+          sel.set_index(row, mask.RowIsValid(row)
+                               ? UnsafeNumericCast<idx_t>(indices[row])
+                               : last_element_pos);
+        }
+        return;
+      }
+      for (idx_t row = 0; row < size; row++) {
+        sel.set_index(row, UnsafeNumericCast<idx_t>(indices[row]));
+      }
+    },
+    [&] {
+      throw NotImplementedException(
+        "(Arrow) Unsupported type for selection vectors %s",
+        index_type.ToString());
+    });
 }
 
 void ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
@@ -1386,7 +1241,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
   if (array_state.CacheOutdated(array.dictionary)) {
     //! We need to set the dictionary data for this column
     //! Allocate one extra entry beyond dictionary length for the NULL sentinel.
-    //! SetMaskedSelectionVectorLoop points NULL indices at last_element_pos (=
+    //! SetSelectionVector points NULL indices at last_element_pos (=
     //! dictionary->length), so the buffer must be large enough and that entry
     //! must be marked invalid.
     auto dict_length = NumericCast<idx_t>(array.dictionary->length);
@@ -1417,10 +1272,8 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
     indices_validity.IntersectWith(*parent_mask, size);
   }
   SelectionVector sel;
-  SetSelectionVector(
-    sel, indices, offset_type, size,
-    indices_validity.CanHaveNull() ? &indices_validity : nullptr,
-    NumericCast<idx_t>(array.dictionary->length));
+  SetSelectionVector(sel, indices, offset_type, size, indices_validity,
+                     NumericCast<idx_t>(array.dictionary->length));
   vector.Slice(array_state.GetDictionary(), sel, size);
   vector.Verify();
 }
@@ -1489,41 +1342,16 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
                        GetTypeIdSize(offset_type.InternalType()) *
                          GetEffectiveOffset(array, 0, chunk_offset);
   SelectionVector positions(count);
-  switch (offset_type.id()) {
-    case LogicalTypeId::UTINYINT:
-      GatherDictionaryIndices<uint8_t>(indices, rows, count, dictionary_length,
-                                       index_validity, positions);
-      break;
-    case LogicalTypeId::TINYINT:
-      GatherDictionaryIndices<int8_t>(indices, rows, count, dictionary_length,
-                                      index_validity, positions);
-      break;
-    case LogicalTypeId::USMALLINT:
-      GatherDictionaryIndices<uint16_t>(indices, rows, count, dictionary_length,
-                                        index_validity, positions);
-      break;
-    case LogicalTypeId::SMALLINT:
-      GatherDictionaryIndices<int16_t>(indices, rows, count, dictionary_length,
-                                       index_validity, positions);
-      break;
-    case LogicalTypeId::UINTEGER:
-      GatherDictionaryIndices<uint32_t>(indices, rows, count, dictionary_length,
-                                        index_validity, positions);
-      break;
-    case LogicalTypeId::INTEGER:
-      GatherDictionaryIndices<int32_t>(indices, rows, count, dictionary_length,
-                                       index_validity, positions);
-      break;
-    case LogicalTypeId::UBIGINT:
-      GatherDictionaryIndices<uint64_t>(indices, rows, count, dictionary_length,
-                                        index_validity, positions);
-      break;
-    case LogicalTypeId::BIGINT:
-      GatherDictionaryIndices<int64_t>(indices, rows, count, dictionary_length,
-                                       index_validity, positions);
-      break;
-    default:
-      return false;
+  const bool gathered = irs::ResolveOr<DictionaryIndexTypes>(
+    offset_type.id(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      GatherDictionaryIndices<T>(indices, rows, count, dictionary_length,
+                                 index_validity, positions);
+      return true;
+    },
+    [] { return false; });
+  if (!gathered) {
+    return false;
   }
   ArrowSelectedRows selected{positions};
   SetValidityRows(vector, dictionary, 0, count, 0, -1, selected);

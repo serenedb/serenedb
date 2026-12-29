@@ -871,23 +871,7 @@ void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
     hit_batcher = std::make_unique<irs::HitBatcher>(
       g.cs_projections,
       g.needs_lookup ? term_dict::kPKFieldId : irs::field_limits::invalid(),
-      g.ScanScore(), g.remote, batch_capacity);
-  }
-}
-
-void FetchLocalState::PrepareBatch(duckdb::ClientContext& context,
-                                   const ScanGlobalState& g,
-                                   duckdb::DataChunk& batch,
-                                   duckdb::idx_t rows) {
-  const auto capacity = irs::HitBatcher::CapacityFor(rows);
-  if (batch.ColumnCount() != 0 && capacity <= batch.GetCapacity()) {
-    return;
-  }
-  batch.Destroy();
-  batch.Initialize(context, g.projected_types, capacity);
-  if (!hit_batcher || capacity > batch_capacity) {
-    hit_batcher.reset();
-    batch_capacity = capacity;
+      g.ScanScore(), g.remote);
   }
 }
 

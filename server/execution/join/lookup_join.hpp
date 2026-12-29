@@ -75,7 +75,6 @@ class PhysicalLookupJoin : public PhysicalOperator {
 
  private:
   const PhysicalTableScan& Source() const;
-  void SplitColumns(ClientContext& context, GlobalSinkState& sink) const;
 };
 
 }  // namespace duckdb

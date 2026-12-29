@@ -58,13 +58,6 @@ const PhysicalTableScan& PhysicalLookupJoin::Source() const {
   return downCast<PhysicalTableScan>(children[1].get());
 }
 
-struct LookupJoinColumns {
-  idx_t first = 0;
-  std::vector<LogicalType> types;
-  std::unique_ptr<TableFunctionInitInput> input;
-  std::unique_ptr<GlobalTableFunctionState> lookup_state;
-};
-
 class LookupJoinGlobalSinkState : public GlobalSinkState {
  public:
   std::vector<std::unique_ptr<DataChunk>> input;
@@ -74,7 +67,7 @@ class LookupJoinGlobalSinkState : public GlobalSinkState {
   std::vector<sel_t> order;
   idx_t batch_size = 0;
   idx_t batch_count = 0;
-  std::vector<LookupJoinColumns> column_parts;
+  idx_t column_parts = 0;
   std::atomic<idx_t> next_batch{0};
   absl::Mutex lock;
   DataChunk fetched;
@@ -143,7 +136,7 @@ class LookupJoinFetchTask : public ExecutorTask {
   TaskExecutionResult ExecuteTask(TaskExecutionMode mode) override {
     ExecutionContext execution(pipeline.GetClientContext(), *thread_context,
                                &pipeline);
-    if (sink.column_parts.empty()) {
+    if (sink.column_parts == 0) {
       lookup_join.FetchBatches(execution, sink);
     } else {
       lookup_join.FetchColumns(execution, sink);
@@ -168,9 +161,9 @@ class LookupJoinFetchEvent : public BasePipelineEvent {
 
   void Schedule() override {
     auto& context = pipeline->GetClientContext();
-    auto tasks = std::min<idx_t>(
-      std::max<idx_t>(sink.batch_count, sink.column_parts.size()),
-      TaskScheduler::QueryThreads(context));
+    auto tasks =
+      std::min<idx_t>(std::max<idx_t>(sink.batch_count, sink.column_parts),
+                      TaskScheduler::QueryThreads(context));
     if (sink.lookup_state) {
       tasks = std::min<idx_t>(tasks, sink.lookup_state->MaxThreads());
     }
@@ -227,8 +220,11 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
     (sink.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
   sink.batch_size = (sink.count + sink.batch_count - 1) / sink.batch_count;
   if (sink.batch_count == 1 && lookup.projection_pushdown) {
-    SplitColumns(context, sink);
-    sink.fetched.InitializeEmpty(Source().GetTypes());
+    static constexpr idx_t kColumnsPerPart = 8;
+    const auto& types = Source().GetTypes();
+    sink.column_parts = std::clamp<idx_t>(types.size() / kColumnsPerPart, 1,
+                                          TaskScheduler::QueryThreads(context));
+    sink.fetched.InitializeEmpty(types);
     sink.found = sink.count;
   } else {
     sink.fetched.Initialize(context, Source().GetTypes(), sink.count);
@@ -239,57 +235,43 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   return SinkFinalizeType::READY;
 }
 
-void PhysicalLookupJoin::SplitColumns(ClientContext& context,
-                                      GlobalSinkState& sink_p) const {
-  static constexpr idx_t kColumnsPerPart = 8;
-  auto& sink = downCast<LookupJoinGlobalSinkState>(sink_p);
-  const auto& source = Source();
-  const auto& types = source.GetTypes();
-  const auto parts = std::clamp<idx_t>(types.size() / kColumnsPerPart, 1,
-                                       TaskScheduler::QueryThreads(context));
-  sink.column_parts.resize(parts);
-  for (idx_t p = 0; p < parts; p++) {
-    auto& part = sink.column_parts[p];
-    part.first = types.size() * p / parts;
-    const auto end = types.size() * (p + 1) / parts;
-    std::vector<ColumnIndex> column_ids;
-    for (auto c = part.first; c < end; c++) {
-      column_ids.push_back(source.column_ids[source.projection_ids.empty()
-                                               ? c
-                                               : source.projection_ids[c]]);
-      part.types.push_back(types[c]);
-    }
-    part.input = std::make_unique<TableFunctionInitInput>(
-      source.bind_data.get(), std::move(column_ids), std::vector<idx_t>{},
-      nullptr, nullptr, this);
-    part.input->scope = source.scope.get();
-    part.lookup_state = lookup.init_global(context, *part.input);
-  }
-}
-
 void PhysicalLookupJoin::FetchColumns(ExecutionContext& context,
                                       GlobalSinkState& sink_p) const {
   auto& sink = downCast<LookupJoinGlobalSinkState>(sink_p);
   const auto& source = Source();
+  const auto& types = source.GetTypes();
   std::vector<idx_t> survivors(sink.count);
   DataChunk ids;
   ids.InitializeEmpty(sink.ids.GetTypes());
   ids.Slice(sink.ids, SelectionVector(sink.order.data(), sink.count),
             sink.count);
-  for (auto p = sink.next_batch++; p < sink.column_parts.size();
+  for (auto p = sink.next_batch++; p < sink.column_parts;
        p = sink.next_batch++) {
-    const auto& part = sink.column_parts[p];
+    const auto first = types.size() * p / sink.column_parts;
+    const auto end = types.size() * (p + 1) / sink.column_parts;
+    std::vector<idx_t> outputs(end - first);
+    for (idx_t c = 0; c < outputs.size(); c++) {
+      outputs[c] = source.projection_ids.empty()
+                     ? first + c
+                     : source.projection_ids[first + c];
+    }
+    TableFunctionInitInput input(source.bind_data.get(),
+                                 std::vector<ColumnIndex>{}, outputs, nullptr,
+                                 nullptr, this);
     const auto local_state =
-      lookup.init_local(context, *part.input, part.lookup_state.get());
+      lookup.init_local(context, input, sink.lookup_state.get());
     DataChunk fetched;
-    fetched.InitializeEmpty(part.types);
+    fetched.InitializeEmpty({types.begin() + first, types.begin() + end});
+    for (auto& values : fetched.data) {
+      values.Reference(Vector(values.GetType(), sink.count));
+    }
     TableFunctionInput data(source.bind_data.get(), local_state.get(),
-                            part.lookup_state.get());
+                            sink.lookup_state.get());
     data.pk_survivors = survivors;
     lookup.in_out_function(context, data, ids, fetched);
     D_ASSERT(fetched.size() == sink.count);
     for (idx_t c = 0; c < fetched.ColumnCount(); c++) {
-      sink.fetched.data[part.first + c].Reference(fetched.data[c]);
+      sink.fetched.data[first + c].Reference(fetched.data[c]);
     }
     if (p != 0) {
       continue;

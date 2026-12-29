@@ -56,6 +56,22 @@ n	wrong
 
 
 query
+SELECT count(*) AS n, count(*) FILTER (WHERE a IS DISTINCT FROM b) AS wrong
+FROM (SELECT * FROM wide WHERE id >= 4090 AND id % 9 <> 5 ORDER BY id LIMIT 700) a JOIN formulas b USING (id)
+----
+n	wrong
+700	0
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE (a.t1, a.l2, a.s1, a.d3) IS DISTINCT FROM (b.t1, b.l2, b.s1, b.d3) OR a.source <> 'wide'::regclass) AS wrong
+FROM (SELECT tableoid AS source, * FROM wide ORDER BY k LIMIT 20) a JOIN formulas b USING (id)
+----
+n	wrong
+20	0
+
+
+query
 SELECT t3, id, n6, t3 AS again, s1.b AS field, l1[2] AS element, s3.a.b AS inner_field, m2, d3, b2, t5 = md5(id::TEXT) AS digest, n1, n2, l4, t2, m1, d1, l5, s2, m3
 FROM wide WHERE id % 5 < 2 ORDER BY k, id LIMIT 3
 ----

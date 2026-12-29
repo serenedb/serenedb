@@ -46,21 +46,16 @@ constexpr duckdb::idx_t kMinDenseBatch = 64;
 
 HitBatcher::HitBatcher(std::span<const ColumnstoreProjection> projections,
                        irs::field_id pk_field_id, bool track_scores,
-                       bool prefetch, duckdb::idx_t capacity)
+                       bool prefetch)
   : _projections{projections},
     _pk_field_id{pk_field_id},
     _track_scores{track_scores},
-    _prefetch{prefetch},
-    _capacity{capacity} {
+    _prefetch{prefetch} {
   _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
   _sel.Initialize(_sel_data);
 }
 
 HitBatcher::~HitBatcher() = default;
-
-duckdb::idx_t HitBatcher::CapacityFor(duckdb::idx_t rows) noexcept {
-  return rows < kMinDenseBatch ? kMinDenseBatch : STANDARD_VECTOR_SIZE;
-}
 
 void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                               duckdb::ClientContext* context,
@@ -76,7 +71,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
   _batch = 0;
   _compact = false;
   _compact_dense = false;
-  _read_share = LargestReadShare(_columns, _read_share);
+  const auto read_share = LargestReadShare(_columns);
   _columns.clear();
   _absent.clear();
   _filters.Clear();
@@ -109,8 +104,10 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
                         irs::ScanColumn output) {
     c.reader = &r;
     c.out_type = output.Type(r.Type());
-    c.output = output;
     c.list_like = IsListLike(r.Type());
+    c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
+    c.state->column = output;
+    c.state->read_share = read_share;
     if (!_rg_col) {
       _rg_col = &r;
     }
@@ -123,8 +120,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.is_pk = true;
     bind(c, *pk, {});
     if (!_pk_out) {
-      _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type(),
-                                                                   _capacity);
+      _pk_out = std::make_unique<irs::ColumnReader::VectorScratch>(pk->Type());
     }
   }
   for (const auto& p : _projections) {
@@ -374,23 +370,12 @@ void HitBatcher::ScatterGroup(uint64_t anchor, duckdb::idx_t span) {
   }
 }
 
-irs::ColumnReader::ScanState& HitBatcher::State(Column& c) {
-  if (!c.state) {
-    c.state =
-      std::make_unique<irs::ColumnReader::ScanState>(c.reader->InitScan(*_ctx));
-    c.state->column = c.output;
-    c.state->read_share = _read_share;
-  }
-  return *c.state;
-}
-
 duckdb::Vector& HitBatcher::Scratch(Column& c) {
   if (_group == 0) {
     c.scratch_idx ^= 1;
     auto& s = c.scratch[c.scratch_idx];
     if (!s) {
-      s = std::make_unique<irs::ColumnReader::VectorScratch>(c.out_type,
-                                                             _capacity);
+      s = std::make_unique<irs::ColumnReader::VectorScratch>(c.out_type);
       return s->vector;
     }
     return s->Reset();
@@ -418,10 +403,10 @@ void HitBatcher::MaterializeColumn(Column& c, uint64_t anchor,
   if (!dense && column_internal::FetchSparse(
                   c.point, *_col_reader, *c.reader,
                   std::span<const irs::doc_id_t>{&_docs[first], hits}, span,
-                  out, at, c.output)) {
+                  out, at, c.state->column)) {
     return;
   }
-  column_internal::GatherSelected(*c.reader, State(c), anchor, _sel, hits, span,
+  column_internal::GatherSelected(*c.reader, *c.state, anchor, _sel, hits, span,
                                   out, at, dense);
 }
 

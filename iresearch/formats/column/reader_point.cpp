@@ -44,7 +44,19 @@ ColumnReader::PointReader::PointReader(const SegmentReader& col_reader,
                                        const ColumnReader& col,
                                        bool random_access,
                                        const ScanColumn& column)
-  : _ctx{col_reader, random_access},
+  : PointReader{nullptr, &col_reader, random_access, col, column} {}
+
+ColumnReader::PointReader::PointReader(ReadContext& ctx,
+                                       const ColumnReader& col,
+                                       const ScanColumn& column)
+  : PointReader{&ctx, nullptr, false, col, column} {}
+
+ColumnReader::PointReader::PointReader(ReadContext* shared,
+                                       const SegmentReader* col_reader,
+                                       bool random_access,
+                                       const ColumnReader& col,
+                                       const ScanColumn& column)
+  : _ctx{shared ? *shared : _own_ctx.emplace(*col_reader, random_access)},
     _reader{&col},
     _column{column},
     _stored{!col.InMemory() && !col.Patched()},

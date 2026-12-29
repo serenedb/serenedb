@@ -231,25 +231,72 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   if (_columns.empty()) {
     return DifferentRows{.scanned = end - begin, .count = 1};
   }
-  if (_columns.size() == 1 && CanListColumn(begin, end)) {
-    return ScanColumn(begin, end, most, output);
+  if (auto* column = OnlyChangingColumn(begin, end)) {
+    const auto rows = ScanColumn(*column, begin, end, most, output);
+    if (rows && rows->count != 0) {
+      WriteConstants(*column, begin, rows->count, output);
+    }
+    return rows;
   }
   return ScanColumns(begin, std::min(end, begin + most.scanned), most.count,
                      output, read_ahead);
 }
 
-bool DifferentRowsScanner::CanListColumn(uint64_t begin, uint64_t end) {
-  auto& column = _columns.front();
-  const auto block = column.reader->Locate(begin, column.state.window);
-  column.stats = &column.reader->DataBlocks()[block.block].statistics;
-  const bool whole = begin == block.begin && block.end <= end;
-  return whole || _listed_block == block.begin || !column.stats->CanHaveNull();
+DifferentRowsScanner::Column* DifferentRowsScanner::OnlyChangingColumn(
+  uint64_t begin, uint64_t& end) {
+  Column* changing = nullptr;
+  irs::BlockWindow listed;
+  auto until = end;
+  for (auto& column : _columns) {
+    const auto window = column.reader->Locate(begin, column.state.window);
+    const auto& block = column.reader->DataBlocks()[window.block];
+    column.stats = &block.statistics;
+    const bool constant =
+      !column.stats->CanHaveNoNull() ||
+      (!column.stats->CanHaveNull() &&
+       block.codec->type == duckdb::CompressionType::COMPRESSION_CONSTANT);
+    if (constant && _columns.size() != 1) {
+      until = std::min(until, window.end);
+    } else if (!changing && (!_filter || _filtered == &column)) {
+      changing = &column;
+      listed = window;
+    } else {
+      return nullptr;
+    }
+  }
+  if (!changing) {
+    return nullptr;
+  }
+  const bool whole = begin == listed.begin && listed.end <= until;
+  if (!whole && _listed_block != listed.begin &&
+      changing->stats->CanHaveNull()) {
+    return nullptr;
+  }
+  end = until;
+  return changing;
+}
+
+void DifferentRowsScanner::WriteConstants(const Column& beside, uint64_t begin,
+                                          duckdb::idx_t count,
+                                          duckdb::DataChunk& output) {
+  for (auto& column : _columns) {
+    if (&column == &beside) {
+      continue;
+    }
+    auto& out = output.data[column.slot];
+    if (!column.stats->CanHaveNoNull()) {
+      duckdb::ConstantVector::SetNull(out, duckdb::count_t(count));
+      continue;
+    }
+    column.reader->Runs(column.state, begin);
+    column.reader->Values(column.state, 0, {}, 1, out, 0);
+    out.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  }
 }
 
 std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
-  uint64_t begin, uint64_t end, const MostDifferentRows& most,
+  Column& column, uint64_t begin, uint64_t end, const MostDifferentRows& most,
   duckdb::DataChunk& output) {
-  auto& column = _columns.front();
   const auto& reader = *column.reader;
   const auto block = reader.Locate(begin, column.state.window);
   const auto& stats = *column.stats;
@@ -300,7 +347,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
     duckdb::FlatVector::SetNull(out, rows.count++, true);
   }
   if (_filter && !(has_entries && _entries.complete)) {
-    rows.count = KeepPassing(rows.count, output);
+    rows.count = KeepPassing(rows.count, {&column, 1}, output);
   }
   return rows;
 }
@@ -349,7 +396,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
     }
   }
   if (_filter) {
-    rows.count = KeepPassing(rows.count, output);
+    rows.count = KeepPassing(rows.count, _columns, output);
   }
   return rows;
 }
@@ -484,13 +531,14 @@ void DifferentRowsScanner::Pause(uint64_t begin, uint64_t end) {
 }
 
 duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,
+                                                std::span<const Column> columns,
                                                 duckdb::DataChunk& output) {
   duckdb::SelectionVector passed;
   auto kept = count;
   _filter->column_state->executor->FilterSelection(
     passed, output.data[_filtered->slot], count, kept);
   if (kept != count) {
-    for (const auto& column : _columns) {
+    for (const auto& column : columns) {
       auto& out = output.data[column.slot];
       duckdb::FlatVector::SetSize(out, count);
       out.Slice(passed, kept);

@@ -112,8 +112,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=98302, rows=51694, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=98302, rows=51694, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=98304, rows=76176, time=0.000000s) Projections: CAST(e AS USMALLINT), t
-              TABLE_SCAN (est=98304, rows=76176, time=0.000000s) Table: rep_frames; Projections: e, t
+            PROJECTION (est=98304, rows=62308, time=0.000000s) Projections: CAST(e AS USMALLINT), t
+              TABLE_SCAN (est=98304, rows=62308, time=0.000000s) Table: rep_frames; Projections: e, t
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=98292, rows=12288, time=0.000000s) Projections: 42

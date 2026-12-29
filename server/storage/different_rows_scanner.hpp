@@ -84,10 +84,13 @@ class DifferentRowsScanner {
   explicit DifferentRowsScanner(irs::ReadContext& ctx) : _ctx{ctx} {}
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
-  bool CanListColumn(uint64_t begin, uint64_t end);
-  std::optional<DifferentRows> ScanColumn(uint64_t begin, uint64_t end,
+  Column* OnlyChangingColumn(uint64_t begin, uint64_t& end);
+  std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
+                                          uint64_t end,
                                           const MostDifferentRows& most,
                                           duckdb::DataChunk& output);
+  void WriteConstants(const Column& beside, uint64_t begin, duckdb::idx_t count,
+                      duckdb::DataChunk& output);
   std::optional<DifferentRows> ScanColumns(
     uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
     absl::FunctionRef<void()> read_ahead);
@@ -95,7 +98,9 @@ class DifferentRowsScanner {
   bool MergeRuns(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   void Pause(uint64_t begin, uint64_t end);
-  duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
+  duckdb::idx_t KeepPassing(duckdb::idx_t count,
+                            std::span<const Column> columns,
+                            duckdb::DataChunk& output);
 
   irs::ReadContext& _ctx;
   std::vector<Column> _columns;

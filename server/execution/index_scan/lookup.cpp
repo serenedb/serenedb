@@ -115,16 +115,19 @@ void PrefetchBlocks(const ScanGlobalState& g, const irs::SegmentReader& reader,
   extents.clear();
   for (const auto& projection : g.cs_projections) {
     const auto* column = reader.Column(projection.column_id);
-    if (column && projection.IsExtract()) {
+    if (!column) {
+      continue;
+    }
+    if (projection.IsExtract()) {
       const auto* leaf = irs::DirectExtractLeaf(
         *column, projection.extract_path, projection.extract_scan_type);
       column = leaf ? leaf : column;
     }
-    for (size_t i = 0; column && i < docs.size();) {
-      const uint64_t end = column->CollectBlocks(docs[i], docs[i], extents);
-      do {
-        ++i;
-      } while (i < docs.size() && docs[i] < end);
+    uint64_t end = 0;
+    for (const uint64_t row : docs) {
+      if (row >= end) {
+        end = column->CollectBlocks(row, row, extents);
+      }
     }
   }
   file->Prefetch(extents);

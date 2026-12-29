@@ -34,7 +34,6 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -356,12 +355,13 @@ class ColumnReader {
 
     struct Blocks {
       explicit Blocks(const ColumnReader* reader, const ScanColumn& column = {})
-        : reader{reader}, column{column} {}
+        : reader{reader},
+          column{column},
+          open(reader ? reader->DataBlocks().size() : 0) {}
 
       const ColumnReader* reader;
       ScanColumn column;
-      containers::NodeHashMap<size_t, OpenBlock> open;
-      OpenBlock* current = nullptr;
+      std::vector<std::unique_ptr<OpenBlock>> open;
       BlockWindow window{};
     };
 

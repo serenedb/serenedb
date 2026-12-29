@@ -108,14 +108,14 @@ connection after_crash
 statement error
 INSERT INTO idr_t VALUES (600, 'above');
 ----
-value for domain idr_later violates check constraint "idr_below_100"
+db error: ERROR: value for domain idr_later violates check constraint "idr_below_100"
 
 
 connection after_crash
 statement error
 INSERT INTO idr_t VALUES (5, 'twice');
 ----
-duplicate key value violates unique constraint "idr_t_unique"
+db error: ERROR: duplicate key value violates unique constraint "idr_t_unique"
 <slt:ignore>
 
 
@@ -136,7 +136,7 @@ connection after_crash
 statement error
 INSERT INTO idr_n VALUES (NULL);
 ----
-domain idr_filled does not allow null values
+db error: ERROR: domain idr_filled does not allow null values
 
 
 connection after_crash
@@ -156,7 +156,7 @@ connection after_crash
 statement error
 INSERT INTO idr_s VALUES (50);
 ----
-value for domain idr_session violates check constraint "idr_session_check"
+db error: ERROR: value for domain idr_session violates check constraint "idr_session_check"
 
 
 connection after_crash

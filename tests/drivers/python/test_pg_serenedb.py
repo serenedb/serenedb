@@ -197,6 +197,13 @@ def _wait_until(session: Session, where: str) -> None:
         time.sleep(0.1)
 
 
+def _until_same(session: Session, sql: str) -> None:
+    deadline = time.monotonic() + 60
+    while session.same(sql) != "SereneDB":
+        assert time.monotonic() < deadline
+        time.sleep(0.1)
+
+
 @pytest.fixture(scope="module")
 def shared(servers: Servers) -> Session:
     return _database(servers, "shared")
@@ -594,6 +601,24 @@ def test_indexes_change_under_queries(servers: Servers) -> None:
     assert "SereneDB" in ran and session.run("SELECT to_regclass('more')") == [(None,)]
 
 
+def test_a_repair_gives_way(servers: Servers) -> None:
+    session = _database(servers, "polite")
+    assert session.same(ORDERS) == "SereneDB"
+    session.run("SET pg_serenedb.max_wait = '200ms'")
+    changing = servers.session("polite")
+    changing.run("BEGIN; LOCK TABLE orders")
+    servers.on_serenedb("polite", "COMMENT ON TABLE orders IS NULL; COMMENT ON TABLE customers IS NULL")
+    session.where("SELECT mood, count(*) FROM customers GROUP BY mood")
+    waiting = "SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'pg_serenedb' AND wait_event_type = 'Lock' AND datname = 'polite'"
+    for count in (b"1", b"0"):
+        deadline = time.monotonic() + 10
+        while session.run(waiting) != [(count,)]:
+            assert time.monotonic() < deadline
+    changing.run("DROP INDEX orders_all; COMMIT")
+    _index(session)
+    _wait_until(session, "SereneDB")
+
+
 def test_a_new_subscription(servers: Servers) -> None:
     session = _database(servers, "again")
     assert session.same(ORDERS) == "SereneDB"
@@ -684,10 +709,67 @@ def test_a_value_that_serenedb_cannot_store(servers: Servers) -> None:
     session.run("SET pg_serenedb.max_wait = '200ms'")
     session.run("INSERT INTO orders (id, amount) VALUES (9000, 'NaN')")
     assert session.same(ORDERS).startswith("Postgres (")
+    _until_same(session, "SELECT mood, count(*) FROM customers GROUP BY mood")
+    _until_same(session, "SELECT customer, count(*) FROM orders GROUP BY customer")
+    assert session.same(ORDERS) == "column amount of table orders may hold values that SereneDB can't store"
+    session.run("INSERT INTO orders (id, customer, amount) VALUES (9001, 1, 'NaN')")
+    assert session.run("SELECT count(*) FROM orders WHERE id > 9000") == [(b"1",)]
+    _until_same(session, "SELECT customer, count(*) FROM orders GROUP BY customer")
     session.run("UPDATE orders SET amount = NULL WHERE amount = 'NaN'")
     session.run("DROP INDEX orders_all")
     _index(session)
     _wait_until(session, "SereneDB")
+
+
+def test_a_repair_runs_nothing_of_the_user(servers: Servers) -> None:
+    session = _database(servers, "tricked")
+    assert session.same(ORDERS) == "SereneDB"
+    session.run("CREATE ROLE tricky LOGIN; GRANT SELECT ON ALL TABLES IN SCHEMA public TO tricky; CREATE SCHEMA mine AUTHORIZATION tricky")
+    session.run("CREATE USER MAPPING FOR tricky SERVER serenedb OPTIONS (user 'postgres', password_required 'false')")
+    tricky = servers.session("tricked", "tricky")
+    tricky.run("CREATE TABLE mine.ran_as (name text)")
+    for name, arguments, result in (("string_to_array", "text, text", "text[]"), ("ascii", "text", "int"), ("textcat", "text, text", "text")):
+        call = ", ".join(f"${i + 1}" for i in range(len(arguments.split(","))))
+        tricky.run(f"CREATE FUNCTION mine.{name}({arguments}) RETURNS {result} LANGUAGE plpgsql AS "
+                   f"'BEGIN INSERT INTO mine.ran_as VALUES (current_user); RETURN pg_catalog.{name}({call}); END'")
+    tricky.run("CREATE OPERATOR mine.|| (LEFTARG = text, RIGHTARG = text, FUNCTION = mine.textcat)")
+    tricky.run("ALTER ROLE tricky SET search_path = mine, pg_catalog, public")
+    session.run("INSERT INTO orders (id, amount) VALUES (9000, 'NaN')")
+    tricky = servers.session("tricked", "tricky")
+    tricky.run("SET pg_serenedb.max_wait = '200ms'")
+    _until_same(tricky, "SELECT customer, pg_catalog.count(*) FROM orders GROUP BY customer")
+    assert session.run("SELECT DISTINCT name FROM mine.ran_as WHERE name <> 'tricky'") == []
+
+
+def test_a_lost_slot(servers: Servers) -> None:
+    session = _database(servers, "lost")
+    assert session.same(ORDERS) == "SereneDB"
+    session.run("SET pg_serenedb.max_wait = '200ms'")
+    session.run("ALTER SYSTEM SET max_slot_wal_keep_size = '1MB'")
+    session.run("SELECT pg_reload_conf()")
+    status = "SELECT wal_status FROM pg_replication_slots WHERE slot_name = 'lost'"
+    servers.on_serenedb("lost", "ALTER SUBSCRIPTION serenedb DISABLE")
+    session.run("SELECT pg_create_logical_replication_slot('other', 'pgoutput')")
+    session.run("CREATE ROLE other LOGIN; GRANT SELECT ON ALL TABLES IN SCHEMA public TO other; ALTER ROLE other SET pg_serenedb.slot_name = 'other'")
+    session.run("CREATE USER MAPPING FOR other SERVER serenedb OPTIONS (user 'postgres', password_required 'false')")
+    deadline = time.monotonic() + 60
+    while session.run(status) != [(b"lost",)]:
+        assert time.monotonic() < deadline
+        session.run("CREATE TABLE filler AS SELECT 1; SELECT pg_switch_wal(); DROP TABLE filler; CHECKPOINT")
+    session.run("ALTER SYSTEM RESET max_slot_wal_keep_size")
+    session.run("SELECT pg_reload_conf()")
+    session.run("DELETE FROM orders WHERE id < 100")
+    servers.on_serenedb("lost", "ALTER SUBSCRIPTION serenedb ENABLE")
+    other = servers.session("lost", "other")
+    other.run("SET pg_serenedb.max_wait = '200ms'")
+    deadline = time.monotonic() + 60
+    while session.run(status) == [(b"lost",)]:
+        assert time.monotonic() < deadline
+        assert other.same(ORDERS) != "SereneDB"
+    assert session.run(status.replace("'lost'", "'other'")) == [(b"lost",)]
+    session.run("SELECT pg_drop_replication_slot('other')")
+    _wait_until(session, "SereneDB")
+    _until_same(session, "SELECT mood, count(*) FROM customers GROUP BY mood")
 
 
 def test_a_cancelled_query_stops_in_serenedb(servers: Servers) -> None:

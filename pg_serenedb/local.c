@@ -58,6 +58,7 @@ enum {
   kPort = 7890,
   kPollMs = 1000,
   kRetryMs = 10000,
+  kRepairs = 60,
 };
 
 typedef enum Role {
@@ -65,6 +66,7 @@ typedef enum Role {
   kWorker,
   kRunning,
   kStarter,
+  kRepair,
 } Role;
 
 typedef struct Local {
@@ -77,6 +79,7 @@ typedef struct Local {
 static char* program;
 static char* data_directory;
 static int memory_limit = 1024;
+static int max_wal_keep_size = 10240;
 
 static bool preloaded;
 static pid_t child;
@@ -111,6 +114,17 @@ static bool RunFor(Oid database, TransactionId creator) {
   return Register("pg_serenedb_run", database, creator, BGW_NEVER_RESTART);
 }
 
+void StartRepair(void) {
+  static TimestampTz next;
+  const TimestampTz now = GetCurrentTimestamp();
+
+  if (now >= next) {
+    Register("pg_serenedb_repair", MyDatabaseId, GetUserId(),
+             BGW_NEVER_RESTART);
+    next = TimestampTzPlusMilliseconds(now, kRetryMs);
+  }
+}
+
 static LOCKTAG LockOf(Role role, Oid database) {
   LOCKTAG tag;
 
@@ -128,6 +142,25 @@ static void Unlock(Role role, Oid database) {
   const LOCKTAG tag = LockOf(role, database);
 
   LockRelease(&tag, ExclusiveLock, true);
+}
+
+static bool IsRead(const char* name) {
+  ReplicationSlot* slot;
+  bool active = false;
+
+  LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
+  slot = SearchNamedReplicationSlot(name, false);
+  if (slot) {
+    SpinLockAcquire(&slot->mutex);
+#if PG_VERSION_NUM >= 190000
+    active = slot->active_proc != INVALID_PROC_NUMBER;
+#else
+    active = slot->active_pid != 0;
+#endif
+    SpinLockRelease(&slot->mutex);
+  }
+  LWLockRelease(ReplicationSlotControlLock);
+  return active;
 }
 
 static bool HasWorker(Oid database) {
@@ -503,14 +536,14 @@ static const char* Prepare(const Local* local) {
     psprintf("SET GLOBAL memory_limit = '%dMiB'", memory_limit), &code);
 
   if (!why) {
+    why = RunLocal(local, "postgres", "CREATE ROLE " READER, &code);
+  }
+  if (!why || code == ERRCODE_DUPLICATE_OBJECT) {
     why = RunLocal(
       local, "postgres",
       psprintf("CREATE DATABASE %s", quote_identifier(local->database)), &code);
   }
-  if (!why || code == ERRCODE_DUPLICATE_DATABASE) {
-    why = RunLocal(local, "postgres", "CREATE ROLE " READER, &code);
-  }
-  return code == ERRCODE_DUPLICATE_OBJECT ? NULL : why;
+  return code == ERRCODE_DUPLICATE_DATABASE ? NULL : why;
 }
 
 static void Report(const char* why) {
@@ -528,6 +561,73 @@ static void InTransaction(void (*work)(void)) {
   work();
   PopActiveSnapshot();
   CommitTransactionCommand();
+}
+
+static bool Attempt(void (*work)(void)) {
+  const MemoryContext context = CurrentMemoryContext;
+  volatile bool done = false;
+
+  PG_TRY();
+  {
+    InTransaction(work);
+    done = true;
+  }
+  PG_CATCH();
+  {
+    HOLD_INTERRUPTS();
+    MemoryContextSwitchTo(context);
+    EmitErrorReport();
+    AbortCurrentTransaction();
+    FlushErrorState();
+    RESUME_INTERRUPTS();
+  }
+  PG_END_TRY();
+  MemoryContextSwitchTo(context);
+  return done;
+}
+
+static bool needs_slot, repaired;
+
+static void CheckSlot(void) { needs_slot = NeedsSlot(); }
+
+static void RepairCopies(void) {
+  const int level = NewGUCNestLevel();
+
+  (void)set_config_option("lock_timeout", "100ms", PGC_USERSET, PGC_S_SESSION,
+                          GUC_ACTION_SAVE, true, 0, false);
+  repaired = Repair();
+  AtEOXact_GUC(true, level);
+}
+
+static bool RepairAll(void) {
+  return Attempt(CheckSlot) &&
+         (!needs_slot || (Attempt(ForgetCopies) && Attempt(RenewSlot))) &&
+         Attempt(RepairCopies);
+}
+
+static void LimitLog(const char* name) {
+  const XLogRecPtr end = GetXLogWriteRecPtr();
+  ReplicationSlot* slot;
+  XLogRecPtr kept = end;
+
+  LWLockAcquire(ReplicationSlotControlLock, LW_SHARED);
+  slot = SearchNamedReplicationSlot(name, false);
+  if (slot) {
+    SpinLockAcquire(&slot->mutex);
+    if (XLogRecPtrIsValid(slot->data.restart_lsn)) {
+      kept = slot->data.restart_lsn;
+    }
+    SpinLockRelease(&slot->mutex);
+  }
+  LWLockRelease(ReplicationSlotControlLock);
+  if (max_wal_keep_size >= 0 && kept < end &&
+      (end - kept) / (1024 * 1024) >= max_wal_keep_size && !IsRead(name)) {
+    ReplicationSlotDrop(name, true);
+    ereport(WARNING,
+            errmsg("SereneDB copies its tables again, because Postgres kept "
+                   "more than %d MB of its log for it",
+                   max_wal_keep_size));
+  }
 }
 
 static void CreatePublication(void) {
@@ -568,13 +668,33 @@ static const char* Subscribe(const Local* local) {
     &code);
 }
 
-static void SyncAll(void) { Sync(InvalidOid, true); }
+PGDLLEXPORT void pg_serenedb_repair(Datum database);
+
+void pg_serenedb_repair(Datum database) {
+  Oid user;
+
+  memcpy(&user, MyBgworkerEntry->bgw_extra, sizeof(user));
+  BackgroundWorkerUnblockSignals();
+  BackgroundWorkerInitializeConnectionByOid(DatumGetObjectId(database), user,
+                                            0);
+  if (Lock(kRepair, MyDatabaseId, false)) {
+    quote_all_identifiers = true;
+    SetConfigOption("deadlock_timeout", "10ms", PGC_SUSET, PGC_S_OVERRIDE);
+    for (int i = 0; i < kRepairs; ++i) {
+      if (RepairAll() && repaired && IsRead(slot_name)) {
+        break;
+      }
+      Pause(kPollMs);
+    }
+  }
+}
 
 PGDLLEXPORT void pg_serenedb_run(Datum database);
 
 void pg_serenedb_run(Datum database) {
   Local running = {.port = -1};
   bool ready = false, subscribed = false;
+  TimestampTz next = 0;
   TransactionId creator;
   MemoryContext round;
 
@@ -630,10 +750,18 @@ void pg_serenedb_run(Datum database) {
       InTransaction(CreatePublication);
       why = Subscribe(&running);
       subscribed = !why;
-      if (subscribed) {
-        InTransaction(SyncAll);
+      next = 0;
+    }
+    if (subscribed && (GetCurrentTimestamp() >= next || !IsRead(local.name))) {
+      if (RepairAll()) {
+        next = TimestampTzPlusMilliseconds(GetCurrentTimestamp(),
+                                           INT64CONST(1000) * kRepairSeconds);
+      } else {
+        why = "it can't be repaired yet";
+        next = 0;
       }
     }
+    LimitLog(local.name);
     Report(why);
     Pause(why ? kRetryMs : kPollMs);
   }
@@ -698,6 +826,11 @@ void InitLocal(void) {
     "Sets the memory limit of the SereneDB that Postgres starts.", NULL,
     &memory_limit, memory_limit, 64, INT_MAX / 1024, PGC_SIGHUP, GUC_UNIT_MB,
     NULL, NULL, NULL);
+  DefineCustomIntVariable(
+    "pg_serenedb.max_wal_keep_size",
+    "Sets how much of its log Postgres keeps for the SereneDB that it starts.",
+    NULL, &max_wal_keep_size, max_wal_keep_size, -1, INT_MAX / 1024, PGC_SIGHUP,
+    GUC_UNIT_MB, NULL, NULL, NULL);
   preloaded = process_shared_preload_libraries_in_progress;
   if (preloaded && !IsBinaryUpgrade) {
     Supervise();

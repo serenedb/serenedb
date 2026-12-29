@@ -34,3 +34,5 @@ Datum pg_serenedb_start(PG_FUNCTION_ARGS) {
 void InitLocal(void) {}
 
 void StartLocal(void) {}
+
+void StartRepair(void) {}

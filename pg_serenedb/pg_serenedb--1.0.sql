@@ -1,11 +1,15 @@
 \echo Use "CREATE EXTENSION pg_serenedb" to load this file. \quit
 
-CREATE FUNCTION pg_serenedb_type(type oid, modifier int) RETURNS text
+CREATE FUNCTION pg_serenedb_always_fits(type oid) RETURNS boolean
+LANGUAGE c STRICT AS '$libdir/pg_serenedb';
+
+CREATE FUNCTION pg_serenedb_type(type oid, modifier int, any_value boolean) RETURNS text
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp AS $$
   SELECT CASE
-    WHEN t.typtype = 'd' THEN pg_serenedb_type(t.typbasetype, CASE WHEN modifier < 0 THEN t.typtypmod ELSE modifier END)
+    WHEN t.typtype = 'd' THEN pg_serenedb_type(t.typbasetype, CASE WHEN modifier < 0 THEN t.typtypmod ELSE modifier END, any_value)
     WHEN t.typname IN ('vector', 'halfvec') AND modifier > 0 THEN format('real[%s]', modifier)
-    WHEN t.typelem <> 0 AND t.typcategory = 'A' THEN pg_serenedb_type(t.typelem, modifier) || '[]'
+    WHEN any_value AND NOT pg_serenedb_always_fits(type) THEN 'text'
+    WHEN t.typelem <> 0 AND t.typcategory = 'A' THEN pg_serenedb_type(t.typelem, modifier, any_value) || '[]'
     WHEN t.typtype = 'e' OR t.typnamespace <> 'pg_catalog'::regnamespace OR t.typname = 'numeric' AND modifier < 0 THEN 'text'
     ELSE format_type(type, modifier)
   END
@@ -14,7 +18,7 @@ $$;
 
 CREATE FUNCTION pg_serenedb_dictionaries(script text) RETURNS SETOF jsonb
 LANGUAGE sql IMMUTABLE STRICT SET search_path = pg_catalog, pg_temp AS $$
-  SELECT jsonb_array_elements(substring(script FROM '\n-- [0-9]+ (\[[^\n]*\])$')::jsonb)
+  SELECT jsonb_array_elements(substring(script FROM '\n-- [0-9]+(?: as text)? (\[[^\n]*\])$')::jsonb)
 $$;
 
 CREATE FUNCTION pg_serenedb_tokenizer(internal) RETURNS internal
@@ -51,15 +55,17 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET quote_all_identifi
         CROSS JOIN unnest(p.indkey) WITH ORDINALITY k(attnum, n)
         JOIN pg_attribute a ON a.attrelid = p.indrelid AND a.attnum = k.attnum
         JOIN pg_class c ON c.oid = p.indrelid AND (c.relreplident = 'd' OR p.indisreplident)
-        WHERE p.indrelid = x.indrelid AND p.indisprimary) AS key
+        WHERE p.indrelid = x.indrelid AND p.indisprimary) AS key,
+      EXISTS (SELECT FROM pg_publication p WHERE starts_with(p.pubname, x.publication) AND p.pubowner = 10
+        AND obj_description(p.oid, 'pg_publication') ~ '\n-- [0-9]+ as text[^\n]*$') AS any_value
     FROM x GROUP BY x.publication, x.name, x.nspname, x.indrelid, x.server
   )
   SELECT t.publication, t.nspname, CASE WHEN t.is_known THEN format('TABLE ONLY %s (%s)', t.name, c.names) END,
     CASE WHEN t.is_known THEN format(E'DROP TABLE IF EXISTS %s;\nCREATE SCHEMA IF NOT EXISTS %I;\nCREATE TABLE %s (%s, PRIMARY KEY (%s));\n', t.name, t.nspname, t.name, c.typed, t.key)
-      || t.indexes || E'\n-- ' || t.server || COALESCE(' ' || w.dictionaries::text, '') || left(t.key, 0) END
+      || t.indexes || E'\n-- ' || t.server || CASE WHEN t.any_value THEN ' as text' ELSE '' END || COALESCE(' ' || w.dictionaries::text, '') || left(t.key, 0) END
   FROM t CROSS JOIN LATERAL (
     SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY a.attnum) AS names,
-      string_agg(quote_ident(a.attname) || ' ' || pg_serenedb_type(a.atttypid, a.atttypmod), ', ' ORDER BY a.attnum) AS typed
+      string_agg(quote_ident(a.attname) || ' ' || pg_serenedb_type(a.atttypid, a.atttypmod, t.any_value), ', ' ORDER BY a.attnum) AS typed
     FROM pg_attribute a WHERE a.attrelid = t.indrelid AND (
       EXISTS (SELECT FROM x WHERE x.indrelid = t.indrelid AND a.attnum = ANY (x.columns))
       OR EXISTS (SELECT FROM pg_index p WHERE p.indrelid = t.indrelid AND p.indisprimary AND a.attnum = ANY (p.indkey)))

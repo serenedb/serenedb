@@ -238,6 +238,60 @@ def test_a_tokenizer_that_reads_files(postgres: Postgres, tmp_path: Path) -> Non
     assert connection.run("SELECT id FROM reader_words WHERE w @@ 'de'") == []
 
 
+def test_a_bad_value_stops_nothing(postgres: Postgres) -> None:
+    session = _copied(postgres, "odd")
+    session.run("SET pg_serenedb.max_wait = '200ms'")
+    session.run("INSERT INTO orders VALUES (5000, 1, 'NaN'); INSERT INTO customers VALUES (301, 'IT')")
+    _until(lambda: session.same("SELECT country, count(*) FROM customers GROUP BY country") == "SereneDB")
+    _until(lambda: session.same("SELECT customer, count(*) FROM orders GROUP BY customer") == "SereneDB")
+    assert session.same(TOTAL) == "column amount of table orders may hold values that SereneDB can't store"
+    session.run("DELETE FROM orders WHERE amount = 'NaN'; DROP INDEX orders_id_customer_amount_idx")
+    session.run("CREATE INDEX ON orders USING inverted (id) INCLUDE (customer, amount)")
+    _until(lambda: session.same(TOTAL) == "SereneDB")
+
+
+def test_a_broken_copy(postgres: Postgres) -> None:
+    session = _copied(postgres, "broken")
+    session.run("SET pg_serenedb.max_wait = '200ms'")
+    _on_serenedb(postgres, session, "ALTER TABLE orders DROP COLUMN customer")
+    session.run("INSERT INTO orders VALUES (5000, 1, 1); INSERT INTO customers VALUES (301, 'IT')")
+    _until(lambda: session.same(TOTAL) == "SereneDB")
+
+
+def test_a_table_that_cannot_be_copied(postgres: Postgres) -> None:
+    session = _copied(postgres, "failing")
+    session.run("CREATE TABLE codes (id int PRIMARY KEY, code text); INSERT INTO codes VALUES (1, '17')")
+    session.run("CREATE TEXT SEARCH DICTIONARY numbers (TEMPLATE = serenedb, "
+                "tokenizer = 'split_text() | filter_tokens(lambda t: CAST(t AS integer) > 0)')")
+    session.run("CREATE INDEX ON codes USING inverted (code numbers)")
+    _until(lambda: session.same("SELECT count(*) FROM codes") == "SereneDB")
+    session.run("SET pg_serenedb.max_wait = '200ms'")
+    session.run("INSERT INTO codes VALUES (2, 'none'); INSERT INTO customers VALUES (301, 'IT')")
+    _until(lambda: "SereneDB couldn't copy the table; its log says why" in session.same("SELECT count(*) FROM codes"))
+    _until(lambda: session.same("SELECT country, count(*) FROM customers GROUP BY country") == "SereneDB")
+    session.run("INSERT INTO customers VALUES (302, 'IT')")
+    _until(lambda: session.same("SELECT country, count(*) FROM customers GROUP BY country") == "SereneDB")
+
+
+def test_the_log_is_not_kept_forever(postgres: Postgres) -> None:
+    session = _copied(postgres, "limited")
+    name = _name(session)
+    session.run("SET pg_serenedb.max_wait = '200ms'")
+    admin = postgres.session("postgres")
+    admin.run("ALTER SYSTEM SET pg_serenedb.max_wal_keep_size = '1MB'")
+    admin.run("ALTER SYSTEM SET pg_serenedb.serened = '/nothing'")
+    admin.run("SELECT pg_reload_conf()")
+    time.sleep(1.5)
+    os.kill(_running(postgres)[name], signal.SIGKILL)
+    session.run("CREATE TABLE filler AS SELECT i FROM generate_series(1, 100000) i; UPDATE orders SET amount = 1 WHERE id < 100")
+    _until(lambda: name not in _slots(admin))
+    assert session.same(TOTAL).startswith("Postgres (")
+    admin.run("ALTER SYSTEM RESET pg_serenedb.max_wal_keep_size")
+    admin.run("ALTER SYSTEM RESET pg_serenedb.serened")
+    admin.run("SELECT pg_reload_conf()")
+    _until(lambda: session.same(TOTAL) == "SereneDB")
+
+
 def test_several_databases_at_once(postgres: Postgres) -> None:
     sessions = [_database(postgres, name) for name in ("first", "second", "third")]
     for session in sessions:

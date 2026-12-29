@@ -401,23 +401,61 @@ PostgreSQL refuses to change the type of a copied column. Drop the index first a
 
 Don't change the copies in SereneDB, and don't skip a transaction with `ALTER SUBSCRIPTION ... SKIP`: queries return what the copies hold.
 
-A value that SereneDB can't store, such as `NaN` in a `numeric` column or an infinite `interval`, stops the subscription with an error in SereneDB's log, and queries stay in PostgreSQL. Change the value, then drop the index and create it again:
+## See the state of the copies {#status}
+
+`pg_replication_slots` shows how much write-ahead log PostgreSQL keeps for SereneDB, also while SereneDB is down:
 
 ```sql
 -- In PostgreSQL:
-UPDATE orders
-SET amount = NULL
-WHERE amount = 'NaN';
-
-DROP INDEX orders_serenedb;
-
-CREATE INDEX orders_serenedb ON orders
-    USING inverted (id) INCLUDE (customer, amount);
+SELECT slot_name, active, wal_status,
+       pg_size_pretty(pg_current_wal_lsn() - confirmed_flush_lsn) AS behind
+FROM pg_replication_slots
+WHERE slot_name LIKE 'serenedb%';
 ```
 
-While SereneDB is down, PostgreSQL keeps the write-ahead log that SereneDB still has to read. `max_slot_wal_keep_size` in `postgresql.conf` limits the disk space it takes. Once PostgreSQL has removed log that SereneDB still had to read, `pg_replication_slots` shows `lost` as the `wal_status` of the slot, and queries stay in PostgreSQL.
+SereneDB lists the copies and counts the errors of the subscription. To read this from PostgreSQL, create a view for the copies in SereneDB and foreign tables:
 
-Have the tables copied again in that case, and also after you restore PostgreSQL from a backup, because the copies may hold rows that the backup lacks. When PostgreSQL starts SereneDB, drop the server `serenedb` and create it again. Otherwise, drop the subscription in SereneDB, create it again as [above](#connect), and then drop and create the indexes.
+```sql
+-- In SereneDB:
+CREATE VIEW copies AS
+SELECT c.oid::regclass::text AS table_name, r.srsubstate = 'r' AS is_filled
+FROM pg_subscription_rel AS r
+JOIN pg_class AS c ON c.oid = r.srrelid;
+```
+
+```sql
+-- In PostgreSQL:
+CREATE FOREIGN TABLE copies (table_name text, is_filled boolean)
+SERVER serenedb;
+
+CREATE FOREIGN TABLE copy_errors (subname text, apply_error_count bigint, sync_error_count bigint)
+SERVER serenedb
+OPTIONS (schema_name 'pg_catalog', table_name 'pg_stat_subscription_stats');
+
+SELECT *
+FROM copies;
+
+SELECT *
+FROM copy_errors;
+```
+
+`apply_error_count` counts failures to apply changes and `sync_error_count` failures to copy a table. The errors themselves are in SereneDB's log.
+
+`EXPLAIN ANALYZE` says why a [query didn't run in SereneDB](#see-where-a-query-ran).
+
+## When something goes wrong {#repair}
+
+The other tables stay in use when one can't be copied, and the extension repairs these cases by itself:
+
+- **A value that SereneDB can't store**, such as `NaN` in a `numeric` column or an infinite `interval`. SereneDB copies the table again with the columns of such types as text. Queries that read one of these columns then run in PostgreSQL, all others in SereneDB. To use the columns in SereneDB again, change the value, then drop the indexes of the table and create them again.
+- **Another error with one table.** Queries on the table run in PostgreSQL, and searches on it fail. SereneDB's log says why. SereneDB copies the table again after 10 minutes.
+- **A lost replication slot.** While SereneDB is down, PostgreSQL keeps the write-ahead log that SereneDB still has to read. [`pg_serenedb.max_wal_keep_size`](#settings) limits it when PostgreSQL starts SereneDB, and PostgreSQL's own `max_slot_wal_keep_size` otherwise. Beyond the limit, `pg_replication_slots` shows the slot as `lost` or not at all, and SereneDB copies all tables again once it is back.
+
+SereneDB doesn't say which table failed, so tables that changed at about the same time or that were still being copied can be handled the same way.
+
+When PostgreSQL starts SereneDB, it also does these repairs. Otherwise, the next query on such a table starts them, in a background worker of PostgreSQL and with the user mapping of its user. The role in it must own the subscription and the copies in SereneDB.
+
+After you restore PostgreSQL from a backup, the copies may hold rows that the backup lacks. When PostgreSQL starts SereneDB, drop the server `serenedb` and create it again. Otherwise, drop the subscription in SereneDB, create it again as [above](#connect), and then drop and create the indexes.
 
 ## Settings
 
@@ -441,6 +479,7 @@ These settings are for the SereneDB that PostgreSQL starts, and are set in `post
 | --- | --- | --- |
 | `pg_serenedb.serened` | `serened` | The program to start: a path, or a name that PostgreSQL looks up in its `PATH`. |
 | `pg_serenedb.data_directory` | `<data_directory>_serenedb` | The directory for the data of SereneDB, outside PostgreSQL's data directory. Each PostgreSQL server needs its own. |
+| `pg_serenedb.max_wal_keep_size` | `10240MB` | How much write-ahead log PostgreSQL keeps for the SereneDB that it starts while that one doesn't read it. `-1` sets no limit. |
 | `pg_serenedb.memory_limit` | `1024MB` | The memory limit for the data and queries of each SereneDB. |
 
 ## Use it in several databases

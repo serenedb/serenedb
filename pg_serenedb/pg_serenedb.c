@@ -162,6 +162,7 @@ typedef struct Rows {
   Connection* connection;
   const char* slot;
   bool may_start;
+  bool is_broken;
   PGresult* result;
   Oid* types;
   const char** values;
@@ -245,7 +246,7 @@ static const char* NotIndexed(Oid relid, Bitmapset* read, Oid parent) {
   const char* name = PublicationOf(relid);
   HeapTuple member;
   Bitmapset* columns;
-  bool null;
+  bool null, as_text;
   int i = -1;
 
   if (!name) {
@@ -259,6 +260,7 @@ static const char* NotIndexed(Oid relid, Bitmapset* read, Oid parent) {
                     &null),
     NULL);
   ReleaseSysCache(member);
+  as_text = IsCopiedAsText(name);
   while ((i = bms_next_member(read, i)) >= 0) {
     const AttrNumber column = i + FirstLowInvalidHeapAttributeNumber;
     const char* column_name;
@@ -273,6 +275,12 @@ static const char* NotIndexed(Oid relid, Bitmapset* read, Oid parent) {
     if (!bms_is_member(get_attnum(relid, column_name), columns)) {
       return psprintf("column %s is in no inverted index of table %s",
                       column_name, get_rel_name(relid));
+    }
+    if (as_text && !AlwaysFits(get_atttype(parent, column))) {
+      return psprintf(
+        "column %s of table %s may hold values that SereneDB "
+        "can't store",
+        column_name, get_rel_name(relid));
     }
   }
   return NULL;
@@ -2286,6 +2294,7 @@ static const char* CatchUp(Rows* rows, XLogRecPtr target,
         Pause(1);
         continue;
       }
+      rows->is_broken = true;
       return NotReady(rows, "there is no replication slot");
     }
     SpinLockAcquire(&slot->mutex);
@@ -2317,7 +2326,7 @@ static const char* CatchUp(Rows* rows, XLogRecPtr target,
     }
     if ((gone && deadline) ||
         ((deadline || !active) && GetCurrentTimestamp() >= give_up)) {
-      gone = !active;
+      gone = rows->is_broken = !active;
       return active ? "the copy is behind"
                     : NotReady(rows, "SereneDB doesn't read replication slot");
     }
@@ -2451,7 +2460,24 @@ static const char* NotFilled(Rows* rows, List* copies, TimestampTz deadline) {
                      "replication slot %s in database %s",
                      rows->slot, PQdb(rows->connection->pg));
     }
+    why = Run(
+      rows->connection,
+      psprintf("SELECT description FROM pg_catalog.pg_description WHERE "
+               "objsubid = 0 AND description LIKE 'failed %%' AND objoid IN "
+               "(%s)",
+               tables.data),
+      &ready);
+    if (why) {
+      return why;
+    }
+    if (ready) {
+      rows->is_broken =
+        time(NULL) >=
+        strtoll(ready + strlen("failed "), NULL, 10) + kRepairSeconds;
+      return "SereneDB couldn't copy the table; its log says why";
+    }
     if (GetCurrentTimestamp() >= deadline) {
+      rows->is_broken = true;
       return "SereneDB is still filling the index";
     }
     Pause(5);
@@ -2485,7 +2511,7 @@ const ForeignServer* CreatedLocal(FunctionCallInfo fcinfo) {
   return IsLocal(server) ? server : NULL;
 }
 
-static const char* Start(Rows* rows) {
+static const char* StartOnce(Rows* rows) {
   CustomScan* plan = (CustomScan*)rows->css.ss.ps.plan;
   List* copies = lsecond(plan->custom_private);
   const bool required = boolVal(lthird(plan->custom_private));
@@ -2532,6 +2558,15 @@ static const char* Start(Rows* rows) {
     return why;
   }
   return Send(rows);
+}
+
+static const char* Start(Rows* rows) {
+  const char* why = StartOnce(rows);
+
+  if (rows->is_broken && !IsLocal(GetForeignServerByName(NAME, false))) {
+    StartRepair();
+  }
+  return why;
 }
 
 static void Store(Rows* rows, TupleTableSlot* slot) {

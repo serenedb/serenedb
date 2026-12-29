@@ -35,6 +35,7 @@
 
 enum {
   kStartSeconds = 10,
+  kRepairSeconds = 600,
 };
 
 extern const char* OptionOf(List* options, const char* name);
@@ -51,6 +52,12 @@ extern const char* WaitForSlot(const char* name, XLogRecPtr target,
                                bool starts);
 extern void Sync(Oid renamed, bool repairs);
 extern char* slot_name;
+extern bool IsCopiedAsText(const char* publication);
+extern bool AlwaysFits(Oid type);
+extern bool Repair(void);
+extern void ForgetCopies(void);
+extern void RenewSlot(void);
+extern bool NeedsSlot(void);
 extern void InitSync(void);
 
 extern bool IsLocal(const ForeignServer* server);
@@ -58,3 +65,4 @@ extern char* LocalName(const ForeignServer* server);
 extern const ForeignServer* CreatedLocal(FunctionCallInfo fcinfo);
 extern void InitLocal(void);
 extern void StartLocal(void);
+extern void StartRepair(void);

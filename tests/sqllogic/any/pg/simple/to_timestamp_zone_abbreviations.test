@@ -1,0 +1,65 @@
+# TZ of to_timestamp reads the abbreviations that a timestamp's text may have, with the offset they have at that time.
+
+statement ok
+SET TimeZone = 'UTC';
+
+
+query
+SELECT zone, to_timestamp('2011-12-18 11:38 ' || zone, 'YYYY-MM-DD HH12:MI TZ') AS winter, to_timestamp('2024-07-01 23:59:59.5 ' || zone, 'YYYY-MM-DD HH24:MI:SS.US tz') AS summer
+FROM (VALUES ('EST'), ('EDT'), ('est'), ('CET'), ('CEST'), ('MSK'), ('msk'), ('MSD'), ('IST'), ('NZDT'), ('NST'), ('UTC'), ('Z'), ('zulu'), ('GMT'), ('UT')) AS v(zone)
+ORDER BY zone COLLATE "C";
+----
+zone	winter	summer
+CEST	2011-12-18 09:38:00+00	2024-07-01 21:59:59.5+00
+CET	2011-12-18 10:38:00+00	2024-07-01 22:59:59.5+00
+EDT	2011-12-18 15:38:00+00	2024-07-02 03:59:59.5+00
+EST	2011-12-18 16:38:00+00	2024-07-02 04:59:59.5+00
+GMT	2011-12-18 11:38:00+00	2024-07-01 23:59:59.5+00
+IST	2011-12-18 09:38:00+00	2024-07-01 21:59:59.5+00
+MSD	2011-12-18 07:38:00+00	2024-07-01 19:59:59.5+00
+MSK	2011-12-18 07:38:00+00	2024-07-01 20:59:59.5+00
+NST	2011-12-18 15:08:00+00	2024-07-02 03:29:59.5+00
+NZDT	2011-12-17 22:38:00+00	2024-07-01 10:59:59.5+00
+UT	2011-12-18 11:38:00+00	2024-07-01 23:59:59.5+00
+UTC	2011-12-18 11:38:00+00	2024-07-01 23:59:59.5+00
+Z	2011-12-18 11:38:00+00	2024-07-01 23:59:59.5+00
+est	2011-12-18 16:38:00+00	2024-07-02 04:59:59.5+00
+msk	2011-12-18 07:38:00+00	2024-07-01 20:59:59.5+00
+zulu	2011-12-18 11:38:00+00	2024-07-01 23:59:59.5+00
+
+
+# As a text cast reads them
+query
+SELECT count(*) AS differ
+FROM (SELECT abbrev AS zone FROM pg_timezone_abbrevs) z,
+     (VALUES ('1985-03-01 04:05'), ('2011-12-18 11:38'), ('2014-10-26 01:30'), ('2024-07-01 12:00')) AS t(moment)
+WHERE to_timestamp(moment || ' ' || zone, 'YYYY-MM-DD HH24:MI TZ') IS DISTINCT FROM (moment || ' ' || zone)::timestamptz;
+----
+differ
+0
+
+
+# The longest known start is taken, and an offset may follow
+query
+SELECT to_timestamp('2011-12-18 11:38 ESTimated', 'YYYY-MM-DD HH12:MI TZ') AS longest, to_timestamp('2011-12-18 EST 11:38', 'YYYY-MM-DD TZ HH12:MI') AS before_time, to_timestamp('2011-12-18 11:38 EST+02', 'YYYY-MM-DD HH12:MI TZTZH') AS offset_wins, to_timestamp('2011-12-18 11:38 +05:20', 'YYYY-MM-DD HH12:MI TZ') AS offset_only;
+----
+longest	before_time	offset_wins	offset_only
+2011-12-18 16:38:00+00	2011-12-18 16:38:00+00	2011-12-18 09:38:00+00	2011-12-18 06:18:00+00
+
+
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+query
+SELECT to_timestamp('2024-07-01 12:00 CET', 'YYYY-MM-DD HH24:MI TZ') AS other_zone, to_timestamp('2024-07-01 12:00', 'YYYY-MM-DD HH24:MI') AS session_zone;
+----
+other_zone	session_zone
+2024-07-01 07:00:00-04	2024-07-01 12:00:00-04
+
+
+statement error
+SELECT to_timestamp('2011-12-18 11:38 XYZ', 'YYYY-MM-DD HH12:MI TZ');
+----
+db error: ERROR: invalid value "XYZ" for "TZ"
+DETAIL: Time zone abbreviation is not recognized.

@@ -644,6 +644,7 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext& context,
   }
 
   ht = CreateUsingKeyHashTable(finalized.RegionWidth());
+  ht->EnableKeyDirectory();
   if (finalized.Enabled()) {
     finalized.BindLayout(ht->GetLayout());
   }

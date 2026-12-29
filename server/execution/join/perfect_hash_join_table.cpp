@@ -111,6 +111,15 @@ IRS_FORCE_INLINE uhugeint_t KeyDistance(T high, T low) {
   }
 }
 
+template<typename T>
+T LowerKey(T key, uint64_t distance) {
+  if constexpr (sizeof(T) == sizeof(uhugeint_t)) {
+    return key - T(distance);
+  } else {
+    return static_cast<T>(static_cast<uint64_t>(key) - distance);
+  }
+}
+
 IRS_FORCE_INLINE void SetBitShared(std::atomic<uint64_t>& word, uint64_t mask) {
   if (!(word.load(std::memory_order_relaxed) & mask)) {
     word.fetch_or(mask, std::memory_order_relaxed);
@@ -244,6 +253,58 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
                  });
     });
     return count;
+  }
+
+  bool RebuildWithRoom(Allocator& allocator, std::span<const data_ptr_t> rows,
+                       const TupleDataLayout& layout, idx_t max_bytes) final {
+    D_ASSERT(GetType() == Type::ROWS && nulls_equal);
+    const auto key_offset = layout.GetOffsets()[0];
+    const auto column_count = layout.ColumnCount();
+    auto low = NumericLimits<T>::Maximum();
+    auto high = NumericLimits<T>::Minimum();
+    for (const auto row : rows) {
+      if (TemplatedValidityMask<uint8_t>(row, column_count).RowIsValid(0)) {
+        const auto key = Load<T>(row + key_offset);
+        low = std::min(low, key);
+        high = std::max(high, key);
+      }
+    }
+    const auto max_domain =
+      std::min<idx_t>(max_bytes / sizeof(uint64_t), MISS_BIT) - 1;
+    if (low > high || KeyDistance(high, low) >= uhugeint_t(max_domain)) {
+      return false;
+    }
+    const auto used = KeyDistance(high, low).lower + 1;
+    const auto room = std::min(used, max_domain - used);
+    const T floor = low < T(0) ? NumericLimits<T>::Minimum() : T(0);
+    min = LowerKey(
+      low, std::min(uhugeint_t(room / 2), KeyDistance(low, floor)).lower);
+    domain_size = std::min(uhugeint_t(used + room - 1),
+                           KeyDistance(NumericLimits<T>::Maximum(), min))
+                    .lower +
+                  1;
+    entries = allocator.Allocate((domain_size + 1) * sizeof(uint64_t));
+    InitializeEntries(0, EntryCount());
+    return InsertDistinct(rows, layout);
+  }
+
+  bool InsertDistinct(std::span<const data_ptr_t> rows,
+                      const TupleDataLayout& layout) final {
+    const auto key_offset = layout.GetOffsets()[0];
+    const auto column_count = layout.ColumnCount();
+    const auto directory = GetEntries().data();
+    for (const auto row : rows) {
+      auto slot = domain_size;
+      if (TemplatedValidityMask<uint8_t>(row, column_count).RowIsValid(0)) {
+        const auto distance = KeyDistance(Load<T>(row + key_offset), min);
+        if (distance >= uhugeint_t(domain_size)) {
+          return false;
+        }
+        slot = distance.lower;
+      }
+      directory[slot] = cast_pointer_to_uint64(row);
+    }
+    return true;
   }
 
   void GetRowPointers(const Vector& keys,

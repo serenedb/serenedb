@@ -68,6 +68,12 @@ class PerfectHashJoinTable {
   virtual idx_t PlaceRows(const Vector& rows, const TupleDataLayout& layout,
                           std::span<data_ptr_t> placed,
                           std::span<uint32_t> positions, bool parallel) = 0;
+  virtual bool RebuildWithRoom(Allocator& allocator,
+                               std::span<const data_ptr_t> rows,
+                               const TupleDataLayout& layout,
+                               idx_t max_bytes) = 0;
+  virtual bool InsertDistinct(std::span<const data_ptr_t> rows,
+                              const TupleDataLayout& layout) = 0;
   virtual void GetRowPointers(const Vector& keys,
                               optional_ptr<const SelectionVector> sel,
                               idx_t& count, Vector& pointers,

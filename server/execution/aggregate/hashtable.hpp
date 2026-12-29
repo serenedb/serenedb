@@ -31,6 +31,7 @@ namespace duckdb {
 
 class BlockHandle;
 class GroupedAggregateHashTable;
+class PerfectHashJoinTable;
 class RowBins;
 
 struct FlushMoveState;
@@ -57,6 +58,7 @@ struct AggregateHTProbeState {
 
   Vector hashes;
   Vector ht_offsets;
+  bool has_ht_offsets = true;
   Vector hash_salts;
   Vector addresses;
   SelectionVector group_compare_vector;
@@ -330,6 +332,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
+  void EnableKeyDirectory();
   //! Resets the pointer table of the HT to all 0's
   void ClearPointerTable();
   std::vector<data_ptr_t> AllRows();
@@ -465,6 +468,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! The associated HLL
   HyperLogLog hll;
   std::vector<data_ptr_t> new_rows;
+  std::unique_ptr<PerfectHashJoinTable> key_directory;
+  bool key_directory_complete = false;
 
   //! The active arena allocator used by the aggregates for their internal state
   std::shared_ptr<ArenaAllocator> aggregate_allocator;

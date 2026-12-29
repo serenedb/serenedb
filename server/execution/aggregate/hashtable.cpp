@@ -34,6 +34,7 @@
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/execution/join/perfect_hash_join_table.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -438,9 +439,24 @@ void GroupedAggregateHashTable::Resize(idx_t size) {
   } else if (Count() != 0) {
     FinishAppend();
     ReinsertTuples(*partitioned_data);
+    if (key_directory) {
+      static constexpr idx_t ENTRIES_PER_SLOT = 4;
+      key_directory_complete = key_directory->RebuildWithRoom(
+        buffer_manager.GetBufferAllocator(), AllRows(), *layout_ptr,
+        ENTRIES_PER_SLOT * capacity * sizeof(ht_entry_t));
+    }
   }
 
   Verify();
+}
+
+void GroupedAggregateHashTable::EnableKeyDirectory() {
+  D_ASSERT(Count() == 0);
+  if (layout_ptr->ColumnCount() == 2) {
+    key_directory = PerfectHashJoinTable::Create(
+      layout_ptr->GetTypes()[0].InternalType(),
+      PerfectHashJoinTable::Type::ROWS, true, false);
+  }
 }
 
 static void SaltIncrementAndWrap(idx_t& offset, const idx_t& salt,
@@ -1045,7 +1061,7 @@ bool GroupedAggregateHashTable::UpdateAggregatesClustered(
   }
   ClusteredAggr clustered;
   if (ht_offsets_valid) {
-    if (capacity >= ClusteredAggr::MAX_GID_COUNT) {
+    if (!state.has_ht_offsets || capacity >= ClusteredAggr::MAX_GID_COUNT) {
       return false;
     }
     if (!clustered_state.TryBuild(
@@ -1244,6 +1260,23 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
 
   // we start out with all entries [0, 1, 2, ..., chunk_size]
   const SelectionVector* sel_vector = FlatVector::IncrementalSelectionVector();
+  idx_t remaining_entries = chunk_size;
+
+  addresses_v.Flatten();
+  const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
+  state.has_ht_offsets = !key_directory_complete;
+  if (key_directory_complete) {
+    key_directory->GetRowPointers(groups.data[0], nullptr, remaining_entries,
+                                  addresses_v, state.group_compare_vector);
+    if (remaining_entries == chunk_size) {
+      return 0;
+    }
+    remaining_entries = 0;
+    for (idx_t r = 0; r < chunk_size; r++) {
+      state.no_match_vector.AppendIf(remaining_entries, r, !addresses[r]);
+    }
+    sel_vector = &state.no_match_vector;
+  }
 
   // Make a chunk that references the groups and the hashes and convert to
   // unified format
@@ -1261,9 +1294,6 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   TupleDataCollection::ToUnifiedFormat(chunk_state, state.group_chunk);
 
   const auto hashes = group_hashes_v.Values<hash_t>();
-
-  addresses_v.Flatten();
-  const auto addresses = FlatVector::GetDataMutable<data_ptr_t>(addresses_v);
 
   if (skip_lookups) {
     if (enable_hll) {
@@ -1294,18 +1324,20 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
   // However, this loop is branchless, while the main lookup loop below is not.
   // So, by doing the lookups here, we better amortize cache misses.
   idx_t occupied_count = 0;
-  for (idx_t r = 0; r < chunk_size; r++) {
-    const auto& hash = hashes[r].GetValue();
-    auto& ht_offset = ht_offsets[r];
-    ht_offset = ApplyBitMask(hash);
-    occupied_count += entries[ht_offset].IsOccupied();  // Lookup
-    D_ASSERT(ht_offset == hash % capacity);
-    hash_salts[r] = ht_entry_t::ExtractSalt(hash);
-  }
+  irs::Resolve(sel_vector->IsSet(), [&]<bool HAS_SEL> {
+    for (idx_t i = 0; i < remaining_entries; i++) {
+      const auto r = HAS_SEL ? sel_vector->get_index_unsafe(i) : i;
+      const auto& hash = hashes[r].GetValue();
+      auto& ht_offset = ht_offsets[r];
+      ht_offset = ApplyBitMask(hash);
+      occupied_count += entries[ht_offset].IsOccupied();  // Lookup
+      D_ASSERT(ht_offset == hash % capacity);
+      hash_salts[r] = ht_entry_t::ExtractSalt(hash);
+    }
+  });
 
   SelectionVector empty_vector;
   idx_t new_group_count = 0;
-  idx_t remaining_entries = chunk_size;
   idx_t iteration_count;
   for (iteration_count = 0; remaining_entries > 0 && iteration_count < capacity;
        iteration_count++) {
@@ -1374,6 +1406,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
         entries[ht_offsets[index]].SetPointer(row_location);
         addresses[index] = row_location;
       }
+      key_directory_complete = key_directory_complete &&
+                               key_directory->InsertDistinct(
+                                 {row_locations, new_entry_count}, *layout_ptr);
     }
 
     if (need_compare_count != 0) {
@@ -1460,6 +1495,13 @@ idx_t GroupedAggregateHashTable::LookupGroups(
     return 0;
   }
   InitializeLookupState(lookup_state);
+  if (key_directory_complete) {
+    idx_t found_count = chunk_size;
+    lookup_state.addresses.Flatten();
+    key_directory->GetRowPointers(groups.data[0], nullptr, found_count,
+                                  lookup_state.addresses, found_groups_out);
+    return found_count;
+  }
 
   groups.Hash(lookup_state.hashes);
   for (idx_t group_idx = 0; group_idx < groups.ColumnCount(); group_idx++) {
@@ -1481,16 +1523,22 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   const auto addresses =
     FlatVector::GetDataMutable<data_ptr_t>(lookup_state.addresses);
 
+  idx_t occupied_count = 0;
   for (idx_t row_idx = 0; row_idx < chunk_size; row_idx++) {
     const auto hash = hashes[row_idx].GetValue();
     ht_offsets[row_idx] = ApplyBitMask(hash);
+    occupied_count += entries[ht_offsets[row_idx]].IsOccupied();
     hash_salts[row_idx] = ht_entry_t::ExtractSalt(hash);
+  }
+  if (occupied_count == 0) {
+    return 0;
   }
 
   const SelectionVector* remaining_sel =
     FlatVector::IncrementalSelectionVector();
   idx_t remaining_count = chunk_size;
   idx_t found_count = 0;
+  idx_t ordered_count = 0;
   idx_t iteration_count;
   for (iteration_count = 0; remaining_count > 0 && iteration_count < capacity;
        iteration_count++) {
@@ -1535,13 +1583,16 @@ idx_t GroupedAggregateHashTable::LookupGroups(
     }
     remaining_sel = &lookup_state.no_match_vector;
     remaining_count = no_match_count;
+    ordered_count = iteration_count == 0 ? found_count : ordered_count;
   }
   if (iteration_count == capacity && remaining_count > 0) {
     throw InternalException(
       "Maximum outer iteration count reached in GroupedAggregateHashTable "
       "lookup");
   }
-  absl::c_sort(std::span{found_groups_out.data(), found_count});
+  if (found_count != ordered_count) {
+    absl::c_sort(std::span{found_groups_out.data(), found_count});
+  }
   return found_count;
 }
 
@@ -2338,6 +2389,7 @@ void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   lookup_count = 0;
   skip_lookups = false;
   keeps_new_rows = false;
+  key_directory_complete = false;
   enable_hll = false;
   hll = HyperLogLog();
 

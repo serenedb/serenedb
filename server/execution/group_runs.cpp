@@ -74,7 +74,8 @@ IRS_NO_INLINE bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
 }
 
 using RunKeyAxis = FixedKeyTypeAxis<PhysicalType::VARCHAR>;
-constexpr idx_t kMostSkipped = 64;
+constexpr idx_t kMostSkipped = 8;
+constexpr idx_t kLooksPerSkip = 8;
 constexpr idx_t kRowsPerRepeat = 8;
 constexpr idx_t kRowsPerSlicedRun = 2;
 constexpr idx_t kFirstRows = ValidityMask::BITS_PER_VALUE + 1;
@@ -133,18 +134,17 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
 bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
   if (skip != 0) {
     skip--;
-    const auto rows = chunk.size();
-    if (rows < kFirstRows || absl::c_any_of(chunk.data, IsSlice) ||
-        !Mark(chunk, kFirstRows, most * kFirstRows / rows)) {
-      return false;
-    }
-  }
-  if (!Mark(chunk, chunk.size(), most)) {
-    skip = backoff;
-    backoff = std::min(backoff * 2, kMostSkipped);
     return false;
   }
-  backoff = 1;
+  const auto rows = chunk.size();
+  const bool looks_first = failed != 0 && rows > kFirstRows;
+  if ((looks_first && !Mark(chunk, kFirstRows, most * kFirstRows / rows)) ||
+      !Mark(chunk, rows, most)) {
+    failed++;
+    skip = std::min(failed / kLooksPerSkip, kMostSkipped);
+    return false;
+  }
+  failed = 0;
   return true;
 }
 

@@ -56,7 +56,7 @@ class GroupRuns {
 
   validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
   idx_t skip = 0;
-  idx_t backoff = 1;
+  idx_t failed = 0;
 };
 
 }  // namespace duckdb

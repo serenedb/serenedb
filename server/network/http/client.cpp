@@ -1099,7 +1099,7 @@ bool Exchange::Attempt() {
       }
       const bool unsent = connection.stream.BytesSent() == sent_before;
       if (!fresh && connection.stream.BytesReceived() == received_before &&
-          (unsent || !_request.once)) {
+          (unsent || Repeatable())) {
         key = std::move(connection.key);
         Drop(false);
         continue;

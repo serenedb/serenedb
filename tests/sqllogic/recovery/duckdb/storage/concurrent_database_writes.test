@@ -1,0 +1,40 @@
+control substitution on
+
+concurrentloop db 0 4
+
+statement ok
+CREATE DATABASE "batch_${db}";
+
+statement ok
+CREATE TABLE "batch_${db}".public.records(i INTEGER PRIMARY KEY, s VARCHAR, obj STRUCT(k INTEGER, v VARCHAR));
+
+statement ok
+INSERT INTO "batch_${db}".public.records SELECT i, 'v' || i, {'k': i, 'v': 'v' || i} FROM range(2050) t(i);
+
+statement ok
+INSERT INTO "batch_${db}".public.records VALUES (2049, 'last', {'k': 2049, 'v': 'last'})
+ON CONFLICT (i) DO UPDATE SET s = excluded.s, obj = excluded.obj;
+
+query
+SELECT i, s, obj.k AS k, obj.v AS v FROM "batch_${db}".public.records WHERE i = 2049;
+----
+i	s	k	v
+2049	last	2049	last
+
+endloop
+
+statement ok
+CHECKPOINT;
+
+concurrentloop db 0 4
+
+query
+SELECT count(*) AS rows_ FROM "batch_${db}".public.records;
+----
+rows_
+2050
+
+statement ok
+DROP DATABASE "batch_${db}";
+
+endloop

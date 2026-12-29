@@ -703,10 +703,11 @@ void S3Store::List(std::string_view prefix, bool delimited,
   }
   call.query.emplace_back("prefix", prefix);
   std::string body;
+  http::StringSink sink{body};
   Failure failure;
   Attempts attempts{_options};
-  for (uint32_t parsed = 0;; ++parsed) {
-    if (!Execute(call, body, failure)) {
+  while (true) {
+    if (!Execute(call, sink, failure, attempts)) {
       Throw(call, failure);
     }
     enum class Entry {
@@ -796,9 +797,12 @@ void S3Store::List(std::string_view prefix, bool delimited,
       page.throttled = attempts.budget.ThrottledRetries();
       return;
     }
-    if (parsed >= _options.retries) {
+    if (!attempts.budget.Allows(false)) {
       throw duckdb::IOException("Malformed S3 list response for \"%s\"",
                                 Display(prefix));
+    }
+    if (!attempts.budget.Wait(false, {})) {
+      throw duckdb::InterruptException();
     }
   }
 }

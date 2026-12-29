@@ -186,12 +186,18 @@ LogicalPlanSQLExportResult LogicalPivot::ToSQL(
     select->select_list.push_back(std::move(expression));
   }
   for (idx_t target_idx = 0; target_idx < target_count; target_idx++) {
-    const auto position =
+    std::vector<std::unique_ptr<ParsedExpression>> positions;
+    positions.push_back(LogicalPlanSQLExportHelpers::ChildColumn(
+      child.GetValue(), info.group_count + aggregate_count));
+    std::vector<std::unique_ptr<ParsedExpression>> operands;
+    operands.push_back(
       call("list_position",
-           LogicalPlanSQLExportHelpers::ChildColumn(
-             child.GetValue(), info.group_count + aggregate_count),
+           FunctionExpression::Builtin("list_reverse", std::move(positions),
+                                       sdb::catalog::Kind::Function),
            ConstantExpression::FromValue(
-             Value::INTEGER(NumericCast<int32_t>(target_idx))));
+             Value::INTEGER(NumericCast<int32_t>(target_idx)))));
+    const auto position =
+      FunctionExpression::OfOperator("-", std::move(operands));
     for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count;
          aggregate_idx++) {
       CaseCheck check;

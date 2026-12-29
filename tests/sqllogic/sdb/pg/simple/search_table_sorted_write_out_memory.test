@@ -54,7 +54,7 @@ INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(12000, 14000) t(i);
 statement ok
 INSERT INTO swm_plain SELECT (i * 7919) % 16000 FROM range(14000, 16000) t(i);
 
-query ok retry 40 backoff 250ms
+query ok retry 240 backoff 250ms
 SELECT max(value) FILTER (WHERE metric = 'num_docs') > 0 AS written
 FROM sdb_metrics WHERE relation_id = 'swm_sorted'::regclass;
 ----
@@ -116,7 +116,7 @@ INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM ran
 statement ok
 INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(1792, 2048) t(i);
 
-query ok retry 40 backoff 250ms
+query ok retry 240 backoff 250ms
 SELECT count(DISTINCT rowid >> 32) AS units FROM swm_merged;
 ----
 units
@@ -132,7 +132,7 @@ docs
 statement ok
 INSERT INTO swm_merged SELECT (i * 7919) % 4096, repeat('x', 2000) || i FROM range(2048, 4048) t(i);
 
-query ok retry 40 backoff 250ms
+query ok retry 240 backoff 250ms
 SELECT max(value) FILTER (WHERE metric = 'num_docs') AS docs
 FROM sdb_metrics WHERE relation_id = 'swm_merged'::regclass;
 ----

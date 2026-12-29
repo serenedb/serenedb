@@ -41,7 +41,10 @@ namespace irs {
 class HitBatcher {
  public:
   HitBatcher(std::span<const ColumnstoreProjection> projections,
-             irs::field_id pk_field_id, bool track_scores, bool prefetch);
+             irs::field_id pk_field_id, bool track_scores, bool prefetch,
+             duckdb::idx_t capacity = STANDARD_VECTOR_SIZE);
+
+  static duckdb::idx_t CapacityFor(duckdb::idx_t rows) noexcept;
 
   HitBatcher(const HitBatcher&) = delete;
   HitBatcher& operator=(const HitBatcher&) = delete;
@@ -117,6 +120,7 @@ class HitBatcher {
     // fresh Vector per batch.
     uint8_t scratch_idx = 0;
     duckdb::LogicalType out_type;
+    irs::ScanColumn output;
     std::unique_ptr<irs::ColumnReader::ScanState> state;
     std::unique_ptr<irs::ColumnReader::PointReader> point;
     std::unique_ptr<ExtractBinding> extract_binding;
@@ -149,6 +153,7 @@ class HitBatcher {
   void MaterializeColumn(Column& c, uint64_t anchor, duckdb::idx_t span,
                          duckdb::idx_t hits, duckdb::idx_t first,
                          duckdb::Vector& out, duckdb::idx_t at, bool dense);
+  irs::ColumnReader::ScanState& State(Column& c);
   duckdb::Vector& Scratch(Column& c);
   duckdb::Vector& PkOut();
   uint64_t Row(duckdb::idx_t i) const noexcept {
@@ -162,7 +167,9 @@ class HitBatcher {
   const irs::field_id _pk_field_id;
   const bool _track_scores;
   const bool _prefetch;
+  const duckdb::idx_t _capacity;
   uint32_t _seg_idx = 0;
+  double _read_share = 0;
 
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;

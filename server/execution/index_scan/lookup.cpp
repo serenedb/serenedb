@@ -62,13 +62,9 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
 };
 
 std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
-  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
-  duckdb::GlobalTableFunctionState* global_state) {
-  const auto& g = irs::utils::downCast<ScanGlobalState>(*global_state);
-  auto state = std::make_unique<LookupLocalState>();
-  state->tmp.Initialize(context.client, g.projected_types);
-  state->fetched.Initialize(context.client, g.projected_types);
-  return state;
+  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::GlobalTableFunctionState*) {
+  return std::make_unique<LookupLocalState>();
 }
 
 duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
@@ -92,6 +88,14 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
   }
   if (g.remote) {
     PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
+  }
+  l.PrepareBatch(context.client, g, l.tmp, count);
+  if (l.fetched.ColumnCount() == 0 || l.fetched.GetCapacity() < count) {
+    l.fetched.Destroy();
+    l.fetched.Initialize(
+      context.client, g.projected_types,
+      g.needs_lookup ? STANDARD_VECTOR_SIZE : l.batch_capacity);
+    l.pk.reset();
   }
   l.fetched.Reset();
   duckdb::idx_t appended = 0;
@@ -246,9 +250,11 @@ std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   return source;
 }
 
-duckdb::TableFunction IResearchGetLookupFunction(duckdb::ClientContext&,
-                                                 const duckdb::LogicalGet&) {
+duckdb::TableFunction IResearchGetLookupFunction(
+  duckdb::ClientContext&, const duckdb::LogicalGet& get) {
   duckdb::TableFunction lookup;
+  lookup.projection_pushdown =
+    irs::utils::downCast<ScanBindData>(*get.bind_data).relation.OnTable();
   lookup.init_global = LookupInitGlobal;
   lookup.init_local = LookupInitLocal;
   lookup.in_out_function = LookupFunction;

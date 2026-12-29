@@ -758,8 +758,11 @@ struct FetchLocalState {
   std::vector<irs::explain::Node> explain_rows;
   std::shared_ptr<irs::IndexSource> index_source;
   duckdb::Vector* pk_column = nullptr;
+  duckdb::idx_t batch_capacity = STANDARD_VECTOR_SIZE;
 
   void EnsureHitBatcher(const ScanGlobalState& g);
+  void PrepareBatch(duckdb::ClientContext& context, const ScanGlobalState& g,
+                    duckdb::DataChunk& batch, duckdb::idx_t rows);
   void BindOffsets(const ScanGlobalState& g);
 };
 

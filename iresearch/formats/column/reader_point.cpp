@@ -56,8 +56,9 @@ ColumnReader::PointReader::OpenBlock& ColumnReader::PointReader::Block(
   auto& window = blocks.window;
   if (row < window.begin || row >= window.end) {
     window = blocks.reader->Locate(row, window);
+    blocks.current = &blocks.open[window.block];
   }
-  auto& block = blocks.open[window.block];
+  auto& block = *blocks.current;
   block.last_use = ++_uses;
   if (!block.segment) {
     const auto bytes = blocks.reader->_segments[window.block].byte_size;

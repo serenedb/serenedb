@@ -34,6 +34,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/distinct.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
@@ -353,13 +354,12 @@ class ColumnReader {
 
     struct Blocks {
       explicit Blocks(const ColumnReader* reader, const ScanColumn& column = {})
-        : reader{reader},
-          column{column},
-          open(reader ? reader->DataBlocks().size() : 0) {}
+        : reader{reader}, column{column} {}
 
       const ColumnReader* reader;
       ScanColumn column;
-      std::vector<OpenBlock> open;
+      containers::NodeHashMap<size_t, OpenBlock> open;
+      OpenBlock* current = nullptr;
       BlockWindow window{};
     };
 
@@ -562,12 +562,11 @@ inline duckdb::Vector& ResetScratch(
 
 double ReadShare(const ColumnReader::ScanState& s) noexcept;
 
-double LargestReadShare(const auto& columns) noexcept {
+double LargestReadShare(const auto& columns, double of_unread = 0) noexcept {
   double share = 0;
   for (const auto& column : columns) {
-    if (column.state) {
-      share = std::max(share, ReadShare(*column.state));
-    }
+    share =
+      std::max(share, column.state ? ReadShare(*column.state) : of_unread);
   }
   return share;
 }

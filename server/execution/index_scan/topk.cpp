@@ -164,9 +164,7 @@ FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
   }
   auto chunk = std::make_unique<duckdb::DataChunk>();
   chunk->Initialize(ctx, g.projected_types, hits.size());
-  if (tmp.ColumnCount() == 0) {
-    tmp.Initialize(ctx, g.projected_types);
-  }
+  l.PrepareBatch(ctx, g, tmp, hits.size());
   std::unique_ptr<duckdb::Vector> pk;
   duckdb::idx_t appended = 0;
   AppendHits(ctx, g, l, tmp, seg, hits, rebind, *chunk, pk, appended);

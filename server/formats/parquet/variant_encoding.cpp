@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -16,6 +17,7 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <span>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,8 +32,8 @@
 #include "iresearch/types/variant/shredding.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
@@ -57,6 +59,25 @@ namespace duckdb {
 
 static idx_t CalculateByteLength(idx_t value) {
   return (std::bit_width(value | 1) + 7) / 8;
+}
+
+IRS_FORCE_INLINE static inline data_ptr_t StoreVarLE(uint32_t value, idx_t size,
+                                                     data_ptr_t target) {
+  switch (size) {
+    case 1:
+      *target = static_cast<uint8_t>(value);
+      break;
+    case 3:
+      target[2] = static_cast<uint8_t>(value >> 16);
+      [[fallthrough]];
+    case 2:
+      Store<uint16_t>(static_cast<uint16_t>(value), target);
+      break;
+    default:
+      D_ASSERT(size == 4);
+      Store<uint32_t>(value, target);
+  }
+  return target + size;
 }
 
 static uint8_t EncodeMetadataHeader(idx_t byte_length) {
@@ -106,31 +127,21 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
 
     metadata_data[row] = StringVector::EmptyString(metadata, total_length);
     auto& metadata_blob = metadata_data[row];
-    auto metadata_blob_data = metadata_blob.GetDataWriteable();
+    auto offsets = data_ptr_cast(metadata_blob.GetDataWriteable());
+    *offsets++ = EncodeMetadataHeader(byte_length);
+    offsets = StoreVarLE(dictionary_count, byte_length, offsets);
 
-    metadata_blob_data[0] =
-      static_cast<char>(EncodeMetadataHeader(byte_length));
-    memcpy(metadata_blob_data + 1, const_data_ptr_cast(&dictionary_count),
-           byte_length);
-
-    auto offset_ptr = metadata_blob_data + 1 + byte_length;
-    auto string_ptr = metadata_blob_data + 1 + byte_length +
-                      (NumericCast<idx_t>(dictionary_count + 1) * byte_length);
-    idx_t total_offset = 0;
+    auto strings = offsets + (dictionary_count + 1) * byte_length;
+    uint32_t total_offset = 0;
     for (idx_t i = 0; i < dictionary_count; i++) {
-      memcpy(offset_ptr + (i * byte_length), const_data_ptr_cast(&total_offset),
-             byte_length);
+      offsets = StoreVarLE(total_offset, byte_length, offsets);
       auto& key = variant.GetKey(row, i);
-
-      memcpy(string_ptr + total_offset, key.GetData(), key.GetSize());
+      memcpy(strings + total_offset, key.GetData(), key.GetSize());
       total_offset += key.GetSize();
     }
-    memcpy(offset_ptr + (NumericCast<idx_t>(dictionary_count) * byte_length),
-           const_data_ptr_cast(&total_offset), byte_length);
-    D_ASSERT(offset_ptr +
-               (NumericCast<idx_t>(dictionary_count + 1) * byte_length) ==
-             string_ptr);
-    D_ASSERT(string_ptr + total_offset == metadata_blob_data + total_length);
+    offsets = StoreVarLE(total_offset, byte_length, offsets);
+    D_ASSERT(offsets == strings);
+    D_ASSERT(total_offset == dictionary_size);
     metadata_blob.SetSizeAndFinalize(total_length, total_length);
 
 #ifdef DEBUG
@@ -162,30 +173,15 @@ struct ParquetVariantShredding : public VariantShredding {
   void WriteMissingField(Vector& vector, idx_t index) override;
 };
 
+//! An object or an array has one entry with the number of children that it
+//! stores and the size of all of them, then one entry for each of them with the
+//! index of the child and the offset where it starts
+struct NestedEntry {
+  uint32_t count_or_child;
+  uint32_t size_or_offset;
+};
+
 }  // namespace
-
-std::vector<idx_t> GetChildIndices(
-  const UnifiedVariantVectorData& variant, idx_t row,
-  const VariantNestedData& nested_data,
-  optional_ptr<VariantShreddingState> shredding_state) {
-  std::vector<idx_t> child_indices;
-  if (!shredding_state || shredding_state->type.id() != LogicalTypeId::STRUCT) {
-    child_indices = irs::Indexes<idx_t>(nested_data.child_count);
-    return child_indices;
-  }
-
-  for (idx_t i = 0; i < nested_data.child_count; i++) {
-    auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
-    auto& key = variant.GetKey(row, keys_index);
-
-    if (shredding_state->shredded_fields.contains(key.AsView())) {
-      //! This field is shredded on, omit it from the value
-      continue;
-    }
-    child_indices.push_back(i);
-  }
-  return child_indices;
-}
 
 [[noreturn]] static void ThrowNotInParquet(VariantLogicalType type_id) {
   throw InvalidInputException(
@@ -219,93 +215,79 @@ static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
 
 static idx_t AnalyzeValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  std::vector<uint32_t>& offsets,
+  std::vector<NestedEntry>& entries,
   optional_ptr<VariantShreddingState> shredding_state) {
   StackDepth::Check();
   idx_t total_size = 0;
   //! Every value has at least a value header
   total_size++;
 
-  idx_t offset_size = offsets.size();
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
     type_id = variant.GetTypeId(row, values_index);
   }
   switch (type_id) {
-    case VariantLogicalType::OBJECT: {
-      auto nested_data =
+    case VariantLogicalType::OBJECT:
+    case VariantLogicalType::ARRAY: {
+      const bool is_object = type_id == VariantLogicalType::OBJECT;
+      const auto nested_data =
         VariantUtils::DecodeNestedData(variant, row, values_index);
 
-      //! Calculate value and key offsets for all children
-      idx_t total_offset = 0;
+      const idx_t begin = entries.size() + 1;
+      entries.resize(begin + nested_data.child_count);
+      uint32_t count = 0;
       uint32_t highest_keys_index = 0;
-
-      auto child_indices =
-        GetChildIndices(variant, row, nested_data, shredding_state);
-      if (nested_data.child_count && child_indices.empty()) {
+      bool ordered_by_name = true;
+      string_t last_name("", 0);
+      for (uint32_t i = 0; i < nested_data.child_count; i++) {
+        const auto child = nested_data.children_idx + i;
+        if (is_object) {
+          const auto keys_index = variant.GetKeysIndex(row, child);
+          const auto& name = variant.GetKey(row, keys_index);
+          if (shredding_state &&
+              shredding_state->shredded_fields.contains(name.AsView())) {
+            //! This field is shredded on, omit it from the value
+            continue;
+          }
+          highest_keys_index = std::max(highest_keys_index, keys_index);
+          ordered_by_name = ordered_by_name && !(name < last_name);
+          last_name = name;
+        }
+        entries[begin + count++].count_or_child = child;
+      }
+      if (nested_data.child_count && !count) {
         //! All fields of the object are shredded, omit the object entirely
         return 0;
       }
-
-      auto num_elements = child_indices.size();
-      offsets.resize(offset_size + num_elements + 1);
-
-      for (idx_t entry = 0; entry < child_indices.size(); entry++) {
-        auto i = child_indices[entry];
-        auto keys_index =
-          variant.GetKeysIndex(row, i + nested_data.children_idx);
-        auto values_index =
-          variant.GetValuesIndex(row, i + nested_data.children_idx);
-        offsets[offset_size + entry] = total_offset;
-
-        total_offset +=
-          AnalyzeValueData(variant, row, values_index, offsets, nullptr);
-        highest_keys_index = std::max(highest_keys_index, keys_index);
+      entries.resize(begin + count);
+      if (!ordered_by_name) {
+        //! The format wants the fields in the order of their names
+        const auto name = [&](const NestedEntry& entry) -> const string_t& {
+          return variant.GetKey(
+            row, variant.GetKeysIndex(row, entry.count_or_child));
+        };
+        absl::c_stable_sort(std::span(entries).subspan(begin),
+                            [&](const NestedEntry& a, const NestedEntry& b) {
+                              return name(a) < name(b);
+                            });
       }
-      offsets[offset_size + num_elements] = total_offset;
-
-      //! Calculate the sizes for the objects value data
-      auto field_id_size = CalculateByteLength(highest_keys_index);
-      auto field_offset_size = CalculateByteLength(total_offset);
-      const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
-
-      //! Now add the sizes for the objects value data
-      if (is_large) {
-        total_size += sizeof(uint32_t);
-      } else {
-        total_size += sizeof(uint8_t);
-      }
-      total_size += num_elements * field_id_size;
-      total_size += (num_elements + 1) * field_offset_size;
-      total_size += total_offset;
-      break;
-    }
-    case VariantLogicalType::ARRAY: {
-      auto nested_data =
-        VariantUtils::DecodeNestedData(variant, row, values_index);
 
       idx_t total_offset = 0;
-      offsets.resize(offset_size + nested_data.child_count + 1);
-      for (idx_t i = 0; i < nested_data.child_count; i++) {
-        auto values_index =
-          variant.GetValuesIndex(row, i + nested_data.children_idx);
-        offsets[offset_size + i] = total_offset;
-
-        total_offset +=
-          AnalyzeValueData(variant, row, values_index, offsets, nullptr);
+      for (idx_t i = begin; i < begin + count; i++) {
+        const auto child = entries[i].count_or_child;
+        entries[i].size_or_offset = total_offset;
+        total_offset += AnalyzeValueData(
+          variant, row, variant.GetValuesIndex(row, child), entries, nullptr);
       }
-      offsets[offset_size + nested_data.child_count] = total_offset;
+      entries[begin - 1] = {count, static_cast<uint32_t>(total_offset)};
 
-      auto field_offset_size = CalculateByteLength(total_offset);
-      auto num_elements = nested_data.child_count;
-      const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
-
-      if (is_large) {
-        total_size += sizeof(uint32_t);
-      } else {
-        total_size += sizeof(uint8_t);
+      total_size += count > std::numeric_limits<uint8_t>::max()
+                      ? sizeof(uint32_t)
+                      : sizeof(uint8_t);
+      if (is_object) {
+        total_size += count * CalculateByteLength(highest_keys_index);
       }
-      total_size += (num_elements + 1) * field_offset_size;
+      total_size += (idx_t{count} + 1) * CalculateByteLength(total_offset);
       total_size += total_offset;
       break;
     }
@@ -429,166 +411,74 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
   }
 }
 
-static void WriteValueData(
-  const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  data_ptr_t& value_data, std::span<const uint32_t> offsets,
-  idx_t& offset_index, optional_ptr<VariantShreddingState> shredding_state) {
+static void WriteValueData(const UnifiedVariantVectorData& variant, idx_t row,
+                           uint32_t values_index, data_ptr_t& value_data,
+                           std::span<const NestedEntry>& entries) {
   StackDepth::Check();
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
     type_id = variant.GetTypeId(row, values_index);
   }
-  if (type_id == VariantLogicalType::OBJECT) {
-    auto nested_data =
-      VariantUtils::DecodeNestedData(variant, row, values_index);
-
-    //! -- Object value header --
-
-    auto child_indices =
-      GetChildIndices(variant, row, nested_data, shredding_state);
-    if (nested_data.child_count && child_indices.empty()) {
-      throw InternalException(
-        "The entire should be omitted, should have been handled by the Analyze "
-        "step already");
-    }
-    auto num_elements = child_indices.size();
-
-    //! Determine the 'field_id_size'
-    uint32_t highest_keys_index = 0;
-    for (auto& i : child_indices) {
-      auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
-      highest_keys_index = std::max(highest_keys_index, keys_index);
-    }
-    auto field_id_size = CalculateByteLength(highest_keys_index);
-
-    uint32_t last_offset = 0;
-    if (num_elements) {
-      last_offset = offsets[offset_index + num_elements];
-    }
-    offset_index += num_elements + 1;
-    auto field_offset_size = CalculateByteLength(last_offset);
-
-    const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
-
-    uint8_t value_header = 0;
-    value_header |= static_cast<uint8_t>(VariantBasicType::OBJECT);
-    value_header |= static_cast<uint8_t>(is_large) << 6;
-    value_header |= (static_cast<uint8_t>(field_id_size) - 1) << 4;
-    value_header |= (static_cast<uint8_t>(field_offset_size) - 1) << 2;
-
-#ifdef DEBUG
-    auto object_value_header =
-      VariantValueMetadata::FromHeaderByte(value_header);
-    D_ASSERT(object_value_header.basic_type == VariantBasicType::OBJECT);
-    D_ASSERT(object_value_header.is_large == is_large);
-    D_ASSERT(object_value_header.field_offset_size == field_offset_size);
-    D_ASSERT(object_value_header.field_id_size == field_id_size);
-#endif
-
-    *value_data = value_header;
-    value_data++;
-
-    //! Write the 'num_elements'
-    if (is_large) {
-      Store<uint32_t>(static_cast<uint32_t>(num_elements), value_data);
-      value_data += sizeof(uint32_t);
-    } else {
-      Store<uint8_t>(static_cast<uint8_t>(num_elements), value_data);
-      value_data += sizeof(uint8_t);
-    }
-
-    //! Write the 'field_id' entries
-    for (auto& i : child_indices) {
-      auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
-      memcpy(value_data, reinterpret_cast<data_ptr_t>(&keys_index),
-             field_id_size);
-      value_data += field_id_size;
-    }
-
-    //! Write the 'field_offset' entries and the child 'value's
-    auto children_ptr = value_data + ((num_elements + 1) * field_offset_size);
-    idx_t total_offset = 0;
-    for (auto& i : child_indices) {
-      auto values_index =
-        variant.GetValuesIndex(row, i + nested_data.children_idx);
-
-      memcpy(value_data, reinterpret_cast<data_ptr_t>(&total_offset),
-             field_offset_size);
-      value_data += field_offset_size;
-      auto start_ptr = children_ptr;
-      WriteValueData(variant, row, values_index, children_ptr, offsets,
-                     offset_index, nullptr);
-      total_offset += (children_ptr - start_ptr);
-    }
-    memcpy(value_data, reinterpret_cast<data_ptr_t>(&total_offset),
-           field_offset_size);
-    value_data += field_offset_size;
-    D_ASSERT(children_ptr - total_offset == value_data);
-    value_data = children_ptr;
-  } else if (type_id == VariantLogicalType::ARRAY) {
-    auto nested_data =
-      VariantUtils::DecodeNestedData(variant, row, values_index);
-
-    //! -- Array value header --
-
-    uint32_t last_offset = 0;
-    if (nested_data.child_count) {
-      last_offset = offsets[offset_index + nested_data.child_count];
-    }
-    offset_index += nested_data.child_count + 1;
-    auto field_offset_size = CalculateByteLength(last_offset);
-
-    auto num_elements = nested_data.child_count;
-    const bool is_large = num_elements > std::numeric_limits<uint8_t>::max();
-
-    uint8_t value_header = 0;
-    value_header |= static_cast<uint8_t>(VariantBasicType::ARRAY);
-    value_header |= static_cast<uint8_t>(is_large) << 4;
-    value_header |= (static_cast<uint8_t>(field_offset_size) - 1) << 2;
-
-#ifdef DEBUG
-    auto array_value_header =
-      VariantValueMetadata::FromHeaderByte(value_header);
-    D_ASSERT(array_value_header.basic_type == VariantBasicType::ARRAY);
-    D_ASSERT(array_value_header.is_large == is_large);
-    D_ASSERT(array_value_header.field_offset_size == field_offset_size);
-#endif
-
-    *value_data = value_header;
-    value_data++;
-
-    //! Write the 'num_elements'
-    if (is_large) {
-      Store<uint32_t>(static_cast<uint32_t>(num_elements), value_data);
-      value_data += sizeof(uint32_t);
-    } else {
-      Store<uint8_t>(static_cast<uint8_t>(num_elements), value_data);
-      value_data += sizeof(uint8_t);
-    }
-
-    //! Write the 'field_offset' entries and the child 'value's
-    auto children_ptr = value_data + ((num_elements + 1) * field_offset_size);
-    idx_t total_offset = 0;
-    for (idx_t i = 0; i < nested_data.child_count; i++) {
-      auto values_index =
-        variant.GetValuesIndex(row, i + nested_data.children_idx);
-
-      memcpy(value_data, reinterpret_cast<data_ptr_t>(&total_offset),
-             field_offset_size);
-      value_data += field_offset_size;
-      auto start_ptr = children_ptr;
-      WriteValueData(variant, row, values_index, children_ptr, offsets,
-                     offset_index, nullptr);
-      total_offset += (children_ptr - start_ptr);
-    }
-    memcpy(value_data, reinterpret_cast<data_ptr_t>(&total_offset),
-           field_offset_size);
-    value_data += field_offset_size;
-    D_ASSERT(children_ptr - total_offset == value_data);
-    value_data = children_ptr;
-  } else {
+  const bool is_object = type_id == VariantLogicalType::OBJECT;
+  if (!is_object && type_id != VariantLogicalType::ARRAY) {
     WritePrimitiveValueData(variant, row, values_index, type_id, value_data);
+    return;
   }
+
+  const auto [count, total_offset] = entries.front();
+  const auto children = entries.subspan(1, count);
+  entries = entries.subspan(1 + count);
+
+  uint32_t highest_keys_index = 0;
+  if (is_object) {
+    for (auto& child : children) {
+      highest_keys_index = std::max(
+        highest_keys_index, variant.GetKeysIndex(row, child.count_or_child));
+    }
+  }
+  const auto field_id_size = CalculateByteLength(highest_keys_index);
+  const auto field_offset_size = CalculateByteLength(total_offset);
+  const bool is_large = count > std::numeric_limits<uint8_t>::max();
+
+  auto value_header = static_cast<uint8_t>(is_object ? VariantBasicType::OBJECT
+                                                     : VariantBasicType::ARRAY);
+  value_header |= (static_cast<uint8_t>(field_offset_size) - 1) << 2;
+  if (is_object) {
+    value_header |= (static_cast<uint8_t>(field_id_size) - 1) << 4;
+  }
+  value_header |= static_cast<uint8_t>(is_large) << (is_object ? 6 : 4);
+
+#ifdef DEBUG
+  const auto decoded_header =
+    VariantValueMetadata::FromHeaderByte(value_header);
+  D_ASSERT(decoded_header.is_large == is_large);
+  D_ASSERT(decoded_header.field_offset_size == field_offset_size);
+  D_ASSERT(!is_object || decoded_header.field_id_size == field_id_size);
+#endif
+
+  auto target = value_data;
+  *target++ = value_header;
+  target =
+    StoreVarLE(count, is_large ? sizeof(uint32_t) : sizeof(uint8_t), target);
+  if (is_object) {
+    for (auto& child : children) {
+      target = StoreVarLE(variant.GetKeysIndex(row, child.count_or_child),
+                          field_id_size, target);
+    }
+  }
+  for (auto& child : children) {
+    target = StoreVarLE(child.size_or_offset, field_offset_size, target);
+  }
+  value_data = StoreVarLE(total_offset, field_offset_size, target);
+
+  [[maybe_unused]] const auto values = value_data;
+  for (auto& child : children) {
+    D_ASSERT(value_data == values + child.size_or_offset);
+    WriteValueData(variant, row,
+                   variant.GetValuesIndex(row, child.count_or_child),
+                   value_data, entries);
+  }
+  D_ASSERT(value_data == values + total_offset);
 }
 
 static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
@@ -600,6 +490,7 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
   auto& validity = FlatVector::ValidityMutable(value);
   auto value_data = FlatVector::GetDataMutable<string_t>(value);
 
+  std::vector<NestedEntry> entries;
   for (idx_t i = 0; i < count; i++) {
     idx_t value_index = 0;
     if (value_index_sel) {
@@ -630,11 +521,10 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
       }
     }
 
-    //! The (relative) offsets for each value, in the case of nesting
-    std::vector<uint32_t> offsets;
+    entries.clear();
     //! Determine the size of this 'value' blob
     idx_t blob_length =
-      AnalyzeValueData(variant, row, value_index, offsets, shredding_state);
+      AnalyzeValueData(variant, row, value_index, entries, shredding_state);
     if (!blob_length) {
       //! This is only allowed to happen for a shredded OBJECT, where there are
       //! no excess fields to write for the OBJECT
@@ -648,9 +538,8 @@ static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
     auto value_blob_data =
       reinterpret_cast<data_ptr_t>(value_blob.GetDataWriteable());
 
-    idx_t offset_index = 0;
-    WriteValueData(variant, row, value_index, value_blob_data, offsets,
-                   offset_index, shredding_state);
+    std::span<const NestedEntry> written = entries;
+    WriteValueData(variant, row, value_index, value_blob_data, written);
     D_ASSERT(data_ptr_cast(value_blob.GetDataWriteable() + blob_length) ==
              value_blob_data);
     value_blob.SetSizeAndFinalize(blob_length, blob_length);

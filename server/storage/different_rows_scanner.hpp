@@ -86,6 +86,12 @@ class DifferentRowsScanner {
  private:
   static constexpr uint64_t kNone = std::numeric_limits<uint64_t>::max();
 
+  struct WholeBlock {
+    uint64_t block = kNone;
+    irs::codecs::BlockEntries entries;
+    uint32_t given = 0;
+  };
+
   struct Judged {
     uint64_t end = 0;
     double passing = 1;
@@ -125,15 +131,12 @@ class DifferentRowsScanner {
   Column* _filtered = nullptr;
   uint64_t _resume_at = 0;
 
-  uint64_t _listed_block = kNone;
-  irs::codecs::BlockEntries _entries;
-  uint32_t _next_entry = 0;
-
   irs::ScratchVector<uint64_t> _merged;
   irs::ScratchVector<uint32_t> _merged_before;
   irs::ScratchVector<uint64_t> _live;
   irs::ScratchVector<duckdb::sel_t> _dead_rows;
   uint64_t _rows_per_run = 0;
+  WholeBlock _whole;
   Judged _judged;
 };
 

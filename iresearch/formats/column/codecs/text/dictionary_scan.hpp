@@ -1279,7 +1279,11 @@ struct DictionaryScan final : SegmentScanState {
     state.rows_read = strings.entries.header.row_count;
     accepted.clear();
     first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
-    BlockEntries found{.total = dict_count - first_entry, .complete = true};
+    BlockEntries found{
+      .total = dict_count - first_entry,
+      .with_null = true,
+      .filtered = true,
+    };
     if (!filter_state) {
       dictionary.Whole();
       found.count = found.total;

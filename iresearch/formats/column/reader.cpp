@@ -882,13 +882,13 @@ void ColumnReader::OpenAt(ScanState& s, uint64_t row) const {
   BeginScanVector(s);
 }
 
-codecs::FrameRuns ColumnReader::Runs(
+std::optional<codecs::FrameRuns> ColumnReader::Runs(
   ScanState& s, uint64_t row, duckdb::TableFilterState* filter_state) const {
   const auto window = Locate(row, s.window);
   const auto& block = _segments[window.block];
   const auto runs_at = Functions(window.block, s.column).runs;
   if (!runs_at) {
-    return {.begin = row, .end = window.end};
+    return std::nullopt;
   }
   OpenAt(s, row);
   auto runs = runs_at(*s.segments.back(), s.st, filter_state);

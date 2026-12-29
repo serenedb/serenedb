@@ -308,7 +308,8 @@ struct FrameRuns {
 struct BlockEntries {
   uint32_t total = 0;
   uint32_t count = 0;
-  bool complete = false;
+  bool with_null = false;
+  bool filtered = false;
 };
 
 struct DecompressionFunction {

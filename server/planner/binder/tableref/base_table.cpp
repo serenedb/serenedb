@@ -459,6 +459,9 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
   if (!scan.location.empty()) {
     AllowLocation(scan.location);
   }
+  if (!scan.files_of_view.empty()) {
+    AllowFilesOfView(*local, scan.files_of_view);
+  }
   if (scan.bind_data && !scan.bind_data->SupportStatementCache()) {
     SetAlwaysRequireRebind();
   }

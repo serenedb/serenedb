@@ -724,6 +724,33 @@ void Binder::AllowLocation(std::string_view location) {
   }
 }
 
+void Binder::AllowFilesOfView(const sdb::catalog::LocalRelation& index,
+                              const std::string& files) {
+  constexpr auto kReads = RoleCapability::ReadServerFiles;
+  const auto reads = [](const sdb::catalog::RoleAccess& role) {
+    return role.superuser || role.Uses(kReads);
+  };
+  auto& connection = sdb::ConnectionContext::Get(context);
+  const auto& view = *index.version->Find(index.object->header.parent);
+  if (reads(connection.Role()) ||
+      view.As<sdb::catalog::ViewDefinition>().security_invoker) {
+    return;
+  }
+  const auto& owner =
+    index.directory ? sdb::catalog::RoleAccess::System() : OwnerOf(view);
+  if (!reads(owner)) {
+    return;
+  }
+  SetAlwaysRequireRebind();
+  const sdb::ConnectionContext::AccessScope as_owner{
+    .role = &owner,
+    .secrets = sdb::catalog::SecretsOf::InstanceOnly,
+    .properties = &GetStatementProperties(),
+  };
+  const sdb::ConnectionContext::AccessScopeGuard guard{context, as_owner};
+  connection.CheckFileAccess(files, kReads);
+}
+
 std::unique_ptr<Expression> Binder::BindName(std::string_view text,
                                              std::unique_ptr<Expression> cast) {
   const auto* constant = UnlessCast(KnownText(text));

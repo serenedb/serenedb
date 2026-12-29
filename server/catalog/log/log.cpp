@@ -700,6 +700,11 @@ Log::Replayed Log::Replay(Closes apply) {
             [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
               closed = apply(payload, version);
             });
+  const bool snapshot_covers_files =
+    scanned.first != 0 && _fs.FileExists(ChunkPath(scanned.first - 1));
+  if (snapshot_covers_files && !duckdb::Path::IsRemote(_snapshot_path)) {
+    _fs.SyncDirectory(_fs.JoinPath(_snapshot_path, ".."));
+  }
   bool removed = false;
   for (auto number = scanned.first;
        number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
@@ -1000,6 +1005,11 @@ void Log::WriteSnapshot(Lsn covered, uint64_t oids,
       header.number = it->second->number;
       header.begin = it->first;
     }
+  }
+  const bool file_may_be_unflushed = header.begin == covered;
+  if (file_may_be_unflushed) {
+    OpenChunk(header.number)->Sync();
+    SyncDirectory();
   }
   const auto index = SegmentsRecord(segments);
   SDB_IF_FAILURE("fail_log_snapshot_write") {

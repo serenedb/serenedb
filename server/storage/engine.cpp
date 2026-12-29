@@ -31,6 +31,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "server/app/metrics.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
@@ -78,6 +79,11 @@ MergeWorkers SearchEngine::BackgroundMerges() const {
   };
 }
 
+size_t SearchEngine::CompactionMaxMerges() const {
+  return duckdb::Settings::Get<"compaction_max_merges", uint32_t>(
+    _runtime.Config());
+}
+
 MergeWorkers MergeWorkersOf(duckdb::ClientContext& context) {
   return {
     .account = context.GetSchedulerAccount(),
@@ -105,9 +111,11 @@ MergeContexts::Lease::Lease(MergeContexts& pool, const MergeWorkers& workers)
   context.ClearInterrupt();
   context.SetSchedulerAccount(workers.account);
   context.config.threads = workers.threads;
+  metrics::Add(metrics::Gauge::CompactionActive);
 }
 
 MergeContexts::Lease::~Lease() {
+  metrics::Sub(metrics::Gauge::CompactionActive);
   auto& context = **this;
   context.SetSchedulerAccount(_idle.account);
   context.config.threads.SetInvalid();

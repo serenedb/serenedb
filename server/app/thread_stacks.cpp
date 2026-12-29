@@ -298,11 +298,11 @@ std::vector<ThreadStack> CollectStacks(duckdb::ClientContext& context,
 
   {
     absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
-    context.Await([] { return !gCollecting.load(); });
-    gCollecting.store(true);
+    context.Await([] { return !gCollecting.load(std::memory_order_acquire); });
+    gCollecting.store(true, std::memory_order_relaxed);
   }
   absl::Cleanup release = [] {
-    gCollecting.store(false);
+    gCollecting.store(false, std::memory_order_release);
     duckdb::ClientContext::Notify();
   };
   if (!gInstalled) {

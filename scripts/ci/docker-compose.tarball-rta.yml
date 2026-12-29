@@ -51,7 +51,6 @@ services:
   network-tests:
     image: ${BUILD_IMAGE}
     labels: *owner
-    user: "${DOCKER_UID:-1000}:${DOCKER_GID:-1000}"
     volumes:
       - "${WORKSPACE}:/workspace:ro"
     environment:

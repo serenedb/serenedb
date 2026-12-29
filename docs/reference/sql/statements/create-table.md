@@ -133,6 +133,8 @@ It is not possible to create tables using CTAS statements with constraints (prim
 
 The settings of the same names give the defaults of a new table, and the `default_block_size` setting that of `block_size`; `row_group_size` and `block_size` take the database's `ROW_GROUP_SIZE` and `BLOCK_SIZE` first (see [`CREATE DATABASE`](./create-database.md#storage-options)). The four `compaction_*` options can be changed later with [`ALTER TABLE ... SET` and `RESET`](./alter-table.md#set--reset-table-options); the others are fixed when the table is created. Any other option fails with `unrecognized parameter "<name>"`. See [Maintenance](../../../search/visibility-and-maintenance.md) for what the options trade.
 
+PostgreSQL's storage parameters, such as `fillfactor`, `autovacuum_enabled` or `toast.autovacuum_enabled`, and the clause `WITHOUT OIDS` are accepted and do nothing, so that table definitions written for PostgreSQL run. The same goes for the `WITH (...)` of a `PRIMARY KEY` or `UNIQUE` constraint.
+
 ## Key Lookups
 
 A filter that compares a single-column `PRIMARY KEY`, `UNIQUE` or `FOREIGN KEY` column with a value (`=`) or a list of values (`IN`) reads only the matching rows, whatever the column's type, instead of scanning the table. `EXPLAIN` shows it as an `Index Filter` on the column.

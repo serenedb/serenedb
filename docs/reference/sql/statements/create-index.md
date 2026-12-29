@@ -137,6 +137,8 @@ The trailing `WITH (...)` clause sets index-level options.
 
 These options apply to an index over a view. Where a setting of the same name exists, it holds the default. `row_group_size`, `optimize_top_k` and `key_columns` are fixed at `CREATE INDEX`; `ALTER INDEX ... SET` and `RESET` change the others. An index on a table takes none of them but `key_columns`, which has no effect there. It has no storage or background tasks of its own: the table's options run compaction for every index on it, and the table keeps the score bounds that `optimize_top_k` prunes with. So `CREATE INDEX` rejects them on a table, with an error that names the option, such as `row_group_size is a table option`. Set them on the table instead; see [Background intervals](../../../search/visibility-and-maintenance.md#background-intervals).
 
+The storage parameters of PostgreSQL's index methods, such as `fillfactor` or `deduplicate_items`, are accepted and do nothing.
+
 ## Tablespace
 
 `TABLESPACE name`, after the `WITH (...)` options and before `WHERE`, puts the files of an index on a view in a [tablespace](create-tablespace.md): another local directory or an object store. Without it, the index goes to the tablespace `default_tablespace` names, else to its database's. An index on a table is stored with the table, so it takes no `TABLESPACE` clause.

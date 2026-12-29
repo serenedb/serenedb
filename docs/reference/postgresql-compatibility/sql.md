@@ -41,6 +41,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Primary Keys            | Yes           |   |
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
 | Named Constraints       | Yes           |  |
+| Storage Parameters      | Yes           | `fillfactor`, `autovacuum_enabled` and PostgreSQL's others are accepted for tables, indexes and keys and do nothing; see [Table Options](../sql/statements/create-table.md#table-options) for those of SereneDB |
 | Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is a syntax error |
 | System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
 

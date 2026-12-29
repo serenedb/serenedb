@@ -1448,9 +1448,7 @@ Bool:
     - DeallocatePrepare
     - CreateRecursive
     - CreateSecure
-    - WithOrWithoutOids
-    - WithOids
-    - WithoutOids
+    - KeyOptions
     - SamplePercentage
     - SampleRows
     - UniqueIndex
@@ -1728,9 +1726,9 @@ ParsedOptions:
     - WithList
     - WithOptionList
     - OptionList
-    - RelOptionOrOids
     - RelOptionList
-    - Oids
+    - TableOptions
+    - WithoutOids
     - IndexOpclassOptions
 
 ReplaceMap:

@@ -1,0 +1,96 @@
+# Dumps, pgbench and migration tools write storage parameters. They change no answer.
+statement ok
+CREATE TABLE sp_a (a INTEGER, b TEXT) WITH (fillfactor = 70);
+
+statement ok
+CREATE TABLE sp_b (a INTEGER) WITH (fillfactor = 70, autovacuum_enabled = off, toast.autovacuum_enabled = false, "autovacuum_vacuum_scale_factor" = 0.05, parallel_workers = 2, vacuum_truncate);
+
+statement ok
+CREATE TABLE sp_c (a INTEGER PRIMARY KEY WITH (fillfactor = 90), b TEXT UNIQUE WITH (fillfactor = 90), c INTEGER, CONSTRAINT sp_c_key UNIQUE (a, c) WITH (fillfactor = 80, deduplicate_items = off));
+
+statement ok
+CREATE TABLE sp_d (a INTEGER, PRIMARY KEY (a) WITH (fillfactor = 100));
+
+statement ok
+CREATE TABLE sp_e WITH (fillfactor = 50) AS SELECT 1 AS a;
+
+statement ok
+CREATE TABLE sp_f (a INTEGER) WITHOUT OIDS;
+
+statement ok
+CREATE TABLE sp_g WITHOUT OIDS AS SELECT 1 AS a;
+
+statement ok
+CREATE TABLE sp_h (a INTEGER) WITH (oids = false, fillfactor = 20);
+
+statement ok
+CREATE TEMP TABLE sp_i (a INTEGER) WITH (autovacuum_enabled = true);
+
+statement ok
+CREATE INDEX sp_a_a ON sp_a (a) WITH (fillfactor = 70);
+
+statement ok
+CREATE UNIQUE INDEX sp_a_b ON sp_a USING btree (b) WITH (deduplicate_items = off, fillfactor = 100);
+
+statement ok
+ALTER TABLE sp_a ADD CONSTRAINT sp_a_key UNIQUE (a, b) WITH (fillfactor = 90);
+
+statement ok
+ALTER TABLE sp_a SET (fillfactor = 60, autovacuum_enabled = false, toast.autovacuum_enabled = false);
+
+statement ok
+ALTER TABLE sp_a RESET (fillfactor, toast.autovacuum_enabled);
+
+statement ok
+ALTER INDEX sp_a_a SET (fillfactor = 60);
+
+statement ok
+ALTER INDEX sp_a_a RESET (fillfactor);
+
+statement ok
+INSERT INTO sp_a VALUES (1, 'x'), (2, 'y');
+
+query
+SELECT a, b FROM sp_a WHERE a = 2;
+----
+a	b
+2	y
+
+statement error duplicate key value violates unique constraint "sp_a_b"
+INSERT INTO sp_a VALUES (3, 'x');
+
+statement error
+CREATE TABLE sp_x (a INTEGER) WITH (oids = true);
+----
+db error: ERROR: tables declared WITH OIDS are not supported
+
+
+statement error (0A000)
+CREATE TABLE sp_x (a INTEGER) WITH (oids);
+
+statement error
+CREATE TABLE sp_x (a INTEGER) WITH (fill_factor = 70);
+----
+db error: ERROR: unrecognized parameter "fill_factor"
+
+
+statement error
+CREATE TABLE sp_x (a INTEGER PRIMARY KEY WITH (fill_factor = 70));
+----
+db error: ERROR: unrecognized parameter "fill_factor"
+
+
+statement error
+CREATE INDEX sp_x ON sp_a (a) WITH (autovacuum_enabled = false);
+----
+db error: ERROR: unrecognized parameter "autovacuum_enabled"
+
+
+statement error
+ALTER TABLE sp_a SET (deduplicate_items = off);
+----
+db error: ERROR: unrecognized parameter "deduplicate_items"
+
+
+statement error (42601)
+CREATE TABLE sp_x (a INTEGER) WITH OIDS;

@@ -48,6 +48,7 @@
 #include "server/catalog/statement/drop.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/parser/expression/columnref.hpp"
+#include "server/parser/info/create.hpp"
 #include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
@@ -87,6 +88,13 @@ const TableOption& RequireOption(std::string_view name) {
                     ERR_MSG("unrecognized parameter \"", name, "\""));
   }
   return *option;
+}
+
+void RefuseOids(const duckdb::Value& value) {
+  if (duckdb::ParseBoolOption("oids", value)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("tables declared WITH OIDS are not supported"));
+  }
 }
 
 void RequireAlterable(const TableOption& option) {
@@ -416,6 +424,13 @@ Options NewTableOptions(duckdb::ClientContext& context,
                         const Options& of_database, const Options& given) {
   Options options;
   for (const auto& [name, value] : given) {
+    if (duckdb::IsTableStorageParameter(name)) {
+      continue;
+    }
+    if (name == "oids") {
+      RefuseOids(value);
+      continue;
+    }
     RequireOption(name);
     options.insert_or_assign(name, CheckedOption(context, name, value));
   }
@@ -435,12 +450,18 @@ Options NewTableOptions(duckdb::ClientContext& context,
 
 void SetTableOption(duckdb::ClientContext& context, Options& options,
                     std::string_view name, const duckdb::Value& value) {
+  if (duckdb::IsTableStorageParameter(name)) {
+    return;
+  }
   RequireAlterable(RequireOption(name));
   options.insert_or_assign(name, CheckedOption(context, name, value));
 }
 
 void ResetTableOption(duckdb::ClientContext& context, Options& options,
                       std::string_view name) {
+  if (duckdb::IsTableStorageParameter(name)) {
+    return;
+  }
   RequireAlterable(RequireOption(name));
   options.erase(name);
   TakeSessionValue(context, options, name);

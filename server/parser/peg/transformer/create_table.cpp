@@ -518,13 +518,27 @@ ColumnClause PEGTransformerFactory::TransformNotNullConstraint(
   return ParsedConstraint{.type = ConstraintType::NotNull};
 }
 
+ParsedOptions PEGTransformerFactory::TransformWithoutOids(PEGTransformer&) {
+  return {};
+}
+
+bool PEGTransformerFactory::TransformKeyOptions(PEGTransformer&,
+                                                ParsedOptions options) {
+  for (const auto& [name, _] : options) {
+    RequireIndexStorageParameter(name);
+  }
+  return true;
+}
+
 ColumnClause PEGTransformerFactory::TransformUniqueConstraint(
-  PEGTransformer&, const std::optional<ConstraintCheckMode>& check_mode) {
+  PEGTransformer&, const std::optional<bool>&,
+  const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Unique, {}, check_mode);
 }
 
 ColumnClause PEGTransformerFactory::TransformPrimaryKeyConstraint(
-  PEGTransformer&, const std::optional<ConstraintCheckMode>& check_mode) {
+  PEGTransformer&, const std::optional<bool>&,
+  const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Primary, {}, check_mode);
 }
 
@@ -622,12 +636,14 @@ ParsedConstraint PEGTransformerFactory::TransformTopCheckConstraint(
 
 ParsedConstraint PEGTransformerFactory::TransformTopPrimaryKeyConstraint(
   PEGTransformer&, const std::vector<std::string>& columns,
+  const std::optional<bool>&,
   const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Primary, columns, check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopUniqueConstraint(
   PEGTransformer&, const std::vector<std::string>& columns,
+  const std::optional<bool>&,
   const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Unique, columns, check_mode);
 }

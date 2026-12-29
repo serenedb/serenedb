@@ -43,6 +43,11 @@ using ParsedOptions =
 std::string ToString(const ParsedOptions& options);
 std::string ToString(const sdb::catalog::Options& options);
 
+bool IsTableStorageParameter(std::string_view name);
+bool IsIndexStorageParameter(std::string_view name);
+void RequireIndexStorageParameter(std::string_view name);
+bool ParseBoolOption(std::string_view name, const Value& value);
+
 struct CreateInfo {
   explicit CreateInfo(sdb::catalog::Kind kind) noexcept : kind{kind} {}
   virtual ~CreateInfo() = default;

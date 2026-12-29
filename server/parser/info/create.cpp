@@ -24,6 +24,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 
 #include <magic_enum/magic_enum.hpp>
 
@@ -268,6 +269,53 @@ std::string CreateTableInfo::ToString() const {
   return absl::StrCat(sql, ";");
 }
 
+bool IsTableStorageParameter(std::string_view name) {
+  static constexpr std::string_view kParameters[] = {
+    "autovacuum_analyze_scale_factor",
+    "autovacuum_analyze_threshold",
+    "autovacuum_enabled",
+    "autovacuum_freeze_max_age",
+    "autovacuum_freeze_min_age",
+    "autovacuum_freeze_table_age",
+    "autovacuum_multixact_freeze_max_age",
+    "autovacuum_multixact_freeze_min_age",
+    "autovacuum_multixact_freeze_table_age",
+    "autovacuum_vacuum_cost_delay",
+    "autovacuum_vacuum_cost_limit",
+    "autovacuum_vacuum_insert_scale_factor",
+    "autovacuum_vacuum_insert_threshold",
+    "autovacuum_vacuum_max_threshold",
+    "autovacuum_vacuum_scale_factor",
+    "autovacuum_vacuum_threshold",
+    "fillfactor",
+    "log_autovacuum_min_duration",
+    "parallel_workers",
+    "toast_tuple_target",
+    "user_catalog_table",
+    "vacuum_index_cleanup",
+    "vacuum_max_eager_freeze_failure_rate",
+    "vacuum_truncate",
+  };
+  absl::ConsumePrefix(&name, "toast.");
+  return absl::c_binary_search(kParameters, name);
+}
+
+bool IsIndexStorageParameter(std::string_view name) {
+  static constexpr std::string_view kParameters[] = {
+    "autosummarize",   "buffering",  "deduplicate_items",
+    "fastupdate",      "fillfactor", "gin_pending_list_limit",
+    "pages_per_range",
+  };
+  return absl::c_binary_search(kParameters, name);
+}
+
+void RequireIndexStorageParameter(std::string_view name) {
+  if (!IsIndexStorageParameter(name)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("unrecognized parameter \"", name, "\""));
+  }
+}
+
 void RequireViewOption(std::string_view name) {
   if (name != "security_invoker") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -277,6 +325,10 @@ void RequireViewOption(std::string_view name) {
 
 bool ParseViewOption(std::string_view name, const Value& value) {
   RequireViewOption(name);
+  return ParseBoolOption(name, value);
+}
+
+bool ParseBoolOption(std::string_view name, const Value& value) {
   const auto text = value.IsNull() ? std::string{"null"} : value.ToString();
   bool on = false;
   if (absl::StripAsciiWhitespace(text) != text ||

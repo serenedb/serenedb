@@ -172,20 +172,6 @@ ParsedOptions PEGTransformerFactory::TransformOptionList(
                          [](const Identifier&) { ThrowRedundantOptions(); });
 }
 
-ParsedOptions PEGTransformerFactory::TransformOids(PEGTransformer& transformer,
-                                                   const bool& with) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                  ERR_MSG("tables declared WITH OIDS are not supported"));
-}
-
-bool PEGTransformerFactory::TransformWithOids(PEGTransformer& transformer) {
-  return true;
-}
-
-bool PEGTransformerFactory::TransformWithoutOids(PEGTransformer& transformer) {
-  return false;
-}
-
 OptionClause PEGTransformerFactory::TransformRelOption(
   PEGTransformer& transformer, const Identifier& name,
   std::optional<std::unique_ptr<ParsedExpression>> value) {

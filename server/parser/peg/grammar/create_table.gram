@@ -29,7 +29,9 @@ TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
 CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
 
-CreateTableAs <- IdentifierList? PartitionSortedOptions? WithList? TablespaceClause? 'AS' Statement WithData?
+CreateTableAs <- IdentifierList? PartitionSortedOptions? TableOptions? TablespaceClause? 'AS' Statement WithData?
+TableOptions <- WithList / WithoutOids
+WithoutOids <- 'WITHOUT' 'OIDS'
 PartitionSortedOptions <- PartitionOptSortedOptions / SortedOptPartitionOptions
 PartitionOptSortedOptions <- PartitionOptions SortedOptions?
 SortedOptPartitionOptions <- SortedOptions PartitionOptions?
@@ -40,7 +42,7 @@ WithData <- WithDataOnly / WithNoData
 WithDataOnly <- 'WITH' 'DATA'
 WithNoData <- 'WITH' 'NO' 'DATA'
 IdentifierList <- Parens(List(Identifier))
-CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? WithList?
+CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? TableOptions?
 IfNotExists <- 'IF' 'NOT' 'EXISTS'
 QualifiedName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / IdentifierOrStringLiteral
 SchemaReservedIdentifier <- SchemaQualification ReservedIdentifier
@@ -62,8 +64,9 @@ NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
 ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
 NullConstraint <- 'NULL'
 NotNullConstraint <- 'NOT' 'NULL'
-UniqueConstraint <- 'UNIQUE' ConstraintTiming?
-PrimaryKeyConstraint <- 'PRIMARY' 'KEY' ConstraintTiming?
+UniqueConstraint <- 'UNIQUE' KeyOptions? ConstraintTiming?
+PrimaryKeyConstraint <- 'PRIMARY' 'KEY' KeyOptions? ConstraintTiming?
+KeyOptions <- WithList
 ConstraintTiming <- ImmediateConstraint / DeferredConstraint
 ImmediateConstraint <- 'IMMEDIATE'
 DeferredConstraint <- 'DEFERRED'
@@ -87,8 +90,8 @@ TopLevelConstraint <- ConstraintNameClause? TopLevelConstraintList
 TopLevelConstraintList <- TopPrimaryKeyConstraint / TopCheckConstraint / TopUniqueConstraint / TopForeignKeyConstraint
 ConstraintNameClause <- 'CONSTRAINT' ConstraintName
 TopCheckConstraint <- CheckConstraint
-TopPrimaryKeyConstraint <- 'PRIMARY' 'KEY' ColumnIdList ConstraintTiming?
-TopUniqueConstraint <- 'UNIQUE' ColumnIdList ConstraintTiming?
+TopPrimaryKeyConstraint <- 'PRIMARY' 'KEY' ColumnIdList KeyOptions? ConstraintTiming?
+TopUniqueConstraint <- 'UNIQUE' ColumnIdList KeyOptions? ConstraintTiming?
 TopForeignKeyConstraint <- 'FOREIGN' 'KEY' ColumnIdList ForeignKeyConstraint
 ColumnIdList <- Parens(List(ColId))
 

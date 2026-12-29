@@ -33,6 +33,7 @@
 #include "server/catalog/statement/alter.hpp"
 #include "server/catalog/statement/create.hpp"
 #include "server/catalog/statement/table.hpp"
+#include "server/parser/info/create.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/config.hpp"
 #include "server/session/settings/config_variable_names.hpp"
@@ -102,7 +103,8 @@ IndexSettings NewIndexSettings(duckdb::ClientContext& context,
   const auto refresh = given.find(kReindexIntervalSetting);
   IndexSettings settings;
   for (const auto& [name, value] : given) {
-    if (name != kReindexIntervalSetting) {
+    if (name != kReindexIntervalSetting &&
+        !duckdb::IsIndexStorageParameter(name)) {
       RequireIndexOption(name);
       settings.options.emplace(name, value);
     }
@@ -132,6 +134,9 @@ IndexSettings NewIndexSettings(duckdb::ClientContext& context,
 void SetIndexOption(duckdb::ClientContext& context, Options& options,
                     std::string_view name, const duckdb::Value& value,
                     bool of_view) {
+  if (duckdb::IsIndexStorageParameter(name)) {
+    return;
+  }
   RequireAlterableOption(name, of_view);
   options.insert_or_assign(name,
                            connector::ValidateSetting(context, name, value));
@@ -139,6 +144,9 @@ void SetIndexOption(duckdb::ClientContext& context, Options& options,
 
 void ResetIndexOption(duckdb::ClientContext& context, Options& options,
                       std::string_view name, bool of_view) {
+  if (duckdb::IsIndexStorageParameter(name)) {
+    return;
+  }
   RequireAlterableOption(name, of_view);
   options.erase(name);
   TakeSessionValue(context, options, name);

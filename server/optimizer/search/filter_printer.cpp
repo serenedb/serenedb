@@ -96,7 +96,8 @@ std::string TermToString(Term term) {
     if (absl::ascii_isprint(c)) {
       s += c;
     } else {
-      absl::StrAppend(&s, "\\x", absl::Hex(static_cast<unsigned char>(c)));
+      absl::StrAppend(
+        &s, "\\x", absl::Hex(static_cast<unsigned char>(c), absl::kZeroPad2));
     }
   }
   return s;

@@ -69,8 +69,6 @@ namespace duckdb {
 
 class ClientContext;
 class ExecutionContext;
-enum class GeometryType : uint8_t;
-enum class VertexType : uint8_t;
 
 struct ParquetMetaDataBindData : public TableFunctionData {
   bool SupportStatementCache() const override { return false; }
@@ -203,19 +201,11 @@ static Value ConvertParquetGeoStatsTypes(
     return Value(LogicalType::LIST(LogicalType::VARCHAR));
   }
   GeometryTypeSet type_set = GeometryTypeSet::Empty();
-  for (auto& type : stats.geospatial_types) {
-    const auto geom_type = (type % 1000);
-    const auto vert_type = (type / 1000);
-    if (geom_type < 1 || geom_type > 7) {
+  for (const auto type : stats.geospatial_types) {
+    if (!type_set.TryAddWKBType(type)) {
       throw InvalidInputException(
         "Unsupported geometry type in Parquet geo metadata");
     }
-    if (vert_type < 0 || vert_type > 3) {
-      throw InvalidInputException(
-        "Unsupported geometry vertex type in Parquet geo metadata");
-    }
-    type_set.Add(static_cast<GeometryType>(geom_type),
-                 static_cast<VertexType>(vert_type));
   }
   std::vector<Value> types;
   types.reserve(stats.geospatial_types.size());

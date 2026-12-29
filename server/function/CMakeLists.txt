@@ -470,6 +470,7 @@ sdb_unity_sources(
     window/match_recognize.cpp
     window/match_recognize_matcher.cpp
     window/rank.cpp
+    window/ranking.cpp
     window/row_number.cpp
     window/scalar.cpp
     window/shared_expressions.cpp

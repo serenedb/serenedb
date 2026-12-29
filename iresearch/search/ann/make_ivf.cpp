@@ -86,12 +86,12 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
 template<typename Cluster>
 class VectorChain : public Root {
  public:
-  template<typename Args>
   VectorChain(ColumnArgsFetcher& fetcher, const SegmentView& segment,
               const TermReader& field, const irs::detail::ScoreArgs& score,
-              irs::detail::TableFilter* table, size_t count,
-              const VectorState& state, Args&& args)
-    : _clusters{count, std::forward<Args>(args)},
+              irs::detail::TableFilter* table, const VectorState& state,
+              const irs::detail::ClusterFeed& feed)
+    : _feed{feed},
+      _cluster(std::make_from_tuple<Cluster>(feed(0))),
       _fetcher{fetcher},
       _table{table},
       _boost{score.boost},
@@ -99,7 +99,10 @@ class VectorChain : public Root {
     _score = irs::detail::PrepareBlockScorer(score, segment, field.meta(),
                                              _provider, _block);
     if (_width > 0.f) {
-      _clusters.EnableErrors();
+      _cluster.EnableErrors();
+    }
+    if (feed.KeepsScorers(_cluster.BlockSetting())) {
+      _kept.resize(state.cookies.size());
     }
   }
 
@@ -121,20 +124,28 @@ class VectorChain : public Root {
   template<bool Errors>
   void Scan(doc_id_t min, doc_id_t max, Collector& collector) {
     Batch batch;
-    for (size_t i = 0, n = _clusters.size(); i != n; ++i) {
-      auto& cluster = _clusters[i];
-      if (_table && (i != 0 || _ran)) {
+    const auto& metas = _feed.state->cookies;
+    for (size_t i = 0; i != metas.size(); ++i) {
+      if (max <= metas[i].first || min > metas[i].last) {
+        continue;
+      }
+      if (_open != i) {
+        _feed.Reopen(_cluster, _open, i, _kept);
+        _open = i;
+      }
+      if (_table && _ran) {
         _table->Rewind();
       }
+      _ran = true;
       for (;;) {
         const auto floor = collector.Floor();
-        cluster.SetThreshold(floor);
-        if (!cluster.NextRun(min, max)) {
+        _cluster.SetThreshold(floor);
+        if (!_cluster.NextRun(min, max)) {
           break;
         }
-        const auto docs = cluster.RunDocs();
+        const auto docs = _cluster.RunDocs();
         auto n = irs::detail::FilterSpread<Errors>(
-          docs.data(), cluster.RunScores().data(), cluster.RunErrors().data(),
+          docs.data(), _cluster.RunScores().data(), _cluster.RunErrors().data(),
           _width, floor, static_cast<uint32_t>(docs.size()), batch.docs, _block,
           batch.spread);
         FetchAndScore(_fetcher, _score, batch.docs, batch.scores, n);
@@ -142,7 +153,6 @@ class VectorChain : public Root {
         collector.Append(batch.docs, batch.scores, batch.spread, n);
       }
     }
-    _ran = true;
   }
 
   uint32_t Spread(Batch& batch, uint32_t n) {
@@ -163,7 +173,11 @@ class VectorChain : public Root {
   }
 
   ABSL_CACHELINE_ALIGNED score_t _block[kRun];
-  irs::detail::VectorClusters<Cluster> _clusters;
+  // The scan takes the clusters one after another, so one reader serves all.
+  irs::detail::ClusterFeed _feed;
+  Cluster _cluster;
+  std::vector<typename Cluster::Scorer> _kept;
+  size_t _open = 0;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher& _fetcher;
@@ -190,11 +204,10 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
   const auto& field = *State().reader;
   return detail::ResolveClusters<detail::AcceptAll>(
     *this,
-    [&]<typename Cluster>(size_t count,
+    [&]<typename Cluster>(size_t,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
       return std::make_unique<ann::VectorChain<Cluster>>(
-        routed.fetcher, Segment(), field, score, routed.table, count, State(),
-        feed);
+        routed.fetcher, Segment(), field, score, routed.table, State(), feed);
     });
 }
 

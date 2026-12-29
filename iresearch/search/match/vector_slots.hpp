@@ -339,26 +339,50 @@ class VectorCluster {
  public:
   static constexpr uint32_t kRun = doc_limits::kBlockSize;
 
+  // What scoring one cluster keeps between two ranges of its rows: the query
+  // prepared for the cluster and the last group of records it scored.
+  struct Scorer {
+    std::unique_ptr<QuantizerReader> quantizer;
+    std::vector<score_t> cache;
+    uint32_t cached_first = 0;
+    uint32_t cached_end = 0;
+  };
+
   VectorCluster(const PostingMeta& meta, const duckdb::InputFile* doc_in,
                 std::unique_ptr<QuantizerReader>&& quantizer,
                 VectorBlockReader&& payload, uint32_t lane)
-    : _quantizer{std::move(quantizer)},
+    : _scorer{.quantizer = std::move(quantizer)},
       _pay{std::move(payload)},
       _total{meta.docs_count},
       _lane{lane} {
-    SDB_ASSERT(_quantizer);
-    _setting = _quantizer->BlockSetting();
+    SDB_ASSERT(_scorer.quantizer);
+    _setting = _scorer.quantizer->BlockSetting();
     SDB_ASSERT(_setting.group_size != 0);
-    _cache.resize(2 * size_t{_setting.group_size});
-    SDB_ASSERT(_lane < std::max<uint32_t>(1, _setting.group_size));
-    _end = _lane + _total;
-    _records = static_cast<uint32_t>(_setting.RecordCount(_end));
-    _pay.ReadAheadUntil(_records);
-    _list.Prepare(meta, doc_in, IndexFeatures::None, false);
+    Open(meta, doc_in);
   }
 
   VectorCluster(VectorCluster&&) = delete;
   VectorCluster& operator=(VectorCluster&&) = delete;
+
+  // Points the reader at another cluster of the same segment and query. Its
+  // scorer has to be the current one by then.
+  void Reopen(const PostingMeta& meta, const duckdb::InputFile* doc_in,
+              VectorBlockReader&& payload, uint32_t lane) {
+    _pay = std::move(payload);
+    std::destroy_at(&_list);
+    std::construct_at(&_list);
+    _docs = {};
+    _total = meta.docs_count;
+    _lane = lane;
+    _leaf = 0;
+    _pos = 0;
+    _from = 0;
+    Open(meta, doc_in);
+  }
+
+  Scorer& CurrentScorer() noexcept { return _scorer; }
+
+  PayloadBlockSetting BlockSetting() const noexcept { return _setting; }
 
   void SetThreshold(score_t threshold) noexcept { _threshold = threshold; }
 
@@ -432,33 +456,44 @@ class VectorCluster {
   }
 
  private:
+  void Open(const PostingMeta& meta, const duckdb::InputFile* doc_in) {
+    SDB_ASSERT(_scorer.quantizer);
+    SDB_ASSERT(_lane < std::max<uint32_t>(1, _setting.group_size));
+    _scorer.cache.resize(2 * size_t{_setting.group_size});
+    _end = _lane + _total;
+    _records = static_cast<uint32_t>(_setting.RecordCount(_end));
+    _pay.ReadAheadUntil(_records);
+    _list.Prepare(meta, doc_in, IndexFeatures::None, false);
+  }
+
   uint32_t GroupRecords(uint32_t first) const noexcept {
     return std::min(first + _setting.group_size, _records) - first;
   }
 
   void ScoreBlock(std::span<const byte_type> block, uint32_t records,
                   score_t* out, score_t* err) {
-    _quantizer->ComputeBlock(block, _threshold, out);
+    _scorer.quantizer->ComputeBlock(block, _threshold, out);
     if (_errors) {
-      _quantizer->BlockErrors(block, {out, records}, err);
+      _scorer.quantizer->BlockErrors(block, {out, records}, err);
     }
   }
 
   uint32_t ServeGroup(uint32_t lane, uint32_t len, score_t* out, score_t* err) {
-    if (lane < _cached_first || lane >= _cached_end) {
+    if (lane < _scorer.cached_first || lane >= _scorer.cached_end) {
       const uint32_t gs = _setting.group_size;
       const uint32_t first = lane / gs * gs;
       const uint32_t records = GroupRecords(first);
-      ScoreBlock(_pay.Read(first, records, gs), records, _cache.data(),
-                 _cache.data() + gs);
-      _cached_first = first;
-      _cached_end = first + std::min<uint32_t>(records, _end - first);
+      ScoreBlock(_pay.Read(first, records, gs), records, _scorer.cache.data(),
+                 _scorer.cache.data() + gs);
+      _scorer.cached_first = first;
+      _scorer.cached_end = first + std::min<uint32_t>(records, _end - first);
     }
-    const uint32_t take = std::min(len, _cached_end - lane);
-    const uint32_t from = lane - _cached_first;
-    std::copy_n(_cache.begin() + from, take, out);
+    const uint32_t take = std::min(len, _scorer.cached_end - lane);
+    const uint32_t from = lane - _scorer.cached_first;
+    std::copy_n(_scorer.cache.begin() + from, take, out);
     if (_errors) {
-      std::copy_n(_cache.begin() + _setting.group_size + from, take, err);
+      std::copy_n(_scorer.cache.begin() + _setting.group_size + from, take,
+                  err);
     }
     return take;
   }
@@ -494,13 +529,12 @@ class VectorCluster {
     ServeGroup(lane, len, out, err);
   }
 
-  std::unique_ptr<QuantizerReader> _quantizer;
+  Scorer _scorer;
   VectorBlockReader _pay;
   detail::PostingLead<InputType> _list;
   std::span<const doc_id_t> _docs;
   std::array<score_t, kRun> _dist;
   std::array<score_t, kRun> _err;
-  std::vector<score_t> _cache;
   PayloadBlockSetting _setting;
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   bool _errors = false;
@@ -508,8 +542,6 @@ class VectorCluster {
   uint32_t _lane;
   uint32_t _end = 0;
   uint32_t _records = 0;
-  uint32_t _cached_first = 0;
-  uint32_t _cached_end = 0;
   uint32_t _leaf = 0;
   uint32_t _pos = 0;
   uint32_t _from = 0;

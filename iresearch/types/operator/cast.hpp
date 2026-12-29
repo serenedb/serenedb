@@ -185,6 +185,11 @@ static std::string CastExceptionText(SRC input, const LogicalType& source_type,
 }
 
 struct Cast {
+  template<typename DST, typename SRC>
+  [[noreturn, gnu::noinline]] static void ThrowFails(SRC input) {
+    throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+  }
+
   template<typename SRC, typename DST>
   static inline DST Operation(SRC input) {
     if constexpr (TemporalCast::IS_TIMESTAMP<SRC> &&
@@ -194,8 +199,8 @@ struct Cast {
       return TextToTemporal<DST>::Get(input);
     } else {
       DST result;
-      if (!TryCast::Operation(input, result)) {
-        throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+      if (!TryCast::Operation(input, result)) [[unlikely]] {
+        ThrowFails<DST>(input);
       }
       return result;
     }

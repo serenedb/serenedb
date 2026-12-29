@@ -87,6 +87,58 @@ struct ArityAxis : ArrayAxis<ArityKeys<Max, Min>()> {
 template<typename Enum>
 using EnumAxis = ArrayAxis<magic_enum::enum_values<Enum>()>;
 
+template<auto Id, typename T>
+struct TypeEntry {
+  static constexpr auto kId = Id;
+  using Type = T;
+};
+
+template<typename... Entries>
+struct TypeAxis : Axis<Entries::kId...> {
+  using Key = typename Axis<Entries::kId...>::Key;
+
+  template<typename... More>
+  using With = TypeAxis<Entries..., More...>;
+  template<typename Other>
+  using Join = typename Other::template With<Entries...>;
+
+  static constexpr Key Of(Key key) noexcept { return key; }
+
+  static constexpr bool Contains(Key key) noexcept {
+    return ((key == Entries::kId) || ...);
+  }
+
+  template<Key K, typename F>
+  IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
+    constexpr auto kAt = [] {
+      size_t at = 0;
+      while (TypeAxis::kKeys[at] != K) {
+        ++at;
+      }
+      return at;
+    }();
+    using Type = typename Entries...[kAt] ::Type;
+    if constexpr (requires { f.template operator()<Type, K>(); }) {
+      return std::forward<F>(f).template operator()<Type, K>();
+    } else {
+      return std::forward<F>(f).template operator()<Type>();
+    }
+  }
+
+  template<size_t I = 0, typename F, typename Otherwise>
+  IRS_FORCE_INLINE static auto Dispatch(Key key, F&& f, Otherwise&& otherwise) {
+    if constexpr (I == sizeof...(Entries)) {
+      return otherwise();
+    } else {
+      constexpr auto kKey = TypeAxis::kKeys[I];
+      if (key == kKey) {
+        return f.template operator()<kKey>();
+      }
+      return Dispatch<I + 1>(key, f, otherwise);
+    }
+  }
+};
+
 template<typename T>
 struct AxisFor;
 

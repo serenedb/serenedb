@@ -123,7 +123,7 @@ constexpr bool TypeIsNumber() {
 
 //! Returns the LogicalType corresponding to a C++ primitive type
 template<typename T>
-LogicalType PrimitiveToLogicalType() {
+constexpr LogicalTypeId PrimitiveToLogicalType() {
   using TYPE = typename std::remove_cv<T>::type;
   if (std::is_same<TYPE, bool>()) {
     return LogicalType::BOOLEAN;

@@ -62,6 +62,7 @@ class DifferentRowsScanner {
     const irs::ColumnPatch* patch = nullptr;
     irs::ColumnReader::ScanState validity;
     std::unique_ptr<irs::ColumnReader::VectorScratch> judged;
+    irs::BlockWindow block;
     const duckdb::BaseStatistics* stats = nullptr;
     irs::codecs::FrameRuns runs;
     irs::ScratchVector<uint64_t> ends;
@@ -93,12 +94,13 @@ class DifferentRowsScanner {
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
   bool StopAtUpdatedRow(uint64_t begin, uint64_t& end);
-  Column* OnlyChangingColumn(uint64_t begin, uint64_t& end);
+  void LocateBlocks(uint64_t begin, uint64_t& end);
+  bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end,
                                           const MostDifferentRows& most,
                                           duckdb::DataChunk& output);
-  void WriteConstants(const Column& beside, uint64_t begin, duckdb::idx_t count,
+  void WriteConstants(uint64_t begin, duckdb::idx_t count,
                       duckdb::DataChunk& output);
   std::optional<DifferentRows> ScanColumns(
     uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
@@ -108,13 +110,13 @@ class DifferentRowsScanner {
   void MarkLive(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   void Pause(uint64_t begin, uint64_t end);
-  duckdb::idx_t KeepPassing(duckdb::idx_t count,
-                            std::span<const Column> columns,
-                            duckdb::DataChunk& output);
+  duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
 
   irs::ReadContext& _ctx;
   const irs::DocumentMask* _deleted;
   std::vector<Column> _columns;
+  std::vector<Column*> _changing;
+  std::vector<Column*> _constant;
   Filter* _filter = nullptr;
   Column* _filtered = nullptr;
   uint64_t _resume_at = 0;

@@ -50,6 +50,9 @@ struct ScanSamplingInfo {
   //! Select the rows a row-count based sample keeps of the count rows from
   //! start_row on - returns how many
   idx_t SelectRows(idx_t start_row, idx_t count, SelectionVector& sel) const;
+
+ private:
+  double KeptBefore(idx_t row_idx) const;
 };
 
 }  // namespace duckdb

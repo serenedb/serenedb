@@ -61,6 +61,7 @@ add_library(
     execution/join/ie_join_test.cpp
     execution/pipeline/progress_verifier_test.cpp
     execution/scan/row_group_order_keys_test.cpp
+    execution/scan/sampling_test.cpp
     execution/sort/presorted_merge_test.cpp
     execution/sort/rank_selection_test.cpp
     execution/sort/row_order_check_test.cpp

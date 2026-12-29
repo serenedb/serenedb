@@ -176,6 +176,7 @@ class ReservoirSample : public BlockingSample {
   idx_t FillReservoir(DataChunk& chunk);
   //! Add a chunk of data to the sample
   void AddToReservoir(DataChunk& input) override;
+  void LimitTo(idx_t count);
 
   //! Update the sample by pushing new sample rows to the end of the
   //! sample_chunk. The new sample rows are the tuples rows resulting from
@@ -232,6 +233,7 @@ class ReservoirSample : public BlockingSample {
 //! variable size
 class ReservoirSamplePercentage : public BlockingSample {
   constexpr static idx_t RESERVOIR_THRESHOLD = 100000;
+  constexpr static idx_t SPARE_ROWS = 2;
 
  public:
   static constexpr const SampleType TYPE =

@@ -54,6 +54,7 @@ class TableFunctionRef : public TableRef {
   const std::unique_ptr<ParsedExpression>& SerializableFunction() const;
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<TableRef> Deserialize(Deserializer& source);
+  void VerifyFunction(const Deserializer& deserializer) const;
 };
 
 }  // namespace duckdb

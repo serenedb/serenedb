@@ -1,0 +1,68 @@
+control substitution on
+
+# A reservoir sample gives every row of its input the same chance, and a percentage takes exactly its share of the rows.
+
+statement ok
+SET threads = 1;
+
+query
+SELECT count(*) FILTER (WHERE i >= 122880) >= 5 AS late_rows FROM range(1000000) t(i) USING SAMPLE 10 ROWS (reservoir, 1);
+----
+late_rows
+t
+
+query
+SELECT max(i) AS last_row FROM range(122881) t(i) USING SAMPLE 122879 ROWS (reservoir, 1);
+----
+last_row
+122880
+
+statement ok
+CREATE TABLE picked (sample TEXT, i BIGINT);
+
+loop seed 0 40
+
+statement ok
+INSERT INTO picked SELECT 'one row', i FROM range(1000000) t(i) USING SAMPLE 1 ROWS (reservoir, ${seed});
+
+statement ok
+INSERT INTO picked SELECT 'after a filter', i FROM (SELECT i FROM range(1000000) t(i) WHERE i % 100 = 0) q USING SAMPLE 5 ROWS (reservoir, ${seed});
+
+statement ok
+INSERT INTO picked SELECT 'five of a million', i FROM range(1000000) t(i) USING SAMPLE 0.0005% (reservoir, ${seed});
+
+endloop
+
+query
+SELECT sample, count(*), count(DISTINCT i // 200000) AS fifths, abs(avg(i) - 500000) < 100000 AS centered FROM picked GROUP BY sample ORDER BY sample;
+----
+sample	count	fifths	centered
+after a filter	200	5	t
+five of a million	200	5	t
+one row	40	5	t
+
+query
+SELECT count(*), count(*) FILTER (WHERE i >= 100000) AS last_rows FROM range(130000) t(i) USING SAMPLE 50% (reservoir, 1);
+----
+count	last_rows
+65000	15000
+
+query
+SELECT count(*), count(*) FILTER (WHERE i >= 100000) AS last_rows FROM range(120000) t(i) TABLESAMPLE reservoir(50 PERCENT) REPEATABLE (7);
+----
+count	last_rows
+60000	10000
+
+foreach share 0.0009 0.0019 0.5 29 33.3333 57 99.99 100
+
+foreach rows 0 1 1000 99999 100000 100001 130000 1000000
+
+query
+SELECT count(*) = round(${rows} * ${share} / 100.0) AS exact, count(DISTINCT i) = count(*) AS distinct_rows FROM range(${rows}) t(i) USING SAMPLE ${share}% (reservoir, 1);
+----
+exact	distinct_rows
+t	t
+
+endloop
+
+endloop

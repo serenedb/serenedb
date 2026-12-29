@@ -210,7 +210,7 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
     }
     texts_size += texts->cached_size;
     vectors = std::max(vectors, texts->VectorCount());
-    if (!dictionaries.contains(texts)) {
+    if (!dictionaries.contains(texts) && !absl::c_linear_search(added, texts)) {
       added_size += texts->cached_size;
       added.push_back(std::move(texts));
     }
@@ -232,11 +232,12 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
         held_size + added_size > kMaxHeldPerReferred * expected_size) {
       return false;
     }
-    may_refer = GlobalObjectCache::Get().TryHold(added_size, *session);
+    absl::c_for_each(added, [&](const auto& texts) { Hold(*texts); });
+    may_refer = !GlobalObjectCache::Get().HoldsTooMuch(*session);
     if (!may_refer) {
+      absl::c_for_each(added, [&](const auto& texts) { Release(*texts); });
       return false;
     }
-    held_size += added_size;
     dictionaries.insert(std::make_move_iterator(added.begin()),
                         std::make_move_iterator(added.end()));
   }
@@ -248,18 +249,29 @@ void StringReferences::Combine(StringReferences& other) {
   if (!session) {
     session = other.session;
   }
-  dictionaries.merge(other.dictionaries);
-  held_size += std::exchange(other.held_size, 0);
+  for (const auto& texts : other.dictionaries) {
+    if (dictionaries.insert(texts).second) {
+      Hold(*texts);
+    }
+  }
   referred_size += other.referred_size;
   other.Clear();
 }
 
 void StringReferences::Clear() {
+  absl::c_for_each(dictionaries, [&](const auto& texts) { Release(*texts); });
   dictionaries.clear();
-  if (held_size != 0) {
-    GlobalObjectCache::Get().Release(std::exchange(held_size, 0), *session);
-  }
   referred_size = 0;
+}
+
+void StringReferences::Hold(const CachedTexts& texts) {
+  held_size += texts.cached_size;
+  GlobalObjectCache::Get().Hold(texts.holders, texts.cached_size, *session);
+}
+
+void StringReferences::Release(const CachedTexts& texts) {
+  held_size -= texts.cached_size;
+  GlobalObjectCache::Get().Release(texts.holders, texts.cached_size, *session);
 }
 
 }  // namespace duckdb

@@ -45,6 +45,7 @@ struct CachedTexts {
   idx_t cached_size = 0;
   idx_t row_count = 0;
   idx_t mean_length = 0;
+  mutable idx_t holders = 0;
 
   idx_t VectorCount() const {
     return (row_count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;

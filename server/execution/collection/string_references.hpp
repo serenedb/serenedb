@@ -86,6 +86,9 @@ class StringReferences {
   idx_t ReferredSize() const { return referred_size; }
 
  private:
+  void Hold(const CachedTexts& texts);
+  void Release(const CachedTexts& texts);
+
   irs::containers::FlatHashSet<std::shared_ptr<const CachedTexts>> dictionaries;
   std::shared_ptr<SessionMemory> session;
   idx_t held_size = 0;

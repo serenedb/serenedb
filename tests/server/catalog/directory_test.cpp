@@ -35,6 +35,7 @@
 #include <thread>
 #include <vector>
 
+#include "iresearch/index/file_names.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/app/async_runtime.hpp"
@@ -143,7 +144,7 @@ TEST_F(CatalogDirectoryTest, AFailedRemovalIsRetriedUntilItsFilesGo) {
   Drain();
   const bool tidy = StorageTidy();
 
-  RemoveFiles(store, {file.filename().string()});
+  RemoveFiles(store, {{7, irs::kColFile}});
   Drain();
   EXPECT_FALSE(StorageTidy());
   RetryRemovals();

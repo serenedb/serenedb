@@ -33,7 +33,6 @@
 #include <chrono>
 #include <limits>
 #include <optional>
-#include <type_traits>
 #include <utility>
 
 #include "iresearch/formats/hnsw/bases.hpp"
@@ -99,27 +98,10 @@ void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
   }
 }
 
-std::vector<std::string> UnpinnedFiles(
-  const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
-  auto& pins = catalog::Pins::Get();
-  std::vector<std::string> files;
-  for (auto& segment : segments) {
-    segment.kinds = static_cast<uint8_t>(
-      segment.kinds & ~pins.ParkHeld(root, segment.id, segment.kinds));
-    auto names =
-      irs::SegmentFileNames(irs::FileName(segment.id), segment.kinds);
-    irs::containers::ReserveMore(files, names.size());
-    absl::c_move(names, std::back_inserter(files));
-  }
-  std::erase_if(segments, [](const irs::ReleasedSegment& segment) {
-    return segment.kinds == 0;
-  });
-  return files;
-}
-
 void RemoveUnpinned(const std::string& root, irs::ReleasedSegments& released) {
   auto segments = released.Take();
-  if (!catalog::TryRemoveFiles(root, UnpinnedFiles(root, segments))) {
+  catalog::Pins::Get().ParkHeld(root, segments);
+  if (!catalog::TryRemoveFiles(root, segments)) {
     released.Return(std::move(segments));
   }
 }
@@ -219,8 +201,6 @@ irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
 
 template<typename Build, typename Apply>
 void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
-  constexpr bool kLogs =
-    !std::is_same_v<std::invoke_result_t<Build>, std::nullopt_t>;
   auto& transactions = catalog::Transactions::Get();
   std::optional<catalog::RecordBuffer> record;
   catalog::Transactions::Placed placed;
@@ -236,17 +216,9 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
     }
     catalog::PastPlace(placed.commit, [&] { apply(placed.commit); });
   }
-  const bool logged = placed.range.end.lsn != 0;
-  if constexpr (kLogs) {
-    if (logged) {
-      catalog::PastPlace(placed.commit, [&] {
-        auto& log = *transactions.GetLog();
-        log.Write(placed.range, *record);
-        log.Sync(placed.range.end.lsn);
-        transactions.MaintainLog(placed.range.end);
-      });
-    }
-  }
+  bool logged = false;
+  catalog::PastPlace(
+    placed.commit, [&] { logged = transactions.WriteRecord(placed, record); });
   transactions.Publish(placed.commit, false, false);
   if (logged) {
     RequestSettleLog();
@@ -314,8 +286,9 @@ Store::~Store() {
       [root = _root, location = std::move(_location)](
         std::vector<irs::ReleasedSegment> segments) mutable noexcept {
         location.reset();
-        if (auto files = UnpinnedFiles(root, segments); !files.empty()) {
-          catalog::RemoveFiles(std::move(root), std::move(files));
+        catalog::Pins::Get().ParkHeld(root, segments);
+        if (!segments.empty()) {
+          catalog::RemoveFiles(std::move(root), std::move(segments));
         }
         catalog::EndStorageWork(true);
       });

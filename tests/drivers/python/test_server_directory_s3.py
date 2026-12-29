@@ -856,6 +856,134 @@ def test_a_missing_tablespace_directory_is_not_taken_for_lost_files(
         assert mounted.stop() == 0, mounted.output()
 
 
+def test_an_empty_tablespace_directory_gives_up_its_files(
+        tmp_path: Path) -> None:
+    url = str(tmp_path / "server")
+    location = tmp_path / "other"
+    location.mkdir()
+    server = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE other LOCATION '{location}'")
+            conn.execute("CREATE TABLE t (a INT) TABLESPACE other")
+            _insert(conn, 0)
+    finally:
+        assert server.stop() == 0, server.output()
+    segments = location / "segments"
+    segments.rename(tmp_path / "lost")
+    segments.mkdir()
+
+    rescued = _Server(url, tmp_path / "a", dict(os.environ),
+                      "--abandon_missing_files")
+    try:
+        assert rescued.wait_ready(), rescued.output()
+        assert _rows(rescued) == (0, None)
+        with rescued.connect() as conn:
+            _insert(conn, 0)
+        assert _rows(rescued) == (1000, 499500)
+    finally:
+        assert rescued.stop() == 0, rescued.output()
+
+
+def test_a_start_without_the_segments_directory_is_refused(
+        tmp_path: Path) -> None:
+    url = str(tmp_path / "server")
+    server = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+            _insert(conn, 0)
+    finally:
+        assert server.stop() == 0, server.output()
+    segments = tmp_path / "server" / "segments"
+    segments.rename(tmp_path / "moved")
+
+    refused = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert not refused.wait_ready(), refused.output()
+    finally:
+        assert refused.stop() != 0, refused.output()
+    assert f"the directory '{segments}' of t " in refused.output()
+    assert not segments.exists()
+
+    (tmp_path / "moved").rename(segments)
+    restored = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert restored.wait_ready(), restored.output()
+        assert _rows(restored) == (1000, 499500)
+    finally:
+        assert restored.stop() == 0, restored.output()
+
+
+def test_a_start_that_abandons_missing_files_does_without_the_segments_directory(
+        tmp_path: Path) -> None:
+    url = str(tmp_path / "server")
+    location = tmp_path / "other"
+    location.mkdir()
+    server = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute(f"CREATE TABLESPACE other LOCATION '{location}'")
+            conn.execute("CREATE TABLE placed TABLESPACE other AS "
+                         "SELECT i FROM range(10) r(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) placed")
+            conn.execute("CREATE TABLE t (a INT) WITH (compaction_interval = 0)")
+            _insert(conn, 0)
+            conn.execute("INSERT INTO t VALUES (5000), (6000)")
+    finally:
+        assert server.stop() == 0, server.output()
+    segments = tmp_path / "server" / "segments"
+    first = min(segments.glob("*.seg"))
+    segments.rename(tmp_path / "lost")
+
+    rescued = _Server(url, tmp_path / "a", dict(os.environ),
+                      "--abandon_missing_files")
+    try:
+        assert rescued.wait_ready(), rescued.output()
+        output = rescued.output()
+        assert "with 1000 rows; the first missing file is " \
+            f"'{first}'" in output
+        assert "placed" not in output
+        assert _rows(rescued) == (2, 11000)
+        with rescued.connect() as conn:
+            assert conn.execute("SELECT count(i) FROM placed").fetchone()[0] == 10
+            _insert(conn, 0)
+    finally:
+        assert rescued.stop() == 0, rescued.output()
+
+    again = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert again.wait_ready(), again.output()
+        assert _rows(again) == (1002, 510500)
+    finally:
+        assert again.stop() == 0, again.output()
+
+
+def test_a_server_without_files_creates_its_segments_directory(
+        tmp_path: Path) -> None:
+    url = str(tmp_path / "server")
+    server = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("CREATE TABLE t (a INT)")
+    finally:
+        assert server.stop() == 0, server.output()
+    (tmp_path / "server" / "segments").rmdir()
+
+    started = _Server(url, tmp_path / "a", dict(os.environ))
+    try:
+        assert started.wait_ready(), started.output()
+        with started.connect() as conn:
+            _insert(conn, 0)
+        assert _rows(started) == (1000, 499500)
+    finally:
+        assert started.stop() == 0, started.output()
+
+
 def test_an_index_over_a_view_that_lost_files_is_created_again(
         tmp_path: Path) -> None:
     source = tmp_path / "source.csv"

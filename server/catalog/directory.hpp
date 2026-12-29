@@ -31,6 +31,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/unique_id.hpp"
 #include "server/app/lockfile.hpp"
@@ -77,8 +78,8 @@ using Removals = std::vector<absl::AnyInvocable<void()>>;
 void RemoveStorage(absl::AnyInvocable<bool()> remove,
                    Removals* later = nullptr);
 bool TryRemoveFiles(const std::string& store,
-                    std::span<const std::string> files);
-void RemoveFiles(std::string store, std::vector<std::string> files,
+                    std::span<const irs::ReleasedSegment> segments);
+void RemoveFiles(std::string store, std::vector<irs::ReleasedSegment> segments,
                  Removals* later = nullptr);
 void RetryRemovals(Removals* later = nullptr);
 

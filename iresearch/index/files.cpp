@@ -23,6 +23,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
+#include <bit>
 #include <exception>
 #include <utility>
 #include <vector>
@@ -34,11 +35,27 @@
 #include "iresearch/runtime/files.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/words.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 namespace irs {
+
+std::vector<std::string> SegmentFileNames(
+  std::span<const ReleasedSegment> segments) {
+  size_t count = 0;
+  for (const auto& segment : segments) {
+    count += std::popcount(segment.kinds);
+  }
+  std::vector<std::string> names;
+  names.reserve(count);
+  for (const auto& segment : segments) {
+    const auto name = FileName(segment.id);
+    ForEachSetBit(segment.kinds, [&](uint32_t bit) {
+      names.push_back(FileName(name, static_cast<uint8_t>(1U << bit)));
+    });
+  }
+  return names;
+}
 
 void ReleasedSegments::Release(uint64_t id, uint8_t kinds) {
   std::shared_ptr<const Released> released;
@@ -242,15 +259,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
 void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
                     ReleasedSegments& released) {
   auto segments = released.Take();
-  std::vector<std::string> names;
-  for (const auto& segment : segments) {
-    auto files = SegmentFileNames(FileName(segment.id), segment.kinds);
-    irs::containers::ReserveMore(names, files.size());
-    for (auto& name : files) {
-      names.push_back(std::move(name));
-    }
-  }
-  if (!RemoveIndexFiles(fs, root, names)) {
+  if (!RemoveIndexFiles(fs, root, SegmentFileNames(segments))) {
     released.Return(std::move(segments));
   }
 }

@@ -156,6 +156,7 @@ class Transactions final {
   void Install(VersionPtr version, Tick commit)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_objects_mutex);
   void Write(const Placed& placed, std::optional<RecordBuffer>& record);
+  bool WriteRecord(const Placed& placed, std::optional<RecordBuffer>& record);
   void Publish(Tick commit, bool catalog, bool wait);
   void AwaitPublished(Tick commit) const;
   std::optional<Log::Position> CommitEnd(Tick commit)
@@ -172,7 +173,6 @@ class Transactions final {
   absl::Status TruncateLog(duckdb::ClientContext* context = nullptr);
   absl::Status TruncateLog(const utils::DrainGate::Closed& checkpoints,
                            Pinned pinned);
-  void MaintainLog(const Log::Position& end);
   bool SettleLog();
   bool MaintainInBackground(bool snapshot);
   [[nodiscard]] utils::DrainGate::Closed CloseCheckpoints(
@@ -268,6 +268,7 @@ class Transactions final {
   absl::Status Truncate(duckdb::ClientContext* context, const Pinned* pinned,
                         Removals* later);
   uint64_t PastAttempt(const Log::Position& end) const noexcept;
+  void MaintainLog(const Log::Position& end);
   void RunCollector() noexcept;
   void AfterCommit() noexcept;
   std::vector<std::shared_ptr<SessionObjects>> OwnedObjects()

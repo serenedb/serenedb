@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "server/catalog/log/log.hpp"
 #include "server/storage/backup/pins.hpp"
@@ -103,6 +104,24 @@ TEST(PinsTest, ParkedFilesAreFreedWithTheLastPinThatHoldsThem) {
   ExpectFreed(pins.Remove("a"), 1, irs::kDocFile | irs::kIdxFile);
   ExpectFreed(pins.Remove("b"), 2, irs::kDocFile);
   EXPECT_TRUE(pins.Remove("b").empty());
+}
+
+TEST(PinsTest, ParkingManySegmentsLeavesTheFilesNothingHolds) {
+  constexpr uint8_t kFiles = irs::kSegFile | irs::kIdxFile;
+  Pins pins;
+  pins.Add("a", Segments{1});
+  pins.AddSnapshot({{2, irs::kSegFile}});
+  std::vector<irs::ReleasedSegment> segments{
+    {1, kFiles}, {2, kFiles}, {3, kFiles}};
+  pins.ParkHeld("/root", segments);
+  ASSERT_EQ(segments.size(), 2);
+  EXPECT_EQ(segments[0].id, 2);
+  EXPECT_EQ(segments[0].kinds, irs::kIdxFile);
+  EXPECT_EQ(segments[1].id, 3);
+  EXPECT_EQ(segments[1].kinds, kFiles);
+
+  ExpectFreed(pins.Remove("a"), 1, kFiles);
+  ExpectFreed(pins.ReplaceSnapshot({}), 2, irs::kSegFile);
 }
 
 TEST(PinsTest, ASnapshotHoldsItsFilesUntilTheNextOneReplacesIt) {

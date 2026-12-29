@@ -23,12 +23,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
-#include <iterator>
 #include <utility>
 
 #include "iresearch/index/files.hpp"
 #include "iresearch/io/files/path.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "server/catalog/log/log.hpp"
 
 namespace sdb::catalog {
@@ -138,6 +136,23 @@ bool Pins::ParkedForUnstored() const {
 
 uint8_t Pins::ParkHeld(std::string_view root, uint64_t id, uint8_t kinds) {
   absl::MutexLock lock{&_mutex};
+  return Park(root, id, kinds);
+}
+
+void Pins::ParkHeld(std::string_view root,
+                    std::vector<irs::ReleasedSegment>& segments) {
+  {
+    absl::MutexLock lock{&_mutex};
+    for (auto& [id, kinds] : segments) {
+      kinds = static_cast<uint8_t>(kinds & ~Park(root, id, kinds));
+    }
+  }
+  std::erase_if(segments, [](const irs::ReleasedSegment& segment) {
+    return segment.kinds == 0;
+  });
+}
+
+uint8_t Pins::Park(std::string_view root, uint64_t id, uint8_t kinds) {
   const auto held = static_cast<uint8_t>(kinds & HeldKinds(id));
   if (held != 0) {
     auto& parked = _parked[id];
@@ -195,15 +210,13 @@ std::vector<std::string> Pins::Names() const {
 }
 
 void RemoveParked(std::span<const ParkedFiles> parked, Removals* later) {
-  irs::containers::FlatHashMap<std::string, std::vector<std::string>> stores;
+  irs::containers::FlatHashMap<std::string, std::vector<irs::ReleasedSegment>>
+    stores;
   for (const auto& [root, id, kinds] : parked) {
-    auto names = irs::SegmentFileNames(irs::FileName(id), kinds);
-    auto& files = stores[root];
-    irs::containers::ReserveMore(files, names.size());
-    absl::c_move(names, std::back_inserter(files));
+    stores[root].emplace_back(id, kinds);
   }
-  for (auto& [root, files] : stores) {
-    RemoveFiles(root, std::move(files), later);
+  for (auto& [root, segments] : stores) {
+    RemoveFiles(root, std::move(segments), later);
   }
 }
 

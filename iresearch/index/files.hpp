@@ -46,6 +46,9 @@ struct ReleasedSegment {
   uint8_t kinds = 0;
 };
 
+std::vector<std::string> SegmentFileNames(
+  std::span<const ReleasedSegment> segments);
+
 class ReleasedSegments {
  public:
   using Released = absl::AnyInvocable<void() const noexcept>;

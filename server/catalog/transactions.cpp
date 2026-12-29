@@ -276,18 +276,26 @@ void Transactions::Install(VersionPtr version, Tick commit) {
 
 void Transactions::Write(const Placed& placed,
                          std::optional<RecordBuffer>& record) {
-  if (placed.range.end.lsn == 0) {
+  if (!WriteRecord(placed, record)) {
     if (placed.end.lsn != 0) {
       _log->Sync(placed.end.lsn);
     }
     return;
   }
-  _log->Write(placed.range, *record);
-  _log->Sync(placed.range.end.lsn);
   SDB_IF_FAILURE("crash_after_catalog_before_data") { SDB_IMMEDIATE_ABORT(); }
   SDB_IF_FAILURE("crash_on_drop") { SDB_IMMEDIATE_ABORT(); }
   SDB_WAIT_ON_FAILURE("pause_after_catalog_decision");
+}
+
+bool Transactions::WriteRecord(const Placed& placed,
+                               std::optional<RecordBuffer>& record) {
+  if (placed.range.end.lsn == 0) {
+    return false;
+  }
+  _log->Write(placed.range, *record);
+  _log->Sync(placed.range.end.lsn);
   MaintainLog(placed.range.end);
+  return true;
 }
 
 void Transactions::Publish(Tick commit, bool catalog, bool wait) {

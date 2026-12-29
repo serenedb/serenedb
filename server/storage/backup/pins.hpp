@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/index/file_names.hpp"
+#include "iresearch/index/files.hpp"
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/catalog/directory.hpp"
@@ -56,6 +57,8 @@ class Pins final {
   std::vector<ParkedFiles> ReplaceSnapshot(irs::FileKinds files);
   bool ParkedForUnstored() const;
   uint8_t ParkHeld(std::string_view root, uint64_t id, uint8_t kinds);
+  void ParkHeld(std::string_view root,
+                std::vector<irs::ReleasedSegment>& segments);
   bool Holds(uint64_t segment) const;
   bool Contains(std::string_view name) const;
   bool Empty() const;
@@ -63,6 +66,8 @@ class Pins final {
 
  private:
   uint8_t HeldKinds(uint64_t id) const ABSL_SHARED_LOCKS_REQUIRED(_mutex);
+  uint8_t Park(std::string_view root, uint64_t id, uint8_t kinds)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   bool Free(ParkedFiles& parked, std::vector<ParkedFiles>& freed) const
     ABSL_SHARED_LOCKS_REQUIRED(_mutex);
 

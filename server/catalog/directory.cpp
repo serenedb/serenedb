@@ -30,7 +30,6 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
-#include <iterator>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,7 +42,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -65,8 +63,8 @@ constexpr std::string_view kSnapshotFile = "snapshot";
 constexpr std::string_view kBackupsDir = "backups";
 
 struct StorageWork {
-  using Files =
-    irs::containers::FlatHashMap<std::string, std::vector<std::string>>;
+  using Files = irs::containers::FlatHashMap<std::string,
+                                             std::vector<irs::ReleasedSegment>>;
 
   std::atomic<uint64_t> open{0};
   std::atomic_bool untidy{false};
@@ -428,11 +426,12 @@ void RemoveStorage(absl::AnyInvocable<bool()> remove, Removals* later) {
 }
 
 bool TryRemoveFiles(const std::string& store,
-                    std::span<const std::string> files) {
-  if (files.empty()) {
+                    std::span<const irs::ReleasedSegment> segments) {
+  if (segments.empty()) {
     return true;
   }
   auto& fs = StorageFileSystem();
+  const auto files = irs::SegmentFileNames(segments);
   SDB_IF_FAILURE("pause_removal_midway") {
     fs.RemoveFile(fs.JoinPath(store, *absl::c_min_element(files)));
     SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
@@ -441,21 +440,19 @@ bool TryRemoveFiles(const std::string& store,
   return irs::RemoveIndexFiles(fs, store, files);
 }
 
-void RemoveFiles(std::string store, std::vector<std::string> files,
+void RemoveFiles(std::string store, std::vector<irs::ReleasedSegment> segments,
                  Removals* later) {
-  SDB_ASSERT(!files.empty());
+  SDB_ASSERT(!segments.empty());
   BeginStorageWork();
   RemoveStorage(
-    [store = std::move(store), files = std::move(files)] mutable {
-      if (TryRemoveFiles(store, files)) {
+    [store = std::move(store), segments = std::move(segments)] mutable {
+      if (TryRemoveFiles(store, segments)) {
         ReleaseLocation(std::string{LocationOf(store)});
         return true;
       }
       auto& work = Work();
       absl::MutexLock lock{&work.mutex};
-      auto& failed = work.failed[std::move(store)];
-      irs::containers::ReserveMore(failed, files.size());
-      absl::c_move(files, std::back_inserter(failed));
+      work.failed[std::move(store)].append_range(segments);
       return true;
     },
     later);
@@ -468,8 +465,8 @@ void RetryRemovals(Removals* later) {
     absl::MutexLock lock{&work.mutex};
     failed.swap(work.failed);
   }
-  for (auto& [store, files] : failed) {
-    RemoveFiles(store, std::move(files), later);
+  for (auto& [store, segments] : failed) {
+    RemoveFiles(store, std::move(segments), later);
   }
 }
 

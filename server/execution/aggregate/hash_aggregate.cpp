@@ -1311,10 +1311,9 @@ void PhysicalHashAggregate::LocalSourceFinished(
   }
   auto& sink = downCast<HashAggregateGlobalSinkState>(*sink_state);
   for (idx_t i = 0; i < groupings.size(); ++i) {
-    if (const auto table =
-          std::get_if<GroupTopNTable>(&groupings[i].table_data)) {
-      table->Release(*sink.grouping_states[i].table_state);
-    }
+    groupings[i].Visit([&](const auto& table) {
+      table.Release(*sink.grouping_states[i].table_state);
+    });
   }
 }
 

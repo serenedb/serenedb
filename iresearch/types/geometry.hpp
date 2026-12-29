@@ -475,7 +475,10 @@ class Geometry {
   static void ToBinary(const Vector& source, Vector& result);
 
   static bool IsExtended(const string_t& geom, uint32_t srid) {
-    return srid == 0 && GetType(geom).second == VertexType::XY;
+    const auto code =
+      Load<uint32_t>(const_data_ptr_cast(geom.GetPrefix())) >> 8;
+    return srid == 0 &&
+           code - 1 < static_cast<uint32_t>(GeometryType::GEOMETRYCOLLECTION);
   }
   static idx_t ExtendedSize(const string_t& geom, uint32_t srid) {
     return geom.GetSize() + (srid == 0 ? 0 : sizeof(uint32_t));

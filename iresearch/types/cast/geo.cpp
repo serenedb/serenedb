@@ -36,9 +36,30 @@ bool GeometryToVarcharCast(Vector& source, Vector& result, idx_t count,
   return true;
 }
 
+bool AreExtended(Vector& shapes, idx_t count, uint32_t srid) {
+  if (srid != 0) {
+    return false;
+  }
+  if (shapes.GetVectorType() == VectorType::SHREDDED_VECTOR) {
+    shapes.Flatten();
+  }
+  const auto values = shapes.Values<string_t>();
+  bool are_extended = true;
+  for (idx_t row = 0; row != count; ++row) {
+    const auto shape = values[row];
+    are_extended &=
+      !shape.IsValid() || Geometry::IsExtended(shape.GetValueUnsafe(), srid);
+  }
+  return are_extended;
+}
+
 bool GeometryToBlobCast(Vector& source, Vector& result, idx_t count,
                         CastParameters& parameters) {
   const auto srid = GeoType::GetSrid(source.GetType());
+  if (AreExtended(source, count, srid)) {
+    result.Reinterpret(source);
+    return true;
+  }
   auto& heap = StringVector::GetStringHeap(result);
   bool shares_input = false;
   UnaryExecutor::Execute<string_t, string_t>(

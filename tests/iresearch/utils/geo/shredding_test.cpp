@@ -25,6 +25,7 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -264,6 +265,89 @@ TEST(GeometryShreddingTests, AnyTwoShapesShareALayout) {
       }
     }
   }
+}
+
+void AppendShape(std::mt19937& random, GeometryShape shape, std::string& blob) {
+  const auto append = [&](auto value) {
+    blob.append(reinterpret_cast<const char*>(&value), sizeof(value));
+  };
+  const auto count = [&](uint32_t most) {
+    const auto n = static_cast<uint32_t>(random() % (most + 1));
+    append(n);
+    return n;
+  };
+  const auto vertices = [&](uint32_t n) {
+    for (uint32_t i = 0; i != n * duckdb::GetDimensions(shape.vertex); ++i) {
+      append(static_cast<double>(random() % 100000) / 8);
+    }
+  };
+  append(uint8_t{1});
+  append(duckdb::WKBTypeCode::Encode(shape.type, shape.vertex));
+  if (shape.type == GeometryType::POINT) {
+    vertices(1);
+  } else if (shape.type == GeometryType::LINESTRING) {
+    vertices(count(9));
+  } else {
+    for (auto part = count(3); part != 0; --part) {
+      if (shape.type == GeometryType::POLYGON) {
+        vertices(count(9));
+      } else {
+        AppendShape(random, {irs::geo::PartOf(shape.type), shape.vertex}, blob);
+      }
+    }
+  }
+}
+
+TEST(GeometryShreddingTests, RebuiltBlobsAreTheOriginals) {
+  std::mt19937 random{11};
+  const auto any_of = [&](const auto& values) {
+    return values[random() % values.size()];
+  };
+  const auto collection = Wkb(kCollections[1]);
+  for (size_t round = 0; round != 2000; ++round) {
+    SCOPED_TRACE(round);
+    const bool one_type = random() % 2 == 0;
+    const bool one_vertex = random() % 4 != 0;
+    const auto gaps = random() % 3 == 0 ? 5U : 0U;
+    const auto others = random() % 8 == 0 ? 5U : 0U;
+    const GeometryShape first{any_of(kShapes), any_of(kVertices)};
+    Rows rows;
+    for (auto left = 1 + random() % 40; left != 0; --left) {
+      if (gaps != 0 && random() % gaps == 0) {
+        rows.emplace_back();
+      } else if (others != 0 && random() % others == 0) {
+        rows.emplace_back(collection);
+      } else {
+        AppendShape(random,
+                    {one_type ? first.type : any_of(kShapes),
+                     one_vertex ? first.vertex : any_of(kVertices)},
+                    rows.emplace_back("").value());
+      }
+    }
+    const auto layout = random() % 4 == 0 ? kWidest : LayoutFor(rows);
+    const auto parts = Parts(rows, layout);
+    irs::geo::Check(parts, rows.size());
+    ExpectUnshreds(parts, rows);
+
+    duckdb::Vector blobs{duckdb::LogicalType::GEOMETRY(), rows.size()};
+    duckdb::FlatVector::ValidityMutable(blobs).SetAllInvalid(rows.size());
+    irs::geo::Unshred(parts, rows.size(), blobs, 0);
+    ExpectRows(blobs, rows);
+
+    const auto picks = 1 + random() % 50;
+    duckdb::SelectionVector sel{picks};
+    Rows picked;
+    for (size_t i = 0; i != picks; ++i) {
+      const auto row = random() % rows.size();
+      sel.set_index(i, row);
+      picked.push_back(rows[row]);
+    }
+    ExpectRows(duckdb::Vector{Shredded(rows, layout), sel, picks}, picked);
+    if (HasFailure()) {
+      return;
+    }
+  }
+  ExpectUnshreds(Parts({}, kWidest), {});
 }
 
 TEST(GeometryShreddingTests, EmptyShapesAndPartsAreShapes) {

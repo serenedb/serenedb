@@ -142,6 +142,7 @@ struct ShapeArrays {
   duckdb::UnifiedVectorFormat rows;
   std::array<const duckdb::list_entry_t*, kMostLists> lists{};
   std::array<const double*, kAxes> axes{};
+  duckdb::idx_t vertices = 0;
   duckdb::GeometryLayout layout;
 };
 

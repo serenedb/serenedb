@@ -410,21 +410,24 @@ def test_startup_non_utf8_client_encoding_accepted_with_warning():
 
 
 def test_startup_refused_role_setting_is_a_warning(conn):
-    login = "drv_refused_role_setting"
-    conn.run_ok(f"DROP ROLE IF EXISTS {login}")
+    login, group = "drv_refused_role_setting", "drv_refused_role_group"
+    conn.run_ok(f"DROP ROLE IF EXISTS {login}, {group}")
     conn.run_ok(f"CREATE ROLE {login} LOGIN")
+    conn.run_ok(f"CREATE ROLE {group}")
     try:
-        conn.run_ok(f"ALTER ROLE {login} SET statement_timeout = 'nan'")
+        conn.run_ok(f"GRANT {group} TO {login}")
+        conn.run_ok(f"ALTER ROLE {login} SET role = '{group}'")
         conn.run_ok(f"ALTER ROLE {login} SET application_name = 'stored'")
+        conn.run_ok(f"REVOKE {group} FROM {login}")
         m = _startup_collect({}, user=login)
         assert "Z" in types(m) and "E" not in types(m), errors(m)
         status = dict(param_status(m))
         assert status.get("application_name") == "stored", status
         warns = notices(m)
-        assert [(n.get("S"), n.get("C")) for n in warns] == [("WARNING", "01000")], warns
-        assert "statement_timeout" in warns[0]["M"], warns
+        assert [n.get("S") for n in warns] == ["WARNING"], warns
+        assert group in warns[0]["M"], warns
     finally:
-        conn.run_ok(f"DROP ROLE {login}")
+        conn.run_ok(f"DROP ROLE {login}, {group}")
 
 
 def test_startup_options_apply_settings():
@@ -1122,6 +1125,9 @@ def test_char_oid18_text_param(conn, param, text):
         (3802, 1, b"\x01[1 2]", "22P02"),
         (1700, 1, b"\x00", "08P01"),
         (1231, 0, b"{1,2", "22P02"),
+        (1231, 0, b"{" * 100000 + b"1" + b"}" * 100000, "54001"),
+        (1231, 1, struct.pack("!iiI", 100000, 0, 1700) +
+         struct.pack("!ii", 1, 1) * 100000 + struct.pack("!i", -1), "54001"),
     ],
 )
 def test_malformed_parameter_is_refused(conn, oid, fmt, param, sqlstate):
@@ -1358,7 +1364,8 @@ _TS_US = _micros_since_2000(2024, 1, 2, 3, 4, 5, 123456)
          _record((23, struct.pack("!i", 1)), (25, b"x")), b"x"),
         ("select ($1::MAP(VARCHAR, INTEGER))['k']", 1,
          _array_of(2249, _record((25, b"k"), (23, struct.pack("!i", 1)))), b"1"),
-        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "22P03"),
+        ("select $1::bignum = '123'::bignum", 1, struct.pack("!hhHhh", 1, 0, 0, 0, 123), b"t"),
+        ("select $1::bignum = '123'::bignum", 1, b"\x00\x01", "08P01"),
     ],
 )
 def test_parameter_of_a_duckdb_type(conn, sql, fmt, param, expected):
@@ -2253,6 +2260,36 @@ def test_declared_numeric_parameter_keeps_the_described_row_type(conn):
         (length,) = struct.unpack("!i", r[2:6])
         values.append(r[6 : 6 + length])
     assert values == [b"1.5", b"2.25", b"-7"]
+    conn.run_ok("deallocate dnum")
+
+
+@pytest.mark.parametrize(
+    "query, params, expected",
+    [
+        ("select $1 * 2 as v", (None, b"1.4", b"3"), [None, 2.8, 6]),
+        ("select coalesce($1, 0) as v", (b"1.5", None), [1.5, 0]),
+        ("select greatest($1, 2) as v", (b"1.5", b"2.5"), [2, 2.5]),
+        ("select round($1, 1) as v", (b"1.44", b"7"), [1.4, 7]),
+        (
+            "select sum(i * $1) as v from generate_series(1, 2) g(i)",
+            (b"1.5", b"2"),
+            [4.5, 6],
+        ),
+    ],
+)
+def test_a_parameter_declared_numeric_is_described_as_numeric(
+        conn, query, params, expected):
+    conn.parse("dnum", query, oids=(1700,))
+    conn.describe("S", "dnum")
+    for value in params:
+        conn.bind("", "dnum", params=(value,))
+        conn.execute("")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert [(name, oid) for name, oid, _ in row_description(m)] == [("v", 1700)]
+    values = [_data_row(row)[0] for row in rows(m)]
+    assert [value and float(value) for value in values] == expected
     conn.run_ok("deallocate dnum")
 
 
@@ -4944,6 +4981,35 @@ def test_prepared_statement_reshaped_without_redescribe(conn):
     assert [c[0] for c in row_description(m)] == ["id", "extra"]
     assert all_fields(m) == [b"3", None]
     _drop(conn, "ddl_fx")
+
+
+def test_prepared_statement_returns_a_row_with_a_new_column(conn):
+    _drop(conn, "ddl_row")
+    assert not errors(conn.run("CREATE TABLE ddl_row(id int4)"))
+    assert not errors(conn.run("INSERT INTO ddl_row VALUES (3)"))
+    conn.parse("rw", "SELECT ddl_row FROM ddl_row")
+    conn.describe("S", "rw")
+    conn.bind("rwp", "rw")
+    conn.execute("rwp")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3)"]
+    assert not errors(conn.run("ALTER TABLE ddl_row ADD COLUMN extra int4 DEFAULT 4"))
+    conn.bind("rwp2", "rw")
+    conn.execute("rwp2")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3,4)"]
+    assert not errors(conn.run("ALTER TABLE ddl_row ALTER COLUMN extra TYPE text"))
+    conn.bind("rwp3", "rw")
+    conn.execute("rwp3")
+    conn.sync()
+    m = conn.drain_to_ready()
+    assert not errors(m), errors(m)
+    assert all_fields(m) == [b"(3,4)"]
+    _drop(conn, "ddl_row")
 
 
 def test_rows_keep_the_described_types_when_parameter_values_rebind(conn):

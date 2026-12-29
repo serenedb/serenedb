@@ -34,6 +34,7 @@
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -402,6 +403,7 @@ class Planning final {
     if (_plan.empty()) {
       return;
     }
+    const TaskScheduler::InterruptScope held;
     try {
       const auto key = NewKey();
       _rest.Send(_call, {

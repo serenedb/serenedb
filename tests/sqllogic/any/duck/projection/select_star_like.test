@@ -79,6 +79,18 @@ SELECT * NOT ILIKE '\_NUM%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _n
 ----
 1
 
+skipif duckdb
+query
+SELECT * !~~ '\_%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _number2)
+----
+1
+
+skipif duckdb
+query
+SELECT * !~~* '\_NUM%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _number2)
+----
+1
+
 # non-constant pattern
 statement error must be a constant
 SELECT * SIMILAR TO pattern FROM integers, (SELECT '.*col.*') t(pattern)

@@ -179,9 +179,9 @@ struct IntegerToDecimalData {
 };
 
 template<typename RESULT_TYPE, typename INPUT_TYPE>
-[[gnu::noinline]] RESULT_TYPE IntegerToDecimalFailure(
-  INPUT_TYPE input, ValidityMask& mask, idx_t idx,
-  VectorDecimalCastData& data) {
+[[gnu::noinline]] RESULT_TYPE ToDecimalFailure(INPUT_TYPE input,
+                                               ValidityMask& mask, idx_t idx,
+                                               VectorDecimalCastData& data) {
   if (HandleVectorCastError::NeedsMessage(data.vector_cast_data)) {
     return VectorDecimalCastOperator<TryCastToDecimal>::Operation<INPUT_TYPE,
                                                                   RESULT_TYPE>(
@@ -223,8 +223,26 @@ struct IntegerToDecimalOperator {
     if (Fits(input, data.limit)) [[likely]] {
       return Scale<RESULT_TYPE>(input, data.factor);
     }
-    return IntegerToDecimalFailure<RESULT_TYPE>(input, mask, idx,
-                                                data.cast_data);
+    return ToDecimalFailure<RESULT_TYPE>(input, mask, idx, data.cast_data);
+  }
+};
+
+struct TextToDecimalOperator {
+  template<typename INPUT_TYPE, typename RESULT_TYPE>
+  static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
+                               VectorDecimalCastData& data) {
+    RESULT_TYPE result;
+    if (Batch(&input, 1, &result, data)) [[likely]] {
+      return result;
+    }
+    return ToDecimalFailure<RESULT_TYPE>(input, mask, idx, data);
+  }
+
+  template<typename RESULT_TYPE>
+  static bool Batch(const string_t* input, idx_t count, RESULT_TYPE* result,
+                    VectorDecimalCastData& data) {
+    return TryCastToDecimal::Batch(input, count, result, data.width,
+                                   data.scale);
   }
 
   template<typename INPUT_TYPE, irs::casts::Integer RESULT_TYPE>
@@ -321,6 +339,11 @@ struct VectorCastHelpers {
       UnaryExecutor::GenericExecute<SRC, T, IntegerToDecimalOperator>(
         source, result, count, input, parameters.error_message);
       return input.cast_data.vector_cast_data.all_converted;
+    } else if constexpr (std::is_same_v<SRC, string_t>) {
+      VectorDecimalCastData input(result, parameters, width, scale);
+      UnaryExecutor::GenericExecute<SRC, T, TextToDecimalOperator>(
+        source, result, count, input, parameters.error_message);
+      return input.vector_cast_data.all_converted;
     } else {
       return TemplatedDecimalCast<SRC, T, OP>(source, result, count, parameters,
                                               width, scale);

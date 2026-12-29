@@ -120,6 +120,7 @@ ScalarFunction ArrayValueFun::GetFunction() {
                      ArrayValueFunction, ArrayValueBind, ArrayValueStats);
   fun.GetSignature().AddArgs("args", LogicalType::ANY);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  fun.SetFallible();
   return fun;
 }
 

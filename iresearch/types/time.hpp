@@ -39,10 +39,10 @@ class Time {
                                dtime_tz_t& result, bool& has_offset,
                                bool strict = false,
                                optional_ptr<int32_t> nanos = nullptr);
-  // No hour limit
-  static bool TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
-                                 dtime_t& result, bool strict = false,
-                                 optional_ptr<int32_t> nanos = nullptr);
+  // A result past 24:00 is for the caller to refuse
+  static bool TryConvertClock(const char* buf, idx_t len, idx_t& pos,
+                              dtime_t& result, bool strict = false,
+                              optional_ptr<int32_t> nanos = nullptr);
   static bool TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
                                dtime_t& time);
   static idx_t FieldsEnd(const char* buf, idx_t len);
@@ -87,11 +87,6 @@ class Time {
     }
     return value;
   }
-
- private:
-  static bool TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
-                                 dtime_t& result, bool strict,
-                                 optional_ptr<int32_t> nanos = nullptr);
 };
 
 }  // namespace duckdb

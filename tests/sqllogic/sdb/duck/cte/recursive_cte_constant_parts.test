@@ -1,0 +1,147 @@
+# The parts of a recursive term that don't depend on the recursion run once, also when they need several steps.
+
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET threads = 8;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
+CREATE TABLE amounts AS SELECT range AS g FROM range(10000);
+
+query
+WITH RECURSIVE r(i, total) AS (
+    SELECT 0, 0::HUGEINT
+    UNION ALL
+    SELECT r.i + 1, build.total
+    FROM r JOIN (SELECT g % 10 AS k, sum(g) AS total FROM amounts GROUP BY g % 10) AS build ON build.k = r.i
+    WHERE r.i < 3
+)
+SELECT i, total FROM r ORDER BY i;
+----
+0	0
+1	4995000
+2	4996000
+3	4997000
+
+query
+EXPLAIN ANALYZE WITH RECURSIVE r(i, total) AS (
+    SELECT 0, 0::HUGEINT
+    UNION ALL
+    SELECT r.i + 1, build.total
+    FROM r JOIN (SELECT g % 10 AS k, sum(g) AS total FROM amounts GROUP BY g % 10) AS build ON build.k = r.i
+    WHERE r.i < 3
+)
+SELECT i, total FROM r;
+----
+analyzed_plan	<!REGEX>:.*[2-9]0,000 rows.*
+
+query
+WITH RECURSIVE r(i, total) AS (
+    SELECT 0, 0::HUGEINT
+    UNION ALL
+    SELECT r.i + 1, build.total
+    FROM r
+    JOIN (
+        SELECT k, sum(g) AS total
+        FROM (SELECT DISTINCT g % 10 AS k, g % 1000 AS g FROM amounts)
+        GROUP BY k
+    ) AS build ON build.k = r.i
+    WHERE r.i < 3
+)
+SELECT i, total FROM r ORDER BY i;
+----
+0	0
+1	49500
+2	49600
+3	49700
+
+query
+EXPLAIN ANALYZE WITH RECURSIVE r(i, total) AS (
+    SELECT 0, 0::HUGEINT
+    UNION ALL
+    SELECT r.i + 1, build.total
+    FROM r
+    JOIN (
+        SELECT k, sum(g) AS total
+        FROM (SELECT DISTINCT g % 10 AS k, g % 1000 AS g FROM amounts)
+        GROUP BY k
+    ) AS build ON build.k = r.i
+    WHERE r.i < 3
+)
+SELECT i, total FROM r;
+----
+analyzed_plan	<!REGEX>:.*[2-9]0,000 rows.*
+
+query
+WITH RECURSIVE r(i, total, rows) AS (
+    SELECT 0, 0::HUGEINT, 0
+    UNION ALL
+    SELECT r.i + 1, sums.total, counts.rows
+    FROM r
+    JOIN (SELECT g % 10 AS k, sum(g) AS total FROM amounts GROUP BY g % 10) AS sums ON sums.k = r.i
+    JOIN (SELECT g % 10 AS k, count(*) + (SELECT max(total) FROM r) AS rows FROM amounts GROUP BY g % 10) AS counts
+        ON counts.k = r.i
+    WHERE r.i < 3
+)
+SELECT i, total, rows FROM r ORDER BY i;
+----
+0	0	0
+1	4995000	1000
+2	4996000	4996000
+3	4997000	4997000
+
+statement ok
+CREATE SEQUENCE draws;
+
+query
+WITH RECURSIVE r(i, drawn) AS (
+    SELECT 0, 0::BIGINT
+    UNION ALL
+    SELECT r.i + 1, build.drawn
+    FROM r
+    JOIN (SELECT k, max(drawn) AS drawn FROM (SELECT g % 10 AS k, nextval('draws') AS drawn FROM amounts) GROUP BY k) AS build
+        ON build.k = r.i
+    WHERE r.i < 3
+)
+SELECT i, drawn > (i - 1) * 10000 AND drawn <= i * 10000 FROM r ORDER BY i;
+----
+0	true
+1	true
+2	true
+3	true
+
+statement ok
+SET explain_output = 'physical_only';
+
+query
+WITH RECURSIVE s(k, n) USING KEY (k) AS (
+    SELECT 0::BIGINT, 0
+    UNION
+    (
+        WITH front AS MATERIALIZED (SELECT k, max(n) AS n FROM s GROUP BY k)
+        SELECT a.g + 1, f.n + 1 FROM front AS f JOIN amounts AS a ON a.g = f.k WHERE f.n < 5
+    )
+)
+SELECT count(*), max(n), max(k) FROM s;
+----
+6	5	5
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE s(k, n) USING KEY (k) AS (
+    SELECT 0::BIGINT, 0
+    UNION
+    (
+        WITH front AS MATERIALIZED (SELECT k, max(n) AS n FROM s GROUP BY k)
+        SELECT a.g + 1, f.n + 1 FROM front AS f JOIN amounts AS a ON a.g = f.k WHERE f.n < 5
+    )
+)
+SELECT count(*), max(n), max(k) FROM s;
+----
+physical_plan	<REGEX>:.*HASH_JOIN.*CTE_SCAN.*Table: amounts.*

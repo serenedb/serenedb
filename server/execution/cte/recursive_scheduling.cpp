@@ -11,6 +11,7 @@
 
 #include "server/execution/cte/recursive_scheduling.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include <bit>
@@ -1070,57 +1071,42 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
   // recursive member each iteration because the generic scheduling
   // infrastructure does not know which build-side subplans are independent of
   // the current recursive frontier. For small recursive workloads that repeats
-  // expensive setup for static subplans. Classify only JOIN_BUILD
-  // meta-pipelines that are transitively independent from the recursive input
-  // and whose build side does not propagate rows back into the recursive
-  // result, so their materialized state can safely survive later iterations.
+  // expensive setup for static subplans.
   reference_map_t<const Pipeline, std::reference_wrapper<const MetaPipeline>>
     pipeline_to_meta_pipeline;
   reference_set_t<const MetaPipeline> variant_meta_pipelines;
+  std::vector<std::reference_wrapper<const MetaPipeline>> pending;
 
   for (auto& meta_pipeline : meta_pipelines) {
     std::vector<std::shared_ptr<Pipeline>> pipelines;
     meta_pipeline->GetPipelines(pipelines, false);
     for (auto& pipeline : pipelines) {
       pipeline_to_meta_pipeline.emplace(*pipeline, *meta_pipeline);
-      if (PipelineDirectlyDependsOnRecursiveInput(*pipeline, cte_index) ||
-          !PipelineIsRepeatable(*pipeline, non_repeatable_operators)) {
-        variant_meta_pipelines.insert(*meta_pipeline);
+      if ((PipelineDirectlyDependsOnRecursiveInput(*pipeline, cte_index) ||
+           !PipelineIsRepeatable(*pipeline, non_repeatable_operators)) &&
+          variant_meta_pipelines.insert(*meta_pipeline).second) {
+        pending.push_back(*meta_pipeline);
       }
     }
   }
 
-  bool changed = true;
-  while (changed) {
-    changed = false;
-    for (auto& meta_pipeline : meta_pipelines) {
-      if (variant_meta_pipelines.find(*meta_pipeline) !=
-          variant_meta_pipelines.end()) {
-        continue;
+  reference_map_t<const MetaPipeline, reference_set_t<const MetaPipeline>>
+    readers;
+  for (auto& [pipeline, meta_pipeline] : pipeline_to_meta_pipeline) {
+    for (auto& dependency : pipeline.get().GetAllDependencies()) {
+      auto source = pipeline_to_meta_pipeline.find(*dependency);
+      if (source != pipeline_to_meta_pipeline.end() &&
+          &source->second.get() != &meta_pipeline.get()) {
+        readers[source->second].insert(meta_pipeline);
       }
-
-      bool depends_on_variant = false;
-      std::vector<std::shared_ptr<Pipeline>> pipelines;
-      meta_pipeline->GetPipelines(pipelines, false);
-      for (auto& pipeline : pipelines) {
-        for (auto& dependency : pipeline->GetAllDependencies()) {
-          auto dep_entry = pipeline_to_meta_pipeline.find(*dependency);
-          if (dep_entry == pipeline_to_meta_pipeline.end()) {
-            continue;
-          }
-          if (variant_meta_pipelines.find(dep_entry->second) !=
-              variant_meta_pipelines.end()) {
-            depends_on_variant = true;
-            break;
-          }
-        }
-        if (depends_on_variant) {
-          break;
-        }
-      }
-      if (depends_on_variant) {
-        variant_meta_pipelines.insert(*meta_pipeline);
-        changed = true;
+    }
+  }
+  while (!pending.empty()) {
+    const auto variant = pending.back();
+    pending.pop_back();
+    for (auto reader : readers[variant]) {
+      if (variant_meta_pipelines.insert(reader).second) {
+        pending.push_back(reader);
       }
     }
   }
@@ -1178,6 +1164,19 @@ reference_set_t<const MetaPipeline> FindInvariantRecursiveMetaPipelines(
     if (variant_meta_pipelines.find(*meta_pipeline) ==
         variant_meta_pipelines.end()) {
       result.insert(*meta_pipeline);
+    }
+  }
+
+  bool changed = true;
+  while (changed) {
+    changed = false;
+    for (auto& [source, source_readers] : readers) {
+      const bool serves_retained =
+        variant_meta_pipelines.find(source) == variant_meta_pipelines.end() &&
+        absl::c_all_of(source_readers, [&](const auto& reader) {
+          return result.find(reader) != result.end();
+        });
+      changed = (serves_retained && result.insert(source).second) || changed;
     }
   }
   return result;

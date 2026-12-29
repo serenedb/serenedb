@@ -14,10 +14,12 @@
 #include <absl/base/internal/cycleclock.h>
 
 #include <chrono>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
 
@@ -49,6 +51,25 @@ class TimePoint {
   explicit TimePoint(int64_t ticks_p) : ticks(ticks_p) {}
 
   int64_t ticks = 0;
+};
+
+class Stopwatch {
+ public:
+  explicit Stopwatch(bool runs_p)
+    : runs(runs_p), start(runs ? TimePoint::Tick() : TimePoint()) {}
+
+  //! The nanoseconds since the start or the last lap, 0 when it does not run
+  idx_t Lap() {
+    if (!runs) {
+      return 0;
+    }
+    const auto last = std::exchange(start, TimePoint::Tick());
+    return NumericCast<idx_t>(TimePoint::ElapsedNanos(last, start));
+  }
+
+ private:
+  const bool runs;
+  TimePoint start;
 };
 
 }  // namespace duckdb

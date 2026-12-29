@@ -15,6 +15,7 @@
 
 #include "iresearch/types/statistics/hyperloglog.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/execution/cte/recursive.hpp"
@@ -116,6 +117,16 @@ class RecursiveCTEState : public GlobalSinkState {
   idx_t CurrentInputCount() const { return CurrentInputTable().Count(); }
 
   void RecordSinkMetrics(idx_t wait_ns, idx_t work_ns, idx_t rows);
+  template<typename Work>
+  void UpdateOutput(idx_t rows, Work&& work) {
+    Stopwatch watch(metrics.Enabled());
+    absl::MutexLock guard(intermediate_table_lock);
+    const auto wait_ns = watch.Lap();
+    work();
+    if (metrics.Enabled()) {
+      RecordSinkMetrics(wait_ns, watch.Lap(), rows);
+    }
+  }
 
   const PhysicalRecursiveCTE& GetOperator() const { return op; }
   RecursiveCTEMetrics& GetMetrics() { return metrics; }
@@ -153,6 +164,7 @@ class RecursiveCTEState : public GlobalSinkState {
   //! Optional epoch distributions and capacity metrics, allocated only when
   //! structured logging is active
   std::unique_ptr<RecursiveCTEEpochMetrics> epoch_metrics;
+  absl::Mutex intermediate_table_lock;
 };
 
 }  // namespace duckdb

@@ -673,12 +673,11 @@ class RecursiveCTETask : public ExecutorTask,
       return TaskExecutionResult::TASK_FINISHED;
     }
     pipeline_executor.SetTaskForInterrupts(shared_from_this());
-    const auto execute_start =
-      COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+    Stopwatch watch(COLLECT_METRICS);
     const auto result = pipeline_executor.Execute(mode);
     if constexpr (COLLECT_METRICS) {
-      this->epoch_metrics.RecordPipelineExecution(
-        this->metric_type, NumericCast<idx_t>(execute_start.ElapsedNanos()));
+      this->epoch_metrics.RecordPipelineExecution(this->metric_type,
+                                                  watch.Lap());
     }
     switch (result) {
       case PipelineExecuteResult::NOT_FINISHED:
@@ -1300,12 +1299,11 @@ static bool RunInlinePipeline(const RecursiveSchedulingContext& context,
                               PipelineExecutor& pipeline_executor,
                               RecursiveCTEPipelineMetricType metric_type,
                               const InterruptState& interrupt_state) {
-  const auto execute_start = COLLECT_METRICS ? TimePoint::Tick() : TimePoint();
+  Stopwatch watch(COLLECT_METRICS);
   const auto result =
     pipeline_executor.Execute(TaskExecutionMode::PROCESS_PARTIAL);
   if constexpr (COLLECT_METRICS) {
-    context.epoch_metrics->RecordPipelineExecution(
-      metric_type, NumericCast<idx_t>(execute_start.ElapsedNanos()));
+    context.epoch_metrics->RecordPipelineExecution(metric_type, watch.Lap());
   }
   if (result == PipelineExecuteResult::NOT_FINISHED) {
     interrupt_state.Callback();

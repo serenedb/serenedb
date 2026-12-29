@@ -92,6 +92,10 @@ class RecursiveCTEUnionState : public RecursiveCTEState {
   //! partitions
   bool HasDistinctPartitions() const { return !distinct_partitions.empty(); }
   void PromoteDistinctState(ClientContext& context, idx_t partition_count);
+  template<typename FindGroups>
+  idx_t KeepNewRows(absl::Mutex& lock, DataChunk& chunk,
+                    SelectionVector& new_groups, bool record_sink_metrics,
+                    FindGroups&& find_groups);
   void SinkSerialDistinct(DataChunk& chunk,
                           RecursiveCTEUnionLocalState& local_state);
   void SinkDistinct(DataChunk& chunk, RecursiveCTEUnionLocalState& local_state,
@@ -108,7 +112,6 @@ class RecursiveCTEUnionState : public RecursiveCTEState {
   void PrepareNextIteration();
 
  private:
-  absl::Mutex intermediate_table_lock;
   ColumnDataCollection intermediate_table;
   ColumnDataAppendState intermediate_append_state;
   ColumnDataAppendState working_append_state;

@@ -296,6 +296,8 @@ struct ICUDateAdd : public ICUDateFunc {
     constexpr idx_t TIMESTAMP = std::is_same_v<TA, timestamp_tz_t> ? 0 : 1;
     function.SetArgProperties(TIMESTAMP, ArgProperties().StrictlyIncreasing());
     function.SetBindCallback(BindShift<1 - TIMESTAMP>);
+    function.GetSignature().GetParameter(0).SetName("left");
+    function.GetSignature().GetParameter(1).SetName("right");
     return function;
   }
 
@@ -303,18 +305,12 @@ struct ICUDateAdd : public ICUDateFunc {
                                   BuiltinFunctions& loader) {
     // temporal + interval
     ScalarFunctionSet set{name};
-    auto tstz_interval_fun =
+    set.AddFunction(
       GetDateAddFunction<timestamp_tz_t, interval_t, ICUCalendarAdd>(
-        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL);
-    tstz_interval_fun.GetSignature().GetParameter(0).SetName("left");
-    tstz_interval_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(tstz_interval_fun);
-    auto interval_tstz_fun =
+        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL));
+    set.AddFunction(
       GetDateAddFunction<interval_t, timestamp_tz_t, ICUCalendarAdd>(
-        LogicalType::INTERVAL, LogicalType::TIMESTAMP_TZ);
-    interval_tstz_fun.GetSignature().GetParameter(0).SetName("left");
-    interval_tstz_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(interval_tstz_fun);
+        LogicalType::INTERVAL, LogicalType::TIMESTAMP_TZ));
     // throws for dates that overflow the timestamp range
     set.SetFallible();
     loader.AddFunction(set);
@@ -337,12 +333,9 @@ struct ICUDateAdd : public ICUDateFunc {
                                   BuiltinFunctions& loader) {
     // temporal - interval
     ScalarFunctionSet set{name};
-    auto tstz_interval_fun =
+    set.AddFunction(
       GetDateAddFunction<timestamp_tz_t, interval_t, ICUCalendarSub>(
-        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL);
-    tstz_interval_fun.GetSignature().GetParameter(0).SetName("left");
-    tstz_interval_fun.GetSignature().GetParameter(1).SetName("right");
-    set.AddFunction(tstz_interval_fun);
+        LogicalType::TIMESTAMP_TZ, LogicalType::INTERVAL));
     // throws for dates that overflow the timestamp range
     set.SetFallible();
     loader.AddFunction(set);

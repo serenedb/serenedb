@@ -923,33 +923,38 @@ int64_t DaysOf(timestamp_t input) {
   return DateTrunc::ToDays(input);
 }
 
-template<typename INPUT>
-void MonthOfYearFunction(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
+int64_t MonthOfYear(int64_t days) {
+  const auto month = DateTrunc::MonthIndex(days);
+  return month - DateTrunc::FloorDiv(month, int64_t(12)) * 12 + 1;
+}
+
+int64_t DayOfWeek(int64_t days) {
+  const date_t date(UnsafeNumericCast<int32_t>(days));
+  return int64_t(Date::ExtractISODayOfTheWeek(date)) % 7;
+}
+
+template<typename INPUT, auto PART>
+void DayPartFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   UnaryExecutor::Execute<INPUT, int64_t>(
     args.data[0], result, args.size(),
     [&](INPUT input) -> std::optional<int64_t> {
       if (!Value::IsFinite(input)) {
         return std::nullopt;
       }
-      const auto month = DateTrunc::MonthIndex(DaysOf(input));
-      return month - DateTrunc::FloorDiv(month, int64_t(12)) * 12 + 1;
+      return PART(DaysOf(input));
     });
 }
 
-template<typename INPUT>
-void DayOfWeekFunction(DataChunk& args, ExpressionState& state,
-                       Vector& result) {
-  UnaryExecutor::Execute<INPUT, int64_t>(
-    args.data[0], result, args.size(),
-    [&](INPUT input) -> std::optional<int64_t> {
-      if (!Value::IsFinite(input)) {
-        return std::nullopt;
-      }
-      return int64_t(Date::ExtractISODayOfTheWeek(
-                       date_t(UnsafeNumericCast<int32_t>(DaysOf(input)))) %
-                     7);
-    });
+template<auto PART>
+ScalarFunctionSet DayPartFunctions(const char* name) {
+  ScalarFunctionSet set(name);
+  set.AddFunction(ScalarFunction(Identifier(name), {LogicalType::DATE},
+                                 LogicalType::BIGINT,
+                                 DayPartFunction<date_t, PART>));
+  set.AddFunction(ScalarFunction(Identifier(name), {LogicalType::TIMESTAMP},
+                                 LogicalType::BIGINT,
+                                 DayPartFunction<timestamp_t, PART>));
+  return set;
 }
 
 void MonthNameFunction(DataChunk& args, ExpressionState& state,
@@ -1191,25 +1196,11 @@ std::unique_ptr<BucketRewrite> LastDayBucketRewrite(
 }
 
 ScalarFunctionSet InternalMonthOfYearFun::GetFunctions() {
-  ScalarFunctionSet set(Name);
-  set.AddFunction(ScalarFunction(Identifier(Name), {LogicalType::DATE},
-                                 LogicalType::BIGINT,
-                                 MonthOfYearFunction<date_t>));
-  set.AddFunction(ScalarFunction(Identifier(Name), {LogicalType::TIMESTAMP},
-                                 LogicalType::BIGINT,
-                                 MonthOfYearFunction<timestamp_t>));
-  return set;
+  return DayPartFunctions<MonthOfYear>(Name);
 }
 
 ScalarFunctionSet InternalDayOfWeekFun::GetFunctions() {
-  ScalarFunctionSet set(Name);
-  set.AddFunction(ScalarFunction(Identifier(Name), {LogicalType::DATE},
-                                 LogicalType::BIGINT,
-                                 DayOfWeekFunction<date_t>));
-  set.AddFunction(ScalarFunction(Identifier(Name), {LogicalType::TIMESTAMP},
-                                 LogicalType::BIGINT,
-                                 DayOfWeekFunction<timestamp_t>));
-  return set;
+  return DayPartFunctions<DayOfWeek>(Name);
 }
 
 ScalarFunction InternalMonthNameFun::GetFunction() {

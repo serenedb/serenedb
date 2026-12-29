@@ -361,8 +361,8 @@ void ColFilterChain::FinishBind() {
         auto order = duckdb::FilterOrder::AsGiven(_cols.size());
         order.permutation = LearnedOrder();
         for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
-          order.prices[i] = duckdb::ExpressionHeuristics::Price(
-            duckdb::ExpressionHeuristics::Cost(*_cols[i].filter));
+          order.prices[i] =
+            duckdb::ExpressionHeuristics::Price(*_cols[i].filter);
           order.fixed |=
             duckdb::ExpressionBarrier::Contains(*_cols[i].expr->expr);
         }

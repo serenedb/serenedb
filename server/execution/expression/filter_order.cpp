@@ -44,8 +44,7 @@ FilterOrder OrderOf(const TableFilterSet& filters,
   };
   order.prices.reserve(order.permutation.size());
   for (const auto& entry : filters) {
-    order.prices.push_back(
-      ExpressionHeuristics::Price(ExpressionHeuristics::Cost(entry.Filter())));
+    order.prices.push_back(ExpressionHeuristics::Price(entry.Filter()));
     const auto& filter =
       *ExpressionFilter::GetExpressionFilter(entry.Filter(), "AdaptiveFilter")
          .expr;

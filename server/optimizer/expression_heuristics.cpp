@@ -400,6 +400,35 @@ idx_t ExpressionHeuristics::Cost(const TableFilter& filter) {
   return Cost(expr);
 }
 
+idx_t ExpressionHeuristics::Work(const Expression& expr) {
+  if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
+    auto& func = downCast<BoundFunctionExpression>(expr);
+    const auto& name = func.Function().GetName();
+    if (name == DynamicFilterScalarFun::NAME) {
+      const auto& column = *func.GetChildren().front();
+      return Cost(column) + 5 +
+             ExpressionCost(column.GetReturnType().InternalType(), 1);
+    }
+    if ((name == OptionalFilterScalarFun::NAME ||
+         name == SelectivityOptionalFilterScalarFun::NAME) &&
+        func.BindInfo()) {
+      if (const auto child = ExpressionFilter::GetOptionalFilterChild(func)) {
+        return Work(*child);
+      }
+    }
+  }
+  return Cost(expr);
+}
+
+std::optional<idx_t> ExpressionHeuristics::Price(const TableFilter& filter) {
+  if (const auto cost = Cost(filter); cost != 0) {
+    return Price(cost);
+  }
+  return Price(Work(*ExpressionFilter::GetExpressionFilter(
+                       filter, "ExpressionHeuristics::Price")
+                       .expr));
+}
+
 std::vector<idx_t> ExpressionHeuristics::GetInitialOrder(
   const TableFilterSet& table_filters) {
   struct FilterCost {

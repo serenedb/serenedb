@@ -11,6 +11,8 @@
 
 #include "server/remote/iceberg/planning/multi_file_reader.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <absl/strings/match.h>
 
 #include <cstdint>
@@ -324,15 +326,18 @@ IcebergMultiFileReader::AddEqualityDeleteColumns(
   return result;
 }
 
+static bool HasFieldIds(std::span<const MultiFileColumnDefinition> columns) {
+  return absl::c_any_of(columns, [](const MultiFileColumnDefinition& column) {
+    return !column.identifier.IsNull() || HasFieldIds(column.children);
+  });
+}
+
 static void ApplyFieldMapping(
   MultiFileColumnDefinition& col, std::span<const IcebergFieldMapping> mappings,
   const irs::containers::FlatHashMap<std::string, idx_t>& fields,
   ClientContext& context,
   optional_ptr<MultiFileColumnDefinition> parent = nullptr) {
-  if (!col.identifier.IsNull()) {
-    return;
-  }
-
+  D_ASSERT(col.identifier.IsNull());
   auto name = col.name;
   if (parent && parent->type.id() == LogicalTypeId::MAP &&
       name == "key_value") {
@@ -451,7 +456,7 @@ ReaderInitializeType IcebergMultiFileReader::InitializeTaskReader(
   reader.deletion_filter = std::move(delete_plan.positional_deletes);
 
   auto& local_columns = reader_data.reader->columns;
-  if (!mappings.empty()) {
+  if (!mappings.empty() && !HasFieldIds(local_columns)) {
     auto& root = mappings[0];
     for (auto& local_column : local_columns) {
       ApplyFieldMapping(local_column, mappings, root.field_mapping_indexes,

@@ -82,8 +82,8 @@ std::string_view IcebergManifestContentTypeToString(
 
 struct IcebergManifestMetadata {
  public:
-  IcebergManifestMetadata(int32_t schema_id, int32_t partition_spec_id,
-                          int32_t format_version,
+  IcebergManifestMetadata(std::optional<int32_t> schema_id,
+                          int32_t partition_spec_id, int32_t format_version,
                           IcebergManifestContentType content)
     : schema_id(schema_id),
       partition_spec_id(partition_spec_id),
@@ -95,8 +95,10 @@ struct IcebergManifestMetadata {
     IcebergManifestContentType content,
     std::optional<int32_t> partition_spec_id = std::nullopt);
 
+  int32_t WriterSchemaId() const;
+
  public:
-  const int32_t schema_id;
+  const std::optional<int32_t> schema_id;
   const int32_t partition_spec_id;
   const int32_t format_version;
   const IcebergManifestContentType content;

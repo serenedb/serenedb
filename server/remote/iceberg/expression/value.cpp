@@ -43,6 +43,11 @@ static Value TransformPartitionValueTemplated(const Value& value,
   return TransformPartitionValueFromBlob(blob, type);
 }
 
+bool IcebergValue::IsNaN(const Value& value) {
+  return !value.IsNull() && value.type().IsFloating() &&
+         Value::IsNan(value.GetValue<double>());
+}
+
 Value IcebergValue::TransformPartitionValue(const Value& value,
                                             const LogicalType& type) {
   D_ASSERT(!value.type().IsNested());

@@ -12,11 +12,18 @@
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
+
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -273,7 +280,10 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
 std::string IcebergTableMetadata::GetTableVersionFromHint(
   const std::string& meta_path, FileSystem& fs,
   std::string version_file = DEFAULT_VERSION_HINT_FILE) {
-  return IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
+  auto version =
+    IcebergUtils::FileToString(fs.JoinPath(meta_path, version_file), fs);
+  absl::StripAsciiWhitespace(&version);
+  return version;
 }
 
 std::string IcebergTableMetadata::GuessTableVersion(
@@ -301,8 +311,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
 
     auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern));
     if (found_versions.size() > 0) {
-      selected_metadata =
-        PickTableVersion(found_versions, version_pattern, glob_pattern);
+      selected_metadata = PickTableVersion(fs, found_versions, glob_pattern);
       if (!selected_metadata.empty()) {  // Found one
         return selected_metadata;
       }
@@ -315,20 +324,35 @@ std::string IcebergTableMetadata::GuessTableVersion(
     metadata_compression_codec, version_format);
 }
 
-std::string IcebergTableMetadata::PickTableVersion(
-  std::span<OpenFileInfo> found_metadata, std::string& version_pattern,
-  std::string& glob) {
-  // TODO: Different "table_version" strings could customize this
-  // For now: just sort the versions and take the largest
-  if (!found_metadata.empty()) {
-    absl::c_sort(found_metadata,
-                 [](const OpenFileInfo& a, const OpenFileInfo& b) {
-                   return a.path < b.path;
-                 });
-    return found_metadata.back().path;
-  } else {
-    return {};
+static std::optional<int64_t> VersionInName(std::string_view name,
+                                            std::string_view glob) {
+  const auto wildcard = glob.find('*');
+  if (wildcard == std::string_view::npos ||
+      !absl::ConsumePrefix(&name, glob.substr(0, wildcard)) ||
+      !absl::ConsumeSuffix(&name, glob.substr(wildcard + 1))) {
+    return std::nullopt;
   }
+  name = name.substr(0, name.find('-'));
+  int64_t version;
+  if (!absl::c_all_of(name, absl::ascii_isdigit) ||
+      !absl::SimpleAtoi(name, &version)) {
+    return std::nullopt;
+  }
+  return version;
+}
+
+std::string IcebergTableMetadata::PickTableVersion(
+  FileSystem& fs, std::span<const OpenFileInfo> found_metadata,
+  std::string_view glob) {
+  const auto age = [&](const OpenFileInfo& file) {
+    return std::pair{VersionInName(fs.ExtractName(file.path), glob),
+                     std::string_view{file.path}};
+  };
+  const auto newest = absl::c_max_element(
+    found_metadata, [&](const OpenFileInfo& a, const OpenFileInfo& b) {
+      return age(a) < age(b);
+    });
+  return newest == found_metadata.end() ? std::string{} : newest->path;
 }
 
 std::string IcebergTableMetadata::GetMetaDataPath(

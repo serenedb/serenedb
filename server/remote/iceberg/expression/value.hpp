@@ -87,6 +87,7 @@ struct IcebergValue {
   IcebergValue() = delete;
 
  public:
+  static bool IsNaN(const Value& value);
   //! Convert a decoded manifest partition value to its source column type.
   static Value TransformPartitionValue(const Value& value,
                                        const LogicalType& type);

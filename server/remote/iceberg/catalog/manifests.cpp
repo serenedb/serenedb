@@ -313,7 +313,9 @@ void MergeManifests(const IcebergWriter& writer,
     LoadEntries(writer.context, writer.metadata, bin);
     absl::btree_map<int32_t, Bin> schemas;
     for (auto* manifest : bin) {
-      schemas[manifest->manifest_metadata->schema_id].push_back(manifest);
+      if (const auto schema = manifest->manifest_metadata->schema_id) {
+        schemas[*schema].push_back(manifest);
+      }
     }
     for (const auto& [schema, same] : schemas) {
       if (same.size() >= least &&

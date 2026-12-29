@@ -12,6 +12,7 @@
 #pragma once
 
 #include <span>
+#include <string_view>
 
 #include "iresearch/io/cache/caching_file_system_wrapper.hpp"
 #include "iresearch/io/files/file_system.hpp"
@@ -122,9 +123,9 @@ struct IcebergTableMetadata {
   static std::string GuessTableVersion(const std::string& meta_path,
                                        FileSystem& fs,
                                        const IcebergOptions& options);
-  static std::string PickTableVersion(std::span<OpenFileInfo> found_metadata,
-                                      std::string& version_pattern,
-                                      std::string& glob);
+  static std::string PickTableVersion(
+    FileSystem& fs, std::span<const OpenFileInfo> found_metadata,
+    std::string_view glob);
 
   //! Internal JSON parsing functions
   optional_ptr<const IcebergSnapshot> FindSnapshotByIdInternal(

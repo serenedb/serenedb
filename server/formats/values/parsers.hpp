@@ -134,13 +134,13 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
       }
       return fn(ParsedAs<date_t>(),
                 [](const char* value, idx_t size, date_t& out) {
-                  return TextParse::Date<FORM>(value, size, out).Ok();
+                  return TextParse::Temporal<FORM>(value, size, out).Ok();
                 });
     }
     case LogicalTypeId::TIME:
       return fn(ParsedAs<dtime_t>(),
                 [](const char* value, idx_t size, dtime_t& out) {
-                  return TextParse::Time<FORM>(value, size, out).Ok();
+                  return TextParse::Temporal<FORM>(value, size, out).Ok();
                 });
     case LogicalTypeId::TIMESTAMP:
     case LogicalTypeId::TIMESTAMP_TZ: {
@@ -154,7 +154,7 @@ bool VisitValueParser(const LogicalType& type, const ValueParseContext& context,
       if (type.id() == LogicalTypeId::TIMESTAMP) {
         return fn(ParsedAs<timestamp_t>(),
                   [](const char* value, idx_t size, timestamp_t& out) {
-                    return TextParse::Timestamp<FORM>(value, size, out).Ok();
+                    return TextParse::Temporal<FORM>(value, size, out).Ok();
                   });
       }
       return fn(ParsedAs<timestamp_t>(),

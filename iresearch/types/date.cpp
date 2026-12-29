@@ -284,37 +284,10 @@ std::string Date::RangeError(std::string_view str) {
   return absl::StrCat("date field value out of range: \"", str, "\"");
 }
 
-std::string Date::RangeError(string_t str) { return RangeError(str.AsView()); }
-
-std::string Date::FormatError(string_t str) {
-  return FormatError(str.AsView());
-}
-
-date_t Date::FromCString(const char* buf, idx_t len, bool strict) {
-  date_t result;
-  idx_t pos;
-  bool special = false;
-  switch (TryConvertDate(buf, len, pos, result, special, strict)) {
-    case DateCastResult::ERROR_INCORRECT_FORMAT:
-      throw ConversionException(FormatError(std::string_view(buf, len)));
-    case DateCastResult::ERROR_RANGE:
-      throw ConversionException(RangeError(std::string_view(buf, len)));
-    case DateCastResult::SUCCESS:
-      break;
-  }
-  return result;
-}
-
-date_t Date::FromString(const std::string& str, bool strict) {
-  return Date::FromCString(str.c_str(), str.size(), strict);
-}
-
 std::string Date::ToString(date_t date) {
   char buffer[DateToStringCast::MAX_LENGTH];
   return std::string(buffer, DateToStringCast::Write(date, buffer));
 }
-
-date_t Date::EpochDaysToDate(int32_t epoch) { return (date_t)epoch; }
 
 int32_t Date::EpochDays(date_t date) { return date.days; }
 

@@ -103,10 +103,6 @@ class Date {
   constexpr static const int32_t EPOCH_YEAR = 1970;
 
  public:
-  //! Convert a string in the format "YYYY-MM-DD" to a date object
-  static date_t FromString(const std::string& str, bool strict = false);
-  //! Convert a string in the format "YYYY-MM-DD" to a date object
-  static date_t FromCString(const char* str, idx_t len, bool strict = false);
   //! Convert an infinite temporal object to a string
   template<typename T>
   static inline std::string ToInfinity(const T& t) {
@@ -185,8 +181,6 @@ class Date {
 
   //! Extract the number of days since epoch (days since 1970-01-01)
   static int32_t EpochDays(date_t date);
-  //! Convert the epoch number of days to a date_t
-  static date_t EpochDaysToDate(int32_t epoch);
 
   static constexpr int32_t ToAstronomicalYear(int32_t year) {
     return year + (year < 0);
@@ -235,10 +229,7 @@ class Date {
                                int32_t& result);
 
   static std::string FormatError(std::string_view str);
-  static std::string FormatError(string_t str);
-
   static std::string RangeError(std::string_view str);
-  static std::string RangeError(string_t str);
 };
 
 }  // namespace duckdb

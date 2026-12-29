@@ -18,6 +18,7 @@
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
@@ -195,7 +196,7 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     Value::LIST(LogicalType::DATE,
                 {Value::DATE(date_t()), Value::DATE(date_t::infinity()),
                  Value::DATE(date_t::ninfinity()), Value(LogicalType::DATE),
-                 Value::DATE(Date::FromString("2022-05-12"))});
+                 Value::DATE(Date::FromDate(2022, 5, 12))});
   result.emplace_back(date_list_type, "date_array", empty_date_list, date_list);
 
   auto timestamp_list_type = LogicalType::LIST(LogicalType::TIMESTAMP);
@@ -205,21 +206,22 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
     LogicalType::TIMESTAMP,
     {Value::TIMESTAMP(timestamp_t()), Value::TIMESTAMP(timestamp_t::infinity()),
      Value::TIMESTAMP(timestamp_t::ninfinity()), Value(LogicalType::TIMESTAMP),
-     Value::TIMESTAMP(Timestamp::FromString("2022-05-12 16:23:45", false))});
+     Value::TIMESTAMP(Timestamp::FromDatetime(Date::FromDate(2022, 5, 12),
+                                              Time::FromTime(16, 23, 45)))});
   result.emplace_back(timestamp_list_type, "timestamp_array",
                       empty_timestamp_list, timestamp_list);
 
   auto timestamptz_list_type = LogicalType::LIST(LogicalType::TIMESTAMP_TZ);
   auto empty_timestamptz_list =
     Value::LIST(LogicalType::TIMESTAMP_TZ, std::vector<Value>());
-  auto timestamptz_list = Value::LIST(
-    LogicalType::TIMESTAMP_TZ,
-    {Value::TIMESTAMPTZ(timestamp_tz_t()),
-     Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
-     Value::TIMESTAMPTZ(timestamp_tz_t::ninfinity()),
-     Value(LogicalType::TIMESTAMP_TZ),
-     Value::TIMESTAMPTZ(
-       timestamp_tz_t(Timestamp::FromString("2022-05-12 16:23:45-07", true)))});
+  auto timestamptz_list =
+    Value::LIST(LogicalType::TIMESTAMP_TZ,
+                {Value::TIMESTAMPTZ(timestamp_tz_t()),
+                 Value::TIMESTAMPTZ(timestamp_tz_t::infinity()),
+                 Value::TIMESTAMPTZ(timestamp_tz_t::ninfinity()),
+                 Value(LogicalType::TIMESTAMP_TZ),
+                 Value::TIMESTAMPTZ(timestamp_tz_t(Timestamp::FromDatetime(
+                   Date::FromDate(2022, 5, 12), Time::FromTime(23, 23, 45))))});
   result.emplace_back(timestamptz_list_type, "timestamptz_array",
                       empty_timestamptz_list, timestamptz_list);
 

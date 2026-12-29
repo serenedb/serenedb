@@ -347,8 +347,8 @@ struct ICUStrptime : public ICUDateFunc {
       str, len, us, true, has_offset, tz, nanos, parameters.strict);
     if (success != TimestampCastResult::SUCCESS) {
       HandleCastError::AssignError(success == TimestampCastResult::ERROR_RANGE
-                                     ? Timestamp::RangeError(input)
-                                     : Timestamp::FormatError(input),
+                                     ? Timestamp::RangeError(input.AsView())
+                                     : Timestamp::FormatError(input.AsView()),
                                    parameters);
       return std::nullopt;
     } else if (!has_offset) {
@@ -405,7 +405,7 @@ struct ICUStrptime : public ICUDateFunc {
         timestamp_t us(ts_us->value);
         timestamp_ns_t result;
         if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-          HandleCastError::AssignError(Timestamp::RangeError(input),
+          HandleCastError::AssignError(Timestamp::RangeError(input.AsView()),
                                        parameters);
           all_converted = false;
           return std::nullopt;
@@ -437,7 +437,7 @@ struct ICUStrptime : public ICUDateFunc {
         idx_t pos = 0;
         if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone,
                                     local, false)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
+          HandleCastError::AssignError(Time::ConversionError(input.AsView()),
                                        parameters);
           all_converted = false;
           return std::nullopt;
@@ -452,7 +452,7 @@ struct ICUStrptime : public ICUDateFunc {
         int32_t offset;
         if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at,
                                             local.has_value(), offset)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
+          HandleCastError::AssignError(Time::ConversionError(input.AsView()),
                                        parameters);
           all_converted = false;
           return std::nullopt;

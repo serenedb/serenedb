@@ -229,6 +229,7 @@ add_library(
     types/logical_type_test.cpp
     types/operator/cast_test.cpp
     types/operator/checked_arithmetic_test.cpp
+    types/operator/temporal_cast_test.cpp
     types/physical_type_axis_test.cpp
     types/statistics/hyperloglog_test.cpp
     types/string_type_test.cpp

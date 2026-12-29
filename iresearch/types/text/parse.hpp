@@ -33,8 +33,8 @@
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/decimal_cast.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/form.hpp"
@@ -396,9 +396,9 @@ template<typename T>
   return year != 0 && Date::TryFromDate(year, month, day, out);
 }
 
-[[gnu::always_inline]] inline bool FastTimestamp(const char* value, idx_t size,
-                                                 timestamp_t& out) {
-  static constexpr idx_t SECONDS_END = 19;
+[[gnu::always_inline]] inline bool FastTime(const char* value, idx_t size,
+                                            dtime_t& out) {
+  static constexpr idx_t SECONDS_END = 8;
   static constexpr idx_t MAX_FRACTION = 6;
   if (size < SECONDS_END ||
       (size > SECONDS_END &&
@@ -406,14 +406,7 @@ template<typename T>
         size > SECONDS_END + 1 + MAX_FRACTION))) {
     return false;
   }
-  if (value[10] != ' ' && value[10] != 'T') {
-    return false;
-  }
-  date_t date;
-  if (!FastDate(value, 10, date)) {
-    return false;
-  }
-  const auto clock = absl::little_endian::Load64(value + 11);
+  const auto clock = absl::little_endian::Load64(value);
   static constexpr uint64_t COLONS = 0x0000FF0000FF0000ULL;
   if ((clock & COLONS) != 0x00003A00003A0000ULL) {
     return false;
@@ -439,12 +432,42 @@ template<typename T>
     return false;
   }
   static constexpr int64_t SCALE[] = {1000000, 100000, 10000, 1000, 100, 10, 1};
-  const int64_t micros =
-    static_cast<int64_t>(fraction) * SCALE[fraction_digits];
-  out = timestamp_t(
-    static_cast<int64_t>(date.days) * Interval::MICROS_PER_DAY +
-    ((hour * 60 + minute) * 60 + second) * Interval::MICROS_PER_SEC + micros);
+  out =
+    dtime_t(((hour * 60 + minute) * 60 + second) * Interval::MICROS_PER_SEC +
+            static_cast<int64_t>(fraction) * SCALE[fraction_digits]);
   return true;
+}
+
+[[gnu::always_inline]] inline bool FastTimestamp(const char* value, idx_t size,
+                                                 timestamp_t& out) {
+  static constexpr idx_t TIME_BEGIN = 11;
+  if (size < TIME_BEGIN ||
+      (value[TIME_BEGIN - 1] != ' ' && value[TIME_BEGIN - 1] != 'T')) {
+    return false;
+  }
+  date_t date;
+  dtime_t time;
+  if (!FastTime(value + TIME_BEGIN, size - TIME_BEGIN, time) ||
+      !FastDate(value, TIME_BEGIN - 1, date)) {
+    return false;
+  }
+  out = timestamp_t(static_cast<int64_t>(date.days) * Interval::MICROS_PER_DAY +
+                    time.value);
+  return true;
+}
+
+template<typename T>
+[[gnu::always_inline]] inline bool FastTemporal(const char* value, idx_t size,
+                                                T& out) {
+  if constexpr (std::is_same_v<T, date_t>) {
+    return FastDate(value, size, out);
+  } else if constexpr (TemporalCast::IS_TIME<T>) {
+    dtime_t micros;
+    return FastTime(value, size, micros) && TemporalCast::Try(micros, out);
+  } else {
+    timestamp_t micros;
+    return FastTimestamp(value, size, micros) && TemporalCast::Try(micros, out);
+  }
 }
 
 struct TextParse {
@@ -591,82 +614,36 @@ struct TextParse {
                .failure != TextFailure::SYNTAX;
   }
 
-  template<typename FORM>
-  [[gnu::always_inline]] static TextParsed Date(const char* value, idx_t size,
-                                                date_t& out) {
-    if (FastDate(value, size, out)) {
+  template<typename FORM, typename T>
+  [[gnu::always_inline]] static TextParsed Temporal(const char* value,
+                                                    idx_t size, T& out) {
+    if (FastTemporal(value, size, out)) {
       return Parsed(size);
     }
-    return DateSlow<FORM>(value, size, out);
+    return TemporalSlow<FORM>(value, size, out);
   }
 
-  template<typename FORM>
-  [[gnu::always_inline]] static TextParsed Timestamp(const char* value,
-                                                     idx_t size,
-                                                     timestamp_t& out) {
-    if (FastTimestamp(value, size, out)) {
-      return Parsed(size);
-    }
-    return TimestampSlow<FORM>(value, size, out);
-  }
-
-  template<typename FORM>
-  [[gnu::noinline]] static TextParsed Timestamp(const char* value, idx_t size,
-                                                timestamp_ns_t& out) {
-    bool month_range = false;
-    return TimestampFailure(
-      duckdb::Timestamp::TryConvertTimestamp(
-        value, size, out, false, TIMESTAMP_STRICT<FORM>, &month_range),
-      month_range, size);
-  }
-
-  template<typename FORM, typename T>
-  static TextParsed Timestamp(const char* value, idx_t size, T& out) {
-    static_assert(std::is_same<T, timestamp_ms_t>::value ||
-                    std::is_same<T, timestamp_sec_t>::value,
-                  "Timestamp parses timestamps");
-    timestamp_t micros;
-    const auto parsed = Timestamp<FORM>(value, size, micros);
-    if (parsed.Ok() || parsed.failure == TextFailure::OFFSET) {
-      if (!CoarsenTimestamp::Operation(micros, out)) {
-        return Failed(TextFailure::RANGE, size);
-      }
-    }
-    return parsed;
-  }
-
-  template<typename FORM, typename T>
-  [[gnu::noinline]] static TextParsed Time(const char* value, idx_t size,
-                                           T& out) {
-    static_assert(
-      std::is_same<T, dtime_t>::value || std::is_same<T, dtime_ns_t>::value,
-      "Time parses times");
-    constexpr bool NANOS = std::is_same<T, dtime_ns_t>::value;
-    idx_t pos = 0;
-    int32_t nanos = 0;
-    dtime_t micros;
-    if constexpr (POSTGRES_FORM<FORM>) {
-      dtime_tz_t time;
-      bool has_offset = false;
-      string_t zone;
-      std::optional<timestamp_t> local;
-      if (!duckdb::Time::TryConvertTimeTZ(value, size, pos, time, has_offset,
-                                          zone, local, true,
-                                          NANOS ? &nanos : nullptr)) {
-        return Failed(TextFailure::SYNTAX, pos);
-      }
-      micros = time.time();
-    } else if (!duckdb::Time::TryConvertTime(value, size, pos, micros,
-                                             STRICT_FORM<FORM>,
-                                             NANOS ? &nanos : nullptr)) {
-      return Failed(TextFailure::SYNTAX, pos);
-    }
-    if constexpr (NANOS) {
-      out = dtime_ns_t(micros.value * Interval::NANOS_PER_MICRO + nanos);
+  template<typename T>
+  [[gnu::always_inline]] static TextParsed Temporal(const char* value,
+                                                    idx_t size, bool strict,
+                                                    T& out) {
+    if constexpr (std::is_same_v<T, dtime_tz_t>) {
+      idx_t pos;
+      bool has_offset;
+      return duckdb::Time::TryConvertTimeTZ(value, size, pos, out, has_offset,
+                                            strict)
+               ? Parsed(size)
+               : Failed(TextFailure::SYNTAX, pos);
+    } else if constexpr (TemporalCast::IS_TIMESTAMP_WITH_ZONE<T>) {
+      return ReadTimestamp(value, size, strict, out);
     } else {
-      out = micros;
+      if (FastTemporal(value, size, out)) {
+        return Parsed(size);
+      }
+      return WithDuckDBForm(strict, [&](auto form) {
+        return TemporalSlow<decltype(form)>(value, size, out);
+      });
     }
-    return Parsed(size);
   }
 
   template<typename FORM>
@@ -1500,24 +1477,9 @@ struct TextParse {
                   position);
   }
 
-  static TextParsed TimestampFailure(TimestampCastResult result,
-                                     bool month_range, idx_t size) {
-    switch (result) {
-      case TimestampCastResult::SUCCESS:
-        return Parsed(size);
-      case TimestampCastResult::STRICT_UTC:
-        return Failed(TextFailure::OFFSET, size);
-      case TimestampCastResult::ERROR_RANGE:
-        return Failed(month_range ? TextFailure::MONTH : TextFailure::RANGE,
-                      size);
-      default:
-        return Failed(TextFailure::SYNTAX, size);
-    }
-  }
-
   template<typename FORM>
-  [[gnu::noinline]] static TextParsed DateSlow(const char* value, idx_t size,
-                                               date_t& out) {
+  [[gnu::noinline]] static TextParsed TemporalSlow(const char* value,
+                                                   idx_t size, date_t& out) {
     constexpr bool STRICT = STRICT_FORM<FORM>;
     idx_t pos = 0;
     bool special = false;
@@ -1564,15 +1526,82 @@ struct TextParse {
                   date_end);
   }
 
-  template<typename FORM>
-  [[gnu::noinline]] static TextParsed TimestampSlow(const char* value,
-                                                    idx_t size,
-                                                    timestamp_t& out) {
+  template<typename FORM, typename T>
+    requires TemporalCast::IS_TIME<T>
+  [[gnu::noinline]] static TextParsed TemporalSlow(const char* value,
+                                                   idx_t size, T& out) {
+    constexpr bool NANOS = std::is_same_v<T, dtime_ns_t>;
+    idx_t pos = 0;
+    int32_t nanos = 0;
+    dtime_t micros;
+    if constexpr (POSTGRES_FORM<FORM>) {
+      dtime_tz_t time;
+      bool has_offset = false;
+      string_t zone;
+      std::optional<timestamp_t> local;
+      if (!duckdb::Time::TryConvertTimeTZ(value, size, pos, time, has_offset,
+                                          zone, local, true,
+                                          NANOS ? &nanos : nullptr)) {
+        return Failed(TextFailure::SYNTAX, pos);
+      }
+      micros = time.time();
+    } else if (!duckdb::Time::TryConvertTime(value, size, pos, micros,
+                                             STRICT_FORM<FORM>,
+                                             NANOS ? &nanos : nullptr)) {
+      return Failed(TextFailure::SYNTAX, pos);
+    }
+    if constexpr (NANOS) {
+      out = dtime_ns_t(micros.value * Interval::NANOS_PER_MICRO + nanos);
+    } else {
+      out = micros;
+    }
+    return Parsed(size);
+  }
+
+  template<typename FORM, typename T>
+    requires TemporalCast::IS_TIMESTAMP<T>
+  [[gnu::noinline]] static TextParsed TemporalSlow(const char* value,
+                                                   idx_t size, T& out) {
+    return ReadTimestamp(value, size, TIMESTAMP_STRICT<FORM>, out);
+  }
+
+  template<typename T>
+  [[gnu::always_inline]] static TextParsed ReadTimestamp(const char* value,
+                                                         idx_t size,
+                                                         bool strict, T& out) {
+    constexpr bool ZONED = TemporalCast::IS_TIMESTAMP_WITH_ZONE<T>;
+    constexpr bool NANOS = T::PRECISION == timestamp_ns_t::PRECISION;
+    int32_t nanos = 0;
     bool month_range = false;
-    return TimestampFailure(
-      duckdb::Timestamp::TryConvertTimestamp(
-        value, size, out, false, nullptr, TIMESTAMP_STRICT<FORM>, &month_range),
-      month_range, size);
+    timestamp_t micros;
+    const auto result = duckdb::Timestamp::TryConvertTimestamp(
+      value, size, micros, ZONED, NANOS ? &nanos : nullptr, strict,
+      &month_range);
+    if (result == TimestampCastResult::SUCCESS ||
+        result == TimestampCastResult::STRICT_UTC) [[likely]] {
+      bool fits;
+      if constexpr (NANOS) {
+        timestamp_ns_t instant;
+        fits = duckdb::Timestamp::TryFromTimestampNanos(micros, nanos, instant);
+        out.value = instant.value;
+      } else {
+        fits = TemporalCast::Try(micros, out);
+      }
+      if (!fits) {
+        return Failed(TextFailure::RANGE, size);
+      }
+      return ZONED || result == TimestampCastResult::SUCCESS
+               ? Parsed(size)
+               : Failed(TextFailure::OFFSET, size);
+    }
+    if (result == TimestampCastResult::ERROR_RANGE) {
+      return Failed(month_range ? TextFailure::MONTH : TextFailure::RANGE,
+                    size);
+    }
+    return Failed(result == TimestampCastResult::ERROR_NON_UTC_TIMEZONE
+                    ? TextFailure::OFFSET
+                    : TextFailure::SYNTAX,
+                  size);
   }
 };
 

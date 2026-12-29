@@ -21,6 +21,7 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/convert_to_string.hpp"
 #include "iresearch/types/operator/numeric_cast.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -38,6 +39,19 @@ struct CastParameters;
 struct ValidityMask;
 class Vector;
 
+template<typename T>
+struct TextToTemporal {
+  static bool Try(string_t input, T& result, bool strict);
+  static bool Try(string_t input, T& result, CastParameters& parameters);
+  static T Get(string_t input);
+};
+
+template<typename SRC, typename DST>
+inline constexpr bool IS_TEXT_TO_TEMPORAL =
+  std::is_same_v<SRC, string_t> &&
+  (std::is_same_v<DST, date_t> || TemporalCast::IS_TIME<DST> ||
+   TemporalCast::IS_TIMESTAMP<DST>);
+
 struct TryCast {
   static ConversionException UnimplementedErrorMessage(PhysicalType source,
                                                        PhysicalType target);
@@ -48,6 +62,10 @@ struct TryCast {
   static inline bool Operation(SRC input, DST& result, bool strict = false) {
     if constexpr (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
       return NumericTryCast::Operation(input, result);
+    } else if constexpr (TemporalCast::Exists<SRC, DST>()) {
+      return TemporalCast::Try(input, result);
+    } else if constexpr (IS_TEXT_TO_TEMPORAL<SRC, DST>) {
+      return TextToTemporal<DST>::Try(input, result, strict);
     } else {
       throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>());
     }
@@ -58,6 +76,12 @@ struct TryCastErrorMessage {
   template<typename SRC, typename DST>
   static bool Operation(SRC input, DST& result,
                         CastParameters& parameters) = delete;
+
+  template<typename SRC, typename DST>
+    requires IS_TEXT_TO_TEMPORAL<SRC, DST>
+  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
+    return TextToTemporal<DST>::Try(input, result, parameters);
+  }
 };
 
 inline std::string CastStringExceptionText(std::string_view input,
@@ -117,11 +141,18 @@ static std::string CastExceptionText(SRC input, const LogicalType& source_type,
 struct Cast {
   template<typename SRC, typename DST>
   static inline DST Operation(SRC input) {
-    DST result;
-    if (!TryCast::Operation(input, result)) {
-      throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+    if constexpr (TemporalCast::IS_TIMESTAMP<SRC> &&
+                  TemporalCast::Exists<SRC, DST>()) {
+      return TemporalCast::FromTimestamp<DST>(input);
+    } else if constexpr (IS_TEXT_TO_TEMPORAL<SRC, DST>) {
+      return TextToTemporal<DST>::Get(input);
+    } else {
+      DST result;
+      if (!TryCast::Operation(input, result)) {
+        throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+      }
+      return result;
     }
-    return result;
   }
 };
 
@@ -228,375 +259,11 @@ template<>
 bool TryCast::Operation(string_t input, double& result, bool strict);
 
 //===--------------------------------------------------------------------===//
-// Date Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(date_t input, date_t& result, bool strict);
-template<>
-bool TryCast::Operation(date_t input, timestamp_t& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Time Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(dtime_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(dtime_t input, dtime_tz_t& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Time (ns) Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(dtime_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(dtime_ns_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(dtime_ns_t input, dtime_t& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Time With Time Zone Casts (Offset)
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(dtime_tz_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(dtime_tz_t input, dtime_tz_t& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// Timestamp Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(timestamp_t input, date_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, dtime_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, timestamp_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, date_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, timestamp_sec_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, timestamp_sec_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, date_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, timestamp_ms_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, timestamp_ms_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, date_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, timestamp_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, timestamp_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, timestamp_tz_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, dtime_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, timestamp_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, timestamp_sec_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, timestamp_ms_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, timestamp_tz_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(dtime_ns_t input, dtime_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(dtime_t input, interval_t& result, bool strict);
-template<>
-bool TryCast::Operation(dtime_tz_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(interval_t input, dtime_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, dtime_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, dtime_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, timestamp_sec_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, dtime_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, dtime_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_t input, timestamp_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_t input, timestamp_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_ns_t input, timestamp_tz_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_ns_t input, dtime_tz_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_ns_t input, timestamp_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, timestamp_tz_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_ns_t input, timestamp_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_ns_t input, timestamp_ms_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_tz_ns_t input, timestamp_sec_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, timestamp_sec_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, timestamp_ns_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, timestamp_ms_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_ns_t input, timestamp_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_ms_t input, timestamp_t& result, bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, timestamp_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, timestamp_ms_t& result,
-                        bool strict);
-template<>
-bool TryCast::Operation(timestamp_sec_t input, timestamp_ns_t& result,
-                        bool strict);
-
-//===--------------------------------------------------------------------===//
-// Interval Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCast::Operation(interval_t input, interval_t& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// String -> Date Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastErrorMessage::Operation(string_t input, date_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCast::Operation(string_t input, date_t& result, bool strict);
-template<>
-date_t Cast::Operation(string_t input);
-//===--------------------------------------------------------------------===//
-// String -> Time Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastErrorMessage::Operation(string_t input, dtime_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCast::Operation(string_t input, dtime_t& result, bool strict);
-template<>
-dtime_t Cast::Operation(string_t input);
-//===--------------------------------------------------------------------===//
-// String -> Time_NS Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastErrorMessage::Operation(string_t input, dtime_ns_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCast::Operation(string_t input, dtime_ns_t& result, bool strict);
-template<>
-dtime_ns_t Cast::Operation(string_t input);
-//===--------------------------------------------------------------------===//
-// String -> TimeTZ Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastErrorMessage::Operation(string_t input, dtime_tz_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCast::Operation(string_t input, dtime_tz_t& result, bool strict);
-template<>
-dtime_tz_t Cast::Operation(string_t input);
-//===--------------------------------------------------------------------===//
-// String -> Timestamp Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastErrorMessage::Operation(string_t input, timestamp_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_ns_t& result,
-                                    CastParameters& parameters);
-template<>
-bool TryCast::Operation(string_t input, timestamp_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, timestamp_tz_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, timestamp_tz_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, timestamp_ns_t& result, bool strict);
-template<>
-timestamp_t Cast::Operation(string_t input);
-template<>
-timestamp_tz_t Cast::Operation(string_t input);
-template<>
-timestamp_tz_ns_t Cast::Operation(string_t input);
-template<>
-timestamp_ns_t Cast::Operation(string_t input);
-//===--------------------------------------------------------------------===//
 // String -> Interval Casts
 //===--------------------------------------------------------------------===//
 template<>
 bool TryCastErrorMessage::Operation(string_t input, interval_t& result,
                                     CastParameters& parameters);
-
-//===--------------------------------------------------------------------===//
-// string -> Non-Standard Timestamps
-//===--------------------------------------------------------------------===//
-
-template<>
-bool TryCast::Operation(string_t input, timestamp_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, timestamp_ms_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, timestamp_sec_t& result, bool strict);
-
-template<>
-bool TryCast::Operation(date_t input, timestamp_ns_t& result, bool strict);
-template<>
-bool TryCast::Operation(date_t input, timestamp_ms_t& result, bool strict);
-template<>
-bool TryCast::Operation(date_t input, timestamp_sec_t& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// string -> Non-Standard Time types
-//===--------------------------------------------------------------------===//
-struct TryCastToTimeNS {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    throw InternalException("Unsupported type for try cast to time (ns)");
-  }
-};
-
-template<>
-bool TryCastToTimeNS::Operation(string_t input, dtime_ns_t& result,
-                                bool strict);
-
-//===--------------------------------------------------------------------===//
-// Non-Standard Time -> string/time types
-//===--------------------------------------------------------------------===//
-
-struct CastFromTimeNS {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, Vector& result) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
-  }
-};
-
-template<>
-duckdb::string_t CastFromTimeNS::Operation(duckdb::dtime_ns_t input,
-                                           Vector& result);
-
-//===--------------------------------------------------------------------===//
-// Non-Standard Timestamps -> string/timestamp types
-//===--------------------------------------------------------------------===//
-
-struct CastFromTimestampNS {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
-  }
-};
-
-struct CastFromTimestampMS {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
-  }
-};
-
-struct CastFromTimestampSec {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
-  }
-};
-
-template<>
-duckdb::timestamp_sec_t Cast::Operation(duckdb::timestamp_t input);
-template<>
-duckdb::timestamp_ms_t Cast::Operation(duckdb::timestamp_t input);
-template<>
-duckdb::timestamp_ns_t Cast::Operation(duckdb::timestamp_t input);
-template<>
-duckdb::dtime_t Cast::Operation(duckdb::timestamp_t input);
-template<>
-duckdb::dtime_tz_t Cast::Operation(duckdb::timestamp_t input);
-template<>
-duckdb::dtime_tz_t Cast::Operation(duckdb::timestamp_tz_t input);
-template<>
-duckdb::dtime_tz_t Cast::Operation(duckdb::timestamp_tz_ns_t input);
-template<>
-duckdb::date_t Cast::Operation(duckdb::timestamp_ms_t input);
-template<>
-duckdb::dtime_t Cast::Operation(duckdb::timestamp_ms_t input);
-template<>
-duckdb::timestamp_t Cast::Operation(duckdb::timestamp_ms_t input);
-template<>
-duckdb::timestamp_ns_t Cast::Operation(duckdb::timestamp_ms_t input);
-template<>
-duckdb::date_t Cast::Operation(duckdb::timestamp_ns_t input);
-template<>
-duckdb::dtime_t Cast::Operation(duckdb::timestamp_ns_t input);
-template<>
-duckdb::dtime_ns_t Cast::Operation(duckdb::timestamp_ns_t input);
-template<>
-duckdb::timestamp_t Cast::Operation(duckdb::timestamp_ns_t input);
-template<>
-duckdb::date_t Cast::Operation(duckdb::timestamp_sec_t input);
-template<>
-duckdb::dtime_t Cast::Operation(duckdb::timestamp_sec_t input);
-template<>
-duckdb::timestamp_ms_t Cast::Operation(duckdb::timestamp_sec_t input);
-template<>
-duckdb::timestamp_t Cast::Operation(duckdb::timestamp_sec_t input);
-template<>
-duckdb::timestamp_ns_t Cast::Operation(duckdb::timestamp_sec_t input);
-
-template<>
-duckdb::string_t CastFromTimestampNS::Operation(duckdb::timestamp_ns_t input,
-                                                StringHeap& heap);
-template<>
-duckdb::string_t CastFromTimestampMS::Operation(duckdb::timestamp_ms_t input,
-                                                StringHeap& heap);
-template<>
-duckdb::string_t CastFromTimestampSec::Operation(duckdb::timestamp_sec_t input,
-                                                 StringHeap& heap);
 
 //===--------------------------------------------------------------------===//
 // Blobs

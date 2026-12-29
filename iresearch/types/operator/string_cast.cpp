@@ -15,6 +15,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/temporal_cast.hpp"
 #include "iresearch/types/string_heap.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -226,6 +227,17 @@ idx_t TimestampToStringCast::Write(timestamp_ns_t timestamp, char* data) {
 template<>
 duckdb::string_t StringCast::Operation(timestamp_t input, StringHeap& heap) {
   return StringFromTimestamp<timestamp_t>(input, heap);
+}
+
+template<>
+duckdb::string_t StringCast::Operation(timestamp_sec_t input,
+                                       StringHeap& heap) {
+  return Operation(TemporalCast::FromTimestamp<timestamp_t>(input), heap);
+}
+
+template<>
+duckdb::string_t StringCast::Operation(timestamp_ms_t input, StringHeap& heap) {
+  return Operation(TemporalCast::FromTimestamp<timestamp_t>(input), heap);
 }
 
 template<>

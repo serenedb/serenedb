@@ -848,13 +848,8 @@ duckdb::TextParsed ParsePgText(const DeserializeContext& ctx,
   if constexpr (duckdb::TextParse::INTEGER<T> || std::is_floating_point_v<T>) {
     return duckdb::TextParse::Number<PG>(data.data(), data.size(),
                                          ReadLimit(ctx, data), '.', out);
-  } else if constexpr (std::is_same_v<T, duckdb::date_t>) {
-    return duckdb::TextParse::Date<PG>(data.data(), data.size(), out);
-  } else if constexpr (std::is_same_v<T, duckdb::dtime_t> ||
-                       std::is_same_v<T, duckdb::dtime_ns_t>) {
-    return duckdb::TextParse::Time<PG>(data.data(), data.size(), out);
   } else {
-    return duckdb::TextParse::Timestamp<PG>(data.data(), data.size(), out);
+    return duckdb::TextParse::Temporal<PG>(data.data(), data.size(), out);
   }
 }
 

@@ -230,18 +230,12 @@ struct DefaultCasts {
   static BoundCastInfo BitCastSwitch(BindCastInput& input,
                                      const LogicalType& source,
                                      const LogicalType& target);
-  static BoundCastInfo DateCastSwitch(BindCastInput& input,
-                                      const LogicalType& source,
-                                      const LogicalType& target);
   static BoundCastInfo DecimalCastSwitch(BindCastInput& input,
                                          const LogicalType& source,
                                          const LogicalType& target);
   static BoundCastInfo EnumCastSwitch(BindCastInput& input,
                                       const LogicalType& source,
                                       const LogicalType& target);
-  static BoundCastInfo IntervalCastSwitch(BindCastInput& input,
-                                          const LogicalType& source,
-                                          const LogicalType& target);
   static BoundCastInfo ListCastSwitch(BindCastInput& input,
                                       const LogicalType& source,
                                       const LogicalType& target);
@@ -260,39 +254,15 @@ struct DefaultCasts {
   static BoundCastInfo StringCastSwitch(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target);
+  static BoundCastInfo TemporalCastSwitch(BindCastInput& input,
+                                          const LogicalType& source,
+                                          const LogicalType& target);
   static BoundCastInfo StructCastSwitch(BindCastInput& input,
                                         const LogicalType& source,
                                         const LogicalType& target);
   static BoundCastInfo TupleCastSwitch(BindCastInput& input,
                                        const LogicalType& source,
                                        const LogicalType& target);
-  static BoundCastInfo TimeCastSwitch(BindCastInput& input,
-                                      const LogicalType& source,
-                                      const LogicalType& target);
-  static BoundCastInfo TimeNsCastSwitch(BindCastInput& input,
-                                        const LogicalType& source,
-                                        const LogicalType& target);
-  static BoundCastInfo TimeTzCastSwitch(BindCastInput& input,
-                                        const LogicalType& source,
-                                        const LogicalType& target);
-  static BoundCastInfo TimestampCastSwitch(BindCastInput& input,
-                                           const LogicalType& source,
-                                           const LogicalType& target);
-  static BoundCastInfo TimestampTzCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target);
-  static BoundCastInfo TimestampTzNsCastSwitch(BindCastInput& input,
-                                               const LogicalType& source,
-                                               const LogicalType& target);
-  static BoundCastInfo TimestampNsCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target);
-  static BoundCastInfo TimestampMsCastSwitch(BindCastInput& input,
-                                             const LogicalType& source,
-                                             const LogicalType& target);
-  static BoundCastInfo TimestampSecCastSwitch(BindCastInput& input,
-                                              const LogicalType& source,
-                                              const LogicalType& target);
   static BoundCastInfo UnionCastSwitch(BindCastInput& input,
                                        const LogicalType& source,
                                        const LogicalType& target);

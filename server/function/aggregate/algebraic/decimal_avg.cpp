@@ -76,6 +76,11 @@ struct DecimalAvgOperation {
     target.count += source.count;
   }
 
+  static void CheckCombined(const DecimalAvgState& source,
+                            const DecimalAvgState& target) {
+    CheckCombinedCount(source.count, target.count);
+  }
+
   // Overload for hugeint_t result: direct assignment.
   static void AssignResult(hugeint_t& target, hugeint_t signed_q) {
     target = signed_q;

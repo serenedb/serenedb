@@ -14,6 +14,8 @@
 #include <span>
 
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -82,8 +84,51 @@ struct AggregateInputData {
   ArenaAllocator& allocator;
   AggregateCombineType combine_type;
   bool borrow_strings = false;
+  bool exported_states = false;
   optional_ptr<const ClusteredAggr> clustered;
   optional_ptr<const Vector> combine_multiplicities;
+};
+
+[[noreturn]] IRS_NO_INLINE inline void ThrowCombineOverflow() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Overflow in aggregate state combine"));
+}
+
+inline void CheckCombinedCount(uint64_t source, uint64_t target) {
+  if (target < source) {
+    ThrowCombineOverflow();
+  }
+}
+
+[[noreturn]] IRS_NO_INLINE inline void ThrowNegativeMultiplicity() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("combine_aggr multiplicity must be non-negative"));
+}
+
+class CombineMultiplicities {
+ public:
+  explicit CombineMultiplicities(const UnifiedVectorFormat& format)
+    : _counts{UnifiedVectorFormat::GetData<int64_t>(format)},
+      _sel{format.sel->data()},
+      _validity{format.validity.GetData()} {}
+
+  idx_t operator[](idx_t row) const {
+    const idx_t idx = _sel ? _sel[row] : row;
+    if (_validity &&
+        !ValidityMask::RowIsValid(_validity[idx / ValidityMask::BITS_PER_VALUE],
+                                  idx % ValidityMask::BITS_PER_VALUE)) {
+      return 0;
+    }
+    if (_counts[idx] < 0) {
+      ThrowNegativeMultiplicity();
+    }
+    return static_cast<idx_t>(_counts[idx]);
+  }
+
+ private:
+  const int64_t* _counts;
+  const sel_t* _sel;
+  const validity_t* _validity;
 };
 
 //! Input to the get_state_type callback - bundles the bound aggregate function

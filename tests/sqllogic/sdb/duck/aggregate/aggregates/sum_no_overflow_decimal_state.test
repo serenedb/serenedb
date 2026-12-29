@@ -49,4 +49,4 @@ statement error
 WITH states AS (SELECT sum(1::SMALLINT) EXPORT_STATE AS state FROM range(2) t(i) GROUP BY i)
 SELECT finalize(combine_aggr(state, 5000000000000000000)) FROM states;
 ----
-db error: ERROR: Overflow in repeated aggregate state combine
+db error: ERROR: Overflow in aggregate state combine

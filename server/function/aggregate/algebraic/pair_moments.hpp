@@ -69,6 +69,11 @@ struct PairAggregate {
     return PairMoments::Of(y, x, rows);
   }
 
+  template<typename STATE>
+  static void CheckCombined(const STATE& source, const STATE& target) {
+    CheckCombinedCount(OP::Moments(source).count, OP::Moments(target).count);
+  }
+
   template<typename A_TYPE, typename B_TYPE, typename STATE, typename>
   static void Operation(STATE& state, const A_TYPE& y, const B_TYPE& x,
                         AggregateBinaryInput&) {

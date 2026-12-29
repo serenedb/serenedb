@@ -120,7 +120,6 @@ struct STDDevBaseOperation {
       target = source;
     } else if (source.count > 0) {
       const auto count = target.count + source.count;
-      D_ASSERT(count >= target.count);
       const double target_count = static_cast<double>(target.count);
       const double source_count = static_cast<double>(source.count);
       const double total_count = static_cast<double>(count);
@@ -138,6 +137,11 @@ struct STDDevBaseOperation {
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     CombineStates(source, target);
+  }
+
+  static void CheckCombined(const StddevState& source,
+                            const StddevState& target) {
+    CheckCombinedCount(source.count, target.count);
   }
 
   static bool IgnoreNull() { return true; }

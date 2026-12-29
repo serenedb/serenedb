@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/vector/flat.hpp"
 #include "server/function/aggregate/list_segment.hpp"
 #include "server/function/aggregate_function.hpp"
@@ -177,29 +179,17 @@ void ListCombineFunction(Vector& states_vector, Vector& combined,
   auto element_type = OP::GetElementType(aggr_input_data);
   ListSegmentFunctions functions;
   GetSegmentDataFunctions(functions, element_type);
-  UnifiedVectorFormat multiplicities;
-  const int64_t* multiplicity_data = nullptr;
+  UnifiedVectorFormat format;
+  std::optional<CombineMultiplicities> multiplicities;
   if (aggr_input_data.combine_multiplicities) {
-    aggr_input_data.combine_multiplicities->ToUnifiedFormat(multiplicities);
-    multiplicity_data = UnifiedVectorFormat::GetData<int64_t>(multiplicities);
+    aggr_input_data.combine_multiplicities->ToUnifiedFormat(format);
+    multiplicities.emplace(format);
   }
 
   for (idx_t i = 0; i < count; i++) {
     auto& source = *states[i].GetValue();
     auto& target = *combined_ptr[i];
-    idx_t multiplicity = 1;
-    if (multiplicity_data) {
-      const auto multiplicity_idx = multiplicities.sel->get_index(i);
-      if (!multiplicities.validity.RowIsValid(multiplicity_idx)) {
-        continue;
-      }
-      const auto signed_multiplicity = multiplicity_data[multiplicity_idx];
-      if (signed_multiplicity < 0) {
-        throw InvalidInputException(
-          "combine_aggr multiplicity must be non-negative");
-      }
-      multiplicity = static_cast<idx_t>(signed_multiplicity);
-    }
+    const idx_t multiplicity = multiplicities ? (*multiplicities)[i] : 1;
     if (multiplicity == 0 || source.linked_list.total_capacity == 0) {
       continue;
     }

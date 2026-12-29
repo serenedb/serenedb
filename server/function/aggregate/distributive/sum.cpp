@@ -221,7 +221,7 @@ struct SumOperation : ClusteredSumOperation<SumSetOperation, ADD> {
 struct SumToHugeintOperation : SumOperation<AddToHugeint>,
                                SmallHugeintInputs<SumSetOperation> {};
 
-struct CountIfOperation : public ClusteredStateCopy {
+struct CountIfOperation : BaseCountFunction, ClusteredStateCopy {
   static constexpr bool PLAIN_STATE = true;
 
   template<typename INPUT_TYPE, typename STATE>
@@ -245,23 +245,6 @@ struct CountIfOperation : public ClusteredStateCopy {
   static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
                                 AggregateUnaryInput&, idx_t count) {
     UpdateClusteredLocal(state, input, count);
-  }
-
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target += source;
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
-    RepeatedStateValue::Add(target,
-                            RepeatedStateValue::Multiply(source, count));
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
-    target = state;
   }
 
   static bool IgnoreNull() { return true; }

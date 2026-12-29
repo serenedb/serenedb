@@ -19,26 +19,6 @@
 namespace duckdb {
 namespace {
 
-struct BaseCountFunction {
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
-    target += source;
-  }
-
-  template<typename STATE, typename OP>
-  static void RepeatedCombine(const STATE& source, STATE& target,
-                              AggregateInputData&, idx_t count) {
-    RepeatedStateValue::Add(target,
-                            RepeatedStateValue::Multiply(source, count));
-  }
-
-  template<typename T, typename STATE>
-  static void Finalize(STATE& state, T& target,
-                       AggregateFinalizeData& finalize_data) {
-    target = state;
-  }
-};
-
 struct CountStarFunction : public BaseCountFunction {
   template<typename STATE, typename OP>
   static void Operation(STATE& state, AggregateInputData&, idx_t idx) {

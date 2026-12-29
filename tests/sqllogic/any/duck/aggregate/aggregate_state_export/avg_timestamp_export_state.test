@@ -159,46 +159,19 @@ SELECT finalize(combine(to_aggregate_state({'count': 0, 'value': 5::HUGEINT}, 'a
 ----
 NULL
 
-onlyif duckdb
 query
 SELECT finalize(combine(a, b)), finalize(combine(b, a)) FROM (SELECT to_aggregate_state({'count': 1, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']) AS a, to_aggregate_state({'count': 0, 'value': 5::HUGEINT}, 'avg', ['TIMESTAMP']) AS b);
 ----
 1970-01-01 00:00:00	1970-01-01 00:00:00
 
 # counts that reach the maximum fail instead of turning into an infinity
-
-skipif duckdb
-query
-SELECT finalize(combine(a, b)), finalize(combine(b, a)) FROM (SELECT to_aggregate_state({'count': 1, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']) AS a, to_aggregate_state({'count': 0, 'value': 5::HUGEINT}, 'avg', ['TIMESTAMP']) AS b);
-----
-1970-01-01 00:00:00.000005	1970-01-01 00:00:00.000005
-
-# counts that reach the maximum fail instead of turning into an infinity
-onlyif duckdb
 statement error Overflow in aggregate state combine
 SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 1, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
 
-
-skipif duckdb
-statement ok
-SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 1, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
-
-onlyif duckdb
 statement error Overflow in aggregate state combine
 SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 2, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
 
-
-skipif duckdb
-statement ok
-SELECT finalize(combine(to_aggregate_state({'count': 18446744073709551614, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), to_aggregate_state({'count': 2, 'value': 1::HUGEINT}, 'avg', ['TIMESTAMP'])));
-
-onlyif duckdb
-statement error Overflow in repeated aggregate state combine
-SELECT finalize(combine_aggr(to_aggregate_state({'count': 6148914691236517205, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), 3));
-
-
-skipif duckdb
-statement ok
+statement error Overflow in (repeated )?aggregate state combine
 SELECT finalize(combine_aggr(to_aggregate_state({'count': 6148914691236517205, 'value': 0::HUGEINT}, 'avg', ['TIMESTAMP']), 3));
 
 query

@@ -304,6 +304,9 @@ struct ApproxTopKOperation {
       if (!target.lookup_map.contains(val.Key())) {
         merged_count =
           val.count + (target_filter_counts ? target.FilterSlot(val.hash) : 0);
+        if (merged_count < val.count) {
+          ThrowCombineOverflow();
+        }
       }
       untracked_counts.push_back(merged_count);
     }
@@ -326,6 +329,9 @@ struct ApproxTopKOperation {
         continue;
       }
       target.IncrementCount(val, increment);
+      if (val.count < increment) {
+        ThrowCombineOverflow();
+      }
     }
     // copy over the filter before evicting, so that an evicted value sets its
     // slot to its merged count

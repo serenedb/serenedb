@@ -128,6 +128,11 @@ struct KurtosisOperation {
     }
   }
 
+  static void CheckCombined(const KurtosisState& source,
+                            const KurtosisState& target) {
+    CheckCombinedCount(source.n, target.n);
+  }
+
   static bool IgnoreNull() { return true; }
 };
 

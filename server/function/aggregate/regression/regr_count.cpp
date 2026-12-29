@@ -20,9 +20,9 @@ namespace duckdb {
 
 AggregateFunction RegrCountFun::GetFunction() {
   auto regr_count =
-    AggregateFunction::BinaryAggregate<uint64_t, double, double, uint32_t,
+    AggregateFunction::BinaryAggregate<uint64_t, double, double, int64_t,
                                        RegrCountFunction>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::UINTEGER);
+      LogicalType::DOUBLE, LogicalType::DOUBLE, LogicalType::BIGINT);
   regr_count.GetSignature().GetParameter(0).SetName("y");
   regr_count.GetSignature().GetParameter(1).SetName("x");
   regr_count.SetName("regr_count");

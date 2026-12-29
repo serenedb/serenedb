@@ -106,6 +106,10 @@ struct SkewnessOperation {
     }
   }
 
+  static void CheckCombined(const SkewState& source, const SkewState& target) {
+    CheckCombinedCount(source.n, target.n);
+  }
+
   static bool IgnoreNull() { return true; }
 };
 

@@ -14,6 +14,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"

@@ -18,10 +18,10 @@
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate_state.hpp"
@@ -85,6 +85,10 @@ void CombineSumStateValue(T& target, const T& source) {
 struct RepeatedStateValue {
   template<typename T>
   static T Multiply(const T& input, idx_t count) {
+    SDB_ASSERT(std::in_range<int64_t>(count));
+    if (count == 1) {
+      return input;
+    }
     if constexpr (std::is_floating_point_v<T>) {
       return input * static_cast<T>(count);
     } else if constexpr (std::is_same_v<T, hugeint_t>) {
@@ -93,11 +97,12 @@ struct RepeatedStateValue {
       return Uhugeint::Multiply(input, Uhugeint::Convert(count));
     } else if constexpr (std::is_same_v<T, interval_t>) {
       return MultiplyOperator::Operation<interval_t, int64_t, interval_t>(
-        input, Cast::Operation<idx_t, int64_t>(count));
+        input, static_cast<int64_t>(count));
     } else {
+      static_assert(sizeof(T) == sizeof(count));
       T result;
-      if (!TryMultiplyOperator::Operation(
-            input, Cast::Operation<idx_t, T>(count), result)) {
+      if (!TryMultiplyOperator::Operation(input, static_cast<T>(count),
+                                          result)) {
         ThrowRepeatedCombineOverflow();
       }
       return result;
@@ -108,7 +113,7 @@ struct RepeatedStateValue {
   static void Add(T& target, const T& input) {
     if constexpr (std::is_integral_v<T>) {
       if (!TryAddOperator::Operation(target, input, target)) {
-        ThrowRepeatedCombineOverflow();
+        ThrowCombineOverflow();
       }
     } else {
       CombineSumStateValue(target, input);
@@ -120,6 +125,30 @@ struct RepeatedStateValue {
                           const decltype(std::declval<STATE>().value)& input,
                           idx_t count) {
     Add(state.value, Multiply(input, count));
+  }
+};
+
+struct BaseCountFunction {
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    target += source;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target,
+                            RepeatedStateValue::Multiply(source, count));
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
+    if constexpr (std::is_integral_v<T>) {
+      if (!std::in_range<T>(state)) [[unlikely]] {
+        ThrowCombineOverflow();
+      }
+    }
+    target = static_cast<T>(state);
   }
 };
 

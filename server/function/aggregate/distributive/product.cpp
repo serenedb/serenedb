@@ -102,6 +102,11 @@ struct ProductFunction : public ClusteredStateCopy {
     target.is_set = target.is_set || source.is_set;
   }
 
+  static void CheckCombined(const ProductState&, ProductState& target) {
+    constexpr int64_t kLargest = int64_t{1} << 61;
+    target.exponent = std::clamp(target.exponent, -kLargest, kLargest);
+  }
+
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

@@ -117,6 +117,9 @@ struct AverageOperation : BaseSumOperation<AverageSetOperation, ADD> {
     if (source.count == 0) {
       return;
     }
+    if (target.count == 0) {
+      target = STATE{};
+    }
     RepeatedStateValue::Add(target.count,
                             RepeatedStateValue::Multiply(source.count, count));
     RepeatedStateValue::AddRepeated(target, source.value, count);
@@ -237,6 +240,9 @@ struct TimestampAverageOperation : AverageOperation<AddToHugeint> {
     } else {
       AverageOperation<AddToHugeint>::RepeatedCombine<STATE, OP>(source, target,
                                                                  input, count);
+      if (target.count == INFINITE_COUNT) {
+        ThrowCombineOverflow();
+      }
     }
   }
 
@@ -301,6 +307,11 @@ struct KahanAverageOperation : BaseSumOperation<AverageSetOperation, KahanAdd>,
                                       idx_t count) {
     local.count += count;
     KahanAddRun(input, count, local.value, local.err);
+  }
+
+  static void CheckCombined(const KahanAvgState& source,
+                            const KahanAvgState& target) {
+    CheckCombinedCount(source.count, target.count);
   }
 
   template<typename T, typename STATE>

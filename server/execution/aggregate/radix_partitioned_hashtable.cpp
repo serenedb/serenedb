@@ -1172,9 +1172,10 @@ static void LookForRepeats(const RadixHTGlobalSinkState& gstate,
     return;
   }
   const auto keys = ht.Count();
-  const auto repeats = keys - std::min(ht.GetHLLUpperBound(), keys);
+  const auto estimated_repeats = keys - std::min(ht.GetHLLUpperBound(), keys);
+  const auto sure_repeats = estimated_repeats / 2;
   ht.EnableHLL(false);
-  if (MostlyUnique(gstate, keys - repeats / 2, keys)) {
+  if (MostlyUnique(gstate, keys - sure_repeats, keys)) {
     lstate.tables_per_look =
       std::min(2 * lstate.tables_per_look, MOST_TABLES_PER_LOOK);
     lstate.tables_until_look = lstate.tables_per_look;

@@ -4,6 +4,9 @@ statement ok
 SET GLOBAL temp_directory = '${__TEST_DIR__}/ddbs_spill';
 
 statement ok
+SET threads = 2;
+
+statement ok
 CREATE TABLE ddbs_texts (id INT, text TEXT USING COMPRESSION dict_fsst)
   WITH (compaction_interval = 0);
 
@@ -55,9 +58,6 @@ texts
 120000
 
 endloop
-
-statement ok
-SET threads = 2;
 
 statement ok
 SET memory_limit = '120MB';

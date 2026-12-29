@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <span>
@@ -47,6 +48,18 @@ struct MultiFileReaderBindData {
   std::vector<MultiFileColumnDefinition> schema;
   //! The method used to map local -> global columns
   MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
+
+  const HivePartitioningIndex* FindHivePartition(idx_t column) const {
+    const auto it = absl::c_find_if(
+      hive_partitioning_indexes,
+      [&](const HivePartitioningIndex& hive) { return hive.index == column; });
+    return it == hive_partitioning_indexes.end() ? nullptr : &*it;
+  }
+
+  //! Whether the values of a column come from the path of the file
+  bool IsPathColumn(idx_t column) const {
+    return FindHivePartition(column) || filename_idx == column;
+  }
 };
 
 //! Global state for MultiFileReads
@@ -104,15 +117,6 @@ struct MultiFileBindData : public TableFunctionData {
   //! Whether the scan reads a planned set of partitions, or the partitions in a
   //! planned order - see PlanPartitions
   bool PlansPartitions() const { return scan_order || partitions_to_scan; }
-
-  bool IsHivePartitioningColumn(idx_t column_idx) const {
-    for (auto& hive : reader_bind.hive_partitioning_indexes) {
-      if (hive.index == column_idx) {
-        return true;
-      }
-    }
-    return false;
-  }
 
   void Initialize(std::shared_ptr<BaseFileReader> reader) {
     initial_reader = std::move(reader);

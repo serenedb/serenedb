@@ -865,7 +865,7 @@ class MultiFileFunction : public TableFunction {
     if (bind_data.file_list->GetExpandResult() ==
           FileExpandResult::SINGLE_FILE &&
         bind_data.reader_bind.schema.empty()) {
-      if (bind_data.IsHivePartitioningColumn(
+      if (bind_data.reader_bind.FindHivePartition(
             order.column_idx.GetPrimaryIndex())) {
         return optional_idx();
       }
@@ -2365,11 +2365,8 @@ class MultiFileFunction : public TableFunction {
     // a hive partitioning column overrides any file column of the same name -
     // the statistics stored in the file describe the overridden column and can
     // even have a different type, so they cannot be used here
-    for (auto& hive_partitioning_index :
-         bind_data.reader_bind.hive_partitioning_indexes) {
-      if (hive_partitioning_index.index == primary_index) {
-        return nullptr;
-      }
+    if (bind_data.reader_bind.FindHivePartition(primary_index)) {
+      return nullptr;
     }
 
     // NOTE: we do not want to parse the file metadata for the sole purpose of
@@ -2690,14 +2687,15 @@ class ScannedFilePartition final : public PartitionRowGroup {
 
   optionally_owned_ptr<const BaseStatistics> GetColumnStatistics(
     const StorageIndex& storage_index) final {
-    if (bind_data.IsHivePartitioningColumn(storage_index.GetPrimaryIndex())) {
+    if (bind_data.reader_bind.FindHivePartition(
+          storage_index.GetPrimaryIndex())) {
       return {};
     }
     return file->GetColumnStatistics(storage_index);
   }
 
   bool MinMaxIsExact(const StorageIndex& storage_index) final {
-    return !bind_data.IsHivePartitioningColumn(
+    return !bind_data.reader_bind.FindHivePartition(
              storage_index.GetPrimaryIndex()) &&
            file->MinMaxIsExact(storage_index);
   }

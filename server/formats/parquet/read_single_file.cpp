@@ -608,14 +608,7 @@ bool ParquetScanFunction::ProjectionExpressionPushdown(
   }
   const idx_t idx = column_id.GetPrimaryIndex();
   // Don't do pushdown of strlen to hive and filename columns
-  for (const auto& partition :
-       bind_data.reader_bind.hive_partitioning_indexes) {
-    if (partition.index == idx) {
-      return false;
-    }
-  }
-  if (bind_data.reader_bind.filename_idx.IsValid() &&
-      bind_data.reader_bind.filename_idx.GetIndex() == idx) {
+  if (bind_data.reader_bind.IsPathColumn(idx)) {
     return false;
   }
   // We run scalar function pushdown after filter pushdown - a filter pushed

@@ -63,10 +63,9 @@ struct MultiFileOptions {
   std::string filename_column = DEFAULT_FILENAME_COLUMN;
 
   void AutoDetectHivePartitioning(MultiFileList& files, ClientContext& context);
-  static bool AutoDetectHivePartitioningInternal(MultiFileList& files,
-                                                 ClientContext& context);
-  void AutoDetectHiveTypesInternal(MultiFileList& files,
-                                   ClientContext& context);
+  //! Whether every file has the hive partitions of the first one. Finds out the
+  //! types of their values on the way
+  bool DetectHivePartitions(MultiFileList& files, ClientContext& context);
   void FindHiveTypes(
     const absl::btree_map<std::string, std::string>& partitions);
   LogicalType GetHiveLogicalType(std::string_view hive_partition_column) const;

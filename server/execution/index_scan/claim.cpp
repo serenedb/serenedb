@@ -668,15 +668,14 @@ void SizeSmallChunks(ScanGlobalState& g) {
   constexpr uint64_t kChunksPerShare = 4;
   const auto limit = g.distinct_limit.GetIndex();
   if (limit < STANDARD_VECTOR_SIZE) {
-    g.small_chunk = {.scanned = STANDARD_VECTOR_SIZE, .count = limit};
+    g.small_chunk = limit;
     g.small_chunks = 1;
     return;
   }
-  const auto count = irs::math::DivCeil64(limit, kChunksPerShare * g.workers);
-  if (count < STANDARD_VECTOR_SIZE) {
-    g.small_chunk.count = count;
-    g.small_chunks = 2 * kChunksPerShare;
-  }
+  g.small_chunk = std::min<duckdb::idx_t>(
+    irs::math::DivCeil64(limit, kChunksPerShare * g.workers),
+    STANDARD_VECTOR_SIZE);
+  g.small_chunks = 2 * kChunksPerShare;
 }
 
 struct PlacedRun {

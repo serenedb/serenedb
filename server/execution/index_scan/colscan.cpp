@@ -86,8 +86,8 @@ void DeclareProjectedRows(ScanGlobalState& g, ColScanLocalState& l) {
 std::optional<DifferentRows> ScanDifferent(ScanGlobalState& g,
                                            ColScanLocalState& l,
                                            duckdb::DataChunk& output) {
-  const auto most =
-    l.chunks++ < g.small_chunks ? g.small_chunk : MostDifferentRows{};
+  const duckdb::idx_t most =
+    l.chunks++ < g.small_chunks ? g.small_chunk : STANDARD_VECTOR_SIZE;
   const auto rows = l.scanner->ScanDifferent(
     l.doc_cursor, l.doc_end, most, output, [&] { DeclareProjectedRows(g, l); });
   if (rows) {

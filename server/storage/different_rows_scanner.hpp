@@ -46,11 +46,6 @@ struct DifferentRows {
   duckdb::idx_t count = 0;
 };
 
-struct MostDifferentRows {
-  uint64_t scanned = std::numeric_limits<uint32_t>::max();
-  duckdb::idx_t count = STANDARD_VECTOR_SIZE;
-};
-
 class DifferentRowsScanner {
  public:
   using Filter = irs::ColFilterChain::Col;
@@ -77,7 +72,7 @@ class DifferentRowsScanner {
     irs::ReadContext& ctx);
 
   std::optional<DifferentRows> Scan(uint64_t begin, uint64_t end,
-                                    const MostDifferentRows& most,
+                                    duckdb::idx_t most,
                                     std::span<Filter> filters,
                                     duckdb::DataChunk& output,
                                     absl::FunctionRef<void()> read_ahead);
@@ -107,12 +102,11 @@ class DifferentRowsScanner {
   bool StopAtUpdatedRow(uint64_t begin, uint64_t& end);
   void LocateBlocks(uint64_t begin, uint64_t& end);
   std::optional<DifferentRows> ScanBlocks(
-    uint64_t begin, uint64_t end, const MostDifferentRows& most,
-    duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead);
+    uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
+    absl::FunctionRef<void()> read_ahead);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
-                                          uint64_t end,
-                                          const MostDifferentRows& most,
+                                          uint64_t end, duckdb::idx_t most,
                                           duckdb::DataChunk& output);
   void WriteConstants(uint64_t begin, duckdb::idx_t count,
                       duckdb::DataChunk& output);

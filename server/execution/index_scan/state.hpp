@@ -736,9 +736,15 @@ struct RowGroupChecks {
   bool Empty() const noexcept { return columns.empty() && multi.empty(); }
 };
 
-struct AskedColumn {
-  const irs::ColumnReader* reader;
-  irs::BlockWindow window;
+struct AskedColumns {
+  struct Column {
+    const irs::ColumnReader* reader;
+    irs::BlockWindow window;
+  };
+
+  uint32_t seg = std::numeric_limits<uint32_t>::max();
+  irs::containers::SmallVector<Column, 4> columns;
+  std::vector<duckdb::FileRange> blocks;
 };
 
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
@@ -760,8 +766,7 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   ScanUnits::OrderCursor order_cursor;
-  uint32_t asked_seg = std::numeric_limits<uint32_t>::max();
-  irs::containers::SmallVector<AskedColumn, 4> asked_columns;
+  AskedColumns asked;
   bool one_reader = false;
   bool is_reading = false;
   bool has_unit = false;

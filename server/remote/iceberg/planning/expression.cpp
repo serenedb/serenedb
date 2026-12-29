@@ -37,6 +37,9 @@ IcebergExpression::LiteralExpression(std::string_view type,
   if (value.IsNull()) {
     return nullptr;
   }
+  if (value.type().id() == LogicalTypeId::UUID) {
+    return UnaryExpression("not-null", column_name);
+  }
   auto result = std::make_unique<rest_api_objects::Expression>();
   result->literal_expression.emplace();
   result->literal_expression->type.value = type;
@@ -63,6 +66,10 @@ IcebergExpression::UnaryExpression(std::string_view type,
 std::unique_ptr<rest_api_objects::Expression> IcebergExpression::SetExpression(
   std::string_view type, std::string_view column_name,
   std::span<const std::reference_wrapper<const Value>> values) {
+  if (!values.empty() &&
+      values.front().get().type().id() == LogicalTypeId::UUID) {
+    return UnaryExpression("not-null", column_name);
+  }
   auto result = std::make_unique<rest_api_objects::Expression>();
   result->set_expression.emplace();
   result->set_expression->type.value = type;

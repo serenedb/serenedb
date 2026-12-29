@@ -67,6 +67,9 @@ Value IcebergValue::TransformPartitionValue(const Value& value,
     }
     return value.DefaultCastAs(type);
   }
+  if (value.type().id() == LogicalTypeId::UUID) {
+    return value.type() == type ? value : value.DefaultCastAs(type);
+  }
   switch (value.type().InternalType()) {
     case PhysicalType::BOOL:
       return TransformPartitionValueTemplated<bool>(value, type);

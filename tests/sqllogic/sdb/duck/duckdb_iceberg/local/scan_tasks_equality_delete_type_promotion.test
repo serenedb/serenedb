@@ -102,6 +102,7 @@ set variable promotion_task_list = (select list(t order by file_path) from promo
 query
 select id, k, f, m from iceberg_scan_tasks(getvariable('promotion_task_list')) order by id;
 ----
+id	k	f	m
 0	0	0.5	0.00
 2	2	2.5	2.00
 4	4	4.5	4.00
@@ -115,7 +116,8 @@ set variable promotion_k_only = (select list(t order by file_path)
 query
 select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_k_only'));
 ----
-[0, 1, 2, 4, 11, 12]
+list
+{0,1,2,4,11,12}
 
 statement ok
 set variable promotion_f_only = (select list(t order by file_path)
@@ -124,7 +126,8 @@ set variable promotion_f_only = (select list(t order by file_path)
 query
 select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_f_only'));
 ----
-[0, 1, 2, 3, 4, 11, 12]
+list
+{0,1,2,3,4,11,12}
 
 statement ok
 set variable promotion_m_only = (select list(t order by file_path)
@@ -133,7 +136,8 @@ set variable promotion_m_only = (select list(t order by file_path)
 query
 select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_m_only'));
 ----
-[0, 2, 3, 4, 10, 11]
+list
+{0,2,3,4,10,11}
 
 # Read at schema 0, as a scan of a snapshot from before the promotion does: F1 alone, with its own types, and the
 # same delete values in the promoted types. k = 2^33 matches nothing. The float nearest to double 0.1
@@ -148,6 +152,7 @@ set variable promotion_old_schema = (select list(t) from (select * replace (
 query
 select id, k, f, m from iceberg_scan_tasks(getvariable('promotion_old_schema')) order by id;
 ----
+id	k	f	m
 0	0	0.5	0.00
 2	2	2.5	2.00
 4	4	4.5	4.00
@@ -161,7 +166,8 @@ set variable promotion_old_schema_f = (select list(t) from (select * replace (
 query
 select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_old_schema_f'));
 ----
-[0, 2, 3, 4]
+list
+{0,2,3,4}
 
 endloop
 
@@ -175,7 +181,8 @@ set variable promotion_after_drop = (select list(t) from (select * replace (
 query
 select list(id order by id), count(k) from iceberg_scan_tasks(getvariable('promotion_after_drop'));
 ----
-[0, 1, 2, 4, 11, 12]	0
+list	count
+{0,1,2,4,11,12}	0
 
 # Compare DATE rows with promoted delete keys using both filtering paths. Only midnight
 # on January 2 and the NULL key match. January 1 and the older date survive.
@@ -201,7 +208,8 @@ set iceberg_equality_delete_fast_filter = ${fast_filter};
 query
 select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_date_tasks'));
 ----
-[1, 2]
+list
+{1,2}
 
 endloop
 
@@ -214,7 +222,8 @@ set variable promotion_many_dates = date_tasks([promotion_delete('midnights', 2,
 query
 select list(id order by id) from iceberg_scan_tasks(getvariable('promotion_many_dates'));
 ----
-[1, 4]
+list
+{1,4}
 
 # A delete descriptor whose field is absent from the entire schema history is invalid.
 statement ok

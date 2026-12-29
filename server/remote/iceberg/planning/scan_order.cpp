@@ -94,7 +94,7 @@ void IcebergScanOrder::Apply(
         upper_it == data_file.upper_bounds.end()) {
       return;
     }
-    auto stats = IcebergPredicateStats::DeserializeBounds(
+    auto stats = IcebergPredicateStats::DeserializeBoundsForPruning(
       context, lower_it->second, upper_it->second, order_column.name,
       order_column.type);
     if (!stats.lower_bound || !stats.upper_bound ||

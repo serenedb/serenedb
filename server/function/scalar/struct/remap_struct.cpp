@@ -58,6 +58,18 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
                  std::span<const RemapColumnInfo> remap_info);
 
+static void SetNullRows(Vector& vector, const ValidityMask& rows, idx_t count) {
+  if (!vector.GetType().IsNested()) {
+    FlatVector::SetValidity(vector, rows);
+    return;
+  }
+  for (idx_t row = 0; row < count; row++) {
+    if (!rows.RowIsValid(row)) {
+      FlatVector::SetNull(vector, row, true);
+    }
+  }
+}
+
 void RemapChildVectors(
   const Vector& result,
   std::span<const std::reference_wrapper<Vector>> input_vectors,
@@ -94,8 +106,7 @@ void RemapChildVectors(
       if (has_top_level_null && !default_is_null) {
         // if we have any top-level NULL values and the default value is not
         // NULL, we need to propagate the NULL values to the default value
-        FlatVector::SetValidity(result_vectors[i],
-                                FlatVector::Validity(result));
+        SetNullRows(result_vectors[i], FlatVector::Validity(result), count);
       }
     } else {
       result_vectors[i].get().Reference(input_vectors[remap.index.GetIndex()]);

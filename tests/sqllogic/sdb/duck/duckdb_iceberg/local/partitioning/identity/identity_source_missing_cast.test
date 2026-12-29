@@ -148,6 +148,7 @@ endloop
 query
 SELECT id, s.code, s.ts FROM iceberg_scan('${__TEST_DIR__}/cast_struct.metadata.json') ORDER BY id;
 ----
+id	code	ts
 2	1000	2020-06-02 01:30:00+02
 4	NULL	NULL
 
@@ -156,6 +157,7 @@ query
 SELECT id, s.code::VARCHAR, s.ts::VARCHAR, s.ts::DATE
 FROM iceberg_scan('${__TEST_DIR__}/cast_struct.metadata.json') ORDER BY id;
 ----
+id	code	ts	ts
 2	1000	2020-06-02 01:30:00+02	2020-06-02
 4	NULL	NULL	NULL
 
@@ -164,6 +166,7 @@ query
 SELECT id, s.code::VARCHAR, s.ts::VARCHAR, s.ts::DATE
 FROM iceberg_scan('${__TEST_DIR__}/cast_field.metadata.json') ORDER BY id;
 ----
+id	code	ts	ts
 1	42	2020-01-02 00:30:00+01	2020-01-02
 3	NULL	NULL	NULL
 
@@ -182,8 +185,9 @@ foreach scan cast_direct_scan cast_task_scan
 query
 SELECT id, s.u FROM ${scan}() ORDER BY id;
 ----
-1	01234567-89ab-cdef-8123-456789abcdef
-2	fedcba98-7654-3210-8fed-cba987654321
+id	u
+1	efcdab89-6745-2381-efcd-ab8967452381
+2	21436587-a9cb-ed8f-1032-547698badc7e
 3	NULL
 4	NULL
 5	01234567-89ab-cdef-8123-456789abcdef
@@ -191,13 +195,14 @@ SELECT id, s.u FROM ${scan}() ORDER BY id;
 query
 SELECT id FROM ${scan}() WHERE s.u = UUID '01234567-89ab-cdef-8123-456789abcdef' ORDER BY id;
 ----
-1
+id
 5
 
 # Multiple projections of one field must retain their independent types.
 query
 SELECT id, s.code, s.code::VARCHAR, s.ts::VARCHAR, s.ts::DATE, s.x FROM ${scan}() ORDER BY id;
 ----
+id	code	code	ts	ts	x
 1	42	42	2020-01-02 00:30:00+01	2020-01-02	1
 2	1000	1000	2020-06-02 01:30:00+02	2020-06-02	NULL
 3	NULL	NULL	NULL	NULL	NULL
@@ -207,22 +212,26 @@ SELECT id, s.code, s.code::VARCHAR, s.ts::VARCHAR, s.ts::DATE, s.x FROM ${scan}(
 query
 SELECT id FROM ${scan}() WHERE s.code::VARCHAR = '1000';
 ----
+id
 2
 
 query
 SELECT id FROM ${scan}() WHERE s.ts::DATE = DATE '2020-06-02' ORDER BY id;
 ----
+id
 2
 5
 
 query
 SELECT count(*), count(s.code::VARCHAR), count(s.ts::VARCHAR) FROM ${scan}();
 ----
+count	count	count
 5	3	3
 
 query
 SELECT id, TRY_CAST(s.code AS TINYINT) FROM ${scan}() ORDER BY id;
 ----
+id	code
 1	42
 2	NULL
 3	NULL

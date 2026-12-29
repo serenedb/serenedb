@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/types/interval.hpp"
+#include "iresearch/utils/optional_idx.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/table_function.hpp"
 
@@ -22,6 +24,7 @@ struct GlobTableFunction {
 
 struct RangeTableFunction {
   static void RegisterFunction(BuiltinFunctions& set);
+  static optional_idx EstimateRows(int64_t start, int64_t end, interval_t step);
 };
 
 struct RepeatTableFunction {

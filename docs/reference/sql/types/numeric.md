@@ -50,7 +50,7 @@ But sometimes you need numbers that are even bigger than what is supported by a 
 
 Unlike variable-length integer implementations in other systems, there are limits to `BIGNUM`: the maximal and minimal representable values are approximately `±4.27e20201778`. Those are numbers with 20,201,779 decimal digits and storing a single such number requires 8 megabytes.
 
-A `REAL`, `DOUBLE` or `DECIMAL` cast to `BIGNUM` is rounded, as by the casts to the other integer types. A `BIGNUM` cast to a type that can't hold it fails, and `TRY_CAST` returns `NULL`.
+A `REAL`, `DOUBLE` or `DECIMAL` cast to `BIGNUM` is rounded, as by the casts to the other integer types. A text can have every spelling that they take, except the prefixes `0x`, `0o` and `0b`. A `BIGNUM` cast to a type that can't hold it fails, and `TRY_CAST` returns `NULL`.
 
 ## Fixed-Point Decimals
 

@@ -1,0 +1,19 @@
+show-column-names false
+
+# a filter on a cast of nanosecond values that reads the time zone finds the rows of an hour that the clocks repeat
+statement ok
+SET TimeZone = 'America/New_York';
+
+statement ok
+CREATE TABLE ncacc AS SELECT CAST(col AS TIMESTAMPTZ_NS) AS col FROM (SELECT TIMESTAMPTZ '2021-11-01 12:00:00-04' AS col FROM range(200000) UNION ALL SELECT TIMESTAMPTZ '2021-11-07 23:30:00-05' AS col FROM range(200000) UNION ALL SELECT TIMESTAMPTZ '2021-11-07 01:30:00-04' AS col FROM range(200000) UNION ALL SELECT TIMESTAMPTZ '2021-11-07 01:30:00-05' AS col FROM range(200000)) ORDER BY col;
+
+query
+SELECT (SELECT count(*) FROM ncacc WHERE col::DATE = DATE '2021-11-07'), (SELECT count(*) FROM ncacc WHERE col::TIMESTAMP = TIMESTAMP '2021-11-07 01:30:00'), (SELECT count(*) FROM ncacc WHERE col::TIMESTAMP(0) = TIMESTAMP '2021-11-07 01:30:00');
+----
+600000	400000	400000
+
+statement ok
+RESET TimeZone;
+
+statement ok
+DROP TABLE ncacc;

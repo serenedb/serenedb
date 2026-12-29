@@ -26,6 +26,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener_file_system.hpp"
+#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -41,6 +42,9 @@ namespace {
 bool Covers(std::string_view granted, std::string_view path) {
   if (granted == path) {
     return true;
+  }
+  if (duckdb::HasRemoteParentFolder(path)) {
+    return false;
   }
   if (!granted.empty() && absl::StartsWith(path, granted) &&
       (granted.ends_with('/') || path[granted.size()] == '/')) {

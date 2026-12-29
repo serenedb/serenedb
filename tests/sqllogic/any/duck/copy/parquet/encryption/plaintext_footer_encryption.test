@@ -4,5 +4,12 @@ control substitution on
 
 # description: Test unsupported plaintext-footer Parquet encryption
 
+onlyif duckdb
 statement error File is encrypted but no file crypto metadata is set
 SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/plaintext_footer_crypto_metadata.parquet')
+
+skipif duckdb
+statement error
+SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/plaintext_footer_crypto_metadata.parquet')
+----
+<REGEX>:.*Failed to read file ".*plaintext_footer_crypto_metadata.parquet": the column "i" is encrypted and the footer of the file isn't, which is not supported.*

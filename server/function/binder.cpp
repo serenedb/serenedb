@@ -28,6 +28,7 @@
 #include <string>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -52,6 +53,7 @@
 #include "server/planner/expression_binder.hpp"
 #include "server/planner/routine.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 namespace {
@@ -887,6 +889,27 @@ void PropagateCollation(
   }
 }
 
+void UseDefaultCollation(ClientContext& context,
+                         std::vector<std::unique_ptr<Expression>>& arguments) {
+  const auto collation = Settings::Get<DefaultCollationSetting>(context);
+  if (collation.empty()) {
+    return;
+  }
+  Collations collations;
+  for (const auto& argument : arguments) {
+    const auto& type = argument->GetReturnType();
+    ExtractCollations(type, type, collations);
+  }
+  if (!collations.collation.empty() || !collations.fields.empty()) {
+    return;
+  }
+  collations.collation = collation;
+  for (auto& argument : arguments) {
+    argument->SetReturnType(
+      WithCollations(argument->GetReturnType(), collations));
+  }
+}
+
 void PushCollations(ClientContext& context, BoundSimpleFunction& function,
                     std::vector<std::unique_ptr<Expression>>& arguments) {
   Collations collations;
@@ -914,6 +937,9 @@ void PushCollations(ClientContext& context, BoundSimpleFunction& function,
     }
     if (ExpressionBinder::PushCollation(context, argument, collated,
                                         CollationType::COMBINABLE_COLLATIONS)) {
+      if (IsPlainText(argument->GetReturnType())) {
+        argument->SetReturnType(LogicalType::VARCHAR);
+      }
       types[i] = argument->GetReturnType();
     }
   }
@@ -929,6 +955,10 @@ ResolvedFunction<BoundScalarFunction> Resolve(
   DropDomains(context, bound, arguments);
   ResolveTemplates(context, bound, arguments);
   bound.SetLogicalArguments(LogicalTypes(bound, arguments));
+  if (binder && bound.GetCollationHandling() ==
+                  FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS) {
+    UseDefaultCollation(context, arguments);
+  }
 
   std::unique_ptr<FunctionData> bind_data;
   if (bound.HasBindCallback()) {
@@ -1042,6 +1072,20 @@ std::unique_ptr<Expression> BindScalar(
   return bound;
 }
 
+std::unique_ptr<Expression> NullResult(
+  ClientContext& context, const std::shared_ptr<const ScalarFunction>& function,
+  Call call) {
+  if (!function->GetReturnType().IsTemplated()) {
+    return NullOf(function->GetReturnType());
+  }
+  BoundScalarFunction bound{function};
+  Prepare(context, *function, bound, call);
+  const auto& type = bound.GetReturnType();
+  return NullOf(TypeVisitor::Contains(type, LogicalTypeId::SQLNULL)
+                  ? LogicalType{LogicalTypeId::SQLNULL}
+                  : type);
+}
+
 std::unique_ptr<Expression> BindChosen(
   ClientContext& context, optional_ptr<Binder> binder,
   const std::shared_ptr<const ScalarFunction>& function, Call call,
@@ -1057,7 +1101,7 @@ std::unique_ptr<Expression> BindChosen(
                           absl::c_any_of(call.named, [&](const auto& argument) {
                             return FoldsToNull(context, *argument.second, keep);
                           }))) {
-    return NullOf(function->GetReturnType());
+    return NullResult(context, function, std::move(call));
   }
   std::unique_ptr<Expression> bound;
   try {

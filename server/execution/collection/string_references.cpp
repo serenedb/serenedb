@@ -123,6 +123,23 @@ static std::shared_ptr<const CachedTexts> TextsOf(const Vector& vector) {
   return dictionary ? dictionary->cached_texts.lock() : nullptr;
 }
 
+static bool FitsIntoRows(const Vector& vector,
+                         const UnifiedVectorFormat& format,
+                         const SelectionVector& rows, const idx_t count) {
+  const auto type = vector.GetType().InternalType();
+  if (type != PhysicalType::VARCHAR) {
+    return TypeIsConstantSize(type);
+  }
+  const auto texts = UnifiedVectorFormat::GetData<string_t>(format);
+  for (idx_t i = 0; i < count; i++) {
+    const auto entry = format.sel->get_index(rows.get_index(i));
+    if (format.validity.RowIsValid(entry) && !texts[entry].IsInlined()) {
+      return false;
+    }
+  }
+  return true;
+}
+
 void StringReferences::Enable(TupleDataChunkState& chunk_state,
                               const TupleDataLayout& layout,
                               StringReferenceLimits& limits_p,
@@ -168,7 +185,8 @@ bool StringReferences::EnterBlock(const DataChunk& chunk) {
 }
 
 bool StringReferences::TryRefer(const DataChunk& chunk,
-                                const std::vector<column_t>& columns,
+                                const TupleDataChunkState& chunk_state,
+                                const SelectionVector& append_sel,
                                 const idx_t rows, const idx_t copied_size) {
   seen.added_rows += rows;
   seen.texts_size += copied_size;
@@ -179,21 +197,33 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
   idx_t added_size = 0;
   idx_t texts_size = 0;
   idx_t vectors = 0;
-  for (const auto column : columns) {
+  bool all_cached = true;
+  for (const auto column : chunk_state.column_ids) {
     const auto& vector = chunk.data[column];
     if (TypeIsConstantSize(vector.GetType().InternalType())) {
       continue;
     }
     auto texts = TextsOf(vector);
     if (!texts) {
-      return false;
+      all_cached = false;
+      continue;
     }
     texts_size += texts->cached_size;
     vectors = std::max(vectors, texts->VectorCount());
-    if (!dictionaries.contains(texts)) {
+    if (!dictionaries.contains(texts) && !absl::c_linear_search(added, texts)) {
       added_size += texts->cached_size;
       added.push_back(std::move(texts));
     }
+  }
+  const auto needs_heap = [&](const column_t column) {
+    const auto& vector = chunk.data[column];
+    return !TextsOf(vector) &&
+           !FitsIntoRows(vector, chunk_state.vector_data[column].unified,
+                         append_sel, rows);
+  };
+  if (vectors == 0 ||
+      (!all_cached && absl::c_any_of(chunk_state.column_ids, needs_heap))) {
+    return false;
   }
   if (!added.empty()) {
     const auto expected_size =
@@ -202,11 +232,12 @@ bool StringReferences::TryRefer(const DataChunk& chunk,
         held_size + added_size > kMaxHeldPerReferred * expected_size) {
       return false;
     }
-    may_refer = GlobalObjectCache::Get().TryHold(added_size, *session);
+    absl::c_for_each(added, [&](const auto& texts) { Hold(*texts); });
+    may_refer = !GlobalObjectCache::Get().HoldsTooMuch(*session);
     if (!may_refer) {
+      absl::c_for_each(added, [&](const auto& texts) { Release(*texts); });
       return false;
     }
-    held_size += added_size;
     dictionaries.insert(std::make_move_iterator(added.begin()),
                         std::make_move_iterator(added.end()));
   }
@@ -218,18 +249,29 @@ void StringReferences::Combine(StringReferences& other) {
   if (!session) {
     session = other.session;
   }
-  dictionaries.merge(other.dictionaries);
-  held_size += std::exchange(other.held_size, 0);
+  for (const auto& texts : other.dictionaries) {
+    if (dictionaries.insert(texts).second) {
+      Hold(*texts);
+    }
+  }
   referred_size += other.referred_size;
   other.Clear();
 }
 
 void StringReferences::Clear() {
+  absl::c_for_each(dictionaries, [&](const auto& texts) { Release(*texts); });
   dictionaries.clear();
-  if (held_size != 0) {
-    GlobalObjectCache::Get().Release(std::exchange(held_size, 0), *session);
-  }
   referred_size = 0;
+}
+
+void StringReferences::Hold(const CachedTexts& texts) {
+  held_size += texts.cached_size;
+  GlobalObjectCache::Get().Hold(texts.holders, texts.cached_size, *session);
+}
+
+void StringReferences::Release(const CachedTexts& texts) {
+  held_size -= texts.cached_size;
+  GlobalObjectCache::Get().Release(texts.holders, texts.cached_size, *session);
 }
 
 }  // namespace duckdb

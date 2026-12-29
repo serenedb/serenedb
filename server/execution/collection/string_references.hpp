@@ -35,6 +35,7 @@ class Pipeline;
 class TemporaryMemoryState;
 class TupleDataLayout;
 struct CachedTexts;
+struct SelectionVector;
 struct SessionMemory;
 struct TupleDataChunkState;
 
@@ -74,8 +75,9 @@ class StringReferences {
   void Enable(TupleDataChunkState& chunk_state, const TupleDataLayout& layout,
               StringReferenceLimits& limits, optional_ptr<Pipeline> pipeline);
   bool EnterBlock(const DataChunk& chunk);
-  bool TryRefer(const DataChunk& chunk, const std::vector<column_t>& columns,
-                idx_t rows, idx_t copied_size);
+  bool TryRefer(const DataChunk& chunk, const TupleDataChunkState& chunk_state,
+                const SelectionVector& append_sel, idx_t rows,
+                idx_t copied_size);
   void Combine(StringReferences& other);
   void Clear();
 
@@ -84,6 +86,9 @@ class StringReferences {
   idx_t ReferredSize() const { return referred_size; }
 
  private:
+  void Hold(const CachedTexts& texts);
+  void Release(const CachedTexts& texts);
+
   irs::containers::FlatHashSet<std::shared_ptr<const CachedTexts>> dictionaries;
   std::shared_ptr<SessionMemory> session;
   idx_t held_size = 0;

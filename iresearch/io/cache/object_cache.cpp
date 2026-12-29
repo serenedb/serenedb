@@ -383,23 +383,26 @@ bool GlobalObjectCache::HasRoom(const idx_t bytes) const {
   return GetCurrentMemory() + bytes <= ShareOfMemory();
 }
 
-bool GlobalObjectCache::TryHold(const idx_t bytes, SessionMemory& session) {
-  const auto held =
-    held_memory.fetch_add(bytes, std::memory_order_relaxed) + bytes;
-  const auto held_by_session =
-    session.held_dictionaries.fetch_add(bytes, std::memory_order_relaxed) +
-    bytes;
-  if (held <= ShareOfMemory() &&
-      held_by_session <= session.budget.Limit() / MEMORY_LIMIT_DIVISOR) {
-    return true;
+void GlobalObjectCache::Hold(idx_t& holders, const idx_t bytes,
+                             SessionMemory& session) {
+  if (std::atomic_ref(holders).fetch_add(1, std::memory_order_relaxed) == 0) {
+    held_memory.fetch_add(bytes, std::memory_order_relaxed);
   }
-  Release(bytes, session);
-  return false;
+  session.held_dictionaries.fetch_add(bytes, std::memory_order_relaxed);
 }
 
-void GlobalObjectCache::Release(const idx_t bytes, SessionMemory& session) {
-  held_memory.fetch_sub(bytes, std::memory_order_relaxed);
+void GlobalObjectCache::Release(idx_t& holders, const idx_t bytes,
+                                SessionMemory& session) {
+  if (std::atomic_ref(holders).fetch_sub(1, std::memory_order_relaxed) == 1) {
+    held_memory.fetch_sub(bytes, std::memory_order_relaxed);
+  }
   session.held_dictionaries.fetch_sub(bytes, std::memory_order_relaxed);
+}
+
+bool GlobalObjectCache::HoldsTooMuch(const SessionMemory& session) const {
+  return held_memory.load(std::memory_order_relaxed) > ShareOfMemory() ||
+         session.held_dictionaries.load(std::memory_order_relaxed) >
+           session.budget.Limit() / MEMORY_LIMIT_DIVISOR;
 }
 
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {

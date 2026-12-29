@@ -153,8 +153,9 @@ class GlobalObjectCache final {
   bool CanAdmit(const Handle& target, idx_t bytes, bool scan = false) const;
 
   bool HasRoom(idx_t bytes) const;
-  bool TryHold(idx_t bytes, SessionMemory& session);
-  void Release(idx_t bytes, SessionMemory& session);
+  void Hold(idx_t& holders, idx_t bytes, SessionMemory& session);
+  void Release(idx_t& holders, idx_t bytes, SessionMemory& session);
+  bool HoldsTooMuch(const SessionMemory& session) const;
 
   idx_t EvictToReduceMemory(idx_t target_bytes, const Handle& requester = {});
   idx_t EvictDecodedData(idx_t target_bytes, idx_t keep_bytes,

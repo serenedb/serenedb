@@ -63,7 +63,12 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
     case LogicalOperatorType::LOGICAL_FILTER: {
       current_op = op.get();
       root = std::move(op->children[0]);
-      VisitOperatorExpressions(*op);
+      conditions_before = 0;
+      for (auto& expression : op->expressions) {
+        VisitExpression(&expression);
+        ++conditions_before;
+      }
+      std::erase(op->expressions, nullptr);
       op->children[0] = std::move(root);
       break;
     }
@@ -87,6 +92,20 @@ void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
       VisitExpression(&child);
     });
   guarded = outer_guarded;
+}
+
+void InClauseRewriter::PlaceConditionsBefore() {
+  auto before = std::make_unique<LogicalFilter>();
+  for (auto& condition :
+       std::span{current_op->expressions}.first(conditions_before)) {
+    if (condition) {
+      before->expressions.push_back(std::move(condition));
+    }
+  }
+  if (!before->expressions.empty()) {
+    before->AddChild(std::move(root));
+    root = std::move(before);
+  }
 }
 
 static bool ContainsInClause(const Expression& expr) {
@@ -131,9 +150,8 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   const auto& operand = *expr.GetChildren()[0];
   const bool long_list =
     expr.GetChildren().size() >= IN_CLAUSE_REWRITE_THRESHOLD && all_scalar;
-  const bool needs_guard =
-    guarded && (operand.CanThrow() || operand.IsVolatile());
-  const bool rewrite_to_join = long_list && !needs_guard;
+  const bool is_observable = operand.IsObservable();
+  const bool rewrite_to_join = long_list && !(guarded && is_observable);
   const bool one_value = expr.GetChildren().size() == 2;
   const bool copies_operand = !rewrite_to_join && !one_value;
   if (copies_operand &&
@@ -201,6 +219,9 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   auto chunk_scan = std::make_unique<LogicalColumnDataGet>(
     chunk_index, types, std::move(collection));
 
+  if (is_observable && current_op->type == LogicalOperatorType::LOGICAL_FILTER) {
+    PlaceConditionsBefore();
+  }
   // then we generate the MARK join with the chunk scan on the RHS
   auto mark_index = optimizer.binder.GenerateTableIndex();
   auto join = std::make_unique<LogicalComparisonJoin>(JoinType::MARK);

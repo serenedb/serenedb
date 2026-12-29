@@ -1408,6 +1408,11 @@ void BoundedGroups::AddPoints() {
   _counter.AddPoints();
 }
 
+void BoundedGroups::AddAllPoints() {
+  _bound.rows_in_ranges.AddAll(_points_in_ranges);
+  _counter.AddAllPoints();
+}
+
 void BoundedGroups::CountAlone(duckdb::GroupedAggregateHashTable& table,
                                size_t created) {
   constexpr size_t kLooseShare = 8;
@@ -1717,13 +1722,15 @@ void BoundedGroups::ForgetTable(duckdb::GroupedAggregateHashTable& table) {
     StartCounting(Counting::ByHash);
   }
   ReadNewGroups(table);
+  AddAllPoints();
 }
 
 std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {
+  if (_own && table.Count() >= _bound.limit) {
+    ReadNewGroups(table);
+  }
+  AddAllPoints();
   if (_own) {
-    if (table.Count() >= _bound.limit) {
-      ReadNewGroups(table);
-    }
     return {};
   }
   if (!_bound.boundary.Key().HasValue()) {

@@ -52,10 +52,13 @@ class KnownRows {
   size_t Limit() const { return _limit; }
   duckdb::SortKeyBoundary& Boundary() { return _boundary; }
 
-  void Add(std::vector<Point>& points) ABSL_NO_THREAD_SAFETY_ANALYSIS;
+  void Add(std::vector<Point>& points);
+  void AddAll(std::vector<Point>& points);
   void Reset();
 
  private:
+  void TakeAll(std::vector<Point>& points)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void Take(Point& point) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   const size_t _limit;

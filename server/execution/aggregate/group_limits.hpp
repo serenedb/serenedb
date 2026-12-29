@@ -260,6 +260,7 @@ class CountingRound {
   void MarkNew(std::span<const duckdb::hash_t> hashes,
                std::span<uint8_t> is_new, std::vector<size_t>& refused);
   void Add(std::vector<KnownRows::Point>& points) { _rows.Add(points); }
+  void AddAll(std::vector<KnownRows::Point>& points) { _rows.AddAll(points); }
 
  private:
   duckdb::Allocator& _allocator;
@@ -302,6 +303,11 @@ class GroupCounter {
   void AddPoints() {
     if (!_points.empty()) {
       _round->Add(_points);
+    }
+  }
+  void AddAllPoints() {
+    if (!_points.empty()) {
+      _round->AddAll(_points);
     }
   }
 
@@ -613,6 +619,7 @@ class BoundedGroups {
   void KnowOwnBest(duckdb::GroupedAggregateHashTable& table);
   void KeepAllGroups(duckdb::GroupedAggregateHashTable& table, bool keeps_all);
   void TakeRowsOf(duckdb::GroupedAggregateHashTable& table);
+  void AddAllPoints();
   void ForgetTable(duckdb::GroupedAggregateHashTable& table);
   std::string Finish(duckdb::GroupedAggregateHashTable& table);
   double KeptPart(duckdb::GroupedAggregateHashTable& table);

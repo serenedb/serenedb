@@ -150,28 +150,17 @@ int32_t JapaneseCalendar::HandleGetExtendedYear() {
   return year;
 }
 
-int32_t JapaneseCalendar::HandleGetLimit(CalendarField field,
-                                         LimitType type) const {
-  switch (field) {
-    case CAL_ERA:
-      if (type == LimitType::MINIMUM || type == LimitType::GREATEST_MINIMUM) {
-        return 0;
-      }
-      return int32_t(JAPANESE_ERA_COUNT) - 1;
-    case CAL_YEAR:
-      switch (type) {
-        case LimitType::MINIMUM:
-        case LimitType::GREATEST_MINIMUM:
-        case LimitType::LEAST_MAXIMUM:
-          return 1;
-        default:
-          return GregorianCalendar::HandleGetLimit(CAL_YEAR,
-                                                   LimitType::MAXIMUM) -
-                 JAPANESE_ERAS[GetCurrentEra()].year;
-      }
-    default:
-      return GregorianCalendar::HandleGetLimit(field, type);
-  }
+const CalendarLimits& JapaneseCalendar::GetLimits() const {
+  static const auto LIMITS = [] {
+    auto limits = GregorianCalendar::LIMITS;
+    const auto last_era = int32_t(JAPANESE_ERA_COUNT) - 1;
+    const auto last_year =
+      limits[CAL_YEAR].back() - JAPANESE_ERAS[GetCurrentEra()].year;
+    limits[CAL_ERA] = {0, 0, last_era, last_era};
+    limits[CAL_YEAR] = {1, 1, 1, last_year};
+    return limits;
+  }();
+  return LIMITS;
 }
 
 int32_t JapaneseCalendar::GetDefaultMonthInYear(int32_t eyear) const {
@@ -210,7 +199,7 @@ int32_t JapaneseCalendar::GetActualMaximum(CalendarField field) {
   }
   if (idx_t(era) + 1 >= JAPANESE_ERA_COUNT) {
     // the last era has no end
-    return HandleGetLimit(CAL_YEAR, LimitType::MAXIMUM);
+    return GetMaximum(CAL_YEAR);
   }
   const auto& next = JAPANESE_ERAS[era + 1];
   auto max_year = next.year - JAPANESE_ERAS[era].year + 1;

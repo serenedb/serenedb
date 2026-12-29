@@ -20,34 +20,6 @@
 namespace duckdb {
 namespace datetime {
 
-static const int32_t CHINESE_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {1, 1, 83333, 83333},                    // ERA
-  {1, 1, 60, 60},                          // YEAR
-  {0, 0, 11, 11},                          // MONTH
-  {1, 1, 50, 55},                          // WEEK_OF_YEAR
-  {-1, -1, -1, -1},                        // WEEK_OF_MONTH
-  {1, 1, 29, 30},                          // DATE
-  {1, 1, 353, 385},                        // DAY_OF_YEAR
-  {-1, -1, -1, -1},                        // DAY_OF_WEEK
-  {-1, -1, 5, 5},                          // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},                        // AM_PM
-  {-1, -1, -1, -1},                        // HOUR
-  {-1, -1, -1, -1},                        // HOUR_OF_DAY
-  {-1, -1, -1, -1},                        // MINUTE
-  {-1, -1, -1, -1},                        // SECOND
-  {-1, -1, -1, -1},                        // MILLISECOND
-  {-1, -1, -1, -1},                        // ZONE_OFFSET
-  {-1, -1, -1, -1},                        // DST_OFFSET
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR_WOY
-  {-1, -1, -1, -1},                        // DOW_LOCAL
-  {-5000000, -5000000, 5000000, 5000000},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},                        // JULIAN_DAY
-  {-1, -1, -1, -1},                        // MILLISECONDS_IN_DAY
-  {0, 0, 1, 1},                            // IS_LEAP_MONTH
-  {0, 0, 11, 12},                          // ORDINAL_MONTH
-};
-
 //! The Gregorian year that the extended years are counted from, and the one the
 //! sixty year cycles are counted from
 static constexpr int32_t CHINESE_EPOCH_YEAR = 1;
@@ -107,11 +79,6 @@ static const FieldCalendar::ResolutionGroup CHINESE_DATE_PRECEDENCE[] = {
 
 FieldCalendar::ResolutionTable ChineseCalendar::GetDatePrecedence() const {
   return CHINESE_DATE_PRECEDENCE;
-}
-
-int32_t ChineseCalendar::HandleGetLimit(CalendarField field,
-                                        LimitType type) const {
-  return CHINESE_LIMITS[field][int32_t(type)];
 }
 
 //===--------------------------------------------------------------------===//
@@ -378,9 +345,8 @@ void ChineseCalendar::HandleComputeFields(int32_t julian_day) {
   year_of_cycle++;
   const auto doy = days - new_year + 1;
 
-  eyear = std::min(
-    std::max(eyear, HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MINIMUM)),
-    HandleGetLimit(CAL_EXTENDED_YEAR, LimitType::MAXIMUM));
+  static constexpr auto& YEARS = LIMITS[CAL_EXTENDED_YEAR];
+  eyear = std::clamp(eyear, YEARS.front(), YEARS.back());
 
   InternalSet(CAL_MONTH, month_info.month - 1);
   InternalSet(CAL_ORDINAL_MONTH, month_info.ordinal_month);
@@ -412,15 +378,8 @@ int32_t ChineseCalendar::HandleGetExtendedYear() {
 
 int64_t ChineseCalendar::ComputeMonthStart(int32_t eyear, int32_t month,
                                            bool is_leap_month) const {
-  // move a month outside of the year into range, adjusting the year with it
-  if (month < 0 || month > 11) {
-    const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-    if (years < std::numeric_limits<int32_t>::min() ||
-        years > std::numeric_limits<int32_t>::max()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
 
   const auto new_year = NewYear(eyear);

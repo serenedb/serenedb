@@ -35,6 +35,18 @@ class ChineseCalendar : public FieldCalendar {
   int32_t GetActualMaximum(CalendarField field) override;
 
  protected:
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {1, 1, 83333, 83333},
+    .year = {1, 1, 60, 60},
+    .month = {0, 0, 11, 11},
+    .week_of_year = {1, 1, 50, 55},
+    .date = {1, 1, 29, 30},
+    .day_of_year = {1, 1, 353, 385},
+    .day_of_week_in_month = {-1, -1, 5, 5},
+    .extended_year = {-5000000, -5000000, 5000000, 5000000},
+    .ordinal_month = {0, 0, 11, 12},
+  });
+
   ChineseCalendar(const ChineseCalendar& other) = default;
 
   //! The offset of the zone the astronomical calculations are done in, which is
@@ -54,7 +66,7 @@ class ChineseCalendar : public FieldCalendar {
   int32_t HandleGetMonthLength(int32_t eyear, int32_t month) const override;
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
   ResolutionTable GetDatePrecedence() const override;
 
   //! What a date resolves to in this calendar system

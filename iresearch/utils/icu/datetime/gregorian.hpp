@@ -50,6 +50,20 @@ class GregorianCalendar : public FieldCalendar {
   }
 
  protected:
+  //! The year limits follow from the range of Julian days that can be
+  //! represented as milliseconds
+  static constexpr auto LIMITS = LimitsOf({
+    .era = {0, 0, 1, 1},
+    .year = {1, 1, 140742, 144683},
+    .month = {0, 0, 11, 11},
+    .week_of_year = {1, 1, 52, 53},
+    .date = {1, 1, 28, 31},
+    .day_of_year = {1, 1, 365, 366},
+    .day_of_week_in_month = {-1, -1, 4, 5},
+    .extended_year = {-140742, -140742, 140742, 144683},
+    .ordinal_month = {0, 0, 11, 11},
+  });
+
   GregorianCalendar(const GregorianCalendar& other) = default;
 
   //! Leap years follow the Julian rules before the cutover and the Gregorian
@@ -64,7 +78,7 @@ class GregorianCalendar : public FieldCalendar {
   int32_t HandleGetYearLength(int32_t eyear) const override;
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
   int32_t HandleComputeJulianDay(CalendarField best_field) override;
 
   //! The first Julian day of the Gregorian calendar, and the year that holds it
@@ -94,11 +108,13 @@ class BuddhistCalendar : public GregorianCalendar {
   }
 
  protected:
+  static constexpr auto LIMITS = WithSingleEra(GregorianCalendar::LIMITS);
+
   BuddhistCalendar(const BuddhistCalendar& other) = default;
 
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
+  const CalendarLimits& GetLimits() const override { return LIMITS; }
 };
 
 //! The Republic of China calendar: the Gregorian calendar with the years
@@ -123,7 +139,6 @@ class ROCCalendar : public GregorianCalendar {
 
   void HandleComputeFields(int32_t julian_day) override;
   int32_t HandleGetExtendedYear() override;
-  int32_t HandleGetLimit(CalendarField field, LimitType type) const override;
 };
 
 //! The ISO 8601 calendar: the Gregorian calendar with weeks that start on

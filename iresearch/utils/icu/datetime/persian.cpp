@@ -32,34 +32,6 @@ static const int8_t PERSIAN_MONTH_LENGTH[] = {31, 31, 31, 31, 31, 31,
 static const int8_t PERSIAN_LEAP_MONTH_LENGTH[] = {31, 31, 31, 31, 31, 31,
                                                    30, 30, 30, 30, 30, 30};
 
-static const int32_t PERSIAN_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {0, 0, 0, 0},                            // ERA
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR
-  {0, 0, 11, 11},                          // MONTH
-  {1, 1, 52, 53},                          // WEEK_OF_YEAR
-  {-1, -1, -1, -1},                        // WEEK_OF_MONTH
-  {1, 1, 29, 31},                          // DATE
-  {1, 1, 365, 366},                        // DAY_OF_YEAR
-  {-1, -1, -1, -1},                        // DAY_OF_WEEK
-  {1, 1, 5, 5},                            // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},                        // AM_PM
-  {-1, -1, -1, -1},                        // HOUR
-  {-1, -1, -1, -1},                        // HOUR_OF_DAY
-  {-1, -1, -1, -1},                        // MINUTE
-  {-1, -1, -1, -1},                        // SECOND
-  {-1, -1, -1, -1},                        // MILLISECOND
-  {-1, -1, -1, -1},                        // ZONE_OFFSET
-  {-1, -1, -1, -1},                        // DST_OFFSET
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR_WOY
-  {-1, -1, -1, -1},                        // DOW_LOCAL
-  {-5000000, -5000000, 5000000, 5000000},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},                        // JULIAN_DAY
-  {-1, -1, -1, -1},                        // MILLISECONDS_IN_DAY
-  {-1, -1, -1, -1},                        // IS_LEAP_MONTH
-  {0, 0, 11, 11},                          // ORDINAL_MONTH
-};
-
 //! The years in which the 33 year cycle predicts a leap year that the
 //! astronomical calendar does not have, in ascending order
 static const int16_t PERSIAN_NON_LEAP_YEARS[] = {
@@ -102,22 +74,10 @@ static int64_t FirstDayOfYear(int64_t year) {
   return julian_day;
 }
 
-int32_t PersianCalendar::HandleGetLimit(CalendarField field,
-                                        LimitType type) const {
-  return PERSIAN_LIMITS[field][int32_t(type)];
-}
-
 int64_t PersianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
                                                  bool) const {
-  // move a month outside of the year into range, adjusting the year with it
-  if (month < 0 || month > 11) {
-    const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-    if (years < std::numeric_limits<int32_t>::min() ||
-        years > std::numeric_limits<int32_t>::max()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
   auto julian_day = PERSIAN_EPOCH - 1LL + FirstDayOfYear(eyear);
   if (month != 0) {
@@ -128,8 +88,8 @@ int64_t PersianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
 
 int32_t PersianCalendar::HandleGetMonthLength(int32_t eyear,
                                               int32_t month) const {
-  if (month < 0 || month > 11) {
-    eyear += FloorDiv::Divide(month, 12, month);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
   return IsPersianLeapYear(eyear) ? PERSIAN_LEAP_MONTH_LENGTH[month]
                                   : PERSIAN_MONTH_LENGTH[month];
@@ -137,13 +97,6 @@ int32_t PersianCalendar::HandleGetMonthLength(int32_t eyear,
 
 int32_t PersianCalendar::HandleGetYearLength(int32_t eyear) const {
   return IsPersianLeapYear(eyear) ? 366 : 365;
-}
-
-int32_t PersianCalendar::HandleGetExtendedYear() {
-  if (NewerField(CAL_EXTENDED_YEAR, CAL_YEAR) == CAL_EXTENDED_YEAR) {
-    return InternalGet(CAL_EXTENDED_YEAR, 1);
-  }
-  return InternalGet(CAL_YEAR, 1);
 }
 
 void PersianCalendar::HandleComputeFields(int32_t julian_day) {
@@ -168,13 +121,7 @@ void PersianCalendar::HandleComputeFields(int32_t julian_day) {
   ++doy;
   const auto dom = doy - PERSIAN_DAYS_BEFORE[month];
 
-  InternalSet(CAL_ERA, 0);
-  InternalSet(CAL_YEAR, int32_t(year));
-  InternalSet(CAL_EXTENDED_YEAR, int32_t(year));
-  InternalSet(CAL_MONTH, month);
-  InternalSet(CAL_ORDINAL_MONTH, month);
-  InternalSet(CAL_DATE, dom);
-  InternalSet(CAL_DAY_OF_YEAR, doy);
+  SetDate(0, int32_t(year), int32_t(year), month, dom, doy);
 }
 
 //===--------------------------------------------------------------------===//
@@ -184,34 +131,6 @@ void PersianCalendar::HandleComputeFields(int32_t julian_day) {
 //! starts on
 static constexpr int32_t INDIAN_ERA_START = 78;
 static constexpr int32_t INDIAN_YEAR_START = 80;
-
-static const int32_t INDIAN_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {0, 0, 0, 0},                            // ERA
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR
-  {0, 0, 11, 11},                          // MONTH
-  {1, 1, 52, 53},                          // WEEK_OF_YEAR
-  {-1, -1, -1, -1},                        // WEEK_OF_MONTH
-  {1, 1, 30, 31},                          // DATE
-  {1, 1, 365, 366},                        // DAY_OF_YEAR
-  {-1, -1, -1, -1},                        // DAY_OF_WEEK
-  {-1, -1, 5, 5},                          // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},                        // AM_PM
-  {-1, -1, -1, -1},                        // HOUR
-  {-1, -1, -1, -1},                        // HOUR_OF_DAY
-  {-1, -1, -1, -1},                        // MINUTE
-  {-1, -1, -1, -1},                        // SECOND
-  {-1, -1, -1, -1},                        // MILLISECOND
-  {-1, -1, -1, -1},                        // ZONE_OFFSET
-  {-1, -1, -1, -1},                        // DST_OFFSET
-  {-5000000, -5000000, 5000000, 5000000},  // YEAR_WOY
-  {-1, -1, -1, -1},                        // DOW_LOCAL
-  {-5000000, -5000000, 5000000, 5000000},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},                        // JULIAN_DAY
-  {-1, -1, -1, -1},                        // MILLISECONDS_IN_DAY
-  {-1, -1, -1, -1},                        // IS_LEAP_MONTH
-  {0, 0, 11, 11},                          // ORDINAL_MONTH
-};
 
 //! The Julian day of noon on a Gregorian date, which is what the Indian
 //! calendar is defined relative to
@@ -238,30 +157,18 @@ static double IndianToJulianDay(int32_t year, int32_t month, int32_t dom) {
   return julian_day + dom - 1;
 }
 
-int32_t IndianCalendar::HandleGetLimit(CalendarField field,
-                                       LimitType type) const {
-  return INDIAN_LIMITS[field][int32_t(type)];
-}
-
 int64_t IndianCalendar::HandleComputeMonthStart(int32_t eyear, int32_t month,
                                                 bool) const {
-  // move a month outside of the year into range, adjusting the year with it
-  if (month < 0 || month > 11) {
-    const auto years = int64_t(eyear) + FloorDiv::Divide(month, 12, month);
-    if (years < std::numeric_limits<int32_t>::min() ||
-        years > std::numeric_limits<int32_t>::max()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
-  return int64_t(IndianToJulianDay(eyear, month == 12 ? 1 : month + 1, 1));
+  return int64_t(IndianToJulianDay(eyear, month + 1, 1));
 }
 
 int32_t IndianCalendar::HandleGetMonthLength(int32_t eyear,
                                              int32_t month) const {
-  if (month < 0 || month > 11) {
-    eyear += FloorDiv::Divide(month, 12, month);
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
   if (Date::IsLeapYear(eyear + INDIAN_ERA_START) && month == 0) {
     return 31;
@@ -274,13 +181,6 @@ int32_t IndianCalendar::HandleGetMonthLength(int32_t eyear,
 
 int32_t IndianCalendar::HandleGetYearLength(int32_t eyear) const {
   return Date::IsLeapYear(eyear + INDIAN_ERA_START) ? 366 : 365;
-}
-
-int32_t IndianCalendar::HandleGetExtendedYear() {
-  if (NewerField(CAL_EXTENDED_YEAR, CAL_YEAR) == CAL_EXTENDED_YEAR) {
-    return InternalGet(CAL_EXTENDED_YEAR, 1);
-  }
-  return InternalGet(CAL_YEAR, 1);
 }
 
 void IndianCalendar::HandleComputeFields(int32_t julian_day) {
@@ -317,13 +217,7 @@ void IndianCalendar::HandleComputeFields(int32_t julian_day) {
     }
   }
 
-  InternalSet(CAL_ERA, 0);
-  InternalSet(CAL_EXTENDED_YEAR, year);
-  InternalSet(CAL_YEAR, year);
-  InternalSet(CAL_MONTH, month);
-  InternalSet(CAL_ORDINAL_MONTH, month);
-  InternalSet(CAL_DATE, dom);
-  InternalSet(CAL_DAY_OF_YEAR, doy + 1);
+  SetDate(0, year, year, month, dom, doy + 1);
 }
 
 }  // namespace datetime

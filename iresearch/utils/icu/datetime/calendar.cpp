@@ -102,38 +102,6 @@ static const int32_t* const MONTH_GROUP[] = {MONTH_1, MONTH_2, nullptr};
 const FieldCalendar::ResolutionGroup FieldCalendar::MONTH_PRECEDENCE[] = {
   MONTH_GROUP, nullptr};
 
-//! The limits of the fields that every calendar system shares
-static const int32_t SHARED_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {-1, -1, -1, -1},  // ERA
-  {-1, -1, -1, -1},  // YEAR
-  {-1, -1, -1, -1},  // MONTH
-  {-1, -1, -1, -1},  // WEEK_OF_YEAR
-  {-1, -1, -1, -1},  // WEEK_OF_MONTH
-  {-1, -1, -1, -1},  // DATE
-  {-1, -1, -1, -1},  // DAY_OF_YEAR
-  {1, 1, 7, 7},      // DAY_OF_WEEK
-  {-1, -1, -1, -1},  // DAY_OF_WEEK_IN_MONTH
-  {0, 0, 1, 1},      // AM_PM
-  {0, 0, 11, 11},    // HOUR
-  {0, 0, 23, 23},    // HOUR_OF_DAY
-  {0, 0, 59, 59},    // MINUTE
-  {0, 0, 59, 59},    // SECOND
-  {0, 0, 999, 999},  // MILLISECOND
-  {-24 * 60 * 60 * 1000, -16 * 60 * 60 * 1000, 12 * 60 * 60 * 1000,
-   30 * 60 * 60 * 1000},  // ZONE_OFFSET
-  {-1 * 60 * 60 * 1000, -1 * 60 * 60 * 1000, 2 * 60 * 60 * 1000,
-   2 * 60 * 60 * 1000},                              // DST_OFFSET
-  {-1, -1, -1, -1},                                  // YEAR_WOY
-  {1, 1, 7, 7},                                      // DOW_LOCAL
-  {-1, -1, -1, -1},                                  // EXTENDED_YEAR
-  {MIN_JULIAN, MIN_JULIAN, MAX_JULIAN, MAX_JULIAN},  // JULIAN_DAY
-  {0, 0, 24 * 60 * 60 * 1000 - 1,
-   24 * 60 * 60 * 1000 - 1},  // MILLISECONDS_IN_DAY
-  {0, 0, 1, 1},               // IS_LEAP_MONTH
-  {0, 0, 11, 11},             // ORDINAL_MONTH
-};
-
 //! The largest and smallest instants that can be represented
 static constexpr int64_t MAX_MILLIS =
   int64_t(MAX_JULIAN - JULIAN_1970_CE) * MILLIS_PER_DAY;
@@ -370,56 +338,26 @@ int32_t FieldCalendar::NewestStamp(CalendarField first, CalendarField last,
 // Limits
 //===--------------------------------------------------------------------===//
 int32_t FieldCalendar::GetLimit(CalendarField field, LimitType type) const {
-  switch (field) {
-    case CAL_DAY_OF_WEEK:
-    case CAL_AM_PM:
-    case CAL_HOUR:
-    case CAL_HOUR_OF_DAY:
-    case CAL_MINUTE:
-    case CAL_SECOND:
-    case CAL_MILLISECOND:
-    case CAL_ZONE_OFFSET:
-    case CAL_DST_OFFSET:
-    case CAL_DOW_LOCAL:
-    case CAL_JULIAN_DAY:
-    case CAL_MILLISECONDS_IN_DAY:
-    case CAL_IS_LEAP_MONTH:
-      return SHARED_LIMITS[field][int32_t(type)];
-    case CAL_WEEK_OF_MONTH: {
-      if (type == LimitType::MINIMUM) {
-        return minimal_days_in_first_week == 1 ? 1 : 0;
-      }
-      if (type == LimitType::GREATEST_MINIMUM) {
-        return 1;
-      }
-      const auto days_in_month = HandleGetLimit(CAL_DATE, type);
-      if (type == LimitType::LEAST_MAXIMUM) {
-        return (days_in_month + (7 - minimal_days_in_first_week)) / 7;
-      }
-      return (days_in_month + 6 + (7 - minimal_days_in_first_week)) / 7;
-    }
-    default:
-      return HandleGetLimit(field, type);
+  const auto& limits = GetLimits();
+  if (field != CAL_WEEK_OF_MONTH) {
+    return limits[field][idx_t(type)];
   }
+  if (type == LimitType::MINIMUM) {
+    return minimal_days_in_first_week == 1 ? 1 : 0;
+  }
+  if (type == LimitType::GREATEST_MINIMUM) {
+    return 1;
+  }
+  const auto days_in_month = limits[CAL_DATE][idx_t(type)];
+  if (type == LimitType::LEAST_MAXIMUM) {
+    return (days_in_month + (7 - minimal_days_in_first_week)) / 7;
+  }
+  return (days_in_month + 6 + (7 - minimal_days_in_first_week)) / 7;
 }
 
 //===--------------------------------------------------------------------===//
 // Computing the time from the fields
 //===--------------------------------------------------------------------===//
-bool FieldCalendar::TryAdd(int32_t left, int32_t right, int32_t& result) {
-  const auto sum = int64_t(left) + int64_t(right);
-  result = int32_t(sum);
-  return sum >= std::numeric_limits<int32_t>::min() &&
-         sum <= std::numeric_limits<int32_t>::max();
-}
-
-bool FieldCalendar::TryMultiply(int32_t left, int32_t right, int32_t& result) {
-  const auto product = int64_t(left) * int64_t(right);
-  result = int32_t(product);
-  return product >= std::numeric_limits<int32_t>::min() &&
-         product <= std::numeric_limits<int32_t>::max();
-}
-
 CalendarField FieldCalendar::ResolveFields(ResolutionTable table) const {
   auto best_field = int32_t(CAL_FIELD_COUNT);
   for (idx_t g = 0; table[g] && best_field == int32_t(CAL_FIELD_COUNT); g++) {

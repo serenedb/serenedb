@@ -13,6 +13,7 @@
 
 #include <cmath>
 #include <numbers>
+#include <utility>
 
 #include "iresearch/utils/icu/datetime/astronomy.hpp"
 #include "iresearch/utils/icu/datetime/grego.hpp"
@@ -20,45 +21,11 @@
 namespace duckdb {
 namespace datetime {
 
-static const int32_t ISLAMIC_LIMITS[CAL_FIELD_COUNT][4] = {
-  //  minimum, greatest minimum, least maximum, maximum
-  {0, 0, 0, 0},              // ERA
-  {1, 1, 5000000, 5000000},  // YEAR
-  {0, 0, 11, 11},            // MONTH
-  {1, 1, 50, 51},            // WEEK_OF_YEAR
-  {-1, -1, -1, -1},          // WEEK_OF_MONTH
-  {1, 1, 29, 31},    // DATE - 31 rather than 30 to work around a calendar
-                     // implementation bug
-  {1, 1, 354, 355},  // DAY_OF_YEAR
-  {-1, -1, -1, -1},  // DAY_OF_WEEK
-  {-1, -1, 5, 5},    // DAY_OF_WEEK_IN_MONTH
-  {-1, -1, -1, -1},  // AM_PM
-  {-1, -1, -1, -1},  // HOUR
-  {-1, -1, -1, -1},  // HOUR_OF_DAY
-  {-1, -1, -1, -1},  // MINUTE
-  {-1, -1, -1, -1},  // SECOND
-  {-1, -1, -1, -1},  // MILLISECOND
-  {-1, -1, -1, -1},  // ZONE_OFFSET
-  {-1, -1, -1, -1},  // DST_OFFSET
-  {1, 1, 5000000, 5000000},  // YEAR_WOY
-  {-1, -1, -1, -1},          // DOW_LOCAL
-  {1, 1, 5000000, 5000000},  // EXTENDED_YEAR
-  {-1, -1, -1, -1},          // JULIAN_DAY
-  {-1, -1, -1, -1},          // MILLISECONDS_IN_DAY
-  {-1, -1, -1, -1},          // IS_LEAP_MONTH
-  {0, 0, 11, 11},            // ORDINAL_MONTH
-};
-
 //! The last month of the year, which is the one that gains a day in a leap year
 static constexpr int32_t DHU_AL_HIJJAH = 11;
 
 //! Eleven years of every thirty year cycle are a day longer
 static bool IsCivilLeapYear(int32_t year) { return (14 + 11 * year) % 30 < 11; }
-
-int32_t IslamicCivilCalendar::HandleGetLimit(CalendarField field,
-                                             LimitType type) const {
-  return ISLAMIC_LIMITS[field][int32_t(type)];
-}
 
 int64_t IslamicCivilCalendar::YearStart(int32_t year) const {
   return 354 * (int64_t(year) - 1) +
@@ -74,27 +41,8 @@ int64_t IslamicCivilCalendar::MonthStart(int32_t year, int32_t month) const {
 int64_t IslamicCivilCalendar::HandleComputeMonthStart(int32_t eyear,
                                                       int32_t month,
                                                       bool) const {
-  // the field resolution can ask for months outside of a year, which the month
-  // start does not handle, so they are moved into range first
-  if (month > 11) {
-    const auto years = int64_t(eyear) + month / 12;
-    if (years > std::numeric_limits<int32_t>::max() ||
-        years < std::numeric_limits<int32_t>::min()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
-    month %= 12;
-  } else if (month < 0) {
-    month++;
-    const auto years = int64_t(eyear) + month / 12 - 1;
-    if (years > std::numeric_limits<int32_t>::max() ||
-        years < std::numeric_limits<int32_t>::min()) {
-      Fail();
-      return 0;
-    }
-    eyear = int32_t(years);
-    month = (month % 12) + 11;
+  if (!MoveMonthIntoYear(eyear, month)) {
+    return 0;
   }
   return MonthStart(eyear, month) + GetEpoch() - 1;
 }
@@ -112,11 +60,14 @@ int32_t IslamicCivilCalendar::HandleGetYearLength(int32_t eyear) const {
   return 354 + (IsCivilLeapYear(eyear) ? 1 : 0);
 }
 
-int32_t IslamicCivilCalendar::HandleGetExtendedYear() {
-  if (NewerField(CAL_EXTENDED_YEAR, CAL_YEAR) == CAL_EXTENDED_YEAR) {
-    return InternalGet(CAL_EXTENDED_YEAR, 1);
+void IslamicCivilCalendar::SetDay(int64_t days, int32_t year, int32_t month) {
+  const auto dom = days - MonthStart(year, month) + 1;
+  const auto doy = days - MonthStart(year, 0) + 1;
+  if (!std::in_range<int32_t>(dom) || !std::in_range<int32_t>(doy)) {
+    Fail();
+    return;
   }
-  return InternalGet(CAL_YEAR, 1);
+  SetDate(0, year, year, month, int32_t(dom), int32_t(doy));
 }
 
 void IslamicCivilCalendar::HandleComputeFields(int32_t julian_day) {
@@ -126,23 +77,7 @@ void IslamicCivilCalendar::HandleComputeFields(int32_t julian_day) {
     std::ceil((double(days) - 29 - double(YearStart(int32_t(year)))) / 29.5));
   month = std::min(month, 11);
 
-  const auto dom = (days - MonthStart(int32_t(year), month)) + 1;
-  const auto doy = (days - MonthStart(int32_t(year), 0)) + 1;
-  if (dom > std::numeric_limits<int32_t>::max() ||
-      dom < std::numeric_limits<int32_t>::min() ||
-      doy > std::numeric_limits<int32_t>::max() ||
-      doy < std::numeric_limits<int32_t>::min()) {
-    Fail();
-    return;
-  }
-
-  InternalSet(CAL_ERA, 0);
-  InternalSet(CAL_YEAR, int32_t(year));
-  InternalSet(CAL_EXTENDED_YEAR, int32_t(year));
-  InternalSet(CAL_MONTH, month);
-  InternalSet(CAL_ORDINAL_MONTH, month);
-  InternalSet(CAL_DATE, int32_t(dom));
-  InternalSet(CAL_DAY_OF_YEAR, int32_t(doy));
+  SetDay(days, int32_t(year), month);
 }
 
 //===--------------------------------------------------------------------===//
@@ -254,23 +189,7 @@ void IslamicCalendar::HandleComputeFields(int32_t julian_day) {
 
   const auto year = month >= 0 ? ((month / 12) + 1) : ((month + 1) / 12);
   month = ((month % 12) + 12) % 12;
-  const auto dom = (days - MonthStart(year, month)) + 1;
-  const auto doy = (days - MonthStart(year, 0)) + 1;
-  if (dom > std::numeric_limits<int32_t>::max() ||
-      dom < std::numeric_limits<int32_t>::min() ||
-      doy > std::numeric_limits<int32_t>::max() ||
-      doy < std::numeric_limits<int32_t>::min()) {
-    Fail();
-    return;
-  }
-
-  InternalSet(CAL_ERA, 0);
-  InternalSet(CAL_YEAR, year);
-  InternalSet(CAL_EXTENDED_YEAR, year);
-  InternalSet(CAL_MONTH, month);
-  InternalSet(CAL_ORDINAL_MONTH, month);
-  InternalSet(CAL_DATE, int32_t(dom));
-  InternalSet(CAL_DAY_OF_YEAR, int32_t(doy));
+  SetDay(days, year, month);
 }
 
 //===--------------------------------------------------------------------===//
@@ -403,16 +322,7 @@ void IslamicUmalquraCalendar::HandleComputeFields(int32_t julian_day) {
     }
   }
 
-  const auto dom = days - int32_t(MonthStart(year, month)) + 1;
-  const auto doy = days - int32_t(MonthStart(year, 0)) + 1;
-
-  InternalSet(CAL_ERA, 0);
-  InternalSet(CAL_YEAR, year);
-  InternalSet(CAL_EXTENDED_YEAR, year);
-  InternalSet(CAL_MONTH, month);
-  InternalSet(CAL_ORDINAL_MONTH, month);
-  InternalSet(CAL_DATE, dom);
-  InternalSet(CAL_DAY_OF_YEAR, doy);
+  SetDay(days, year, month);
 }
 
 }  // namespace datetime

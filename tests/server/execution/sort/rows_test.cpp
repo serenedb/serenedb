@@ -51,6 +51,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/value.hpp"
@@ -416,10 +417,21 @@ std::vector<std::string> KeysOf(const Table& table,
 
 class SortTest : public ::testing::Test {
  protected:
+  static constexpr size_t kLeastPool = 8;
+
+  void SetUp() final {
+    if (_pool < kLeastPool) {
+      Run(absl::StrCat("SET GLOBAL threads = ", kLeastPool));
+    }
+  }
+
   void TearDown() final {
     AlwaysSpill(false);
     Run("RESET memory_limit");
     Run("RESET threads");
+    if (_pool < kLeastPool) {
+      Run(absl::StrCat("SET GLOBAL threads = ", _pool));
+    }
     _connection.context->config.verify_parallelism = false;
     EXPECT_EQ(0, Run("SELECT count(*) FROM sdb_temporary_files() "
                      "WHERE path LIKE '%sort_%'"));
@@ -799,6 +811,7 @@ class SortTest : public ::testing::Test {
   }
 
   duckdb::Connection _connection;
+  const size_t _pool = irs::Runtime::Get().Scheduler().NumberOfThreads();
   bool _has_statistics = false;
   bool _first_thread_is_alone = false;
   duckdb::idx_t _expected_rows = 0;

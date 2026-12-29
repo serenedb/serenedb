@@ -97,6 +97,8 @@ class ReadContext final : public BlockManager {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
+    std::atomic<bool>* read = nullptr;
+    std::atomic<uint64_t>* read_texts = nullptr;
     FirstTouches* paired_touches = nullptr;
     duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
@@ -134,20 +136,39 @@ std::shared_ptr<ReadContext> MergeReadContext(
   const SegmentReader& reader, const duckdb::GlobalObjectCache::Scope* cache,
   bool streams = false);
 
+inline bool Touched(const ReadContext::CacheSlot& slot,
+                    const std::atomic<bool>& mark) noexcept {
+  return mark.load(std::memory_order_relaxed) &&
+         !(slot.paired_touches && slot.paired_touches->contains(&mark));
+}
+
 inline bool Touched(const ReadContext::CacheSlot& slot) noexcept {
-  return slot.touched->load(std::memory_order_relaxed) &&
-         !(slot.paired_touches && slot.paired_touches->contains(slot.touched));
+  return Touched(slot, *slot.touched);
+}
+
+inline bool FirstTouch(const ReadContext::CacheSlot& slot,
+                       std::atomic<bool>& mark) {
+  if (mark.load(std::memory_order_relaxed) ||
+      mark.exchange(true, std::memory_order_relaxed)) {
+    return false;
+  }
+  if (slot.paired_touches) {
+    slot.paired_touches->insert(&mark);
+  }
+  return true;
 }
 
 inline bool SecondTouch(const ReadContext::CacheSlot& slot) {
-  if (slot.touched->load(std::memory_order_relaxed) ||
-      slot.touched->exchange(true, std::memory_order_relaxed)) {
-    return Touched(slot);
+  return !FirstTouch(slot, *slot.touched) && Touched(slot);
+}
+
+inline bool ReadBefore(const ReadContext::CacheSlot& slot, uint64_t bytes) {
+  if (FirstTouch(slot, *slot.read)) {
+    slot.read_texts->fetch_add(bytes, std::memory_order_relaxed);
+    duckdb::GlobalObjectCache::Get().AddReadTexts(bytes);
+    return false;
   }
-  if (slot.paired_touches) {
-    slot.paired_touches->insert(slot.touched);
-  }
-  return false;
+  return Touched(slot, *slot.read);
 }
 
 }  // namespace irs

@@ -234,6 +234,10 @@ ColumnReader::ScanState& ColumnReader::ScanState::operator=(
 }
 ColumnReader::ScanState::~ScanState() = default;
 
+ColumnReader::~ColumnReader() {
+  duckdb::GlobalObjectCache::Get().DropReadTexts(_read_texts);
+}
+
 ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                            std::span<const ColumnBlockMeta> segments,
                            std::unique_ptr<ColumnReader> validity,
@@ -247,7 +251,7 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
                   : 0},
     _id{id},
     _segments{segments} {
-  _touched = std::make_unique<std::atomic<bool>[]>(_segments.size());
+  _marks = std::make_unique<BlockMarks[]>(_segments.size());
   auto stats = duckdb::BaseStatistics::CreateEmpty(
     _segments.empty() ? _type : _segments.front().statistics.GetType());
   _offsets.reserve(_segments.size() + 1);
@@ -368,7 +372,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   auto& slot = segment->cache_slot;
   slot.cache_id = _cache_id;
   slot.file_offset = m.file_offset;
-  slot.touched = &_touched[block];
+  slot.touched = &_marks[block].touched;
+  slot.read = &_marks[block].read;
+  slot.read_texts = &_read_texts;
   slot.paired_touches = ctx.PairedTouches(_id);
   slot.cache = ctx.Cache();
   slot.streams = ctx.Streams();

@@ -291,6 +291,10 @@ struct EntryFrames {
 
   bool Complete() const noexcept { return decoded_count == frames.size(); }
 
+  bool MostlyDecoded() const noexcept {
+    return decoded_count * 2 >= frames.size();
+  }
+
   void DecodeAll() {
     for (uint32_t f = 0; f < frames.size(); ++f) {
       if (!decoded[f]) {

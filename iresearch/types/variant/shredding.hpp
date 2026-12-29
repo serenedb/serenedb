@@ -17,65 +17,11 @@
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-struct VariantColumnStatsData {
- public:
-  explicit VariantColumnStatsData(idx_t index) : index(index) {}
-
- public:
-  void SetType(VariantLogicalType type);
-
- public:
-  //! The index in the 'columns' of the VariantShreddingStats
-  idx_t index;
-  //! Count of each variant type encountered
-  idx_t type_counts[static_cast<uint8_t>(VariantLogicalType::ENUM_SIZE)] = {0};
-  uint32_t decimal_width;
-  uint32_t decimal_scale;
-  bool decimal_consistent = false;
-
-  idx_t total_count = 0;
-  //! indices into the top-level 'columns' vector where the stats for the
-  //! field/element live
-  irs::containers::FlatHashMap<std::string, idx_t> field_stats;
-  idx_t element_stats = DConstants::INVALID_INDEX;
-};
-
-struct VariantShreddingStats {
- public:
-  VariantShreddingStats() { columns.emplace_back(0); }
-
- public:
-  VariantColumnStatsData& GetOrCreateElement(idx_t parent_index);
-  VariantColumnStatsData& GetOrCreateField(idx_t parent_index,
-                                           const std::string& name);
-
-  VariantColumnStatsData& GetColumnStats(idx_t index);
-  const VariantColumnStatsData& GetColumnStats(idx_t index) const;
-
- public:
-  void Update(const Vector& input, idx_t count);
-  //! If force_partial is set, every level keeps its 'untyped_value_index'
-  //! (overlay) column even when the sampled values are fully consistent -
-  //! allowing later inconsistent values to be partially shredded.
-  LogicalType GetShreddedType(bool force_partial = false) const;
-
- private:
-  bool GetShreddedTypeInternal(const VariantColumnStatsData& column,
-                               LogicalType& out_type,
-                               optional_idx parent_count = optional_idx(),
-                               bool force_partial = false) const;
-
- private:
-  //! Nested type analysis
-  std::vector<VariantColumnStatsData> columns;
-};
 
 struct VariantShredding {
  public:

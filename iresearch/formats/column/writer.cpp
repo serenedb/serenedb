@@ -38,6 +38,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/shredding_stats.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"

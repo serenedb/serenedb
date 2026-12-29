@@ -242,6 +242,7 @@ add_library(
     types/value_operations_test.cpp
     types/value_test.cpp
     types/variant/builder_test.cpp
+    types/variant/shredding_stats_test.cpp
     utils/automaton/levenshtein_description_test.cpp
     utils/automaton/re2_literal_finder_test.cpp
     utils/automaton/re2_owned_dfa_test.cpp

@@ -97,8 +97,7 @@ struct TimestampParser {
       if (!format->TryParseTimestamp(value, size, micros)) {
         return false;
       }
-      out = CoarsenTimestamp::Operation<timestamp_t, T>(micros);
-      return true;
+      return CoarsenTimestamp::Operation(micros, out);
     }
   }
 

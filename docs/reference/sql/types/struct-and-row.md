@@ -46,7 +46,7 @@ The name of a subquery stands for its whole row:
 
 <SqlLogicTest id="reference/sql/types/struct-and-row/example_003" />
 
-The whole row of a table is a record. `orders::orders` casts it to the row type of the table, for a function or an `unnest` that needs this type.
+The whole row of a table is a record. `orders::orders` casts it to the row type of the table, for a function or an `unnest` that needs this type. Where an outer join finds no match, the whole row is `NULL`, not a struct of `NULL`s.
 
 A struct can hold values of one type:
 

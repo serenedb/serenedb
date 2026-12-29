@@ -21,6 +21,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -114,6 +115,7 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
 
 static LogicalType StructureStringToType(const JSONNode& val,
                                          BindScalarFunctionInput& input) {
+  StackDepth::Check();
   switch (val.type) {
     case JSONValueType::ARRAY:
       return StructureStringToTypeArray(val, input);

@@ -16,6 +16,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -107,80 +108,6 @@ static bool ArrayToArrayCast(Vector& source, Vector& result, idx_t count,
 }
 
 //------------------------------------------------------------------------------
-// ARRAY -> VARCHAR
-//------------------------------------------------------------------------------
-static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
-                               CastParameters& parameters) {
-  auto is_constant = source.GetVectorType() == VectorType::CONSTANT_VECTOR;
-
-  auto size = ArrayType::GetSize(source.GetType());
-  Vector varchar_list(LogicalType::ARRAY(LogicalType::VARCHAR, size), count);
-  FlatVector::SetSize(varchar_list, count);
-  ArrayToArrayCast(source, varchar_list, count, parameters);
-
-  varchar_list.Flatten();
-  auto& validity = FlatVector::Validity(varchar_list);
-  auto& child = ArrayVector::GetChild(varchar_list);
-  auto& child_validity = FlatVector::Validity(child);
-
-  auto in_data = FlatVector::GetData<string_t>(child);
-
-  static constexpr idx_t SEP_LENGTH = 2;
-  static constexpr idx_t NULL_LENGTH = 4;
-
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t i = 0; i < count; i++) {
-    if (!validity.RowIsValid(i)) {
-      result_data.WriteNull();
-      continue;
-    }
-
-    // First pass, compute the length
-    idx_t array_varchar_length = 2;
-    for (idx_t j = 0; j < size; j++) {
-      auto elem_idx = (i * size) + j;
-      auto elem = in_data[elem_idx];
-      if (j > 0) {
-        array_varchar_length += SEP_LENGTH;
-      }
-      array_varchar_length +=
-        child_validity.RowIsValid(elem_idx) ? elem.GetSize() : NULL_LENGTH;
-    }
-
-    auto& out_str = result_data.WriteEmptyString(array_varchar_length);
-    auto dataptr = out_str.GetDataWriteable();
-    idx_t offset = 0;
-    dataptr[offset++] = '[';
-
-    // Second pass, write the actual data
-    for (idx_t j = 0; j < size; j++) {
-      auto elem_idx = (i * size) + j;
-      auto elem = in_data[elem_idx];
-      if (j > 0) {
-        memcpy(dataptr + offset, ", ", SEP_LENGTH);
-        offset += SEP_LENGTH;
-      }
-      if (child_validity.RowIsValid(elem_idx)) {
-        auto len = elem.GetSize();
-        memcpy(dataptr + offset, elem.GetData(), len);
-        offset += len;
-      } else {
-        memcpy(dataptr + offset, "NULL", NULL_LENGTH);
-        offset += NULL_LENGTH;
-      }
-    }
-    dataptr[offset] = ']';
-    out_str.Finalize();
-  }
-
-  if (is_constant) {
-    result.SetVectorType(VectorType::CONSTANT_VECTOR);
-  }
-
-  return true;
-}
-
-//------------------------------------------------------------------------------
 // ARRAY -> LIST
 //------------------------------------------------------------------------------
 static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
@@ -219,17 +146,35 @@ static bool ArrayToListCast(Vector& source, Vector& result, idx_t count,
   return all_ok;
 }
 
+//------------------------------------------------------------------------------
+// ARRAY -> VARCHAR
+//------------------------------------------------------------------------------
+static bool ArrayToVarcharCast(Vector& source, Vector& result, idx_t count,
+                               CastParameters& parameters) {
+  Vector varchar_list(LogicalType::LIST(LogicalType::VARCHAR), count);
+  ArrayToListCast(source, varchar_list, count, parameters);
+  ListCast::WriteText(
+    varchar_list,
+    downCast<ArrayBoundCastData>(*parameters.cast_data).child_text, result,
+    count);
+  return true;
+}
+
 BoundCastInfo DefaultCasts::ArrayCastSwitch(BindCastInput& input,
                                             const LogicalType& source,
                                             const LogicalType& target) {
   switch (target.id()) {
     case LogicalTypeId::VARCHAR: {
-      auto size = ArrayType::GetSize(source);
-      return BoundCastInfo(
-        ArrayToVarcharCast,
-        ArrayBoundCastData::BindArrayToArrayCast(
-          input, source, LogicalType::ARRAY(LogicalType::VARCHAR, size)),
-        ArrayBoundCastData::InitArrayLocalState);
+      auto data = BindArrayToListCast(input, source,
+                                      LogicalType::LIST(LogicalType::VARCHAR));
+      auto& array_data = downCast<ArrayBoundCastData>(*data);
+      auto& child_type = ArrayType::GetChildType(source);
+      array_data.child_text =
+        VectorCastHelpers::BindChildText(input, child_type);
+      NestedToVarcharCast::WrapChildCast(input, child_type,
+                                         array_data.child_cast_info);
+      return BoundCastInfo(ArrayToVarcharCast, std::move(data),
+                           ArrayBoundCastData::InitArrayLocalState);
     }
     case LogicalTypeId::ARRAY:
       return BoundCastInfo(

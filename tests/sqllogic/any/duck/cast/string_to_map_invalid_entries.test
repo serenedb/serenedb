@@ -1,6 +1,6 @@
 show-column-names false
 
-# description: TRY_CAST of VARCHAR to MAP with null keys or missing values
+# description: TRY_CAST of VARCHAR to MAP with null keys, duplicate keys or missing values
 
 query
 SELECT TRY_CAST('{null=1,k=2}' AS MAP(VARCHAR, INTEGER));
@@ -32,3 +32,26 @@ NULL
 
 statement error can't be cast to the destination type
 SELECT CAST('{null=1,k=2}' AS MAP(VARCHAR, INTEGER));
+
+query
+SELECT TRY_CAST('{a=1,a=2}' AS MAP(VARCHAR, INTEGER));
+----
+NULL
+
+# keys that only become duplicates after casting
+query
+SELECT TRY_CAST('{1=a,01=b}' AS MAP(INTEGER, VARCHAR));
+----
+NULL
+
+query rowsort
+SELECT TRY_CAST(s AS MAP(VARCHAR, INTEGER)) FROM (VALUES ('{a=1,a=2}'), ('{b=1}'), (NULL), ('{x=1,y=2,x=3}'), ('{x=1,y=2}')) t(s);
+----
+NULL
+NULL
+NULL
+{"(b,1)"}
+{"(x,1)","(y,2)"}
+
+statement error Map keys must be unique
+SELECT CAST('{a=1,a=2}' AS MAP(VARCHAR, INTEGER));

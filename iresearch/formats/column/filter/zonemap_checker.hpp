@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/dynamic_filter_data.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
@@ -44,6 +45,8 @@ class ZonemapChecker {
     ExpressionType upper_comparison, const Value& upper);
   static std::unique_ptr<ZonemapChecker> CompileIn(
     const LogicalType& type, const std::vector<const Value*>& values);
+  static std::unique_ptr<ZonemapChecker> CompileLength(
+    irs::ColumnOutput length, ExpressionType comparison, int64_t constant);
   static std::unique_ptr<ZonemapChecker> CompileNullCheck(bool is_null);
   static std::unique_ptr<ZonemapChecker> CompileAnd(
     std::vector<std::unique_ptr<ZonemapChecker>> children,

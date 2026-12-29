@@ -124,9 +124,20 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. The default is `80%`. Planning and the results of queries can use memory beyond the limit.
+The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. Planning and the results of queries can use memory beyond the limit.
 
 Available memory is the machine's memory or the memory limit of the server's container or `systemd` unit, whichever is lower. On Linux, `SLURM_MEM_PER_NODE` overrides both. If only `SLURM_MEM_PER_CPU` is set, the server uses that value times the number of logical cores.
+
+The default is 80% of the available memory, or less where that would leave too little for everything else. A machine keeps at least 1200 MiB for the server's own needs, the files it reads, the operating system and other programs. A container, a `systemd` unit with a memory limit or a SLURM allocation keeps at least 400 MiB for the server's own needs and the files it reads. The default never falls below half of the available memory:
+
+| Memory | Default on a machine | Default in a container |
+|---|---|---|
+| 1 GiB | 512 MiB | 624 MiB |
+| 2 GiB | 1 GiB | 1.6 GiB |
+| 4 GiB | 2.8 GiB | 3.2 GiB |
+| 6 GiB or more | 80% | 80% |
+
+`SET GLOBAL memory_limit = '80%'` sets 80% on a machine of any size.
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -546,7 +557,7 @@ How much memory and how many threads the server uses.
 | `async_threads` | How many asynchronous tasks, such as reads, one query runs at once. `-1` uses four times the number of CPU cores, at most 256. `0` runs them on the query's own threads. See [`SET`](./sql/statements/set.md#async-threads). | `BIGINT` | `SESSION` | `superuser` | `-1` |
 | `block_allocator_memory` | Memory set aside for the block allocator, such as `1GB`. The server never returns it to the system, and the value cannot be lowered. | `VARCHAR` | `GLOBAL` | `superuser` | `0 bytes` |
 | `max_temp_directory_size` | The most disk space the files in `temp_directory` may take, such as `100GB`. | `VARCHAR` | `GLOBAL` | `superuser` | `90% of available disk space` |
-| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory` |
+| `memory_limit` | The most memory the queries of a session may use, such as `10GB`, or a share of the [memory available to the server](#memory-limit), such as `50%`. `SET LOCAL` limits the transaction, `SET GLOBAL memory_limit` the server. | `VARCHAR` | `SESSION` | `user` | `80% of available memory, less on small machines` |
 | `operator_memory_limit` | The most memory the sorts and hash tables of one query in the session may use, such as `256MB`. The default, `NULL`, sets no limit, and so does `none`. | `VARCHAR` | `SESSION` | `user` | `NULL` |
 | `threads` | The most threads the queries of the session run on; with `SET LOCAL`, of the transaction. `SET GLOBAL threads` sets the size of the server's thread pool. See [`SET`](./sql/statements/set.md#threads). | `BIGINT` | `SESSION` | `user` | the number of CPU cores |
 
@@ -640,7 +651,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `session_authorization` | The user of the session, as `SET SESSION AUTHORIZATION` sets it. | `VARCHAR` | `SESSION` | `user` | the user who connected |
 | `session_replication_role` | Which triggers fire. `origin` and `local` fire the triggers enabled with `ENABLE TRIGGER`. `replica` fires only those enabled with `ENABLE REPLICA TRIGGER` and skips foreign key checks. Triggers enabled with `ENABLE ALWAYS` fire in every role, and the apply worker of a subscription runs as `replica`. | `VARCHAR` | `SESSION` | `superuser` | `origin` |
 | `standard_conforming_strings` | Accepted for PostgreSQL compatibility. Backslashes in `'...'` strings are ordinary characters, and `off` gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |
-| `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`, as in PostgreSQL. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. A fraction is rounded to whole units of the next smaller one: `1.51h` is `91min`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
+| `statement_timeout` | Cancels a statement that runs longer than this, with SQLSTATE `57014`, as in PostgreSQL, also while it waits for an object store, an Iceberg catalog, an AI provider or an attached database. `COMMIT` has no limit. A number without a unit is milliseconds; units are `us`, `ms`, `s`, `min`, `h` and `d`. A fraction is rounded to whole units of the next smaller one: `1.51h` is `91min`. `0` turns the timeout off. It also sets `max_execution_time` at the same scope. | `VARCHAR` | `SESSION` | `user` | `0` |
 | `synchronize_seqscans` | Accepted for PostgreSQL compatibility. It has no effect. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `TimeZone` | The time zone used to show and read timestamps with time zone. | `VARCHAR` | `SESSION` | `user` | `Etc/UTC` |
 | `transaction_deferrable` | Whether the current transaction is `DEFERRABLE`, which has no effect. | `BOOLEAN` | `SESSION` | `user` | `off` |

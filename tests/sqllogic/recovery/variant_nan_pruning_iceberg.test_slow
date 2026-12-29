@@ -1,4 +1,4 @@
-# NaN is above every other number, and the bounds of a data file can't hold it. A path of a VARIANT that holds NaN has no bounds, so no comparison skips the file and loses the NaN, and the other paths keep theirs.
+# NaN is above every other number, and the bounds of a data file can't hold it. A path of a VARIANT that holds NaN has no bounds, so no comparison skips the file and loses the NaN, and the other paths keep theirs. The bounds of a path also stand for the elements of arrays, which sort after every number, so > and >= skip no file.
 
 control substitution on
 
@@ -35,7 +35,40 @@ statement ok
 CALL enable_logging('Iceberg', storage = 'memory');
 
 
-foreach condition v.d>5::DOUBLE v.d>5 v.d>=5.5 v.d='NaN'::DOUBLE v.d='NaN'::REAL v.f>5::REAL v.f>5 v.f>=5.5 v.f='NaN'::REAL v.f='NaN'::DOUBLE v.o.d>5 v.o.d='NaN'::DOUBLE
+foreach condition v.d>5::DOUBLE v.d>5 v.d>=5.5 v.f>5::REAL v.f>5 v.f>=5.5 v.o.d>5
+
+query
+SELECT id, variant_typeof(v) AS type FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
+----
+id	type
+4	OBJECT(d, f, n, o)
+
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+count
+0
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+
+query
+SELECT id FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
+----
+id
+4
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+endloop
+
+
+foreach condition v.d='NaN'::DOUBLE v.d='NaN'::REAL v.f='NaN'::REAL v.f='NaN'::DOUBLE v.o.d='NaN'::DOUBLE
 
 query
 SELECT id, variant_typeof(v) AS type FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
@@ -68,7 +101,28 @@ CALL truncate_sdb_logs();
 endloop
 
 
-foreach condition v.n>5 v.n>=4.5 v.n<1 v.n='NaN'::DOUBLE
+foreach condition v.n>5 v.n>=4.5
+
+query
+SELECT id, variant_typeof(v) AS type FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};
+----
+id	type
+
+
+query
+SELECT count(*) FROM sdb_logs() WHERE type = 'Iceberg' AND message LIKE '%skipped%';
+----
+count
+0
+
+
+statement ok
+CALL truncate_sdb_logs();
+
+endloop
+
+
+foreach condition v.n<1 v.n='NaN'::DOUBLE
 
 query
 SELECT id, variant_typeof(v) AS type FROM srv_${__DATABASE__}.${__DATABASE__}.t WHERE ${condition};

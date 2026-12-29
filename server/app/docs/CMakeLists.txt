@@ -1,5 +1,6 @@
 add_library(serene_docs_builder OBJECT bootstrap.cpp builder/loader.cpp)
 target_link_libraries(serene_docs_builder PRIVATE sereneserver)
+sdb_precompile_headers(serene_docs_builder REUSE_FROM sereneserver)
 
 if(NOT SDB_EMBEDDED_DOCS)
     add_library(serene_docs_corpus OBJECT builder/data_stub.cpp)

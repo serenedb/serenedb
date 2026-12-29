@@ -35,7 +35,6 @@ class TextHashes final : public ObjectCacheEntry {
  private:
   bool GoesFirst() const final { return true; }
 
-  absl::Mutex lock;
   Vector hashes;
   std::atomic<bool> complete{false};
 };

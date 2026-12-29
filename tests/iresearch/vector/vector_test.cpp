@@ -23,8 +23,10 @@
 #include <absl/strings/str_cat.h>
 
 #include <array>
+#include <barrier>
 #include <cstdint>
 #include <limits>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -37,6 +39,7 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -315,6 +318,46 @@ TEST(vector_test, borrowed_data_has_validity_for_every_row) {
     ++row;
   }
   EXPECT_EQ(row, rows.size());
+}
+
+TEST(vector_test, threads_hash_the_same_texts_at_once) {
+  using duckdb::FlatVector;
+  using duckdb::hash_t;
+  using duckdb::LogicalType;
+  using duckdb::Value;
+  constexpr duckdb::idx_t kTexts = 2048;
+  constexpr duckdb::idx_t kThreads = 4;
+  duckdb::Vector texts{LogicalType::VARCHAR, kTexts};
+  for (duckdb::idx_t i = 0; i < kTexts; ++i) {
+    texts.SetValue(i, i % 7 == 0 ? Value{LogicalType::VARCHAR}
+                                 : Value{absl::StrCat(
+                                     "a text too long to be inlined, ", i)});
+  }
+  FlatVector::SetSize(texts, duckdb::count_t(kTexts));
+  duckdb::Vector expected{LogicalType::HASH};
+  duckdb::VectorOperations::Hash(texts, expected, kTexts);
+  for (int round = 0; round < 50; ++round) {
+    duckdb::TextHashes hashes{kTexts};
+    std::barrier start{kThreads};
+    std::vector<std::jthread> threads;
+    for (duckdb::idx_t thread = 0; thread < kThreads; ++thread) {
+      threads.emplace_back([&, thread] {
+        duckdb::SelectionVector entries{kTexts};
+        for (duckdb::idx_t i = 0; i < kTexts; ++i) {
+          entries.set_index(i, (i * 5 + thread) % kTexts);
+        }
+        start.arrive_and_wait();
+        const auto& known = thread % 2 == 0
+                              ? hashes.GetAll(texts)
+                              : hashes.Get(texts, entries, nullptr, kTexts / 2);
+        for (duckdb::idx_t i = 0; i < kTexts / 2; ++i) {
+          const auto entry = entries.get_index(i);
+          EXPECT_EQ(FlatVector::GetData<hash_t>(known)[entry],
+                    FlatVector::GetData<hash_t>(expected)[entry]);
+        }
+      });
+    }
+  }
 }
 
 TEST(vector_test, last_column_comes_out_of_combined_hashes) {

@@ -594,8 +594,10 @@ TextHashes::TextHashes(const Vector& texts)
 
 static void HashIfUnknown(hash_t& known, const string_t& text,
                           const bool is_null) {
-  if (std::atomic_ref hash(known); hash.load(std::memory_order_relaxed) == 0) {
-    hash.store(HashOp::Operation(text, is_null), std::memory_order_release);
+  const std::atomic_ref hash(known);
+  if (auto unknown = hash.load(std::memory_order_acquire); unknown == 0) {
+    hash.compare_exchange_strong(unknown, HashOp::Operation(text, is_null),
+                                 std::memory_order_acq_rel);
   }
 }
 
@@ -606,7 +608,6 @@ const Vector& TextHashes::GetAll(const Vector& texts) {
   const auto known = FlatVector::GetDataMutable<hash_t>(hashes);
   const auto strings = FlatVector::GetData<string_t>(texts);
   const auto& validity = FlatVector::Validity(texts);
-  const absl::MutexLock guard(lock);
   for (idx_t entry = 0; entry < hashes.size(); entry++) {
     HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));
   }
@@ -635,7 +636,6 @@ const Vector& TextHashes::Get(const Vector& texts,
     }
   }
   if (!knows_all) {
-    const absl::MutexLock guard(lock);
     for (idx_t i = 0; i < count; i++) {
       const auto entry = entry_of(i);
       HashIfUnknown(known[entry], strings[entry], !validity.RowIsValid(entry));

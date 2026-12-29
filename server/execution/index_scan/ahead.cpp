@@ -240,7 +240,9 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
   l.projected_rg = std::max(l.projected_rg, stop);
 }
 
-void CollectFields(ScanGlobalState& g) {
+}  // namespace
+
+void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool searched = g.shape == ScanShape::Stream;
   for (const auto& filter : g.col_filters) {
     if (!filter.is_score && (!filter.optional || filter.is_dynamic)) {
@@ -256,36 +258,6 @@ void CollectFields(ScanGlobalState& g) {
       g.ahead_projections.push_back(field);
     }
   }
-}
-
-}  // namespace
-
-void PlanSecondRound(ScanGlobalState& g) {
-  CollectFields(g);
-  g.units.AllowSecondRound();
-}
-
-bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
-  const auto& columns = g.reader[l.unit.seg].Base().Reader();
-  const auto* file = columns.File();
-  if (!file) {
-    return true;
-  }
-  auto& blocks = l.ahead_extents;
-  blocks.clear();
-  auto bytes = CollectRowGroup(columns, g.ahead_fields, l.unit.rows, blocks);
-  bytes += CollectRowGroup(columns, g.ahead_projections, l.unit.rows, blocks);
-  uint64_t in_memory = 0;
-  for (const auto& block : blocks) {
-    if (file->IsResident(block.offset, 1)) {
-      in_memory += block.size;
-    }
-  }
-  return 2 * in_memory >= bytes;
-}
-
-void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context) {
-  CollectFields(g);
   g.ahead_projected =
     !g.Ordered() && absl::c_none_of(g.col_filters, [](const auto& filter) {
       return filter.is_dynamic;

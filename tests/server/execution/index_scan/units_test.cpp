@@ -281,12 +281,12 @@ class ScanUnitsInTwoRounds : public ::testing::Test {
     ScanUnits::Range range;
     uint32_t run = 0;
     uint32_t finished = 0;
-    while (_units->Claim(*_units->SlotOf(worker), range, run, finished)) {
+    while (
+      _units->Claim(worker, *_units->SlotOf(worker), range, run, finished)) {
       const auto unit = range.next;
       EXPECT_EQ(_units->RunOf(unit), run);
-      if (!range.second_round && !in_memory(unit)) {
-        _units->LeaveForSecondRound();
-      } else if (_units->Take(unit)) {
+      if (range.second_round ? _units->TakeLeft(unit)
+                             : in_memory(unit) || !_units->Leave(unit)) {
         read.push_back(unit);
         ++finished;
       }
@@ -348,15 +348,44 @@ TEST_F(ScanUnitsInTwoRounds, TheSecondRoundBeginsWhenTheFirstIsClaimed) {
   ScanUnits::Range range;
   uint32_t run = 0;
   uint32_t finished = 0;
-  ASSERT_TRUE(_units->Claim(*_units->SlotOf(0), range, run, finished));
-  _units->LeaveForSecondRound();
+  ASSERT_TRUE(_units->Claim(0, *_units->SlotOf(0), range, run, finished));
+  EXPECT_TRUE(_units->Leave(range.next));
   std::vector<bool> second_round;
-  while (_units->Claim(*_units->SlotOf(1), range, run, finished)) {
+  while (_units->Claim(1, *_units->SlotOf(1), range, run, finished)) {
     second_round.push_back(range.second_round);
   }
   std::vector<bool> expected(kUnits - 1, false);
   expected.resize(expected.size() + kUnits, true);
   EXPECT_EQ(expected, second_round);
+}
+
+TEST_F(ScanUnitsInTwoRounds, AThreadReadsWhatItLeftItself) {
+  Plan(2);
+  std::vector<uint32_t> left_by(kUnits);
+  std::array<uint32_t, 2> runs{};
+  uint32_t finished = 0;
+  for (uint32_t i = 0; i != 2 * kUnits; ++i) {
+    const auto worker = i % 2;
+    ScanUnits::Range range;
+    ASSERT_TRUE(_units->Claim(worker, *_units->SlotOf(worker), range,
+                              runs[worker], finished));
+    ASSERT_EQ(i >= kUnits, range.second_round);
+    if (range.second_round) {
+      EXPECT_EQ(left_by[range.next], worker);
+      EXPECT_TRUE(_units->TakeLeft(range.next));
+    } else {
+      left_by[range.next] = worker;
+      EXPECT_TRUE(_units->Leave(range.next));
+    }
+  }
+}
+
+TEST_F(ScanUnitsInTwoRounds, OneThreadReadsFromDiskWhileOthersCompute) {
+  Plan(2);
+  EXPECT_TRUE(_units->StartReading());
+  EXPECT_FALSE(_units->StartReading());
+  _units->StopReading();
+  EXPECT_TRUE(_units->StartReading());
 }
 
 }  // namespace

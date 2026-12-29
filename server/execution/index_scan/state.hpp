@@ -486,7 +486,7 @@ struct PlainRows {
 
 struct TopValues {
   std::optional<FrequentValues> frequent;
-  std::atomic_uint32_t waits_for_plain{0};
+  std::atomic_uint32_t staying{0};
   std::atomic_uint64_t nulls{0};
   ScanStage counted;
   ScanStage added;

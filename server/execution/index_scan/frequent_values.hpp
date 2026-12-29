@@ -117,8 +117,8 @@ class FrequentValues {
     return _candidates;
   }
 
-  bool IsSmall() const noexcept {
-    return _values.load(std::memory_order_relaxed) <= STANDARD_VECTOR_SIZE;
+  uint64_t Vectors() const noexcept {
+    return _values.load(std::memory_order_relaxed) / STANDARD_VECTOR_SIZE;
   }
   bool GivesUp() const noexcept {
     return _way.load(std::memory_order_relaxed) == Way::PassOn;

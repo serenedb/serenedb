@@ -313,8 +313,9 @@ StagePiece CountPiece(ScanGlobalState& g, ColScanLocalState& l,
     return c.keeps_blocks ? StagePiece::NoneLeft : StagePiece::Quit;
   }
   if (!l.has_unit && !NextColUnit(g, l)) {
-    const bool stays = c.keeps_blocks || !top.frequent->IsSmall() ||
-                       top.waits_for_plain++ < g.plain_rows.size();
+    const bool stays =
+      c.keeps_blocks ||
+      top.staying++ < g.plain_rows.size() + top.frequent->Vectors();
     return stays ? StagePiece::NoneLeft : StagePiece::Quit;
   }
   switch (CountNext(g, l, scratch, irs::codecs::kSparseRows - 1)) {

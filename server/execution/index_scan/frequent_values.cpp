@@ -142,10 +142,13 @@ void FrequentValues::Add(Worker& worker, duckdb::string_t value,
 }
 
 void FrequentValues::CheckRoom(Worker& worker, uint64_t added) {
-  const auto values =
-    _values.fetch_add(added, std::memory_order_relaxed) + added;
   const auto own = worker.arena.AllocationSize();
   const auto grown = own - std::exchange(worker.bytes, own);
+  if (added == 0 && grown == 0) {
+    return;
+  }
+  const auto values =
+    _values.fetch_add(added, std::memory_order_relaxed) + added;
   const auto bytes = _bytes.fetch_add(grown, std::memory_order_relaxed) + grown;
   if (values > kMostPerSlot << (64 - _shift) || !HasRoom(bytes)) {
     _way.store(Way::PassOn, std::memory_order_relaxed);

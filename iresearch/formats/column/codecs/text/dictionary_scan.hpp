@@ -868,12 +868,12 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     }
   }
 
-  bool TouchesHalf(idx_t count, const duckdb::sel_t* rows) const {
+  bool TouchesHalf(std::span<const duckdb::sel_t> read) const {
     uint64_t bytes = 0;
     uint32_t end = kFirstEntry;
-    for (idx_t i = 0; i < count; ++i) {
-      if (rows[i] >= end) {
-        const auto f = entries.FrameOf(rows[i]);
+    for (const auto e : read) {
+      if (e >= end) {
+        const auto f = entries.FrameOf(e);
         end = entries.FrameEnd(f);
         bytes += entries.frames[f].raw_len;
       }
@@ -881,19 +881,19 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     return 2 * bytes >= entries.header.raw_bytes;
   }
 
-  void ReadEntries(const duckdb::sel_t* rows, idx_t count,
+  void ReadEntries(std::span<const duckdb::sel_t> read, idx_t,
                    duckdb::Vector& result) {
     entries.OpenFrames();
-    const uint64_t span = rows[count - 1] - rows[0] + 1;
+    const auto count = read.size();
+    const uint64_t span = read.back() - read.front() + 1;
     const bool sparse =
       entries.decoded_count == 0 && count * kChainRestart <= span;
     const bool singly = sparse && Sorted(Leaf::kCodec);
-    const bool decodes =
-      !Ready() && room && !singly && TouchesHalf(count, rows);
+    const bool decodes = !Ready() && room && !singly && TouchesHalf(read);
     if (Ready() || decodes || !sparse) {
       Write(
         {.count = count, .span = count, .decodes = decodes},
-        [&](idx_t i) IRS_FORCE_INLINE { return rows[i]; },
+        [&](idx_t i) IRS_FORCE_INLINE { return read[i]; },
         [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
       return;
     }
@@ -902,15 +902,15 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     } else {
       Allocate();
     }
-    const idx_t nulls = rows[0] == kNullEntry;
+    const idx_t nulls = read.front() == kNullEntry;
     if (nulls != 0) {
       duckdb::FlatVector::SetNull(result, 0, true);
     }
     entries.sparse_frame = kNoFrame;
-    entries.leaf->Select(
-      entries, result, nulls, count - nulls,
-      SelectedEntries{
-        .first = 0, .end = entries.header.entry_count, .rows = rows + nulls});
+    entries.leaf->Select(entries, result, nulls, count - nulls,
+                         SelectedEntries{.first = 0,
+                                         .end = entries.header.entry_count,
+                                         .rows = read.data() + nulls});
   }
 
   uint32_t EmptyEntry() {
@@ -1219,17 +1219,32 @@ struct Outputs {
             IRS_FORCE_INLINE { return OutputOf<O>(values[code], args); });
   }
 
-  void ReadEntries(const duckdb::sel_t* rows, idx_t count,
+  void ReadEntries(std::span<const duckdb::sel_t> read, idx_t wanted_of_block,
                    duckdb::Vector& result) {
-    const idx_t span = rows[count - 1] - rows[0] + 1;
-    if (2 * count >= span) {
+    auto& entries = strings.entries;
+    if (3 * wanted_of_block >= 2 * entries.header.entry_count) {
       Whole();
     }
-    const uint32_t entries = strings.entries.header.entry_count;
-    Write(
-      {.count = count, .span = span, .rest = entries, .seen = entries},
-      [&](idx_t i) IRS_FORCE_INLINE { return rows[i]; },
-      [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
+    if (Ready()) {
+      Write(
+        {.count = read.size(), .span = read.size()},
+        [&](idx_t i) IRS_FORCE_INLINE { return read[i]; },
+        [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
+      return;
+    }
+    if (!strings.Ready() && !kMeasuresCodes<Leaf>) {
+      strings.Allocate();
+    }
+    const idx_t nulls = read.front() == strings.kNullEntry;
+    if (nulls != 0) {
+      duckdb::FlatVector::SetNull(result, 0, true);
+    }
+    entries.template Derive<O>(
+      read.size() - nulls,
+      SelectedEntries{
+        .first = 0, .end = read.back() + 1, .rows = read.data() + nulls},
+      column.Args(), result,
+      duckdb::FlatVector::GetDataMutable<Value>(result) + nulls);
   }
 
   IRS_NO_INLINE void DeriveAll(bool few = false) {
@@ -1521,9 +1536,9 @@ struct DictionaryScan final : DictionaryBlock {
     return verdicts.DropRejected(counts.first(dict_count));
   }
 
-  void ReadEntries(const duckdb::SelectionVector& codes, idx_t count,
+  void ReadEntries(std::span<const duckdb::sel_t> read, idx_t wanted_of_block,
                    duckdb::Vector& result) final {
-    dictionary.ReadEntries(codes.data(), count, result);
+    dictionary.ReadEntries(read, wanted_of_block, result);
   }
 
   void FindEntries(std::span<const string_t> keys,

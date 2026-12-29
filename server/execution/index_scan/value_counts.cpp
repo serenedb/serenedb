@@ -258,8 +258,7 @@ duckdb::idx_t ReadEntries(const ScanGlobalState& g, ValueCounter& c,
   for (size_t i = 0; i != count; ++i) {
     rows[i] = counts[entries[i]];
   }
-  c.block->ReadEntries(duckdb::SelectionVector{entries, count}, count,
-                       Values(g, output));
+  c.block->ReadEntries({entries, count}, c.entries.size(), Values(g, output));
   c.next_entry += count;
   output.SetChildCardinality(count);
   return count;

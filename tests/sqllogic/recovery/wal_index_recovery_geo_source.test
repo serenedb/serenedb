@@ -27,9 +27,9 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wal_geo_src_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Verify: table filter}
 
 query
 SELECT pk FROM wal_geo_src_idx

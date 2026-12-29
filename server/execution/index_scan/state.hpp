@@ -64,6 +64,7 @@
 #include "server/execution/index_scan/col_filter_verify.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/hit_batcher.hpp"
+#include "server/execution/index_scan/nearest.hpp"
 #include "server/execution/index_scan/offsets_collector.hpp"
 #include "server/execution/index_scan/plan.hpp"
 #include "server/execution/index_scan/profile.hpp"
@@ -416,6 +417,7 @@ struct ScanSegment {
   SegmentRowGroups groups;
   irs::BlockingOnce prepare;
   std::optional<irs::detail::SegmentFolds> folds;
+  NearestDocs nearest;
   bool skips = false;
   bool split = false;
   bool planned = false;
@@ -601,6 +603,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   bool in_order = false;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
+  const NearestSpec* nearest = nullptr;
+  std::atomic<double> nearest_bound{std::numeric_limits<double>::infinity()};
   duckdb::LogicalType order_type;
   bool order_strict = false;
   ScanKnownKeys known_keys;

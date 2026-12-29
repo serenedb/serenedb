@@ -71,7 +71,7 @@ With Z, two shapes can be apart whose boxes meet in the plane:
 
 #### Nearest neighbors {#nearest-neighbors}
 
-Sort by `<->` to get the nearest shapes:
+Sort by `<->` to get the nearest shapes. An [index of the column](../../../search/geospatial-search.md#nearest-rows) finds them without reading the other rows:
 
 <SqlLogicTest id="reference/sql/functions/geometry/nearest" />
 

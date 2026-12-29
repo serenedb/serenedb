@@ -287,9 +287,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM towns WHERE ST_DWithin(ST_Point(lon, lat
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: towns; Projections: id
   Index Filter:
-    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Cells: 91; Verify: false}
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: false}
   Table Filter:
-    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Cells: 91; Verify: table filter}
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Verify: table filter}
 
 
 query
@@ -423,3 +423,301 @@ DROP VIEW points_of_file CASCADE
 
 statement ok
 DROP TEXT SEARCH DICTIONARY spatial_index_words
+
+
+# The nearest rows: ordered by a distance to a constant, with a limit.
+
+statement ok
+CREATE TABLE stops (id INTEGER PRIMARY KEY, geom GEOMETRY, geog GEOGRAPHY, line TEXT)
+
+
+statement ok
+INSERT INTO stops SELECT i, ST_Point(i % 100, i // 100), ST_Point(i % 100, i // 100 - 40)::GEOGRAPHY, CASE WHEN i % 3 = 0 THEN 'red' ELSE 'blue' END FROM generate_series(0, 7999) s(i)
+
+
+statement ok
+INSERT INTO stops VALUES (8000, NULL, NULL, 'red'), (8001, 'POINT EMPTY', 'POINT EMPTY', 'red'), (8002, 'LINESTRING(0 0, inf 1)', NULL, 'red'), (8003, 'LINESTRING(0 -9, 90 -9)', 'LINESTRING(0 -50, 90 -50)', 'red')
+
+
+statement ok
+CREATE INDEX ON stops USING gist (geom, geog)
+
+
+query
+EXPLAIN SELECT id FROM stops ORDER BY geom <-> 'POINT(42.1 17.2)' LIMIT 3
+----
+QUERY PLAN
+╭─ LOOKUP_JOIN ────────────────────────────────╮
+│ Key: rowid                                   │
+│ ~3 rows                                      │
+╰───────────────────────┬──────────────────────╯
+                        ├───────────────────────────────────╮
+╭─ TOP_N ───────────────┴──────────────────────╮  ╭─ IRESEARCH_SCAN ─╮
+│ Top: 3                                       │  │ Index: stops     │
+│ Order By: #0 ASC                             │  │ Projections: id  │
+│ ~3 rows                                      │  │ ~3 rows          │
+╰───────────────────────┬──────────────────────╯  ╰──────────────────╯
+╭─ PROJECTION ──────────┴──────────────────────╮
+│ Projections:                                 │
+│ geom <-> 'POINT(42.1 17.2)'::GEOMETRY,       │
+│ rowid, geom                                  │
+│ ~8,004 rows                                  │
+╰───────────────────────┬──────────────────────╯
+╭─ IRESEARCH_SCAN ──────┴──────────────────────╮
+│ Table: stops                                 │
+│ Nearest:                                     │
+│ 3 by (geom <-> 'POINT(42.1 17.2)'::GEOMETRY) │
+│ Projections: geom, rowid                     │
+│ ~8,004 rows                                  │
+╰──────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM stops WHERE line = 'red' ORDER BY ST_Distance(geog, 'POINT(42.1 17.2)'), id LIMIT 3 OFFSET 2
+----
+QUERY PLAN
+╭─ TOP_N ─────────────────────────────────────────────────────╮
+│ Top: 3                                                      │
+│ Offset: 2                                                   │
+│ Order By: #1 ASC, id ASC                                    │
+│ ~3 rows                                                     │
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ PROJECTION ─────────────────┴──────────────────────────────╮
+│ Projections:                                                │
+│ id, st_distance(geog, 'POINT(42.1 17.2)'::GEOGRAPHY, true)  │
+│ ~1,600 rows                                                 │
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ IRESEARCH_SCAN ─────────────┴──────────────────────────────╮
+│ Table: stops                                                │
+│ Nearest:                                                    │
+│ 5 by st_distance(geog, 'POINT(42.1 17.2)'::GEOGRAPHY, true) │
+│ Projections: id, geog                                       │
+│ Column Filter: line = 'red'                                 │
+│ ~1,600 rows                                                 │
+╰─────────────────────────────────────────────────────────────╯
+
+
+query
+SELECT id, ST_AsText(geom) FROM stops ORDER BY geom <-> 'POINT(42.1 17.2)' LIMIT 3
+----
+id	st_astext
+1742	POINT(42 17)
+1842	POINT(42 18)
+1743	POINT(43 17)
+
+
+query
+SELECT id, round(geom <-> 'POINT(42.1 17.2)'::GEOMETRY, 3) FROM stops WHERE line = 'red' ORDER BY geom <-> 'POINT(42.1 17.2)', id LIMIT 3 OFFSET 2
+----
+id	round
+1641	1.628
+1941	2.11
+1740	2.11
+
+
+query
+SELECT id, round(geog <-> 'POINT(42.1 17.2)'::GEOGRAPHY) FROM stops ORDER BY 2, id LIMIT 3
+----
+id	round
+5742	24648
+5842	89585
+5743	98203
+
+
+query
+SELECT id, round(ST_Distance(geom::GEOGRAPHY, 'POINT(42.1 17.2)')) FROM stops WHERE id < 8000 ORDER BY ST_Distance(geom::GEOGRAPHY, 'POINT(42.1 17.2)') LIMIT 3
+----
+id	round
+1742	24560
+1842	89175
+1743	98310
+
+
+# Rows as far away as the last one are found too when more keys decide.
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(10.5 10.5)', id DESC LIMIT 2
+----
+id
+1111
+1110
+
+
+query
+SELECT id FROM stops ORDER BY geom <#> 'LINESTRING(3 3, 5 5)', id LIMIT 4
+----
+id
+303
+304
+305
+403
+
+
+query
+SELECT id, geom <<->> 'POINT(10.5 10.5)'::GEOMETRY FROM stops ORDER BY 2, line, id LIMIT 5
+----
+id	?column?
+1010	0.7071067811865476
+1111	0.7071067811865476
+1011	0.7071067811865476
+1110	0.7071067811865476
+910	1.5811388300841898
+
+
+# The line far below the points is the nearest of what is there.
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(50 -20)' LIMIT 1
+----
+id
+8003
+
+
+# Shapes without a distance come last, and are still found.
+
+query
+SELECT id FROM stops WHERE id >= 7999 ORDER BY geom <-> 'POINT(0 0)', id LIMIT 10
+----
+id
+8002
+8003
+7999
+8000
+8001
+
+
+query
+SELECT count(*) FROM (SELECT * FROM stops ORDER BY geom <-> 'POINT(0 0)' LIMIT 100000)
+----
+count
+8004
+
+
+# Few rows pass the filter, or none.
+
+query
+SELECT id FROM stops WHERE id % 4000 = 7 ORDER BY geom <-> 'POINT(50 50)' LIMIT 2
+----
+id
+4007
+7
+
+
+query
+SELECT id FROM stops WHERE line = 'green' ORDER BY geom <-> 'POINT(50 50)' LIMIT 2
+----
+id
+
+
+query
+SELECT id FROM stops WHERE ST_Intersects(geom, 'POLYGON((0 0, 9 0, 9 9, 0 0))') ORDER BY geom <-> 'POINT(50 50)' LIMIT 2
+----
+id
+909
+809
+
+
+# Orders that other rows than the nearest answer.
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)' DESC, id LIMIT 2
+----
+id
+7999
+7899
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)' DESC NULLS LAST, id LIMIT 2
+----
+id
+7999
+7899
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)' NULLS FIRST, id LIMIT 2
+----
+id
+8000
+8001
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(0 0)', id LIMIT 0
+----
+id
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT EMPTY', id LIMIT 2
+----
+id
+0
+1
+
+
+# A prepared statement, a point from a table and a nearest row per row.
+
+statement ok
+PREPARE near(GEOMETRY, INTEGER) AS SELECT id FROM stops ORDER BY geom <-> $1, id LIMIT 2
+
+
+query
+EXECUTE near('POINT(1.2 1.1)', 0)
+----
+id
+101
+102
+
+
+query
+EXECUTE near('POINT(70 70)', 0)
+----
+id
+7070
+6970
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> (SELECT geom FROM stops WHERE id = 1234), id LIMIT 2
+----
+id
+1234
+1134
+
+
+query
+SELECT a.id, b.id FROM (VALUES (1, 'POINT(5.2 5.1)'::GEOMETRY), (2, 'POINT(60.2 70.1)')) a(id, geom), LATERAL (SELECT id FROM stops ORDER BY stops.geom <-> a.geom LIMIT 1) b ORDER BY 1
+----
+id	id
+1	505
+2	7060
+
+
+# Rows that changed.
+
+statement ok
+DELETE FROM stops WHERE geom = 'POINT(42 17)'
+
+
+statement ok
+UPDATE stops SET geom = 'POINT(42.1 17.2)' WHERE id = 5
+
+
+statement ok
+INSERT INTO stops VALUES (9000, 'POINT(42.1 17.3)', 'POINT(0 0)', 'red')
+
+
+query
+SELECT id FROM stops ORDER BY geom <-> 'POINT(42.1 17.2)' LIMIT 4
+----
+id
+5
+9000
+1842
+1743
+
+
+statement ok
+DROP TABLE stops

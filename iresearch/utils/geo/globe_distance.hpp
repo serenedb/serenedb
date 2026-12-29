@@ -53,6 +53,41 @@ class Globe {
   Sphere _sphere;
 };
 
+class GlobeMeter {
+ public:
+  explicit GlobeMeter(const Globe& globe) noexcept : _globe{globe} {}
+
+  double Distance(const Point& from, const Point& to,
+                  bool use_spheroid) noexcept {
+    return use_spheroid ? Measure(_globe.OfSpheroid(), _on_spheroid, from, to)
+                        : Measure(_globe.OfSphere(), _on_sphere, from, to);
+  }
+
+ private:
+  template<typename Position>
+  struct Place {
+    std::optional<Point> at;
+    Position position;
+  };
+
+  template<typename Surface, typename Places>
+  static double Measure(const Surface& surface, Places& places,
+                        const Point& from, const Point& to) noexcept {
+    const auto move = [&](auto& place, const Point& point) {
+      if (place.at != point) {
+        place = {point, surface.At(point.x, point.y)};
+      }
+    };
+    move(places[0], from);
+    move(places[1], to);
+    return surface.Distance(places[0].position, places[1].position);
+  }
+
+  Globe _globe;
+  std::array<Place<Sphere::Position>, 2> _on_sphere;
+  std::array<Place<Spheroid::Position>, 2> _on_spheroid;
+};
+
 struct GlobeNearest {
   Point left;
   Point right;

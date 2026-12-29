@@ -87,6 +87,7 @@
 #include "server/planner/operator/join.hpp"
 #include "server/planner/operator/order.hpp"
 #include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/top_n.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/storage/index_form.hpp"
 #include "server/storage/index_terms.hpp"
@@ -2000,6 +2001,65 @@ bool TryClaimSearchFilter(
   return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
     return ClaimSearchConjuncts(filters, scan.Bind(), getters, context,
                                 keep_column_forms);
+  });
+}
+
+namespace {
+
+void ReplaceProjected(std::unique_ptr<duckdb::Expression>& expr,
+                      const duckdb::LogicalProjection& projection) {
+  if (expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+    const auto& binding =
+      irs::utils::downCast<duckdb::BoundColumnRefExpression>(*expr).Binding();
+    SDB_ASSERT(binding.table_index == projection.table_index);
+    expr = projection.expressions[binding.column_index]->Copy();
+    return;
+  }
+  duckdb::ExpressionIterator::EnumerateChildren(
+    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
+      ReplaceProjected(child, projection);
+    });
+}
+
+bool MayKeepNearest(duckdb::LogicalGet& get,
+                    const connector::ScanBindData& bind) {
+  return !bind.search.nearest && !bind.score.text && !bind.score.vector &&
+         !bind.ts_dict.Active() && !bind.offsets.Active() &&
+         !bind.partitions_to_scan && !get.extra_info.sample_options &&
+         (!get.table_filters.HasFilters() || get.FiltersBeforeLimit());
+}
+
+}  // namespace
+
+void ClaimNearest(duckdb::ClientContext& context, duckdb::LogicalTopN& topn) {
+  const auto& order = topn.orders[0];
+  if (order.type != duckdb::OrderType::ASCENDING ||
+      order.null_order != duckdb::OrderByNullType::NULLS_LAST ||
+      topn.limit == 0) {
+    return;
+  }
+  auto distance = order.expression->Copy();
+  auto* op = topn.children[0].get();
+  while (op->type == duckdb::LogicalOperatorType::LOGICAL_PROJECTION) {
+    ReplaceProjected(distance,
+                     irs::utils::downCast<duckdb::LogicalProjection>(*op));
+    op = op->children[0].get();
+  }
+  auto* bind = SearchBindOf(*op);
+  if (!bind) {
+    return;
+  }
+  auto& get = irs::utils::downCast<duckdb::LogicalGet>(*op);
+  if (!MayKeepNearest(get, *bind)) {
+    return;
+  }
+  PlannedScan scan{get};
+  WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
+    bind->search.nearest =
+      connector::MakeNearest(*distance, topn.limit + topn.offset,
+                             /*keeps_ties=*/topn.orders.size() != 1,
+                             getters.getter, context, getters.expr_getter);
+    return bind->search.nearest != nullptr;
   });
 }
 

@@ -860,9 +860,10 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   constexpr uint64_t kFoldSharers = 4;
   g.fold_rgs = kFoldSharers * rgs / g.workers;
 
-  if (g.remote && (g.shape == ScanShape::Stream ||
-                   (bind.IsMatchAll() && (g.shape == ScanShape::ColScan ||
-                                          g.shape == ScanShape::Count)))) {
+  if (g.remote && !g.nearest &&
+      (g.shape == ScanShape::Stream ||
+       (bind.IsMatchAll() &&
+        (g.shape == ScanShape::ColScan || g.shape == ScanShape::Count)))) {
     PlanReadAhead(g, context);
   }
 }

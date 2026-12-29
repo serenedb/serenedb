@@ -238,9 +238,9 @@ bool GeoJsonReader::Read(const duckdb::JSONNode& value,
 
 bool GeoJsonReader::ReadText(std::string_view text, duckdb::StringHeap& heap,
                              duckdb::string_t& result, std::string& error) {
-  duckdb::JSONTreeParser parser;
   duckdb::JSONParseError parse_error;
-  const auto* value = parser.Parse(text.data(), text.size(), parse_error);
+  const auto* value =
+    _parser.ParseBorrowed(text.data(), text.size(), parse_error);
   if (!value) {
     Fail(parse_error.message);
     error = std::move(_error);
@@ -252,7 +252,7 @@ bool GeoJsonReader::ReadText(std::string_view text, duckdb::StringHeap& heap,
 std::optional<uint32_t> GeoJsonReader::SridOfText(std::string_view text) {
   duckdb::JSONTreeParser parser;
   duckdb::JSONParseError error;
-  const auto* value = parser.Parse(text.data(), text.size(), error);
+  const auto* value = parser.ParseBorrowed(text.data(), text.size(), error);
   return value ? SridOf(*value) : std::nullopt;
 }
 

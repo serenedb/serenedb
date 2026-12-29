@@ -61,6 +61,8 @@
 
 namespace sdb::connector {
 
+struct NearestSpec;
+
 enum class ScanKind : uint8_t {
   ViewIndex,
   Table,
@@ -87,8 +89,9 @@ struct SearchSpec {
   std::vector<DeferredCheck> deferred;
   std::vector<std::shared_ptr<irs::Scorer>> filter_scorers;
   std::vector<RowFilter> row_filters;
+  std::shared_ptr<const NearestSpec> nearest;
 
-  bool MatchAll() const noexcept { return !filter; }
+  bool MatchAll() const noexcept { return !filter && !nearest; }
 };
 
 struct ScoreSpec {

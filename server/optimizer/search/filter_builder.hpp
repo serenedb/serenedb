@@ -41,6 +41,7 @@
 
 namespace sdb::connector {
 
+struct NearestSpec;
 struct SearchColumnInfo;
 
 using FieldSetGetter =
@@ -269,6 +270,11 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
   const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
+
+std::shared_ptr<const NearestSpec> MakeNearest(
+  const duckdb::Expression& distance, uint64_t rows, bool keeps_ties,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter);
 
 // True when the expression tree contains an optimizer-claimed index-only
 // predicate (`@@` or the match sugar) that cannot run as a scalar.

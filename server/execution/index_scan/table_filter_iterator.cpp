@@ -349,6 +349,22 @@ void ColFilterChain::FinishBind() {
     }
   }
   _point_reads = ClassifyPointReads();
+  _picks_rows =
+    absl::c_none_of(
+      _cols,
+      [](const Col& c) { return c.extract || c.reader->Type().IsNested(); }) &&
+    absl::c_none_of(_rows, [](const Row& r) {
+      return absl::c_any_of(r.readers, [](const auto* reader) {
+        return reader && reader->Type().IsNested();
+      });
+    });
+}
+
+void ColFilterChain::CheckZone(Col& f, uint64_t row) {
+  if (row >= f.checked.end || row < f.checked.begin) {
+    f.checked = f.reader->ZoneAt(row, f.checked);
+    f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
+  }
 }
 
 template<bool Keep>
@@ -383,10 +399,7 @@ duckdb::idx_t ColFilterChain::DenseMask(
       std::min<uint64_t>(STANDARD_VECTOR_SIZE, end - row));
     auto* chunk = mask + (row - first) / 64;
     const auto chunk_words = (n + 63) / 64;
-    if (row >= f.checked.end || row < f.checked.begin) {
-      f.checked = f.reader->ZoneAt(row, f.checked);
-      f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
-    }
+    CheckZone(f, row);
     const auto z = row + n <= f.checked.end
                      ? f.verdict
                      : duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE;
@@ -437,9 +450,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     // re-evaluates them per window on every scan path, and a dynamic bound
     // only tightens -- every dynamic filter is advisory (prune-only), so a
     // one-window-stale verdict merely under-prunes, never drops a live row.
-    if (!f.nested && (anchor >= f.checked.end || anchor < f.checked.begin)) {
-      f.checked = f.reader->ZoneAt(anchor, f.checked);
-      f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
+    if (!f.nested) {
+      CheckZone(f, anchor);
     }
     // A window crossing the zone boundary cannot use the zone's verdict.
     const auto z = anchor + span <= f.checked.end
@@ -560,29 +572,92 @@ duckdb::idx_t ColFilterChain::FilterRows(uint64_t anchor, duckdb::idx_t span,
   return survivors;
 }
 
-bool ColFilterChain::AdmitRows(uint64_t row) {
-  for (auto& r : _rows) {
-    auto& chunk = *r.chunk;
-    chunk.Reset();
-    for (size_t j = 0; j < r.readers.size(); ++j) {
-      auto& vector = chunk.data[j];
-      const auto* reader = r.readers[j];
-      if (!reader) {
-        SetNullColumn(vector);
-        continue;
-      }
-      if (!r.points[j]) {
-        r.points[j] = std::make_unique<irs::ColumnReader::PointReader>(
-          *_col_reader, *reader, true);
-      }
-      r.points[j]->FetchRow(row, vector, 0);
+duckdb::idx_t ColFilterChain::FilterRowsAt(
+  Row& row, std::span<const irs::doc_id_t> docs) {
+  auto& chunk = *row.chunk;
+  chunk.Reset();
+  for (size_t j = 0; j < row.readers.size(); ++j) {
+    auto& vector = chunk.data[j];
+    const auto* reader = row.readers[j];
+    if (!reader) {
+      SetNullColumn(vector);
+      continue;
     }
-    if (EvaluateRow(r, 1, [&](duckdb::idx_t) -> doc_id_t { return row; }) ==
-        0) {
-      return false;
+    if (!row.points[j]) {
+      row.points[j] = std::make_unique<irs::ColumnReader::PointReader>(
+        *_col_reader, *reader, true);
     }
+    row.points[j]->FetchRows(docs, vector, 0);
   }
-  return true;
+  return EvaluateRow(row, docs.size(),
+                     [&](duckdb::idx_t k) { return docs[k]; });
+}
+
+bool ColFilterChain::PicksRows(const irs::doc_id_t* docs,
+                               duckdb::idx_t n) const noexcept {
+  const uint32_t first = docs[0];
+  const uint32_t last = docs[n - 1];
+  return _picks_rows &&
+         (n == 1 || n * column_internal::kPointDensity <= last - first);
+}
+
+duckdb::idx_t ColFilterChain::PickRows(irs::doc_id_t* docs,
+                                       irs::score_t* scores, duckdb::idx_t n) {
+  SDB_ASSERT(n <= STANDARD_VECTOR_SIZE);
+  const auto keep = [&](const duckdb::SelectionVector& sel,
+                        duckdb::idx_t kept) {
+    for (duckdb::idx_t k = 0; kept != n && k != kept; ++k) {
+      const auto from = sel.get_index(k);
+      docs[k] = docs[from];
+      if (scores != nullptr) {
+        scores[k] = scores[from];
+      }
+    }
+    n = kept;
+  };
+  duckdb::AdaptiveFilterState timing;
+  if (_adaptive) {
+    timing = _adaptive->BeginFilter();
+  }
+  for (duckdb::idx_t i = 0; i != _cols.size() && n != 0; ++i) {
+    auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+    if (f.row_gather) {
+      const auto rows = f.reader->RowCount();
+      while (n != 0 && static_cast<uint32_t>(docs[n - 1]) >= rows) {
+        --n;
+      }
+    } else {
+      _sel.Initialize(_sel_data);
+      duckdb::idx_t live = 0;
+      for (duckdb::idx_t k = 0; k != n; ++k) {
+        CheckZone(f, static_cast<uint32_t>(docs[k]));
+        _sel.set_index(live, k);
+        live += !ZoneDead(f.verdict);
+      }
+      keep(_sel, live);
+    }
+    if (n == 0) {
+      break;
+    }
+    auto& points = PointsOf(f);
+    auto& values = f.point_scratch->Reset();
+    points.FetchRows({docs, n}, values, 0);
+    duckdb::FlatVector::SetSize(values, n);
+    duckdb::SelectionVector sel;
+    auto kept = n;
+    f.state->executor->FilterSelection(sel, values, n, kept);
+    keep(sel, kept);
+  }
+  if (_adaptive) {
+    _adaptive->EndFilter(timing);
+  }
+  for (auto& row : _rows) {
+    if (n == 0) {
+      break;
+    }
+    keep(_row_sel, FilterRowsAt(row, {docs, n}));
+  }
+  return n;
 }
 
 duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
@@ -594,7 +669,22 @@ duckdb::idx_t ColFilterChain::FilterDocs(irs::doc_id_t* docs,
   const auto* const window_col = WindowColumn();
   duckdb::idx_t w = 0;
   duckdb::idx_t i = 0;
+  const auto keep = [&](duckdb::idx_t survivors) {
+    if (w != i) {
+      std::memmove(docs + w, docs + i, survivors * sizeof(*docs));
+      if (scores != nullptr) {
+        std::memmove(scores + w, scores + i, survivors * sizeof(*scores));
+      }
+    }
+    w += survivors;
+  };
   while (i < n) {
+    if (const auto batch = std::min<duckdb::idx_t>(n - i, STANDARD_VECTOR_SIZE);
+        PicksRows(docs + i, batch)) {
+      keep(PickRows(docs + i, scores != nullptr ? scores + i : nullptr, batch));
+      i += batch;
+      continue;
+    }
     // Group the ascending docs that fall in one zone: zonemap and the codec
     // filter both work per zone.
     const uint32_t anchor = docs[i];
@@ -647,26 +737,30 @@ detail::PointRead ColFilterChain::ClassifyPointReads() const noexcept {
   return read;
 }
 
-bool ColFilterChain::AdmitRow(uint64_t row) {
+irs::ColumnReader::PointReader& ColFilterChain::PointsOf(Col& f) {
   SDB_ASSERT(_col_reader);
-  for (auto& f : _cols) {
-    if (!f.point) {
-      f.point = std::make_unique<irs::ColumnReader::PointReader>(
-        *_col_reader, *f.reader, true);
-      f.point_scratch =
-        std::make_unique<irs::ColumnReader::VectorScratch>(f.reader->Type());
-      f.point_heap =
-        !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
-      if (f.state->executor->FiltersValues()) {
-        f.point_filter = f.state->executor;
-      }
+  if (!f.point) {
+    f.point = std::make_unique<irs::ColumnReader::PointReader>(*_col_reader,
+                                                               *f.reader, true);
+    f.point_scratch =
+      std::make_unique<irs::ColumnReader::VectorScratch>(f.reader->Type());
+    f.point_heap = !duckdb::TypeIsConstantSize(f.reader->Type().InternalType());
+    if (f.state->executor->FiltersValues()) {
+      f.point_filter = f.state->executor;
     }
+  }
+  return *f.point;
+}
+
+bool ColFilterChain::AdmitRow(uint64_t row) {
+  for (auto& f : _cols) {
+    auto& point = PointsOf(f);
     auto* value = &f.point_scratch->vector;
     if (f.point_heap && ++f.point_heap_fetches == kPointHeapFetches) {
       f.point_heap_fetches = 0;
       value = &f.point_scratch->Reset();
     }
-    const bool valid = f.point->FetchRow(row, *value, 0);
+    const bool valid = point.FetchRow(row, *value, 0);
     if (f.point_filter) {
       if (!f.point_filter->FilterValue(duckdb::FlatVector::GetData(*value),
                                        valid)) {
@@ -681,7 +775,52 @@ bool ColFilterChain::AdmitRow(uint64_t row) {
       return false;
     }
   }
-  return _rows.empty() || AdmitRows(row);
+  const auto doc = static_cast<doc_id_t>(row);
+  for (auto& r : _rows) {
+    if (FilterRowsAt(r, {&doc, 1}) == 0) {
+      return false;
+    }
+  }
+  return true;
+}
+
+template<bool Keep>
+duckdb::idx_t ColFilterChain::PickMask(
+  uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
+  duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
+  std::array<doc_id_t, STANDARD_VECTOR_SIZE> docs;
+  duckdb::idx_t n = 0;
+  duckdb::idx_t total = 0;
+  const auto pick = [&] {
+    if (n == 0) {
+      return;
+    }
+    n = PickRows(docs.data(), nullptr, n);
+    if constexpr (Keep) {
+      for (duckdb::idx_t k = 0; k != n; ++k) {
+        const auto bit = static_cast<uint32_t>(docs[k]) - base;
+        out[bit / 64] |= uint64_t{1} << (bit % 64);
+      }
+    }
+    total += n;
+    n = 0;
+  };
+  for (duckdb::idx_t w = 0; w != words; ++w) {
+    const auto word = mask[w];
+    if constexpr (Keep) {
+      out[w] = 0;
+    } else {
+      mask[w] = 0;
+    }
+    if (n + std::popcount(word) > docs.size()) {
+      pick();
+    }
+    ForEachSetBit(word, [&](uint32_t bit) IRS_FORCE_INLINE {
+      docs[n++] = static_cast<doc_id_t>(base + w * 64 + bit);
+    });
+  }
+  pick();
+  return total;
 }
 
 template<bool Keep>
@@ -689,6 +828,10 @@ duckdb::idx_t ColFilterChain::WalkMask(
   uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
   duckdb::idx_t words, utils::Need<Keep, uint64_t*> out) {
   SDB_ASSERT(!Empty());
+  if (_picks_rows &&
+      CountBits(mask, words) * column_internal::kPointDensity <= words * 64) {
+    return PickMask<Keep>(base, mask, words, out);
+  }
   duckdb::idx_t total = 0;
   const auto* const window_col = WindowColumn();
   duckdb::idx_t w = 0;
@@ -839,13 +982,10 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;
     }
-    const bool stale = row >= f.checked.end || row < f.checked.begin;
-    if (f.is_dynamic || stale) {
-      if (stale) {
-        f.checked = f.reader->ZoneAt(row, f.checked);
-      }
+    if (f.is_dynamic && row >= f.checked.begin && row < f.checked.end) {
       f.verdict = f.expr->CheckStatistics(*f.checked.statistics, *f.state);
     }
+    CheckZone(f, row);
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);
     }

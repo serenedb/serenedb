@@ -3617,13 +3617,11 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   return absl::OkStatus();
 }
 
-}  // namespace
-
-absl::Status MakeSearchFilter(
-  irs::BooleanFilter& root,
-  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
-  const ColumnGetter& column_getter, duckdb::ClientContext& context,
-  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+template<typename Fn>
+auto WithContext(const ColumnGetter& column_getter,
+                 duckdb::ClientContext& context,
+                 const ExpressionGetter& expr_getter, FilterScorers* scorers,
+                 Fn&& fn) {
   irs::KeywordTokenizer identity;
   ColumnCache column_cache;
   ExprCache expr_cache;
@@ -3631,7 +3629,7 @@ absl::Status MakeSearchFilter(
   const auto levenshtein_max_terms =
     duckdb::Settings::Get<"sdb_levenshtein_max_terms", uint32_t>(context);
 
-  FilterContext ctx{
+  return fn(FilterContext{
     .negated = false,
     .levenshtein_max_terms = levenshtein_max_terms,
     .column_getter = column_getter,
@@ -3642,16 +3640,29 @@ absl::Status MakeSearchFilter(
     .tokenizer = identity,
     .client_context = context,
     .scorer_sink = scorers,
-  };
+  });
+}
 
-  for (const auto& expr : conjuncts) {
-    SDB_ASSERT(expr);
+}  // namespace
 
-    if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr); !s.ok()) {
-      return s;
-    }
-  }
-  return absl::OkStatus();
+absl::Status MakeSearchFilter(
+  irs::BooleanFilter& root,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter, FilterScorers* scorers) {
+  return WithContext(
+    column_getter, context, expr_getter, scorers,
+    [&](const FilterContext& ctx) -> absl::Status {
+      for (const auto& expr : conjuncts) {
+        SDB_ASSERT(expr);
+
+        if (auto s = FromConjunct({&root, irs::Occur::Must}, ctx, *expr);
+            !s.ok()) {
+          return s;
+        }
+      }
+      return absl::OkStatus();
+    });
 }
 
 std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
@@ -3665,6 +3676,16 @@ std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
     return nullptr;
   }
   return node;
+}
+
+std::shared_ptr<const NearestSpec> MakeNearest(
+  const duckdb::Expression& distance, uint64_t rows, bool keeps_ties,
+  const ColumnGetter& column_getter, duckdb::ClientContext& context,
+  const ExpressionGetter& expr_getter) {
+  return WithContext(column_getter, context, expr_getter, nullptr,
+                     [&](const FilterContext& ctx) {
+                       return NearestBy(ctx, distance, rows, keeps_ties);
+                     });
 }
 
 }  // namespace sdb::connector

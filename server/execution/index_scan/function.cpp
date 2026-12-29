@@ -387,6 +387,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   ClassifySegments(*state);
 
   state->splittable = !(where && HasNested(*where)) && !ss.score.vector;
+  BeginNearest(*state);
 
   if (state->shape == ScanShape::Count) {
     if (state->remote) {
@@ -691,6 +692,7 @@ void IResearchSetPartitionsToScan(
   auto& bd = irs::utils::downCast<ScanBindData>(*bind_data);
   bd.partitions_to_scan.emplace(partition_indices.begin(),
                                 partition_indices.end());
+  bd.search.nearest = nullptr;
 }
 
 bool IResearchFindsTopN(const duckdb::FunctionData& bind_data) {

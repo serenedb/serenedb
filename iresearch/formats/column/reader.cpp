@@ -2175,7 +2175,7 @@ class StructColumnReader final : public ColumnReader {
     NewOutputVector(s);
     const uint64_t cur = GatherCursor(s);
     SDB_ASSERT(anchor >= cur, "GatherDense requires ascending rows");
-    if (hits == span) {
+    if (hits == span && hits >= codecs::kSparseRows) {
       if (anchor > cur) {
         Skip(s, anchor - cur);
       }

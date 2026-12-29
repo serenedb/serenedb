@@ -503,9 +503,9 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
 bool ScanBindData::HasPushdowns() const noexcept {
   return search.filter || search.index_only || !search.duals.empty() ||
          !search.deferred.empty() || !search.filter_scorers.empty() ||
-         !search.row_filters.empty() || score.text || score.vector ||
-         score.HasTopK() || score.top_offset_expr || score.top_offset != 0 ||
-         score.top_n_consumed || score.order ||
+         !search.row_filters.empty() || search.nearest || score.text ||
+         score.vector || score.HasTopK() || score.top_offset_expr ||
+         score.top_offset != 0 || score.top_n_consumed || score.order ||
          score.static_floor != std::numeric_limits<float>::lowest() ||
          offsets.Active() || ts_dict.Active() || plan_cache.deferred;
 }

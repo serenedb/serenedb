@@ -131,11 +131,11 @@ class Near final : public irs::GeoCheck {
   double _distance;
 };
 
-std::vector<std::string> TermsNear(std::string_view text, double distance) {
+irs::geo::CellSearch::ptr CellsNear(std::string_view text, double distance) {
   duckdb::StringHeap heap;
   const auto shape = irs::geo::ShapeTextReader{{}}.Read(text, heap);
   EXPECT_TRUE(shape);
-  return irs::geo::TermsOnGlobe(
+  return irs::geo::CellSearch::OnGlobe(
     irs::geo::GeoOptions{}.Cells(/*points_only=*/false),
     irs::geo::GeometryRow{*shape}, irs::geo::Extent::Shape,
     kGlobe.ReachOf(distance, /*use_spheroid=*/true));
@@ -145,7 +145,9 @@ irs::GeoFilter Around(std::string_view text, double distance) {
   irs::GeoFilter filter;
   *filter.mutable_field_id() = kGeo;
   auto& options = *filter.mutable_options();
-  options.terms = TermsNear(text, distance);
+  options.cells = CellsNear(text, distance);
+  const auto markers = options.cells->Markers();
+  options.markers.assign(markers.begin(), markers.end());
   options.store_field_id = kGeo;
   options.check = std::make_shared<Near>(std::string{text}, distance);
   return filter;
@@ -280,8 +282,13 @@ TEST_F(GeoFilterTest, Compares) {
   EXPECT_NE(unchecked, filter);
 
   auto everywhere = Around("[1,2]", 5);
-  everywhere.mutable_options()->everywhere = true;
+  everywhere.mutable_options()->cells = nullptr;
   EXPECT_NE(filter, everywhere);
+
+  auto marked = Around("[1,2]", 5);
+  marked.mutable_options()->markers.push_back(
+    irs::geo::StoredCells::kNothingTerm);
+  EXPECT_NE(filter, marked);
 }
 
 TEST_F(GeoFilterTest, FindsWhatItsCheckAccepts) {
@@ -294,7 +301,7 @@ TEST_F(GeoFilterTest, FindsWhatItsCheckAccepts) {
   for (const double distance : {10.0, 300.0, 5000.0, 2e4, 1e7}) {
     const auto filter = Around("[37.607768, 55.70892]", distance);
     auto everywhere = filter;
-    everywhere.mutable_options()->everywhere = true;
+    everywhere.mutable_options()->cells = nullptr;
     EXPECT_EQ(Find(filter), Find(everywhere)) << distance;
     EXPECT_LE(CheckOf(filter).checked, CheckOf(everywhere).checked);
   }
@@ -320,11 +327,13 @@ TEST_F(GeoFilterTest, ChecksTheStoredShape) {
   EXPECT_EQ(std::set<std::string>{"same"}, Find(filter));
   EXPECT_GT(CheckOf(filter).without_shape, 0);
 
-  filter.mutable_options()->store_field_id = irs::field_limits::invalid();
+  filter.mutable_options()->is_checked_later = true;
   EXPECT_EQ((std::set<std::string>{"same", "elsewhere", "nothing", "missing"}),
             Find(filter));
 
-  filter.mutable_options()->terms = {std::string{StoredCells::kNoShapeTerm}};
+  filter = Around("[0, 0]", 1);
+  filter.mutable_options()->is_checked_later = true;
+  filter.mutable_options()->markers = {StoredCells::kNoShapeTerm};
   EXPECT_EQ(std::set<std::string>{"no shape"}, Find(filter));
 
   constexpr irs::field_id kAbsent = 3;

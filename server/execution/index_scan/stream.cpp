@@ -76,7 +76,10 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
       seg_query,
       {.scorer = *g.scorer_obj, .fetcher = l.score_fetcher, .span = span});
   } else {
-    l.root = irs::docs::MakeRoot(seg_query, {.span = span});
+    l.root = g.nearest ? MakeNearestRoot(g, l, seg_idx, seg_query) : nullptr;
+    if (!l.root) {
+      l.root = irs::docs::MakeRoot(seg_query, {.span = span});
+    }
   }
   EnsurePlanned(l.root != nullptr);
 }

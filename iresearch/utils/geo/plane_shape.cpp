@@ -395,6 +395,13 @@ const EdgeTree& PlaneShape::Tree() const {
   return _tree;
 }
 
+void PlaneShape::PrepareToShare() const {
+  Tree();
+  if (_has_areas) {
+    _locator.Prepare(_runs, Xs(), Ys(), _bounds);
+  }
+}
+
 double PlaneShape::Area() const noexcept {
   double area = 0;
   for (const auto& run : _runs) {
@@ -447,6 +454,22 @@ bool PlaneShape::IsCounterClockwise(uint32_t run) const {
   return turn == Turn::CounterClockwise;
 }
 
+namespace {
+
+bool HasManyVertices(std::span<const Run> rings) noexcept {
+  constexpr uint32_t kFew = 32;
+  return rings.back().first + rings.back().size - rings.front().first > kFew;
+}
+
+}  // namespace
+
+void AreaLocator::Prepare(std::span<const Run> rings, const double* xs,
+                          const double* ys, const Box& bounds) {
+  if (!_stripes && !rings.empty() && HasManyVertices(rings)) {
+    _stripes.emplace(rings, xs, ys, bounds);
+  }
+}
+
 InAreas AreaLocator::Locate(std::span<const Run> rings, const double* xs,
                             const double* ys, const Box& bounds,
                             const Point& point,
@@ -454,14 +477,13 @@ InAreas AreaLocator::Locate(std::span<const Run> rings, const double* xs,
   if (rings.empty() || !bounds.Covers(point)) {
     return {};
   }
-  constexpr uint32_t kLocatedDirectly = 4;
-  constexpr uint32_t kFewVertices = 32;
-  const auto vertices =
-    rings.back().first + rings.back().size - rings.front().first;
-  if (vertices > kFewVertices && ++_located > kLocatedDirectly) {
-    if (!_stripes) {
-      _stripes.emplace(rings, xs, ys, bounds);
+  if (!_stripes && HasManyVertices(rings)) {
+    constexpr uint32_t kLocatedDirectly = 4;
+    if (++_located > kLocatedDirectly) {
+      Prepare(rings, xs, ys, bounds);
     }
+  }
+  if (_stripes) {
     return _stripes->Locate(point, skipped);
   }
   BoundaryCount boundaries;

@@ -33,6 +33,7 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/index_scan/bind.hpp"
 #include "server/execution/index_scan/function.hpp"
+#include "server/execution/index_scan/nearest.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
@@ -469,6 +470,10 @@ void ScanBindData::AppendSummary(
   if (!search.deferred.empty()) {
     out.insert("Table Filter", duckdb::ExplainValue(TableFilterNode(
                                  search.deferred, name_of, type_of, key_of)));
+  }
+  if (search.nearest) {
+    out.insert("Nearest", absl::StrCat(search.nearest->rows, " by ",
+                                       search.nearest->description));
   }
   for (const auto& req : ts_dict.requests) {
     if (!req.having_filter) {

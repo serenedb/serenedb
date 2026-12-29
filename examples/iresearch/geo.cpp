@@ -304,10 +304,12 @@ irs::GeoFilter Around(std::string_view geojson, double from, double to) {
   irs::GeoFilter filter;
   *filter.mutable_field_id() = kGeoColumnId;
   auto& options = *filter.mutable_options();
-  options.terms = irs::geo::TermsOnGlobe(
+  options.cells = irs::geo::CellSearch::OnGlobe(
     irs::geo::GeoOptions{}.Cells(/*points_only=*/false),
     irs::geo::GeometryRow{*shape}, irs::geo::Extent::Shape,
     kEarth.ReachOf(to, /*use_spheroid=*/true));
+  const auto markers = options.cells->Markers();
+  options.markers.assign(markers.begin(), markers.end());
   options.store_field_id = kGeoColumnId;
   options.check = std::make_shared<InRing>(shape->GetString(), from, to);
   return filter;

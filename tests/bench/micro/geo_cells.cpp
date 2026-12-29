@@ -32,6 +32,7 @@
 
 namespace {
 
+using irs::geo::CellSearch;
 using irs::geo::Extent;
 using irs::geo::GeometryRow;
 using irs::geo::StoredCells;
@@ -72,18 +73,31 @@ void Stored(benchmark::State& state, StoredCells::Space space,
   benchmark::DoNotOptimize(bytes);
 }
 
+struct Posting {
+  uint32_t docs_count = 1000;
+};
+
 void Wanted(benchmark::State& state, StoredCells::Space space,
             std::string_view wkt) {
   const Shape shape{wkt};
   const auto options = irs::geo::GeoOptions{}.Cells(/*points_only=*/false);
   const irs::geo::Globe globe{irs::geo::Spheroid{6378137, 1 / 298.257223563}};
   const auto reach = globe.ReachOf(1000, /*use_spheroid=*/true);
+  const Posting everywhere;
+  uint64_t taken = 0;
   for (auto _ : state) {
-    benchmark::DoNotOptimize(
+    const auto search =
       space == StoredCells::Space::Plane
-        ? TermsOnPlane(options, shape.Row(), Extent::Shape, 0.01)
-        : TermsOnGlobe(options, shape.Row(), Extent::Shape, reach));
+        ? CellSearch::OnPlane(options, shape.Row(), Extent::Shape, 0.01)
+        : CellSearch::OnGlobe(options, shape.Row(), Extent::Shape, reach);
+    search->Walk<Posting>(
+      /*points_only=*/false,
+      [&](std::string_view term) {
+        return term.size() == 8 ? &everywhere : nullptr;
+      },
+      [&](const Posting& posting) { taken += posting.docs_count; });
   }
+  benchmark::DoNotOptimize(taken);
 }
 
 BENCHMARK_CAPTURE(Stored, plane_point, StoredCells::Space::Plane, kPoint);

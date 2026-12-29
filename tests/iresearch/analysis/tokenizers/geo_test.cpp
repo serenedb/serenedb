@@ -135,16 +135,15 @@ std::vector<Terms> FillColumn(Tokenizer& tokenizer,
   return rows;
 }
 
-Terms InBytes(const Terms& s2_terms, std::string_view prefix = {}) {
+Terms InBytes(const Terms& s2_terms) {
   Terms terms;
   for (std::string_view term : s2_terms) {
-    term.remove_prefix(prefix.size());
     const bool covers = term.starts_with('$');
     if (covers) {
       term.remove_prefix(1);
     }
     terms.push_back(
-      irs::geo_terms::Term(prefix, S2CellId::FromToken(term), covers, '$'));
+      irs::geo_terms::Term(S2CellId::FromToken(term), covers, '$'));
   }
   return terms;
 }
@@ -424,8 +423,8 @@ TEST(GeoTokenizerTest, CountsItsMemory) {
 
 TEST(GeoTermsTest, ATermIsAMarkerAndABigEndianCell) {
   const S2CellId cell{S2LatLng::FromDegrees(1.0, 2.0).ToPoint()};
-  const auto plain = irs::geo_terms::Term({}, cell, false, '$');
-  const auto covering = irs::geo_terms::Term({}, cell, true, '$');
+  const auto plain = irs::geo_terms::Term(cell, false, '$');
+  const auto covering = irs::geo_terms::Term(cell, true, '$');
   ASSERT_EQ(8, plain.size());
   ASSERT_EQ(9, covering.size());
   EXPECT_EQ('$', covering.front());
@@ -433,26 +432,5 @@ TEST(GeoTermsTest, ATermIsAMarkerAndABigEndianCell) {
   uint64_t big_endian = 0;
   std::memcpy(&big_endian, plain.data(), sizeof big_endian);
   EXPECT_EQ(cell.id(), std::byteswap(big_endian));
-  EXPECT_EQ("ab#" + plain, irs::geo_terms::Term("ab", cell, true, '#'));
-}
-
-TEST(GeoTermsTest, QueriesTakeTheTermsOfS2) {
-  const std::vector<S2Point> ring{S2LatLng::FromDegrees(0, 0).ToPoint(),
-                                  S2LatLng::FromDegrees(0, 2).ToPoint(),
-                                  S2LatLng::FromDegrees(2, 2).ToPoint(),
-                                  S2LatLng::FromDegrees(2, 0).ToPoint()};
-  const S2Polygon polygon{std::make_unique<S2Loop>(ring)};
-  const auto point = S2LatLng::FromDegrees(1.0, 2.0).ToPoint();
-  for (const auto& variant : kVariants) {
-    for (const bool points_only : {false, true}) {
-      const auto options = variant.Cells(points_only);
-      S2RegionTermIndexer oracle{options};
-      EXPECT_EQ(InBytes(oracle.GetQueryTerms(point, {})),
-                irs::geo_terms::QueryTerms(options, point, {}));
-      EXPECT_EQ(InBytes(oracle.GetQueryTerms(polygon, {})),
-                irs::geo_terms::QueryTerms(options, polygon, {}));
-      EXPECT_EQ(InBytes(oracle.GetQueryTerms(point, "p:"), "p:"),
-                irs::geo_terms::QueryTerms(options, point, "p:"));
-    }
-  }
+  EXPECT_EQ("#" + plain, irs::geo_terms::Term(cell, true, '#'));
 }

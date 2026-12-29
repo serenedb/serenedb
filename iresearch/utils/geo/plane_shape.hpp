@@ -148,6 +148,8 @@ class AreaLocator {
   InAreas Locate(std::span<const Run> rings, const double* xs, const double* ys,
                  const Box& bounds, const Point& point,
                  std::optional<uint32_t> skipped = std::nullopt);
+  void Prepare(std::span<const Run> rings, const double* xs, const double* ys,
+               const Box& bounds);
 
  private:
   std::optional<Stripes> _stripes;
@@ -198,6 +200,8 @@ class PlaneShape {
   void CheckFinite(const char* function) const;
 
   const EdgeTree& Tree() const;
+
+  void PrepareToShare() const;
 
   Location Locate(const Point& point) const {
     return LocateInAreas(point, std::nullopt).Merged();

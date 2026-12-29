@@ -96,6 +96,8 @@ inline double SquaredGap(const Point& point, const Point& from,
 }
 
 struct Box {
+  friend bool operator==(const Box&, const Box&) noexcept = default;
+
   static constexpr Box Nothing() noexcept {
     constexpr auto kInfinity = std::numeric_limits<double>::infinity();
     return {{kInfinity, kInfinity}, {-kInfinity, -kInfinity}};

@@ -143,7 +143,7 @@ Geodesic distance, in metres, from the centroid of a shape to `centroid`. An ind
 
 #### `a <-> b` {#distance-operator}
 
-As in PostGIS, `<->` between two `GEOMETRY` values is their planar distance in coordinate units — the same value as `ST_Distance(a, b)` — and between two `GEOGRAPHY` values their distance on a sphere in metres. It works in any expression, `ORDER BY` included, and an index answers its comparison with a constant. It doesn't take `JSON` operands.
+As in PostGIS, `<->` between two `GEOMETRY` values is their planar distance in coordinate units — the same value as `ST_Distance(a, b)` — and between two `GEOGRAPHY` values their distance on a sphere in metres. It works in any expression, `ORDER BY` included, and an index answers its comparison with a constant and finds the [nearest rows](../../../../search/geospatial-search.md#nearest-rows) for `ORDER BY a <-> b LIMIT k`. It doesn't take `JSON` operands.
 
 :::caution `<->` of a `GEOMETRY` is planar, not geodesic
 For longitudes and latitudes in a `GEOMETRY`, `<->` returns **degrees**, not metres. Cast one side to [`GEOGRAPHY`](../../types/geography.md) for metres, as in the last column of the example. An index of the `GEOMETRY` column answers both.

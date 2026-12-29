@@ -72,7 +72,7 @@ A `GEOGRAPHY` column is [stored](./geometry.md#shredding) as a `GEOMETRY` column
 
 ## Indexes
 
-An index of a `GEOGRAPHY` column finds the shapes near a constant one, for `ST_DWithin`, `ST_Intersects`, `ST_Covers` and [more](../../../search/geospatial-search.md#spatial-predicates). `CREATE INDEX ON places USING gist (geog)` creates it, see [Geospatial Search](../../../search/geospatial-search.md#creating-a-geospatial-index).
+An index of a `GEOGRAPHY` column finds the shapes near a constant one, for `ST_DWithin`, `ST_Intersects`, `ST_Covers` and [more](../../../search/geospatial-search.md#spatial-predicates), and the [nearest ones](../../../search/geospatial-search.md#nearest-rows), for `ORDER BY geog <-> shape LIMIT k`. `CREATE INDEX ON places USING gist (geog)` creates it, see [Geospatial Search](../../../search/geospatial-search.md#creating-a-geospatial-index).
 
 ## Files
 

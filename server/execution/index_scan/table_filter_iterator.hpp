@@ -279,6 +279,10 @@ class ColFilterChain {
 
   detail::PointRead PointReads() const noexcept { return _point_reads; }
 
+  bool PicksRows() const noexcept { return Empty() || _picks_rows; }
+  duckdb::idx_t PickRows(irs::doc_id_t* docs, irs::score_t* scores,
+                         duckdb::idx_t n);
+
   bool AdmitRow(uint64_t row);
 
   // The same over a set whose bit zero stands for document `base`; returns how
@@ -344,17 +348,27 @@ class ColFilterChain {
     std::vector<ColFilterLeaf> leaves;
   };
 
+  static void CheckZone(Col& f, uint64_t row);
+  irs::ColumnReader::PointReader& PointsOf(Col& f);
+
+  bool PicksRows(const irs::doc_id_t* docs, duckdb::idx_t n) const noexcept;
+  template<bool Keep>
+  duckdb::idx_t PickMask(
+    uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
+    duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
+  duckdb::idx_t FilterRowsAt(Row& row, std::span<const irs::doc_id_t> docs);
+
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
   duckdb::idx_t FilterRows(uint64_t anchor, duckdb::idx_t span,
                            duckdb::SelectionVector& sel,
                            duckdb::idx_t survivors);
-  bool AdmitRows(uint64_t row);
   detail::PointRead ClassifyPointReads() const noexcept;
 
   std::vector<Col> _cols;
   std::vector<Row> _rows;
   duckdb::FilterExecutor* _dense = nullptr;
   detail::PointRead _point_reads = detail::PointRead::None;
+  bool _picks_rows = false;
   duckdb::SelectionVector _row_sel{STANDARD_VECTOR_SIZE};
   // FilterDocs' block-run selection. FilterSelection repoints `_sel` to a
   // buffer sized to the entering survivor count, so every block rebinds it to

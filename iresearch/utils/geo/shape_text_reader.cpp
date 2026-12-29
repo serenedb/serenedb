@@ -50,7 +50,7 @@ const duckdb::JSONNode* FieldAt(const duckdb::JSONNode& root,
 std::optional<duckdb::string_t> ShapeTextReader::ReadCoordinates(
   std::string_view text, duckdb::StringHeap& heap) {
   duckdb::JSONParseError error;
-  const auto* root = _parser.Parse(text.data(), text.size(), error);
+  const auto* root = _parser.ParseBorrowed(text.data(), text.size(), error);
   if (!root) {
     return std::nullopt;
   }

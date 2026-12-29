@@ -31,6 +31,7 @@ target_sources(
         index_scan/geo_check.cpp
         index_scan/hit_batcher.cpp
         index_scan/lookup.cpp
+        index_scan/nearest.cpp
         index_scan/offsets_collector.cpp
         index_scan/phrase_check.cpp
         index_scan/plan.cpp

@@ -594,10 +594,10 @@ struct FilterPrinter {
       node.attributes["Predicate"] =
         downCast<const sdb::connector::GeoPredicateCheck>(*options.check)
           .Description();
-      node.attributes["Cells"] =
-        options.everywhere ? "all" : absl::StrCat(options.terms.size());
-      node.attributes["Verify"] =
-        field_limits::valid(options.store_field_id) ? "inline" : "false";
+      if (options.ChecksEveryRow()) {
+        node.attributes["Cells"] = "all";
+      }
+      node.attributes["Verify"] = options.is_checked_later ? "false" : "inline";
       return node;
     }
     if (type == Type<ByRadius>::id()) {

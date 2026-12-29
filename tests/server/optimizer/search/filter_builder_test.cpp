@@ -563,11 +563,11 @@ irs::geo::CellOptions DefaultCells() {
   return irs::geo::GeoOptions{}.Cells(/*points_only=*/false);
 }
 
-std::vector<std::string> NearOnPlane(
+irs::geo::CellSearch::ptr NearOnPlane(
   std::string_view wkt, double distance,
   irs::geo::Extent extent = irs::geo::Extent::Shape) {
   const auto blob = ShapeBlob(wkt);
-  return irs::geo::TermsOnPlane(
+  return irs::geo::CellSearch::OnPlane(
     DefaultCells(), irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)},
     extent, distance);
 }
@@ -577,31 +577,30 @@ S1ChordAngle ReachOf(double distance) {
     .ReachOf(distance, /*use_spheroid=*/true);
 }
 
-std::vector<std::string> NearOnGlobe(
+irs::geo::CellSearch::ptr NearOnGlobe(
   std::string_view wkt, double distance,
   irs::geo::Extent extent = irs::geo::Extent::Shape) {
   const auto blob = ShapeBlob(wkt);
-  return irs::geo::TermsOnGlobe(
+  return irs::geo::CellSearch::OnGlobe(
     DefaultCells(), irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)},
     extent, ReachOf(distance));
 }
 
-std::vector<std::string> And(std::vector<std::string> terms,
-                             std::span<const std::string_view> more) {
-  terms.insert(terms.end(), more.begin(), more.end());
-  absl::c_sort(terms);
-  return terms;
-}
-
 template<typename Filter>
-irs::GeoFilter& AddGeoFilter(Filter&& root, std::vector<std::string> terms,
-                             std::string description) {
+irs::GeoFilter& AddGeoFilter(Filter&& root, irs::geo::CellSearch::ptr cells,
+                             std::string description,
+                             std::span<const std::string_view> undecided = {}) {
   auto& geo = AddChild<irs::GeoFilter>(root);
   SetConstScorer(geo, ToTarget(root));
   *geo.mutable_field_id() = ExpectedFieldId(1);
   auto& options = *geo.mutable_options();
-  options.everywhere = terms.empty();
-  options.terms = std::move(terms);
+  if (cells) {
+    const auto markers = cells->Markers();
+    options.markers.assign(markers.begin(), markers.end());
+    options.markers.insert(options.markers.end(), undecided.begin(),
+                           undecided.end());
+  }
+  options.cells = std::move(cells);
   options.store_field_id = ExpectedFieldId(1);
   options.check = std::make_shared<ExpectedGeoCheck>(std::move(description));
   return geo;
@@ -3364,16 +3363,17 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Boxes) {
         std::tuple{"|>>", Extent::Above, Extent::Below}}) {
     irs::BooleanFilter expected;
     AddGeoFilter(
-      expected, And(NearOnPlane(kLine, 0, extent), empty),
-      absl::StrCat("(g ", name, " '", "LINESTRING(0 0,10 20)", "'::GEOMETRY)"));
+      expected, NearOnPlane(kLine, 0, extent),
+      absl::StrCat("(g ", name, " '", "LINESTRING(0 0,10 20)", "'::GEOMETRY)"),
+      empty);
     AssertFilter(
       expected,
       absl::StrCat("SELECT * FROM foo WHERE g ", name, " '", kLine, "'"),
       kPlaneColumn, true, provider);
     irs::BooleanFilter swapped;
     AddGeoFilter(
-      swapped, And(NearOnPlane(kLine, 0, mirrored), empty),
-      absl::StrCat("('LINESTRING(0 0,10 20)'::GEOMETRY ", name, " g)"));
+      swapped, NearOnPlane(kLine, 0, mirrored),
+      absl::StrCat("('LINESTRING(0 0,10 20)'::GEOMETRY ", name, " g)"), empty);
     AssertFilter(
       swapped,
       absl::StrCat("SELECT * FROM foo WHERE '", kLine, "' ", name, " g"),
@@ -3385,10 +3385,10 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
   const auto on_plane = GeoProvider(kPlaneColumn[0].type);
   const auto on_globe = GeoProvider(kGlobeColumn[0].type);
   const auto expect = [&](const std::vector<ColumnSpec>& columns,
-                          std::vector<std::string> terms,
+                          irs::geo::CellSearch::ptr cells,
                           std::string_view written, std::string described) {
     irs::BooleanFilter expected;
-    AddGeoFilter(expected, std::move(terms), std::move(described));
+    AddGeoFilter(expected, std::move(cells), std::move(described));
     AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", written),
                  columns, true,
                  &columns == &kPlaneColumn ? on_plane : on_globe);
@@ -3418,10 +3418,10 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
 TEST_F(SearchFilterBuilderTest, test_Geo_WhatIsFarIsTheRestOfTheRows) {
   const auto provider = GeoProvider(kPlaneColumn[0].type);
   const std::string_view undecided[] = {StoredCells::kNothingTerm};
-  const auto near = And(NearOnPlane("POINT(10 20)", 5), undecided);
+  const auto near = NearOnPlane("POINT(10 20)", 5);
   const auto expect = [&](std::string_view written, std::string described) {
     irs::BooleanFilter expected;
-    AddGeoFilter(AddNegation(expected), near, std::move(described));
+    AddGeoFilter(AddNegation(expected), near, std::move(described), undecided);
     AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", written),
                  kPlaneColumn, true, provider);
   };
@@ -3456,8 +3456,8 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Json) {
   irs::BooleanFilter negated;
   const std::string_view undecided[] = {StoredCells::kNothingTerm,
                                         StoredCells::kNoShapeTerm};
-  AddGeoFilter(AddNegation(negated), And(near, undecided),
-               absl::StrCat("(NOT (", kRead, ")) IS NOT TRUE"));
+  AddGeoFilter(AddNegation(negated), near,
+               absl::StrCat("(NOT (", kRead, ")) IS NOT TRUE"), undecided);
   AssertFilter(negated,
                "SELECT * FROM foo WHERE NOT ST_Intersects(g, 'POINT(10 20)')",
                kJsonColumn, true, GeoProvider(kJsonColumn[0].type));
@@ -3470,7 +3470,7 @@ TEST_F(SearchFilterBuilderTest, test_Geo_EveryRowIsChecked) {
         "st_dwithin(g, 'POINT(1 2)'::GEOMETRY, 1e1000)",
         "(st_distance(g, 'POINT(1 2)'::GEOMETRY) < -1)"}) {
     irs::BooleanFilter expected;
-    AddGeoFilter(expected, {}, std::string{predicate});
+    AddGeoFilter(expected, nullptr, std::string{predicate});
     AssertFilter(expected, absl::StrCat("SELECT * FROM foo WHERE ", predicate),
                  kPlaneColumn, true, provider);
   }

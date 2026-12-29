@@ -30,6 +30,7 @@
 namespace sdb::connector {
 
 struct FilterContext;
+struct NearestSpec;
 
 bool IsGeoPredicate(const duckdb::Expression& expr);
 
@@ -38,5 +39,9 @@ bool ContainsGeoPredicate(const duckdb::Expression& expr);
 std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
                                             const FilterContext& ctx,
                                             const duckdb::Expression& expr);
+
+std::shared_ptr<const NearestSpec> NearestBy(const FilterContext& ctx,
+                                             const duckdb::Expression& distance,
+                                             uint64_t rows, bool keeps_ties);
 
 }  // namespace sdb::connector

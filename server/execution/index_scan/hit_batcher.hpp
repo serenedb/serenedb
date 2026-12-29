@@ -131,7 +131,11 @@ class HitBatcher {
 
   bool HasFilters() const noexcept { return !_filters.Empty() || _score_state; }
 
+  void CloseWindow();
+  void CloseDense();
   void CloseGroup();
+  duckdb::idx_t FilterGroup(duckdb::idx_t hits);
+  void KeepSparseGroup();
   void PrefetchColumns(uint64_t anchor, duckdb::idx_t span);
   void ScatterGroup(uint64_t anchor, duckdb::idx_t span);
   std::pair<uint64_t, duckdb::idx_t> BuildSel(duckdb::idx_t first,
@@ -167,6 +171,7 @@ class HitBatcher {
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
+  std::vector<Column> _filter_columns;
   std::vector<duckdb::FileRange> _extents;
   std::vector<duckdb::idx_t> _absent;
   const irs::ColumnReader* _rg_col = nullptr;
@@ -180,6 +185,7 @@ class HitBatcher {
   std::array<std::unique_ptr<irs::ColumnReader::VectorScratch>, 2> _score_bufs;
   uint8_t _score_idx = 0;
   duckdb::idx_t _len = 0;
+  duckdb::idx_t _window = 0;
   duckdb::idx_t _group = 0;
   duckdb::idx_t _batch = 0;
   uint64_t _group_rg_end = 0;
@@ -207,6 +213,7 @@ class HitBatcher {
   bool _compact = false;
   bool _compact_dense = false;
   bool _bound = false;
+  bool _collects = false;
 };
 
 }  // namespace irs

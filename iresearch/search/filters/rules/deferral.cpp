@@ -123,7 +123,7 @@ bool DeferGeo(Filter::ptr& slot, const OptimizeContext& ctx) {
   if (type.InternalType() != duckdb::PhysicalType::VARCHAR) {
     return false;
   }
-  options.store_field_id = field_limits::invalid();
+  options.is_checked_later = true;
   ctx.deferral->filters.emplace_back(DeferredKind::Geo, &geo, column,
                                      std::move(type));
   return true;

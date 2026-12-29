@@ -100,10 +100,7 @@ std::optional<Point> FindInside(const GlobeShape& areas,
 
 double Globe::Distance(const Point& from, const Point& to,
                        bool use_spheroid) const noexcept {
-  return use_spheroid ? _spheroid.Distance(_spheroid.At(from.x, from.y),
-                                           _spheroid.At(to.x, to.y))
-                      : _sphere.Distance(_sphere.At(from.x, from.y),
-                                         _sphere.At(to.x, to.y));
+  return GlobeMeter{*this}.Distance(from, to, use_spheroid);
 }
 
 double Globe::ShortestPerRadian(bool use_spheroid) const noexcept {

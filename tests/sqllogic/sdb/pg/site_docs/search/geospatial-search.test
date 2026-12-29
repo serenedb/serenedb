@@ -165,3 +165,18 @@ id
 1
 2
 3
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, round(geo <-> 'POINT(37.616 55.704)'::GEOGRAPHY) AS metres
+FROM shapes
+ORDER BY geo <-> 'POINT(37.616 55.704)'
+LIMIT 3;
+----
+id	metres
+1	13
+2	94
+3	95

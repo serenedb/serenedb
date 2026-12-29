@@ -21,16 +21,18 @@
 #include "iresearch/utils/geo/cells.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 #include <s2/s2cap.h>
 #include <s2/s2cell.h>
+#include <s2/s2closest_edge_query.h>
 #include <s2/s2latlng_rect.h>
 #include <s2/s2shape_index_buffered_region.h>
 #include <s2/s2shape_index_region.h>
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cmath>
-#include <iterator>
 #include <limits>
 #include <optional>
 
@@ -38,6 +40,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
+#include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 
 namespace irs::geo {
@@ -48,9 +51,13 @@ constexpr int64_t kMiddle = int64_t{1} << (kDepth - 1);
 constexpr std::array<int, S2CellId::kNumFaces> kScales{0, 8, 14, 20, 26, 40};
 constexpr int kLastScale = S2CellId::kNumFaces - 1;
 
+constexpr double PowerOf2(int exponent) noexcept {
+  return std::bit_cast<double>(static_cast<uint64_t>(1023 + exponent) << 52);
+}
+
 int IndexOf(int scale, double coordinate) noexcept {
   const auto steps =
-    std::floor(std::ldexp(coordinate, kDepth - 1 - kScales[scale]));
+    std::floor(coordinate * PowerOf2(kDepth - 1 - kScales[scale]));
   constexpr auto kLast = static_cast<double>(2 * kMiddle - 1);
   return static_cast<int>(
     std::clamp(steps + static_cast<double>(kMiddle), 0.0, kLast));
@@ -61,8 +68,8 @@ double CoordinateOf(int scale, int64_t index) noexcept {
   if (scale == kLastScale && (index == 0 || index == 2 * kMiddle)) {
     return index == 0 ? -kInfinity : kInfinity;
   }
-  return std::ldexp(static_cast<double>(index - kMiddle),
-                    kScales[scale] - (kDepth - 1));
+  return static_cast<double>(index - kMiddle) *
+         PowerOf2(kScales[scale] - (kDepth - 1));
 }
 
 struct IndexRange {
@@ -127,56 +134,99 @@ bool MayCross(const Point& from, const Point& to, const Box& box) noexcept {
   return left && right;
 }
 
-class PlaneRegion final : public S2Region {
- public:
-  PlaneRegion(const Box& bounds, const PlaneShape* shape, double distance)
-    : _bounds{Widened(bounds, distance)}, _shape{shape}, _distance{distance} {}
-
-  S2Region* Clone() const final { return new PlaneRegion{*this}; }
-  S2Cap GetCapBound() const final { return S2Cap::Full(); }
-  S2LatLngRect GetRectBound() const final { return S2LatLngRect::Full(); }
-  bool Contains(const S2Point&) const final { return false; }
-
-  void GetCellUnionBound(std::vector<S2CellId>* cells) const final {
-    cells->clear();
-    for (int scale = 0; scale <= kLastScale; ++scale) {
-      const auto reach = scale == kLastScale
-                           ? std::numeric_limits<double>::infinity()
-                           : std::ldexp(1.0, kScales[scale]);
-      if (!_bounds.Meets({{-reach, -reach}, {reach, reach}})) {
-        continue;
-      }
-      const auto range = RangeOf(scale, _bounds);
-      constexpr uint64_t kMost = 4;
-      int level = kDepth;
-      while (range.CountAt(kDepth - level) > kMost) {
-        --level;
-      }
-      range.AddTo(*cells, level);
-    }
+Box Widened(const Box& box, double distance) noexcept {
+  if (distance == 0) {
+    return box;
   }
+  const auto wide = distance + 4 * std::numeric_limits<double>::epsilon() *
+                                 (distance + box.Magnitude());
+  return {{box.low.x - wide, box.low.y - wide},
+          {box.high.x + wide, box.high.y + wide}};
+}
 
-  bool Contains(const S2Cell& cell) const final {
-    const auto box = PlaneCells::BoxOf(cell.id());
+constexpr double kBulge = 1e-5;
+
+double DistanceBetween(const Box& left, const Box& right) noexcept {
+  const auto dx =
+    std::max({left.low.x - right.high.x, right.low.x - left.high.x, 0.0});
+  const auto dy =
+    std::max({left.low.y - right.high.y, right.low.y - left.high.y, 0.0});
+  return std::sqrt(dx * dx + dy * dy);
+}
+
+double AtLeast(double radians) noexcept {
+  constexpr double kSlack = 1e-12;
+  return std::max(radians - kSlack, 0.0);
+}
+
+double LeastOf(double distance, const Box& left, const Box& right) noexcept {
+  constexpr double kSlack = 1e-14;
+  return std::max(
+    distance - kSlack * (distance + left.Magnitude() + right.Magnitude()), 0.0);
+}
+
+using Boxes = absl::InlinedVector<Box, 2>;
+
+bool CoversAny(const Boxes& bounds, const Box& box) noexcept {
+  return absl::c_any_of(bounds,
+                        [&](const Box& own) { return own.Covers(box); });
+}
+
+bool MeetsAny(const Boxes& bounds, const Box& box) noexcept {
+  return absl::c_any_of(bounds, [&](const Box& own) { return own.Meets(box); });
+}
+
+class PlaneRegion final : public CellRegion {
+ public:
+  PlaneRegion(const Boxes& bounds, const PlaneShape* shape, double distance)
+    : _bounds{bounds}, _shape{shape}, _distance{distance} {}
+
+  bool Covers(S2CellId cell) final {
+    const auto box = PlaneCells::BoxOf(cell);
     if (!_shape) {
-      return _bounds.Covers(box);
+      return CoversAny(_bounds, box);
     }
     return _shape->HasAreas() && box.IsFinite() && !MeetsEdges(box) &&
            _shape->Locate(CenterOf(box)) == Location::Interior;
   }
 
-  bool MayIntersect(const S2Cell& cell) const final {
-    const auto box = PlaneCells::BoxOf(cell.id());
-    if (!_bounds.Meets(box)) {
+  bool MayMeet(S2CellId cell) final {
+    const auto box = PlaneCells::BoxOf(cell);
+    if (!MeetsAny(_bounds, box)) {
       return false;
     }
     if (!_shape || !box.IsFinite()) {
       return true;
     }
-    const auto wide = Widened(box, _distance);
-    return MeetsEdges(wide) ||
+    return MeetsEdges(Widened(box, _distance)) ||
            (_shape->HasAreas() &&
             _shape->Locate(CenterOf(box)) != Location::Exterior);
+  }
+
+  double DistanceTo(S2CellId cell) final {
+    const auto box = PlaneCells::BoxOf(cell);
+    auto distance = std::numeric_limits<double>::infinity();
+    for (const auto& bounds : _bounds) {
+      distance = std::min(distance, DistanceBetween(box, bounds));
+    }
+    if (!box.IsFinite()) {
+      return distance;
+    }
+    if (_shape && _shape->VertexCount() != 1) {
+      const std::array<double, 5> xs{box.low.x, box.high.x, box.high.x,
+                                     box.low.x, box.low.x};
+      const std::array<double, 5> ys{box.low.y, box.low.y, box.high.y,
+                                     box.high.y, box.low.y};
+      _square.Clear();
+      _square.Begin({duckdb::GeometryType::POLYGON, duckdb::VertexType::XY}, 1);
+      _square.Part({{duckdb::const_data_ptr_cast(xs.data()),
+                     duckdb::const_data_ptr_cast(ys.data()), nullptr, nullptr},
+                    sizeof(double),
+                    xs.size()});
+      distance =
+        std::max(distance, _distances.Between(_square, *_shape).distance);
+    }
+    return LeastOf(distance, box, _bounds[0]);
   }
 
  private:
@@ -184,17 +234,7 @@ class PlaneRegion final : public S2Region {
     return {box.low.x / 2 + box.high.x / 2, box.low.y / 2 + box.high.y / 2};
   }
 
-  static Box Widened(const Box& box, double distance) noexcept {
-    if (distance == 0) {
-      return box;
-    }
-    const auto wide = distance + 4 * std::numeric_limits<double>::epsilon() *
-                                   (distance + box.Magnitude());
-    return {{box.low.x - wide, box.low.y - wide},
-            {box.high.x + wide, box.high.y + wide}};
-  }
-
-  bool MeetsEdges(const Box& box) const {
+  bool MeetsEdges(const Box& box) {
     bool meets = false;
     _shape->Tree().ForEachLeaf(
       _open, [&](const Box& own) { return !meets && own.Meets(box); },
@@ -215,10 +255,284 @@ class PlaneRegion final : public S2Region {
     return meets;
   }
 
-  Box _bounds;
+  const Boxes& _bounds;
   const PlaneShape* _shape;
   double _distance;
-  mutable std::vector<EdgeTree::Node> _open;
+  std::vector<EdgeTree::Node> _open;
+  PlaneShape _square;
+  PlaneDistance _distances;
+};
+
+std::vector<S2CellId> CellsAround(const Boxes& bounds) {
+  std::vector<S2CellId> cells;
+  for (int scale = 0; scale <= kLastScale; ++scale) {
+    const auto reach = scale == kLastScale
+                         ? std::numeric_limits<double>::infinity()
+                         : PowerOf2(kScales[scale]);
+    for (const auto& box : bounds) {
+      if (!box.Meets({{-reach, -reach}, {reach, reach}})) {
+        continue;
+      }
+      const auto range = RangeOf(scale, box);
+      constexpr uint64_t kMost = 4;
+      int level = kDepth;
+      while (range.CountAt(kDepth - level) > kMost) {
+        --level;
+      }
+      range.AddTo(cells, level);
+    }
+  }
+  return cells;
+}
+
+class PlaneSearch final : public CellSearch {
+ public:
+  PlaneSearch(const CellOptions& options, const Asked& asked, const Box& bounds,
+              std::unique_ptr<const PlaneShape> shape, double distance)
+    : CellSearch{options, asked, {StoredCells::kAnywhereTerm}},
+      _bounds{bounds},
+      _shape{std::move(shape)},
+      _distance{distance} {}
+
+  std::vector<S2CellId> Around() const { return CellsAround(_bounds); }
+
+ private:
+  std::unique_ptr<CellRegion> Open(bool) const final {
+    return std::make_unique<PlaneRegion>(_bounds, _shape.get(), _distance);
+  }
+
+  Boxes _bounds;
+  std::unique_ptr<const PlaneShape> _shape;
+  double _distance;
+};
+
+class FarthestRegion final : public CellRegion {
+ public:
+  FarthestRegion(const Box& own, double distance)
+    : _own{own}, _distance{Widened(Box{}, distance).high.x} {}
+
+  bool MayMeet(S2CellId cell) final { return DistanceTo(cell) <= _distance; }
+
+  bool Covers(S2CellId cell) final {
+    const auto box = PlaneCells::BoxOf(cell);
+    const auto dx = std::max(_own.high.x - box.low.x, box.high.x - _own.low.x);
+    const auto dy = std::max(_own.high.y - box.low.y, box.high.y - _own.low.y);
+    return std::sqrt(dx * dx + dy * dy) <= _distance;
+  }
+
+  double DistanceTo(S2CellId cell) final {
+    const auto box = PlaneCells::BoxOf(cell);
+    const auto distance =
+      std::max({_own.high.x - box.high.x, box.low.x - _own.low.x,
+                _own.high.y - box.high.y, box.low.y - _own.low.y, 0.0});
+    return box.IsFinite() ? LeastOf(distance, box, _own) : distance;
+  }
+
+ private:
+  Box _own;
+  double _distance;
+};
+
+class FarthestSearch final : public CellSearch {
+ public:
+  FarthestSearch(const CellOptions& options, const Asked& asked)
+    : CellSearch{options, asked, {StoredCells::kAnywhereTerm}},
+      _own{asked.box},
+      _distance{asked.reach} {}
+
+  std::vector<S2CellId> Around() const {
+    const auto box =
+      Widened({{_own.high.x - _distance, _own.high.y - _distance},
+               {_own.low.x + _distance, _own.low.y + _distance}},
+              std::numeric_limits<double>::min());
+    return box.low.x <= box.high.x && box.low.y <= box.high.y
+             ? CellsAround({box})
+             : std::vector<S2CellId>{};
+  }
+
+ private:
+  std::unique_ptr<CellRegion> Open(bool) const final {
+    return std::make_unique<FarthestRegion>(_own, _distance);
+  }
+
+  Box _own;
+  double _distance;
+};
+
+struct GlobePlace {
+  std::unique_ptr<const S2Region> Within(S1ChordAngle distance) const {
+    const auto reach = std::min(distance, S1ChordAngle::Straight());
+    if (point) {
+      return std::make_unique<S2Cap>(*point, reach);
+    }
+    return std::make_unique<S2ShapeIndexBufferedRegion>(&shape->Index(), reach);
+  }
+
+  std::unique_ptr<const GlobeShape> shape;
+  std::optional<S2Point> point;
+};
+
+GlobePlace PlaceOf(const GeometryRow& row, Extent extent) {
+  auto shape = std::make_unique<GlobeShape>();
+  shape->Read(row);
+  std::optional<S2Point> point;
+  if (extent == Extent::Centroid) {
+    point = PointAt(*CentroidOnGlobe(*shape));
+  } else if (shape->IsPoint()) {
+    point = shape->At(0);
+  }
+  return {std::move(shape), point};
+}
+
+class DistanceToPlace {
+ public:
+  explicit DistanceToPlace(const GlobePlace& place) : _place{place} {}
+
+  double Of(const S2Cell& cell) {
+    if (_place.point) {
+      return cell.GetDistance(*_place.point).radians();
+    }
+    S2ClosestEdgeQuery::CellTarget target{cell};
+    return Query().GetDistance(&target).radians();
+  }
+
+  double Of(const S2LatLngRect& rows, const S2Cap& around) {
+    const auto distance =
+      rows.GetDistance(S2LatLng{around.center()}).radians() -
+      around.GetRadius().radians();
+    if (_place.point) {
+      return distance;
+    }
+    const auto bounds = rows.GetCapBound();
+    S2ClosestEdgeQuery::PointTarget target{bounds.center()};
+    return std::max(distance, Query().GetDistance(&target).radians() -
+                                bounds.GetRadius().radians());
+  }
+
+ private:
+  S2ClosestEdgeQuery& Query() {
+    if (!_query) {
+      _query.emplace(&_place.shape->Index());
+      _query->mutable_options()->set_include_interiors(true);
+    }
+    return *_query;
+  }
+
+  const GlobePlace& _place;
+  std::optional<S2ClosestEdgeQuery> _query;
+};
+
+class MapRegion final : public CellRegion {
+ public:
+  MapRegion(const Boxes& bounds, const GlobePlace& place, const S2Cap& around,
+            double bulge)
+    : _bounds{bounds}, _around{around}, _distance{place}, _bulge{bulge} {}
+
+  bool MayMeet(S2CellId cell) final {
+    return MeetsAny(_bounds, PlaneCells::BoxOf(cell));
+  }
+  bool Covers(S2CellId cell) final {
+    return CoversAny(_bounds, PlaneCells::BoxOf(cell));
+  }
+
+  double DistanceTo(S2CellId cell) final {
+    const auto box = PlaneCells::BoxOf(cell);
+    const auto west = std::max(box.low.x, -180.0);
+    const auto east = std::min(box.high.x, 180.0);
+    const auto south = std::max(box.low.y, -90.0);
+    const auto north = std::min(box.high.y, 90.0);
+    if (west > east || south > north) {
+      return std::numeric_limits<double>::infinity();
+    }
+    const S2LatLngRect rows{S2LatLng::FromDegrees(south, west),
+                            S2LatLng::FromDegrees(north, east)};
+    return AtLeast(_distance.Of(rows, _around) - _bulge);
+  }
+
+ private:
+  const Boxes& _bounds;
+  const S2Cap& _around;
+  DistanceToPlace _distance;
+  double _bulge;
+};
+
+class MapSearch final : public CellSearch {
+ public:
+  MapSearch(const CellOptions& options, const Asked& asked,
+            std::vector<std::string_view> markers, Boxes bounds,
+            GlobePlace place)
+    : CellSearch{options, asked, std::move(markers)},
+      _bounds{std::move(bounds)},
+      _place{std::move(place)},
+      _around{_place.Within(S1ChordAngle::Zero())->GetCapBound()} {
+    _place.shape->Index().ForceBuild();
+  }
+
+  std::vector<S2CellId> Around() const { return CellsAround(_bounds); }
+
+ private:
+  std::unique_ptr<CellRegion> Open(bool points_only) const final {
+    return std::make_unique<MapRegion>(_bounds, _place, _around,
+                                       points_only ? 0 : kBulge);
+  }
+
+  Boxes _bounds;
+  GlobePlace _place;
+  S2Cap _around;
+};
+
+class GlobeRegion final : public CellRegion {
+ public:
+  GlobeRegion(const GlobePlace& place, const S2Region& region,
+              const S2Cap& bounds)
+    : _place{place},
+      _region{region.Clone()},
+      _bounds{bounds},
+      _distance{place} {}
+
+  bool MayMeet(S2CellId id) final {
+    const S2Cell cell{id};
+    return _bounds.MayIntersect(cell) &&
+           (_place.point || _region->MayIntersect(cell));
+  }
+  bool Covers(S2CellId cell) final { return _region->Contains(S2Cell{cell}); }
+
+  double DistanceTo(S2CellId cell) final {
+    return AtLeast(_distance.Of(S2Cell{cell}));
+  }
+
+ private:
+  const GlobePlace& _place;
+  std::unique_ptr<S2Region> _region;
+  const S2Cap& _bounds;
+  DistanceToPlace _distance;
+};
+
+class GlobeSearch final : public CellSearch {
+ public:
+  GlobeSearch(const CellOptions& options, const Asked& asked, GlobePlace place,
+              S1ChordAngle distance)
+    : CellSearch{options, asked, {StoredCells::kAnywhereTerm}},
+      _place{std::move(place)},
+      _region{_place.Within(distance)},
+      _bounds{_region->GetCapBound()} {
+    _place.shape->Index().ForceBuild();
+  }
+
+  std::vector<S2CellId> Around() const {
+    std::vector<S2CellId> cells;
+    _region->GetCellUnionBound(&cells);
+    return cells;
+  }
+
+ private:
+  std::unique_ptr<CellRegion> Open(bool) const final {
+    return std::make_unique<GlobeRegion>(_place, *_region, _bounds);
+  }
+
+  GlobePlace _place;
+  std::unique_ptr<const S2Region> _region;
+  S2Cap _bounds;
 };
 
 constexpr double kMostDegrees = 0.5;
@@ -265,44 +579,12 @@ Box Reaching(const Box& box, Extent extent) noexcept {
   }
 }
 
-CellOptions ForQuery(CellOptions options) {
-  constexpr int kPerStoredCell = 3;
-  options.set_max_cells(kPerStoredCell * options.max_cells());
-  return options;
-}
-
-std::vector<std::string> Finish(std::vector<std::string> terms) {
-  terms.emplace_back(StoredCells::kAnywhereTerm);
-  absl::c_sort(terms);
-  terms.erase(std::ranges::unique(terms).begin(), terms.end());
-  return terms;
-}
-
-template<typename TermsOf>
-std::vector<std::string> TermsOfRegion(const GeometryRow& row, Extent extent,
-                                       S1ChordAngle distance,
-                                       TermsOf&& terms_of) {
-  if (!FiniteBoxOf(RangesOf<2>(row))) {
-    return {};
-  }
-  GlobeShape shape;
-  shape.Read(row);
-  const auto reach = std::min(distance, S1ChordAngle::Straight());
-  if (extent != Extent::Centroid) {
-    return Finish(terms_of(S2ShapeIndexBufferedRegion{&shape.Index(), reach}));
-  }
-  const auto centroid = CentroidOnGlobe(shape);
-  return centroid ? Finish(terms_of(S2Cap{PointAt(*centroid), reach}))
-                  : std::vector<std::string>{};
-}
-
 }  // namespace
 
 int PlaneCells::ScaleOf(const Box& box) noexcept {
   const auto magnitude = box.Magnitude();
   int scale = 0;
-  while (scale != kLastScale &&
-         !(magnitude <= std::ldexp(1.0, kScales[scale]))) {
+  while (scale != kLastScale && !(magnitude <= PowerOf2(kScales[scale]))) {
     ++scale;
   }
   return scale;
@@ -380,9 +662,13 @@ StoredCells::Kind StoredCells::ReadOnPlane(const GeometryRow& row) {
     return ranges.empty ? Kind::Nothing : Kind::Anywhere;
   }
   const auto scale = PlaneCells::ScaleOf(*box);
-  _note = IsWide(*box)       ? kWideTerm
-          : MayHaveArea(row) ? kAreaTerm
-                             : std::string_view{};
+  if (IsWide(*box)) {
+    _note = kWideTerm;
+  } else if (MayHaveArea(row)) {
+    _shape.Read(row);
+    const auto centroid = CentroidOnGlobe(_shape);
+    _note = centroid && box->Covers(*centroid) ? std::string_view{} : kAreaTerm;
+  }
   if (box->low.x == box->high.x && box->low.y == box->high.y) {
     _point = PlaneCells::At(scale, box->low);
     return Kind::Point;
@@ -431,62 +717,132 @@ StoredCells::Kind StoredCells::ReadOnGlobe(const GeometryRow& row) {
   return _cells.size() > MostCells() ? Kind::Anywhere : Kind::Cells;
 }
 
-std::vector<std::string> TermsOnPlane(const CellOptions& options,
-                                      const GeometryRow& row, Extent extent,
-                                      double distance) {
+CellSearch::CellSearch(const CellOptions& options, const Asked& asked,
+                       std::vector<std::string_view> markers)
+  : _options{options}, _asked{asked}, _markers{std::move(markers)} {}
+
+void CellSearch::AddFirstCells(CellRegion& region, S2CellId cell) {
+  if (_first.size() > kMostFirstCells) {
+    return;
+  }
+  if (cell.level() >= _options.min_level()) {
+    _first.push_back(cell.parent(_options.min_level()));
+    return;
+  }
+  for (auto child = cell.child_begin(); child != cell.child_end();
+       child = child.next()) {
+    if (region.MayMeet(child)) {
+      AddFirstCells(region, child);
+    }
+  }
+}
+
+CellSearch::ptr CellSearch::Begin(std::unique_ptr<CellSearch> search,
+                                  std::span<const S2CellId> bounds) {
+  auto& first = search->_first;
+  const auto region = search->Open(/*points_only=*/false);
+  for (const auto cell : bounds) {
+    search->AddFirstCells(*region, cell);
+  }
+  if (first.size() > kMostFirstCells) {
+    return nullptr;
+  }
+  absl::c_sort(first);
+  first.erase(std::ranges::unique(first).begin(), first.end());
+  return search;
+}
+
+CellSearch::ptr CellSearch::OnPlane(const CellOptions& options,
+                                    const GeometryRow& row, Extent extent,
+                                    double distance) {
   const auto box = FiniteBoxOf(RangesOf<2>(row));
   if (!box) {
-    return {};
+    return nullptr;
   }
-  if (extent != Extent::Shape) {
-    const PlaneRegion region{Reaching(*box, extent), nullptr, distance};
-    return Finish(geo_terms::QueryTerms(ForQuery(options), region, {}));
+  const Asked asked{.box = *box,
+                    .reach = distance,
+                    .extent = extent,
+                    .space = StoredCells::Space::Plane,
+                    .on_globe = false};
+  if (extent == Extent::Farthest) {
+    auto search = std::make_unique<FarthestSearch>(options, asked);
+    const auto cells = search->Around();
+    return Begin(std::move(search), cells);
   }
-  const PlaneShape shape{row};
-  const PlaneRegion region{*box, &shape, distance};
-  return Finish(geo_terms::QueryTerms(ForQuery(options), region, {}));
+  auto reached = Reaching(*box, extent);
+  std::unique_ptr<PlaneShape> shape;
+  if (extent == Extent::Shape) {
+    shape = std::make_unique<PlaneShape>(row);
+    shape->PrepareToShare();
+  } else if (extent == Extent::Vertex) {
+    const auto vertex = PlaneShape{row}.At(0);
+    reached = {vertex, vertex};
+  }
+  auto search = std::make_unique<PlaneSearch>(
+    options, asked, Widened(reached, distance), std::move(shape), distance);
+  const auto cells = search->Around();
+  return Begin(std::move(search), cells);
 }
 
-std::vector<std::string> TermsOnMapOfGlobe(const CellOptions& options,
-                                           const GeometryRow& row,
-                                           Extent extent,
-                                           S1ChordAngle distance) {
-  constexpr double kBulge = 1e-5;
-  return TermsOfRegion(
-    row, extent, distance + S1ChordAngle::Radians(kBulge),
-    [&](const S2Region& region) {
-      const auto bounds = region.GetRectBound();
-      const auto south = bounds.lat_lo().degrees();
-      const auto north = bounds.lat_hi().degrees();
-      const auto west = bounds.lng_lo().degrees();
-      const auto east = bounds.lng_hi().degrees();
-      std::vector<std::string> terms{std::string{StoredCells::kWideTerm}};
-      if (extent == Extent::Centroid) {
-        terms.emplace_back(StoredCells::kAreaTerm);
-      }
-      const auto add = [&](double from, double to) {
-        const PlaneRegion region{{{from, south}, {to, north}}, nullptr, 0};
-        absl::c_move(geo_terms::QueryTerms(ForQuery(options), region, {}),
-                     std::back_inserter(terms));
-      };
-      if (bounds.lng().is_full()) {
-        add(-180, 180);
-      } else if (bounds.lng().is_inverted()) {
-        add(west, 180);
-        add(-180, east);
-      } else {
-        add(west, east);
-      }
-      return terms;
-    });
+CellSearch::ptr CellSearch::OnMapOfGlobe(const CellOptions& options,
+                                         const GeometryRow& row, Extent extent,
+                                         S1ChordAngle distance) {
+  const auto box = FiniteBoxOf(RangesOf<2>(row));
+  if (!box) {
+    return nullptr;
+  }
+  auto place = PlaceOf(row, extent);
+  std::vector<std::string_view> markers{StoredCells::kAnywhereTerm,
+                                        StoredCells::kWideTerm};
+  if (extent == Extent::Centroid) {
+    markers.push_back(StoredCells::kAreaTerm);
+  }
+  const auto bounds =
+    place.Within(distance + S1ChordAngle::Radians(kBulge))->GetRectBound();
+  const auto west = bounds.lng_lo().degrees();
+  const auto east = bounds.lng_hi().degrees();
+  Boxes boxes;
+  const auto add = [&](double from, double to) {
+    boxes.push_back(
+      {{from, bounds.lat_lo().degrees()}, {to, bounds.lat_hi().degrees()}});
+  };
+  if (bounds.lng().is_full()) {
+    add(-180, 180);
+  } else if (bounds.lng().is_inverted()) {
+    add(west, 180);
+    add(-180, east);
+  } else {
+    add(west, east);
+  }
+  auto search = std::make_unique<MapSearch>(
+    options,
+    Asked{.box = *box,
+          .reach = distance.length2(),
+          .extent = extent,
+          .space = StoredCells::Space::Plane,
+          .on_globe = true},
+    std::move(markers), std::move(boxes), std::move(place));
+  const auto cells = search->Around();
+  return Begin(std::move(search), cells);
 }
 
-std::vector<std::string> TermsOnGlobe(const CellOptions& options,
-                                      const GeometryRow& row, Extent extent,
-                                      S1ChordAngle distance) {
-  return TermsOfRegion(row, extent, distance, [&](const S2Region& region) {
-    return geo_terms::QueryTerms(ForQuery(options), region, {});
-  });
+CellSearch::ptr CellSearch::OnGlobe(const CellOptions& options,
+                                    const GeometryRow& row, Extent extent,
+                                    S1ChordAngle distance) {
+  const auto box = FiniteBoxOf(RangesOf<2>(row));
+  if (!box) {
+    return nullptr;
+  }
+  auto search =
+    std::make_unique<GlobeSearch>(options,
+                                  Asked{.box = *box,
+                                        .reach = distance.length2(),
+                                        .extent = extent,
+                                        .space = StoredCells::Space::Globe,
+                                        .on_globe = true},
+                                  PlaceOf(row, extent), distance);
+  const auto cells = search->Around();
+  return Begin(std::move(search), cells);
 }
 
 }  // namespace irs::geo

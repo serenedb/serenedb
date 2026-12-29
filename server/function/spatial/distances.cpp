@@ -219,7 +219,7 @@ std::optional<double> GlobeDistanceOf(GlobeState& own,
 }
 
 void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& globe = GlobeData::Get(state);
+  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow, bool>(
     ArgumentsOf(args), args.size(), result,
@@ -227,13 +227,13 @@ void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return Rounded(globe.Distance(from, to, use_spheroid));
+          return Rounded(meter.Distance(from, to, use_spheroid));
         });
     });
 }
 
 void SphereDistances(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& globe = GlobeData::Get(state);
+  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -241,42 +241,52 @@ void SphereDistances(DataChunk& args, ExpressionState& state, Vector& result) {
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return globe.Distance(from, to, /*use_spheroid=*/false);
+          return meter.Distance(from, to, /*use_spheroid=*/false);
         });
     });
 }
 
-std::optional<double> DistanceOfCentroids(const irs::geo::Globe& globe,
+std::optional<irs::geo::Point> CentroidOf(
+  ShapeArgument<irs::geo::GlobeShape>& argument, const GeometryRow& row) {
+  if (!row.IsPoint()) {
+    return irs::geo::CentroidOnGlobe(argument.Of(row));
+  }
+  const auto point = PointOf(row);
+  return point.empty ? std::nullopt
+                     : std::optional{irs::geo::Point{point.at[0], point.at[1]}};
+}
+
+std::optional<double> DistanceOfCentroids(irs::geo::GlobeMeter& meter,
                                           GlobeState& own,
                                           const GeometryRow& left_row,
                                           const GeometryRow& right_row) {
-  const auto left = irs::geo::CentroidOnGlobe(own.left.Of(left_row));
-  const auto right = irs::geo::CentroidOnGlobe(own.right.Of(right_row));
-  return left && right ? std::optional{globe.Distance(*left, *right,
+  const auto left = CentroidOf(own.left, left_row);
+  const auto right = CentroidOf(own.right, right_row);
+  return left && right ? std::optional{meter.Distance(*left, *right,
                                                       /*use_spheroid=*/false)}
                        : std::nullopt;
 }
 
 void DistancesOfCentroids(DataChunk& args, ExpressionState& state,
                           Vector& result) {
-  const auto& globe = GlobeData::Get(state);
+  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right) {
-      return DistanceOfCentroids(globe, own, left, right);
+      return DistanceOfCentroids(meter, own, left, right);
     });
 }
 
 void AreCentroidsBetween(DataChunk& args, ExpressionState& state,
                          Vector& result) {
-  const auto& globe = GlobeData::Get(state);
+  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<bool, GeometryRow, GeometryRow, double, double, bool, bool>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right, double min,
         double max, bool with_min, bool with_max) -> std::optional<bool> {
-      const auto distance = DistanceOfCentroids(globe, own, left, right);
+      const auto distance = DistanceOfCentroids(meter, own, left, right);
       if (!distance) {
         return std::nullopt;
       }
@@ -351,7 +361,7 @@ void DistanceSphere(DataChunk& args, ExpressionState& state, Vector& result) {
 
 void RoundedDistanceSphere(DataChunk& args, ExpressionState& state,
                            Vector& result) {
-  const auto& globe = GlobeData::Get(state);
+  irs::geo::GlobeMeter meter{GlobeData::Get(state)};
   auto& own = BeginChunk<GlobeState>(args, state);
   Evaluate<double, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
@@ -359,7 +369,7 @@ void RoundedDistanceSphere(DataChunk& args, ExpressionState& state,
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return Rounded(globe.Distance(from, to, /*use_spheroid=*/false));
+          return Rounded(meter.Distance(from, to, /*use_spheroid=*/false));
         });
     });
 }

@@ -127,3 +127,19 @@ id	name	location
 1	Blue Bottle	POINT(-122.401 37.7905)
 2	Ritual	POINT(-122.405 37.792)
 4	Philz	POINT(-122.45 37.76)
+
+# DOCS_TEST: example_007
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, round(geo <-> 'POINT(-122.4000 37.7900)'::GEOGRAPHY) AS metres
+FROM shops
+ORDER BY geo <-> 'POINT(-122.4000 37.7900)'
+LIMIT 4;
+----
+name	metres
+Blue Bottle	104
+Sightglass	189
+Ritual	492
+Philz	5517

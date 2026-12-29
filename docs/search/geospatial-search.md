@@ -13,7 +13,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 # Geospatial Search
 
-"Near me" is a search too. An index of a column of shapes finds which points fall inside a region, which regions contain a location and what lies within a distance, without reading the other rows. It is an [inverted index](./index.md), which keeps shapes next to text, so a distance filter runs on the same index that answers your keyword queries and you can mix the two in one `WHERE`.
+"Near me" is a search too. An index of a column of shapes finds which points fall inside a region, which regions contain a location, what lies within a distance and which rows are the nearest, without reading the other rows. It is an [inverted index](./index.md), which keeps shapes next to text, so a distance filter runs on the same index that answers your keyword queries and you can mix the two in one `WHERE`.
 
 The type of the column decides what a distance is:
 
@@ -63,12 +63,13 @@ The index answers a predicate between the indexed column and a constant, in eith
 | :--- | :--- | :--- |
 | How do two shapes relate? | `ST_Intersects`, `ST_Contains`, `ST_ContainsProperly`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals`, `ST_OrderingEquals`, `ST_Disjoint`, `ST_3DIntersects`, `=` and `<>` | `ST_Intersects`, `ST_Covers`, `ST_CoveredBy`; `ST_Contains` for `JSON`; `=` and `<>` for `GEOGRAPHY` |
 | Are they within a distance? | `ST_DWithin`, `ST_DFullyWithin`, `ST_3DDWithin`, `ST_3DDFullyWithin` | `ST_DWithin`, `ST_Distance_Between` |
-| How far are they apart? | `ST_Distance`, `ST_3DDistance`, `ST_MaxDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<->` and `<<->>` | `ST_Distance`, `ST_DistanceSphere`, `ST_Distance_Centroid`; `<->` for `GEOGRAPHY` |
-| How do their boxes relate? | `&&`, `~`, `@`, `~=`, `<#>`, and the operators for three and more dimensions: `&&&`, `~~`, `@@`, `~~=`, `&/&`, `@>>`, `<<@`, `~==` | |
+| How far are they apart? | `ST_Distance`, `ST_3DDistance`, `ST_MaxDistance`, `ST_3DMaxDistance`, `ST_HausdorffDistance`, `ST_FrechetDistance`, `<->`, `<<->>`, and `<#>` between their boxes | `ST_Distance`, `ST_DistanceSphere`, `ST_Distance_Centroid`; `<->` for `GEOGRAPHY` |
+| How do their boxes relate? | `&&`, `~`, `@`, `~=`, and the operators for three and more dimensions: `&&&`, `~~`, `@@`, `~~=`, `&/&`, `@>>`, `<<@`, `~==` | |
+| Is the box of one beside the other? | `<<`, `&<`, `&>`, `>>`, `<<\|`, `&<\|`, `\|&>` and `\|>>` | |
 
 A distance is compared with a constant by `<`, `<=`, `=`, `<>`, `>`, `>=` or `BETWEEN`. The index also answers the negation of each predicate, and combinations with `AND` and `OR`.
 
-Predicates between two columns are not looked up in the index. `ORDER BY geo <-> point LIMIT k` returns the nearest rows, but reads every row of the table: a condition such as `ST_DWithin(geo, point, 5000)` beside it leaves only the rows near the point to be sorted.
+Predicates between two columns are not looked up in the index.
 
 ### `ST_Intersects`
 
@@ -104,13 +105,23 @@ GeoJSON and WKT use `[longitude, latitude]` coordinate order.
 
 </DocCallout>
 
+### Nearest rows
+
+`ORDER BY field <-> shape LIMIT k` returns the `k` rows nearest to a constant shape. The index looks around the shape, farther and farther away, until no other row can be nearer than the `k` rows it has found:
+
+<SqlLogicTest id="search/geospatial-search/example_008" />
+
+Every distance of the table above works in place of `<->`. The query may have a `WHERE`, an `OFFSET` and more sort keys, which decide between rows at the same distance. Rows without a distance, such as `NULL` and empty shapes, come last.
+
+`EXPLAIN` shows the search as `Nearest`. When `k` is a large part of the table, or few rows near the shape pass the `WHERE`, reading the whole table is faster, and the query does that.
+
 ### How rows are checked
 
-A query returns the same rows with the index and without it: the index finds the rows whose shapes may match, and the predicate decides about each of them. When the predicate is a required condition of the query, it is checked with the query's other filters: `EXPLAIN` lists it under `Table Filter` with `Verify: table filter`, and the `Index Filter` shows the index lookup with `Verify: false`. Under `OR`, under `NOT`, next to `ts_offsets()`, in `ts_dict_agg` and with a vector score, it is checked as the index finds the rows, shown as `Verify: inline`. `Cells` is the number of places the index looks at, or `all` when the constant is empty or not finite and every row has to be checked.
+A query returns the same rows with the index and without it: the index finds the rows whose shapes may match, and the predicate decides about each of them. When the predicate is a required condition of the query, it is checked with the query's other filters: `EXPLAIN` lists it under `Table Filter` with `Verify: table filter`, and the `Index Filter` shows the index lookup with `Verify: false`. Under `OR`, under `NOT`, next to `ts_offsets()`, in `ts_dict_agg` and with a vector score, it is checked as the index finds the rows, shown as `Verify: inline`. `Cells: all` says that every row has to be checked, because the constant is empty or not finite.
 
 ## Find shops near a location
 
-The next sections find shops within a radius, inside a distance band and near a location that also matches a name, then bucket every point into a heatmap grid. The shops are a coffee chain scattered across the Bay Area. `geo` is a `GEOGRAPHY` column that shares an index with the names, coordinates run `longitude latitude` and every distance is geodesic metres.
+The next sections find shops within a radius, the closest ones, those inside a distance band and those near a location that also match a name, then bucket every point into a heatmap grid. The shops are a coffee chain scattered across the Bay Area. `geo` is a `GEOGRAPHY` column that shares an index with the names, coordinates run `longitude latitude` and every distance is geodesic metres.
 
 <details>
 <summary>Schema and sample data</summary>
@@ -124,6 +135,12 @@ The next sections find shops within a radius, inside a distance band and near a 
 [`ST_DWithin`](../reference/sql/functions/geometry.md#geography-distances) keeps the rows within a distance of your location. A radius of a kilometre is "walkable from the office".
 
 <SqlLogicTest id="search/geospatial-search-examples/example_001" />
+
+## The closest ones
+
+A radius may hold no shop at all, or hundreds. Sort by the distance and take as many as you need when only the closest matter.
+
+<SqlLogicTest id="search/geospatial-search-examples/example_007" />
 
 ## Inside a distance band
 

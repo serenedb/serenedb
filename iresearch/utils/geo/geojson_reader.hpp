@@ -50,6 +50,7 @@ class GeoJsonReader {
   bool Position(const duckdb::JSONNode& position, std::string_view name);
   bool Fail(std::string_view message);
 
+  duckdb::JSONTreeParser _parser;
   duckdb::StringHeap _heap;
   ShapeWriter _writer{_heap};
   Columns _vertices;

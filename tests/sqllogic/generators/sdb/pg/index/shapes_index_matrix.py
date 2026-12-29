@@ -4,8 +4,9 @@ from sqllogic_gen import Test
 
 t = Test("The index of a column of shapes finds what a scan of the table finds, "
          "for every predicate it answers, its negation and its combinations "
-         "with words. Shapes of every type, empty and invalid ones, without "
-         "numbers and without a value, in every range of coordinates.", seed=11)
+         "with words, and the nearest rows by every distance. Shapes of every "
+         "type, empty and invalid ones, without numbers and without a value, in "
+         "every range of coordinates.", seed=11)
 rng = t.rng
 
 
@@ -129,27 +130,28 @@ def compared(distance, limit):
     return f"{distance} {rng.choice(['<', '<=', '=', '>', '>=', '<>'])} {limit!r}::FLOAT8"
 
 
-def predicates(space, column, on_globe):
+def sides(space, column, on_globe):
     type_name = "GEOGRAPHY" if on_globe else "GEOMETRY"
+    constant = f"'{shape(space, odd=not on_globe)}'::{type_name}"
+    return (column, constant) if rng.random() < 0.6 else (constant, column)
+
+
+def predicates(space, column, on_globe):
     limit = space.distance() if on_globe or isinstance(space, Plane) else (
         rng.choice([0, 0.001, 0.1, 1, 10]))
-
-    def sides():
-        constant = f"'{shape(space, odd=not on_globe)}'::{type_name}"
-        return (column, constant) if rng.random() < 0.6 else (constant, column)
-
+    asked = (space, column, on_globe)
     for name in ON_GLOBE if on_globe else RELATIONS:
-        yield call(name, *sides())
+        yield call(name, *sides(*asked))
     for name in ["=", "<>"] if on_globe else OPERATORS:
-        yield call(name, *sides())
+        yield call(name, *sides(*asked))
     for name in GLOBE_DISTANCES if on_globe else DISTANCES:
-        yield compared(call(name, *sides()), limit)
+        yield compared(call(name, *sides(*asked)), limit)
     within = ["ST_DWithin"] if on_globe else ["ST_DWithin", "ST_3DDWithin"]
     for name in within:
-        left, right = sides()
+        left, right = sides(*asked)
         yield f"{name}({left}, {right}, {limit!r}::FLOAT8)"
     if on_globe:
-        left, right = sides()
+        left, right = sides(*asked)
         yield (f"ST_Distance_Between({left}, {right}, {limit / 3!r}::FLOAT8, "
                f"{limit!r}::FLOAT8, false, true)")
 
@@ -170,6 +172,36 @@ def check(space, column, on_globe, rounds):
                             f"SELECT id FROM plain WHERE {plain.format(predicate)}")
 
 
+WHERES = [("", "")] * 4 + [
+    ("WHERE id % 3 = 0",) * 2,
+    ("WHERE id % 500 = 7",) * 2,
+    ("WHERE word @@ 'x'", "WHERE word = 'x'"),
+    ("WHERE word @@ 'y' AND id > 900", "WHERE word = 'y' AND id > 900"),
+    ("WHERE NOT word @@ 'z'", "WHERE word <> 'z'")]
+
+
+def check_nearest(space, column, on_globe, rounds):
+    for _ in range(rounds):
+        for name in GLOBE_DISTANCES if on_globe else DISTANCES:
+            distance = call(name, *sides(space, column, on_globe))
+            limit = rng.choice(["1", "5", "20", "3 OFFSET 7", "2000"])
+            indexed, plain = (
+                f"SELECT * FROM (SELECT id, {distance} AS d FROM {table} "
+                f"{where} ORDER BY d, id LIMIT {limit})"
+                for table, where in zip(["indexed_copies", "plain_copies"],
+                                        rng.choice(WHERES)))
+            t.same_rows(indexed, plain)
+
+
+def copies(dictionary):
+    t.statement("CREATE TABLE plain_copies AS SELECT id + 700 * copy AS id, "
+                "shape, word FROM plain, generate_series(0, 6) copies(copy)")
+    t.statement("CREATE TABLE indexed_copies AS SELECT * FROM plain_copies")
+    t.index("copies_idx", "indexed_copies", f"shape {dictionary}, word words")
+    for table in ["plain_copies", "indexed_copies"]:
+        t.statement(f"DELETE FROM {table} WHERE id % 13 = 4")
+
+
 def tables(space, type_name, dictionary, odd=False):
     t.table("plain", f"id INTEGER, shape {type_name}, word TEXT")
     t.insert("plain", (
@@ -177,6 +209,7 @@ def tables(space, type_name, dictionary, odd=False):
         + f", '{rng.choice('xyz')}')" for i in range(700)))
     t.statement("CREATE TABLE indexed AS SELECT * FROM plain")
     t.index("indexed_idx", "indexed", f"shape {dictionary}, word words")
+    copies(dictionary)
 
 
 t.dictionary("words", "keyword()")
@@ -192,15 +225,19 @@ for at, space in enumerate(PLANES):
     tables(space, "GEOMETRY", ["", "few_cells", "many_cells"][at % 3], odd=True)
     t.section(f"GEOMETRY of the size {space.scale}.")
     check(space, "shape", False, 3)
+    check_nearest(space, "shape", False, 6)
 for at, space in enumerate(GLOBES):
     t.part()
     tables(space, "GEOGRAPHY", ["", "few_cells", "many_cells"][at % 3])
     t.section(f"GEOGRAPHY of {space.span} degrees.")
     check(space, "shape", True, 9)
+    check_nearest(space, "shape", True, 12)
     t.part()
     tables(space, "GEOMETRY", ["many_cells", "", "few_cells"][at % 3])
     t.section(f"GEOMETRY of {space.span} degrees, asked on the plane and on the globe.")
     check(space, "shape", False, 1)
+    check_nearest(space, "shape", False, 2)
     check(space, "shape::GEOGRAPHY", True, 6)
+    check_nearest(space, "shape::GEOGRAPHY", True, 8)
 
 t.write()

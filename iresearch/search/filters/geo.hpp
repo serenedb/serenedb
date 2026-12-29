@@ -23,11 +23,12 @@
 
 #include <memory>
 #include <span>
-#include <string>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/types/string_type.hpp"
+#include "iresearch/utils/geo/cells.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 
 namespace irs {
@@ -37,7 +38,6 @@ class GeoCheck {
   class Worker {
    public:
     virtual ~Worker() = default;
-    // A shape without data is a row that stores none.
     virtual void Check(std::span<const bytes_view> shapes, bool* matches) = 0;
   };
 
@@ -46,21 +46,28 @@ class GeoCheck {
   virtual bool Equals(const GeoCheck& other) const = 0;
 };
 
+bool HoldsOnlyPoints(const SegmentView& segment, field_id shapes);
+
 class GeoFilter;
 
 struct GeoFilterOptions {
   using FilterType = GeoFilter;
 
   bool operator==(const GeoFilterOptions& rhs) const {
-    return terms == rhs.terms && everywhere == rhs.everywhere &&
+    return markers == rhs.markers &&
+           (cells == rhs.cells ||
+            (cells && rhs.cells && *cells == *rhs.cells)) &&
            (check == rhs.check ||
             (check && rhs.check && check->Equals(*rhs.check)));
   }
 
-  std::vector<std::string> terms;
-  bool everywhere = false;
+  bool ChecksEveryRow() const noexcept { return !cells; }
+
+  geo::CellSearch::ptr cells;
+  std::vector<std::string_view> markers;
   field_id store_field_id{irs::field_limits::invalid()};
   std::shared_ptr<const GeoCheck> check;
+  bool is_checked_later = false;
 };
 
 class GeoFilter final : public FilterWithField<GeoFilterOptions> {

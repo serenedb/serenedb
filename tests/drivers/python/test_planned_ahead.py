@@ -84,6 +84,8 @@ def _values(msgs: list) -> list[bytes]:
     (f"SELECT max(COLUMNS($1)) FROM {FILES}", [b"id"], [], b"4"),
     (f"SELECT count(*) FROM {FILES} JOIN read_csv($1) USING (id)",
      [b"s3://bucket/csv/a*.csv"], [], b"2"),
+    (f"SELECT sum(id) FROM (SELECT id FROM {FILES} UNION ALL SELECT id FROM read_csv($1))",
+     [b"s3://bucket/csv/a*.csv"], [], b"13"),
     ("SELECT sum(id) FROM read_csv('s3://bucket/csv/*.csv', "
      "columns = {'id': 'BIGINT', 'name': 'TEXT'}) WHERE id > $1", [b"1"], [], b"9"),
     ("SELECT sum(id) FROM read_csv($1)", [b"s3://bucket/csv/*.csv"], [], b"10"),
@@ -325,6 +327,47 @@ def test_a_pivot_over_a_cte_reads_it_once(conn: WireConn, params: list[bytes]) -
     conn.run_ok("DROP SEQUENCE numbered")
 
 
+def test_a_pivot_reads_a_file_again_whose_types_changed(conn: WireConn, tmp_path: Path) -> None:
+    source = tmp_path / "changed.csv"
+    source.write_text("kind,v\nx,1\ny,2\n")
+    conn.parse("", f"SELECT * FROM (PIVOT read_csv('{source}') ON kind USING max(v::TEXT)) "
+                   "WHERE $1::INTEGER = 1")
+    time.sleep(0.5)
+    source.write_text("kind,v\nx,a word longer than twelve bytes\ny,two\n")
+    assert all_fields(_run(conn, params=[b"1"])) == [b"a word longer than twelve bytes", b"two"]
+
+
+def test_a_statement_that_took_a_scan_over_follows_later_settings(
+        conn: WireConn, admin: psycopg.Connection, tmp_path: Path) -> None:
+    file = tmp_path / "bytes.parquet"
+    admin.execute(f"COPY (SELECT 1 AS id, 'a'::BYTEA AS b) TO '{file}' (FORMAT parquet)")
+    admin.execute("CREATE TABLE touched AS SELECT 1 AS id")
+    conn.parse("joined", f"SELECT b FROM read_parquet('{file}') JOIN touched USING (id)")
+    time.sleep(0.5)
+    admin.execute("INSERT INTO touched VALUES (2)")
+    for expected in (b"\\x61", b"a"):
+        conn.bind("", "joined")
+        conn.execute("")
+        conn.sync()
+        msgs = conn.drain_to_ready()
+        assert _values(msgs) == [expected], errors(msgs)
+        conn.run_ok("SET binary_as_string = true")
+    admin.execute("DROP TABLE touched")
+
+
+def test_describing_a_portal_ends_at_the_timeout(conn: WireConn, store: FakeS3) -> None:
+    conn.run_ok("SET statement_timeout = '300ms'")
+    store.latency = 3
+    try:
+        conn.parse("", "SELECT sum(id) FROM read_csv($1)")
+        conn.bind("", "", [b"s3://bucket/csv/*.csv"])
+        conn.describe("P")
+        conn.sync()
+        assert errors(conn.drain_to_ready())[0]["C"] == "57014"
+    finally:
+        store.latency = 0
+
+
 def test_a_portal_is_described_after_running_what_its_columns_need(conn: WireConn,
                                                                    tmp_path: Path) -> None:
     source = tmp_path / "source.csv"
@@ -357,6 +400,21 @@ def test_a_profile_counts_the_reads_of_the_planning(conn: WireConn, tmp_path: Pa
             _batch(conn, f"EXPLAIN (ANALYZE, FORMAT JSON) {query}", params)))["io"]
         assert (reads["total_read_operations"], reads["total_bytes_read"]) == (
             1, source.stat().st_size)
+
+
+def test_a_profile_leaves_out_the_reads_of_another_statement(conn: WireConn,
+                                                             tmp_path: Path) -> None:
+    mine, other = tmp_path / "mine.csv", tmp_path / "other.csv"
+    mine.write_text("id\n7\n")
+    other.write_text("id\n" + "7\n" * 1000)
+    profile = tmp_path / "profile.json"
+    conn.run_ok("SET enable_profiling = 'json'")
+    conn.run_ok(f"SET profiling_output = '{profile}'")
+    conn.run_ok("SET tracked_metrics = ['io.*']")
+    conn.parse("mine", "SELECT sum(id) FROM read_csv($1)")
+    conn.parse("other", f"SELECT sum(id) FROM read_csv('{other}')")
+    assert first_field(_run(conn, "mine", [str(mine).encode()])) == b"7"
+    assert json.loads(profile.read_text())["io"]["total_bytes_read"] == mine.stat().st_size
 
 
 def test_columns_name_their_table_beside_a_value_of_the_run(conn: WireConn) -> None:

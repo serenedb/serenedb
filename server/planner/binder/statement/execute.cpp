@@ -38,7 +38,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/parser/statement/prepare.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -275,8 +274,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   std::unique_ptr<LogicalOperator> plan;
   if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(
         stored->unbound_statement->query)) {
-    if (ahead->statement == stored && arguments.empty() &&
-        IsPrepareableStatement(stored->statement_type)) {
+    if (ahead->plan && ahead->statement == stored) {
       TakeOver(*ahead->binder);
       plan = std::move(ahead->plan);
     } else {

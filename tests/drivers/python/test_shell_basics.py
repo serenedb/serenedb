@@ -215,6 +215,21 @@ def test_system_shell_gets_the_line_as_it_is(shell, command):
     assert result.stdout == "QUACK QUACK\nmallard\na  b"
     assert result.stderr == ""
 
+@pytest.mark.skipif(os.name == 'nt', reason="Skipped on windows")
+def test_a_prepared_query_reads_the_file_as_it_is_when_it_runs(shell, tmp_path):
+    source = tmp_path / "rows.csv"
+    source.write_text("id\n1\n")
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement("BEGIN")
+        .statement(f"PREPARE total AS SELECT sum(id) AS total FROM read_csv('{source}')")
+        .statement(f".shell printf 'id\\n20\\n22\\n' > '{source}'")
+        .statement("EXECUTE total")
+    )
+    result = test.run()
+    result.check_stdout("total\r\n42")
+
 @pytest.mark.parametrize("command", [".shell exit 3", "!exit 3"])
 def test_system_shell_exit_code(shell, command):
     result = ShellTest(shell).statement(command).statement("SELECT 'next' AS a").run()

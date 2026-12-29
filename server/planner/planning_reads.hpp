@@ -25,6 +25,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -38,7 +39,11 @@ struct PlanningRead {
 
 struct PlanningReads {
   template<typename Read>
-  PlanningRead Next(Read&& read) {
+  PlanningRead Next(const std::vector<LogicalType>& types, Read&& read) {
+    if (next < found.size() && found[next].rows &&
+        found[next].rows->Types() != types) {
+      found.resize(next);
+    }
     if (next == found.size()) {
       found.push_back(std::forward<Read>(read)());
     }

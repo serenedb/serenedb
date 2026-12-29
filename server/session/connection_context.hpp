@@ -79,7 +79,6 @@ class CopyOutputGate;
 class Executor;
 class LogicalOperator;
 class PhysicalOperator;
-class Planner;
 class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
@@ -489,6 +488,7 @@ class ConnectionContext final
   std::unique_ptr<duckdb::PhysicalOperator> (*get_result_collector)(
     duckdb::ClientContext& context,
     duckdb::PreparedStatementData& data) = nullptr;
+  bool plans_ahead = false;
   irs::containers::FlatHashMap<std::string,
                                std::shared_ptr<duckdb::PreparedStatementEntry>>
     prepared_statements;
@@ -546,8 +546,9 @@ class ConnectionContext final
   void OnQueryEnd();
   void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
                    duckdb::PreparedStatementData& prepared);
-  void PlanAhead(duckdb::Planner& planner);
+  void StartReads(std::string_view query);
   void ForgetRemoteFiles() noexcept;
+  void PlanAhead(duckdb::PlannedAhead planned);
 
   std::unique_ptr<duckdb::SQLStatement> ParseStatement(std::string_view query);
   std::unique_ptr<duckdb::SQLStatement> VerifyPrepared(

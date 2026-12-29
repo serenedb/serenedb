@@ -202,6 +202,9 @@ std::unique_ptr<FunctionData> BindScan(
     types.assign(get.returned_types.begin(),
                  get.returned_types.begin() + names.size());
     properties.AddFiles(file_scan->files);
+    if (auto* reads = binder.context.ReadsOfPlan()) {
+      reads->elsewhere = true;
+    }
     return std::move(get.bind_data);
   }
   StatementProperties files;

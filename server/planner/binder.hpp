@@ -845,9 +845,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
   template<typename Read>
-  PlanningRead ReadNow(std::unique_ptr<LogicalOperator> plan, Read&& read) {
-    plan = WithOpenCTEs(std::move(plan));
-    return Reads().Next([&] { return read(std::move(plan)); });
+  PlanningRead ReadNow(BoundStatement query, Read&& read) {
+    query.plan = WithOpenCTEs(std::move(query.plan));
+    return Reads().Next(query.types, [&] { return read(std::move(query)); });
   }
 
   std::vector<const sdb::catalog::Object*> FiringTriggers(

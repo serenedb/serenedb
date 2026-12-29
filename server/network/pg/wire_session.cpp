@@ -467,6 +467,7 @@ bool PgWireSession::SetupConnection() {
   Session().CheckLogin();
   sdb::pg::CheckConnectionLimits(login, user, DatabaseName());
   _connection_ctx->get_result_collector = MakeWireCollector;
+  _connection_ctx->plans_ahead = true;
   const auto start_with = [&](std::string_view name, bool on) {
     _connection_ctx->SetSetting(name, duckdb::Value::BOOLEAN(on));
     SessionSettings::KeepAsDefault(*_connection_ctx, name);

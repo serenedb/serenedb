@@ -348,18 +348,19 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
     }
   }
   const auto index = rows.plan->GetRootIndex();
-  const auto found =
-    ReadNow(std::move(rows.plan),
-            [&](std::unique_ptr<LogicalOperator> plan) -> PlanningRead {
-              const auto result = sdb::ConnectionContext::Get(context).RunBound(
-                *this, {
-                         .plan = std::move(plan),
+  const auto found = ReadNow(
+                       {
+                         .plan = std::move(rows.plan),
                          .types = rows.types,
                          .names = rows.names,
-                       });
-              return {.rows = result->TakeCollection()};
-            })
-      .rows;
+                       },
+                       [&](BoundStatement query) -> PlanningRead {
+                         const auto result =
+                           sdb::ConnectionContext::Get(context).RunBound(
+                             *this, std::move(query));
+                         return {.rows = result->TakeCollection()};
+                       })
+                       .rows;
   rows.plan = std::make_unique<LogicalColumnDataGet>(index, rows.types, found);
   return std::make_unique<LogicalColumnDataGet>(GenerateTableIndex(),
                                                 rows.types, found);

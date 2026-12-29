@@ -14,6 +14,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/planner/expression/reference.hpp"
 
 namespace duckdb {
@@ -46,7 +47,7 @@ void GroupingSetTable::InitializeLayout() {
   auto layout = std::make_shared<TupleDataLayout>();
   auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
   layout->Initialize(std::move(types), std::move(aggregate_objects),
-                     group_validity);
+                     StoredValidity());
   layout_ptr = std::move(layout);
 }
 
@@ -94,18 +95,17 @@ bool GroupingSetTable::CountsGroups() const {
       op.group_reads.empty()) {
     return false;
   }
-  const auto type = group_types[0].InternalType();
   return op.group_reads[*grouping_set.begin()] != GroupRead::VALUES &&
-         TypeIsConstantSize(type) && GetTypeIdSize(type) <= sizeof(hash_t);
-}
-
-bool GroupingSetTable::StoresHashOnly() const {
-  return CountsGroups() &&
-         group_validity == TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+         VectorOperations::HashIdentifies(group_types[0].InternalType());
 }
 
 std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
-  return StoresHashOnly() ? std::vector<LogicalType>() : group_types;
+  return CountsGroups() ? std::vector<LogicalType>() : group_types;
+}
+
+TupleDataValidityType GroupingSetTable::StoredValidity() const {
+  return CountsGroups() ? TupleDataValidityType::CANNOT_HAVE_NULL_VALUES
+                        : group_validity;
 }
 
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
@@ -122,7 +122,7 @@ std::unique_ptr<GroupedAggregateHashTable> GroupingSetTable::CreateHT(
   ClientContext& context, const idx_t capacity, const idx_t radix_bits) const {
   return std::make_unique<GroupedAggregateHashTable>(
     context, BufferAllocator::Get(context), StoredGroupTypes(),
-    op.payload_types, op.bindings, capacity, radix_bits, group_validity);
+    op.payload_types, op.bindings, capacity, radix_bits, StoredValidity());
 }
 
 void GroupingSetTable::PopulateGroupChunk(DataChunk& group_chunk,

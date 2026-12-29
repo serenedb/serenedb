@@ -44,7 +44,7 @@ class GroupingSetTable {
   const TupleDataLayout& GetLayout() const;
   std::vector<column_t> ReadGroupColumns() const;
   bool CountsGroups() const;
-  bool StoresHashOnly() const;
+  TupleDataValidityType StoredValidity() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 

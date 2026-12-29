@@ -139,6 +139,31 @@ v
 0
 
 query
+SELECT count(*) AS groups, count(DISTINCT v) AS values
+FROM (SELECT DISTINCT CASE WHEN i < 0 THEN i8 END AS v FROM cdg)
+----
+groups	values
+1	0
+
+query
+WITH RECURSIVE runs(groups) AS (
+  SELECT 0::BIGINT
+  UNION ALL
+  SELECT * FROM (
+    SELECT count(*) AS groups FROM (
+      SELECT DISTINCT CASE WHEN groups > 0 OR i % 10 > 0 THEN full8 END
+      FROM runs, (SELECT i, full8 FROM cdg WHERE i < 100) WHERE groups < 100
+    )
+  ) WHERE groups > 0
+)
+SELECT groups FROM runs ORDER BY groups
+----
+groups
+0
+91
+100
+
+query
 SELECT count(DISTINCT i8) AS i8, count(DISTINCT full8) AS full8 FROM cdg WHERE i < 0
 ----
 i8	full8

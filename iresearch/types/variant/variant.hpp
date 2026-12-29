@@ -204,6 +204,7 @@ struct UnifiedVariantVectorData {
         UnifiedVariantVector::GetChildrenKeysIndex(variant).validity) {}
 
  public:
+  bool CanHaveNull() const { return validity.CanHaveNull(); }
   bool RowIsValid(idx_t row) const {
     return validity.RowIsValid(rows ? rows[row] : row);
   }

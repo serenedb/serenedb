@@ -21,8 +21,8 @@
 namespace duckdb {
 namespace variant {
 
-//! A STRUCT becomes an OBJECT. A TUPLE, a struct without names, becomes an
-//! ARRAY, which matches the JSON array that is produced for tuples
+//! A TUPLE is an unnamed struct - it is serialized as a variant ARRAY (no
+//! keys), matching the JSON-array representation produced for tuples.
 template<bool WRITE_DATA, bool IGNORE_NULLS, bool HAS_KEYS>
 bool ConvertFieldsToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,
@@ -118,7 +118,6 @@ bool ConvertFieldsToVariant(
   return true;
 }
 
-//! 'entry_of' gives the elements that a (valid) row has in 'elements'
 template<bool WRITE_DATA, bool IGNORE_NULLS, typename ENTRY>
 bool ConvertElementsToVariant(
   ToVariantSourceData& source, ToVariantGlobalResultData& result, idx_t count,

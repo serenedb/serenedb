@@ -40,28 +40,48 @@ MapValidityChecker::MapValidityChecker(const Vector& lists, const Vector& keys)
     keys(keys),
     key_validity(keys.Validity()) {}
 
+const VectorIterator<string_t>& MapValidityChecker::KeyTexts() {
+  if (!key_texts) {
+    if (keys.GetType().InternalType() == PhysicalType::VARCHAR) {
+      key_texts.emplace(keys);
+    } else {
+      sort_keys.emplace(LogicalType::BLOB, keys.size());
+      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(), *sort_keys);
+      key_texts.emplace(*sort_keys);
+    }
+  }
+  return *key_texts;
+}
+
 MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
-  auto entry = entries[row];
+  const auto entry = entries[row];
   if (!entry.IsValid()) {
     return MapInvalidReason::VALID;
   }
-  auto& list = entry.GetValue();
-  const bool check_duplicates = list.length > 1;
-  if (check_duplicates) {
-    if (!sort_keys) {
-      sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-      CreateSortKeyHelpers::CreateSortKey(keys, OrderModifiers(),
-                                          *sort_key_data);
-      sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
-    }
-    seen.clear();
-  }
-  for (idx_t i = 0; i < list.length; i++) {
-    const auto key = list.offset + i;
-    if (!key_validity.IsValid(key)) {
+  const auto [offset, length] = entry.GetValue();
+  for (idx_t i = 0; i < length; i++) {
+    if (!key_validity.IsValid(offset + i)) {
       return MapInvalidReason::NULL_KEY;
     }
-    if (check_duplicates && !seen.insert((*sort_keys)[key].GetValue()).second) {
+  }
+  if (length < 2) {
+    return MapInvalidReason::VALID;
+  }
+  const auto& texts = KeyTexts();
+  if (length <= SMALL_MAP) {
+    for (idx_t i = 1; i < length; i++) {
+      const string_t key = texts[offset + i].GetValue();
+      for (idx_t j = 0; j < i; j++) {
+        if (texts[offset + j].GetValue() == key) {
+          return MapInvalidReason::DUPLICATE_KEY;
+        }
+      }
+    }
+    return MapInvalidReason::VALID;
+  }
+  seen.clear();
+  for (idx_t i = 0; i < length; i++) {
+    if (!seen.insert(texts[offset + i].GetValue()).second) {
       return MapInvalidReason::DUPLICATE_KEY;
     }
   }

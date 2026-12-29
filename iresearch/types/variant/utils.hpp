@@ -22,19 +22,6 @@ namespace duckdb {
 
 class VariantIterator;
 
-struct VariantNestedDataCollectionResult {
- public:
-  VariantNestedDataCollectionResult() : success(true) {}
-  explicit VariantNestedDataCollectionResult(VariantLogicalType wrong_type)
-    : success(false), wrong_type(wrong_type) {}
-
- public:
-  bool success;
-  //! If success is false, the type that was encountered that caused the
-  //! collection failure
-  VariantLogicalType wrong_type;
-};
-
 struct VariantUtils {
   static bool IsNestedType(const UnifiedVariantVectorData& variant, idx_t row,
                            uint32_t value_index) {
@@ -89,15 +76,33 @@ struct VariantUtils {
     const VariantNestedData& nested_data);
   static void FindChildValues(const UnifiedVariantVectorData& variant,
                               const VariantPathComponent& component,
-                              optional_ptr<const SelectionVector> sel,
-                              SelectionVector& res, ValidityMask& res_validity,
+                              const SelectionVector& rows, idx_t count,
                               std::span<const VariantNestedData> nested_data,
-                              const ValidityMask& validity, idx_t count);
-  static VariantNestedDataCollectionResult CollectNestedData(
-    const UnifiedVariantVectorData& variant, VariantLogicalType expected_type,
-    const SelectionVector& value_index_sel, idx_t count, optional_idx row,
-    idx_t offset, std::span<VariantNestedData> child_data,
-    ValidityMask& validity);
+                              const ValidityMask& validity,
+                              SelectionVector& result, ValidityMask& found);
+  template<typename OTHER>
+  static void CollectNestedData(const UnifiedVariantVectorData& variant,
+                                VariantLogicalType expected_type,
+                                const SelectionVector& rows,
+                                const SelectionVector& values, idx_t count,
+                                std::span<VariantNestedData> nested_data,
+                                ValidityMask& validity, OTHER&& other) {
+    for (idx_t i = 0; i < count; i++) {
+      if (!validity.RowIsValid(i)) {
+        continue;
+      }
+      const auto type_id = variant.GetTypeId(rows.get_index(i), values[i]);
+      if (type_id == expected_type) {
+        nested_data[i] =
+          DecodeNestedData(variant, rows.get_index(i), values[i]);
+        continue;
+      }
+      validity.SetInvalid(i);
+      if (type_id != VariantLogicalType::VARIANT_NULL) {
+        other(i);
+      }
+    }
+  }
   static Value ConvertVariantToValue(const UnifiedVariantVectorData& variant,
                                      idx_t row, uint32_t values_idx);
   static void FinalizeVariantKeys(Vector& variant,

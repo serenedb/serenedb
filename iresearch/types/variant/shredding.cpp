@@ -178,17 +178,12 @@ void VariantShredding::WriteTypedObjectValues(
     auto& child_vec = shredded_fields[child_idx];
     D_ASSERT(child_vec.GetType() == shredded_types[child_idx].second);
 
-    //! Prepare the path component to perform the lookup for
-    auto& key = shredded_types[child_idx].first;
-    VariantPathComponent path_component;
-    path_component.lookup_mode = VariantChildLookupMode::BY_KEY;
-    path_component.key = key.GetIdentifierName();
-
     ValidityMask lookup_validity(count);
-    ValidityMask all_valid_validity(count);
-    VariantUtils::FindChildValues(variant, path_component, sel,
-                                  child_values_indexes, lookup_validity,
-                                  nested_data, all_valid_validity, count);
+    VariantUtils::FindChildValues(
+      variant,
+      VariantPathComponent(shredded_types[child_idx].first.GetIdentifierName()),
+      sel, count, nested_data, ValidityMask(count), child_values_indexes,
+      lookup_validity);
 
     if (lookup_validity.CanHaveNull()) {
       optional_ptr<Vector> typed_value_vector;

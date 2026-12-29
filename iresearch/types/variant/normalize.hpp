@@ -60,7 +60,6 @@ struct VariantNormalizer : VariantBlobWriter<VariantNormalizerState> {
   static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
                           const VariantNestedData& nested_data, idx_t depth,
                           VariantNormalizerState& state);
-  //! Write an OBJECT of some of the fields of an object
   static void WriteFields(const UnifiedVariantVectorData& variant, idx_t row,
                           const VariantNestedData& nested_data,
                           std::span<const uint32_t> fields,
@@ -68,8 +67,6 @@ struct VariantNormalizer : VariantBlobWriter<VariantNormalizerState> {
 
  public:
   static void Normalize(const Vector& input, Vector& output);
-  //! Write the values of every row that 'has_values' to an unshredded VARIANT:
-  //! 'write' visits them with the state of the row
   static void WriteRows(
     const Vector& input, const UnifiedVariantVectorData& variant, idx_t count,
     absl::FunctionRef<bool(idx_t row)> has_values,

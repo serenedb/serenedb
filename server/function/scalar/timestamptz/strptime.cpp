@@ -90,14 +90,14 @@ struct ICUStrptime : public ICUDateFunc {
                   UnsafeNumericCast<int32_t>(fraction / fraction_per_msec));
 
     // This overrides the TZ setting, so only use it if an offset was parsed.
-    // Note that we don't bother/worry about the DST setting because the two
-    // just combine.
     if (format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET)) {
       calendar->Set(
         CAL_ZONE_OFFSET,
         UnsafeNumericCast<int32_t>(parsed.data[7] * Interval::MSECS_PER_SEC));
+      calendar->Set(CAL_DST_OFFSET, 0);
     } else {
       calendar->Clear(CAL_ZONE_OFFSET);
+      calendar->Clear(CAL_DST_OFFSET);
     }
     return fraction % fraction_per_msec;
   }

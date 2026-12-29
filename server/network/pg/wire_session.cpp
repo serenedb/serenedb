@@ -147,6 +147,12 @@ inline bool IsDeclaredNumeric(const Statement& stmt, size_t id) {
   return id < oids.size() && IsNumericOid(oids[id]);
 }
 
+bool IsNumeric(const duckdb::LogicalType& type) {
+  return type.id() == duckdb::LogicalTypeId::LIST
+           ? IsNumeric(duckdb::ListType::GetChildType(type))
+           : type.id() == duckdb::LogicalTypeId::DECIMAL;
+}
+
 duckdb::LogicalType DeclaredNumericParamType(
   const duckdb::PreparedStatement& prepared, const Statement& stmt, size_t id,
   std::span<const duckdb::Value> values) {
@@ -154,7 +160,7 @@ duckdb::LogicalType DeclaredNumericParamType(
     return values[id].type();
   }
   duckdb::LogicalType type;
-  if (PlannedParamType(prepared, id, type)) {
+  if (PlannedParamType(prepared, id, type) && IsNumeric(type)) {
     return type;
   }
   type = duckdb::DefaultNumericType();
@@ -163,15 +169,14 @@ duckdb::LogicalType DeclaredNumericParamType(
            : type;
 }
 
-bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
-                                 const Statement& stmt,
-                                 std::span<const duckdb::Value> values) {
-  for (size_t id = 0; id < values.size(); ++id) {
-    if (!IsDeclaredNumeric(stmt, id) || values[id].IsNull()) {
-      continue;
-    }
+bool DeclaredNumericRetyped(const duckdb::PreparedStatement& prepared,
+                            const Statement& stmt,
+                            std::span<const duckdb::Value> values) {
+  for (size_t id = 0; id < stmt.ParamOids().size(); ++id) {
     duckdb::LogicalType type;
-    if (!PlannedParamType(prepared, id, type) || type != values[id].type()) {
+    if (IsDeclaredNumeric(stmt, id) &&
+        (!PlannedParamType(prepared, id, type) ||
+         type != DeclaredNumericParamType(prepared, stmt, id, values))) {
       return true;
     }
   }
@@ -2021,7 +2026,7 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                                    std::span<const duckdb::Value> values) {
   if (!plan || IsTransaction(stmt.Unbound()) ||
       (plan->GetStatementProperties().bound_all_parameters &&
-       !DeclaredNumericValueRetyped(*plan, stmt, values))) {
+       !DeclaredNumericRetyped(*plan, stmt, values))) {
     return plan;
   }
   auto hints = stmt.TypeHints();

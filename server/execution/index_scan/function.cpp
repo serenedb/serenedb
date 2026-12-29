@@ -37,15 +37,15 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
-#include "iresearch/vector/array.hpp"
-#include "iresearch/vector/flat.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/filter/limit.hpp"
 #include "server/execution/index_scan/state.hpp"
+#include "server/execution/index_scan/vector_query.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/builtin/loader.hpp"
+#include "server/function/scalar/list/vector_function_names.hpp"
 #include "server/optimizer/search/plan.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -200,8 +200,7 @@ bool SameLimit(const duckdb::BoundLimitNode& node,
 
 std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                        const VectorScorerOptions& vs) {
-  const auto target =
-    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, vs.dims);
+  const auto target = VectorQueryType(vs.dims, vs.maxsim);
   const auto bad = [&](const char* what) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("the query vector of a vector search ", what));
@@ -217,30 +216,30 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                          &error)) {
     bad(absl::StrCat("is not a ", target.ToString(), ": ", error).c_str());
   }
-  casted.Flatten();
-  if (!duckdb::FlatVector::Validity(casted).RowIsValid(0)) {
+  const VectorQueryInput input{casted};
+  const auto row = input.Row(0);
+  if (!row) {
     bad("is NULL");
   }
-  auto& child = duckdb::ArrayVector::GetChild(casted);
-  child.Flatten();
-  if (!duckdb::FlatVector::Validity(child).CheckAllValid(vs.dims)) {
-    bad("holds NULL");
+  if (row->length == 0) {
+    bad("is empty");
   }
-  const auto* data = duckdb::FlatVector::GetData<float>(child);
-  return std::vector<float>{data, data + vs.dims};
+  std::vector<float> result;
+  input.Append(*row, result);
+  return result;
 }
 
-const VectorScorerOptions& PrepareVectorScorer(
-  ScanGlobalState& state, duckdb::ClientContext& context,
-  const VectorScorerOptions& planned) {
+}  // namespace
+
+VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
+                                         duckdb::ClientContext& context,
+                                         const VectorScorerOptions& planned) {
   auto& vs = state.owned_vector_scorer.emplace(planned);
   RefreshVectorKnobs(vs, context);
   vs.rescore_all = state.has_lookup_filter;
   if (vs.query_expr) {
     vs.query_vector = EvaluateQueryVector(context, vs);
   }
-  SDB_ENSURE(!vs.query_vector.empty(),
-             "a vector search has a query vector to search for");
   if (state.top_k) {
     if (vs.kind == irs::AnnKind::Hnsw) {
       const auto k = static_cast<double>(*state.top_k);
@@ -259,8 +258,6 @@ const VectorScorerOptions& PrepareVectorScorer(
   state.vector_scorer = &vs;
   return vs;
 }
-
-}  // namespace
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
@@ -373,30 +370,12 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     return state;
   }
 
-  if (state->needs_lookup) {
-    const auto pk_kind = ss.relation.config->pk;
-    if (pk_kind == search::PkColumnKind::None) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("inverted index \"", ss.relation.name,
-                "\" was created WITH (store_pk = 'none'), so it does not store "
-                "row PKs and hits cannot be mapped back to source rows; select "
-                "only INCLUDE'd columns, counts or scores through this index"));
-    }
-    if (pk_kind == search::PkColumnKind::Unable) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("materialising real columns from this view-backed inverted "
-                "index is not yet supported -- view body must be a simple "
-                "`SELECT * FROM <reader>(literal_args)` over a recognised "
-                "fast-path source (read_parquet/csv/json/...)"),
-        ERR_HINT("A table on another server needs a primary key, or the index "
-                 "WITH (key_columns = '...')."));
-    }
-  }
+  EnsureLookupable(*state, ss);
   const auto where = state->ClaimedWhere();
   if (ss.score.vector) {
     const auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);
+    SDB_ENSURE(!vs.query_vector.empty(),
+               "a vector search has a query vector to search for");
     state->owned_filter =
       MakeVectorFilter(vs, where, vs.EffectiveRadius(),
                        state->ClaimedIndexOnly(), !state->dual_filters.empty());
@@ -681,9 +660,13 @@ void IResearchSetScanOrder(
     }
     return;
   }
+  const auto is_volatile = [](const auto& expression) {
+    return expression && expression->IsVolatile();
+  };
   if (!options->single_order_key ||
       (!options->row_limit.IsValid() && !options->row_limit_expression) ||
-      bd.score.HasTopK()) {
+      is_volatile(options->row_limit_expression) ||
+      is_volatile(options->row_offset_expression) || bd.score.HasTopK()) {
     return;
   }
   const auto take_limit = [&] {

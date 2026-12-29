@@ -12,6 +12,7 @@
 #include "iresearch/types/cast/combine_types.hpp"
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -429,8 +430,8 @@ static bool CombineVariant(LogicalTypeResolver&, const LogicalType& left,
 static bool CombineStringLiteral(LogicalTypeResolver&, const LogicalType& left,
                                  const LogicalType& right,
                                  LogicalType& result) {
-  result = LogicalType::NormalizeType(
-    left.id() == LogicalTypeId::STRING_LITERAL ? right : left);
+  result = TypeVisitor::NullsAsText(LogicalType::NormalizeType(
+    left.id() == LogicalTypeId::STRING_LITERAL ? right : left));
   return true;
 }
 

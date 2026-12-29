@@ -80,7 +80,7 @@ struct CastCollect final : LogicalOperatorVisitor {
   Analyses& analyses;
   const Projections& projections;
   // Casts that are direct outputs of a clean projection over a GET. Only these
-  // start a pushdown candidate; a nested cast may push down a different value.
+  // can be pushed; a nested cast may push down a different value.
   // See test/sql/copy/csv/auto/test_large_integer_detection.test
   irs::containers::FlatHashSet<const Expression*> top_level_casts;
 

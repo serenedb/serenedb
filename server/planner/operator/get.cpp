@@ -18,6 +18,7 @@
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -211,11 +212,10 @@ const ColumnIndex& LogicalGet::GetColumnIndex(
 }
 
 std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
-  if (column_ids.empty()) {
-    return {ColumnBinding(table_index, ProjectionIndex(0))};
-  }
   std::vector<ColumnBinding> result;
-  if (projection_ids.empty()) {
+  if (column_ids.empty()) {
+    result.emplace_back(table_index, ProjectionIndex(0));
+  } else if (projection_ids.empty()) {
     for (auto col_idx : ProjectionIndex::GetIndexes(column_ids.size())) {
       result.emplace_back(table_index, ProjectionIndex(col_idx));
     }
@@ -224,7 +224,9 @@ std::vector<ColumnBinding> LogicalGet::GetColumnBindings() {
       result.emplace_back(table_index, proj_id);
     }
   }
-  if (!projected_input.empty()) {
+  if (ProjectsAllInput()) {
+    result.append_range(children[0]->GetColumnBindings());
+  } else if (!projected_input.empty()) {
     if (children.size() != 1) {
       throw InternalException(
         "LogicalGet::project_input can only be set for table-in-out functions");
@@ -296,7 +298,9 @@ void LogicalGet::ResolveTypes() {
       types.push_back(GetColumnType(index));
     }
   }
-  if (!projected_input.empty()) {
+  if (ProjectsAllInput()) {
+    types.append_range(children[0]->types);
+  } else if (!projected_input.empty()) {
     if (children.size() != 1) {
       throw InternalException(
         "LogicalGet::project_input can only be set for table-in-out functions");
@@ -352,9 +356,17 @@ idx_t LogicalGet::EstimateSourceCardinality(ClientContext& context) {
     }
   }
   if (!children.empty()) {
-    return children[0]->EstimateCardinality(context);
+    return EstimateInOutCardinality(children[0]->EstimateCardinality(context));
   }
   return 1;
+}
+
+idx_t LogicalGet::EstimateInOutCardinality(idx_t input_rows) const {
+  idx_t rows;
+  return TryMultiplyOperator::Operation(input_rows, estimated_rows_per_input,
+                                        rows)
+           ? rows
+           : std::numeric_limits<idx_t>::max();
 }
 
 void LogicalGet::SetScanOrder(ClientContext& context,
@@ -445,7 +457,7 @@ void LogicalGet::Serialize(Serializer& serializer) const {
 }
 
 std::unique_ptr<LogicalOperator> LogicalGet::Copy() const {
-  if (bind_info) {
+  if (bind_info || ProjectsAllInput()) {
     return nullptr;
   }
   auto data = irs::utils::CopyOf(bind_data);

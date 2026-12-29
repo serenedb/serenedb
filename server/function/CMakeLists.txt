@@ -28,6 +28,7 @@ target_sources(
         builtin/register.cpp
         scalar/generic/encode_key.cpp
         scalar/generic/hash_city64.cpp
+        scalar/generic/of_row.cpp
         scalar/json/array_length.cpp
         scalar/json/contains.cpp
         scalar/json/create.cpp
@@ -53,6 +54,7 @@ target_sources(
         scalar/json/type.cpp
         scalar/json/valid.cpp
         scalar/json/value.cpp
+        scalar/list/list_concat.cpp
         scalar/list/list_distinct.cpp
         scalar/list/pg_array.cpp
         scalar/markdown/block_functions.cpp
@@ -145,6 +147,7 @@ target_sources(
         types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
+        window/order_index.cpp
 )
 
 sdb_unity_sources(
@@ -466,14 +469,12 @@ sdb_unity_sources(
     window/collection.cpp
     window/executor.cpp
     window/index_sort.cpp
-    window/index_tree.cpp
     window/match_recognize.cpp
     window/match_recognize_matcher.cpp
     window/rank.cpp
     window/row_number.cpp
     window/scalar.cpp
     window/shared_expressions.cpp
-    window/token_tree.cpp
     window/value.cpp
 )
 

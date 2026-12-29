@@ -18,6 +18,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
@@ -35,6 +36,7 @@
 #include "server/execution/verify_vector.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
+#include "server/parser/info/sample_options.hpp"
 #include "server/planner/expression/list.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/extension_operator.hpp"
@@ -186,6 +188,22 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs) {
 }
 
 }  // namespace
+
+void PhysicalPlan::AddSample(SampleOptions& sample) {
+  if (sample.DrawsSeed()) {
+    samples.push_back(sample);
+  }
+}
+
+void PhysicalPlan::AddSamplesOf(const PhysicalPlan& other) {
+  samples.insert(samples.end(), other.samples.begin(), other.samples.end());
+}
+
+void PhysicalPlan::SeedSamples(RandomEngine& random) {
+  for (SampleOptions& sample : samples) {
+    sample.SetSeed(random.NextRandomInteger());
+  }
+}
 
 PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext& context)
   : context(context) {}

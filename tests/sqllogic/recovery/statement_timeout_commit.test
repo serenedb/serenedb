@@ -1,0 +1,69 @@
+control substitution on
+
+statement ok
+CREATE TABLE stc_orders(id BIGINT);
+
+
+connection writer
+statement ok
+SET statement_timeout = 1000 * ${SDB_SLOWDOWN};
+
+
+connection writer
+statement ok
+BEGIN;
+
+
+connection writer
+statement ok
+INSERT INTO stc_orders VALUES (1), (2);
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_before_publish';
+
+
+connection writer
+statement async ok
+COMMIT;
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_commit_before_publish:parked';
+
+
+connection default
+statement ok
+SELECT pg_sleep(1.5 * ${SDB_SLOWDOWN});
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_commit_before_publish:release';
+
+
+connection writer
+wait
+
+
+connection default
+query
+SELECT id FROM stc_orders ORDER BY id;
+----
+id
+1
+2
+
+
+connection writer
+statement error
+SELECT pg_sleep(30 * ${SDB_SLOWDOWN});
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection default
+statement ok
+DROP TABLE stc_orders;

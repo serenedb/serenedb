@@ -313,8 +313,9 @@ TEST(DistinctEstimateTest, OnlyALongTailFindsMoreAndMoreValues) {
   constexpr double kMost = 1 << 21;
   Rng rng{50};
   const auto finds_more = [&](auto next) {
-    irs::DifferentKeys values;
-    values.Start(20'000 + STANDARD_VECTOR_SIZE);
+    std::vector<uint64_t> slots(
+      irs::DifferentKeys::SlotsFor(20'000 + STANDARD_VECTOR_SIZE));
+    irs::DifferentKeys values{slots};
     irs::DistinctLooks looks;
     irs::DistinctSeen seen;
     while (values.Count() < 20'000) {
@@ -342,18 +343,21 @@ TEST(DistinctEstimateTest, OnlyALongTailFindsMoreAndMoreValues) {
 
 TEST(DistinctEstimateTest, DifferentKeysAreCountedOnce) {
   Rng rng{51};
-  irs::DifferentKeys keys;
+  std::vector<uint64_t> slots(
+    irs::DifferentKeys::SlotsFor(STANDARD_VECTOR_SIZE));
   for (const size_t values : {1, 2, 100, 3000}) {
     for (const size_t shift : {0, 32, 52}) {
       SCOPED_TRACE(absl::StrCat(values, " values, shifted by ", shift));
-      std::unordered_set<uint64_t> expected;
-      keys.Start(STANDARD_VECTOR_SIZE);
+      std::set<uint64_t> expected;
+      irs::DifferentKeys keys{slots};
       for (size_t row = 0; row != STANDARD_VECTOR_SIZE; ++row) {
         const uint64_t key = rng() % values << shift;
         keys.Add(key);
         expected.insert(key);
       }
       EXPECT_EQ(expected.size(), keys.Count());
+      const auto taken = keys.Take();
+      EXPECT_EQ(expected, std::set<uint64_t>(taken.begin(), taken.end()));
     }
   }
 }

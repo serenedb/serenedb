@@ -28,7 +28,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/debug/verification_mode.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -2508,87 +2507,51 @@ class DifferentHashes {
   template<typename Scan>
   idx_t Count(const idx_t row_count, const idx_t radix_bits,
               const idx_t slice_bits, const bool keeps, const Scan& scan) {
-    idx_t groups = 0;
-    bool has_zero = false;
     if (slice_bits == 0) {
-      const auto seen = EmptySet(row_count);
+      auto groups = EmptySet(row_count);
       scan(TupleDataPinProperties::DESTROY_AFTER_DONE,
            [&](const std::span<const data_ptr_t> rows) {
-             idx_t zeros = 0;
-             idx_t new_groups = 0;
+             auto seen = groups;
              for (const auto row : rows) {
-               const auto hash = Load<hash_t>(row);
-               new_groups += seen.Insert(hash);
-               zeros += hash == 0;
+               seen.Add(Load<hash_t>(row));
              }
-             groups += new_groups;
-             has_zero |= zeros != 0;
+             groups = seen;
            });
       if (keeps) {
-        kept = seen.slots;
-        [[maybe_unused]] const auto end =
-          std::remove(kept, kept + seen.Capacity(), hash_t(0));
-        D_ASSERT(end == kept + groups);
+        kept = groups.Take().data();
       }
-    } else {
-      const auto slice_of =
-        [shift = RadixPartitioning::Shift(radix_bits + slice_bits),
-         last = (idx_t(1) << slice_bits) - 1](const hash_t hash)
-          IRS_FORCE_INLINE { return (hash >> shift) & last; };
-      ends.assign(idx_t(1) << slice_bits, 0);
-      const auto next = ends.data();
-      scan(TupleDataPinProperties::UNPIN_AFTER_DONE,
-           [&](const std::span<const data_ptr_t> rows) {
-             for (const auto row : rows) {
-               next[slice_of(Load<hash_t>(row))]++;
-             }
-           });
-      std::exclusive_scan(ends.begin(), ends.end(), ends.begin(), idx_t(0));
-      Reserve(sliced, row_count + 1);
-      kept = Data(sliced);
-      scan(TupleDataPinProperties::DESTROY_AFTER_DONE,
-           [&, target = kept](const std::span<const data_ptr_t> rows) {
-             idx_t zeros = 0;
-             for (const auto row : rows) {
-               const auto hash = Load<hash_t>(row);
-               target[next[slice_of(hash)]++] = hash;
-               zeros += hash == 0;
-             }
-             has_zero |= zeros != 0;
-           });
-      groups =
-        irs::Resolve(keeps, [&]<bool KEEPS> { return CountSlices<KEEPS>(); });
+      return groups.Count();
     }
-    if (keeps && has_zero) {
-      kept[groups] = 0;
-    }
-    return groups + has_zero;
+    const auto slice_of =
+      [shift = RadixPartitioning::Shift(radix_bits + slice_bits),
+       last = (idx_t(1) << slice_bits) - 1](const hash_t hash)
+        IRS_FORCE_INLINE { return (hash >> shift) & last; };
+    ends.assign(idx_t(1) << slice_bits, 0);
+    const auto next = ends.data();
+    scan(TupleDataPinProperties::UNPIN_AFTER_DONE,
+         [&](const std::span<const data_ptr_t> rows) {
+           for (const auto row : rows) {
+             next[slice_of(Load<hash_t>(row))]++;
+           }
+         });
+    std::exclusive_scan(ends.begin(), ends.end(), ends.begin(), idx_t(0));
+    Reserve(sliced, row_count);
+    const auto hashes = Data(sliced);
+    scan(TupleDataPinProperties::DESTROY_AFTER_DONE,
+         [&, hashes](const std::span<const data_ptr_t> rows) {
+           for (const auto row : rows) {
+             const auto hash = Load<hash_t>(row);
+             hashes[next[slice_of(hash)]++] = hash;
+           }
+         });
+    kept = hashes;
+    return irs::Resolve(keeps,
+                        [&]<bool KEEPS> { return CountSlices<KEEPS>(hashes); });
   }
 
   const hash_t* Kept() const { return kept; }
 
  private:
-  using Bucket = irs::simd::U64x4;
-
-  struct HashSet {
-    bool Insert(const hash_t hash) const {
-      for (auto at = hash & mask;; at = (at + irs::simd::kLanes<Bucket>)&mask) {
-        const auto bucket = irs::simd::Load<Bucket>(slots + at);
-        const uint32_t same = irs::simd::MoveMask(bucket == hash);
-        const uint32_t usable = same | irs::simd::MoveMask(bucket == hash_t(0));
-        if (usable != 0) [[likely]] {
-          slots[at + std::countr_zero(usable)] = hash;
-          return same == 0;
-        }
-      }
-    }
-
-    idx_t Capacity() const { return mask + irs::simd::kLanes<Bucket>; }
-
-    hash_t* slots = nullptr;
-    idx_t mask = 0;
-  };
-
   static hash_t* Data(AllocatedData& data) {
     return reinterpret_cast<hash_t*>(data.get());
   }
@@ -2601,28 +2564,27 @@ class DifferentHashes {
     }
   }
 
-  HashSet EmptySet(const idx_t count) {
+  irs::DifferentKeys EmptySet(const idx_t count) {
     const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(count);
     Reserve(table, capacity);
-    std::fill_n(Data(table), capacity, hash_t(0));
-    return {Data(table), capacity - irs::simd::kLanes<Bucket>};
+    return irs::DifferentKeys{{Data(table), capacity}};
   }
 
   template<bool KEEPS>
-  idx_t CountSlices() {
-    const auto hashes = kept;
+  idx_t CountSlices(hash_t* const hashes) {
     idx_t groups = 0;
     idx_t begin = 0;
     for (const auto end : ends) {
       context.InterruptCheck();
-      const auto seen = EmptySet(end - begin);
+      auto seen = EmptySet(end - begin);
       for (auto i = begin; i < end; i++) {
         const auto hash = hashes[i];
         if constexpr (KEEPS) {
-          hashes[groups] = hash;
+          hashes[groups + seen.Count()] = hash;
         }
-        groups += seen.Insert(hash);
+        seen.Add(hash);
       }
+      groups += seen.Count();
       begin = end;
     }
     return groups;
@@ -2631,7 +2593,7 @@ class DifferentHashes {
   ClientContext& context;
   AllocatedData sliced;
   AllocatedData table;
-  hash_t* kept = nullptr;
+  const hash_t* kept = nullptr;
   std::vector<idx_t> ends;
 };
 

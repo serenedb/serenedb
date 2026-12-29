@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <bit>
 #include <functional>
 #include <mutex>
 #include <optional>
@@ -31,9 +32,18 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/distinct_estimate.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/utils/sort/select.hpp"
 
 namespace irs {
+namespace {
+
+uint64_t SpreadToLowBits(uint64_t word, size_t slots) {
+  constexpr uint64_t kSpread = 0x9E3779B97F4A7C15;
+  return std::rotl(word * kSpread, std::countr_zero(slots));
+}
+
+}  // namespace
 
 void KnownRows::Add(std::vector<Point>& points) {
   constexpr size_t kBoundsPerLimit = 64;
@@ -161,8 +171,8 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
   constexpr size_t kMostRowsPerGroup = 8;
   const auto items = Load(rows, 0);
   const auto keys = _keys.SortKeys();
-  DifferentKeys groups;
-  groups.Start(items.size());
+  ScratchVector<uint64_t> slots(DifferentKeys::SlotsFor(items.size()));
+  DifferentKeys groups{slots};
   std::optional<duckdb::Vector> hashes;
   std::span<const duckdb::hash_t> hash_of;
   size_t size = 0;
@@ -172,21 +182,22 @@ std::span<const ordering::WordRow> BatchKeys::RowsOfFirstGroups(
     const auto next = rest.first(std::min(window, items.size()) - size);
     ordering::SelectRows(rest.data(), rest.size(), next.size() - 1, keys);
     for (const ordering::WordRow& item : next) {
-      groups.Add(hashes ? hash_of[item.row] : item.word);
+      groups.Add(hashes ? hash_of[item.row]
+                        : SpreadToLowBits(item.word, slots.size()));
     }
     size += next.size();
     if (groups.Count() <= _limit && !hashes && !keys.LastForAll(0)) {
       HashKeys(rows, hashes.emplace(duckdb::LogicalType::HASH));
       hash_of = {duckdb::FlatVector::GetData<duckdb::hash_t>(*hashes),
                  rows.size()};
-      groups.Start(items.size());
+      groups = DifferentKeys{slots};
       for (const auto hash : hash_of) {
         groups.Add(hash);
       }
       if (groups.Count() <= _limit) {
         return items;
       }
-      groups.Start(items.size());
+      groups = DifferentKeys{slots};
       for (const ordering::WordRow& item : items.first(size)) {
         groups.Add(hash_of[item.row]);
       }

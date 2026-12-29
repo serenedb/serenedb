@@ -1643,11 +1643,12 @@ size_t BoundedGroups::DistinctGroups(std::span<const ordering::WordRow> rows) {
   if (!_may_repeat) {
     return rows.size();
   }
-  _seen.Start(rows.size());
+  _seen.resize(DifferentKeys::SlotsFor(rows.size()));
+  DifferentKeys groups{_seen};
   for (const auto& item : rows) {
-    _seen.Add(_hashes[item.row]);
+    groups.Add(_hashes[item.row]);
   }
-  return _seen.Count();
+  return groups.Count();
 }
 
 bool BoundedGroups::CountInRange(const NewGroups& groups) {

@@ -931,28 +931,9 @@ GenerateJoinRelation QueryGraphManager::GenerateJoins(
             PushFilter(std::move(result_operator), std::move(filter));
           continue;
         }
-        // create the join condition
+        // create the join condition, whose sides are the relations available
         D_ASSERT(BoundComparisonExpression::IsComparison(*filter));
-        auto& comparison = downCast<BoundFunctionExpression>(*filter);
-        auto& left_ref = BoundComparisonExpression::LeftMutable(comparison);
-        auto& right_ref = BoundComparisonExpression::RightMutable(comparison);
-        // we need to figure out which side is which by looking at the relations
-        // available to us
-        std::unique_ptr<Expression> left, right;
-        if (!invert) {
-          left = std::move(left_ref);
-          right = std::move(right_ref);
-        } else {
-          left = std::move(right_ref);
-          right = std::move(left_ref);
-        }
-        auto comp_type = comparison.GetExpressionType();
-        if (invert) {
-          // reverse comparison expression if we reverse the order of the
-          // children
-          comp_type = FlipComparisonExpression(comp_type);
-        }
-        JoinCondition cond(std::move(left), std::move(right), comp_type);
+        auto cond = MaybeInvertConditions(std::move(filter), invert);
         // now find the join to push it into
         if (join_node->type == LogicalOperatorType::LOGICAL_CROSS_PRODUCT) {
           // turn into comparison join

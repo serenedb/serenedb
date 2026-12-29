@@ -164,12 +164,12 @@ class StatisticsPropagator {
 
   //! Add cardinalities together (i.e. new max is stats.max + new_stats.max):
   //! used for union
-  void AddCardinalities(std::unique_ptr<NodeStatistics>& stats,
-                        NodeStatistics& new_stats);
+  static void AddCardinalities(std::unique_ptr<NodeStatistics>& stats,
+                               const NodeStatistics& other);
   //! Multiply the cardinalities together (i.e. new max cardinality is stats.max
   //! * new_stats.max): used for joins/cross products
-  void MultiplyCardinalities(std::unique_ptr<NodeStatistics>& stats,
-                             NodeStatistics& new_stats);
+  static void MultiplyCardinalities(std::unique_ptr<NodeStatistics>& stats,
+                                    const NodeStatistics& other);
   std::unique_ptr<NodeStatistics> JoinCardinalities(
     JoinType join_type, std::unique_ptr<NodeStatistics> left,
     std::unique_ptr<NodeStatistics> right);

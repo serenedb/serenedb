@@ -219,6 +219,12 @@ bool PlanEnumerator::TryEmitPair(
   return true;
 }
 
+bool PlanEnumerator::TryEmitConnected(JoinRelationSet& left,
+                                      JoinRelationSet& right) {
+  const auto& connections = GetConnections(left, right);
+  return connections.empty() || TryEmitPair(left, right, connections);
+}
+
 bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
   const auto num_relations =
     query_graph_manager.relation_manager.NumRelations();
@@ -251,14 +257,8 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
     // do a connectedness check before we can emit it
     auto& neighbor_relation =
       query_graph_manager.set_manager.GetJoinRelation(neighbor);
-    auto& connections = GetConnections(node, neighbor_relation);
-    if (!connections.empty()) {
-      if (!TryEmitPair(node, neighbor_relation, connections)) {
-        return false;
-      }
-    }
-
-    if (!EnumerateCmpRecursive(node, neighbor_relation, exclusion_set)) {
+    if (!TryEmitConnected(node, neighbor_relation) ||
+        !EnumerateCmpRecursive(node, neighbor_relation, exclusion_set)) {
       return false;
     }
 
@@ -267,34 +267,27 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
   return true;
 }
 
-bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
-                                           JoinRelationSet& right,
-                                           irs::DynamicBitset& exclusion_set) {
-  // get the neighbors of the second relation under the exclusion set
-  const auto neighbors = query_graph.GetNeighbors(right, exclusion_set);
+template<typename Emit, typename Enumerate>
+bool PlanEnumerator::EnumerateGrown(JoinRelationSet& set,
+                                    irs::DynamicBitset& exclusion_set,
+                                    Emit&& emit, Enumerate&& enumerate) {
+  const auto neighbors = query_graph.GetNeighbors(set, exclusion_set);
   if (neighbors.empty()) {
     return true;
   }
 
   auto& all_subset = GetAllNeighborRelationSets(neighbors);
-  std::vector<std::reference_wrapper<JoinRelationSet>> union_sets;
-  union_sets.reserve(all_subset.size());
+  std::vector<std::reference_wrapper<JoinRelationSet>> grown_sets;
+  grown_sets.reserve(all_subset.size());
   for (auto& neighbor : all_subset) {
-    // emit the combinations of this node and its neighbors
-    auto& combined_set =
-      query_graph_manager.set_manager.Union(right, neighbor.get());
-    // If combined_set.count == right.count, This means we found a neighbor that
+    auto& grown = query_graph_manager.set_manager.Union(set, neighbor.get());
+    // If grown.count == set.count, This means we found a neighbor that
     // has been present before This means we didn't set exclusion_set correctly.
-    D_ASSERT(combined_set.count > right.count);
-    if (plans.find(combined_set) != plans.end()) {
-      auto& connections = GetConnections(left, combined_set);
-      if (!connections.empty()) {
-        if (!TryEmitPair(left, combined_set, connections)) {
-          return false;
-        }
-      }
+    D_ASSERT(grown.count > set.count);
+    if (plans.contains(grown) && !emit(grown)) {
+      return false;
     }
-    union_sets.push_back(combined_set);
+    grown_sets.push_back(grown);
   }
 
   for (const auto neighbor : neighbors) {
@@ -305,55 +298,27 @@ bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
       exclusion_set.unset(neighbor.index);
     }
   };
+  return absl::c_all_of(grown_sets, enumerate);
+}
 
-  // recursively enumerate the sets
-  for (idx_t i = 0; i < union_sets.size(); i++) {
-    if (!EnumerateCmpRecursive(left, union_sets[i], exclusion_set)) {
-      return false;
-    }
-  }
-  return true;
+bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
+                                           JoinRelationSet& right,
+                                           irs::DynamicBitset& exclusion_set) {
+  return EnumerateGrown(
+    right, exclusion_set,
+    [&](JoinRelationSet& grown) { return TryEmitConnected(left, grown); },
+    [&](JoinRelationSet& grown) {
+      return EnumerateCmpRecursive(left, grown, exclusion_set);
+    });
 }
 
 bool PlanEnumerator::EnumerateCSGRecursive(JoinRelationSet& node,
                                            irs::DynamicBitset& exclusion_set) {
-  // find neighbors of S under the exclusion set
-  const auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
-  if (neighbors.empty()) {
-    return true;
-  }
-
-  auto& all_subset = GetAllNeighborRelationSets(neighbors);
-  std::vector<std::reference_wrapper<JoinRelationSet>> union_sets;
-  union_sets.reserve(all_subset.size());
-  for (auto& neighbor : all_subset) {
-    // emit the combinations of this node and its neighbors
-    auto& new_set = query_graph_manager.set_manager.Union(node, neighbor.get());
-    D_ASSERT(new_set.count > node.count);
-    if (plans.find(new_set) != plans.end()) {
-      if (!EmitCSG(new_set)) {
-        return false;
-      }
-    }
-    union_sets.push_back(new_set);
-  }
-
-  for (const auto neighbor : neighbors) {
-    exclusion_set.set(neighbor.index);
-  }
-  const absl::Cleanup restore = [&] {
-    for (const auto neighbor : neighbors) {
-      exclusion_set.unset(neighbor.index);
-    }
-  };
-
-  // recursively enumerate the sets
-  for (idx_t i = 0; i < union_sets.size(); i++) {
-    if (!EnumerateCSGRecursive(union_sets[i], exclusion_set)) {
-      return false;
-    }
-  }
-  return true;
+  return EnumerateGrown(
+    node, exclusion_set, [&](JoinRelationSet& grown) { return EmitCSG(grown); },
+    [&](JoinRelationSet& grown) {
+      return EnumerateCSGRecursive(grown, exclusion_set);
+    });
 }
 
 bool PlanEnumerator::SolveJoinOrderExactly() {

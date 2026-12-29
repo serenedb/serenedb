@@ -67,6 +67,13 @@ class PlanEnumerator {
   const std::vector<std::reference_wrapper<JoinRelationSet>>&
   GetAllNeighborRelationSets(const std::vector<RelationIndex>& neighbors);
 
+  bool TryEmitConnected(JoinRelationSet& left, JoinRelationSet& right);
+  //! Grows the set by every group of its neighbors outside of the exclusion
+  //! set, emits the grown sets that have a plan, and enumerates all of them
+  //! without these neighbors
+  template<typename Emit, typename Enumerate>
+  bool EnumerateGrown(JoinRelationSet& set, irs::DynamicBitset& exclusion_set,
+                      Emit&& emit, Enumerate&& enumerate);
   bool EnumerateCmpRecursive(JoinRelationSet& left, JoinRelationSet& right,
                              irs::DynamicBitset& exclusion_set);
   //! Emit a relation set node

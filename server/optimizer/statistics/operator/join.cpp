@@ -11,7 +11,11 @@
 
 #include "server/planner/operator/join.hpp"
 
-#include "iresearch/types/hugeint.hpp"
+#include <absl/numeric/int128.h>
+
+#include <functional>
+#include <limits>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -320,29 +324,43 @@ void StatisticsPropagator::PropagateStatistics(
   }
 }
 
-void StatisticsPropagator::MultiplyCardinalities(
-  std::unique_ptr<NodeStatistics>& stats, NodeStatistics& new_stats) {
-  if (!stats->has_estimated_cardinality ||
-      !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
-      !new_stats.has_max_cardinality) {
+//! Forgets the numbers of rows if one of them isn't known, or if there can be
+//! more rows than can be counted
+template<typename Estimate, typename Max>
+static void CombineCardinalities(std::unique_ptr<NodeStatistics>& stats,
+                                 const NodeStatistics& other,
+                                 Estimate&& estimate, Max&& max) {
+  if (!stats) {
+    return;
+  }
+  if (!stats->has_estimated_cardinality || !other.has_estimated_cardinality ||
+      !stats->has_max_cardinality || !other.has_max_cardinality) {
     stats = nullptr;
     return;
   }
-  stats->estimated_cardinality = std::max<idx_t>(
-    stats->estimated_cardinality, new_stats.estimated_cardinality);
-  auto new_max =
-    Hugeint::Multiply(NumericCast<int64_t>(stats->max_cardinality),
-                      NumericCast<int64_t>(new_stats.max_cardinality));
-  if (new_max < std::numeric_limits<int64_t>::max()) {
-    int64_t result;
-    if (!Hugeint::TryCast<int64_t>(new_max, result)) {
-      throw InternalException("Overflow in cast in statistics propagation");
-    }
-    D_ASSERT(result >= 0);
-    stats->max_cardinality = idx_t(result);
-  } else {
+  const absl::uint128 rows =
+    max(absl::uint128{stats->max_cardinality}, other.max_cardinality);
+  if (rows >= std::numeric_limits<int64_t>::max()) {
     stats = nullptr;
+    return;
   }
+  stats->estimated_cardinality =
+    estimate(stats->estimated_cardinality, other.estimated_cardinality);
+  stats->max_cardinality = static_cast<idx_t>(rows);
+}
+
+static constexpr auto kLarger = [](const auto& left, const auto& right) {
+  return left < right ? right : left;
+};
+
+void StatisticsPropagator::AddCardinalities(
+  std::unique_ptr<NodeStatistics>& stats, const NodeStatistics& other) {
+  CombineCardinalities(stats, other, std::plus<>{}, std::plus<>{});
+}
+
+void StatisticsPropagator::MultiplyCardinalities(
+  std::unique_ptr<NodeStatistics>& stats, const NodeStatistics& other) {
+  CombineCardinalities(stats, other, kLarger, std::multiplies<>{});
 }
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::JoinCardinalities(
@@ -435,20 +453,6 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   return result;
 }
 
-static void MaxCardinalities(std::unique_ptr<NodeStatistics>& stats,
-                             NodeStatistics& new_stats) {
-  if (!stats->has_estimated_cardinality ||
-      !new_stats.has_estimated_cardinality || !stats->has_max_cardinality ||
-      !new_stats.has_max_cardinality) {
-    stats = nullptr;
-    return;
-  }
-  stats->estimated_cardinality = std::max<idx_t>(
-    stats->estimated_cardinality, new_stats.estimated_cardinality);
-  stats->max_cardinality =
-    std::max<idx_t>(stats->max_cardinality, new_stats.max_cardinality);
-}
-
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalPositionalJoin& join, std::unique_ptr<LogicalOperator>& node_ptr) {
   D_ASSERT(join.type == LogicalOperatorType::LOGICAL_POSITIONAL_JOIN);
@@ -458,7 +462,7 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   auto result = PropagateStatistics(join.children[0]);
   const auto right_stats = PropagateStatistics(join.children[1]);
   if (result && right_stats) {
-    MaxCardinalities(result, *right_stats);
+    CombineCardinalities(result, *right_stats, kLarger, kLarger);
   } else {
     result = nullptr;
   }

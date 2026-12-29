@@ -224,50 +224,22 @@ RelationStats RelationStatisticsHelper::ExtractGetStats(
 
 RelationStats RelationStatisticsHelper::ExtractDummyScanStats(
   LogicalDummyScan& dummy_scan, ClientContext& context) {
-  RelationStats result;
-  result.cardinality = dummy_scan.EstimateCardinality(context);
-  result.table_name = "dummy scan";
-  result.stats_initialized = true;
-  for (auto& binding : dummy_scan.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("dummy_scan_column"));
-  }
-  result.Verify(dummy_scan.GetColumnBindings());
-  return result;
+  return SourceStats("dummy scan", dummy_scan.EstimateCardinality(context),
+                     dummy_scan, "dummy_scan_column");
 }
 
 RelationStats RelationStatisticsHelper::ExtractExpressionGetStats(
   LogicalExpressionGet& expression_get, ClientContext& context) {
-  RelationStats result;
-  result.cardinality = expression_get.EstimateCardinality(context);
-  result.table_name = "expression_get";
-  result.stats_initialized = true;
-  for (auto& binding : expression_get.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("expression_get_column"));
-  }
-  result.Verify(expression_get.GetColumnBindings());
-  return result;
+  return SourceStats("expression_get",
+                     expression_get.EstimateCardinality(context),
+                     expression_get, "expression_get_column");
 }
 
 RelationStats RelationStatisticsHelper::ExtractColumnDataGetStats(
   LogicalColumnDataGet& column_data_get, ClientContext&) {
-  RelationStats result;
-  result.cardinality = column_data_get.collection->Count();
-  result.table_name = Identifier(column_data_get.GetName());
-  result.stats_initialized = true;
-  for (auto& binding : column_data_get.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("column_data"));
-  }
-  result.Verify(column_data_get.GetColumnBindings());
-  return result;
+  return SourceStats(Identifier(column_data_get.GetName()),
+                     column_data_get.collection->Count(), column_data_get,
+                     "column_data");
 }
 
 static idx_t InspectFilterExpression(idx_t cardinality, const Expression& expr,

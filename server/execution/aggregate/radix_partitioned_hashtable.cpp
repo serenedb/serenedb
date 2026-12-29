@@ -91,7 +91,6 @@ struct AggregatePartition : StateWithBlockableTasks {
 
   AggregatePartitionState state;
   bool combined_in_place = false;
-  bool has_null_group = false;
   std::atomic<bool> finalized{false};
 
   std::unique_ptr<TupleDataCollection> data;
@@ -850,7 +849,6 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   DataChunk group_chunk;
   DataChunk valid_groups;
   SelectionVector valid_sel;
-  bool has_null_group = false;
 
   //! After seeing this many tuples, we decide whether to adapt our strategy
   //! This also serves as the maximum HT sink capacity
@@ -946,7 +944,6 @@ DataChunk& RadixHTLocalSinkState::WithoutNulls(DataChunk& groups) {
   if (valid_count == count) {
     return groups;
   }
-  has_null_group = true;
   valid_groups.Slice(groups, valid_sel, valid_count);
   return valid_groups;
 }
@@ -979,7 +976,6 @@ void RadixHTLocalSinkState::ResetForReuse(
                                   count_t(STANDARD_VECTOR_SIZE));
   }
   DestroyData();
-  has_null_group = false;
   abandoned_exported_data.clear();
   found_groups.reset();
   first_groups.reset();
@@ -2070,6 +2066,9 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
   auto& groups = StoredValidity() != group_validity
                    ? lstate.WithoutNulls(all_groups)
                    : all_groups;
+  if (groups.size() != all_groups.size() && !gstate.has_null_group) {
+    gstate.has_null_group = true;
+  }
   if (groups.size() == 0) {
     return SinkResultType::NEED_MORE_INPUT;
   }
@@ -2178,9 +2177,6 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   KeepWithinLimit(context.client, gstate, lstate, 0);
   MaybeRepartition(context.client, gstate, lstate, true);
 
-  if (lstate.has_null_group) {
-    gstate.has_null_group = true;
-  }
   auto& ht = *lstate.ht;
   DUCKDB_LOG(
     context.client, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
@@ -2375,9 +2371,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   }
   if (gstate.has_null_group) {
     D_ASSERT(StoresHashOnly() && !gstate.partitions.empty());
-    auto& partition = *gstate.partitions.front();
-    partition.has_null_group = true;
-    partition.group_count++;
+    gstate.partitions.front()->group_count++;
     gstate.count_before_combining++;
   }
 
@@ -3177,7 +3171,8 @@ void RadixHTLocalSourceState::ScanHashes(RadixHTGlobalSinkState& sink,
     EndScan(sink, gstate, partition);
     return;
   }
-  const auto returns_null = partition.has_null_group && scan_row_offset == 0;
+  const auto has_null_group = sink.has_null_group && task_idx == 0;
+  const auto returns_null = has_null_group && scan_row_offset == 0;
   auto count =
     returns_null ? 1 : std::min<idx_t>(STANDARD_VECTOR_SIZE, rows_left);
   scan_chunk.Reset();
@@ -3195,8 +3190,8 @@ void RadixHTLocalSourceState::ScanHashes(RadixHTGlobalSinkState& sink,
                              count, scan_chunk.data[0]);
   } else {
     VectorOperations::Unhash(
-      different_hashes->Kept() + scan_row_offset - partition.has_null_group,
-      count, scan_chunk.data[0]);
+      different_hashes->Kept() + scan_row_offset - has_null_group, count,
+      scan_chunk.data[0]);
   }
   scan_chunk.SetChildCardinality(count);
   scan_row_offset += count;

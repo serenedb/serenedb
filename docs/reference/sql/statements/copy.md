@@ -388,7 +388,7 @@ The `COPY FROM DATABASE ... TO` statement copies the entire content from one dat
 
 Copied objects keep their owners, and a sequence owned by a column, such as the one behind a `SERIAL` column, stays owned by that column in the copy. In a temporary database the copied objects belong to the role that runs the statement.
 
-An index over a [view of files](../../../search/files-and-data-lakes.md) is filled from the files, also with `SCHEMA`, and with the rights of the view's owner in the copy: the statement fails, and copies nothing, when that owner may not [read them](../../../operate/security/privileges.md#server-files-and-urls).
+An index over a view is filled with the rows that the view returns in the copy. With `SCHEMA`, one over copied tables is therefore empty, and one over a [view of files](../../../search/files-and-data-lakes.md) is not. The view is read with the rights of its owner in the copy: the statement fails, and copies nothing, when that owner may not [read the files](../../../operate/security/privileges.md#server-files-and-urls), or when the view fails on one of its rows.
 
 The copy uses its own objects: a view, function, default or domain that used a table, function or sequence of the source uses the copied one, however its name was written. A macro, and a function whose body is a string, are copied as they were written, so a name with a database in it still means that database. An object that uses a third database keeps using it. The statement fails, and copies nothing, when the target can't use what an object needs, such as an attached database of the session.
 

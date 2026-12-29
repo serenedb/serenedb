@@ -218,14 +218,17 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
 bool DifferentRowsScanner::SetFilter(uint64_t& end, std::span<Filter> filters) {
   _filtered = nullptr;
   for (auto& filter : filters) {
+    if (filter.nested) {
+      return false;
+    }
+    end = std::min<uint64_t>(end, filter.checked.end);
     if (filter.verdict == duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-      end = std::min<uint64_t>(end, filter.checked.end);
       continue;
     }
     const auto column = absl::c_find_if(_columns, [&](const Column& candidate) {
       return absl::c_linear_search(filter.output_slots, candidate.slot);
     });
-    if (_filtered || filter.nested || column == _columns.end()) {
+    if (_filtered || column == _columns.end()) {
       return false;
     }
     _filtered = &*column;
@@ -251,27 +254,18 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   uint64_t begin, uint64_t end, const MostDifferentRows& most,
   std::span<Filter> filters, duckdb::DataChunk& output,
   absl::FunctionRef<void()> read_ahead) {
-  if (begin < _resume_at || !StopAtUpdatedRow(begin, end) ||
-      !SetFilter(end, filters)) {
+  if (begin < _resume_at) {
     return std::nullopt;
   }
-  if (!_filtered) {
-    read_ahead();
+  const bool judges = SetFilter(end, filters);
+  LocateBlocks(begin, end);
+  const auto blocks_end = end;
+  if (!StopAtUpdatedRow(begin, end)) {
+    return std::nullopt;
   }
-  const auto blocks_end = LocateBlocks(begin);
-  end = std::min(end, blocks_end);
-  std::optional<DifferentRows> rows;
-  if (_changing.empty()) {
-    rows = {
-      .scanned = end - begin,
-      .count = DeletedIn(begin, end) != end - begin,
-    };
-  } else if (GivesValuesOnce(begin, end)) {
-    rows = ScanColumn(*_changing.front(), begin, end, most, output);
-  } else {
-    rows = ScanColumns(begin, std::min(end, begin + most.scanned), most.count,
-                       output, read_ahead);
-  }
+  const auto rows = judges
+                      ? ScanBlocks(begin, end, most, output, read_ahead)
+                      : std::nullopt;
   if (!rows) {
     _resume_at = blocks_end;
     _rows_per_run = 0;
@@ -281,8 +275,7 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   return rows;
 }
 
-uint64_t DifferentRowsScanner::LocateBlocks(uint64_t begin) {
-  uint64_t end = kNone;
+void DifferentRowsScanner::LocateBlocks(uint64_t begin, uint64_t& end) {
   _changing.clear();
   _constant.clear();
   for (auto& column : _columns) {
@@ -297,7 +290,25 @@ uint64_t DifferentRowsScanner::LocateBlocks(uint64_t begin) {
     (constant && &column != _filtered ? _constant : _changing)
       .push_back(&column);
   }
-  return end;
+}
+
+std::optional<DifferentRows> DifferentRowsScanner::ScanBlocks(
+  uint64_t begin, uint64_t end, const MostDifferentRows& most,
+  duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
+  if (!_filtered) {
+    read_ahead();
+  }
+  if (_changing.empty()) {
+    return DifferentRows{
+      .scanned = end - begin,
+      .count = DeletedIn(begin, end) != end - begin,
+    };
+  }
+  if (GivesValuesOnce(begin, end)) {
+    return ScanColumn(*_changing.front(), begin, end, most, output);
+  }
+  return ScanColumns(begin, std::min(end, begin + most.scanned), most.count,
+                     output, read_ahead);
 }
 
 bool DifferentRowsScanner::GivesValuesOnce(uint64_t begin, uint64_t end) const {

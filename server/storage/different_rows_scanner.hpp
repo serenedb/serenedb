@@ -105,7 +105,10 @@ class DifferentRowsScanner {
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
   bool StopAtUpdatedRow(uint64_t begin, uint64_t& end);
-  uint64_t LocateBlocks(uint64_t begin);
+  void LocateBlocks(uint64_t begin, uint64_t& end);
+  std::optional<DifferentRows> ScanBlocks(
+    uint64_t begin, uint64_t end, const MostDifferentRows& most,
+    duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end,

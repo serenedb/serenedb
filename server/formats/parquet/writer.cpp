@@ -47,7 +47,6 @@
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/build_info.hpp"
@@ -93,23 +92,38 @@ class ParquetStringWriteBuffer : public AsyncWriteBuffer {
   std::string bytes;
 };
 
-class ParquetPreparedWriteBuffer : public AsyncWriteBuffer {
+class ParquetEncryptedWriteBuffer : public AsyncWriteBuffer {
  public:
-  explicit ParquetPreparedWriteBuffer(std::unique_ptr<MemoryStream> stream_p)
-    : stream(std::move(stream_p)) {
-    D_ASSERT(stream);
-    data = stream->GetData();
-    size = stream->GetPosition();
-  }
+  ParquetEncryptedWriteBuffer(ClientContext& context_p,
+                              std::unique_ptr<AsyncWriteBuffer> plain_p,
+                              std::shared_ptr<ParquetEncryptionConfig> config_p,
+                              std::string authenticated_data_p)
+    : context(context_p),
+      plain(std::move(plain_p)),
+      config(std::move(config_p)),
+      authenticated_data(std::move(authenticated_data_p)),
+      size(plain->Size() + ParquetCrypto::FRAMING_BYTES) {}
 
-  data_ptr_t Ptr() override { return data; }
+  data_ptr_t Ptr() override {
+    if (plain) {
+      encrypted = BufferAllocator::Get(context).Allocate(size);
+      ParquetCrypto::Encrypt({plain->Ptr(), plain->Size()},
+                             config->GetFooterKey(), authenticated_data,
+                             encrypted.get());
+      plain.reset();
+    }
+    return encrypted.get();
+  }
 
   idx_t Size() const override { return size; }
 
  private:
-  std::unique_ptr<MemoryStream> stream;
-  data_ptr_t data;
+  ClientContext& context;
+  std::unique_ptr<AsyncWriteBuffer> plain;
+  std::shared_ptr<ParquetEncryptionConfig> config;
+  std::string authenticated_data;
   idx_t size;
+  AllocatedData encrypted;
 };
 
 bool ParquetWriter::TryGetParquetType(const LogicalType& duckdb_type,
@@ -395,45 +409,18 @@ void ParquetWriter::SetSchemaProperties(
   }
 }
 
-uint32_t ParquetWriter::WriteData(const const_data_ptr_t buffer,
-                                  const uint32_t buffer_size) {
-  if (options.encryption_config) {
-    return ParquetCrypto::WriteData(*batch, buffer, buffer_size,
-                                    options.encryption_config->GetFooterKey());
-  }
-  batch->WriteData(buffer, buffer_size);
-  return buffer_size;
-}
-
 std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteBytes(
   std::string bytes) {
-  if (!options.encryption_config) {
-    return std::make_unique<ParquetStringWriteBuffer>(std::move(bytes));
+  return std::make_unique<ParquetStringWriteBuffer>(std::move(bytes));
+}
+
+uint32_t ParquetWriter::WriteModule(std::unique_ptr<AsyncWriteBuffer> buffer,
+                                    const ParquetModule& written) {
+  if (crypto) {
+    buffer = std::make_unique<ParquetEncryptedWriteBuffer>(
+      context, std::move(buffer), options.encryption_config,
+      crypto->AuthenticatedData(written));
   }
-  return PrepareEncrypted(const_data_ptr_cast(bytes.data()), bytes.size());
-}
-
-std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(
-  std::unique_ptr<AsyncWriteBuffer> buffer) {
-  if (!options.encryption_config) {
-    return buffer;
-  }
-  return PrepareEncrypted(buffer->Ptr(), buffer->Size());
-}
-
-std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(
-  const_data_ptr_t data, idx_t size) {
-  auto required_capacity = size + ParquetCrypto::LENGTH_BYTES +
-                           ParquetCrypto::NONCE_BYTES +
-                           ParquetCrypto::TAG_BYTES;
-  auto stream = std::make_unique<MemoryStream>(
-    BufferAllocator::Get(context), std::bit_ceil(required_capacity));
-  ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size),
-                           options.encryption_config->GetFooterKey());
-  return std::make_unique<ParquetPreparedWriteBuffer>(std::move(stream));
-}
-
-uint32_t ParquetWriter::WriteData(std::unique_ptr<AsyncWriteBuffer> buffer) {
   auto buffer_size = NumericCast<uint32_t>(buffer->Size());
   batch->WriteData(std::move(buffer));
   return buffer_size;
@@ -532,8 +519,8 @@ ParquetWriter::ParquetWriter(
   if (options.encryption_config) {
     // encrypted parquet files start with the string "PARE"
     file->WriteFrame(const_data_ptr_cast("PARE"), 4);
-    // we only support this one for now, not "AES_GCM_CTR_V1"
-    file_meta_data.encryption_algorithm.__isset.AES_GCM_V1 = true;
+    crypto.emplace(BufferAllocator::Get(context));
+    crypto->Initialize(ParquetCrypto::NewFileIdentifier());
   } else {
     // parquet files start with the string "PAR1"
     file->WriteFrame(const_data_ptr_cast("PAR1"), 4);
@@ -896,13 +883,8 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup& prepared) {
       NumericCast<int64_t>(batch->GetTotalWritten()) - row_group.file_offset;
     row_group.__isset.total_compressed_size = true;
 
-    if (options.encryption_config) {
-      const auto row_group_ordinal = row_groups.size();
-      if (row_group_ordinal > std::numeric_limits<int16_t>::max()) {
-        throw InvalidInputException(
-          "RowGroup ordinal exceeds 32767 when encryption enabled");
-      }
-      row_group.ordinal = NumericCast<int16_t>(row_group_ordinal);
+    if (crypto) {
+      row_group.ordinal = NumericCast<int16_t>(row_groups.size());
       row_group.__isset.ordinal = true;
     }
 
@@ -1512,10 +1494,19 @@ void ParquetWriter::WriteFooter() {
     column_chunk.meta_data.bloom_filter_offset =
       NumericCast<int64_t>(batch->GetTotalWritten());
 
-    auto bloom_filter_header_size = Write(filter_header);
+    ParquetModule written{
+      .type = ParquetCrypto::BLOOM_FILTER_HEADER,
+      .row_group = bloom_filter_entry.row_group_idx,
+      .column = bloom_filter_entry.column_idx,
+    };
+    auto bloom_filter_header_size =
+      WriteModule(PrepareWrite(filter_header), written);
     // write actual data
+    written.type = ParquetCrypto::BLOOM_FILTER_BITSET;
     const auto bitset_size =
-      WriteData(bloom_filter_bytes->ptr, bloom_filter_bytes->len);
+      WriteModule(PrepareWriteBytes({char_ptr_cast(bloom_filter_bytes->ptr),
+                                     bloom_filter_bytes->len}),
+                  written);
 
     column_chunk.meta_data.__isset.bloom_filter_length = true;
     column_chunk.meta_data.bloom_filter_length =
@@ -1523,10 +1514,11 @@ void ParquetWriter::WriteFooter() {
   }
 
   const auto metadata_start_offset = batch->GetTotalWritten();
-  if (options.encryption_config) {
+  if (crypto) {
     // Crypto metadata is written unencrypted
     FileCryptoMetaData crypto_metadata;
     duckdb_parquet::AesGcmV1 aes_gcm_v1;
+    aes_gcm_v1.__set_aad_file_unique(crypto->unique_file_identifier);
     duckdb_parquet::EncryptionAlgorithm alg;
     alg.__set_AES_GCM_V1(aes_gcm_v1);
     crypto_metadata.__set_encryption_algorithm(alg);
@@ -1549,13 +1541,13 @@ void ParquetWriter::WriteFooter() {
     file_meta_data.__set_key_value_metadata(KeepList(key_values));
   }
 
-  Write(file_meta_data);
+  WriteModule(PrepareWrite(file_meta_data), {.type = ParquetCrypto::FOOTER});
 
   auto footer_size =
     NumericCast<uint32_t>(batch->GetTotalWritten() - metadata_start_offset);
   batch->Write<uint32_t>(footer_size);
 
-  if (options.encryption_config) {
+  if (crypto) {
     // encrypted parquet files also end with the string "PARE"
     batch->WriteData(const_data_ptr_cast("PARE"), 4);
   } else {

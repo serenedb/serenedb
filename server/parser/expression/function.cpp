@@ -32,6 +32,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "server/function/match_recognize.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -286,6 +287,15 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
   }();
   result->is_operator = true;
   return result;
+}
+
+void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
+  deserializer.RequirePart("function_name", !qualified_name.name.empty());
+  if (is_operator && (distinct || arguments.empty())) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("Operator ", qualified_name.name.GetIdentifierName(),
+                   " can't have ", distinct ? "DISTINCT" : "0 operands"));
+  }
 }
 
 std::string FunctionExpression::ToString() const {

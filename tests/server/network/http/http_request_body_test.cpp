@@ -21,6 +21,7 @@
 #include <absl/cleanup/cleanup.h>
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <chrono>
 #include <span>
 #include <string>
@@ -110,6 +111,50 @@ TEST(HttpRequestBodyTest, ReconnectsForAnUnsentPostOnAStalePooledSocket) {
   EXPECT_EQ(post.body, "data");
   EXPECT_EQ(server.Accepted(), 2);
   EXPECT_EQ(server.Requests(), 2);
+}
+
+TEST(HttpRequestBodyTest,
+     ReplaysOnlyRepeatableUploadsWithNoReplyOnPooledSockets) {
+  struct Case {
+    Method method;
+    std::string first_reply;
+    bool replay;
+  };
+  for (const auto& [method, first_reply, replay] :
+       {Case{Method::Put, "", true},
+        Case{Method::Put, "HTTP/1.1 200 OK\r\n", false},
+        Case{Method::Post, "", false}}) {
+    SCOPED_TRACE(MethodName(method));
+    SCOPED_TRACE(first_reply);
+    std::atomic<int> uploads = 0;
+    test::Server server{[&](const std::string& head, const std::string& body) {
+      if (head.starts_with("GET ")) {
+        return test::Reply{test::Ok("ready")};
+      }
+      EXPECT_TRUE(head.starts_with(MethodName(method)));
+      EXPECT_EQ(body, "data");
+      if (++uploads == 1) {
+        return test::Reply{first_reply, true};
+      }
+      return test::Reply{test::Ok(body)};
+    }};
+    const Options options{.retries = 0};
+    const auto url = server.Url("/upload");
+    ASSERT_EQ(Fetch({.url = url}, options).body, "ready");
+    const std::span<const char> payload[] = {{"data", 4}};
+    const auto result =
+      Fetch({.method = method, .url = url, .body = payload}, options);
+    EXPECT_EQ(server.Accepted(), replay ? 2 : 1);
+    EXPECT_EQ(uploads.load(), replay ? 2 : 1);
+    EXPECT_FALSE(result.unsent);
+    if (replay) {
+      ASSERT_EQ(result.status, 200) << result.error;
+      EXPECT_EQ(result.body, "data");
+    } else {
+      EXPECT_EQ(result.status, 0);
+      EXPECT_FALSE(result.error.empty());
+    }
+  }
 }
 
 TEST(HttpRequestBodyTest, RetriesPostOnlyUntilItHasBeenSent) {

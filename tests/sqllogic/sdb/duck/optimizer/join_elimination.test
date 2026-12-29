@@ -355,3 +355,107 @@ query
 explain select distinct pg from (select p.g as pg from p left join (select distinct a from k) s on p.id = s.a order by pg desc limit 3) order by pg;
 ----
 physical_plan	<!REGEX>:.*JOIN.*
+
+# eliminated: a materialized CTE that returns each value of the join columns once
+statement ok
+create table visits as select range as id, range % 100 as place, range % 7 as kind from range(1000);
+
+statement ok
+create table roads as select range as a, (range * 3 + 1) % 100 as b from range(100);
+
+query
+with totals as materialized (select place, count(*) as n from visits group by place)
+select count(v.id), sum(v.id) from visits v left join totals t on t.place = v.place;
+----
+1000	499500
+
+query
+explain with totals as materialized (select place, count(*) as n from visits group by place)
+select v.id from visits v left join totals t on t.place = v.place;
+----
+physical_plan	<!REGEX>:.*(JOIN|CTE).*
+
+query
+explain with places as materialized (select distinct place, kind from visits)
+select v.id from visits v left join places p on p.place = v.place and p.kind = v.kind;
+----
+physical_plan	<!REGEX>:.*(JOIN|CTE).*
+
+# only the join that reads nothing goes, the CTE stays for the other one
+query
+with totals as materialized (select place, count(*) as n from visits group by place)
+select count(v.id), sum(o.n) from visits v left join totals t on t.place = v.place join totals o on o.place = v.kind;
+----
+1000	10000
+
+query
+explain with totals as materialized (select place, count(*) as n from visits group by place)
+select v.id, o.n from visits v left join totals t on t.place = v.place join totals o on o.place = v.kind;
+----
+physical_plan	<!REGEX>:.*Join Type: LEFT.*
+
+# not eliminated: the CTE has several rows for one value of the join column
+query
+with places as materialized (select distinct place, kind from visits)
+select count(v.id), sum(v.id) from visits v left join places p on p.place = v.place;
+----
+7000	3496500
+
+query
+explain with places as materialized (select distinct place, kind from visits)
+select v.id from visits v left join places p on p.place = v.place;
+----
+physical_plan	<REGEX>:.*Join Type: LEFT.*
+
+# eliminated: a recursion returns each value of its USING KEY columns once
+query
+with recursive distance(place, steps) using key (place) as (
+    select 0::bigint, 0
+    union
+    select r.b, d.steps + 1 from distance d join roads r on r.a = d.place where d.steps < 5
+)
+select count(v.id), sum(v.id) from visits v left join distance d on d.place = v.place;
+----
+1000	499500
+
+query
+explain with recursive distance(place, steps) using key (place) as (
+    select 0::bigint, 0
+    union
+    select r.b, d.steps + 1 from distance d join roads r on r.a = d.place where d.steps < 5
+)
+select v.id from visits v left join distance d on d.place = v.place;
+----
+physical_plan	<!REGEX>:.*(JOIN|CTE).*
+
+query
+explain with recursive distance(place, steps) using key (place) as (
+    select 0::bigint, 0
+    union
+    select r.b, d.steps + 1 from distance d join roads r on r.a = d.place where d.steps < 5
+),
+kept as materialized (select place, steps + 1 as steps from distance)
+select v.id from visits v left join kept d on d.place = v.place;
+----
+physical_plan	<!REGEX>:.*(JOIN|CTE).*
+
+# not eliminated: the same place comes with several numbers of steps
+query
+with recursive reach(place, steps) as (
+    select 0::bigint, 0
+    union
+    select (r.place + 1) % 2, r.steps + 1 from reach r where r.steps < 5
+)
+select count(v.id), sum(v.id) from visits v left join reach r on r.place = v.place where v.place < 3;
+----
+70	31550
+
+query
+explain with recursive reach(place, steps) as (
+    select 0::bigint, 0
+    union
+    select (r.place + 1) % 2, r.steps + 1 from reach r where r.steps < 5
+)
+select v.id from visits v left join reach r on r.place = v.place;
+----
+physical_plan	<REGEX>:.*JOIN.*

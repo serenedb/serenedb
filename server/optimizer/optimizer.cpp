@@ -293,10 +293,11 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // try to inline CTEs instead of materialization
-  RunOptimizer(OptimizerType::CTE_INLINING, [&] {
+  const auto inline_ctes = [&] {
     CTEInlining cte_inlining(*this);
     plan = cte_inlining.Optimize(std::move(plan));
-  });
+  };
+  RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
 
   // Rewrites AVG(x) -> SUM(x)/COUNT(x) and SUM(x+C) -> SUM(x) + C*COUNT(x)
   RunOptimizer(OptimizerType::AGGREGATE_FUNCTION_REWRITER, [&] {
@@ -363,10 +364,6 @@ void Optimizer::RunBuiltInOptimizers() {
     !OptimizerDisabled(OptimizerType::DISTINCT_AGGREGATE_REWRITE));
   aggregate_rewriter.VisitOperator(plan);
 
-  const auto inline_ctes = [&] {
-    CTEInlining cte_inlining(*this);
-    plan = cte_inlining.Optimize(std::move(plan));
-  };
   const auto pull_up_empty_results = [&] {
     EmptyResultPullup empty_result_pullup;
     plan = empty_result_pullup.Optimize(std::move(plan));
@@ -420,15 +417,6 @@ void Optimizer::RunBuiltInOptimizers() {
     partial_aggregate_pushdown.VisitOperator(plan);
   });
 
-  RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&] {
-    bool removed_join;
-    do {
-      JoinElimination join_elimination;
-      plan = join_elimination.Optimize(std::move(plan));
-      removed_join = join_elimination.RemovedJoin();
-    } while (removed_join);
-  });
-
   RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS, [&] {
     RemoveRedundantOrderKeys remove_redundant_order_keys;
     remove_redundant_order_keys.Optimize(*plan);
@@ -442,10 +430,22 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   // removes unused columns
-  RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&] {
-    RemoveUnusedColumns unused(*this);
-    unused.VisitOperator(plan);
-  });
+  bool removed_join;
+  do {
+    RunOptimizer(OptimizerType::UNUSED_COLUMNS, [&] {
+      RemoveUnusedColumns unused(*this);
+      unused.VisitOperator(plan);
+    });
+    removed_join = false;
+    RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&] {
+      JoinElimination join_elimination;
+      plan = join_elimination.Optimize(std::move(plan));
+      removed_join = join_elimination.RemovedJoin();
+    });
+    if (removed_join) {
+      RunOptimizer(OptimizerType::CTE_INLINING, inline_ctes);
+    }
+  } while (removed_join);
 
   // Remove duplicate groups from aggregates
   RunOptimizer(OptimizerType::DUPLICATE_GROUPS, [&] {

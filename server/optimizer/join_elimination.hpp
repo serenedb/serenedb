@@ -71,14 +71,21 @@ class PipelineInfo {
   }
 };
 
+using DistinctCTEs =
+  irs::containers::FlatHashMap<TableIndex, std::vector<ProjectionIndex>>;
+
 class JoinElimination : public LogicalOperatorVisitor {
  public:
   JoinElimination()
-    : referenced_tables(own_referenced_tables), positions(own_positions) {}
+    : referenced_tables(own_referenced_tables),
+      positions(own_positions),
+      distinct_ctes(own_distinct_ctes) {}
   JoinElimination(
     irs::containers::FlatHashMap<TableIndex, idx_t>& referenced_tables_p,
-    PlanPositions& positions_p)
-    : referenced_tables(referenced_tables_p), positions(positions_p) {}
+    PlanPositions& positions_p, DistinctCTEs& distinct_ctes_p)
+    : referenced_tables(referenced_tables_p),
+      positions(positions_p),
+      distinct_ctes(distinct_ctes_p) {}
 
   void OptimizeChildren(LogicalOperator& op,
                         optional_ptr<LogicalOperator> parent, idx_t idx);
@@ -103,8 +110,8 @@ class JoinElimination : public LogicalOperatorVisitor {
 
   std::unique_ptr<JoinElimination> CreateChildren(LogicalOperator& op,
                                                   idx_t child_idx) {
-    auto result =
-      std::make_unique<JoinElimination>(referenced_tables, positions);
+    auto result = std::make_unique<JoinElimination>(referenced_tables,
+                                                    positions, distinct_ctes);
     result->pipe_info =
       pipe_info.CreateChild(positions, *op.children[child_idx]);
     result->selections.Add({op, child_idx, result->pipe_info.root});
@@ -117,12 +124,18 @@ class JoinElimination : public LogicalOperatorVisitor {
   // void ExtractDistinctReferences(vector<Expression> &expressions, idx_t
   // target_table_index);
   bool ContainDistinctGroup(std::vector<ColumnBinding>& exprs);
+  void OptimizeInputs(LogicalOperator& op);
+  void AddDistinctCTE(TableIndex cte_index,
+                      const std::vector<ColumnBinding>& cte_columns,
+                      const PipelineInfo& definition);
 
   PipelineInfo pipe_info;
   irs::containers::FlatHashMap<TableIndex, idx_t> own_referenced_tables;
   irs::containers::FlatHashMap<TableIndex, idx_t>& referenced_tables;
   PlanPositions own_positions;
   PlanPositions& positions;
+  DistinctCTEs own_distinct_ctes;
+  DistinctCTEs& distinct_ctes;
   std::vector<TableIndex> references;
   ChildSelections selections;
   bool removed_join = false;

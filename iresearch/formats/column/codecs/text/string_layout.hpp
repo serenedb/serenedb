@@ -31,7 +31,6 @@
 #include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/type.hpp"
-#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/utils/compression/bitpacking.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -180,10 +179,6 @@ struct Header {
   FrameDictionary flags = FrameDictionary::None;
   uint16_t reserved4 = 0;
   uint64_t raw_bytes = 0;
-
-  duckdb::FileRange CodesRange() const noexcept {
-    return {.offset = off_codes, .size = off_symtab - off_codes};
-  }
 
   static Header Parse(duckdb::const_data_ptr_t p, duckdb::idx_t segment_size,
                       duckdb::CompressionType codec) {

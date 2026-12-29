@@ -570,7 +570,8 @@ inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
 
 inline duckdb::FileRange CodesRange(const_data_ptr_t base, uint64_t size,
                                     uint64_t, duckdb::CompressionType codec) {
-  return Header::Parse(base, size, codec).CodesRange();
+  const auto h = Header::Parse(base, size, codec);
+  return {.offset = h.off_codes, .size = h.off_symtab - h.off_codes};
 }
 
 template<typename Scan>

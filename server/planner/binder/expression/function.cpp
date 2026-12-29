@@ -792,20 +792,8 @@ BindResult ExpressionBinder::BindFunction(FunctionExpression& function,
   // if any) into the full argument list. The positional/named split (and, for
   // capturing functions, the alias capture) is resolved later per candidate
   // overload.
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  arguments.reserve(function.GetArguments().size());
-  for (idx_t i = 0; i < function.GetArgumentsMutable().size(); i++) {
-    auto& arg = function.GetArgumentsMutable()[i];
-    auto bound_arg = std::move(bound_children[i]);
-
-    // Only override the alias when the argument actually carries a name,
-    // otherwise we would clobber the display alias the binding assigned (e.g.
-    // clearing a column reference's name to its raw binding).
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  auto arguments = FunctionBinder::WithNames(function.GetArguments(),
+                                             std::move(bound_children));
   return BindCall(func, std::move(arguments), function.IsOperator(),
                   function.GetQueryLocation());
 }

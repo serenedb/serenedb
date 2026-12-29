@@ -109,45 +109,23 @@ struct BoxRendererConfig {
   //! Hidden rows hint
   std::string hidden_rows_hint;
 
-#ifndef DUCKDB_ASCII_TREE_RENDERER
-  const char* LTCORNER = "\342\224\214";  // NOLINT: "┌";
-  const char* RTCORNER = "\342\224\220";  // NOLINT: "┐";
-  const char* LDCORNER = "\342\224\224";  // NOLINT: "└";
-  const char* RDCORNER = "\342\224\230";  // NOLINT: "┘";
+  static constexpr const char* LTCORNER = "┌";
+  static constexpr const char* RTCORNER = "┐";
+  static constexpr const char* LDCORNER = "└";
+  static constexpr const char* RDCORNER = "┘";
 
-  const char* MIDDLE = "\342\224\274";   // NOLINT: "┼";
-  const char* TMIDDLE = "\342\224\254";  // NOLINT: "┬";
-  const char* LMIDDLE = "\342\224\234";  // NOLINT: "├";
-  const char* RMIDDLE = "\342\224\244";  // NOLINT: "┤";
-  const char* DMIDDLE = "\342\224\264";  // NOLINT: "┴";
+  static constexpr const char* MIDDLE = "┼";
+  static constexpr const char* TMIDDLE = "┬";
+  static constexpr const char* LMIDDLE = "├";
+  static constexpr const char* RMIDDLE = "┤";
+  static constexpr const char* DMIDDLE = "┴";
 
-  const char* VERTICAL = "\342\224\202";    // NOLINT: "│";
-  const char* HORIZONTAL = "\342\224\200";  // NOLINT: "─";
+  static constexpr const char* VERTICAL = "│";
+  static constexpr const char* HORIZONTAL = "─";
 
-  const char* DOTDOTDOT = "\xE2\x80\xA6";  // NOLINT: "...";
-  const char* DOT = "\xC2\xB7";            // NOLINT: "·";
-  const idx_t DOTDOTDOT_LENGTH = 1;
-
-#else
-  // ASCII version
-  const char* LTCORNER = "<";
-  const char* RTCORNER = ">";
-  const char* LDCORNER = "<";
-  const char* RDCORNER = ">";
-
-  const char* MIDDLE = "+";
-  const char* TMIDDLE = "+";
-  const char* LMIDDLE = "+";
-  const char* RMIDDLE = "+";
-  const char* DMIDDLE = "+";
-
-  const char* VERTICAL = "|";
-  const char* HORIZONTAL = "-";
-
-  const char* DOTDOTDOT = "...";  // "...";
-  const char* DOT = ".";          // ".";
-  const idx_t DOTDOTDOT_LENGTH = 3;
-#endif
+  static constexpr const char* DOTDOTDOT = "...";
+  static constexpr const char* DOT = "·";
+  static constexpr idx_t DOTDOTDOT_LENGTH = 1;
 };
 
 struct BoxRendererState {

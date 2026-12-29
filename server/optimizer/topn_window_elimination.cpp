@@ -48,24 +48,16 @@
 namespace duckdb {
 namespace {
 
-TableIndex GetGroupIdx(const std::unique_ptr<LogicalOperator>& op) {
-  if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    return downCast<LogicalAggregate>(*op).group_index;
+TableIndex OutputIndex(const LogicalOperator& op,
+                       TableIndex LogicalAggregate::* index) {
+  switch (op.type) {
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      return downCast<LogicalAggregate>(op).*index;
+    case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
+      return op.children[0]->GetTableIndex()[0];
+    default:
+      return op.GetTableIndex()[0];
   }
-  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return op->children[0]->GetTableIndex()[0];
-  }
-  return op->GetTableIndex()[0];
-}
-
-TableIndex GetAggregateIdx(const std::unique_ptr<LogicalOperator>& op) {
-  if (op->type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    return downCast<LogicalAggregate>(*op).aggregate_index;
-  }
-  if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return op->children[0]->GetTableIndex()[0];
-  }
-  return op->GetTableIndex()[0];
 }
 
 LogicalType GetAggregateType(const std::unique_ptr<LogicalOperator>& op) {
@@ -515,7 +507,8 @@ TopNWindowElimination::CreateProjectionOperator(
   const TopNWindowEliminationParameters& params,
   const std::map<idx_t, idx_t>& group_idxs) const {
   const auto aggregate_type = GetAggregateType(op);
-  const TableIndex aggregate_table_idx = GetAggregateIdx(op);
+  const TableIndex aggregate_table_idx =
+    OutputIndex(*op, &LogicalAggregate::aggregate_index);
   const auto op_column_bindings = op->GetColumnBindings();
 
   std::vector<std::unique_ptr<Expression>> proj_exprs;
@@ -864,8 +857,10 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::UpdateTopmostBindings(
   D_ASSERT(topmost_bindings.size() == new_bindings.size());
   std::set<idx_t> row_id_binding_idxs;
 
-  const TableIndex group_table_idx = GetGroupIdx(op);
-  const TableIndex aggregate_table_idx = GetAggregateIdx(op);
+  const TableIndex group_table_idx =
+    OutputIndex(*op, &LogicalAggregate::group_index);
+  const TableIndex aggregate_table_idx =
+    OutputIndex(*op, &LogicalAggregate::aggregate_index);
 
   // Project the group columns
   const auto compact_group_columns = group_table_idx == aggregate_table_idx;

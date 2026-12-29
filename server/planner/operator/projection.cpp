@@ -37,13 +37,8 @@ LogicalProjection::LogicalProjection(
 
 static std::vector<std::unique_ptr<Expression>> IdentityExpressions(
   LogicalOperator& child) {
-  auto bindings = child.GetColumnBindings();
   std::vector<std::unique_ptr<Expression>> expressions;
-  expressions.reserve(bindings.size());
-  for (idx_t i = 0; i < bindings.size(); i++) {
-    expressions.push_back(
-      std::make_unique<BoundColumnRefExpression>(child.types[i], bindings[i]));
-  }
+  AppendColumnRefs(expressions, child.GetColumnBindings(), child.types);
   return expressions;
 }
 

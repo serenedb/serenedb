@@ -1421,11 +1421,8 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownAggregate(
       // project the empty-input aggregate values plus the GROUPING() masks of
       // an empty grouping set
       std::vector<std::unique_ptr<Expression>> empty_exprs;
-      for (idx_t i = 0; i < special_count; i++) {
-        empty_exprs.push_back(std::make_unique<BoundColumnRefExpression>(
-          special_handling_types[i],
-          ColumnBinding(empty_aggregate_index, ProjectionIndex(i))));
-      }
+      AppendColumnRefs(empty_exprs, empty_aggregate_index,
+                       special_handling_types);
       for (auto& grouping_function : aggr.grouping_functions) {
         int64_t grouping_value = 0;
         for (idx_t i = 0; i < grouping_function.size(); i++) {

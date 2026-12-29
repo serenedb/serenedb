@@ -1877,11 +1877,8 @@ static std::unique_ptr<GeneratedDomainRef> GetGeneratedDedupRef(
     result->cte_ref = cteref;
     result->output_bindings = cteref.GetColumnBindings();
     result->source_bindings = result->output_bindings;
-    for (idx_t column = 0; column < result->output_bindings.size(); column++) {
-      result->output_expressions.push_back(
-        std::make_unique<BoundColumnRefExpression>(
-          cteref.chunk_types[column], result->output_bindings[column]));
-    }
+    AppendColumnRefs(result->output_expressions, result->output_bindings,
+                     cteref.chunk_types);
     return result;
   };
   return ReadGeneratedDomainRef(op, resolve, collect_filters, allow_projection);

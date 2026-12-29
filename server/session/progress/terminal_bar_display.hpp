@@ -30,22 +30,12 @@ struct TerminalProgressBarDisplayedProgressInfo {
 
 struct ProgressBarDisplayInfo {
   idx_t width = 38;
-#ifndef DUCKDB_ASCII_TREE_RENDERER
   const char* progress_empty = " ";
   const char* const* progress_partial = UnicodeBar::PartialBlocks();
   idx_t partial_block_count = UnicodeBar::PartialBlocksCount();
   const char* progress_block = UnicodeBar::FullBlock();
   const char* progress_start = "\xE2\x96\x95";
   const char* progress_end = "\xE2\x96\x8F";
-#else
-  const char* progress_empty = " ";
-  const char* const progress_partial[PARTIAL_BLOCK_COUNT] = {
-    " ", " ", " ", " ", " ", " ", " ", " "};
-  idx_t partial_block_count = 8;
-  const char* progress_block = "=";
-  const char* progress_start = "[";
-  const char* progress_end = "]";
-#endif
 };
 
 class TerminalProgressBarDisplay : public ProgressBarDisplay {

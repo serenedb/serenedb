@@ -323,14 +323,10 @@ PairDependentJoinPlan PairDependentFullOuterJoinBuilder::Build() {
     std::move(right_with_match), std::move(final_conditions));
 
   std::vector<std::unique_ptr<Expression>> output_expressions;
-  for (idx_t i = 0; i < left_ref.payload_bindings.size(); i++) {
-    output_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      left_side.types[i], left_ref.payload_bindings[i]));
-  }
-  for (idx_t i = 0; i < right_ref.payload_bindings.size(); i++) {
-    output_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      right_side.types[i], right_ref.payload_bindings[i]));
-  }
+  AppendColumnRefs(output_expressions, left_ref.payload_bindings,
+                   left_side.types);
+  AppendColumnRefs(output_expressions, right_ref.payload_bindings,
+                   right_side.types);
   auto output = std::make_unique<LogicalProjection>(
     binder.GenerateTableIndex(), std::move(output_expressions),
     std::move(final_join));

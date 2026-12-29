@@ -401,13 +401,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
     }
     auto add_branch = [&](std::unique_ptr<LogicalOperator> node,
                           int32_t branch) {
-      auto bindings = node->GetColumnBindings();
       std::vector<std::unique_ptr<Expression>> expressions;
-      expressions.reserve(bindings.size() + 1);
-      for (idx_t i = 0; i < bindings.size(); i++) {
-        expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-          internal_types[i], bindings[i]));
-      }
+      expressions.reserve(internal_types.size() + 1);
+      AppendColumnRefs(expressions, node->GetColumnBindings(), internal_types);
       expressions.push_back(
         std::make_unique<BoundConstantExpression>(Value::INTEGER(branch)));
       auto projection = std::make_unique<LogicalProjection>(

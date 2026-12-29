@@ -79,10 +79,7 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
   }
   output_bindings = child->GetColumnBindings();
   D_ASSERT(output_bindings.size() == source_types.size());
-  for (idx_t i = 0; i < source_types.size(); i++) {
-    output_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-      source_types[i], ColumnBinding(TableIndex(0), ProjectionIndex(i))));
-  }
+  AppendColumnRefs(output_expressions, TableIndex(0), source_types);
   children.push_back(std::move(child));
 }
 

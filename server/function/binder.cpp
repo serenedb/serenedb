@@ -1164,6 +1164,23 @@ Value FunctionBinder::CastToParameterType(ClientContext& context, Value value,
   return NeedsCast(value.type(), type) ? value.CastAs(context, type) : value;
 }
 
+std::vector<std::pair<Identifier, std::unique_ptr<Expression>>>
+FunctionBinder::WithNames(std::span<const FunctionArgument> arguments,
+                          std::vector<std::unique_ptr<Expression>> bound) {
+  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> named;
+  named.reserve(arguments.size());
+  for (const auto [argument, value] : std::views::zip(arguments, bound)) {
+    // Only override the alias when the argument actually carries a name,
+    // otherwise we would clobber the display alias the binding assigned (e.g.
+    // clearing a column reference's name to its raw binding).
+    if (!argument.GetName().empty()) {
+      value->SetAlias(argument.GetName());
+    }
+    named.emplace_back(argument.GetName(), std::move(value));
+  }
+  return named;
+}
+
 void FunctionBinder::DropDomain(ClientContext& context,
                                 std::unique_ptr<Expression>& argument) {
   const auto base = argument->GetReturnType().Base();

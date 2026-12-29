@@ -263,21 +263,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression& window,
                                     bound_order->GetReturnType());
   }
 
-  std::vector<std::pair<Identifier, std::unique_ptr<Expression>>> arguments;
-  arguments.reserve(window.GetArguments().size());
-  for (idx_t arg_idx = 0; arg_idx < window.GetArgumentsMutable().size();
-       arg_idx++) {
-    auto& arg = window.GetArgumentsMutable()[arg_idx];
-    auto bound_arg = std::move(bound_args[arg_idx]);
-
-    // Only override the alias when the argument actually carries a name,
-    // otherwise we would clobber the display alias the binding assigned (e.g.
-    // clearing a column reference's name to its raw binding).
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  auto arguments =
+    FunctionBinder::WithNames(window.GetArguments(), std::move(bound_args));
 
   //  Determine the function type.
   LogicalType sql_type;

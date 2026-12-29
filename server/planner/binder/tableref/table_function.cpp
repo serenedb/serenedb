@@ -516,10 +516,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   if (projects_ordinality) {
     std::vector<std::unique_ptr<Expression>> columns;
     columns.reserve(result.types.size());
-    for (idx_t i = 0; i < own_types.size(); ++i) {
-      columns.push_back(std::make_unique<BoundColumnRefExpression>(
-        own_types[i], ColumnBinding{own_index, ProjectionIndex{i}}));
-    }
+    AppendColumnRefs(columns, own_index, own_types);
     columns.push_back(std::make_unique<BoundColumnRefExpression>(
       LogicalType::BIGINT, ColumnBinding{window_index, ProjectionIndex{0}}));
     result.plan = std::make_unique<LogicalProjection>(index, std::move(columns),

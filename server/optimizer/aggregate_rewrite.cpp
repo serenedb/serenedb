@@ -167,12 +167,7 @@ std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
     std::move(frequency_groups), std::move(frequency_aggregates));
 
   std::vector<std::unique_ptr<Expression>> final_groups;
-  final_groups.reserve(group_count);
-  for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
-    final_groups.push_back(std::make_unique<BoundColumnRefExpression>(
-      op.groups[group_idx]->GetReturnType(),
-      ColumnBinding(frequency_group_index, ProjectionIndex(group_idx))));
-  }
+  AppendColumnRefs(final_groups, frequency_group_index, op.groups);
 
   auto value = std::make_unique<BoundColumnRefExpression>(
     input.aggregate.GetChildren()[0]->GetReturnType(),

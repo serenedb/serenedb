@@ -391,11 +391,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
   if (statement.need_prune) {
     D_ASSERT(root);
     std::vector<std::unique_ptr<Expression>> prune_expressions;
-    for (idx_t i = 0; i < statement.column_count; i++) {
-      prune_expressions.push_back(std::make_unique<BoundColumnRefExpression>(
-        projection.expressions[i]->GetReturnType(),
-        ColumnBinding(statement.projection_index, ProjectionIndex(i))));
-    }
+    AppendColumnRefs(
+      prune_expressions, statement.projection_index,
+      std::span{projection.expressions}.first(statement.column_count));
     auto prune = std::make_unique<LogicalProjection>(
       statement.prune_index, std::move(prune_expressions));
     prune->AddChild(std::move(root));

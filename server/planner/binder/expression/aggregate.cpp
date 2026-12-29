@@ -307,15 +307,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     }
   }
 
-  for (idx_t arg_idx = 0; arg_idx < aggr.GetArgumentsMutable().size();
-       arg_idx++) {
-    auto& arg = aggr.GetArgumentsMutable()[arg_idx];
-    auto bound_arg = std::move(bound_arguments[arg_idx]);
-    if (!arg.GetName().empty()) {
-      bound_arg->SetAlias(arg.GetName());
-    }
-    arguments.emplace_back(arg.GetName(), std::move(bound_arg));
-  }
+  arguments =
+    FunctionBinder::WithNames(aggr.GetArguments(), std::move(bound_arguments));
 
   // Bind any sort columns, unless the aggregate is order-insensitive
   std::unique_ptr<BoundOrderModifier> order_bys;

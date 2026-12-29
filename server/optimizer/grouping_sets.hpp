@@ -33,6 +33,7 @@ class GroupingSetsOptimizer : public LogicalOperatorVisitor {
  private:
   bool TryRewriteGroupingSets(std::unique_ptr<LogicalOperator>& op);
   bool TryExpandGroupingSets(std::unique_ptr<LogicalOperator>& op);
+  void MapOutputs(const LogicalAggregate& aggr, TableIndex outputs);
   std::unique_ptr<Expression> VisitReplace(
     BoundColumnRefExpression& expr,
     std::unique_ptr<Expression>* expr_ptr) override;

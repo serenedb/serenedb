@@ -219,14 +219,8 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
             ColumnBinding(branch_group_index, ProjectionIndex(entry->second))));
       }
     }
-    for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count;
-         aggregate_idx++) {
-      projection_expressions.push_back(
-        std::make_unique<BoundColumnRefExpression>(
-          aggr.expressions[aggregate_idx]->GetReturnType(),
-          ColumnBinding(branch_aggregate_index,
-                        ProjectionIndex(aggregate_idx))));
-    }
+    AppendColumnRefs(projection_expressions, branch_aggregate_index,
+                     aggr.expressions);
     for (auto& grouping_function : aggr.grouping_functions) {
       projection_expressions.push_back(
         std::make_unique<BoundConstantExpression>(
@@ -256,28 +250,24 @@ bool GroupingSetsOptimizer::TryExpandGroupingSets(
     std::move(result), CTEMaterialize::CTE_MATERIALIZE_DEFAULT);
   result->CopyEstimateFrom(aggr);
 
-  for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
-    replacement_map[ColumnBinding(aggr.group_index,
-                                  ProjectionIndex(group_idx))] =
-      ColumnBinding(union_index, ProjectionIndex(group_idx));
-  }
-  for (idx_t aggregate_idx = 0; aggregate_idx < aggregate_count;
-       aggregate_idx++) {
-    replacement_map[ColumnBinding(aggr.aggregate_index,
-                                  ProjectionIndex(aggregate_idx))] =
-      ColumnBinding(union_index, ProjectionIndex(group_count + aggregate_idx));
-  }
-  for (idx_t grouping_idx = 0; grouping_idx < aggr.grouping_functions.size();
-       grouping_idx++) {
-    replacement_map[ColumnBinding(aggr.groupings_index,
-                                  ProjectionIndex(grouping_idx))] =
-      ColumnBinding(union_index, ProjectionIndex(group_count + aggregate_count +
-                                                 grouping_idx));
-  }
-
+  MapOutputs(aggr, union_index);
   result->ResolveOperatorTypes();
   op = std::move(result);
   return true;
+}
+
+void GroupingSetsOptimizer::MapOutputs(const LogicalAggregate& aggr,
+                                       TableIndex outputs) {
+  idx_t output = 0;
+  const auto map = [&](TableIndex index, idx_t columns) {
+    for (idx_t i = 0; i < columns; i++) {
+      replacement_map[ColumnBinding(index, ProjectionIndex(i))] =
+        ColumnBinding(outputs, ProjectionIndex(output++));
+    }
+  };
+  map(aggr.group_index, aggr.groups.size());
+  map(aggr.aggregate_index, aggr.expressions.size());
+  map(aggr.groupings_index, aggr.grouping_functions.size());
 }
 
 bool GroupingSetsOptimizer::TryRewriteGroupingSets(
@@ -524,24 +514,7 @@ bool GroupingSetsOptimizer::TryRewriteGroupingSets(
   }
 
   // replace the bindings of the original aggregate with the union output
-  for (idx_t group_idx = 0; group_idx < group_count; group_idx++) {
-    replacement_map[ColumnBinding(aggr.group_index,
-                                  ProjectionIndex(group_idx))] =
-      ColumnBinding(union_index, ProjectionIndex(group_idx));
-  }
-  for (idx_t aggr_idx = 0; aggr_idx < aggregate_count; aggr_idx++) {
-    replacement_map[ColumnBinding(aggr.aggregate_index,
-                                  ProjectionIndex(aggr_idx))] =
-      ColumnBinding(union_index, ProjectionIndex(group_count + aggr_idx));
-  }
-  for (idx_t grouping_idx = 0; grouping_idx < aggr.grouping_functions.size();
-       grouping_idx++) {
-    replacement_map[ColumnBinding(aggr.groupings_index,
-                                  ProjectionIndex(grouping_idx))] =
-      ColumnBinding(union_index, ProjectionIndex(group_count + aggregate_count +
-                                                 grouping_idx));
-  }
-
+  MapOutputs(aggr, union_index);
   result->ResolveOperatorTypes();
   op = std::move(result);
   return true;

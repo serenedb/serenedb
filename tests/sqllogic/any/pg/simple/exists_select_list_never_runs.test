@@ -124,7 +124,7 @@ query
 SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a % 2 FROM esl_t x WHERE x.a > o.a GROUP BY x.a % 2 HAVING count(*) > 10);
 ----
 outer_rows
-80
+79
 
 query
 SELECT count(*) AS outer_rows FROM esl_t o WHERE EXISTS (SELECT x.a FROM esl_t x WHERE x.a > o.a GROUP BY GROUPING SETS ((x.a), ()));

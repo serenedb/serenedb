@@ -108,7 +108,8 @@ struct CountIfOperation : public ClusteredStateCopy {
   static bool IgnoreNull() { return true; }
 };
 
-struct KahanSumOperation : public ClusteredKahanOperation<KahanSumSetOperation> {
+struct KahanSumOperation
+  : public ClusteredKahanOperation<KahanSumSetOperation> {
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {

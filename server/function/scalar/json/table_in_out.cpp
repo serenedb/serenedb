@@ -374,7 +374,8 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   // Parse path, default to root if not given
   Value path_value("$");
   if (input.data.size() > 1) {
-    const auto path = input.data[1].Values<string_t>()[lstate.input_row];
+    const auto paths = input.data[1].Values<string_t>();
+    const auto path = paths[lstate.input_row];
     if (!path.IsValid()) {
       return;
     }
@@ -393,7 +394,8 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   }
 
   // Parse document and get the value at the supplied path
-  const auto document = input.data[0].Values<string_t>()[lstate.input_row];
+  const auto documents = input.data[0].Values<string_t>();
+  const auto document = documents[lstate.input_row];
   if (!document.IsValid()) {
     return;
   }
@@ -472,7 +474,8 @@ static OperatorResultType JSONTableInOutFunction(ExecutionContext&,
   if (gstate.json_column_index.IsValid()) {
     auto& json_vector = output.data[gstate.json_column_index.GetIndex()];
     json_vector.SetVectorType(VectorType::CONSTANT_VECTOR);
-    const auto document = input.data[0].Values<string_t>()[lstate.input_row];
+    const auto documents = input.data[0].Values<string_t>();
+    const auto document = documents[lstate.input_row];
     if (document.IsValid()) {
       ConstantVector::GetData<string_t>(json_vector)[0] = document.GetValue();
       StringVector::AddHeapReference(json_vector, input.data[0]);

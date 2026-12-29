@@ -1,0 +1,27 @@
+show-column-names false
+
+# description: a json_transform structure nested deeper than any thread's stack holds fails with "stack depth limit exceeded" and the server keeps running
+
+
+query
+SELECT json_transform('[[1]]', '[["INTEGER"]]')
+----
+{{1}}
+
+
+statement error
+SELECT json_transform('1', repeat('[', 1000000) || '"INTEGER"' || repeat(']', 1000000)) IS NULL
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('{}', repeat('{"a":', 1000000) || '"INTEGER"' || repeat('}', 1000000)) IS NULL
+----
+db error: ERROR: stack depth limit exceeded
+
+
+query
+SELECT 1
+----
+1

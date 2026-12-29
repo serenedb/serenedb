@@ -31,6 +31,7 @@ struct ExportAggregateFunction {
     std::unique_ptr<BoundAggregateExpression> child_aggregate);
   static void SetStateExport(BoundAggregateExpression& aggregate,
                              LogicalType state_layout);
+  static void RegisterCasts(CastFunctionSet& casts);
   static std::unique_ptr<ParsedExpression> StateToSQL(
     const LogicalType& type, std::unique_ptr<ParsedExpression> value);
   static std::vector<SortedAggregateStateOrder> GetSortedStateOrders(

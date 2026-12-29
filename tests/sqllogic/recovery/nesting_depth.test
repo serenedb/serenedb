@@ -19,6 +19,23 @@ SELECT (repeat('{"inputs":{"a":', 10000) || '{}' || repeat('}}', 10000))::JSON A
 
 
 statement ok
+CREATE TABLE transform_docs AS SELECT unnest(['1', '[1]', '[[2]]'])::JSON AS doc;
+
+
+statement ok
+PREPARE transform_deep AS
+SELECT count(json_transform(doc, repeat('[', 5000) || '"INTEGER"' || repeat(']', 5000))) FROM transform_docs;
+
+
+statement ok
+COPY (SELECT (repeat('[', 5000) || '1' || repeat(']', 5000))::JSON AS j) TO '${__TEST_DIR__}/deep_array.json' (FORMAT json);
+
+
+statement ok
+COPY (SELECT (repeat('{"a":', 5000) || '1' || repeat('}', 5000))::JSON AS j) TO '${__TEST_DIR__}/deep_object.json' (FORMAT json);
+
+
+statement ok
 SET sdb_faults = 'small_stack';
 
 
@@ -98,6 +115,36 @@ db error: ERROR: stack depth limit exceeded
 statement error
 SELECT json_merge_patch_diff('{"a":' || repeat('[', 100000) || '1' || repeat(']', 100000) || '}',
                              '{"a":' || repeat('[', 100000) || '1' || repeat(']', 100000) || '}')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('1', repeat('[', 100000) || '"INTEGER"' || repeat(']', 100000)) IS NULL
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT json_transform('{}', repeat('{"a":', 100000) || '"INTEGER"' || repeat('}', 100000)) IS NULL
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+EXECUTE transform_deep
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_array.json')
+----
+db error: ERROR: stack depth limit exceeded
+
+
+statement error
+SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_object.json')
 ----
 db error: ERROR: stack depth limit exceeded
 

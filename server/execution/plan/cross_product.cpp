@@ -13,12 +13,13 @@
 
 #include "server/execution/plan/generator.hpp"
 #include "server/planner/operator/cross_product.hpp"
+#include "server/planner/unique_keys.hpp"
 
 namespace duckdb {
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCrossProduct& op) {
   D_ASSERT(op.children.size() == 2);
-  const auto order = op.children[1]->ReturnsOneRow()
+  const auto order = SourceOfRows(*op.children[1]).ReturnsOneRow()
                        ? OrderPreservationType::INSERTION_ORDER
                        : OrderPreservationType::NO_ORDER;
   auto& left = CreatePlan(*op.children[0]);

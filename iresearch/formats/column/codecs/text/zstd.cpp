@@ -48,7 +48,8 @@ constinit const Codec kZstdCodec =
                     text::blob::kFrameFunction<Zstd, text::PlainRows>>();
 
 constinit const Codec kDictZstdCodec =
-  text::StringCodec<text::DictionaryScan<text::blob::Scan<Zstd>>,
+  text::StringCodec<text::DictionaryScan<text::Outputs<text::blob::Scan<Zstd>,
+                                                       ColumnOutput::Values>>,
                     Builder<text::DictionaryRows>,
                     text::blob::kFrameFunction<Zstd, text::DictionaryRows>>();
 

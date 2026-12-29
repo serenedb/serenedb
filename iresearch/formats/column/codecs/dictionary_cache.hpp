@@ -39,8 +39,10 @@ namespace irs::codecs {
 class DecodedDictionary final : public duckdb::ObjectCacheEntry {
  public:
   DecodedDictionary(std::shared_ptr<duckdb::DictionaryEntry> dictionary,
-                    duckdb::CachedTexts texts) noexcept
-    : _dictionary{std::move(dictionary)}, _texts{std::move(texts)} {}
+                    duckdb::CachedTexts texts, char* heap) noexcept
+    : _dictionary{std::move(dictionary)},
+      _texts{std::move(texts)},
+      _heap{heap} {}
 
   duckdb::idx_t GetEstimatedCacheMemory() const final {
     return _texts.cached_size;
@@ -49,7 +51,10 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
   const std::shared_ptr<duckdb::DictionaryEntry>& Dictionary() const noexcept {
     return _dictionary;
   }
+
   const duckdb::CachedTexts& Texts() const noexcept { return _texts; }
+
+  char* Heap() const noexcept { return _heap; }
 
  private:
   duckdb::CacheRank Rank() const final {
@@ -58,6 +63,7 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
 
   std::shared_ptr<duckdb::DictionaryEntry> _dictionary;
   duckdb::CachedTexts _texts;
+  char* _heap;
 };
 
 class DecodedFrame final : public duckdb::ObjectCacheEntry {

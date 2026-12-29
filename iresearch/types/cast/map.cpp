@@ -230,9 +230,15 @@ BoundCastInfo DefaultCasts::MapCastSwitch(BindCastInput& input,
         LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR);
       auto data =
         ListBoundCastData::BindListToListCast(input, source, varchar_type);
-      downCast<ListBoundCastData>(*data).child_texts = {
+      auto& map_data = downCast<ListBoundCastData>(*data);
+      map_data.child_texts = {
         VectorCastHelpers::BindChildText(input, MapType::KeyType(source)),
         VectorCastHelpers::BindChildText(input, MapType::ValueType(source))};
+      if (auto entry_data = map_data.child_cast_info.GetCastData()) {
+        NestedToVarcharCast::WrapChildCasts(
+          input, StructType::GetChildTypes(ListType::GetChildType(source)),
+          downCast<StructBoundCastData>(*entry_data));
+      }
       return BoundCastInfo(MapToVarcharCast, std::move(data),
                            ListBoundCastData::InitListLocalState);
     }

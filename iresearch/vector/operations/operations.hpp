@@ -199,6 +199,8 @@ struct VectorOperations {
   static void CombineHash(Vector& hashes, const Vector& input, idx_t count);
   static void CombineHash(Vector& hashes, const Vector& input,
                           const SelectionVector& rsel, idx_t count);
+  static void UncombineHash(Vector& hashes, const Vector& last_hashes,
+                            idx_t count);
 
   //===--------------------------------------------------------------------===//
   // Generate functions
@@ -235,9 +237,6 @@ struct VectorOperations {
   static void Copy(const Vector& source, Vector& target,
                    const SelectionVector& sel, idx_t source_count,
                    idx_t source_offset, idx_t target_offset);
-  static void Copy(const Vector& source, Vector& target,
-                   const SelectionVector& sel, idx_t source_count,
-                   idx_t source_offset, idx_t target_offset, idx_t copy_count);
 
   // Copy the data of <source> to the target location, setting null values to
   // NullValue<T>. Used to store data without separate NULL mask.

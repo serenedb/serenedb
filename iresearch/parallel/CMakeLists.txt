@@ -1,4 +1,4 @@
-target_sources(iresearch PRIVATE parallel_for.cpp)
+target_sources(iresearch PRIVATE parallel_for.cpp interrupt_listeners.cpp)
 
 sdb_unity_sources(
     iresearch

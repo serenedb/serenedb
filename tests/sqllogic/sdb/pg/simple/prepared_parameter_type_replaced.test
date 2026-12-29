@@ -1,0 +1,66 @@
+# A prepared statement knows its parameters' types by their numbers: a renamed type is the same one, a replaced one isn't.
+
+statement ok
+CREATE TYPE pptr_mood AS ENUM ('a');
+
+
+statement ok
+PREPARE pptr (pptr_mood) AS SELECT $1::text AS mood;
+
+
+statement ok
+ALTER TYPE pptr_mood RENAME TO pptr_feeling;
+
+
+query
+EXECUTE pptr('a');
+----
+mood
+a
+
+
+statement ok
+CREATE OR REPLACE TYPE pptr_feeling AS ENUM ('a', 'b');
+
+
+statement error
+EXECUTE pptr('a');
+----
+<REGEX>:.*type "pptr_[a-z]+" of a parameter was dropped or replaced after the statement was prepared.*Prepare the statement again.*
+
+
+statement ok
+DEALLOCATE pptr;
+
+
+statement ok
+CREATE TABLE pptr_t (a INTEGER);
+
+
+statement ok
+PREPARE pptr (pptr_t) AS SELECT ($1).a AS a;
+
+
+query
+EXECUTE pptr(ROW(7));
+----
+a
+7
+
+
+statement ok
+DROP TABLE pptr_t;
+
+
+statement error
+EXECUTE pptr(ROW(7));
+----
+<REGEX>:.*type "pptr_t" of a parameter was dropped or replaced after the statement was prepared.*
+
+
+statement ok
+DEALLOCATE pptr;
+
+
+statement ok
+DROP TYPE pptr_feeling;

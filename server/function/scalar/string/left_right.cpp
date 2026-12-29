@@ -52,7 +52,7 @@ template<typename OP>
 static string_t LeftScalarFunction(Vector& result, const string_t& str,
                                    int64_t pos) {
   if (pos >= 0) {
-    return OP::Substring(result, str, 1, pos);
+    return OP::Substring(result, str, 1, std::min<int64_t>(pos, str.GetSize()));
   }
 
   int64_t num_characters = OP::template Operation<string_t, int64_t>(str);

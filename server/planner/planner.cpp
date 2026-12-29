@@ -19,6 +19,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/function/builtin/modules.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/partial_index_scan.hpp"
 #include "server/planner/binder.hpp"
@@ -32,6 +33,7 @@
 #include "server/planner/operator/trigger.hpp"
 #include "server/planner/pass.hpp"
 #include "server/planner/plan_verifier.hpp"
+#include "server/planner/routine.hpp"
 #include "server/planner/subquery/flatten_dependent_join.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/session/connection_context.hpp"
@@ -83,14 +85,13 @@ void Planner::Optimize() {
   RenderSQLExplain(plan, context, *binder);
 }
 
-// Pre-decorrelation pass: replace LogicalTrigger with LogicalDependentJoin so
-// the standard FlattenDependentJoins machinery can decorrelate the trigger
-// body.
-static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
+static void PrepareDependentJoins(Binder& binder,
+                                  std::unique_ptr<LogicalOperator>& plan) {
   StackDepth::Check();
+  auto& op = *plan;
   for (auto& child : op.children) {
     if (child) {
-      RewriteTriggersToDependent(binder, *child);
+      PrepareDependentJoins(binder, child);
     }
   }
   for (idx_t i = 0; i < op.children.size(); i++) {
@@ -112,6 +113,9 @@ static void RewriteTriggersToDependent(Binder& binder, LogicalOperator& op) {
     dep_join->children.push_back(std::move(trig.children[0]));
     dep_join->children.push_back(std::move(trig.children[1]));
     op.children[i] = std::move(dep_join);
+  }
+  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+    PlanSearchJoin(binder.context, plan);
   }
 }
 
@@ -204,7 +208,7 @@ static void CheckParameterGaps(const SQLStatement& statement) {
 
 std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   Binder& binder, std::unique_ptr<LogicalOperator> bound) {
-  RewriteTriggersToDependent(binder, *bound);
+  PrepareDependentJoins(binder, bound);
   RecursiveDependentJoinPlanner::Plan(binder, bound);
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
@@ -217,6 +221,9 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
 }
 
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
+  for (auto& [name, type] : parameter_type_hints) {
+    type = CurrentType(*binder, type);
+  }
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
@@ -274,6 +281,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);
+  prepared->parameter_type_hints = std::move(parameter_type_hints);
   prepared->properties = properties;
   return prepared;
 }

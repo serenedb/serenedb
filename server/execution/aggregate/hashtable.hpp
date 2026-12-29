@@ -26,6 +26,7 @@
 #include "server/execution/collection/row_operations.hpp"
 #include "server/execution/collection/string_references.hpp"
 #include "server/execution/collection/tuple_data_iterator.hpp"
+#include "server/execution/group_runs.hpp"
 
 namespace duckdb {
 
@@ -48,23 +49,6 @@ struct AggregateHTScanState {
 
   idx_t partition_idx = 0;
   TupleDataScanState scan_states;
-};
-
-class GroupRuns {
- public:
-  DataChunk& Reduce(DataChunk& chunk);
-  void Hash(DataChunk& groups, Vector& hashes);
-
-  idx_t count = 0;
-  SelectionVector starts{STANDARD_VECTOR_SIZE};
-  DataChunk groups;
-
- private:
-  idx_t Select(DataChunk& chunk);
-
-  validity_t bits[ValidityMask::STANDARD_ENTRY_COUNT];
-  idx_t skip = 0;
-  idx_t backoff = 1;
 };
 
 //! Scratch shared by mutable append probes and task-local read-only lookups.
@@ -203,7 +187,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! data in the group chunk. When resize = true, aggregates will not be
   //! computed but instead just assigned.
   idx_t AddChunk(DataChunk& groups, DataChunk& payload,
-                 const std::vector<idx_t>& filter);
+                 const std::vector<idx_t>& filter,
+                 optional_ptr<Vector> group_hashes = nullptr);
   idx_t AddChunk(DataChunk& groups, Vector& group_hashes, DataChunk& payload,
                  const std::vector<idx_t>& filter);
   idx_t AddChunk(DataChunk& groups, GroupRuns& runs, Vector& run_hashes,
@@ -308,9 +293,16 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! created groups. The return value is the amount of newly created groups.
   idx_t FindOrCreateGroups(DataChunk& groups, Vector& group_hashes,
                            Vector& addresses_out,
-                           SelectionVector& new_groups_out);
+                           SelectionVector& new_groups_out) {
+    return FindOrCreateGroupsInternal(groups, group_hashes, addresses_out,
+                                      new_groups_out);
+  }
   idx_t FindOrCreateGroups(DataChunk& groups, Vector& addresses_out,
-                           SelectionVector& new_groups_out);
+                           SelectionVector& new_groups_out) {
+    groups.Hash(state.hashes);
+    return FindOrCreateGroups(groups, state.hashes, addresses_out,
+                              new_groups_out);
+  }
   void FindOrCreateGroups(DataChunk& groups, Vector& addresses_out);
   //! Finds existing groups without changing the hash table. Returns the number
   //! of matches and writes input-row indexes to found_groups_out. Matching row
@@ -493,7 +485,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     AggregateDictionaryState dict_state;
 
     GroupRuns runs;
-    sel_t row_runs[STANDARD_VECTOR_SIZE];
 
     RowOperationsState row_state;
   } state;
@@ -505,6 +496,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   GroupedAggregateHashTable(const GroupedAggregateHashTable&) = delete;
   //! Destroy the HT
   void Destroy();
+  void DestroyUncommitted(PartitionedTupleDataAppendState& append_state);
 
   void PrefetchTexts(const DataChunk& groups, const data_ptr_t group_rows[],
                      idx_t count);
@@ -563,7 +555,6 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void ReinsertTuples(PartitionedTupleData& data);
   void ReinsertEntries(const ht_entry_t* old_entries, idx_t old_capacity);
 
-  static constexpr idx_t MAX_DICTIONARY_SIZE_THRESHOLD = 20000;
   template<typename SLICE>
   optional_idx AddDictionaryGroups(DataChunk& groups, DataChunk& payload,
                                    const std::vector<idx_t>& filter,

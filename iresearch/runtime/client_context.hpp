@@ -70,9 +70,8 @@ class ClientContext {
            ClientInterruptState::INTERRUPTED;
   }
   void ClearInterrupt();
-  void SuppressInterrupts() {
-    interrupt_state = ClientInterruptState::INTERRUPTS_SUPPRESSED;
-  }
+  void SetDeadline(optional_idx deadline);
+  void SuppressInterrupts();
   void InterruptCheck() const;
   bool InterruptPending() const;
   absl::Duration TimeLeft() const;

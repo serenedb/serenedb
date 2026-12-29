@@ -278,15 +278,6 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
 
   // PG math functions missing from DuckDB
 
-  // Degree-based trigonometric functions
-  {"sind", {{"x"}}, "sin(radians(x))"},
-  {"cosd", {{"x"}}, "cos(radians(x))"},
-  {"tand", {{"x"}}, "tan(radians(x))"},
-  {"asind", {{"x"}}, "degrees(asin(x))"},
-  {"acosd", {{"x"}}, "degrees(acos(x))"},
-  {"atand", {{"x"}}, "degrees(atan(x))"},
-  {"atan2d", {{"y"}, {"x"}}, "degrees(atan2(y, x))"},
-
   {"int4inc", {{"x", "integer"}}, "x + 1"},
   {"int8_sum", {{"running_sum"}, {"value", "bigint"}},
    R"(coalesce(running_sum + CAST(value AS DECIMAL(19, 0)), running_sum,
@@ -431,9 +422,10 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
            WHEN typeof(v) = 'TIMESTAMP WITH TIME ZONE'
              THEN '"' || regexp_replace(replace(CAST(v AS VARCHAR), ' ', 'T'),
                                         '([+-][0-9][0-9])$', '\1:00') || '"'
-           WHEN CAST(to_json(v) AS VARCHAR) IN ('NaN', 'Infinity', '-Infinity')
-             THEN '"' || CAST(to_json(v) AS VARCHAR) || '"'
-           ELSE CAST(to_json(v) AS VARCHAR) END)"},
+           ELSE invoke(lambda j:
+                         CASE WHEN j IN ('NaN', 'Infinity', '-Infinity')
+                              THEN '"' || j || '"' ELSE j END,
+                       CAST(to_json(v) AS VARCHAR)) END)"},
   {"sdb_json_array", {{"elements"}},
    R"(CAST('[' || array_to_string(list_transform(elements, lambda e, i:
         CASE WHEN i > 1 AND e IS NOT NULL AND

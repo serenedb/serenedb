@@ -516,7 +516,7 @@ void ConnectionContext::OnQueryBegin() {
 
 void ConnectionContext::OnQueryEnd() {
   ResetAIQuery();
-  copy_stdin_open_count = 0;
+  copy_stdin_open_count.store(0, std::memory_order_relaxed);
   if (_send_gate) {
     _send_gate->EndQuery();
   }

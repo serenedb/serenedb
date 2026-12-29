@@ -987,6 +987,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   std::unique_ptr<Expression> BindOrderExpression(
     OrderBinder& order_binder, std::unique_ptr<ParsedExpression> expr);
   void MoveCorrelatedExpressions(Binder& other);
+  Identifier AliasOrUnnamed(const TableRef& ref);
 
   void AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set);
 

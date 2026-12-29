@@ -134,12 +134,8 @@ std::unique_ptr<LogicalOperator> JoinOrderOptimizer::Optimize(
         ? CombineReorderableStats(new_logical_plan->GetColumnBindings(),
                                   relation_stats)
         : std::optional<RelationStats>();
-    if (new_stats) {
-      new_stats->cardinality = new_logical_plan->EstimateCardinality(context);
-      *stats = std::move(*new_stats);
-    } else {
-      *stats = RelationStats();
-    }
+    *stats = new_stats ? std::move(*new_stats) : RelationStats();
+    stats->cardinality = new_logical_plan->EstimateCardinality(context);
   } else {
     // starts recursively setting cardinality
     new_logical_plan->EstimateCardinality(context);

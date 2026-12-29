@@ -31,6 +31,36 @@
 
 namespace duckdb {
 
+//! Keeps the string of an aggregate state in the arena, in the buffer of an
+//! earlier string where that is large enough
+class ArenaString {
+ public:
+  string_t Keep(ArenaAllocator& allocator, const string_t& input) {
+    if (input.IsInlined()) {
+      return input;
+    }
+    const idx_t size = input.GetSize();
+    if (!buffer || buffer->capacity < size) {
+      const auto capacity = std::bit_ceil(size);
+      buffer = reinterpret_cast<Buffer*>(
+        allocator.AllocateAligned(sizeof(Buffer) + capacity));
+      buffer->capacity = capacity;
+    }
+    auto* data = reinterpret_cast<char*>(buffer + 1);
+    std::memcpy(data, input.GetPointer(), size);
+    string_t result = input;
+    result.SetPointer(data);
+    return result;
+  }
+
+ private:
+  struct Buffer {
+    idx_t capacity;
+  };
+
+  Buffer* buffer = nullptr;
+};
+
 template<typename T>
 struct ArenaValue {
   T value;
@@ -41,21 +71,10 @@ struct ArenaValue {
 template<>
 struct ArenaValue<string_t> {
   string_t value;
-  idx_t capacity = 0;
-  data_ptr_t data = nullptr;
+  ArenaString buffer;
 
   void Assign(ArenaAllocator& allocator, const string_t& val) {
-    value = val;
-    if (val.IsInlined()) {
-      return;
-    }
-    const auto size = val.GetSize();
-    if (capacity < size) {
-      capacity = std::bit_ceil(size);
-      data = allocator.Allocate(capacity);
-    }
-    std::memcpy(data, val.GetPointer(), size);
-    value.SetPointer(char_ptr_cast(data));
+    value = buffer.Keep(allocator, val);
   }
 };
 

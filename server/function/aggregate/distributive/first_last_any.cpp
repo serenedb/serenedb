@@ -16,6 +16,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/aggregate/clustered.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
@@ -121,27 +122,13 @@ struct FirstStringStateBase {
   bool value_is_valid;
   //! Whether the state has been set (i.e. we have seen a row)
   bool is_set;
-  //! The size of the arena allocation for a non-inlined string value - not part
-  //! of the exported state. Must be wide enough for
-  //! std::bit_ceil(MAX_STRING_SIZE), which does not fit in a uint32_t.
-  idx_t alloc_size;
+  //! Not part of the exported state
+  ArenaString buffer;
 
-  void Assign(string_t input, AggregateInputData& input_data) {
-    if (input.IsInlined() || input_data.borrow_strings) {
-      value = input;
-      alloc_size = 0;
-    } else {
-      auto len = input.GetSize();
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = value.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, input.GetData(), len);
-      value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
-    }
+  void Assign(const string_t& input, AggregateInputData& input_data) {
+    value = input_data.borrow_strings
+              ? input
+              : buffer.Keep(input_data.allocator, input);
   }
 };
 

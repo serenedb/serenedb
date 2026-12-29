@@ -17,6 +17,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
@@ -155,31 +156,16 @@ using MinOperation = NumericMinMaxBase<Min>;
 using MaxOperation = NumericMinMaxBase<Max>;
 
 //! Shared state layout for both MinMaxStringState and MinMaxSortKeyState.
-//! Stores a string_t value (regular string or sort key blob) with power-of-two
-//! allocation reuse.
+//! Stores a string_t value (regular string or sort key blob).
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
-  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
-  //! in a uint32_t
-  idx_t alloc_size;
+  ArenaString buffer;
 
-  void Assign(string_t input, AggregateInputData& input_data) {
-    if (input.IsInlined() || input_data.borrow_strings) {
-      value = input;
-      alloc_size = 0;
-    } else {
-      auto len = input.GetSize();
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = value.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, input.GetData(), len);
-      value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
-    }
+  void Assign(const string_t& input, AggregateInputData& input_data) {
+    value = input_data.borrow_strings
+              ? input
+              : buffer.Keep(input_data.allocator, input);
   }
 };
 

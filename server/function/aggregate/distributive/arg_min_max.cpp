@@ -18,6 +18,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/function/aggregate/arena_value.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/minmax_n_helpers.hpp"
 #include "server/function/set.hpp"
@@ -38,32 +39,16 @@ struct ArgMinMaxValueAssign {
   }
 };
 
-//! Strings are stored in the arena allocator, re-using the previous allocation
-//! when overwriting the value. The allocation size is kept here - it is not
-//! part of the exported state.
+//! The buffer of a string is kept here - it is not part of the exported state.
 template<>
 struct ArgMinMaxValueAssign<string_t> {
-  //! The size of the arena allocation for a non-inlined string value
-  idx_t alloc_size;
+  ArenaString buffer;
 
-  void Assign(string_t& target, string_t new_value,
+  void Assign(string_t& target, const string_t& new_value,
               AggregateInputData& aggregate_input_data) {
-    if (new_value.IsInlined() || aggregate_input_data.borrow_strings) {
-      target = new_value;
-      alloc_size = 0;
-    } else {
-      auto len = UnsafeNumericCast<idx_t>(new_value.GetSize());
-      char* ptr;
-      if (alloc_size >= len) {
-        ptr = target.GetDataWriteable();
-      } else {
-        alloc_size = std::bit_ceil(len);
-        ptr =
-          char_ptr_cast(aggregate_input_data.allocator.Allocate(alloc_size));
-      }
-      memcpy(ptr, new_value.GetData(), len);
-      target = string_t(ptr, len);
-    }
+    target = aggregate_input_data.borrow_strings
+               ? new_value
+               : buffer.Keep(aggregate_input_data.allocator, new_value);
   }
 };
 

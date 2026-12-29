@@ -87,6 +87,7 @@ add_library(
     formats/values/serialize_chunk_test.cpp
     formats/values/serialize_record_test.cpp
     formats/wire_format_test.cpp
+    function/aggregate/arena_value_test.cpp
     function/ai/ai_test.cpp
     function/scalar/date/strftime_format_test.cpp
     function/scalar/string/utf8_boundary_test.cpp

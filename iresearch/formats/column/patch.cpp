@@ -655,6 +655,45 @@ uint64_t ColumnPatch::NextRow(uint64_t first, uint64_t last) const noexcept {
   return last;
 }
 
+void ColumnPatch::MarkRows(uint64_t first, uint64_t last,
+                           uint64_t* marks) const {
+  ForEach(first, last, [&](uint64_t row, const Chunk&, size_t) {
+    SetBit(marks[(row - first) / BitsRequired<uint64_t>()],
+           (row - first) % BitsRequired<uint64_t>());
+  });
+}
+
+uint64_t ColumnPatch::CopyRows(const ScanColumn& column, uint64_t first,
+                               uint64_t last, const DocumentMask* deleted,
+                               duckdb::Vector& out,
+                               duckdb::idx_t& count) const {
+  duckdb::sel_t entries[STANDARD_VECTOR_SIZE];
+  const duckdb::SelectionVector live{entries, STANDARD_VECTOR_SIZE};
+  first = NextRow(first, last);
+  while (first != last) {
+    const auto& chunk = *FindChunk(first >> kChunkShift);
+    if (count + chunk.offsets.size() > STANDARD_VECTOR_SIZE) {
+      break;
+    }
+    const auto next = NextRow((first | (kChunkRows - 1)) + 1, last);
+    duckdb::idx_t kept = 0;
+    ForEach(first, next, [&](uint64_t row, const Chunk&, size_t entry) {
+      entries[kept] = static_cast<duckdb::sel_t>(entry);
+      kept += !deleted || !deleted->Contains(row);
+    });
+    if (column.Derived()) {
+      column.Derive(
+        chunk.values, kept, [&](duckdb::idx_t i) { return entries[i]; }, out,
+        [&](duckdb::idx_t i) { return count + i; });
+    } else {
+      out.Copy(chunk.values, live, 0, count, kept);
+    }
+    count += kept;
+    first = next;
+  }
+  return first;
+}
+
 void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
                              duckdb::BaseStatistics& stats) const {
   if (first >= last) {

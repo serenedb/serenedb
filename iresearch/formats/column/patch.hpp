@@ -85,6 +85,10 @@ class ColumnPatch final {
 
   const Chunk* FindChunk(uint64_t chunk) const noexcept;
   uint64_t NextRow(uint64_t first, uint64_t last) const noexcept;
+  void MarkRows(uint64_t first, uint64_t last, uint64_t* marks) const;
+  uint64_t CopyRows(const ScanColumn& column, uint64_t first, uint64_t last,
+                    const DocumentMask* deleted, duckdb::Vector& out,
+                    duckdb::idx_t& count) const;
   bool Overlaps(uint64_t first, uint64_t last) const noexcept {
     return NextRow(first, last) < last;
   }

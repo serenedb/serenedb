@@ -45,6 +45,7 @@
 
 namespace irs {
 
+class ColumnPatch;
 class DocumentMask;
 
 struct BlockWindow {
@@ -166,6 +167,7 @@ class ColumnReader {
     size_t advised_end = 0;
     CodesPlace* unread_codes = nullptr;
     const DocumentMask* deleted = nullptr;
+    const ColumnPatch* patch = nullptr;
     size_t newest_part = 0;
     size_t unseen_block = 0;
     std::optional<ScanColumn> projected;

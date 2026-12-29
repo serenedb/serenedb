@@ -933,8 +933,10 @@ codecs::BlockEntries ColumnReader::Entries(
 }
 
 bool ColumnReader::Changed(size_t block, const ScanState& s) const noexcept {
-  return s.deleted &&
-         s.deleted->CountInRange(_offsets[block], _offsets[block + 1]) != 0;
+  const auto begin = _offsets[block];
+  const auto end = _offsets[block + 1];
+  return (s.deleted && s.deleted->CountInRange(begin, end) != 0) ||
+         (s.patch && s.patch->Overlaps(begin, end));
 }
 
 void ColumnReader::Codes(ScanState& s, uint64_t row, duckdb::idx_t count,
@@ -972,8 +974,9 @@ uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
   }
   if (Patched()) {
     const auto& patch = *utils::downCast<PatchedColumnReader>(*this).Patch();
-    return std::min(_row_count, _patch_base->DifferentRows(false) +
-                                  patch.Count() * STANDARD_VECTOR_SIZE);
+    return std::min(_row_count,
+                    _patch_base->DifferentRows(alone) +
+                      patch.Count() * (alone ? 1 : STANDARD_VECTOR_SIZE));
   }
   uint64_t rows = 0;
   for (size_t block = 0; block != _segments.size(); ++block) {

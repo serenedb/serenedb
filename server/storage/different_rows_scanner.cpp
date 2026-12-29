@@ -227,6 +227,7 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
     column.state.column = projection.output;
     column.state.unread_codes = &unread_codes[i];
     column.state.deleted = segment.Deleted();
+    column.state.patch = patch;
   }
   return scanner;
 }
@@ -281,11 +282,17 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
     return std::nullopt;
   }
   LocateBlocks(begin, end);
+  if (!_filtered) {
+    read_ahead();
+  }
   const auto blocks_end = end;
-  if (!StopAtUpdatedRow(begin, end)) {
+  const bool lists = ListsBlock(begin, end);
+  if (!lists && !StopAtUpdatedRow(begin, end)) {
     return std::nullopt;
   }
-  const auto rows = ScanBlocks(begin, end, most, output, read_ahead);
+  const auto rows = lists
+                      ? ScanColumn(*_changing.front(), begin, end, most, output)
+                      : ScanBlocks(begin, end, most, output, read_ahead);
   if (!rows) {
     _resume_at = std::max(_resume_at, blocks_end);
     return std::nullopt;
@@ -317,16 +324,13 @@ void DifferentRowsScanner::LocateBlocks(uint64_t begin, uint64_t& end) {
 std::optional<DifferentRows> DifferentRowsScanner::ScanBlocks(
   uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
   absl::FunctionRef<void()> read_ahead) {
-  if (!_filtered) {
-    read_ahead();
-  }
   if (_changing.empty()) {
     return DifferentRows{
       .scanned = end - begin,
       .count = DeletedIn(begin, end) != end - begin,
     };
   }
-  if (ListsBlock(begin, end) || GivesValuesOnce(begin, end)) {
+  if (GivesValuesOnce(begin, end)) {
     return ScanColumn(*_changing.front(), begin, end, most, output);
   }
   return ScanColumns(begin, end, most, output, read_ahead);
@@ -339,7 +343,10 @@ bool DifferentRowsScanner::ListsBlock(uint64_t begin, uint64_t end) {
   auto& column = *_changing.front();
   const auto& block = column.block;
   if (_whole.block != block.begin) {
-    if (begin != block.begin || end != block.end) {
+    if (begin != block.begin || end != block.end ||
+        absl::c_any_of(_constant, [&](const Column* constant) {
+          return constant->patch && constant->patch->Overlaps(begin, end);
+        })) {
       return false;
     }
     OpenBlock(column);
@@ -365,6 +372,7 @@ void DifferentRowsScanner::OpenBlock(Column& column) {
   _whole = {
     .block = block.begin,
     .entries = entries,
+    .updated = block.end,
     .gives_null = column.stats->CanHaveNull() && !entries.complete,
   };
   if (changed && !FindDead(column)) {
@@ -378,8 +386,14 @@ bool DifferentRowsScanner::FindDead(Column& column) {
   const auto& entries = _whole.entries;
   const auto begin = column.block.begin;
   const auto rows = column.block.end - begin;
-  _gone.resize(irs::math::DivCeil64(rows, kBits));
-  _deleted->Words(begin / kBits, _gone);
+  _gone.assign(irs::math::DivCeil64(rows, kBits), 0);
+  if (_deleted) {
+    _deleted->Words(begin / kBits, _gone);
+  }
+  if (column.patch) {
+    column.patch->MarkRows(begin, begin + rows, _gone.data());
+    _whole.updated = begin;
+  }
   const auto gone = irs::CountBits(_gone.data(), _gone.size());
   if (entries.total == 0 || begin % kBits != 0 || rows < gone + entries.total) {
     return false;
@@ -488,7 +502,12 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
     std::min<duckdb::idx_t>(most, STANDARD_VECTOR_SIZE - null_row);
   bool filters = filter && !(lists && entries.complete && !_whole.has_dead);
   DifferentRows rows;
-  if (lists) {
+  if (lists && _whole.given == entries.count && _whole.updated != end &&
+      !null_row) {
+    _whole.updated = column.patch->CopyRows(column.state.column, _whole.updated,
+                                            end, _deleted, out, rows.count);
+    filters = filter;
+  } else if (lists) {
     rows.count = std::min<duckdb::idx_t>(room, entries.count - _whole.given);
     column.reader->EntryValues(column.state, _whole.given, rows.count, out);
     if (_whole.has_dead) {
@@ -502,7 +521,6 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
       }
     }
     _whole.given += rows.count;
-    rows.scanned = _whole.given == entries.count ? end - begin : 0;
   } else if (!stats.CanHaveNoNull()) {
     rows.scanned = end - begin;
   } else if (const auto read =
@@ -510,6 +528,9 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
     rows = *read;
   } else {
     return std::nullopt;
+  }
+  if (lists && _whole.given == entries.count && _whole.updated == end) {
+    rows.scanned = end - begin;
   }
   if (null_row) {
     duckdb::FlatVector::SetNull(out, rows.count++, true);

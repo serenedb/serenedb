@@ -220,7 +220,7 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
     (sink.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
   sink.batch_size = (sink.count + sink.batch_count - 1) / sink.batch_count;
   if (sink.batch_count == 1 && lookup.projection_pushdown) {
-    static constexpr idx_t kValuesPerPart = 64;
+    static constexpr idx_t kValuesPerPart = 128;
     const auto& types = Source().GetTypes();
     sink.column_parts = std::clamp<idx_t>(
       types.size() * sink.count / kValuesPerPart, 1,

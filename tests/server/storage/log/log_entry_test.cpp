@@ -368,7 +368,7 @@ uint64_t ReplayedFiles(sdb::search::StoreReplay& replay,
   return bytes;
 }
 
-TEST(SearchLogEntry, AReplayCountsTheFilesAddedAndDropped) {
+TEST(SearchLogEntry, AReplayCountsTheLargerOfTheFilesAddedAndDropped) {
   sdb::search::StoreReplay replay;
   EXPECT_EQ(replay.FileBytes(), 0);
 
@@ -380,13 +380,13 @@ TEST(SearchLogEntry, AReplayCountsTheFilesAddedAndDropped) {
   StoreDelta rewritten;
   rewritten.drop = {1};
   rewritten.add = {Segment(3, 1, 3)};
-  EXPECT_EQ(ReplayedFiles(replay, rewritten), 202);
+  EXPECT_EQ(ReplayedFiles(replay, rewritten), 101);
   EXPECT_EQ(replay.FileBytes(), 222);
 
   StoreDelta merged;
   merged.drop = {2, 3};
   merged.add = {Segment(4, 4, 4)};
-  EXPECT_EQ(ReplayedFiles(replay, merged), 333);
+  EXPECT_EQ(ReplayedFiles(replay, merged), 222);
   EXPECT_EQ(replay.FileBytes(), 111);
 
   StoreDelta emptied;

@@ -66,6 +66,14 @@ INSERT INTO fsr_written_and_dropped SELECT i, 'row ' || i FROM range(0, 1000) t(
 
 
 statement ok
+CREATE TABLE fsr_reloaded (id INT, body TEXT) WITH (compaction_interval = 0, compaction_floor_segment_bytes = 1);
+
+
+statement ok
+INSERT INTO fsr_reloaded SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
 CREATE DATABASE fsr_db;
 
 
@@ -99,6 +107,10 @@ VACUUM (FLUSH_TABLE) fsr_replaced;
 
 statement ok
 VACUUM (FLUSH_TABLE) fsr_written_and_dropped;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) fsr_reloaded;
 
 
 statement ok
@@ -203,6 +215,22 @@ COMMIT;
 
 
 statement ok
+BEGIN;
+
+
+statement ok
+TRUNCATE fsr_reloaded;
+
+
+statement ok
+INSERT INTO fsr_reloaded SELECT i, 'row ' || i FROM range(0, 5000) t(i);
+
+
+statement ok
+COMMIT;
+
+
+statement ok
 DROP DATABASE fsr_db;
 
 
@@ -234,10 +262,11 @@ SELECT (SELECT count(*) FROM fsr_rewritten WHERE flag = 7) AS rewritten,
        (SELECT count(*) FROM fsr_rewritten_idx WHERE body = 'row 1500') AS hit,
        (SELECT count(*) FROM fsr_truncated) AS truncated,
        (SELECT count(*) FROM fsr_emptied) AS emptied,
-       (SELECT count(*) FROM fsr_replaced) AS replaced;
+       (SELECT count(*) FROM fsr_replaced) AS replaced,
+       (SELECT count(*) FROM fsr_reloaded) AS reloaded;
 ----
-rewritten	hit	truncated	emptied	replaced
-2000	1	0	0	0
+rewritten	hit	truncated	emptied	replaced	reloaded
+2000	1	0	0	0	5000
 
 
 connection after_crash
@@ -251,3 +280,101 @@ SELECT value AS bytes FROM sdb_metrics WHERE metric = 'files_since_snapshot_byte
 ----
 bytes
 0
+
+
+connection after_crash
+statement ok
+INSERT INTO fsr_reloaded SELECT i, 'row ' || i FROM range(5000, 6000) t(i);
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) fsr_reloaded;
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+CREATE OR REPLACE TEMP TABLE fsr_before AS SELECT filename, size FROM read_blob('${SDB_DATADIR}/segments/*');
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) fsr_reloaded;
+
+
+connection after_crash
+statement ok
+SET VARIABLE fsr_counted = (SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes');
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+query
+SELECT b.bytes > 0 AS dropped, a.bytes > 0 AS added, getvariable('fsr_counted') - greatest(a.bytes, b.bytes) AS difference
+FROM (SELECT sum(size) AS bytes FROM fsr_before WHERE filename NOT IN (SELECT file FROM glob('${SDB_DATADIR}/segments/*'))) b,
+     (SELECT sum(size) AS bytes FROM read_blob('${SDB_DATADIR}/segments/*') WHERE filename NOT IN (SELECT filename FROM fsr_before)) a;
+----
+dropped	added	difference
+t	t	0
+
+
+connection after_crash
+statement ok
+CREATE OR REPLACE TEMP TABLE fsr_before AS SELECT filename, size FROM read_blob('${SDB_DATADIR}/segments/*');
+
+
+connection after_crash
+statement ok
+BEGIN;
+
+
+connection after_crash
+statement ok
+TRUNCATE fsr_reloaded;
+
+
+connection after_crash
+statement ok
+INSERT INTO fsr_reloaded SELECT i, 'row ' || i FROM range(0, 20000) t(i);
+
+
+connection after_crash
+statement ok
+COMMIT;
+
+
+connection after_crash
+statement ok
+SET VARIABLE fsr_counted = (SELECT value FROM sdb_metrics WHERE metric = 'files_since_snapshot_bytes');
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+query
+SELECT b.bytes > 0 AS dropped, a.bytes > 2 * b.bytes AS added, getvariable('fsr_counted') - greatest(a.bytes, b.bytes) AS difference
+FROM (SELECT sum(size) AS bytes FROM fsr_before WHERE filename NOT IN (SELECT file FROM glob('${SDB_DATADIR}/segments/*'))) b,
+     (SELECT sum(size) AS bytes FROM read_blob('${SDB_DATADIR}/segments/*') WHERE filename NOT IN (SELECT filename FROM fsr_before)) a;
+----
+dropped	added	difference
+t	t	0
+
+
+connection after_crash
+query
+SELECT count(*) AS n, sum(id) AS ids FROM fsr_reloaded;
+----
+n	ids
+20000	199990000

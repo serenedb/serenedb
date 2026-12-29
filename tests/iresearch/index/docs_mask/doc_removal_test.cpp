@@ -252,7 +252,7 @@ TEST(FileKindsTest, CollectsTheKindsOfEachFileId) {
                                    {9, irs::kSegFile | irs::kIdxFile}}));
 }
 
-TEST(ChangedFilesTest, CountsTheFilesOfOneSideOnly) {
+TEST(ChangedFilesTest, CountsTheLargerOfTheAddedAndTheDroppedFiles) {
   irs::SegmentFiles replaced;
   replaced.Add(irs::kSegFile, 5, 1, {});
   replaced.Add(irs::kColFile, 5, 10, {});
@@ -272,7 +272,13 @@ TEST(ChangedFilesTest, CountsTheFilesOfOneSideOnly) {
   changed.Drop(replaced);
   EXPECT_EQ(changed.Bytes(), 111);
   changed.Add(rewritten);
-  EXPECT_EQ(changed.Bytes(), 111101);
+  EXPECT_EQ(changed.Bytes(), 111000);
+
+  irs::ChangedFiles shrunk;
+  shrunk.Drop(rewritten);
+  EXPECT_EQ(shrunk.Bytes(), 111010);
+  shrunk.Add(replaced);
+  EXPECT_EQ(shrunk.Bytes(), 111000);
 }
 
 TEST_F(DocRemovalTest, BuildGroupsTheDocsOfEachSegment) {

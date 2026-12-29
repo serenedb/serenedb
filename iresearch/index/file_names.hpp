@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -107,11 +108,14 @@ class ChangedFiles {
  public:
   void Drop(const SegmentFiles& files);
   void Add(const SegmentFiles& files) noexcept;
-  uint64_t Bytes() const noexcept { return _bytes; }
+  uint64_t Bytes() const noexcept {
+    return std::max(_added_bytes, _dropped_bytes);
+  }
 
  private:
   FileKinds _dropped;
-  uint64_t _bytes = 0;
+  uint64_t _added_bytes = 0;
+  uint64_t _dropped_bytes = 0;
 };
 
 std::string FileName(uint64_t id);

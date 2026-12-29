@@ -104,16 +104,16 @@ void AddFileKinds(const SegmentFiles& files, FileKinds& kinds) {
 
 void ChangedFiles::Drop(const SegmentFiles& files) {
   AddFileKinds(files, _dropped);
-  _bytes += SegmentBytes(files.sizes);
+  _dropped_bytes += SegmentBytes(files.sizes);
 }
 
 void ChangedFiles::Add(const SegmentFiles& files) noexcept {
   ForEachSetBit(files.kinds, [&](uint32_t bit) {
     const auto it = _dropped.find(files.ids[bit]);
     if (it != _dropped.end() && (it->second & (1U << bit)) != 0) {
-      _bytes -= files.sizes[bit];
+      _dropped_bytes -= files.sizes[bit];
     } else {
-      _bytes += files.sizes[bit];
+      _added_bytes += files.sizes[bit];
     }
   });
 }

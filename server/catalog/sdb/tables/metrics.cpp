@@ -108,8 +108,9 @@ SystemRows<Metric> LoadMetrics(duckdb::ClientContext&) {
       "bytes of the catalog wal written since its last snapshot, which a "
       "restart replays");
   add("files_since_snapshot_bytes", end.file_bytes - covered.file_bytes,
-      "bytes of the data and index files added and dropped since the last wal "
-      "snapshot");
+      "bytes of the data and index files added or dropped since the last wal "
+      "snapshot; a commit that adds and drops files of a table counts the "
+      "larger of the two");
   add("catalog_snapshot_bytes", log ? log->SnapshotBytes() : 0,
       "size of the last snapshot of the catalog wal in bytes");
   const auto stats = irs::Runtime::Get().FileCache().GetStatistics();

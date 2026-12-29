@@ -29,6 +29,7 @@ import stat
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import psycopg
@@ -527,6 +528,50 @@ def test_a_lost_wal_loses_no_row_of_the_snapshot(tmp_path: Path,
         env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
                                   "AWS_SECRET_ACCESS_KEY": "secret"})
         _lose_after(fake, prefix, tmp_path / "a", env, replace)
+        assert _rows_without_the_wal(f"s3://bucket/{prefix}", tmp_path,
+                                     env) == (2000, 1999000)
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("point", ["pause_cover_before_collect",
+                                   "pause_cover_after_collect"])
+def test_a_snapshot_keeps_the_files_a_merge_replaces_while_it_is_taken(
+        tmp_path: Path, point: str) -> None:
+    with FakeS3() as fake:
+        prefix = f"taken-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        lost = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert lost.wait_ready(), lost.output()
+            with lost.connect() as conn, lost.connect() as snapshot, \
+                    ThreadPoolExecutor(1) as pool:
+                conn.execute("CREATE TABLE t (a INT) "
+                             "WITH (compaction_interval = 0)")
+                conn.execute("CHECKPOINT")
+                _insert(conn, 0)
+                _insert(conn, 1000)
+                named = _segments(fake, prefix)
+                conn.execute(f"SET sdb_faults = '{point}'")
+                taken = pool.submit(snapshot.execute, "CHECKPOINT")
+                _wait_parked(conn, point)
+                conn.execute("SET sdb_faults = 'pause_checkpoint'")
+                conn.execute("VACUUM (COMPACT_TABLE) t")
+                assert _segments(fake, prefix) > named
+                conn.execute(f"SET sdb_faults = '{point}:release'")
+                taken.result(timeout=30)
+                before = _segments(fake, prefix)
+                _insert(conn, 2000)
+                later = _segments(fake, prefix) - before
+                assert later
+                conn.execute("VACUUM (COMPACT_TABLE) t")
+                deadline = time.monotonic() + 30
+                while later & _segments(fake, prefix):
+                    assert time.monotonic() < deadline, _segments(fake, prefix)
+                    time.sleep(0.05)
+                assert named <= _segments(fake, prefix)
+        finally:
+            lost.kill()
         assert _rows_without_the_wal(f"s3://bucket/{prefix}", tmp_path,
                                      env) == (2000, 1999000)
 

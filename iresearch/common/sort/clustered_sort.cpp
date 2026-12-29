@@ -319,7 +319,7 @@ ClusteredSort::HashGroupPtr ClusteredSort::GetColumnData(
   return gsource.sort.GetColumnData(hash_bin, chosen);
 }
 
-std::vector<idx_t> ClusteredSort::GetPartitionBegins(
+irs::TrackedVector<idx_t> ClusteredSort::GetPartitionBegins(
   const idx_t hash_bin, OperatorSourceInput& source) const {
   auto& gsource = downCast<ClusteredSortGlobalSourceState>(source.global_state);
   OperatorSourceInput chosen{*gsource.state, source.local_state,

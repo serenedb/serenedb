@@ -20,7 +20,9 @@
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/group_limits.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -73,9 +75,9 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   // The actual pointer to the data
   data_ptr_t data;
   //! The owned data of the HT
-  std::unique_ptr<data_t[]> owned_data;
+  irs::ScratchVector<data_t> owned_data;
   //! Information on whether or not a specific group has any entries
-  std::unique_ptr<bool[]> group_is_set;
+  irs::TrackedVector<uint8_t> group_is_set;
   //! The first group that has any entries, and the one behind the last
   idx_t first_group;
   idx_t end_group = 0;

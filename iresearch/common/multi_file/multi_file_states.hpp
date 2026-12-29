@@ -26,6 +26,7 @@
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -91,14 +92,14 @@ struct MultiFileBindData : public TableFunctionData {
   std::weak_ptr<BaseFileReader> statistics_reader;
   // The union readers are created (when the union_by_name option is on) during
   // binding
-  std::vector<std::shared_ptr<BaseUnionData>> union_readers;
-  std::vector<std::weak_ptr<BaseUnionData>> statistics_union_readers;
+  irs::TrackedVector<std::shared_ptr<BaseUnionData>> union_readers;
+  irs::TrackedVector<std::weak_ptr<BaseUnionData>> statistics_union_readers;
   //! (Optional) The order the partitions (row groups) of the files are read in
   //! - see set_scan_order
   std::shared_ptr<const RowGroupOrderOptions> scan_order;
   //! (Optional) The only partitions that are read, as indexes into what
   //! get_partition_stats lists - see set_partitions_to_scan
-  std::shared_ptr<const std::vector<idx_t>> partitions_to_scan;
+  std::shared_ptr<const irs::TrackedVector<idx_t>> partitions_to_scan;
 
   //! Whether the scan reads a planned set of partitions, or the partitions in a
   //! planned order - see PlanPartitions
@@ -163,7 +164,7 @@ struct MultiFileReaderData {
   //! global extra columns Is only allowed to be populated when
   //! MultiFileReaderGlobalState::supports_local_extra_columns is set
   std::vector<LogicalType> extra_columns;
-  std::vector<idx_t> planned_partitions;
+  irs::TrackedVector<idx_t> planned_partitions;
   std::optional<ScanSamplingInfo> planned_sampling;
 
   std::vector<LogicalType> GetExtraColumns(
@@ -219,7 +220,7 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   //! Index of the lowest file we know we have completely read
   mutable idx_t completed_file_index = 0;
   //! The current set of readers
-  std::vector<std::unique_ptr<MultiFileReaderData>> readers;
+  irs::TrackedVector<std::unique_ptr<MultiFileReaderData>> readers;
 
   //! Whether the scan reads planned partitions
   //! (MultiFileBindData::PlansPartitions) - every file is then opened upfront,
@@ -227,11 +228,11 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   bool planned = false;
   //! The file every claim of a planned scan reads from, in claim order - the
   //! reader of that file hands out its partitions in the planned order itself
-  std::vector<idx_t> planned_files;
+  irs::TrackedVector<idx_t> planned_files;
   //! The next entry of planned_files to claim
   idx_t planned_claim = 0;
   //! The claims each file has left - a file is finished once it has none
-  std::vector<idx_t> planned_claims_left;
+  irs::TrackedVector<idx_t> planned_claims_left;
 
   idx_t batch_index = 0;
   bool claims_in_order = true;
@@ -295,10 +296,10 @@ struct MultiFileScanJobState {
   //! Index of the file this job belongs to
   idx_t file_index = DConstants::INVALID_INDEX;
   std::unique_ptr<MultiFileReaderData> own_data;
-  std::vector<OpenFileInfo> run;
+  irs::TrackedVector<OpenFileInfo> run;
   idx_t run_begin = 0;
   idx_t run_position = 0;
-  std::vector<std::shared_ptr<BaseFileReader>> retired;
+  irs::TrackedVector<std::shared_ptr<BaseFileReader>> retired;
   //! The scan state the job's I/O and decoding operate on, declared last so it
   //! is destroyed before the reader
   std::unique_ptr<LocalTableFunctionState> scan_state;
@@ -343,7 +344,7 @@ struct MultiFileLookupWorkspace {
   bool scans_into_output = false;
   ExpressionExecutor executor;
   DataChunk file_output;
-  std::vector<idx_t> survivors;
+  irs::TrackedVector<idx_t> survivors;
 };
 
 struct MultiFileLookupGroup {
@@ -364,8 +365,8 @@ struct MultiFileLookupLocalState : public LocalTableFunctionState {
   std::vector<std::unique_ptr<MultiFileLookupWorkspace>> workspaces;
   irs::ordering::SortBuffer<MultiFileLookupRow> sorting;
   std::span<const MultiFileLookupRow> order;
-  std::vector<int64_t> rows;
-  std::vector<MultiFileLookupGroup> groups;
+  irs::TrackedVector<int64_t> rows;
+  irs::TrackedVector<MultiFileLookupGroup> groups;
 };
 
 }  // namespace duckdb

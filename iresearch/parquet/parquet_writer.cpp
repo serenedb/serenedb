@@ -79,7 +79,7 @@ using duckdb_parquet::Type;
 
 class ParquetStringWriteBuffer : public AsyncWriteBuffer {
  public:
-  explicit ParquetStringWriteBuffer(std::string bytes_p)
+  explicit ParquetStringWriteBuffer(irs::TrackedString bytes_p)
     : bytes(std::move(bytes_p)) {}
 
   data_ptr_t Ptr() override { return data_ptr_cast(bytes.data()); }
@@ -87,7 +87,7 @@ class ParquetStringWriteBuffer : public AsyncWriteBuffer {
   idx_t Size() const override { return bytes.size(); }
 
  private:
-  std::string bytes;
+  irs::TrackedString bytes;
 };
 
 class ParquetPreparedWriteBuffer : public AsyncWriteBuffer {
@@ -403,7 +403,7 @@ uint32_t ParquetWriter::WriteData(const const_data_ptr_t buffer,
 }
 
 std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteBytes(
-  std::string bytes) {
+  irs::TrackedString bytes) {
   if (!options.encryption_config) {
     return std::make_unique<ParquetStringWriteBuffer>(std::move(bytes));
   }

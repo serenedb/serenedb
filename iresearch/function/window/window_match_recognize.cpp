@@ -34,6 +34,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -108,15 +109,17 @@ struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
                                   const ValidityMask& order_mask)
     : WindowExecutorGlobalState(client, executor, payload_count, partition_mask,
                                 order_mask),
-      row_spans(payload_count) {
+      classifiers(payload_count, Allocator::Get(client)),
+      excluded_rows(payload_count, Allocator::Get(client)),
+      row_spans(payload_count, Allocator::Get(client)) {
     auto& config =
       downCast<MatchRecognizeFunctionData>(*executor.wexpr.BindInfo());
-    condition_values.resize(config.conditions.size());
+    condition_values.resize(
+      config.conditions.size(),
+      irs::TrackedVector<uint8_t>(Allocator::Get(client)));
     for (auto& values : condition_values) {
       values.assign(payload_count, 0);
     }
-    classifiers.resize(payload_count);
-    excluded_rows.resize(payload_count);
     // the name a symbol reports is the same for every row it classifies, so it
     // is spelled once
     for (auto& symbol : config.symbols) {
@@ -139,21 +142,21 @@ struct WindowMatchRecognizeGlobalState : WindowExecutorGlobalState {
   bool prepared = false;
   //! Partitions are independent, so the threads that reach Finalize share them
   //! out
-  std::vector<std::pair<idx_t, idx_t>> partitions;
+  irs::TrackedVector<std::pair<idx_t, idx_t>> partitions;
   std::atomic<idx_t> next_partition{0};
   //! The variable that classified each row, written only by the thread that
   //! owns the partition
-  std::vector<idx_t> classifiers;
+  irs::TrackedVector<idx_t> classifiers;
   //! Whether the pattern matched each row inside a {- -}, written alongside the
   //! classifier above
-  std::vector<uint8_t> excluded_rows;
+  irs::TrackedVector<uint8_t> excluded_rows;
   //! One boolean per symbol per row, filled by Sink over disjoint ranges
-  std::vector<std::vector<uint8_t>> condition_values;
+  std::vector<irs::TrackedVector<uint8_t>> condition_values;
 
   //! What each symbol reports as its classifier
   std::vector<std::string> classifier_names;
   //! Where each row's memberships start, and how many there are
-  std::vector<MatchRecognizeRowSpans> row_spans;
+  irs::TrackedVector<MatchRecognizeRowSpans> row_spans;
   //! The arenas the memberships above live in, one per thread that wrote any
   std::vector<std::unique_ptr<ArenaAllocator>> span_arenas;
 };
@@ -812,7 +815,7 @@ class RowConditions {
     auto& run = *aggregate_runs[index];
     // a variable folds the rows it matched; the match as a whole folds every
     // row up to this one
-    optional_ptr<const std::vector<idx_t>> positions;
+    optional_ptr<const irs::TrackedVector<idx_t>> positions;
     if (run.rows != DConstants::INVALID_INDEX) {
       positions = runs.Rows(run.rows);
     }
@@ -909,7 +912,7 @@ class RowConditions {
       return row >= start && at < classified.size() ? classified[at]
                                                     : DConstants::INVALID_INDEX;
     }
-    const std::vector<idx_t>& Rows(idx_t tracked) const {
+    const irs::TrackedVector<idx_t>& Rows(idx_t tracked) const {
       return runs[tracked];
     }
     //! Changes whenever rows are given back, which is the one thing that makes
@@ -959,14 +962,14 @@ class RowConditions {
     //! The symbols each run reads, and the rows of the match classified as any
     //! of them
     std::vector<std::vector<idx_t>> symbols;
-    std::vector<std::vector<idx_t>> runs;
+    std::vector<irs::TrackedVector<idx_t>> runs;
     //! Bumped for a run whenever it gives rows back
     std::vector<idx_t> versions;
     //! What each row from the match's start on was classified as, kept only
     //! when something reads it
     bool classifying = false;
     idx_t start = 0;
-    std::vector<idx_t> classified;
+    irs::TrackedVector<idx_t> classified;
     //! One past the last row a classification was recorded for
     idx_t next_row = 0;
   };

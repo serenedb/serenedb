@@ -36,6 +36,7 @@
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,8 @@ namespace duckdb {
 //! Sentinel marking an array child (whose 'key_id' is NULL)
 constexpr uint32_t VARIANT_INVALID_KEY = std::numeric_limits<uint32_t>::max();
 
-inline void VariantBuilderAppendVarint(std::string& blob, uint32_t value) {
+inline void VariantBuilderAppendVarint(irs::TrackedString& blob,
+                                       uint32_t value) {
   auto size = EncodingUtil::LEB128Size(value);
   auto pos = blob.size();
   blob.resize(pos + size);
@@ -62,14 +64,14 @@ inline void VariantBuilderAppendVarint(std::string& blob, uint32_t value) {
 }
 
 template<typename T>
-void VariantBuilderAppendFixed(std::string& blob, T value) {
+void VariantBuilderAppendFixed(irs::TrackedString& blob, T value) {
   auto pos = blob.size();
   blob.resize(pos + sizeof(T));
   Store<T>(value, data_ptr_cast(blob.data()) + pos);
 }
 
-inline void VariantBuilderAppendBytes(std::string& blob, const_data_ptr_t data,
-                                      idx_t size) {
+inline void VariantBuilderAppendBytes(irs::TrackedString& blob,
+                                      const_data_ptr_t data, idx_t size) {
   blob.append(const_char_ptr_cast(data), size);
 }
 
@@ -101,16 +103,16 @@ struct VariantBuilder {
     : dictionary(dictionary) {}
 
   //! values: (type_id, byte_offset) in pre-order
-  std::vector<uint8_t> type_ids;
-  std::vector<uint32_t> byte_offsets;
+  irs::TrackedVector<uint8_t> type_ids;
+  irs::TrackedVector<uint32_t> byte_offsets;
   //! children: (key_id, value_id) - key_id is VARIANT_INVALID_KEY for array
   //! elements
-  std::vector<uint32_t> child_key_ids;
-  std::vector<uint32_t> child_value_ids;
+  irs::TrackedVector<uint32_t> child_key_ids;
+  irs::TrackedVector<uint32_t> child_value_ids;
   //! one (unsorted) dictionary index per object-child key slot
-  std::vector<uint32_t> key_slots;
+  irs::TrackedVector<uint32_t> key_slots;
   //! the blob of the row currently being built (reused across rows)
-  std::string blob;
+  irs::TrackedString blob;
   //! maps a key string to its (unsorted) dictionary index, owned by the
   //! result's keys vector
   OrderedOwningStringMap<uint32_t>& dictionary;
@@ -567,7 +569,7 @@ template<typename NODE>
 auto CollectObjectChildren(const NODE& it) {
   auto object = it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC);
   using EntryT = std::decay_t<decltype(*object.begin())>;
-  std::vector<EntryT> children;
+  irs::TrackedVector<EntryT> children;
   for (auto& entry : object) {
     children.push_back(entry);
   }
@@ -585,11 +587,11 @@ void EmitIterator(const NODE& root, VariantBuilder& builder) {
     bool is_object = false;
     idx_t index = 0;
     idx_t block = 0;
-    std::vector<EntryT> object_children;
+    irs::TrackedVector<EntryT> object_children;
     std::optional<ArrayIterT> array_children;
   };
 
-  std::vector<Frame> stack;
+  irs::TrackedVector<Frame> stack;
   stack.reserve(VariantBuilder::INIT_NESTING_DEPTH);
 
   auto ProcessNode = [&](const NODE& node) {

@@ -32,6 +32,7 @@
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/serializer.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -142,9 +143,9 @@ class ShingleTokenizer final : public TypedTokenizer<ShingleTokenizer>,
   };
 
   std::unique_ptr<Sub> _sub;
-  std::vector<uint8_t> _freq;
-  std::vector<uint32_t> _shingle_sizes;
-  std::vector<uint32_t> _tok_psum;
+  TrackedVector<uint8_t> _freq;
+  TrackedVector<uint32_t> _shingle_sizes;
+  TrackedVector<uint32_t> _tok_psum;
 };
 
 extern template class TypedTokenizer<ShingleTokenizer>;

@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/iceberg/planning/metadata_io/manifest/bound_iceberg_manifest_entry.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ class IcebergScanOrder {
 
   void Apply(ClientContext& context, const IcebergTableSchema& schema,
              bool has_matching_delete_manifests,
-             std::vector<BoundIcebergManifestEntry>& manifest_entries);
+             irs::TrackedVector<BoundIcebergManifestEntry>& manifest_entries);
 
  private:
   std::unique_ptr<RowGroupOrderOptions> options;

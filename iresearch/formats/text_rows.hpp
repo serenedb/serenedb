@@ -28,6 +28,8 @@
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -137,7 +139,7 @@ class TextRenderedColumn {
   using Render = void (*)(const void* state, idx_t begin, idx_t count,
                           char** cursors);
   using Append = void (*)(const void* state, idx_t begin, idx_t count,
-                          std::string& scratch, idx_t* offsets);
+                          irs::TrackedString& scratch, idx_t* offsets);
 
   TextColumn Bind(Render render, idx_t fixed_bound, const void* state);
   TextColumn BindAppend(Append append, const void* state);
@@ -155,10 +157,10 @@ class TextRenderedColumn {
   idx_t fixed_bound = 0;
   const void* state = nullptr;
   idx_t first = 0;
-  std::string scratch;
-  std::vector<idx_t> offsets;
-  std::vector<char*> slots;
-  std::vector<uint32_t> sizes;
+  irs::TrackedString scratch;
+  irs::ScratchVector<idx_t> offsets;
+  irs::ScratchVector<char*> slots;
+  irs::ScratchVector<uint32_t> sizes;
 };
 
 struct TextListSyntax {
@@ -191,8 +193,8 @@ class TextListColumn {
   TextColumn child;
   TextListSyntax syntax;
   idx_t child_first = 0;
-  std::vector<uint32_t> child_sizes;
-  std::vector<char*> child_cursors;
+  irs::ScratchVector<uint32_t> child_sizes;
+  irs::ScratchVector<char*> child_cursors;
 };
 
 class TextRows {
@@ -212,11 +214,11 @@ class TextRows {
   void WriteRows(std::span<const TextColumn> columns, const TextRowShape& shape,
                  idx_t first, idx_t rows);
 
-  std::vector<uint32_t> field_sizes;
-  std::vector<idx_t> row_sizes;
+  irs::ScratchVector<uint32_t> field_sizes;
+  irs::ScratchVector<idx_t> row_sizes;
   std::vector<bool> null_rows;
-  std::string null_scratch;
-  std::vector<char*> cursors;
+  irs::TrackedString null_scratch;
+  irs::ScratchVector<char*> cursors;
   idx_t begin = 0;
   idx_t count = 0;
 };

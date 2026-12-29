@@ -39,6 +39,7 @@
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::utf8_utils {
 
@@ -220,7 +221,7 @@ inline uint32_t DecodeReplacing(const byte_type* data, size_t size,
 }
 
 inline void DecodeReplacing(std::string_view input,
-                            std::vector<uint32_t>& output) {
+                            TrackedVector<uint32_t>& output) {
   output.clear();
   output.reserve(input.size());
   const auto* data = reinterpret_cast<const byte_type*>(input.data());

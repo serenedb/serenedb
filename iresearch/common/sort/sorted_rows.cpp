@@ -105,7 +105,7 @@ class SortedRows::Writer final : public PageWriter {
       _sorted{sorted},
       _file{file} {}
 
-  std::vector<Page> TakePages() {
+  TrackedVector<Page> TakePages() {
     duckdb::QueryProfiler::Get(_sorted._context).TrackBytesSpilled(_stored);
     return std::move(_pages);
   }
@@ -149,7 +149,7 @@ class SortedRows::Writer final : public PageWriter {
   SortedRows& _sorted;
   std::shared_ptr<duckdb::TemporaryRunFile>& _file;
   duckdb::AllocatedData _compressed;
-  std::vector<Page> _pages;
+  TrackedVector<Page> _pages;
   size_t _stored = 0;
 };
 

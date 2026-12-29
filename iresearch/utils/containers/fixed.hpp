@@ -31,6 +31,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::containers {
 
@@ -130,7 +131,7 @@ class Fixed<T, 0> {
     if (size == 0) {
       return;
     }
-    std::allocator<T> alloc;
+    TrackedAllocator<T> alloc;
     T* const data = alloc.allocate(size);
     size_t built = 0;
     absl::Cleanup release = [&] {
@@ -156,7 +157,7 @@ class Fixed<T, 0> {
     if (size == 0) {
       return;
     }
-    std::allocator<T> alloc;
+    TrackedAllocator<T> alloc;
     T* const data = alloc.allocate(size);
     size_t built = 0;
     absl::Cleanup release = [&] {
@@ -232,7 +233,7 @@ class Fixed<T, 0> {
       return;
     }
     std::destroy_n(_data, _size);
-    std::allocator<T>{}.deallocate(_data, _size);
+    TrackedAllocator<T>{}.deallocate(_data, _size);
   }
 
   T* _data = nullptr;

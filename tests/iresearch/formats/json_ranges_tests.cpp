@@ -28,6 +28,7 @@
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/formats/json_ranges.hpp>
 #include <iresearch/formats/row_chain.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <random>
 #include <span>
 #include <string>
@@ -462,7 +463,7 @@ TEST(JsonRangesTest, ChainedUnstructuredRangesResolveTheirStarts) {
   CheckChain(2111, JsonRangeOrigin::OUTSIDE);
 }
 
-void ReferenceCommas(std::string_view text, std::vector<idx_t>& found) {
+void ReferenceCommas(std::string_view text, irs::TrackedVector<idx_t>& found) {
   found.clear();
   char previous = '[';
   const auto space = [](char c) {
@@ -496,8 +497,8 @@ TEST(JsonRangesTest, TrailingCommasOutsideStringsAcrossBlockBoundaries) {
   constexpr char kStructure[] = {'[', ']', '{', '}',  ',',
                                  ',', ':', ' ', '\n', '1'};
   constexpr char kInside[] = {'a', ',', ']', '}', ' ', '"', '\\'};
-  std::vector<idx_t> commas;
-  std::vector<idx_t> expected;
+  irs::TrackedVector<idx_t> commas;
+  irs::TrackedVector<idx_t> expected;
   std::string text;
   std::string copy;
   for (idx_t round = 0; round < 20000; ++round) {

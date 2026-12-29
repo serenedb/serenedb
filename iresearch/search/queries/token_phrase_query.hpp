@@ -38,7 +38,7 @@ class TokenPhraseQuery : public QueryBuilderImpl<TokenPhraseQuery> {
                    QueryBuilder::ptr&& approx,
                    ByPhraseOptions::TokenizerFactory tokenizer,
                    const ColumnReader& column, const ByPhraseOptions& phrase,
-                   std::vector<std::vector<bstring>> expanded,
+                   TrackedVector<TrackedVector<TrackedBytes>> expanded,
                    std::span<const PhraseWordStat> words,
                    std::span<const PostingMeta* const> word_metas,
                    score_t boost)

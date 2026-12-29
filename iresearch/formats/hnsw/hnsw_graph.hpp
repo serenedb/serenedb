@@ -46,6 +46,7 @@
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -186,7 +187,7 @@ class HnswVisited {
       _dense = true;
       return;
     }
-    std::vector<uint32_t> slots(size, 0);
+    TrackedVector<uint32_t> slots(size, 0);
     _shift = 64 - std::countr_zero(size);
     const auto mask = size - 1;
     for (auto& used : _used) {
@@ -201,10 +202,10 @@ class HnswVisited {
     _slots = std::move(slots);
   }
 
-  std::vector<uint64_t> _words;
-  std::vector<uint32_t> _dirty;
-  std::vector<uint32_t> _slots;
-  std::vector<uint32_t> _used;
+  TrackedVector<uint64_t> _words;
+  TrackedVector<uint32_t> _dirty;
+  TrackedVector<uint32_t> _slots;
+  TrackedVector<uint32_t> _used;
   size_t _n = 0;
   int _shift = 0;
   bool _table = false;
@@ -233,13 +234,13 @@ struct HnswFrontierOrder {
 struct HnswSearchScratch {
   HnswVisited visited;
   HnswVisited visited_hop2;
-  std::vector<HnswCandidate> nearest;
-  std::vector<HnswCandidate> frontier;
-  std::vector<uint32_t> batch;
-  std::vector<uint32_t> hop;
-  std::vector<uint32_t> bridges;
-  std::vector<uint32_t> hop2;
-  std::vector<score_t> scores;
+  TrackedVector<HnswCandidate> nearest;
+  TrackedVector<HnswCandidate> frontier;
+  TrackedVector<uint32_t> batch;
+  TrackedVector<uint32_t> hop;
+  TrackedVector<uint32_t> bridges;
+  TrackedVector<uint32_t> hop2;
+  TrackedVector<score_t> scores;
   uint64_t scored = 0;
   double admit_share = 1.0;
   uint64_t admitted = 0;
@@ -387,8 +388,8 @@ class HnswGraphWriter {
 
  private:
   HnswGraph _graph;
-  std::vector<uint32_t> _proc_offsets;
-  std::vector<uint8_t> _processed;
+  TrackedVector<uint32_t> _proc_offsets;
+  TrackedVector<uint8_t> _processed;
 };
 
 uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
@@ -611,7 +612,7 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 }
 
 inline IRS_FORCE_INLINE void HnswKeepNearest(
-  std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
+  TrackedVector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
   constexpr HnswNearestOrder kNearer;
   if (nearest.size() < ef) {
     nearest.push_back(cand);
@@ -845,19 +846,19 @@ struct HnswReverseItem {
 
 struct HnswBuildScratch {
   HnswSearchScratch search;
-  std::vector<uint32_t> selected;
-  std::vector<HnswCandidate> peer_candidates;
-  std::vector<uint32_t> link_ids;
-  std::vector<score_t> peer_scores;
-  std::vector<score_t> node_scores;
-  std::vector<HnswPendingLink> pending;
-  std::vector<uint8_t> select_blocked;
-  std::vector<uint32_t> select_ids;
-  std::vector<score_t> select_scores;
-  std::vector<HnswReverseItem> rev_items;
-  std::vector<uint32_t> rev_kept;
-  std::vector<score_t> rev_kept_scores;
-  std::vector<uint8_t> rev_kept_processed;
+  TrackedVector<uint32_t> selected;
+  TrackedVector<HnswCandidate> peer_candidates;
+  TrackedVector<uint32_t> link_ids;
+  TrackedVector<score_t> peer_scores;
+  TrackedVector<score_t> node_scores;
+  TrackedVector<HnswPendingLink> pending;
+  TrackedVector<uint8_t> select_blocked;
+  TrackedVector<uint32_t> select_ids;
+  TrackedVector<score_t> select_scores;
+  TrackedVector<HnswReverseItem> rev_items;
+  TrackedVector<uint32_t> rev_kept;
+  TrackedVector<score_t> rev_kept_scores;
+  TrackedVector<uint8_t> rev_kept_processed;
 };
 
 inline bool HnswRedundant(score_t to_selected, score_t candidate,

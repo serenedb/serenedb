@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -47,7 +48,7 @@ class ColumnPatch final {
   struct Chunk {
     Chunk(const duckdb::LogicalType& type, duckdb::idx_t capacity);
 
-    std::vector<uint16_t> offsets;
+    TrackedVector<uint16_t> offsets;
     duckdb::Vector values;
     duckdb::BaseStatistics stats;
     uint64_t bytes = 0;
@@ -61,7 +62,7 @@ class ColumnPatch final {
   };
 
   struct Entries {
-    std::vector<uint64_t> rows;
+    TrackedVector<uint64_t> rows;
     duckdb::Vector values;
   };
 
@@ -123,12 +124,12 @@ class ColumnPatch final {
     Building& GroupOf(uint64_t id);
 
     duckdb::LogicalType _type;
-    std::vector<Building> _groups;
+    TrackedVector<Building> _groups;
   };
 
  private:
   duckdb::LogicalType _type;
-  std::vector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups;
+  TrackedVector<std::pair<uint64_t, std::shared_ptr<const Group>>> _groups;
   uint64_t _count = 0;
   uint64_t _bytes = 0;
   duckdb::BaseStatistics _stats;
@@ -177,9 +178,9 @@ class NullColumnReader final : public ColumnReader {
 
  private:
   NullColumnReader(field_id id, const duckdb::LogicalType& type,
-                   std::vector<ColumnBlockMeta> blocks);
+                   TrackedVector<ColumnBlockMeta> blocks);
 
-  std::vector<ColumnBlockMeta> _blocks;
+  TrackedVector<ColumnBlockMeta> _blocks;
 };
 
 class PatchedColumnReader final : public ColumnReader {
@@ -228,14 +229,14 @@ class PatchedColumnReader final : public ColumnReader {
 
  private:
   PatchedColumnReader(const ColumnReader& base,
-                      std::vector<ColumnBlockMeta> blocks,
+                      TrackedVector<ColumnBlockMeta> blocks,
                       std::shared_ptr<const ColumnPatch> patch);
 
   void ApplySelected(uint64_t anchor, const duckdb::SelectionVector& sel,
                      duckdb::idx_t hits, duckdb::Vector& out,
                      duckdb::idx_t at) const;
 
-  std::vector<ColumnBlockMeta> _blocks;
+  TrackedVector<ColumnBlockMeta> _blocks;
   std::unique_ptr<const ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };

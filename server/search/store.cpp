@@ -47,11 +47,13 @@
 #include <iresearch/storage/block_manager.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <utility>
 
@@ -98,7 +100,7 @@ void VisitSegmentFiles(const StoreVersion& state, Visit&& visit) {
 }
 
 std::vector<std::string> UnpinnedFiles(
-  const std::string& root, std::vector<irs::ReleasedSegment>& segments) {
+  const std::string& root, irs::TrackedVector<irs::ReleasedSegment>& segments) {
   auto& pins = catalog::Pins::Get();
   std::vector<std::string> files;
   std::erase_if(segments, [&](const irs::ReleasedSegment& segment) {
@@ -115,7 +117,7 @@ std::vector<std::string> UnpinnedFiles(
 }
 
 bool RemoveSegments(const std::string& root,
-                    std::vector<irs::ReleasedSegment>& segments) {
+                    irs::TrackedVector<irs::ReleasedSegment>& segments) {
   const auto files = UnpinnedFiles(root, segments);
   if (files.empty()) {
     return true;
@@ -150,11 +152,11 @@ struct RecoveryTask final : duckdb::BaseExecutorTask {
   absl::AnyInvocable<void()> run;
 };
 
-std::vector<irs::DocMap> MergeMaps(
+irs::TrackedVector<irs::DocMap> MergeMaps(
   std::span<const std::shared_ptr<const StoreEntry>> entries,
   std::span<const irs::SegmentView> views, const irs::MergeWriter& merger,
   uint64_t target, bool sorted) {
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<irs::DocMap> maps;
   maps.reserve(views.size());
   for (size_t i = 0; i != views.size(); ++i) {
     const irs::DocMap whole{
@@ -175,9 +177,9 @@ std::vector<irs::DocMap> MergeMaps(
   return maps;
 }
 
-std::vector<uint64_t> Ids(
+irs::TrackedVector<uint64_t> Ids(
   std::span<const std::shared_ptr<const StoreEntry>> entries) {
-  std::vector<uint64_t> ids;
+  irs::TrackedVector<uint64_t> ids;
   ids.reserve(entries.size());
   for (const auto& entry : entries) {
     ids.push_back(entry->Id());
@@ -185,9 +187,9 @@ std::vector<uint64_t> Ids(
   return ids;
 }
 
-std::vector<std::span<const irs::FieldPatch>> Folded(
+irs::TrackedVector<std::span<const irs::FieldPatch>> Folded(
   std::span<const std::shared_ptr<const StoreEntry>> entries) {
-  std::vector<std::span<const irs::FieldPatch>> folded;
+  irs::TrackedVector<std::span<const irs::FieldPatch>> folded;
   folded.reserve(entries.size());
   for (const auto& entry : entries) {
     folded.push_back(entry->patches ? entry->patches->Fields()
@@ -255,6 +257,15 @@ void CommitOwn(const Store& store, Build&& build, Apply&& apply) {
   transactions.Publish(placed.commit, false, false);
 }
 
+absl::Status MergeFailed(catalog::Oid table, const std::exception& e) {
+  const duckdb::ErrorData error{e};
+  return absl::Status{error.Type() == duckdb::ExceptionType::OUT_OF_MEMORY
+                        ? absl::StatusCode::kResourceExhausted
+                        : absl::StatusCode::kInternal,
+                      absl::StrCat("compaction of table ", table,
+                                   " failed: ", error.RawMessage())};
+}
+
 }  // namespace
 
 irs::SegmentWriterOptions Store::MergeOptions(const Layout& layout,
@@ -314,7 +325,7 @@ Store::~Store() {
     catalog::BeginStorageWork();
     _released->Drop(
       [root = _root, location = std::move(_location)](
-        std::vector<irs::ReleasedSegment> segments) mutable noexcept {
+        irs::TrackedVector<irs::ReleasedSegment> segments) mutable noexcept {
         if (segments.empty() && !location) {
           catalog::EndStorageWork(true);
           return;
@@ -497,7 +508,7 @@ bool Store::Settle() {
 void Store::Pack() {
   auto& fs = catalog::StorageFileSystem();
   const auto state = State();
-  std::vector<uint64_t> laid_out;
+  irs::TrackedVector<uint64_t> laid_out;
   for (const auto& entry : state->entries) {
     const auto& files = entry->segment->Files();
     if (entry->Piece() || files.kinds == 0) {
@@ -707,7 +718,7 @@ bool Store::MergePiecesLocked(
     return false;
   }
   auto maps = MergeMaps(pieces, views, merger, id, /*sorted=*/false);
-  std::vector<std::shared_ptr<StoreEntry>> added;
+  irs::TrackedVector<std::shared_ptr<StoreEntry>> added;
   added.push_back(PieceEntry(
     {.written = std::move(written), .holds = HeldByAll(pieces, *layout)},
     pieces.front()->first, *layout, pieces));
@@ -720,8 +731,8 @@ bool Store::MergePiecesLocked(
 std::shared_ptr<const StoreVersion> Store::CommitReplace(
   std::span<const uint64_t> replaced,
   std::span<const std::span<const irs::FieldPatch>> folded,
-  std::vector<std::shared_ptr<StoreEntry>> added, std::vector<irs::DocMap> maps,
-  uint64_t memory_below, bool logged) {
+  irs::TrackedVector<std::shared_ptr<StoreEntry>> added,
+  irs::TrackedVector<irs::DocMap> maps, uint64_t memory_below, bool logged) {
   SDB_ASSERT(!_read_only);
   absl::c_sort(maps, irs::kBySourceRank);
   std::optional<Store::Replacement> prepared;
@@ -790,8 +801,8 @@ bool Store::WriteOutLocked() {
     RemoveUnpinned(_root, *_released);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_search_write_out");
-  std::vector<std::shared_ptr<StoreEntry>> added;
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<std::shared_ptr<StoreEntry>> added;
+  irs::TrackedVector<irs::DocMap> maps;
   if (written.segment) {
     irs::SyncSegments({&written, 1});
     maps = MergeMaps(pieces, views, merger, id, layout->Sort());
@@ -980,9 +991,7 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
     _merger->Reset(_views);
   } catch (const std::exception& e) {
     _claim = {};
-    _error = absl::InternalError(
-      absl::StrCat("compaction of table ", store._id,
-                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    _error = MergeFailed(store._id, e);
     return;
   }
   _active.emplace(metrics::Gauge::CompactionActive);
@@ -1003,9 +1012,7 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
       **self._lease, self._id, [&self] { return self.Progress(); },
       &self._workers);
   } catch (const std::exception& e) {
-    self._error = absl::InternalError(
-      absl::StrCat("compaction of table ", self._store->_id,
-                   " failed: ", duckdb::ErrorData{e}.RawMessage()));
+    self._error = MergeFailed(self._store->_id, e);
     End(std::move(merge));
     return;
   }
@@ -1039,7 +1046,7 @@ MergeOutcome Store::Merge::Commit() {
         SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
         auto maps = MergeMaps(_entries, _views, *_merger, _id, _layout->Sort());
         store.SyncSegments();
-        std::vector<std::shared_ptr<StoreEntry>> added;
+        irs::TrackedVector<std::shared_ptr<StoreEntry>> added;
         added.push_back(
           store.SegmentEntry({.written = std::move(*written),
                               .holds = HeldByAll(_entries, *_layout)}));
@@ -1048,9 +1055,7 @@ MergeOutcome Store::Merge::Commit() {
         outcome.merged = true;
       }
     } catch (const std::exception& e) {
-      _error = absl::InternalError(
-        absl::StrCat("compaction of table ", store._id,
-                     " failed: ", duckdb::ErrorData{e}.RawMessage()));
+      _error = MergeFailed(store._id, e);
     }
   }
   outcome.status = std::move(_error);
@@ -1077,14 +1082,14 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
   const auto workers = GetSearchEngine().BackgroundWorkers(merge.threads);
   const auto inputs_max = MergeInputsMax(*CurrentLayout());
   for (size_t pass = 0; pass < 8; ++pass) {
-    std::vector<std::vector<uint64_t>> groups;
+    irs::TrackedVector<irs::TrackedVector<uint64_t>> groups;
     {
       const auto snapshot = ColdView();
       const auto segments = snapshot->Segments();
       if (segments.size() <= target) {
         break;
       }
-      std::vector<std::vector<uint64_t>> buckets(target);
+      irs::TrackedVector<irs::TrackedVector<uint64_t>> buckets(target);
       for (size_t i = 0; i < segments.size(); ++i) {
         buckets[i % target].push_back(segments[i].Id());
       }
@@ -1205,9 +1210,9 @@ StoreStats Store::GetStats() const {
 
 std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
   std::span<const irs::SegmentView* const> replaced, const Layout& layout,
-  std::vector<SegmentReplacement> replacements) {
-  std::vector<uint64_t> ids;
-  std::vector<std::span<const irs::FieldPatch>> folded;
+  irs::TrackedVector<SegmentReplacement> replacements) {
+  irs::TrackedVector<uint64_t> ids;
+  irs::TrackedVector<std::span<const irs::FieldPatch>> folded;
   ids.reserve(replaced.size());
   folded.reserve(replaced.size());
   for (const auto* segment : replaced) {
@@ -1215,8 +1220,8 @@ std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
     folded.push_back(segment->Patches() ? segment->Patches()->Fields()
                                         : std::span<const irs::FieldPatch>{});
   }
-  std::vector<std::shared_ptr<StoreEntry>> added;
-  std::vector<irs::DocMap> maps;
+  irs::TrackedVector<std::shared_ptr<StoreEntry>> added;
+  irs::TrackedVector<irs::DocMap> maps;
   SDB_IF_FAILURE("search_replacement_swap_fails") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
@@ -1237,8 +1242,7 @@ std::shared_ptr<const StoreVersion> Store::ReplaceSegments(
                        /*logged=*/true);
 }
 
-void Store::CollectFiles(
-  irs::containers::FlatHashSet<std::string>& files) const {
+void Store::CollectFiles(irs::TrackedFlatHashSet<std::string>& files) const {
   if (!IsDurable()) {
     return;
   }

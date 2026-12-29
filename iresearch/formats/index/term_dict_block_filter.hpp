@@ -36,6 +36,7 @@
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -345,7 +346,7 @@ class SuffixFilter {
 
   std::span<const bstring> _required;
   std::span<const RegexpAcceptor::ExemptKey> _exempt;
-  std::vector<uint64_t> _words;
+  TrackedVector<uint64_t> _words;
   std::array<uint8_t, kLabels + 1> _starts{};
   std::array<Match, kLabels> _last{};
   KeyBuffer _decoded;
@@ -874,12 +875,12 @@ class InfixFilter {
   bool _coded = false;
   uint64_t _hits_generation = 0;
   size_t _hit = 0;
-  std::vector<uint32_t> _hits;
-  std::vector<uint32_t> _prefix_hits;
+  TrackedVector<uint32_t> _hits;
+  TrackedVector<uint32_t> _prefix_hits;
   bool _prefix_holds = false;
-  std::vector<HitSpan> _spans;
+  TrackedVector<HitSpan> _spans;
   ByteSet _anchors;
-  bstring _decoded;
+  TrackedBytes _decoded;
   bytes_view _infix;
   re2::LiteralFinder _finder;
   std::array<uint64_t, kLabels> _literals{};

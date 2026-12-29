@@ -148,7 +148,7 @@ std::unique_ptr<PiecedFile> ZStdFileSystem::CreatePieces(
 }
 
 bool ZStdFileSystem::FindPieces(const_data_ptr_t data, idx_t size,
-                                std::vector<PieceSpan>& pieces) {
+                                irs::TrackedVector<PieceSpan>& pieces) {
   pieces.clear();
   idx_t offset = 0;
   idx_t output = 0;

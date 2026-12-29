@@ -108,7 +108,7 @@ struct JSONScan {
   //! performing auto-detection if required.
   static void BindSchema(
     ClientContext& context, JSONScanData& json_data, MultiFileList& files,
-    std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
+    irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
   static void FinalizeBind(JSONScanData& json_data,
                            std::span<Identifier> names);
@@ -117,14 +117,14 @@ struct JSONScan {
   static void AutoDetect(
     ClientContext& context, JSONScanData& json_data,
     std::span<const OpenFileInfo> files,
-    std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
+    irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
   //! Sample the given files and build the JSON structure that describes all of
   //! them
   static std::unique_ptr<JSONStructureNode> DetectStructure(
     ClientContext& context, JSONScanData& json_data,
     std::span<const OpenFileInfo> files,
-    std::vector<std::shared_ptr<JsonSource>>& sampled_sources);
+    irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources);
   //! Derive the columns that are read from a detected JSON structure
   static void StructureToColumns(
     ClientContext& context, JSONReaderOptions& options,

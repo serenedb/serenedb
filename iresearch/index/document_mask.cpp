@@ -26,7 +26,6 @@
 
 #include <algorithm>
 #include <cstring>
-#include <new>
 #include <roaring/roaring.hh>
 #include <utility>
 
@@ -39,12 +38,14 @@ namespace {
 
 using roaring::api::roaring_bitmap_t;
 
-constexpr std::align_val_t kFrozenAlignment{32};
+constexpr size_t kFrozenAlignment = 32;
 
 struct FrozenFree {
   void operator()(byte_type* p) const noexcept {
-    ::operator delete(p, kFrozenAlignment);
+    FreeTracked(nullptr, p, size, kFrozenAlignment);
   }
+
+  uint64_t size;
 };
 
 constexpr size_t kSlotBytes =
@@ -296,8 +297,8 @@ bool operator==(const DocumentMask& lhs, const DocumentMask& rhs) {
 
 DocumentMask DocumentMask::ReadFrozen(duckdb::ReadStream& in, uint64_t size) {
   std::shared_ptr<byte_type> frozen{
-    static_cast<byte_type*>(::operator new(size, kFrozenAlignment)),
-    FrozenFree{}};
+    static_cast<byte_type*>(AllocateTracked(nullptr, size, kFrozenAlignment)),
+    FrozenFree{size}};
   in.ReadData(frozen.get(), size);
   return DocumentMask{std::move(frozen), size};
 }
@@ -340,9 +341,9 @@ DocumentMask DocumentMask::Union(
     int32_t from = -1;
     int32_t with = -1;
   };
-  std::vector<Step> steps;
+  TrackedVector<Step> steps;
   steps.reserve(static_cast<size_t>(from.size + with.size));
-  std::vector<size_t> touched;
+  TrackedVector<size_t> touched;
   touched.reserve(static_cast<size_t>(with.size));
   for (int32_t i = 0, j = 0; i != from.size || j != with.size;) {
     if (j == with.size || (i != from.size && from.keys[i] < with.keys[j])) {
@@ -354,7 +355,7 @@ DocumentMask DocumentMask::Union(
     steps.push_back({.key = with.keys[j], .from = both ? i++ : -1, .with = j});
     ++j;
   }
-  std::vector<UnitedContainer> united(touched.size());
+  TrackedVector<UnitedContainer> united(touched.size());
   parallel((touched.size() + kBlock - 1) / kBlock, [&](size_t block) {
     const auto end = std::min(touched.size(), (block + 1) * kBlock);
     for (auto t = block * kBlock; t != end; ++t) {
@@ -377,7 +378,7 @@ DocumentMask DocumentMask::Union(
     int32_t slot = 0;
     size_t united = 0;
   };
-  std::vector<ToRun> to_runs;
+  TrackedVector<ToRun> to_runs;
   for (size_t t = 0; const auto& step : steps) {
     if (step.with < 0) {
       const auto i = step.from;
@@ -413,7 +414,7 @@ DocumentMask DocumentMask::Union(
       out._owners[k] =
         std::shared_ptr<const void>{std::move(united[t].container)};
     }
-    std::vector<OwnedContainer> dense(static_cast<size_t>(ra.size));
+    TrackedVector<OwnedContainer> dense(static_cast<size_t>(ra.size));
     parallel((dense.size() + kBlock - 1) / kBlock, [&](size_t block) {
       const auto end = std::min(dense.size(), (block + 1) * kBlock);
       for (auto k = block * kBlock; k != end; ++k) {
@@ -608,8 +609,8 @@ void DocumentMaskBuilder::Merge(const DocumentMask& published) {
   roaring::api::roaring_bitmap_or_inplace(&_set, &published._set);
 }
 
-std::vector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
-  std::span<std::vector<DocumentMaskBuilder>> groups, Parallel parallel) {
+TrackedVector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
+  std::span<TrackedVector<DocumentMaskBuilder>> groups, Parallel parallel) {
   struct Entry {
     uint16_t key = 0;
     uint8_t type = 0;
@@ -620,9 +621,9 @@ std::vector<DocumentMaskBuilder> DocumentMaskBuilder::Union(
     size_t begin = 0;
     size_t end = 0;
   };
-  std::vector<DocumentMaskBuilder> out(groups.size());
-  std::vector<std::vector<Entry>> entries(groups.size());
-  std::vector<Run> runs;
+  TrackedVector<DocumentMaskBuilder> out(groups.size());
+  TrackedVector<TrackedVector<Entry>> entries(groups.size());
+  TrackedVector<Run> runs;
   for (size_t g = 0; g != groups.size(); ++g) {
     auto& parts = groups[g];
     if (parts.size() == 1) {

@@ -27,7 +27,6 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
 
 #include "iresearch/formats/column/norm_column_reader.hpp"
 #include "iresearch/formats/column/norm_writer.hpp"
@@ -36,6 +35,7 @@
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -61,9 +61,9 @@ size_t KeepLive(GenericDocsMask& mask, uint32_t first,
   return kept;
 }
 
-std::vector<NormPiece> NormPieces(field_id id,
-                                  std::span<const MergeSource> sources) {
-  std::vector<NormPiece> pieces;
+TrackedVector<NormPiece> NormPieces(field_id id,
+                                    std::span<const MergeSource> sources) {
+  TrackedVector<NormPiece> pieces;
   for (const auto& src : sources) {
     const auto* reader = SourceNormColumn(src, id);
     if (!reader) {
@@ -91,7 +91,7 @@ struct LiveNorms {
     values.insert(values.end(), chunk.begin(), chunk.end());
   }
 
-  std::vector<uint32_t> values;
+  TrackedVector<uint32_t> values;
 };
 
 class PieceCursor {
@@ -120,7 +120,7 @@ class PieceCursor {
   }
 
   template<typename Out>
-  bool Step(Out& out, std::vector<uint32_t>& values) {
+  bool Step(Out& out, TrackedVector<uint32_t>& values) {
     if (!_decode) {
       const auto n = std::min<uint64_t>(_repeat, kMergeStepRows);
       out.WriteRepeated(n, _value);
@@ -192,7 +192,7 @@ class OrderedNormInput {
   const NormColumnReader* _reader;
   GenericDocsMask _mask;
   bool _has_mask;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   size_t _at = 0;
   size_t _end = 0;
   size_t _region = 0;
@@ -245,9 +245,9 @@ class ConcatNormItem final : public MergeItem {
   }
 
   NormColumnWriter* _writer;
-  std::vector<NormPiece> _pieces;
+  TrackedVector<NormPiece> _pieces;
   std::optional<PieceCursor> _cursor;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   size_t _next = 0;
   size_t _region_end = 0;
   bool _open = false;
@@ -301,8 +301,8 @@ class OrderedNormItem final : public MergeItem {
   NormColumnWriter* _writer;
   MergeOrder::InputIds _rows;
   NormStats _planned;
-  std::vector<OrderedNormInput> _inputs;
-  std::vector<uint32_t> _values;
+  TrackedVector<OrderedNormInput> _inputs;
+  TrackedVector<uint32_t> _values;
   size_t _row = 0;
   bool _open = false;
   bool _closed = false;
@@ -367,12 +367,12 @@ class PermutedNormItem final : public MergeItem {
 
  private:
   NormColumnWriter* _writer;
-  std::vector<NormPiece> _pieces;
+  TrackedVector<NormPiece> _pieces;
   std::span<const uint32_t> _permutation;
   NormStats _planned;
   LiveNorms _live;
   std::optional<PieceCursor> _cursor;
-  std::vector<uint32_t> _values;
+  TrackedVector<uint32_t> _values;
   size_t _next = 0;
   size_t _row = 0;
   bool _open = false;

@@ -67,7 +67,8 @@ bool BaseFileReader::ListPartitions(ClientContext& context,
 }
 
 void BaseFileReader::SetPartitionsToScan(
-  std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling) {
+  irs::TrackedVector<idx_t> partitions,
+  std::optional<ScanSamplingInfo> sampling) {
   throw InternalException("Reader %s does not support SetPartitionsToScan",
                           GetReaderType());
 }

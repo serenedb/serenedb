@@ -632,18 +632,19 @@ std::string StringUtil::ExceptionToJSONMap(
   D_ASSERT(map.find("exception_type") == map.end());
   D_ASSERT(map.find("exception_message") == map.end());
 
-  JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
-  writer.StartObject();
-  writer.Key("exception_type");
-  writer.String(Exception::ExceptionTypeToString(type));
-  writer.Key("exception_message");
-  writer.String(message);
+  std::string json{"{"};
+  const auto append = [&](std::string_view key, std::string_view value) {
+    absl::StrAppend(&json, json.size() == 1 ? "" : ",",
+                    JSONStringWriter::EscapedString(key), ":",
+                    JSONStringWriter::EscapedString(value));
+  };
+  append("exception_type", Exception::ExceptionTypeToString(type));
+  append("exception_message", message);
   for (auto& entry : map) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
+    append(entry.first, entry.second);
   }
-  writer.EndObject();
-  return writer.ToString();
+  json += '}';
+  return json;
 }
 
 std::string_view StringUtil::GetFileName(std::string_view file_path) {

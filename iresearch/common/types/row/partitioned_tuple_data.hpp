@@ -17,6 +17,7 @@
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -111,7 +112,7 @@ class PartitionedTupleData {
     return partitions[partition]->Count() +
            state.cursors[partition].rows.Uncommitted() / layout.GetRowWidth();
   }
-  std::vector<idx_t> GetRowCounts(
+  irs::TrackedVector<idx_t> GetRowCounts(
     const PartitionedTupleDataAppendState& state) const;
 
  private:

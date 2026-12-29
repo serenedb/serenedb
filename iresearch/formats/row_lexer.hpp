@@ -24,6 +24,8 @@
 #include <vector>
 
 #include "iresearch/formats/csv_grammar.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -91,8 +93,8 @@ struct RowEvent {
 
 struct RowFields {
   void Clear() {
-    rows = row_store.get();
-    ends = end_store.get();
+    rows = row_store.data();
+    ends = end_store.data();
     row_count = 0;
     end_count = 0;
     base = 0;
@@ -113,17 +115,17 @@ struct RowFields {
 
   uint32_t* rows = nullptr;
   uint32_t* ends = nullptr;
-  std::unique_ptr<uint32_t[]> row_store;
-  std::unique_ptr<uint32_t[]> end_store;
+  irs::ScratchVector<uint32_t> row_store;
+  irs::ScratchVector<uint32_t> end_store;
   idx_t capacity = 0;
   idx_t row_count = 0;
   idx_t end_count = 0;
   idx_t base = 0;
-  std::vector<RowAnomaly> anomalies;
+  irs::TrackedVector<RowAnomaly> anomalies;
   idx_t anomaly_head = 0;
-  std::vector<uint32_t> extras;
+  irs::TrackedVector<uint32_t> extras;
   idx_t open_extras = 0;
-  std::vector<RowEvent> events;
+  irs::TrackedVector<RowEvent> events;
   idx_t event_head = 0;
 };
 
@@ -300,7 +302,7 @@ class RowSkip {
   RowLexer lexer;
   RowCursor cursor;
   std::vector<RowCount> skipped;
-  std::vector<char> window;
+  irs::TrackedVector<char> window;
   idx_t window_start;
   idx_t rows;
   idx_t start = DConstants::INVALID_INDEX;

@@ -33,7 +33,7 @@ struct IcebergMultiFileList : public MultiFileList {
     ClientContext& context, const MultiFileOptions& options,
     MultiFilePushdownInfo& info,
     std::vector<std::unique_ptr<Expression>>& filters) const override;
-  std::vector<OpenFileInfo> GetAllFiles() const override;
+  irs::TrackedVector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override;
   std::unique_ptr<NodeStatistics> GetCardinality(

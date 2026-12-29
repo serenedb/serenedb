@@ -35,6 +35,7 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <string>
 #include <utility>
 
@@ -89,7 +90,7 @@ void PreloadLocalSegments(std::span<const std::shared_ptr<Store>> stores) {
   irs::AsyncRuntime::Get()
     .Run([versions = std::move(versions)] {
       const auto begin = std::chrono::steady_clock::now();
-      std::vector<const irs::Segment*> segments;
+      irs::TrackedVector<const irs::Segment*> segments;
       for (const auto& version : versions) {
         irs::containers::ReserveMore(segments, version->Segments().size());
         for (const auto& segment : version->Segments()) {
@@ -182,8 +183,9 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
-  std::vector<uint64_t> ids;
+irs::TrackedVector<uint64_t> SnapshotFileIds(
+  std::span<const TableSnapshot> tables) {
+  irs::TrackedVector<uint64_t> ids;
   for (const auto& [store, state] : tables) {
     for (const auto& entry : state->entries) {
       if (entry->Piece()) {

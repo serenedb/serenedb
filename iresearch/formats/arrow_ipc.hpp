@@ -31,6 +31,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/formats/flatbuffer.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -152,8 +153,8 @@ ArrowIpcSchema ArrowIpcDecodeSchema(FlatBufferTable schema);
 struct ArrowIpcFooter {
   ArrowIpcSchema schema;
   int16_t version = 0;
-  std::vector<ArrowIpcBlock> dictionaries;
-  std::vector<ArrowIpcBlock> record_batches;
+  irs::TrackedVector<ArrowIpcBlock> dictionaries;
+  irs::TrackedVector<ArrowIpcBlock> record_batches;
 };
 
 //! Decodes a file's footer FlatBuffer

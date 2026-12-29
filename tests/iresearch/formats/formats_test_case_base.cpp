@@ -794,7 +794,7 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
   ASSERT_EQ(SegBytes(dir(), kId).size(), files.Size(irs::kSegFile));
 
   const auto meta = ReadSeg(dir(), files);
-  EXPECT_EQ((std::vector<uint64_t>{0, 64}), meta.row_group_starts);
+  EXPECT_EQ((irs::TrackedVector<uint64_t>{0, 64}), meta.row_group_starts);
   EXPECT_TRUE(meta.columns.empty());
   EXPECT_TRUE(meta.terms.fields.empty());
 

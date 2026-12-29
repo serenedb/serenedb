@@ -208,7 +208,7 @@ struct LeanFields {
 
 template<typename T, typename PARSE>
 void LeanValues(const LeanSource& source, idx_t count, bool force_not_null,
-                Vector& vector, PARSE parse, std::vector<idx_t>& retry) {
+                Vector& vector, PARSE parse, irs::TrackedVector<idx_t>& retry) {
   T* const out = FlatVector::GetDataMutable<T>(vector);
   const LeanFields fields(source);
   const bool doubled = source.doubled;
@@ -326,7 +326,7 @@ bool LeanUnescapeText(const LeanSource& source, const char* value, idx_t size,
 void LeanStrings(const LeanSource& source, idx_t count,
                  const CsvScanColumn& column, bool validate,
                  const CsvGrammar& grammar, Vector& vector,
-                 std::vector<idx_t>& retry) {
+                 irs::TrackedVector<idx_t>& retry) {
   string_t* const out = FlatVector::GetDataMutable<string_t>(vector);
   const LeanFields fields(source);
   const char* const limit = source.limit;
@@ -1438,7 +1438,7 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
 }
 
 void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
-                        std::vector<CsvRowError>& errors) {
+                        irs::TrackedVector<CsvRowError>& errors) {
   if (global.protocol) {
     const auto order = [](const CsvRowError& error) -> std::pair<int, idx_t> {
       switch (error.type) {
@@ -2184,10 +2184,10 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
 }
 
 void CsvScan::LeanRowErrors(idx_t row, const RowAnomaly* anomaly,
-                            std::vector<RowEvent>::const_iterator& event,
+                            irs::TrackedVector<RowEvent>::const_iterator& event,
                             bool unfinished, bool long_row,
                             std::span<CsvRowError> values,
-                            std::vector<CsvRowError>& errors) {
+                            irs::TrackedVector<CsvRowError>& errors) {
   const idx_t columns = global.num_columns;
   const auto events_end = fields.events.cend();
   const idx_t event_row = row + fields.base;

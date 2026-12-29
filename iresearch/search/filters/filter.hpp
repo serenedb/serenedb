@@ -53,6 +53,7 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -67,6 +68,7 @@ struct PrepareContext {
   bool needs_terms = false;
   QueryProfile* profile = nullptr;
   Parallel parallel = Serial;
+  TrackedAllocator<char> memory;
 
   void Boost(score_t b) noexcept { boost *= b; }
 

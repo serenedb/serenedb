@@ -33,6 +33,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <numeric>
 #include <random>
@@ -927,7 +928,7 @@ size_t ReorderBytes(const ScatterScratch& scratch) {
 
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {
   constexpr uint32_t kDocs = 70000;
-  std::vector<uint32_t> new2old(kDocs);
+  TrackedVector<uint32_t> new2old(kDocs);
   for (uint32_t row = 0; row != kDocs; ++row) {
     new2old[row] = kDocs - 1 - row;
   }

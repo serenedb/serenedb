@@ -21,6 +21,7 @@
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/function/scalar/variant_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -193,7 +194,9 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
   state.keys_size += nested_data.child_count;
 
   //! First iterate through all fields to populate the map of key -> field
-  std::map<std::string, idx_t> sorted_fields;
+  std::map<std::string, idx_t, std::less<>,
+           irs::TrackedAllocator<std::pair<const std::string, idx_t>>>
+    sorted_fields;
   for (idx_t i = 0; i < nested_data.child_count; i++) {
     auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);
     auto& key = variant.GetKey(row, keys_index);

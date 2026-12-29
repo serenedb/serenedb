@@ -18,6 +18,7 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/function/match_recognize.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -178,11 +179,11 @@ struct PatternMatcher {
   //! row.
   std::vector<idx_t> history_marks;
   idx_t history_scope = 0;
-  std::vector<HistoryMark> history_trail;
+  irs::TrackedVector<HistoryMark> history_trail;
   //! The records this attempt wrote into the partition-wide memo, undone if it
   //! finds a match
-  std::vector<idx_t> attempt_marks;
-  std::vector<PendingState> pending;
+  irs::TrackedVector<idx_t> attempt_marks;
+  irs::TrackedVector<PendingState> pending;
 };
 
 }  // namespace duckdb

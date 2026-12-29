@@ -48,7 +48,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
@@ -68,6 +67,7 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -417,8 +417,8 @@ class FilterVerdicts {
   static constexpr uint8_t kAccepted = 2;
   static constexpr uint8_t kPending = 3;
 
-  std::vector<uint8_t> _verdicts;
-  std::vector<uint32_t> _pending;
+  TrackedVector<uint8_t> _verdicts;
+  TrackedVector<uint32_t> _pending;
   EntryRange _range{};
   idx_t _matches = 0;
   uint64_t _filtered = 0;

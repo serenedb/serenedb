@@ -36,6 +36,7 @@
 #include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/sorted_merge.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -69,7 +70,7 @@ using KeyBorder = ordering::Border<ordering::WordRow>;
 
 struct PresortedSamples {
   std::vector<std::unique_ptr<KeyChunk>> keys;
-  std::vector<uint64_t> rows;
+  TrackedVector<uint64_t> rows;
 
   KeyBorder At(size_t input, size_t i) const {
     return {keys[i / KeyChunk::kRows]->Item(i % KeyChunk::kRows), input,
@@ -83,7 +84,7 @@ struct PresortedPartitionState {
   std::vector<std::unique_ptr<PresortedMergeReader>> readers;
   std::vector<PresortedSamples> samples;
   std::vector<KeyBorder> splits;
-  std::vector<std::vector<uint64_t>> located;
+  std::vector<TrackedVector<uint64_t>> located;
 };
 
 class PresortedMergeState {
@@ -155,7 +156,7 @@ class PresortedMergeState {
   ordering::SortedMerge<Source>::Buffers _buffers;
   std::optional<ordering::SortedMerge<Source>> _merge;
   ordering::MergedRows<ordering::WordRow> _next;
-  std::vector<uint64_t> _next_rows;
+  TrackedVector<uint64_t> _next_rows;
   bool _done;
 };
 
@@ -185,7 +186,7 @@ class PresortedMerge {
  private:
   std::vector<std::shared_ptr<PresortedMergeInput>> _inputs;
   KeyLayout _layout;
-  std::vector<std::vector<uint64_t>> _bounds;
+  std::vector<TrackedVector<uint64_t>> _bounds;
 };
 
 }  // namespace irs

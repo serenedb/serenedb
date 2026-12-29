@@ -56,6 +56,7 @@
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 namespace {
@@ -364,7 +365,7 @@ uint64_t DryCompressToEstimateSize(std::span<const T> input_vector,
 }
 
 template<typename T>
-void FindTopKCombinations(const std::vector<std::vector<T>>& vectors_sampled,
+void FindTopKCombinations(const std::vector<TrackedVector<T>>& vectors_sampled,
                           AlpCompressionData<T>& compression_data) {
   constexpr uint8_t kMaxExponent = AlpTypedConstants<T>::kMaxExponent;
   constexpr idx_t kExactTypeBitSize = sizeof(T) * 8;
@@ -594,8 +595,8 @@ struct AlpAnalyzeState {
   idx_t vectors_sampled_count = 0;
   idx_t total_values_count = 0;
   idx_t vectors_count = 0;
-  std::vector<std::vector<T>> rowgroup_sample;
-  std::vector<std::vector<T>> complete_vectors_sampled;
+  std::vector<TrackedVector<T>> rowgroup_sample;
+  std::vector<TrackedVector<T>> complete_vectors_sampled;
   AlpCompressionData<T> compression_data;
 };
 
@@ -614,8 +615,8 @@ void AlpSample(AlpAnalyzeState<T>& analyze_state, const duckdb::Vector& input) {
   const auto sampling_params = alp::GetSamplingParameters(count);
 
   uint16_t current_vector_null_positions[kVectorSize] = {};
-  std::vector<T> current_vector_values(sampling_params.n_lookup_values);
-  std::vector<T> current_vector_sample(sampling_params.n_sampled_values);
+  TrackedVector<T> current_vector_values(sampling_params.n_lookup_values);
+  TrackedVector<T> current_vector_sample(sampling_params.n_sampled_values);
 
   idx_t nulls_idx = 0;
   if (!values.CanHaveNull()) {

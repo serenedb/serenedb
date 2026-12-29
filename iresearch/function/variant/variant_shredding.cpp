@@ -16,6 +16,7 @@
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
@@ -212,9 +213,8 @@ void VariantShredding::WriteTypedObjectValues(
   (void)validity;
 
   //! Collect the nested data for the objects
-  const auto owned_nested_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span nested_data(owned_nested_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_nested_data(count);
+  std::span nested_data(owned_nested_data.data(), count);
 
   for (idx_t i = 0; i < count; i++) {
     auto row = sel[i];
@@ -309,7 +309,7 @@ void VariantShredding::WriteTypedArrayValues(
   UnifiedVariantVectorData& variant, Vector& result, const SelectionVector& sel,
   const SelectionVector& value_index_sel, const SelectionVector& result_sel,
   idx_t count) {
-  auto nested_data = std::make_unique_for_overwrite<VariantNestedData[]>(count);
+  irs::ScratchVector<VariantNestedData> nested_data(count);
 
   auto list_data = FlatVector::ScatterWriter<list_entry_t>(result);
   idx_t total_offset = 0;

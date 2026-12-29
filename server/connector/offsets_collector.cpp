@@ -30,6 +30,7 @@
 #include <iresearch/search/queries/phrase_state.hpp>
 #include <iresearch/search/queries/term_state.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 
 namespace sdb::connector {
@@ -61,7 +62,7 @@ void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader) {
 }
 
 void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits) {
+                    irs::TrackedVector<highlight::HitRange>& hits) {
   hits.clear();
   if (max_pairs == 0) {
     return;

@@ -35,6 +35,7 @@
 #include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <numeric>
 #include <random>
@@ -298,7 +299,7 @@ TEST(NormItemsTest, EveryStepWritesAtMostAChunk) {
   for (uint64_t row = 0; row != rows; ++row) {
     permuted_order.Set(row, input_of(permuted_ranks[row]));
   }
-  std::vector<uint32_t> permutation;
+  irs::TrackedVector<uint32_t> permutation;
   permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
   while (permuted_order.FinishStep()) {
@@ -383,7 +384,7 @@ TEST(NormItemsTest, EveryOrderStaysWithinItsCharge) {
   for (uint64_t row = 0; row != kRows; ++row) {
     permuted_order.Set(row, static_cast<uint8_t>(ranks[row] / kDocs));
   }
-  std::vector<uint32_t> permutation;
+  irs::TrackedVector<uint32_t> permutation;
   permutation.assign(ranks.begin(), ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
   while (permuted_order.FinishStep()) {

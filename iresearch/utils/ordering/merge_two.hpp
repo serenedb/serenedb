@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/moves.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::ordering {
 
@@ -182,7 +183,7 @@ void MergeNeighbours(std::span<T> items, size_t first, std::span<T> spare,
   for (size_t i = 1; i < spare_blocks && free.size() < 8; ++i) {
     free.push_back(blocks + i);
   }
-  std::vector<size_t> place;
+  TrackedVector<size_t> place;
   place.reserve(blocks + 1);
   detail::TwoSides<T, Less> sides{items.first(first), items.subspan(first),
                                   less};
@@ -209,7 +210,7 @@ void MergeNeighbours(std::span<T> items, size_t first, std::span<T> spare,
     place.pop_back();
   }
   constexpr size_t kMoved = ~size_t{0};
-  std::vector<size_t> held(blocks, kMoved);
+  TrackedVector<size_t> held(blocks, kMoved);
   for (size_t i = 0; i < blocks; ++i) {
     if (place[i] < blocks) {
       held[place[i]] = i;

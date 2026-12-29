@@ -38,6 +38,7 @@
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/json_leaf.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -294,8 +295,8 @@ class SearchSinkInsertBaseImpl {
   irs::containers::FlatHashMap<ColumnId, std::vector<irs::field_id>>
     _terms_by_column;
 
-  std::vector<double> _json_nums;
-  std::vector<irs::doc_id_t> _json_num_docs;
+  irs::TrackedVector<double> _json_nums;
+  irs::TrackedVector<irs::doc_id_t> _json_num_docs;
 };
 
 class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,

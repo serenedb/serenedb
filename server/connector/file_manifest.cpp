@@ -89,11 +89,11 @@ void FillFileIdentity(duckdb::ClientContext& context,
   }
 }
 
-std::vector<duckdb::OpenFileInfo> ListSourceFiles(
+irs::TrackedVector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list) {
   // Files() drives the lazy expansion; GetAllFiles returns only the
   // already-expanded prefix (a fresh iceberg bind stops at two files).
-  std::vector<duckdb::OpenFileInfo> files;
+  irs::TrackedVector<duckdb::OpenFileInfo> files;
   for (const auto& file : list.Files()) {
     files.push_back(file);
   }

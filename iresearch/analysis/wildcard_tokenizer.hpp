@@ -27,6 +27,7 @@
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/serializer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -115,8 +116,8 @@ class WildcardTokenizer final : public TypedTokenizer<WildcardTokenizer>,
 
   Tokenizer::ptr _analyzer;
   NGram _ngram;
-  bstring _terms;
-  std::vector<uint32_t> _fill_bounds;
+  TrackedBytes _terms;
+  TrackedVector<uint32_t> _fill_bounds;
   std::unique_ptr<SubSink> _sub_sink;
   bool _base_keeps_ascii = false;
   bool _binary_terms = false;

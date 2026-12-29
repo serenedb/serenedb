@@ -15,6 +15,7 @@
 
 #include "iresearch/common/open_file_info.hpp"
 #include "iresearch/common/types/column/partitioned_column_data.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -41,7 +42,7 @@ class HivePartitioning {
   //! filename-based filters. Also removes the filters that always evaluate to
   //! true.
   static void ApplyFiltersToFileList(
-    ClientContext& context, std::vector<OpenFileInfo>& files,
+    ClientContext& context, irs::TrackedVector<OpenFileInfo>& files,
     std::vector<std::unique_ptr<Expression>>& filters,
     const HivePartitioningFilterInfo& filter_info, MultiFilePushdownInfo& info);
 

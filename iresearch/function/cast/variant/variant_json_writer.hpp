@@ -29,6 +29,7 @@
 #include "iresearch/common/types/variant_iterator.hpp"
 #include "iresearch/formats/value_text.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -47,9 +48,9 @@ class VariantJSONWriter {
   void WriteScalar(LogicalTypeId id, uint8_t width, uint8_t scale,
                    const void* value, bool text);
   char* ScalarBuffer(idx_t size);
-  std::vector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
+  irs::TrackedVector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
     idx_t depth);
-  std::vector<VariantObjectEntry>& NodeMembers(idx_t depth);
+  irs::TrackedVector<VariantObjectEntry>& NodeMembers(idx_t depth);
 
  private:
   struct ScalarText {
@@ -68,11 +69,12 @@ class VariantJSONWriter {
   std::shared_ptr<const TimestampTzZone> zone;
   std::unique_ptr<ScalarText> scalars[256];
   irs::containers::NodeHashMap<uint32_t, std::unique_ptr<ScalarText>> decimals;
-  std::vector<char> scalar_buffer;
+  irs::TrackedVector<char> scalar_buffer;
   std::vector<
-    std::unique_ptr<std::vector<std::pair<std::string_view, uint32_t>>>>
+    std::unique_ptr<irs::TrackedVector<std::pair<std::string_view, uint32_t>>>>
     unified_members;
-  std::vector<std::unique_ptr<std::vector<VariantObjectEntry>>> node_members;
+  std::vector<std::unique_ptr<irs::TrackedVector<VariantObjectEntry>>>
+    node_members;
 };
 
 }  // namespace duckdb

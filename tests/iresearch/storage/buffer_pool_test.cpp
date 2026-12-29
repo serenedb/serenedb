@@ -110,6 +110,20 @@ TEST(SharedBudgetTest, ChildChargesItsParent) {
   EXPECT_EQ(0, parent.Used());
 }
 
+TEST_F(BufferPoolTest, TheServersOwnMemoryIsCountedAndNeverRefused) {
+  const MemoryLimit limit{8 * kMiB};
+  auto& pool = BufferPool::Get();
+  const auto used = pool.GetUsedMemory();
+  auto own = duckdb::Allocator::DefaultAllocator().Allocate(16 * kMiB);
+  EXPECT_EQ(used + 16 * kMiB, pool.GetUsedMemory());
+  EXPECT_THROW(duckdb::BufferAllocator::Get().Allocate(4 * kMiB),
+               duckdb::OutOfMemoryException);
+  own.Reset();
+  EXPECT_EQ(used, pool.GetUsedMemory());
+  EXPECT_EQ(4 * kMiB,
+            duckdb::BufferAllocator::Get().Allocate(4 * kMiB).GetSize());
+}
+
 TEST_F(BufferPoolTest, TagsSpanBudgetsWithoutChangingTheirLimits) {
   auto& pool = BufferPool::Get();
   const auto hash = pool.GetTagMemory(MemoryTag::HASH_TABLE);
@@ -462,17 +476,17 @@ TEST_F(BufferPoolTest, AnAllocationKeepsItsTag) {
   EXPECT_EQ(others, pool.GetTagMemory(MemoryTag::ALLOCATOR));
 }
 
-TEST_F(BufferPoolTest, OnlyTheBufferAllocatorIsCounted) {
+TEST_F(BufferPoolTest, EveryAllocatorIsCounted) {
   auto& pool = BufferPool::Get();
   constexpr auto kTag = MemoryTag::ALLOCATOR;
   const auto pooled = pool.GetUsedMemory();
   const auto tagged = pool.GetTagMemory(kTag);
 
-  auto& uncounted = duckdb::Allocator::DefaultAllocator();
-  auto plain = uncounted.Allocate(kMiB);
-  plain.Reallocate(2 * kMiB);
-  EXPECT_EQ(pooled, pool.GetUsedMemory());
-  EXPECT_EQ(nullptr, uncounted.Budget());
+  auto own = duckdb::Allocator::DefaultAllocator().Allocate(kMiB);
+  own.Reallocate(2 * kMiB);
+  EXPECT_EQ(tagged + 2 * kMiB, pool.GetTagMemory(kTag));
+  EXPECT_EQ(pooled + 2 * kMiB, pool.GetUsedMemory());
+  own.Reset();
 
   auto& counted = duckdb::BufferAllocator::Get();
   EXPECT_EQ(&pool.Root(), counted.Budget());

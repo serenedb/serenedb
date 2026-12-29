@@ -36,6 +36,7 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -51,10 +52,11 @@ struct ListedSegment {
   const std::string* column = nullptr;
 };
 
-class ListedSegments : public ListedRows<ListedSegment> {
+class ListedSegments
+  : public ListedRows<ListedSegment, irs::TrackedVector<ListedSegment>> {
  public:
   ListedSegments(std::vector<std::string> names,
-                 std::vector<ListedSegment> rows)
+                 irs::TrackedVector<ListedSegment> rows)
     : ListedRows{std::move(rows)}, _names{std::move(names)} {}
 
  private:
@@ -141,7 +143,7 @@ ListedSegments ListSegments(ClientContext& context,
     }
   }
   auto segments = sdb::connector::SegmentsOf(context, relation, data.details);
-  std::vector<ListedSegment> rows;
+  irs::TrackedVector<ListedSegment> rows;
   rows.reserve(segments.size());
   for (auto& segment : segments) {
     const auto* name =

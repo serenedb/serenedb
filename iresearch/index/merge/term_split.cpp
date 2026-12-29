@@ -117,7 +117,7 @@ std::optional<uint64_t> LiveDocsWith(const SegmentView& segment,
 }
 
 SplitDict::SplitDict(DictKey key, FieldProperties props,
-                     std::vector<SplitInput> inputs, size_t parts,
+                     TrackedVector<SplitInput> inputs, size_t parts,
                      const Target& target, const MergeProgress& progress)
   : _key{key},
     _meta{key.id, props.index_features},
@@ -154,7 +154,8 @@ void SplitDict::Sample(size_t input) {
   terms.SampleKeys(
     step, offset, [&](bytes_view before, bytes_view head, uint64_t weight) {
       samples.push_back({
-        .key = bstring{head.substr(0, CommonPrefixLength(before, head) + 1)},
+        .key =
+          TrackedBytes{head.substr(0, CommonPrefixLength(before, head) + 1)},
         .terms = weight,
       });
     });
@@ -166,7 +167,7 @@ void SplitDict::Cut() {
     size_t input;
     double weight;
   };
-  std::vector<Weighted> samples;
+  TrackedVector<Weighted> samples;
   double total = 0;
   for (size_t i = 0; i != _inputs.size(); ++i) {
     for (const auto& sample : _samples[i]) {
@@ -181,7 +182,7 @@ void SplitDict::Cut() {
   const auto target = [&](size_t part) {
     return total * static_cast<double>(part) / static_cast<double>(_wanted);
   };
-  std::vector<double> last(_inputs.size());
+  TrackedVector<double> last(_inputs.size());
   double passed = 0;
   double halves = 0;
   size_t part = 1;

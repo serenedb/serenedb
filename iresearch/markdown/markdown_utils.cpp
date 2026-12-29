@@ -28,8 +28,8 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/markdown/md_block_vocabulary.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 // Include actual Markdown parser headers
@@ -848,11 +848,12 @@ void CheckContentMode(std::string_view content_mode) {
   }
 }
 
-std::vector<MarkdownSection> ParseSections(std::string_view markdown_str,
-                                           int32_t min_level, int32_t max_level,
-                                           bool include_content,
-                                           std::string_view content_mode,
-                                           idx_t max_content_length) {
+irs::TrackedVector<MarkdownSection> ParseSections(std::string_view markdown_str,
+                                                  int32_t min_level,
+                                                  int32_t max_level,
+                                                  bool include_content,
+                                                  std::string_view content_mode,
+                                                  idx_t max_content_length) {
   // Use the new cmark-based ExtractSections function instead of regex parsing
   return ExtractSections(markdown_str, min_level, max_level, include_content,
                          content_mode, max_content_length);
@@ -882,9 +883,9 @@ static std::string_view FenceLanguage(std::string_view info) {
   return info.substr(0, info.find(' '));
 }
 
-std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str_in,
-                                         const std::string& language_filter) {
-  std::vector<CodeBlock> code_blocks;
+irs::TrackedVector<CodeBlock> ExtractCodeBlocks(
+  std::string_view markdown_str_in, const std::string& language_filter) {
+  irs::TrackedVector<CodeBlock> code_blocks;
 
   if (markdown_str_in.empty()) {
     return code_blocks;
@@ -931,8 +932,8 @@ std::vector<CodeBlock> ExtractCodeBlocks(std::string_view markdown_str_in,
 
 static std::string RenderNodeContent(cmark_node* node);
 
-static std::vector<size_t> LineStarts(std::string_view text) {
-  std::vector<size_t> starts{0};
+static irs::TrackedVector<size_t> LineStarts(std::string_view text) {
+  irs::TrackedVector<size_t> starts{0};
   for (size_t i = 0; i < text.size(); i++) {
     if (text[i] == '\n' ||
         (text[i] == '\r' && (i + 1 == text.size() || text[i + 1] != '\n'))) {
@@ -957,14 +958,12 @@ static std::string_view SourceSpan(std::string_view text,
   return text.substr(begin, end - begin);
 }
 
-std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
-                                             int32_t min_level,
-                                             int32_t max_level,
-                                             bool include_content,
-                                             std::string_view content_mode,
-                                             idx_t max_content_length) {
+irs::TrackedVector<MarkdownSection> ExtractSections(
+  std::string_view markdown_str, int32_t min_level, int32_t max_level,
+  bool include_content, std::string_view content_mode,
+  idx_t max_content_length) {
   CheckContentMode(content_mode);
-  std::vector<MarkdownSection> sections;
+  irs::TrackedVector<MarkdownSection> sections;
   SectionIdCounts id_counts;
   const bool minimal = content_mode == "minimal";
   const bool smart = content_mode == "smart";
@@ -989,10 +988,10 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
     throw std::runtime_error("Failed to parse markdown document");
   }
 
-  const std::vector<size_t> line_starts =
-    include_content ? LineStarts(content) : std::vector<size_t>();
-  std::vector<cmark_node*> heading_nodes;
-  std::vector<int32_t> heading_levels;  // Track levels for all headings
+  const irs::TrackedVector<size_t> line_starts =
+    include_content ? LineStarts(content) : irs::TrackedVector<size_t>();
+  irs::TrackedVector<cmark_node*> heading_nodes;
+  irs::TrackedVector<int32_t> heading_levels;  // Track levels for all headings
 
   // First pass: collect all heading nodes (including those outside min/max
   // range for reference)
@@ -1018,15 +1017,15 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str,
     }
     node = node == doc ? nullptr : cmark_node_next(node);
   }
-  std::vector<std::string> heading_titles;
-  std::vector<std::string> heading_ids;
+  irs::TrackedVector<std::string> heading_titles;
+  irs::TrackedVector<std::string> heading_ids;
   heading_titles.reserve(heading_nodes.size());
   heading_ids.reserve(heading_nodes.size());
   for (const auto heading : heading_nodes) {
     heading_titles.push_back(RenderNodeContent(heading));
     heading_ids.push_back(GenerateSectionId(heading_titles.back(), id_counts));
   }
-  std::vector<size_t> open_sections;
+  irs::TrackedVector<size_t> open_sections;
 
   // Second pass: process headings and extract content
   for (size_t i = 0; i < heading_nodes.size(); ++i) {
@@ -1489,7 +1488,7 @@ static bool SingleTextChild(cmark_node* container, std::string& text) {
 // emit an empty-content element then their children at level+1; a leaf with a
 // single text run carries that run in `content`.
 static void WalkInlines(cmark_node* container, int level, int32_t& order,
-                        std::vector<MarkdownBlock>& out, int depth = 0) {
+                        irs::TrackedVector<MarkdownBlock>& out, int depth = 0) {
   if (depth > MAX_INLINE_DEPTH) {
     throw InvalidInputException(
       "Markdown inline nesting exceeds maximum supported depth (%d)",
@@ -1625,7 +1624,7 @@ static void WalkInlines(cmark_node* container, int level, int32_t& order,
 static constexpr int MAX_LIST_NESTING = 1000;
 
 static void EmitBlockChildren(cmark_node* container, int level, int32_t& order,
-                              std::vector<MarkdownBlock>& out,
+                              irs::TrackedVector<MarkdownBlock>& out,
                               SectionIdCounts& id_counts, int depth,
                               bool tight_runs = false);
 
@@ -1646,7 +1645,7 @@ static void ReadCodeBlock(cmark_node* node, MarkdownBlock& block) {
 }
 
 static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
-                               std::vector<MarkdownBlock>& out,
+                               irs::TrackedVector<MarkdownBlock>& out,
                                SectionIdCounts& id_counts, int depth) {
   if (depth > MAX_LIST_NESTING) {
     throw InvalidInputException(
@@ -1762,7 +1761,7 @@ static std::string TableJson(cmark_node* node) {
 }
 
 static void EmitBlock(cmark_node* c, int level, int32_t& order,
-                      std::vector<MarkdownBlock>& out,
+                      irs::TrackedVector<MarkdownBlock>& out,
                       SectionIdCounts& id_counts, int depth, bool tight_runs) {
   const cmark_node_type t = cmark_node_get_type(c);
   if (t == CMARK_NODE_LIST) {
@@ -1839,7 +1838,7 @@ static void EmitBlock(cmark_node* c, int level, int32_t& order,
 }
 
 static void EmitBlockChildren(cmark_node* container, int level, int32_t& order,
-                              std::vector<MarkdownBlock>& out,
+                              irs::TrackedVector<MarkdownBlock>& out,
                               SectionIdCounts& id_counts, int depth,
                               bool tight_runs) {
   if (depth > MAX_LIST_NESTING) {
@@ -1853,9 +1852,9 @@ static void EmitBlockChildren(cmark_node* container, int level, int32_t& order,
   }
 }
 
-std::vector<MarkdownBlock> ParseBlocks(std::string_view markdown_str,
-                                       bool with_frontmatter) {
-  std::vector<MarkdownBlock> blocks;
+irs::TrackedVector<MarkdownBlock> ParseBlocks(std::string_view markdown_str,
+                                              bool with_frontmatter) {
+  irs::TrackedVector<MarkdownBlock> blocks;
 
   if (markdown_str.empty()) {
     return blocks;
@@ -1963,8 +1962,9 @@ std::vector<MarkdownBlock> ParseBlocks(std::string_view markdown_str,
   return blocks;
 }
 
-std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
-  std::vector<MarkdownLink> links;
+irs::TrackedVector<MarkdownLink> ExtractLinks(
+  std::string_view markdown_str_in) {
+  irs::TrackedVector<MarkdownLink> links;
 
   if (markdown_str_in.empty()) {
     return links;
@@ -1979,7 +1979,7 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
   // Reference definitions look like: [id]: url "optional title".
   // Linear per-line parser replacing R"(^\s*\[([^\]]+)\]:\s+<?([^\s>]+)>?)"
   // (a single unterminated "[" line could otherwise overflow the stack).
-  irs::containers::FlatHashSet<std::string> reference_urls;
+  irs::TrackedFlatHashSet<std::string> reference_urls;
   std::string_view line;
   size_t line_position = 0;
   while (NextLine(markdown_str, line_position, line)) {
@@ -2081,8 +2081,9 @@ std::vector<MarkdownLink> ExtractLinks(std::string_view markdown_str_in) {
   return links;
 }
 
-std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str_in) {
-  std::vector<MarkdownImage> images;
+irs::TrackedVector<MarkdownImage> ExtractImages(
+  std::string_view markdown_str_in) {
+  irs::TrackedVector<MarkdownImage> images;
 
   if (markdown_str_in.empty()) {
     return images;
@@ -2136,8 +2137,9 @@ std::vector<MarkdownImage> ExtractImages(std::string_view markdown_str_in) {
   return images;
 }
 
-std::vector<MarkdownTable> ExtractTables(std::string_view markdown_str_in) {
-  std::vector<MarkdownTable> tables;
+irs::TrackedVector<MarkdownTable> ExtractTables(
+  std::string_view markdown_str_in) {
+  irs::TrackedVector<MarkdownTable> tables;
 
   if (markdown_str_in.empty()) {
     return tables;
@@ -2214,8 +2216,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content,
   }
 
   // Build a map of section_id -> section for quick lookup
-  irs::containers::FlatHashMap<std::string_view, const MarkdownSection*>
-    section_map;
+  irs::TrackedFlatHashMap<std::string_view, const MarkdownSection*> section_map;
   for (const auto& section : sections) {
     section_map[section.id] = &section;
   }
@@ -2227,7 +2228,7 @@ std::string GenerateBreadcrumb(std::string_view markdown_content,
   }
 
   // Walk up the parent chain to collect titles
-  std::vector<std::string_view> titles;
+  irs::TrackedVector<std::string_view> titles;
   const MarkdownSection* current = it->second;
 
   while (current != nullptr) {
@@ -2258,9 +2259,9 @@ std::string NormalizeMarkdown(std::string_view markdown_str) {
   return normalized;
 }
 
-std::vector<MarkdownWikilink> ExtractWikilinks(
+irs::TrackedVector<MarkdownWikilink> ExtractWikilinks(
   std::string_view markdown_str_in) {
-  std::vector<MarkdownWikilink> wikilinks;
+  irs::TrackedVector<MarkdownWikilink> wikilinks;
   if (markdown_str_in.empty()) {
     return wikilinks;
   }
@@ -2521,8 +2522,9 @@ class CodeLineScan {
   bool lost = false;
 };
 
-static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
-  std::vector<LineRange> blocks;
+static irs::TrackedVector<LineRange> CodeBlockLines(
+  std::string_view markdown_str) {
+  irs::TrackedVector<LineRange> blocks;
   const CmarkArenaScope arena;
   cmark_iter* iter = cmark_iter_new(ParseCmark(arena, markdown_str));
   for (auto event = cmark_iter_next(iter); event != CMARK_EVENT_DONE;
@@ -2549,8 +2551,8 @@ static std::vector<LineRange> CodeBlockLines(std::string_view markdown_str) {
   return blocks;
 }
 
-std::vector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
-  std::vector<MarkdownTag> tags;
+irs::TrackedVector<MarkdownTag> ExtractTags(std::string_view markdown_str_in) {
+  irs::TrackedVector<MarkdownTag> tags;
   if (!absl::StrContains(markdown_str_in, '#')) {
     return tags;
   }

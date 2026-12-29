@@ -31,6 +31,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -116,12 +117,12 @@ class WindowConstantAggregatorGlobalState : public WindowAggregatorGlobalState {
   const ValidityMask& partition_mask;
   const idx_t row_count;
   SharedSteps steps{STEPS};
-  std::vector<idx_t> starts_before;
+  irs::TrackedVector<idx_t> starts_before;
   idx_t partition_count = 0;
-  std::vector<std::unique_ptr<Head>> heads ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<std::unique_ptr<Head>> heads ABSL_GUARDED_BY(lock);
   WindowTreeStates states;
   idx_t results_shift = 0;
-  std::vector<std::unique_ptr<Results>> results;
+  irs::TrackedVector<std::unique_ptr<Results>> results;
 };
 
 WindowConstantAggregatorGlobalState::WindowConstantAggregatorGlobalState(

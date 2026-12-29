@@ -22,7 +22,7 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -38,7 +38,7 @@ struct ProbeColumn {
 //! Identifies one reusable hash table by its exact delete-file set and
 //! canonical key layout.
 struct EqualityDeleteFastFilterKey {
-  std::vector<const IcebergEqualityDeleteFile*> delete_files;
+  irs::TrackedVector<const IcebergEqualityDeleteFile*> delete_files;
   std::vector<ProbeColumn> columns;
 
   bool operator==(const EqualityDeleteFastFilterKey& other) const = default;
@@ -137,8 +137,8 @@ class IcebergEqualityDeleteFastFilterCache {
   };
 
   absl::Mutex lock;
-  irs::containers::NodeHashMap<EqualityDeleteFastFilterKey,
-                               std::shared_ptr<LayoutLoadState>>
+  irs::TrackedNodeHashMap<EqualityDeleteFastFilterKey,
+                          std::shared_ptr<LayoutLoadState>>
     layouts ABSL_GUARDED_BY(lock);
 };
 

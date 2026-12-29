@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <string_view>
 #include <vector>
 
@@ -65,7 +66,7 @@ class SpillBuffer {
   };
 
   duckdb::BufferManager& _buffers;
-  std::vector<Block> _blocks;
+  irs::TrackedVector<Block> _blocks;
   duckdb::BufferHandle _tail;
   size_t _size = 0;
 };

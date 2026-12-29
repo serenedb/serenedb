@@ -79,7 +79,7 @@ struct JSONStructureNode {
  public:
   std::unique_ptr<std::string> key;
   bool initialized = false;
-  std::vector<JSONStructureDescription> descriptions;
+  irs::TrackedVector<JSONStructureDescription> descriptions;
   idx_t count;
   idx_t null_count;
 };
@@ -105,7 +105,7 @@ struct JSONStructureDescription {
 
   //! Map to children and children
   json_key_map_t<idx_t> key_map;
-  std::vector<JSONStructureNode> children;
+  irs::TrackedVector<JSONStructureNode> children;
 
   //! Candidate types (if auto-detecting and type == LogicalTypeId::VARCHAR)
   std::vector<LogicalTypeId> candidate_types;

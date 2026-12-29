@@ -34,6 +34,7 @@
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::term_dict {
@@ -84,7 +85,7 @@ struct SpanningBlock {
 struct TermsMeta {
   uint32_t blocks = 0;
   uint64_t first_page = 0;
-  std::vector<SpanningBlock> spans;
+  TrackedVector<SpanningBlock> spans;
   uint64_t blocks_end = 0;
   std::vector<FieldHead> fields;
   uint32_t ordinal_bytes = 1;

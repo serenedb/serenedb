@@ -77,7 +77,7 @@ void ArrowIPCStreamFactory::GetFileSchema(ArrowSchemaWrapper& schema) const {
 }
 
 BufferIPCStreamFactory::BufferIPCStreamFactory(
-  ClientContext& context, const std::vector<ArrowIPCBuffer>& buffers_p)
+  ClientContext& context, const irs::TrackedVector<ArrowIPCBuffer>& buffers_p)
   : ArrowIPCStreamFactory(BufferAllocator::Get(context)), buffers(buffers_p) {}
 
 void BufferIPCStreamFactory::InitReader() {

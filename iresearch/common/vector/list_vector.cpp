@@ -12,6 +12,7 @@
 #include "iresearch/common/vector/list_vector.hpp"
 
 #include "iresearch/common/vector_operations/vector_operations.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -204,7 +205,7 @@ void VectorListBuffer::CopyInternal(const Vector& source,
   //! we need to append the child elements to the target
   //! build a selection vector for the copied child elements
   idx_t current_child_len = child->size();
-  std::vector<sel_t> child_rows;
+  irs::ScratchVector<sel_t> child_rows;
   for (idx_t i = 0; i < copy_count; ++i) {
     if (!validity.RowIsValid(target_offset + i)) {
       continue;

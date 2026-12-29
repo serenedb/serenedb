@@ -172,7 +172,7 @@ void BatchedBufferedData::UnblockSinks() {
 }
 
 void BatchedBufferedData::MoveCompletedBatches(absl::MutexLock& lock) {
-  std::stack<idx_t> to_remove;
+  std::stack<idx_t, std::deque<idx_t, irs::TrackedAllocator<idx_t>>> to_remove;
   for (auto& it : buffer) {
     auto batch_index = it.first;
     auto& in_progress_batch = it.second;

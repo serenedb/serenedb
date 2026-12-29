@@ -287,12 +287,13 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     D_ASSERT(bind_data.quantiles.size() == 1);
     const auto& quantile = bind_data.quantiles[0];
 
-    auto& window_state = state.GetOrCreateWindowState();
+    auto& window_state = state.GetOrCreateWindowState(aggr_input_data);
     D_ASSERT(gstate && gstate->window_tree);
     const auto tree = gstate->window_tree->ForBatch(
       aggr_input_data, partition, subframes_per_row, count, kDeviationSelects,
       window_state.prevs);
-    std::vector<RESULT_TYPE> deviations;
+    irs::TrackedVector<RESULT_TYPE> deviations(
+      aggr_input_data.allocator.GetAllocator());
     MEDIAN_TYPE med;
     int64_t hint = 0;
     typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;

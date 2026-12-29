@@ -81,17 +81,17 @@ TEST_F(SharedResourcesTest, stopwords_digest_distinguishes_word_boundaries) {
 }
 
 TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
-  const auto before = pool.GetUsedMemory();
+  const auto before = pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE);
   auto a = Stopwords({"aaaaaaaaaa", "bbbbbbbbbb"});
   const auto bytes = a->GetEstimatedCacheMemory();
   ASSERT_GT(bytes, 0u);
-  EXPECT_EQ(before + bytes, pool.GetUsedMemory());
+  EXPECT_EQ(before + bytes, pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
   EXPECT_EQ(bytes, cache.GetMemoryUsage());
   auto b = a;
   a.reset();
-  EXPECT_EQ(before + bytes, pool.GetUsedMemory());
+  EXPECT_EQ(before + bytes, pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
   b.reset();
-  EXPECT_EQ(before, pool.GetUsedMemory());
+  EXPECT_EQ(before, pool.GetTagMemory(duckdb::MemoryTag::OBJECT_CACHE));
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_EQ(0u, cache.GetMemoryUsage());
 }

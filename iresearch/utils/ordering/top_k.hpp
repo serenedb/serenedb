@@ -28,11 +28,11 @@
 #include <functional>
 #include <span>
 #include <utility>
-#include <vector>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::ordering {
 
@@ -139,7 +139,7 @@ class TopValues {
  private:
   size_t _k;
   [[no_unique_address]] Better _better;
-  std::vector<T> _values;
+  TrackedVector<T> _values;
 };
 
 template<typename T, typename Better = std::greater<>>
@@ -218,7 +218,7 @@ class BestValues {
   bool _are_distinct = false;
   bool _knows_worst = false;
   [[no_unique_address]] Better _better;
-  std::vector<T> _values;
+  TrackedVector<T> _values;
 };
 
 }  // namespace irs::ordering

@@ -29,7 +29,7 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
     ClientContext& context, TableFunctionBindInput& input,
     std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
     // Create a vector with all the buffers and their sizes
-    std::vector<ArrowIPCBuffer> buffers;
+    irs::TrackedVector<ArrowIPCBuffer> buffers;
     const auto buffer_ptr_list = ListValue::GetChildren(input.inputs[0]);
     buffers.reserve(buffer_ptr_list.size());
     for (auto& buffer_ptr_struct : buffer_ptr_list) {

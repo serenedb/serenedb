@@ -1233,7 +1233,7 @@ TEST_F(SortTest, AFileGoesWithItsLastPage) {
   std::mt19937_64 rng{22};
   duckdb::AllocatedData compressed;
   std::vector<std::vector<uint64_t>> written(kPages);
-  std::vector<irs::SpilledPage> pages(kPages);
+  irs::TrackedVector<irs::SpilledPage> pages(kPages);
   const auto write = [&](size_t i) {
     auto file = files.FileOf(i, kPages);
     pages[i].range = file->Append(
@@ -1511,8 +1511,8 @@ class RunsOfRows {
     use(piece, sorted);
   }
 
-  std::vector<irs::SpilledPage> Write(std::span<const WordRow> rows,
-                                      size_t page_bytes) const {
+  irs::TrackedVector<irs::SpilledPage> Write(std::span<const WordRow> rows,
+                                             size_t page_bytes) const {
     const std::shared_ptr<duckdb::TemporaryRunFile> file =
       duckdb::BufferManager::GetBufferManager(_context).CreateTemporaryRunFile(
         duckdb::MemoryTag::ORDER_BY);

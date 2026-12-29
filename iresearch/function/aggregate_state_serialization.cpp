@@ -18,6 +18,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -159,7 +160,7 @@ static void SerializeField(const LogicalType& type,
       // finalize semantics of list aggregates
       D_ASSERT(type.id() == LogicalTypeId::LIST);
       D_ASSERT(field.children.size() == 1);
-      std::vector<LinkedList> linked_lists;
+      irs::TrackedVector<LinkedList> linked_lists;
       linked_lists.reserve(count);
       for (idx_t i = 0; i < count; i++) {
         linked_lists.push_back(

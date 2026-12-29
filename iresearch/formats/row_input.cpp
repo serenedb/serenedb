@@ -138,7 +138,7 @@ std::shared_ptr<RowSource> ReadWholeFile(ClientContext& context,
   }
   AllocatedData owned;
   const idx_t size =
-    ReadFileToEnd(context, handle, path, Allocator::DefaultAllocator(), owned,
+    ReadFileToEnd(context, handle, path, Allocator::Get(context), owned,
                   file_size, RowWindow::PADDING);
   const auto data = const_char_ptr_cast(owned.get());
   return std::make_shared<MemoryRowSource>(
@@ -215,7 +215,7 @@ std::shared_ptr<PiecedRowSource> PiecedRowSource::Open(
   if (!mapping) {
     return nullptr;
   }
-  std::vector<PieceSpan> pieces;
+  irs::TrackedVector<PieceSpan> pieces;
   if (!compressed->FindPieces(mapping->GetData(0, size), size, pieces) ||
       pieces.size() < 2) {
     return nullptr;
@@ -227,7 +227,7 @@ std::shared_ptr<PiecedRowSource> PiecedRowSource::Open(
 
 PiecedRowSource::PiecedRowSource(std::shared_ptr<MemoryMappedFile> mapping_p,
                                  CompressedFileSystem& compressed_p,
-                                 std::vector<PieceSpan> pieces_p)
+                                 irs::TrackedVector<PieceSpan> pieces_p)
   : mapping(std::move(mapping_p)),
     compressed(compressed_p),
     pieces(std::move(pieces_p)),

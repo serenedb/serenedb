@@ -39,6 +39,7 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/shared.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -232,7 +233,7 @@ class ChunkSerializer {
   std::vector<Binding> _bindings;
   std::vector<duckdb::TextRenderedColumn> _rendered;
   std::vector<duckdb::TextColumn> _text;
-  std::vector<std::vector<ScratchField>> _fields;
+  std::vector<TrackedVector<ScratchField>> _fields;
   std::vector<RemoteType> _remote;
   duckdb::TextRows _rows;
   duckdb::message::Buffer _scratch{1 << 10, 1 << 20};

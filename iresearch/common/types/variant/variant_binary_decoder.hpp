@@ -20,6 +20,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/string_type.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -53,7 +54,7 @@ struct VariantMetadata {
 
   //! The json object keys have to be null-terminated
   //! But we don't receive them null-terminated
-  std::vector<std::string> strings;
+  irs::TrackedVector<std::string> strings;
 };
 
 //! ------------ Value ------------

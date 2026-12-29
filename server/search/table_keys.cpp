@@ -28,6 +28,7 @@
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/merge/term_merge.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
 #include <numeric>
@@ -172,7 +173,7 @@ void KeyProbe::ForEach(std::string_view key,
 }
 
 void KeyProbe::ForEachSorted(
-  std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
+  std::span<const std::string_view> keys, irs::TrackedVector<uint32_t>& rest,
   absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const {
   SDB_ASSERT(keys.size() <= STANDARD_VECTOR_SIZE);
   SDB_ASSERT(_hots.empty());
@@ -219,7 +220,7 @@ void ForEachSegmentKey(
     irs::SeekTermIterator::ptr terms;
     irs::PostingsCursor::ptr postings;
   };
-  std::vector<Cursor> cursors;
+  irs::TrackedVector<Cursor> cursors;
   cursors.reserve(segments.size());
   for (const auto& segment : segments) {
     const auto* reader = KeyField(segment.sub, field);
@@ -256,7 +257,7 @@ void ForEachSegmentKey(
   merge.Start(cursors.size(), [&](size_t i) {
     return std::optional{cursors[i].terms->value()};
   });
-  std::vector<size_t> at;
+  irs::TrackedVector<size_t> at;
   at.reserve(cursors.size());
   irs::doc_id_t docs[irs::doc_limits::kBlockSize];
   while (!merge.Done()) {
@@ -296,14 +297,14 @@ uint64_t SegmentKeyCount(std::span<const KeyProbe::Segment> segments,
   return count;
 }
 
-std::vector<std::string> SplitSegmentKeys(
+irs::TrackedVector<std::string> SplitSegmentKeys(
   std::span<const KeyProbe::Segment> segments, irs::field_id field,
   std::span<const duckdb::string_t> keys, size_t parts) {
   constexpr uint64_t kSamplesPerPart = 64;
   constexpr uint64_t kSampleRunBytes = 256;
   const auto total = SegmentKeyCount(segments, field) + keys.size();
   const auto wanted = parts * kSamplesPerPart;
-  std::vector<std::string> samples;
+  irs::TrackedVector<std::string> samples;
   samples.reserve(wanted * 2);
   for (const auto& segment : segments) {
     const auto* reader = KeyField(segment.sub, field);
@@ -328,7 +329,7 @@ std::vector<std::string> SplitSegmentKeys(
   }
   absl::c_sort(samples);
   samples.erase(std::ranges::unique(samples).begin(), samples.end());
-  std::vector<std::string> bounds;
+  irs::TrackedVector<std::string> bounds;
   if (samples.empty()) {
     return bounds;
   }

@@ -50,6 +50,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text::fsst_plus {
 namespace {
@@ -89,21 +90,21 @@ class CompressionState final : public SortedCompressionState<Rows> {
   void Cleave(uint32_t first_entry);
 
   fsst::Encoder<fsst::Fsst8>& _codec;
-  std::string _encoded;
-  std::string _prefixes;
-  std::string _side;
-  std::vector<uint32_t> _encoded_lengths;
-  std::vector<std::string_view> _codes;
-  std::vector<uint32_t> _shared;
-  std::vector<uint32_t> _ids;
-  std::vector<uint32_t> _ends;
-  std::vector<uint32_t> _lcp;
-  std::vector<Node> _tree;
-  std::vector<uint32_t> _order;
-  std::vector<uint32_t> _size;
-  std::vector<uint64_t> _saved;
-  std::vector<uint8_t> _whole;
-  std::vector<Range> _ranges;
+  TrackedString _encoded;
+  TrackedString _prefixes;
+  TrackedString _side;
+  TrackedVector<uint32_t> _encoded_lengths;
+  TrackedVector<std::string_view> _codes;
+  TrackedVector<uint32_t> _shared;
+  TrackedVector<uint32_t> _ids;
+  TrackedVector<uint32_t> _ends;
+  TrackedVector<uint32_t> _lcp;
+  TrackedVector<Node> _tree;
+  TrackedVector<uint32_t> _order;
+  TrackedVector<uint32_t> _size;
+  TrackedVector<uint64_t> _saved;
+  TrackedVector<uint8_t> _whole;
+  TrackedVector<Range> _ranges;
 };
 
 class Prefixes {
@@ -287,8 +288,8 @@ struct Scan : EntryScan {
   fsst::Decoder<fsst::Fsst8> decoder;
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
-  std::string heap;
-  std::vector<uint64_t> prefix_begins;
+  TrackedString heap;
+  TrackedVector<uint64_t> prefix_begins;
 };
 
 static_assert(kFrameSlack >= irs::fsst::kOutputSlack);
@@ -356,7 +357,7 @@ struct Fetch {
   Prefixes prefixes;
   PackedReader ids{nullptr, 0};
   ChainGroups groups;
-  std::string buf;
+  TrackedString buf;
   uint64_t walked = 0;
 };
 
@@ -371,7 +372,7 @@ size_t SharedCodes(std::string_view a, std::string_view b) noexcept {
   return n;
 }
 
-void AppendU32(std::string& out, uint32_t value) {
+void AppendU32(TrackedString& out, uint32_t value) {
   char bytes[sizeof(uint32_t)];
   duckdb::Store<uint32_t>(value, duckdb::data_ptr_cast(bytes));
   out.append(bytes, sizeof(bytes));

@@ -44,8 +44,8 @@
 #include <iresearch/iceberg/storage/statistics/iceberg_data_file_stats.hpp>
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -64,7 +64,7 @@ using Files = duckdb::MultiFileReader;
 
 class DeletedRows final {
  public:
-  using ByFile = irs::containers::NodeHashMap<std::string, IcebergRowSet>;
+  using ByFile = irs::TrackedNodeHashMap<std::string, IcebergRowSet>;
 
   void Add(duckdb::DataChunk& row_ids) {
     const auto width = row_ids.ColumnCount();
@@ -395,7 +395,7 @@ void CheckWrite(const catalog::RemoteObject& table,
 uint64_t AddWrittenFiles(duckdb::ClientContext& context,
                          const IcebergTableMetadata& metadata,
                          std::string_view table, duckdb::DataChunk& written,
-                         std::vector<IcebergManifestEntry>& files) {
+                         irs::TrackedVector<IcebergManifestEntry>& files) {
   const auto& schema = metadata.GetLatestSchema();
   const auto& spec = metadata.GetLatestPartitionSpec();
   const bool by_columns = PartitionsByColumns(spec, schema);

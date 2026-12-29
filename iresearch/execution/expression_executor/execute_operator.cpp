@@ -19,7 +19,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/error_mapping.hpp"
 
@@ -126,7 +126,7 @@ struct InState : public ExpressionState {
   bool use_set = false;
   bool list_has_null = false;
   std::unique_ptr<Vector> keys;
-  irs::containers::FlatHashSet<string_t, StringHash> set;
+  irs::TrackedFlatHashSet<string_t, StringHash> set;
 };
 
 }  // namespace

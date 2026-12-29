@@ -38,7 +38,7 @@ class WindowMergeSortTree : public WindowIndexSort {
 
  protected:
   void Allocate(const idx_t count) override {
-    ResolveTree([&](auto& tree) { tree.Allocate(count, threads); });
+    ResolveTree([&](auto& tree) { tree.Allocate(count, threads, allocator); });
   }
 
  private:

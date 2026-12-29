@@ -20,6 +20,8 @@
 
 #include "iresearch/function/window/window_tree_states.hpp"
 
+#include <array>
+
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/utils/math_utils.hpp"
 
@@ -29,7 +31,8 @@ WindowTreeStates::WindowTreeStates(ClientContext& client,
                                    const AggregateObject& aggr)
   : aggr(aggr),
     state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
-    allocator(Allocator::Get(client)) {}
+    allocator(Allocator::Get(client)),
+    states(Allocator::Get(client)) {}
 
 WindowTreeStates::~WindowTreeStates() {
   if (!initialized.load(std::memory_order_relaxed) ||
@@ -61,8 +64,9 @@ void WindowTreeStates::Initialize(SharedSteps& steps, const idx_t step) {
 template<typename OP>
 void WindowTreeStates::VisitBatches(const idx_t begin, const idx_t end,
                                     OP&& op) {
-  Vector batch(LogicalType::POINTER);
-  const auto pointers = FlatVector::GetDataMutable<data_ptr_t>(batch);
+  std::array<data_ptr_t, STANDARD_VECTOR_SIZE> pointers;
+  Vector batch(LogicalType::POINTER, data_ptr_cast(pointers.data()),
+               pointers.size());
   for (auto first = begin; first < end; first += STANDARD_VECTOR_SIZE) {
     const auto count = std::min<idx_t>(end - first, STANDARD_VECTOR_SIZE);
     for (idx_t i = 0; i < count; ++i) {

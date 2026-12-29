@@ -48,6 +48,7 @@
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/index_utils.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -395,7 +396,7 @@ TEST(ObjectStoreIndexTest, collected_column_blocks_serve_gathers) {
 
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
-  std::vector<duckdb::FileRange> extents;
+  irs::TrackedVector<duckdb::FileRange> extents;
   plain->CollectBlocks(rows.front(), rows.back(), extents);
   std::vector<duckdb::FileRange> expected;
   for (const auto* column : {plain, plain->Validity()}) {
@@ -552,7 +553,7 @@ TEST(ObjectStoreIndexTest, a_centroid_layer_is_fetched_in_one_request) {
   store.ResetRequests();
   duckdb::InputFileReader in{*file};
   const std::vector<float> query(kDim, 0.F);
-  std::vector<uint32_t> ids;
+  irs::TrackedVector<uint32_t> ids;
   tree.Search(query, in, kNodes, ids, nullptr);
   EXPECT_EQ(kNodes, ids.size());
   EXPECT_EQ(2, store.Requests().get);
@@ -635,7 +636,7 @@ TEST(ObjectStoreIndexTest, collected_variant_blocks_serve_gathers) {
 
   const std::vector<uint64_t> rows{kRgSize + 10, kRgSize + 30000,
                                    2 * kRgSize + 5};
-  std::vector<duckdb::FileRange> extents;
+  irs::TrackedVector<duckdb::FileRange> extents;
   column->CollectBlocks(rows.front(), rows.back(), extents);
   ASSERT_FALSE(extents.empty());
   auto& cache = irs::Runtime::Get().FileCache();

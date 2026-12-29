@@ -108,9 +108,9 @@ ParquetMetadataCacheEntry::ParquetMetadataCacheEntry(
 
 //! The cached metadata of every file of the scan - empty unless the metadata of
 //! all of them is cached
-static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(
+static irs::TrackedVector<ParquetMetadataCacheEntry> LoadMetadataCaches(
   ClientContext& context, MultiFileList& file_list) {
-  std::vector<ParquetMetadataCacheEntry> result;
+  irs::TrackedVector<ParquetMetadataCacheEntry> result;
   // if we are reading multiple files - we check if we have caching enabled
   if (!ParquetReader::MetadataCacheEnabled(context)) {
     // no caching - bail
@@ -121,7 +121,7 @@ static std::vector<ParquetMetadataCacheEntry> LoadMetadataCaches(
     auto metadata_entry = ParquetReader::GetMetadataCacheEntry(context, file);
     if (!metadata_entry) {
       // no cache entry found for this file
-      return std::vector<ParquetMetadataCacheEntry>();
+      return irs::TrackedVector<ParquetMetadataCacheEntry>();
     }
     // check if the file has any deletes
     // if it has, skip emitting partition stats
@@ -350,7 +350,7 @@ void ParquetLookupRows(ClientContext& context, ParquetReader& reader,
                        std::span<const int64_t> pks, std::span<idx_t> survivors,
                        DataChunk& output) {
   const auto& starts = cursor.row_group_starts;
-  std::vector<ParquetLookupRange> ranges;
+  irs::TrackedVector<ParquetLookupRange> ranges;
   for (idx_t i = 0; i < pks.size();) {
     const auto group =
       NumericCast<idx_t>(

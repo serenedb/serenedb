@@ -50,6 +50,7 @@
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/std.hpp"
 #include "iresearch/utils/string_distance/units.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs {
@@ -253,7 +254,7 @@ void SelectTopTerms(const SegmentView& segment, const TermReader& reader,
 }
 
 template<typename Selector>
-std::vector<TopTerm<score_t>> SelectTerms(
+TrackedVector<TopTerm<score_t>> SelectTerms(
   const TermReader& reader, const LevenshteinAutomatonOptions& options,
   size_t limit) {
   Selector selector{limit};
@@ -261,7 +262,7 @@ std::vector<TopTerm<score_t>> SelectTerms(
     reader, options, limit,
     [&](TermIterator& terms) { selector.Prepare(reader, terms); },
     [&](score_t key) { selector.Visit(key); });
-  std::vector<TopTerm<score_t>> selected;
+  TrackedVector<TopTerm<score_t>> selected;
   selector.Visit(
     [&](TopTerm<score_t>& term) { selected.push_back(std::move(term)); });
   absl::c_sort(selected, [](const auto& lhs, const auto& rhs) {
@@ -273,7 +274,7 @@ std::vector<TopTerm<score_t>> SelectTerms(
 class SelectedTermsIterator : public TermIterator {
  public:
   SelectedTermsIterator(SeekTermIterator::ptr&& impl,
-                        std::vector<TopTerm<score_t>>&& terms) noexcept
+                        TrackedVector<TopTerm<score_t>>&& terms) noexcept
     : _impl{std::move(impl)}, _terms{std::move(terms)} {}
 
   bytes_view value() const noexcept final { return _impl->value(); }
@@ -301,7 +302,7 @@ class SelectedTermsIterator : public TermIterator {
 
  private:
   SeekTermIterator::ptr _impl;
-  std::vector<TopTerm<score_t>> _terms;
+  TrackedVector<TopTerm<score_t>> _terms;
   size_t _next{0};
   TermBoost _boost;
 };
@@ -315,8 +316,8 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost * boost, options.merge);
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * boost,
+                                                options.merge, ctx.memory);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;

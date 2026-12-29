@@ -39,6 +39,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <numeric>
 #include <optional>
 #include <tuple>
@@ -99,7 +100,7 @@ void ScanUnits::Seal(size_t segments, uint32_t workers) {
   }
 }
 
-void ScanUnits::Order(std::vector<duckdb::RowGroupOrderKey> keys) {
+void ScanUnits::Order(irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   SDB_ASSERT(keys.size() == _runs.size());
   _run_keys = std::move(keys);
   _orders = std::make_unique<RunOrder[]>(_runs.size());
@@ -120,7 +121,7 @@ void ScanUnits::SortRun(std::span<const ScanUnit> units, RunOrder& order) {
     return std::tie(order.keys[l], units[l].rg_begin) <
            std::tie(order.keys[r], units[r].rg_begin);
   });
-  std::vector<duckdb::RowGroupOrderKey> keys;
+  irs::TrackedVector<duckdb::RowGroupOrderKey> keys;
   keys.reserve(units.size());
   for (const auto i : order.offsets) {
     keys.push_back(order.keys[i]);
@@ -137,7 +138,7 @@ void ScanUnits::Slice() {
     total += weight(run);
   }
   total = std::max<uint64_t>(total, 1);
-  std::vector<uint64_t> parts(_runs.size());
+  irs::TrackedVector<uint64_t> parts(_runs.size());
   uint64_t sum = 0;
   for (size_t r = 0; r != _runs.size(); ++r) {
     parts[r] = std::clamp<uint64_t>(weight(_runs[r]) * _workers / total, 1,
@@ -444,7 +445,7 @@ auto KeysOfRuns(ScanGlobalState& g) {
 }
 
 void OrderUnits(ScanGlobalState& g,
-                std::vector<duckdb::RowGroupOrderKey> keys) {
+                irs::TrackedVector<duckdb::RowGroupOrderKey> keys) {
   if (g.order_dynamic_filter) {
     const auto cmp = g.order_dynamic_filter->comparison_type;
     g.order_strict =
@@ -614,8 +615,8 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     ordered && bind.scan_order->row_limit.IsValid() && EveryRowQualifies(g);
   const bool order_prunes =
     ordered && (bind.scan_order->Skips() || limit_prunes);
-  std::vector<uint32_t> live;
-  std::vector<std::span<const uint32_t>> live_rgs;
+  irs::TrackedVector<uint32_t> live;
+  irs::TrackedVector<std::span<const uint32_t>> live_rgs;
   if (order_prunes || bind.partitions_to_scan) {
     live.reserve(row_groups);
     live_rgs.resize(g.total_segments);
@@ -671,7 +672,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
-  std::vector<duckdb::RowGroupOrderKey> keys;
+  irs::TrackedVector<duckdb::RowGroupOrderKey> keys;
   if (ordered) {
     keys.reserve(g.segment_order.size());
   }

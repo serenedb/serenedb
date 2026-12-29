@@ -22,6 +22,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/list_stats.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -88,7 +89,7 @@ static void ExecuteListExtract(Vector& result, const Vector& list,
   auto& child_vector = ListVector::GetChild(list);
 
   SelectionVector sel(count);
-  std::vector<idx_t> invalid_offsets;
+  irs::TrackedVector<idx_t> invalid_offsets;
 
   optional_idx first_valid_child_idx;
   for (idx_t i = 0; i < count; i++) {

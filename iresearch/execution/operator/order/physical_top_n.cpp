@@ -23,6 +23,7 @@
 #include "iresearch/execution/top_n_rows.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -57,7 +58,7 @@ class TopNGlobalSinkState : public GlobalSinkState {
   irs::KnownRows known;
   irs::TopNMerge merge;
   std::unique_ptr<irs::TopNRows> top;
-  std::vector<sel_t> order;
+  irs::TrackedVector<sel_t> order;
 };
 
 class TopNLocalSinkState : public LocalSinkState, public BoundKeeper {

@@ -186,7 +186,7 @@ std::unique_ptr<PiecedFile> CompressedFileSystem::CreatePieces(
 }
 
 bool CompressedFileSystem::FindPieces(const_data_ptr_t, idx_t,
-                                      std::vector<PieceSpan>&) {
+                                      irs::TrackedVector<PieceSpan>&) {
   return false;
 }
 

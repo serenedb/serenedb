@@ -38,6 +38,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -91,6 +92,7 @@ GroupedAggregateHashTable::GroupedAggregateHashTable(
     skip_lookups(false),
     adopted_rows(false),
     enable_hll(false),
+    new_rows(allocator),
     aggregate_allocator(std::make_shared<ArenaAllocator>(allocator)),
     state(*aggregate_allocator) {
   state.owner = this;
@@ -499,8 +501,8 @@ void GroupedAggregateHashTable::ReinsertTuples(PartitionedTupleData& data) {
   }
 }
 
-std::vector<data_ptr_t> GroupedAggregateHashTable::AllRows() {
-  std::vector<data_ptr_t> rows;
+irs::TrackedVector<data_ptr_t> GroupedAggregateHashTable::AllRows() {
+  irs::TrackedVector<data_ptr_t> rows(allocator);
   rows.reserve(partitioned_data->Count());
   VisitRows([&](const TupleDataCollection&, const Vector& locations,
                 const idx_t row_count) {
@@ -580,7 +582,7 @@ void GroupedAggregateHashTable::CopyRows(data_ptr_t* rows,
   auto group_types = layout_ptr->GetTypes();
   group_types.pop_back();
   DataChunk groups;
-  groups.Initialize(Allocator::DefaultAllocator(), group_types);
+  groups.Initialize(allocator, group_types);
   AggregateHTLookupState lookup_state;
   Vector sources(LogicalType::POINTER);
   Vector targets(LogicalType::POINTER);
@@ -718,10 +720,10 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(
     if (dict_size > dict_state.capacity) {
       dict_state.dictionary_addresses =
         std::make_unique<Vector>(LogicalType::POINTER, dict_size);
-      dict_state.found_entry = std::make_unique<bool[]>(dict_size);
+      dict_state.found_entry = irs::ScratchVector<uint8_t>(dict_size);
       dict_state.capacity = dict_size;
     }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
+    memset(dict_state.found_entry.data(), 0, dict_size * sizeof(bool));
     if (dict_size != 0) {
       memset(
         FlatVector::GetDataMutable<uintptr_t>(*dict_state.dictionary_addresses),
@@ -2320,8 +2322,8 @@ idx_t GroupedAggregateHashTable::MergeChunk(const TupleDataCollection& source,
   return kept;
 }
 
-void GroupedAggregateHashTable::MergeRows(const TupleDataCollection& source,
-                                          std::vector<data_ptr_t>& rows) {
+void GroupedAggregateHashTable::MergeRows(
+  const TupleDataCollection& source, irs::TrackedVector<data_ptr_t>& rows) {
   D_ASSERT(Count() == 0);
   idx_t kept = 0;
   for (idx_t begin = 0; begin < rows.size(); begin += STANDARD_VECTOR_SIZE) {
@@ -2334,10 +2336,9 @@ void GroupedAggregateHashTable::MergeRows(const TupleDataCollection& source,
   rows.resize(kept);
 }
 
-void GroupedAggregateHashTable::MergeRows(const TupleDataCollection& source,
-                                          const std::span<data_ptr_t> added,
-                                          const idx_t count,
-                                          std::vector<data_ptr_t>& groups) {
+void GroupedAggregateHashTable::MergeRows(
+  const TupleDataCollection& source, const std::span<data_ptr_t> added,
+  const idx_t count, irs::TrackedVector<data_ptr_t>& groups) {
   context.InterruptCheck();
   const auto held = groups.size();
   groups.resize(held + count);

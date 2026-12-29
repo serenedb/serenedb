@@ -20,7 +20,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -92,7 +92,7 @@ struct ListSearchState : public FunctionLocalState {
   bool built = false;
   idx_t scanned_rows = 0;
   std::unique_ptr<Vector> keys;
-  irs::containers::FlatHashMap<string_t, int32_t, StringHash> positions;
+  irs::TrackedFlatHashMap<string_t, int32_t, StringHash> positions;
   int32_t null_position = 0;
 };
 

@@ -165,7 +165,10 @@ PatternMatcher::PatternMatcher(ClientContext& context_p,
     excluded_rows(excluded_rows_p),
     memo(memo_p),
     row_count(classifiers_p.size()),
-    max_states(Settings::Get<MatchRecognizeMaxStatesSetting>(context_p)) {
+    max_states(Settings::Get<MatchRecognizeMaxStatesSetting>(context_p)),
+    history_trail(Allocator::Get(context_p)),
+    attempt_marks(Allocator::Get(context_p)),
+    pending(Allocator::Get(context_p)) {
   if (memo == PatternMemo::HISTORY) {
     // no row is matched within a scope, so one mark per instruction is enough
     history_marks.assign(program.code.size(), 0);

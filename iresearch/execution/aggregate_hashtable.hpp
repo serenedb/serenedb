@@ -25,6 +25,8 @@
 #include "iresearch/execution/base_aggregate_hashtable.hpp"
 #include "iresearch/execution/ht_entry.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -335,7 +337,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void Resize(idx_t size);
   //! Resets the pointer table of the HT to all 0's
   void ClearPointerTable();
-  std::vector<data_ptr_t> AllRows();
+  irs::TrackedVector<data_ptr_t> AllRows();
   void KeepRows(const data_ptr_t* rows, idx_t row_count, idx_t new_capacity);
   std::span<const data_t> OldestRows();
   void AppendRows(TupleDataChunkState& input, data_ptr_t* rows,
@@ -369,9 +371,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                optional_ptr<std::atomic<idx_t>> combined_chunks = nullptr);
   void AdoptAllocators(GroupedAggregateHashTable& other);
   void MergeRows(const TupleDataCollection& source,
-                 std::vector<data_ptr_t>& rows);
+                 irs::TrackedVector<data_ptr_t>& rows);
   void MergeRows(const TupleDataCollection& source, std::span<data_ptr_t> added,
-                 idx_t count, std::vector<data_ptr_t>& groups);
+                 idx_t count, irs::TrackedVector<data_ptr_t>& groups);
   void CombineRows(TupleDataCollection& source, Vector& row_locations,
                    const SelectionVector& sel, idx_t count, ValidityMask& alive,
                    idx_t offset);
@@ -412,7 +414,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
     Vector new_dictionary_pointers;
     SelectionVector unique_entries;
     std::unique_ptr<Vector> dictionary_addresses;
-    std::unique_ptr<bool[]> found_entry;
+    irs::ScratchVector<uint8_t> found_entry;
     idx_t capacity = 0;
     //! Cumulative count of dict slots added to found_entry under the current
     //! id; the unique-entries walk is skipped once it reaches dict_size.
@@ -464,7 +466,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool enable_hll;
   //! The associated HLL
   HyperLogLog hll;
-  std::vector<data_ptr_t> new_rows;
+  irs::TrackedVector<data_ptr_t> new_rows;
 
   //! The active arena allocator used by the aggregates for their internal state
   std::shared_ptr<ArenaAllocator> aggregate_allocator;

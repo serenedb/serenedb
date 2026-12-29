@@ -925,7 +925,9 @@ std::vector<OpenFileInfo> FileSystem::Glob(const std::string& path,
                                            FileOpener* opener) {
   if (SupportsGlobExtended()) {
     auto result = GlobFilesExtended(path, FileGlobOptions::ALLOW_EMPTY, opener);
-    return result->GetAllFiles();
+    auto files = result->GetAllFiles();
+    return {std::make_move_iterator(files.begin()),
+            std::make_move_iterator(files.end())};
   }
   throw NotImplementedException("%s: Glob is not implemented!", GetName());
 }
@@ -935,7 +937,9 @@ std::unique_ptr<MultiFileList> FileSystem::Glob(
   optional_ptr<FileOpener> opener) {
   if (!SupportsGlobExtended()) {
     auto result = Glob(path, opener.get());
-    return std::make_unique<SimpleMultiFileList>(std::move(result));
+    return std::make_unique<SimpleMultiFileList>(
+      irs::TrackedVector<OpenFileInfo>{std::make_move_iterator(result.begin()),
+                                       std::make_move_iterator(result.end())});
   } else {
     return GlobFilesExtended(path, input, opener);
   }
@@ -1010,8 +1014,8 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
   return result;
 }
 
-std::vector<OpenFileInfo> FileSystem::GlobFiles(const std::string& pattern,
-                                                const FileGlobInput& input) {
+irs::TrackedVector<OpenFileInfo> FileSystem::GlobFiles(
+  const std::string& pattern, const FileGlobInput& input) {
   auto file_list = GlobFileList(pattern, input);
   return file_list->GetAllFiles();
 }

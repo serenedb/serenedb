@@ -43,6 +43,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -67,7 +68,7 @@ struct Range {
 };
 
 template<typename T>
-using Multirange = std::vector<Range<T>>;
+using Multirange = irs::TrackedVector<Range<T>>;
 
 struct Int4Range {
   using Element = int32_t;

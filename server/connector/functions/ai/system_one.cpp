@@ -34,6 +34,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
@@ -579,7 +580,7 @@ duckdb::Value ParseAnswer(const Question& question,
       kFn, absl::StrCat("answer \"", key, "\" has no \"probabilities\""), body);
   }
   const bool choose = question.type == SystemOneType::Choice;
-  std::vector<double> p(question.labels.size());
+  irs::TrackedVector<double> p(question.labels.size());
   for (size_t i = 0; i != p.size(); ++i) {
     std::ignore = probabilities[choose ? question.labels[i] : absl::StrCat(i)]
                     .get_double()

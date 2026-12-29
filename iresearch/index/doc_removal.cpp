@@ -28,7 +28,6 @@
 #include <iterator>
 #include <optional>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -102,7 +101,7 @@ void AddRanks(const DocMap& map, uint64_t from, uint64_t to,
 }  // namespace
 
 void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
-                   std::vector<DocMap>& maps) {
+                   TrackedVector<DocMap>& maps) {
   if (docs.empty()) {
     maps.push_back(window);
     return;
@@ -122,7 +121,7 @@ void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
     return;
   }
   if (runs * sizeof(DocMap) > ranks * sizeof(doc_id_t)) {
-    auto targets = std::make_shared<std::vector<doc_id_t>>();
+    auto targets = std::make_shared<TrackedVector<doc_id_t>>();
     targets->reserve(ranks);
     absl::c_copy_if(docs, std::back_inserter(*targets),
                     [](doc_id_t doc) { return !doc_limits::eof(doc); });
@@ -190,7 +189,10 @@ void DocRemovalBuilder::AddRange(uint32_t index, doc_id_t first,
 
 DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
                                            Parallel parallel) {
-  absl::btree_map<uint32_t, std::vector<DocumentMaskBuilder>> indexed;
+  absl::btree_map<uint32_t, TrackedVector<DocumentMaskBuilder>, std::less<>,
+                  TrackedAllocator<std::pair<
+                    const uint32_t, TrackedVector<DocumentMaskBuilder>>>>
+    indexed;
   for (auto& part : parts) {
     for (auto& [index, docs] : part._groups) {
       indexed[index].push_back(std::move(docs));
@@ -198,8 +200,8 @@ DocRemovalBuilder DocRemovalBuilder::Union(std::span<DocRemovalBuilder> parts,
     part._groups = {};
     part._last = 0;
   }
-  std::vector<uint32_t> indexes;
-  std::vector<std::vector<DocumentMaskBuilder>> groups;
+  TrackedVector<uint32_t> indexes;
+  TrackedVector<TrackedVector<DocumentMaskBuilder>> groups;
   indexes.reserve(indexed.size());
   groups.reserve(indexed.size());
   for (auto& [index, docs] : indexed) {
@@ -219,7 +221,7 @@ std::shared_ptr<const DocRemoval> DocRemovalBuilder::Finish(
   std::span<const SegmentView> segments, Parallel parallel) && {
   std::erase_if(_groups,
                 [](const auto& group) { return group.second.Empty(); });
-  std::vector<std::optional<DocumentMask>> masks(_groups.size());
+  TrackedVector<std::optional<DocumentMask>> masks(_groups.size());
   parallel(_groups.size(), [&](size_t i) {
     masks[i].emplace(
       std::move(_groups[i].second).Finish(DocumentMaskBuilder::kCanonical));
@@ -291,7 +293,7 @@ void MapRows(std::span<const DocMap> maps, std::span<const uint64_t> rows,
   Runs holes{maps.front().mask.get()};
   uint64_t masked = 0;
   size_t next = 0;
-  std::vector<MappedRow> mapped;
+  TrackedVector<MappedRow> mapped;
   const auto flush = [&] {
     if (mapped.empty()) {
       return;

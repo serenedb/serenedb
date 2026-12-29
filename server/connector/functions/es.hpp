@@ -23,6 +23,7 @@
 #include <array>
 #include <cstddef>
 #include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -63,7 +64,7 @@ struct EsBulkItem {
 struct EsBulkInput {
   std::string_view body;
   size_t capacity = 0;
-  std::vector<std::vector<EsBulkItem>>* items = nullptr;
+  irs::TrackedVector<irs::TrackedVector<EsBulkItem>>* items = nullptr;
 };
 
 std::string_view GenerateEsDocId(std::array<char, kEsDocIdSize>& out);

@@ -412,8 +412,8 @@ std::string ReferenceNorm(
   const auto form = ReferenceForm(opts.form);
   const auto renormalize =
     opts.form == NormForm::NfkcCf ? NormalizationForm::NFKC : form;
-  std::vector<uint32_t> chars;
-  std::vector<uint32_t> token;
+  irs::TrackedVector<uint32_t> chars;
+  irs::TrackedVector<uint32_t> token;
   irs::utf8_utils::DecodeReplacing(value, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), token);
   const auto language = opts.locale.GetLanguage();

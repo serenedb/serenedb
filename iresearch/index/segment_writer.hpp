@@ -45,6 +45,7 @@
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/store/storage.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -68,7 +69,7 @@ struct WrittenSegment {
 
   std::shared_ptr<const Segment> segment;
   std::shared_ptr<const DocumentMask> deleted;
-  std::vector<doc_id_t> fed_docs;
+  TrackedVector<doc_id_t> fed_docs;
 };
 
 void SyncSegments(std::span<const WrittenSegment> segments);
@@ -299,7 +300,7 @@ class SegmentWriter {
   FieldsInverter _fields;
   DocumentMaskBuilder _removed;
   std::vector<field_id> _copied_columns;
-  std::vector<CopiedRows> _copied_rows;
+  TrackedVector<CopiedRows> _copied_rows;
   KeptPart _kept;
   std::string _error;
   uint64_t _id = 0;

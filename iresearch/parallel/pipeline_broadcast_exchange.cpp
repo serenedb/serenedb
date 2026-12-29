@@ -23,6 +23,7 @@
 #include "iresearch/parallel/pipeline_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/standard_buffer_manager.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -116,7 +117,7 @@ struct PipelineBroadcastExchange::ChunkPool
   bool caching_enabled = false;
 
   absl::Mutex lock;
-  std::vector<std::unique_ptr<DataChunk>> cached_chunks;
+  irs::TrackedVector<std::unique_ptr<DataChunk>> cached_chunks;
 };
 
 struct PipelineBroadcastExchange::BroadcastSpoolReader {
@@ -256,7 +257,7 @@ struct PipelineBroadcastExchange::BroadcastSpool {
   absl::Mutex lock;
   ColumnDataCollection collection;
   ColumnDataAppendState append_state;
-  std::deque<ChunkEntry> chunks;
+  std::deque<ChunkEntry, irs::TrackedAllocator<ChunkEntry>> chunks;
   idx_t base_position;
   idx_t next_position;
   idx_t append_generation = 0;
@@ -602,10 +603,14 @@ struct PipelineBroadcastExchange::BufferState {
   ClientContext& context;
   const std::vector<LogicalType>& types;
   std::shared_ptr<ChunkPool> chunk_pool;
-  std::deque<BufferedChunk> chunks;
-  std::map<idx_t, std::deque<BufferedChunk>> pending_batches;
+  using BufferedChunks =
+    std::deque<BufferedChunk, irs::TrackedAllocator<BufferedChunk>>;
+  BufferedChunks chunks;
+  std::map<idx_t, BufferedChunks, std::less<>,
+           irs::TrackedAllocator<std::pair<const idx_t, BufferedChunks>>>
+    pending_batches;
   std::multiset<idx_t> active_batches;
-  std::deque<BatchRange> batch_ranges;
+  std::deque<BatchRange, irs::TrackedAllocator<BatchRange>> batch_ranges;
   std::shared_ptr<BroadcastSpool> shared_spool;
   idx_t base_position = 0;
   idx_t next_position = 0;

@@ -25,6 +25,8 @@
 #include <iresearch/search/offsets/root.hpp>
 #include <iresearch/search/queries/prepared_state_visitor.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <variant>
 #include <vector>
@@ -60,8 +62,8 @@ struct FilterEntry {
 struct FieldState {
   const irs::TermReader* reader = nullptr;
   std::vector<FilterEntry> entries;
-  irs::containers::FlatHashSet<const irs::PostingMeta*> seen_cookies;
-  std::vector<irs::offsets::Range> scratch;
+  irs::TrackedFlatHashSet<const irs::PostingMeta*> seen_cookies;
+  irs::TrackedVector<irs::offsets::Range> scratch;
 
   void Clear() noexcept {
     reader = nullptr;
@@ -80,7 +82,7 @@ struct FieldEntry {
 void PrepareFilterEntry(FilterEntry& entry, const irs::TermReader* reader);
 
 void FillRowOffsets(FieldState& state, irs::doc_id_t doc_id, size_t max_pairs,
-                    std::vector<highlight::HitRange>& hits);
+                    irs::TrackedVector<highlight::HitRange>& hits);
 
 class OffsetsCollector final : public irs::PreparedStateVisitor {
  public:

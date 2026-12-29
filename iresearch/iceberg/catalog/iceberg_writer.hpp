@@ -26,6 +26,7 @@
 #include <iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp>
 #include <iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <string_view>
 #include <vector>
@@ -38,10 +39,10 @@ void RequireWritableFormat(const duckdb::IcebergTableMetadata& metadata,
                            std::string_view verb);
 void CheckWrite(const catalog::RemoteObject& table,
                 const catalog::WriteRequest& request);
-uint64_t AddWrittenFiles(duckdb::ClientContext& context,
-                         const duckdb::IcebergTableMetadata& metadata,
-                         std::string_view table, duckdb::DataChunk& written,
-                         std::vector<duckdb::IcebergManifestEntry>& files);
+uint64_t AddWrittenFiles(
+  duckdb::ClientContext& context, const duckdb::IcebergTableMetadata& metadata,
+  std::string_view table, duckdb::DataChunk& written,
+  irs::TrackedVector<duckdb::IcebergManifestEntry>& files);
 std::unique_ptr<catalog::RemoteSink> WriteIceberg(
   duckdb::ClientContext& context, IcebergSession& session,
   const catalog::RemoteObject& table, const catalog::WriteRequest& request);

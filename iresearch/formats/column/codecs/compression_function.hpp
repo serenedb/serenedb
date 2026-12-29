@@ -50,8 +50,10 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs {
 
@@ -122,7 +124,7 @@ struct ColumnScanState {
   uint64_t GetPositionInSegment() const noexcept { return offset_in_column; }
 
   std::unique_ptr<SegmentScanState> scan_state;
-  std::vector<std::unique_ptr<SegmentScanState>> previous_states;
+  irs::TrackedVector<std::unique_ptr<SegmentScanState>> previous_states;
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
@@ -271,7 +273,7 @@ class CompressedSegment {
 
   void Reset();
 
-  duckdb::data_ptr_t Data() noexcept { return _buffer.get(); }
+  duckdb::data_ptr_t Data() noexcept { return _buffer.data(); }
 
   void Flush(ColumnDataCheckpointData& checkpoint_data, uint64_t size);
 
@@ -282,7 +284,7 @@ class CompressedSegment {
  private:
   const Codec& _codec;
   duckdb::LogicalType _type;
-  std::unique_ptr<duckdb::data_t[]> _buffer;
+  irs::ScratchVector<duckdb::data_t> _buffer;
 };
 
 struct DecompressionFunction {

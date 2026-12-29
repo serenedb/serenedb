@@ -41,6 +41,7 @@
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -69,8 +70,8 @@ struct TrieDraft {
   };
 
   bstring chain;
-  bstring edges;
-  std::vector<Node> nodes;
+  TrackedBytes edges;
+  TrackedVector<Node> nodes;
 };
 
 class PrefixTrie {
@@ -321,13 +322,13 @@ class PrefixTrie {
   };
 
   struct Bitmaps {
-    std::vector<uint64_t> inner;
-    std::vector<uint64_t> terminal;
-    std::vector<uint64_t> open;
-    std::vector<uint64_t> routes;
-    std::vector<uint64_t> separator;
-    std::vector<uint64_t> edged;
-    std::vector<uint64_t> wide;
+    TrackedVector<uint64_t> inner;
+    TrackedVector<uint64_t> terminal;
+    TrackedVector<uint64_t> open;
+    TrackedVector<uint64_t> routes;
+    TrackedVector<uint64_t> separator;
+    TrackedVector<uint64_t> edged;
+    TrackedVector<uint64_t> wide;
   };
 
   void Pack(const Bitmaps& bits);
@@ -588,9 +589,9 @@ class PrefixTrieBuilder {
     return node.expanded || node.depth < _origin + kTrieFull;
   }
 
-  std::vector<Node> _nodes;
+  TrackedVector<Node> _nodes;
   std::vector<uint32_t> _open;
-  std::vector<bstring> _window;
+  TrackedVector<TrackedBytes> _window;
   bstring _first;
   size_t _origin = 0;
   size_t _added = 0;

@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/dictionary_vector.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
@@ -39,7 +40,6 @@
 #include <span>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
@@ -51,6 +51,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -161,7 +162,7 @@ struct EntryFrames {
     }
     SDB_ASSERT(streams);
     auto frame = std::make_shared<FrameBytes>(frames[f].raw_len);
-    char* out = frame->data.get();
+    char* out = frame->data.data();
     duckdb::StringVector::AddAuxiliaryData(
       dictionary->data, std::make_unique<FrameReference>(std::move(frame)));
     return out;
@@ -321,9 +322,9 @@ struct EntryFrames {
   std::shared_ptr<duckdb::DictionaryEntry> dictionary;
   string_t* values = nullptr;
   char* heap = nullptr;
-  std::vector<FrameMeta> frames;
-  std::vector<uint64_t> frame_off;
-  std::vector<uint8_t> decoded;
+  TrackedVector<FrameMeta> frames;
+  TrackedVector<uint64_t> frame_off;
+  TrackedVector<uint8_t> decoded;
   size_t decoded_count = 0;
   uint32_t sparse_frame = kNoFrame;
   std::optional<Leaf> leaf;

@@ -41,6 +41,7 @@
 #include "iresearch/spatial/util/geometry_predicate_stats.hpp"
 #include "iresearch/spatial/util/math.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -655,8 +656,9 @@ struct ST_AsSVG {
   // TODO: Move this to sgl once we have proper double formatting. And make
   // non-recursive please.
 
-  static void FormatPoint(const sgl::geometry* geom, std::vector<char>& buffer,
-                          int32_t max_digits, bool rel) {
+  static void FormatPoint(const sgl::geometry* geom,
+                          irs::TrackedVector<char>& buffer, int32_t max_digits,
+                          bool rel) {
     D_ASSERT(geom->get_type() == sgl::geometry_type::POINT);
     if (geom->is_empty()) {
       return;
@@ -686,8 +688,8 @@ struct ST_AsSVG {
   }
 
   static void FormatLineString(const sgl::geometry* geom,
-                               std::vector<char>& buffer, int32_t max_digits,
-                               bool rel, bool close) {
+                               irs::TrackedVector<char>& buffer,
+                               int32_t max_digits, bool rel, bool close) {
     D_ASSERT(geom->get_type() == sgl::geometry_type::LINESTRING);
 
     const auto vertex_count = geom->get_vertex_count();
@@ -735,8 +737,8 @@ struct ST_AsSVG {
   }
 
   static void FormatPolygon(const sgl::geometry* geom,
-                            std::vector<char>& buffer, int32_t max_digits,
-                            bool rel) {
+                            irs::TrackedVector<char>& buffer,
+                            int32_t max_digits, bool rel) {
     const auto tail = geom->get_last_part();
     auto head = tail;
     if (head) {
@@ -748,8 +750,8 @@ struct ST_AsSVG {
   }
 
   static void FormatRecursive(const sgl::geometry* geom,
-                              std::vector<char>& buffer, int32_t max_digits,
-                              bool rel) {
+                              irs::TrackedVector<char>& buffer,
+                              int32_t max_digits, bool rel) {
     switch (geom->get_type()) {
       case sgl::geometry_type::POINT:
         FormatPoint(geom, buffer, max_digits, rel);
@@ -825,7 +827,7 @@ struct ST_AsSVG {
   static void Execute(DataChunk& args, ExpressionState& state, Vector& result) {
     auto& lstate = GeometryLocalState::ResetAndGet(state);
 
-    std::vector<char> buffer;
+    irs::TrackedVector<char> buffer;
 
     TernaryExecutor::Execute<string_t, bool, int32_t, string_t>(
       args.data[0], args.data[1], args.data[2], result,
@@ -1979,8 +1981,10 @@ struct ST_Dump {
     idx_t total_geom_count = 0;
     idx_t total_path_count = 0;
 
-    std::vector<std::tuple<const sgl::geometry*, std::vector<int32_t>>> items;
-    std::vector<int32_t> path;
+    irs::TrackedVector<
+      std::tuple<const sgl::geometry*, irs::TrackedVector<int32_t>>>
+      items;
+    irs::TrackedVector<int32_t> path;
 
     for (idx_t out_row_idx = 0; out_row_idx < count; out_row_idx++) {
       auto in_row_idx = geom_format.sel->get_index(out_row_idx);

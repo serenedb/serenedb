@@ -42,8 +42,8 @@ bool TextToMultirange(duckdb::Vector& source, duckdb::Vector& result,
                       duckdb::idx_t count, duckdb::CastParameters& parameters) {
   using T = typename Traits::Element;
   std::vector<duckdb::list_entry_t> entries(count);
-  std::vector<std::string_view> texts;
-  std::vector<std::string_view> row_texts;
+  irs::TrackedVector<std::string_view> texts;
+  irs::TrackedVector<std::string_view> row_texts;
   bool converted = true;
   const auto inputs = source.Values<duckdb::string_t>();
   for (duckdb::idx_t row = 0; row < count; ++row) {
@@ -253,9 +253,9 @@ struct RangeAgg {
     state.normalized = state.ranges->size();
   }
 
-  static void Update(duckdb::Vector inputs[], duckdb::AggregateInputData&,
-                     duckdb::idx_t, duckdb::Vector& states,
-                     duckdb::idx_t count) {
+  static void Update(duckdb::Vector inputs[],
+                     duckdb::AggregateInputData& aggregate, duckdb::idx_t,
+                     duckdb::Vector& states, duckdb::idx_t count) {
     const Input input{inputs[0]};
     duckdb::UnifiedVectorFormat format;
     states.ToUnifiedFormat(format);
@@ -267,7 +267,7 @@ struct RangeAgg {
       }
       auto& state = *targets[format.sel->get_index(row)];
       if (!state.ranges) {
-        state.ranges = new Multirange<T>;
+        state.ranges = new Multirange<T>(aggregate.allocator.GetAllocator());
       }
       if constexpr (std::is_same_v<Input, RangeArg<T>>) {
         state.ranges->push_back(*value);
@@ -284,7 +284,7 @@ struct RangeAgg {
       return;
     }
     if (!target.ranges) {
-      target.ranges = new Multirange<T>;
+      target.ranges = new Multirange<T>(input.allocator.GetAllocator());
     }
     target.ranges->insert(target.ranges->end(), source.ranges->begin(),
                           source.ranges->end());
@@ -601,7 +601,7 @@ duckdb::LogicalType TSTZMULTIRANGE() {
 }
 
 std::optional<irs::pg::SqlErrorData> SplitMultirange(
-  std::string_view text, std::vector<std::string_view>& ranges) {
+  std::string_view text, irs::TrackedVector<std::string_view>& ranges) {
   const auto malformed = [&](std::string_view detail) {
     return SQL_ERROR_DATA(
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),

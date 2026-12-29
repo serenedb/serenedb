@@ -289,9 +289,9 @@ TEST(PgCopyBatchBuilder, RawPassesBytesThrough) {
   }
 }
 
-std::unique_ptr<CopyBatch> MakeBatch(std::string bytes) {
+std::unique_ptr<CopyBatch> MakeBatch(std::string_view bytes) {
   auto batch = std::make_unique<CopyBatch>();
-  batch->AddOwned(std::move(bytes));
+  batch->AddOwned(irs::TrackedString{bytes});
   return batch;
 }
 

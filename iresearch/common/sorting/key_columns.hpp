@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -183,7 +184,8 @@ class KeyColumns {
 
   KeyColumns(std::span<const duckdb::LogicalType> types,
              std::span<const duckdb::OrderModifiers> modifiers, size_t capacity,
-             TextOwner owner);
+             TextOwner owner,
+             duckdb::Allocator& allocator = duckdb::BufferAllocator::Get());
 
   KeyColumns(const KeyColumns&) = delete;
   KeyColumns& operator=(const KeyColumns&) = delete;
@@ -245,7 +247,8 @@ class KeyColumns {
 
  private:
   struct Column {
-    Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers);
+    Column(const duckdb::LogicalType& type, duckdb::OrderModifiers modifiers,
+           const duckdb::Allocator& allocator);
 
     KeyArrays::Source SourceOf(uint32_t part) const;
     template<typename Word>

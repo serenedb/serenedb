@@ -29,6 +29,7 @@
 #include "iresearch/index/inverter/fields_inverter.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -49,13 +50,13 @@ struct ScatterScratch {
   SortBuffer<uint64_t> sorted_positions;
   SortBuffer<Occurrence> sorted_occurrences;
   ordering::SortBuffer<ordering::WordRow> terms;
-  std::vector<duckdb::AllocatedData> blocks;
-  std::vector<uint32_t> cursors;
-  std::vector<uint32_t> bounds;
-  std::vector<doc_id_t*> docs;
-  std::vector<uint32_t*> pos;
-  std::vector<uint32_t*> offs_start;
-  std::vector<uint32_t*> offs_end;
+  TrackedVector<duckdb::AllocatedData> blocks;
+  TrackedVector<uint32_t> cursors;
+  TrackedVector<uint32_t> bounds;
+  TrackedVector<doc_id_t*> docs;
+  TrackedVector<uint32_t*> pos;
+  TrackedVector<uint32_t*> offs_start;
+  TrackedVector<uint32_t*> offs_end;
 };
 
 class ScatteredField : util::Noncopyable {
@@ -109,7 +110,7 @@ class ScatteredField : util::Noncopyable {
   void RankLiveTerms(std::span<const duckdb::string_t> entries);
   uint64_t PrefixSums();
   template<typename T>
-  T** AssignBlocks(std::vector<T*>& col, size_t nblocks, size_t& next);
+  T** AssignBlocks(TrackedVector<T*>& col, size_t nblocks, size_t& next);
   template<TokenLayout kLayout>
   void RemapLogDocs(const DocOrder& order);
 

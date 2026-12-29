@@ -299,8 +299,8 @@ ReadSingleParquetFileInitGlobal(ClientContext& context,
           parquet_data.file.path);
       }
     }
-    result->state.row_group_order =
-      std::make_unique<std::vector<idx_t>>(*file_input.partitions);
+    result->state.row_group_order = std::make_unique<irs::TrackedVector<idx_t>>(
+      file_input.partitions->begin(), file_input.partitions->end());
   }
   const auto row_groups = file_input.partitions ? file_input.partitions->size()
                                                 : reader.NumRowGroups();

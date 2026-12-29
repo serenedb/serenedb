@@ -42,7 +42,7 @@ class WindowTokenTree final : public WindowMergeSortTree {
 
   //! Peer boundaries.
   irs::ScratchVector<uint8_t> deltas;
-  std::vector<idx_t> task_deltas;
+  irs::TrackedVector<idx_t> task_deltas;
 };
 
 }  // namespace duckdb

@@ -69,7 +69,7 @@ JSONStructureNode::JSONStructureNode(JSONStructureNode&& other) noexcept {
 }
 
 static void DetachChildren(JSONStructureNode& node,
-                           std::vector<JSONStructureNode>& pending) {
+                           irs::TrackedVector<JSONStructureNode>& pending) {
   for (auto& description : node.descriptions) {
     irs::containers::ReserveMore(pending, description.children.size());
     for (auto& child : description.children) {
@@ -87,7 +87,7 @@ JSONStructureNode::~JSONStructureNode() {
   if (leaf) {
     return;
   }
-  std::vector<JSONStructureNode> pending;
+  irs::TrackedVector<JSONStructureNode> pending;
   DetachChildren(*this, pending);
   while (!pending.empty()) {
     auto node = std::move(pending.back());
@@ -274,7 +274,7 @@ void JSONStructureNode::RefineCandidateTypesObject(
   auto& desc = descriptions[0];
 
   const idx_t child_count = desc.children.size();
-  std::vector<const JSONNode**> child_vals;
+  irs::TrackedVector<const JSONNode**> child_vals;
   child_vals.reserve(child_count);
   for (idx_t child_idx = 0; child_idx < child_count; child_idx++) {
     child_vals.emplace_back(

@@ -30,12 +30,13 @@
 #include "iresearch/index/segment.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class SegmentPatches {
  public:
-  explicit SegmentPatches(std::vector<FieldPatch> fields)
+  explicit SegmentPatches(TrackedVector<FieldPatch> fields)
     : _fields{std::move(fields)} {
     for (const auto& [field, patch] : _fields) {
       _docs = std::max(_docs, static_cast<uint32_t>(patch->Count()));
@@ -70,7 +71,7 @@ class SegmentPatches {
 
   const Overlay& Get(const Segment& segment) const;
 
-  std::vector<FieldPatch> _fields;
+  TrackedVector<FieldPatch> _fields;
   uint32_t _docs = 0;
   Lazy<Overlay> _overlay;
 };

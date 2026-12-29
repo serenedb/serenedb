@@ -28,7 +28,6 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/key_columns.hpp"
@@ -41,9 +40,10 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_file_manager.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -110,8 +110,8 @@ class SortedRows {
   size_t _room = 0;
   size_t _most_held = 0;
   std::atomic<size_t> _held_bytes{0};
-  std::vector<std::vector<Page>> _part_pages;
-  std::vector<Page> _pages;
+  TrackedVector<TrackedVector<Page>> _part_pages;
+  TrackedVector<Page> _pages;
   std::unique_ptr<absl::Mutex[]> _page_locks;
 };
 
@@ -174,7 +174,7 @@ class SortedRows::Reader {
   size_t _begin = 0;
   size_t _size = 0;
   size_t _page = 0;
-  containers::FlatHashMap<size_t, duckdb::BufferHandle> _held;
+  TrackedFlatHashMap<size_t, duckdb::BufferHandle> _held;
   duckdb::AllocatedData _compressed;
 };
 

@@ -35,6 +35,8 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -274,7 +276,7 @@ class QuantileSortTree final : public WindowIndexSort {
         threads, std::max<idx_t>(inputs.ChunkCount() / kSinkChunks, 1))),
       build_steps(LevelStep(std::bit_width(partition.count)) + 1) {
     if (filtered) {
-      included = irs::RankBitVector(partition.count);
+      included = irs::RankBitVector(partition.count, allocator);
     }
   }
 
@@ -359,10 +361,10 @@ class QuantileSortTree final : public WindowIndexSort {
   template<typename E>
   struct Ranks {
     const E* AtLevel(const idx_t level) const {
-      return (level % 2 ? Scratch() : ranks).get();
+      return (level % 2 ? Scratch() : ranks).data();
     }
     E* AfterLevel(const idx_t level) {
-      return (level % 2 ? ranks : Scratch()).get();
+      return (level % 2 ? ranks : Scratch()).data();
     }
 
     auto& Scratch(this auto& self) {
@@ -373,9 +375,9 @@ class QuantileSortTree final : public WindowIndexSort {
       }
     }
 
-    std::unique_ptr<E[]> rows;
-    std::unique_ptr<E[]> ranks;
-    std::unique_ptr<E[]> scratch;
+    irs::ScratchVector<E> rows;
+    irs::ScratchVector<E> ranks;
+    irs::ScratchVector<E> scratch;
   };
 
   static std::vector<BoundOrderByNode> Orders(
@@ -430,7 +432,7 @@ class QuantileSortTree final : public WindowIndexSort {
       included = {};
     }
     const auto levels = count > 1 ? std::bit_width(count - 1) : 0;
-    wavelet = irs::WaveletMatrix(count, levels);
+    wavelet = irs::WaveletMatrix(count, levels, allocator);
     for (idx_t level = 0; level < levels; ++level) {
       const auto half = idx_t(1) << (levels - 1 - level);
       wavelet.SetZeros(
@@ -439,12 +441,12 @@ class QuantileSortTree final : public WindowIndexSort {
     chunk_zeros.resize(irs::math::DivCeil64(count, kBuildChunk));
     ResolveIndex([&]<typename E> {
       auto& data = std::get<Ranks<E>>(ranks);
-      data.rows = std::make_unique_for_overwrite<E[]>(count);
-      data.ranks = std::make_unique_for_overwrite<E[]>(count);
+      data.rows = irs::ScratchVector<E>(count, allocator);
+      data.ranks = irs::ScratchVector<E>(count, allocator);
       if constexpr (kKeepsValues) {
-        values = std::make_unique_for_overwrite<T[]>(count);
+        values = irs::ScratchVector<T>(count, allocator);
       } else {
-        data.scratch = std::make_unique_for_overwrite<E[]>(count);
+        data.scratch = irs::ScratchVector<E>(count, allocator);
       }
     });
   }
@@ -452,10 +454,10 @@ class QuantileSortTree final : public WindowIndexSort {
   void BuildBlocks(const Blocks& blocks) final {
     ResolveIndex([&]<typename E> {
       CopyColumn<E>(IndexColumn(), blocks,
-                    std::get<Ranks<E>>(ranks).rows.get());
+                    std::get<Ranks<E>>(ranks).rows.data());
     });
     if constexpr (kKeepsValues) {
-      CopyColumn<T>(0, blocks, values.get());
+      CopyColumn<T>(0, blocks, values.data());
     }
   }
 
@@ -472,8 +474,8 @@ class QuantileSortTree final : public WindowIndexSort {
     };
     run(SCATTER, [&](idx_t, const idx_t begin, const idx_t end) {
       irs::Resolve(included.Size() != 0, [&]<bool INCLUDED> {
-        const auto rows = data.rows.get();
-        const auto by_row = data.ranks.get();
+        const auto rows = data.rows.data();
+        const auto by_row = data.ranks.data();
         for (auto rank = begin; rank < end; ++rank) {
           const idx_t row = rows[rank];
           by_row[INCLUDED ? included.Rank1(row) : row] = static_cast<E>(rank);
@@ -499,8 +501,8 @@ class QuantileSortTree final : public WindowIndexSort {
           });
     }
     build_steps.Run(LevelStep(levels), 1, [&](idx_t) {
-      data.ranks.reset();
-      data.Scratch().reset();
+      irs::containers::FreeMemory(data.ranks);
+      irs::containers::FreeMemory(data.Scratch());
       built.store(true, std::memory_order_release);
     });
   }
@@ -514,8 +516,8 @@ class QuantileSortTree final : public WindowIndexSort {
   std::atomic<bool> built{false};
   irs::RankBitVector included;
   irs::WaveletMatrix wavelet;
-  std::vector<idx_t> chunk_zeros;
-  std::unique_ptr<T[]> values;
+  irs::TrackedVector<idx_t> chunk_zeros;
+  irs::ScratchVector<T> values;
   std::tuple<Ranks<uint32_t>, Ranks<uint64_t>> ranks;
 };
 

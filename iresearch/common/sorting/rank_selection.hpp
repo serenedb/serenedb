@@ -41,6 +41,7 @@
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -85,7 +86,7 @@ class RankSelection {
 
   struct Share {
     std::vector<size_t> sizes;
-    std::vector<std::vector<T>> kept;
+    std::vector<TrackedVector<T>> kept;
   };
 
   class EveryValue {
@@ -219,7 +220,7 @@ class RankSelection {
   std::vector<T> SelectAlone(std::span<const std::span<const From>> lists,
                              size_t size, std::span<const size_t> ranks,
                              const ValueOf& value_of) const {
-    std::vector<T> values;
+    TrackedVector<T> values;
     values.reserve(size);
     for (const auto list : lists) {
       for (const From& from : list) {
@@ -267,9 +268,9 @@ class RankSelection {
     std::vector<Share> shares(std::clamp<size_t>(
       size / share_rows, 1, duckdb::TaskScheduler::QueryThreads(_context)));
     ParallelFor(_context, shares.size(), [&](size_t i) {
-      Share share{
-        .sizes = std::vector<size_t>(parts.Size()),
-        .kept = std::vector<std::vector<T>>(Parts::kKeeps ? parts.Size() : 0)};
+      Share share{.sizes = std::vector<size_t>(parts.Size()),
+                  .kept = std::vector<TrackedVector<T>>(
+                    Parts::kKeeps ? parts.Size() : 0)};
       const size_t begin = i * lists.size() / shares.size();
       const size_t end = (i + 1) * lists.size() / shares.size();
       const auto own = lists.subspan(begin, end - begin);

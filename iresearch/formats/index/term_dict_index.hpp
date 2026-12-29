@@ -35,6 +35,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/byte_set.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
@@ -156,7 +157,7 @@ class DictIndexBuilder {
   void FinishMasks(DictSections& sections) const;
 
   PrefixTrieBuilder _trie;
-  std::vector<ByteSet> _seen;
+  TrackedVector<ByteSet> _seen;
   uint64_t _terms = 0;
   bool _gated = false;
 };

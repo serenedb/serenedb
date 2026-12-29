@@ -41,6 +41,7 @@
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -153,7 +154,7 @@ class BlockGroup {
   }
 
  private:
-  std::vector<byte_type> _data;
+  TrackedVector<byte_type> _data;
   uint16_t _ends[PosGroup::kBlocks]{};
   uint32_t _blocks = 0;
 };
@@ -167,7 +168,7 @@ inline ScoreBoundWriter::ptr PrepareScoreBoundWriter(ScorerPtr scorer) {
 }
 
 struct DocTee {
-  std::vector<doc_id_t>* docs = nullptr;
+  TrackedVector<doc_id_t>* docs = nullptr;
   size_t limit = 0;
 };
 
@@ -355,7 +356,7 @@ class PostingsWriter final {
   TermPayloadWriter* _term_pay{};
   // Scratch list of the current term's document ids (collected when
   // HasVector).
-  std::vector<doc_id_t> _term_docs;
+  TrackedVector<doc_id_t> _term_docs;
   uint32_t _term_docs_count = 0;
   uint32_t _term_total_freq = 0;
 };

@@ -1984,7 +1984,7 @@ TEST_P(code_rekey_test, pair_scores_track_the_keyed_reader) {
       GTEST_SKIP() << "quantizer has no symmetric estimator";
     }
 
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms;
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     ASSERT_FALSE(terms.empty());
@@ -2769,7 +2769,7 @@ TEST(hnsw_pq_quantizer_test, pair_scores_are_decoded_distances) {
       const std::vector<float> scratch(d, 0.f);
       auto reader = MakeKeyedReader(f, scratch, centroid.data());
       ASSERT_TRUE(reader->SupportsPairScores());
-      std::vector<float> terms;
+      irs::TrackedVector<float> terms;
       ASSERT_TRUE(
         reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
 
@@ -3281,7 +3281,7 @@ TEST(bq_quantizer_test, binary_pair_scores_match_the_keyed_reader) {
     const std::vector<float> scratch(d, 0.f);
     auto reader = MakeKeyedReader(f, scratch, nullptr);
     ASSERT_TRUE(reader->SupportsPairScores());
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms;
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     std::vector<float> decoded(d);
@@ -3336,7 +3336,7 @@ TEST(bq_quantizer_test, build_codebook_is_binary_for_every_query_width) {
       std::vector<score_t> keyed(n);
       build->ComputeGathered(f.codes.data(), f.record_size, ids, kNoPrune,
                              keyed.data());
-      std::vector<float> terms;
+      irs::TrackedVector<float> terms;
       ASSERT_TRUE(
         build->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
       std::vector<score_t> pair(n);
@@ -3495,7 +3495,7 @@ TEST(osq_quantizer_test, pair_scores_match_a_reader_keyed_on_the_row) {
       BuildOsqCodes(d, mode, VectorMetric::InnerProduct, points, n, zero);
     auto reader = MakeKeyedReader(f, zero, zero.data());
     ASSERT_TRUE(reader->SupportsPairScores());
-    std::vector<float> terms;
+    irs::TrackedVector<float> terms;
     ASSERT_TRUE(
       reader->PreparePairTerms(f.codes.data(), f.record_size, n, terms));
     std::vector<float> decoded(d);

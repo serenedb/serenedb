@@ -88,7 +88,7 @@ class IcebergScanPlanner {
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
   void StartDataManifestScan(absl::MutexLock& guard) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(shared_state->lock);
-  std::vector<IcebergDeleteFile> ResolveApplicableDeleteFiles(
+  irs::TrackedVector<IcebergDeleteFile> ResolveApplicableDeleteFiles(
     const BoundIcebergManifestEntry& data_manifest_entry) const;
 
  private:
@@ -98,16 +98,16 @@ class IcebergScanPlanner {
   IcebergTableFilters table_filters;
 
   mutable bool view_initialized ABSL_GUARDED_BY(shared_state->lock) = false;
-  mutable std::vector<BoundIcebergManifestListEntry> delete_manifests
+  mutable irs::TrackedVector<BoundIcebergManifestListEntry> delete_manifests
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<bool> delete_manifest_matches
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::atomic<bool> has_matching_delete_manifests{true};
   mutable IcebergDataViewCursor data_view_cursor
     ABSL_GUARDED_BY(shared_state->lock);
-  mutable std::vector<BoundIcebergManifestEntry> data_manifest_entries
+  mutable irs::TrackedVector<BoundIcebergManifestEntry> data_manifest_entries
     ABSL_GUARDED_BY(shared_state->lock);
-  mutable std::vector<BoundIcebergManifestListEntry> data_manifests
+  mutable irs::TrackedVector<BoundIcebergManifestListEntry> data_manifests
     ABSL_GUARDED_BY(shared_state->lock);
   mutable std::vector<bool> data_manifest_matches
     ABSL_GUARDED_BY(shared_state->lock);

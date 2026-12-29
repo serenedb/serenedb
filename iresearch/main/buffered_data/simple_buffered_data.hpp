@@ -13,6 +13,7 @@
 
 #include <absl/base/thread_annotations.h>
 
+#include <deque>
 #include <queue>
 #include <span>
 #include <vector>
@@ -21,6 +22,7 @@
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/main/buffered_data/buffered_data.hpp"
 #include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -71,7 +73,10 @@ class SimpleBufferedData : public BufferedData {
   std::queue<BlockedSink> blocked_sinks ABSL_GUARDED_BY(glock);
   //! The unread units, in arrival order. The buffer owns each unit until its
   //! pop
-  std::queue<std::unique_ptr<ResultUnit>> unread_units ABSL_GUARDED_BY(glock);
+  std::queue<std::unique_ptr<ResultUnit>,
+             std::deque<std::unique_ptr<ResultUnit>,
+                        irs::TrackedAllocator<std::unique_ptr<ResultUnit>>>>
+    unread_units ABSL_GUARDED_BY(glock);
   //! The bytes currently buffered
   std::atomic<idx_t> buffered_count;
   //! Counted by the streaming peak, never against the cap

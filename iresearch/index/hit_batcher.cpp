@@ -161,7 +161,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
 
 void HitBatcher::CollectBlocks(const irs::SegmentReader& columns,
                                uint64_t first, uint64_t last,
-                               std::vector<duckdb::FileRange>& out) const {
+                               TrackedVector<duckdb::FileRange>& out) const {
   const auto collect = [&](irs::field_id id) {
     if (const auto* column = columns.Column(id)) {
       column->CollectBlocks(first, last, out);

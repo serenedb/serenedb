@@ -39,7 +39,7 @@ namespace {
 namespace ord = irs::detail::open_gap;
 namespace ref = tests::phrase_ref;
 using value_t = irs::PosAttr::value_t;
-using Slots = std::vector<std::vector<value_t>>;
+using Slots = irs::TrackedVector<irs::TrackedVector<value_t>>;
 using Gaps = std::vector<ref::Gap>;
 using Spans = std::vector<std::pair<value_t, value_t>>;
 
@@ -218,7 +218,7 @@ TEST(PhraseOpenGapMatcher, NestedCandidatesKeepInnermost) {
 }
 
 TEST(PhraseOpenGapMatcher, RepeatedWordNeedsDistinctPositions) {
-  const std::vector<value_t> a{2, 4, 9};
+  const irs::TrackedVector<value_t> a{2, 4, 9};
   ExpectSpans({a, a}, {{0, 0}, Open(1)}, {{2, 4}, {4, 9}});
   ExpectSpans({{3}, {3}}, {{0, 0}, Open(1)}, {});
 }
@@ -326,7 +326,7 @@ TEST(PhraseOpenGapMatcher, RandomAgainstReference) {
 
 TEST(PhraseOpenGapMatcher, LongPhraseKeepsTheStackFlat) {
   constexpr size_t kSlots = 200'000;
-  const Slots slots(kSlots, std::vector<value_t>{1});
+  const Slots slots(kSlots, irs::TrackedVector<value_t>{1});
   Gaps gaps(kSlots, Open(0));
   gaps[0] = {0, 0};
   Spans spans;

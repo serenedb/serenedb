@@ -19,6 +19,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/main/client_properties.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 

@@ -20,6 +20,7 @@
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/common/serializer/async_write_queue.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -127,7 +128,7 @@ class CompressedFileSystem : public FileSystem {
   virtual std::unique_ptr<PiecedFile> CreatePieces(
     std::optional<int64_t> level);
   virtual bool FindPieces(const_data_ptr_t data, idx_t size,
-                          std::vector<PieceSpan>& pieces);
+                          irs::TrackedVector<PieceSpan>& pieces);
   virtual std::unique_ptr<PieceDecompressor> CreateDecompressor();
 };
 

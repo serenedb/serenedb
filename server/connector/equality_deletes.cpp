@@ -40,6 +40,8 @@
 #include <iresearch/planner/stored_definition.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -61,19 +63,18 @@ struct DeletedValue {
   size_t column = 0;
   duckdb::Value value;
 };
-using DeletedRow = std::vector<DeletedValue>;
+using DeletedRow = irs::TrackedVector<DeletedValue>;
 using DeleteFiles =
-  std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>;
+  irs::TrackedVector<std::reference_wrapper<const IcebergEqualityDeleteFile>>;
 
 struct Covered {
-  std::vector<uint64_t> files;
+  irs::TrackedVector<uint64_t> files;
   DeleteFiles deletes;
 };
 
-std::vector<Covered> GroupByDeletes(const IcebergObserve& observe) {
-  std::vector<Covered> groups;
-  irs::containers::FlatHashMap<std::vector<const IcebergEqualityDeleteFile*>,
-                               size_t>
+irs::TrackedVector<Covered> GroupByDeletes(const IcebergObserve& observe) {
+  irs::TrackedVector<Covered> groups;
+  irs::TrackedFlatHashMap<std::vector<const IcebergEqualityDeleteFile*>, size_t>
     known;
   for (const auto& covered : observe.eq_covered) {
     auto task =
@@ -140,11 +141,11 @@ std::string TextOf(const DeletedRow& row) {
   return text;
 }
 
-std::optional<std::vector<DeletedRow>> RowsOf(
+std::optional<irs::TrackedVector<DeletedRow>> RowsOf(
   const DeleteFiles& deletes, const IcebergObserve& observe,
   std::span<const duckdb::idx_t> shown, std::span<const ViewColumn> of_view) {
-  std::vector<DeletedRow> rows;
-  irs::containers::FlatHashSet<std::string> seen;
+  irs::TrackedVector<DeletedRow> rows;
+  irs::TrackedFlatHashSet<std::string> seen;
   for (const IcebergEqualityDeleteFile& file : deletes) {
     std::vector<size_t> columns;
     columns.reserve(file.equality_ids.size());
@@ -270,7 +271,7 @@ std::unique_ptr<ParsedExpression> InTable(
 std::unique_ptr<ParsedExpression> AnyOf(std::span<const DeletedRow> rows,
                                         std::span<const ViewColumn> columns) {
   std::vector<std::unique_ptr<ParsedExpression>> branches;
-  std::vector<const DeletedRow*> complete;
+  irs::TrackedVector<const DeletedRow*> complete;
   complete.reserve(rows.size());
   for (const auto& row : rows) {
     if (absl::c_any_of(

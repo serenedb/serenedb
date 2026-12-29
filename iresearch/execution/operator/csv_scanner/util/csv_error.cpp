@@ -21,6 +21,7 @@
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/formats/copy_fields.hpp"
 #include "iresearch/function/table/read_csv.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -86,9 +87,9 @@ void CSVErrorHandler::ThrowEarliestFailure(bool any) {
   }
 }
 
-std::vector<std::string> CSVErrorHandler::CopySkippedRows() {
+irs::TrackedVector<std::string> CSVErrorHandler::CopySkippedRows() {
   absl::MutexLock parallel_lock(main_mutex);
-  std::vector<std::pair<idx_t, std::string>> rows;
+  irs::TrackedVector<std::pair<idx_t, std::string>> rows;
   for (auto& error : errors) {
     if (error.sqlstate.empty()) {
       continue;
@@ -104,7 +105,7 @@ std::vector<std::string> CSVErrorHandler::CopySkippedRows() {
                                const std::pair<idx_t, std::string>& b) {
     return a.first < b.first;
   });
-  std::vector<std::string> result;
+  irs::TrackedVector<std::string> result;
   result.reserve(rows.size());
   for (auto& row : rows) {
     result.push_back(std::move(row.second));
@@ -156,7 +157,7 @@ void CSVErrorHandler::ThrowError(const CSVError& csv_error) {
 idx_t CSVErrorHandler::EarliestError() const { return EarliestOf(errors); }
 
 void CSVErrorHandler::Absorb(CSVErrorHandler& other) {
-  std::vector<CSVError> taken;
+  irs::TrackedVector<CSVError> taken;
   {
     absl::MutexLock other_lock(other.main_mutex);
     std::swap(taken, other.errors);
@@ -267,9 +268,9 @@ idx_t CSVErrorHandler::GetSize() {
   return errors.size();
 }
 
-std::vector<RejectedRow> CSVErrorHandler::Rejected(idx_t limit) {
+irs::TrackedVector<RejectedRow> CSVErrorHandler::Rejected(idx_t limit) {
   absl::MutexLock lock{&main_mutex};
-  std::vector<RejectedRow> rows;
+  irs::TrackedVector<RejectedRow> rows;
   for (const auto& error : errors) {
     const auto kind = RejectedErrorName(error.type);
     if (kind.empty()) {

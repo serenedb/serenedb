@@ -32,6 +32,7 @@
 #include "iresearch/search/filters/boolean_filter.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/search/queries/term_state.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -43,7 +44,7 @@ class BooleanQuery : public QueryBuilderImpl<BooleanQuery> {
   using Filters = std::vector<QueryBuilder::ptr>;
 
   struct PreparedBucket {
-    std::vector<detail::PostingClause> postings;
+    TrackedVector<detail::PostingClause> postings;
     std::vector<detail::AllDocsClause> all_docs;
     Filters filters;
     detail::Terms uniformity = detail::Terms::Mixed;

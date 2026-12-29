@@ -25,6 +25,7 @@
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ bool ListDistinctStrings::TryExecute(DataChunk& args, Vector& result) {
   auto lists = input.Values<VectorListType<string_t>>();
   auto writer =
     FlatVector::Writer<VectorListType<string_t>>(result, args.size());
-  std::vector<string_t> seen;
+  irs::TrackedVector<string_t> seen;
   string_set_t seen_set;
   for (idx_t row = 0; row < args.size(); row++) {
     auto entry = lists[row];

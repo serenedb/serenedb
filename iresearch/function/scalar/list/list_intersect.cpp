@@ -16,7 +16,7 @@
 #include "iresearch/function/scalar/list_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -57,7 +57,7 @@ static void ListIntersectFunction(DataChunk& args, ExpressionState& state,
   auto l_validity = l_child.Validity();
   auto r_validity = r_child.Validity();
 
-  irs::containers::FlatHashMap<string_t, idx_t, StringHash> hashed;
+  irs::TrackedFlatHashMap<string_t, idx_t, StringHash> hashed;
   idx_t unchecked = 0;
   auto check = [&] {
     if (++unchecked == LIST_INTERSECT_CHECK_ELEMENTS) {
@@ -67,7 +67,7 @@ static void ListIntersectFunction(DataChunk& args, ExpressionState& state,
   };
 
   const auto result_offset = ListVector::GetListSize(result);
-  std::vector<sel_t> result_rows;
+  irs::TrackedVector<sel_t> result_rows;
   auto result_data = FlatVector::Writer<list_entry_t>(result, row_count);
   for (idx_t i = 0; i < row_count; i++) {
     auto l_entry = l_entries[i];

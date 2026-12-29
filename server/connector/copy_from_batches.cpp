@@ -48,6 +48,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -442,7 +443,7 @@ class BinaryRanges {
 
   std::unique_ptr<duckdb::ScanFile> _file;
   std::unique_ptr<duckdb::RowRanges> _ranges;
-  std::vector<int32_t> _widths;
+  irs::TrackedVector<int32_t> _widths;
   size_t _start = 0;
   duckdb::idx_t _stream_bytes = 0;
   std::atomic_bool _halted{false};
@@ -501,7 +502,7 @@ struct CopyFromLocalState final : public duckdb::LocalTableFunctionState {
   bool holding = false;
   std::unique_ptr<duckdb::RowLookup> lookup;
   std::string lookup_bytes;
-  std::vector<int64_t> lookup_starts;
+  irs::TrackedVector<int64_t> lookup_starts;
   duckdb::PushedFilters filters;
   std::optional<irs::pg::BinaryCopyDecoder> parser;
   BinaryRangeScan scan;

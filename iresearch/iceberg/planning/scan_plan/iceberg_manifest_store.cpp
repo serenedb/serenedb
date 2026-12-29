@@ -27,7 +27,7 @@ namespace duckdb {
 struct IcebergManifestScanningState {
   IcebergManifestScanningState(
     ClientContext& context, std::unique_ptr<AvroScan> scan,
-    std::vector<IcebergManifestListEntry>& list_entries)
+    irs::TrackedVector<IcebergManifestListEntry>& list_entries)
     : context(context),
       executor(context),
       scan(std::move(scan)),
@@ -37,7 +37,7 @@ struct IcebergManifestScanningState {
   ClientContext& context;
   TaskExecutor executor;
   std::unique_ptr<AvroScan> scan;
-  std::vector<IcebergManifestListEntry>& list_entries;
+  irs::TrackedVector<IcebergManifestListEntry>& list_entries;
   std::atomic<idx_t> in_progress_tasks;
 };
 
@@ -45,8 +45,8 @@ struct IcebergDeleteManifestLoadState {
   absl::Mutex lock;
   bool complete = false;
   ErrorData error;
-  std::vector<idx_t> manifest_indexes;
-  std::vector<IcebergManifestListEntry> manifests;
+  irs::TrackedVector<idx_t> manifest_indexes;
+  irs::TrackedVector<IcebergManifestListEntry> manifests;
   std::shared_ptr<IcebergManifestScanningState> scan_state;
 };
 
@@ -105,7 +105,7 @@ void IcebergManifestStore::LoadManifestList() {
     auto& snapshot = *snapshot_info.snapshot;
     auto& metadata = context.metadata;
 
-    std::vector<IcebergManifestListEntry> manifest_list_entries;
+    irs::TrackedVector<IcebergManifestListEntry> manifest_list_entries;
     if (context.pending) {
       manifest_list_entries = context.pending->base->entries;
     } else {
@@ -142,7 +142,7 @@ void IcebergManifestStore::LoadManifestList() {
 
     auto& data_manifests = committed_data_manifests;
     eagerly_loaded_data_manifests.resize(data_manifests.size(), false);
-    std::vector<idx_t> manifests_to_eagerly_load;
+    irs::TrackedVector<idx_t> manifests_to_eagerly_load;
     for (idx_t manifest_idx = 0; manifest_idx < data_manifests.size();
          manifest_idx++) {
       auto& manifest = data_manifests[manifest_idx];
@@ -230,7 +230,7 @@ void IcebergManifestStore::StartDataManifestScan(
   data_manifest_scan_started = true;
 
   const auto committed_manifest_count = committed_data_manifests.size();
-  std::vector<idx_t> selected_committed_manifests;
+  irs::TrackedVector<idx_t> selected_committed_manifests;
   for (idx_t manifest_idx = 0; manifest_idx < committed_manifest_count;
        manifest_idx++) {
     if (!matching_manifests[manifest_idx]) {
@@ -282,7 +282,8 @@ void IcebergManifestStore::StartDataManifestScan(
 void IcebergManifestStore::ReadDeleteManifests(
   std::span<const idx_t> manifest_indexes, idx_t filter_count) {
   std::shared_ptr<IcebergDeleteManifestLoadState> new_load;
-  std::vector<std::shared_ptr<IcebergDeleteManifestLoadState>> required_loads;
+  irs::TrackedVector<std::shared_ptr<IcebergDeleteManifestLoadState>>
+    required_loads;
   idx_t committed_manifest_count;
   {
     absl::MutexLock guard(lock);
@@ -396,9 +397,9 @@ void IcebergManifestStore::ReadDeleteManifests(
   }
 }
 
-std::vector<IcebergDeleteFileReference> IcebergManifestStore::GetDeleteFiles(
-  std::span<const idx_t> manifest_indexes) {
-  std::vector<IcebergDeleteFileReference> result;
+irs::TrackedVector<IcebergDeleteFileReference>
+IcebergManifestStore::GetDeleteFiles(std::span<const idx_t> manifest_indexes) {
+  irs::TrackedVector<IcebergDeleteFileReference> result;
   auto committed_manifest_count = committed_delete_manifests.size();
   auto total_manifest_count =
     committed_manifest_count + transaction_delete_manifests.size();
@@ -526,12 +527,12 @@ void IcebergManifestStore::StopPrefetch() {
   prefetching = false;
 }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 IcebergManifestStore::DataManifests() {
   return committed_data_manifests;
 }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 IcebergManifestStore::DeleteManifests() {
   return committed_delete_manifests;
 }
@@ -551,9 +552,10 @@ IcebergManifestStore::~IcebergManifestStore() {
   }
 }
 
-std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
 IcebergManifestStore::TransactionDataManifests() const {
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
+  irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
+    result;
   result.reserve(transaction_data_manifests.size());
   for (const auto& manifest : transaction_data_manifests) {
     result.push_back(manifest);
@@ -561,9 +563,10 @@ IcebergManifestStore::TransactionDataManifests() const {
   return result;
 }
 
-std::vector<std::reference_wrapper<const IcebergManifestListEntry>>
+irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
 IcebergManifestStore::TransactionDeleteManifests() const {
-  std::vector<std::reference_wrapper<const IcebergManifestListEntry>> result;
+  irs::TrackedVector<std::reference_wrapper<const IcebergManifestListEntry>>
+    result;
   result.reserve(transaction_delete_manifests.size());
   for (const auto& manifest : transaction_delete_manifests) {
     result.push_back(manifest);

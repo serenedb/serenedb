@@ -15,6 +15,7 @@
 
 #include "iresearch/common/sorting/sort.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -102,7 +103,7 @@ class SortStrategy {
                                      OperatorSourceInput& source) const;
   virtual HashGroupPtr GetColumnData(idx_t hash_bin,
                                      OperatorSourceInput& source) const = 0;
-  virtual std::vector<idx_t> GetPartitionBegins(
+  virtual irs::TrackedVector<idx_t> GetPartitionBegins(
     idx_t hash_bin, OperatorSourceInput& source) const;
 
   struct SortedGroup {

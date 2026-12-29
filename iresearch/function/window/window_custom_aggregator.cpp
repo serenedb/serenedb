@@ -17,6 +17,7 @@
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -69,7 +70,7 @@ class WindowCustomAggregatorLocalState : public WindowAggregatorLocalState {
   std::optional<AggregateStates> live_state;
   //! The frame boundaries, used for the window functions
   SubFrames frames;
-  std::vector<SubFrames> batch_frames;
+  irs::TrackedVector<SubFrames> batch_frames;
 };
 
 class WindowCustomAggregatorGlobalState : public WindowAggregatorGlobalState {

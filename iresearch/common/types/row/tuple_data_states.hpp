@@ -16,6 +16,8 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -40,7 +42,8 @@ enum class TupleDataPinProperties : uint8_t {
 //! the one vector. For unordered_map, we would get a heap allocation for every
 //! inserted entry.
 class buffer_handle_map_t {
-  using iterator = std::vector<std::pair<uint32_t, BufferHandle>>::iterator;
+  using iterator =
+    irs::TrackedVector<std::pair<uint32_t, BufferHandle>>::iterator;
 
  public:
   buffer_handle_map_t() {}
@@ -73,7 +76,7 @@ class buffer_handle_map_t {
   void clear() { handles.clear(); }
 
  private:
-  std::vector<std::pair<uint32_t, BufferHandle>> handles;
+  irs::TrackedVector<std::pair<uint32_t, BufferHandle>> handles;
 };
 
 struct TupleDataPinState {
@@ -105,7 +108,7 @@ struct TupleDataVectorFormat {
   std::unique_ptr<CombinedListData> combined_list_data;
 
   // Optional: only used for ArrayVector to fake being a list vector
-  std::unique_ptr<list_entry_t[]> array_list_entries;
+  irs::ScratchVector<list_entry_t> array_list_entries;
 };
 
 struct TupleDataChunkState {

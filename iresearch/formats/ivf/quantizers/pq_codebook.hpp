@@ -22,7 +22,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 
@@ -35,8 +36,8 @@ struct PqCodebook {
   uint32_t dsub;
   uint32_t ksub;
   uint32_t code_size;
-  std::vector<float> centroids;
-  std::vector<float> transposed;
+  TrackedVector<float> centroids;
+  TrackedVector<float> transposed;
 };
 
 void TransposePqCentroids(PqCodebook& pq);

@@ -28,6 +28,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -68,7 +69,7 @@ class RowGroupReorderer {
   //! without those OFFSET pruning skipped and those the row limit makes
   //! unnecessary. statistics[i] holds the statistics of the order column in
   //! partition i, nullptr when they are unknown
-  static std::vector<idx_t> OrderPartitions(
+  static irs::TrackedVector<idx_t> OrderPartitions(
     const RowGroupOrderOptions& options,
     std::span<const PartitionOrderStatistics> statistics,
     const PartitionRowCount& row_count);

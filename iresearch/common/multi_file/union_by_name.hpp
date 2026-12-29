@@ -20,6 +20,7 @@
 #include "iresearch/common/multi_file/multi_file_options.hpp"
 #include "iresearch/common/name_lookup.hpp"
 #include "iresearch/common/types.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -36,7 +37,7 @@ class UnionByName {
                                 NameIndex& union_names);
 
   //! Union all files(readers) by their col names
-  static std::vector<std::shared_ptr<BaseUnionData>> UnionCols(
+  static irs::TrackedVector<std::shared_ptr<BaseUnionData>> UnionCols(
     ClientContext& context, std::span<const OpenFileInfo> files,
     std::vector<LogicalType>& union_col_types,
     std::vector<Identifier>& union_col_names,

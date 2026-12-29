@@ -44,6 +44,7 @@
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -234,7 +235,8 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
       allocator(BufferManager::GetBufferManager(order_bind.context)
                   .GetBufferAllocator()),
       keys(KeyTypes(order_bind), KeyModifiers(order_bind), 0,
-           irs::KeyColumns::TextOwner::Caller) {
+           irs::KeyColumns::TextOwner::Caller, allocator),
+      order(allocator) {
     key_chunk.InitializeEmpty(KeyTypes(order_bind));
     arguments.InitializeEmpty(std::vector<LogicalType>(
       order_bind.buffered_types.begin(),
@@ -376,7 +378,7 @@ struct SortedAggregateFinalizeState : FunctionLocalState {
   irs::ScratchVector<sel_t> order;
   DataChunk arguments;
   AggregateRuns runs;
-  std::vector<data_t> inner_states;
+  irs::TrackedVector<data_t> inner_states;
   std::unique_ptr<FunctionLocalState> inner_local_state;
 };
 
@@ -491,7 +493,7 @@ struct SortedAggregateFunction {
   struct PartStates {
     explicit PartStates(Allocator& allocator) : arena(allocator, 0) {}
 
-    std::vector<data_t> states;
+    irs::TrackedVector<data_t> states;
     ArenaAllocator arena;
   };
 
@@ -516,7 +518,7 @@ struct SortedAggregateFunction {
                            has_parts ? irs::RowSorter::Reader::KeepsRows
                                      : irs::RowSorter::Reader::PassesRowsOn);
 
-    std::vector<const ListSegment*> segments;
+    irs::TrackedVector<const ListSegment*> segments;
     for (const ListSegment* segment = group.first_segment; segment;
          segment = segment->next) {
       segments.push_back(segment);
@@ -552,7 +554,7 @@ struct SortedAggregateFunction {
     const auto state_size = finalize_state.state_size;
     std::vector<PartStates> parts;
     const auto states_of_parts = [&] {
-      std::vector<data_ptr_t> states;
+      irs::TrackedVector<data_ptr_t> states;
       for (auto& part : parts) {
         for (idx_t begin = 0; begin < part.states.size(); begin += state_size) {
           states.push_back(part.states.data() + begin);
@@ -598,7 +600,7 @@ struct SortedAggregateFunction {
       });
     });
     auto source = states_of_parts();
-    std::vector<data_ptr_t> target(source.size(), state);
+    irs::TrackedVector<data_ptr_t> target(source.size(), state);
     Vector sources(LogicalType::POINTER, data_ptr_cast(source.data()),
                    source.size());
     Vector targets(LogicalType::POINTER, data_ptr_cast(target.data()),
@@ -639,7 +641,7 @@ struct SortedAggregateFunction {
     const auto* const pointers =
       FlatVector::GetData<data_ptr_t>(inner_pointers);
 
-    std::vector<const LinkedList*> groups;
+    irs::TrackedVector<const LinkedList*> groups;
     groups.reserve(count);
     const auto state_values = states.Values<SortedAggregateState*>();
     for (idx_t i = 0; i < count; ++i) {

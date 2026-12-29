@@ -15,6 +15,7 @@
 
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/iceberg/core/metadata/iceberg_file_identity.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -76,7 +77,7 @@ struct IcebergDeleteData
   IcebergDeleteType type;
   //! Original file identities retained for invalidation when replacing a
   //! deletion vector.
-  std::vector<IcebergFileIdentity> source_files;
+  irs::TrackedVector<IcebergFileIdentity> source_files;
   //! Compressed positions retaining all 64 bits of each row ID.
   IcebergRowSet invalid_rows;
 

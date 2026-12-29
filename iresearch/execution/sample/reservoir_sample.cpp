@@ -114,7 +114,7 @@ std::unique_ptr<DataChunk> ReservoirSample::GetChunk() {
 std::unique_ptr<DataChunk> ReservoirSample::CreateNewSampleChunk(
   std::span<const LogicalType> types) const {
   auto new_sample_chunk = std::make_unique<DataChunk>();
-  new_sample_chunk->Initialize(Allocator::DefaultAllocator(), types,
+  new_sample_chunk->Initialize(allocator, types,
                                GetReservoirChunkCapacity<idx_t>());
   return new_sample_chunk;
 }
@@ -141,8 +141,7 @@ void ReservoirSample::Vacuum() {
 }
 
 std::unique_ptr<BlockingSample> ReservoirSample::Copy() const {
-  auto ret = std::make_unique<ReservoirSample>(Allocator::DefaultAllocator(),
-                                               sample_count);
+  auto ret = std::make_unique<ReservoirSample>(allocator, sample_count);
   ret->base_reservoir_sample = base_reservoir_sample->Copy();
 
   if (!reservoir_chunk) {
@@ -172,9 +171,9 @@ void ReservoirSample::ConvertToReservoirSample() {
   base_reservoir_sample->FillWeights(sel, sel_size);
 }
 
-std::vector<uint32_t> ReservoirSample::GetRandomizedVector(
+irs::ScratchVector<uint32_t> ReservoirSample::GetRandomizedVector(
   uint32_t range, uint32_t size) const {
-  std::vector<uint32_t> ret;
+  irs::ScratchVector<uint32_t> ret;
   ret.reserve(range);
   for (uint32_t i = 0; i < range; i++) {
     ret.push_back(i);
@@ -384,7 +383,7 @@ void ReservoirSample::AddToReservoir(DataChunk& chunk) {
     for (idx_t i = 0; i < samples_remaining; i++) {
       input_sel.set_index(i, tuples_consumed + i);
     }
-    slice->Initialize(Allocator::DefaultAllocator(), types, samples_remaining);
+    slice->Initialize(allocator, types, samples_remaining);
     slice->Slice(chunk, input_sel, samples_remaining);
     AddToReservoir(*slice);
     return;

@@ -35,6 +35,7 @@
 #include "iresearch/search/queries/query_builder_impl.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/lazy.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -45,10 +46,10 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
             HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
             QueryBuilder::ptr&& index_part, AnnQueryCache* cache);
 
-  std::vector<ScoreDoc> RunSearch(
+  TrackedVector<ScoreDoc> RunSearch(
     detail::TableFilter* table = nullptr,
     detail::TableFilter* columns = nullptr,
-    std::vector<score_t>* spreads = nullptr) const;
+    TrackedVector<score_t>* spreads = nullptr) const;
 
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
 
@@ -80,7 +81,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   void ScanColumn(HnswSearchScratch& scratch) const;
 
   void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
-             std::vector<score_t>& spreads) const;
+             TrackedVector<score_t>& spreads) const;
 
   const HnswData* _data;
   Lazy<PreparedDistance> _distance;

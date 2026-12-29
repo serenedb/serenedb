@@ -14,7 +14,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -58,7 +58,7 @@ static void ListHasAnyFunction(DataChunk& args, ExpressionState& state,
   const auto l_sortkey_ptr = FlatVector::GetData<string_t>(l_sortkey_vec);
   const auto r_sortkey_ptr = FlatVector::GetData<string_t>(r_sortkey_vec);
 
-  irs::containers::FlatHashSet<string_t, StringHash> set;
+  irs::TrackedFlatHashSet<string_t, StringHash> set;
   idx_t unchecked = 0;
   auto check = [&] {
     if (++unchecked == LIST_HAS_CHECK_ELEMENTS) {
@@ -162,7 +162,7 @@ static void ListHasAllFunction(DataChunk& args, ExpressionState& state,
   const auto build_data = FlatVector::GetData<string_t>(l_sortkey_vec);
   const auto probe_data = FlatVector::GetData<string_t>(r_sortkey_vec);
 
-  irs::containers::FlatHashSet<string_t, StringHash> set;
+  irs::TrackedFlatHashSet<string_t, StringHash> set;
   idx_t unchecked = 0;
   auto check = [&] {
     if (++unchecked == LIST_HAS_CHECK_ELEMENTS) {

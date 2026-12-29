@@ -19,7 +19,8 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -113,9 +114,9 @@ void MapConcatFunction(DataChunk& args, ExpressionState& state,
       inputs.emplace_back(map);
     }
   }
-  std::vector<MapConcatSource> key_sources;
-  std::vector<MapConcatSource> value_sources;
-  irs::containers::FlatHashMap<string_t, idx_t, StringHash> positions;
+  irs::TrackedVector<MapConcatSource> key_sources;
+  irs::TrackedVector<MapConcatSource> value_sources;
+  irs::TrackedFlatHashMap<string_t, idx_t, StringHash> positions;
   auto result_data = FlatVector::Writer<list_entry_t>(result, count);
   for (idx_t row = 0; row < count; row++) {
     const auto row_start = key_sources.size();

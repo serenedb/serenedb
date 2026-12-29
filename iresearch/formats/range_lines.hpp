@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/common/optional_idx.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -38,7 +39,7 @@ class RangeLines {
   }
 
  private:
-  std::vector<optional_idx> lines;
+  irs::TrackedVector<optional_idx> lines;
   idx_t known = 0;
   idx_t known_lines = 0;
 };

@@ -108,7 +108,7 @@ CompressedSegment::CompressedSegment(const Codec& codec,
   : stats{duckdb::BaseStatistics::CreateEmpty(type)},
     _codec{codec},
     _type{type},
-    _buffer{std::make_unique_for_overwrite<duckdb::data_t[]>(kBlockSize)} {}
+    _buffer(kBlockSize) {}
 
 void CompressedSegment::Reset() {
   count = 0;
@@ -128,7 +128,7 @@ void CompressedSegment::Flush(ColumnDataCheckpointData& checkpoint_data,
   } else {
     stored += size;
     checkpoint_data.flush(_codec, std::move(stats), count,
-                          {reinterpret_cast<const char*>(_buffer.get()), size},
+                          {reinterpret_cast<const char*>(_buffer.data()), size},
                           {});
   }
   Reset();

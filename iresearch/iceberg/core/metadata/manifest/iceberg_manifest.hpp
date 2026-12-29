@@ -24,6 +24,7 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -124,15 +125,15 @@ struct IcebergDataFile {
   int64_t record_count;
 
   int64_t file_size_in_bytes;
-  irs::containers::NodeHashMap<int32_t, int64_t> column_sizes;
-  irs::containers::NodeHashMap<int32_t, int64_t> value_counts;
-  irs::containers::NodeHashMap<int32_t, int64_t> null_value_counts;
-  irs::containers::NodeHashMap<int32_t, int64_t> nan_value_counts;
+  irs::TrackedNodeHashMap<int32_t, int64_t> column_sizes;
+  irs::TrackedNodeHashMap<int32_t, int64_t> value_counts;
+  irs::TrackedNodeHashMap<int32_t, int64_t> null_value_counts;
+  irs::TrackedNodeHashMap<int32_t, int64_t> nan_value_counts;
   //! source_id -> blob
-  irs::containers::NodeHashMap<int32_t, Value> lower_bounds;
-  irs::containers::NodeHashMap<int32_t, Value> upper_bounds;
+  irs::TrackedNodeHashMap<int32_t, Value> lower_bounds;
+  irs::TrackedNodeHashMap<int32_t, Value> upper_bounds;
   std::vector<int32_t> equality_ids;
-  std::vector<int64_t> split_offsets;
+  irs::TrackedVector<int64_t> split_offsets;
 
   std::optional<int32_t> sort_order_id;
 
@@ -176,7 +177,7 @@ struct IcebergManifestEntry {
 //! Manifest entries grouped by partition spec id, so each group can be written
 //! into a manifest declaring that spec.
 using partitioned_manifest_entry_map_t =
-  std::map<int32_t, std::vector<IcebergManifestEntry>>;
+  std::map<int32_t, irs::TrackedVector<IcebergManifestEntry>>;
 
 //! A file's partition values looked up by partition field id.
 using partition_value_map_t =

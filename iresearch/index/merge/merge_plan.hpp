@@ -56,6 +56,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -145,7 +146,7 @@ uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
 
 std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
 
-std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs);
+TrackedVector<MergeSource> MergeSources(std::span<const MergeInput> inputs);
 
 struct MergeKeptRange {
   uint64_t first = 0;
@@ -199,8 +200,8 @@ class MergePlan {
 
  private:
   struct ColumnParts {
-    std::vector<ColumnRange> ranges;
-    std::vector<uint32_t> starts;
+    TrackedVector<ColumnRange> ranges;
+    TrackedVector<uint32_t> starts;
   };
 
   struct TermPartRef {
@@ -253,11 +254,11 @@ class MergePlan {
 
   size_t AddUnit(MergeUnit unit);
 
-  std::vector<ColumnRange> RangesOf(field_id id) const;
+  TrackedVector<ColumnRange> RangesOf(field_id id) const;
 
-  std::vector<ColumnRange> SplitStretches(field_id id,
-                                          std::vector<ColumnRange> unsplit,
-                                          uint64_t target) const;
+  TrackedVector<ColumnRange> SplitStretches(field_id id,
+                                            TrackedVector<ColumnRange> unsplit,
+                                            uint64_t target) const;
 
   uint64_t AddColumns();
 
@@ -292,21 +293,21 @@ class MergePlan {
   IndexFeatures _index_features{IndexFeatures::None};
   MergedFieldMap _field_meta_map;
   std::unique_ptr<KeyOrder> _key_order;
-  std::vector<MergeSource> _sources;
-  std::vector<uint64_t> _begins;
-  std::vector<std::vector<MergeKeptRange>> _kept;
+  TrackedVector<MergeSource> _sources;
+  TrackedVector<uint64_t> _begins;
+  TrackedVector<TrackedVector<MergeKeptRange>> _kept;
   std::unique_ptr<ColWriter> _col_writer;
   std::unique_ptr<ColumnMerger> _columns;
   std::unique_ptr<std::atomic_uint64_t[]> _row_bytes;
   containers::FlatHashMap<field_id, ColumnParts> _parts;
   MergedNormIdMap _merged_norm_ids;
   std::vector<PrepGroup> _prep_groups;
-  std::vector<PrepUnit> _prep_units;
-  std::vector<size_t> _remapped;
+  TrackedVector<PrepUnit> _prep_units;
+  TrackedVector<size_t> _remapped;
   std::vector<field_id> _norm_fields;
   std::vector<std::unique_ptr<SplitDict>> _candidates;
   MergeStage _stage = MergeStage::Setup;
-  std::vector<MergeUnit> _units;
+  TrackedVector<MergeUnit> _units;
   std::optional<SegmentNormsWriter> _norms_writer;
   std::optional<IndexWriter> _idx;
   std::shared_ptr<SegmentReader> _col_reader;
@@ -315,7 +316,7 @@ class MergePlan {
   IndexInputs _inputs;
   std::string _part_root;
   std::vector<std::unique_ptr<SplitDict>> _splits;
-  std::vector<TermPartRef> _term_parts;
+  TrackedVector<TermPartRef> _term_parts;
   uint64_t _term_volume = 0;
   bool _ivf = false;
   PostingsSteps _write_postings;

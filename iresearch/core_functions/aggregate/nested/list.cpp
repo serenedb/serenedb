@@ -11,6 +11,7 @@
 
 #include "iresearch/core_functions/aggregate/nested_functions.hpp"
 #include "iresearch/function/aggregate/list_aggregate.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -25,7 +26,7 @@ void ListFinalize(Vector& states_vector,
   ListSegmentFunctions functions;
   GetSegmentDataFunctions(functions, ListType::GetChildType(result.GetType()));
 
-  std::vector<LinkedList> linked_lists;
+  irs::TrackedVector<LinkedList> linked_lists;
   linked_lists.reserve(count);
   for (idx_t i = 0; i < count; i++) {
     linked_lists.push_back(states[i].GetValue()->linked_list);

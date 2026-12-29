@@ -14,7 +14,8 @@
 #include <absl/synchronization/mutex.h>
 
 #include <string>
-#include <vector>
+
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -51,8 +52,8 @@ class CopyOutputLifecycle {
  private:
   ClientContext& context;
   absl::Mutex lock;
-  std::vector<FileEntry> files ABSL_GUARDED_BY(lock);
-  std::vector<std::string> created_directories ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<FileEntry> files ABSL_GUARDED_BY(lock);
+  irs::TrackedVector<std::string> created_directories ABSL_GUARDED_BY(lock);
   bool successful ABSL_GUARDED_BY(lock) = false;
 };
 

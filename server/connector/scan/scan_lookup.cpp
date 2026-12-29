@@ -25,6 +25,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/tracked.hpp>
 
 #include "connector/column_id.hpp"
 #include "connector/index_source_factory.hpp"
@@ -59,7 +60,7 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
   irs::ordering::SortBuffer<irs::ordering::WordRow> rows;
-  std::vector<irs::ScoreDoc> hits;
+  irs::TrackedVector<irs::ScoreDoc> hits;
 };
 
 std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(

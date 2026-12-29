@@ -32,6 +32,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <string_view>
 #include <tuple>
@@ -43,7 +44,7 @@
 namespace sdb::connector::ai {
 namespace {
 
-using Embeddings = std::vector<std::vector<float>>;
+using Embeddings = irs::TrackedVector<irs::TrackedVector<float>>;
 
 struct EmbeddingBindData final : public AIFunctionData {
   uint32_t dimensions = 0;
@@ -204,7 +205,7 @@ class EmbeddingWork : public BatchWork {
   }
 
  protected:
-  const std::vector<float>* Embedding(duckdb::idx_t row) const {
+  const irs::TrackedVector<float>* Embedding(duckdb::idx_t row) const {
     const auto slot = _inputs.slots[row];
     if (slot == Inputs::kNone || _embeddings[slot].empty()) {
       return nullptr;

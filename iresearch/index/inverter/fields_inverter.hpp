@@ -44,6 +44,7 @@
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -757,7 +758,7 @@ struct TermMember {
 };
 
 using TermMembers = std::deque<TermMember>;
-using DocMembers = std::deque<std::vector<doc_id_t>>;
+using DocMembers = std::deque<TrackedVector<doc_id_t>>;
 
 inline constexpr size_t kTermMembers = 2;
 inline constexpr size_t kDocMembers = kDictMembers - kTermMembers;
@@ -816,14 +817,14 @@ class MemberDocs {
   }
 
  private:
-  static void PushTo(std::vector<doc_id_t>& docs, doc_id_t doc) {
+  static void PushTo(TrackedVector<doc_id_t>& docs, doc_id_t doc) {
     SDB_ASSERT(docs.empty() || docs.back() <= doc);
     if (docs.empty() || docs.back() != doc) {
       docs.push_back(doc);
     }
   }
 
-  std::vector<doc_id_t>& Docs(DictMember member) const noexcept {
+  TrackedVector<doc_id_t>& Docs(DictMember member) const noexcept {
     SDB_ASSERT(Contains({.layout = _layout, .member = member}));
     return (*_docs)[_first + DocIndex(member)];
   }
@@ -893,7 +894,7 @@ class FieldsInverter : util::Noncopyable {
       }
     }
     for (auto& docs : _docs) {
-      docs = std::vector<doc_id_t>{};
+      docs = TrackedVector<doc_id_t>{};
     }
     _fields.clear();
     _arena.Reset();

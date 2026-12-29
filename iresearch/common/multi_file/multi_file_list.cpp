@@ -40,7 +40,7 @@ MultiFilePushdownInfo::MultiFilePushdownInfo(
 bool PushdownInternal(ClientContext& context, const MultiFileOptions& options,
                       MultiFilePushdownInfo& info,
                       std::vector<std::unique_ptr<Expression>>& filters,
-                      std::vector<OpenFileInfo>& expanded_files) {
+                      irs::TrackedVector<OpenFileInfo>& expanded_files) {
   HivePartitioningFilterInfo filter_info;
   for (idx_t i = 0; i < info.column_ids.size(); i++) {
     if (IsVirtualColumn(info.column_ids[i])) {
@@ -68,7 +68,7 @@ bool PushdownInternal(ClientContext& context, const MultiFileOptions& options,
                       std::span<const LogicalType> types,
                       const std::vector<ColumnIndex>& column_indexes,
                       const TableFilterSet& filters,
-                      std::vector<OpenFileInfo>& expanded_files) {
+                      irs::TrackedVector<OpenFileInfo>& expanded_files) {
   TableIndex table_index(0);
   ExtraOperatorInfo extra_info;
 
@@ -175,9 +175,9 @@ void MultiFileList::InitializeScan(MultiFileListScanData& iterator) const {
   iterator.current_file_idx = 0;
 }
 
-std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(
+irs::TrackedVector<OpenFileInfo> MultiFileList::GetDisplayFileList(
   optional_idx max_files) const {
-  std::vector<OpenFileInfo> files;
+  irs::TrackedVector<OpenFileInfo> files;
   for (idx_t i = 0;; i++) {
     if (max_files.IsValid() && files.size() >= max_files.GetIndex()) {
       break;
@@ -191,7 +191,7 @@ std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(
   return files;
 }
 
-std::vector<OpenFileInfo> MultiFileList::GetAllFiles() const {
+irs::TrackedVector<OpenFileInfo> MultiFileList::GetAllFiles() const {
   return MultiFileList::GetDisplayFileList();
 }
 
@@ -275,8 +275,8 @@ bool MultiFileList::FileIsAvailable(idx_t i) const { return true; }
 //===--------------------------------------------------------------------===//
 // SimpleMultiFileList
 //===--------------------------------------------------------------------===//
-static std::vector<OpenFileInfo> NumberedFiles(
-  std::vector<OpenFileInfo> files) {
+static irs::TrackedVector<OpenFileInfo> NumberedFiles(
+  irs::TrackedVector<OpenFileInfo> files) {
   for (idx_t i = 0; i < files.size(); i++) {
     if (!files[i].file_index.IsValid()) {
       files[i].file_index = i;
@@ -285,10 +285,11 @@ static std::vector<OpenFileInfo> NumberedFiles(
   return files;
 }
 
-SimpleMultiFileList::SimpleMultiFileList(std::vector<OpenFileInfo> paths_p)
+SimpleMultiFileList::SimpleMultiFileList(
+  irs::TrackedVector<OpenFileInfo> paths_p)
   : paths(NumberedFiles(std::move(paths_p))) {}
 
-std::vector<OpenFileInfo> SimpleMultiFileList::GetAllFiles() const {
+irs::TrackedVector<OpenFileInfo> SimpleMultiFileList::GetAllFiles() const {
   return paths;
 }
 
@@ -318,7 +319,7 @@ idx_t SimpleMultiFileList::GetTotalFileCount() const { return paths.size(); }
 LazyMultiFileList::LazyMultiFileList(optional_ptr<ClientContext> context_p)
   : context(context_p) {}
 
-std::vector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
+irs::TrackedVector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
   absl::MutexLock lck(lock);
   while (ExpandNextPathInternal()) {
   }
@@ -394,8 +395,9 @@ bool LazyMultiFileList::ExpandNextPathInternal() const {
 //===--------------------------------------------------------------------===//
 // GlobMultiFileList
 //===--------------------------------------------------------------------===//
-static std::vector<OpenFileInfo> PathsToFiles(std::vector<std::string> paths) {
-  std::vector<OpenFileInfo> result;
+static irs::TrackedVector<OpenFileInfo> PathsToFiles(
+  std::vector<std::string> paths) {
+  irs::TrackedVector<OpenFileInfo> result;
   result.reserve(paths.size());
   for (auto& path : paths) {
     result.emplace_back(std::move(path));
@@ -410,7 +412,7 @@ GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
                       std::move(glob_input_p)) {}
 
 GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
-                                     std::vector<OpenFileInfo> globs_p,
+                                     irs::TrackedVector<OpenFileInfo> globs_p,
                                      FileGlobInput glob_input_p)
   : LazyMultiFileList(&context_p),
     context(context_p),
@@ -422,11 +424,11 @@ GlobMultiFileList::GlobMultiFileList(ClientContext& context_p,
   }
 }
 
-std::vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
+irs::TrackedVector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
   optional_idx max_files) const {
   // for globs we display the actual globs in the ToString() - instead of
   // expanding to the files read
-  std::vector<OpenFileInfo> result;
+  irs::TrackedVector<OpenFileInfo> result;
   for (auto& glob : globs) {
     if (max_files.IsValid() && result.size() >= max_files.GetIndex()) {
       break;
@@ -470,7 +472,7 @@ bool GlobMultiFileList::ExpandNextPath() const {
     return true;
   }
   // we found a file as part of this glob - add it to the result
-  std::vector<OpenFileInfo> glob_files;
+  irs::TrackedVector<OpenFileInfo> glob_files;
   glob_files.push_back(std::move(file));
 
   // now continue scanning files that are already available (i.e. that don't

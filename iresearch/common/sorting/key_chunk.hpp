@@ -30,6 +30,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/create_sort_key.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
@@ -60,7 +61,7 @@ class alignas(2048) KeyChunk {
   uint64_t HandleOf(size_t at) const {
     return reinterpret_cast<uintptr_t>(this) | at;
   }
-  std::span<uint64_t> FirstWords() { return {_first_words.get(), Rows()}; }
+  std::span<uint64_t> FirstWords() { return {_first_words.data(), Rows()}; }
   ordering::WordRow Item(size_t at) const {
     return {.word = _first_words[at], .row = HandleOf(at)};
   }
@@ -71,7 +72,7 @@ class alignas(2048) KeyChunk {
 
  private:
   KeyColumns _keys;
-  std::unique_ptr<uint64_t[]> _first_words;
+  ScratchVector<uint64_t> _first_words;
   std::vector<KeyArrays::Source> _sources;
   size_t _input = 0;
   uint64_t _first = 0;

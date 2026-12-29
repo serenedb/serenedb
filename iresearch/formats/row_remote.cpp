@@ -23,6 +23,7 @@
 #include <cstring>
 
 #include "iresearch/storage/external_file_cache/caching_file_system_wrapper.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -131,7 +132,7 @@ void RemoteRowCursor::Launch(Batch& batch, idx_t begin, idx_t wanted_end) {
     return;
   }
   batch.data = source.allocator.Allocate(batch.end - batch.begin);
-  std::vector<FileRead> chunks;
+  irs::TrackedVector<FileRead> chunks;
   for (idx_t chunk = batch.begin; chunk < batch.end;
        chunk += RemoteRowSource::CHUNK_BYTES) {
     const auto size =

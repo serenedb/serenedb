@@ -219,7 +219,7 @@ struct QuantileScalarOperation : public QuantileOperation {
     auto& rmask = FlatVector::ValidityMutable(result);
 
     const auto& quantile = bind_data.quantiles[0];
-    auto& window_state = state.GetOrCreateWindowState();
+    auto& window_state = state.GetOrCreateWindowState(aggr_input_data);
     D_ASSERT(gstate && gstate->window_tree);
     const auto tree = gstate->window_tree->ForBatch(
       aggr_input_data, partition, subframes_per_row, count, DISCRETE ? 1 : 2,
@@ -393,7 +393,7 @@ struct QuantileListOperation : QuantileOperation {
     // Result is a constant LIST<RESULT_TYPE> with a fixed length
     auto& lmask = FlatVector::ValidityMutable(list);
 
-    auto& window_state = state.GetOrCreateWindowState();
+    auto& window_state = state.GetOrCreateWindowState(aggr_input_data);
     D_ASSERT(gstate && gstate->window_tree);
     const auto tree = gstate->window_tree->ForBatch(
       aggr_input_data, partition, subframes_per_row, count,

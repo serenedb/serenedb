@@ -16,7 +16,9 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -85,7 +87,7 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext& context,
     idx_t element;
     idx_t column;
   };
-  std::vector<PivotMatch> matches;
+  irs::TrackedVector<PivotMatch> matches;
   std::vector<idx_t> column_start(value_columns + 1, 0);
   for (idx_t r = 0; r < input.size(); r++) {
     if (!position_lists_validity.RowIsValid(r)) {
@@ -119,7 +121,7 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext& context,
     column_start[c + 1] += column_start[c];
   }
   std::vector<idx_t> next(column_start.begin(), column_start.end() - 1);
-  std::vector<idx_t> target_rows(column_start.back());
+  irs::ScratchVector<idx_t> target_rows(column_start.back());
   SelectionVector sources(std::max<idx_t>(column_start.back(), 1));
   for (auto& match : matches) {
     for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {

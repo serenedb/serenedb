@@ -19,6 +19,7 @@
 #include "iresearch/common/extra_operator_info.hpp"
 #include "iresearch/common/multi_file/multi_file_options.hpp"
 #include "iresearch/common/open_file_info.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -130,7 +131,7 @@ class MultiFileList {
   virtual std::unique_ptr<MultiFileList> DynamicFilterPushdown(
     MultiFileDynamicPushdownInfo& dynamic_pushdown_info) const;
 
-  virtual std::vector<OpenFileInfo> GetAllFiles() const;
+  virtual irs::TrackedVector<OpenFileInfo> GetAllFiles() const;
   virtual FileExpandResult GetExpandResult() const = 0;
   //! Get the total file count - forces all files to be expanded / known so the
   //! exact count can be computed
@@ -139,7 +140,7 @@ class MultiFileList {
   //! incomplete (i.e. `NOT_ALL_FILES_KNOWN`) This allows us to get a rough idea
   //! of the file count
   virtual MultiFileCount GetFileCount(idx_t min_exact_count = 0) const;
-  virtual std::vector<OpenFileInfo> GetDisplayFileList(
+  virtual irs::TrackedVector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const;
 
   virtual std::unique_ptr<NodeStatistics> GetCardinality(
@@ -159,10 +160,10 @@ class MultiFileList {
 class SimpleMultiFileList : public MultiFileList {
  public:
   //! Construct a SimpleMultiFileList from a list of already expanded files
-  explicit SimpleMultiFileList(std::vector<OpenFileInfo> paths);
+  explicit SimpleMultiFileList(irs::TrackedVector<OpenFileInfo> paths);
 
   //! Main MultiFileList API
-  std::vector<OpenFileInfo> GetAllFiles() const override;
+  irs::TrackedVector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override;
 
@@ -172,7 +173,7 @@ class SimpleMultiFileList : public MultiFileList {
 
  protected:
   //! The list of input paths
-  const std::vector<OpenFileInfo> paths;
+  const irs::TrackedVector<OpenFileInfo> paths;
 };
 
 //! Lazily expanded MultiFileList
@@ -180,7 +181,7 @@ class LazyMultiFileList : public MultiFileList {
  public:
   explicit LazyMultiFileList(optional_ptr<ClientContext> context);
 
-  std::vector<OpenFileInfo> GetAllFiles() const override;
+  irs::TrackedVector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;
   idx_t GetTotalFileCount() const override;
   MultiFileCount GetFileCount(idx_t min_exact_count = 0) const override;
@@ -199,7 +200,7 @@ class LazyMultiFileList : public MultiFileList {
  protected:
   mutable absl::Mutex lock;
   //! The expanded files
-  mutable std::vector<OpenFileInfo> expanded_files;
+  mutable irs::TrackedVector<OpenFileInfo> expanded_files;
   //! Whether or not all files have been expanded
   mutable bool all_files_expanded = false;
   optional_ptr<ClientContext> context;
@@ -214,10 +215,11 @@ class GlobMultiFileList : public LazyMultiFileList {
   //! Entries that carry explicit open options (i.e. an ExtendedOpenFileInfo)
   //! are emitted as-is instead of being glob-expanded - they refer to a file
   //! the caller already knows the exact identity of
-  GlobMultiFileList(ClientContext& context, std::vector<OpenFileInfo> globs,
+  GlobMultiFileList(ClientContext& context,
+                    irs::TrackedVector<OpenFileInfo> globs,
                     FileGlobInput input);
 
-  std::vector<OpenFileInfo> GetDisplayFileList(
+  irs::TrackedVector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const override;
 
  protected:
@@ -227,13 +229,13 @@ class GlobMultiFileList : public LazyMultiFileList {
   //! The ClientContext for globbing
   ClientContext& context;
   //! The list of globs to expand
-  const std::vector<OpenFileInfo> globs;
+  const irs::TrackedVector<OpenFileInfo> globs;
   //! Glob input
   const FileGlobInput glob_input;
   //! The current glob to expand
   mutable idx_t current_glob;
   //! File lists for the underlying globs
-  mutable std::vector<std::unique_ptr<MultiFileList>> file_lists;
+  mutable irs::TrackedVector<std::unique_ptr<MultiFileList>> file_lists;
   //! Current scan state
   mutable MultiFileListScanData scan_state;
 };

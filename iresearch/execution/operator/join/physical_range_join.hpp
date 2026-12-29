@@ -17,6 +17,7 @@
 #include "iresearch/common/sorting/sorted_rows.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -91,7 +92,7 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
                : 0;
     }
 
-    void InitializeMatches();
+    void InitializeMatches(Allocator& allocator);
 
     //! Combine local states
     void Combine(ExecutionContext& context, LocalSortedTable& ltable);
@@ -115,7 +116,8 @@ class PhysicalRangeJoin : public PhysicalComparisonJoin {
     std::unique_ptr<irs::SortedRows> sorted;
     //! A bool indicating for each tuple in the RHS if they found a match (only
     //! used in FULL OUTER JOIN)
-    std::unique_ptr<bool[]> found_match;
+    bool* found_match = nullptr;
+    irs::TrackedVector<uint8_t> owned_matches;
   };
 
   class SortedTableReader {

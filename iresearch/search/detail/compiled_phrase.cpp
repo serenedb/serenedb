@@ -261,9 +261,10 @@ bool HasPatternParts(const ByPhraseOptions& phrase) noexcept {
   });
 }
 
-CompiledPhrase::CompiledPhrase(const ByPhraseOptions& phrase,
-                               std::vector<std::vector<bstring>> expanded,
-                               std::span<const PhraseWordStat> words)
+CompiledPhrase::CompiledPhrase(
+  const ByPhraseOptions& phrase,
+  TrackedVector<TrackedVector<TrackedBytes>> expanded,
+  std::span<const PhraseWordStat> words)
   : slop{.max = phrase.slop()},
     open{absl::c_any_of(phrase, [](const auto& info) {
       return pos_limits::IsOpenGap(info.offs_max);

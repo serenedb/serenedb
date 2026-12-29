@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
 
@@ -73,7 +74,7 @@ struct Frames {
 
 struct Compressed {
   Frames frames;
-  std::unique_ptr<byte_type[]> slots;
+  ScratchVector<byte_type> slots;
 };
 
 struct Packed {
@@ -115,8 +116,8 @@ void Decompress(const Frames& frames, size_t first, size_t last,
                 bytes_view stored, std::span<byte_type> raw,
                 Parallel parallel = Serial);
 
-std::unique_ptr<byte_type[]> Decompress(const Packed& packed,
-                                        Parallel parallel = Serial);
+ScratchVector<byte_type> Decompress(const Packed& packed,
+                                    Parallel parallel = Serial);
 
 void WriteFrames(duckdb::BinarySerializer& serializer, const Frames& frames);
 

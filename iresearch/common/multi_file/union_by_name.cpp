@@ -63,14 +63,14 @@ class UnionByReaderTask : public BaseExecutorTask {
   TableFunctionMultiFileWrapper& interface;
 };
 
-std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(
+irs::TrackedVector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(
   ClientContext& context, std::span<const OpenFileInfo> files,
   std::vector<LogicalType>& union_col_types,
   std::vector<Identifier>& union_col_names,
   TableFunctionFileReaderOptions& options, MultiFileOptions& file_options,
   MultiFileReader& multi_file_reader,
   TableFunctionMultiFileWrapper& interface) {
-  std::vector<std::shared_ptr<BaseUnionData>> union_readers;
+  irs::TrackedVector<std::shared_ptr<BaseUnionData>> union_readers;
   union_readers.resize(files.size());
   for (auto& file : files) {
     context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);

@@ -56,6 +56,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -126,12 +127,12 @@ class RemapItem final : public MergeItem {
   doc_id_t _next;
 };
 
-std::vector<uint64_t> PlanRowGroups(
+TrackedVector<uint64_t> PlanRowGroups(
   std::span<const MergeSource> sources, std::span<const uint64_t> begins,
   uint64_t rows, uint64_t row_group_size,
-  std::vector<std::vector<MergeKeptRange>>& kept) {
+  TrackedVector<TrackedVector<MergeKeptRange>>& kept) {
   kept.assign(sources.size(), {});
-  std::vector<size_t> isolated;
+  TrackedVector<size_t> isolated;
   for (size_t si = 0; si != sources.size(); ++si) {
     SDB_ASSERT(sources[si].col_reader);
     if (begins[si] != KeyOrder::kNotIsolated &&
@@ -141,7 +142,7 @@ std::vector<uint64_t> PlanRowGroups(
   }
   absl::c_sort(isolated,
                [&](size_t l, size_t r) { return begins[l] < begins[r]; });
-  std::vector<uint64_t> starts;
+  TrackedVector<uint64_t> starts;
   uint64_t pos = 0;
   const auto encode = [&](uint64_t end) {
     for (; pos < end; pos = std::min(end, pos + row_group_size)) {
@@ -243,8 +244,8 @@ std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
   return std::make_unique<RemapItem>(input);
 }
 
-std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
-  std::vector<MergeSource> sources;
+TrackedVector<MergeSource> MergeSources(std::span<const MergeInput> inputs) {
+  TrackedVector<MergeSource> sources;
   sources.reserve(inputs.size());
   for (const auto& input : inputs) {
     sources.push_back(MergeSource{
@@ -292,8 +293,8 @@ size_t MergePlan::AddUnit(MergeUnit unit) {
   return _units.size() - 1;
 }
 
-std::vector<ColumnRange> MergePlan::RangesOf(field_id id) const {
-  std::vector<ColumnRange> copies;
+TrackedVector<ColumnRange> MergePlan::RangesOf(field_id id) const {
+  TrackedVector<ColumnRange> copies;
   for (size_t input = 0; input != _sources.size(); ++input) {
     if (!_columns->Copyable(id, input)) {
       continue;
@@ -321,7 +322,7 @@ std::vector<ColumnRange> MergePlan::RangesOf(field_id id) const {
       pooled_rows += _sources[input].alive_count;
     }
   }
-  std::vector<ColumnRange> out;
+  TrackedVector<ColumnRange> out;
   uint64_t row = 0;
   const auto stretch = [&](uint64_t end) {
     if (row == end) {
@@ -360,19 +361,19 @@ std::vector<ColumnRange> MergePlan::RangesOf(field_id id) const {
   return out;
 }
 
-std::vector<ColumnRange> MergePlan::SplitStretches(
-  field_id id, std::vector<ColumnRange> unsplit, uint64_t target) const {
+TrackedVector<ColumnRange> MergePlan::SplitStretches(
+  field_id id, TrackedVector<ColumnRange> unsplit, uint64_t target) const {
   if (target == 0 || !_columns->Splittable(id)) {
     return unsplit;
   }
   const uint64_t row_group_size = _columns->RowGroupSize();
-  std::vector<ColumnRange> out;
+  TrackedVector<ColumnRange> out;
   for (const auto& range : unsplit) {
     if (range.input != ColumnRange::kEncode || range.cost <= target) {
       out.push_back(range);
       continue;
     }
-    std::vector<uint64_t> starts;
+    TrackedVector<uint64_t> starts;
     for (auto row = range.begin; row < range.end;
          row += _col_writer->RowGroupRows(row, row_group_size)) {
       starts.push_back(row);
@@ -395,7 +396,7 @@ std::vector<ColumnRange> MergePlan::SplitStretches(
 }
 
 uint64_t MergePlan::AddColumns() {
-  std::vector<std::vector<ColumnRange>> unsplit;
+  std::vector<TrackedVector<ColumnRange>> unsplit;
   uint64_t bytes = 0;
   uint64_t total = 0;
   for (const auto id : _columns->Columns()) {
@@ -420,7 +421,7 @@ uint64_t MergePlan::AddColumns() {
       continue;
     }
     const bool splits = target != 0 && _columns->Splittable(id);
-    std::vector<uint32_t> starts{0};
+    TrackedVector<uint32_t> starts{0};
     uint64_t part_cost = 0;
     for (uint32_t i = 0; i != ranges.size(); ++i) {
       if (splits && i != starts.back() && part_cost + ranges[i].cost > target) {
@@ -478,14 +479,14 @@ void MergePlan::PlanTermSplits() {
   struct Candidate {
     DictKey key;
     IndexFeatures features;
-    std::vector<SplitInput> inputs;
+    TrackedVector<SplitInput> inputs;
     uint64_t terms = 0;
     uint64_t volume = 0;
   };
   if (_threads <= 1 || _docs == 0) {
     return;
   }
-  std::vector<Candidate> candidates;
+  TrackedVector<Candidate> candidates;
   for (const auto& [id, field] : _field_meta_map) {
     for (const auto member : {DictMember::Strings, DictMember::Numbers}) {
       const auto& merged = Member(field, member);
@@ -598,7 +599,7 @@ void MergePlan::PlanUnits(std::span<const field_id> norm_fields) {
   const uint64_t postings_bytes =
     input_bytes > column_bytes ? input_bytes - column_bytes : 0;
   uint64_t split_bytes = 0;
-  std::vector<uint64_t> part_costs;
+  TrackedVector<uint64_t> part_costs;
   part_costs.reserve(_term_parts.size());
   for (uint32_t i = 0; i != _term_parts.size(); ++i) {
     const auto& split = *_splits[_term_parts[i].split];

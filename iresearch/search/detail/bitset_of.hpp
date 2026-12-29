@@ -41,6 +41,7 @@
 #include "iresearch/search/lead/constant_scored.hpp"
 #include "iresearch/search/probe/bitset_docs.hpp"
 #include "iresearch/search/probe/constant_scored.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::detail {
 
@@ -274,11 +275,11 @@ bool TakeProbeBitset(Terms terms, const duckdb::InputFile* doc,
 }
 
 uint64_t FoldConjunctionCost(
-  std::span<const std::vector<PostingClause>> clauses, size_t lead, size_t seed,
-  doc_id_t docs_count) noexcept;
+  std::span<const TrackedVector<PostingClause>> clauses, size_t lead,
+  size_t seed, doc_id_t docs_count) noexcept;
 
 uint64_t WalkConjunctionCost(
-  std::span<const std::vector<PostingClause>> clauses, size_t lead,
+  std::span<const TrackedVector<PostingClause>> clauses, size_t lead,
   uint64_t candidates) noexcept;
 
 template<typename DocsOf>

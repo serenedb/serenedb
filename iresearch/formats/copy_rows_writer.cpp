@@ -27,6 +27,7 @@
 #include "iresearch/formats/copy_encoding.hpp"
 #include "iresearch/formats/copy_file_writer.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -82,13 +83,13 @@ struct CopyRowsBatch final : public PreparedBatchData {
   std::unique_ptr<ColumnDataCollection> document;
   bool rows = false;
   idx_t row_count = 0;
-  std::vector<std::unique_ptr<AsyncWritePayload>> payloads;
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> payloads;
   std::unique_ptr<CompressedPiece> piece;
 };
 
-std::vector<std::span<const data_t>> Spans(const message::Chain& chain,
-                                           size_t skip) {
-  std::vector<std::span<const data_t>> spans;
+irs::TrackedVector<std::span<const data_t>> Spans(const message::Chain& chain,
+                                                  size_t skip) {
+  irs::TrackedVector<std::span<const data_t>> spans;
   for (auto* chunk = chain.head; chunk; chunk = chunk->Next()) {
     const auto data = chunk->Data(chunk->GetBegin(), chunk->GetEnd());
     const auto dropped = std::min(skip, data.size());

@@ -24,6 +24,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_parameter_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -47,7 +48,7 @@ static void ListZipFunction(DataChunk& args, ExpressionState& state,
 
   // Handling output row for each input row
   idx_t result_size = 0;
-  std::vector<idx_t> lengths;
+  irs::TrackedVector<idx_t> lengths;
   for (idx_t row_idx = 0; row_idx < count; row_idx++) {
     bool truncate_to_shortest = false;
     if (truncate_flag) {

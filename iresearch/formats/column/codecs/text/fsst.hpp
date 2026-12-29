@@ -38,6 +38,7 @@
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text::fsst {
 
@@ -157,10 +158,10 @@ class Encoder {
   typename Impl::EncoderPtr _encoder;
   typename Impl::Exported _table;
   size_t _table_size = 0;
-  std::vector<size_t> _in_lengths;
-  std::vector<const unsigned char*> _in_ptrs;
-  std::vector<size_t> _out_lengths;
-  std::vector<unsigned char*> _out_ptrs;
+  TrackedVector<size_t> _in_lengths;
+  TrackedVector<const unsigned char*> _in_ptrs;
+  TrackedVector<size_t> _out_lengths;
+  TrackedVector<unsigned char*> _out_ptrs;
 };
 
 template<typename Impl, ByteCodec kLeaf = Impl::kCodec>

@@ -14,6 +14,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -77,7 +78,7 @@ class ColumnDataConsumer {
   //! The number of chunk references
   idx_t chunk_count;
   //! The chunks (in order) to be scanned
-  std::vector<ChunkReference> chunk_references;
+  irs::TrackedVector<ChunkReference> chunk_references;
   //! Current index into "chunks"
   idx_t current_chunk_index;
   //! Chunks currently in progress

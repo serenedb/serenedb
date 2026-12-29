@@ -142,12 +142,12 @@ struct TableCell {
 
 static void TableRowExtractionFunction(DataChunk& args, ExpressionState& state,
                                        Vector& result) {
-  std::vector<markdown_utils::MarkdownTable> tables;
+  irs::TrackedVector<markdown_utils::MarkdownTable> tables;
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t) {
       tables = markdown_utils::ExtractTables(markdown);
-      std::vector<TableCell> cells;
+      irs::TrackedVector<TableCell> cells;
       for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
         const auto& table = tables[table_idx];
         irs::containers::ReserveMore(cells, table.headers.size());
@@ -235,7 +235,7 @@ static void SectionExtractionFunctionWithLevels(DataChunk& args,
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t row)
-      -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
+      -> std::optional<irs::TrackedVector<markdown_utils::MarkdownSection>> {
       const auto min_idx = min_levels.sel->get_index(row);
       const auto max_idx = max_levels.sel->get_index(row);
       if (!min_levels.validity.RowIsValid(min_idx) ||
@@ -261,7 +261,7 @@ static void SectionExtractionFunctionWithContentMode(DataChunk& args,
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t row)
-      -> std::optional<std::vector<markdown_utils::MarkdownSection>> {
+      -> std::optional<irs::TrackedVector<markdown_utils::MarkdownSection>> {
       const auto min_idx = min_levels.sel->get_index(row);
       const auto max_idx = max_levels.sel->get_index(row);
       if (!min_levels.validity.RowIsValid(min_idx) ||
@@ -289,12 +289,12 @@ static void SectionExtractionFunctionWithContentMode(DataChunk& args,
 
 static void TableJSONExtractionFunction(DataChunk& args, ExpressionState& state,
                                         Vector& result) {
-  std::vector<markdown_utils::MarkdownTable> tables;
+  irs::TrackedVector<markdown_utils::MarkdownTable> tables;
   markdown_writer::ExecuteListExtraction(
     args, result,
     [&](std::string_view markdown, idx_t) {
       tables = markdown_utils::ExtractTables(markdown);
-      std::vector<idx_t> indexes(tables.size());
+      irs::TrackedVector<idx_t> indexes(tables.size());
       for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
         indexes[table_idx] = table_idx;
       }

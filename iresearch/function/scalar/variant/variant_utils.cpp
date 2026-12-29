@@ -22,6 +22,7 @@
 #include "iresearch/common/vector/variant_vector.hpp"
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/function/variant/variant_value_convert.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -182,7 +183,7 @@ void VariantUtils::FinalizeVariantKeys(
 
   bool already_sorted = true;
 
-  std::vector<uint32_t> unsorted_to_sorted(dictionary.size());
+  irs::TrackedVector<uint32_t> unsorted_to_sorted(dictionary.size());
   auto it = dictionary.begin();
   for (uint32_t sorted_idx = 0; sorted_idx < dictionary.size(); sorted_idx++) {
     auto unsorted_idx = it->second;

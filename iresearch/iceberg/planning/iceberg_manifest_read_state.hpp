@@ -14,6 +14,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 

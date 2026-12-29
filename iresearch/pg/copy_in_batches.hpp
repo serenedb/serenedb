@@ -29,6 +29,7 @@
 #include <iresearch/common/message_buffer.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -45,8 +46,8 @@ inline constexpr size_t kCopyBatchesInFlight = 64;
 struct CopyBatch {
   uint64_t seq = 0;
   uint64_t offset = 0;
-  std::vector<std::string_view> segments;
-  std::deque<std::string> owned;
+  TrackedVector<std::string_view> segments;
+  std::deque<TrackedString, TrackedAllocator<TrackedString>> owned;
   std::shared_ptr<void> owner;
   size_t bytes = 0;
 
@@ -55,7 +56,7 @@ struct CopyBatch {
     bytes += rows.size();
   }
 
-  void AddOwned(std::string rows) {
+  void AddOwned(TrackedString rows) {
     rows.reserve(rows.size() + duckdb::message::kChunkPadding);
     AddView(owned.emplace_back(std::move(rows)));
   }

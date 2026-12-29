@@ -23,6 +23,7 @@
 #include <compare>
 #include <cstdint>
 #include <iresearch/index/doc_removal.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <vector>
 
@@ -39,7 +40,9 @@ struct FileRow {
 };
 
 irs::DocRemovalBuilder ResolveRemoves(
-  const search::StoreVersion& snapshot, std::vector<uint64_t> deleted_files,
-  std::vector<IcebergObserve::DeleteMask> masks, std::vector<FileRow> rows);
+  const search::StoreVersion& snapshot,
+  irs::TrackedVector<uint64_t> deleted_files,
+  irs::TrackedVector<IcebergObserve::DeleteMask> masks,
+  irs::TrackedVector<FileRow> rows);
 
 }  // namespace sdb::connector

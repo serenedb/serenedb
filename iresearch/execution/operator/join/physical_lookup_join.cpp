@@ -31,7 +31,9 @@
 #include "iresearch/parallel/meta_pipeline.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/parallel/thread_context.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -58,18 +60,18 @@ const PhysicalTableScan& PhysicalLookupJoin::Source() const {
 
 class LookupJoinGlobalSinkState : public GlobalSinkState {
  public:
-  std::vector<std::unique_ptr<DataChunk>> input;
+  irs::TrackedVector<std::unique_ptr<DataChunk>> input;
   idx_t count = 0;
   std::unique_ptr<GlobalTableFunctionState> lookup_state;
   DataChunk ids;
-  std::vector<sel_t> order;
+  irs::ScratchVector<sel_t> order;
   idx_t batch_size = 0;
   idx_t batch_count = 0;
   std::atomic<idx_t> next_batch{0};
   absl::Mutex lock;
   DataChunk fetched;
   idx_t found = 0;
-  std::vector<idx_t> fetched_row;
+  irs::TrackedVector<idx_t> fetched_row;
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(
@@ -87,7 +89,7 @@ std::unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(
 
 class LookupJoinLocalSinkState : public LocalSinkState {
  public:
-  std::vector<std::unique_ptr<DataChunk>> input;
+  irs::TrackedVector<std::unique_ptr<DataChunk>> input;
   idx_t count = 0;
 };
 
@@ -189,7 +191,8 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(
   }
   sink.ids.Initialize(context, id_types, sink.count);
   irs::KeyColumns sort(id_types, modifiers, sink.count,
-                       irs::KeyColumns::TextOwner::Columns);
+                       irs::KeyColumns::TextOwner::Columns,
+                       Allocator::Get(context));
   DataChunk chunk_ids;
   chunk_ids.InitializeEmpty(id_types);
   idx_t offset = 0;

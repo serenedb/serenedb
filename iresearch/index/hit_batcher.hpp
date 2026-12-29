@@ -34,6 +34,7 @@
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/table_filter_iterator.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -60,7 +61,8 @@ class HitBatcher {
                     std::span<const ColFilterSpec> filters = {});
 
   void CollectBlocks(const irs::SegmentReader& columns, uint64_t first,
-                     uint64_t last, std::vector<duckdb::FileRange>& out) const;
+                     uint64_t last,
+                     TrackedVector<duckdb::FileRange>& out) const;
 
   bool Bound(uint32_t seg_idx) const noexcept {
     return _bound && _seg_idx == seg_idx;
@@ -168,7 +170,7 @@ class HitBatcher {
   std::unique_ptr<irs::ReadContext> _ctx;
   const irs::SegmentReader* _col_reader = nullptr;
   std::vector<Column> _columns;
-  std::vector<duckdb::FileRange> _extents;
+  TrackedVector<duckdb::FileRange> _extents;
   std::vector<duckdb::idx_t> _absent;
   uint32_t _seg_idx = 0;
   const irs::ColumnReader* _rg_col = nullptr;

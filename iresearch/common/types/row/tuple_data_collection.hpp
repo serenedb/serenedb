@@ -17,6 +17,7 @@
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_segment.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -104,7 +105,7 @@ class TupleDataCollection {
   //! Sets the partition index of this tuple data collection
   void SetPartitionIndex(idx_t index);
   //! Get chunk ranges that belong to a specific partition index
-  std::vector<std::pair<idx_t, idx_t>> GetChunkRangesForPartition(
+  irs::TrackedVector<std::pair<idx_t, idx_t>> GetChunkRangesForPartition(
     idx_t partition_idx) const;
   void RemoveFirstChunks(idx_t chunk_count);
 

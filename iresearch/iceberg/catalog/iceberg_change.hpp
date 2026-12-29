@@ -35,7 +35,7 @@
 #include <iresearch/iceberg/rest_catalog/objects/table_requirement.hpp>
 #include <iresearch/iceberg/rest_catalog/objects/table_update.hpp>
 #include <iresearch/main/client_context.hpp>
-#include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -49,9 +49,9 @@
 namespace sdb::remote {
 
 struct IcebergFiles {
-  std::vector<duckdb::IcebergManifestEntry> data;
+  irs::TrackedVector<duckdb::IcebergManifestEntry> data;
   duckdb::partitioned_manifest_entry_map_t deletes;
-  std::vector<duckdb::IcebergFileIdentity> replaced;
+  irs::TrackedVector<duckdb::IcebergFileIdentity> replaced;
 };
 
 struct IcebergVector {
@@ -97,7 +97,7 @@ class IcebergChange final {
                IcebergFiles files);
 
   std::optional<int64_t> Scanned() const noexcept { return _scanned; }
-  irs::containers::NodeHashMap<std::string, IcebergVector>& Vectors() noexcept {
+  irs::TrackedNodeHashMap<std::string, IcebergVector>& Vectors() noexcept {
     return _vectors;
   }
 
@@ -132,7 +132,7 @@ class IcebergChange final {
   std::optional<int64_t> _scanned;
   std::optional<int32_t> _last_partition;
   std::vector<Step> _steps;
-  irs::containers::NodeHashMap<std::string, IcebergVector> _vectors;
+  irs::TrackedNodeHashMap<std::string, IcebergVector> _vectors;
   bool _staged = false;
   bool _keeps_schema = false;
   bool _moves_main = false;

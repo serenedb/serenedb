@@ -15,7 +15,7 @@ namespace duckdb {
 namespace ext_arrow {
 
 IPCBufferStreamReader::IPCBufferStreamReader(
-  std::vector<ArrowIPCBuffer> buffers, Allocator& allocator)
+  irs::TrackedVector<ArrowIPCBuffer> buffers, Allocator& allocator)
   : IPCStreamReader(allocator), buffers(std::move(buffers)) {}
 
 ArrowIpcMessageType IPCBufferStreamReader::ReadNextMessage() {

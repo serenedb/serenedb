@@ -52,7 +52,7 @@ constexpr std::string_view kTarget = "commit.manifest.target-size-bytes";
 constexpr int64_t kLeastDefault = 100;
 constexpr int64_t kTargetDefault = 8 << 20;
 
-using Bin = std::vector<IcebergManifestListEntry*>;
+using Bin = irs::TrackedVector<IcebergManifestListEntry*>;
 
 struct BinKey {
   auto operator<=>(const BinKey&) const = default;
@@ -89,14 +89,15 @@ bool Merges(duckdb::ClientContext& context,
   return true;
 }
 
-std::vector<Bin> BinsOf(std::vector<IcebergManifestListEntry>& manifests,
-                        size_t least, int64_t target) {
+irs::TrackedVector<Bin> BinsOf(
+  irs::TrackedVector<IcebergManifestListEntry>& manifests, size_t least,
+  int64_t target) {
   absl::btree_map<BinKey, Bin> groups;
   for (auto& manifest : manifests) {
     groups[{manifest.file.content, manifest.file.partition_spec_id}].push_back(
       &manifest);
   }
-  std::vector<Bin> bins;
+  irs::TrackedVector<Bin> bins;
   for (const auto& [key, group] : groups) {
     for (auto end = group.size(); end >= least;) {
       auto begin = end - 1;
@@ -141,7 +142,7 @@ void MakeExplicit(IcebergManifestListEntry& manifest) {
 
 IcebergManifestListEntry RewriteManifest(
   const IcebergWriter& writer, const duckdb::IcebergManifestMetadata& kind,
-  std::vector<duckdb::IcebergManifestEntry> entries,
+  irs::TrackedVector<duckdb::IcebergManifestEntry> entries,
   std::optional<int64_t> first_row_id) {
   int64_t next_row_id = 0;
   auto manifest = IcebergManifestListEntry::CreateFromEntries(
@@ -154,7 +155,7 @@ IcebergManifestListEntry RewriteManifest(
 
 IcebergManifestListEntry MergeBin(const IcebergWriter& writer, const Bin& bin) {
   const auto& kind = *bin.front()->manifest_metadata;
-  std::vector<duckdb::IcebergManifestEntry> merged;
+  irs::TrackedVector<duckdb::IcebergManifestEntry> merged;
   std::optional<int64_t> first_row_id;
   for (auto* manifest : bin) {
     MakeExplicit(*manifest);
@@ -207,7 +208,7 @@ void LoadEntries(duckdb::ClientContext& context,
     if (manifest.HasManifestEntries()) {
       return;
     }
-    std::vector<IcebergManifestListEntry> scanned;
+    irs::TrackedVector<IcebergManifestListEntry> scanned;
     scanned.push_back(std::move(manifest));
     const auto scan = duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "",
                                                      metadata, context);
@@ -229,7 +230,7 @@ IcebergManifests LoadManifests(duckdb::ClientContext& context,
   }
   duckdb::IcebergManifestList::LoadManifestFiles(snapshot, metadata, context,
                                                  manifests.entries);
-  std::vector<IcebergManifestListEntry*> without_counts;
+  irs::TrackedVector<IcebergManifestListEntry*> without_counts;
   for (auto& manifest : manifests.entries) {
     if (!manifest.file.counts || !manifest.file.counts->Complete()) {
       without_counts.push_back(&manifest);
@@ -293,7 +294,7 @@ std::optional<IcebergManifestListEntry> WithoutFiles(
 }
 
 void MergeManifests(const IcebergWriter& writer,
-                    std::vector<IcebergManifestListEntry>& manifests) {
+                    irs::TrackedVector<IcebergManifestListEntry>& manifests) {
   if (!Merges(writer.context, writer.metadata)) {
     return;
   }
@@ -307,7 +308,7 @@ void MergeManifests(const IcebergWriter& writer,
     return;
   }
   const auto bins = BinsOf(manifests, least, target);
-  std::vector<IcebergManifestListEntry> merged;
+  irs::TrackedVector<IcebergManifestListEntry> merged;
   for (const auto& bin : bins) {
     LoadEntries(writer.context, writer.metadata, bin);
     absl::btree_map<int32_t, Bin> schemas;

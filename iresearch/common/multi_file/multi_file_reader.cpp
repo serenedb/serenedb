@@ -37,6 +37,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -192,7 +193,8 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value& input) {
   return result;
 }
 
-std::vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value& input) {
+irs::TrackedVector<OpenFileInfo> MultiFileReader::ParseFileList(
+  const Value& input) {
   if (input.IsNull()) {
     throw ParserException("%s cannot take NULL list as parameter",
                           function_name);
@@ -200,7 +202,7 @@ std::vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value& input) {
   if (input.type().id() != LogicalTypeId::LIST) {
     return {ParseFileEntry(input)};
   }
-  std::vector<OpenFileInfo> files;
+  irs::TrackedVector<OpenFileInfo> files;
   for (auto& val : ListValue::GetChildren(input)) {
     files.push_back(ParseFileEntry(val));
   }
@@ -219,7 +221,7 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
 }
 
 std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
-  ClientContext& context, std::vector<OpenFileInfo> files,
+  ClientContext& context, irs::TrackedVector<OpenFileInfo> files,
   const FileGlobInput& glob_input) {
   bool has_open_options = false;
   for (auto& file : files) {
@@ -1101,7 +1103,7 @@ MultiFileReaderBindData MultiFileReader::BindSampledReader(
   MultiFileOptions& file_options) {
   // gather the files we want to sample - note that we deliberately do not
   // expand the entire file list here
-  std::vector<OpenFileInfo> sampled_files;
+  irs::TrackedVector<OpenFileInfo> sampled_files;
   MultiFileListScanData file_scan;
   files.InitializeScan(file_scan);
   OpenFileInfo file;
@@ -1223,7 +1225,7 @@ bool MultiFileReader::CanSkipFileFromFilters(
 
 void MultiFileReader::PruneReaders(MultiFileBindData& data,
                                    MultiFileList& file_list) {
-  irs::containers::NodeHashSet<std::string> file_set;
+  irs::TrackedFlatHashSet<std::string> file_set;
 
   // Avoid materializing the file list if there's nothing to prune
   if (!data.initial_reader && data.union_readers.empty()) {

@@ -132,8 +132,7 @@ SharedBudget::Failure SharedBudget::TryCharge(idx_t bytes,
   return {};
 }
 
-void SharedBudget::Overdraw(idx_t bytes) noexcept {
-  const auto slot = SharedCounter::SlotIndex();
+void SharedBudget::Overdraw(idx_t bytes, idx_t slot) noexcept {
   for (auto* budget = this; budget; budget = budget->_parent) {
     budget->_reserved.Add(static_cast<int64_t>(bytes), slot);
   }

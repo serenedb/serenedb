@@ -28,6 +28,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -181,7 +182,7 @@ class WindowHashGroup {
   const idx_t planned_blocks;
   //! The number of blocks in the group
   idx_t blocks = 0;
-  std::vector<idx_t> partition_begins;
+  irs::TrackedVector<idx_t> partition_begins;
   //! The partition boundary mask
   ValidityMask partition_mask;
   //! The order boundary mask (maps sort column END to mask)
@@ -461,14 +462,14 @@ class WindowGlobalSourceState : public GlobalSourceState {
   //! The hashed sort global source states for delayed sorting
   GlobalStatePtr hashed_source;
   //! The sorted hash groups
-  std::vector<WindowHashGroupPtr> window_hash_groups;
+  irs::TrackedVector<WindowHashGroupPtr> window_hash_groups;
   //! The total number of blocks to process;
   idx_t total_blocks = 0;
   idx_t total_rows = 0;
   //! The sorted list of (blocks, group_idx) pairs
-  std::vector<PartitionBlock> partition_blocks;
+  irs::TrackedVector<PartitionBlock> partition_blocks;
   //! The ordered set of active groups
-  std::vector<idx_t> active_groups;
+  irs::TrackedVector<idx_t> active_groups;
   //! The number of started tasks
   std::atomic<idx_t> next_group;
   //! The number of local states

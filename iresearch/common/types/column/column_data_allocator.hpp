@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/common/types/column/column_data_collection.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -75,8 +76,9 @@ class ColumnDataAllocator {
 
   void InitializeChunkState(ChunkManagementState& state,
                             ChunkMetaData& meta_data);
-  void InitializeChunkState(ChunkManagementState& state,
-                            const std::vector<uint32_t>& sorted_block_ids);
+  void InitializeChunkState(
+    ChunkManagementState& state,
+    const irs::TrackedVector<uint32_t>& sorted_block_ids);
   data_ptr_t GetDataPointer(ChunkManagementState& state, uint32_t block_id,
                             uint32_t offset);
   void UnswizzlePointers(ChunkManagementState& state, Vector& result,
@@ -114,9 +116,9 @@ class ColumnDataAllocator {
     BufferManager* buffer_manager;
   } alloc;
   //! The set of blocks used by the column data collection
-  std::vector<BlockMetaData> blocks;
+  irs::TrackedVector<BlockMetaData> blocks;
   //! The set of allocated data
-  std::vector<AllocatedData> allocated_data;
+  irs::TrackedVector<AllocatedData> allocated_data;
   //! Whether this ColumnDataAllocator is shared across ColumnDataCollections
   //! that allocate in parallel
   bool shared = false;

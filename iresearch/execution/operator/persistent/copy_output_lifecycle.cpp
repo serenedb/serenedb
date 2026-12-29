@@ -44,8 +44,8 @@ CopyOutputOwnership CopyOutputLifecycle::GetOwnership(
 }
 
 void CopyOutputLifecycle::Cleanup() {
-  std::vector<std::string> files_to_remove;
-  std::vector<std::string> directories_to_remove;
+  irs::TrackedVector<std::string> files_to_remove;
+  irs::TrackedVector<std::string> directories_to_remove;
   {
     absl::MutexLock guard(lock);
     if (successful) {

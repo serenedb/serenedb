@@ -28,6 +28,8 @@
 #include <iresearch/planner/table_filter_set.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -98,13 +100,13 @@ class NativeIndexSource final : public ViewIndexSourceBase {
   std::vector<FileConstant> _file_constants;
   std::optional<RowNumber> _row_number;
   std::vector<std::string> _paths;
-  irs::containers::FlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
-  irs::containers::FlatHashMap<duckdb::idx_t, FileConstants> _constants;
+  irs::TrackedFlatHashMap<uint64_t, duckdb::idx_t> _file_positions;
+  irs::TrackedFlatHashMap<duckdb::idx_t, FileConstants> _constants;
   duckdb::DataChunk _keys;
   duckdb::DataChunk _lookup_target;
   std::vector<duckdb::idx_t> _selected;
   std::vector<duckdb::idx_t> _key_files;
-  std::vector<int64_t> _key_rows;
+  irs::TrackedVector<int64_t> _key_rows;
 };
 
 }  // namespace sdb::connector

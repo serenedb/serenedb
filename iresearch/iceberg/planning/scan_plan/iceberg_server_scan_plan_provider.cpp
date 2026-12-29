@@ -35,10 +35,10 @@ void ServerSideScanPlanProvider::StartDataManifestScan(
   }
 }
 
-std::vector<IcebergDeleteFileReference>
+irs::TrackedVector<IcebergDeleteFileReference>
 ServerSideScanPlanProvider::GetDeleteFiles(
   std::span<const idx_t> manifest_indexes) {
-  std::vector<IcebergDeleteFileReference> result;
+  irs::TrackedVector<IcebergDeleteFileReference> result;
   for (auto manifest_idx : manifest_indexes) {
     if (manifest_idx >= plan.delete_manifests.size()) {
       throw InternalException(
@@ -73,12 +73,12 @@ bool ServerSideScanPlanProvider::DeleteFileAppliesToDataFile(
          refs->second.count(delete_file);
 }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 ServerSideScanPlanProvider::DataManifests() {
   return plan.data_manifests;
 }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 ServerSideScanPlanProvider::DeleteManifests() {
   return plan.delete_manifests;
 }

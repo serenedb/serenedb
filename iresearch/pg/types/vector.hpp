@@ -23,16 +23,16 @@
 #include <cstdint>
 #include <iresearch/function/cast/cast_function_set.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <string_view>
-#include <vector>
 
 namespace irs::pg {
 
 std::optional<irs::pg::SqlErrorData> ParseInt2Vector(
-  std::string_view text, std::vector<int16_t>& values);
+  std::string_view text, irs::TrackedVector<int16_t>& values);
 std::optional<irs::pg::SqlErrorData> ParseOidVector(
-  std::string_view text, std::vector<int64_t>& values);
+  std::string_view text, irs::TrackedVector<int64_t>& values);
 
 void RegisterVectors(duckdb::CastFunctionSet& casts);
 

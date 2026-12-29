@@ -30,7 +30,7 @@
 
 namespace irs {
 
-void SpilledRun::Add(std::vector<SpilledPage> more) {
+void SpilledRun::Add(TrackedVector<SpilledPage> more) {
   for (SpilledPage& page : more) {
     page.first = size;
     size += page.rows;
@@ -39,7 +39,7 @@ void SpilledRun::Add(std::vector<SpilledPage> more) {
   }
 }
 
-void SpilledRun::CutPages(size_t count, std::vector<SpilledPage>& cut) {
+void SpilledRun::CutPages(size_t count, TrackedVector<SpilledPage>& cut) {
   for (SpilledPage& page : std::span{pages}.subspan(count)) {
     size -= page.rows;
     bytes -= page.range.size;
@@ -79,8 +79,8 @@ void PageReader::Read(const SpilledPage& page, duckdb::AllocatedData& memory) {
              memory.get() + page.rows * _format.Width());
 }
 
-std::vector<HeldPages::Page>::iterator HeldPages::Find(const SpilledRun& run,
-                                                       size_t page) {
+TrackedVector<HeldPages::Page>::iterator HeldPages::Find(const SpilledRun& run,
+                                                         size_t page) {
   return absl::c_find_if(_pages, [&](const Page& each) {
     return each.run == &run && each.number == page;
   });

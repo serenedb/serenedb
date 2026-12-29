@@ -25,6 +25,7 @@
 #include "iresearch/execution/operator/csv_scanner/set_columns.hpp"
 #include "iresearch/formats/range_lines.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -183,7 +184,7 @@ class CSVErrorHandler {
   void SetIgnoreErrors(bool ignore_errors);
   idx_t GetSize();
 
-  std::vector<RejectedRow> Rejected(idx_t limit);
+  irs::TrackedVector<RejectedRow> Rejected(idx_t limit);
 
  private:
   //! Private methods should always be locked by parent method.
@@ -207,11 +208,11 @@ class CSVErrorHandler {
   bool print_line = true;
   idx_t reject_tolerance = 0;
   //! Set of errors
-  std::vector<CSVError> errors;
-  std::vector<CSVError> failures;
+  irs::TrackedVector<CSVError> errors;
+  irs::TrackedVector<CSVError> failures;
 
  public:
-  std::vector<std::string> CopySkippedRows();
+  irs::TrackedVector<std::string> CopySkippedRows();
 };
 
 }  // namespace duckdb

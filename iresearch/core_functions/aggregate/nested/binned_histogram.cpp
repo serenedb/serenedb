@@ -23,6 +23,7 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_aggregate_expression.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -31,8 +32,8 @@ template<typename T>
 struct HistogramBinState {
   using TYPE = T;
 
-  std::vector<T>* bin_boundaries;
-  std::vector<idx_t>* counts;
+  irs::TrackedVector<T>* bin_boundaries;
+  irs::TrackedVector<idx_t>* counts;
 
   void Destroy() {
     if (bin_boundaries) {
@@ -50,8 +51,9 @@ struct HistogramBinState {
   template<typename OP>
   void InitializeBins(Vector& bin_vector, idx_t pos,
                       AggregateInputData& aggr_input) {
-    bin_boundaries = new std::vector<T>();
-    counts = new std::vector<idx_t>();
+    const auto& allocator = aggr_input.allocator.GetAllocator();
+    bin_boundaries = new irs::TrackedVector<T>(allocator);
+    counts = new irs::TrackedVector<idx_t>(allocator);
     auto bin_counts = bin_vector.Values<list_entry_t>();
     auto bin_entry = bin_counts[pos];
     if (!bin_entry.IsValid()) {
@@ -104,10 +106,10 @@ struct HistogramBinFunction {
     }
     if (!target.bin_boundaries) {
       // target does not have bin boundaries - copy everything over
-      target.bin_boundaries = new std::vector<typename STATE::TYPE>();
-      target.counts = new std::vector<idx_t>();
-      *target.bin_boundaries = *source.bin_boundaries;
-      *target.counts = *source.counts;
+      const auto& allocator = input_data.allocator.GetAllocator();
+      target.bin_boundaries = new irs::TrackedVector<typename STATE::TYPE>(
+        *source.bin_boundaries, allocator);
+      target.counts = new irs::TrackedVector<idx_t>(*source.counts, allocator);
     } else {
       // both source and target have bin boundaries
       if (*target.bin_boundaries != *source.bin_boundaries) {
@@ -134,7 +136,7 @@ struct HistogramRange {
   static constexpr bool EXACT = false;
 
   template<typename T>
-  static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
+  static idx_t GetBin(T value, const irs::TrackedVector<T>& bin_boundaries) {
     auto entry = absl::c_lower_bound(bin_boundaries, value);
     return UnsafeNumericCast<idx_t>(entry - bin_boundaries.begin());
   }
@@ -144,7 +146,7 @@ struct HistogramExact {
   static constexpr bool EXACT = true;
 
   template<typename T>
-  static idx_t GetBin(T value, const std::vector<T>& bin_boundaries) {
+  static idx_t GetBin(T value, const irs::TrackedVector<T>& bin_boundaries) {
     auto entry = absl::c_lower_bound(bin_boundaries, value);
     if (entry == bin_boundaries.end() || !(*entry == value)) {
       // entry not found - return last bucket

@@ -122,7 +122,8 @@ idx_t RowOfElement(const list_entry_t* entries, const ValidityMask& validity,
   return 0;
 }
 
-idx_t WrapScalarInto(std::vector<char>& buffer, const char* json, idx_t len) {
+idx_t WrapScalarInto(irs::TrackedVector<char>& buffer, const char* json,
+                     idx_t len) {
   if (buffer.size() < len + 2 + JSONTreeParser::PADDING) {
     buffer.resize(len + 2 + JSONTreeParser::PADDING);
   }
@@ -168,7 +169,8 @@ void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
 }
 
 optional_ptr<const JsonKeyHint> JsonKeyMap::Learn(
-  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key) const {
+  irs::TrackedVector<JsonKeyHint>& hints, idx_t position,
+  std::string_view key) const {
   if (position == hints.size()) {
     hints.emplace_back();
   }

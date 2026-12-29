@@ -25,6 +25,7 @@
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/table_filter_set.hpp"
 #include "iresearch/storage/table/scan_state.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -161,7 +162,7 @@ class BaseFileReader : public std::enable_shared_from_this<BaseFileReader> {
   //! Read only these partitions of the file (indexes into ListPartitions), in
   //! this order - called before the reader is prepared, and only on readers
   //! whose GetPartitionStats lists the partitions
-  virtual void SetPartitionsToScan(std::vector<idx_t> partitions,
+  virtual void SetPartitionsToScan(irs::TrackedVector<idx_t> partitions,
                                    std::optional<ScanSamplingInfo> sampling);
 
   virtual std::string GetReaderType() const = 0;

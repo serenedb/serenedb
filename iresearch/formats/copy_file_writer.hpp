@@ -79,7 +79,7 @@ class CopyFileWriter {
     std::span<const std::span<const data_t>> rows,
     std::unique_ptr<PieceCompressor>& compressor) const;
   void WriteRows(std::unique_ptr<CompressedPiece> rows);
-  void WriteRows(std::vector<std::unique_ptr<AsyncWritePayload>> rows);
+  void WriteRows(irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> rows);
   Batch StartBatch() { return Batch(*this); }
   bool OverwritesInPlace();
   void Overwrite(const_data_ptr_t data, idx_t size, idx_t offset);
@@ -112,7 +112,7 @@ class CopyFileWriter {
   std::unique_ptr<PieceCompressor> compressor;
   std::unique_ptr<CompressedPiece> separator_piece;
   const std::string separator;
-  std::vector<std::unique_ptr<AsyncWritePayload>> queued;
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> queued;
   idx_t queued_bytes = 0;
   std::atomic<idx_t> written{0};
   std::atomic<idx_t> rows{0};

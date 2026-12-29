@@ -21,8 +21,9 @@
 #include "iresearch/function/window/window_shared_expressions.hpp"
 #include "iresearch/function/window/window_token_tree.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -76,7 +77,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
     WindowNaiveLocalState& state;
   };
 
-  using RowSet = irs::containers::FlatHashSet<HashedRow, HashRow, EqualRow>;
+  using RowSet = irs::TrackedFlatHashSet<HashedRow, HashRow, EqualRow>;
 
   using OrderedRow = std::pair<idx_t, idx_t>;
 
@@ -106,7 +107,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   //! The global state
   const WindowNaiveAggregator& aggregator;
   //! Data pointer that contains a vector of states, used for row aggregation
-  std::vector<data_t> state;
+  irs::TrackedVector<data_t> state;
   //! Reused result state container for the aggregate
   Vector statef;
   //! A vector of pointers to "state", used for buffering intermediate
@@ -125,7 +126,7 @@ class WindowNaiveLocalState : public WindowAggregatorLocalState {
   //! The state used for comparing the collection across chunk boundaries
   std::unique_ptr<WindowCursor> comparer;
 
-  std::vector<OrderedRow> ordered_rows;
+  irs::TrackedVector<OrderedRow> ordered_rows;
   FrameBounds ordered_frame;
 };
 

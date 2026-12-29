@@ -26,7 +26,6 @@
 #include <algorithm>
 #include <cstdint>
 #include <limits>
-#include <vector>
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
@@ -39,6 +38,7 @@
 #include "iresearch/index/field_meta.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::term_dict {
@@ -113,7 +113,7 @@ class DictPart {
 
   bool Step(uint64_t budget);
 
-  std::vector<Block>& Blocks() noexcept { return _blocks; }
+  TrackedVector<Block>& Blocks() noexcept { return _blocks; }
   const Totals& Stats() const noexcept { return _totals; }
   const DictTerms& Terms() const noexcept { return _terms; }
   const PostingsInputs& Inputs() const noexcept { return _inputs; }
@@ -130,7 +130,7 @@ class DictPart {
   PostingsWriter _pw;
   BlockAssembler _assembler;
   TermCursor _cursor;
-  std::vector<Block> _blocks;
+  TrackedVector<Block> _blocks;
   PostingsInputs _inputs;
   PostingsBases _sizes;
   DictTerms _terms;

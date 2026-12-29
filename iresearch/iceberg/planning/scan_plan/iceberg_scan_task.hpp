@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -37,7 +38,7 @@ struct IcebergFileScanTask : public IcebergDataFileDescriptor {
     : IcebergDataFileDescriptor(std::move(file)) {}
 
   irs::containers::NodeHashMap<int32_t, Value> partition_constants;
-  std::vector<IcebergDeleteFile> delete_files;
+  irs::TrackedVector<IcebergDeleteFile> delete_files;
 };
 
 }  // namespace duckdb

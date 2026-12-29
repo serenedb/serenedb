@@ -61,6 +61,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <vector>
 
@@ -185,7 +186,7 @@ struct TokenizerFunctionBindData final : public duckdb::FunctionData {
 struct TokenizerFunctionLocalState final : public duckdb::FunctionLocalState {
   irs::analysis::TokenizerPool::Lease wrapper;
   irs::TokenSink writer;
-  std::vector<duckdb::string_t> tokens;
+  irs::TrackedVector<duckdb::string_t> tokens;
 };
 
 std::unique_ptr<duckdb::FunctionLocalState> InitLocalState(

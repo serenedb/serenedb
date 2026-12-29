@@ -12,6 +12,7 @@
 #pragma once
 
 #include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -25,7 +26,7 @@ struct IPCBuffer {
 //! Buffer Stream
 class IPCBufferStreamReader final : public IPCStreamReader {
  public:
-  IPCBufferStreamReader(std::vector<ArrowIPCBuffer> buffers,
+  IPCBufferStreamReader(irs::TrackedVector<ArrowIPCBuffer> buffers,
                         Allocator& allocator);
 
   ArrowIpcMessageType ReadNextMessage() override;
@@ -35,7 +36,7 @@ class IPCBufferStreamReader final : public IPCStreamReader {
   bool DecodeHeader(idx_t message_header_size) override;
   void DecodeBody() override;
   ArrowIpcBody GetBody() override;
-  std::vector<ArrowIPCBuffer> buffers;
+  irs::TrackedVector<ArrowIPCBuffer> buffers;
   idx_t cur_idx = 0;
   IPCBuffer header;
   IPCBuffer body;

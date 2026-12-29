@@ -100,7 +100,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
       "not within the %d bytes of the file",
       offset, data_file.file_path, length, file_size);
   }
-  auto local_buffer = Allocator::DefaultAllocator().Allocate(length);
+  auto local_buffer = Allocator::Get(context.context).Allocate(length);
   context.fs.Read(*file_handle, local_buffer.get(), length, offset);
 
   if (!Settings::Get<IcebergUnsafeSkipPuffinVerificationSetting>(
@@ -326,7 +326,7 @@ static void ScanParquetDeleteFiles(
     return;
   }
   std::vector<Value> delete_file_paths;
-  std::vector<OpenFileInfo> delete_file_infos;
+  irs::TrackedVector<OpenFileInfo> delete_file_infos;
   delete_file_paths.reserve(scan_entries.size());
   delete_file_infos.reserve(scan_entries.size());
   for (auto& scan_entry_ref : scan_entries) {
@@ -372,7 +372,7 @@ static void ScanParquetDeleteFiles(
     files.function.init_local(execution_context, input, global_state.get());
   auto& multi_file_local_state = downCast<MultiFileLocalState>(*local_state);
 
-  std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>>
+  irs::TrackedVector<std::reference_wrapper<IcebergEqualityDeleteFile>>
     equality_delete_files;
   if (content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
     equality_delete_files.reserve(scan_entries.size());
@@ -422,9 +422,9 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(
   const IcebergDeleteExecutionContext& context,
   std::span<const IcebergDeleteScanEntry> entries) {
   IcebergDeleteScanResult result;
-  std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>>
+  irs::TrackedVector<std::reference_wrapper<const IcebergDeleteScanEntry>>
     positional_delete_entries;
-  std::vector<std::reference_wrapper<const IcebergDeleteScanEntry>>
+  irs::TrackedVector<std::reference_wrapper<const IcebergDeleteScanEntry>>
     equality_delete_entries;
   for (auto& scan_entry : entries) {
     auto& data_file = scan_entry.file;
@@ -488,12 +488,13 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   const std::string& data_file_path,
   std::span<const IcebergDeleteFile> descriptors) {
   IcebergDeletePlan result;
-  std::vector<IcebergDeleteScanEntry> scan_entries;
-  std::vector<std::shared_ptr<IcebergDeleteFileLoadState>> required_loads;
-  std::vector<std::shared_ptr<IcebergDeleteFileLoadState>> new_loads;
+  irs::TrackedVector<IcebergDeleteScanEntry> scan_entries;
+  irs::TrackedVector<std::shared_ptr<IcebergDeleteFileLoadState>>
+    required_loads;
+  irs::TrackedVector<std::shared_ptr<IcebergDeleteFileLoadState>> new_loads;
   {
     absl::MutexLock guard(lock);
-    irs::containers::NodeHashSet<IcebergDeleteFileLoadState*> seen;
+    irs::TrackedFlatHashSet<IcebergDeleteFileLoadState*> seen;
     for (auto& descriptor : descriptors) {
       std::shared_ptr<IcebergDeleteFileLoadState> load;
       auto& bucket =
@@ -534,7 +535,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
     }  // LCOV_EXCL_STOP
     CompleteDeleteFileLoads(new_loads, error);
   }
-  std::vector<std::shared_ptr<IcebergDeleteData>> positions;
+  irs::TrackedVector<std::shared_ptr<IcebergDeleteData>> positions;
   for (auto& load : required_loads) {
     absl::MutexLock guard(load->lock);
     auto complete = [&load] { return load->complete; };

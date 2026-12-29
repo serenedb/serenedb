@@ -26,6 +26,7 @@
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -34,16 +35,13 @@ namespace {
 class OwnedBytes final : public AsyncWritePayload {
  public:
   OwnedBytes(const_data_ptr_t data_p, idx_t size_p)
-    : data(std::make_unique_for_overwrite<data_t[]>(size_p)), size(size_p) {
-    memcpy(data.get(), data_p, size);
-  }
+    : data(data_p, data_p + size_p) {}
 
-  data_ptr_t Ptr() override { return data.get(); }
-  idx_t Size() const override { return size; }
+  data_ptr_t Ptr() override { return data.data(); }
+  idx_t Size() const override { return data.size(); }
 
  private:
-  std::unique_ptr<data_t[]> data;
-  idx_t size;
+  irs::ScratchVector<data_t> data;
 };
 
 std::unique_ptr<AsyncFileWriter> OpenCopyFile(
@@ -205,7 +203,7 @@ void CopyFileWriter::WriteRows(std::unique_ptr<CompressedPiece> rows) {
 }
 
 void CopyFileWriter::WriteRows(
-  std::vector<std::unique_ptr<AsyncWritePayload>> rows) {
+  irs::TrackedVector<std::unique_ptr<AsyncWritePayload>> rows) {
   std::unique_lock<absl::Mutex> guard(lock);
   Separate();
   for (auto& row : rows) {

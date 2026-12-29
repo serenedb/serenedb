@@ -30,8 +30,10 @@
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -285,7 +287,7 @@ struct SortKeyLengthInfo {
   }
 
   idx_t constant_length;
-  std::vector<idx_t> variable_lengths;
+  irs::TrackedVector<idx_t> variable_lengths;
 };
 
 static void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
@@ -829,16 +831,16 @@ bool CreateSortKeyInternal(
     GetSortKeyLength(*vector_data, key_lengths);
   }
   // allocate the empty sort keys
-  auto data_pointers = std::unique_ptr<data_ptr_t[]>(new data_ptr_t[row_count]);
-  PrepareSortData(result, row_count, key_lengths, data_pointers.get(),
+  irs::ScratchVector<data_ptr_t> data_pointers(row_count);
+  PrepareSortData(result, row_count, key_lengths, data_pointers.data(),
                   all_constant);
 
-  std::vector<idx_t> offsets;
+  irs::TrackedVector<idx_t> offsets;
   offsets.resize(row_count, 0);
   // now construct the sort keys
   bool decodes_exactly = true;
   for (idx_t c = 0; c < sort_key_data.size(); c++) {
-    SortKeyConstructInfo info(modifiers[c], offsets, data_pointers.get(),
+    SortKeyConstructInfo info(modifiers[c], offsets, data_pointers.data(),
                               values);
     ConstructSortKey(*sort_key_data[c], info);
     decodes_exactly &= info.decodes_exactly;

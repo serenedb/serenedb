@@ -30,6 +30,7 @@
 #include <atomic>
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -182,7 +183,7 @@ class Transactions final {
   struct Checkpoint {
     Lsn covered = 0;
     uint64_t oids = 0;
-    std::vector<uint64_t> file_ids;
+    irs::TrackedVector<uint64_t> file_ids;
     std::vector<RecordBuffer> records;
     bool unchanged = false;
   };

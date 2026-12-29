@@ -172,8 +172,7 @@ data_ptr_t Allocator::Resize(data_ptr_t pointer, idx_t old_size, idx_t size) {
 }
 
 Allocator& Allocator::DefaultAllocator() {
-  static Allocator allocator;
-  return allocator;
+  return BufferPool::Get().GetServerAllocator();
 }
 
 Allocator& Allocator::Get(const ClientContext& context) {

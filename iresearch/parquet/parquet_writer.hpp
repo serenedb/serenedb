@@ -47,6 +47,7 @@
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -212,8 +213,8 @@ class ParquetWriter {
     absl::MutexLock guard(arena_lock);
     list.push_back(*arena, value);
   }
-  template<typename T>
-  ArenaSpan<T> KeepList(const std::vector<T>& values) {
+  template<typename T, typename A>
+  ArenaSpan<T> KeepList(const std::vector<T, A>& values) {
     absl::MutexLock guard(arena_lock);
     auto result = ArenaSpan<T>::Allocate(*arena, values.size());
     absl::c_copy(values, result.begin());
@@ -290,7 +291,7 @@ class ParquetWriter {
 
  private:
   void WriteFooter();
-  std::unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(std::string bytes);
+  std::unique_ptr<AsyncWriteBuffer> PrepareWriteBytes(irs::TrackedString bytes);
   std::unique_ptr<AsyncWriteBuffer> PrepareEncrypted(const_data_ptr_t data,
                                                      idx_t size);
   void GatherWrittenStatistics(CopyFunctionFileStatistics& written_stats);
@@ -314,18 +315,18 @@ class ParquetWriter {
   std::unique_ptr<CopyFileWriter::Batch> batch;
   duckdb_parquet::FileMetaData file_meta_data;
   std::vector<duckdb_parquet::SchemaElement> schema;
-  std::vector<duckdb_parquet::RowGroup> row_groups;
+  irs::TrackedVector<duckdb_parquet::RowGroup> row_groups;
   std::vector<duckdb_parquet::KeyValue> key_values;
   absl::Mutex lock;
   absl::Mutex arena_lock;
   std::shared_ptr<ArenaAllocator> arena;
-  std::vector<std::shared_ptr<ArenaAllocator>> flushed_arenas;
+  irs::TrackedVector<std::shared_ptr<ArenaAllocator>> flushed_arenas;
   std::unique_ptr<BlockCompressorPool> compressors;
 
   std::vector<std::unique_ptr<ColumnWriter>> column_writers;
 
   std::unique_ptr<GeoParquetFileMetadata> geoparquet_data;
-  std::vector<ParquetBloomFilterEntry> bloom_filters;
+  irs::TrackedVector<ParquetBloomFilterEntry> bloom_filters;
 
   std::unique_ptr<ParquetStatsAccumulator> stats_accumulator;
 };

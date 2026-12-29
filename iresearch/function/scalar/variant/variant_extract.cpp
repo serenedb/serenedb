@@ -21,6 +21,7 @@
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/struct_stats.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -208,9 +209,8 @@ void VariantUtils::VariantExtract(
     value_index_sel[i] = 0;
   }
 
-  const auto owned_nested_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span nested_data(owned_nested_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_nested_data(count);
+  std::span nested_data(owned_nested_data.data(), count);
 
   //! Perform the extract
   ValidityMask validity(count);

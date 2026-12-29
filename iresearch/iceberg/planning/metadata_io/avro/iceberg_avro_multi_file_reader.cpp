@@ -812,7 +812,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
       IcebergManifestReaderInput input(manifest_metadata, partition_spec,
                                        metadata.iceberg_version);
 
-      std::vector<IcebergManifestEntry> decoded_entries;
+      irs::TrackedVector<IcebergManifestEntry> decoded_entries;
       manifest_file::ManifestReader::ReadChunk(
         output_chunk, manifest_scan_info.partition_field_id_to_type, input,
         decoded_entries);
@@ -863,7 +863,7 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
   ClientContext& context, const std::vector<std::string>& paths,
   const FileGlobInput& glob_input) {
   auto scan_info = downCast<IcebergAvroScanInfo>(function_info);
-  std::vector<OpenFileInfo> open_files;
+  irs::TrackedVector<OpenFileInfo> open_files;
 
   if (scan_info->type == AvroScanInfoType::MANIFEST_LIST) {
     D_ASSERT(paths.size() == 1);

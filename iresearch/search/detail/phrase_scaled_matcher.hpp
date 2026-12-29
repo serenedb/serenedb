@@ -32,6 +32,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::detail {
@@ -160,7 +161,8 @@ class ScaledPhraseMatcher {
   }
 
   Positions _pos;
-  [[no_unique_address]] utils::Need<Offs, std::vector<Occurrence>> _occurrences;
+  [[no_unique_address]] utils::Need<Offs, TrackedVector<Occurrence>>
+    _occurrences;
 
  private:
   [[no_unique_address]] utils::Need<Offs, size_t> _occurrence{};

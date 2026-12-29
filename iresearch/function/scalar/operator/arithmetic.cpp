@@ -44,6 +44,7 @@
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -529,7 +530,7 @@ static void BignumAdd(DataChunk& args, ExpressionState& state, Vector& result) {
 static void BignumSubtract(DataChunk& args, ExpressionState& state,
                            Vector& result) {
   auto& heap = StringVector::GetStringHeap(result);
-  std::vector<data_t> negated;
+  irs::TrackedVector<data_t> negated;
   BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
     args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
       const BignumIntermediate lhs(a);

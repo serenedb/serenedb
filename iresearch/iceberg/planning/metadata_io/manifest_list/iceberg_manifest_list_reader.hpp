@@ -27,7 +27,7 @@ class ManifestListReader : public BaseManifestReader {
 
  public:
   static void ReadChunk(DataChunk& chunk, idx_t table_format_version,
-                        std::vector<IcebergManifestListEntry>& result);
+                        irs::TrackedVector<IcebergManifestListEntry>& result);
 };
 
 }  // namespace manifest_list

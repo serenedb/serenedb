@@ -153,7 +153,7 @@ TEST(WireFormatTest, ThriftCompactDouble) {
 TEST(WireFormatTest, ZstdSkippableFrame) {
   constexpr uint8_t bytes[] = {0x50, 0x2a, 0x4d, 0x18, 1, 0, 0, 0, 42};
   duckdb::ZStdFileSystem fs;
-  std::vector<duckdb::PieceSpan> pieces;
+  irs::TrackedVector<duckdb::PieceSpan> pieces;
   EXPECT_TRUE(fs.FindPieces(bytes, sizeof(bytes), pieces));
   EXPECT_TRUE(pieces.empty());
   EXPECT_FALSE(fs.FindPieces(bytes, sizeof(bytes) - 1, pieces));

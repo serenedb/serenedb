@@ -634,7 +634,7 @@ void RowSorter::StartJob(SpillPlan plan) {
     .page_bytes = PageBytes(),
     .bytes = bytes,
     .held_bytes = held_bytes,
-    .pages = std::vector<std::vector<SpilledPage>>(left),
+    .pages = TrackedVector<TrackedVector<SpilledPage>>(left),
     .next = 0,
     .left = left,
   });
@@ -728,7 +728,7 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
   job->merge.reset();
   _sorted_bytes.fetch_add(run.bytes - job->held_bytes,
                           std::memory_order_relaxed);
-  std::vector<SpilledPage> unneeded;
+  TrackedVector<SpilledPage> unneeded;
   SpillPlan plan;
   {
     const absl::MutexLock lock{&_mutex};
@@ -743,7 +743,7 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
   StartJob(std::move(plan));
 }
 
-void RowSorter::CutRuns(std::vector<SpilledPage>& cut) {
+void RowSorter::CutRuns(TrackedVector<SpilledPage>& cut) {
   const auto bound = BoundToCut();
   if (!bound) {
     return;

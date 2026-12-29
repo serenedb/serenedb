@@ -37,6 +37,7 @@
 #include "iresearch/utils/containers/fixed.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/ordering/top_k.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::top {
@@ -66,7 +67,7 @@ class PrunedDisjunction : public PrunedUnion {
         std::make_from_tuple<Excludes>(std::forward<ExcludesArgs>(excludes))},
       _admit{table} {
     if constexpr (kCoarse) {
-      std::vector<irs::detail::LeafBound> roots;
+      irs::TrackedVector<irs::detail::LeafBound> roots;
       roots.reserve(size);
       for (size_t i = 0; i != size; ++i) {
         roots.emplace_back(_entries[i].leaf.RootScore(),

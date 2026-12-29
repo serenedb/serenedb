@@ -18,6 +18,7 @@
 #include <vector>
 
 #include "iresearch/common/constants.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace collation {
@@ -83,15 +84,15 @@ struct TailoredBlocks {
 //! that generating sort keys does not allocate for every string
 struct CollationBuffer {
   //! the code points of the string
-  std::vector<uint32_t> text;
+  irs::TrackedVector<uint32_t> text;
   //! the collation elements of the string
-  std::vector<uint64_t> elements;
+  irs::TrackedVector<uint64_t> elements;
   //! the sort key, terminated by a null byte
-  std::vector<uint8_t> key;
+  irs::TrackedVector<uint8_t> key;
   //! the levels of the sort key that are written after the primary level
-  std::vector<uint8_t> levels[4];
-  std::vector<uint32_t> scratch;
-  std::vector<idx_t> skipped;
+  irs::TrackedVector<uint8_t> levels[4];
+  irs::TrackedVector<uint32_t> scratch;
+  irs::TrackedVector<idx_t> skipped;
 };
 
 //! A collator is immutable once it is created, so that it can be shared between

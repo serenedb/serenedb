@@ -14,6 +14,7 @@
 #include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_reader_options.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -86,7 +87,7 @@ class CSVBufferManager {
   //! The file this Buffer Manager refers to
   const OpenFileInfo file;
   //! The cached buffers
-  std::vector<std::shared_ptr<CSVBuffer>> cached_buffers;
+  irs::TrackedVector<std::shared_ptr<CSVBuffer>> cached_buffers;
   //! The size of the buffer, if the csv file has a smaller size than this, we
   //! will use that instead to malloc less
   idx_t buffer_size;

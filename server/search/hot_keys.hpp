@@ -30,6 +30,7 @@
 #include <iresearch/common/types/string_type.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <string_view>
 
 namespace sdb::search {
@@ -69,10 +70,10 @@ class HotKeys {
 
  private:
   struct Field {
-    irs::containers::FlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
-                                 HashedKeyEq>
+    irs::TrackedFlatHashMap<HashedKey, irs::doc_id_t, HashedKeyHash,
+                            HashedKeyEq>
       newest;
-    irs::containers::FlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
+    irs::TrackedFlatHashMap<irs::doc_id_t, irs::doc_id_t> previous;
   };
 
   mutable absl::Mutex _mutex;

@@ -18,6 +18,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 // Originally intended to be the vector size, but in order to run on
 // vector size = 2, we had to change it.
@@ -95,7 +97,9 @@ class BaseReservoirSampling {
   idx_t num_entries_seen_total;
   //! Priority queue of [random element, index] for each of the elements in the
   //! sample
-  std::priority_queue<std::pair<double, idx_t>> reservoir_weights;
+  std::priority_queue<std::pair<double, idx_t>,
+                      irs::TrackedVector<std::pair<double, idx_t>>>
+    reservoir_weights;
 
   // static unordered_map<idx_t, double> tuples_to_min_weight_map;
   // Blocking sample is a virtual class. It should be allowed to see the weights
@@ -219,8 +223,8 @@ class ReservoirSample : public BlockingSample {
 
   // Get a vector where each index is a random int in the range 0, size.
   // This is used to shuffle selection vector indexes
-  std::vector<uint32_t> GetRandomizedVector(uint32_t range,
-                                            uint32_t size) const;
+  irs::ScratchVector<uint32_t> GetRandomizedVector(uint32_t range,
+                                                   uint32_t size) const;
 
   idx_t sample_count;
   Allocator& allocator;

@@ -602,7 +602,7 @@ TEST_F(RowInputTest, ReadArbitrarySpansOfCompressedPieces) {
     }
   }
 
-  std::vector<duckdb::PieceSpan> pieces;
+  irs::TrackedVector<duckdb::PieceSpan> pieces;
   const auto find = [&](std::string_view data) {
     return compressed->FindPieces(duckdb::const_data_ptr_cast(data.data()),
                                   data.size(), pieces);

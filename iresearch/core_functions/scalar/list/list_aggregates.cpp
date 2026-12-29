@@ -28,6 +28,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -301,11 +302,11 @@ void ListAggregatesFunction(DataChunk& args, ExpressionState& state,
 
   // state_buffer holds the state for each list of this chunk
   const idx_t size = aggr.Function().GetStateSize(aggr.BindInfo().get());
-  auto state_buffer = std::make_unique_for_overwrite<data_t[]>(size * count);
+  irs::ScratchVector<data_t> state_buffer(size * count);
 
   // state vector for initialize and finalize
   Vector state_vector(LogicalType::POINTER, count);
-  SetStateAddresses(state_vector, state_buffer.get(), size, count);
+  SetStateAddresses(state_vector, state_buffer.data(), size, count);
   const AggregateStates owned_states(aggr.Function(), aggr.BindInfo().get(),
                                      state_vector, count, allocator);
   auto states = FlatVector::GetData<data_ptr_t>(state_vector);

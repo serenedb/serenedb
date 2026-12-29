@@ -91,7 +91,7 @@ class StandardColumnWriterState : public PrimitiveColumnWriterState {
   uint32_t key_bit_width = 0;
 
   PrimitiveDictionary<SRC, TGT, OP> dictionary;
-  std::vector<uint32_t> dictionary_indices;
+  irs::TrackedVector<uint32_t> dictionary_indices;
   duckdb_parquet::Encoding::type encoding;
 };
 
@@ -305,7 +305,7 @@ class StandardColumnWriter : public PrimitiveColumnWriter {
     auto& state = downCast<StandardColumnWriterState<SRC, TGT, OP>>(state_p);
     if (state.dictionary.GetSize() == 0 || state.dictionary.IsFull()) {
       state.dictionary.Reset();
-      state.dictionary_indices = std::vector<uint32_t>();
+      state.dictionary_indices = irs::TrackedVector<uint32_t>();
       if (writer.GetParquetVersion() == ParquetVersion::V1) {
         // Can't do the cool stuff for V1
         state.encoding = duckdb_parquet::Encoding::PLAIN;

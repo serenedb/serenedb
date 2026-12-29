@@ -176,7 +176,7 @@ void AsyncWriteQueue::ScheduleTasksInternal(bool force) {
     return;
   }
   idx_t schedule_count = 0;
-  std::deque<idx_t> task_bytes;
+  std::deque<idx_t, irs::TrackedAllocator<idx_t>> task_bytes;
   {
     absl::MutexLock guard(lock);
     if (closed) {
@@ -222,7 +222,8 @@ void AsyncWriteQueue::ScheduleTasksInternal(bool force) {
   }
 }
 
-idx_t AsyncWriteQueue::TakeRequests(std::deque<PendingRequest>& requests) {
+idx_t AsyncWriteQueue::TakeRequests(
+  std::deque<PendingRequest, irs::TrackedAllocator<PendingRequest>>& requests) {
   absl::MutexLock guard(lock);
   D_ASSERT(active_tasks > 0);
   D_ASSERT(pending_tasks > 0);
@@ -278,7 +279,7 @@ void AsyncWriteQueue::CancelScheduledTasks(idx_t task_count) {
 }
 
 void AsyncWriteQueue::DrainRequests() {
-  std::deque<PendingRequest> requests;
+  std::deque<PendingRequest, irs::TrackedAllocator<PendingRequest>> requests;
   idx_t task_size = 0;
   absl::Cleanup finish = [&] { FinishTask(task_size); };
   task_size = TakeRequests(requests);
@@ -401,7 +402,7 @@ void AsyncWriteQueue::VerifyDrained() const {
 
 void AsyncWriteQueue::CancelPendingRequestsAfterFailure(
   const ErrorData& error) noexcept {
-  std::deque<PendingRequest> requests;
+  std::deque<PendingRequest, irs::TrackedAllocator<PendingRequest>> requests;
   {
     absl::MutexLock guard(lock);
     D_ASSERT(active_tasks == 0);
@@ -771,7 +772,7 @@ void ManagedAsyncWriteQueue::VerifyDrained() const {
 
 void ManagedAsyncWriteQueue::CancelPendingWritesAfterFailure(
   const ErrorData& error) noexcept {
-  std::deque<PendingWrite> writes;
+  std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes;
   {
     absl::MutexLock guard(lock);
     D_ASSERT(submitted_requests == 0);
@@ -837,7 +838,7 @@ void ManagedAsyncWriteQueue::Close() {
 }
 
 void ManagedAsyncWriteQueue::AbortWrites() {
-  std::deque<PendingWrite> writes;
+  std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes;
   {
     absl::MutexLock guard(lock);
     if (closed) {
@@ -917,8 +918,10 @@ idx_t ManagedAsyncWriteStreamQueue::PendingWrite::Size() const {
 class ManagedAsyncWriteStreamQueue::CoalescedWritePayload
   : public AsyncWritePayload {
  public:
-  CoalescedWritePayload(ClientContext& client_context_p,
-                        std::deque<PendingWrite> writes_p, idx_t size_p)
+  CoalescedWritePayload(
+    ClientContext& client_context_p,
+    std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes_p,
+    idx_t size_p)
     : client_context(client_context_p),
       writes(std::move(writes_p)),
       size(size_p) {}
@@ -946,7 +949,7 @@ class ManagedAsyncWriteStreamQueue::CoalescedWritePayload
 
  private:
   ClientContext& client_context;
-  std::deque<PendingWrite> writes;
+  std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes;
   AllocatedData coalesced;
   idx_t size;
 };
@@ -1322,7 +1325,7 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
   if (write_mode == FileWriteMode::CONCURRENT_SEQUENTIAL) {
     payload = CreateMaterializedPayload(end, selected_bytes);
   } else {
-    std::deque<PendingWrite> writes;
+    std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes;
     for (idx_t write_idx = 0; write_idx < end; write_idx++) {
       writes.push_back(std::move(pending_writes.front()));
       pending_writes.pop_front();
@@ -1345,7 +1348,8 @@ bool ManagedAsyncWriteStreamQueue::TakePendingWriteRequest(
 }
 
 std::unique_ptr<AsyncWritePayload> ManagedAsyncWriteStreamQueue::CreatePayload(
-  std::deque<PendingWrite> writes, idx_t size) {
+  std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes,
+  idx_t size) {
   D_ASSERT(!writes.empty());
   auto expected_offset = writes.front().offset;
   for (auto& write : writes) {

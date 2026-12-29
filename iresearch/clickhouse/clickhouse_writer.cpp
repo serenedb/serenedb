@@ -27,10 +27,11 @@
 #include <iresearch/cloud/aws/sigv4.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <string>
 #include <utility>
@@ -176,7 +177,8 @@ class Mutation final : public catalog::RemoteSink {
     for (size_t i = 0; i != _given.size(); ++i) {
       irs::containers::ReserveMore(_values[i], count);
       for (duckdb::idx_t row = 0; row != count; ++row) {
-        _values[i].push_back(ClickHouseLiteral(in.data[i + 1].GetValue(row)));
+        _values[i].emplace_back(
+          ClickHouseLiteral(in.data[i + 1].GetValue(row)));
       }
     }
     duckdb::UnifiedVectorFormat format;
@@ -247,10 +249,10 @@ class Mutation final : public catalog::RemoteSink {
       ERR_DETAIL(detail));
   }
 
-  std::vector<size_t> DistinctRows() const {
-    irs::containers::FlatHashMap<int64_t, size_t> first;
+  irs::TrackedVector<size_t> DistinctRows() const {
+    irs::TrackedFlatHashMap<int64_t, size_t> first;
     first.reserve(_ids.size());
-    std::vector<size_t> rows;
+    irs::TrackedVector<size_t> rows;
     rows.reserve(_ids.size());
     for (size_t row = 0; row != _ids.size(); ++row) {
       const auto [it, inserted] = first.try_emplace(_ids[row], row);
@@ -296,8 +298,8 @@ class Mutation final : public catalog::RemoteSink {
   const catalog::RemoteObject& _object;
   std::vector<uint32_t> _given;
   std::vector<uint32_t> _defaults;
-  std::vector<int64_t> _ids;
-  std::vector<std::vector<std::string>> _values;
+  irs::TrackedVector<int64_t> _ids;
+  irs::TrackedVector<irs::TrackedVector<irs::TrackedString>> _values;
   std::string_view _verb;
 };
 

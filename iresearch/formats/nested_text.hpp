@@ -26,6 +26,8 @@
 #include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
 #include "iresearch/formats/text_rows.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -108,11 +110,11 @@ class TextQuotedColumn {
   const UnifiedVectorFormat* row_data = nullptr;
   TextColumn raw;
   idx_t first = 0;
-  std::vector<uint32_t> raw_sizes;
-  std::vector<idx_t> offsets;
-  std::string scratch;
-  std::vector<char*> raw_cursors;
-  std::vector<uint8_t> classes;
+  irs::ScratchVector<uint32_t> raw_sizes;
+  irs::ScratchVector<idx_t> offsets;
+  irs::TrackedString scratch;
+  irs::ScratchVector<char*> raw_cursors;
+  irs::ScratchVector<uint8_t> classes;
 };
 
 }  // namespace duckdb

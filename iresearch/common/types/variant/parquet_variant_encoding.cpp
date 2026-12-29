@@ -233,11 +233,11 @@ struct ParquetVariantShredding : public VariantShredding {
 
 }  // namespace
 
-std::vector<idx_t> GetChildIndices(
+irs::TrackedVector<idx_t> GetChildIndices(
   const UnifiedVariantVectorData& variant, idx_t row,
   const VariantNestedData& nested_data,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
-  std::vector<idx_t> child_indices;
+  irs::TrackedVector<idx_t> child_indices;
   if (!shredding_state || shredding_state->type.id() != LogicalTypeId::STRUCT) {
     for (idx_t i = 0; i < nested_data.child_count; i++) {
       child_indices.push_back(i);
@@ -261,7 +261,7 @@ std::vector<idx_t> GetChildIndices(
 
 static idx_t AnalyzeValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
-  std::vector<uint32_t>& offsets,
+  irs::TrackedVector<uint32_t>& offsets,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
   idx_t total_size = 0;
   //! Every value has at least a value header
@@ -890,7 +890,7 @@ static void CreateValues(
     }
 
     //! The (relative) offsets for each value, in the case of nesting
-    std::vector<uint32_t> offsets;
+    irs::TrackedVector<uint32_t> offsets;
     //! Determine the size of this 'value' blob
     idx_t blob_length =
       AnalyzeValueData(variant, row, value_index, offsets, shredding_state);

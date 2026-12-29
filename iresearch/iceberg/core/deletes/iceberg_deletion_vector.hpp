@@ -16,7 +16,7 @@
 namespace duckdb {
 
 struct IcebergPuffinFile {
-  std::string bytes;
+  irs::TrackedString bytes;
   int64_t blob_offset;
   int64_t blob_size;
 };

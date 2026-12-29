@@ -27,6 +27,7 @@
 
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/formats/byte_escaper.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -51,7 +52,7 @@ void ForEachNonAscii(std::string_view data, VISIT&& visit) {
 std::string_view Utf8Replacement(Utf8Validation mode);
 
 void RepairUtf8(const char* data, idx_t size, std::string_view replacement,
-                std::string& out);
+                irs::TrackedString& out);
 
 string_t RepairUtf8(Utf8Validation mode, Vector& result, const char* data,
                     idx_t size);

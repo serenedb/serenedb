@@ -29,10 +29,12 @@
 #include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <magic_enum/magic_enum.hpp>
 
 #include "connector/common.hpp"
@@ -78,8 +80,8 @@ irs::analysis::TokenizerPool::Lease AcquireForRows(
 }
 
 struct DictionaryGroups {
-  std::vector<std::string_view> names;
-  std::vector<std::vector<uint32_t>> rows;
+  irs::TrackedVector<std::string_view> names;
+  irs::TrackedVector<irs::TrackedVector<uint32_t>> rows;
 };
 
 template<typename HasValue>
@@ -87,7 +89,7 @@ DictionaryGroups GroupByDictionary(const duckdb::UnifiedVectorFormat& dicts,
                                    uint32_t count, ListTokenSink& sink,
                                    HasValue has_value) {
   DictionaryGroups groups;
-  irs::containers::FlatHashMap<std::string_view, uint32_t> index;
+  irs::TrackedFlatHashMap<std::string_view, uint32_t> index;
   const auto* names =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(dicts);
   for (uint32_t r = 0; r < count; ++r) {
@@ -165,7 +167,7 @@ void TsLexizeArrayFunctionDynamic(duckdb::DataChunk& args,
   const auto groups = GroupByDictionary(dicts, count, sink, [&](uint32_t r) {
     return lists.validity.RowIsValid(lists.sel->get_index(r));
   });
-  std::vector<uint32_t> owners;
+  irs::TrackedVector<uint32_t> owners;
   for (size_t g = 0; g < groups.names.size(); ++g) {
     owners.clear();
     duckdb::idx_t total = 0;

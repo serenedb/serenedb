@@ -38,6 +38,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <string>
 #include <utility>
@@ -416,9 +417,9 @@ struct RecordPosition {
 };
 
 template<typename Source>
-std::vector<RecordPosition> SplitIntoBatches(
+irs::TrackedVector<RecordPosition> SplitIntoBatches(
   const typename Source::Request& request) {
-  std::vector<RecordPosition> bounds{RecordPosition{}};
+  irs::TrackedVector<RecordPosition> bounds{RecordPosition{}};
   size_t rows = 0;
   for (size_t r = 0; r < request.resources.size(); ++r) {
     const auto& scopes = request.resources[r].scopes;
@@ -887,7 +888,7 @@ struct SummarySource {
 template<typename Source>
 struct SourceState final : duckdb::GlobalTableFunctionState {
   const typename Source::Request* request = nullptr;
-  std::vector<RecordPosition> bounds;
+  irs::TrackedVector<RecordPosition> bounds;
   std::atomic<size_t> next{0};
 
   duckdb::idx_t MaxThreads() const final {

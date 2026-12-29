@@ -107,7 +107,7 @@ uint32_t ParseKeepMark(std::string_view item) {
       mark = 0;
     }
   } else {
-    std::vector<uint32_t> chars;
+    irs::TrackedVector<uint32_t> chars;
     irs::utf8_utils::DecodeReplacing(item, chars);
     if (chars.size() == 1) {
       mark = chars[0];

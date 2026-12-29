@@ -52,12 +52,10 @@ PerfectAggregateHashTable::PerfectAggregateHashTable(
     clustered_state.Initialize();
   }
 
-  owned_data =
-    std::make_unique_for_overwrite<data_t[]>(tuple_size * total_groups);
-  data = owned_data.get();
+  owned_data = irs::ScratchVector<data_t>(tuple_size * total_groups, allocator);
+  data = owned_data.data();
 
-  group_is_set = std::make_unique_for_overwrite<bool[]>(total_groups);
-  memset(group_is_set.get(), 0, total_groups * sizeof(bool));
+  group_is_set = irs::TrackedVector<uint8_t>(total_groups, 0, allocator);
 }
 
 void PerfectAggregateHashTable::InitializeNewStates(idx_t new_count) {
@@ -280,7 +278,7 @@ void PerfectAggregateHashTable::CombineGroups(
   const auto created =
     FlatVector::GetDataMutable<data_ptr_t>(created_addresses);
 
-  const auto source_is_set = other.group_is_set.get();
+  const auto source_is_set = other.group_is_set.data();
   idx_t combine_count = 0;
   idx_t new_count = 0;
   RowOperationsState row_state(arena);

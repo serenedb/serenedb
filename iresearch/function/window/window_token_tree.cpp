@@ -16,12 +16,13 @@
 
 #include "iresearch/function/window/window_collection.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
 void WindowTokenTree::Allocate(const idx_t count) {
   WindowMergeSortTree::Allocate(count);
-  deltas.resize(count);
+  deltas = irs::ScratchVector<uint8_t>(count, allocator);
   task_deltas.resize(Tasks());
 }
 

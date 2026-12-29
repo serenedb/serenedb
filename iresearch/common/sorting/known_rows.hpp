@@ -36,6 +36,7 @@
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -61,7 +62,7 @@ class KnownRows {
   const size_t _limit;
   duckdb::SortKeyBoundary& _boundary;
   absl::Mutex _mutex;
-  std::vector<Point> _points ABSL_GUARDED_BY(_mutex);
+  TrackedVector<Point> _points ABSL_GUARDED_BY(_mutex);
   size_t _rows ABSL_GUARDED_BY(_mutex) = 0;
   size_t _unpublished ABSL_GUARDED_BY(_mutex) = 0;
 };

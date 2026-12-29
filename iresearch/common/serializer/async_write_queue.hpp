@@ -21,6 +21,7 @@
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/serializer/async_memory_governor.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -145,7 +146,9 @@ class AsyncWriteQueue {
   idx_t SelectPendingRequestBytes(idx_t skip_bytes) const;
   //! Move one reserved prefix of pending requests into a write task. Caller
   //! owns a scheduled task slot.
-  idx_t TakeRequests(std::deque<PendingRequest>& requests);
+  idx_t TakeRequests(
+    std::deque<PendingRequest, irs::TrackedAllocator<PendingRequest>>&
+      requests);
   //! Release one scheduled/running task slot and its in-flight byte accounting.
   void FinishTask(idx_t task_size);
   //! Release a task slot for a scheduled task that never entered the queue
@@ -182,7 +185,8 @@ class AsyncWriteQueue {
   //! Protects state shared between the submitting thread and async write tasks.
   absl::Mutex lock;
   //! Positional requests waiting for an async task.
-  std::deque<PendingRequest> pending_requests;
+  std::deque<PendingRequest, irs::TrackedAllocator<PendingRequest>>
+    pending_requests;
   //! Bytes queued in pending_requests that have not been taken by a task yet.
   idx_t pending_bytes = 0;
   //! Bytes owned by write tasks that have not reached the target yet.
@@ -196,7 +200,7 @@ class AsyncWriteQueue {
   idx_t pending_tasks = 0;
   //! Per-task byte reservations for scheduled tasks that have not yet claimed
   //! their requests.
-  std::deque<idx_t> pending_task_bytes;
+  std::deque<idx_t, irs::TrackedAllocator<idx_t>> pending_task_bytes;
   //! Set after Close() has drained the queue. Further submissions are rejected.
   bool closed = false;
 
@@ -370,7 +374,7 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
   //! callbacks.
   absl::Mutex lock;
   //! Positional payloads queued for submission to AsyncWriteQueue.
-  std::deque<PendingWrite> pending_writes;
+  std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> pending_writes;
   //! Bytes queued in pending_writes that have not been submitted to
   //! AsyncWriteQueue yet.
   idx_t pending_bytes = 0;
@@ -502,7 +506,8 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! Convert one or more contiguous pending writes into a lazily materialized
   //! payload.
   std::unique_ptr<AsyncWritePayload> CreatePayload(
-    std::deque<PendingWrite> writes, idx_t size);
+    std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> writes,
+    idx_t size);
   //! Materialize one pending concurrent-sequential physical request before
   //! publishing it to the lower queue.
   std::unique_ptr<AsyncWritePayload> CreateMaterializedPayload(idx_t end,
@@ -568,7 +573,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! lower-queue publication.
   absl::Mutex submission_lock;
   //! Pending payloads in registration order with pre-assigned logical offsets.
-  std::deque<PendingWrite> pending_writes;
+  std::deque<PendingWrite, irs::TrackedAllocator<PendingWrite>> pending_writes;
   //! Bytes queued in pending_writes that have not been submitted to
   //! AsyncWriteQueue yet.
   idx_t pending_bytes = 0;

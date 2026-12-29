@@ -23,7 +23,6 @@
 #include <cstdint>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
-#include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
@@ -33,18 +32,19 @@
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 struct HnswData {
   HnswGraph graph;
   HugePageVector<float> vectors;
-  std::shared_ptr<const std::vector<float>> rotation;
+  std::shared_ptr<const TrackedVector<float>> rotation;
   std::shared_ptr<const HnswByteBasis> byte_rotation;
   HugePageVector<float> norms;
   HugePageVector<float> tails;
   HugePageVector<byte_type> codes;
-  std::vector<float> centroid;
+  TrackedVector<float> centroid;
   std::shared_ptr<const QuantizerStats> stats;
 };
 

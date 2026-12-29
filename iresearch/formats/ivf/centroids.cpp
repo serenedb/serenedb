@@ -42,6 +42,7 @@
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shuffle.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -86,11 +87,11 @@ struct LayerLayout {
   }
 };
 
-std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
-                                        uint64_t rows, uint32_t d,
-                                        ReadContext& ctx, uint64_t n_train,
-                                        uint32_t seed) {
-  std::vector<float> sample(static_cast<size_t>(n_train) * d);
+TrackedVector<float> GatherTrainingSample(const ColumnReader& vector_column,
+                                          uint64_t rows, uint32_t d,
+                                          ReadContext& ctx, uint64_t n_train,
+                                          uint32_t seed) {
+  TrackedVector<float> sample(static_cast<size_t>(n_train) * d);
   absl::random_internal::pcg32_oneseq_engine rng{seed};
   uint64_t seen = 0;
   const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
@@ -119,7 +120,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
     StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
   } else {
-    std::vector<size_t> order(n_seg);
+    TrackedVector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
     absl::random_internal::pcg32_oneseq_engine seg_rng{seed};
     Shuffle<size_t>(order, seg_rng);
@@ -177,7 +178,7 @@ struct BuildSettings {
   }
 };
 
-size_t RemoveEmptyCentroids(std::vector<float>& centroids,
+size_t RemoveEmptyCentroids(TrackedVector<float>& centroids,
                             std::span<size_t> ids, size_t d) {
   size_t kept = 0;
   size_t prev = std::numeric_limits<size_t>::max();
@@ -221,9 +222,9 @@ void ForEachGroup(std::span<const size_t> ids, size_t n_groups, Fn&& fn) {
   }
 }
 
-void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
+void Build(TrackedVector<CentroidsBuilder::Node>& nodes, std::span<float> data,
            size_t d, std::span<size_t> ids, const BuildSettings& settings) {
-  std::vector<float> rotation;
+  TrackedVector<float> rotation;
   const auto rotation_for = [&](size_t n, size_t k) -> const float* {
     if (!UsesSuperKMeans(settings.metric, n, static_cast<uint32_t>(k),
                          static_cast<uint32_t>(d))) {
@@ -239,11 +240,12 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     std::span<float> sample;
     std::span<size_t> ids;
   };
-  std::deque<CentroidsEntry> centroids_build = {CentroidsEntry{
-    .parent = std::numeric_limits<size_t>::max(),
-    .sample = data,
-    .ids = ids,
-  }};
+  std::deque<CentroidsEntry, TrackedAllocator<CentroidsEntry>> centroids_build =
+    {CentroidsEntry{
+      .parent = std::numeric_limits<size_t>::max(),
+      .sample = data,
+      .ids = ids,
+    }};
 
   while (!centroids_build.empty()) {
     const auto entry = centroids_build.front();
@@ -316,12 +318,12 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
 
 }  // namespace
 
-std::vector<CentroidsNode> CentroidsNode::Deserialize(
+TrackedVector<CentroidsNode> CentroidsNode::Deserialize(
   duckdb::InputFileReader& in, size_t level, size_t d,
   std::span<const size_t> starts, std::span<const size_t> sizes) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
-  std::vector<CentroidsNode> nodes;
+  TrackedVector<CentroidsNode> nodes;
   nodes.reserve(starts.size());
   for (auto&& [start, size] : std::views::zip(starts, sizes)) {
     CentroidsNode node{level, d};
@@ -348,14 +350,14 @@ std::vector<CentroidsNode> CentroidsNode::Deserialize(
   return nodes;
 }
 
-std::vector<CentroidsNodeView> CentroidsNode::ReadLayer(
+TrackedVector<CentroidsNodeView> CentroidsNode::ReadLayer(
   duckdb::InputFileReader& in, size_t level, size_t d,
   std::span<const size_t> starts, std::span<const size_t> sizes,
   LayerBuffers& bufs, size_t& n_total) {
   SDB_ASSERT(starts.size() == sizes.size());
   const auto layout = LayerLayout::Read(in, d);
   n_total = layout.n_total;
-  std::vector<CentroidsNodeView> nodes;
+  TrackedVector<CentroidsNodeView> nodes;
   nodes.reserve(starts.size());
   const auto& file = *in.File();
   if (!file.IsMapped()) {
@@ -458,8 +460,8 @@ const CentroidsNode& CentroidsTree::Root() const {
 
 void CentroidsTree::Search(std::span<const float> query,
                            duckdb::InputFileReader& in, uint32_t nprobe,
-                           std::vector<uint32_t>& out_ids,
-                           std::vector<float>* out_centroids,
+                           TrackedVector<uint32_t>& out_ids,
+                           TrackedVector<float>* out_centroids,
                            uint32_t beam) const {
   SDB_ASSERT(in.File().get() == &_file);
   const auto& root = Root();
@@ -476,8 +478,8 @@ void CentroidsTree::Search(std::span<const float> query,
     .child_offsets = std::span<const size_t>{root.child_offsets},
     .base = 0,
     .size = root.size};
-  std::vector<LayerBuffers> layers;
-  std::vector<CentroidsNode::Candidate> leaves;
+  TrackedVector<LayerBuffers> layers;
+  TrackedVector<CentroidsNode::Candidate> leaves;
   Resolve(_meta.metric, [&]<VectorMetric Metric>() {
     CentroidsNode::Search<Metric>(query, in, width, root.level,
                                   std::span{&root_view, 1}, 0, root.size,
@@ -503,7 +505,7 @@ void CentroidsTree::Search(std::span<const float> query,
   });
 }
 
-void CentroidsBuilder::BuildTree(std::vector<float> sample, size_t leaf_size,
+void CentroidsBuilder::BuildTree(TrackedVector<float> sample, size_t leaf_size,
                                  size_t max_fanout) {
   BuildSettings settings{
     .posting_size = std::max<size_t>(1, leaf_size),
@@ -512,7 +514,7 @@ void CentroidsBuilder::BuildTree(std::vector<float> sample, size_t leaf_size,
     .niter = kClusterIters,
   };
   const size_t n = sample.size() / _d;
-  std::vector<size_t> ids(n);
+  TrackedVector<size_t> ids(n);
   if (_metric == VectorMetric::Cosine) {
     NormalizeRows(sample.data(), n, _d);
   }
@@ -524,7 +526,7 @@ void CentroidsBuilder::BuildTree(std::vector<float> sample, size_t leaf_size,
   }
 }
 
-CentroidsBuilder CentroidsBuilder::BuildFromSample(std::vector<float> sample,
+CentroidsBuilder CentroidsBuilder::BuildFromSample(TrackedVector<float> sample,
                                                    uint32_t d,
                                                    VectorMetric metric,
                                                    size_t leaf_size,
@@ -562,7 +564,7 @@ CentroidsBuilder CentroidsBuilder::Create(const ColumnReader& vector_column,
 }
 
 CentroidsBuilder CentroidsBuilder::CreateFromSample(
-  std::vector<float> sample, uint32_t d, VectorMetric metric,
+  TrackedVector<float> sample, uint32_t d, VectorMetric metric,
   const CentroidsBuildParams& params) {
   SDB_ASSERT(params.posting_size > 0);
   return BuildFromSample(std::move(sample), d, metric, params.posting_size,
@@ -575,7 +577,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     return meta;
   }
 
-  std::vector<size_t> depth(_nodes.size(), 0);
+  TrackedVector<size_t> depth(_nodes.size(), 0);
   for (size_t j = 0; j < _nodes.size(); ++j) {
     SDB_ASSERT(_nodes[j].children.size() == _nodes[j].Rows(_d));
     for (const size_t child : _nodes[j].children) {
@@ -603,7 +605,7 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
   }
 
   meta.level = static_cast<uint32_t>(layers.size() - 1);
-  std::vector<size_t> offsets;
+  TrackedVector<size_t> offsets;
   for (size_t p = 0; p < layers.size(); ++p) {
     if (p == 1) {
       meta.size = out.Position() - meta.offset;

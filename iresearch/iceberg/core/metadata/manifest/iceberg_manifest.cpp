@@ -39,7 +39,7 @@ template<typename MAP>
 static void WriteIntIntMap(IntIntMapWriter& writer, const MAP& map);
 static void WriteBoundsMap(
   IntStringMapWriter& writer,
-  const irs::containers::NodeHashMap<int32_t, Value>& bounds);
+  const irs::TrackedNodeHashMap<int32_t, Value>& bounds);
 static void WriteInt32List(Int32ListWriter& writer,
                            std::span<const int32_t> values);
 static void WriteInt64List(Int64ListWriter& writer,
@@ -561,7 +561,7 @@ static void WriteIntIntMap(IntIntMapWriter& writer, const MAP& map) {
 
 static void WriteBoundsMap(
   IntStringMapWriter& writer,
-  const irs::containers::NodeHashMap<int32_t, Value>& bounds) {
+  const irs::TrackedNodeHashMap<int32_t, Value>& bounds) {
   auto entries = EntriesByFieldId(bounds);
   auto list = writer.WriteList(entries.size());
   auto it = entries.begin();

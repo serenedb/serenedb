@@ -28,14 +28,17 @@
 #include "iresearch/search/detail/plan.hpp"
 #include "iresearch/search/queries/multiterm_state.hpp"
 #include "iresearch/search/queries/query_builder_impl.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
 class MultiTermQuery : public QueryBuilderImpl<MultiTermQuery> {
  public:
   explicit MultiTermQuery(const SegmentView& segment, score_t boost,
-                          ScoreMergeType merge_type)
+                          ScoreMergeType merge_type,
+                          TrackedAllocator<char> memory)
     : QueryBuilderImpl{segment, 0, QueryKind::Terms},
+      _state{memory},
       _boost{boost},
       _merge_type{merge_type} {}
 

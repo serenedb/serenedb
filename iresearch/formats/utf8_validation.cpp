@@ -60,7 +60,7 @@ std::string_view Utf8Replacement(Utf8Validation mode) {
 }
 
 void RepairUtf8(const char* data, idx_t size, std::string_view replacement,
-                std::string& out) {
+                irs::TrackedString& out) {
   out.reserve(out.size() + size);
   irs::utf8_utils::ForEachValidRun(
     data, size, [&](const char* run, idx_t length) { out.append(run, length); },

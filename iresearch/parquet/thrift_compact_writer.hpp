@@ -29,6 +29,7 @@
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/parquet/thrift_compact_reader.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -89,7 +90,7 @@ class ThriftCompactWriter {
     Append(value.data(), value.size());
   }
 
-  std::string Release() { return std::move(bytes); }
+  irs::TrackedString Release() { return std::move(bytes); }
 
  private:
   void Byte(uint8_t value) { bytes.push_back(static_cast<char>(value)); }
@@ -103,7 +104,7 @@ class ThriftCompactWriter {
     bytes.append(static_cast<const char*>(data), size);
   }
 
-  std::string bytes;
+  irs::TrackedString bytes;
   int16_t last_id = 0;
   idx_t depth = 0;
   int16_t last_ids[ThriftCompactReader::MAX_DEPTH];
@@ -111,7 +112,7 @@ class ThriftCompactWriter {
 
 //! The bytes of a struct of parquet_types.h in Thrift's compact protocol
 template<typename T>
-std::string ThriftSerialize(const T& object) {
+irs::TrackedString ThriftSerialize(const T& object) {
   ThriftCompactWriter writer;
   ThriftWrite(writer, object);
   return writer.Release();

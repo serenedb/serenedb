@@ -36,6 +36,7 @@
 #include "iresearch/formats/index/term_dict_meta.hpp"
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/store/storage.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -43,7 +44,7 @@ inline constexpr std::string_view kSegExt = "seg";
 
 struct SegmentMeta {
   std::vector<ColumnMeta> columns;
-  std::vector<uint64_t> row_group_starts;
+  TrackedVector<uint64_t> row_group_starts;
   term_dict::TermsMeta terms;
   std::vector<NormColumnSpec> norms;
   std::vector<HnswEntry> hnsw;

@@ -326,7 +326,7 @@ std::unique_ptr<duckdb::MultiFileList> S3FileSystem::GlobFilesExtended(
   if (config.compatibility ||
       Display(path, config).find_first_of("*[\\") == std::string::npos) {
     return std::make_unique<duckdb::SimpleMultiFileList>(
-      std::vector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
+      TrackedVector<duckdb::OpenFileInfo>{duckdb::OpenFileInfo{path}});
   }
   const auto prefix = config.route.prefix;
   auto [object, store] = Open(path, opener, std::move(config));

@@ -25,7 +25,7 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -42,8 +42,8 @@ struct SharedObjectCache::Slot {
 
 struct SharedObjectCache::Registry {
   absl::Mutex lock;
-  irs::containers::NodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
-                               object_cache::KeyEqual>
+  irs::TrackedNodeHashMap<object_cache::Key, Slot, object_cache::KeyHash,
+                          object_cache::KeyEqual>
     slots;
 };
 

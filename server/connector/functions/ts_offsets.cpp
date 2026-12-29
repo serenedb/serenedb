@@ -43,6 +43,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -117,7 +118,7 @@ class SortingOffsetTokenizer final
   irs::ValueAnalyzer _analyzer;
   irs::ValueTokens<irs::TokenLayout::TermsPosOffs> _tokens{
     irs::TokenTraits{.offsets = true}};
-  std::vector<uint32_t> _order;
+  irs::TrackedVector<uint32_t> _order;
 };
 
 irs::analysis::TokenizerPool::Lease EnsureOffsets(
@@ -255,7 +256,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     query->Visit(visitor, irs::kNoBoost);
   }
 
-  std::vector<highlight::HitRange> offsets;
+  irs::TrackedVector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
     FillRowOffsets(entry.state, r, bind.limit, offsets);
     WriteRowOffsets(result, r, offsets);

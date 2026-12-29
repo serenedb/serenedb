@@ -13,6 +13,7 @@
 
 #include <absl/base/thread_annotations.h>
 
+#include <deque>
 #include <map>
 #include <span>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "iresearch/common/vector_size.hpp"
 #include "iresearch/main/buffered_data/simple_buffered_data.hpp"
 #include "iresearch/parallel/interrupt.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -30,7 +32,7 @@ class QueryResult;
 class InProgressBatch {
  public:
   //! The batch's units, in arrival order.
-  std::vector<std::unique_ptr<ResultUnit>> units;
+  irs::TrackedVector<std::unique_ptr<ResultUnit>> units;
   //! Whether the batch is completed (CompleteBatch has been called).
   bool completed = false;
 };
@@ -104,11 +106,16 @@ class BatchedBufferedData : public BufferedData {
 
  protected:
   //! The buffer where units are written before they are ready to be read.
-  std::map<idx_t, InProgressBatch> buffer ABSL_GUARDED_BY(glock);
+  std::map<idx_t, InProgressBatch, std::less<>,
+           irs::TrackedAllocator<std::pair<const idx_t, InProgressBatch>>>
+    buffer ABSL_GUARDED_BY(glock);
   idx_t buffer_byte_count ABSL_GUARDED_BY(glock);
 
   //! The readable units, in consumption order
-  std::queue<std::unique_ptr<ResultUnit>> read_queue ABSL_GUARDED_BY(glock);
+  std::queue<std::unique_ptr<ResultUnit>,
+             std::deque<std::unique_ptr<ResultUnit>,
+                        irs::TrackedAllocator<std::unique_ptr<ResultUnit>>>>
+    read_queue ABSL_GUARDED_BY(glock);
   idx_t read_queue_byte_count ABSL_GUARDED_BY(glock);
 
   std::map<idx_t, BlockedSink> blocked_sinks ABSL_GUARDED_BY(glock);

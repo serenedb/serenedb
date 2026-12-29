@@ -30,15 +30,15 @@
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/levenshtein_acceptor.hpp"
 #include "iresearch/utils/regexp_acceptor.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/text_unit.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -52,7 +52,7 @@ class RowArena {
   static constexpr size_t kFirstChunkBytes = size_t{4} << 10;
   static constexpr size_t kChunkBytes = size_t{64} << 10;
 
-  std::vector<std::unique_ptr<std::byte[]>> _chunks;
+  TrackedVector<ScratchVector<std::byte>> _chunks;
   size_t _used{0};
   size_t _capacity{0};
   size_t _size{0};
@@ -168,7 +168,7 @@ class RegexpConjunction {
   KeyBytes _bytes;
   size_t _max_mem;
   mutable absl::Mutex _mutex;
-  mutable containers::FlatHashMap<Parts, Row*> _rows;
+  mutable TrackedFlatHashMap<Parts, Row*> _rows;
   mutable RowArena _arena;
   Row* _dead{nullptr};
   Row* _unknown{nullptr};
@@ -361,7 +361,7 @@ class FuzzyConjunctionOf final : public FuzzyConjunction {
   State InternLocked(const Parts& parts, const AcceptorState& state) const;
 
   std::shared_ptr<const A> _fuzzy;
-  mutable containers::NodeHashMap<Key, Row*> _rows;
+  mutable TrackedNodeHashMap<Key, Row*> _rows;
 };
 
 template<typename F>

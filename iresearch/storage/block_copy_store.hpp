@@ -27,7 +27,7 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/file_buffer.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -87,10 +87,11 @@ class BlockCopyStore {
     //! Identifies the write that creates the file until it is written
     idx_t write;
     //! The place in the copies no block holds
-    std::list<BlockCopyName>::iterator unheld;
+    std::list<BlockCopyName, irs::TrackedAllocator<BlockCopyName>>::iterator
+      unheld;
   };
   using Entries =
-    irs::containers::NodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
+    irs::TrackedNodeHashMap<BlockCopyName, Entry, BlockCopyNameHash>;
 
   std::string PathOf(const BlockCopyName& name) const;
   //! Makes the block that called a holder of [entry]
@@ -111,7 +112,7 @@ class BlockCopyStore {
   mutable absl::Mutex lock;
   Entries entries;
   //! The copies no block holds, least recently used first
-  std::list<BlockCopyName> unheld;
+  std::list<BlockCopyName, irs::TrackedAllocator<BlockCopyName>> unheld;
   idx_t bytes = 0;
   idx_t writes = 0;
   bool has_directory = false;

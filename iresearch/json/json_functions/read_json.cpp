@@ -253,7 +253,7 @@ static void BindGeoJSONFeatureColumns(
 std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
   ClientContext& context, JSONScanData& json_data,
   std::span<const OpenFileInfo> files,
-  std::vector<std::shared_ptr<JsonSource>>& sampled_sources) {
+  irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources) {
   MutableDateFormatMap date_format_map(*json_data.date_format_map);
   auto node = std::make_unique<JSONStructureNode>();
   auto& options = json_data.options;
@@ -367,7 +367,7 @@ void JSONScan::StructureToColumns(
 void JSONScan::AutoDetect(
   ClientContext& context, JSONScanData& json_data,
   std::span<const OpenFileInfo> files,
-  std::vector<std::shared_ptr<JsonSource>>& sampled_sources,
+  irs::TrackedVector<std::shared_ptr<JsonSource>>& sampled_sources,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   json_data.record_type_auto_detected =
     json_data.options.record_type == JSONRecordType::AUTO_DETECT;

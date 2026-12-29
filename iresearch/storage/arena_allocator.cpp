@@ -20,7 +20,8 @@
 
 namespace duckdb {
 
-ArenaAllocator::ArenaAllocator(Allocator& allocator, idx_t initial_capacity)
+ArenaAllocator::ArenaAllocator(const Allocator& allocator,
+                               idx_t initial_capacity)
   : allocator(allocator), initial_capacity(initial_capacity) {}
 
 ArenaAllocator::ArenaAllocator(ArenaAllocator&& other)

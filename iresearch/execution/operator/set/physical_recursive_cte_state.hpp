@@ -21,6 +21,7 @@
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
 #include "iresearch/parallel/pipeline_schedule.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -80,8 +81,8 @@ class RecursiveCTEPartialKeyIndex {
   DataChunk partial_keys;
   DataChunk selected_keys;
   Vector hashes;
-  std::vector<idx_t> heads;
-  std::vector<Entry> entries;
+  irs::TrackedVector<idx_t> heads;
+  irs::TrackedVector<Entry> entries;
 };
 
 struct RecursiveCTEScheduleStage {
@@ -350,7 +351,7 @@ class RecursiveCTEGlobalSourceState : public GlobalSourceState {
 
   const idx_t max_threads;
   ColumnDataParallelScanState union_scan;
-  std::vector<UnionChunk> union_chunks;
+  irs::TrackedVector<UnionChunk> union_chunks;
   std::atomic<idx_t> next_union_chunk{0};
   RecursiveCTESourcePhase union_phase ABSL_GUARDED_BY(lock) =
     RecursiveCTESourcePhase::INITIAL;

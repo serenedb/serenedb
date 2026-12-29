@@ -31,6 +31,7 @@
 #include <iresearch/planner/filter/table_filter_functions.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <limits>
 
@@ -56,7 +57,7 @@ FullScanner::FullScanner(
     auto& filter = _multi.emplace_back(MultiFilter{
       .filter = check.filter,
       .readers = check.readers,
-      .windows = std::vector<irs::BlockWindow>(check.readers.size()),
+      .windows = irs::TrackedVector<irs::BlockWindow>(check.readers.size()),
       .loaded = std::vector<size_t>(check.readers.size(), kNotLoaded),
     });
     filter.stats.reserve(check.readers.size());

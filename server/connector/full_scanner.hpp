@@ -35,6 +35,7 @@
 #include <iresearch/planner/table_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
 #include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -96,7 +97,7 @@ class FullScanner {
   struct MultiFilter {
     const duckdb::ExpressionFilter* filter;
     std::vector<const irs::ColumnReader*> readers;
-    std::vector<irs::BlockWindow> windows;
+    irs::TrackedVector<irs::BlockWindow> windows;
     std::vector<size_t> loaded;
     std::vector<duckdb::BaseStatistics> stats;
     uint64_t live_begin = 0;

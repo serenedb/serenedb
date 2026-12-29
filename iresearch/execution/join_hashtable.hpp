@@ -35,6 +35,8 @@
 #include "iresearch/parallel/sharded_counter.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/joinside.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -343,8 +345,8 @@ class JoinHashTable {
     //! The current dictionary vector id (if any)
     std::string dictionary_id;
     //! Row pointers; zero marks a miss.
-    std::unique_ptr<uint64_t[]> dictionary_results;
-    std::unique_ptr<bool[]> found_entry;
+    irs::ScratchVector<uint64_t> dictionary_results;
+    irs::ScratchVector<uint8_t> found_entry;
     idx_t capacity = 0;
     //! Number of dict slots already resolved; the unique-entries walk is
     //! skipped once it reaches dict_size

@@ -23,6 +23,7 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -84,7 +85,7 @@ void AggregateScalarFunc(DataChunk& args, ExpressionState& state,
   // Aggregate each row separately
   AggregateObject aggr(wexpr);
   const idx_t state_size = aggr.function.GetStateSize(bind_info);
-  std::vector<data_t> agg_state(state_size * count);
+  irs::TrackedVector<data_t> agg_state(state_size * count);
 
   // Initialise the states
   Vector statev(LogicalType::POINTER);

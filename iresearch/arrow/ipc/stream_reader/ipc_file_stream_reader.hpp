@@ -15,6 +15,7 @@
 
 #include "iresearch/arrow/ipc/stream_reader/base_stream_reader.hpp"
 #include "iresearch/formats/row_input.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace ext_arrow {
@@ -35,8 +36,8 @@ class IPCFileStreamReader final : public IPCStreamReader {
     const_data_ptr_t body_ptr = nullptr;
   };
   struct StreamMessages {
-    std::vector<ArrowIpcBlock> blocks;
-    std::vector<FetchedBlock> fetched;
+    irs::TrackedVector<ArrowIpcBlock> blocks;
+    irs::TrackedVector<FetchedBlock> fetched;
   };
 
   //! A scheduler lets the reads of one fetch of a remote file run at the same
@@ -75,14 +76,14 @@ class IPCFileStreamReader final : public IPCStreamReader {
   IpcBytes SchemaWindow() const;
   void LoadSchemaMessage(IpcBytes window);
   //! The record batch blocks named by the footer, empty when there is no footer
-  const std::vector<ArrowIpcBlock>& RecordBatchBlocks() const {
+  const irs::TrackedVector<ArrowIpcBlock>& RecordBatchBlocks() const {
     return record_batch_blocks;
   }
-  const std::vector<idx_t>& RecordBatchLengths() const {
+  const irs::TrackedVector<idx_t>& RecordBatchLengths() const {
     return record_batch_lengths;
   }
   //! The dictionary batch blocks named by the footer
-  const std::vector<ArrowIpcBlock>& DictionaryBlocks() const {
+  const irs::TrackedVector<ArrowIpcBlock>& DictionaryBlocks() const {
     return dictionary_blocks;
   }
   //! Whether a field the scan reads is dictionary encoded
@@ -140,12 +141,12 @@ class IPCFileStreamReader final : public IPCStreamReader {
   std::shared_ptr<RowSource> host;
   QueryContext context;
   //! The claimed blocks in memory, empty until FetchBlocks runs
-  std::vector<FetchedBlock> fetched_blocks;
+  irs::TrackedVector<FetchedBlock> fetched_blocks;
   idx_t fetched_index = 0;
-  std::vector<ArrowIpcBlock> message_blocks;
+  irs::TrackedVector<ArrowIpcBlock> message_blocks;
   std::shared_ptr<std::atomic<idx_t>> progress_offset;
-  std::vector<ArrowIpcBlock> record_batch_blocks;
-  std::vector<ArrowIpcBlock> dictionary_blocks;
+  irs::TrackedVector<ArrowIpcBlock> record_batch_blocks;
+  irs::TrackedVector<ArrowIpcBlock> dictionary_blocks;
   bool footer_read = false;
   //! The footer, its size and the magic, for claim readers to take the schema
   //! from
@@ -159,7 +160,7 @@ class IPCFileStreamReader final : public IPCStreamReader {
   const ArrowIpcBlock* next_block = nullptr;
   const ArrowIpcBlock* end_block = nullptr;
   const idx_t* next_length = nullptr;
-  std::vector<idx_t> record_batch_lengths;
+  irs::TrackedVector<idx_t> record_batch_lengths;
   //! Whether the blocks being read are the dictionary blocks of the footer
   bool reading_dictionaries = false;
   //! Counting reads headers only, so regular files seek past the bodies
@@ -193,11 +194,12 @@ class IPCFileStreamReader final : public IPCStreamReader {
   static std::unique_ptr<ArrowIpcFooter> DecodeFooter(IpcBytes window);
   //! Plans one read per run of neighbouring blocks, or of only their headers
   void PlanRuns(std::span<const idx_t> indexes, bool headers_only,
-                std::span<FetchedBlock> fetched, std::vector<FileRead>& reads);
+                std::span<FetchedBlock> fetched,
+                irs::TrackedVector<FileRead>& reads);
   //! Plans the body ranges a projection needs once the block header is in
   //! memory
   void PlanProjectedBlock(const ArrowIpcBlock& block, FetchedBlock& fetched,
-                          std::vector<FileRead>& reads);
+                          irs::TrackedVector<FileRead>& reads);
   //! Runs planned reads, at the same time when the file is remote
   bool ReadAll(std::span<const FileRead> reads, bool without_waiting);
   bool FetchBlocks(bool whole, bool without_waiting);

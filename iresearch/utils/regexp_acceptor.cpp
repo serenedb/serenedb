@@ -1517,11 +1517,11 @@ RegexpAcceptor::Row* RegexpAcceptor::AllocateLocked(size_t set_size) const {
   const size_t bytes = RowBytes(set_size);
   if (_chunk_used + bytes > _chunk_size) {
     _chunk_size = std::max(kChunkBytes, bytes);
-    _chunks.emplace_back(std::make_unique<std::byte[]>(_chunk_size));
+    _chunks.emplace_back(_chunk_size);
     _chunk_used = 0;
     _arena_bytes += _chunk_size;
   }
-  auto* memory = _chunks.back().get() + _chunk_used;
+  auto* memory = _chunks.back().data() + _chunk_used;
   _chunk_used += bytes;
   _dfa_mem += bytes;
   auto* row = new (memory) Row{};

@@ -237,8 +237,10 @@ static std::array<Allocator, sizeof...(Tags)> AllocatorPerTag(
 
 BufferPool::BufferPool()
   : root(RuntimeConfig::DefaultMaxMemory()),
+    server(root, SharedBudget::kUnlimited),
     buffer_allocators(
       AllocatorPerTag(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
+    server_allocator(&server),
     allocator_bulk_deallocation_flush_threshold(
       RuntimeOptions::kBulkDeallocationFlushThreshold),
     external_file_cache_min_memory(DConstants::INVALID_INDEX),
@@ -321,6 +323,10 @@ SharedBudget::Failure BufferPool::TryCharge(SharedBudget& account,
 }
 
 void BufferPool::Charge(SharedBudget& account, MemoryTag tag, idx_t bytes) {
+  if (&account == &server) {
+    Overdraw(account, tag, bytes);
+    return;
+  }
   const auto charge = [&] { return TryCharge(account, tag, bytes); };
   if (const auto failure = charge()) [[unlikely]] {
     ReclaimOrThrow(failure, bytes, charge);
@@ -337,6 +343,14 @@ void BufferPool::ReclaimOrThrow(SharedBudget::Failure failure, idx_t bytes,
                                StringUtil::BytesToHumanReadableString(bytes),
                                failure.full->Usage());
   }
+}
+
+void BufferPool::Overdraw(SharedBudget& account, MemoryTag tag,
+                          idx_t bytes) noexcept {
+  const auto slot = SharedCounter::SlotIndex();
+  account.Overdraw(bytes, slot);
+  tag_usage[slot].bytes[static_cast<uint8_t>(tag)].fetch_add(
+    bytes, std::memory_order_relaxed);
 }
 
 void BufferPool::Free(SharedBudget& account, MemoryTag tag,

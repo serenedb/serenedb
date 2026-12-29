@@ -37,6 +37,7 @@
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/default_init_allocator.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -73,7 +74,7 @@ struct DeserializeContext {
   bool numeric_nan_as_null = false;
   bool trusted_text = false;
   std::optional<duckdb::JSONTreeParser> json;
-  std::vector<std::string_view> text_elements;
+  irs::ScratchVector<std::string_view> text_elements;
   std::deque<std::string> text_scratch;
   size_t text_depth = 0;
 

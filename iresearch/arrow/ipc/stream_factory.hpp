@@ -15,6 +15,7 @@
 #include "iresearch/arrow/table_function/scan_arrow_ipc.hpp"
 #include "iresearch/common/arrow/arrow_wrapper.hpp"
 #include "iresearch/function/table/arrow.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -59,11 +60,11 @@ class ArrowIPCStreamFactory : public ArrowScanFactory {
 
 class BufferIPCStreamFactory final : public ArrowIPCStreamFactory {
  public:
-  explicit BufferIPCStreamFactory(ClientContext& context,
-                                  const std::vector<ArrowIPCBuffer>& buffers);
+  explicit BufferIPCStreamFactory(
+    ClientContext& context, const irs::TrackedVector<ArrowIPCBuffer>& buffers);
   void InitReader() override;
 
-  std::vector<ArrowIPCBuffer> buffers;
+  irs::TrackedVector<ArrowIPCBuffer> buffers;
 };
 
 class FileIPCStreamFactory final : public ArrowIPCStreamFactory {

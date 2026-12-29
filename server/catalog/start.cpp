@@ -37,7 +37,7 @@
 #include <iresearch/storage/temporary_file_manager.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/parallel_for.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -502,7 +502,7 @@ bool RemoveOrphans(std::span<const StoreListing> listings,
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
-    irs::containers::FlatHashSet<std::string> keep;
+    irs::TrackedFlatHashSet<std::string> keep;
     if (const auto it = stores.find(listing.directory); it != stores.end()) {
       for (const auto* relation : it->second) {
         relation->RunningAs<search::Store>().CollectFiles(keep);

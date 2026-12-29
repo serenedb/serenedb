@@ -38,7 +38,7 @@ static bool IsHangulSyllable(uint32_t codepoint) {
 }
 
 uint32_t Normalizer::Decode(const char* data, idx_t size,
-                            std::vector<uint32_t>& result) {
+                            irs::TrackedVector<uint32_t>& result) {
   result.clear();
   uint32_t flags = 0;
   auto bytes = reinterpret_cast<const uint8_t*>(data);
@@ -137,8 +137,8 @@ bool Normalizer::IsFCD(std::span<const uint32_t> text) {
   return true;
 }
 
-void Normalizer::DecomposeHangul(std::vector<uint32_t>& text,
-                                 std::vector<uint32_t>& scratch) {
+void Normalizer::DecomposeHangul(irs::TrackedVector<uint32_t>& text,
+                                 irs::TrackedVector<uint32_t>& scratch) {
   bool has_syllable = false;
   for (auto codepoint : text) {
     if (IsHangulSyllable(codepoint)) {
@@ -168,8 +168,8 @@ void Normalizer::DecomposeHangul(std::vector<uint32_t>& text,
   text.swap(scratch);
 }
 
-void Normalizer::Decompose(std::vector<uint32_t>& text,
-                           std::vector<uint32_t>& scratch) {
+void Normalizer::Decompose(irs::TrackedVector<uint32_t>& text,
+                           irs::TrackedVector<uint32_t>& scratch) {
   scratch.clear();
   scratch.reserve(text.size() * 2);
   for (auto codepoint : text) {

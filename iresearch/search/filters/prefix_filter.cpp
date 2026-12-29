@@ -137,8 +137,8 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
   if (!reader) {
     return QueryBuilder::Empty();
   }
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost,
+                                                options.merge, ctx.memory);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   ByPrefixIterator terms{*reader, options.term};
   if (!terms.next()) {
@@ -181,8 +181,8 @@ QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
   }
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  auto query = std::make_unique<MultiTermQuery>(segment, sub_ctx.boost,
-                                                ScoreMergeType::Max);
+  auto query = std::make_unique<MultiTermQuery>(
+    segment, sub_ctx.boost, ScoreMergeType::Max, sub_ctx.memory);
   MultiTermVisitor mtv{sub_ctx, query->State(), *reader};
   ByPrefixesIterator terms{*reader, options().Prefixes()};
   if (!terms.next()) {

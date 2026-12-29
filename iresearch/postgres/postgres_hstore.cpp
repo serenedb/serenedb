@@ -18,12 +18,13 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/function/scalar_function.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
 struct HstorePair {
-  std::string key;
-  std::unique_ptr<std::string> value;
+  irs::TrackedString key;
+  std::unique_ptr<irs::TrackedString> value;
 };
 
 namespace {
@@ -39,14 +40,14 @@ void SkipWhitespace(std::string_view input, size_t& pos) {
   }
 }
 
-std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
-                                       bool is_key) {
+std::unique_ptr<irs::TrackedString> ReadToken(std::string_view input,
+                                              size_t& pos, bool is_key) {
   SkipWhitespace(input, pos);
   if (pos >= input.size()) {
     return nullptr;
   }
 
-  std::string result;
+  irs::TrackedString result;
 
   // quoted
   if (input[pos] == '"') {
@@ -55,7 +56,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
       char c = input[pos];
       ++pos;
       if (c == '"') {
-        return std::make_unique<std::string>(std::move(result));
+        return std::make_unique<irs::TrackedString>(std::move(result));
       }
       if (c == '\\') {
         if (pos >= input.size()) {
@@ -99,7 +100,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
   if (!is_key && absl::EqualsIgnoreCase(result, "NULL")) {
     return nullptr;
   }
-  return std::make_unique<std::string>(std::move(result));
+  return std::make_unique<irs::TrackedString>(std::move(result));
 }
 
 void ExpectArrow(std::string_view input, size_t& pos) {
@@ -112,8 +113,8 @@ void ExpectArrow(std::string_view input, size_t& pos) {
   pos += 2;
 }
 
-std::vector<HstorePair> ParseHstore(std::string_view input) {
-  std::vector<HstorePair> pairs;
+irs::TrackedVector<HstorePair> ParseHstore(std::string_view input) {
+  irs::TrackedVector<HstorePair> pairs;
   size_t pos = 0;
 
   SkipWhitespace(input, pos);

@@ -34,6 +34,7 @@
 #include "iresearch/index/merge/merge_item.hpp"
 #include "iresearch/index/merge/merge_order.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -105,7 +106,7 @@ class KeyOrder {
     uint64_t next = 0;
     uint64_t end = 0;
     uint64_t memory = 0;
-    std::vector<Span> spans;
+    TrackedVector<Span> spans;
   };
 
   const SegmentView& Reader(size_t input) const {
@@ -140,7 +141,7 @@ class KeyOrder {
   std::vector<Phase> _phases;
   std::optional<PresortedMerge> _merge;
   std::optional<PresortedPartitionState> _partition;
-  std::vector<uint64_t> _isolated;
+  TrackedVector<uint64_t> _isolated;
   std::optional<MergeOrder> _order;
   std::vector<Part> _parts;
 };

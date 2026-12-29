@@ -1944,7 +1944,7 @@ class ArrayElements {
   std::string_view operator[](size_t i) const { return _elements[_base + i]; }
 
  private:
-  std::vector<std::string_view>& _elements;
+  irs::ScratchVector<std::string_view>& _elements;
   size_t _base;
 };
 
@@ -2418,7 +2418,7 @@ bool DecodeMultirange(duckdb::Vector& vec, duckdb::idx_t row,
 
 bool DeserializeTextMultirange(DeserializeContext& ctx, std::string_view data,
                                duckdb::Vector& vec, duckdb::idx_t row) {
-  std::vector<std::string_view> ranges;
+  irs::TrackedVector<std::string_view> ranges;
   if (SplitMultirange(data, ranges)) {
     return false;
   }
@@ -2503,7 +2503,7 @@ bool DeserializeBinaryGeometric(DeserializeContext&, std::string_view data,
 template<typename T, auto Parse>
 bool DeserializeTextVector(DeserializeContext&, std::string_view data,
                            duckdb::Vector& vec, duckdb::idx_t row) {
-  std::vector<T> values;
+  irs::TrackedVector<T> values;
   if (Parse(data, values)) {
     return false;
   }

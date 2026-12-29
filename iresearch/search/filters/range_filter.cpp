@@ -89,8 +89,8 @@ QueryBuilder::ptr ByRange::PrepareSegment(const SegmentView& segment,
   if (IsEmptyRange(options.range) || !reader) {
     return QueryBuilder::Empty();
   }
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, ctx.boost, options.merge);
+  auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost,
+                                                options.merge, ctx.memory);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   ByRangeIterator terms{*reader, options.range};
   if (!terms.next()) {

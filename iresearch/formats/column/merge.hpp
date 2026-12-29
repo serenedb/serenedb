@@ -40,6 +40,7 @@
 #include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -50,8 +51,8 @@ struct MergeSource {
   const DocRemap* remap = nullptr;
 };
 
-std::vector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
-                                           uint64_t row_group_size);
+TrackedVector<uint64_t> SourceRowGroupStarts(const MergeSource& source,
+                                             uint64_t row_group_size);
 
 uint64_t DecodedEstimate(const SegmentView& segment, field_id column);
 
@@ -111,7 +112,7 @@ class ColumnMerger {
   struct KeptRows {
     BlockingOnce once;
     ScratchVector<duckdb::sel_t> rows;
-    std::vector<uint32_t> starts;
+    TrackedVector<uint32_t> starts;
   };
 
   struct ColumnSlot {

@@ -33,6 +33,7 @@
 #include <iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot_metrics.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/node_hash_set.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -43,15 +44,19 @@
 namespace sdb::remote {
 
 struct IcebergManifests {
-  std::vector<duckdb::IcebergManifestListEntry> entries;
+  irs::TrackedVector<duckdb::IcebergManifestListEntry> entries;
   int64_t next_row_id = 0;
 };
 
 struct IcebergRows {
   duckdb::IcebergSnapshotOperationType operation;
   int32_t schema_id;
-  std::vector<duckdb::IcebergPendingManifest> manifests;
-  irs::containers::NodeHashSet<duckdb::IcebergFileIdentity> replaced;
+  irs::TrackedVector<duckdb::IcebergPendingManifest> manifests;
+  irs::containers::NodeHashSet<
+    duckdb::IcebergFileIdentity, absl::Hash<duckdb::IcebergFileIdentity>,
+    std::equal_to<duckdb::IcebergFileIdentity>,
+    irs::TrackedAllocator<duckdb::IcebergFileIdentity>>
+    replaced;
   bool replaces_data = false;
   bool replaces_vectors = false;
 };
@@ -74,7 +79,7 @@ struct IcebergPending {
 struct IcebergWriter {
   duckdb::ClientContext& context;
   const duckdb::IcebergTableMetadata& metadata;
-  std::vector<std::string>& written;
+  irs::TrackedVector<std::string>& written;
 };
 
 int64_t NumberOf(duckdb::ClientContext& context,
@@ -93,7 +98,8 @@ std::optional<duckdb::IcebergManifestListEntry> WithoutFiles(
   const IcebergWriter& writer, duckdb::IcebergManifestListEntry& manifest,
   absl::FunctionRef<bool(const duckdb::IcebergFileIdentity&)> replaced,
   duckdb::IcebergSnapshotMetrics& metrics);
-void MergeManifests(const IcebergWriter& writer,
-                    std::vector<duckdb::IcebergManifestListEntry>& manifests);
+void MergeManifests(
+  const IcebergWriter& writer,
+  irs::TrackedVector<duckdb::IcebergManifestListEntry>& manifests);
 
 }  // namespace sdb::remote

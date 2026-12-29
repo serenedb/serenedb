@@ -31,7 +31,7 @@
 #include "iresearch/iceberg/core/metadata/schema/iceberg_table_schema.hpp"
 #include "iresearch/iceberg/iceberg_options.hpp"
 #include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -58,7 +58,7 @@ struct IcebergScanInfo : public TableFunctionInfo {
   std::shared_ptr<const sdb::catalog::RemoteObject> table;
   sdb::catalog::Oid server = 0;
   const sdb::remote::IcebergPending* pending = nullptr;
-  irs::containers::FlatHashSet<std::string> only_files;
+  irs::TrackedFlatHashSet<std::string> only_files;
 };
 
 }  // namespace duckdb

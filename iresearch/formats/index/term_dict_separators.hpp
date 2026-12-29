@@ -26,12 +26,13 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::term_dict {
 
 struct Separators {
-  bstring arena;
-  std::vector<uint32_t> offsets{0};
+  TrackedBytes arena;
+  TrackedVector<uint32_t> offsets{0};
 };
 
 inline constexpr uint32_t kNoSeparators[]{0};

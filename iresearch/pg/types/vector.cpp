@@ -33,10 +33,10 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
 namespace irs::pg {
 namespace {
@@ -90,8 +90,8 @@ std::optional<irs::pg::SqlErrorData> TryParseOidAt(std::string_view text,
 }
 
 template<typename T, auto ParseAt>
-std::optional<irs::pg::SqlErrorData> ParseVector(std::string_view text,
-                                                 std::vector<T>& values) {
+std::optional<irs::pg::SqlErrorData> ParseVector(
+  std::string_view text, irs::TrackedVector<T>& values) {
   values.clear();
   for (size_t pos = 0;;) {
     while (pos != text.size() &&
@@ -112,7 +112,7 @@ std::optional<irs::pg::SqlErrorData> ParseVector(std::string_view text,
 template<typename T, auto Parse>
 bool TextToVector(duckdb::Vector& source, duckdb::Vector& result,
                   duckdb::idx_t count, duckdb::CastParameters& parameters) {
-  std::vector<T> values;
+  irs::TrackedVector<T> values;
   bool converted = true;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::list_entry_t>(
     source, result, count,
@@ -154,12 +154,12 @@ bool VectorToText(duckdb::Vector& source, duckdb::Vector& result,
 }  // namespace
 
 std::optional<irs::pg::SqlErrorData> ParseInt2Vector(
-  std::string_view text, std::vector<int16_t>& values) {
+  std::string_view text, irs::TrackedVector<int16_t>& values) {
   return ParseVector<int16_t, TryParseInt2At>(text, values);
 }
 
 std::optional<irs::pg::SqlErrorData> ParseOidVector(
-  std::string_view text, std::vector<int64_t>& values) {
+  std::string_view text, irs::TrackedVector<int64_t>& values) {
   return ParseVector<int64_t, TryParseOidAt>(text, values);
 }
 

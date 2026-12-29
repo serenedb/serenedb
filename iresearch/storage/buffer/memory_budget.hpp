@@ -66,7 +66,7 @@ class SharedBudget {
 
   [[nodiscard]] Failure TryCharge(
     idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
-  void Overdraw(idx_t bytes) noexcept;
+  void Overdraw(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
   void Free(idx_t bytes, idx_t slot = SharedCounter::SlotIndex()) noexcept;
 
   idx_t Used() const noexcept { return _reserved.Get(true); }

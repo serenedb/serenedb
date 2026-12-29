@@ -30,13 +30,13 @@
 #include <memory>
 #include <roaring/roaring.hh>
 #include <span>
-#include <vector>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -193,7 +193,7 @@ class DocumentMask final {
   std::shared_ptr<const byte_type> _frozen;
   std::unique_ptr<const roaring::api::roaring_bitmap_t, ViewFree> _view;
   roaring::api::roaring_bitmap_t _set;
-  std::vector<std::shared_ptr<const void>> _owners;
+  TrackedVector<std::shared_ptr<const void>> _owners;
   size_t _count = 0;
   MaskKind _kind = MaskKind::Runs;
 };
@@ -231,8 +231,8 @@ class DocumentMaskBuilder final {
   void AddShifted(const DocumentMaskBuilder& other, uint32_t offset);
   void Merge(const DocumentMaskBuilder& other);
   void Merge(const DocumentMask& published);
-  static std::vector<DocumentMaskBuilder> Union(
-    std::span<std::vector<DocumentMaskBuilder>> groups,
+  static TrackedVector<DocumentMaskBuilder> Union(
+    std::span<TrackedVector<DocumentMaskBuilder>> groups,
     Parallel parallel = Serial);
   void Subtract(const DocumentMask& mask);
 

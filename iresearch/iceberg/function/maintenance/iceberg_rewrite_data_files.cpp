@@ -52,7 +52,7 @@
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
@@ -150,7 +150,7 @@ struct Options {
 };
 
 struct Group {
-  std::vector<const IcebergDataFile*> files;
+  irs::TrackedVector<const IcebergDataFile*> files;
   int64_t count = 0;
   int64_t bytes = 0;
 };
@@ -173,15 +173,15 @@ struct PartitionEqual {
 };
 
 struct Selection {
-  std::vector<IcebergFileIdentity> files;
+  irs::TrackedVector<IcebergFileIdentity> files;
   int64_t bytes = 0;
 };
 
 Selection Select(const IcebergManifestList& manifests, int32_t spec,
                  const Options& options) {
-  std::vector<Group> groups;
-  irs::containers::FlatHashMap<std::span<const IcebergPartitionInfo>, size_t,
-                               PartitionHash, PartitionEqual>
+  irs::TrackedVector<Group> groups;
+  irs::TrackedFlatHashMap<std::span<const IcebergPartitionInfo>, size_t,
+                          PartitionHash, PartitionEqual>
     places;
   for (const auto& manifest : manifests.GetManifestFilesConst()) {
     if (manifest.file.content != IcebergManifestContentType::DATA) {

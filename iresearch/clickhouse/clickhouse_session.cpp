@@ -43,6 +43,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -378,8 +379,8 @@ std::string FetchSql(const ClickHouseOwn& own, const RemoteObject& object,
     ") AS t INNER JOIN lookup AS e ON ", equal, " LIMIT 1 BY e.ord");
 }
 
-std::vector<std::string_view> BoundsOf(std::span<const std::string> marks,
-                                       uint64_t count) {
+std::vector<std::string_view> BoundsOf(
+  std::span<const irs::TrackedString> marks, uint64_t count) {
   std::vector<std::string_view> bounds;
   if (marks.empty()) {
     return bounds;
@@ -603,7 +604,7 @@ class ClickHouseSession final : public SqlSession {
     if (count < 2 || key.empty()) {
       return parts;
     }
-    std::vector<std::string> marks;
+    irs::TrackedVector<irs::TrackedString> marks;
     try {
       ReadClickHouse(
         Channel(call.session), "splitting a scan",

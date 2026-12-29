@@ -21,7 +21,8 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -30,7 +31,7 @@ namespace duckdb {
 //! the arena of the caller, since threads can take turns in filling a map.
 template<typename VALUE_TYPE,
          typename STRING_MAP_TYPE =
-           irs::containers::FlatHashMap<string_t, VALUE_TYPE, StringHash>>
+           irs::TrackedFlatHashMap<string_t, VALUE_TYPE, StringHash>>
 class OwningStringMap {
  public:
   using size_type = typename STRING_MAP_TYPE::size_type;
@@ -164,6 +165,8 @@ class OwningStringMap {
 };
 
 template<typename T>
-using OrderedOwningStringMap = OwningStringMap<T, std::map<string_t, T>>;
+using OrderedOwningStringMap = OwningStringMap<
+  T, std::map<string_t, T, std::less<>,
+              irs::TrackedAllocator<std::pair<const string_t, T>>>>;
 
 }  // namespace duckdb

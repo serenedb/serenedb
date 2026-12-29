@@ -36,6 +36,7 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/tracked.hpp>
 
 namespace sdb::connector {
 
@@ -84,7 +85,7 @@ void NativeIndexSource::BindFiles(duckdb::ClientContext& context,
   auto fast_path = _fast_path;
   if (IsGlobPK(fast_path.pk_spec)) {
     SDB_ASSERT(file_manifest);
-    std::vector<const search::FileManifestEntry*> files;
+    irs::TrackedVector<const search::FileManifestEntry*> files;
     files.reserve(file_manifest->entries.size());
     for (const auto& [id, entry] : file_manifest->entries) {
       files.push_back(&entry);

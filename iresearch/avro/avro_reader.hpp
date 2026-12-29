@@ -33,6 +33,7 @@
 #include "iresearch/formats/utf8_validation.hpp"
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/planner/table_filter_state.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -170,8 +171,8 @@ class AvroReaderGlobal {
 
  private:
   absl::Mutex chain_lock;
-  std::vector<idx_t> chain_first;
-  std::vector<idx_t> chain_end;
+  irs::TrackedVector<idx_t> chain_first;
+  irs::TrackedVector<idx_t> chain_end;
   idx_t chain_finished = 0;
 };
 
@@ -245,10 +246,10 @@ class AvroReader {
   bool block_ascii = false;
   std::shared_ptr<RowBytes> block_bytes;
   std::unique_ptr<RowLookup> row_lookup;
-  std::vector<std::shared_ptr<RowBytes>> pins;
-  std::vector<std::shared_ptr<RowBytes>> pool;
+  irs::TrackedVector<std::shared_ptr<RowBytes>> pins;
+  irs::TrackedVector<std::shared_ptr<RowBytes>> pool;
   std::vector<AvroTarget> targets;
-  std::vector<const char*> positions;
+  irs::TrackedVector<const char*> positions;
   const char* row_ends[STANDARD_VECTOR_SIZE];
   int64_t identities[STANDARD_VECTOR_SIZE];
 };

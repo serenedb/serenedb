@@ -14,6 +14,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/operator/set/physical_recursive_cte.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -27,8 +28,8 @@ class RecursiveCTEGroupAddressSet {
  private:
   void Resize(idx_t capacity);
 
-  std::vector<data_ptr_t> entries;
-  std::vector<idx_t> occupied_slots;
+  irs::TrackedVector<data_ptr_t> entries;
+  irs::TrackedVector<idx_t> occupied_slots;
 };
 
 struct RecursiveCTEKeyDeltaState {
@@ -62,7 +63,7 @@ struct RecursiveCTEKeyDeltaState {
   AggregateHTLookupState lookup_state;
   ArenaAllocator arena;
   RowOperationsState row_state;
-  std::vector<data_ptr_t> new_group_addresses;
+  irs::TrackedVector<data_ptr_t> new_group_addresses;
   RecursiveCTEGroupAddressSet touched_addresses;
   RecursiveCTEGroupAddressSet new_group_address_set;
   bool new_group_address_set_built = false;

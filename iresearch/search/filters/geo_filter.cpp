@@ -103,8 +103,8 @@ QueryBuilder::ptr PrepareCells(const SegmentView& segment,
     return QueryBuilder::Empty();
   }
 
-  auto query =
-    std::make_unique<MultiTermQuery>(segment, kNoBoost, ScoreMergeType::Noop);
+  auto query = std::make_unique<MultiTermQuery>(
+    segment, kNoBoost, ScoreMergeType::Noop, ctx.memory);
   auto& state = query->State();
   state.Prepare(reader);
   for (const auto term : sorted_terms) {

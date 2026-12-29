@@ -9,6 +9,9 @@ statement ok
 SET disabled_optimizers = 'join_order,build_side_probe_side';
 
 statement ok
+SET GLOBAL sdb_object_cache_size = 1;
+
+statement ok
 CREATE TABLE things AS SELECT hash(i) % 300000 AS k, i // 10 AS o, 'text ' || i // 10 AS x, i AS v FROM range(3000000) r(i);
 
 foreach key k o x

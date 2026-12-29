@@ -14,9 +14,9 @@
 // Canonical decomposition (NFD) of the text that is collated.
 
 #include <span>
-#include <vector>
 
 #include "iresearch/common/constants.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace collation {
@@ -31,16 +31,16 @@ class Normalizer {
 
   //! Decodes UTF-8 into code points, invalid bytes are decoded as U+FFFD
   static uint32_t Decode(const char* data, idx_t size,
-                         std::vector<uint32_t>& result);
+                         irs::TrackedVector<uint32_t>& result);
   //! Whether the combining marks in the text are in canonical order
   static bool IsFCD(std::span<const uint32_t> text);
   //! Replaces the text with its canonical decomposition (NFD)
-  static void Decompose(std::vector<uint32_t>& text,
-                        std::vector<uint32_t>& scratch);
+  static void Decompose(irs::TrackedVector<uint32_t>& text,
+                        irs::TrackedVector<uint32_t>& scratch);
   //! Decomposes Hangul syllables into jamo, which are always collated
   //! separately
-  static void DecomposeHangul(std::vector<uint32_t>& text,
-                              std::vector<uint32_t>& scratch);
+  static void DecomposeHangul(irs::TrackedVector<uint32_t>& text,
+                              irs::TrackedVector<uint32_t>& scratch);
   //! The canonical combining class of a code point
   static uint8_t CombiningClass(uint32_t codepoint);
 };

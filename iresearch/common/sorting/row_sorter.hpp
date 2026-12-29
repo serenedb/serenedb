@@ -112,7 +112,7 @@ class RowSorter {
     size_t bytes;
     size_t held_bytes;
     size_t freed_bytes = 0;
-    std::vector<std::vector<SpilledPage>> pages;
+    TrackedVector<TrackedVector<SpilledPage>> pages;
     size_t next;
     size_t left;
   };
@@ -200,7 +200,7 @@ class RowSorter {
   void Help(Local& local);
   void WritePart(Local& local, const SpillPart& part);
   void FinishJob(const std::shared_ptr<SpillJob>& job);
-  void CutRuns(std::vector<SpilledPage>& cut)
+  void CutRuns(TrackedVector<SpilledPage>& cut)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   duckdb::ClientContext& _context;

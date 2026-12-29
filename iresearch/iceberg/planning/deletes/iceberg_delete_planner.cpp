@@ -17,10 +17,10 @@
 
 namespace duckdb {
 
-std::vector<idx_t> IcebergDeletePlanner::GetDeleteManifestsForDataFile(
+irs::TrackedVector<idx_t> IcebergDeletePlanner::GetDeleteManifestsForDataFile(
   const IcebergDeletePlanningContext& context,
   const BoundIcebergManifestEntry& data_manifest_entry) {
-  std::vector<idx_t> result;
+  irs::TrackedVector<idx_t> result;
   auto& data_manifest =
     context.data_manifests[data_manifest_entry.manifest_file_idx].entry.file;
   auto file_pruner = IcebergFilePruner(context.context, context.metadata,

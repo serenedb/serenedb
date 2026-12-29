@@ -26,6 +26,7 @@
 #include "iresearch/parquet/parquet_dbp_decoder.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/parquet/resizable_buffer.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -109,7 +110,7 @@ void DeltaByteArrayDecoder::InitializePage() {
   }
 
   plain_data->resize(allocator, total_size);
-  std::vector<uint8_t> prev_value(max_len);
+  irs::TrackedVector<uint8_t> prev_value(max_len);
   idx_t prev_len = 0;
 
   auto output = plain_data->ptr;

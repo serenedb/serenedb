@@ -16,16 +16,17 @@
 #include "iresearch/iceberg/core/deletes/iceberg_delete_data.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_delete_file.hpp"
 #include "iresearch/iceberg/core/deletes/iceberg_equality_delete.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
 using position_delete_map_t =
-  irs::containers::NodeHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
+  irs::TrackedNodeHashMap<std::string, std::shared_ptr<IcebergDeleteData>>;
 
 struct IcebergDeletePlan {
   //! Equality-delete values are materialized separately from positional
   //! deletes, which become a DeleteFilter.
-  std::vector<std::reference_wrapper<const IcebergEqualityDeleteFile>>
+  irs::TrackedVector<std::reference_wrapper<const IcebergEqualityDeleteFile>>
     equality_deletes;
   std::unique_ptr<DeleteFilter> positional_deletes;
 };
@@ -68,7 +69,7 @@ struct IcebergEqualityDeleteScanResult {
 //! Equality-delete results to publish after the batch completes.
 //! Positional contents are built in each file's exclusively owned load state.
 struct IcebergDeleteScanResult {
-  std::vector<IcebergEqualityDeleteScanResult> equality_delete_data;
+  irs::TrackedVector<IcebergEqualityDeleteScanResult> equality_delete_data;
 };
 
 struct IcebergDeleteFileScanner {
@@ -96,10 +97,10 @@ class IcebergDeleteExecutionState {
   position_delete_map_t positional_delete_data;
   //! File identities select buckets; complete descriptors retain scan
   //! semantics.
-  irs::containers::NodeHashMap<
+  irs::TrackedNodeHashMap<
     IcebergFileIdentity,
-    std::vector<std::pair<IcebergDeleteFile,
-                          std::shared_ptr<IcebergDeleteFileLoadState>>>>
+    irs::TrackedVector<std::pair<IcebergDeleteFile,
+                                 std::shared_ptr<IcebergDeleteFileLoadState>>>>
     descriptor_loads;
 };
 

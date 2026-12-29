@@ -1496,7 +1496,7 @@ ColumnDataAllocatorType ColumnDataCollection::GetAllocatorType() const {
   return allocator->GetType();
 }
 
-const std::vector<std::unique_ptr<ColumnDataCollectionSegment>>&
+const irs::TrackedVector<std::unique_ptr<ColumnDataCollectionSegment>>&
 ColumnDataCollection::GetSegments() const {
   return segments;
 }

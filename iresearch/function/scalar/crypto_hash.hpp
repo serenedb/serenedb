@@ -26,15 +26,16 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/utils/crypto_hash.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace crypto_hash_scalar {
 
 template<typename Hash>
 struct LocalState : public FunctionLocalState {
-  std::vector<std::string_view> messages;
-  std::vector<idx_t> rows;
-  std::vector<irs::Digest<Hash::kDigestSize>> digests;
+  irs::TrackedVector<std::string_view> messages;
+  irs::TrackedVector<idx_t> rows;
+  irs::TrackedVector<irs::Digest<Hash::kDigestSize>> digests;
 };
 
 template<typename Hash>

@@ -44,6 +44,7 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -224,14 +225,16 @@ struct ListSortLocalState : public FunctionLocalState {
   ListSortLocalState(ClientContext& context, const ListSortBindData& info)
     : element_keys(context, info),
       keys(ListSortKeyTypes(info), ListSortKeyModifiers(info), 0,
-           irs::KeyColumns::TextOwner::Caller) {
+           irs::KeyColumns::TextOwner::Caller, Allocator::Get(context)),
+      positions(Allocator::Get(context)),
+      order(Allocator::Get(context)) {
     key_chunk.Initialize(context, ListSortKeyTypes(info), {false, true});
   }
 
-  std::vector<ListToSort> lists;
+  irs::TrackedVector<ListToSort> lists;
   ListSortKeys element_keys;
   DataChunk key_chunk;
-  std::vector<Vector> key_vectors;
+  irs::TrackedVector<Vector> key_vectors;
   irs::KeyColumns keys;
   irs::ScratchVector<sel_t> positions;
   irs::ScratchVector<sel_t> order;

@@ -34,9 +34,10 @@
 #include <vector>
 
 #include "iresearch/utils/byte_set.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 #include "iresearch/utils/regexp_utils.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "re2/prog.h"
 
 namespace irs {
@@ -260,8 +261,8 @@ class RegexpAcceptor {
   size_t _max_dfa_mem{kDefaultMaxDfaMem};
 
   mutable absl::Mutex _mutex;
-  mutable containers::FlatHashMap<std::string_view, Row*> _rows;
-  mutable std::vector<std::unique_ptr<std::byte[]>> _chunks;
+  mutable TrackedFlatHashMap<std::string_view, Row*> _rows;
+  mutable TrackedVector<TrackedVector<std::byte>> _chunks;
   mutable size_t _chunk_used{kChunkBytes};
   mutable size_t _chunk_size{kChunkBytes};
   mutable size_t _arena_bytes{0};

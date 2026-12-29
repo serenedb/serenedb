@@ -28,6 +28,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/variant/variant_json_writer.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -270,9 +271,8 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
 static bool ConvertVariantToList(FromVariantConversionData& conversion_data,
                                  Vector& result, const SelectionVector& sel,
                                  idx_t offset, idx_t count, optional_idx row) {
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  const std::span child_data(owned_child_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_child_data(count);
+  const std::span child_data(owned_child_data.data(), count);
 
   //! Initialize the validity with that of the result (in case some rows are
   //! already set to invalid, we need to respect that)
@@ -349,9 +349,8 @@ static bool ConvertVariantToList(FromVariantConversionData& conversion_data,
 static bool ConvertVariantToArray(FromVariantConversionData& conversion_data,
                                   Vector& result, const SelectionVector& sel,
                                   idx_t offset, idx_t count, optional_idx row) {
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  const std::span child_data(owned_child_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_child_data(count);
+  const std::span child_data(owned_child_data.data(), count);
 
   //! Initialize the validity with that of the result (in case some rows are
   //! already set to invalid, we need to respect that)
@@ -418,9 +417,8 @@ static bool ConvertVariantToStruct(FromVariantConversionData& conversion_data,
                                    idx_t offset, idx_t count,
                                    optional_idx row) {
   auto& target_type = result.GetType();
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span child_data(owned_child_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_child_data(count);
+  std::span child_data(owned_child_data.data(), count);
 
   //! Initialize the validity with that of the result (in case some rows are
   //! already set to invalid, we need to respect that)
@@ -511,9 +509,8 @@ static bool ConvertVariantToTuple(FromVariantConversionData& conversion_data,
                                   Vector& result, const SelectionVector& sel,
                                   idx_t offset, idx_t count, optional_idx row) {
   auto& target_type = result.GetType();
-  const auto owned_child_data =
-    std::make_unique_for_overwrite<VariantNestedData[]>(count);
-  std::span child_data(owned_child_data.get(), count);
+  irs::ScratchVector<VariantNestedData> owned_child_data(count);
+  std::span child_data(owned_child_data.data(), count);
 
   auto& result_validity = FlatVector::ValidityMutable(result);
   ValidityMask validity(count);

@@ -114,7 +114,7 @@ struct TsDictLocalState final : public ScanLocalState {
 
   irs::DocRange _range;
   ScanGlobalState* _g = nullptr;
-  const ScanGlobalState::TsDictCounts* _counts = nullptr;
+  ScanGlobalState::TsDictCounts* _counts = nullptr;
   const TsDictField* _emit_fields = nullptr;
   uint32_t _seg_idx = 0;
   uint32_t _bound_seg = std::numeric_limits<uint32_t>::max();
@@ -707,7 +707,8 @@ void BuildTsDictCounts(ScanGlobalState& g) {
       const auto* terms = reader[seg].Field(
         reqs[i].field_id,
         {.layout = reqs[i].layout, .member = irs::DictMember::Strings});
-      per_field[i].Reset(!terms ? 0 : static_cast<uint32_t>(terms->size()));
+      per_field[i].Reset(!terms ? 0 : static_cast<uint32_t>(terms->size()),
+                         duckdb::Allocator::Get(*g.client_context));
     }
   }
 }

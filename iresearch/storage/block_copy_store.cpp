@@ -75,8 +75,8 @@ void BlockCopyStore::Load(idx_t limit) {
     idx_t size;
     timestamp_t modified;
   };
-  std::vector<Found> found;
-  std::vector<std::string> strays;
+  irs::TrackedVector<Found> found;
+  irs::TrackedVector<std::string> strays;
   fs.ListFiles(directory, [&](OpenFileInfo& info) {
     if (FileSystem::IsDirectory(info)) {
       return;

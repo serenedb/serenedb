@@ -26,6 +26,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/storage_info.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -161,7 +162,7 @@ class PhysicalColumnDataLocalScanState : public LocalSourceState {
   }
 
   ColumnDataLocalScanState local_scan_state;
-  std::vector<ColumnDataScanEntry> entries;
+  irs::TrackedVector<ColumnDataScanEntry> entries;
   idx_t entry_index = 0;
   idx_t batch_index = DConstants::INVALID_INDEX;
 };

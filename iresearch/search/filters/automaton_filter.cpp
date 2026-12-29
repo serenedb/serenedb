@@ -60,7 +60,7 @@ QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   }
 
   auto query = std::make_unique<MultiTermQuery>(segment, ctx.boost * GetBoost(),
-                                                options().merge);
+                                                options().merge, ctx.memory);
   MultiTermVisitor mtv{ctx, query->State(), *reader};
   auto terms = options().source->Iterator(*reader);
   SDB_ASSERT(terms);

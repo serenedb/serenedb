@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/index/merge/merge_plan.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -74,13 +75,13 @@ class MergeWork {
   uint64_t AfterColumns() const noexcept;
 
   std::span<const MergeUnit> _units;
-  std::vector<State> _state;
+  TrackedVector<State> _state;
   std::vector<size_t> _norms;
-  std::vector<size_t> _columns;
-  std::vector<size_t> _copies;
-  std::vector<size_t> _parts;
-  std::vector<size_t> _part_of;
-  std::vector<size_t> _links;
+  TrackedVector<size_t> _columns;
+  TrackedVector<size_t> _copies;
+  TrackedVector<size_t> _parts;
+  TrackedVector<size_t> _part_of;
+  TrackedVector<size_t> _links;
   size_t _columns_commit = kNone;
   size_t _norms_commit = kNone;
   size_t _ann = kNone;
@@ -121,7 +122,7 @@ class PrepWork {
   static constexpr size_t kNone = std::numeric_limits<size_t>::max();
 
   struct Group {
-    std::vector<size_t> units;
+    TrackedVector<size_t> units;
     std::vector<size_t> left;
     size_t next = 0;
     uint32_t phase = 0;

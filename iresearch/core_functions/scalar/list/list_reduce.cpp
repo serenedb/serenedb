@@ -15,6 +15,7 @@
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_lambda_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -158,7 +159,7 @@ struct ReduceExecuteInfo {
   SelectionVector finished_source;
   SelectionVector finished_rows;
   SelectionVector initial_rows;
-  std::vector<idx_t> null_rows;
+  irs::TrackedVector<idx_t> null_rows;
 };
 
 void ReferenceAccumulator(ReduceExecuteInfo& execute_info, Vector& target,

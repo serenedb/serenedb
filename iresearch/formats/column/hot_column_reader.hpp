@@ -30,8 +30,8 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/column_writer.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -48,9 +48,8 @@ class HotChunkStats final {
                      duckdb::DistinctStatistics& out);
 
  private:
-  containers::NodeHashMap<const void*, duckdb::BaseStatistics> _full;
-  containers::FlatHashMap<const void*,
-                          std::unique_ptr<duckdb::DistinctStatistics>>
+  TrackedNodeHashMap<const void*, duckdb::BaseStatistics> _full;
+  TrackedFlatHashMap<const void*, std::unique_ptr<duckdb::DistinctStatistics>>
     _full_distinct;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH, nullptr};
 };
@@ -70,8 +69,8 @@ class HotColumnReader final : public ColumnReader {
     std::span<const HotColumnPart> parts);
 
   HotColumnReader(field_id id, duckdb::LogicalType type,
-                  std::vector<ColumnBlockMeta> blocks,
-                  std::vector<WriteChunk> chunks,
+                  TrackedVector<ColumnBlockMeta> blocks,
+                  TrackedVector<WriteChunk> chunks,
                   std::vector<std::unique_ptr<ColumnReader>> children);
 
   size_t Bytes() const noexcept;
@@ -126,9 +125,9 @@ class HotColumnReader final : public ColumnReader {
     _distinct = _owned_distinct.get();
   }
 
-  std::vector<ColumnBlockMeta> _blocks;
-  std::vector<WriteChunk> _chunks;
-  std::vector<uint64_t> _starts;
+  TrackedVector<ColumnBlockMeta> _blocks;
+  TrackedVector<WriteChunk> _chunks;
+  TrackedVector<uint64_t> _starts;
   std::unique_ptr<duckdb::DistinctStatistics> _owned_distinct;
 };
 

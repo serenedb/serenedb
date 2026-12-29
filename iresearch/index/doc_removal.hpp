@@ -27,13 +27,14 @@
 #include <memory>
 #include <span>
 #include <tuple>
-#include <vector>
+#include <utility>
 
 #include "iresearch/index/document_mask.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -47,7 +48,7 @@ struct DocMap {
   uint32_t rank_begin = 0;
   uint32_t rank_end = 0;
   uint32_t base = doc_limits::kMin;
-  std::shared_ptr<const std::vector<doc_id_t>> targets;
+  std::shared_ptr<const TrackedVector<doc_id_t>> targets;
 };
 
 inline uint32_t TargetOf(const DocMap& map, uint32_t rank) noexcept {
@@ -57,7 +58,7 @@ inline uint32_t TargetOf(const DocMap& map, uint32_t rank) noexcept {
 }
 
 void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,
-                   std::vector<DocMap>& maps);
+                   TrackedVector<DocMap>& maps);
 
 struct DocRemoval {
   struct Group {
@@ -65,7 +66,7 @@ struct DocRemoval {
     DocumentMask docs;
   };
 
-  std::vector<Group> groups;
+  TrackedVector<Group> groups;
 };
 
 class DocRemovalBuilder {
@@ -85,7 +86,7 @@ class DocRemovalBuilder {
     std::span<const SegmentView> segments, Parallel parallel = Serial) &&;
 
  private:
-  std::vector<std::pair<uint32_t, DocumentMaskBuilder>> _groups;
+  TrackedVector<std::pair<uint32_t, DocumentMaskBuilder>> _groups;
   size_t _last = 0;
 };
 

@@ -22,9 +22,9 @@
 
 #include <magic_enum/magic_enum.hpp>
 #include <tuple>
-#include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::analysis {
 
@@ -113,7 +113,7 @@ class NGramTokenizer final : public TypedTokenizer<NGramTokenizer>,
   }
 
   Options _options;
-  std::vector<uint32_t> _fill_bounds;
+  TrackedVector<uint32_t> _fill_bounds;
   Kernel _kernel;
 };
 

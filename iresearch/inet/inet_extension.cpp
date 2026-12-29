@@ -35,6 +35,7 @@
 #include "iresearch/inet/inet_type.hpp"
 #include "iresearch/main/builtins.hpp"
 #include "iresearch/pg/types/logical.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
@@ -82,18 +83,10 @@ static hugeint_t to_compatible_address(uhugeint_t new_addr,
 // HTML ESCAPE
 //----------------------------------------------------------------------------------------------------------------------
 struct HTMLEscapeBuffer {
-  std::unique_ptr<char[]> buffer;
-  idx_t size = 0;
+  irs::ScratchVector<char> buffer;
 
-  char* GetData() { return buffer.get(); }
-  void Allocate(idx_t new_size) {
-    if (new_size <= size) {
-      // already have enough space
-      return;
-    }
-    buffer = std::unique_ptr<char[]>(new char[new_size]);
-    size = new_size;
-  }
+  char* GetData() { return buffer.data(); }
+  void Allocate(idx_t new_size) { irs::RoomFor(buffer, new_size); }
 };
 
 static const EntityEscaper HTML_ESCAPER("&<>");

@@ -62,6 +62,7 @@
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <map>
 #include <optional>
@@ -1013,14 +1014,14 @@ class EarliestFailure {
 struct EsBulkState final : duckdb::GlobalTableFunctionState {
   std::string_view body;
   const char* limit = nullptr;
-  std::vector<std::vector<EsBulkItem>>* items = nullptr;
+  irs::TrackedVector<irs::TrackedVector<EsBulkItem>>* items = nullptr;
   size_t chunks = 0;
   std::atomic<size_t> next{0};
-  std::vector<size_t> starts;
-  std::vector<size_t> ends;
+  irs::TrackedVector<size_t> starts;
+  irs::TrackedVector<size_t> ends;
   EarliestFailure failure;
   irs::BlockingOnce lines_once;
-  std::vector<size_t> chunk_lines;
+  irs::TrackedVector<size_t> chunk_lines;
 
   duckdb::idx_t MaxThreads() const final {
     return std::clamp<size_t>(body.size() / kInsertBytesPerWorker, 1, chunks);
@@ -1105,7 +1106,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   size_t chunk = 0;
   size_t pos = 0;
   size_t end = 0;
-  std::vector<EsBulkItem>* items = nullptr;
+  irs::TrackedVector<EsBulkItem>* items = nullptr;
   utils::JsonParser action_json;
   utils::JsonParser doc_json;
   std::array<char, kEsDocIdSize> generated_id{};

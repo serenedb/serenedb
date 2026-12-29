@@ -26,6 +26,7 @@
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -157,7 +158,7 @@ const char* JSONTypeDescription(const JSONNode& node);
 
 bool ParseJSONInfOrNan(std::string_view token, double& result);
 bool CopyWithoutJSONTrailingCommas(const char* data, idx_t len, char* out,
-                                   std::vector<idx_t>& commas);
+                                   irs::TrackedVector<idx_t>& commas);
 
 struct JSONParseError {
   bool HasError() const { return has_error; }
@@ -349,9 +350,9 @@ struct JSONPathMatches {
 
   std::vector<T> values;
   std::vector<uint8_t> found;
-  std::vector<T> items;
-  std::vector<uint8_t> valid;
-  std::vector<string_t> names;
+  irs::TrackedVector<T> items;
+  irs::TrackedVector<uint8_t> valid;
+  irs::TrackedVector<string_t> names;
   idx_t item_count = 0;
   bool named = false;
   bool borrowed = false;
@@ -558,7 +559,7 @@ class JSONStringWriter {
   };
 
   template<typename TREE, typename T>
-  void WriteTree(const T& root, std::vector<TreeFrame<T>>& frames);
+  void WriteTree(const T& root, irs::TrackedVector<TreeFrame<T>>& frames);
   void BeforeValue();
   void Indent(idx_t depth);
   void PutUnsignedInteger(uint64_t value);
@@ -600,14 +601,14 @@ class JSONStringWriter {
  private:
   JSONWriteFlags flags;
   bool pretty;
-  std::string buffer;
+  irs::TrackedString buffer;
   char* target = nullptr;
   idx_t target_capacity = 0;
   ArenaAllocator* target_arena = nullptr;
   idx_t used = 0;
-  std::vector<uint32_t> counts;
-  std::vector<TreeFrame<JSONNode>> node_frames;
-  std::vector<TreeFrame<JSONBuildValue>> build_frames;
+  irs::TrackedVector<uint32_t> counts;
+  irs::TrackedVector<TreeFrame<JSONNode>> node_frames;
+  irs::TrackedVector<TreeFrame<JSONBuildValue>> build_frames;
   bool after_key = false;
 };
 

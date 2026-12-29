@@ -41,7 +41,8 @@ namespace duckdb {
 namespace {
 
 template<typename MEMBER, typename KEY, typename EMIT>
-void WriteOrderedMembers(std::vector<MEMBER>& members, KEY&& key, EMIT&& emit) {
+void WriteOrderedMembers(irs::TrackedVector<MEMBER>& members, KEY&& key,
+                         EMIT&& emit) {
   const auto by_key = [&](const MEMBER& lhs, const MEMBER& rhs) {
     return key(lhs) < key(rhs);
   };
@@ -332,18 +333,21 @@ char* VariantJSONWriter::ScalarBuffer(idx_t size) {
   return scalar_buffer.data();
 }
 
-std::vector<std::pair<std::string_view, uint32_t>>&
+irs::TrackedVector<std::pair<std::string_view, uint32_t>>&
 VariantJSONWriter::UnifiedMembers(idx_t depth) {
   while (unified_members.size() <= depth) {
     unified_members.push_back(
-      std::make_unique<std::vector<std::pair<std::string_view, uint32_t>>>());
+      std::make_unique<
+        irs::TrackedVector<std::pair<std::string_view, uint32_t>>>());
   }
   return *unified_members[depth];
 }
 
-std::vector<VariantObjectEntry>& VariantJSONWriter::NodeMembers(idx_t depth) {
+irs::TrackedVector<VariantObjectEntry>& VariantJSONWriter::NodeMembers(
+  idx_t depth) {
   while (node_members.size() <= depth) {
-    node_members.push_back(std::make_unique<std::vector<VariantObjectEntry>>());
+    node_members.push_back(
+      std::make_unique<irs::TrackedVector<VariantObjectEntry>>());
   }
   return *node_members[depth];
 }

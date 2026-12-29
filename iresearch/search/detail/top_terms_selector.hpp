@@ -25,7 +25,6 @@
 #include <algorithm>
 #include <deque>
 #include <utility>
-#include <vector>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_reader.hpp"
@@ -34,6 +33,7 @@
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/ordering/top_k.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -101,8 +101,8 @@ struct TopTermState : TopTerm<T> {
     }
   }
 
-  std::vector<SegmentState> segments;
-  std::vector<PostingMeta> terms;
+  TrackedVector<SegmentState> segments;
+  TrackedVector<PostingMeta> terms;
 };
 
 struct TermSelectorState {
@@ -183,7 +183,7 @@ class TopTermsSelector : private util::Noncopyable {
 
   TermSelectorState _state;
   ordering::TopValues<Candidate, BetterCandidate> _best;
-  std::deque<state_type> _states;
+  std::deque<state_type, TrackedAllocator<state_type>> _states;
 };
 
 template<typename State>
@@ -239,7 +239,7 @@ class TiedTermsSelector : private util::Noncopyable {
   TermSelectorState _state;
   size_t _size;
   ordering::TopValues<key_type> _keys;
-  std::vector<state_type> _states;
+  TrackedVector<state_type> _states;
   size_t _compact_at;
 };
 

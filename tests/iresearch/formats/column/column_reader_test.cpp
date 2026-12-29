@@ -86,6 +86,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <latch>
 #include <limits>
 #include <numeric>
@@ -5933,7 +5934,7 @@ TEST_F(ColumnReaderTest, FooterNormsAndRowGroupStartsOutOfShapeAreCorrupted) {
     r.table_offset = 1024;
     return r;
   };
-  const auto norm = [&](std::vector<irs::NormRegionMeta> regions) {
+  const auto norm = [&](irs::TrackedVector<irs::NormRegionMeta> regions) {
     irs::NormColumnSpec spec{.id = kId};
     for (const auto& r : regions) {
       spec.meta.row_count += r.stats.rows;
@@ -8343,7 +8344,7 @@ TEST_F(ColumnReaderTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
         std::pair<uint64_t, uint64_t>{kRgSize + 5, 2 * kRgSize + 5},
         std::pair<uint64_t, uint64_t>{kRows - 1, kRows - 1}}) {
     SCOPED_TRACE(absl::StrCat("rows ", first, "..", last));
-    std::vector<duckdb::FileRange> ranges;
+    irs::TrackedVector<duckdb::FileRange> ranges;
     const auto end = col.CollectBlocks(first, last, ranges);
     std::vector<size_t> read;
     for (size_t b = 0; b != blocks.size(); ++b) {
@@ -8853,7 +8854,7 @@ TEST_F(ColumnReaderTest, PermutedMergesGatherEveryRowThroughThePermutation) {
                        .col_reader = nullptr,
                        .alive_count = kThirdDocs},
     };
-    std::vector<uint32_t> permutation;
+    irs::TrackedVector<uint32_t> permutation;
     permutation.resize(kRows);
     std::iota(permutation.begin(), permutation.end(), uint32_t{0});
     std::shuffle(permutation.begin(), permutation.end(), std::mt19937{7});
@@ -8955,7 +8956,7 @@ TEST_F(ColumnReaderTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   for (uint64_t row = 0; row != kRows; ++row) {
     permuted_order.Set(row, input_of(permuted_ranks[row]));
   }
-  std::vector<uint32_t> permutation;
+  irs::TrackedVector<uint32_t> permutation;
   permutation.assign(permuted_ranks.begin(), permuted_ranks.end());
   permuted_order.SetPermutation(std::move(permutation));
   while (permuted_order.FinishStep()) {

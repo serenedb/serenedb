@@ -15,7 +15,6 @@
 
 #include <algorithm>
 #include <memory>
-#include <vector>
 
 #include "iresearch/common/enums/query_result_memory_type.hpp"
 #include "iresearch/common/helper.hpp"
@@ -23,6 +22,7 @@
 #include "iresearch/main/result_format.hpp"
 #include "iresearch/main/result_unit.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -87,7 +87,7 @@ namespace result_format_detail {
 //! Defaults to vector<unique_ptr<T>> unless the format declares its own C
 template<typename FORMAT, typename = void>
 struct PayloadsOf {
-  using type = std::vector<std::unique_ptr<typename FORMAT::T>>;
+  using type = irs::TrackedVector<std::unique_ptr<typename FORMAT::T>>;
 };
 template<typename FORMAT>
 struct PayloadsOf<FORMAT, std::void_t<typename FORMAT::C>> {
@@ -210,7 +210,7 @@ class DefaultRetainedCollection : public RetainedResultCollection {
   std::unique_ptr<ResultFormatLocalState> local_state;
   idx_t current_batch = 0;
   bool has_current_batch = false;
-  std::vector<Entry> entries;
+  irs::TrackedVector<Entry> entries;
   PayloadCollection payloads;
   idx_t total_rows = 0;
   idx_t fetch_index = 0;

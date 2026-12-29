@@ -27,6 +27,7 @@
 #include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <vector>
 
@@ -266,7 +267,7 @@ inline void TokenizeListRows(irs::analysis::Tokenizer& tokenizer,
   ListTokenSink sink{result, result_entries, result_validity, writer};
   sink.ResetRows(rows);
 
-  std::vector<uint32_t> ends(rows);
+  irs::TrackedVector<uint32_t> ends(rows);
   bool contiguous = true;
   duckdb::idx_t first = 0;
   duckdb::idx_t total = 0;

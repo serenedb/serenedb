@@ -26,6 +26,7 @@
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -284,7 +285,7 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
 struct LocalState final : LocalTableFunctionState {
   BlockDecompressor decompressor;
   std::unique_ptr<FileBlock> block;
-  std::vector<std::string> string_table;
+  irs::TrackedVector<irs::TrackedString> string_table;
   int32_t granularity;
   int64_t lat_offset;
   int64_t lon_offset;
@@ -305,7 +306,7 @@ struct LocalState final : LocalTableFunctionState {
     block_reader.Next(1);  // String table
     auto string_table_reader = block_reader.ReadMessage();
     while (string_table_reader.Next(1)) {
-      string_table.push_back(string_table_reader.ReadString());
+      string_table.emplace_back(string_table_reader.ReadView());
     }
 
     // Need to read ahead without advancing block_reader
@@ -329,11 +330,11 @@ struct LocalState final : LocalTableFunctionState {
   ProtobufReader group_reader;
 
   idx_t dense_node_index;
-  std::vector<int64_t> dense_node_ids;
-  std::vector<uint32_t> dense_node_tags;
-  std::vector<list_entry_t> dense_node_tag_entries;
-  std::vector<int64_t> dense_node_lats;
-  std::vector<int64_t> dense_node_lons;
+  irs::TrackedVector<int64_t> dense_node_ids;
+  irs::TrackedVector<uint32_t> dense_node_tags;
+  irs::TrackedVector<list_entry_t> dense_node_tag_entries;
+  irs::TrackedVector<int64_t> dense_node_lats;
+  irs::TrackedVector<int64_t> dense_node_lons;
 
   enum class ParseState {
     Block,

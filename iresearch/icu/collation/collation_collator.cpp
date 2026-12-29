@@ -196,7 +196,8 @@ class ElementGenerator {
  public:
   ElementGenerator(const CollationTailoring* tailoring_p,
                    const TailoredBlocks& tailored_p,
-                   std::vector<uint32_t>& text_p, std::vector<idx_t>& skipped_p,
+                   irs::TrackedVector<uint32_t>& text_p,
+                   irs::TrackedVector<idx_t>& skipped_p,
                    const uint64_t* fast_elements_p,
                    const uint64_t* fast_expansions_p, uint32_t fast_limit_p)
     : root(GetCollationRoot()),
@@ -209,12 +210,12 @@ class ElementGenerator {
       fast_expansions(fast_expansions_p),
       fast_limit(fast_limit_p) {}
 
-  void Generate(std::vector<collation_element_t>& result);
+  void Generate(irs::TrackedVector<collation_element_t>& result);
 
  private:
   //! Appends the elements at [offset, offset + count) of the table
   void AppendElements(uint32_t offset, uint32_t count,
-                      std::vector<collation_element_t>& result);
+                      irs::TrackedVector<collation_element_t>& result);
   //! Matches the contexts of an entry at the current position, returns true if
   //! one matched
   bool MatchContext(const CollationEntry& entry, idx_t position,
@@ -229,10 +230,10 @@ class ElementGenerator {
   const CollationTable* table;
   const CollationTailoring* tailoring;
   const TailoredBlocks& tailored;
-  std::vector<uint32_t>& text;
+  irs::TrackedVector<uint32_t>& text;
   //! the positions a discontiguous contraction matched, reused across the
   //! characters
-  std::vector<idx_t>& skipped;
+  irs::TrackedVector<idx_t>& skipped;
 
   //! the elements of the characters that do not depend on their neighbours
   const uint64_t* fast_elements;
@@ -241,7 +242,8 @@ class ElementGenerator {
 };
 
 void ElementGenerator::AppendElements(
-  uint32_t offset, uint32_t count, std::vector<collation_element_t>& result) {
+  uint32_t offset, uint32_t count,
+  irs::TrackedVector<collation_element_t>& result) {
   for (uint32_t i = 0; i < count; i++) {
     auto element = table->ces[offset + i];
     if (element != 0) {
@@ -335,7 +337,8 @@ bool ElementGenerator::MatchContext(const CollationEntry& entry, idx_t position,
   return false;
 }
 
-void ElementGenerator::Generate(std::vector<collation_element_t>& result) {
+void ElementGenerator::Generate(
+  irs::TrackedVector<collation_element_t>& result) {
   idx_t position = 0;
   while (position < text.size()) {
     auto codepoint = text[position];
@@ -407,7 +410,7 @@ void ElementGenerator::Generate(std::vector<collation_element_t>& result) {
 //! elements are processed
 class SortKeyLevel {
  public:
-  explicit SortKeyLevel(std::vector<uint8_t>& bytes_p) : bytes(bytes_p) {
+  explicit SortKeyLevel(irs::TrackedVector<uint8_t>& bytes_p) : bytes(bytes_p) {
     bytes.clear();
   }
   void AppendByte(uint32_t byte) {
@@ -443,7 +446,7 @@ class SortKeyLevel {
   uint8_t& operator[](idx_t index) { return bytes[index]; }
   //! Appends everything but the trailing level terminator to the sort key
   //! Appends everything but the last byte, which is the terminator of the level
-  void AppendTo(std::vector<uint8_t>& result) const {
+  void AppendTo(irs::TrackedVector<uint8_t>& result) const {
     if (bytes.empty()) {
       return;
     }
@@ -451,7 +454,7 @@ class SortKeyLevel {
   }
 
  private:
-  std::vector<uint8_t>& bytes;
+  irs::TrackedVector<uint8_t>& bytes;
 };
 
 //! The levels that are written for a given strength

@@ -49,7 +49,7 @@ struct ArrowMapData {
     input.ToUnifiedFormat(format);
     idx_t size = to - from;
     append_data.AppendValidity(format, from, to);
-    std::vector<sel_t> child_indices;
+    irs::TrackedVector<sel_t> child_indices;
     ArrowListData<BUFTYPE>::AppendOffsets(append_data, format, from, to,
                                           child_indices);
 

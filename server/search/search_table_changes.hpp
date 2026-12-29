@@ -31,6 +31,7 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/ordering/radix_sort.hpp>
 #include <iresearch/utils/ordering/sort_keys.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -62,8 +63,8 @@ inline void AddRowPositions(irs::DocRemovalBuilder& positions,
 }
 
 struct SegmentRows {
-  std::vector<irs::ordering::WordRow> order;
-  std::vector<uint64_t> rows;
+  irs::TrackedVector<irs::ordering::WordRow> order;
+  irs::TrackedVector<uint64_t> rows;
   duckdb::SelectionVector sel{STANDARD_VECTOR_SIZE};
 };
 
@@ -124,8 +125,8 @@ struct LocalTableChangesEntry {
   // commit that never saw the operator that wrote them.
   std::vector<connector::ColumnId> column_ids;
 
-  std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
-  std::vector<SegmentPatch> patches;
+  irs::TrackedVector<std::shared_ptr<const irs::DocRemoval>> removals;
+  irs::TrackedVector<SegmentPatch> patches;
   bool truncate = false;
 
   void AppendInsertRows(std::unique_ptr<duckdb::ColumnDataCollection> rows,

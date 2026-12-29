@@ -84,8 +84,8 @@ class DictionaryCompressor {
 
  private:
   size_t _cap;
-  std::string _dictionary;
-  std::string _stored;
+  TrackedString _dictionary;
+  TrackedString _stored;
 };
 
 class DictionaryDecompressor {
@@ -123,7 +123,7 @@ class DictionaryDecompressor {
   }
 
  private:
-  std::string _window;
+  TrackedString _window;
   size_t _dictionary = 0;
 };
 

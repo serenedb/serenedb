@@ -33,8 +33,8 @@
 #include "dbgen/shared.h"
 #include "text_pool_checkpoints.h"
 #include "iresearch/utils/blocking_once.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
-#include <memory>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -177,7 +177,7 @@ void dump_seeds_ds(int t, seed_t *seeds);
 #define RNG_PER_SENT    27  /* max number of RNG calls per sentence */
 
 struct DBGenTextPool {
-	std::unique_ptr<char[]> text = std::make_unique_for_overwrite<char[]>(TEXT_POOL_SIZE);
+	irs::ScratchVector<char> text = irs::ScratchVector<char>(TEXT_POOL_SIZE);
 	irs::BlockingOnce chunk_once[TEXT_POOL_CHUNK_COUNT];
 };
 

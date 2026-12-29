@@ -33,6 +33,7 @@
 #include "iresearch/parallel/lookup_tasks.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/storage/statistics/node_statistics.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -52,7 +53,7 @@ struct ParquetReadGlobalState : public GlobalTableFunctionState {
   //! row_group_order when the file has one
   idx_t row_group_index;
   //! (Optional) The only row groups of the file that are read, in this order
-  std::unique_ptr<std::vector<idx_t>> row_group_order;
+  std::unique_ptr<irs::TrackedVector<idx_t>> row_group_order;
   //! (Optional) pointer to physical operator performing the scan
   optional_ptr<const PhysicalOperator> op;
   //! Row groups read but not yet reported to the profiler
@@ -73,12 +74,12 @@ struct ParquetLookupCursor : LookupTaskOutput {
 
   //! row_group_starts[i] = global row index of the first row in group i;
   //! row_group_starts[num_groups] = total rows.
-  std::vector<idx_t> row_group_starts;
+  irs::TrackedVector<idx_t> row_group_starts;
   std::vector<LogicalType> scan_types;
   std::vector<idx_t> output_to_scan_col;
   DataChunk scan_chunk;
   SelectionVector scatter_sel;
-  std::vector<sel_t> selection;
+  irs::TrackedVector<sel_t> selection;
   ParquetReadLocalState reader_lstate;
   idx_t cur_group = DConstants::INVALID_INDEX;
   bool can_prefetch = false;

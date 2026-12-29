@@ -252,7 +252,7 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock& guard) const {
                      data_manifest_entries);
   }
   if (sort_pending) {
-    std::vector<idx_t> order;
+    irs::TrackedVector<idx_t> order;
     order.reserve(data_manifest_entries.size());
     for (idx_t i = 0; i < data_manifest_entries.size(); i++) {
       order.push_back(i);
@@ -262,7 +262,7 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock& guard) const {
       return entries[lhs].entry.data_file.file_path <
              entries[rhs].entry.data_file.file_path;
     });
-    std::vector<BoundIcebergManifestEntry> sorted;
+    irs::TrackedVector<BoundIcebergManifestEntry> sorted;
     sorted.reserve(order.size());
     for (auto idx : order) {
       sorted.push_back(data_manifest_entries[idx]);
@@ -399,13 +399,14 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
     "Could not find data file '%s' in manifest entries", file_path);
 }
 
-std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
+irs::TrackedVector<IcebergDeleteFile>
+IcebergScanPlanner::ResolveApplicableDeleteFiles(
   const BoundIcebergManifestEntry& data_manifest_entry) const {
-  std::vector<IcebergDeleteFile> result;
+  irs::TrackedVector<IcebergDeleteFile> result;
   if (!has_matching_delete_manifests.load()) {
     return result;
   }
-  std::vector<idx_t> manifest_indexes;
+  irs::TrackedVector<idx_t> manifest_indexes;
   optional_ptr<IcebergScanPlanProvider> provider;
   {
     absl::MutexLock guard(shared_state->lock);

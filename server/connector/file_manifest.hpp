@@ -28,7 +28,9 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/string.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <string>
@@ -56,7 +58,7 @@ struct FileManifestEntry {
 };
 
 struct FileManifest {
-  irs::containers::NodeHashMap<uint64_t, FileManifestEntry> entries;
+  irs::TrackedNodeHashMap<uint64_t, FileManifestEntry> entries;
   // Iceberg: the indexed snapshot id (everything else -- the sequence
   // baseline, the diff -- resolves from the table metadata by it). 0 for
   // the stat regime.
@@ -90,7 +92,7 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry);
 
-std::vector<duckdb::OpenFileInfo> ListSourceFiles(
+irs::TrackedVector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list);
 
 int64_t SnapshotOf(const duckdb::MultiFileList& list);
@@ -109,8 +111,8 @@ struct FileDiff {
   int64_t added = 0;
   int64_t changed = 0;
   int64_t removed = 0;
-  std::vector<uint64_t> del_files;
-  std::vector<search::FileManifestEntry> scan;
+  irs::TrackedVector<uint64_t> del_files;
+  irs::TrackedVector<search::FileManifestEntry> scan;
   int64_t version = 0;
   bool Empty() const noexcept { return !added && !changed && !removed; }
 };
@@ -120,7 +122,7 @@ struct Source {
   std::unique_ptr<duckdb::FunctionData> bind;
   duckdb::MultiFileList* list = nullptr;
   duckdb::IcebergMultiFileList* iceberg_list = nullptr;
-  std::vector<duckdb::OpenFileInfo> files;
+  irs::TrackedVector<duckdb::OpenFileInfo> files;
   int64_t version = 0;
 };
 
@@ -153,14 +155,14 @@ class IcebergObserve {
 
   const std::vector<duckdb::MultiFileColumnDefinition>& GlobalColumns() const;
 
-  std::vector<DeleteMask> del_masks;
+  irs::TrackedVector<DeleteMask> del_masks;
 
   struct EqCovered {
     search::FileManifestEntry live;
     uint64_t file_id;
     size_t listing_idx;
   };
-  std::vector<EqCovered> eq_covered;
+  irs::TrackedVector<EqCovered> eq_covered;
 
  private:
   duckdb::IcebergMultiFileList& _list;
@@ -190,14 +192,13 @@ struct StatObserve {
 template<typename Observe>
 FileDiff DiffListing(const Source& src, const search::FileManifest& manifest,
                      Observe& observe) {
-  irs::containers::FlatHashMap<std::string_view,
-                               const search::FileManifestEntry*>
+  irs::TrackedFlatHashMap<std::string_view, const search::FileManifestEntry*>
     by_path;
   by_path.reserve(manifest.entries.size());
   for (const auto& [id, e] : manifest.entries) {
     by_path.emplace(e.path, &e);
   }
-  irs::containers::FlatHashSet<std::string_view> live_paths;
+  irs::TrackedFlatHashSet<std::string_view> live_paths;
   live_paths.reserve(src.files.size());
 
   FileDiff files;

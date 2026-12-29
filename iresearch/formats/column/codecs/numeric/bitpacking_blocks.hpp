@@ -31,12 +31,12 @@
 #include <string>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/formats/column/codecs/numeric/numeric_layout.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -233,7 +233,7 @@ class BitpackingBlocks {
   }
 
   void AppendStream(BlockRows<V> rows, size_t first, size_t count,
-                    std::string& out) {
+                    TrackedString& out) {
     _scratch.resize(kBlockValues);
     const size_t at = out.size();
     out.resize_and_overwrite(
@@ -374,7 +374,7 @@ class BitpackingBlocks {
   }
 
   void Append(BlockRows<V> rows, size_t first, size_t count,
-              BlockBases<V> stored, std::string& out) {
+              BlockBases<V> stored, TrackedString& out) {
     _scratch.resize(kBlockValues);
     const size_t at = out.size();
     out.resize_and_overwrite(
@@ -619,12 +619,12 @@ class BitpackingBlocks {
     return best;
   }
 
-  std::vector<V> _base;
-  std::vector<V> _top;
-  std::vector<V> _first;
-  std::vector<V> _steps;
-  std::vector<uint8_t> _bits;
-  std::vector<uint8_t> _own;
+  TrackedVector<V> _base;
+  TrackedVector<V> _top;
+  TrackedVector<V> _first;
+  TrackedVector<V> _steps;
+  TrackedVector<uint8_t> _bits;
+  TrackedVector<uint8_t> _own;
   size_t _size = 0;
   ScratchVector<V> _scratch;
   ScratchVector<LaneWord<V>> _words;

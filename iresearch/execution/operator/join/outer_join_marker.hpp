@@ -17,6 +17,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace duckdb {
 
@@ -43,7 +44,7 @@ class OuterJoinMarker {
 
   bool Enabled() const { return enabled; }
   //! Initializes the outer join counter
-  void Initialize(idx_t count);
+  void Initialize(idx_t count, Allocator& allocator);
   //! Resets the outer join counter
   void Reset();
 
@@ -73,11 +74,12 @@ class OuterJoinMarker {
             DataChunk& result);
 
   //! Read-only matches vector
-  const bool* GetMatches() const { return found_match.get(); }
+  const bool* GetMatches() const { return found_match; }
 
  private:
   bool enabled;
-  std::unique_ptr<bool[]> found_match;
+  bool* found_match = nullptr;
+  irs::ScratchVector<uint8_t> owned_matches;
   idx_t count;
 };
 

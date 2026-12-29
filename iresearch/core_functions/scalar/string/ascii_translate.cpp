@@ -22,6 +22,7 @@
 
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -71,7 +72,7 @@ bool AsciiTranslate::TryExecute(DataChunk& args, Vector& result) {
   for (idx_t c = 0; c < 128; c++) {
     deleted[c] = table[c] == DELETE;
   }
-  std::vector<char> buffer;
+  irs::TrackedVector<char> buffer;
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](const string_t& input) {
       auto data = reinterpret_cast<const unsigned char*>(input.GetData());

@@ -38,10 +38,12 @@
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
@@ -158,8 +160,8 @@ NextFiles NumberFiles(const FileManifest& manifest, FileDiff& files) {
   auto next = std::make_shared<FileManifest>();
   next->version = files.version;
   next->entries.reserve(manifest.entries.size() + files.scan.size());
-  const irs::containers::FlatHashSet<uint64_t> removed{files.del_files.begin(),
-                                                       files.del_files.end()};
+  const irs::TrackedFlatHashSet<uint64_t> removed{files.del_files.begin(),
+                                                  files.del_files.end()};
   uint64_t first_id = 0;
   for (const auto& [id, entry] : manifest.entries) {
     if (!removed.contains(id)) {
@@ -176,7 +178,7 @@ NextFiles NumberFiles(const FileManifest& manifest, FileDiff& files) {
 
 void ScanCoveredAgain(const Source& source, FileDiff& files,
                       IcebergObserve& observe) {
-  irs::containers::FlatHashSet<uint64_t> covered;
+  irs::TrackedFlatHashSet<uint64_t> covered;
   covered.reserve(observe.eq_covered.size());
   for (auto& file : observe.eq_covered) {
     covered.insert(file.file_id);
@@ -187,7 +189,7 @@ void ScanCoveredAgain(const Source& source, FileDiff& files,
   std::erase_if(observe.del_masks, [&](const IcebergObserve::DeleteMask& mask) {
     return covered.contains(mask.file_id);
   });
-  irs::containers::FlatHashMap<std::string_view, size_t> listed;
+  irs::TrackedFlatHashMap<std::string_view, size_t> listed;
   listed.reserve(source.files.size());
   for (size_t i = 0; i != source.files.size(); ++i) {
     listed.emplace(source.files[i].path, i);
@@ -324,8 +326,8 @@ class Refresh final {
       done.rescanned = std::ssize(source.files);
       return done;
     }
-    std::vector<FileRow> rows;
-    std::vector<IcebergObserve::DeleteMask> masks;
+    irs::TrackedVector<FileRow> rows;
+    irs::TrackedVector<IcebergObserve::DeleteMask> masks;
     if constexpr (std::is_same_v<Observe, IcebergObserve>) {
       if (!observe.eq_covered.empty() && !FindDeleted(source, observe, rows)) {
         ScanCoveredAgain(source, files, observe);
@@ -341,7 +343,7 @@ class Refresh final {
   }
 
   bool FindDeleted(const Source& source, const IcebergObserve& observe,
-                   std::vector<FileRow>& rows) {
+                   irs::TrackedVector<FileRow>& rows) {
     auto condition = RowsDeletedByValue(observe, source.fast_path,
                                         _view.As<ViewDefinition>().columns);
     if (!condition) {
@@ -390,8 +392,8 @@ class Refresh final {
   }
 
   bool Update(const FileManifest& manifest, FileDiff& files,
-              std::vector<IcebergObserve::DeleteMask> masks,
-              std::vector<FileRow> rows) {
+              irs::TrackedVector<IcebergObserve::DeleteMask> masks,
+              irs::TrackedVector<FileRow> rows) {
     const auto next = NumberFiles(manifest, files);
     const auto binder = duckdb::Binder::CreateBinder(_context);
     std::optional<IndexRows> added;

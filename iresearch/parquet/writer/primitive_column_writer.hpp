@@ -27,6 +27,7 @@
 #include "iresearch/parquet/column_writer.hpp"
 #include "iresearch/parquet/parquet_statistics.hpp"
 #include "iresearch/parquet/writer/parquet_write_stats.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "parquet_types.h"
 
 namespace duckdb {
@@ -62,17 +63,15 @@ struct PageWriteInformation {
 class PrimitiveColumnWriterState : public ColumnWriterState {
  public:
   PrimitiveColumnWriterState(ParquetWriter& writer_p,
-                             duckdb_parquet::RowGroup& row_group, idx_t col_idx)
-    : writer(writer_p), row_group(row_group), col_idx(col_idx) {
-    page_info.emplace_back();
-  }
+                             duckdb_parquet::RowGroup& row_group,
+                             idx_t col_idx);
   ~PrimitiveColumnWriterState() override = default;
 
   ParquetWriter& writer;
   duckdb_parquet::RowGroup& row_group;
   idx_t col_idx;
-  std::vector<PageInformation> page_info;
-  std::vector<PageWriteInformation> write_info;
+  irs::TrackedVector<PageInformation> page_info;
+  irs::TrackedVector<PageWriteInformation> write_info;
   std::unique_ptr<ColumnWriterStatistics> stats_state;
   idx_t current_page = 0;
 

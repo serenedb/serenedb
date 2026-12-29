@@ -31,16 +31,19 @@
 #include "iresearch/iceberg/core/metadata/manifest/iceberg_manifest_list.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/plan_table_scan_request.hpp"
 #include "iresearch/iceberg/rest_catalog/objects/storage_credential.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
 struct IcebergServerSideScanPlan {
-  std::vector<IcebergManifestListEntry> data_manifests;
-  std::vector<IcebergManifestListEntry> delete_manifests;
-  irs::containers::NodeHashMap<
-    std::string, irs::containers::NodeHashSet<IcebergFileIdentity>>
+  irs::TrackedVector<IcebergManifestListEntry> data_manifests;
+  irs::TrackedVector<IcebergManifestListEntry> delete_manifests;
+  irs::TrackedNodeHashMap<
+    std::string, irs::containers::NodeHashSet<
+                   IcebergFileIdentity, absl::Hash<IcebergFileIdentity>,
+                   std::equal_to<IcebergFileIdentity>,
+                   irs::TrackedAllocator<IcebergFileIdentity>>>
     delete_files_by_data_file;
   std::vector<rest_api_objects::StorageCredential> storage_credentials;
 };

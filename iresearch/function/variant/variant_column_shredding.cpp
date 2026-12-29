@@ -272,7 +272,7 @@ struct DuckDBVariantShreddingState : public VariantShreddingState {
 struct UnshreddedValue {
  public:
   UnshreddedValue(uint32_t value_index, uint32_t& target_value_index,
-                  std::vector<uint32_t>&& children = {})
+                  irs::TrackedVector<uint32_t>&& children = {})
     : source_value_index(value_index),
       target_value_index(target_value_index),
       unshredded_children(std::move(children)) {}
@@ -280,7 +280,7 @@ struct UnshreddedValue {
  public:
   uint32_t source_value_index;
   uint32_t& target_value_index;
-  std::vector<uint32_t> unshredded_children;
+  irs::TrackedVector<uint32_t> unshredded_children;
 };
 
 struct DuckDBVariantShredding : public VariantShredding {
@@ -308,7 +308,7 @@ struct DuckDBVariantShredding : public VariantShredding {
  public:
   //! For each row of the variant, the value_index(es) of the values to write to
   //! the 'unshredded' Vector
-  std::vector<std::vector<UnshreddedValue>> unshredded_values;
+  irs::TrackedVector<irs::TrackedVector<UnshreddedValue>> unshredded_values;
 };
 
 }  // namespace
@@ -577,7 +577,9 @@ static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
                         std::span<const uint32_t> child_indices) {
   D_ASSERT(child_indices.size() <= nested_data.child_count);
   //! First iterate through all fields to populate the map of key -> field
-  std::map<std::string, idx_t> sorted_fields;
+  std::map<std::string, idx_t, std::less<>,
+           irs::TrackedAllocator<std::pair<const std::string, idx_t>>>
+    sorted_fields;
   for (auto& child_idx : child_indices) {
     auto keys_index =
       variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
@@ -617,13 +619,13 @@ static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
   }
 }
 
-static std::vector<uint32_t> UnshreddedObjectChildren(
+static irs::TrackedVector<uint32_t> UnshreddedObjectChildren(
   UnifiedVariantVectorData& variant, uint32_t row, uint32_t value_index,
   DuckDBVariantShreddingState& shredding_state) {
   auto nested_data = VariantUtils::DecodeNestedData(variant, row, value_index);
 
   auto shredded_fields = shredding_state.ObjectFields();
-  std::vector<uint32_t> unshredded_children;
+  irs::TrackedVector<uint32_t> unshredded_children;
   unshredded_children.reserve(nested_data.child_count);
   for (uint32_t i = 0; i < nested_data.child_count; i++) {
     auto keys_index = variant.GetKeysIndex(row, nested_data.children_idx + i);

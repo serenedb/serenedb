@@ -36,6 +36,7 @@
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/row_values.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -129,10 +130,10 @@ class PhraseCheck final : public TokenConsumer {
     size_t _batch_base = 0;
     size_t _end = 0;
     size_t _carry_base = 0;
-    std::vector<Token> _carry;
+    TrackedVector<Token> _carry;
     duckdb::ArenaAllocator _arena{duckdb::Allocator::DefaultAllocator()};
-    std::vector<size_t> _pending;
-    std::vector<Walk> _forks;
+    TrackedVector<size_t> _pending;
+    TrackedVector<Walk> _forks;
     uint32_t _last = 0;
     uint32_t _anchors = 0;
     uint64_t _steps = 0;
@@ -179,9 +180,9 @@ class PhraseCheck final : public TokenConsumer {
       uint64_t ways = 0;
     };
 
-    std::vector<std::vector<PosAttr::value_t>> _slots;
-    std::vector<Way> _valid;
-    std::vector<Way> _next;
+    TrackedVector<TrackedVector<PosAttr::value_t>> _slots;
+    TrackedVector<Way> _valid;
+    TrackedVector<Way> _next;
     std::vector<detail::open_gap::Slot<false>> _chains;
     detail::slop::MatchScratch _scratch;
     uint64_t _stop = 0;

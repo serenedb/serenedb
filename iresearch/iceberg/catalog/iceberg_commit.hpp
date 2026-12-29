@@ -28,6 +28,7 @@
 #include <iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp>
 #include <iresearch/iceberg/core/metadata/manifest/iceberg_manifest.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -47,12 +48,12 @@ IcebergOutcome CommitTables(
 void WriteFirstSnapshot(
   duckdb::ClientContext& context,
   const std::shared_ptr<duckdb::IcebergTableMetadata>& metadata,
-  std::vector<duckdb::IcebergManifestEntry> files,
-  std::vector<std::string>& written);
+  irs::TrackedVector<duckdb::IcebergManifestEntry> files,
+  irs::TrackedVector<std::string>& written);
 
 void RemoveFiles(
   duckdb::ClientContext& context, std::string_view what,
-  absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept;
+  absl::FunctionRef<void(irs::TrackedVector<std::string>&)> collect) noexcept;
 void RemoveFilesOf(duckdb::ClientContext& context,
                    const IcebergChange& change) noexcept;
 

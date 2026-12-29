@@ -33,6 +33,7 @@
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -64,14 +65,14 @@ class HashGrouping {
   };
 
   HashGrouping(ClientContext& client, const HashedSort& hashed_sort,
-               TupleDataCollection& rows, std::vector<Batch> batches,
+               TupleDataCollection& rows, irs::TrackedVector<Batch> batches,
                idx_t max_sort_rows, idx_t thread_rows_left,
                bool has_single_hash);
 
   bool Run();
 
   std::unique_ptr<ColumnDataCollection> result;
-  std::vector<idx_t> partition_begins;
+  irs::TrackedVector<idx_t> partition_begins;
 
  private:
   static constexpr idx_t PREFETCH_ROWS = 32;
@@ -95,7 +96,7 @@ class HashGrouping {
 
   struct SortKeys {
     std::vector<Vector> vectors;
-    std::vector<string_t> keys;
+    irs::TrackedVector<string_t> keys;
   };
 
   struct Breaks {
@@ -142,8 +143,8 @@ class HashGrouping {
   ClientContext& client;
   const HashedSort& hashed_sort;
   TupleDataCollection& rows;
-  std::vector<Batch> batches;
-  std::vector<idx_t> batch_begins;
+  irs::TrackedVector<Batch> batches;
+  irs::TrackedVector<idx_t> batch_begins;
   const idx_t max_sort_rows;
   const bool has_single_hash;
   const idx_t count;
@@ -166,12 +167,12 @@ class HashGrouping {
   uint32_t* groups = nullptr;
   data_ptr_t* ordered = nullptr;
 
-  std::vector<HashPartitionTable> tables;
-  std::vector<irs::ScratchVector<idx_t>> positions;
-  std::vector<HashPartition> partitions;
-  std::vector<idx_t> sort_units;
+  irs::TrackedVector<HashPartitionTable> tables;
+  irs::TrackedVector<irs::ScratchVector<idx_t>> positions;
+  irs::TrackedVector<HashPartition> partitions;
+  irs::TrackedVector<idx_t> sort_units;
   idx_t largest = 0;
-  std::vector<std::unique_ptr<ColumnDataCollection>> collected;
+  irs::TrackedVector<std::unique_ptr<ColumnDataCollection>> collected;
 };
 
 }  // namespace duckdb

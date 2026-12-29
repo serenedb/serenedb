@@ -28,11 +28,11 @@
 #include <ranges>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/analysis/token_sink.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -178,14 +178,14 @@ class ValueTokens final : public TokenConsumer, public StoreSink {
   }
 
   duckdb::ArenaAllocator _arena;
-  std::vector<duckdb::string_t> _terms;
+  TrackedVector<duckdb::string_t> _terms;
   [[no_unique_address]] utils::Need<L != TokenLayout::Terms,
-                                    std::vector<uint32_t>> _pos;
+                                    TrackedVector<uint32_t>> _pos;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    std::vector<uint32_t>> _offs_start;
+                                    TrackedVector<uint32_t>> _offs_start;
   [[no_unique_address]] utils::Need<L == TokenLayout::TermsPosOffs,
-                                    std::vector<uint32_t>> _offs_end;
-  bstring _store;
+                                    TrackedVector<uint32_t>> _offs_end;
+  TrackedBytes _store;
   const char* _val_begin = nullptr;
   const char* _val_end = nullptr;
   uint32_t _dense_pos = 0;

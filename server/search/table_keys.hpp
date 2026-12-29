@@ -27,6 +27,7 @@
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <span>
 #include <string>
 #include <string_view>
@@ -103,7 +104,7 @@ class KeyProbe {
   void ForEach(std::string_view key,
                absl::FunctionRef<bool(const KeyHolder&)> visit) const;
   void ForEachSorted(
-    std::span<const std::string_view> keys, std::vector<uint32_t>& rest,
+    std::span<const std::string_view> keys, irs::TrackedVector<uint32_t>& rest,
     absl::FunctionRef<void(size_t index, const KeyHolder& holder)> visit) const;
   bool Exists(std::string_view key) const;
 
@@ -115,8 +116,8 @@ class KeyProbe {
   };
 
   irs::field_id _field;
-  std::vector<Source> _segments;
-  std::vector<Hot> _hots;
+  irs::TrackedVector<Source> _segments;
+  irs::TrackedVector<Hot> _hots;
 };
 
 struct KeyRange {
@@ -135,7 +136,7 @@ void ForEachSegmentKey(
 uint64_t SegmentKeyCount(std::span<const KeyProbe::Segment> segments,
                          irs::field_id field);
 
-std::vector<std::string> SplitSegmentKeys(
+irs::TrackedVector<std::string> SplitSegmentKeys(
   std::span<const KeyProbe::Segment> segments, irs::field_id field,
   std::span<const duckdb::string_t> keys, size_t parts);
 

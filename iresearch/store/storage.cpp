@@ -51,7 +51,7 @@ void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   }
   if (_held.fetch_sub(1, std::memory_order_acq_rel) == 1) {
     Dropped dropped;
-    std::vector<ReleasedSegment> segments;
+    TrackedVector<ReleasedSegment> segments;
     {
       absl::MutexLock lock{&_mutex};
       dropped = std::exchange(_dropped, nullptr);
@@ -69,12 +69,12 @@ void ReleasedSegments::Release(std::string name, uint8_t kinds) {
   }
 }
 
-std::vector<ReleasedSegment> ReleasedSegments::Take() {
+TrackedVector<ReleasedSegment> ReleasedSegments::Take() {
   absl::MutexLock lock{&_mutex};
   return std::exchange(_segments, {});
 }
 
-void ReleasedSegments::Return(std::vector<ReleasedSegment> segments) {
+void ReleasedSegments::Return(TrackedVector<ReleasedSegment> segments) {
   absl::MutexLock lock{&_mutex};
   _segments.insert(_segments.end(), std::make_move_iterator(segments.begin()),
                    std::make_move_iterator(segments.end()));
@@ -91,7 +91,7 @@ void ReleasedSegments::Close() {
 }
 
 void ReleasedSegments::Drop(Dropped dropped) {
-  std::vector<ReleasedSegment> segments;
+  TrackedVector<ReleasedSegment> segments;
   {
     absl::MutexLock lock{&_mutex};
     if (_held.load(std::memory_order_acquire) != 0) {
@@ -237,7 +237,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
 void RemoveReleased(duckdb::FileSystem& fs, std::string_view root,
                     ReleasedSegments& released) {
   auto segments = released.Take();
-  std::vector<std::string> names;
+  TrackedVector<std::string> names;
   for (const auto& segment : segments) {
     auto files = SegmentFileNames(segment.name, segment.kinds);
     irs::containers::ReserveMore(names, files.size());

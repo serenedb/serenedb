@@ -40,6 +40,7 @@
 #include "iresearch/formats/copy_rows_writer.hpp"
 #include "iresearch/formats/field_ids.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -642,7 +643,7 @@ class AvroColumnEncoder {
   bool Rejects(idx_t row) const { return absl::c_binary_search(rejected, row); }
 
  public:
-  std::vector<idx_t> rejected;
+  irs::TrackedVector<idx_t> rejected;
 
  protected:
   const LogicalType type;
@@ -839,9 +840,9 @@ class AvroStructEncoder final : public AvroColumnEncoder {
  private:
   std::vector<idx_t> entries;
   std::vector<std::unique_ptr<AvroColumnEncoder>> children;
-  std::vector<idx_t> child_sizes;
-  mutable std::vector<data_t> discarded;
-  mutable std::vector<data_ptr_t> kept;
+  irs::TrackedVector<idx_t> child_sizes;
+  mutable irs::TrackedVector<data_t> discarded;
+  mutable irs::TrackedVector<data_ptr_t> kept;
 };
 
 class AvroListEncoder final : public AvroColumnEncoder {
@@ -958,8 +959,8 @@ class AvroListEncoder final : public AvroColumnEncoder {
 
  private:
   std::unique_ptr<AvroColumnEncoder> items;
-  std::vector<idx_t> item_offsets;
-  mutable std::vector<data_ptr_t> item_cursors;
+  irs::TrackedVector<idx_t> item_offsets;
+  mutable irs::TrackedVector<data_ptr_t> item_cursors;
 };
 
 template<typename ENCODER>
@@ -1194,9 +1195,9 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
  private:
   const WriteAvroBindData& bind_data;
   std::vector<std::unique_ptr<AvroColumnEncoder>> columns;
-  std::vector<idx_t> sizes;
-  std::vector<data_ptr_t> cursors;
-  std::vector<const_data_ptr_t> limits;
+  irs::TrackedVector<idx_t> sizes;
+  irs::TrackedVector<data_ptr_t> cursors;
+  irs::TrackedVector<const_data_ptr_t> limits;
   MemoryStream block;
   idx_t block_rows = 0;
   AvroCompressor compressor;

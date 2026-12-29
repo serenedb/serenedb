@@ -17,7 +17,8 @@
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/core_functions/scalar/ascii_translate.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -80,12 +81,12 @@ struct TranslateMap {
   }
 
   std::array<int32_t, 128> ascii;
-  irs::containers::FlatHashMap<int32_t, int32_t> other;
+  irs::TrackedFlatHashMap<int32_t, int32_t> other;
 };
 
 static string_t TranslateScalarFunction(const string_t& haystack,
                                         const TranslateMap& map,
-                                        std::vector<char>& result,
+                                        irs::TrackedVector<char>& result,
                                         ExpressionState& state) {
   auto input_haystack = haystack.GetData();
   auto size_haystack = haystack.GetSize();
@@ -139,7 +140,7 @@ static void TranslateFunction(DataChunk& args, ExpressionState& state,
   if (AsciiTranslate::TryExecute(args, result)) {
     return;
   }
-  std::vector<char> buffer;
+  irs::TrackedVector<char> buffer;
   auto& heap = StringVector::GetStringHeap(result);
   if (needle_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&
       thread_vector.GetVectorType() == VectorType::CONSTANT_VECTOR &&

@@ -40,7 +40,7 @@ class ArenaAllocator final : public AllocatorBase {
 
  public:
   explicit ArenaAllocator(
-    Allocator& allocator,
+    const Allocator& allocator,
     idx_t initial_capacity = ARENA_ALLOCATOR_INITIAL_CAPACITY);
   ArenaAllocator(ArenaAllocator&& other);
   ~ArenaAllocator();

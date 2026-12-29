@@ -348,6 +348,7 @@ add_library(
     utils/static_init_features.cpp
     utils/string_distance_test.cpp
     utils/string_tests.cpp
+    utils/tracked_test.cpp
     utils/utf8_grapheme_test.cpp
     utils/utf8_utils_test.cpp
     utils/wavelet_matrix_test.cpp

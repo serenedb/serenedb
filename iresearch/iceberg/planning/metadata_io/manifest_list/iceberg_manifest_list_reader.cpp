@@ -68,7 +68,7 @@ static std::optional<idx_t> ReadOptionalCount(
 
 void ManifestListReader::ReadChunk(
   DataChunk& chunk, idx_t table_format_version,
-  std::vector<IcebergManifestListEntry>& result) {
+  irs::TrackedVector<IcebergManifestListEntry>& result) {
   auto count = chunk.size();
 
   //! Setup logic

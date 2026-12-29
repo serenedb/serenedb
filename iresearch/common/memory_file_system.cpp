@@ -25,7 +25,6 @@
 
 #include <cerrno>
 #include <cstring>
-#include <vector>
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
@@ -34,8 +33,10 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -61,7 +62,7 @@ struct MemoryFile {
   const std::shared_ptr<BlockHandle> span;
   //! A heap file, grown by its writer without zeroing; nothing reads it before
   //! it is closed
-  std::unique_ptr<data_t[]> heap;
+  irs::ScratchVector<data_t> heap;
   idx_t heap_capacity = 0;
   //! The bytes of a closed heap file, or the bytes AddFile borrows
   data_ptr_t data = nullptr;
@@ -127,7 +128,7 @@ class MemoryFileWriter final : public FileWriter {
     }
     const auto size = file->size.load(std::memory_order_relaxed);
     GrowHeap(size + 1);
-    return {file->heap.get() + size, file->heap_capacity - size};
+    return {file->heap.data() + size, file->heap_capacity - size};
   }
 
   void Commit(idx_t nr_bytes, uint32_t crc32c) override {
@@ -152,7 +153,7 @@ class MemoryFileWriter final : public FileWriter {
       appender->Finish();
       appender.reset();
     } else {
-      file->data = file->heap.get();
+      file->data = file->heap.data();
     }
     file->closed.store(true, std::memory_order_release);
     return {};
@@ -174,10 +175,10 @@ class MemoryFileWriter final : public FileWriter {
     }
     const auto capacity =
       std::max(needed, std::max(2 * file->heap_capacity, MIN_HEAP_CAPACITY));
-    auto grown = std::make_unique_for_overwrite<data_t[]>(capacity);
+    irs::ScratchVector<data_t> grown(capacity);
     const auto size = file->size.load(std::memory_order_relaxed);
     if (size != 0) {
-      memcpy(grown.get(), file->heap.get(), size);
+      memcpy(grown.data(), file->heap.data(), size);
     }
     file->heap = std::move(grown);
     file->heap_capacity = capacity;
@@ -361,7 +362,7 @@ std::unique_ptr<FileWriter> MemoryFileSystem::OpenFileWriter(
 }
 
 void MemoryFileSystem::Compact(std::span<const std::string> paths) {
-  std::vector<std::shared_ptr<MemoryFile>> sources;
+  irs::TrackedVector<std::shared_ptr<MemoryFile>> sources;
   for (auto& path : paths) {
     auto file = FindExisting(path, "compact", false);
     RequireClosed(*file, "compact");
@@ -373,7 +374,7 @@ void MemoryFileSystem::Compact(std::span<const std::string> paths) {
     return;
   }
   auto& buffer_manager = irs::Runtime::Get().Buffers();
-  std::vector<std::shared_ptr<MemoryFile>> compacted;
+  irs::TrackedVector<std::shared_ptr<MemoryFile>> compacted;
   compacted.reserve(sources.size());
   for (auto& file : sources) {
     const auto size = file->size.load(std::memory_order_relaxed);
@@ -386,7 +387,7 @@ void MemoryFileSystem::Compact(std::span<const std::string> paths) {
     packed->size.store(size, std::memory_order_relaxed);
     packed->closed.store(true, std::memory_order_release);
   }
-  std::vector<std::shared_ptr<MemoryFile>> replaced;
+  irs::TrackedVector<std::shared_ptr<MemoryFile>> replaced;
   absl::MutexLock guard(lock);
   for (idx_t i = 0; i < compacted.size(); i++) {
     auto entry = files.find(compacted[i]->path);
@@ -479,7 +480,7 @@ void MemoryFileSystem::CreateDirectory(const std::string& directory,
 void MemoryFileSystem::RemoveDirectory(const std::string& directory,
                                        optional_ptr<FileOpener> opener) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
-  std::vector<std::shared_ptr<MemoryFile>> removed;
+  irs::TrackedVector<std::shared_ptr<MemoryFile>> removed;
   absl::MutexLock guard(lock);
   absl::erase_if(files, [&](auto& entry) {
     if (!entry.first.starts_with(prefix)) {
@@ -495,10 +496,10 @@ bool MemoryFileSystem::ListFiles(
   const std::function<void(const std::string&, bool)>& callback,
   FileOpener* opener) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
-  std::vector<std::pair<std::string, bool>> entries;
+  irs::TrackedVector<std::pair<std::string, bool>> entries;
   {
     absl::MutexLock guard(lock);
-    irs::containers::NodeHashSet<std::string> subdirectories;
+    irs::TrackedFlatHashSet<std::string> subdirectories;
     for (const auto& file : files) {
       if (!file.first.starts_with(prefix)) {
         continue;

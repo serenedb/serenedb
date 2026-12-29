@@ -28,6 +28,7 @@
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/client_context.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -45,8 +46,8 @@ struct RowsToCheck {
   std::optional<irs::DocumentMask> rows;
 };
 
-std::vector<RowsToCheck> RowsSince(const StoreVersion& now,
-                                   const StoreVersion& seen);
+irs::TrackedVector<RowsToCheck> RowsSince(const StoreVersion& now,
+                                          const StoreVersion& seen);
 uint64_t CountRows(std::span<const RowsToCheck> rows) noexcept;
 
 void ScanRows(duckdb::ClientContext& context, const irs::SegmentView& segment,

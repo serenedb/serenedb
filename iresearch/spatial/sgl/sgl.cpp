@@ -21,6 +21,7 @@
 
 #include "iresearch/spatial/sgl/vertices.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 //======================================================================================================================
 // Algorithms
@@ -1571,7 +1572,7 @@ bool try_get_prepared_distance_lines(const prepared_geometry& lhs,
     }
   };
 
-  std::priority_queue<entry> pq;
+  std::priority_queue<entry, irs::TrackedVector<entry>> pq;
   pq.emplace(0, 0, 0, 0, 0);  // Start with the root node
 
   // We use the squared distance to avoid computing square roots, which is more

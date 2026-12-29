@@ -28,11 +28,13 @@
 #include "iresearch/search/detail/exclusion_of.hpp"
 #include "iresearch/search/queries/multiterm_query.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::detail {
 namespace {
 
-bool ClauseTerms(const QueryBuilder& child, std::vector<PostingClause>& terms) {
+bool ClauseTerms(const QueryBuilder& child,
+                 TrackedVector<PostingClause>& terms) {
   if (child.Kind() != QueryKind::Terms) {
     return false;
   }

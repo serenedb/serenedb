@@ -32,6 +32,7 @@
 #include "iresearch/common/path.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 #undef CreateDirectory
 #undef MoveFile
@@ -598,7 +599,7 @@ class FileSystem {
   std::unique_ptr<MultiFileList> GlobFileList(
     const std::string& path,
     const FileGlobInput& input = FileGlobOptions::DISALLOW_EMPTY);
-  std::vector<OpenFileInfo> GlobFiles(
+  irs::TrackedVector<OpenFileInfo> GlobFiles(
     const std::string& pattern,
     const FileGlobInput& input = FileGlobOptions::DISALLOW_EMPTY);
 

@@ -25,6 +25,7 @@
 #include "iresearch/parallel/async_result.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -319,10 +320,15 @@ class ScanReadAhead {
   std::atomic<idx_t> backlog_budget{0};
 
   mutable absl::Mutex lock;
-  std::deque<std::unique_ptr<ScanReadAheadJob>> ready_queue;
+  std::deque<std::unique_ptr<ScanReadAheadJob>,
+             irs::TrackedAllocator<std::unique_ptr<ScanReadAheadJob>>>
+    ready_queue;
   //! Jobs pushed out of order, held back until all earlier batch indexes are
   //! admitted to the queue
-  std::map<idx_t, std::unique_ptr<ScanReadAheadJob>> pending_jobs;
+  std::map<idx_t, std::unique_ptr<ScanReadAheadJob>, std::less<>,
+           irs::TrackedAllocator<
+             std::pair<const idx_t, std::unique_ptr<ScanReadAheadJob>>>>
+    pending_jobs;
   //! The batch index the queue admits next
   idx_t next_batch_index = 0;
   //! Jobs scheduled ahead of decoding

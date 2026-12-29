@@ -33,6 +33,7 @@
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -200,7 +201,7 @@ void TransposePqCentroids(PqCodebook& pq) {
 }
 
 void TrainPq(PqCodebook& pq, const float* x, size_t n, uint32_t niter) {
-  std::vector<float> slice(n * pq.dsub);
+  TrackedVector<float> slice(n * pq.dsub);
   const size_t stride = size_t{pq.ksub} * pq.dsub;
   const KMeansParams params{.niter = niter};
   for (uint32_t sub = 0; sub < pq.m; ++sub) {

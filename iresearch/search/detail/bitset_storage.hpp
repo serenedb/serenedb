@@ -23,10 +23,10 @@
 #include <algorithm>
 #include <bit>
 #include <cstdlib>
-#include <memory>
 
 #include "iresearch/search/detail/window.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -48,18 +48,18 @@ class BitsetStorage {
     : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique<uint64_t[]>(_alloc + 1)} {}
+      _bits(_alloc + 1, 0) {}
 
   BitsetStorage(doc_id_t docs_count, memory::AllocateOnlyTag)
     : _end{docs_count},
       _words{static_cast<uint32_t>((docs_count + (kBits - 1)) / kBits)},
       _alloc{_words + kWindowDocs / kBits + 1},
-      _bits{std::make_unique_for_overwrite<uint64_t[]>(_alloc + 1)} {
+      _bits(_alloc + 1) {
     _bits[0] = 0;
   }
 
-  uint64_t* Words() noexcept { return _bits.get() + 1; }
-  const uint64_t* Words() const noexcept { return _bits.get() + 1; }
+  uint64_t* Words() noexcept { return _bits.data() + 1; }
+  const uint64_t* Words() const noexcept { return _bits.data() + 1; }
 
   uint32_t WordCount() const noexcept { return _words; }
   uint32_t Alloc() const noexcept { return _alloc; }
@@ -78,7 +78,7 @@ class BitsetStorage {
   doc_id_t _end = 0;
   uint32_t _words = 0;
   uint32_t _alloc = 0;
-  std::unique_ptr<uint64_t[]> _bits;
+  ScratchVector<uint64_t> _bits;
 };
 
 inline doc_id_t NextBit(const BitsetStorage& set, doc_id_t from) noexcept {

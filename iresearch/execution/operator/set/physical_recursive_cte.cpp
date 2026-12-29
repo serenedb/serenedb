@@ -190,15 +190,13 @@ RecursiveCTEState::RecursiveCTEState(ClientContext& context,
       context, BufferAllocator::Get(context), op.distinct_types);
   }
   if (op.using_key) {
-    distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
+    distinct_rows.Initialize(Allocator::Get(context), op.hash_key_types);
     if (!op.key_normalizers.empty()) {
-      raw_distinct_rows.Initialize(Allocator::DefaultAllocator(),
-                                   op.distinct_types);
+      raw_distinct_rows.Initialize(Allocator::Get(context), op.distinct_types);
     }
-    update_rows.Initialize(Allocator::DefaultAllocator(), op.internal_types);
-    source_distinct_rows.Initialize(Allocator::DefaultAllocator(),
-                                    op.hash_key_types);
-    source_aggregate_rows.Initialize(Allocator::DefaultAllocator(),
+    update_rows.Initialize(Allocator::Get(context), op.internal_types);
+    source_distinct_rows.Initialize(Allocator::Get(context), op.hash_key_types);
+    source_aggregate_rows.Initialize(Allocator::Get(context),
                                      op.aggregate_types);
   }
   if (op.using_key) {

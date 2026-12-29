@@ -57,6 +57,7 @@
 #include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 #include "iresearch/utils/relax.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -151,8 +152,8 @@ struct KeptGroups {
   std::unique_ptr<PartitionedTupleData> data;
   std::string first_key;
   irs::Published<std::string>::Reader bound;
-  std::vector<data_ptr_t> rows;
-  std::vector<idx_t> partition_ends;
+  irs::TrackedVector<data_ptr_t> rows;
+  irs::TrackedVector<idx_t> partition_ends;
   bool gave_groups = false;
 };
 
@@ -167,7 +168,7 @@ void KeptGroups::Partition(const idx_t hash_offset, const idx_t radix_bits) {
   }
   std::exclusive_scan(partition_ends.begin(), partition_ends.end(),
                       partition_ends.begin(), idx_t(0));
-  std::vector<data_ptr_t> partitioned(rows.size());
+  irs::TrackedVector<data_ptr_t> partitioned(rows.size());
   for (idx_t i = 0; i < rows.size(); i++) {
     partitioned[partition_ends[partitions[i]]++] = rows[i];
   }
@@ -255,7 +256,7 @@ class GroupTopNRun {
   void MakeRoom();
   void Clean();
   void DropGroups(idx_t capacity);
-  void MoveRows(std::vector<data_ptr_t>& rows, idx_t capacity);
+  void MoveRows(irs::TrackedVector<data_ptr_t>& rows, idx_t capacity);
 
   ClientContext& context;
   const GroupTopNTable& top_n;
@@ -470,7 +471,7 @@ void GroupTopNRun::DropGroups(const idx_t capacity) {
   }
 }
 
-void GroupTopNRun::MoveRows(std::vector<data_ptr_t>& rows,
+void GroupTopNRun::MoveRows(irs::TrackedVector<data_ptr_t>& rows,
                             const idx_t capacity) {
   if (table->GetAggregateAllocator()->SizeInBytes() == 0) {
     TupleDataChunkState moved;
@@ -510,7 +511,7 @@ struct ABSL_CACHELINE_ALIGNED SharedRun {
 };
 
 struct TopGroups {
-  std::vector<data_ptr_t> rows;
+  irs::TrackedVector<data_ptr_t> rows;
   bool is_merged = false;
 };
 
@@ -604,8 +605,8 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   bool has_left_memory = false;
   std::vector<std::shared_ptr<ArenaAllocator>> allocators;
   std::vector<std::unique_ptr<KeptGroups>> runs;
-  irs::PairwiseMerge<std::vector<data_ptr_t>> collected;
-  std::vector<TopGroups> parts;
+  irs::PairwiseMerge<irs::TrackedVector<data_ptr_t>> collected;
+  irs::TrackedVector<TopGroups> parts;
   idx_t row_count = 0;
   bool may_exceed_bound = false;
 
@@ -645,16 +646,17 @@ class GroupMerger {
       sink(sink_p),
       filter(BufferAllocator::Get(context), sink.bound) {}
 
-  void Cut(const TupleDataCollection& groups, std::vector<data_ptr_t>& rows) {
+  void Cut(const TupleDataCollection& groups,
+           irs::TrackedVector<data_ptr_t>& rows) {
     filter.Keep(groups, rows);
   }
-  void Merge(const TupleDataCollection& groups, std::vector<data_ptr_t>& rows,
-             idx_t most_groups);
+  void Merge(const TupleDataCollection& groups,
+             irs::TrackedVector<data_ptr_t>& rows, idx_t most_groups);
   idx_t MergePart(idx_t part);
 
  private:
   bool CutsMany(const TupleDataCollection& groups,
-                const std::vector<data_ptr_t>& rows);
+                const irs::TrackedVector<data_ptr_t>& rows);
 
   ClientContext& context;
   const GroupTopNTable& top_n;
@@ -664,7 +666,7 @@ class GroupMerger {
 };
 
 void GroupMerger::Merge(const TupleDataCollection& groups,
-                        std::vector<data_ptr_t>& rows,
+                        irs::TrackedVector<data_ptr_t>& rows,
                         const idx_t most_groups) {
   const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(
     std::min<idx_t>(rows.size(), most_groups));
@@ -679,9 +681,9 @@ void GroupMerger::Merge(const TupleDataCollection& groups,
 }
 
 bool GroupMerger::CutsMany(const TupleDataCollection& groups,
-                           const std::vector<data_ptr_t>& rows) {
+                           const irs::TrackedVector<data_ptr_t>& rows) {
   static constexpr idx_t SAMPLED_ROWS = 64;
-  std::vector<data_ptr_t> sample;
+  irs::TrackedVector<data_ptr_t> sample;
   const auto step = rows.size() / SAMPLED_ROWS + 1;
   sample.reserve(rows.size() / step + 1);
   for (idx_t i = 0; i < rows.size(); i += step) {
@@ -1031,15 +1033,16 @@ void GroupTopNGlobalSinkState::Collect(ClientContext& context,
     return;
   }
   std::optional<GroupMerger> merger;
-  collected.Add(std::move(rows), [&](std::vector<data_ptr_t>& best,
-                                     const std::vector<data_ptr_t>& other) {
-    best.insert(best.end(), other.begin(), other.end());
-    if (!merger) {
-      merger.emplace(context, top_n, *this);
-    }
-    merger->Cut(groups, best);
-    merger->Merge(groups, best, 2 * bound.limit);
-  });
+  collected.Add(std::move(rows),
+                [&](irs::TrackedVector<data_ptr_t>& best,
+                    const irs::TrackedVector<data_ptr_t>& other) {
+                  best.insert(best.end(), other.begin(), other.end());
+                  if (!merger) {
+                    merger.emplace(context, top_n, *this);
+                  }
+                  merger->Cut(groups, best);
+                  merger->Merge(groups, best, 2 * bound.limit);
+                });
 }
 
 void GroupTopNGlobalSinkState::Split(ClientContext& context) {
@@ -1085,7 +1088,7 @@ void GroupTopNGlobalSinkState::Sort(ClientContext& context,
   }
   const auto has_rows = [](const auto& run) { return !run->rows.empty(); };
   const idx_t run_count = absl::c_count_if(runs, has_rows);
-  std::vector<data_ptr_t> rows;
+  irs::TrackedVector<data_ptr_t> rows;
   if (run_count == 1 && !may_exceed_bound) {
     rows = std::move((*absl::c_find_if(runs, has_rows))->rows);
   } else {
@@ -1150,7 +1153,7 @@ void GroupTopNGlobalSinkState::PartitionKept(ClientContext& context) {
   if (runs.empty()) {
     return;
   }
-  std::vector<std::vector<data_ptr_t>> kept;
+  std::vector<irs::TrackedVector<data_ptr_t>> kept;
   kept.push_back(collected.Take());
   for (auto& run : runs) {
     kept.push_back(std::move(run->rows));

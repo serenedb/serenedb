@@ -55,6 +55,7 @@
 #include "iresearch/utils/distinct_estimate.hpp"
 #include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -113,8 +114,8 @@ class SlotLimit {
 
 KeyedRows PointersByKeys(std::span<const duckdb::LogicalType> key_types,
                          std::span<const duckdb::OrderModifiers> modifiers);
-std::vector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
-                                               TopNRows& top);
+TrackedVector<duckdb::data_ptr_t> SortedPointers(const KeyedRows& columns,
+                                                 TopNRows& top);
 
 class LimitedGroups {
  public:
@@ -334,8 +335,9 @@ class KnownRanges {
 
  private:
   absl::Mutex _mutex;
-  absl::btree_map<std::string, std::string> _first_by_end
-    ABSL_GUARDED_BY(_mutex);
+  absl::btree_map<std::string, std::string, std::less<>,
+                  TrackedAllocator<std::pair<const std::string, std::string>>>
+    _first_by_end ABSL_GUARDED_BY(_mutex);
 };
 
 class GroupBound {
@@ -382,11 +384,11 @@ class GroupBoundFilter {
   size_t Select(const duckdb::TupleDataCollection& groups, duckdb::Vector& rows,
                 size_t count, duckdb::SelectionVector& sel);
   void Keep(const duckdb::TupleDataCollection& groups,
-            std::vector<duckdb::data_ptr_t>& rows);
+            TrackedVector<duckdb::data_ptr_t>& rows);
   double KeptPart(const duckdb::TupleDataCollection& groups,
-                  std::vector<duckdb::data_ptr_t> sample);
+                  TrackedVector<duckdb::data_ptr_t> sample);
   double KeptPart(const duckdb::GroupedAggregateHashTable& table);
-  std::vector<duckdb::data_ptr_t> RowsOf(
+  TrackedVector<duckdb::data_ptr_t> RowsOf(
     duckdb::GroupedAggregateHashTable& table);
 
  private:
@@ -468,13 +470,13 @@ class RowSample {
   const size_t _wanted;
   const size_t _most_of_chunk;
   const size_t _mask;
-  const std::unique_ptr<Slot[]> _slots;
+  mutable TrackedVector<Slot> _slots;
   ABSL_CACHELINE_ALIGNED std::atomic<size_t> _sampled{0};
   std::atomic<size_t> _rows{0};
   std::array<std::atomic<int64_t>, kMostCounted> _groups{};
 };
 
-std::vector<duckdb::data_ptr_t> FirstRows(
+TrackedVector<duckdb::data_ptr_t> FirstRows(
   duckdb::ClientContext& context, const GroupBound& bound,
   const duckdb::TupleDataCollection& groups,
   std::span<duckdb::data_ptr_t> rows);
@@ -616,9 +618,9 @@ class BoundedGroups {
   void ForgetTable(duckdb::GroupedAggregateHashTable& table);
   std::string Finish(duckdb::GroupedAggregateHashTable& table);
   double KeptPart(duckdb::GroupedAggregateHashTable& table);
-  std::vector<duckdb::data_ptr_t> RowsInBound(
+  TrackedVector<duckdb::data_ptr_t> RowsInBound(
     duckdb::GroupedAggregateHashTable& table);
-  std::vector<duckdb::data_ptr_t> BestRows(
+  TrackedVector<duckdb::data_ptr_t> BestRows(
     duckdb::GroupedAggregateHashTable& table);
   void MovedTo(duckdb::GroupedAggregateHashTable& table);
   size_t AllocatedBytes() const { return _own ? _own->AllocatedBytes() : 0; }
@@ -645,7 +647,7 @@ class BoundedGroups {
   void AddToOwn(duckdb::GroupedAggregateHashTable& table);
   void CountAlone(duckdb::GroupedAggregateHashTable& table, size_t created);
   std::string FindLastKey(duckdb::GroupedAggregateHashTable& table);
-  std::vector<duckdb::data_ptr_t> RowsOf(
+  TrackedVector<duckdb::data_ptr_t> RowsOf(
     duckdb::GroupedAggregateHashTable& table);
   void Sample(duckdb::GroupedAggregateHashTable& table, size_t created);
   bool HasEnoughNewGroups(duckdb::GroupedAggregateHashTable& table) const;

@@ -21,6 +21,7 @@
 #include <cmath>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -67,7 +68,7 @@ void FastScanLut::Build(const float* table,
   _packed.resize(total);
   _step.resize(chunks.size());
   _bias.resize(chunks.size());
-  std::vector<float> mins;
+  TrackedVector<float> mins;
   size_t moff = 0;
   for (size_t ci = 0; ci != chunks.size(); ++ci) {
     const FastScanChunk& c = chunks[ci];

@@ -35,7 +35,6 @@
 #include <numeric>
 #include <span>
 #include <type_traits>
-#include <vector>
 
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/formats/column/codecs/compression_function.hpp"
@@ -43,6 +42,7 @@
 #include "iresearch/formats/column/codecs/numeric/numeric_kernels.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::numeric {
 
@@ -612,9 +612,9 @@ class Values final : public State {
 
   std::span<const WriteChunk> _chunks;
   duckdb::StatsWriter<T> _stats;
-  std::vector<const U*> _blocks;
-  std::vector<BlockBounds<U>> _bounds;
-  std::vector<uint8_t> _null_blocks;
+  TrackedVector<const U*> _blocks;
+  TrackedVector<BlockBounds<U>> _bounds;
+  TrackedVector<uint8_t> _null_blocks;
   ScratchVector<U> _owned;
   std::span<const U> _values;
   size_t _size = 0;
@@ -626,7 +626,7 @@ class Values final : public State {
   uint32_t _runs = 0;
   bool _any_valid = false;
   bool _sequence = false;
-  std::vector<BlockBounds<U>> _divided_bounds;
+  TrackedVector<BlockBounds<U>> _divided_bounds;
   ScratchVector<U> _divided;
   U _scale = 0;
 };

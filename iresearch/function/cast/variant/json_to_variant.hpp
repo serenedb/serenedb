@@ -25,7 +25,7 @@
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -68,8 +68,8 @@ struct JSONObjectMembers {
   }
 
  public:
-  std::vector<Member> members;
-  irs::containers::FlatHashMap<string_t, idx_t, StringHash> positions;
+  irs::TrackedVector<Member> members;
+  irs::TrackedFlatHashMap<string_t, idx_t, StringHash> positions;
 };
 
 //! Traversal state of an ARRAY or OBJECT whose children are still being
@@ -90,7 +90,7 @@ struct JSONConversionFrame {
 };
 
 struct JSONConversionStack {
-  std::vector<JSONConversionFrame> frames;
+  irs::TrackedVector<JSONConversionFrame> frames;
   JSONObjectMembers object_members;
 };
 

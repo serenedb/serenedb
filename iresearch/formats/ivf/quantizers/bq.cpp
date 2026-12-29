@@ -30,6 +30,7 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 namespace {
@@ -185,7 +186,7 @@ BqLloyd BqLloydCuts(std::span<float> col, uint32_t levels) {
                                return duckdb::Radix::EncodeFloat(value);
                              }});
   const size_t n = col.size();
-  std::vector<double> prefix(n + 1, 0.0);
+  TrackedVector<double> prefix(n + 1, 0.0);
   for (size_t i = 0; i < n; ++i) {
     prefix[i + 1] = prefix[i] + col[i];
   }
@@ -482,8 +483,8 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     }
     const size_t d = _lay.d;
     const double inv = 1.0 / static_cast<double>(_count);
-    std::vector<float> mean(d);
-    std::vector<float> sd(d);
+    TrackedVector<float> mean(d);
+    TrackedVector<float> sd(d);
     for (size_t i = 0; i < d; ++i) {
       const double m = _sum[i] * inv;
       mean[i] = static_cast<float>(m);
@@ -501,7 +502,7 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
     float* base = _model.data() + kBqBase * d;
     float* step0 = _model.data() + kBqStep0 * d;
     float* step1 = _model.data() + kBqStep1 * d;
-    std::vector<float> col(rows);
+    TrackedVector<float> col(rows);
     for (size_t i = 0; i < d; ++i) {
       for (size_t r = 0; r < rows; ++r) {
         col[r] = _sample[r * d + i];
@@ -523,18 +524,18 @@ class BinaryQuantizerWriter final : public QuantizerWriter {
 
   BqLayout _lay;
   uint32_t _query_bits;
-  std::vector<float> _model;
-  std::vector<double> _sum;
-  std::vector<double> _sum2;
+  TrackedVector<float> _model;
+  TrackedVector<double> _sum;
+  TrackedVector<double> _sum2;
   uint64_t _count = 0;
-  std::vector<float> _sample;
+  TrackedVector<float> _sample;
   uint64_t _seen = 0;
   absl::random_internal::pcg32_oneseq_engine _rng{kBqSampleSeed};
   bool _ready = false;
   bool _normalized = true;
-  std::vector<double> _cell_count;
-  std::vector<double> _cell_sum;
-  std::vector<uint8_t> _row;
+  TrackedVector<double> _cell_count;
+  TrackedVector<double> _cell_sum;
+  TrackedVector<uint8_t> _row;
 };
 
 template<VectorMetric M>
@@ -578,7 +579,7 @@ class BinaryQuantizerStats final : public QuantizerStats {
   BqLayout _lay;
   uint32_t _query_bits = kBQDefaultQueryBits;
   bool _normalized = false;
-  std::vector<float> _model;
+  TrackedVector<float> _model;
 };
 
 template<VectorMetric M>
@@ -710,12 +711,12 @@ class BinaryQuantizerCodebook final : public QuantizerCodebook {
   std::shared_ptr<const BinaryQuantizerStats<M>> _stats;
   uint32_t _query_bits;
   bool _symmetric;
-  std::vector<float> _query;
-  std::vector<float> _w0;
-  std::vector<float> _w1;
-  std::vector<uint8_t> _bits;
-  std::vector<int8_t> _q0;
-  std::vector<int8_t> _q1;
+  TrackedVector<float> _query;
+  TrackedVector<float> _w0;
+  TrackedVector<float> _w1;
+  TrackedVector<uint8_t> _bits;
+  TrackedVector<int8_t> _q0;
+  TrackedVector<int8_t> _q1;
   float _bias = 0.f;
   float _inv_scale = 0.f;
 };
@@ -801,7 +802,7 @@ class BinaryQuantizerReader final : public QuantizerReader {
   bool SupportsPairScores() const noexcept final { return _cb->Binary(); }
 
   bool PreparePairTerms(const byte_type* /*base*/, uint32_t /*record_size*/,
-                        uint64_t rows, std::vector<float>& terms) final {
+                        uint64_t rows, TrackedVector<float>& terms) final {
     terms.assign(rows, 0.f);
     return rows != 0;
   }

@@ -28,9 +28,9 @@
 #include <exception>
 #include <iresearch/pg/copy_binary.hpp>
 #include <iresearch/pg/copy_in_batches.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
-#include <string>
 #include <string_view>
 
 namespace irs::pg {
@@ -140,7 +140,7 @@ class CopyBatchBuilder {
   const CopyBatchFormat _format;
   const size_t _target;
   std::unique_ptr<CopyBatch> _batch;
-  std::string _partial;
+  TrackedString _partial;
   size_t _expected_fields = 0;
   bool _open = false;
   bool _ended = false;

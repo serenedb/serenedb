@@ -40,6 +40,7 @@
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::quantizers {
 
@@ -187,8 +188,8 @@ class FastScanLut {
 
  private:
   ScratchVector<uint8_t> _packed;
-  std::vector<float> _step;
-  std::vector<float> _bias;
+  TrackedVector<float> _step;
+  TrackedVector<float> _bias;
 };
 
 void SetPackedNibble(uint8_t* data, uint8_t code, size_t vector_id,
@@ -493,7 +494,7 @@ inline uint8_t GetNibble(const uint8_t* code, uint32_t sq) noexcept {
 
 inline void RotateBack(const float* signs, const float* in, float* out,
                        uint32_t d, uint32_t rotated_d,
-                       std::vector<float>& scratch) {
+                       TrackedVector<float>& scratch) {
   scratch.assign(in, in + rotated_d);
   Fwht(scratch.data(), rotated_d);
   const float scale = 1.f / std::sqrt(static_cast<float>(rotated_d));

@@ -46,6 +46,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -85,19 +86,19 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
     });
   const size_t n_clusters = centroids.NumClusters();
 
-  std::vector<float> train;
+  TrackedVector<float> train;
   size_t train_seen = 0;
   absl::random_internal::pcg32_oneseq_engine train_rng{kTrainSeed};
 
-  std::vector<uint32_t> doc_cluster;
+  TrackedVector<uint32_t> doc_cluster;
   doc_cluster.reserve(rows);
-  std::vector<doc_id_t> valid_rows;
+  TrackedVector<doc_id_t> valid_rows;
   valid_rows.reserve(rows);
 
   {
-    std::vector<float> gather;
+    TrackedVector<float> gather;
     gather.reserve(STANDARD_VECTOR_SIZE * d);
-    std::vector<std::span<const float>> cents(
+    TrackedVector<std::span<const float>> cents(
       needs_centroid ? STANDARD_VECTOR_SIZE : 0);
     size_t gathered = 0;
     const auto reservoir = [&] -> float* {
@@ -186,8 +187,8 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   }
   result.cluster_docs.resize(valid_rows.size());
   {
-    std::vector<uint64_t> cursor(result.cluster_offsets.begin(),
-                                 result.cluster_offsets.begin() + n_clusters);
+    TrackedVector<uint64_t> cursor(result.cluster_offsets.begin(),
+                                   result.cluster_offsets.begin() + n_clusters);
     for (size_t i = 0; i < valid_rows.size(); ++i) {
       const uint32_t c = doc_cluster[i];
       result.cluster_docs[cursor[c]++] = valid_rows[i];
@@ -277,7 +278,7 @@ class IvfTermIterator final : public TermOnlyIterator {
   std::span<const doc_id_t> _cluster_docs;
   std::span<const uint64_t> _cluster_offsets;
   size_t _count;
-  std::vector<byte_type> _terms;
+  TrackedVector<byte_type> _terms;
   DocIter _doc_itr;
   size_t _cur = 0;
   size_t _next = 0;
@@ -287,8 +288,7 @@ IvfTermReader::IvfTermReader(
   field_id postings_id, std::span<const doc_id_t> cluster_docs,
   std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
   const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
-  const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
-    cluster_centroids,
+  const TrackedFlatHashMap<uint32_t, std::span<const float>>* cluster_centroids,
   bool normalize)
   : _cluster_docs{cluster_docs},
     _cluster_offsets{cluster_offsets},

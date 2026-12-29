@@ -15,7 +15,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -51,7 +51,7 @@ class MapValidityChecker {
   VectorValidityIterator key_validity;
   std::unique_ptr<Vector> sort_key_data;
   std::unique_ptr<VectorIterator<string_t>> sort_keys;
-  irs::containers::FlatHashSet<string_t, StringHash> seen;
+  irs::TrackedFlatHashSet<string_t, StringHash> seen;
 };
 
 }  // namespace duckdb

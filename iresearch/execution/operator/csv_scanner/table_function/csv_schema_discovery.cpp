@@ -13,6 +13,7 @@
 
 #include "iresearch/execution/operator/csv_scanner/csv_buffer.hpp"
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -23,7 +24,7 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(
   CSVReaderOptions& options, const MultiFileOptions& file_options,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names,
   MultiFileList& multi_file_list, bool replace_null_with_varchar) {
-  std::vector<CSVSchema> schemas;
+  irs::TrackedVector<CSVSchema> schemas;
   const auto option_og = options;
 
   const auto file_paths = multi_file_list.GetAllFiles();

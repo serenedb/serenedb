@@ -45,6 +45,7 @@
 #include <iresearch/storage/buffer/memory_budget.hpp>
 #include <iresearch/utils/distinct_estimate.hpp>
 #include <iresearch/utils/published.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <map>
 #include <memory>
 #include <optional>
@@ -532,7 +533,7 @@ TEST(FoundGroupsTest, ThreadsStopWhenTheyHaveTheLimitTogether) {
 }
 
 std::vector<int64_t> ValuesOf(const duckdb::TupleDataCollection& groups,
-                              std::vector<duckdb::data_ptr_t> rows,
+                              irs::TrackedVector<duckdb::data_ptr_t> rows,
                               size_t column) {
   const auto& all = *FlatVector::IncrementalSelectionVector();
   std::vector<int64_t> values;
@@ -742,7 +743,8 @@ TEST(AggregateHashTableTest, RowsGivenAwayAreFreedAndDestroyedOnce) {
         const auto* const locations =
           FlatVector::GetData<duckdb::data_ptr_t>(rows);
         const auto numbers = ValuesOf(
-          groups, std::vector<duckdb::data_ptr_t>(locations, locations + count),
+          groups,
+          irs::TrackedVector<duckdb::data_ptr_t>(locations, locations + count),
           0);
         given.insert(given.end(), numbers.begin(), numbers.end());
         if (2 * given.size() == kRows) {
@@ -2455,7 +2457,7 @@ TEST(BoundedGroupsTest, FirstRowsOfGroupsWithTiesInTheFirstKey) {
       bounded.Finish(table);
 
       const auto& collection = *table.GetPartitionedData().GetPartitions()[0];
-      std::vector<duckdb::data_ptr_t> rows(table.Count());
+      irs::TrackedVector<duckdb::data_ptr_t> rows(table.Count());
       rows.resize(table.GroupRows(rows.data(), rows.size()));
       irs::GroupBoundFilter{allocator, bound}.Keep(collection, rows);
       EXPECT_LT(rows.size(), table.Count());

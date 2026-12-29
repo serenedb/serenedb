@@ -20,6 +20,7 @@
 #include "iresearch/common/perfect_map_set.hpp"
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -170,9 +171,9 @@ struct TupleDataSegment {
   std::shared_ptr<TupleDataAllocator> allocator;
   const TupleDataLayout& layout;
   //! The chunks of this segment
-  std::vector<arena_ptr<TupleDataChunk>> chunks;
+  irs::TrackedVector<arena_ptr<TupleDataChunk>> chunks;
   //! The chunk parts of this segment
-  std::vector<arena_ptr<TupleDataChunkPart>> chunk_parts;
+  irs::TrackedVector<arena_ptr<TupleDataChunkPart>> chunk_parts;
   //! The tuple count of this segment
   idx_t count;
   //! The data size of this segment

@@ -18,6 +18,7 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace {
@@ -54,7 +55,7 @@ class ElementCounter {
  private:
   VectorIterator<list_entry_t> entries;
   bool has_lists = false;
-  std::vector<int64_t> inner_counts;
+  irs::TrackedVector<int64_t> inner_counts;
 };
 
 LogicalType AsNestedLists(const LogicalType& type) {

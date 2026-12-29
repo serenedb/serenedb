@@ -18,6 +18,7 @@
 #include "iresearch/common/types/variant.hpp"
 #include "iresearch/common/vector/unified_vector_format.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -377,7 +378,7 @@ class VariantObjectIterator {
   idx_t overlay_base;
 
   //! LEXICOGRAPHIC: the entries materialized and sorted by key up-front
-  std::vector<VariantObjectEntry> ordered_entries;
+  irs::TrackedVector<VariantObjectEntry> ordered_entries;
 
   friend class Iterator;
 };

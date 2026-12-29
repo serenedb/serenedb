@@ -46,6 +46,7 @@
 #include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -83,7 +84,7 @@ class ColWriter final {
 
   void Reorder(uint64_t rows, std::span<const uint32_t> new2old);
 
-  void SetRowGroupStarts(std::vector<uint64_t> starts) noexcept {
+  void SetRowGroupStarts(TrackedVector<uint64_t> starts) noexcept {
     SDB_ASSERT(_columns.empty());
     _row_group_starts = std::move(starts);
   }
@@ -147,7 +148,7 @@ class ColWriter final {
   WriteContext _write_ctx;
   std::vector<Column> _columns;
   irs::containers::FlatHashMap<field_id, size_t> _by_id;
-  std::vector<uint64_t> _row_group_starts;
+  TrackedVector<uint64_t> _row_group_starts;
   bool _committed = false;
   bool _deferred = false;
 };

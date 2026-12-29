@@ -38,6 +38,7 @@
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/pairwise_merge.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -67,7 +68,7 @@ class TopNRows {
   void ShareKeys(TopNRows& other);
   bool IsBetterBaseThan(const TopNRows& other) const;
   void Merge(const TopNRows& other);
-  std::vector<duckdb::sel_t> Sort();
+  TrackedVector<duckdb::sel_t> Sort();
   void Clear();
 
   duckdb::DataChunk& Rows() { return _rows; }

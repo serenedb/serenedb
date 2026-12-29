@@ -29,8 +29,9 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/down_cast.hpp"
 
@@ -136,12 +137,12 @@ class WindowDistinctAggregatorGlobalState : public WindowAggregatorGlobalState {
     LinkedRows rows;
   };
 
-  using KeyRowsMap = irs::containers::FlatHashMap<uint64_t, LinkedRows>;
+  using KeyRowsMap = irs::TrackedFlatHashMap<uint64_t, LinkedRows>;
 
   struct LinkRun {
     idx_t begin;
     KeyRowsMap linked;
-    std::vector<std::vector<KeyRows>> partitions;
+    irs::TrackedVector<irs::TrackedVector<KeyRows>> partitions;
     bool values_differ = false;
   };
 
@@ -157,11 +158,11 @@ class WindowDistinctAggregatorGlobalState : public WindowAggregatorGlobalState {
 
   std::unique_ptr<WindowDistinctSort> sort;
 
-  std::unique_ptr<idx_t[]> previous;
-  std::unique_ptr<idx_t[]> next;
+  mutable irs::ScratchVector<idx_t> previous;
+  mutable irs::ScratchVector<idx_t> next;
   const bool links_by_key;
   idx_t link_partitions;
-  mutable std::vector<std::unique_ptr<LinkRun>> link_runs;
+  mutable irs::TrackedVector<std::unique_ptr<LinkRun>> link_runs;
   SharedSteps link_steps{LINK_STEPS};
   bool is_linked = false;
 
@@ -204,8 +205,8 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(
     merge_sort_tree(*this),
     levels_flat_native(client, aggr) {
   if (aggregator.counts_links) {
-    previous = std::make_unique_for_overwrite<idx_t[]>(group_count);
-    next = std::make_unique_for_overwrite<idx_t[]>(group_count);
+    previous = irs::ScratchVector<idx_t>(group_count, Allocator::Get(client));
+    next = irs::ScratchVector<idx_t>(group_count, Allocator::Get(client));
   }
   if (links_by_key) {
     return;
@@ -224,7 +225,7 @@ WindowDistinctAggregatorGlobalState::WindowDistinctAggregatorGlobalState(
   // 6:  prevIdcs <- []
   // 7:  prevIdcs[0] <- "-"
   const auto threads = TaskScheduler::QueryThreads(client);
-  zipped_tree.Allocate(group_count, threads);
+  zipped_tree.Allocate(group_count, threads, Allocator::Get(client));
 
   // compute space required to store aggregation states of merge sort tree
   // this is one aggregate state per entry per level
@@ -394,7 +395,7 @@ WindowDistinctAggregatorLocalState::WindowDistinctAggregatorLocalState(
   if (gdstate.sort) {
     local_sort.emplace(context, *gdstate.sort);
   }
-  if (gdstate.previous) {
+  if (!gdstate.previous.empty()) {
     counted.Initialize(STANDARD_VECTOR_SIZE);
   }
 }
@@ -435,13 +436,13 @@ void WindowDistinctAggregatorLocalState::Sink(
   ExecutionContext& context, DataChunk& coll_chunk, const idx_t input_idx,
   optional_ptr<SelectionVector> filter_sel, idx_t filtered,
   InterruptState& interrupt) {
-  if (gdstate.previous) {
+  if (!gdstate.previous.empty()) {
     const auto count = coll_chunk.size();
     auto& argument = coll_chunk.data[gdstate.aggregator.child_idx[0]];
     WindowCountedRows rows(count, filter_sel, filtered);
     rows.KeepValid(argument);
-    const auto previous = gdstate.previous.get() + input_idx;
-    const auto next = gdstate.next.get() + input_idx;
+    const auto previous = gdstate.previous.data() + input_idx;
+    const auto next = gdstate.next.data() + input_idx;
     for (idx_t i = 0; i < count; ++i) {
       const auto counts = rows.Counts(i);
       previous[i] = counts ? 0 : input_idx + i + 1;
@@ -506,7 +507,7 @@ void WindowDistinctAggregator::Finalize(ExecutionContext& context,
 
 void WindowDistinctSort::BuildBlocks(const Blocks& blocks) {
   ResolveIndex([&]<typename E> {
-    irs::Resolve(gdstate.previous != nullptr, [&]<bool COUNTS_LINKS> {
+    irs::Resolve(!gdstate.previous.empty(), [&]<bool COUNTS_LINKS> {
       LinkRows<COUNTS_LINKS, E>(blocks.begin, blocks.end);
     });
   });
@@ -518,7 +519,7 @@ void WindowDistinctSort::LinkRows(const idx_t block_begin,
   using ZippedTuple = WindowDistinctSortTree::ZippedTuple;
   const auto links = [&] {
     if constexpr (COUNTS_LINKS) {
-      return gdstate.previous.get();
+      return gdstate.previous.data();
     } else {
       return gdstate.zipped_tree.LowestLevel().data();
     }
@@ -591,7 +592,8 @@ void WindowDistinctSortTree::AllocateLike(const ZippedTree& zipped_tree,
                                           const idx_t threads) {
   tree.reserve(zipped_tree.tree.size());
   for (const auto& level : zipped_tree.tree) {
-    tree.emplace_back(Elements(level.first.size()), Offsets());
+    tree.emplace_back(Elements(level.first.size(), level.first.get_allocator()),
+                      Offsets());
   }
   PrepareBuild(tree.size() + 2, threads);
 }
@@ -728,8 +730,8 @@ void WindowDistinctAggregatorLocalState::CountLinks(const DataChunk& bounds,
   const auto begins =
     FlatVector::GetData<const idx_t>(bounds.data[FRAME_BEGIN]);
   const auto ends = FlatVector::GetData<const idx_t>(bounds.data[FRAME_END]);
-  const auto previous = gdstate.previous.get();
-  const auto next = gdstate.next.get();
+  const auto previous = gdstate.previous.data();
+  const auto next = gdstate.next.data();
   auto results = FlatVector::GetDataMutable<int64_t>(result);
   for (idx_t i = 0; i < count; ++i) {
     const auto begin = begins[i];

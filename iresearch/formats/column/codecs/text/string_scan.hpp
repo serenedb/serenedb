@@ -40,7 +40,6 @@
 #include <string_view>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/formats/column/codecs/dictionary_cache.hpp"
@@ -51,6 +50,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs::codecs::text {
 
@@ -201,8 +201,8 @@ class ChainGroups {
   }
 
  private:
-  std::vector<uint32_t> _base;
-  std::vector<uint32_t> _known;
+  TrackedVector<uint32_t> _base;
+  TrackedVector<uint32_t> _known;
   ScratchVector<uint64_t> _offsets;
 };
 
@@ -253,9 +253,9 @@ struct EntryScan {
   }
 
   ChainGroups groups;
-  std::vector<uint8_t> entry_decoded;
+  TrackedVector<uint8_t> entry_decoded;
   uint64_t entry_heap_bytes = 0;
-  std::string probe;
+  TrackedString probe;
 };
 
 std::shared_ptr<DecodedDictionary> CachedDictionary(
@@ -266,7 +266,8 @@ Header SegmentHeader(duckdb::const_data_ptr_t base,
                      ByteCodec codec);
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,
-                             duckdb::const_data_ptr_t base, std::string& copy);
+                             duckdb::const_data_ptr_t base,
+                             TrackedString& copy);
 
 struct EntryRange {
   uint32_t lo;
@@ -275,7 +276,7 @@ struct EntryRange {
   auto operator<=>(const EntryRange&) const noexcept = default;
 };
 
-using EntryRanges = std::vector<EntryRange>;
+using EntryRanges = TrackedVector<EntryRange>;
 
 EntryRanges Normalize(EntryRanges ranges);
 
@@ -289,7 +290,7 @@ inline uint64_t DictionaryBytes(const Header& h) noexcept {
   return h.raw_bytes + uint64_t{h.entry_count} * (sizeof(duckdb::string_t) + 1);
 }
 
-inline char* Reserve(std::string& scratch, uint64_t bytes) {
+inline char* Reserve(TrackedString& scratch, uint64_t bytes) {
   if (scratch.size() < bytes) {
     scratch.resize(std::max<uint64_t>(bytes, scratch.size() * 2));
   }
@@ -341,11 +342,9 @@ void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
 inline constexpr uint64_t kFrameSlack = 64;
 
 struct FrameBytes {
-  explicit FrameBytes(uint32_t size)
-    : data{std::make_unique_for_overwrite<char[]>(size + kFrameSlack)},
-      size{size} {}
+  explicit FrameBytes(uint32_t size) : data(size + kFrameSlack), size{size} {}
 
-  std::unique_ptr<char[]> data;
+  ScratchVector<char> data;
   uint32_t size;
 };
 

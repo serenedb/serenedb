@@ -24,6 +24,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -90,7 +91,7 @@ class JSONVariantInputs {
   };
 
   JSONTreeParser parser;
-  std::vector<Input> parsed;
+  irs::TrackedVector<Input> parsed;
   idx_t next = 0;
 };
 

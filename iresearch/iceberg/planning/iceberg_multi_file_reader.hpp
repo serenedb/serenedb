@@ -25,6 +25,7 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -94,8 +95,8 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
   mutable absl::Mutex equality_delete_read_state_lock;
   //! The values are heap allocated so references remain stable while other
   //! files are initialized in parallel.
-  irs::containers::NodeHashMap<idx_t,
-                               std::unique_ptr<IcebergEqualityDeleteReadState>>
+  irs::TrackedNodeHashMap<idx_t,
+                          std::unique_ptr<IcebergEqualityDeleteReadState>>
     equality_delete_read_states;
   IcebergEqualityDeleteFastFilterCache equality_delete_fast_filter_cache;
 };

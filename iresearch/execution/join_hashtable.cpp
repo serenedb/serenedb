@@ -2099,14 +2099,12 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
       dict_state.dictionary_id != dictionary_id) {
     // new dictionary - initialize the per-id cache
     if (dict_size > dict_state.capacity) {
-      dict_state.dictionary_results =
-        std::make_unique_for_overwrite<uint64_t[]>(dict_size);
-      dict_state.found_entry =
-        std::make_unique_for_overwrite<bool[]>(dict_size);
+      dict_state.dictionary_results = irs::ScratchVector<uint64_t>(dict_size);
+      dict_state.found_entry = irs::ScratchVector<uint8_t>(dict_size);
       dict_state.capacity = dict_size;
     }
-    memset(dict_state.found_entry.get(), 0, dict_size * sizeof(bool));
-    memset(dict_state.dictionary_results.get(), 0,
+    memset(dict_state.found_entry.data(), 0, dict_size * sizeof(bool));
+    memset(dict_state.dictionary_results.data(), 0,
            dict_size * sizeof(uint64_t));
     dict_state.dictionary_id = dictionary_id;
     dict_state.resolved_count = 0;
@@ -2162,12 +2160,12 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure& scan_structure,
     unique_values.CheckCardinality(unique_count);
 
     ResolveProbeKeys(scan_structure, unique_values, probe_state,
-                     {dict_state.dictionary_results.get(), dict_size},
+                     {dict_state.dictionary_results.data(), dict_size},
                      unique_entries);
   }
 
   ExpandProbeResults<false>(scan_structure, keys, key_state,
-                            {dict_state.dictionary_results.get(), dict_size},
+                            {dict_state.dictionary_results.data(), dict_size},
                             offsets);
   return true;
 }
@@ -3426,8 +3424,8 @@ idx_t JoinHashTable::GetTotalSize(
   idx_t& max_partition_size, idx_t& max_partition_count,
   LookupSizing lookup_sizing) const {
   const auto num_partitions = RadixPartitioning::NumberOfPartitions(radix_bits);
-  std::vector<idx_t> partition_sizes(num_partitions, 0);
-  std::vector<idx_t> partition_counts(num_partitions, 0);
+  irs::TrackedVector<idx_t> partition_sizes(num_partitions, 0);
+  irs::TrackedVector<idx_t> partition_counts(num_partitions, 0);
   idx_t allocated_size = 0;
   for (auto& ht : local_hts) {
     ht.get().GetSinkCollection().GetSizesAndCounts(partition_sizes,
@@ -3673,7 +3671,7 @@ bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
   // Create vector with unfinished partition indices
   auto& partitions = sink_collection->GetPartitions();
   auto min_partition_size = std::numeric_limits<idx_t>::max();
-  std::vector<idx_t> partition_indices;
+  irs::TrackedVector<idx_t> partition_indices;
   partition_indices.reserve(num_partitions);
   for (idx_t partition_idx = 0; partition_idx < num_partitions;
        partition_idx++) {

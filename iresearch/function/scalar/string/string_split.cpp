@@ -21,6 +21,7 @@
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
@@ -245,7 +246,7 @@ void StringToArrayFunction(DataChunk& args, ExpressionState& state,
 }
 
 string_t SplitPart(const string_t& input, const string_t& delimiter,
-                   int64_t position, std::vector<idx_t>& delimiters) {
+                   int64_t position, irs::TrackedVector<idx_t>& delimiters) {
   const auto input_data = input.GetData();
   const auto input_size = input.GetSize();
   const auto empty = string_t(input_data, 0);
@@ -301,7 +302,7 @@ string_t SplitPart(const string_t& input, const string_t& delimiter,
 
 void SplitPartFunction(DataChunk& args, ExpressionState& state,
                        Vector& result) {
-  std::vector<idx_t> delimiters;
+  irs::TrackedVector<idx_t> delimiters;
   TernaryExecutor::Execute<string_t, string_t, int64_t, string_t>(
     args.data[0], args.data[1], args.data[2], result,
     [&](const string_t& input, const string_t& delimiter, int64_t position) {

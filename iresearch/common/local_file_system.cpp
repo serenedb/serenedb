@@ -2855,10 +2855,10 @@ std::optional<FileType> LocalFileSystem::DescribeFile(
   return file_metadata->file_type;
 }
 
-std::vector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(
+irs::TrackedVector<OpenFileInfo> LocalFileSystem::FetchFileWithoutGlob(
   const std::string& path, optional_ptr<FileOpener> opener,
   bool absolute_path) {
-  std::vector<OpenFileInfo> result;
+  irs::TrackedVector<OpenFileInfo> result;
   const auto add = [&](std::string candidate) {
     OpenFileInfo file(std::move(candidate));
     const auto type = DescribeFile(file, opener);
@@ -2920,8 +2920,10 @@ struct ExpandDirectory {
 
 static void CrawlDirectoryLevel(
   FileSystem& fs, const std::string& path,
-  optional_ptr<std::vector<OpenFileInfo>> files,
-  std::priority_queue<ExpandDirectory>& directories, idx_t split_index) {
+  optional_ptr<irs::TrackedVector<OpenFileInfo>> files,
+  std::priority_queue<ExpandDirectory, irs::TrackedVector<ExpandDirectory>>&
+    directories,
+  idx_t split_index) {
   fs.ListFiles(path, [&](OpenFileInfo& info) {
     info.path = fs.JoinPath(path, info.path);
     if (IsSymbolicLink(info.path)) {
@@ -2938,7 +2940,7 @@ static void CrawlDirectoryLevel(
 
 static void GlobFilesInternal(FileSystem& fs, const std::string& path,
                               const std::string& glob, bool match_directory,
-                              std::vector<OpenFileInfo>& result) {
+                              irs::TrackedVector<OpenFileInfo>& result) {
   fs.ListFiles(path, [&](OpenFileInfo& info) {
     bool is_directory = FileSystem::IsDirectory(info);
     if (is_directory != match_directory) {
@@ -2965,7 +2967,9 @@ struct LocalGlobResult : public LazyMultiFileList {
   optional_ptr<FileOpener> opener;
   std::vector<PathSplit> splits;
   bool absolute_path = false;
-  mutable std::priority_queue<ExpandDirectory> expand_directories;
+  mutable std::priority_queue<ExpandDirectory,
+                              irs::TrackedVector<ExpandDirectory>>
+    expand_directories;
   mutable bool finished = false;
 };
 
@@ -3126,7 +3130,7 @@ bool LocalGlobResult::ExpandNextPath() const {
                           expanded_files);
       } else {
         // not the last component - match directories and add to expansion list
-        std::vector<OpenFileInfo> child_directories;
+        irs::TrackedVector<OpenFileInfo> child_directories;
         GlobFilesInternal(fs, current_path, next_component, true,
                           child_directories);
         for (auto& file : child_directories) {

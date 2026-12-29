@@ -36,6 +36,7 @@
 #include "iresearch/search/detail/term_predicate.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
 #include "iresearch/utils/string.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -93,14 +94,14 @@ struct CompiledPhrase {
   };
 
   CompiledPhrase(const ByPhraseOptions& phrase,
-                 std::vector<std::vector<bstring>> expanded,
+                 TrackedVector<TrackedVector<TrackedBytes>> expanded,
                  std::span<const PhraseWordStat> words);
 
   CompiledPhrase(CompiledPhrase&&) = delete;
   CompiledPhrase& operator=(CompiledPhrase&&) = delete;
 
   std::vector<Slot> slots;
-  std::vector<bstring> terms;
+  TrackedVector<TrackedBytes> terms;
   Slop slop;
   bool open = false;
   bool compare_words = false;

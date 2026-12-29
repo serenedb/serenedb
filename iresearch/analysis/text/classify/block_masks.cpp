@@ -34,7 +34,7 @@ IRS_FORCE_INLINE inline uint32_t ClassifyUtf8LeadBlock(
 }  // namespace
 
 size_t BuildUtf8CpBounds(const byte_type* data, size_t size, bool valid_utf8,
-                         std::vector<uint32_t>& out) {
+                         TrackedVector<uint32_t>& out) {
   if (out.size() < size + 1) {
     out.resize(size + 1);
   }

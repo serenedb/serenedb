@@ -33,7 +33,9 @@
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/utils/compression.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/parallel_for.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -55,11 +57,11 @@ constexpr uint64_t OwnRowsId(uint64_t generation) noexcept {
   return std::numeric_limits<uint64_t>::max() - generation;
 }
 
-void MergePatches(std::vector<irs::FieldPatch>& patches,
+void MergePatches(irs::TrackedVector<irs::FieldPatch>& patches,
                   std::span<const irs::FieldPatch> added,
                   irs::Parallel parallel = irs::Serial);
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
-                  uint64_t end, std::vector<irs::FieldPatch>& out);
+                  uint64_t end, irs::TrackedVector<irs::FieldPatch>& out);
 
 struct HeldSegment {
   irs::WrittenSegment written;
@@ -77,23 +79,23 @@ struct LoggedRows {
 };
 
 using StagedValues =
-  std::vector<std::shared_ptr<const irs::compression::Compressed>>;
+  irs::TrackedVector<std::shared_ptr<const irs::compression::Compressed>>;
 
 struct SegmentDelta {
   uint64_t segment = 0;
   std::shared_ptr<const irs::DocumentMask> deleted;
-  std::vector<irs::FieldPatch> patches;
+  irs::TrackedVector<irs::FieldPatch> patches;
   std::shared_ptr<const irs::DocumentMask> patched;
   StagedValues staged;
 };
 
 struct StoreDelta {
-  std::vector<uint64_t> drop;
+  irs::TrackedVector<uint64_t> drop;
   uint64_t drop_memory = 0;
-  std::vector<irs::SegmentEntry> add;
-  std::vector<LoggedRows> rows;
-  std::vector<SegmentDelta> segments;
-  std::vector<SegmentDelta> pieces;
+  irs::TrackedVector<irs::SegmentEntry> add;
+  irs::TrackedVector<LoggedRows> rows;
+  irs::TrackedVector<SegmentDelta> segments;
+  irs::TrackedVector<SegmentDelta> pieces;
   std::shared_ptr<const FileManifest> manifest;
 };
 
@@ -101,16 +103,17 @@ bool Empty(const StoreDelta& delta) noexcept;
 
 struct SegmentPatch {
   uint64_t segment = 0;
-  std::vector<irs::FieldPatch> fields;
+  irs::TrackedVector<irs::FieldPatch> fields;
   bool same_rows = false;
-  std::vector<std::shared_ptr<const irs::DocumentMask>> rows;
+  irs::TrackedVector<std::shared_ptr<const irs::DocumentMask>> rows;
   StagedValues staged;
 };
 
 void UniteRows(SegmentPatch& patch);
 
-void AddSegmentPatch(std::vector<SegmentPatch>& patches, uint64_t segment,
-                     irs::field_id field, const duckdb::LogicalType& type,
+void AddSegmentPatch(irs::TrackedVector<SegmentPatch>& patches,
+                     uint64_t segment, irs::field_id field,
+                     const duckdb::LogicalType& type,
                      std::span<const uint64_t> rows,
                      const duckdb::Vector& values);
 
@@ -127,24 +130,24 @@ class SegmentPatchBuilder {
   void Add(uint64_t segment, std::span<const uint64_t> rows,
            absl::FunctionRef<duckdb::Vector(size_t column)> values);
   bool Empty() const noexcept { return _segments.empty(); }
-  std::vector<SegmentPatch> Finish() &&;
+  irs::TrackedVector<SegmentPatch> Finish() &&;
 
  private:
   struct Segment {
     uint64_t segment = 0;
-    std::vector<irs::ColumnPatch::Builder> columns;
+    irs::TrackedVector<irs::ColumnPatch::Builder> columns;
   };
 
   std::vector<Column> _columns;
-  std::vector<Segment> _segments;
+  irs::TrackedVector<Segment> _segments;
   size_t _last = 0;
 };
 
 irs::DocumentMask PatchedDocs(const SegmentPatch& patch);
-void MergeSegmentPatches(std::vector<SegmentPatch>& into,
-                         std::vector<SegmentPatch>&& added);
-void CarrySegmentPatches(std::vector<SegmentPatch>& patches, uint64_t source,
-                         std::span<const irs::DocMap> maps);
+void MergeSegmentPatches(irs::TrackedVector<SegmentPatch>& into,
+                         irs::TrackedVector<SegmentPatch>&& added);
+void CarrySegmentPatches(irs::TrackedVector<SegmentPatch>& patches,
+                         uint64_t source, std::span<const irs::DocMap> maps);
 
 struct StoreRead {
   std::shared_ptr<const StoreVersion> state;
@@ -154,8 +157,8 @@ struct StoreRead {
 };
 
 size_t VersionBytes(const StoreVersion& state) noexcept;
-std::vector<SegmentPatch> ResolvePatches(const StoreVersion& state,
-                                         std::vector<SegmentPatch>&& patches);
+irs::TrackedVector<SegmentPatch> ResolvePatches(
+  const StoreVersion& state, irs::TrackedVector<SegmentPatch>&& patches);
 
 struct OwnWrites {
   const duckdb::ColumnDataCollection* rows = nullptr;
@@ -174,9 +177,9 @@ inline bool HasOwn(const OwnWrites& own) noexcept {
 
 struct StoreCommit {
   HeldSegment piece;
-  std::vector<HeldSegment> segments;
-  std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
-  std::vector<SegmentPatch> patches;
+  irs::TrackedVector<HeldSegment> segments;
+  irs::TrackedVector<std::shared_ptr<const irs::DocRemoval>> removals;
+  irs::TrackedVector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
   bool replaces_rows = false;
 };
@@ -195,7 +198,9 @@ class LiveSegments {
   const std::shared_ptr<const StoreVersion>& State() const noexcept {
     return _state;
   }
-  const std::vector<Segment>& Segments() const noexcept { return _segments; }
+  const irs::TrackedVector<Segment>& Segments() const noexcept {
+    return _segments;
+  }
   const Segment* Find(uint64_t id) const noexcept;
   const irs::DocumentMask* Removed(uint64_t id) const noexcept {
     const auto it = _removed.find(id);
@@ -204,8 +209,8 @@ class LiveSegments {
 
  private:
   std::shared_ptr<const StoreVersion> _state;
-  irs::containers::NodeHashMap<uint64_t, irs::DocumentMask> _removed;
-  std::vector<Segment> _segments;
+  irs::TrackedNodeHashMap<uint64_t, irs::DocumentMask> _removed;
+  irs::TrackedVector<Segment> _segments;
 };
 
 }  // namespace sdb::search

@@ -50,8 +50,10 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/system_compiler.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -448,7 +450,7 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
     member.full = std::max(member.full, member.kept);
     total += member.Cost();
   }
-  std::vector<Member*> eligible;
+  irs::TrackedVector<Member*> eligible;
   for (auto& member : group) {
     if (member.keep) {
       eligible.push_back(&member);
@@ -551,8 +553,8 @@ struct Piece {
 };
 
 struct Assignment {
-  std::vector<Piece> pieces;
-  std::vector<Member> kept;
+  irs::TrackedVector<Piece> pieces;
+  irs::TrackedVector<Member> kept;
 };
 
 struct Slice {
@@ -566,7 +568,7 @@ struct Slice {
 };
 
 void AppendReplacements(const Slice& slice,
-                        std::vector<search::SegmentReplacement>& out) {
+                        irs::TrackedVector<search::SegmentReplacement>& out) {
   const auto rewritten = slice.flushed.first(slice.rewritten);
   const auto first = out.size();
   irs::containers::ReserveMore(out, rewritten.size());
@@ -675,8 +677,9 @@ uint64_t BlockBoundaryNear(const irs::SegmentView& columns,
   }
 }
 
-std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
-                                  std::span<const irs::field_id> copied) {
+irs::TrackedVector<Assignment> CutPieces(
+  std::span<const Member> group, size_t slices,
+  std::span<const irs::field_id> copied) {
   const auto total = absl::c_accumulate(
     group, uint64_t{0},
     [](uint64_t cost, const Member& member) { return cost + member.Cost(); });
@@ -684,7 +687,7 @@ std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
     size_t member = 0;
     uint64_t row = 0;
   };
-  std::vector<Cut> cuts;
+  irs::TrackedVector<Cut> cuts;
   cuts.reserve(slices - 1);
   uint64_t start = 0;
   for (size_t m = 0; m != group.size(); ++m) {
@@ -708,7 +711,7 @@ std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
     start += cost;
   }
   cuts.resize(slices - 1, {group.size(), 0});
-  std::vector<Assignment> out(slices);
+  irs::TrackedVector<Assignment> out(slices);
   size_t slice = 0;
   for (size_t m = 0; m != group.size(); ++m) {
     const auto& member = group[m];
@@ -800,7 +803,7 @@ class FeedSlice final : public duckdb::BaseExecutorTask {
 class GroupRewrite {
  public:
   GroupRewrite(const Rewrite& rewrite, const search::StaleSegments& stale,
-               std::vector<Member> group, irs::SegmentPart part)
+               irs::TrackedVector<Member> group, irs::SegmentPart part)
     : _rewrite{rewrite},
       _layout{*stale.layout},
       _group{std::move(group)},
@@ -816,7 +819,7 @@ class GroupRewrite {
     absl::Cleanup abort = [this] { Abort(); };
     Feed();
     SDB_WAIT_ON_FAILURE("pause_search_backfill_before_swap");
-    std::vector<search::SegmentReplacement> replacements;
+    irs::TrackedVector<search::SegmentReplacement> replacements;
     for (const auto& slice : _slices) {
       AppendReplacements(*slice, replacements);
     }
@@ -863,7 +866,7 @@ class GroupRewrite {
     PriceMembers(_group, _part, plan.scanned, _slices.size());
     auto assignment =
       CutPieces(_group, _slices.size(), _slices.front()->source.copied);
-    irs::containers::FlatHashSet<const irs::SegmentView*> kept;
+    irs::TrackedFlatHashSet<const irs::SegmentView*> kept;
     for (size_t i = 0; i != _slices.size(); ++i) {
       auto& slice = *_slices[i];
       slice.work = std::move(assignment[i]);
@@ -905,7 +908,7 @@ class GroupRewrite {
   }
 
   std::shared_ptr<const search::StoreVersion> Swap(
-    std::vector<search::SegmentReplacement> replacements) {
+    irs::TrackedVector<search::SegmentReplacement> replacements) {
     try {
       return _rewrite.store->ReplaceSegments(_replaced, _layout,
                                              std::move(replacements));
@@ -926,12 +929,12 @@ class GroupRewrite {
 
   const Rewrite& _rewrite;
   const search::Layout& _layout;
-  std::vector<Member> _group;
+  irs::TrackedVector<Member> _group;
   irs::SegmentPart _part;
   bool _in_order;
-  std::vector<std::unique_ptr<Slice>> _slices;
-  std::vector<irs::SegmentView> _unfolded;
-  std::vector<const irs::SegmentView*> _replaced;
+  irs::TrackedVector<std::unique_ptr<Slice>> _slices;
+  irs::TrackedVector<irs::SegmentView> _unfolded;
+  irs::TrackedVector<const irs::SegmentView*> _replaced;
 };
 
 void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
@@ -1034,8 +1037,7 @@ struct ReadColumns {
 };
 
 using HiddenRows =
-  irs::containers::FlatHashMap<uint64_t,
-                               std::shared_ptr<const irs::DocumentMask>>;
+  irs::TrackedFlatHashMap<uint64_t, std::shared_ptr<const irs::DocumentMask>>;
 
 HiddenRows HiddenIn(const Rewrite& rewrite) {
   HiddenRows hidden;
@@ -1052,11 +1054,12 @@ HiddenRows HiddenIn(const Rewrite& rewrite) {
   return hidden;
 }
 
-std::vector<Member> MembersOf(const search::StaleSegments& stale,
-                              const KeepPlan& keep, const HiddenRows& hidden) {
+irs::TrackedVector<Member> MembersOf(const search::StaleSegments& stale,
+                                     const KeepPlan& keep,
+                                     const HiddenRows& hidden) {
   const auto& version = *stale.version;
   const auto* first = version.Segments().data();
-  std::vector<Member> group;
+  irs::TrackedVector<Member> group;
   group.reserve(stale.claim.Segments().size());
   for (const auto* segment : stale.claim.Segments()) {
     const auto& entry = *version.entries[segment - first];

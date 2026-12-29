@@ -27,6 +27,7 @@
 #include "iresearch/parallel/pipeline.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -81,7 +82,9 @@ class LimitGlobalState : public GlobalSinkState {
 
  private:
   absl::Mutex rows_lock;
-  absl::btree_map<idx_t, idx_t> batch_rows ABSL_GUARDED_BY(rows_lock);
+  absl::btree_map<idx_t, idx_t, std::less<>,
+                  irs::TrackedAllocator<std::pair<const idx_t, idx_t>>>
+    batch_rows ABSL_GUARDED_BY(rows_lock);
   idx_t known_rows ABSL_GUARDED_BY(rows_lock) = 0;
   std::atomic<idx_t> last_batch{std::numeric_limits<idx_t>::max()};
 };

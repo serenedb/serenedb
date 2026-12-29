@@ -186,7 +186,7 @@ class ParquetObjectIterator {
   void Finalize();
 
  private:
-  std::vector<ParquetObjectEntry> ordered_entries;
+  irs::TrackedVector<ParquetObjectEntry> ordered_entries;
 };
 
 //! Iterates the element values of an ARRAY (shredded list or binary array).

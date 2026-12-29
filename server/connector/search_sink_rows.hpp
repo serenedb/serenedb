@@ -29,6 +29,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/types.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -74,7 +75,7 @@ struct SearchSinkTable {
   std::unique_ptr<duckdb::ColumnDataCollection> pool
     ABSL_GUARDED_BY(pool_mutex);
   uint64_t pool_bytes ABSL_GUARDED_BY(pool_mutex) = 0;
-  std::vector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
+  irs::TrackedVector<SearchSinkWriter> sealed ABSL_GUARDED_BY(pool_mutex);
 };
 
 class SearchSinkRows {

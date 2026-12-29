@@ -31,6 +31,7 @@
 #include "iresearch/analysis/text/term_view.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -284,7 +285,7 @@ uint64_t ScatteredField::PrefixSums() {
 }
 
 template<typename T>
-T** ScatteredField::AssignBlocks(std::vector<T*>& col, size_t nblocks,
+T** ScatteredField::AssignBlocks(TrackedVector<T*>& col, size_t nblocks,
                                  size_t& next) {
   static_assert(sizeof(T) == sizeof(uint32_t));
   auto& pool = _s->blocks;

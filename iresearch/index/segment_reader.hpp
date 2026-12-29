@@ -46,6 +46,7 @@
 #include "iresearch/index/segment_meta.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -118,7 +119,7 @@ class SegmentReader final {
 
   std::shared_ptr<duckdb::InputFile> _file;
   ReadContext _ctx;
-  std::vector<uint64_t> _row_group_starts;
+  TrackedVector<uint64_t> _row_group_starts;
   std::vector<ColumnMeta> _column_metas;
   std::vector<const ColumnReader*> _columns;
   containers::FlatHashMap<field_id, std::unique_ptr<const ColumnReader>> _by_id;

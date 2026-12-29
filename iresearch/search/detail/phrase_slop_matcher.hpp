@@ -39,6 +39,7 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/utils/containers/fixed.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace detail::slop {
@@ -246,7 +247,7 @@ MatchResult Sweep(Cursors& cur, std::span<const int64_t> offsets, int64_t slop,
 
 class SpanCursors {
  public:
-  SpanCursors(const std::vector<std::vector<PosAttr::value_t>>& slots,
+  SpanCursors(const TrackedVector<TrackedVector<PosAttr::value_t>>& slots,
               MatchScratch& scratch)
     : _slots{&slots}, _idx{&scratch.cursor}, _snap{&scratch.snap} {
     _idx->assign(slots.size(), 0);
@@ -289,7 +290,7 @@ class SpanCursors {
   }
 
  private:
-  const std::vector<std::vector<PosAttr::value_t>>* _slots;
+  const TrackedVector<TrackedVector<PosAttr::value_t>>* _slots;
   std::vector<size_t>* _idx;
   std::vector<PosAttr::value_t>* _snap;
 };

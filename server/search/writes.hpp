@@ -41,6 +41,8 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
+#include <iresearch/utils/containers/tracked.hpp>
+#include <iresearch/utils/tracked.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -83,8 +85,8 @@ struct StoreWrites {
   std::vector<catalog::Oid> unknown_rules;
   std::vector<std::unique_ptr<irs::SegmentSession>> transactions;
   LocalTableChangesEntry changes;
-  std::vector<HeldSegment> own_segments;
-  std::vector<irs::DocMap> own_maps;
+  irs::TrackedVector<HeldSegment> own_segments;
+  irs::TrackedVector<irs::DocMap> own_maps;
   uint64_t rows_generation = 0;
   std::shared_ptr<const StoreVersion> rebuilt;
   uint64_t revision = 0;
@@ -106,7 +108,7 @@ struct StoreWrites {
   std::shared_ptr<const FileManifest> manifest;
   struct ChangedRows {
     Tick snapshot = 0;
-    std::vector<std::shared_ptr<const irs::DocRemoval>> rows;
+    irs::TrackedVector<std::shared_ptr<const irs::DocRemoval>> rows;
   };
   std::vector<ChangedRows> changed;
   LoggedRows rows;
@@ -150,18 +152,19 @@ struct StoreWrites {
   // the commit reads them.
   struct RemovedKeys {
     irs::field_id field = 0;
-    std::vector<duckdb::string_t> keys;
+    irs::TrackedVector<duckdb::string_t> keys;
     size_t checked = 0;
     bool complete = true;
   };
-  std::vector<RemovedKeys> removed_keys;
+  irs::TrackedVector<RemovedKeys> removed_keys;
   duckdb::StringHeap removed_heap;
   bool removed_rows = false;
-  std::vector<std::vector<duckdb::string_t>> statement_references;
-  irs::containers::FlatHashMap<irs::field_id, std::vector<duckdb::string_t>>
+  irs::TrackedVector<irs::TrackedVector<duckdb::string_t>> statement_references;
+  irs::containers::FlatHashMap<irs::field_id,
+                               irs::TrackedVector<duckdb::string_t>>
     kept_references;
   irs::containers::FlatHashMap<irs::field_id,
-                               irs::containers::FlatHashSet<std::string>>
+                               irs::TrackedFlatHashSet<std::string>>
     missing_references;
   duckdb::StringHeap statement_heap;
   std::optional<catalog::Oid> writer;
@@ -184,14 +187,22 @@ class ProposedKeys {
   static constexpr size_t kShards = size_t{1} << kShardBits;
 
   struct Shard {
+    explicit Shard(duckdb::Allocator& allocator)
+      : keys{allocator}, heap{allocator} {}
+
     mutable absl::Mutex mutex;
-    irs::containers::FlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq> keys
+    irs::TrackedFlatHashSet<HashedKey, HashedKeyHash, HashedKeyEq> keys
       ABSL_GUARDED_BY(mutex);
     duckdb::StringHeap heap ABSL_GUARDED_BY(mutex);
 
     bool Insert(std::string_view key, size_t hash)
       ABSL_EXCLUSIVE_LOCKS_REQUIRED(mutex);
   };
+
+  explicit ProposedKeys(duckdb::Allocator& allocator)
+    : _shards{[&]<size_t... I>(std::index_sequence<I...>) {
+        return std::array<Shard, kShards>{((void)I, Shard{allocator})...};
+      }(std::make_index_sequence<kShards>{})} {}
 
   static constexpr size_t ShardIndex(size_t hash) noexcept {
     return hash >> (64 - kShardBits);
@@ -209,13 +220,13 @@ class ConflictArbiter {
  public:
   struct Scratch {
     std::vector<connector::ConstraintKeyEncoder> encoders;
-    std::vector<std::string_view> keys;
-    std::vector<size_t> hashes;
-    std::vector<std::pair<std::string_view, duckdb::idx_t>> rows;
-    std::vector<std::string_view> sorted;
-    std::vector<uint32_t> rest;
-    std::vector<std::pair<duckdb::idx_t, KeyHolder>> holders;
-    std::vector<uint16_t> by_shard;
+    irs::TrackedVector<std::string_view> keys;
+    irs::TrackedVector<size_t> hashes;
+    irs::TrackedVector<std::pair<std::string_view, duckdb::idx_t>> rows;
+    irs::TrackedVector<std::string_view> sorted;
+    irs::TrackedVector<uint32_t> rest;
+    irs::TrackedVector<std::pair<duckdb::idx_t, KeyHolder>> holders;
+    irs::TrackedVector<uint16_t> by_shard;
   };
 
   ConflictArbiter(duckdb::ClientContext& context, const StoreWrites& w,
@@ -266,7 +277,7 @@ class ConflictArbiter {
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
   std::vector<Arbiter> _arbiters;
-  irs::containers::FlatHashSet<uint64_t> _probed;
+  irs::TrackedFlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
 };
 
@@ -329,7 +340,7 @@ class Writes {
                   irs::DocRemovalBuilder&& positions);
 
   void AddPatches(const std::shared_ptr<Store>& store,
-                  std::vector<SegmentPatch>&& patches);
+                  irs::TrackedVector<SegmentPatch>&& patches);
   void CheckConflicts(const Store& store);
 
   void AddSearchTruncate(duckdb::ClientContext& context,

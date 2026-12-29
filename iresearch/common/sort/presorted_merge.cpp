@@ -28,6 +28,7 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 namespace {
@@ -296,7 +297,7 @@ void PresortedMerge::Split(PresortedPartitionState& state) const {
   state.splits = ordering::ChooseBorders<ordering::WordRow>(
     all, state.max_partitions, _layout.SortKeys().LessFrom(0));
   state.located.assign(state.splits.size(),
-                       std::vector<uint64_t>(_inputs.size(), 0));
+                       TrackedVector<uint64_t>(_inputs.size(), 0));
 }
 
 void PresortedMerge::Locate(PresortedPartitionState& state,

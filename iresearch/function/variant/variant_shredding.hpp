@@ -18,6 +18,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/variant_utils.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ struct VariantColumnStatsData {
   idx_t total_count = 0;
   //! indices into the top-level 'columns' vector where the stats for the
   //! field/element live
-  irs::containers::NodeHashMap<std::string, idx_t> field_stats;
+  irs::TrackedNodeHashMap<std::string, idx_t> field_stats;
   idx_t element_stats = DConstants::INVALID_INDEX;
 };
 
@@ -71,7 +72,7 @@ struct VariantShreddingStats {
 
  private:
   //! Nested type analysis
-  std::vector<VariantColumnStatsData> columns;
+  irs::TrackedVector<VariantColumnStatsData> columns;
 };
 
 struct VariantShredding {

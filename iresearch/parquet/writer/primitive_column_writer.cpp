@@ -88,6 +88,15 @@ static PageWriteInformation CreateDictionaryPageWriteInformation(
   return write_info;
 }
 
+PrimitiveColumnWriterState::PrimitiveColumnWriterState(
+  ParquetWriter& writer_p, duckdb_parquet::RowGroup& row_group, idx_t col_idx)
+  : ColumnWriterState(Allocator::Get(writer_p.GetContext())),
+    writer(writer_p),
+    row_group(row_group),
+    col_idx(col_idx) {
+  page_info.emplace_back();
+}
+
 PrimitiveColumnWriter::PrimitiveColumnWriter(
   ParquetWriter& writer, ParquetColumnSchema&& column_schema,
   std::vector<Identifier> schema_path)

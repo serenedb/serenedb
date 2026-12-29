@@ -26,6 +26,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 #include "re2/segment_plan.h"
@@ -518,13 +519,7 @@ void LikeMatchPatterns(LikeLocalState& lstate, const Vector& strings,
 }
 
 struct ILikeBuffer {
-  char* Reserve(idx_t size) {
-    if (size > capacity) {
-      data = std::make_unique_for_overwrite<char[]>(size);
-      capacity = size;
-    }
-    return data.get();
-  }
+  char* Reserve(idx_t size) { return irs::RoomFor(data, size); }
 
   string_t Lower(const string_t& input) {
     auto result =
@@ -534,8 +529,7 @@ struct ILikeBuffer {
     return string_t(result, UnsafeNumericCast<uint32_t>(lower_size));
   }
 
-  std::unique_ptr<char[]> data;
-  idx_t capacity = 0;
+  irs::ScratchVector<char> data;
 };
 
 bool HasNonAsciiLoweringToAscii(const char* data, idx_t size) {

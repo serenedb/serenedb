@@ -22,8 +22,7 @@
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_compression.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/tracked.hpp"
 
 namespace duckdb {
 
@@ -143,9 +142,10 @@ struct BlockIndexManager {
   //! The maximum block index
   idx_t max_index;
   //! Free indexes within the file
-  std::set<idx_t> free_indexes;
+  std::set<idx_t, std::less<idx_t>, irs::TrackedAllocator<idx_t>> free_indexes;
   //! Used indexes within the file
-  std::set<idx_t> indexes_in_use;
+  std::set<idx_t, std::less<idx_t>, irs::TrackedAllocator<idx_t>>
+    indexes_in_use;
   //! The TemporaryFileManager that "owns" this BlockIndexManager
   optional_ptr<TemporaryFileManager> manager;
 };
@@ -224,7 +224,7 @@ class TemporaryFileMap {
   using temporary_buffer_size_map_t =
     irs::containers::NodeHashMap<TemporaryBufferSize, T>;
   using temporary_file_map_t =
-    irs::containers::NodeHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
+    irs::TrackedNodeHashMap<idx_t, std::unique_ptr<TemporaryFileHandle>>;
 
  public:
   explicit TemporaryFileMap(TemporaryFileManager& manager);
@@ -340,10 +340,10 @@ class TemporaryFileManager {
   absl::Mutex manager_lock;
   //! The set of active temporary file handles
   TemporaryFileMap files;
-  irs::containers::FlatHashSet<const TemporaryRunFile*> run_files;
+  irs::TrackedFlatHashSet<const TemporaryRunFile*> run_files;
   std::atomic<idx_t> next_run_file{0};
   //! Map of block_id -> temporary file position
-  irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
+  irs::TrackedNodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
   //! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
   irs::containers::NodeHashMap<TemporaryBufferSize, BlockIndexManager>
     index_managers;

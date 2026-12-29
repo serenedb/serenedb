@@ -237,8 +237,8 @@ static void CollectDataManifestMetrics(
 static IcebergManifestListEntry CreateManifestListEntry(
   sequence_number_t sequence_number, const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata,
-  std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id,
-  bool assign_row_ids) {
+  irs::TrackedVector<IcebergManifestEntry>&& manifest_entries,
+  int64_t& next_row_id, bool assign_row_ids) {
   IcebergManifestListEntry manifest_list_entry(IcebergManifestFile{""},
                                                manifest_metadata);
   auto manifest_content = manifest_metadata.content;
@@ -326,7 +326,8 @@ IcebergManifestListEntry IcebergManifestListEntry::CreateFromEntries(
   FileSystem& fs, sequence_number_t sequence_number,
   const IcebergTableMetadata& table_metadata,
   const IcebergManifestMetadata& manifest_metadata,
-  std::vector<IcebergManifestEntry>&& manifest_entries, int64_t& next_row_id) {
+  irs::TrackedVector<IcebergManifestEntry>&& manifest_entries,
+  int64_t& next_row_id) {
   auto result =
     CreateManifestListEntry(sequence_number, table_metadata, manifest_metadata,
                             std::move(manifest_entries), next_row_id,
@@ -481,12 +482,12 @@ void ManifestPartitions::Create(
   }
 }
 
-const std::vector<IcebergManifestListEntry>&
+const irs::TrackedVector<IcebergManifestListEntry>&
 IcebergManifestList::GetManifestFilesConst() const {
   return manifest_entries;
 }
 
-std::vector<IcebergManifestListEntry>
+irs::TrackedVector<IcebergManifestListEntry>
 IcebergManifestList::GetManifestListEntries() {
   return std::move(manifest_entries);
 }
@@ -842,7 +843,7 @@ void WriteToFile(const IcebergTableMetadata& table_metadata,
 void IcebergManifestList::LoadManifestFiles(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata, ClientContext& context,
-  std::vector<IcebergManifestListEntry>& result) {
+  irs::TrackedVector<IcebergManifestListEntry>& result) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.manifests.empty()) {
     irs::containers::ReserveMore(result, snapshot.manifests.size());

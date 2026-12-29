@@ -19,6 +19,7 @@
 #include "iresearch/parallel/shared_steps.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -145,7 +146,7 @@ class WindowSegmentTreePart {
   const idx_t state_size;
   //! Data pointer that contains a vector of states, used for intermediate
   //! window segment aggregation
-  std::vector<data_t> state;
+  irs::TrackedVector<data_t> state;
   //! Scanned data state
   std::unique_ptr<WindowCursor> cursor;
   //! Input data chunk, used for leaf segment aggregation
@@ -212,7 +213,7 @@ WindowSegmentTreePart::WindowSegmentTreePart(
     flush_count(0) {
   auto& inputs = cursor->chunk;
   if (inputs.ColumnCount() > 0) {
-    leaves.Initialize(Allocator::DefaultAllocator(), inputs.GetTypes());
+    leaves.Initialize(allocator.GetAllocator(), inputs.GetTypes());
     filter_sel.Initialize();
   }
 

@@ -62,9 +62,9 @@ static std::optional<T> ReadOptionalField(const ENTRY& entry) {
   return std::nullopt;
 }
 
-static irs::containers::NodeHashMap<int32_t, Value> GetBounds(
+static irs::TrackedNodeHashMap<int32_t, Value> GetBounds(
   const IntStringMapEntries::ValueEntry& entry) {
-  irs::containers::NodeHashMap<int32_t, Value> parsed_bounds;
+  irs::TrackedNodeHashMap<int32_t, Value> parsed_bounds;
   if (!entry.IsValid()) {
     return parsed_bounds;
   }
@@ -82,9 +82,9 @@ static irs::containers::NodeHashMap<int32_t, Value> GetBounds(
   return parsed_bounds;
 }
 
-static irs::containers::NodeHashMap<int32_t, int64_t> GetCounts(
+static irs::TrackedNodeHashMap<int32_t, int64_t> GetCounts(
   const char* name, const IntIntMapEntries::ValueEntry& entry) {
-  irs::containers::NodeHashMap<int32_t, int64_t> parsed_counts;
+  irs::TrackedNodeHashMap<int32_t, int64_t> parsed_counts;
   if (!entry.IsValid()) {
     return parsed_counts;
   }
@@ -102,11 +102,11 @@ static irs::containers::NodeHashMap<int32_t, int64_t> GetCounts(
   return parsed_counts;
 }
 
-template<typename T>
-static std::vector<T> GetListTemplated(
+template<typename T, typename List = std::vector<T>>
+static List GetListTemplated(
   const char* name,
   const typename VectorIterator<VectorListType<T>>::ValueEntry& entry) {
-  std::vector<T> result;
+  List result;
   if (!entry.IsValid()) {
     return result;
   }
@@ -125,16 +125,17 @@ static std::vector<int32_t> GetEqualityIds(
   return GetListTemplated<int32_t>("equality_ids", entry);
 }
 
-static std::vector<int64_t> GetSplitOffsets(
+static irs::TrackedVector<int64_t> GetSplitOffsets(
   const Int64ListEntries::ValueEntry& entry) {
-  return GetListTemplated<int64_t>("split_offsets", entry);
+  return GetListTemplated<int64_t, irs::TrackedVector<int64_t>>("split_offsets",
+                                                                entry);
 }
 
 void ManifestReader::ReadChunk(
   DataChunk& chunk,
   const std::map<idx_t, LogicalType>& partition_field_id_to_type,
   IcebergManifestReaderInput& input,
-  std::vector<IcebergManifestEntry>& result) {
+  irs::TrackedVector<IcebergManifestEntry>& result) {
   idx_t count = chunk.size();
   auto& partition_spec = input.partition_spec;
   auto& manifest_format_version = input.metadata.format_version;

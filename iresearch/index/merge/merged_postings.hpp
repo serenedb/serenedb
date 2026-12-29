@@ -26,7 +26,6 @@
 #include <span>
 #include <type_traits>
 #include <utility>
-#include <vector>
 
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -36,6 +35,7 @@
 #include "iresearch/utils/containers/free_memory.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/tracked.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -46,7 +46,7 @@ struct MergedPostingsInput {
 };
 
 template<typename Inputs>
-void OpenTermPostings(std::vector<MergedPostingsInput>& itrs, Inputs& inputs,
+void OpenTermPostings(TrackedVector<MergedPostingsInput>& itrs, Inputs& inputs,
                       std::span<const size_t> group, bool positions) {
   itrs.clear();
   itrs.reserve(group.size());
@@ -94,7 +94,7 @@ class CompoundPostings : public TermPostings {
   uint32_t NextLive(TermPostings& it, const DocRemap& remap, doc_id_t* docs,
                     uint32_t* freqs);
 
-  std::vector<MergedPostingsInput> _iterators;
+  TrackedVector<MergedPostingsInput> _iterators;
   size_t _current_itr{0};
   ProgressTracker _progress;
   doc_id_t _docs[doc_limits::kBlockSize];
@@ -176,7 +176,7 @@ class SortedPostings : public TermPostings {
   void Fill(size_t input);
   void Gather();
 
-  std::vector<MergedPostingsInput> _iterators;
+  TrackedVector<MergedPostingsInput> _iterators;
   ScratchVector<Block> _blocks;
   ScratchVector<doc_id_t> _heads;
   ScratchVector<doc_id_t> _lasts;
@@ -248,7 +248,7 @@ class ReorderedPostings : public TermPostings {
   void Load(uint64_t term_docs, uint64_t term_freq);
   void ReadPositions(TermPostings& it, uint64_t n);
 
-  std::vector<MergedPostingsInput> _iterators;
+  TrackedVector<MergedPostingsInput> _iterators;
   ordering::SortBuffer<Entry> _sorting;
   std::span<const Entry> _entries;
   ScratchVector<uint32_t> _pos;

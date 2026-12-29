@@ -32,6 +32,7 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 struct z_stream_s;
 struct ZSTD_DCtx_s;
@@ -287,7 +288,7 @@ class BlockStreamEncoder {
   idx_t lz4_pending_half = 0;
   idx_t lz4_pending_size = 0;
   bool lz4_started = false;
-  std::vector<data_t> snappy_pending;
+  irs::TrackedVector<data_t> snappy_pending;
 };
 
 }  // namespace duckdb

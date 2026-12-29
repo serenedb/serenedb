@@ -118,7 +118,7 @@ class JsonKeyMap {
  public:
   void Add(const std::string& name, idx_t column);
   [[gnu::always_inline]] optional_ptr<const JsonKeyHint> Match(
-    std::vector<JsonKeyHint>& hints, idx_t position,
+    irs::TrackedVector<JsonKeyHint>& hints, idx_t position,
     std::string_view key) const;
   const JsonKeyHint& Find(std::string_view key, JsonKeyHint& hint) const;
   static JsonKeyUse Use(const JsonKeyHint& hint, uint8_t* found) {
@@ -137,7 +137,7 @@ class JsonKeyMap {
   }
 
  private:
-  optional_ptr<const JsonKeyHint> Learn(std::vector<JsonKeyHint>& hints,
+  optional_ptr<const JsonKeyHint> Learn(irs::TrackedVector<JsonKeyHint>& hints,
                                         idx_t position,
                                         std::string_view key) const;
   void Classify(std::string_view key, JsonKeyHint& hint) const;
@@ -188,7 +188,7 @@ struct JsonDirectNodeState {
   idx_t other_rows = 0;
   bool any_object = false;
   JsonFlags found;
-  std::vector<JsonKeyHint> hints;
+  irs::TrackedVector<JsonKeyHint> hints;
 };
 
 struct JsonPlanOptions {
@@ -227,7 +227,8 @@ struct JsonPlanOptions {
 }
 
 [[gnu::always_inline]] inline optional_ptr<const JsonKeyHint> JsonKeyMap::Match(
-  std::vector<JsonKeyHint>& hints, idx_t position, std::string_view key) const {
+  irs::TrackedVector<JsonKeyHint>& hints, idx_t position,
+  std::string_view key) const {
   if (position < hints.size()) {
     auto& hint = hints[position];
     if (hint.strength != 0 && SameKey(hint, key)) {
@@ -391,7 +392,7 @@ class JsonDirectDecoder {
            typename SKIP, typename TAKE>
   [[gnu::always_inline]] JsonFieldsEnd Fields(
     simdjson::ondemand::object& object, const JsonKeyMap& keys,
-    std::vector<JsonKeyHint>& hints, uint8_t* found, bool unknown_error,
+    irs::TrackedVector<JsonKeyHint>& hints, uint8_t* found, bool unknown_error,
     bool duplicate_error, JsonObjectError& pending,
     std::string_view& pending_key, INTERCEPT&& intercept, SKIP&& skip,
     TAKE&& take) {
@@ -573,8 +574,8 @@ class JsonDirectDecoder {
   std::vector<JsonDirectNodeState> states;
   std::unique_ptr<JSONTreeParser> error_parser;
   std::unique_ptr<simdjson::ondemand::parser> key_parser;
-  std::vector<char> wrap;
-  std::vector<char> key_wrap;
+  irs::TrackedVector<char> wrap;
+  irs::TrackedVector<char> key_wrap;
   bool conversion = false;
   bool keep_going = false;
   bool failed = false;

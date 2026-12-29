@@ -34,7 +34,7 @@ struct ArrowListData {
     UnifiedVectorFormat format;
     input.ToUnifiedFormat(format);
     idx_t size = to - from;
-    std::vector<sel_t> child_indices;
+    irs::TrackedVector<sel_t> child_indices;
     append_data.AppendValidity(format, from, to);
     AppendOffsets(append_data, format, from, to, child_indices);
 
@@ -65,7 +65,7 @@ struct ArrowListData {
  public:
   static void AppendOffsets(ArrowAppendData& append_data,
                             UnifiedVectorFormat& format, idx_t from, idx_t to,
-                            std::vector<sel_t>& child_sel) {
+                            irs::TrackedVector<sel_t>& child_sel) {
     // resize the offset buffer - the offset buffer holds the offsets into the
     // child array
     idx_t size = to - from;

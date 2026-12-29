@@ -36,6 +36,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace irs {
 
@@ -53,7 +54,7 @@ class PartsAhead {
   size_t Part() const { return _part; }
 
  private:
-  using Chunks = std::vector<std::unique_ptr<duckdb::DataChunk>>;
+  using Chunks = TrackedVector<std::unique_ptr<duckdb::DataChunk>>;
 
   struct Merger {
     explicit Merger(const RowFormat& format) : gatherer{format} {}

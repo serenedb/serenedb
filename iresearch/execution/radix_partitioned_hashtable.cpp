@@ -42,6 +42,7 @@
 #include "iresearch/utils/cpu_groups.hpp"
 #include "iresearch/utils/distinct_estimate.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -415,16 +416,17 @@ class RadixHTGlobalSinkState : public GlobalSinkState {
   SpillPhase spill_phase ABSL_GUARDED_BY(lock);
   //! Uncombined exported data, aligned one-to-one with the partitions of
   //! uncombined_data
-  std::vector<std::unique_ptr<ColumnDataCollection>> uncombined_exported_data;
+  irs::TrackedVector<std::unique_ptr<ColumnDataCollection>>
+    uncombined_exported_data;
   std::vector<ThreadData> thread_data;
   std::vector<std::unique_ptr<PartitionedTupleData>> spare_data
     ABSL_GUARDED_BY(lock);
   //! Allocators used during the Sink/Finalize
-  std::vector<std::shared_ptr<ArenaAllocator>> stored_allocators;
+  irs::TrackedVector<std::shared_ptr<ArenaAllocator>> stored_allocators;
   idx_t stored_allocators_size;
 
   //! Partitions that are finalized during GetData
-  std::vector<std::unique_ptr<AggregatePartition>> partitions;
+  irs::TrackedVector<std::unique_ptr<AggregatePartition>> partitions;
   //! For keeping track of progress
   std::atomic<idx_t> finalize_done;
 
@@ -842,8 +844,9 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   std::unique_ptr<PartitionedTupleData> abandoned_data;
   //! Exported abandoned aggregate states, aligned one-to-one with the
   //! partitions of abandoned_data
-  std::vector<std::unique_ptr<ColumnDataCollection>> abandoned_exported_data;
-  std::vector<std::unique_ptr<PartitionedTupleData>> generations;
+  irs::TrackedVector<std::unique_ptr<ColumnDataCollection>>
+    abandoned_exported_data;
+  irs::TrackedVector<std::unique_ptr<PartitionedTupleData>> generations;
   idx_t generation_count = 0;
 
   std::unique_ptr<irs::FoundGroups> found_groups;
@@ -1459,7 +1462,7 @@ static void AbandonHTData(ClientContext& context, GroupedAggregateHashTable& ht,
 // are ever appended to at a time
 void GrowExportedData(
   ClientContext& context, RadixHTGlobalSinkState& gstate,
-  std::vector<std::unique_ptr<ColumnDataCollection>>& exported,
+  irs::TrackedVector<std::unique_ptr<ColumnDataCollection>>& exported,
   idx_t new_partition_count) {
   const auto old_partition_count = exported.size();
   D_ASSERT(new_partition_count > old_partition_count);
@@ -1469,7 +1472,8 @@ void GrowExportedData(
     RadixPartitioning::RadixBitsOfPowerOfTwo(new_partition_count);
   const auto hash_col_idx = gstate.radix_ht.GetLayout().ColumnCount() - 1;
 
-  std::vector<std::unique_ptr<ColumnDataCollection>> grown(new_partition_count);
+  irs::TrackedVector<std::unique_ptr<ColumnDataCollection>> grown(
+    new_partition_count);
   DataChunk chunk;
   DataChunk target_chunk;
   for (idx_t old_idx = 0; old_idx < old_partition_count; old_idx++) {
@@ -2157,7 +2161,7 @@ void RadixPartitionedHashTable::Finalize(ClientContext& context,
   if (gstate.group_bound) {
     gstate.group_bound->known_groups.Reset();
   }
-  std::vector<idx_t> table_counts;
+  irs::TrackedVector<idx_t> table_counts;
   for (auto& [data, table_count] : gstate.thread_data) {
     const auto& partitions = data->GetPartitions();
     table_counts.resize(partitions.size());
@@ -2365,7 +2369,7 @@ struct GroupRankSource {
   SortKeyBoundaryFilter filter;
   SelectionVector sel{STANDARD_VECTOR_SIZE};
   irs::TopNRows top;
-  std::vector<data_ptr_t> rows;
+  irs::TrackedVector<data_ptr_t> rows;
   idx_t emitted = 0;
 };
 
@@ -2443,7 +2447,7 @@ class RadixHTLocalSourceState : public LocalSourceState {
   std::unique_ptr<TopCandidates> candidates;
   idx_t candidates_partition = DConstants::INVALID_INDEX;
   std::unique_ptr<RowBins> bins;
-  std::vector<int64_t> top_amounts;
+  irs::TrackedVector<int64_t> top_amounts;
   std::unique_ptr<GroupRankSource> rank_source;
   bool ranked = false;
   bool notes_amounts = false;

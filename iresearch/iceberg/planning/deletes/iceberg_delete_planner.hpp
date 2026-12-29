@@ -15,6 +15,7 @@
 
 #include "iresearch/iceberg/planning/metadata_io/manifest_list/bound_iceberg_manifest_list_entry.hpp"
 #include "iresearch/iceberg/planning/pruning/iceberg_table_filter.hpp"
+#include "iresearch/utils/tracked.hpp"
 
 namespace duckdb {
 
@@ -40,7 +41,7 @@ struct IcebergDeletePlanningContext {
 };
 
 struct IcebergDeletePlanner {
-  static std::vector<idx_t> GetDeleteManifestsForDataFile(
+  static irs::TrackedVector<idx_t> GetDeleteManifestsForDataFile(
     const IcebergDeletePlanningContext& context,
     const BoundIcebergManifestEntry& data_manifest_entry);
   static bool DeleteEntryMatchesFilters(

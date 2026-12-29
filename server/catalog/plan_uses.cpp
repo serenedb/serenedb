@@ -252,8 +252,9 @@ void PlanUses::Finish(duckdb::ClientContext& context) {
                              duckdb::Settings::Find(context, index).value);
     }
   }
-  _outdated = irs::Runtime::Get().Config().user_settings.Version() !=
-              _numbers.global_settings;
+  _outdated.store(irs::Runtime::Get().Config().user_settings.Version() !=
+                    _numbers.global_settings,
+                  std::memory_order_relaxed);
 }
 
 bool PlanUses::SameSession(const Numbers& now) const noexcept {
@@ -353,7 +354,7 @@ bool PlanUses::SameData(duckdb::ClientContext& context) const {
 }
 
 bool PlanUses::Holds(duckdb::ClientContext& context) {
-  if (_outdated) {
+  if (_outdated.load(std::memory_order_relaxed)) {
     return false;
   }
   Numbers now{context};

@@ -902,7 +902,7 @@ void RoundTrip(std::string_view segment_name, uint64_t row_count,
     w.Commit(row_count);
     dir.Seal(segment_name, *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, segment_name);
+  irs::SegmentReader r = tests::OpenColReader(dir, segment_name);
   verify(r);
 }
 
@@ -935,8 +935,8 @@ TEST_P(FormatTestCase, columns_rw_empty) {
   RoundTrip(
     "columns_rw_empty_two_cols", /*row_count=*/0,
     [&](irs::ColWriter& w) {
-      irs::tests::OpenBlobColumn(w, /*id=*/0);
-      irs::tests::OpenBlobColumn(w, /*id=*/1);
+      tests::OpenBlobColumn(w, /*id=*/0);
+      tests::OpenBlobColumn(w, /*id=*/1);
     },
     [&](const irs::SegmentReader& r) {
       ASSERT_EQ(r.Columns().size(), 2u);
@@ -977,12 +977,12 @@ TEST_P(FormatTestCase, columns_rw_empty) {
   RoundTrip(
     "columns_rw_empty_mixed", /*row_count=*/4,
     [&](irs::ColWriter& w) {
-      irs::tests::OpenBlobColumn(w, /*id=*/0);  // never written
-      auto& cw1 = irs::tests::OpenBlobColumn(w, /*id=*/1);
+      tests::OpenBlobColumn(w, /*id=*/0);  // never written
+      auto& cw1 = tests::OpenBlobColumn(w, /*id=*/1);
       for (irs::doc_id_t doc = irs::doc_limits::kMin; doc < 4; ++doc) {
-        irs::tests::AppendBlob(cw1, doc, irs::bytes_view{});
+        tests::AppendBlob(cw1, doc, irs::bytes_view{});
       }
-      irs::tests::OpenBlobColumn(w, /*id=*/2);  // never written
+      tests::OpenBlobColumn(w, /*id=*/2);  // never written
     },
     [&](const irs::SegmentReader& r) {
       ASSERT_EQ(r.Columns().size(), 3u);
@@ -1031,32 +1031,32 @@ TEST_P(FormatTestCase, columns_rw) {
   static constexpr irs::field_id kF4 = 5;
 
   auto write_str = [](irs::bstring& buf, std::string_view s) {
-    irs::tests::BstringDataOutput out{buf};
+    tests::BstringDataOutput out{buf};
     tests::WriteStr(out, s);
   };
   auto append_str_blob = [&](irs::ColumnWriter& cw, irs::doc_id_t doc,
                              std::string_view s) {
     irs::bstring buf;
     write_str(buf, s);
-    irs::tests::AppendBlob(cw, doc, {buf.data(), buf.size()});
+    tests::AppendBlob(cw, doc, {buf.data(), buf.size()});
   };
   auto append_two_str_blob = [&](irs::ColumnWriter& cw, irs::doc_id_t doc,
                                  std::string_view a, std::string_view b) {
     irs::bstring buf;
-    irs::tests::BstringDataOutput out{buf};
+    tests::BstringDataOutput out{buf};
     tests::WriteStr(out, a);
     tests::WriteStr(out, b);
-    irs::tests::AppendBlob(cw, doc, {buf.data(), buf.size()});
+    tests::AppendBlob(cw, doc, {buf.data(), buf.size()});
   };
 
   {
     irs::ColWriter w{dir.Tracker("_1")};
-    auto& f0 = irs::tests::OpenBlobColumn(w, kF0);
-    auto& f1 = irs::tests::OpenBlobColumn(w, kF1);
-    irs::tests::OpenBlobColumn(w, kEmpty);  // empty column in the middle
-    auto& f2 = irs::tests::OpenBlobColumn(w, kF2);
-    irs::tests::OpenBlobColumn(w, kF3);  // never populated
-    auto& f4 = irs::tests::OpenBlobColumn(w, kF4);
+    auto& f0 = tests::OpenBlobColumn(w, kF0);
+    auto& f1 = tests::OpenBlobColumn(w, kF1);
+    tests::OpenBlobColumn(w, kEmpty);  // empty column in the middle
+    auto& f2 = tests::OpenBlobColumn(w, kF2);
+    tests::OpenBlobColumn(w, kF3);  // never populated
+    auto& f4 = tests::OpenBlobColumn(w, kF4);
 
     // f0 has rows at doc=0, 1, 32
     append_str_blob(f0, /*doc=*/0, "field0_doc0");
@@ -1091,9 +1091,9 @@ TEST_P(FormatTestCase, columns_rw) {
   static constexpr irs::field_id kS2F2 = 2;
   {
     irs::ColWriter w{dir.Tracker("_2")};
-    auto& f0 = irs::tests::OpenBlobColumn(w, kS2F0);
-    irs::tests::OpenBlobColumn(w, kS2F1);  // pushed but never written
-    auto& f2 = irs::tests::OpenBlobColumn(w, kS2F2);
+    auto& f0 = tests::OpenBlobColumn(w, kS2F0);
+    tests::OpenBlobColumn(w, kS2F1);  // pushed but never written
+    auto& f2 = tests::OpenBlobColumn(w, kS2F2);
 
     // f0 has rows at doc=0, 11.
     append_str_blob(f0, /*doc=*/0, "segment_2_field1_doc0");
@@ -1111,7 +1111,7 @@ TEST_P(FormatTestCase, columns_rw) {
 
   // Read segment _1 ------------------------------------------------------
   {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "_1");
+    irs::SegmentReader r = tests::OpenColReader(dir, "_1");
     ASSERT_EQ(r.Columns().size(), 6u);
     // Try to get an invalid column id (`field_limits::invalid()`).
     EXPECT_EQ(r.Column(irs::field_limits::invalid()), nullptr);
@@ -1137,7 +1137,7 @@ TEST_P(FormatTestCase, columns_rw) {
         {"field0_doc0", 0}, {"field0_doc2", 1}, {"field0_doc33", 32}};
       const auto* col = r.Column(kF0);
       ASSERT_NE(col, nullptr);
-      const bool ok = irs::tests::VisitBlobColumn(
+      const bool ok = tests::VisitBlobColumn(
         r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
           const auto s = irs::ToString<std::string>(v.data());
           auto it = expected.find(s);
@@ -1158,7 +1158,7 @@ TEST_P(FormatTestCase, columns_rw) {
       const auto* col = r.Column(kF0);
       ASSERT_NE(col, nullptr);
       size_t calls = 0;
-      const bool ok = irs::tests::VisitBlobColumn(
+      const bool ok = tests::VisitBlobColumn(
         r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
           ++calls;
           if (calls > 2) {
@@ -1185,18 +1185,16 @@ TEST_P(FormatTestCase, columns_rw) {
       // Pass 1: sequential.
       {
         irs::ColumnReader::BlobPointReader pr{r, *col};
-        EXPECT_EQ("field0_doc0", irs::tests::ReadStoredStr<std::string>(pr, 0));
+        EXPECT_EQ("field0_doc0", tests::ReadStoredStr<std::string>(pr, 0));
         EXPECT_TRUE(pr.IsNullDoc(4));  // doc without value in field0
-        EXPECT_EQ("field0_doc33",
-                  irs::tests::ReadStoredStr<std::string>(pr, 32));
+        EXPECT_EQ("field0_doc33", tests::ReadStoredStr<std::string>(pr, 32));
       }
       // Pass 2: fresh reader (simulates "cached" path with a re-issued read).
       {
         irs::ColumnReader::BlobPointReader pr{r, *col};
-        EXPECT_EQ("field0_doc0", irs::tests::ReadStoredStr<std::string>(pr, 0));
+        EXPECT_EQ("field0_doc0", tests::ReadStoredStr<std::string>(pr, 0));
         EXPECT_TRUE(pr.IsNullDoc(4));
-        EXPECT_EQ("field0_doc33",
-                  irs::tests::ReadStoredStr<std::string>(pr, 32));
+        EXPECT_EQ("field0_doc33", tests::ReadStoredStr<std::string>(pr, 32));
       }
     }
 
@@ -1230,8 +1228,8 @@ TEST_P(FormatTestCase, columns_rw) {
       const auto* col = r.Column(kEmpty);
       ASSERT_NE(col, nullptr);
       size_t calls = 0;
-      const bool ok = irs::tests::VisitBlobColumn(
-        r, *col, [&](irs::doc_id_t, irs::bytes_view) {
+      const bool ok =
+        tests::VisitBlobColumn(r, *col, [&](irs::doc_id_t, irs::bytes_view) {
           ++calls;
           return true;
         });
@@ -1245,7 +1243,7 @@ TEST_P(FormatTestCase, columns_rw) {
       ASSERT_NE(col, nullptr);
       std::unordered_map<std::string, irs::doc_id_t> expected{
         {"field2_doc1", 0}};
-      const bool ok = irs::tests::VisitBlobColumn(
+      const bool ok = tests::VisitBlobColumn(
         r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
           const auto s = irs::ToString<std::string>(v.data());
           auto it = expected.find(s);
@@ -1264,8 +1262,8 @@ TEST_P(FormatTestCase, columns_rw) {
       const auto* col = r.Column(kF3);
       ASSERT_NE(col, nullptr);
       size_t calls = 0;
-      const bool ok = irs::tests::VisitBlobColumn(
-        r, *col, [&](irs::doc_id_t, irs::bytes_view) {
+      const bool ok =
+        tests::VisitBlobColumn(r, *col, [&](irs::doc_id_t, irs::bytes_view) {
           ++calls;
           return true;
         });
@@ -1276,7 +1274,7 @@ TEST_P(FormatTestCase, columns_rw) {
 
   // Read segment _2 ------------------------------------------------------
   {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "_2");
+    irs::SegmentReader r = tests::OpenColReader(dir, "_2");
     ASSERT_EQ(r.Columns().size(), 3u);
 
     EXPECT_EQ(r.Column(irs::field_limits::invalid()), nullptr);
@@ -1289,7 +1287,7 @@ TEST_P(FormatTestCase, columns_rw) {
       const auto* col = r.Column(kS2F0);
       ASSERT_NE(col, nullptr);
       size_t i = 0;
-      const bool ok = irs::tests::VisitBlobColumn(
+      const bool ok = tests::VisitBlobColumn(
         r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
           if (i >= expected.size()) {
             return false;
@@ -1311,11 +1309,11 @@ TEST_P(FormatTestCase, columns_rw) {
       ASSERT_NE(col, nullptr);
       irs::ColumnReader::BlobPointReader pr{r, *col};
       EXPECT_EQ("segment_2_field1_doc0",
-                irs::tests::ReadStoredStr<std::string>(pr, 0));
+                tests::ReadStoredStr<std::string>(pr, 0));
       EXPECT_TRUE(pr.IsNullDoc(1));   // no value at doc=1
       EXPECT_TRUE(pr.IsNullDoc(10));  // no value before 11
       EXPECT_EQ("segment_2_field1_doc12",
-                irs::tests::ReadStoredStr<std::string>(pr, 11));
+                tests::ReadStoredStr<std::string>(pr, 11));
       EXPECT_TRUE(pr.IsNullDoc(12));  // past the last populated doc
     }
   }
@@ -1323,7 +1321,7 @@ TEST_P(FormatTestCase, columns_rw) {
   // Segment _1 -- new sub-scenarios (multi-column independence,
   // random-order point access, boundary docs, wrong-column-id sweep).
   {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "_1");
+    irs::SegmentReader r = tests::OpenColReader(dir, "_1");
     const auto* col_f0 = r.Column(kF0);
     const auto* col_f2 = r.Column(kF2);
     ASSERT_NE(col_f0, nullptr);
@@ -1334,23 +1332,18 @@ TEST_P(FormatTestCase, columns_rw) {
     {
       irs::ColumnReader::BlobPointReader pr_f0{r, *col_f0};
       irs::ColumnReader::BlobPointReader pr_f2{r, *col_f2};
-      EXPECT_EQ("field0_doc0",
-                irs::tests::ReadStoredStr<std::string>(pr_f0, 0));
-      EXPECT_EQ("field2_doc1",
-                irs::tests::ReadStoredStr<std::string>(pr_f2, 0));
-      EXPECT_EQ("field0_doc2",
-                irs::tests::ReadStoredStr<std::string>(pr_f0, 1));
+      EXPECT_EQ("field0_doc0", tests::ReadStoredStr<std::string>(pr_f0, 0));
+      EXPECT_EQ("field2_doc1", tests::ReadStoredStr<std::string>(pr_f2, 0));
+      EXPECT_EQ("field0_doc2", tests::ReadStoredStr<std::string>(pr_f0, 1));
       EXPECT_TRUE(pr_f2.IsNullDoc(1));
       EXPECT_TRUE(pr_f0.IsNullDoc(4));
       EXPECT_TRUE(pr_f2.IsNullDoc(4));
-      EXPECT_EQ("field0_doc33",
-                irs::tests::ReadStoredStr<std::string>(pr_f0, 32));
+      EXPECT_EQ("field0_doc33", tests::ReadStoredStr<std::string>(pr_f0, 32));
       EXPECT_TRUE(pr_f2.IsNullDoc(32));
       // f2 cache state must not have bled in from f0; verify on a fresh
       // f2 reader (the original one is past doc 0).
       irs::ColumnReader::BlobPointReader pr_f2_b{r, *col_f2};
-      EXPECT_EQ("field2_doc1",
-                irs::tests::ReadStoredStr<std::string>(pr_f2_b, 0));
+      EXPECT_EQ("field2_doc1", tests::ReadStoredStr<std::string>(pr_f2_b, 0));
     }
 
     // Random-order point access: reversed walks of f0 live docs (0, 1,
@@ -1360,7 +1353,7 @@ TEST_P(FormatTestCase, columns_rw) {
         {32, "field0_doc33"}, {1, "field0_doc2"}, {0, "field0_doc0"}};
       for (const auto& [doc, expected] : reversed) {
         irs::ColumnReader::BlobPointReader pr{r, *col_f0};
-        EXPECT_EQ(expected, irs::tests::ReadStoredStr<std::string>(pr, doc));
+        EXPECT_EQ(expected, tests::ReadStoredStr<std::string>(pr, doc));
       }
     }
 
@@ -1369,12 +1362,11 @@ TEST_P(FormatTestCase, columns_rw) {
     {
       irs::ColumnReader::BlobPointReader pr{r, *col_f0};
       EXPECT_FALSE(pr.IsNullDoc(irs::doc_limits::kMin));
-      EXPECT_EQ("field0_doc0", irs::tests::ReadStoredStr<std::string>(
-                                 pr, irs::doc_limits::kMin));
+      EXPECT_EQ("field0_doc0",
+                tests::ReadStoredStr<std::string>(pr, irs::doc_limits::kMin));
       // doc=32 is the last populated doc on f0. Use a fresh reader.
       irs::ColumnReader::BlobPointReader pr2{r, *col_f0};
-      EXPECT_EQ("field0_doc33",
-                irs::tests::ReadStoredStr<std::string>(pr2, 32));
+      EXPECT_EQ("field0_doc33", tests::ReadStoredStr<std::string>(pr2, 32));
       EXPECT_TRUE(pr2.IsNullDoc(33));  // padded null at last row index
     }
 
@@ -1416,20 +1408,20 @@ TEST_P(FormatTestCase, columns_rw_typed) {
     }
 
     // BLOB column with WriteStr layout (length-prefixed string).
-    auto& cw_str = irs::tests::OpenBlobColumn(w, kStrId);
+    auto& cw_str = tests::OpenBlobColumn(w, kStrId);
     for (uint64_t i = 0; i < kRowCount; ++i) {
       irs::bstring buf;
-      irs::tests::BstringDataOutput out{buf};
+      tests::BstringDataOutput out{buf};
       const auto s = std::string{"row_"} + std::to_string(i);
       tests::WriteStr(out, s);
-      irs::tests::AppendBlob(cw_str, i, {buf.data(), buf.size()});
+      tests::AppendBlob(cw_str, i, {buf.data(), buf.size()});
     }
 
     w.Commit(kRowCount);
     dir.Seal("columns_rw_typed", *w.TakeReader());
   }
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "columns_rw_typed");
+  irs::SegmentReader r = tests::OpenColReader(dir, "columns_rw_typed");
   ASSERT_TRUE(r.HasColumn(kIntId));
   ASSERT_TRUE(r.HasColumn(kStrId));
   EXPECT_FALSE(r.HasColumn(0));  // wrong column id
@@ -1478,7 +1470,7 @@ TEST_P(FormatTestCase, columns_rw_typed) {
   {
     const auto* col = r.Column(kStrId);
     uint64_t i = 0;
-    const bool ok = irs::tests::VisitBlobColumn(
+    const bool ok = tests::VisitBlobColumn(
       r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
         EXPECT_EQ(doc, i);
         const auto s = irs::ToString<std::string>(v.data());
@@ -1606,17 +1598,16 @@ TEST_P(FormatTestCase, columns_rw_typed) {
                                 {.row_group_size = 512});
     for (uint64_t i = 0; i < kRgRowCount; ++i) {
       irs::bstring buf;
-      irs::tests::BstringDataOutput out{buf};
+      tests::BstringDataOutput out{buf};
       const auto s = std::string{"row_"} + std::to_string(i);
       tests::WriteStr(out, s);
-      irs::tests::AppendBlob(cw_str, i, {buf.data(), buf.size()});
+      tests::AppendBlob(cw_str, i, {buf.data(), buf.size()});
     }
     w.Commit(kRgRowCount);
     dir.Seal("columns_rw_typed_rg", *w.TakeReader());
   }
   {
-    irs::SegmentReader rr =
-      irs::tests::OpenColReader(dir, "columns_rw_typed_rg");
+    irs::SegmentReader rr = tests::OpenColReader(dir, "columns_rw_typed_rg");
     const auto* col_int = rr.Column(kRgIntId);
     const auto* col_str = rr.Column(kRgStrId);
     ASSERT_NE(col_int, nullptr);
@@ -1670,15 +1661,15 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
   RoundTrip(
     "columns_rw_bit_mask", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/3);
+      auto& cw = tests::OpenBlobColumn(w, /*id=*/3);
       size_t live_i = 0;
       for (uint64_t i = 0; i < kRowCount; ++i) {
         const irs::doc_id_t doc = i;
         if (live_i < kLiveDocs.size() && kLiveDocs[live_i] == doc) {
-          irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
+          tests::AppendBlob(cw, doc, irs::bytes_view{});
           ++live_i;
         } else {
-          irs::tests::AppendNullBlob(cw, doc);
+          tests::AppendNullBlob(cw, doc);
         }
       }
     },
@@ -1687,7 +1678,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
       const auto* col = r.Column(3);
       ASSERT_NE(col, nullptr);
       EXPECT_EQ(col->RowCount(), kRowCount);
-      EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
+      EXPECT_TRUE(col->HasValidity() || tests::NullsInData(*col));
 
       // Pass 1: not-cached random reads.
       {
@@ -1733,7 +1724,7 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
       // Pass 4: visit-iterate covers exactly the live docs (empty payloads).
       {
         size_t i = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             if (i >= kLiveDocs.size()) {
               return false;
@@ -1802,21 +1793,20 @@ TEST_P(FormatTestCase, columns_rw_bit_mask) {
     for (uint64_t i = 0; i < kBigRows; ++i) {
       const irs::doc_id_t doc = i;
       if (i % 11 == 0) {
-        irs::tests::AppendBlob(cw, doc, irs::bytes_view{});
+        tests::AppendBlob(cw, doc, irs::bytes_view{});
       } else {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       }
     }
     w.Commit(kBigRows);
     dir.Seal("columns_rw_bit_mask_rg", *w.TakeReader());
   }
   {
-    irs::SegmentReader r =
-      irs::tests::OpenColReader(dir, "columns_rw_bit_mask_rg");
+    irs::SegmentReader r = tests::OpenColReader(dir, "columns_rw_bit_mask_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);
-    EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
+    EXPECT_TRUE(col->HasValidity() || tests::NullsInData(*col));
     EXPECT_GE(col->DataBlocks().size(), 2u);  // at least 2 row groups
 
     // Probes spanning row-group boundaries (511/512/513 etc).
@@ -1877,9 +1867,9 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
   RoundTrip(
     "columns_rw_dense_mask", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/4);
+      auto& cw = tests::OpenBlobColumn(w, /*id=*/4);
       for (uint64_t i = 0; i < kRowCount; ++i) {
-        irs::tests::AppendBlob(cw, i, irs::bytes_view{});
+        tests::AppendBlob(cw, i, irs::bytes_view{});
       }
     },
     [&](const irs::SegmentReader& r) {
@@ -1908,7 +1898,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
       // Pass 3: visit must yield exactly kRowCount empty payloads.
       {
         uint64_t i = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             EXPECT_EQ(doc, i);
             EXPECT_TRUE(v.empty()) << "i=" << i;
@@ -1967,14 +1957,14 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
     auto& cw =
       w.OpenColumn(kBigId, duckdb::LogicalType::BLOB, {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
-      irs::tests::AppendBlob(cw, i, irs::bytes_view{});
+      tests::AppendBlob(cw, i, irs::bytes_view{});
     }
     w.Commit(kBigRows);
     dir.Seal("columns_rw_dense_mask_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
-      irs::tests::OpenColReader(dir, "columns_rw_dense_mask_rg");
+      tests::OpenColReader(dir, "columns_rw_dense_mask_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);
@@ -2001,7 +1991,7 @@ TEST_P(FormatTestCase, columns_rw_dense_mask) {
     // Visit-iterate covers every row.
     {
       uint64_t i = 0;
-      const bool ok = irs::tests::VisitBlobColumn(
+      const bool ok = tests::VisitBlobColumn(
         r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
           EXPECT_EQ(doc, i);
           EXPECT_TRUE(v.empty()) << "i=" << i;
@@ -2026,12 +2016,12 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
   RoundTrip(
     "columns_rw_big_document", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/5);
+      auto& cw = tests::OpenBlobColumn(w, /*id=*/5);
       std::string payload(kPayloadSize, '\0');
       for (uint64_t i = 0; i < kRowCount; ++i) {
         std::fill(payload.begin(), payload.end(),
                   static_cast<char>('A' + (i % 26)));
-        irs::tests::AppendBlob(
+        tests::AppendBlob(
           cw, i,
           irs::bytes_view{
             reinterpret_cast<const irs::byte_type*>(payload.data()),
@@ -2078,7 +2068,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
       // Pass 3: visit-iterate produces every row in order.
       {
         uint64_t i = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             EXPECT_EQ(doc, i);
             EXPECT_EQ(v.size(), kPayloadSize) << "i=" << i;
@@ -2161,7 +2151,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
     for (uint64_t i = 0; i < kBigRows; ++i) {
       std::fill(payload.begin(), payload.end(),
                 static_cast<char>('A' + (i % 26)));
-      irs::tests::AppendBlob(
+      tests::AppendBlob(
         cw, i,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(payload.data()),
                         payload.size()});
@@ -2171,7 +2161,7 @@ TEST_P(FormatTestCase, columns_rw_big_document) {
   }
   {
     irs::SegmentReader r =
-      irs::tests::OpenColReader(dir, "columns_rw_big_document_rg");
+      tests::OpenColReader(dir, "columns_rw_big_document_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);
@@ -2212,7 +2202,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
 
   {
     irs::ColWriter w{dir.Tracker("_rollback_seg")};
-    irs::tests::OpenBlobColumn(w, /*id=*/1);
+    tests::OpenBlobColumn(w, /*id=*/1);
     w.Rollback();
   }
   EXPECT_FALSE(dir.Has("_rollback_seg.col"));
@@ -2228,22 +2218,22 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   static constexpr irs::field_id kNameCol = 8;
   auto write_seg = [&](const SegSpec& seg, uint64_t prefix) {
     irs::ColWriter w{dir.Tracker(seg.name)};
-    auto& id_w = irs::tests::OpenBlobColumn(w, kIdCol);
-    auto& name_w = irs::tests::OpenBlobColumn(w, kNameCol);
+    auto& id_w = tests::OpenBlobColumn(w, kIdCol);
+    auto& name_w = tests::OpenBlobColumn(w, kNameCol);
     for (uint64_t i = 0; i < seg.row_count; ++i) {
       const irs::doc_id_t doc = i;
       irs::bstring id_buf;
       irs::bstring name_buf;
       {
-        irs::tests::BstringDataOutput out{id_buf};
+        tests::BstringDataOutput out{id_buf};
         tests::WriteStr(out, std::to_string(prefix + i));
       }
       {
-        irs::tests::BstringDataOutput out{name_buf};
+        tests::BstringDataOutput out{name_buf};
         tests::WriteStr(out, std::string{"name_"} + std::to_string(prefix + i));
       }
-      irs::tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
-      irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
+      tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
+      tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
     }
     w.Commit(seg.row_count);
     dir.Seal(seg.name, *w.TakeReader());
@@ -2259,7 +2249,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
   for (size_t s = 0; s < segs.size(); ++s) {
     const auto& seg = segs[s];
     const uint64_t prefix = s == 0 ? 0 : s == 1 ? 1000 : 2000;
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, seg.name);
+    irs::SegmentReader r = tests::OpenColReader(dir, seg.name);
     ASSERT_TRUE(r.HasColumn(kIdCol)) << "seg=" << seg.name;
     ASSERT_TRUE(r.HasColumn(kNameCol)) << "seg=" << seg.name;
     // Wrong-column-id negative lookups (sweep).
@@ -2282,9 +2272,9 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
     for (uint64_t i = 0; i < seg.row_count; ++i) {
       const auto exp_id = std::to_string(prefix + i);
       const auto exp_name = std::string{"name_"} + std::to_string(prefix + i);
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr, i), exp_id)
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(id_pr, i), exp_id)
         << "seg=" << seg.name << " i=" << i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(name_pr, i), exp_name)
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(name_pr, i), exp_name)
         << "seg=" << seg.name << " i=" << i;
     }
 
@@ -2296,10 +2286,10 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::ColumnReader::BlobPointReader id_pr2{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr2{r, *name_col};
       const irs::doc_id_t doc = r_i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr2, doc),
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(id_pr2, doc),
                 std::to_string(prefix + r_i))
         << "seg=" << seg.name << " r_i=" << r_i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(name_pr2, doc),
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(name_pr2, doc),
                 std::string{"name_"} + std::to_string(prefix + r_i))
         << "seg=" << seg.name << " r_i=" << r_i;
     }
@@ -2309,14 +2299,14 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::ColumnReader::BlobPointReader id_pr2{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr2{r, *name_col};
       EXPECT_EQ(
-        irs::tests::ReadStoredStr<std::string>(id_pr2, irs::doc_limits::kMin),
+        tests::ReadStoredStr<std::string>(id_pr2, irs::doc_limits::kMin),
         std::to_string(prefix));
       EXPECT_EQ(
-        irs::tests::ReadStoredStr<std::string>(name_pr2, irs::doc_limits::kMin),
+        tests::ReadStoredStr<std::string>(name_pr2, irs::doc_limits::kMin),
         std::string{"name_"} + std::to_string(prefix));
       irs::ColumnReader::BlobPointReader id_pr3{r, *id_col};
       const irs::doc_id_t last_doc = seg.row_count - 1;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr3, last_doc),
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(id_pr3, last_doc),
                 std::to_string(prefix + seg.row_count - 1));
     }
   }
@@ -2338,21 +2328,21 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::bstring id_buf;
       irs::bstring name_buf;
       {
-        irs::tests::BstringDataOutput out{id_buf};
+        tests::BstringDataOutput out{id_buf};
         tests::WriteStr(out, std::to_string(3000 + i));
       }
       {
-        irs::tests::BstringDataOutput out{name_buf};
+        tests::BstringDataOutput out{name_buf};
         tests::WriteStr(out, std::string{"name_"} + std::to_string(3000 + i));
       }
-      irs::tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
-      irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
+      tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
+      tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
     }
     w.Commit(kBigRows);
     dir.Seal(kBigSeg, *w.TakeReader());
   }
   {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kBigSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kBigSeg);
     const auto* id_col = r.Column(kIdCol);
     const auto* name_col = r.Column(kNameCol);
     ASSERT_NE(id_col, nullptr);
@@ -2368,10 +2358,10 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::ColumnReader::BlobPointReader id_pr{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr{r, *name_col};
       const irs::doc_id_t doc = i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr, doc),
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(id_pr, doc),
                 std::to_string(3000 + i))
         << "i=" << i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(name_pr, doc),
+      EXPECT_EQ(tests::ReadStoredStr<std::string>(name_pr, doc),
                 std::string{"name_"} + std::to_string(3000 + i))
         << "i=" << i;
     }
@@ -2380,7 +2370,7 @@ TEST_P(FormatTestCase, columns_rw_writer_reuse) {
       irs::ColumnReader::BlobPointReader id_pr{r, *id_col};
       for (uint64_t i = 510; i <= 515; ++i) {
         const irs::doc_id_t doc = i;
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string>(id_pr, doc),
+        EXPECT_EQ(tests::ReadStoredStr<std::string>(id_pr, doc),
                   std::to_string(3000 + i))
           << "i=" << i;
       }
@@ -2399,8 +2389,8 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
   RoundTrip(
     "same_col_empty_repeat", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& id_w = irs::tests::OpenBlobColumn(w, kIdCol);
-      auto& name_w = irs::tests::OpenBlobColumn(w, kNameCol);
+      auto& id_w = tests::OpenBlobColumn(w, kIdCol);
+      auto& name_w = tests::OpenBlobColumn(w, kNameCol);
       for (uint64_t i = 0; i < kRowCount; ++i) {
         const irs::doc_id_t doc = i;
         // Length 0 or 1 per doc.
@@ -2408,18 +2398,18 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
         irs::bstring id_buf;
         irs::bstring name_buf;
         if (with_byte) {
-          irs::tests::BstringDataOutput out{id_buf};
+          tests::BstringDataOutput out{id_buf};
           tests::WriteStr(out, std::string_view{"x", 1});
-          irs::tests::BstringDataOutput out2{name_buf};
+          tests::BstringDataOutput out2{name_buf};
           tests::WriteStr(out2, std::string_view{"y", 1});
         } else {
-          irs::tests::BstringDataOutput out{id_buf};
+          tests::BstringDataOutput out{id_buf};
           tests::WriteStr(out, std::string_view{});
-          irs::tests::BstringDataOutput out2{name_buf};
+          tests::BstringDataOutput out2{name_buf};
           tests::WriteStr(out2, std::string_view{});
         }
-        irs::tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
-        irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
+        tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
+        tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
       }
     },
     [&](const irs::SegmentReader& r) {
@@ -2443,10 +2433,9 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
           with_byte ? std::string_view{"x", 1} : std::string_view{};
         const auto exp_name =
           with_byte ? std::string_view{"y", 1} : std::string_view{};
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(id_pr, doc),
-                  exp_id)
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(id_pr, doc), exp_id)
           << "i=" << i;
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(name_pr, doc),
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(name_pr, doc),
                   exp_name)
           << "i=" << i;
       }
@@ -2463,13 +2452,12 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
           with_byte ? std::string_view{"x", 1} : std::string_view{};
         const auto exp_name =
           with_byte ? std::string_view{"y", 1} : std::string_view{};
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(id_pr2, doc),
-                  exp_id);
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(name_pr2, doc),
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(id_pr2, doc), exp_id);
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(name_pr2, doc),
                   exp_name);
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(name_pr2, doc),
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(name_pr2, doc),
                   exp_name);  // re-fetch -- still correct
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(id_pr2, doc),
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(id_pr2, doc),
                   exp_id);  // re-fetch -- still correct
       }
 
@@ -2480,8 +2468,7 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
         const bool with_byte = (r_i % 2 == 0);
         const auto exp_id =
           with_byte ? std::string_view{"x", 1} : std::string_view{};
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(id_pr2, doc),
-                  exp_id)
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(id_pr2, doc), exp_id)
           << "r_i=" << r_i;
       }
 
@@ -2489,15 +2476,15 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
       {
         irs::ColumnReader::BlobPointReader id_pr2{r, *id_col};
         const auto exp_id_min = std::string_view{"x", 1};
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(
-                    id_pr2, irs::doc_limits::kMin),
-                  exp_id_min);
+        EXPECT_EQ(
+          tests::ReadStoredStr<std::string_view>(id_pr2, irs::doc_limits::kMin),
+          exp_id_min);
         irs::ColumnReader::BlobPointReader id_pr3{r, *id_col};
         const irs::doc_id_t last_doc = kRowCount - 1;
         const bool with_byte = ((kRowCount - 1) % 2 == 0);
         const auto exp_id =
           with_byte ? std::string_view{"x", 1} : std::string_view{};
-        EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(id_pr3, last_doc),
+        EXPECT_EQ(tests::ReadStoredStr<std::string_view>(id_pr3, last_doc),
                   exp_id);
       }
 
@@ -2528,24 +2515,24 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
       irs::bstring id_buf;
       irs::bstring name_buf;
       {
-        irs::tests::BstringDataOutput out{id_buf};
+        tests::BstringDataOutput out{id_buf};
         tests::WriteStr(
           out, with_byte ? std::string_view{"x", 1} : std::string_view{});
       }
       {
-        irs::tests::BstringDataOutput out{name_buf};
+        tests::BstringDataOutput out{name_buf};
         tests::WriteStr(
           out, with_byte ? std::string_view{"y", 1} : std::string_view{});
       }
-      irs::tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
-      irs::tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
+      tests::AppendBlob(id_w, doc, {id_buf.data(), id_buf.size()});
+      tests::AppendBlob(name_w, doc, {name_buf.data(), name_buf.size()});
     }
     w.Commit(kBigRows);
     dir.Seal("same_col_empty_repeat_rg", *w.TakeReader());
   }
   {
     irs::SegmentReader r =
-      irs::tests::OpenColReader(dir, "same_col_empty_repeat_rg");
+      tests::OpenColReader(dir, "same_col_empty_repeat_rg");
     const auto* id_col = r.Column(kBigIdCol);
     const auto* name_col = r.Column(kBigNameCol);
     ASSERT_NE(id_col, nullptr);
@@ -2567,10 +2554,9 @@ TEST_P(FormatTestCase, columns_rw_same_col_empty_repeat) {
         with_byte ? std::string_view{"y", 1} : std::string_view{};
       irs::ColumnReader::BlobPointReader id_pr{r, *id_col};
       irs::ColumnReader::BlobPointReader name_pr{r, *name_col};
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(id_pr, doc), exp_id)
+      EXPECT_EQ(tests::ReadStoredStr<std::string_view>(id_pr, doc), exp_id)
         << "i=" << i;
-      EXPECT_EQ(irs::tests::ReadStoredStr<std::string_view>(name_pr, doc),
-                exp_name)
+      EXPECT_EQ(tests::ReadStoredStr<std::string_view>(name_pr, doc), exp_name)
         << "i=" << i;
     }
   }
@@ -2593,13 +2579,13 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
   RoundTrip(
     "sparse_dense_block", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& cw = irs::tests::OpenBlobColumn(w, /*id=*/13);
+      auto& cw = tests::OpenBlobColumn(w, /*id=*/13);
       for (uint64_t i = 0; i < kRowCount; ++i) {
         const irs::doc_id_t doc = i;
         if (live(i)) {
-          irs::tests::AppendBlob(cw, doc, payload);
+          tests::AppendBlob(cw, doc, payload);
         } else {
-          irs::tests::AppendNullBlob(cw, doc);
+          tests::AppendNullBlob(cw, doc);
         }
       }
     },
@@ -2608,7 +2594,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
       const auto* col = r.Column(13);
       ASSERT_NE(col, nullptr);
       EXPECT_EQ(col->RowCount(), kRowCount);
-      EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
+      EXPECT_TRUE(col->HasValidity() || tests::NullsInData(*col));
 
       // Pass 1: per-row point read.
       {
@@ -2630,7 +2616,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
       {
         uint64_t seen = 0;
         uint64_t expected_row = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             // Skip non-live rows.
             while (!live(expected_row)) {
@@ -2716,21 +2702,20 @@ TEST_P(FormatTestCase, columns_rw_sparse_column_dense_block) {
       const irs::doc_id_t doc = i;
       // Two gaps: at rg boundary (1024) and mid-rg (1500).
       if (i == 1024 || i == 1500) {
-        irs::tests::AppendNullBlob(cw, doc);
+        tests::AppendNullBlob(cw, doc);
       } else {
-        irs::tests::AppendBlob(cw, doc, payload);
+        tests::AppendBlob(cw, doc, payload);
       }
     }
     w.Commit(kBigRows);
     dir.Seal("sparse_dense_block_rg", *w.TakeReader());
   }
   {
-    irs::SegmentReader r =
-      irs::tests::OpenColReader(dir, "sparse_dense_block_rg");
+    irs::SegmentReader r = tests::OpenColReader(dir, "sparse_dense_block_rg");
     const auto* col = r.Column(kBigId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);
-    EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
+    EXPECT_TRUE(col->HasValidity() || tests::NullsInData(*col));
     EXPECT_GE(col->DataBlocks().size(), 2u);
 
     // Per-row check across the rg-boundary gap.
@@ -2777,19 +2762,19 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
   RoundTrip(
     "border_case", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& dense = irs::tests::OpenBlobColumn(w, kDenseId);
-      auto& sparse = irs::tests::OpenBlobColumn(w, kSparseId);
+      auto& dense = tests::OpenBlobColumn(w, kDenseId);
+      auto& sparse = tests::OpenBlobColumn(w, kSparseId);
 
       // Dense column: doc=1 empty payload, doc=2 with keys_ref.
-      irs::tests::AppendBlob(dense, irs::doc_limits::kMin, irs::bytes_view{});
-      irs::tests::AppendBlob(dense, 1, keys_ref);
+      tests::AppendBlob(dense, irs::doc_limits::kMin, irs::bytes_view{});
+      tests::AppendBlob(dense, 1, keys_ref);
       dense.PadNullsTo(kRowCount);
 
       // Sparse column: doc=1 empty payload, doc=4 with keys_ref.
-      irs::tests::AppendBlob(sparse, irs::doc_limits::kMin, irs::bytes_view{});
-      irs::tests::AppendNullBlob(sparse, 1);
-      irs::tests::AppendNullBlob(sparse, 2);
-      irs::tests::AppendBlob(sparse, 3, keys_ref);
+      tests::AppendBlob(sparse, irs::doc_limits::kMin, irs::bytes_view{});
+      tests::AppendNullBlob(sparse, 1);
+      tests::AppendNullBlob(sparse, 2);
+      tests::AppendBlob(sparse, 3, keys_ref);
     },
     [&](const irs::SegmentReader& r) {
       ASSERT_TRUE(r.HasColumn(kDenseId));
@@ -2816,7 +2801,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
         // (bytes_view aliases the codec's scratch buffer -- assert inline
         // rather than storing views in a vector.)
         size_t seen = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             if (seen == 0) {
               EXPECT_EQ(doc, irs::doc_limits::kMin);
@@ -2841,7 +2826,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
         EXPECT_EQ(col->RowCount(), kRowCount);
         // Nulls live either in a real validity stream or inside the data
         // codec (NO_VALIDITY_REQUIRED, e.g. dict_fsst) -- both are valid.
-        EXPECT_TRUE(col->HasValidity() || irs::tests::NullsInData(*col));
+        EXPECT_TRUE(col->HasValidity() || tests::NullsInData(*col));
 
         // Point-read.
         irs::ColumnReader::BlobPointReader pr{r, *col};
@@ -2856,7 +2841,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
 
         // Visit: sparse column yields rows 0 and 3.
         size_t seen = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             if (seen == 0) {
               EXPECT_EQ(doc, irs::doc_limits::kMin);
@@ -2954,7 +2939,7 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
                                 {.row_group_size = 512});
     // Dense: first half live.
     for (uint64_t i = 0; i < 1024; ++i) {
-      irs::tests::AppendBlob(dense, i, keys_ref);
+      tests::AppendBlob(dense, i, keys_ref);
     }
     dense.PadNullsTo(kBigRows);
 
@@ -2962,16 +2947,16 @@ TEST_P(FormatTestCase, columns_rw_sparse_dense_offset_column_border_case) {
     for (uint64_t i = 0; i < kBigRows; ++i) {
       const irs::doc_id_t doc = i;
       if (i % 137 == 0) {
-        irs::tests::AppendBlob(sparse, doc, keys_ref);
+        tests::AppendBlob(sparse, doc, keys_ref);
       } else {
-        irs::tests::AppendNullBlob(sparse, doc);
+        tests::AppendNullBlob(sparse, doc);
       }
     }
     w.Commit(kBigRows);
     dir.Seal("border_case_rg", *w.TakeReader());
   }
   {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "border_case_rg");
+    irs::SegmentReader r = tests::OpenColReader(dir, "border_case_rg");
     const auto* dense_col = r.Column(kBigDenseId);
     const auto* sparse_col = r.Column(kBigSparseId);
     ASSERT_NE(dense_col, nullptr);
@@ -3015,12 +3000,12 @@ TEST_P(FormatTestCase, columns_issue700) {
   RoundTrip(
     "issue700", kRowCount,
     [&](irs::ColWriter& w) {
-      auto& cw = irs::tests::OpenBlobColumn(w, kColId);
+      auto& cw = tests::OpenBlobColumn(w, kColId);
       for (uint64_t i = 0; i < kRowCount; ++i) {
         // Varying payload sizes (mod 5). 1..5 byte payloads exercise
         // per-row offset bookkeeping across the row-group boundary.
         std::string payload(1 + (i % 5), '0' + static_cast<char>(i % 10));
-        irs::tests::AppendBlob(
+        tests::AppendBlob(
           cw, i,
           irs::bytes_view{
             reinterpret_cast<const irs::byte_type*>(payload.data()),
@@ -3047,7 +3032,7 @@ TEST_P(FormatTestCase, columns_issue700) {
       // Pass 2: visit covers every row in order, sizes alternate 1..5.
       {
         uint64_t i = 0;
-        const bool ok = irs::tests::VisitBlobColumn(
+        const bool ok = tests::VisitBlobColumn(
           r, *col, [&](irs::doc_id_t doc, irs::bytes_view v) {
             EXPECT_EQ(doc, i);
             EXPECT_EQ(v.size(), 1u + (i % 5));
@@ -3147,7 +3132,7 @@ TEST_P(FormatTestCase, columns_issue700) {
                             {.row_group_size = 512});
     for (uint64_t i = 0; i < kBigRows; ++i) {
       std::string payload(1 + (i % 5), '0' + static_cast<char>(i % 10));
-      irs::tests::AppendBlob(
+      tests::AppendBlob(
         cw, i,
         irs::bytes_view{reinterpret_cast<const irs::byte_type*>(payload.data()),
                         payload.size()});
@@ -3156,7 +3141,7 @@ TEST_P(FormatTestCase, columns_issue700) {
     dir.Seal("issue700_rg", *w.TakeReader());
   }
   {
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "issue700_rg");
+    irs::SegmentReader r = tests::OpenColReader(dir, "issue700_rg");
     const auto* col = r.Column(kBigColId);
     ASSERT_NE(col, nullptr);
     EXPECT_EQ(col->RowCount(), kBigRows);

@@ -1247,8 +1247,8 @@ class Index : public tests::FamilyIndex {
         EXPECT_TRUE(tests::InsertField(doc, plain_field));
         EXPECT_TRUE(tests::InsertField(doc, positional_field));
         if (i < layout.stored) {
-          irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(),
-                                   plain_field);
+          tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(),
+                              plain_field);
         }
         if (layout.decoy) {
           std::vector<std::string_view> words =
@@ -1257,8 +1257,8 @@ class Index : public tests::FamilyIndex {
           const auto reversed = absl::StrJoin(words, " ");
           const tests::AnalyzedField decoy_field{.value = reversed,
                                                  .id = kDecoyId};
-          irs::tests::StoreFieldAt(*doc.Columns(), kDecoyId, doc.DocId(),
-                                   decoy_field);
+          tests::StoreFieldAt(*doc.Columns(), kDecoyId, doc.DocId(),
+                              decoy_field);
         }
       }
       _dir.Commit(writer);

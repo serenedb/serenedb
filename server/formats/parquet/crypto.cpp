@@ -16,6 +16,7 @@
 #include <string.h>
 
 #include <array>
+#include <limits>
 #include <memory>
 #include <span>
 #include <utility>
@@ -164,6 +165,12 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
   const auto keys = ParquetKeys::Get(context);
   for (idx_t i = 0; i < StructType::GetChildCount(arg.type()); i++) {
     auto& struct_key = child_types[i].first;
+    const bool is_key =
+      struct_key == "footer_key" || struct_key == "footer_key_value";
+    if (is_key && children[i].IsNull()) {
+      throw InvalidInputException("%s in encryption_config cannot be NULL",
+                                  struct_key.GetIdentifierName());
+    }
     if (struct_key == "footer_key") {
       const auto footer_key_name =
         StringValue::Get(children[i].DefaultCastAs(LogicalType::VARCHAR));
@@ -359,10 +366,11 @@ uint32_t ParquetCrypto::WriteData(WriteStream& out,
   return LENGTH_BYTES + total_length;
 }
 
-std::string_view ParquetCrypto::UniqueFileIdentifier(
+std::string ParquetCrypto::UniqueFileIdentifier(
   const duckdb_parquet::EncryptionAlgorithm& encryption_algorithm) {
   if (encryption_algorithm.__isset.AES_GCM_V1) {
-    return encryption_algorithm.AES_GCM_V1.aad_file_unique;
+    const auto& algorithm = encryption_algorithm.AES_GCM_V1;
+    return absl::StrCat(algorithm.aad_prefix, algorithm.aad_file_unique);
   }
   if (encryption_algorithm.__isset.AES_GCM_CTR_V1) {
     throw InvalidInputException(
@@ -378,27 +386,18 @@ int8_t ParquetCrypto::GetModuleHeader(const ColumnChunk& chunk,
     // always return data page header if ordinal > 0
     return DATA_PAGE_HEADER;
   }
-  // There is at maximum 1 dictionary, index or bf filter page header per column
-  // chunk
+  // There is at maximum 1 dictionary or index page header per column chunk
   if (chunk.meta_data.__isset.dictionary_page_offset) {
     return DICTIONARY_PAGE_HEADER;
   } else if (chunk.meta_data.__isset.index_page_offset) {
     return OFFSET_INDEX;
-  } else if (chunk.meta_data.__isset.bloom_filter_offset) {
-    return ParquetCrypto::BLOOM_FILTER_HEADER;
   }
 
   return DATA_PAGE_HEADER;
 }
 
 int8_t ParquetCrypto::GetModule(const ColumnChunk& chunk,
-                                PageType::type page_type,
-                                uint16_t page_ordinal) {
-  if (chunk.meta_data.__isset.bloom_filter_offset && page_ordinal == 0) {
-    // return bitset if it is the first page ordinal
-    return ParquetCrypto::BLOOM_FILTER_BITSET;
-  }
-
+                                PageType::type page_type) {
   switch (page_type) {
     case PageType::DATA_PAGE:
     case PageType::DATA_PAGE_V2:
@@ -415,6 +414,15 @@ int8_t ParquetCrypto::GetModule(const ColumnChunk& chunk,
   }
 }
 
+static int16_t DataPageOrdinal(uint16_t page_ordinal) {
+  constexpr auto kMax = std::numeric_limits<int16_t>::max();
+  if (page_ordinal > kMax) {
+    throw InvalidInputException(
+      "An encrypted column chunk has more than %d data pages", kMax + 1);
+  }
+  return static_cast<int16_t>(page_ordinal);
+}
+
 int16_t ParquetCrypto::GetFinalPageOrdinal(const ColumnChunk& chunk,
                                            uint8_t module,
                                            uint16_t page_ordinal) {
@@ -424,12 +432,10 @@ int16_t ParquetCrypto::GetFinalPageOrdinal(const ColumnChunk& chunk,
         page_ordinal -= 1;
       } else if (chunk.meta_data.__isset.index_page_offset) {
         page_ordinal -= 1;
-      } else if (chunk.meta_data.__isset.bloom_filter_offset) {
-        page_ordinal -= 1;
       }
-      return NumericCast<int16_t>(page_ordinal);
+      return DataPageOrdinal(page_ordinal);
     case DATA_PAGE:
-      return NumericCast<int16_t>(page_ordinal);
+      return DataPageOrdinal(page_ordinal);
     default:
       // All modules except DataPage(Header) are -1 (absent)
       return -1;

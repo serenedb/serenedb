@@ -88,7 +88,9 @@ struct ParquetMetadataFilePaths {
 };
 
 struct ParquetMetaDataBindData : public TableFunctionData {
-  std::unique_ptr<ParquetMetadataFilePaths> file_paths;
+  bool SupportStatementCache() const override { return false; }
+
+  std::shared_ptr<MultiFileList> file_list;
 };
 
 struct ParquetBloomProbeBindData : public ParquetMetaDataBindData {
@@ -264,6 +266,7 @@ class ParquetRowGroupMetadataProcessor : public ParquetMetadataFileProcessor {
                idx_t row_idx, ParquetReader& reader) override;
 
  private:
+  optional_ptr<ClientContext> context;
   std::vector<ParquetColumnSchema> column_schemas;
 };
 
@@ -385,14 +388,15 @@ void ParquetMetaDataOperator::BindSchema<
   return_types.emplace_back(LogicalType::BIGINT);
 }
 
-static Value ConvertParquetStats(const LogicalType& type,
+static Value ConvertParquetStats(ClientContext& context,
+                                 const LogicalType& type,
                                  const ParquetColumnSchema& schema_ele,
                                  bool stats_is_set, std::string_view stats) {
   if (!stats_is_set) {
     return Value(LogicalType::VARCHAR);
   }
   return ParquetStatisticsUtils::ConvertValue(type, schema_ele, stats)
-    .DefaultCastAs(LogicalType::VARCHAR);
+    .CastAs(context, LogicalType::VARCHAR);
 }
 
 static Value ConvertParquetGeoStatsBBOX(
@@ -479,7 +483,8 @@ static Value ConvertParquetGeoStatsTypes(
 }
 
 void ParquetRowGroupMetadataProcessor::InitializeInternal(
-  ClientContext& context, ParquetReader& reader) {
+  ClientContext& context_p, ParquetReader& reader) {
+  context = context_p;
   auto meta_data = reader.GetFileMetadata();
   column_schemas.clear();
   for (idx_t schema_idx = 0; schema_idx < meta_data->schema.size();
@@ -508,6 +513,13 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
   idx_t row_group_idx = row_idx / column_schemas.size();
 
   auto& row_group = meta_data->row_groups[row_group_idx];
+  if (row_group.columns.size() != column_schemas.size()) {
+    throw InvalidInputException(
+      "Failed to read file \"%s\": metadata is corrupt. Row group %llu has "
+      "%llu columns instead of %llu",
+      reader.file.path, row_group_idx, row_group.columns.size(),
+      column_schemas.size());
+  }
 
   auto& column = row_group.columns[col_idx];
   auto& column_schema = column_schemas[col_idx];
@@ -539,11 +551,11 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
   // type
   output[9].get().Append(duckdb_parquet::to_string(col_meta.type));
   // stats_min
-  output[10].get().Append(ConvertParquetStats(column_type, column_schema,
-                                              stats.__isset.min, stats.min));
+  output[10].get().Append(ConvertParquetStats(
+    *context, column_type, column_schema, stats.__isset.min, stats.min));
   // stats_max
-  output[11].get().Append(ConvertParquetStats(column_type, column_schema,
-                                              stats.__isset.max, stats.max));
+  output[11].get().Append(ConvertParquetStats(
+    *context, column_type, column_schema, stats.__isset.max, stats.max));
   // stats_null_count
   output[12].get().Append(
     ParquetElementBigint(stats.null_count, stats.__isset.null_count));
@@ -551,11 +563,13 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
   output[13].get().Append(
     ParquetElementBigint(stats.distinct_count, stats.__isset.distinct_count));
   // stats_min_value
-  output[14].get().Append(ConvertParquetStats(
-    column_type, column_schema, stats.__isset.min_value, stats.min_value));
+  output[14].get().Append(
+    ConvertParquetStats(*context, column_type, column_schema,
+                        stats.__isset.min_value, stats.min_value));
   // stats_max_value
-  output[15].get().Append(ConvertParquetStats(
-    column_type, column_schema, stats.__isset.max_value, stats.max_value));
+  output[15].get().Append(
+    ConvertParquetStats(*context, column_type, column_schema,
+                        stats.__isset.max_value, stats.max_value));
   // compression
   output[16].get().Append(duckdb_parquet::to_string(col_meta.codec));
   // encodings
@@ -886,8 +900,10 @@ void ParquetFileMetadataProcessor::ReadRow(
   // format_version
   output[4].get().Append(Value::BIGINT(meta_data->version));
   // encryption_algorithm
-  output[5].get().Append(ParquetElementString(
-    meta_data->encryption_algorithm, meta_data->__isset.encryption_algorithm));
+  output[5].get().Append(ParquetElementStringVal(
+    meta_data->encryption_algorithm.__isset.AES_GCM_V1 ? "AES_GCM_V1"
+                                                       : "AES_GCM_CTR_V1",
+    meta_data->__isset.encryption_algorithm));
   // footer_signing_key_metadata
   output[6].get().Append(
     ParquetElementStringVal(meta_data->footer_signing_key_metadata,
@@ -999,8 +1015,8 @@ void ParquetBloomProbeProcessor::ReadRow(
     reader.root_schema->children[probe_column_idx.GetIndex()];
   auto bloom_excludes =
     hash_strategy && ParquetStatisticsUtils::BloomFilterExcludes(
-                       *filter, column.meta_data, *transport, *allocator,
-                       column_schema, *hash_strategy);
+                       *filter, column, *transport, *allocator, column_schema,
+                       *hash_strategy, reader, row_group.ordinal);
 
   output[0].get().Append(Value(reader.file.path));
   output[1].get().Append(Value::BIGINT(NumericCast<int64_t>(row_idx)));
@@ -1175,11 +1191,9 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(
     result = std::move(probe_bind_data);
   }
 
-  result->file_paths = std::make_unique<ParquetMetadataFilePaths>();
-  result->file_paths->file_list =
+  result->file_list =
     multi_file_reader->CreateFileList(context, input.inputs[0], glob_input);
-  D_ASSERT(!result->file_paths->file_list->IsEmpty());
-  result->file_paths->file_list->InitializeScan(result->file_paths->scan_data);
+  D_ASSERT(!result->file_list->IsEmpty());
 
   BindSchema<OP_TYPE>(return_types, names);
 
@@ -1188,9 +1202,12 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(
 
 std::unique_ptr<GlobalTableFunctionState> ParquetMetaDataOperator::InitGlobal(
   ClientContext& context, TableFunctionInitInput& input) {
-  auto& bind_data = input.bind_data->CastNoConst<ParquetMetaDataBindData>();
-  return std::make_unique<ParquetMetadataGlobalState>(
-    std::move(bind_data.file_paths), context);
+  auto file_paths = std::make_unique<ParquetMetadataFilePaths>();
+  file_paths->file_list =
+    downCast<ParquetMetaDataBindData>(*input.bind_data).file_list;
+  file_paths->file_list->InitializeScan(file_paths->scan_data);
+  return std::make_unique<ParquetMetadataGlobalState>(std::move(file_paths),
+                                                      context);
 }
 
 template<ParquetMetadataOperatorType OP_TYPE>

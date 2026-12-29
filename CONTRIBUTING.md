@@ -90,6 +90,14 @@ The build makes one binary, `serenedb`, and everything else is one of its comman
 
 `serenedb bench-micro` and the search benchmark game's tools copy their machine code into huge pages at startup (optimized x86-64 and arm64 Linux builds without sanitizers or coverage), so a benchmark doesn't measure where the linker placed the hot code. `IRS_PERF_MAP=1` writes the `/tmp/perf-<pid>.map` that `perf report` needs to name the copied code, and `IRS_REMAP_EXECUTABLE=0` keeps the code in place for `perf annotate`; both work for serened too. `IRS_SIMD_LEVEL=baseline` turns off the instruction set extensions iresearch picks at runtime (AVX-512; dotprod, i8mm and SVE on arm64), to measure the baseline code on a machine that has them. `IRS_SEEDING` sets how `search-benchmark-game-query` starts a top-k query: `on`, its default, first finds a score threshold to start from; `off` starts without one, as SQL always does; `write` also appends each TOP_k query's k-th score to `IRS_SEEDING_FILE`; `read` starts each query from the score recorded there.
 
+### Precompiled headers
+
+`server/`, the `iresearch` library and its tests each parse the headers many of their files include only once, into a precompiled header, and the tests of `server/` use the server's. That halves the compile work of a full build. The lists are in `server/CMakeLists.txt`, `iresearch/CMakeLists.txt` and `tests/iresearch/CMakeLists.txt` (`sdb_precompile_headers`).
+
+- A file still includes everything it uses. A coverage build, such as CI's `dev`, has no precompiled headers, because coverage misses their functions that nobody calls, and a missing include fails there. `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` turns them off in any other build.
+- Changing a header on a list, or one it includes, recompiles that whole part. So a list holds what at least a third of the part's compile time includes anyway: a longer one saves nothing more, a shorter one less.
+- clangd can't use a precompiled header and would parse the whole list for every file it opens, so `.clangd` takes it out of the commands clangd reads.
+
 ### The search-benchmark-game build
 
 `-DIRESEARCH_BENCH=ON` configures a tree for `search-benchmark-game` alone: its two tools are then standalone executables, linking an `iresearch` that leaves out vector search, geo, fastText, every tokenizer but `split_text`, every scorer but BM25, and match offsets, and nothing of `server/` is built. Such a tree compiles about a sixth of what the full one does, and it has no server, tests or micro benchmarks; `SDB_GTEST` and `SDB_BENCH_MICRO` are refused there.

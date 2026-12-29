@@ -1,0 +1,95 @@
+show-column-names false
+
+# description: fsum/favg return +-inf instead of NaN for infinite inputs, including combined states
+
+# a single infinite value, all aliases
+query
+SELECT fsum(v), favg(v), kahan_sum(v), sumkahan(v) FROM (VALUES ('-inf'::DOUBLE)) t(v);
+----
+-Infinity	-Infinity	-Infinity	-Infinity
+
+# infinities of the same sign do not cancel
+query
+SELECT fsum(v), favg(v) FROM (VALUES ('inf'::DOUBLE), ('inf'::DOUBLE)) t(v);
+----
+Infinity	Infinity
+
+# NULLs are skipped, an infinite value stays infinite
+query
+SELECT fsum(v), favg(v) FROM (VALUES (NULL::DOUBLE), ('-inf'::DOUBLE), (NULL)) t(v);
+----
+-Infinity	-Infinity
+
+# grouped aggregation: an infinite value in one group does not affect the others
+query
+SELECT g, fsum(v), favg(v) FROM (
+	VALUES (1, 'inf'::DOUBLE), (1, -5.0), (2, '-inf'::DOUBLE), (2, NULL), (2, '-inf'::DOUBLE), (3, 1.0), (3, 2.0)
+) t(g, v)
+GROUP BY g ORDER BY g;
+----
+1	Infinity	Infinity
+2	-Infinity	-Infinity
+3	3	1.5
+
+# combining states: window segment tree, only the frames that contain the infinity are infinite
+query
+SELECT i, fsum(v) OVER w, favg(v) OVER w FROM (
+	SELECT i, CASE WHEN i = 500 THEN '-inf'::DOUBLE ELSE 1.0 END AS v FROM range(1000) r(i)
+) WINDOW w AS (ORDER BY i ROWS BETWEEN 99 PRECEDING AND CURRENT ROW)
+QUALIFY i IN (499, 500, 550, 600)
+ORDER BY i;
+----
+499	100	1
+500	-Infinity	-Infinity
+550	-Infinity	-Infinity
+600	100	1
+
+# combining states: parallel aggregation over many row groups
+statement ok
+SET threads=4;
+
+statement ok
+CREATE TABLE big AS
+SELECT i, i % 3 AS g, CASE WHEN i = 299997 THEN '-inf'::DOUBLE WHEN i = 1 THEN 'inf'::DOUBLE ELSE 1.0 END AS v
+FROM range(300000) r(i);
+
+# exclude the +inf group
+query
+SELECT fsum(v), favg(v) FROM big WHERE g <> 1;
+----
+-Infinity	-Infinity
+
+query
+SELECT g, fsum(v), favg(v) FROM big GROUP BY g ORDER BY g;
+----
+0	-Infinity	-Infinity
+1	Infinity	Infinity
+2	100000	1
+
+# combining exported fsum/favg states: infinity combined with finite/infinite values
+query
+SELECT
+	finalize(combine(
+		(SELECT fsum(v) EXPORT_STATE FROM (VALUES ('inf'::DOUBLE)) t(v)),
+		(SELECT fsum(v) EXPORT_STATE FROM (VALUES (1.0::DOUBLE)) t(v))
+	)),
+	finalize(combine(
+		(SELECT favg(v) EXPORT_STATE FROM (VALUES ('inf'::DOUBLE)) t(v)),
+		(SELECT favg(v) EXPORT_STATE FROM (VALUES ('inf'::DOUBLE)) t(v))
+	));
+----
+Infinity	Infinity
+
+# combining exported states with opposite infinities produces NaN
+query
+SELECT
+	isnan(finalize(combine(
+		(SELECT fsum(v) EXPORT_STATE FROM (VALUES ('inf'::DOUBLE)) t(v)),
+		(SELECT fsum(v) EXPORT_STATE FROM (VALUES ('-inf'::DOUBLE)) t(v))
+	))),
+	isnan(finalize(combine(
+		(SELECT favg(v) EXPORT_STATE FROM (VALUES ('inf'::DOUBLE)) t(v)),
+		(SELECT favg(v) EXPORT_STATE FROM (VALUES ('-inf'::DOUBLE)) t(v))
+	)));
+----
+t	t

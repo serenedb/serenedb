@@ -21,6 +21,7 @@
 #include "server/function/scalar_function.hpp"
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -31,6 +32,22 @@
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
+
+FunctionStatisticsInput::FunctionStatisticsInput(
+  BoundFunctionExpression& expr, optional_ptr<FunctionData> bind_data,
+  std::vector<BaseStatistics>& child_stats,
+  std::unique_ptr<Expression>* expr_ptr)
+  : expr(expr),
+    bind_data(bind_data),
+    child_stats(child_stats),
+    expr_ptr(expr_ptr) {
+  for (auto& stats : child_stats) {
+    if (NumericStats::HoldsValuesBelowInfinity(stats)) {
+      NumericStats::SetMin(stats, Value(stats.GetType()));
+      NumericStats::SetMax(stats, Value(stats.GetType()));
+    }
+  }
+}
 
 Binder& BindScalarFunctionInput::GetBinder() const {
   SDB_ENSURE(_binder, "function ", _bound_function.GetName(),

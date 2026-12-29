@@ -237,7 +237,8 @@ class Store final : public catalog::Running,
     return _dirty_bytes.load(std::memory_order_relaxed);
   }
   bool OverBudget() const noexcept {
-    return PieceBytes() + DirtyBytes() >= _segment_memory_max;
+    return PieceBytes() + DirtyBytes() >=
+           _segment_memory_max.load(std::memory_order_relaxed);
   }
   uint64_t InlineRowsMax() noexcept {
     return GetTasksSettings().compaction_floor_segment_bytes.load(

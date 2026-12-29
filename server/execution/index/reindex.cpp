@@ -583,7 +583,9 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
     } while (!done);
     context.InterruptCheck();
   } catch (const std::exception& ex) {
-    run.error = irs::pg::ToSqlError(ex).errmsg;
+    duckdb::ErrorData error{ex};
+    ConnectionContext::Get(context).NameTimeout(error);
+    run.error = irs::pg::ToSqlError(error).errmsg;
     Record(std::move(run));
     throw;
   }

@@ -169,6 +169,26 @@ SELECT md5(string_agg(concat_ws(',', id, list_sum(w), list_min(w), list_max(w), 
 digest	sums
 d1c69dd814c7ef52ad056359acdc62f4	2624
 
+# small values between two large ones that cancel out are kept, in lists and in groups, also beside NULLs
+
+query
+SELECT count(*) AS lists, count(*) FILTER (WHERE list_aggregate(v, 'fsum') = n) AS sums, count(*) FILTER (WHERE list_aggregate(v, 'favg') = n::DOUBLE / (n + 2)) AS averages FROM (SELECT n, CASE WHEN id % 3 = 0 THEN list_append(v, NULL) ELSE v END AS v FROM (SELECT id, id % 40 AS n, list_concat([1e16::DOUBLE], list_transform(range(id % 40), lambda x: 1::DOUBLE), [-1e16::DOUBLE]) AS v FROM range(5000) r(id)) q) q;
+----
+lists	sums	averages
+5000	5000	5000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE s = 40) AS sums, count(*) FILTER (WHERE a = 40::DOUBLE / 42) AS averages FROM (SELECT id // 43 AS g, fsum(v) AS s, favg(v) AS a FROM (SELECT id, CASE id % 43 WHEN 0 THEN 1e16::DOUBLE WHEN 41 THEN -1e16::DOUBLE WHEN 42 THEN NULL ELSE 1::DOUBLE END AS v FROM range(43000) r(id)) q GROUP BY g) q;
+----
+groups	sums	averages
+1000	1000	1000
+
+query
+SELECT count(DISTINCT list_aggregate(v, 'fsum')) FILTER (WHERE id % 2 = 1) AS sums, count(DISTINCT list_aggregate(v, 'favg')) FILTER (WHERE id % 2 = 1) AS averages FROM (SELECT id, CASE WHEN id % 2 = 1 THEN list_transform(range(37), lambda x: (x * 7919 % 201 - 100) * 0.1::DOUBLE) WHEN id < 3000 AND id % 6 = 0 THEN [NULL, 1.5]::DOUBLE[] ELSE [2.5]::DOUBLE[] END AS v FROM range(6000) r(id)) q;
+----
+sums	averages
+1	1
+
 # a list whose sum overflows leaves nothing behind for the next ones
 
 query

@@ -65,7 +65,10 @@ namespace duckdb {
 static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
   // TODO/FIXME: Generalize this rewrite to multi-column subqueries
   if (expr.GetChildren().size() != 1 || expr.GetChildTypes().size() != 1 ||
-      expr.GetChildTargets().size() != 1 ||
+      expr.GetChildTargets().size() != 1) {
+    return false;
+  }
+  if (!expr.IsCorrelated() &&
       MarkJoinRowComparison::CanBeUnknown(expr.GetChildTargets()[0])) {
     return false;
   }

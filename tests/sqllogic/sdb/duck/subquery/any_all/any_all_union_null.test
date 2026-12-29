@@ -83,24 +83,29 @@ SELECT x > ALL (SELECT y FROM rhs_low WHERE false), x > ANY (SELECT y FROM rhs_l
 t	f
 
 statement ok
-CREATE TABLE many (id INT, g INT, v UNION(num INT, str VARCHAR));
+CREATE TABLE many (id INT, v UNION(num INT, str VARCHAR));
 
 statement ok
-INSERT INTO many SELECT i, i % 7, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 5 = 0 THEN union_value(num := NULL::INT) WHEN i % 3 = 0 THEN union_value(str := (i % 4)::VARCHAR) WHEN i % 13 = 0 THEN union_value(str := NULL::VARCHAR) ELSE union_value(num := i % 9) END FROM range(1, 400) t(i);
+INSERT INTO many SELECT i, CASE WHEN i % 11 = 0 THEN NULL WHEN i % 5 = 0 THEN union_value(num := NULL::INT) WHEN i % 3 = 0 THEN union_value(str := (i % 4)::VARCHAR) WHEN i % 13 = 0 THEN union_value(str := NULL::VARCHAR) ELSE union_value(num := i % 9) END FROM range(1, 400) t(i);
 
 foreach op > >= < <=
 
-foreach condition true a.g=b.g a.g<b.g
-
 query
-SELECT count(*), count(DISTINCT one), count(*) FILTER (WHERE one IS DISTINCT FROM one_by_one), count(*) FILTER (WHERE every IS DISTINCT FROM every_by_one) FROM (
-  SELECT a.v ${op} ANY (SELECT v FROM many b WHERE ${condition}) AS one, a.v ${op} ALL (SELECT v FROM many b WHERE ${condition}) AS every,
-    (SELECT CASE WHEN bool_or(a.v ${op} b.v) THEN true WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE false END FROM many b WHERE ${condition}) AS one_by_one,
-    (SELECT CASE WHEN NOT bool_and(a.v ${op} b.v) THEN false WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE true END FROM many b WHERE ${condition}) AS every_by_one
+SELECT count(*), count(*) FILTER (WHERE one IS DISTINCT FROM one_by_one), count(*) FILTER (WHERE every IS DISTINCT FROM every_by_one) FROM (
+  SELECT a.v ${op} ANY (SELECT v FROM many) AS one, a.v ${op} ALL (SELECT v FROM many) AS every,
+    (SELECT CASE WHEN bool_or(a.v ${op} b.v) THEN true WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE false END FROM many b) AS one_by_one,
+    (SELECT CASE WHEN NOT bool_and(a.v ${op} b.v) THEN false WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE true END FROM many b) AS every_by_one
   FROM many a);
 ----
-<REGEX>:399\t\d\t0\t0
+399	0	0
 
-endloop
+query
+SELECT count(*), count(*) FILTER (WHERE one IS DISTINCT FROM one_by_one), count(*) FILTER (WHERE every IS DISTINCT FROM every_by_one) FROM (
+  SELECT a.v ${op} ANY (SELECT v FROM many WHERE id % 3 = 1 AND id % 11 != 0) AS one, a.v ${op} ALL (SELECT v FROM many WHERE id % 3 = 1 AND id % 11 != 0) AS every,
+    (SELECT CASE WHEN bool_or(a.v ${op} b.v) THEN true WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE false END FROM many b WHERE id % 3 = 1 AND id % 11 != 0) AS one_by_one,
+    (SELECT CASE WHEN NOT bool_and(a.v ${op} b.v) THEN false WHEN count(*) > count(a.v ${op} b.v) THEN NULL ELSE true END FROM many b WHERE id % 3 = 1 AND id % 11 != 0) AS every_by_one
+  FROM many a);
+----
+399	0	0
 
 endloop

@@ -595,3 +595,77 @@ counted	top 80	251
 rows	top 0	15344
 scan	top 93	310
 scan	top 96	310
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE tv_updated (id INTEGER PRIMARY KEY, v TEXT) WITH (compaction_interval = 0, row_group_size = 4096);
+
+statement ok
+INSERT INTO tv_updated
+SELECT i, CASE WHEN i % 4 = 0 THEN 'often ' || (i % 28) ELSE 'value ' || (i * i + i // 7) % 1000 END FROM range(163840) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) tv_updated;
+
+statement ok
+UPDATE tv_updated SET v = 'updated' WHERE id BETWEEN 5000 AND 13999;
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true};
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) AS n FROM tv_updated GROUP BY v;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    HASH_GROUP_BY (est=103566, rows=1008, time=0.000000s) Groups: #0; Aggregates: count_star(#1)
+      TABLE_SCAN (est=163840, rows=46606, time=0.000000s) Table: tv_updated; Value Counts: all; Projections: v, sdb_value_count
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT v, count(*) AS n FROM tv_updated GROUP BY v ORDER BY n DESC, v LIMIT 5;
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=5, rows=5, time=0.000000s) Top: 5; Order By: n DESC, v ASC
+      HASH_GROUP_BY (est=103566, rows=8, time=0.000000s) Groups: #0; Aggregates: count_star(#1); Group Limit: 5
+        TABLE_SCAN (est=163840, rows=8, time=0.000000s) Table: tv_updated; Value Counts: top 5; Projections: v, sdb_value_count
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+RESET disabled_optimizers;
+
+query
+SELECT v, count(*) AS n FROM tv_updated GROUP BY v ORDER BY n DESC, v LIMIT 5;
+----
+v	n
+updated	9000
+often 0	5531
+often 4	5531
+often 8	5531
+often 12	5530
+
+query
+SELECT replace(v, '~none~', '') AS v, count(*) AS n FROM tv_updated GROUP BY 1 ORDER BY n DESC, v LIMIT 5;
+----
+v	n
+updated	9000
+often 0	5531
+often 4	5531
+often 8	5531
+often 12	5530
+
+query
+SELECT count(*) AS texts, sum(n) AS rows FROM (SELECT v, count(*) AS n FROM tv_updated GROUP BY v) q;
+----
+texts	rows
+1008	163840

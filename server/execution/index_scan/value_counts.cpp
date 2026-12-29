@@ -58,14 +58,8 @@ duckdb::Vector& Counts(const ScanGlobalState& g, duckdb::DataChunk& chunk) {
   return chunk.data[g.value_count_output_idx];
 }
 
-bool CountsBlock(const irs::ColumnReader& column, size_t block) noexcept {
-  const auto& meta = column.DataBlocks()[block];
-  return !column.Patched() &&
-         irs::codecs::CountsTexts(meta.codec->type, meta.tuple_count);
-}
-
 bool HasPlainRows(const irs::ColumnReader& column, size_t block) noexcept {
-  return !CountsBlock(column, block) &&
+  return !column.CountsTexts(block) &&
          column.DataBlocks()[block].codec->type !=
            duckdb::CompressionType::COMPRESSION_CONSTANT;
 }
@@ -102,7 +96,7 @@ void NextBlock(const ScanGlobalState& g, ColScanLocalState& l) {
   }
   auto* scan = scanner.OnlyColumn(row);
   c.window = column->Locate(row);
-  c.counts_block = scan && CountsBlock(*column, c.window.block);
+  c.counts_block = scan && column->CountsTexts(c.window.block);
   c.accepted = 0;
   if (!g.plain_rows.empty() && SharesRows(*column, c.window.block)) {
     l.doc_cursor = std::min<uint64_t>(c.window.end, l.doc_end);
@@ -448,7 +442,7 @@ bool Chooses(const ScanGlobalState& g, uint64_t counted_rows) {
     const auto blocks = column ? column->DataBlocks().size() : 0;
     for (size_t block = 0; block != blocks; ++block) {
       const auto rows = column->DataBlocks()[block].tuple_count;
-      chosen_from += CountsBlock(*column, block) && can_choose(rows) ? rows : 0;
+      chosen_from += column->CountsTexts(block) && can_choose(rows) ? rows : 0;
     }
   }
   return 2 * chosen_from >= counted_rows;
@@ -590,21 +584,18 @@ void InitValueCounts(ScanGlobalState& g, duckdb::ClientContext& context) {
     }
     rows += g.reader[seg].Docs();
     const auto& texts = column->CountedTexts();
-    plain += g.reader[seg].Docs() - texts.constant_rows;
-    if (!column->Patched()) {
-      counted.count += texts.count;
-      counted.rows += texts.rows;
-      plain -= texts.rows;
-    }
-    shares_rows |= column->Patched() || texts.other_rows != 0;
+    plain += g.reader[seg].Docs() - texts.constant_rows - texts.rows;
+    counted.count += texts.count;
+    counted.rows += texts.rows;
+    shares_rows |= texts.other_rows != 0;
   }
-  if (16 * plain >= rows) {
+  if (plain >= counted.rows) {
     return;
   }
   if (shares_rows) {
     g.plain_rows = ListPlainRows(g);
   }
-  if (counted.count != 0 && Chooses(g, counted.rows)) {
+  if (Chooses(g, counted.rows)) {
     g.top_values = std::make_unique<TopValues>();
     g.top_values->frequent.emplace(context, spec.limit, spec.minimum, rows,
                                    counted.count, counted.rows, plain,

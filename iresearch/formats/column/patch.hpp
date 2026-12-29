@@ -32,6 +32,7 @@
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -188,6 +189,8 @@ class PatchedColumnReader final : public ColumnReader {
   PatchedColumnReader(std::unique_ptr<const ColumnReader> base,
                       std::shared_ptr<const ColumnPatch> patch);
 
+  const ColumnPatch& Patch() const noexcept { return *_patch; }
+
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
   }
@@ -237,5 +240,12 @@ class PatchedColumnReader final : public ColumnReader {
   std::unique_ptr<const ColumnReader> _owned;
   std::shared_ptr<const ColumnPatch> _patch;
 };
+
+inline bool Changed(const ColumnReader& column, uint64_t begin,
+                    uint64_t end) noexcept {
+  return column.Patched() &&
+         utils::downCast<PatchedColumnReader>(column).Patch().Overlaps(begin,
+                                                                       end);
+}
 
 }  // namespace irs

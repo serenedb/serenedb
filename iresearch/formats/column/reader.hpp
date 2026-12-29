@@ -203,6 +203,7 @@ class ColumnReader {
   std::span<const ColumnBlockMeta> DataBlocks() const noexcept {
     return _segments;
   }
+  bool CountsTexts(size_t block) const noexcept;
   const TextBlocks& CountedTexts() const noexcept { return _text_blocks; }
   uint64_t DataBlockFirstRow(size_t block) const noexcept {
     SDB_ASSERT(block < _offsets.size());
@@ -450,6 +451,7 @@ class ColumnReader {
                std::vector<std::unique_ptr<ColumnReader>> children);
 
   void FinishStats(duckdb::BaseStatistics stats);
+  void ListTextBlocks() noexcept;
 
   duckdb::idx_t ScanVector(ScanState& s, duckdb::Vector& result,
                            duckdb::idx_t count,

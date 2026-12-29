@@ -35,6 +35,7 @@
 #include "iresearch/formats/column/codecs/dictionary_block.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/patch.hpp"
 #include "iresearch/formats/column/reader_scan.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -262,16 +263,32 @@ ColumnReader::ColumnReader(field_id id, duckdb::LogicalType type,
     _frame_point_reads |= text && codecs::IsText(codec) &&
                           codecs::ShapeOf(codec) == codecs::Shape::Plain &&
                           !codecs::Sorted(codecs::LeafOf(codec));
-    if (codecs::CountsTexts(codec, m.tuple_count)) {
+  }
+  ListTextBlocks();
+  FinishStats(std::move(stats));
+}
+
+bool ColumnReader::CountsTexts(size_t block) const noexcept {
+  const auto& meta = _segments[block];
+  const auto first = DataBlockFirstRow(block);
+  return codecs::CountsTexts(meta.codec->type, meta.tuple_count) &&
+         !Changed(*this, first, first + meta.tuple_count);
+}
+
+void ColumnReader::ListTextBlocks() noexcept {
+  _text_blocks = {};
+  for (size_t block = 0; block != _segments.size(); ++block) {
+    const auto& meta = _segments[block];
+    if (CountsTexts(block)) {
       ++_text_blocks.count;
-      _text_blocks.rows += m.tuple_count;
-    } else if (codec == duckdb::CompressionType::COMPRESSION_CONSTANT) {
-      _text_blocks.constant_rows += m.tuple_count;
-    } else if (m.tuple_count > STANDARD_VECTOR_SIZE) {
-      _text_blocks.other_rows += m.tuple_count;
+      _text_blocks.rows += meta.tuple_count;
+    } else if (meta.codec->type ==
+               duckdb::CompressionType::COMPRESSION_CONSTANT) {
+      _text_blocks.constant_rows += meta.tuple_count;
+    } else if (meta.tuple_count > STANDARD_VECTOR_SIZE) {
+      _text_blocks.other_rows += meta.tuple_count;
     }
   }
-  FinishStats(std::move(stats));
 }
 
 void ColumnReader::FinishStats(duckdb::BaseStatistics stats) {

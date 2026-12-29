@@ -38,7 +38,6 @@ class LogicalTopN : public LogicalOperator {
   idx_t limit;
   //! The offset from the start to begin emitting elements
   idx_t offset;
-  //! SQL offset before row group pruning removed rows from the scan.
   //! Dynamic table filter (if any)
   std::shared_ptr<DynamicFilterData> dynamic_filter;
   std::vector<ProjectionIndex> projection_map;

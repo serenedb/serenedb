@@ -43,7 +43,6 @@ class Optimizer {
   static bool OptimizerDisabledInternal(ClientContext& context,
                                         OptimizerType type);
   static bool OptimizerDisabled(ClientContext& context, OptimizerType type);
-  //! Whether EXPLAIN (SQL) writes the plan as SQL
   bool BecomesSQL() const { return becomes_sql; }
 
   static std::unique_ptr<Expression> OptimizeExpression(

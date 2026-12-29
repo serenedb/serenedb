@@ -20,7 +20,6 @@
 #include "iresearch/utils/meta/copy_of.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "server/parser/info/sample_options.hpp"
-#include "server/planner/expression/expression.hpp"
 
 namespace duckdb {
 

@@ -346,10 +346,17 @@ class FilterVerdicts {
 
   void ListAccepted(uint32_t first, std::vector<uint32_t>& entries) const {
     entries.clear();
-    const auto end = _ranged ? _range.hi : _verdicts.size();
-    for (auto entry = _ranged ? std::max(first, _range.lo) : first; entry < end;
-         ++entry) {
-      if (_ranged ? entry != _hole : _verdicts[entry] == kAccepted) {
+    if (_ranged) {
+      first = std::max(first, _range.lo);
+      entries.resize(_range.hi - std::min(first, _range.hi));
+      absl::c_iota(entries, first);
+      if (const auto at = _hole - first; at < entries.size()) {
+        entries.erase(entries.begin() + at);
+      }
+      return;
+    }
+    for (auto entry = first; entry < _verdicts.size(); ++entry) {
+      if (_verdicts[entry] == kAccepted) {
         entries.push_back(entry);
       }
     }

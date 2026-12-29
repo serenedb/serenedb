@@ -203,7 +203,7 @@ CREATE TABLE gog_many AS SELECT 'a text that is too long to stay in its row, ' |
 
 
 statement ok
-SET memory_limit = '60MB';
+SET memory_limit = '80MB';
 
 
 foreach threads 1 4

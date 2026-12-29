@@ -22,6 +22,7 @@
 #include "server/execution/join/hash_join.hpp"
 #include "server/execution/join/ie_join.hpp"
 #include "server/execution/join/join.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
 #include "server/execution/join/nested_loop_join.hpp"
 #include "server/execution/join/piecewise_merge_join.hpp"
 #include "server/execution/join/recursive_cte_key_join.hpp"
@@ -268,8 +269,12 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   switch (op.join_type) {
     case JoinType::SEMI:
     case JoinType::ANTI:
-    case JoinType::MARK:
       can_merge = can_merge && op.conditions.size() == 1;
+      break;
+    case JoinType::MARK:
+      can_merge = can_merge && op.conditions.size() == 1 &&
+                  !MarkJoinRowComparison::CanBeUnknown(
+                    op.conditions[0].GetLHS().GetReturnType());
       break;
     case JoinType::RIGHT_ANTI:
     case JoinType::RIGHT_SEMI:

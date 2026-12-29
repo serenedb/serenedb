@@ -18,6 +18,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/binder.hpp"
@@ -64,7 +65,8 @@ namespace duckdb {
 static bool IsExtremumRewriteValid(const BoundSubqueryExpression& expr) {
   // TODO/FIXME: Generalize this rewrite to multi-column subqueries
   if (expr.GetChildren().size() != 1 || expr.GetChildTypes().size() != 1 ||
-      expr.GetChildTargets().size() != 1) {
+      expr.GetChildTargets().size() != 1 ||
+      MarkJoinRowComparison::CanBeUnknown(expr.GetChildTargets()[0])) {
     return false;
   }
   auto cmp_type = expr.ComparisonType();

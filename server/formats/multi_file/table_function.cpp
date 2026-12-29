@@ -755,7 +755,7 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(
 void TableFunctionMultiFileWrapper::CombineSchemas(
   ClientContext& context,
   std::span<const std::shared_ptr<BaseUnionData>> union_data,
-  bool union_by_name, std::vector<LogicalType>& return_types,
+  const MultiFileOptions& file_options, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names) {
   schema_combined = true;
   // combine the types of the files by name - the function can replace or adjust
@@ -780,7 +780,10 @@ void TableFunctionMultiFileWrapper::CombineSchemas(
       // when the function returns bind data, every file is read using it -
       // otherwise the files are bound individually and reconciled with the
       // schema below
-      TableFunctionCombineSchemaInput input(bind_data, union_by_name);
+      TableFunctionCombineSchemaInput input(
+        bind_data, file_options.union_by_name,
+        file_options.union_by_name ||
+          union_data.size() < file_options.maximum_sample_files);
       combined_bind_data =
         settings.combine_schema(context, input, return_types, names);
     }

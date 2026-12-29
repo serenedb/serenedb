@@ -307,8 +307,8 @@ ORDER BY code;
 code	text	json
 SPRING	15	{"percent_off":15}
 SUMMER	10	{"percent_off":10}
-VIP	20.00	{"amount_off":20.0}
-WELCOME	5.00	{"amount_off":5.0}
+VIP	20.00	{"amount_off":20.00}
+WELCOME	5.00	{"amount_off":5.00}
 
 # DOCS_TEST: from_json
 

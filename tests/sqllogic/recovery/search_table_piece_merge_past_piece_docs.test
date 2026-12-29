@@ -1,0 +1,70 @@
+# A piece merge takes the small pieces that make up its run and the small pieces
+# right after them, up to a piece too large to merge or as many rows as one piece
+# holds. Pieces committed while a piece merge runs pile up behind it. The fault
+# point lowers the limit to 100 rows, so a piece of at most 5 rows merges.
+
+control substitution on
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE ppd (k INTEGER) WITH (compaction_interval = 0);
+
+statement ok
+SET sdb_faults = 'piece_100_docs_max';
+
+statement ok
+SET sdb_faults = 'pause_search_pieces_merged';
+
+loop i 1 9
+
+statement ok
+INSERT INTO ppd VALUES (${i});
+
+endloop
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_pieces_merged:parked';
+
+loop i 0 8
+
+statement ok
+INSERT INTO ppd SELECT 100 + ${i} * 5 + n FROM range(5) t(n);
+
+endloop
+
+statement ok
+INSERT INTO ppd SELECT 200 + n FROM range(10) t(n);
+
+loop i 0 21
+
+statement ok
+INSERT INTO ppd SELECT 300 + ${i} * 5 + n FROM range(5) t(n);
+
+endloop
+
+query
+SELECT count(DISTINCT rowid >> 32) AS units FROM ppd;
+----
+units
+31
+
+statement ok
+SET sdb_faults = 'pause_search_pieces_merged:release';
+
+query ok retry 40 backoff 250ms
+SELECT min(k) AS first, count(*) AS rows
+FROM ppd
+GROUP BY rowid >> 32
+ORDER BY first;
+----
+first	rows
+1	8
+100	40
+200	10
+300	100
+400	5
+
+statement ok
+RESET sdb_faults;

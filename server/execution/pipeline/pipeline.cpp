@@ -705,33 +705,23 @@ void Pipeline::AddDependency(std::shared_ptr<Pipeline>& pipeline) {
   pipeline->parents.push_back(std::weak_ptr<Pipeline>(shared_from_this()));
 }
 
+static void RemovePipeline(std::vector<std::weak_ptr<Pipeline>>& list,
+                           const Pipeline& pipeline, std::string_view kind) {
+  const auto it = absl::c_find_if(list, [&](const auto& each) {
+    const auto other = each.lock();
+    D_ASSERT(other);
+    return RefersToSameObject(*other, pipeline);
+  });
+  if (it == list.end()) {
+    throw InternalException("Attempted to remove a missing pipeline %s", kind);
+  }
+  list.erase(it);
+}
+
 void Pipeline::RemoveDependency(const std::shared_ptr<Pipeline>& pipeline) {
   D_ASSERT(pipeline);
-  bool found_dependency = false;
-  for (auto entry = dependencies.begin(); entry != dependencies.end();
-       entry++) {
-    auto dependency = entry->lock();
-    D_ASSERT(dependency);
-    if (RefersToSameObject(*dependency, *pipeline)) {
-      dependencies.erase(entry);
-      found_dependency = true;
-      break;
-    }
-  }
-  if (!found_dependency) {
-    throw InternalException(
-      "Attempted to remove a missing pipeline dependency");
-  }
-  for (auto entry = pipeline->parents.begin(); entry != pipeline->parents.end();
-       entry++) {
-    auto parent = entry->lock();
-    D_ASSERT(parent);
-    if (RefersToSameObject(*parent, *this)) {
-      pipeline->parents.erase(entry);
-      return;
-    }
-  }
-  throw InternalException("Pipeline dependency had no matching parent");
+  RemovePipeline(dependencies, *pipeline, "dependency");
+  RemovePipeline(pipeline->parents, *this, "parent");
 }
 
 void Pipeline::AddDataflowDependency(std::shared_ptr<Pipeline>& pipeline) {
@@ -743,32 +733,8 @@ void Pipeline::AddDataflowDependency(std::shared_ptr<Pipeline>& pipeline) {
 void Pipeline::RemoveDataflowDependency(
   const std::shared_ptr<Pipeline>& pipeline) {
   D_ASSERT(pipeline);
-  bool found_dependency = false;
-  for (auto entry = dataflow_dependencies.begin();
-       entry != dataflow_dependencies.end(); entry++) {
-    auto dependency = entry->lock();
-    D_ASSERT(dependency);
-    if (RefersToSameObject(*dependency, *pipeline)) {
-      dataflow_dependencies.erase(entry);
-      found_dependency = true;
-      break;
-    }
-  }
-  if (!found_dependency) {
-    throw InternalException(
-      "Attempted to remove a missing pipeline dataflow dependency");
-  }
-  for (auto entry = pipeline->parents.begin(); entry != pipeline->parents.end();
-       entry++) {
-    auto parent = entry->lock();
-    D_ASSERT(parent);
-    if (RefersToSameObject(*parent, *this)) {
-      pipeline->parents.erase(entry);
-      return;
-    }
-  }
-  throw InternalException(
-    "Pipeline dataflow dependency had no matching parent");
+  RemovePipeline(dataflow_dependencies, *pipeline, "dataflow dependency");
+  RemovePipeline(pipeline->parents, *this, "parent");
 }
 
 std::vector<std::weak_ptr<Pipeline>> Pipeline::GetDependencies() const {
@@ -828,31 +794,30 @@ std::string Pipeline::ToString() const {
 
 void Pipeline::Print() const { Printer::Print(ToString()); }
 
-std::vector<std::reference_wrapper<PhysicalOperator>> Pipeline::GetOperators() {
-  std::vector<std::reference_wrapper<PhysicalOperator>> result;
-  D_ASSERT(source);
-  result.push_back(*source);
-  for (auto& op : operators) {
-    result.push_back(op.get());
-  }
+template<typename OP>
+static std::vector<std::reference_wrapper<OP>> InOrder(
+  OP& source,
+  const std::vector<std::reference_wrapper<PhysicalOperator>>& operators,
+  OP* sink) {
+  std::vector<std::reference_wrapper<OP>> result;
+  result.reserve(operators.size() + 2);
+  result.push_back(source);
+  result.insert(result.end(), operators.begin(), operators.end());
   if (sink) {
     result.push_back(*sink);
   }
   return result;
 }
 
+std::vector<std::reference_wrapper<PhysicalOperator>> Pipeline::GetOperators() {
+  D_ASSERT(source);
+  return InOrder<PhysicalOperator>(*source, operators, sink.get());
+}
+
 std::vector<std::reference_wrapper<const PhysicalOperator>>
 Pipeline::GetOperators() const {
-  std::vector<std::reference_wrapper<const PhysicalOperator>> result;
   D_ASSERT(source);
-  result.push_back(*source);
-  for (auto& op : operators) {
-    result.push_back(op.get());
-  }
-  if (sink) {
-    result.push_back(*sink);
-  }
-  return result;
+  return InOrder<const PhysicalOperator>(*source, operators, sink.get());
 }
 
 const std::vector<std::reference_wrapper<PhysicalOperator>>&

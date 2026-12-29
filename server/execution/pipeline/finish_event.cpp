@@ -92,12 +92,7 @@ class PipelineFinishTask : public ExecutorTask {
 PipelineFinishEvent::PipelineFinishEvent(std::shared_ptr<Pipeline> pipeline_p)
   : BasePipelineEvent(std::move(pipeline_p)) {}
 
-void PipelineFinishEvent::Schedule() {
-  std::vector<std::shared_ptr<Task>> tasks;
-  tasks.push_back(
-    std::make_unique<PipelineFinishTask>(*pipeline, shared_from_this()));
-  SetTasks(std::move(tasks));
-}
+void PipelineFinishEvent::Schedule() { ScheduleOne<PipelineFinishTask>(); }
 
 void PipelineFinishEvent::FinishEvent() {}
 

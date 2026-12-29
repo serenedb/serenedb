@@ -44,10 +44,7 @@ class PipelineInitializeTask : public ExecutorTask {
 
 void PipelineInitializeEvent::Schedule() {
   // needs to spawn a task to get the chain of tasks for the query plan going
-  std::vector<std::shared_ptr<Task>> tasks;
-  tasks.push_back(
-    std::make_unique<PipelineInitializeTask>(*pipeline, shared_from_this()));
-  SetTasks(std::move(tasks));
+  ScheduleOne<PipelineInitializeTask>();
 }
 
 void PipelineInitializeEvent::FinishEvent() {}

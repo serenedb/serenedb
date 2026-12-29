@@ -26,6 +26,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
+#include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"

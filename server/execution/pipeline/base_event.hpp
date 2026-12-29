@@ -25,6 +25,14 @@ class BasePipelineEvent : public Event {
 
   //! The pipeline that this event belongs to
   std::shared_ptr<Pipeline> pipeline;
+
+ protected:
+  template<typename T>
+  void ScheduleOne() {
+    std::vector<std::shared_ptr<Task>> tasks;
+    tasks.push_back(std::make_unique<T>(*pipeline, shared_from_this()));
+    SetTasks(std::move(tasks));
+  }
 };
 
 }  // namespace duckdb

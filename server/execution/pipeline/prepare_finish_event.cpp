@@ -37,10 +37,7 @@ class PipelinePreFinishTask : public ExecutorTask {
 };
 
 void PipelinePrepareFinishEvent::Schedule() {
-  std::vector<std::shared_ptr<Task>> tasks;
-  tasks.push_back(
-    std::make_unique<PipelinePreFinishTask>(*pipeline, shared_from_this()));
-  SetTasks(std::move(tasks));
+  ScheduleOne<PipelinePreFinishTask>();
 }
 
 void PipelinePrepareFinishEvent::FinishEvent() {}

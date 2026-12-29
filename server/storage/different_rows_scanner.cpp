@@ -180,7 +180,7 @@ PickedBits PickMerged(std::span<const uint64_t> bits,
       continue;
     }
     const auto found = irs::CompressBits(bits[word], merged[word]);
-    const auto at = before[word];
+    const auto at = before[word] - before[0];
     picked.words[at / kBits] |= found << at % kBits;
     picked.words[at / kBits + 1] |= found >> 1 >> (kBits - 1 - at % kBits);
     picked.count += std::popcount(found);
@@ -403,6 +403,12 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
   DifferentRows rows;
   for (auto row = begin; row != end && rows.count < most;
        row = begin + rows.scanned) {
+    if (row == _rest_at && _merged_end <= end && _merged_for == _filtered) {
+      if (!WriteMerged(output, rows)) {
+        break;
+      }
+      continue;
+    }
     const auto room = most - rows.count;
     auto stop =
       std::min(end, row + STANDARD_VECTOR_SIZE + room * _rows_per_run);
@@ -495,6 +501,7 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
 
 bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end,
                                      double effort) {
+  _rest_at = kNone;
   for (auto* column : _changing) {
     const auto runs = column->reader->Runs(column->state, begin);
     if (!runs || TooMany(*runs, effort)) {
@@ -511,7 +518,8 @@ bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end,
     MarkNulls(*column, _merged);
   }
   _merged.back() |= uint64_t{1} << ((rows - 1) % kBits);
-  _merged_before.assign(_merged.size() + 1, 0);
+  _merged_before.resize(_merged.size() + 1);
+  _merged_before.front() = 0;
   std::transform_inclusive_scan(
     _merged.begin(), _merged.end(), _merged_before.begin() + 1, std::plus{},
     [](uint64_t ends) { return static_cast<uint32_t>(std::popcount(ends)); });
@@ -520,6 +528,11 @@ bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end,
     return false;
   }
   _rows_per_run = rows / runs;
+  _merged_for = _filtered;
+  _merged_begin = begin;
+  _merged_end = end;
+  _rest_at = begin;
+  _rest = 0;
   MarkLive(begin, end);
   return true;
 }
@@ -544,22 +557,28 @@ void DifferentRowsScanner::MarkLive(uint64_t begin, uint64_t end) {
 
 bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
                                        DifferentRows& rows) {
+  const auto before = std::span{_merged_before}.subspan(_rest);
   const auto fits =
-    std::upper_bound(_merged_before.begin() + 1, _merged_before.end(),
-                     STANDARD_VECTOR_SIZE - rows.count) -
+    std::upper_bound(before.begin() + 1, before.end(),
+                     before[0] + STANDARD_VECTOR_SIZE - rows.count) -
     1;
-  const auto count = *fits;
+  const auto count = *fits - before[0];
   if (count == 0) {
     return false;
   }
-  auto merged = std::span{_merged}.first(fits - _merged_before.begin());
-  const bool all = merged.size() == _merged.size();
+  const auto rest = [&](std::span<const uint64_t> bits) {
+    return bits.empty() ? bits : bits.subspan(_rest);
+  };
+  auto merged = rest(_merged).first(fits - before.begin());
   while (merged.back() == 0) {
     merged = merged.first(merged.size() - 1);
   }
+  const auto end = _merged_begin + (_rest + merged.size()) * kBits -
+                   std::countl_zero(merged.back());
+  const bool all = end == _merged_end;
   for (auto* column : _changing) {
     auto& out = output.data[column->slot];
-    const auto ended = PickMerged(column->ends, merged, _merged_before);
+    const auto ended = PickMerged(rest(column->ends), merged, before);
     const auto changes = ended.count - ended[count - 1];
     const bool one_value =
       changes == 0 && column->valid.empty() && rows.count == 0 && !all;
@@ -569,19 +588,22 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
                               one_value ? 1 : count, out, rows.count);
     column->changes = column->ended + changes;
     column->ended += ended.count;
+    column->runs.first += ended.count;
     if (!column->valid.empty()) {
-      auto valid = PickMerged(column->valid, merged, _merged_before);
+      auto valid = PickMerged(rest(column->valid), merged, before);
       duckdb::FlatVector::ValidityMutable(out).SliceInPlace(
         duckdb::ValidityMask{valid.words.data(), count}, rows.count, 0, count);
     }
   }
   if (!_live.empty()) {
-    auto live = PickMerged(_live, merged, _merged_before);
+    auto live = PickMerged(rest(_live), merged, before);
     _live_rows.SliceInPlace(duckdb::ValidityMask{live.words.data(), count},
                             rows.count, 0, count);
   }
-  rows.scanned += merged.size() * kBits - std::countl_zero(merged.back());
+  rows.scanned += end - _rest_at;
   rows.count += count;
+  _rest += merged.size();
+  _rest_at = all ? kNone : end;
   return all;
 }
 

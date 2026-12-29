@@ -302,8 +302,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=149999, rows=5500, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=149999, rows=5500, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
-            PROJECTION (est=150000, rows=5503, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
-              TABLE_SCAN (est=150000, rows=5503, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
+            PROJECTION (est=150000, rows=5505, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT), CAST(c AS SMALLINT), CAST(d AS SMALLINT), CAST(k1 AS TINYINT)
+              TABLE_SCAN (est=150000, rows=5505, time=0.000000s) Table: rep_wide_runs; Projections: a, b, c, d, k1
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 statement ok

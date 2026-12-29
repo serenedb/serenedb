@@ -133,6 +133,11 @@ class DifferentRowsScanner {
 
   irs::ScratchVector<uint64_t> _merged;
   irs::ScratchVector<uint32_t> _merged_before;
+  const Column* _merged_for = nullptr;
+  uint64_t _merged_begin = 0;
+  uint64_t _merged_end = 0;
+  uint64_t _rest_at = kNone;
+  size_t _rest = 0;
   irs::ScratchVector<uint64_t> _live;
   duckdb::ValidityMask _live_rows;
   uint64_t _rows_per_run = 0;

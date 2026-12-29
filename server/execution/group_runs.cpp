@@ -106,9 +106,10 @@ bool CanMarkRunStarts(const Vector& vector) {
            : RunKeyAxis::Contains(vector.GetType().InternalType());
 }
 
-idx_t MostRuns(const DataChunk& chunk, idx_t rows) {
-  return absl::c_any_of(chunk.data, IsSlice) ? rows / kRowsPerSlicedRun
-                                             : rows - rows / kRowsPerRepeat;
+idx_t MostRuns(const DataChunk& chunk, idx_t rows, bool cheap) {
+  return cheap || absl::c_any_of(chunk.data, IsSlice)
+           ? rows / kRowsPerSlicedRun
+           : rows - rows / kRowsPerRepeat;
 }
 
 bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
@@ -132,25 +133,26 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
 }  // namespace
 
 bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
+  const auto rows = chunk.size();
   if (skip != 0) {
-    skip--;
+    skip -= std::min(skip, rows);
     return false;
   }
-  const auto rows = chunk.size();
   const bool looks_first = failed != 0 && rows > kFirstRows;
   if ((looks_first && !Mark(chunk, kFirstRows, most * kFirstRows / rows)) ||
       !Mark(chunk, rows, most)) {
     failed++;
-    skip = std::min(failed / kLooksPerSkip, kMostSkipped);
+    skip =
+      std::min(failed / kLooksPerSkip, kMostSkipped) * STANDARD_VECTOR_SIZE;
     return false;
   }
   failed = 0;
   return true;
 }
 
-DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
+DataChunk& GroupRuns::Reduce(DataChunk& chunk, bool cheap) {
   const auto rows = chunk.size();
-  if (!Find(chunk, MostRuns(chunk, rows))) {
+  if (!Find(chunk, MostRuns(chunk, rows, cheap))) {
     count = rows;
     return chunk;
   }

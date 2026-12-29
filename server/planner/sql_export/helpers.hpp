@@ -74,8 +74,7 @@ struct SQLExportHelpers {
     return TypeExpression::CanRepresent(type) &&
            !TypeVisitor::Contains(type, [](const LogicalType& child) {
              return child.Oid() != 0 && sdb::catalog::IsBuiltin(child.Oid()) &&
-                    !sdb::catalog::Builtins::Get().Find(
-                      sdb::catalog::Kind::Type, child.Name());
+                    !sdb::catalog::Builtins::Get().Version().Find(child.Oid());
            });
   }
 

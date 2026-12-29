@@ -263,6 +263,8 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
                      const MergeProgress& progress, bool presorted)
   : _directory{std::move(directory)},
     _tracker{tracker},
+    _column_files{tracker.Fs(), tracker.Root(), tracker.Name()},
+    _index_files{tracker.Fs(), tracker.Root(), tracker.Name()},
     _doc_map{doc_map},
     _scorer{options.scorer},
     _field_options{options.field_options},
@@ -285,6 +287,11 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
                                                          &_cache, presorted)
                             : nullptr} {
   SDB_ASSERT(!options.sort || !options.sort->empty());
+}
+
+void MergePlan::TakeFiles() noexcept {
+  _tracker.Take(std::move(_column_files));
+  _tracker.Take(std::move(_index_files));
 }
 
 size_t MergePlan::AddUnit(MergeUnit unit) {
@@ -680,7 +687,7 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       return nullptr;
     }
     const FlushState state{
-      .tracker = _tracker,
+      .tracker = _index_files,
       .norms = &_norms.norms,
       .scorer = _scorer,
       .doc_count = _docs,
@@ -887,7 +894,7 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartPrepUnit(size_t unit) {
 
 bool MergePlan::Plan() {
   SDB_ASSERT(!_key_order || _key_order->Order().Rows() == _docs);
-  _col_writer = std::make_unique<ColWriter>(_tracker, WriteTier::Merge);
+  _col_writer = std::make_unique<ColWriter>(_column_files, WriteTier::Merge);
   _col_writer->SetFieldOptions(_field_options);
   _columns =
     std::make_unique<ColumnMerger>(_sources, _field_options, Order(), _cache);
@@ -908,8 +915,8 @@ bool MergePlan::Plan() {
   }
   _col_writer->SetRowGroupStarts(
     PlanRowGroups(_sources, _begins, _docs, _columns->RowGroupSize(), _kept));
-  _norms_writer.emplace(_tracker);
-  _idx.emplace(_tracker);
+  _norms_writer.emplace(_index_files);
+  _idx.emplace(_index_files);
   std::vector<field_id> merged_norms;
   for (const auto id : _norm_fields) {
     if (!HasNormColumn(_sources, id)) {

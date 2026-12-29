@@ -199,6 +199,8 @@ class MergePlan {
 
   IndexInputs TakeInputs() noexcept { return std::move(_inputs); }
 
+  void TakeFiles() noexcept;
+
   size_t Threads() const noexcept { return _threads; }
 
  private:
@@ -277,6 +279,8 @@ class MergePlan {
 
   std::shared_ptr<const SegmentDirectory> _directory;
   FileTracker& _tracker;
+  FileTracker _column_files;
+  FileTracker _index_files;
   MergeDocMap& _doc_map;
   ScorerPtr _scorer;
   duckdb::GlobalObjectCache::Scope _cache;

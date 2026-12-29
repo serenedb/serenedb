@@ -448,7 +448,7 @@ def test_a_cold_filtered_scan_asks_ahead_only_for_the_rows_its_filter_leaves(
                 expected = conn.execute(query).fetchall()
                 conn.execute("SET GLOBAL enable_external_file_cache = false")
                 conn.execute("SET GLOBAL enable_external_file_cache = true")
-                fake.latency = 0.05
+                fake.latency = ONE_ROUND_LATENCY
                 fake.log = []
                 rows = conn.execute(query).fetchall()
                 log, fake.log = fake.log, None

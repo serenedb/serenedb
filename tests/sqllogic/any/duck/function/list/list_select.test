@@ -43,8 +43,8 @@ skipif duckdb
 query
 SELECT id, list_select(arr, [2])::INTEGER[2][]::TEXT FROM struct_lists ORDER BY id;
 ----
-1	{NULL}
-2	{NULL}
+1	[NULL]
+2	[NULL]
 
 query
 SELECT id, list_select(l, [2, 1]) FROM struct_lists ORDER BY id;

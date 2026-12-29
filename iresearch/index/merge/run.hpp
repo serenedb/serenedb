@@ -41,6 +41,8 @@
 
 namespace irs {
 
+size_t MergeThreads(duckdb::ClientContext& context, const MergePlan& plan);
+
 class MergeRun {
  public:
   struct Worker {

@@ -2,6 +2,7 @@
 
 import os
 import sys
+import tempfile
 from pathlib import Path
 
 HARNESS = Path(__file__).resolve().parent.parent / "harness"
@@ -18,6 +19,7 @@ SERENED_BIN = os.environ.get(
     str(Path(__file__).resolve().parents[3] / "build" / "bin" / "serened"),
 )
 FAULT_INJECTION = os.environ.get("SDB_FAULT_INJECTION", "1") != "0"
+MEMORY_DIR = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None
 
 SHELL_AGENT_MARKERS = (
     "AI_AGENT",
@@ -40,7 +42,7 @@ for name in SHELL_AGENT_MARKERS:
 def _own_server(tmp_dir: Path, extra_args=()):
     if not (Path(SERENED_BIN).is_file() and os.access(SERENED_BIN, os.X_OK)):
         pytest.skip(f"serened binary not found or not executable: {SERENED_BIN}")
-    server = Serened(SERENED_BIN, datadir_root=str(tmp_dir),
+    server = Serened(SERENED_BIN, datadir_root=MEMORY_DIR or str(tmp_dir),
                      log_path=str(tmp_dir / "serened.log"),
                      extra_args=extra_args)
     try:
@@ -66,6 +68,12 @@ def own_server_two_io_threads(tmp_path):
 @pytest.fixture(scope="module")
 def own_server_module(tmp_path_factory):
     yield from _own_server(tmp_path_factory.mktemp("serened"))
+
+
+@pytest.fixture()
+def memory_path():
+    with tempfile.TemporaryDirectory(prefix="sdb-", dir=MEMORY_DIR, ignore_cleanup_errors=True) as path:
+        yield Path(path)
 
 
 @pytest.fixture(scope="session")

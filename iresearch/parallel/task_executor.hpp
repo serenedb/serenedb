@@ -123,7 +123,12 @@ class TaskExecutor {
 
   //! Work on tasks until all tasks are finished. Throws an exception if any
   //! error occurred while executing the tasks.
-  void WorkOnTasks();
+  void WorkOnTasks() {
+    DrainTasks();
+    if (HasError()) {
+      ThrowError();
+    }
+  }
   //! As WorkOnTasks, unless [interrupts] fire first: false then, and the tasks
   //! left go on
   bool WorkOnTasks(InterruptListeners* interrupts);
@@ -132,10 +137,15 @@ class TaskExecutor {
   void Join();
   //! Cancel tasks that have not started yet and work on tasks until all tasks
   //! are finished. Does not throw.
-  void CancelAndDrain();
+  void CancelAndDrain() {
+    cancelled = true;
+    DrainTasks();
+  }
 
   //! Get a task - returns true if a task was found
-  bool GetTask(std::shared_ptr<Task>& task);
+  bool GetTask(std::shared_ptr<Task>& task) {
+    return scheduler.GetTaskFromProducer(*token, task);
+  }
   void WaitForProgress();
 
  public:

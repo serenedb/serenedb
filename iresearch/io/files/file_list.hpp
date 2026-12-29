@@ -100,8 +100,8 @@ class MultiFileListIterationHelper {
 //! NOTE: subclasses are responsible for ensuring thread-safety
 class MultiFileList {
  public:
-  MultiFileList();
-  virtual ~MultiFileList();
+  MultiFileList() = default;
+  virtual ~MultiFileList() = default;
 
   //! Get Iterator over the files for pretty for loops
   MultiFileListIterationHelper Files() const {
@@ -176,7 +176,8 @@ class SimpleMultiFileList : public MultiFileList {
 //! Lazily expanded MultiFileList
 class LazyMultiFileList : public MultiFileList {
  public:
-  explicit LazyMultiFileList(optional_ptr<ClientContext> context);
+  explicit LazyMultiFileList(optional_ptr<ClientContext> context_p)
+    : context(context_p) {}
 
   std::vector<OpenFileInfo> GetAllFiles() const override;
   FileExpandResult GetExpandResult() const override;

@@ -111,9 +111,9 @@ SegmentPtr SortedMerge(const tests::IndexDir& out,
                        size_t threads = 1, irs::ScorerPtr scorer = nullptr,
                        irs::AnnFieldsByColumn anns = {},
                        bool presorted = true) {
-  irs::FunctionFieldOptions field_options{
-    std::move(columns), irs::tests::MakeNormColumnIdProvider(), row_group_size,
-    std::move(anns)};
+  irs::FunctionFieldOptions field_options{std::move(columns),
+                                          tests::MakeNormColumnIdProvider(),
+                                          row_group_size, std::move(anns)};
   const irs::SegmentWriterOptions options{
     .scorer = scorer,
     .field_options = &field_options,
@@ -374,7 +374,7 @@ class SortedMergeTest : public ::testing::Test {
   std::unique_ptr<Writer> _writer;
   tests::Reader _reader;
   irs::FunctionFieldOptions _field_options{
-    PlainColumns, irs::tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
+    PlainColumns, tests::MakeNormColumnIdProvider(), kSmallRowGroup, {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
   SegmentPtr _merged;
@@ -1347,7 +1347,7 @@ TEST_F(SortedMergeTest, ASmallReservationRunsOneUnitAtATimeAndMergesTheSame) {
   const auto inputs = Snapshot();
   const std::vector<irs::SortKey> spec{{{.column = kBigint}}};
   irs::FunctionFieldOptions options{
-    PlainColumns, irs::tests::MakeNormColumnIdProvider(), kRowGroup, {}};
+    PlainColumns, tests::MakeNormColumnIdProvider(), kRowGroup, {}};
   uint64_t id_maps = 0;
   for (const auto* input : inputs) {
     id_maps += irs::IdMapBytes(*input);

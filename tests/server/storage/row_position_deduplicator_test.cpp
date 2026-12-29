@@ -37,14 +37,14 @@
 namespace sdb::connector {
 namespace {
 
-class View final : public ::tests::Reader {
+class View final : public tests::Reader {
  public:
   explicit View(std::span<const irs::doc_id_t> docs) {
     std::vector<irs::WrittenSegment> segments;
     segments.reserve(docs.size());
     for (const auto count : docs) {
       segments.push_back(
-        ::tests::MakeSegment(segments.size() + 1, count, count, 0));
+        tests::MakeSegment(segments.size() + 1, count, count, 0));
     }
     Add(segments);
   }

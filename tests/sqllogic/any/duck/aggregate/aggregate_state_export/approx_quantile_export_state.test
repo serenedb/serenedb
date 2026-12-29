@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: Test EXPORT_STATE for approx_quantile - the t-digest state is explicitly (de)serialized
 
 # empty input exports a NULL state
@@ -75,7 +77,7 @@ SELECT finalize(combine_aggr(s)) FROM (
     UNION ALL
     SELECT approx_quantile(i, 0.5) EXPORT_STATE AS s FROM range(500, 1001) t(i)
     UNION ALL
-    SELECT approx_quantile(i, 0.5) EXPORT_STATE AS s FROM (SELECT 1 AS i WHERE false) t
+    SELECT approx_quantile(i, 0.5) EXPORT_STATE AS s FROM (SELECT 1::BIGINT AS i WHERE false) t
 ) t;
 ----
 500
@@ -93,3 +95,57 @@ SELECT finalize(to_aggregate_state(
      'centroids': []::STRUCT(mean DOUBLE, weight DOUBLE)[]},
     'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]
 ));
+
+# a centroid has a mean and a positive finite weight, and they are sorted
+foreach centroid 0,nan nan,1 0,0 0,-1 0,infinity
+
+statement error
+SELECT finalize(to_aggregate_state(
+    {'count': 2::UBIGINT, 'min': 0.0::DOUBLE, 'max': 1.0::DOUBLE,
+     'centroids': [{'mean': split_part('${centroid}', ',', 1)::DOUBLE, 'weight': split_part('${centroid}', ',', 2)::DOUBLE}, {'mean': 1.0::DOUBLE, 'weight': 1.0::DOUBLE}]},
+    'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]
+));
+----
+<REGEX>:.*centroids must have a mean and a positive finite weight.*
+
+
+endloop
+
+statement error
+SELECT finalize(to_aggregate_state(
+    {'count': 2::UBIGINT, 'min': 0.0::DOUBLE, 'max': 1.0::DOUBLE,
+     'centroids': [{'mean': 1.0::DOUBLE, 'weight': 1.0::DOUBLE}, {'mean': 0.0::DOUBLE, 'weight': 1.0::DOUBLE}]},
+    'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]
+));
+----
+<REGEX>:.*centroids must be sorted by their mean.*
+
+
+statement error
+SELECT finalize(to_aggregate_state(
+    {'count': 2::UBIGINT, 'min': 0.0::DOUBLE, 'max': 1.0::DOUBLE,
+     'centroids': [{'mean': 0.0::DOUBLE, 'weight': 1e308::DOUBLE}, {'mean': 1.0::DOUBLE, 'weight': 1e308::DOUBLE}]},
+    'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]
+));
+----
+<REGEX>:.*the total centroid weight must be finite.*
+
+
+statement error
+SELECT finalize(to_aggregate_state(
+    {'count': 2::UBIGINT, 'min': 'nan'::DOUBLE, 'max': 1.0::DOUBLE,
+     'centroids': [{'mean': 0.0::DOUBLE, 'weight': 1.0::DOUBLE}, {'mean': 1.0::DOUBLE, 'weight': 1.0::DOUBLE}]},
+    'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 0.5::FLOAT]
+));
+----
+<REGEX>:.*min and max cannot be NaN.*
+
+
+# a state over infinite values can be stored and finalized later
+statement ok
+CREATE TABLE approx_infinite AS SELECT approx_quantile(x, 0.5) EXPORT_STATE AS s, approx_quantile(x, 0.5) AS q FROM (VALUES (1.0::DOUBLE), ('inf'), ('-inf'), (2.0)) t(x);
+
+query
+SELECT q::DECIMAL(4,1), finalize(s)::DECIMAL(4,1) FROM approx_infinite;
+----
+1.5	1.5

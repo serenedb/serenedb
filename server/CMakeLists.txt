@@ -10,6 +10,14 @@ target_link_libraries(
         libcmark-gfm_static
         unwind-headers
 )
+sdb_precompile_headers(
+    sereneserver
+    PRIVATE
+        <server/function/builtin/loader.hpp>
+        <server/planner/binder.hpp>
+        <server/planner/expression/function.hpp>
+        <server/session/connection_context.hpp>
+)
 
 include(Codegen)
 sdb_server_codegen()
@@ -29,6 +37,21 @@ add_subdirectory(session)
 add_subdirectory(shell)
 add_subdirectory(storage)
 
+sdb_unity_sources(
+    sereneserver
+    table_filters
+    function/scalar/tablefilter/bloom.cpp
+    function/scalar/tablefilter/dynamic.cpp
+    function/scalar/tablefilter/filters.cpp
+    function/scalar/tablefilter/optional.cpp
+    function/scalar/tablefilter/prefix_range.cpp
+    function/scalar/tablefilter/selectivity_optional.cpp
+    planner/filter/compile_zonemap.cpp
+    planner/filter/expression_filter.cpp
+    planner/filter/set.cpp
+    planner/filter/state.cpp
+)
+
 add_executable(
     serenedb
     app/command.cpp
@@ -46,6 +69,7 @@ target_link_libraries(
     serenedb
     PRIVATE sereneserver serene_docs_builder serene_listeners
 )
+sdb_precompile_headers(serenedb REUSE_FROM sereneserver)
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)

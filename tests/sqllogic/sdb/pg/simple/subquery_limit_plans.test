@@ -45,7 +45,7 @@ HASH_JOIN (est=1000) Join Type: SINGLE; Conditions: k IS NOT DISTINCT FROM k
     HASH_GROUP_BY (est=20000) Groups: #0; Aggregates: arg_max(#1, #2)
       PROJECTION (est=20000) Projections: k, #[8.0], #1
         PROJECTION (est=20000) Projections: "upper(\\"substring\\"(body, 1, 4)), id, k"
-          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: k, body, id
+          IRESEARCH_SCAN (est=20000) Table: slp_events; Projections: "k, \\"substring\\"(body, 1, 4), id"
 
 
 query

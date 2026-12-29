@@ -366,6 +366,11 @@ dtime_t Time::NormalizeTimeTZ(dtime_tz_t timetz) {
     timetz.time(), {0, 0, -timetz.offset() * Interval::MICROS_PER_SEC}, date);
 }
 
+dtime_tz_t Time::FromUTCMicros(int64_t micros) {
+  const auto time = micros % Interval::MICROS_PER_DAY;
+  return {dtime_t(time < 0 ? time + Interval::MICROS_PER_DAY : time), 0};
+}
+
 std::string Time::ConversionError(std::string_view str) {
   return absl::StrCat("time field value out of range: \"", str,
                       "\", expected format is ([YYYY-MM-DD ]HH:MM:SS[.MS])");

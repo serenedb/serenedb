@@ -43,6 +43,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/sync/single_attempt.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "server/execution/collection/column_data_collection_segment.hpp"
 #include "server/execution/copy/batch_memory_manager.hpp"
@@ -146,21 +147,14 @@ struct PartitionDirectory {
   std::string relative_path;
 };
 
-enum class CopyDirectoryState : uint8_t {
-  PENDING,
-  COMPLETE,
-  FAILED,
-};
-
 class CopyDirectoryManager {
  public:
   bool EnsureDirectory(FileSystem& fs, const std::string& dir_path);
 
  private:
   struct DirectoryEntry {
-    CopyDirectoryState state = CopyDirectoryState::PENDING;
+    irs::SingleAttempt attempt;
     bool created = false;
-    std::exception_ptr error;
   };
 
  private:
@@ -1897,41 +1891,13 @@ bool CopyDirectoryManager::EnsureDirectory(FileSystem& fs,
   DirectoryEntry* entry = nullptr;
   {
     absl::MutexLock guard(lock);
-    auto [slot, inserted] = directories.try_emplace(dir_path);
-    entry = &slot->second;
-    if (!inserted) {
-      const auto settled = [entry] {
-        return entry->state != CopyDirectoryState::PENDING;
-      };
-      TaskScheduler::Await(lock, settled);
-      if (entry->state == CopyDirectoryState::FAILED) {
-        std::rethrow_exception(entry->error);
-      }
-      return entry->created;
-    }
+    entry = &directories[dir_path];
   }
-
-  std::exception_ptr error;
-  bool created = false;
-  try {
-    created =
+  entry->attempt.Call([&] {
+    entry->created =
       fs.CreateDirectoryExtended(dir_path, {CreateDirectoryMode::SINGLE});
-  } catch (...) {
-    error = std::current_exception();
-  }
-
-  {
-    absl::MutexLock guard(lock);
-    entry->state =
-      error ? CopyDirectoryState::FAILED : CopyDirectoryState::COMPLETE;
-    entry->error = error;
-    entry->created = created;
-  }
-
-  if (error) {
-    std::rethrow_exception(error);
-  }
-  return created;
+  });
+  return entry->created;
 }
 
 PendingFileState CopyOutputFileRegistry::ReserveFile(

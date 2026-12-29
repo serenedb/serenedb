@@ -34,6 +34,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/pairwise_merge.hpp"
+#include "iresearch/utils/sync/blocking_once.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -384,7 +385,7 @@ bool EveryChunkHasSameDictionary(const PhysicalOperator& op, idx_t column_idx) {
 struct LayoutGate {
   //! Recreated by Reset(): the flag must be re-armed for the next recursive CTE
   //! iteration
-  std::optional<std::once_flag> publish_once{std::in_place};
+  std::optional<irs::BlockingOnce> publish_once{std::in_place};
   std::shared_ptr<TupleDataLayout> layout_ptr;
   //! Per narrowed build column: slot width, owned dictionary (+ NULL slot) and
   //! upstream dictionary id; shared by all threads, nullptr when no column is
@@ -731,7 +732,7 @@ static bool CanUseDictSurvivingJoin(const PhysicalHashJoin& op,
 
 void HashJoinGlobalSinkState::PublishLayoutIfFirst(
   HashJoinLocalSinkState& lstate, DataChunk& payload_chunk) {
-  std::call_once(*layout_gate.publish_once, [&] {
+  layout_gate.publish_once->Call([&] {
     const auto& cond_types = lstate.hash_table->condition_types;
     const auto& build_types = lstate.hash_table->build_types;
 
@@ -993,7 +994,7 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
   // If no Sink chunk ever arrived, the layout was never published. Fall back to
   // a default layout (all columns at their native width) so finalize-time scans
   // can dereference data_collection.
-  std::call_once(*gstate.layout_gate.publish_once, [&] {
+  gstate.layout_gate.publish_once->Call([&] {
     const auto& cond_types = gstate.hash_table->condition_types;
     const auto& build_types = gstate.hash_table->build_types;
     // no dict_info => BuildJoinLayout keeps every build column at its native
@@ -1031,8 +1032,8 @@ void PhysicalHashJoin::PrepareFinalize(ClientContext& context,
 struct PrefixRangeBuildLane {
   JoinHashTable::PrefixRangeBuildStates& GetStates(JoinHashTable& ht) {
     // Allow build workers to initialize different lanes concurrently.
-    std::call_once(initialize_once,
-                   [&] { states = ht.InitializePrefixRangeBuildState(); });
+    initialize_once.Call(
+      [&] { states = ht.InitializePrefixRangeBuildState(); });
     return states;
   }
 
@@ -1040,7 +1041,7 @@ struct PrefixRangeBuildLane {
   idx_t task_count = 0;
 
  private:
-  std::once_flag initialize_once;
+  irs::BlockingOnce initialize_once;
 };
 
 struct JoinBuildRange {

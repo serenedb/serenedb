@@ -309,6 +309,7 @@ add_library(
     utils/sync/group_commit_test.cpp
     utils/sync/lazy_test.cpp
     utils/sync/published_test.cpp
+    utils/sync/single_attempt_test.cpp
     utils/system/cgroup_test.cpp
     utils/system/cpu_groups_test.cpp
     utils/system/number_of_cores_test.cpp

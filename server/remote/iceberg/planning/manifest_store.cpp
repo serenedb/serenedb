@@ -17,6 +17,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sync/single_attempt.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
@@ -44,9 +45,7 @@ struct IcebergManifestScanningState {
 };
 
 struct IcebergDeleteManifestLoadState {
-  absl::Mutex lock;
-  bool complete = false;
-  ErrorData error;
+  irs::SingleAttempt attempt;
   std::vector<idx_t> manifest_indexes;
   std::vector<IcebergManifestListEntry> manifests;
   std::shared_ptr<IcebergManifestScanningState> scan_state;
@@ -336,64 +335,50 @@ void IcebergManifestStore::ReadDeleteManifests(
     }
   }
 
-  if (new_load) {
-    //! At least one of the manifests we need aren't referenced yet, need to
-    //! start a scan for it/them
-    ErrorData load_error;
-    try {
-      auto scan = AvroScan::ScanManifest(context.snapshot, new_load->manifests,
+  const auto read = [&](IcebergDeleteManifestLoadState& load) {
+    load.attempt.Call([&] {
+      auto scan = AvroScan::ScanManifest(context.snapshot, load.manifests,
                                          context.options, context.path,
                                          context.metadata, context.context);
-      new_load->scan_state = std::make_shared<IcebergManifestScanningState>(
-        context.context, std::move(scan), new_load->manifests);
+      load.scan_state = std::make_shared<IcebergManifestScanningState>(
+        context.context, std::move(scan), load.manifests);
 
-      auto& executor = new_load->scan_state->executor;
+      auto& executor = load.scan_state->executor;
       auto num_threads =
         std::min<idx_t>(TaskScheduler::QueryThreads(context.context),
-                        new_load->manifest_indexes.size());
-      new_load->scan_state->in_progress_tasks = num_threads;
+                        load.manifest_indexes.size());
+      load.scan_state->in_progress_tasks = num_threads;
       for (idx_t i = 0; i < num_threads; i++) {
         executor.ScheduleTask(
-          std::make_unique<ManifestReadTask>(*new_load->scan_state));
+          std::make_unique<ManifestReadTask>(*load.scan_state));
       }
 
       DUCKDB_LOG(context.context, IcebergLogType,
                  "Iceberg metadata phase=delete_manifest_scan_started "
                  "selected_delete_manifests=%llu "
                  "total_delete_manifests=%llu filters=%llu",
-                 new_load->manifest_indexes.size(), committed_manifest_count,
+                 load.manifest_indexes.size(), committed_manifest_count,
                  filter_count);
       executor.WorkOnTasks();
 
       absl::MutexLock guard(lock);
-      for (idx_t load_idx = 0; load_idx < new_load->manifest_indexes.size();
+      for (idx_t load_idx = 0; load_idx < load.manifest_indexes.size();
            load_idx++) {
-        auto manifest_idx = new_load->manifest_indexes[load_idx];
-        auto& target = committed_delete_manifests[manifest_idx];
-        auto& source = new_load->manifests[load_idx];
+        auto& target =
+          committed_delete_manifests[load.manifest_indexes[load_idx]];
         D_ASSERT(!target.HasManifestEntries());
-        target.manifest_entries = std::move(source.manifest_entries);
+        target.manifest_entries =
+          std::move(load.manifests[load_idx].manifest_entries);
       }
-    } catch (std::exception& ex) {
-      load_error = ErrorData(ex);
-    } catch (...) {  // LCOV_EXCL_START
-      load_error =
-        ErrorData("Unknown exception while reading Iceberg delete manifests");
-    }  // LCOV_EXCL_STOP
-
-    {
-      absl::MutexLock guard(new_load->lock);
-      new_load->error = std::move(load_error);
-      new_load->complete = true;
-    }
+    });
+  };
+  if (new_load) {
+    //! At least one of the manifests we need aren't referenced yet, need to
+    //! start a scan for it/them
+    read(*new_load);
   }
-
   for (auto& load : required_loads) {
-    absl::MutexLock guard(load->lock);
-    TaskScheduler::Await(load->lock, [&] { return load->complete; });
-    if (load->error.HasError()) {
-      load->error.Throw();
-    }
+    read(*load);
   }
 }
 

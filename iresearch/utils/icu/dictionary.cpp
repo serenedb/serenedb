@@ -27,10 +27,10 @@
 
 #include <algorithm>
 #include <limits>
-#include <mutex>
 
 #include "iresearch/utils/icu/normalizer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace duckdb {
 namespace text {
@@ -536,13 +536,10 @@ constexpr int32_t TRANSFORM_OFFSET_MASK = 0x1FFFFF;
 constexpr uint8_t TRIE_TYPE_UCHARS = 1;
 
 const uint8_t* LoadDictionary(BreakDictionaryId id) {
-  static const uint8_t* loaded[5] = {};
-  static std::once_flag once[5];
-  auto index = static_cast<size_t>(id);
-  std::call_once(once[index], [&] {
-    loaded[index] = LoadUnit(text_units[break_dictionaries[index].unit]).data;
-  });
-  return loaded[index];
+  static irs::Lazy<const uint8_t*> loaded[5];
+  const auto index = static_cast<size_t>(id);
+  return loaded[index].Get(
+    [&] { return LoadUnit(text_units[break_dictionaries[index].unit]).data; });
 }
 
 }  // namespace

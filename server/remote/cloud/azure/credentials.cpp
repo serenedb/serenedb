@@ -54,9 +54,10 @@ constexpr std::string_view kResource = "https://storage.azure.com";
 constexpr std::string_view kAssertionType =
   "urn%3Aietf%3Aparams%3Aoauth%3Aclient-assertion-type%3Ajwt-bearer";
 
-[[noreturn]] void Unavailable(std::string_view source, std::string_view why) {
-  throw duckdb::IOException("%s is unavailable: %s", std::string{source},
-                            std::string{why});
+[[noreturn]] void Unavailable(
+  std::string_view source, std::string_view why,
+  int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(source, " is unavailable: ", why));
 }
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
@@ -143,8 +144,9 @@ class Certificate final : public cloud::TokenSource {
       _proxy{std::move(proxy)} {
     auto content = ReadFile(path);
     if (!content) {
-      throw duckdb::IOException("Could not read the client certificate '%s'",
-                                path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Could not read the client certificate '", path,
+                              "': ", strerror(errno)));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),
@@ -242,8 +244,11 @@ class Workload final : public cloud::TokenSource {
     }
     auto assertion = ReadFile(file);
     if (!assertion) {
+      const int error = errno;
       Unavailable("Workload identity",
-                  absl::StrCat("cannot read the token file '", file, "'"));
+                  absl::StrCat("cannot read the token file '", file,
+                               "': ", strerror(error)),
+                  pg::ErrcodeForFileAccess(error));
     }
     return Exchange(
       _proxy, tenant, client,
@@ -277,7 +282,8 @@ class ManagedSource final : public cloud::TokenSource {
       headers.push_back({"X-IDENTITY-HEADER", header});
     } else if (!endpoint.empty() && !cloud::Env("IMDS_ENDPOINT").empty()) {
       Unavailable("Managed identity",
-                  "Azure Arc managed identities are not supported");
+                  "Azure Arc managed identities are not supported",
+                  ERRCODE_FEATURE_NOT_SUPPORTED);
     } else if (!msi.empty() && !cloud::Env("MSI_SECRET").empty()) {
       url = absl::StrCat(
         msi, "?api-version=2017-09-01&resource=", cloud::FormEncode(kResource),
@@ -311,9 +317,9 @@ class ManagedSource final : public cloud::TokenSource {
         : cloud::Post(options, url, "application/x-www-form-urlencoded", body,
                       headers);
     if (response.status == 0) {
-      Unavailable(
-        "Managed identity",
-        absl::StrCat("the endpoint did not answer: ", response.error));
+      Unavailable("Managed identity",
+                  absl::StrCat("the endpoint did not answer: ", response.error),
+                  ERRCODE_CONNECTION_FAILURE);
     }
     return cloud::ParseToken(response, "the managed identity endpoint",
                              "access_token");
@@ -415,9 +421,8 @@ class Chained final : public cloud::TokenSource {
           return *token;
         }
         errors.push_back(absl::StrCat(name, ": no token"));
-      } catch (const std::exception& ex) {
-        errors.push_back(
-          absl::StrCat(name, ": ", duckdb::ErrorData{ex}.RawMessage()));
+      } catch (const SqlError& ex) {
+        errors.push_back(absl::StrCat(name, ": ", ex.Message()));
       }
     }
     throw duckdb::IOException(

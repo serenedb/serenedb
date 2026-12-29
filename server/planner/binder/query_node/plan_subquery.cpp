@@ -246,8 +246,8 @@ static std::unique_ptr<Expression> CheckSingleRow(
           "return a single row.")));
   auto error =
     BindBuiltinScalarFunction(context, ErrorFun::Name, std::move(message));
-  ErrorFun::SetSubtype(downCast<BoundFunctionExpression>(*error),
-                       "CARDINALITY_VIOLATION");
+  ErrorFun::SetErrcode(downCast<BoundFunctionExpression>(*error),
+                       ERRCODE_CARDINALITY_VIOLATION);
   error->SetReturnType(value->GetReturnType());
   return std::make_unique<BoundCaseExpression>(
     std::move(several_rows), std::move(error), std::move(value));

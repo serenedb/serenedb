@@ -346,7 +346,7 @@ struct Response {
   }
 };
 
-//! Throws InterruptException when the running query is cancelled meanwhile
+//! Throws irs::QueryCanceled when the running query is cancelled meanwhile
 Response Fetch(const Request& request, const Options& options);
 
 void SetPoolCapacity(std::optional<size_t> capacity);

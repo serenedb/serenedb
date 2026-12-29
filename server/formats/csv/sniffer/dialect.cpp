@@ -32,8 +32,8 @@ std::vector<ErrorData> ForEachCandidate(
     for (idx_t index = next++; index < count; index = next++) {
       try {
         work(index);
-      } catch (std::exception& ex) {
-        errors[index] = ErrorData(ex);
+      } catch (...) {
+        errors[index] = std::current_exception();
       }
     }
   };
@@ -148,8 +148,10 @@ std::string DialectCandidates::Print() {
     "\nComment Candidates: ",
     absl::StrJoin(comment_candidates, ", ",
                   [](std::string* out, const char& comment) {
-                    absl::StrAppend(out, "'", std::string_view(&comment, 1),
-                                    "'");
+                    absl::StrAppend(
+                      out, "'",
+                      comment == '\0' ? "\\0" : std::string_view(&comment, 1),
+                      "'");
                   }),
     "\n");
 }

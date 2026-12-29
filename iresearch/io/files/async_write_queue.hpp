@@ -433,7 +433,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
       return true;
     }
     const absl::MutexLock guard(lock);
-    return static_cast<bool>(local_error);
+    return local_error.errcode != 0;
   }
   //! Add an owned payload at the next contiguous logical offset to the
   //! configured sync/async write path.
@@ -531,16 +531,13 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
                                                                idx_t size);
   //! Release byte accounting for one submitted physical request.
   void CompleteSubmittedWrite(idx_t offset, idx_t size,
-                              optional_ptr<const ErrorData> error);
-  idx_t LatchError(std::shared_ptr<const ErrorData> error)
+                              optional_ptr<const irs::pg::SqlErrorData> error);
+  idx_t LatchError(irs::pg::SqlErrorData error)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   //! Latch one local scheduling failure, stop publication, and discard
   //! unsubmitted stream work.
-  void FailLocalScheduling(ErrorData error, idx_t unaccepted_size = 0);
-  //! Return the locally latched scheduling failure, if any. Caller must hold
-  //! lock.
-  std::shared_ptr<const ErrorData> GetLocalError() const
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
+  void FailLocalScheduling(irs::pg::SqlErrorData error,
+                           idx_t unaccepted_size = 0);
 
   //! Validate a new registration against the contiguous offset contract.
   idx_t ValidateRegistrationOffset(idx_t offset, idx_t write_size) const;
@@ -612,7 +609,7 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   idx_t next_registration_offset = 0;
   //! First failure: a request the lower async queue refused, or a submitted
   //! write that failed.
-  std::shared_ptr<const ErrorData> local_error ABSL_GUARDED_BY(lock);
+  irs::pg::SqlErrorData local_error ABSL_GUARDED_BY(lock);
 };
 
 }  // namespace duckdb

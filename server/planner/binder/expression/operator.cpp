@@ -65,7 +65,9 @@ LogicalType ExpressionBinder::ResolveNotType(
 LogicalType ExpressionBinder::ResolveCoalesceType(
   OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
   if (children.empty()) {
-    throw InternalException("COALESCE requires at least a single child node");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("COALESCE needs at least one child"),
+                    CURSOR_POS(op));
   }
   // get the maximum type from the children
   LogicalType max_type =
@@ -123,7 +125,9 @@ LogicalType ExpressionBinder::ResolveOperatorType(
 
 BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression& op,
                                                   idx_t depth) {
-  return BindResult("GROUPING function is not supported here");
+  return BIND_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+                    ERR_MSG("GROUPING function is not supported here"),
+                    CURSOR_POS(op));
 }
 
 BindResult ExpressionBinder::BindOperatorAsFunction(
@@ -212,9 +216,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   if (error.HasError()) {
     if (ReadsAsLambda(op)) {
-      auto extra_info = error.ExtraInfo();
-      extra_info["hint"] = LAMBDA_SYNTAX_HINT;
-      return BindResult(BinderException(extra_info, error.RawMessage()));
+      error->errhint = LAMBDA_SYNTAX_HINT;
     }
     return BindResult(std::move(error));
   }
@@ -223,8 +225,10 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
   std::string_view function_name;
   switch (op.GetExpressionType()) {
     case ExpressionType::OPERATOR_UNPACK:
-      return BindResult(
-        "UNPACK not allowed here, should have been resolved earlier");
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("UNPACK not allowed here, should have been resolved earlier"),
+        CURSOR_POS(op));
     case ExpressionType::ARRAY_EXTRACT: {
       auto& b_exp = *children[0];
       const auto& b_exp_type = b_exp.GetReturnType();
@@ -272,10 +276,15 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
         throw ParameterNotResolvedException();
       }
       if (!HasFields(extract_expr_type)) {
-        return BindResult(absl::StrCat(
-          "Cannot extract field ", name_exp.ToString(), " from expression \"",
-          extract_exp.ToString(),
-          "\" because it is not a struct, union, map, json or geometry"));
+        return BIND_ERROR(
+          ERR_CODE(extract_expr_type.id() == LogicalTypeId::TUPLE
+                     ? ERRCODE_UNDEFINED_COLUMN
+                     : ERRCODE_WRONG_OBJECT_TYPE),
+          ERR_MSG(
+            "Cannot extract field ", name_exp.ToString(), " from expression \"",
+            extract_exp.ToString(),
+            "\" because it is not a struct, union, map, json or geometry"),
+          CURSOR_POS(op));
       }
       if (extract_expr_type.id() == LogicalTypeId::UNION) {
         function_name = "union_extract";
@@ -332,13 +341,9 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
 
   // now resolve the types
   LogicalType result_type = ResolveOperatorType(op, children);
-  if (op.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
-    if (children.empty()) {
-      throw BinderException("COALESCE needs at least one child");
-    }
-    if (children.size() == 1) {
-      return BindResult(std::move(children[0]));
-    }
+  if (op.GetExpressionType() == ExpressionType::OPERATOR_COALESCE &&
+      children.size() == 1) {
+    return BindResult(std::move(children[0]));
   }
 
   auto result = std::make_unique<BoundOperatorExpression>(

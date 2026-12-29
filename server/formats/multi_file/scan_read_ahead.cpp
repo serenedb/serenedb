@@ -200,13 +200,10 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
     produced_ready = io_tasks.empty();
     PushJob(std::move(job), std::move(io_tasks));
     reservation.committed = true;
-  } catch (std::exception& ex) {
-    PushError(ErrorData(ex));
+  } catch (...) {
+    PushError(irs::pg::ToSqlError(std::current_exception()));
     throw;
-  } catch (...) {  // LCOV_EXCL_START
-    PushError(ErrorData("Unknown exception while producing a read-ahead job"));
-    throw;
-  }  // LCOV_EXCL_STOP
+  }
   return true;
 }
 

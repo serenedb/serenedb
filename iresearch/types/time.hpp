@@ -70,6 +70,7 @@ class Time {
 
   static std::string ConversionError(std::string_view str);
   static std::string ConversionError(string_t str);
+  static int ConversionErrcode(std::string_view str);
 
   static dtime_t FromTimeMs(int64_t time_ms);
   static dtime_t FromTimeNs(int64_t time_ns);

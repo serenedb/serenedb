@@ -111,7 +111,8 @@ BoundParameterData Evaluate(Binder& binder,
                             std::unique_ptr<ParsedExpression>& argument) {
   const bool is_literal =
     argument->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
-  ConstantBinder constant{binder, binder.context, "EXECUTE statement"};
+  ConstantBinder constant{binder, binder.context, "EXECUTE statement",
+                          ERRCODE_UNDEFINED_COLUMN};
   const auto bound = constant.Bind(argument);
   if (!is_literal) {
     auto value =
@@ -251,8 +252,8 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     }
     try {
       Convert(*this, name, WithoutModifiers(type), false, location, argument);
-    } catch (const std::exception& ex) {
-      refused.emplace_back(name, type, ErrorData{ex},
+    } catch (const irs::SqlError&) {
+      refused.emplace_back(name, type, std::current_exception(),
                            CastFunctionSet::Get().HasCast(
                              context, argument.GetValue().type(), type));
     }
@@ -318,15 +319,15 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
         failing_casts = CountFailingCasts(*plan);
       }
       plan_again(&arguments, false);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       if (!refused.empty()) {
-        refused.front().error.Throw();
+        std::rethrow_exception(refused.front().error);
       }
       throw;
     }
     if (lacks_cast != refused.end() &&
         CountFailingCasts(*plan) > failing_casts) {
-      lacks_cast->error.Throw();
+      std::rethrow_exception(lacks_cast->error);
     }
     for (const auto& argument : refused) {
       const auto parameter = prepared->value_map.find(argument.name);
@@ -335,7 +336,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
         parameter->second->return_type == argument.wanted;
       if (is_wanted_still ||
           (stored->properties.bound_all_parameters && has_other_columns())) {
-        argument.error.Throw();
+        std::rethrow_exception(argument.error);
       }
     }
     if (changes_result()) {

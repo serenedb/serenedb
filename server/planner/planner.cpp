@@ -227,6 +227,11 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
+  const auto leave_unresolved = [&] {
+    names = {"unknown"};
+    types = {LogicalTypeId::UNKNOWN};
+    resolved = false;
+  };
   try {
     auto timer =
       QueryProfiler::Get(context).StartTimer<MetricPlannerBindingTime>();
@@ -241,15 +246,13 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
     }
     names = std::move(bound.names);
     types = std::move(bound.types);
-  } catch (const std::exception& ex) {
-    const auto type = ErrorData{ex}.Type();
-    if (type != ExceptionType::PARAMETER_NOT_RESOLVED &&
-        (!parameters.assumes_result_types || Exception::IsSystemError(type))) {
+  } catch (const irs::ParameterNotResolved&) {
+    leave_unresolved();
+  } catch (const irs::SqlError&) {
+    if (!parameters.assumes_result_types) {
       throw;
     }
-    names = {"unknown"};
-    types = {LogicalTypeId::UNKNOWN};
-    resolved = false;
+    leave_unresolved();
   }
   CheckParameterGaps(*statement);
   if (plan) {

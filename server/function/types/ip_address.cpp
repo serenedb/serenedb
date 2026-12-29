@@ -86,7 +86,7 @@ static size_t quibble_half_address_bit_shift(size_t quibble, int* is_upper) {
   return quibble_shift * IPV6_QUIBBLE_BITS;
 }
 
-static INET_IPAddress parse_ipv4(const char* data, size_t size) {
+static std::optional<INET_IPAddress> parse_ipv4(const char* data, size_t size) {
   size_t c = 0;
   size_t number_count = 0;
   uint32_t address = 0;
@@ -103,12 +103,9 @@ parse_number:
   while (c < size && data[c] >= '0' && data[c] <= '9') {
     c++;
   }
-  if (start == c) {
-    throw std::runtime_error("Expected a number");
-  }
   uint8_t number;
   if (!try_cast_string_to_uint8(data + start, c - start, &number)) {
-    throw std::runtime_error("Expected a number between 0 and 255");
+    return std::nullopt;
   }
 
   address <<= 8;
@@ -123,7 +120,7 @@ parse_number:
   }
 parse_dot:
   if (c == size || data[c] != '.') {
-    throw std::runtime_error("Expected a dot");
+    return std::nullopt;
   }
   c++;
   goto parse_number;
@@ -134,7 +131,7 @@ parse_mask:
     return result;
   }
   if (data[c] != '/') {
-    throw std::runtime_error("Expected a slash");
+    return std::nullopt;
   }
   c++;
   start = c;
@@ -142,17 +139,15 @@ parse_mask:
     c++;
   }
   uint8_t mask;
-  if (!try_cast_string_to_uint8(data + start, c - start, &mask)) {
-    throw std::runtime_error("Expected a number between 0 and 32");
-  }
-  if (mask > 32) {
-    throw std::runtime_error("Expected a number between 0 and 32");
+  if (!try_cast_string_to_uint8(data + start, c - start, &mask) ||
+      mask > IPV4_DEFAULT_MASK) {
+    return std::nullopt;
   }
   result.mask = mask;
   return result;
 }
 
-static INET_IPAddress parse_ipv6(const char* data, size_t size) {
+static std::optional<INET_IPAddress> parse_ipv6(const char* data, size_t size) {
   size_t c = 0;
   int parsed_quibble_count = 0;
   uint16_t quibbles[INET_IPV6_NUM_QUIBBLE] = {};
@@ -171,7 +166,7 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
     size_t len = c - start;
 
     if (len > MAX_QUIBBLE_DIGITS) {
-      throw std::runtime_error("Expected 4 or fewer hex digits");
+      return std::nullopt;
     }
 
     if (c < size && data[c] == '.') {
@@ -181,25 +176,24 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
         c++;
       }
 
-      if (c < size && data[c] != '/') {
-        throw std::runtime_error(
-          "IPv4 format can only be used for the final 2 quibbles.");
-      }
-      if (parsed_quibble_count + 2 > INET_IPV6_NUM_QUIBBLE) {
-        throw std::runtime_error(
-          "IPv4 format can only be used for the final 2 quibbles.");
+      if ((c < size && data[c] != '/') ||
+          parsed_quibble_count + 2 > INET_IPV6_NUM_QUIBBLE) {
+        return std::nullopt;
       }
 
-      auto ipv4 = parse_ipv4(data + start, c - start);
+      const auto ipv4 = parse_ipv4(data + start, c - start);
+      if (!ipv4) {
+        return std::nullopt;
+      }
 
       quibbles[parsed_quibble_count++] =
-        ipv4.address.lower >> IPV6_QUIBBLE_BITS;
-      quibbles[parsed_quibble_count++] = ipv4.address.lower & 0xffff;
+        ipv4->address.lower >> IPV6_QUIBBLE_BITS;
+      quibbles[parsed_quibble_count++] = ipv4->address.lower & 0xffff;
       continue;
     }
 
     if (c < size && data[c] != ':' && data[c] != '/') {
-      throw std::runtime_error("Unexpected character found");
+      return std::nullopt;
     }
 
     if (len > 0) {
@@ -208,12 +202,8 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
 
     // Check for double colon
     if (c + 1 < size && data[c] == ':' && data[c + 1] == ':') {
-      if (first_quibble_count != -1) {
-        throw std::runtime_error("Encountered more than one double-colon");
-      }
-      if (c + 2 < size && data[c + 2] == ':') {
-        throw std::runtime_error(
-          "Encountered more than two consecutive colons");
+      if (first_quibble_count != -1 || (c + 2 < size && data[c + 2] == ':')) {
+        return std::nullopt;
       }
 
       first_quibble_count = parsed_quibble_count;
@@ -228,11 +218,9 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
       }
 
       uint8_t mask;
-      if (!try_cast_string_to_uint8(data + start, c - start, &mask)) {
-        throw std::runtime_error("Expected a number between 0 and 128");
-      }
-      if (mask > IPV6_DEFAULT_MASK) {
-        throw std::runtime_error("Expected a number between 0 and 128");
+      if (!try_cast_string_to_uint8(data + start, c - start, &mask) ||
+          mask > IPV6_DEFAULT_MASK) {
+        return std::nullopt;
       }
 
       result.mask = mask;
@@ -243,11 +231,11 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
 
   if (parsed_quibble_count < INET_IPV6_NUM_QUIBBLE &&
       first_quibble_count == -1) {
-    throw std::runtime_error("Expected 8 sets of 4 hex digits.");
+    return std::nullopt;
   }
 
   if (c < size) {
-    throw std::runtime_error("Unexpected extra characters");
+    return std::nullopt;
   }
 
   result.address.upper = 0;
@@ -259,7 +247,7 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
     if (parsed_idx == first_quibble_count) {
       int missing_quibbles = INET_IPV6_NUM_QUIBBLE - parsed_quibble_count;
       if (missing_quibbles == 0) {
-        throw std::runtime_error("Invalid double-colon, too many hex digits.");
+        return std::nullopt;
       }
       output_idx += missing_quibbles;
     }
@@ -276,7 +264,8 @@ static INET_IPAddress parse_ipv6(const char* data, size_t size) {
   return result;
 }
 
-INET_IPAddress ipaddress_from_string(const char* data, size_t size) {
+std::optional<INET_IPAddress> ipaddress_from_string(const char* data,
+                                                    size_t size) {
   size_t c = 0;
 
   // Detect IPv4 vs IPv6
@@ -285,21 +274,17 @@ INET_IPAddress ipaddress_from_string(const char* data, size_t size) {
   }
 
   if (c == size) {
-    throw std::runtime_error("Expected an IP address");
+    return std::nullopt;
   }
 
   if (data[c] == ':') {
     return parse_ipv6(data, size);
   }
 
-  if (c == 0) {
-    throw std::runtime_error("Expected a number");
-  }
-
   if (data[c] == '.') {
     return parse_ipv4(data, size);
   }
-  throw std::runtime_error("Expected an IP address");
+  return std::nullopt;
 }
 
 static uint16_t classful_mask(uint32_t first_octet, size_t octets) {
@@ -317,7 +302,7 @@ static uint16_t classful_mask(uint32_t first_octet, size_t octets) {
   return bits;
 }
 
-INET_IPAddress cidr_from_string(const char* data, size_t size) {
+std::optional<INET_IPAddress> cidr_from_string(const char* data, size_t size) {
   const std::string_view text(data, size);
   const size_t slash = text.find('/');
   const auto address = text.substr(0, slash);

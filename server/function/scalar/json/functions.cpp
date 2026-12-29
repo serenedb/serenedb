@@ -60,7 +60,7 @@ JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
     }
     len = path.length();
     if (*path.c_str() == '$') {
-      path_type = JSONCommon::ValidatePath(path.c_str(), len, true);
+      path_type = JSONCommon::ValidatePath(path.c_str(), len);
     }
   }
   return path_type;
@@ -75,7 +75,7 @@ JSONReadFunctionData::JSONReadFunctionData(bool constant, std::string path_p,
   if (!constant) {
     return;
   }
-  JSONCommon::ParsePath(path.c_str(), len, false, false, parsed);
+  JSONCommon::ParsePath(path.c_str(), len, false, parsed);
   tree.Add(parsed.steps, 0);
 }
 
@@ -120,7 +120,7 @@ JSONReadManyFunctionData::JSONReadManyFunctionData(
   std::vector<std::string> paths_p, std::vector<idx_t> lens_p)
   : paths(std::move(paths_p)), lens(std::move(lens_p)), parsed(paths.size()) {
   for (idx_t i = 0; i < paths.size(); i++) {
-    JSONCommon::ParsePath(paths[i].c_str(), lens[i], false, false, parsed[i]);
+    JSONCommon::ParsePath(paths[i].c_str(), lens[i], false, parsed[i]);
     tree.Add(parsed[i].steps, i);
   }
 }
@@ -174,7 +174,7 @@ ArenaAllocator& JSONFunctionLocalState::Results(Vector& strings) {
 
 const JSONPathTree& JSONFunctionLocalState::RowTree(const string_t& path,
                                                     bool integral) {
-  if (JSONCommon::ParsePath(path.GetData(), path.GetSize(), integral, false,
+  if (JSONCommon::ParsePath(path.GetData(), path.GetSize(), integral,
                             row_path) == JSONPathType::WILDCARD) {
     throw InvalidInputException(
       "JSON path cannot contain wildcards if the path is not a constant "
@@ -333,7 +333,8 @@ static bool CastVarcharToJSON(Vector& source, Vector& result, idx_t count,
       if (!lstate.parser.IsValid(data, length, error)) {
         if (success) {
           HandleCastError::AssignError(
-            JSONCommon::FormatParseError(data, length, error), parameters);
+            JSONCommon::FormatParseError(data, length, error), parameters,
+            ERRCODE_INVALID_TEXT_REPRESENTATION);
           success = false;
         }
         return std::nullopt;
@@ -435,7 +436,8 @@ static std::optional<list_entry_t> CastArrayLiteralToJSONList(
       FlatVector::SetNull(child, i, false);
     }
     if (success) {
-      HandleCastError::AssignError(error_message, parameters);
+      HandleCastError::AssignError(error_message, parameters,
+                                   ERRCODE_INVALID_TEXT_REPRESENTATION);
       success = false;
     }
     return std::nullopt;
@@ -467,7 +469,7 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
             HandleCastError::AssignError(
               JSONCommon::FormatParseError(input.GetData(), input.GetSize(),
                                            error),
-              parameters);
+              parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
           } else {
             const bool truncated = input.GetSize() > 50;
             HandleCastError::AssignError(
@@ -475,7 +477,7 @@ static bool CastVarcharToJSONList(Vector& source, Vector& result, idx_t count,
                 "Cannot cast to list of JSON. Input \"",
                 input.AsView().substr(0, truncated ? 47 : input.GetSize()),
                 truncated ? "...\"" : "\""),
-              parameters);
+              parameters, ERRCODE_INVALID_PARAMETER_VALUE);
           }
           success = false;
         }

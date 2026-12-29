@@ -123,7 +123,7 @@ static bool IsPipeOrThrow(const std::string& path, bool stat_ok, bool is_pipe,
   if (StatFailure(path, error_code, &error) == FileExistence::MISSING) {
     return false;
   }
-  error.Throw();
+  irs::ThrowSqlError(std::move(error));
 }
 
 #ifndef _WIN32
@@ -449,9 +449,19 @@ static void TryAcquireFileLock(FileSystem& fs, int fd, const std::string& path,
     }
   }
   CloseFileAndAppendError(fd, extended_error);
-  throw IOException({{"errno", absl::StrCat(retained_errno)}},
-                    "Could not set lock on file \"%s\": %s", path,
-                    extended_error);
+  const auto code = [&] {
+    switch (retained_errno) {
+      case EAGAIN:
+      case EACCES:
+        return ERRCODE_LOCK_NOT_AVAILABLE;
+      case ENOTSUP:
+        return ERRCODE_FEATURE_NOT_SUPPORTED;
+      default:
+        return irs::pg::ErrcodeForFileAccess(retained_errno);
+    }
+  }();
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG("Could not set lock on file \"", path,
+                                          "\": ", extended_error));
 }
 
 bool LocalFileSystem::IsPrivateFile(const std::string& path_p,
@@ -1090,15 +1100,9 @@ bool LocalFileSystem::ListFilesExtended(
 
 [[noreturn]] static void ThrowSyncFailure(const char* kind,
                                           const std::string& path, int error) {
-  // Use fatal exception to handle fsyncgate issue: `fsync` only reports EIO for
-  // once, which makes it unretriable and data loss unrecoverable.
-  if (error == EIO) {
-    throw FatalException("fsync of %s \"%s\" failed", kind, path);
-  }
-  // For other types of errors, throw normal IO exception.
-  throw IOException({{"errno", absl::StrCat(error)}},
-                    "Could not fsync %s \"%s\": %s", kind, path,
-                    strerror(error));
+  THROW_SQL_ERROR(
+    ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+    ERR_MSG("Could not fsync ", kind, " \"", path, "\": ", strerror(error)));
 }
 
 void LocalFileSystem::FileSync(FileHandle& handle) {

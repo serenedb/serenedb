@@ -405,10 +405,12 @@ void ApplyUrl(std::string_view path, Raw& raw) {
     absl::StrReplaceAll({{" ", "+"}}, &value);
     try {
       config.sse = SseKey::Create(value);
-    } catch (const duckdb::InvalidInputException&) {
-      throw duckdb::IOException(
-        "Incorrect setting found for s3_sse_c_key, expected a base64-encoded "
-        "256-bit key (percent-encode '+' as %2B, '/' as %2F and '=' as %3D)");
+    } catch (const DataException&) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("Incorrect setting found for s3_sse_c_key, expected a "
+                "base64-encoded 256-bit key (percent-encode '+' as %2B, '/' as "
+                "%2F and '=' as %3D)"));
     }
   });
   if (raw.route.kind == Kind::Gcs) {

@@ -34,52 +34,38 @@ BaseQueryResult::BaseQueryResult(StatementType statement_type,
                                  std::vector<LogicalType> types_p,
                                  std::vector<Identifier> names_p)
   : statement_type(statement_type),
-    success(true),
     properties(std::move(properties_p)),
     types(std::move(types_p)),
     names(std::move(names_p)) {
   D_ASSERT(types.size() == names.size());
 }
 
-BaseQueryResult::BaseQueryResult(ErrorData error)
-  : success(false), error(std::move(error)) {
-  // Assert that the error object is initialized
-  D_ASSERT(this->error.HasError());
+BaseQueryResult::BaseQueryResult(irs::pg::SqlErrorData error,
+                                 std::string_view failed_query) {
+  SetError(std::move(error), failed_query);
+  SDB_ASSERT(HasError());
 }
 
 BaseQueryResult::~BaseQueryResult() = default;
 
-void BaseQueryResult::ThrowError(const std::string& prepended_message) const {
-  D_ASSERT(HasError());
-  error.Throw(prepended_message);
-}
-
-void BaseQueryResult::ThrowIfError(const std::string& prepended_message) const {
+void BaseQueryResult::ThrowIfError(std::string_view prepended_message) const {
   if (HasError()) {
-    error.Throw(prepended_message);
+    auto thrown = error;
+    thrown.errmsg.insert(0, prepended_message);
+    irs::ThrowSqlError(std::move(thrown));
   }
 }
 
-void BaseQueryResult::SetError(ErrorData error) {
-  success = !error.HasError();
+void BaseQueryResult::SetError(irs::pg::SqlErrorData error,
+                               std::string_view failed_query) {
   this->error = std::move(error);
+  this->failed_query = this->error.cursorpos > 0 ? failed_query : "";
 }
 
-bool BaseQueryResult::HasError() const {
-  D_ASSERT(error.HasError() == !success);
-  return !success;
+std::string BaseQueryResult::GetError() const {
+  SDB_ASSERT(HasError());
+  return irs::pg::FullMessage(error, failed_query);
 }
-
-const ExceptionType& BaseQueryResult::GetErrorType() const {
-  return error.Type();
-}
-
-const std::string& BaseQueryResult::GetError() const {
-  D_ASSERT(HasError());
-  return error.Message();
-}
-
-ErrorData& BaseQueryResult::GetErrorObject() { return error; }
 
 idx_t BaseQueryResult::ColumnCount() const { return types.size(); }
 
@@ -144,8 +130,9 @@ QueryResult::QueryResult(
   D_ASSERT(format && format_state && collection);
 }
 
-QueryResult::QueryResult(ErrorData error)
-  : BaseQueryResult(std::move(error)),
+QueryResult::QueryResult(irs::pg::SqlErrorData error,
+                         std::string_view failed_query)
+  : BaseQueryResult(std::move(error), failed_query),
     format(ChunkFormat::InMemory()),
     format_state(std::make_unique<ChunkFormat::GlobalState>()) {}
 
@@ -183,11 +170,11 @@ const Identifier& QueryResult::ColumnName(idx_t index) const {
 //===--------------------------------------------------------------------===//
 sdb::ConnectionLock QueryResult::LockContext() {
   if (!context) {
-    const bool has_error = HasError();
-    throw InvalidInputException(absl::StrCat(
-      "Attempting to execute an unsuccessful or closed query result",
-      has_error ? "\nError: " : "",
-      has_error ? GetError() : std::string_view{}));
+    ThrowIfError(
+      "Attempting to execute an unsuccessful or closed query result\nError: ");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Attempting to execute an unsuccessful or closed query result"));
   }
   return context->LockContext();
 }
@@ -201,20 +188,20 @@ bool QueryResult::IsOpenInternal(sdb::ConnectionLock& lock) {
 
 void QueryResult::CheckExecutableInternal(sdb::ConnectionLock& lock) {
   if (!IsOpenInternal(lock)) {
-    const bool has_error = HasError();
-    throw InvalidInputException(absl::StrCat(
-      "Attempting to execute an unsuccessful or closed query result",
-      has_error ? "\nError: " : "",
-      has_error ? GetError() : std::string_view{}));
+    ThrowIfError(
+      "Attempting to execute an unsuccessful or closed query result\nError: ");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Attempting to execute an unsuccessful or closed query result"));
   }
 }
 
 QueryResultState QueryResult::Cancelled() {
   if (!HasError()) {
-    SetError(ErrorData(ExceptionType::INTERRUPT,
-                       "The execution of the query was cancelled before it "
-                       "could finish, likely caused by "
-                       "executing a different query"));
+    SetError(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_QUERY_CANCELED),
+      ERR_MSG("The execution of the query was cancelled before it could "
+              "finish, likely caused by executing a different query")));
   }
   return QueryResultState::EXECUTION_ERROR;
 }
@@ -293,12 +280,8 @@ void QueryResult::ThrowFormatMismatch(const char* expected) const {
 
 void QueryResult::PrepareCollected(const char* expected) {
   Complete();
-  if (HasError()) {
-    throw InvalidInputException(
-      "Attempting to get collection from an unsuccessful query result\n: Error "
-      "%s",
-      GetError());
-  }
+  ThrowIfError(
+    "Attempting to get collection from an unsuccessful query result\n: Error ");
   if (std::string_view{Format().Name()} != expected) {
     ThrowFormatMismatch(expected);
   }
@@ -379,19 +362,17 @@ void QueryResult::EndQuery(sdb::ConnectionLock& lock) {
 }
 
 void QueryResult::HandleFetchFailure(sdb::ConnectionLock& lock,
-                                     ErrorData error) {
-  context->ProcessError(error, context->GetCurrentQuery());
-  SetError(std::move(error));
+                                     irs::pg::SqlErrorData error) {
+  const auto query = context->GetCurrentQuery();
+  context->ProcessError(error, query);
+  SetError(std::move(error), query);
   context->CleanupInternal(lock, this);
 }
 
 std::unique_ptr<DataChunk> QueryResult::FetchRaw() {
   Complete();
-  if (HasError()) {
-    throw InvalidInputException(
-      "Attempting to fetch from an unsuccessful query result\nError: %s",
-      GetError());
-  }
+  ThrowIfError(
+    "Attempting to fetch from an unsuccessful query result\nError: ");
   if (!Format().Is<ChunkFormat>()) {
     ThrowFormatMismatch(ChunkFormat::NAME);
   }

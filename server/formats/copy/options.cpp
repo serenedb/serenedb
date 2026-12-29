@@ -40,12 +40,6 @@
 namespace duckdb {
 namespace {
 
-constexpr const char* SQLSTATE_FEATURE_NOT_SUPPORTED = "0A000";
-constexpr const char* SQLSTATE_SYNTAX_ERROR = "42601";
-constexpr const char* SQLSTATE_INVALID_PARAMETER_VALUE = "22023";
-constexpr const char* SQLSTATE_INVALID_TEXT_REPRESENTATION = "22P02";
-constexpr const char* SQLSTATE_INVALID_COLUMN_REFERENCE = "42P10";
-
 constexpr std::string_view TEXT_RESERVED_DELIMITERS =
   "\\.abcdefghijklmnopqrstuvwxyz0123456789";
 
@@ -73,17 +67,17 @@ constexpr const char* ISO_DATE_FORMAT = "%Y-%m-%d";
 constexpr const char* ISO_TIMESTAMP_FORMAT = "%Y-%m-%dT%H:%M:%S.%fZ";
 
 [[noreturn]] void ThrowRequiresCsv(std::string_view option) {
-  ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
+  ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
                  absl::StrCat("COPY ", option, " requires CSV mode"));
 }
 
 [[noreturn]] void ThrowNotRecognized(std::string_view option) {
-  ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+  ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                  absl::StrCat("COPY option \"", option, "\" not recognized"));
 }
 
 [[noreturn]] void ThrowInvalid(const std::string& message) {
-  ThrowCopyError(SQLSTATE_INVALID_PARAMETER_VALUE, message);
+  ThrowCopyError(ERRCODE_INVALID_PARAMETER_VALUE, message);
 }
 
 std::string OptionText(std::span<const Value> values) {
@@ -94,7 +88,7 @@ char OptionChar(std::span<const Value> values, std::string_view what) {
   const auto text = OptionText(values);
   if (text.size() != 1) {
     ThrowCopyError(
-      SQLSTATE_FEATURE_NOT_SUPPORTED,
+      ERRCODE_FEATURE_NOT_SUPPORTED,
       absl::StrCat("COPY ", what, " must be a single one-byte character"));
   }
   return text[0];
@@ -102,7 +96,7 @@ char OptionChar(std::span<const Value> values, std::string_view what) {
 
 int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
   if (values.empty()) {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    absl::StrCat(option, " requires a numeric value"));
   }
   const auto text = OptionText(values);
@@ -111,7 +105,7 @@ int64_t ParseBigint(std::span<const Value> values, std::string_view option) {
   const auto parsed = fast_float::from_chars(text.data(), end, result);
   if (parsed.ec != std::errc() || parsed.ptr != end) {
     ThrowCopyError(
-      SQLSTATE_INVALID_TEXT_REPRESENTATION,
+      ERRCODE_INVALID_TEXT_REPRESENTATION,
       absl::StrCat("invalid input syntax for type bigint: \"", text, "\""));
   }
   return result;
@@ -139,7 +133,8 @@ void ParseHeader(CsvOptionValue& option, std::span<const Value> values) {
     return;
   }
   if (!ParsePostgresBool(text, option.flag)) {
-    ThrowInvalid("header requires a Boolean value or \"match\"");
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
+                   "header requires a Boolean value or \"match\"");
   }
 }
 
@@ -147,7 +142,7 @@ CopyColumns ParseColumns(std::span<const Value> values,
                          std::string_view option) {
   if (values.empty()) {
     ThrowCopyError(
-      SQLSTATE_SYNTAX_ERROR,
+      ERRCODE_SYNTAX_ERROR,
       absl::StrCat(option, " expects a column list or * as parameter"));
   }
   CopyColumns columns;
@@ -240,24 +235,24 @@ CsvOptionValue ParsePostgresBinaryOption(const CopyDialect& dialect,
   if (common.id != CopyOptionId::IGNORED) {
     if (common.id == CopyOptionId::IGNORE_ERRORS && dialect.from &&
         common.flag) {
-      ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+      ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                      "only ON_ERROR STOP is allowed in BINARY mode");
     }
     return common;
   }
   if (IsDelimiterKey(key)) {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    "cannot specify DELIMITER in BINARY mode");
   }
   if (key == "null" || key == "nullstr") {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR, "cannot specify NULL in BINARY mode");
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR, "cannot specify NULL in BINARY mode");
   }
   if (key == "default") {
-    ThrowCopyError(SQLSTATE_SYNTAX_ERROR,
+    ThrowCopyError(ERRCODE_SYNTAX_ERROR,
                    "cannot specify DEFAULT in BINARY mode");
   }
   if (key == "header") {
-    ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
+    ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
                    "cannot specify HEADER in BINARY mode");
   }
   if (key == "quote" || key == "escape" || key == "force_quote" ||
@@ -356,7 +351,7 @@ CsvOptionValue ParsePostgresOption(const CopyDialect& dialect,
   }
   if (key == "default") {
     if (values.empty()) {
-      ThrowCopyError(SQLSTATE_SYNTAX_ERROR, "default requires a parameter");
+      ThrowCopyError(ERRCODE_SYNTAX_ERROR, "default requires a parameter");
     }
     return TextOption(CopyOptionId::DEFAULT_STR, values[0].ToString());
   }
@@ -794,9 +789,11 @@ void CheckDuckDB(const CopyOptionView& view) {
     }
     NotInside(view.escape, null_str, "ESCAPE", "NULL");
   }
-  CheckPrefixSuffix(
-    view.prefix, view.suffix, view.header,
-    [](const char* message) { throw BinderException(message); });
+  CheckPrefixSuffix(view.prefix, view.suffix, view.header,
+                    [](const char* message) {
+                      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                                      ERR_MSG(message));
+                    });
 }
 
 void CheckPostgresDirection(bool from, const CopyFormatOptions& options) {
@@ -842,7 +839,7 @@ void CheckPostgres(const CopyDialect& dialect,
                               std::string_view(&options.delimiter, 1), "\""));
   }
   if (options.header_match && !from) {
-    ThrowCopyError(SQLSTATE_FEATURE_NOT_SUPPORTED,
+    ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
                    "cannot use \"match\" with HEADER in COPY TO");
   }
   if (csv && options.quote != '\0' && options.delimiter == options.quote) {
@@ -869,19 +866,22 @@ void CheckPostgres(const CopyDialect& dialect,
   }
   if (options.has_default) {
     if (!from) {
-      ThrowInvalid("COPY DEFAULT cannot be used with COPY TO");
+      ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                     "COPY DEFAULT cannot be used with COPY TO");
     }
     if (options.default_str.find(options.delimiter) != std::string::npos) {
-      ThrowInvalid(
-        "COPY delimiter character must not appear in the DEFAULT "
-        "specification");
+      ThrowCopyError(ERRCODE_FEATURE_NOT_SUPPORTED,
+                     "COPY delimiter character must not appear in the DEFAULT "
+                     "specification");
     }
     if (csv && options.default_str.find(options.quote) != std::string::npos) {
-      ThrowInvalid(
+      ThrowCopyError(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         "CSV quote character must not appear in the DEFAULT specification");
     }
     if (options.default_str == options.null_str) {
-      ThrowInvalid(
+      ThrowCopyError(
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         "NULL specification and DEFAULT specification cannot be the same");
     }
   }
@@ -1213,33 +1213,11 @@ void CheckCopyOptions(const CopyDialect& dialect, const CopyOptionView& view) {
   }
 }
 
-void ThrowCopyError(std::string_view sqlstate, std::string_view message) {
-  ThrowCopyError(sqlstate, message, {});
-}
-
-InvalidInputException CopyError(std::string_view sqlstate,
-                                std::string_view message,
-                                std::string_view context,
-                                std::string_view detail,
-                                std::string_view hint) {
-  irs::containers::FlatHashMap<std::string, std::string> extra_info{
-    {"sqlstate", std::string{sqlstate}}};
-  if (!context.empty()) {
-    extra_info.emplace("context", context);
-  }
-  if (!detail.empty()) {
-    extra_info.emplace("detail", detail);
-  }
-  if (!hint.empty()) {
-    extra_info.emplace("hint", hint);
-  }
-  return InvalidInputException(extra_info, message);
-}
-
-void ThrowCopyError(std::string_view sqlstate, std::string_view message,
+void ThrowCopyError(int errcode, std::string_view message,
                     std::string_view context, std::string_view detail,
                     std::string_view hint) {
-  throw CopyError(sqlstate, message, context, detail, hint);
+  THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG(message), ERR_CONTEXT(context),
+                  ERR_DETAIL(detail), ERR_HINT(hint));
 }
 
 CopyFormatOptions ParseCopyFormatOptions(
@@ -1341,7 +1319,7 @@ std::vector<bool> CopyColumnMask(const CopyColumns& columns,
         continue;
       }
       if (dialect == CopyDialectKind::PG_COPY) {
-        ThrowCopyError(SQLSTATE_INVALID_COLUMN_REFERENCE,
+        ThrowCopyError(ERRCODE_INVALID_COLUMN_REFERENCE,
                        absl::StrCat(option.GetIdentifierName(), " column \"",
                                     name, "\" not referenced by COPY"));
       }
@@ -1386,7 +1364,7 @@ std::string CopyEncodingName(const std::string& name, bool postgres) {
   for (auto unsupported : UNSUPPORTED_POSTGRES_ENCODINGS) {
     if (key == unsupported) {
       ThrowCopyError(
-        SQLSTATE_FEATURE_NOT_SUPPORTED,
+        ERRCODE_FEATURE_NOT_SUPPORTED,
         absl::StrCat("COPY ENCODING \"", name, "\" is not supported"));
     }
   }

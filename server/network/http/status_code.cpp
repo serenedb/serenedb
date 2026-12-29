@@ -154,4 +154,29 @@ std::string HTTPStatusMessage(HTTPStatusCode status) {
   }
 }
 
+int ErrcodeForHttpStatus(int32_t status_code) {
+  switch (ToHTTPStatusCode(status_code)) {
+    case HTTPStatusCode::Unauthorized_401:
+      return ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
+    case HTTPStatusCode::Forbidden_403:
+      return ERRCODE_INSUFFICIENT_PRIVILEGE;
+    case HTTPStatusCode::NotFound_404:
+      return ERRCODE_UNDEFINED_FILE;
+    case HTTPStatusCode::Conflict_409:
+    case HTTPStatusCode::PreconditionFailed_412:
+      return ERRCODE_T_R_SERIALIZATION_FAILURE;
+    case HTTPStatusCode::PayloadTooLarge_413:
+      return ERRCODE_PROGRAM_LIMIT_EXCEEDED;
+    case HTTPStatusCode::TooManyRequests_429:
+    case HTTPStatusCode::ServiceUnavailable_503:
+      return ERRCODE_INSUFFICIENT_RESOURCES;
+    case HTTPStatusCode::RequestTimeout_408:
+    case HTTPStatusCode::BadGateway_502:
+    case HTTPStatusCode::GatewayTimeout_504:
+      return ERRCODE_CONNECTION_FAILURE;
+    default:
+      return ERRCODE_FDW_ERROR;
+  }
+}
+
 }  // namespace duckdb

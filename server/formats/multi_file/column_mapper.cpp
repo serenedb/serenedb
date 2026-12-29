@@ -174,7 +174,8 @@ struct FieldIdMapper : public ColumnMapper {
         column.name, column.GetIdentifierFieldId());
     }
     auto binder = Binder::CreateBinder(context);
-    ConstantBinder constant_binder(*binder, context, "default value");
+    ConstantBinder constant_binder(*binder, context, "default value",
+                                   ERRCODE_FEATURE_NOT_SUPPORTED);
     auto expr = default_val->Copy();
     LogicalType target_type = column.type;
     auto bound = constant_binder.Bind(expr, &target_type);

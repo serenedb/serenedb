@@ -76,10 +76,6 @@ std::string DirectoryPrefix(std::string_view directory) {
                                   : absl::StrCat(directory, "/");
 }
 
-irs::containers::FlatHashMap<std::string, std::string> ErrnoInfo(int error) {
-  return {{"errno", absl::StrCat(error)}};
-}
-
 [[noreturn]] void ThrowMissing(const char* verb, const std::string& path) {
   throw IOException(ErrnoInfo(ENOENT),
                     "Cannot %s file \"%s\": No such file or directory", verb,

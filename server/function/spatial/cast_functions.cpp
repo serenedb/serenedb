@@ -90,7 +90,7 @@ struct ColumnsCasts {
             absl::StrCat("Cannot cast ", is_other_type ? "non-" : "empty ",
                          COLUMNS::NAME, " GEOMETRY to ",
                          result.GetType().ToString()),
-            parameters);
+            parameters, ERRCODE_INVALID_PARAMETER_VALUE);
           all_converted = false;
           return std::nullopt;
         }

@@ -682,7 +682,7 @@ void ProfilingOutputSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   if (type != "txt") {
     try {
       QueryProfiler::Get(context).CreateProfiler(type);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       Settings::ThrowInvalid("Invalid output file type: ", type);
     }
   }
@@ -902,8 +902,9 @@ void TransactionDeferrableSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionDeferrableSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid(
-    "parameter \"transaction_deferrable\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_deferrable\" cannot be reset"));
 }
 
 Value TransactionIsolationSetting::GetLocal(const ClientContext& context) {
@@ -934,7 +935,9 @@ void TransactionIsolationSetting::SetLocal(ClientContext& context,
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_isolation\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_isolation\" cannot be reset"));
 }
 
 Value TransactionReadOnlySetting::GetLocal(const ClientContext& context) {
@@ -952,7 +955,9 @@ void TransactionReadOnlySetting::SetLocal(ClientContext& context,
 }
 
 void TransactionReadOnlySetting::ResetLocal(ClientContext&, SetScope) {
-  Settings::ThrowInvalid("parameter \"transaction_read_only\" cannot be reset");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("parameter \"transaction_read_only\" cannot be reset"));
 }
 
 std::vector<ConfigurationOption> GeneratedSettings() {

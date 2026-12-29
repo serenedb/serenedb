@@ -158,17 +158,12 @@ void Store::Throw(const Call& call, const Failure& failure) const {
                               std::string{method},
                               failure.url.empty() ? display : failure.url);
   }
-  const auto code = duckdb::ToHTTPStatusCode(failure.status);
-  std::vector<std::pair<std::string, std::string>> headers;
-  headers.reserve(failure.headers.size());
-  for (const auto& [name, value] : failure.headers) {
-    headers.emplace_back(name, value);
-  }
-  throw duckdb::HTTPException(
-    failure.status, failure.body, headers, duckdb::HTTPStatusMessage(code),
-    "HTTP %s error %s '%s' (HTTP %d %s)%s", std::string{method},
-    std::string{Verb(call.op)}, display, static_cast<int>(failure.status),
-    duckdb::HTTPStatusMessage(code), Explain(call, failure));
+  THROW_SQL_ERROR(
+    ERR_REMOTE(), ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '", display,
+            "' (HTTP ", failure.status, " ",
+            duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(failure.status)),
+            ")", Explain(call, failure)));
 }
 
 bool ParseHttpDate(std::string_view text, duckdb::timestamp_t& result) {

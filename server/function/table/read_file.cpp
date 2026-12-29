@@ -151,12 +151,13 @@ void CheckContentSize(const std::string& path, idx_t size) {
 }
 
 template<typename WRITE>
-void NullUnless(Vector& target, ExceptionType null_on, WRITE&& write) {
+void NullUnless(Vector& target, bool bad_value_is_null, WRITE&& write) {
   try {
     write();
-  } catch (std::exception& ex) {
-    const auto type = ErrorData(ex).Type();
-    if (type != null_on && type != ExceptionType::NOT_IMPLEMENTED) {
+  } catch (const irs::FeatureNotSupported&) {
+    FlatVector::SetNull(target, 0, true);
+  } catch (const irs::DataException&) {
+    if (!bad_value_is_null) {
       throw;
     }
     FlatVector::SetNull(target, 0, true);
@@ -171,14 +172,14 @@ void WriteColumn(const ReadFileGlobalState& state, OpenedFile& opened,
         StringVector::AddString(target, state.file.path);
       return;
     case FileColumn::SIZE:
-      NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&] {
+      NullUnless(target, false, [&] {
         FlatVector::GetDataMutable<int64_t>(target)[0] =
           opened.metadata ? opened.metadata->file_size
                           : NumericCast<int64_t>(opened.handle->GetFileSize());
       });
       return;
     case FileColumn::LAST_MODIFIED:
-      NullUnless(target, ExceptionType::CONVERSION, [&] {
+      NullUnless(target, true, [&] {
         const auto modified =
           opened.metadata
             ? opened.metadata->last_modification_time
@@ -348,7 +349,7 @@ bool EmitRow(ClientContext& context, const ReadFileGlobalState& state,
       WriteColumn(state, opened, column, target);
       continue;
     }
-    NullUnless(target, ExceptionType::NOT_IMPLEMENTED, [&] {
+    NullUnless(target, false, [&] {
       FlatVector::GetDataMutable<string_t>(target)[0] =
         ReadContent(context, state, opened, buffer);
       if (opened.content.IsSet()) {

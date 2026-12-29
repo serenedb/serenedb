@@ -113,8 +113,10 @@ BoundLimitNode Binder::BindLimitValue(
       }
       if (Value::IsNan(percentage_val) || percentage_val < 0 ||
           percentage_val > 100) {
-        throw OutOfRangeException(
-          "Limit percent out of range, should be between 0% and 100%");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("Limit percent out of range, should be between 0% and 100%"),
+          CURSOR_POS(*expr));
       }
       return BoundLimitNode::ConstantPercentage(percentage_val);
     } else {
@@ -957,6 +959,7 @@ IRS_NO_INLINE std::vector<LogicalType> Binder::BindSelectList(
 
 [[noreturn]] IRS_NO_INLINE static void ThrowUngrouped(
   const BoundColumnReferenceInfo& column, AggregateHandling handling) {
+  const auto name = SQLQuotedIdentifier::ToString(column.name);
   if (handling == AggregateHandling::FORCE_AGGREGATES) {
     throw BinderException(column.query_location,
                           "column %s must appear in the GROUP BY clause or "

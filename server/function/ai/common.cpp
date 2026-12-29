@@ -917,9 +917,8 @@ void Replies::ForEach(absl::FunctionRef<void(size_t)> fn) const {
   for (size_t k = 0; k != _responses.size(); ++k) {
     try {
       fn(k);
-    } catch (const irs::SqlException& e) {
-      if (ThrowOnError() ||
-          e.error().errcode != ERRCODE_EXTERNAL_ROUTINE_EXCEPTION) {
+    } catch (const irs::ExternalRoutineException&) {
+      if (ThrowOnError()) {
         throw;
       }
     }

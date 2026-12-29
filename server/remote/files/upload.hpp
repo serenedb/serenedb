@@ -132,8 +132,8 @@ class Upload {
   };
 
   struct Failure {
-    std::shared_ptr<const duckdb::ErrorData> primary;
-    std::shared_ptr<const duckdb::ErrorData> abort;
+    std::exception_ptr primary;
+    std::string abort;
   };
 
   class PartTask;
@@ -143,9 +143,9 @@ class Upload {
   void Release();
   void Latch(duckdb::ErrorData error, bool ambiguous)
     ABSL_LOCKS_EXCLUDED(_mutex);
-  void LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
-                   bool ambiguous) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  [[noreturn]] void Fail(duckdb::ErrorData error, bool ambiguous);
+  void LatchLocked(std::exception_ptr error, bool ambiguous)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  [[noreturn]] void Fail(std::exception_ptr error, bool ambiguous);
   std::string ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void RunCleanup(const std::string& upload) noexcept;
   [[noreturn]] static void Throw(const Failure& failure);

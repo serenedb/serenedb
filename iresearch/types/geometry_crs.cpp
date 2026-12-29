@@ -654,11 +654,10 @@ CoordinateReferenceSystem CoordinateReferenceSystem::Deserialize(
   deserializer.ReadPropertyWithExplicitDefault<std::string>(
     100, "definition", definition, std::string());
 
-  // If this fails for whatever reason, just return an invalid CRS
   CoordinateReferenceSystem result;
   try {
     ParseDefinition(definition, result);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     result.definition = "";
     result.type = CoordinateReferenceSystemType::INVALID;
   }

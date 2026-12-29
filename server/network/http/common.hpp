@@ -55,6 +55,8 @@ enum class HttpStatus : int {
   ServiceUnavailable = 503,
 };
 
+HttpStatus StatusOf(int errcode) noexcept;
+
 inline constexpr std::string_view kJsonContentType = "application/json";
 
 // Elasticsearch's default http.max_content_length (100mb):

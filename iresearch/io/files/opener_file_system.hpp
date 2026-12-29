@@ -118,7 +118,7 @@ class OpenerFileSystem : public FileSystem {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessDirectory(directory, FileUse::Find);
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
     return GetFileSystem().TryDirectoryExists(directory, GetOpener(), error);
@@ -222,7 +222,7 @@ class OpenerFileSystem : public FileSystem {
     VerifyNoOpener(opener);
     try {
       VerifyCanAccessFile(filename, FileUse::Find);
-    } catch (std::exception& ex) {
+    } catch (const irs::SqlError& ex) {
       return ClassifyExistenceFailure(ex, error);
     }
     return GetFileSystem().TryFileExists(filename, GetOpener(), error);

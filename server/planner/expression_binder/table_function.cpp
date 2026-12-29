@@ -66,12 +66,16 @@ BindResult TableFunctionBinder::BindColumnReference(
   auto column_names = col_ref.ColumnNames();
   auto result_name =
     absl::StrJoin(column_names, ".", IdentifierNameFormatter());
-  ErrorData not_a_parameter(ExceptionType::BINDER,
-                            absl::StrCat("Referenced column \"", result_name,
-                                         "\" not found in FROM clause!"));
+  const auto in_enclosing_scope = [&] {
+    return BindInEnclosingScope(
+      col_ref, depth, expr_ptr,
+      {.error = std::make_unique<irs::pg::SqlErrorData>(
+         SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("Referenced column \"", result_name,
+                                "\" not found in FROM clause!")))});
+  };
   if (!table_function_name.empty()) {
-    if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter)
-           .HasError()) {
+    if (!in_enclosing_scope().HasError()) {
       // it is a lateral join parameter - this is not supported in this type of
       // table function
       throw BinderException(query_location,
@@ -89,8 +93,7 @@ BindResult TableFunctionBinder::BindColumnReference(
 
   if (table_function_name.empty()) {
     // a COLUMNS expression: an enclosing scope may still own the name
-    auto result = BindInEnclosingScope(col_ref, depth, expr_ptr,
-                                       std::move(not_a_parameter));
+    auto result = in_enclosing_scope();
     if (!result.HasError()) {
       return result;
     }
@@ -129,10 +132,13 @@ BindResult TableFunctionBinder::BindExpression(
     case ExpressionClass::SUBQUERY:
       throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
     case ExpressionClass::DEFAULT:
-      return BindResult(absl::StrCat(clause, " cannot contain DEFAULT clause"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG(clause, " cannot contain DEFAULT clause"),
+                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
-      return BindResult(
-        absl::StrCat(clause, " cannot contain window functions!"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+                        ERR_MSG(clause, " cannot contain window functions!"),
+                        CURSOR_POS(expr));
     default:
       break;
   }

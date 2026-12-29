@@ -150,7 +150,8 @@ bool StructToUnionCast::Cast(Vector& source, Vector& result, idx_t count,
       if (reason == UnionInvalidReason::VALID) {
         continue;
       }
-      HandleCastError::AssignError(InvalidUnionMessage(reason), parameters);
+      HandleCastError::AssignError(InvalidUnionMessage(reason), parameters,
+                                   ERRCODE_INVALID_PARAMETER_VALUE);
       set_null(row);
       all_converted = false;
     }

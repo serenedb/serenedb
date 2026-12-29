@@ -131,9 +131,9 @@ void PartsAhead::Help() {
       SDB_PARK_ONCE_ON_FAILURE("pause_part_ahead");
       Fill(*part, *merger);
     }
-  } catch (const std::exception& error) {
+  } catch (...) {
     const absl::MutexLock lock{&_reader.lock};
-    _error = duckdb::ErrorData{error};
+    _error = std::current_exception();
     _reader.UnblockTasks();
   }
 }

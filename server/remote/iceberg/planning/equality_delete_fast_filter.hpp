@@ -131,8 +131,7 @@ class IcebergEqualityDeleteFastFilterCache {
   struct LayoutLoadState {
     absl::Mutex lock;
     bool complete = false;
-    ErrorData error;
-    std::string error_context;
+    irs::pg::SqlErrorData error;
     IcebergEqualityDeleteFastFilter::LayoutBuildResult result;
   };
 

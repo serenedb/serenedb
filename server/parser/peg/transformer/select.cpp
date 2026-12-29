@@ -69,6 +69,16 @@ void ValidateRecursiveCTEQueryNode(const QueryNode& query_node) {
   }
 }
 
+SampleMethod SampleMethodNamed(const Identifier& name) {
+  const auto& written = name.GetIdentifierName();
+  if (const auto method = TryEnumFromString<SampleMethod>(written)) {
+    return *method;
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("tablesample method ", written, " does not exist"),
+                  ERR_HINT("The methods are SYSTEM, BERNOULLI and RESERVOIR."));
+}
+
 }  // namespace
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformSelectStatement(
@@ -1051,6 +1061,7 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
           "Recursive CTEs with DML statements are not supported");
       }
       ValidateRecursiveCTEQueryNode(*query_node);
+      info->is_recursive = true;
       query_node = ToRecursiveCTE(std::move(query_node), cte_name,
                                   info->aliases, std::move(key_targets));
     }
@@ -1747,16 +1758,15 @@ PEGTransformerFactory::TransformWindowClause(
 
 SampleMethod PEGTransformerFactory::TransformSampleFunction(
   PEGTransformer& transformer, const Identifier& col_id) {
-  return EnumFromString<SampleMethod>(col_id.GetIdentifierName());
+  return SampleMethodNamed(col_id);
 }
 
 std::pair<SampleMethod, optional_idx>
 PEGTransformerFactory::TransformSampleProperties(
   PEGTransformer& transformer, const Identifier& col_id,
   const std::optional<optional_idx>& sample_seed) {
-  return std::make_pair(
-    EnumFromString<SampleMethod>(col_id.GetIdentifierName()),
-    sample_seed ? *sample_seed : optional_idx());
+  return std::make_pair(SampleMethodNamed(col_id),
+                        sample_seed ? *sample_seed : optional_idx());
 }
 
 optional_idx PEGTransformerFactory::TransformRepeatableSample(
@@ -1920,13 +1930,13 @@ std::unique_ptr<SelectStatement> PEGTransformerFactory::TransformValuesClause(
     const auto expected_size = values_expressions[0].size();
     for (idx_t i = 1; i < values_expressions.size(); i++) {
       if (values_expressions[i].size() != expected_size) {
-        throw ParserException(
-          *values_expressions[i][0],
-          "VALUES lists must all be the same length, expected %d %s but found "
-          "a list with %d %s",
-          expected_size, expected_size == 1 ? "entry" : "entries",
-          values_expressions[i].size(),
-          values_expressions[i].size() == 1 ? "entry" : "entries");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("VALUES lists must all be the same length, expected ",
+                  expected_size, expected_size == 1 ? " entry" : " entries",
+                  " but found a list with ", values_expressions[i].size(),
+                  values_expressions[i].size() == 1 ? " entry" : " entries"),
+          CURSOR_POS(*values_expressions[i][0]));
       }
     }
   }

@@ -850,11 +850,15 @@ ScalarFunctionSet OperatorAddFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 template<>
 interval_t NegateOperator::Operation(interval_t input) {
-  interval_t result;
-  result.months = NegateOperator::Operation<int32_t, int32_t>(input.months);
-  result.days = NegateOperator::Operation<int32_t, int32_t>(input.days);
-  result.micros = NegateOperator::Operation<int64_t, int64_t>(input.micros);
-  return result;
+  if (!CanNegate(input.months) || !CanNegate(input.days) ||
+      !CanNegate(input.micros)) {
+    Interval::ThrowOutOfRange();
+  }
+  return {
+    .months = -input.months,
+    .days = -input.days,
+    .micros = -input.micros,
+  };
 }
 
 struct DecimalNegateBindData : public FunctionData {
@@ -1446,10 +1450,10 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
 namespace {
 
 [[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState& state) {
-  throw Exception(
-    ExceptionType::DIVIDE_BY_ZERO,
-    absl::StrCat("Division by zero in expression ", state.expr.ToString(),
-                 ". Use TRY(...) to return NULL for this expression."));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
+    ERR_MSG("Division by zero in expression ", state.expr.ToString(),
+            ". Use TRY(...) to return NULL for this expression."));
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left,

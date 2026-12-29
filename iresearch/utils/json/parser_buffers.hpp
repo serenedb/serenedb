@@ -38,8 +38,8 @@ struct JSONParserBuffers {
     auto& buffers = *static_cast<JSONParserBuffers*>(context);
     try {
       return buffers.allocator.AllocateData(size);
-    } catch (std::exception& ex) {
-      buffers.error = ErrorData(ex);
+    } catch (...) {
+      buffers.error = std::current_exception();
       return nullptr;
     }
   }
@@ -54,9 +54,7 @@ struct JSONParserBuffers {
     }
   }
   [[noreturn, gnu::noinline]] void ThrowError() {
-    auto failure = std::move(error);
-    error = ErrorData();
-    failure.Throw();
+    std::rethrow_exception(std::exchange(error, nullptr));
   }
 
   Allocator& allocator;

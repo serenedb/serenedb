@@ -173,9 +173,7 @@ std::vector<Definition> RemoteDefinitions(duckdb::Connection& connection,
                    "s() WHERE sql IS NOT NULL AND database_name = ",
                    duckdb::SQLString::ToString(server),
                    " ORDER BY schema_name, ", kind, "_name"));
-    if (rows->HasError()) {
-      rows->ThrowError();
-    }
+    rows->ThrowIfError();
     for (auto& row : *rows) {
       definitions.push_back({
         .schema = row.GetValue<std::string>(0),

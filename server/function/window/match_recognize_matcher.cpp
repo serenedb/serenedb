@@ -173,11 +173,11 @@ PatternMatcher::PatternMatcher(ClientContext& context_p,
   }
   const auto rows = row_count + 1;
   if (program.code.size() > std::numeric_limits<idx_t>::max() / rows) {
-    throw OutOfMemoryException(
-      "The MATCH_RECOGNIZE pattern needs a record per instruction per row, "
-      "which does "
-      "not fit in memory for %llu instructions over %llu rows",
-      program.code.size(), row_count);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG("The MATCH_RECOGNIZE pattern needs a record per instruction per "
+              "row, which does not fit in memory for ",
+              program.code.size(), " instructions over ", row_count, " rows"));
   }
   explored_size = program.code.size() * rows;
   // through the buffer manager's allocator, so that it counts against the

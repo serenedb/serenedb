@@ -227,7 +227,7 @@ static std::string HighlightSQL(const std::string& sql) {
   std::vector<SimplifiedToken> tokens;
   try {
     tokens = Parser::Tokenize(sql);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     // tokenization can throw on invalid SQL - fall back to escaped plain text
     return HTML_ESCAPER.Escaped(sql);
   }

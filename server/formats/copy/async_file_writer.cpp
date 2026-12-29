@@ -103,7 +103,7 @@ AsyncFileWriter::BatchGuard::BatchGuard(BatchGuard&& other) noexcept
 AsyncFileWriter::BatchGuard::~BatchGuard() {
   // We would call Finish() here, but that can throw, instead we assert it has
   // been called.
-  D_ASSERT(Exception::UncaughtException() || !writer);
+  D_ASSERT(std::uncaught_exceptions() || !writer);
   if (writer) {
     writer->LeaveBatch();
   }

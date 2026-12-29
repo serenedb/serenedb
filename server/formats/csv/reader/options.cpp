@@ -600,10 +600,11 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
     for (idx_t i = 0; i < children.size(); i++) {
       auto type = TypeOfOption(context, children[i]);
       if (!type) {
-        throw BinderException(
-          by_name ? "read_csv %s requires a type specification as string"
-                  : "read_csv %s requires a list of types (varchar) as input",
-          key);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
+                  by_name ? " requires a type specification as string"
+                          : " requires a list of types (varchar) as input"));
       }
       if (type->id() == LogicalTypeId::UNBOUND) {
         throw BinderException(

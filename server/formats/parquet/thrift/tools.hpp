@@ -406,7 +406,7 @@ bool TryReadThrift(const_data_ptr_t data, idx_t size, bool more,
   ThriftCompactReader reader(data, size);
   try {
     ThriftRead(reader, arena, object);
-  } catch (IOException&) {
+  } catch (const irs::BadCopyFileFormat&) {
     if (!more || !reader.RanOut()) {
       throw;
     }

@@ -33,18 +33,6 @@ class Printer {
   static void Print(OutputStream stream, const std::string& str);
   //! Print the object to stderr
   static void Print(const std::string& str);
-  //! Print the formatted object to the stream
-  template<typename... ARGS>
-  static void PrintF(OutputStream stream, const std::string& str,
-                     ARGS... params) {
-    Printer::Print(stream, StringUtil::Format(str, params...));
-  }
-  //! Print the formatted object to stderr
-  template<typename... ARGS>
-  static void PrintF(const std::string& str, ARGS... params) {
-    Printer::PrintF(OutputStream::STREAM_STDERR, str,
-                    std::forward<ARGS>(params)...);
-  }
   //! Directly prints the string to stdout without a newline
   static void RawPrint(OutputStream stream, const std::string& str);
   //! Flush an output stream

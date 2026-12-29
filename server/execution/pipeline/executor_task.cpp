@@ -68,11 +68,9 @@ TaskExecutionResult ExecutorTask::Execute(TaskExecutionMode mode) {
                !TaskScheduler::ShouldYield(mode));
       return result;
     }
-  } catch (std::exception& ex) {
-    executor.PushError(ErrorData(ex));
-  } catch (...) {  // LCOV_EXCL_START
-    executor.PushError(ErrorData("Unknown exception in ExecutorTask::Execute"));
-  }  // LCOV_EXCL_STOP
+  } catch (...) {
+    executor.PushError(irs::pg::ToSqlError(std::current_exception()));
+  }
   return TaskExecutionResult::TASK_ERROR;
 }
 

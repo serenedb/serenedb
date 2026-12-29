@@ -383,6 +383,7 @@ AggregateFunction GetHistogramBinFunction(const LogicalType& type) {
   function.GetSignature()
     .AddParameter("arg", type)
     .AddParameter("bins", LogicalType::LIST(type));
+  function.SetFallible();
   return function;
 }
 

@@ -61,7 +61,8 @@ void AssignInvalidCharacterError(char c, std::string* error_message) {
   auto error =
     absl::StrCat("Invalid character encountered in string -> bit conversion: '",
                  std::string_view(&c, 1), "'");
-  HandleCastError::AssignError(error, error_message);
+  HandleCastError::AssignError(error, error_message,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
 }
 
 bool GetByteFromHex(char char_1, char char_2, data_t& output,

@@ -32,6 +32,7 @@ std::unique_ptr<CommonTableExpressionInfo> CommonTableExpressionInfo::Copy()
   result->materialized = materialized;
   result->is_trigger_generated = is_trigger_generated;
   result->is_at_top_of_body = is_at_top_of_body;
+  result->is_recursive = is_recursive;
   result->rows_of = rows_of;
   result->trigger = trigger;
   return result;

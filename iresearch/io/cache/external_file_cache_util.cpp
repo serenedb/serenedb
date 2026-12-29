@@ -77,10 +77,9 @@ void ExternalFileCacheUtil::ThrowChangedSinceIndexed(const std::string& path,
 
 void ExternalFileCacheUtil::ThrowIndexOutOfDate(const std::string& index,
                                                 std::string_view reason) {
-  throw IOException(
-    {{"sqlstate", "55000"},
-     {"hint", absl::StrCat("Run REINDEX INDEX \"", index, "\".")}},
-    absl::StrCat("index \"", index, "\" is out of date: ", reason));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+                  ERR_MSG("index \"", index, "\" is out of date: ", reason),
+                  ERR_HINT("Run REINDEX INDEX \"", index, "\"."));
 }
 
 CacheValidationMode ExternalFileCacheUtil::GetCacheValidationMode(

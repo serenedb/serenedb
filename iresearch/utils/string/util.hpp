@@ -143,12 +143,6 @@ class StringUtil {
   //! Case insensitive compare
   static bool CILessThan(std::string_view l1, std::string_view l2);
 
-  //! Format a string using printf semantics
-  template<typename... ARGS>
-  static std::string Format(std::string_view fmt_str, const ARGS&... params) {
-    return Exception::ConstructMessage(fmt_str, params...);
-  }
-
   //! Split the input string into a vector of strings based on the split string
   static std::vector<std::string> Split(std::string_view input,
                                         std::string_view split);
@@ -194,18 +188,9 @@ class StringUtil {
 
   //! JSON method that parses a { string: value } JSON blob into a flat key ->
   //! value map. Nested objects/arrays are kept as their (re-serialized) JSON
-  //! string value. NOTE: this method is not efficient NOTE: this method is used
-  //! in Exception construction - as such it does NOT throw on invalid JSON,
-  //! instead an empty map is returned
+  //! string value. NOTE: this method is not efficient
   static irs::containers::FlatHashMap<std::string, std::string> ParseJSONMap(
-    std::string_view json, bool ignore_errors = false);
-
-  //! JSON method that constructs a { string: value } JSON map
-  //! This is the inverse of ParseJSONMap
-  //! NOTE: this method is not efficient
-  static std::string ExceptionToJSONMap(
-    ExceptionType type, std::string_view message,
-    const irs::containers::FlatHashMap<std::string, std::string>& map);
+    std::string_view json, bool ignore_errors);
 
   //! Transforms an unordered map to a JSON string
   static std::string ToJSONMap(

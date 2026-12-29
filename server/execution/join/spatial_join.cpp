@@ -1011,16 +1011,14 @@ class SpatialJoinGlobalOperatorState final : public GlobalOperatorState {
   std::atomic<idx_t> min_candidates = {std::numeric_limits<idx_t>::max()};
 
   ~SpatialJoinGlobalOperatorState() override {
-    Printer::PrintF("Spatial Join RTree Probes: %llu\n",
-                    total_rtree_probes.load());
-    Printer::PrintF("Spatial Join RTree Successful Probes: %llu\n",
-                    total_rtree_successfull_probes.load());
-    Printer::PrintF("Spatial Join RTree Candidates: %llu\n",
-                    total_rtree_candidates.load());
-    Printer::PrintF("Spatial Join RTree Max Candidates per Probe: %llu\n",
-                    max_candidates.load());
-    Printer::PrintF("Spatial Join RTree Min Candidates per Probe: %llu\n",
-                    min_candidates.load());
+    Printer::Print(absl::StrCat(
+      "Spatial Join RTree Probes: ", total_rtree_probes.load(),
+      "\nSpatial Join RTree Successful Probes: ",
+      total_rtree_successfull_probes.load(),
+      "\nSpatial Join RTree Candidates: ", total_rtree_candidates.load(),
+      "\nSpatial Join RTree Max Candidates per Probe: ", max_candidates.load(),
+      "\nSpatial Join RTree Min Candidates per Probe: ", min_candidates.load(),
+      "\n"));
   }
 #endif
 };

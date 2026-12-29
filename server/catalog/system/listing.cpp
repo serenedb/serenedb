@@ -75,11 +75,9 @@ void TryToList(ClientContext& context, absl::FunctionRef<std::string()> what,
                absl::FunctionRef<void()> list) {
   try {
     list();
-  } catch (const InterruptException&) {
-    throw;
-  } catch (const std::exception& e) {
-    context.WarnUser(absl::StrCat("catalog listing skipped ", what(), ": ",
-                                  ErrorData{e}.Message()));
+  } catch (const irs::SqlError& error) {
+    context.WarnUser(
+      absl::StrCat("catalog listing skipped ", what(), ": ", error.Message()));
   }
 }
 

@@ -53,14 +53,17 @@ bool SelectBinder::TryResolveAliasReference(
 
   const auto alias_index = item.position;
   if (alias_index >= node.bound_column_count) {
-    const BinderException undefined(
-      "Column %s referenced that exists in the SELECT clause - but this column "
-      "cannot be referenced before it is defined",
-      alias_name);
-    result =
-      BindInEnclosingScope(colref, depth, expr_ptr, ErrorData(undefined));
+    const auto undefined = SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Column ", SQLQuotedIdentifier::ToString(alias_name),
+              " referenced that exists in the SELECT clause - but this column "
+              "cannot be referenced before it is defined"),
+      CURSOR_POS(colref));
+    result = BindInEnclosingScope(
+      colref, depth, expr_ptr,
+      {.error = std::make_unique<irs::pg::SqlErrorData>(undefined)});
     if (result.HasError()) {
-      throw undefined;
+      irs::ThrowSqlError(undefined);
     }
     return true;
   }

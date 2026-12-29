@@ -197,8 +197,7 @@ bool ParseJsonPath(const Value& key, std::vector<std::string>& path) {
       len == 0 || text[0] != '$') {
     return false;
   }
-  for (auto& element :
-       JSONCommon::ParsePathElements(text.c_str(), len, false)) {
+  for (auto& element : JSONCommon::ParsePathElements(text.c_str(), len)) {
     if (element.type != JSONPathElementType::KEY || element.key.empty()) {
       return false;
     }

@@ -263,6 +263,7 @@ struct DummyBinding final : public Binding {
 enum class CTEType : uint8_t {
   CAN_BE_REFERENCED,
   CANNOT_BE_REFERENCED,
+  OUTSIDE_RECURSIVE_TERM,
 };
 struct CTEBinding;
 
@@ -292,6 +293,9 @@ struct CTEBinding final : public Binding {
 
   bool CanBeReferenced() const {
     return cte_type == CTEType::CAN_BE_REFERENCED;
+  }
+  bool IsOutsideRecursiveTerm() const {
+    return cte_type == CTEType::OUTSIDE_RECURSIVE_TERM;
   }
   bool IsReferenced() const { return reference_count > 0; }
   void Reference();

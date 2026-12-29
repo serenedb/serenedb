@@ -250,10 +250,12 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
         if (!TryCast::Operation(input, naive)) {
           if constexpr (std::is_same_v<SRC, date_t>) {
             HandleCastError::AssignError(CastExceptionText<SRC, NAIVE>(input),
-                                         parameters);
+                                         parameters,
+                                         ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
           } else {
             HandleCastError::AssignError(
-              "Could not convert Timestamp to higher precision.", parameters);
+              "Could not convert Timestamp to higher precision.", parameters,
+              ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
           }
           all_converted = false;
           return std::nullopt;
@@ -269,7 +271,8 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
         // rather than an exception
         std::string error;
         if (!TryOperation(calendar.get(), naive, shifted, error)) {
-          HandleCastError::AssignError(error, parameters);
+          HandleCastError::AssignError(error, parameters,
+                                       ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
           all_converted = false;
           return std::nullopt;
         }
@@ -453,7 +456,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
           // NULL rather than an exception
           std::string error;
           if (!TryOperation(calendar.get(), input, naive, error)) {
-            HandleCastError::AssignError(error, parameters);
+            HandleCastError::AssignError(error, parameters,
+                                         ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
             all_converted = false;
             return std::nullopt;
           }
@@ -466,12 +470,13 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
             }
           }
           if constexpr (DST::PRECISION < SRC::PRECISION) {
-            HandleCastError::AssignError(
-              CoarsenTimestamp::kOutOfRange, parameters,
-              HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+            HandleCastError::AssignError(CoarsenTimestamp::kOutOfRange,
+                                         parameters,
+                                         ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
           } else {
             HandleCastError::AssignError(
-              "Could not convert Timestamp to higher precision.", parameters);
+              "Could not convert Timestamp to higher precision.", parameters,
+              ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
           }
           all_converted = false;
           return std::nullopt;
@@ -717,7 +722,9 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector& source, Vector& result, idx_t count,
         return output;
       }
       if (!error_message.empty()) {
-        HandleCastError::AssignError(error_message, parameters);
+        HandleCastError::AssignError(
+          error_message, parameters,
+          ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
         all_converted = false;
       }
       return std::nullopt;
@@ -751,7 +758,9 @@ bool ICUToTimeTZ::CastToTimeTZNs(Vector& source, Vector& result, idx_t count,
         return output;
       }
       if (!error_message.empty()) {
-        HandleCastError::AssignError(error_message, parameters);
+        HandleCastError::AssignError(
+          error_message, parameters,
+          ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
         all_converted = false;
       }
       return std::nullopt;
@@ -792,7 +801,9 @@ bool ICUToTimeTZ::CastFromTime(Vector& source, Vector& result, idx_t count,
     bool all_converted = true;
     UnaryExecutor::Execute<SOURCE, dtime_tz_t>(
       source, result, count, [&](SOURCE input) -> std::optional<dtime_tz_t> {
-        HandleCastError::AssignError(error_message, parameters);
+        HandleCastError::AssignError(
+          error_message, parameters,
+          ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
         all_converted = false;
         return std::nullopt;
       });
@@ -826,14 +837,17 @@ bool ICUToTimeTZ::CastFromTimestamp(Vector& source, Vector& result, idx_t count,
       timestamp_tz_t instant;
       dtime_tz_t output;
       std::string error_message;
+      int errcode = ERRCODE_DATETIME_VALUE_OUT_OF_RANGE;
       if (ICUFromNaiveTimestamp::TryOperation(
             calendar.get(), Cast::Operation<SOURCE, timestamp_t>(input),
-            instant, error_message) &&
-          ToTimeTZ(calendar.get(), instant, output, error_message)) {
-        return output;
+            instant, error_message)) {
+        if (ToTimeTZ(calendar.get(), instant, output, error_message)) {
+          return output;
+        }
+        errcode = ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE;
       }
       if (!error_message.empty()) {
-        HandleCastError::AssignError(error_message, parameters);
+        HandleCastError::AssignError(error_message, parameters, errcode);
         all_converted = false;
       }
       return std::nullopt;

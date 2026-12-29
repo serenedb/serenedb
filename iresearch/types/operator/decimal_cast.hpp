@@ -56,7 +56,7 @@ bool TryCastBoolToDecimal(bool input, DST& result, CastParameters& parameters,
     HandleCastError::AssignError(
       absl::StrCat("Could not cast value true to DECIMAL(", width, ",", scale,
                    ")"),
-      parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   result = UnsafeNumericCast<DST>(
@@ -76,7 +76,7 @@ bool StandardNumericToDecimalCast(SRC input, DST& result,
     std::string error = absl::StrCat("Could not cast value ", input,
                                      " to DECIMAL(", width, ",", scale, ")");
     HandleCastError::AssignError(error, parameters,
-                                 HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+                                 ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   result =
@@ -99,7 +99,7 @@ bool WideNumericToDecimalCast(SRC input, DST& result,
     std::string error = absl::StrCat("Could not cast value ", input.ToString(),
                                      " to DECIMAL(", width, ",", scale, ")");
     HandleCastError::AssignError(error, parameters,
-                                 HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+                                 ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   result = POWERS::template Cast<DST>(input * POWERS::POWERS_OF_TEN[scale]);
@@ -114,12 +114,12 @@ bool DoubleToDecimalCast(SRC input, DST& result, CastParameters& parameters,
   if (roundedValue <= -NumericHelper::DOUBLE_POWERS_OF_TEN[width] ||
       roundedValue >= NumericHelper::DOUBLE_POWERS_OF_TEN[width] ||
       !Value::IsFinite(roundedValue)) {
-    std::string error = StringUtil::Format(
+    std::string error = absl::StrFormat(
       "Could not cast value %f to DECIMAL(%d,%d)", input, width, scale);
-    HandleCastError::AssignError(
-      error, parameters,
-      Value::IsNan(input) ? HandleCastError::FEATURE_NOT_SUPPORTED
-                          : HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+    HandleCastError::AssignError(error, parameters,
+                                 Value::IsNan(input)
+                                   ? ERRCODE_FEATURE_NOT_SUPPORTED
+                                   : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   // For some reason PG does not use statistical rounding here (even though it
@@ -186,7 +186,8 @@ bool TryCastDecimalToNumeric(SRC input, DST& result, CastParameters& parameters,
     std::string error = absl::StrCat(
       "Failed to cast decimal value ", ConvertToString::Operation(scaled_value),
       " to type ", magic_enum::enum_name(GetTypeId<DST>()));
-    HandleCastError::AssignError(error, parameters);
+    HandleCastError::AssignError(error, parameters,
+                                 ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   return true;

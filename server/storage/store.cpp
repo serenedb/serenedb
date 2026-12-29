@@ -1103,7 +1103,7 @@ MergeOutcome Store::Merge::Commit() {
         end = MergeEnd::Merged;
       }
     } catch (const std::exception& e) {
-      auto message = duckdb::ErrorData{e}.RawMessage();
+      std::string message = e.what();
       _error = absl::InternalError(
         absl::StrCat("compaction of table ", store._id, " failed: ", message));
       end = MergeEnd::Failed;

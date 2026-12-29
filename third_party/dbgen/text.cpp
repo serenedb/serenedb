@@ -71,7 +71,6 @@
 #include "iresearch/io/buffer/block_size.hpp"
 
 using duckdb::idx_t;
-using duckdb::InternalException;
 
 static char *gen_text(char *dest, seed_t *seed, distribution *s) {
 	long i = 0;

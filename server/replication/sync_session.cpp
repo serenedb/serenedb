@@ -295,9 +295,7 @@ bool SyncSession::FeedCopy(irs::pg::CopyInBatches& batches,
           break;
       }
       Fail(_publisher.Error());
-      batches.Fail(std::make_exception_ptr(
-        irs::SqlException{irs::pg::SqlErrorData{_publisher.Error()},
-                          std::source_location::current()}));
+      batches.Fail(irs::MakeSqlError(_publisher.Error()));
       return false;
     }
   } catch (...) {
@@ -312,9 +310,7 @@ bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
     _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
     UseRole(table.owner);
     auto prepared = _conn->Prepare(std::move(statement));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
+    prepared->ThrowIfError();
     _connection_ctx->pending_copy_command = sdb::pg::ProgressCommand::CopyFrom;
     _connection_ctx->pending_copy_io = sdb::pg::ProgressIoType::Pipe;
     _connection_ctx->pending_copy_relid = table.local;
@@ -404,9 +400,7 @@ int64_t SyncSession::RunPrepared(duckdb::PreparedStatement& prepared) {
     _connection_ctx->GetSchedulerAccount()};
   std::vector<duckdb::Value> values;
   auto result = prepared.Execute(values);
-  if (result->HasError()) {
-    result->ThrowError();
-  }
+  result->ThrowIfError();
   auto chunk = result->Fetch();
   if (!chunk || chunk->size() == 0 || chunk->ColumnCount() == 0) {
     return 0;

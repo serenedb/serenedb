@@ -572,22 +572,21 @@ ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
   return _send_gate;
 }
 
-void ConnectionContext::NameTimeout(duckdb::ErrorData& error) const {
-  if (error.Type() == duckdb::ExceptionType::INTERRUPT &&
+void ConnectionContext::NameTimeout(irs::pg::SqlErrorData& error) const {
+  if (error.errcode == ERRCODE_QUERY_CANCELED && !error.remote &&
       TimeLeft() <= absl::ZeroDuration()) {
-    error = duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                              duckdb::InterruptException::TIMEOUT_MESSAGE};
+    error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                           ERR_MSG(irs::pg::kStatementTimeout));
   }
 }
 
 void ConnectionContext::ProcessError(duckdb::ErrorData& error,
                                      std::string_view query) const {
   NameTimeout(error);
-  error.FinalizeError();
-  if (duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*this)) {
-    error.ConvertErrorToJSON();
-  } else {
-    error.AddErrorLocation(query);
+  if (ERRCODE_TO_CATEGORY(error.errcode) == ERRCODE_INTERNAL_ERROR &&
+      !error.remote) {
+    DUCKDB_LOG_ERROR(*this, absl::StrCat(irs::pg::FullMessage(error, query),
+                                         "\nSTATEMENT: ", query));
   }
 }
 

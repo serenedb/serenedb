@@ -82,9 +82,8 @@ class CallerScope final : public duckdb::InterruptListener {
 };
 
 [[noreturn]] void ThrowInterrupted() {
-  duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
-                    duckdb::InterruptException::INTERRUPT_MESSAGE}
-    .Throw();
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                  ERR_MSG(irs::pg::kCanceledByUser));
 }
 
 bool IsNegative(const duckdb::interval_t& value) {
@@ -399,8 +398,8 @@ void JobState::Execute(duckdb::ClientContext& caller,
     ++_status.running;
     JobScheduler::Instance()->RunStarted();
   }
-  if (const auto error = Run(std::move(work), &caller, 0); error.HasError()) {
-    error.Throw();
+  if (auto error = Run(std::move(work), &caller, 0); error.errcode) {
+    irs::ThrowSqlError(std::move(error));
   }
 }
 
@@ -414,12 +413,12 @@ duckdb::ErrorData JobState::Run(Work work, duckdb::ClientContext* caller,
   try {
     RunWork(work, caller);
   } catch (const std::exception& ex) {
-    error = duckdb::ErrorData{ex};
+    error = irs::pg::ToSqlError(ex);
   }
   run.finish = duckdb::Timestamp::GetCurrentTimestamp();
-  run.success = !error.HasError();
+  run.success = !error.errcode;
   if (!run.success) {
-    run.error = irs::pg::ToSqlError(error).errmsg;
+    run.error = error.errmsg;
   }
   auto& scheduler = *JobScheduler::Instance();
   scheduler.AddToHistory(run);

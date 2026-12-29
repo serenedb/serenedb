@@ -360,13 +360,19 @@ SharedBudget::Failure BufferPool::Reclaim(
   TryChargeFunction charge, const GlobalObjectCache::Handle& requester) {
   return EvictUntil(charge, [&](auto failure, EvictionGenerations seen) {
     FlushOnBulkDeallocation();
+    const auto fail = [&] [[noreturn]] (const irs::SqlException& error) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+        ERR_MSG("failed to free ",
+                StringUtil::BytesToHumanReadableString(failure.missing),
+                " of memory: ", error.Message(), irs::pg::kOutOfMemoryAdvice));
+    };
     try {
       return EvictAny(QueryContext(), failure, seen, requester);
-    } catch (const IOException& e) {
-      throw OutOfMemoryException(
-        "failed to free %s of memory: %s",
-        StringUtil::BytesToHumanReadableString(failure.missing),
-        ErrorData(e).RawMessage());
+    } catch (const irs::SqlError& error) {
+      fail(error);
+    } catch (const irs::DiskFull& error) {
+      fail(error);
     }
   });
 }
@@ -554,13 +560,17 @@ idx_t BufferPool::EvictQueue(EvictionRequest& request, EvictionQueue& queue,
     }
     const auto size = victim->GetMemoryUsage();
     std::unique_ptr<FileBuffer> unloaded;
-    try {
-      unloaded = victim->UnloadAndTakeBlock(lock, request.context);
-    } catch (const OutOfMemoryException&) {
+    const auto postpone = [&] {
       if (!request.spill_error) {
         request.spill_error = std::current_exception();
       }
-      continue;
+    };
+    try {
+      unloaded = victim->UnloadAndTakeBlock(lock, request.context);
+    } catch (const irs::OutOfMemory&) {
+      postpone();
+    } catch (const irs::ConfigurationLimitExceeded&) {
+      postpone();
     }
     if (!unloaded) {
       continue;

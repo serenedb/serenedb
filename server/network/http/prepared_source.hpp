@@ -35,7 +35,7 @@ namespace sdb::network {
 
 struct CachedStatement {
   duckdb::PreparedStatement* statement = nullptr;
-  std::optional<duckdb::ErrorData> error;
+  irs::pg::SqlErrorData error;
 };
 
 inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
@@ -53,7 +53,7 @@ inline CachedStatement PrepareCached(RequestContext& ctx, PreparedSlotId slot,
     return {.statement = &cache.Insert(std::string{sql}, std::move(statement),
                                        PreparedSlotCapacity(slot))};
   } catch (const std::exception& error) {
-    return {.error = duckdb::ErrorData{error}};
+    return {.error = irs::pg::ToSqlError(error)};
   }
 }
 

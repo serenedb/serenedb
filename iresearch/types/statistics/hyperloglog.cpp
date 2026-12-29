@@ -74,7 +74,7 @@ std::unique_ptr<HyperLogLog> HyperLogLog::Deserialize(
       deserializer.ReadProperty(101, "data", result->k, sizeof(k));
       break;
     default:
-      throw SerializationException("Unknown HyperLogLog storage type!");
+      deserializer.ThrowInvalid("Unknown HyperLogLog storage type!");
   }
   return result;
 }

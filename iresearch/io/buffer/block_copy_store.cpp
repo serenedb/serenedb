@@ -333,8 +333,9 @@ std::unique_ptr<FileBuffer> BlockCopyStore::Read(
         }
       }
     }
-  } catch (
-    IOException&) {  // NOLINT: a copy that cannot be read is fetched again
+  } catch (const irs::SqlError&) {
+    // a copy that cannot be read is fetched again
+  } catch (const irs::InsufficientResources&) {
   }
   if (!result) {
     Remove(name);

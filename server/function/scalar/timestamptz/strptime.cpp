@@ -346,17 +346,21 @@ struct ICUStrptime : public ICUDateFunc {
     auto success = Timestamp::TryConvertTimestampTZ(
       str, len, us, true, has_offset, tz, nanos, parameters.strict);
     if (success != TimestampCastResult::SUCCESS) {
-      HandleCastError::AssignError(success == TimestampCastResult::ERROR_RANGE
-                                     ? Timestamp::RangeError(input)
-                                     : Timestamp::FormatError(input),
-                                   parameters);
+      const bool out_of_range = success == TimestampCastResult::ERROR_RANGE;
+      HandleCastError::AssignError(out_of_range ? Timestamp::RangeError(input)
+                                                : Timestamp::FormatError(input),
+                                   parameters,
+                                   out_of_range
+                                     ? ERRCODE_DATETIME_FIELD_OVERFLOW
+                                     : ERRCODE_INVALID_DATETIME_FORMAT);
       return std::nullopt;
     } else if (!has_offset) {
       // Convert parts to a TZ (default or parsed) if no offset was provided
       auto calendar =
         tz.GetSize() ? cache.TryGetCalendar(tz) : cache.GetBaseCalendar();
       if (!calendar) {
-        HandleCastError::AssignError(cache.GetError(tz), parameters);
+        HandleCastError::AssignError(cache.GetError(tz), parameters,
+                                     ERRCODE_INVALID_PARAMETER_VALUE);
         return std::nullopt;
       }
 
@@ -364,7 +368,8 @@ struct ICUStrptime : public ICUDateFunc {
       timestamp_tz_t result;
       std::string error_msg;
       if (!TryFromNaive(calendar, us, result, error_msg)) {
-        HandleCastError::AssignError(error_msg, parameters);
+        HandleCastError::AssignError(error_msg, parameters,
+                                     ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
         return std::nullopt;
       }
       return result;
@@ -405,8 +410,8 @@ struct ICUStrptime : public ICUDateFunc {
         timestamp_t us(ts_us->value);
         timestamp_ns_t result;
         if (!Timestamp::TryFromTimestampNanos(us, nanos, result)) {
-          HandleCastError::AssignError(Timestamp::RangeError(input),
-                                       parameters);
+          HandleCastError::AssignError(Timestamp::RangeError(input), parameters,
+                                       ERRCODE_DATETIME_FIELD_OVERFLOW);
           all_converted = false;
           return std::nullopt;
         }
@@ -437,8 +442,7 @@ struct ICUStrptime : public ICUDateFunc {
         idx_t pos = 0;
         if (!Time::TryConvertTimeTZ(str, len, pos, result, has_offset, zone,
                                     local, false)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
-                                       parameters);
+          HandleCastError::AssignStringToTimeError(input, parameters);
           all_converted = false;
           return std::nullopt;
         }
@@ -452,14 +456,15 @@ struct ICUStrptime : public ICUDateFunc {
         int32_t offset;
         if (!tz || !TryGetTimeTZInputOffset(*tz, zone.AsView(), at,
                                             local.has_value(), offset)) {
-          HandleCastError::AssignError(Time::ConversionError(input),
-                                       parameters);
+          HandleCastError::AssignStringToTimeError(input, parameters);
           all_converted = false;
           return std::nullopt;
         }
         if (offset < dtime_tz_t::MIN_OFFSET ||
             offset > dtime_tz_t::MAX_OFFSET) {
-          HandleCastError::AssignError(TimeTZOffsetError(offset), parameters);
+          HandleCastError::AssignError(
+            TimeTZOffsetError(offset), parameters,
+            ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
           all_converted = false;
           return std::nullopt;
         }

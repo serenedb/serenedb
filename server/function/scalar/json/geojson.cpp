@@ -397,9 +397,8 @@ bool JSONGeometry::FromGeoJSON(const JSONNode* val, string_t& result,
     // Let the core geometry code validate and normalize what we produced
     return Geometry::FromBinary(
       wkb, result, StringVector::GetStringHeap(result_vector), true);
-  } catch (InvalidInputException& ex) {
-    ErrorData error_data(ex);
-    error = error_data.RawMessage();
+  } catch (const irs::DataException& exception) {
+    error = exception.Message();
     return false;
   }
 }

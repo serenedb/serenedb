@@ -31,14 +31,16 @@ struct TryCastTimestampErrorMessage {
     if (TryCast::Operation(input, result, parameters.strict)) {
       return true;
     }
-    HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters);
+    HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters,
+                                 ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
     return false;
   }
 };
 
 template<typename DST>
 [[gnu::noinline]] bool TimestampPartFailure(CastParameters& parameters) {
-  HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters);
+  HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters,
+                               ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
   return false;
 }
 
@@ -54,7 +56,7 @@ struct TryCastTimestampPart {
 
 [[gnu::noinline]] bool TimestampOutOfRange(CastParameters& parameters) {
   HandleCastError::AssignError(CoarsenTimestamp::kOutOfRange, parameters,
-                               HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+                               ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
   return false;
 }
 

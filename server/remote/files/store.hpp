@@ -161,12 +161,6 @@ struct UploadPart {
   uint32_t crc = 0;
 };
 
-class AmbiguousUpload : public duckdb::IOException {
- public:
-  explicit AmbiguousUpload(const std::string& message)
-    : duckdb::IOException{message} {}
-};
-
 using Body = std::span<const std::span<const char>>;
 
 class Store {

@@ -24,6 +24,7 @@
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
 #include <cstddef>
@@ -42,15 +43,11 @@ namespace irs {
 class Scanner {
  public:
     explicit Scanner(std::string_view input);
-    ~Scanner();
-
-    Scanner(const Scanner&) = delete;
-    Scanner& operator=(const Scanner&) = delete;
 
     yyscan_t yyscanner = nullptr;
 
  private:
-    void* _buffer = nullptr;
+    duckdb::ArenaAllocator _memory;
 };
 
 }

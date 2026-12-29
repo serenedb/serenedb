@@ -170,7 +170,7 @@ MetadataResult DumpTable(ShellState& state, std::span<const std::string> args) {
   try {
     state.Dump(patterns);
   } catch (const std::exception& ex) {
-    state.PrintDatabaseError(ErrorData(ex));
+    state.PrintDatabaseError(irs::pg::ToSqlError(ex));
     return MetadataResult::FAIL;
   }
   return MetadataResult::SUCCESS;

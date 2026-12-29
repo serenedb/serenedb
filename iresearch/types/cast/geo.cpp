@@ -45,7 +45,8 @@ struct TryCastBlobToGeometry {
       return true;
     }
     HandleCastError::AssignError(
-      absl::StrCat("Could not convert BLOB to GEOMETRY: ", error), parameters);
+      absl::StrCat("Could not convert BLOB to GEOMETRY: ", error), parameters,
+      ERRCODE_INVALID_BINARY_REPRESENTATION);
     return false;
   }
 };

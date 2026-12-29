@@ -48,10 +48,11 @@
 
 namespace duckdb {
 
-ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source,
-                                                       PhysicalType target) {
-  return ConversionException("Unimplemented type for cast (%s -> %s)", source,
-                             target);
+void TryCast::ThrowUnimplemented(PhysicalType source, PhysicalType target) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG("Unimplemented type for cast (", magic_enum::enum_name(source),
+            " -> ", magic_enum::enum_name(target), ")"));
 }
 
 std::string TryCast::UnimplementedCastMessage(const LogicalType& source,
@@ -851,9 +852,9 @@ string_t CastFromType::Operation(string_t input, StringHeap& heap) {
   try {
     auto type = LogicalType::Deserialize(deserializer);
     return heap.AddString(type.ToString());
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     // TODO: Format better error here?
-    return heap.AddString(ex.what());
+    return heap.AddString(ex.Message());
   }
 }
 
@@ -911,7 +912,7 @@ bool CastFromBitToNumeric::Operation(string_t input, hugeint_t& result,
     HandleCastError::AssignError(
       absl::StrCat("Bitstring doesn't fit inside of ",
                    magic_enum::enum_name(GetTypeId<hugeint_t>())),
-      parameters);
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   Bit::BitToNumeric(input, result);
@@ -925,7 +926,7 @@ bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t& result,
     HandleCastError::AssignError(
       absl::StrCat("Bitstring doesn't fit inside of ",
                    magic_enum::enum_name(GetTypeId<uhugeint_t>())),
-      parameters);
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
   Bit::BitToNumeric(input, result);
@@ -983,7 +984,7 @@ bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
       absl::StrCat(
         "invalid input length for type uuid: expected 16 bytes, got ",
         input.GetSize()),
-      parameters);
+      parameters, ERRCODE_INVALID_BINARY_REPRESENTATION);
     return false;
   }
 
@@ -1029,7 +1030,8 @@ bool TryCastToGeometry::Operation(string_t input, string_t& result,
   if (Geometry::TryFromString(input, result, heap, error_message)) {
     return true;
   }
-  HandleCastError::AssignError(error_message, parameters);
+  HandleCastError::AssignError(error_message, parameters,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
   return false;
 }
 
@@ -1052,10 +1054,12 @@ bool TryCastErrorMessage::Operation(string_t input, date_t& result,
       return true;
     case TextFailure::RANGE:
     case TextFailure::MONTH:
-      HandleCastError::AssignError(Date::RangeError(input), parameters);
+      HandleCastError::AssignError(Date::RangeError(input), parameters,
+                                   ERRCODE_DATETIME_FIELD_OVERFLOW);
       return false;
     default:
-      HandleCastError::AssignError(Date::FormatError(input), parameters);
+      HandleCastError::AssignError(Date::FormatError(input), parameters,
+                                   ERRCODE_INVALID_DATETIME_FORMAT);
       return false;
   }
 }
@@ -1087,7 +1091,7 @@ bool TryCastErrorMessage::Operation(string_t input, dtime_t& result,
                                     CastParameters& parameters) {
   if (!TryCast::Operation<string_t, dtime_t>(input, result,
                                              parameters.strict)) {
-    HandleCastError::AssignError(Time::ConversionError(input), parameters);
+    HandleCastError::AssignStringToTimeError(input, parameters);
     return false;
   }
   return true;
@@ -1115,7 +1119,7 @@ bool TryCastErrorMessage::Operation(string_t input, dtime_ns_t& result,
                                     CastParameters& parameters) {
   if (!TryCast::Operation<string_t, dtime_ns_t>(input, result,
                                                 parameters.strict)) {
-    HandleCastError::AssignError(Time::ConversionError(input), parameters);
+    HandleCastError::AssignStringToTimeError(input, parameters);
     return false;
   }
   return true;
@@ -1147,7 +1151,7 @@ bool TryCastErrorMessage::Operation(string_t input, dtime_tz_t& result,
                                     CastParameters& parameters) {
   if (!TryCast::Operation<string_t, dtime_tz_t>(input, result,
                                                 parameters.strict)) {
-    HandleCastError::AssignError(Time::ConversionError(input), parameters);
+    HandleCastError::AssignStringToTimeError(input, parameters);
     return false;
   }
   return true;
@@ -1190,10 +1194,12 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_t& result,
       return true;
     case TextFailure::RANGE:
     case TextFailure::MONTH:
-      HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+      HandleCastError::AssignError(Timestamp::RangeError(input), parameters,
+                                   ERRCODE_DATETIME_FIELD_OVERFLOW);
       return false;
     default:
-      HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+      HandleCastError::AssignError(Timestamp::FormatError(input), parameters,
+                                   ERRCODE_INVALID_DATETIME_FORMAT);
       return false;
   }
 }
@@ -1210,14 +1216,16 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_t& result,
                                                                true);
       ;
     case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-      HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+      HandleCastError::AssignError(Timestamp::FormatError(input), parameters,
+                                   ERRCODE_INVALID_DATETIME_FORMAT);
       break;
     case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
       HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input),
-                                   parameters);
+                                   parameters, ERRCODE_INVALID_DATETIME_FORMAT);
       break;
     case TimestampCastResult::ERROR_RANGE:
-      HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+      HandleCastError::AssignError(Timestamp::RangeError(input), parameters,
+                                   ERRCODE_DATETIME_FIELD_OVERFLOW);
       break;
   }
   return false;
@@ -1234,14 +1242,16 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_ns_t& result,
       return TryCastTimestampBase<timestamp_ns_t, timestamp_tz_ns_t>(ns, result,
                                                                      true);
     case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-      HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+      HandleCastError::AssignError(Timestamp::FormatError(input), parameters,
+                                   ERRCODE_INVALID_DATETIME_FORMAT);
       break;
     case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
       HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input),
-                                   parameters);
+                                   parameters, ERRCODE_INVALID_DATETIME_FORMAT);
       break;
     case TimestampCastResult::ERROR_RANGE:
-      HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+      HandleCastError::AssignError(Timestamp::RangeError(input), parameters,
+                                   ERRCODE_DATETIME_FIELD_OVERFLOW);
       break;
   }
   return false;

@@ -224,11 +224,11 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type,
   LogicalType input_type;
   if (!BoundComparisonExpression::TryBindComparison(
         context, left_sql_type, right_sql_type, input_type, comparison_type)) {
-    error = ErrorData(
-      ExceptionType::BINDER,
-      absl::StrCat("Cannot compare values of type ", left_sql_type.ToString(),
-                   " and type ", right_sql_type.ToString(),
-                   " - an explicit cast is required"));
+    error = std::make_unique<irs::pg::SqlErrorData>(SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("Cannot compare values of type ", left_sql_type.ToString(),
+              " and type ", right_sql_type.ToString(),
+              " - an explicit cast is required")));
     return false;
   }
   if (input_type.id() == LogicalTypeId::ENUM &&
@@ -294,13 +294,15 @@ std::unique_ptr<Expression> CreateRowComparison(
   std::vector<std::unique_ptr<Expression>>& left,
   std::vector<std::unique_ptr<Expression>>& right, ErrorData& error) {
   if (left.size() != right.size()) {
-    error = ErrorData(ExceptionType::BINDER,
-                      "unequal number of entries in row expressions");
+    error = std::make_unique<irs::pg::SqlErrorData>(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                     ERR_MSG("unequal number of entries in row expressions")));
     return nullptr;
   }
   if (left.empty()) {
-    error =
-      ErrorData(ExceptionType::BINDER, "cannot compare rows of zero length");
+    error = std::make_unique<irs::pg::SqlErrorData>(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                     ERR_MSG("cannot compare rows of zero length")));
     return nullptr;
   }
   for (idx_t i = 0; i < left.size(); i++) {
@@ -342,15 +344,14 @@ BindResult ExpressionBinder::BindExpression(ComparisonExpression& expr,
     return BindResult(std::move(error));
   }
 
-  ErrorData compare_error;
   auto result =
     of_rows ? CreateBoundComparison(expr.GetExpressionType(), std::move(left),
-                                    std::move(right), compare_error)
+                                    std::move(right), error)
             : CompareValues(*this, expr.GetExpressionType(), std::move(left),
-                            std::move(right), compare_error);
+                            std::move(right), error);
   if (!result) {
-    compare_error.AddQueryLocation(expr);
-    return BindResult(std::move(compare_error));
+    SetLocation(*error, expr);
+    return BindResult(std::move(error));
   }
   return BindResult(std::move(result));
 }

@@ -339,7 +339,6 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
       context, std::move(predicate), LogicalType::BOOLEAN);
   }
   if (predicate->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-    const auto position = expr.GetQueryLocation().CursorPosition();
     if (is_subquery) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

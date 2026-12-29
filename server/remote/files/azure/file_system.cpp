@@ -48,12 +48,6 @@ namespace {
 
 constexpr uint64_t kDeletesInFlight = 64;
 
-bool Missing(const std::exception& ex) {
-  duckdb::ErrorData error{ex};
-  auto status = error.ExtraInfo().find("status_code");
-  return status != error.ExtraInfo().end() && status->second == "404";
-}
-
 std::string DirectoryKey(std::string_view path) {
   while (!path.empty() && path.back() == '/') {
     path.remove_suffix(1);
@@ -61,22 +55,12 @@ std::string DirectoryKey(std::string_view path) {
   return std::string{path};
 }
 
-void DeleteOne(AzureStore& store, const std::string& key) {
-  try {
-    store.Delete(key);
-  } catch (const std::exception& ex) {
-    if (!Missing(ex)) {
-      throw;
-    }
-  }
-}
-
 class DeleteTask final : public duckdb::BaseExecutorTask {
  public:
   DeleteTask(duckdb::TaskExecutor& executor, AzureStore& store, std::string key)
     : BaseExecutorTask{executor}, _store{store}, _key{std::move(key)} {}
 
-  void ExecuteTask() final { DeleteOne(_store, _key); }
+  void ExecuteTask() final { _store.TryDelete(_key, false); }
 
  private:
   AzureStore& _store;
@@ -86,7 +70,7 @@ class DeleteTask final : public duckdb::BaseExecutorTask {
 void DeleteAll(AzureStore& store, std::vector<std::string> keys) {
   if (keys.size() <= 1) {
     for (const auto& key : keys) {
-      DeleteOne(store, key);
+      store.TryDelete(key, false);
     }
     return;
   }
@@ -232,15 +216,7 @@ bool AzureFileSystem::TryRemoveFile(
   const std::string& path, duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Forget(path);
   auto store = Open(path, opener);
-  try {
-    store->Delete(store->Location().path);
-    return true;
-  } catch (const std::exception& ex) {
-    if (Missing(ex)) {
-      return false;
-    }
-    throw;
-  }
+  return store->TryDelete(store->Location().path, false);
 }
 
 void AzureFileSystem::RemoveFiles(
@@ -303,7 +279,7 @@ void AzureFileSystem::RemoveDirectory(
   auto store = Open(path, opener);
   const auto& prefix = store->Location().path;
   if (_service == Service::Dfs) {
-    store->DeleteTree(DirectoryKey(prefix));
+    store->TryDelete(DirectoryKey(prefix), true);
     return;
   }
   std::vector<std::string> keys;
@@ -359,7 +335,7 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
     return !handle->not_found && handle->meta.directory
              ? duckdb::FileExistence::EXISTS
              : duckdb::FileExistence::MISSING;
-  } catch (std::exception& ex) {
+  } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }

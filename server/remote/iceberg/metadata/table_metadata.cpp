@@ -220,6 +220,19 @@ IcebergSnapshotScanInfo IcebergTableMetadata::GetSnapshot(
 
 //! ----------- Find Metadata -----------
 
+static std::string MetadataFileName(std::string_view format,
+                                    std::string_view version,
+                                    std::string_view compression_suffix) {
+  const auto parsed = absl::ParsedFormat<'s', 's'>::NewAllowIgnored(format);
+  if (!parsed) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid 'version_name_format' '", format,
+                            "': the version and the compression suffix are "
+                            "each a '%s' in it"));
+  }
+  return absl::StrFormat(*parsed, version, compression_suffix);
+}
+
 // Function to generate a metadata file url from version and format string
 // default format is "v%s%s.metadata.json" -> v00###-xxxxxxxxx-.gz.metadata.json
 static std::string GenerateMetaDataUrl(FileSystem& fs,
@@ -240,8 +253,8 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
   std::vector<std::string> tried_paths;
   ErrorData refused;
   for (const auto try_format : version_name_formats) {
-    url = fs.JoinPath(meta_path, StringUtil::Format(try_format, table_version,
-                                                    compression_suffix));
+    url = fs.JoinPath(meta_path, MetadataFileName(try_format, table_version,
+                                                  compression_suffix));
     tried_paths.push_back(url);
     ErrorData error;
     switch (fs.TryFileExists(url, nullptr, &error)) {
@@ -250,12 +263,12 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
       case FileExistence::MISSING:
         break;
       case FileExistence::FORBIDDEN:
-        if (!refused.HasError()) {
+        if (!refused.errcode) {
           refused = std::move(error);
         }
         break;
       default:
-        error.Throw();
+        irs::ThrowSqlError(std::move(error));
     }
   }
 
@@ -264,8 +277,9 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
                  table_version, "' using '", options.metadata_compression_codec,
                  "' compression and format(s): '", options.version_name_format,
                  "', tried paths:\n", absl::StrJoin(tried_paths, "\n"));
-  if (refused.HasError()) {
-    refused.Throw(absl::StrCat(error, "\n"));
+  if (refused.errcode) {
+    refused.errmsg.insert(0, absl::StrCat(error, "\n"));
+    irs::ThrowSqlError(std::move(refused));
   }
   throw InvalidConfigurationException(error);
 }
@@ -297,7 +311,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
   }
   for (const auto try_format : version_formats) {
     auto glob_pattern =
-      StringUtil::Format(try_format, version_pattern, compression_suffix);
+      MetadataFileName(try_format, version_pattern, compression_suffix);
 
     auto found_versions = fs.Glob(fs.JoinPath(meta_path, glob_pattern));
     if (found_versions.size() > 0) {
@@ -441,7 +455,8 @@ rest_api_objects::TableMetadata IcebergTableMetadata::Parse(
     json_content = IcebergUtils::FileToString(path, fs);
   }
   auto doc = JSONDocument::Parse(json_content.c_str(), json_content.size());
-  return rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());
+  return rest_api_objects::TableMetadata::FromJSON(
+    doc->GetRoot(), ERRCODE_BAD_COPY_FILE_FORMAT);
 }
 
 IcebergTableMetadata::IcebergTableMetadata(IcebergTableMetadataSchemas schemas)
@@ -834,7 +849,7 @@ bool IcebergTableMetadata::WriteVersionHint(
   std::unique_ptr<FileHandle> file;
   try {
     file = fs.OpenFile(path, flags);
-  } catch (std::exception&) {
+  } catch (const irs::SqlError&) {
     // Not every file system returns NULL for an existing file
     if (fs.FileExists(path)) {
       return false;

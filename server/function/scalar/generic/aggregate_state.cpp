@@ -1269,7 +1269,7 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(
     try {
       constant = ConstantExpression::FromValue(
         entry == constants.end() ? Value() : entry->second);
-    } catch (const NotImplementedException&) {
+    } catch (const irs::FeatureNotSupported&) {
       return nullptr;
     }
     constant_arguments.push_back(std::make_unique<CastExpression>(

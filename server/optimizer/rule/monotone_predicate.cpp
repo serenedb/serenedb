@@ -467,11 +467,11 @@ class Evaluator {
         }
         offset += count;
       }
-    } catch (const OutOfRangeException&) {
+    } catch (const irs::NumericValueOutOfRange&) {
       return Outcome::OUT_OF_RANGE;
-    } catch (const ConversionException&) {
+    } catch (const irs::DatetimeFieldOverflow&) {
       return Outcome::OUT_OF_RANGE;
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return Outcome::UNKNOWN;
     }
     return Outcome::VALUE;
@@ -794,7 +794,7 @@ struct Search {
       }
       const auto key = domain.Key(*guess);
       return key < domain.min_key || key > domain.max_key ? 0 : key;
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       return 0;
     }
   }

@@ -80,12 +80,13 @@ void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
   }
   try {
     SDB_IF_FAILURE("Segment::CompactOutOfMemory") {
-      throw duckdb::OutOfMemoryException("intentional debug error");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+                      ERR_MSG("intentional debug error"));
     }
     fs.Compact(paths);
-  } catch (const duckdb::OutOfMemoryException& e) {
+  } catch (const InsufficientResources& error) {
     SDB_DEBUG(IRESEARCH, "Keeping segment '", name,
-              "' in blocks: ", duckdb::ErrorData{e}.RawMessage());
+              "' in blocks: ", error.Message());
   }
 }
 

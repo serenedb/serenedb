@@ -39,9 +39,9 @@ std::unique_ptr<MemoryMappedFile> MapForReading(ClientContext& context,
   try {
     mapping = context.file_system.MemoryMapFile(
       OpenFileInfo(path), FileFlags::FILE_FLAGS_READ, options);
-  } catch (IOException&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
-  } catch (NotImplementedException&) {
+  } catch (const irs::InsufficientResources&) {
     return nullptr;
   }
   if (mapping->Size() != size || mapping->Tail() < tail) {

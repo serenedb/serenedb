@@ -32,16 +32,11 @@ void JSONCommon::ThrowValFormatError(std::string_view prefix,
     absl::StrCat(prefix, JSONCommon::ValToString(val)));
 }
 
-std::string ThrowPathError(const char* ptr, const char* end,
-                           const bool binder) {
+[[noreturn]] void ThrowPathError(const char* ptr, const char* end) {
   ptr--;
-  auto msg = absl::StrCat("JSON path error near '",
-                          std::string_view(ptr, end - ptr), "'");
-  if (binder) {
-    throw BinderException(msg);
-  } else {
-    throw InvalidInputException(msg);
-  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("JSON path error near '", std::string_view(ptr, end - ptr), "'"));
 }
 
 struct JSONKeyReadResult {
@@ -217,8 +212,8 @@ static inline bool ReadArrayIndex(const char*& ptr, const char* const end,
   return true;
 }
 
-JSONPathIterator::JSONPathIterator(const char* ptr_p, idx_t len, bool binder_p)
-  : ptr(ptr_p), end(ptr_p + len), binder(binder_p) {
+JSONPathIterator::JSONPathIterator(const char* ptr_p, idx_t len)
+  : ptr(ptr_p), end(ptr_p + len) {
   D_ASSERT(len >= 1 && *ptr == '$');
   ptr++;  // Skip past '$'
 }
@@ -235,13 +230,13 @@ bool JSONPathIterator::Next(JSONPathElement& element) {
   }
   const auto& c = *ptr++;
   if (ptr == end) {
-    ThrowPathError(ptr, end, binder);
+    ThrowPathError(ptr, end);
   }
   switch (c) {
     case '.': {  // Object field
       auto key = ReadKey(ptr, end, element.key);
       if (!key.IsValid()) {
-        ThrowPathError(ptr, end, binder);
+        ThrowPathError(ptr, end);
       }
       ptr += key.chars_read;
       if (key.recursive) {
@@ -259,21 +254,20 @@ bool JSONPathIterator::Next(JSONPathElement& element) {
     }
     case '[': {  // Array index
       if (!ReadArrayIndex(ptr, end, element)) {
-        ThrowPathError(ptr, end, binder);
+        ThrowPathError(ptr, end);
       }
       break;
     }
     default:
-      ThrowPathError(ptr, end, binder);
+      ThrowPathError(ptr, end);
   }
   return true;
 }
 
-JSONPathType JSONCommon::ValidatePath(const char* ptr, const idx_t& len,
-                                      const bool binder) {
+JSONPathType JSONCommon::ValidatePath(const char* ptr, const idx_t& len) {
   D_ASSERT(len >= 1 && *ptr == '$');
   JSONPathType path_type = JSONPathType::REGULAR;
-  JSONPathIterator iterator(ptr, len, binder);
+  JSONPathIterator iterator(ptr, len);
   JSONPathElement element;
   while (iterator.Next(element)) {
     if (IsWildcardElement(element)) {
@@ -314,7 +308,7 @@ static inline const JSONNode* GetPathElement(const JSONNode* val,
 const JSONNode* JSONCommon::GetPath(const JSONNode* val, const char* ptr,
                                     const idx_t& len) {
   // Path has been validated at this point
-  JSONPathIterator iterator(ptr, len, false);
+  JSONPathIterator iterator(ptr, len);
   JSONPathElement element;
   while (val != nullptr && iterator.Next(element)) {
     val = GetPathElement(val, element);
@@ -330,9 +324,9 @@ static JSONPathElement& NextPathElement(JSONPath& path) {
 }
 
 static JSONCommon::JSONPathType ReadPathElements(const char* ptr, idx_t len,
-                                                 bool binder, JSONPath& path) {
+                                                 JSONPath& path) {
   auto type = JSONCommon::JSONPathType::REGULAR;
-  JSONPathIterator iterator(ptr, len, binder);
+  JSONPathIterator iterator(ptr, len);
   while (iterator.Next(NextPathElement(path))) {
     if (IsWildcardElement(path.elements[path.count - 1])) {
       type = JSONCommon::JSONPathType::WILDCARD;
@@ -362,8 +356,7 @@ static void ReadPointerElements(const char* ptr, const char* end,
 }
 
 JSONCommon::JSONPathType JSONCommon::ParsePath(const char* ptr, idx_t len,
-                                               bool integral, bool binder,
-                                               JSONPath& path) {
+                                               bool integral, JSONPath& path) {
   path.count = 0;
   path.steps.clear();
   auto type = JSONPathType::REGULAR;
@@ -375,10 +368,10 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char* ptr, idx_t len,
         text[1] = '[';
         memcpy(text + 2, ptr, len);
         text[len + 2] = ']';
-        type = ReadPathElements(text, len + 3, binder, path);
+        type = ReadPathElements(text, len + 3, path);
       } else {
         const auto index = absl::StrCat("$[", std::string_view(ptr, len), "]");
-        type = ReadPathElements(index.c_str(), index.size(), binder, path);
+        type = ReadPathElements(index.c_str(), index.size(), path);
       }
       break;
     }
@@ -396,7 +389,7 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char* ptr, idx_t len,
         ReadPointerElements(ptr, ptr + len, path);
         break;
       }
-      type = ReadPathElements(ptr, len, binder, path);
+      type = ReadPathElements(ptr, len, path);
       break;
   }
   path.steps.reserve(path.count);
@@ -438,10 +431,9 @@ JSONCommon::JSONPathType JSONCommon::ParsePath(const char* ptr, idx_t len,
 }
 
 std::vector<JSONPathElement> JSONCommon::ParsePathElements(const char* ptr,
-                                                           idx_t len,
-                                                           bool binder) {
+                                                           idx_t len) {
   std::vector<JSONPathElement> elements;
-  JSONPathIterator iterator(ptr, len, binder);
+  JSONPathIterator iterator(ptr, len);
   JSONPathElement element;
   while (iterator.Next(element)) {
     elements.push_back(element);

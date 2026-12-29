@@ -734,13 +734,10 @@ std::shared_ptr<const Model> GetOrBuildModel(duckdb::SharedObjectCache& cache,
   try {
     return cache.GetOrBuild<Model>(
       location, [&] { return std::make_unique<Model>(location); });
-  } catch (const std::exception& e) {
+  } catch (const SqlError& error) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG("failed to load fasttext model from: ", location,
-                            ", error: ", e.what()));
-  } catch (...) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
-                    ERR_MSG("failed to load fasttext model from: ", location));
+                            ", error: ", error.Message()));
   }
 }
 

@@ -105,9 +105,7 @@ LogicalType ParseTypeName(std::string_view str, ClientContext& context) {
   }
   try {
     return Parser{context}.ParseType(str);
-  } catch (const OutOfMemoryException&) {
-    throw;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     const std::vector<std::string> candidates{std::begin(kSuggestedTypes),
                                               std::end(kSuggestedTypes)};
     THROW_SQL_ERROR(

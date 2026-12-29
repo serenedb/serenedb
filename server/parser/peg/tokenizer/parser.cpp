@@ -37,11 +37,10 @@ ParserTokenizerBehavior::ParserTokenizerBehavior(
 void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type,
                                         bool unterminated) {
   if (type == TokenType::COMMENT && unterminated) {
-    throw ParserException::SyntaxError(
-      sql,
-      absl::StrCat("unterminated /* comment at or near \"",
-                   sql.substr(start, end - start), "\""),
-      optional_idx(start));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("unterminated /* comment at or near \"",
+                            sql.substr(start, end - start), "\""),
+                    CURSOR_POS(QueryLocation(start, 0)));
   }
   if (type == TokenType::IDENTIFIER) {
     CheckName(start, end);
@@ -103,15 +102,15 @@ void ParserTokenizerBehavior::OnInvalidPrefixedInteger(idx_t start, idx_t end) {
     const auto base = prefix == 'x'   ? "hexadecimal"
                       : prefix == 'o' ? "octal"
                                       : "binary";
-    throw ParserException::SyntaxError(
-      sql, absl::StrCat("invalid ", base, " integer at or near \"", text, "\""),
-      optional_idx(start));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("invalid ", base, " integer at or near \"", text, "\""),
+      CURSOR_POS(QueryLocation(start, 0)));
   }
-  throw ParserException::SyntaxError(
-    sql,
-    absl::StrCat("trailing junk after numeric literal at or near \"", text,
-                 "\""),
-    optional_idx(start));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("trailing junk after numeric literal at or near \"", text, "\""),
+    CURSOR_POS(QueryLocation(start, 0)));
 }
 
 }  // namespace duckdb

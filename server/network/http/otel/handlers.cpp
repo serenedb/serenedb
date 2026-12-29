@@ -75,6 +75,7 @@ using network::http::FlattenBody;
 using network::http::HttpResponseWriter;
 using network::http::HttpStatus;
 using network::http::kJsonContentType;
+using network::http::StatusOf;
 
 namespace {
 
@@ -168,33 +169,30 @@ struct InsertOutcome {
 };
 
 // https://opentelemetry.io/docs/specs/otlp/#failures-1
-InsertOutcome Failed(const duckdb::ErrorData& error) {
-  auto sql = irs::pg::ToSqlError(error);
-  if (sql.errcode == ERRCODE_UNDEFINED_TABLE) {
+InsertOutcome Failed(const irs::pg::SqlErrorData& error) {
+  const auto errcode = error.errcode;
+  const auto& message = error.errmsg;
+  if (errcode == ERRCODE_UNDEFINED_TABLE) {
     return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
-            absl::StrCat("the OpenTelemetry schema is missing: ", sql.errmsg)};
+            absl::StrCat("the OpenTelemetry schema is missing: ", message)};
   }
-  if (sql.errcode == ERRCODE_INVALID_TABLE_DEFINITION) {
-    return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
-            std::move(sql.errmsg)};
+  if (errcode == ERRCODE_INVALID_TABLE_DEFINITION) {
+    return {HttpStatus::ServiceUnavailable, kCodeUnavailable, message};
   }
-  if (sql.errcode == ERRCODE_INSUFFICIENT_PRIVILEGE) {
-    return {HttpStatus::Forbidden, kCodePermissionDenied,
-            std::move(sql.errmsg)};
+  const auto category = ERRCODE_TO_CATEGORY(errcode);
+  if (category == ERRCODE_DATA_EXCEPTION ||
+      category == ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION) {
+    return {HttpStatus::BadRequest, kCodeInvalidArgument, message};
   }
-  char state[irs::pg::kSqlStateSize];
-  irs::pg::UnpackSqlState(state, sql.errcode);
-  const std::string_view sql_class{state, 2};
-  if (sql_class == "22" || sql_class == "23") {
-    return {HttpStatus::BadRequest, kCodeInvalidArgument,
-            std::move(sql.errmsg)};
+  switch (StatusOf(errcode)) {
+    case HttpStatus::Forbidden:
+      return {HttpStatus::Forbidden, kCodePermissionDenied, message};
+    case HttpStatus::TooManyRequests:
+    case HttpStatus::ServiceUnavailable:
+      return {HttpStatus::ServiceUnavailable, kCodeUnavailable, message};
+    default:
+      return {HttpStatus::InternalError, kCodeInternal, message};
   }
-  if (sql_class == "40" || sql_class == "53" || sql_class == "57" ||
-      sql_class == "58") {
-    return {HttpStatus::ServiceUnavailable, kCodeUnavailable,
-            std::move(sql.errmsg)};
-  }
-  return {HttpStatus::InternalError, kCodeInternal, std::move(sql.errmsg)};
 }
 
 InsertOutcome NotPrepared(const duckdb::ErrorData& error) {
@@ -210,8 +208,8 @@ yaclib::Task<InsertOutcome> RunTransaction(RequestContext& ctx,
                                            PreparedSlotId slot,
                                            std::string_view sql) {
   auto prepared = network::PrepareCached(ctx, slot, sql);
-  if (prepared.error) {
-    co_return Failed(*prepared.error);
+  if (!prepared.statement) {
+    co_return Failed(prepared.error);
   }
   auto result = co_await ctx.RunPrepared(*prepared.statement);
   if (!result->HasError()) {
@@ -230,8 +228,8 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   const auto table = Signal::kTargets[target];
   const auto sql = InsertSql(schema, table, Signal::kSources[target]);
   auto prepared = network::PrepareCached(ctx, Signal::kSlots[target], sql);
-  if (prepared.error) {
-    co_return NotPrepared(*prepared.error);
+  if (!prepared.statement) {
+    co_return NotPrepared(prepared.error);
   }
   auto& connection = ConnectionContext::Get(*ctx.Connection().context);
   connection.SetSideChannel(&request);
@@ -370,9 +368,9 @@ class ExportHandler final : public HttpHandler {
     try {
       Signal::Decode(raw, protobuf, parser, decoded);
       decoded.wire_bytes = raw.size();
-    } catch (const std::exception& error) {
+    } catch (const irs::SqlError& error) {
       WriteStatus(writer, HttpStatus::BadRequest, kCodeInvalidArgument,
-                  error.what(), protobuf);
+                  error.Message(), protobuf);
       co_return {};
     }
     if constexpr (Signal::kTargets.size() == 1) {

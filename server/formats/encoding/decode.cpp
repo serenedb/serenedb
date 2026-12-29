@@ -233,10 +233,10 @@ void DecodeEncodedBuffer(CSVEncoderBuffer& encoded_buffer, char* target_buffer,
                          ? "incomplete character at the end of the input"
                        : UTF32 ? "invalid UTF-32 code point"
                                : "invalid UTF-16 code unit";
-  throw InvalidInputException(
-    irs::containers::FlatHashMap<std::string, std::string>{
-      {"encoding_error", reason}},
-    UTF32 ? "File is not utf-32 encoded" : "File is not utf-16 encoded");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(UTF32 ? "File is not utf-32 encoded"
+                                : "File is not utf-16 encoded"),
+                  ERR_DETAIL(reason));
 }
 
 }  // namespace

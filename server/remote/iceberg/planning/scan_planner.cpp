@@ -435,11 +435,13 @@ std::vector<IcebergDeleteFile> IcebergScanPlanner::ResolveApplicableDeleteFiles(
   auto delete_context = GetDeletePlanningContext();
   auto partition_values =
     IcebergFilePruner::PartitionValueMap(data_manifest_entry.entry.data_file);
+  const auto known_manifests = delete_manifests.size();
   for (auto delete_file : provider->GetDeleteFiles(manifest_indexes)) {
-    if (delete_file.manifest_idx >= delete_manifests.size()) {
-      throw InternalException(
-        "Delete manifest index %llu is out of bounds for %llu manifests",
-        delete_file.manifest_idx, delete_manifests.size());
+    if (delete_file.manifest_idx >= known_manifests) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Delete manifest index ", delete_file.manifest_idx,
+                " is out of bounds for ", known_manifests, " manifests"));
     }
     auto& delete_manifest = delete_manifests[delete_file.manifest_idx].entry;
     auto& entries = delete_manifest.GetManifestEntries();

@@ -2016,11 +2016,6 @@ void MdBlockFunctions::RegisterMdBlockToMdFunction(BuiltinFunctions& loader) {
       }
     });
 
-  // Reaches a throwing depth guard, so v2.0 requires it to declare fallibility
-  // or the clean InvalidInputException becomes an InternalException -- which
-  // would defeat the guard, whose whole purpose is to turn unbounded recursion
-  // into a readable message. Found by following the throwing HELPERS, not the
-  // literal throws: the guard is two files away from every one of these.
   md_block_to_md.SetFallible();
   loader.AddFunction(std::move(md_block_to_md))
     .descriptions.push_back({

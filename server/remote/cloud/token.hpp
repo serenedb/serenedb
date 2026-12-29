@@ -51,6 +51,8 @@ class StaticToken final : public TokenSource {
 
 http::Options TokenOptions(const http::Options& base);
 
+int ErrcodeForRefusal(const http::Response& response);
+
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field);
 

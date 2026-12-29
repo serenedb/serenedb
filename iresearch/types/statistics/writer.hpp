@@ -217,7 +217,7 @@ struct StatsWriter<string_t> : public BaseStatsWriter {
       if (unicode == irs::utf8_utils::UnicodeType::Utf8) {
         has_unicode = true;
       } else if (unicode == irs::utf8_utils::UnicodeType::Invalid) {
-        throw ErrorManager::InvalidUnicodeError(
+        irs::utf8_utils::ThrowInvalid(
           std::string_view(const_char_ptr_cast(data), size),
           "segment statistics update");
       }

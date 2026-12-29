@@ -77,6 +77,11 @@ struct hugeint_t {  // NOLINT: use numeric casing
 
   std::string ToString() const;
 
+  template<typename Sink>
+  friend void AbslStringify(Sink& sink, const hugeint_t& value) {
+    sink.Append(value.ToString());
+  }
+
   // comparison operators
   bool operator==(const hugeint_t& rhs) const {
     return ToUint128() == rhs.ToUint128();

@@ -1385,7 +1385,7 @@ duckdb::FileExistence RemoteFileSystem::TryFileExists(
     return handle->not_found || handle->meta.directory
              ? duckdb::FileExistence::MISSING
              : duckdb::FileExistence::EXISTS;
-  } catch (std::exception& ex) {
+  } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }

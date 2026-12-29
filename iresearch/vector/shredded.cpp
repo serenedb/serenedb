@@ -79,14 +79,14 @@ bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,
 std::shared_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(
   Deserializer& deserializer, const LogicalType& type, idx_t count) {
   if (type.id() != LogicalTypeId::VARIANT) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "Shredded vectors can only be deserialized as VARIANT vectors");
   }
   auto shredded_type =
     deserializer.ReadProperty<LogicalType>(91, "shredded_type");
   if (shredded_type.id() != LogicalTypeId::STRUCT ||
       StructType::GetChildCount(shredded_type) != 2) {
-    throw SerializationException(
+    deserializer.ThrowInvalid(
       "Shredded vector data must be a struct with two children");
   }
   Vector shredded_data(shredded_type,

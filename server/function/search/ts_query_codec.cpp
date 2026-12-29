@@ -225,7 +225,7 @@ std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
       return nullptr;
     }
     return std::move(exprs[0]);
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
 }
@@ -851,9 +851,11 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
     auto binder = duckdb::Binder::CreateBinder(context);
     duckdb::ConstantBinder constant_binder{*binder, context, "TSQUERY"};
     bound = constant_binder.Bind(parsed);
-  } catch (const irs::SqlException&) {
-    throw;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError& error) {
+    if (error.Code() != ERRCODE_UNDEFINED_FUNCTION &&
+        error.Code() != ERRCODE_AMBIGUOUS_FUNCTION) {
+      throw;
+    }
     return nullptr;
   }
   if (!bound || !irs::pg::IsTsquery(bound->GetReturnType())) {

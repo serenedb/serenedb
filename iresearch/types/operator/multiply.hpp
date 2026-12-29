@@ -152,8 +152,6 @@ struct MultiplyOperator {
   static inline TR Operation(TA left, TB right) {
     return left * right;
   }
-
-  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowIntervalOutOfRange();
 };
 
 template<>
@@ -168,7 +166,7 @@ inline interval_t MultiplyOperator::Operation(interval_t left, int64_t right) {
       !TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
         left.micros, right, micros) ||
       !std::in_range<int32_t>(months) || !std::in_range<int32_t>(days)) {
-    ThrowIntervalOutOfRange();
+    Interval::ThrowOutOfRange();
   }
   return {static_cast<int32_t>(months), static_cast<int32_t>(days), micros};
 }
@@ -183,7 +181,8 @@ template<>
 inline interval_t MultiplyOperator::Operation(interval_t left, double right) {
   interval_t result;
   if (!TryMultiplyOperator::Operation(left, right, result)) {
-    ThrowOutOfRange("Overflow in multiplication of INTERVAL.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in multiplication of INTERVAL."));
   }
   return result;
 }
@@ -259,15 +258,13 @@ struct DecimalMultiplyOverflowCheck {
   static inline TR Operation(TA left, TB right) {
     TR result;
     if (!TryDecimalMultiply::Operation<TA, TB, TR>(left, right, result)) {
-      throw OutOfRangeException(
-        "Overflow in multiplication of DECIMAL(18) (%d * %d). You might want "
-        "to add an "
-        "explicit cast to a bigger decimal.",
-        left, right);
+      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
     }
     return result;
   }
 
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
+    int64_t left, int64_t right);
   [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
     hugeint_t left, hugeint_t right);
 };

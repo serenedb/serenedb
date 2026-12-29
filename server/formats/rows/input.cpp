@@ -337,8 +337,8 @@ void FileRowSource::Produce() const {
       got =
         manager.ReadInOrder(char_ptr_cast(bytes.get()), STREAM_CHUNK_BYTES, at);
       memset(bytes.get() + got, 0, RowWindow::PADDING);
-    } catch (std::exception& ex) {
-      failure = ErrorData(ex);
+    } catch (...) {
+      failure = std::current_exception();
     }
     absl::MutexLock guard(ahead_lock);
     if (failure.HasError()) {
@@ -364,7 +364,7 @@ void FileRowSource::Restart(idx_t offset) const {
   produced_to = offset;
   wanted_to = offset;
   ended = false;
-  error = ErrorData();
+  error = nullptr;
   started = true;
 }
 

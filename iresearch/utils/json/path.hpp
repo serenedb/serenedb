@@ -104,7 +104,7 @@ struct JSONPath {
 class JSONPathIterator {
  public:
   //! The path must start with '$' (validate before constructing)
-  JSONPathIterator(const char* ptr, idx_t len, bool binder);
+  JSONPathIterator(const char* ptr, idx_t len);
   //! Get the next path element, returns false when the path is exhausted.
   //! Throws on a malformed path.
   bool Next(JSONPathElement& element);
@@ -113,7 +113,6 @@ class JSONPathIterator {
  private:
   const char* ptr;
   const char* const end;
-  const bool binder;
   bool pending = false;
   std::string pending_key;
 };
@@ -287,18 +286,17 @@ struct JSONCommon {
 
   //! Validate JSON Path ($.field[index]... syntax), returns true if there are
   //! wildcards in the path
-  static JSONPathType ValidatePath(const char* ptr, const idx_t& len,
-                                   const bool binder);
+  static JSONPathType ValidatePath(const char* ptr, const idx_t& len);
 
   static JSONPathType ParsePath(const char* ptr, idx_t len, bool integral,
-                                bool binder, JSONPath& path);
+                                JSONPath& path);
   //! Get JSON path ($.field[index]... syntax)
   static const JSONNode* GetPath(const JSONNode* val, const char* ptr,
                                  const idx_t& len);
   //! Parse a JSON path ($.field[index]... syntax, no wildcards) into path
   //! elements
   static std::vector<JSONPathElement> ParsePathElements(const char* ptr,
-                                                        idx_t len, bool binder);
+                                                        idx_t len);
 
   //! Decodes the JSON Pointer reference token at [ptr] up to the next '/',
   //! false on an invalid '~' escape

@@ -50,13 +50,6 @@
 namespace sdb::connector {
 namespace {
 
-[[noreturn]] void ThrowNotComputed(std::string_view column,
-                                   const std::exception& reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
-                  ERR_MSG("Incorrect value for generated column \"", column,
-                          "\": ", duckdb::ErrorData{reason}.RawMessage()));
-}
-
 bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
                 const catalog::Object& table) {
   constexpr auto kUse = catalog::AclMode::Select;
@@ -228,7 +221,10 @@ void RowChecker::Check(duckdb::DataChunk& rows) {
     try {
       evaluate();
     } catch (const std::exception& reason) {
-      ThrowNotComputed(column.name, reason);
+      irs::pg::ThrowWithContext(
+        absl::StrCat("Incorrect value for generated column \"", column.name,
+                     "\""),
+        reason);
     }
   }
   for (const auto& check : _rules.checks) {

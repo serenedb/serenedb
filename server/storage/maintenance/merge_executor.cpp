@@ -142,9 +142,7 @@ void MergeStatement::OnFinished(std::function<void()> callback) {
 
 void MergeStatement::Finish() {
   _result->Complete();
-  if (_result->HasError()) {
-    _result->ThrowError();
-  }
+  _result->ThrowIfError();
 }
 
 RunningMerge::RunningMerge(duckdb::ClientContext& context,

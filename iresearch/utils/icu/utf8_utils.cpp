@@ -154,6 +154,17 @@ UnicodeType Analyze(const char* s, size_t len,
   return AnalyzeScalar(s, len, i, invalid_reason, invalid_pos);
 }
 
+void ThrowInvalid(std::string_view text, std::string_view what) {
+  auto reason = UnicodeInvalidReason::InvalidUnicode;
+  Analyze(text.data(), text.size(), &reason);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+                  ERR_MSG("Invalid unicode",
+                          reason == UnicodeInvalidReason::ByteMismatch
+                            ? " (byte sequence mismatch)"
+                            : "",
+                          " detected in ", what));
+}
+
 size_t MakeValid(char* s, size_t len, char special_flag) {
   size_t out = 0;
   ForEachValidRun(

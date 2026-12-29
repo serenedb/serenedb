@@ -20,8 +20,12 @@
 namespace duckdb {
 
 ConstantBinder::ConstantBinder(Binder& binder, ClientContext& context,
-                               std::string clause)
-  : ExpressionBinder(binder, context), clause(std::move(clause)) {}
+                               std::string clause, int column_errcode,
+                               int subquery_errcode)
+  : ExpressionBinder(binder, context),
+    clause(std::move(clause)),
+    column_errcode(column_errcode),
+    subquery_errcode(subquery_errcode) {}
 
 BindResult ConstantBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -45,10 +49,12 @@ BindResult ConstantBinder::BindExpression(
       throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
     case ExpressionClass::DEFAULT:
       return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
+        expr, depth, ERRCODE_SYNTAX_ERROR,
+        absl::StrCat(clause, " cannot contain DEFAULT clause"));
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        absl::StrCat(clause, " cannot contain window functions!"));
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }

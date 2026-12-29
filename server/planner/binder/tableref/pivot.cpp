@@ -554,8 +554,9 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
   result.child_binder = Binder::CreateBinder(context, this);
   result.child = result.child_binder->Bind(*ref.source);
   if (!result.child_binder->correlated_columns.empty()) {
-    throw BinderException(
-      "PIVOT is not supported in correlated subqueries yet");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
   }
 
   auto& aggregates = result.bound_pivot.aggregates;

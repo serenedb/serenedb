@@ -213,9 +213,7 @@ std::unique_ptr<BaseStatistics> RangeStatistics(
   try {
     min_bucket = Value::CreateValue(FUN(min, width, anchor));
     max_bucket = Value::CreateValue(FUN(max, width, anchor));
-  } catch (const OutOfRangeException&) {
-    return nullptr;
-  } catch (const ConversionException&) {
+  } catch (const irs::DataException&) {
     return nullptr;
   }
   auto result = NumericStats::CreateEmpty(input.expr.GetReturnType());

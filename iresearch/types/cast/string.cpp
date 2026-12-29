@@ -50,7 +50,7 @@ static bool StringEnumCastLoop(const VectorIterator<string_t>& source_data,
         HandleVectorCastError::NeedsMessage(vector_cast_data)
           ? CastExceptionText<string_t>(source_val, result_type)
           : std::string(),
-        result_data, i, vector_cast_data);
+        result_data, i, vector_cast_data, ERRCODE_INVALID_TEXT_REPRESENTATION);
     } else {
       result_data[i] = UnsafeNumericCast<T>(pos);
     }
@@ -82,16 +82,18 @@ struct VectorTextParseOperator {
   static RESULT_TYPE Operation(const INPUT_TYPE& input, ValidityMask& mask,
                                idx_t idx, VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (TextParse::Number<FORM>(input.GetData(), input.GetSize(),
-                                TextParse::Limit(input), '.', output)
-          .Ok()) [[likely]] {
+    const auto parsed = TextParse::Number<FORM>(
+      input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output);
+    if (parsed.Ok()) [[likely]] {
       return output;
     }
     return HandleVectorCastError::Operation<RESULT_TYPE>(
       HandleVectorCastError::NeedsMessage(data)
         ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input)
         : std::string(),
-      mask, idx, data);
+      mask, idx, data,
+      parsed.OutOfRange() ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
+                          : ERRCODE_INVALID_TEXT_REPRESENTATION);
   }
 };
 
@@ -259,8 +261,9 @@ static bool StringToListCastLoop(const Vector& source,
                          "' can't be cast to the destination type ",
                          result.GetType().ToString())
           : std::string();
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
     list_data[i].length =
       total -
@@ -361,8 +364,9 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
         child_mask.get().SetInvalid(
           i);  // some values may have already been found and set valid
       }
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
   }
 
@@ -436,8 +440,9 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
                          result.GetType().ToString())
           : std::string();
       FlatVector::SetNull(result, i, true);
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
     list_data[i].length = total - list_data[i].offset;
   }
@@ -472,10 +477,12 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
     }
     const auto reason = checker.CheckRow(row_idx);
     if (reason != MapInvalidReason::VALID) {
+      const bool null_key = reason == MapInvalidReason::NULL_KEY;
       HandleVectorCastError::Operation<string_t>(
-        reason == MapInvalidReason::NULL_KEY ? "Map keys can not be NULL."
-                                             : "Map keys must be unique.",
-        result_mask, row_idx, vector_cast_data);
+        null_key ? "Map keys can not be NULL." : "Map keys must be unique.",
+        result_mask, row_idx, vector_cast_data,
+        null_key ? ERRCODE_NULL_VALUE_NOT_ALLOWED
+                 : ERRCODE_INVALID_PARAMETER_VALUE);
     }
   }
   return vector_cast_data.all_converted;
@@ -515,10 +522,8 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
           "' can't be cast to the destination type ",
           result.GetType().ToString(),
           ", the size of the array must match the destination type");
-        if (parameters.strict) {
-          throw ConversionException(msg);
-        }
-        HandleCastError::AssignError(msg, parameters);
+        HandleCastError::AssignError(msg, parameters,
+                                     ERRCODE_INVALID_TEXT_REPRESENTATION);
       }
     }
     if (elements != array_size || !source_mask.RowIsValid(idx)) {
@@ -533,8 +538,9 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
                          "' can't be cast to the destination type ",
                          result.GetType().ToString())
           : std::string();
-      HandleVectorCastError::Operation<string_t>(error, result_mask, i,
-                                                 vector_cast_data);
+      HandleVectorCastError::Operation<string_t>(
+        error, result_mask, i, vector_cast_data,
+        ERRCODE_INVALID_TEXT_REPRESENTATION);
     }
   }
 
@@ -617,9 +623,8 @@ struct TryCastTimestampText {
     }
     timestamp_t micros;
     if (duckdb::TryCastErrorMessage::Operation(input, micros, parameters)) {
-      HandleCastError::AssignError(
-        CoarsenTimestamp::kOutOfRange, parameters,
-        HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+      HandleCastError::AssignError(CoarsenTimestamp::kOutOfRange, parameters,
+                                   ERRCODE_DATETIME_VALUE_OUT_OF_RANGE);
     }
     return false;
   }

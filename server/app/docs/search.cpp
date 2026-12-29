@@ -668,7 +668,7 @@ std::unique_ptr<irs::BooleanFilter> Parse(
       if (!irs::ParseQuery(parser_ctx, query)) {
         return nullptr;
       }
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return nullptr;
     }
   }

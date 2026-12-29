@@ -212,9 +212,10 @@ void CTEBindState::Bind(CTEBinding& binding) {
     query_binder->EnterTrigger(*cte.trigger);
   }
   const auto scopes = parent_binder.SaveScopesAfter(active_binder_count);
-  query_binder->bind_context.AddCTEBinding(binding.GetIndex(),
-                                           binding.GetAlias(), {}, {},
-                                           CTEType::CANNOT_BE_REFERENCED);
+  query_binder->bind_context.AddCTEBinding(
+    binding.GetIndex(), binding.GetAlias(), {}, {},
+    cte.is_recursive ? CTEType::OUTSIDE_RECURSIVE_TERM
+                     : CTEType::CANNOT_BE_REFERENCED);
 
   auto& properties = parent_binder.GetStatementProperties();
   const auto return_type = properties.return_type;

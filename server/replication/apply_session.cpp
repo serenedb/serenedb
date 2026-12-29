@@ -1218,9 +1218,7 @@ void PgReplicationClient::ApplyTruncate(const TruncateMessage& message) {
   }
   UseRole(owner);
   auto prepared = _conn->Prepare(BuildTruncate(tables, message));
-  if (prepared->HasError()) {
-    prepared->GetErrorObject().Throw();
-  }
+  prepared->ThrowIfError();
   RunPrepared(*prepared);
 }
 
@@ -1245,7 +1243,7 @@ bool PgReplicationClient::MultipleUniqueConflicts(
   try {
     auto prepared = _conn->Prepare(std::move(probe));
     return !prepared->HasError() && RunPrepared(*prepared) > 0;
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
   }
   return false;
 }
@@ -1266,9 +1264,7 @@ bool PgReplicationClient::RunBatch() {
     auto prepared = _conn->Prepare(
       BuildReplStatement(shape.op, relation.name, names(shape.keys),
                          names(shape.cols), shape.full));
-    if (prepared->HasError()) {
-      prepared->GetErrorObject().Throw();
-    }
+    prepared->ThrowIfError();
     statement = &_stmts.Insert(
       StmtKey{
         .op = shape.op,

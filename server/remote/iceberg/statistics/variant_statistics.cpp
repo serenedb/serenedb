@@ -258,7 +258,7 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
   try {
     shredding_type =
       Binder::CreateBinder(context)->GetNamedType(*variant_type_str);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 
@@ -294,7 +294,7 @@ bool IcebergVariantBounds::Finalize(ClientContext& context,
     try {
       leaf_type = ExtractVariantType(shredding_type, field.field_names);
       json_path = BuildJsonPath(field.field_names);
-    } catch (...) {
+    } catch (const irs::SqlError&) {
       // could not resolve this field in the first pass - skip it
       continue;
     }
@@ -451,7 +451,7 @@ bool IcebergVariantBoundsReader::RekeyBoundsVariant(
     Vector::RecursiveToUnifiedFormat(tmp, format);
     UnifiedVariantVectorData variant_data(format);
     struct_value = VariantUtils::ConvertVariantToValue(variant_data, 0, 0);
-  } catch (...) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 

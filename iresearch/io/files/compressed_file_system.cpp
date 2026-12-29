@@ -235,12 +235,12 @@ CompressedFile::~CompressedFile() {
   } catch (std::exception& ex) {
     if (child_handle) {
       // FIXME: Make any log context available here.
-      ErrorData data(ex);
       try {
         if (const auto& logger = child_handle->logger) {
-          DUCKDB_LOG_ERROR(logger,
-                           absl::StrCat("CompressedFile::~CompressedFile()\t\t",
-                                        data.Message()));
+          DUCKDB_LOG_ERROR(
+            logger,
+            absl::StrCat("CompressedFile::~CompressedFile()\t\t",
+                         irs::pg::FullMessage(irs::pg::ToSqlError(ex))));
         }
       } catch (...) {  // NOLINT
       }

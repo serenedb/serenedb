@@ -108,7 +108,8 @@ bool Blob::TryGetBlobSize(string_t str, idx_t& str_len,
   if (parsed.Ok()) {
     return true;
   }
-  HandleCastError::AssignError(BlobTextError(str, parsed), parameters);
+  HandleCastError::AssignError(BlobTextError(str, parsed), parameters,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
   return false;
 }
 
@@ -139,7 +140,8 @@ bool Blob::TryToBlob(string_t str, data_ptr_t output, idx_t& size,
   if (parsed.Ok()) {
     return true;
   }
-  HandleCastError::AssignError(BlobTextError(str, parsed), parameters);
+  HandleCastError::AssignError(BlobTextError(str, parsed), parameters,
+                               ERRCODE_INVALID_TEXT_REPRESENTATION);
   return false;
 }
 

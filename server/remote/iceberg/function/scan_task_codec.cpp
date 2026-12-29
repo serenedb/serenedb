@@ -316,7 +316,8 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(
   IcebergTableMetadata result{IcebergTableMetadataSchemas()};
   optional_ptr<const IcebergTableSchema> selected_schema;
   auto doc = JSONDocument::Parse(text.c_str(), text.size());
-  auto metadata = rest_api_objects::TableMetadata::FromJSON(doc->GetRoot());
+  auto metadata = rest_api_objects::TableMetadata::FromJSON(
+    doc->GetRoot(), ERRCODE_INVALID_PARAMETER_VALUE);
   if (!metadata.location || !metadata.last_updated_ms) {
     throw InvalidInputException(
       "iceberg_scan_tasks metadata requires location and last-updated-ms");

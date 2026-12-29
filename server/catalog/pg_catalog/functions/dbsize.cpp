@@ -133,7 +133,10 @@ uint64_t DatabaseSize(const Session& session, const Key& key) {
   const auto* database = FindOfKind(view, oid, Kind::Database);
   if (!database || (!role.Uses(duckdb::RoleCapability::ReadAllStats) &&
                     !Check(view, role, *database, AclMode::Connect))) {
-    ThrowMissing(ERRCODE_UNDEFINED_DATABASE, "database", key);
+    ThrowMissing(std::holds_alternative<int64_t>(key)
+                   ? ERRCODE_UNDEFINED_OBJECT
+                   : ERRCODE_UNDEFINED_DATABASE,
+                 "database", key);
   }
   return DatabaseBytes(view, database->header.oid);
 }

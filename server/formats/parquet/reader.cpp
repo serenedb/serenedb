@@ -1502,12 +1502,16 @@ ParquetReader::ParquetReader(
         "key?");
     }
   } else if (parquet_options.encryption_config) {
-    throw InvalidInputException(
-      GetFileMetadata()->__isset.encryption_algorithm
-        ? "File '%s' has encrypted columns and an unencrypted footer, which is "
-          "not supported"
-        : "File '%s' is not encrypted, but 'encryption_config' was set",
-      file_handle->GetPath());
+    if (GetFileMetadata()->__isset.encryption_algorithm) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("File '", file_handle->GetPath(),
+                              "' has encrypted columns and an unencrypted "
+                              "footer, which is not supported"));
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("File '", file_handle->GetPath(),
+              "' is not encrypted, but 'encryption_config' was set"));
   }
   interval_bloom_filter_version =
     ParquetStatisticsUtils::GetIntervalBloomFilterVersion(*GetFileMetadata());

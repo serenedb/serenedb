@@ -283,7 +283,7 @@ struct BignumToDecimalCast {
     HandleCastError::AssignError(
       absl::StrCat("Could not cast value ", Bignum::BignumToVarchar(input),
                    " to DECIMAL(", width, ",", scale, ")"),
-      parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+      parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
     return false;
   }
 };

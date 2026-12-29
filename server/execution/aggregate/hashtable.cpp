@@ -278,8 +278,7 @@ void GroupedAggregateHashTable::DestroyStates(
           RowOperations::DestroyStates(row_state, layout, alive_row_locations);
         } while (iterator.Next());
       }
-    } catch (const OutOfMemoryException&) {
-    } catch (const IOException&) {
+    } catch (const irs::SqlException&) {
     }
   }
   data.Reset();
@@ -1673,8 +1672,7 @@ void GroupedAggregateHashTable::Combine(
             state.row_state, *layout_ptr,
             fm_state.scan_state.chunk_state.row_locations);
         }
-      } catch (const OutOfMemoryException&) {
-      } catch (const IOException&) {
+      } catch (const irs::SqlException&) {
       }
     }
     other_data.Reset();

@@ -167,7 +167,7 @@ int ReportErrorNoLine(int nError, const char *msg, int bExit) {
 			e_msg = Errors[-nError].prompt;
 			break;
 		case EFLG_STR_ARG:
-			e_msg = duckdb::StringUtil::Format(Errors[-nError].prompt, msg ? msg : "");
+			e_msg = absl::StrReplaceAll(Errors[-nError].prompt, {{"%s", msg ? msg : ""}});
 			break;
 		}
 	}

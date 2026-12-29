@@ -26,17 +26,24 @@ bool TryMultiplyOperator::Operation(double left, int64_t right,
 
 namespace {
 
+template<typename TA>
+bool TryScale(TA input, int32_t factor, int32_t& result) {
+  int32_t value;
+  return TryCast::Operation<TA, int32_t>(input, value) &&
+         TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
+           value, factor, result);
+}
+
 struct ToMillenniaOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
     interval_t result;
     result.days = 0;
     result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_MILLENIUM, result.months)) {
-      throw OutOfRangeException("Interval value %s millennia out of range",
-                                NumericHelper::ToString(input));
+    if (!TryScale(input, Interval::MONTHS_PER_MILLENIUM, result.months)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Interval value ", input, " millennia out of range"));
     }
     return result;
   }
@@ -45,14 +52,13 @@ struct ToMillenniaOperator {
 struct ToCenturiesOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
     interval_t result;
     result.days = 0;
     result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_CENTURY, result.months)) {
-      throw OutOfRangeException("Interval value %s centuries out of range",
-                                NumericHelper::ToString(input));
+    if (!TryScale(input, Interval::MONTHS_PER_CENTURY, result.months)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Interval value ", input, " centuries out of range"));
     }
     return result;
   }
@@ -61,14 +67,13 @@ struct ToCenturiesOperator {
 struct ToDecadesOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
     interval_t result;
     result.days = 0;
     result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_DECADE, result.months)) {
-      throw OutOfRangeException("Interval value %s decades out of range",
-                                NumericHelper::ToString(input));
+    if (!TryScale(input, Interval::MONTHS_PER_DECADE, result.months)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Interval value ", input, " decades out of range"));
     }
     return result;
   }
@@ -77,13 +82,12 @@ struct ToDecadesOperator {
 struct ToYearsOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
     interval_t result;
     result.days = 0;
     result.micros = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_YEAR, result.months)) {
-      throw OutOfRangeException("Interval value %d years out of range", input);
+    if (!TryScale(input, Interval::MONTHS_PER_YEAR, result.months)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", input, " years out of range"));
     }
     return result;
   }
@@ -92,12 +96,11 @@ struct ToYearsOperator {
 struct ToQuartersOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
     interval_t result;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::MONTHS_PER_QUARTER, result.months)) {
-      throw OutOfRangeException("Interval value %d quarters out of range",
-                                input);
+    if (!TryScale(input, Interval::MONTHS_PER_QUARTER, result.months)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Interval value ", input, " quarters out of range"));
     }
     result.days = 0;
     result.micros = 0;
@@ -109,8 +112,11 @@ struct ToMonthsOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
     interval_t result;
-    result.months = Cast::Operation<TA, int32_t>(input);
-    ;
+    if (!TryCast::Operation<TA, int32_t>(input, result.months)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Interval value ", input, " months out of range"));
+    }
     result.days = 0;
     result.micros = 0;
     return result;
@@ -120,12 +126,11 @@ struct ToMonthsOperator {
 struct ToWeeksOperator {
   template<typename TA, typename TR>
   static inline TR Operation(TA input) {
-    const auto iinput = Cast::Operation<TA, int32_t>(input);
     interval_t result;
     result.months = 0;
-    if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(
-          iinput, Interval::DAYS_PER_WEEK, result.days)) {
-      throw OutOfRangeException("Interval value %d weeks out of range", input);
+    if (!TryScale(input, Interval::DAYS_PER_WEEK, result.days)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", input, " weeks out of range"));
     }
     result.micros = 0;
     return result;
@@ -137,7 +142,10 @@ struct ToDaysOperator {
   static inline TR Operation(TA input) {
     interval_t result;
     result.months = 0;
-    result.days = Cast::Operation<TA, int32_t>(input);
+    if (!TryCast::Operation<TA, int32_t>(input, result.days)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", input, " days out of range"));
+    }
     result.micros = 0;
     return result;
   }

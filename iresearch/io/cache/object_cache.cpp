@@ -184,7 +184,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value,
     const auto reserved = [&] {
       try {
         return !pool.Reclaim(charge, self);
-      } catch (const OutOfMemoryException&) {
+      } catch (const irs::InsufficientResources&) {
         return false;
       }
     }();

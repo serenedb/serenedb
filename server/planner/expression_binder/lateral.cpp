@@ -64,9 +64,13 @@ BindResult LateralBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
       return BindUnsupportedExpression(
-        expr, depth, "LATERAL join cannot contain DEFAULT clause!");
+        expr, depth, ERRCODE_SYNTAX_ERROR,
+        "LATERAL join cannot contain DEFAULT clause!");
     case ExpressionClass::WINDOW:
-      return BindResult("LATERAL join cannot contain window functions!");
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
+        ERR_MSG("LATERAL join cannot contain window functions!"),
+        CURSOR_POS(expr));
     case ExpressionClass::COLUMN_REF:
       return BindColumnRef(expr_ptr, depth, root_expression);
     default:

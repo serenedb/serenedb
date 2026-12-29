@@ -98,6 +98,7 @@ enum class HTTPStatusCode : uint16_t {
 
 HTTPStatusCode ToHTTPStatusCode(int32_t status_code);
 std::string HTTPStatusMessage(HTTPStatusCode status);
+int ErrcodeForHttpStatus(int32_t status_code);
 
 }  // namespace duckdb
 

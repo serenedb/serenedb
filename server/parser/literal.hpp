@@ -73,9 +73,9 @@ struct Literal {
   //! Classifies the number text as INTEGER or NUMERIC
   static Literal Number(std::string_view text);
   static Literal String(std::string text);
-  //! Validates the hex digits (throws ParserException)
+  //! Validates the hex digits (throws irs::InvalidTextRepresentation)
   static Literal Hex(std::string text);
-  //! Validates the bit digits (throws ParserException)
+  //! Validates the bit digits (throws irs::InvalidTextRepresentation)
   static Literal Bit(std::string text);
   //! Wraps a host-program address; only reachable programmatically
   static Literal Pointer(uintptr_t address);

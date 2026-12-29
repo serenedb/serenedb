@@ -82,8 +82,8 @@ static const ProfilerPrintFormatEntry PRINT_FORMATS[] = {
   {"compact", MakeRenderer<CompactTreeRenderer>},
 };
 
-//! Look up the registry entry for a format name, throwing InvalidInputException
-//! (listing valid names) when unknown.
+//! Look up the registry entry for a format name, throwing an error that lists
+//! the valid names when unknown.
 static const ProfilerPrintFormatEntry& LookupProfilerPrintFormat(
   const std::string& name) {
   for (auto& entry : PRINT_FORMATS) {

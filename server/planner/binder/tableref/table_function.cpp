@@ -582,7 +582,7 @@ CallArguments Binder::BindArguments(const Object& function,
   }
   for (auto& argument : arguments) {
     auto& expression = argument.GetExpressionMutable();
-    const auto location = expression->GetQueryLocation().CursorPosition();
+    const auto location = expression->GetQueryLocation();
     auto name = argument.GetName();
     if (expression->GetExpressionType() == ExpressionType::COMPARE_EQUAL) {
       auto& comparison = downCast<ComparisonExpression>(*expression);

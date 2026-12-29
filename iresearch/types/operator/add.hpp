@@ -93,12 +93,11 @@ struct AddOperator {
 
 template<>
 inline interval_t AddOperator::Operation(interval_t left, interval_t right) {
-  left.months = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-    left.months, right.months);
-  left.days = AddOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(
-    left.days, right.days);
-  left.micros = AddOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(
-    left.micros, right.micros);
+  if (!TryAddOperator::Operation(left.months, right.months, left.months) ||
+      !TryAddOperator::Operation(left.days, right.days, left.days) ||
+      !TryAddOperator::Operation(left.micros, right.micros, left.micros)) {
+    Interval::ThrowOutOfRange();
+  }
   return left;
 }
 
@@ -106,7 +105,8 @@ template<>
 inline date_t AddOperator::Operation(date_t left, int32_t right) {
   date_t result;
   if (!TryAddOperator::Operation(left, right, result)) {
-    ThrowOutOfRange("Date out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Date out of range"));
   }
   return result;
 }
@@ -126,7 +126,8 @@ inline timestamp_t AddOperator::Operation(date_t left, dtime_t right) {
   }
   timestamp_t result;
   if (!Timestamp::TryFromDatetime(left, right, result)) {
-    ThrowOutOfRange("Timestamp out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Timestamp out of range"));
   }
   return result;
 }
@@ -141,7 +142,8 @@ inline timestamp_t AddOperator::Operation(date_t left, dtime_tz_t right) {
   }
   timestamp_t result;
   if (!Timestamp::TryFromDatetime(left, right, result)) {
-    ThrowOutOfRange("Timestamp with time zone out of range");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Timestamp with time zone out of range"));
   }
   return result;
 }
@@ -187,7 +189,8 @@ template<>
 inline timestamp_t AddOperator::Operation(timestamp_t left, double right) {
   timestamp_t result;
   if (!TryAddOperator::Operation(left.value, int64_t(right), result.value)) {
-    ThrowOutOfRange("Overflow in timestamp addition");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in timestamp addition"));
   }
   return result;
 }
@@ -247,15 +250,13 @@ struct DecimalAddOverflowCheck {
   static inline TR Operation(TA left, TB right) {
     TR result;
     if (!TryDecimalAdd::Operation<TA, TB, TR>(left, right, result)) {
-      throw OutOfRangeException(
-        "Overflow in addition of DECIMAL(18) (%d + %d). You might want to add "
-        "an "
-        "explicit cast to a bigger decimal.",
-        left, right);
+      ThrowOverflow(static_cast<int64_t>(left), static_cast<int64_t>(right));
     }
     return result;
   }
 
+  [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
+    int64_t left, int64_t right);
   [[noreturn, gnu::cold, gnu::noinline]] static void ThrowOverflow(
     hugeint_t left, hugeint_t right);
 };

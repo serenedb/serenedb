@@ -228,8 +228,9 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
   }
   auto content = ReadFile(path);
   if (!content) {
-    throw duckdb::IOException("Could not read Google credentials file '%s'",
-                              path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Could not read Google credentials file '", path,
+                            "': ", strerror(errno)));
   }
   auto source = FromJson(*content, scope, proxy);
   absl::MutexLock lock{mutex.get()};

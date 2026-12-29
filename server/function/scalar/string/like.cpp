@@ -179,10 +179,9 @@ static void CheckEscapeString(const string_t& escape, bool bytes) {
                                      escape.GetSize());
   }
   if (static_cast<idx_t>(length) != escape.GetSize()) {
-    auto extra_info =
-      Exception::InitializeExtraInfo("INVALID_ESCAPE_SEQUENCE", optional_idx());
-    extra_info["hint"] = "Escape string must be empty or one character.";
-    throw SyntaxException(extra_info, "invalid escape string");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
+                    ERR_MSG("invalid escape string"),
+                    ERR_HINT("Escape string must be empty or one character."));
   }
 }
 

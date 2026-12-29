@@ -354,7 +354,7 @@ static void ApplyFieldMapping(
     DUCKDB_LOG(context, IcebergLogType,
                "Column '%s' does not have a field-id, and no field-mapping "
                "exists for it!",
-               name);
+               SQLQuotedIdentifier::ToString(name));
     return;
   }
   auto& mapping = mappings[it->second];

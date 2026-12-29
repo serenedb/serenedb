@@ -47,9 +47,10 @@ constexpr idx_t kFooterReadBytes = 64 * 1024;
 //! transfer
 constexpr idx_t kRemoteCoalesceGapBytes = 1024 * 1024;
 
-IOException UnexpectedToken(uint32_t token) {
-  return IOException(
-    absl::StrCat("Expected continuation token (0xFFFFFFFF) but got ", token));
+[[noreturn]] void ThrowUnexpectedToken(uint32_t token) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_IO_ERROR),
+    ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ", token));
 }
 
 //! Whether bytes end with the magic that closes every file, which a cut file
@@ -218,7 +219,7 @@ std::unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(
   try {
     return std::make_unique<ArrowIpcFooter>(
       ArrowIpcDecodeFooter(window.data, footer_size));
-  } catch (IOException&) {
+  } catch (const irs::SqlError&) {
     return nullptr;
   }
 }
@@ -286,7 +287,7 @@ bool IPCFileStreamReader::TryIndexStream() {
     try {
       scratch =
         ArrowIpcMessage::Parse(header + sizeof(prefix), size - sizeof(prefix));
-    } catch (IOException&) {
+    } catch (const irs::SqlError&) {
       return false;
     }
     return true;
@@ -331,7 +332,7 @@ bool IPCFileStreamReader::TryIndexStream() {
       try {
         lengths.push_back(static_cast<idx_t>(decoder->CountedLength(
           scratch, ArrowIpcBody{nullptr, nullptr, body_size}, count_column)));
-      } catch (IOException&) {
+      } catch (const irs::SqlError&) {
         counted = false;
       }
     } else {
@@ -466,7 +467,7 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base,
     std::vector<std::pair<idx_t, idx_t>> spans;
     try {
       decoder->ColumnRanges(message, projected_columns, spans);
-    } catch (IOException&) {
+    } catch (const irs::SqlError&) {
       return false;
     }
     for (auto& span : spans) {
@@ -910,7 +911,7 @@ bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock& block,
                                             const FetchedBlock& fetched) {
   std::memcpy(&message_prefix, fetched.ptr, sizeof(message_prefix));
   if (message_prefix.continuation_token != kContinuationToken) {
-    throw UnexpectedToken(message_prefix.continuation_token);
+    ThrowUnexpectedToken(message_prefix.continuation_token);
   }
   const auto header_size = DecodeMetadata();
   if (header_size > static_cast<idx_t>(block.metadata_length)) {
@@ -1119,9 +1120,9 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
         reinterpret_cast<data_ptr_t>(&message_prefix.metadata_size),
         sizeof(message_prefix.metadata_size));
     } else if (message_prefix.continuation_token != kContinuationToken) {
-      throw UnexpectedToken(message_prefix.continuation_token);
+      ThrowUnexpectedToken(message_prefix.continuation_token);
     }
-  } catch (const SerializationException&) {
+  } catch (const irs::DataCorrupted&) {
     // A stream may stop at a message boundary, but a pipe has no size to
     // compare against
     if (SequentialOffset() > message_start ||
@@ -1135,9 +1136,10 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 
   try {
     return DecodeMessage();
-  } catch (const SerializationException&) {
-    throw IOException(
-      "Arrow IPC stream is truncated, it ends inside a message");
+  } catch (const irs::DataCorrupted&) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
   }
 }
 

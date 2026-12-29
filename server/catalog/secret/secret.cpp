@@ -138,7 +138,8 @@ void LogRenewed(const duckdb::ClientContext* context,
                 const duckdb::KeyValueSecret& renewed) {
   const auto logger = context ? context->logger : duckdb::Logger::Of(nullptr);
   DUCKDB_LOG_DEBUG(logger, "Successfully refreshed secret: %s, new key_id: %s",
-                   renewed.GetName(), renewed.TryGetValue("key_id").ToString());
+                   duckdb::SQLQuotedIdentifier::ToString(renewed.GetName()),
+                   renewed.TryGetValue("key_id").ToString());
 }
 
 SecretValues::Ptr SecretValues::Known() const {
@@ -189,14 +190,14 @@ SecretValues::Ptr SecretValues::Renew(duckdb::ClientContext* context,
       _values = std::move(renewed);
       LogRenewed(context, *_values);
     }
-  } catch (const std::exception& ex) {
-    auto error = irs::pg::ToSqlError(ex);
+  } catch (const irs::SqlError& ex) {
+    auto error = ex.Error();
     error.errmsg = absl::StrCat(
       "Exception thrown while trying to refresh secret \"", secret.header.name,
       "\". To fix this, please recreate or remove the secret and try again. "
       "Error: '",
       error.errmsg, "'");
-    THROW_SQL_ERROR_FROM_DATA(std::move(error));
+    irs::ThrowSqlError(std::move(error));
   }
   _values->WaitWithRenewal();
   return _values;
@@ -213,7 +214,7 @@ SecretValues::Ptr RenewInTime(
     if (auto renewed = renew(*known)) {
       return renewed;
     }
-  } catch (const std::exception&) {
+  } catch (const irs::SqlError&) {
     if (known->Expiration() <= absl::Now()) {
       throw;
     }

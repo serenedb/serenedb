@@ -76,11 +76,18 @@ constexpr bool SAME_INTEGER_TYPE =
   !std::is_same_v<TA, bool>;
 
 template<typename TO, typename FROM>
-static void ThrowNumericCastError(FROM in, TO minval, TO maxval) {
-  throw InternalException(
-    "Information loss on integer cast: value %d outside of target range [%d, "
-    "%d]",
-    in, minval, maxval);
+[[noreturn]] static void ThrowNumericCastError(FROM in, TO minval, TO maxval) {
+  const auto print = [](auto value) {
+    if constexpr (std::is_same_v<decltype(value), char>) {
+      return static_cast<int>(value);
+    } else {
+      return value;
+    }
+  };
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Information loss on integer cast: value ", print(in),
+                          " outside of target range [", print(minval), ", ",
+                          print(maxval), "]"));
 }
 
 template<typename TO, typename FROM, bool are_same_type>

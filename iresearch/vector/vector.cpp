@@ -806,7 +806,7 @@ void Vector::Deserialize(Deserializer& deserializer, idx_t count) {
   if (logical_type.id() == LogicalTypeId::GEOMETRY &&
       deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") !=
         GeometryStorageType::WKB) {
-    throw InternalException(
+    deserializer.ThrowInvalid(
       "Unsupported geometry format in vector serialization");
   }
 

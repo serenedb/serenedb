@@ -76,9 +76,9 @@ class SharedSteps {
         }
         operation(unit);
       }
-    } catch (std::exception& ex) {
+    } catch (...) {
       const absl::MutexLock guard(lock);
-      error = ErrorData(ex);
+      error = std::current_exception();
       has_failed.store(true, std::memory_order_relaxed);
       step.is_over.store(true, std::memory_order_release);
       throw;

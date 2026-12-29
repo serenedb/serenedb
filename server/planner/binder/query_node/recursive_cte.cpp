@@ -267,8 +267,8 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       auto best_function_idx = function_binder.BindFunction(
         found.function->header.name, functions, aggregation_input_types, error);
       if (!best_function_idx.IsValid()) {
-        throw BinderException("No matching aggregate function\n%s",
-                              error.Message());
+        error->errmsg.insert(0, "No matching aggregate function\n");
+        irs::ThrowSqlError(std::move(*error));
       }
       // Found a matching function, bind it as an aggregate
       const auto& best_function =

@@ -61,10 +61,12 @@ BindResult ProjectionBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
       return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain DEFAULT clause"));
+        expr, depth, ERRCODE_SYNTAX_ERROR,
+        absl::StrCat(clause, " cannot contain DEFAULT clause"));
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, absl::StrCat(clause, " cannot contain window functions!"));
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        absl::StrCat(clause, " cannot contain window functions!"));
     case ExpressionClass::COLUMN_REF:
     case ExpressionClass::SUBQUERY:
       return BindColumnRef(expr_ptr, depth, root_expression);

@@ -102,8 +102,9 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext& context,
     }
     if (Value::IsNan(limit_percent) || limit_percent < 0 ||
         limit_percent > 100) {
-      throw OutOfRangeException(
-        "Limit percent out of range, should be between 0% and 100%");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Limit percent out of range, should be between 0% and 100%"));
     }
     state.is_limit_set = true;
   }

@@ -171,10 +171,9 @@ bool ExecuteFunctionState::TryExecuteDictionaryExpression(
         VectorOperations::Copy(output_intermediate, new_dictionary->data, count,
                                0, offset);
       }
-    } catch (std::exception& ex) {
-      if (Exception::IsSystemError(ErrorData(ex).Type())) {
-        throw;
-      }
+    } catch (const irs::QueryCanceled&) {
+      throw;
+    } catch (...) {
       failed_input_dictionary_id = input_dictionary_id;
       return false;
     }

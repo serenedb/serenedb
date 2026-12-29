@@ -536,7 +536,7 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(
   auto found = bind_context.FindColumn({.name = star.RelationName()},
                                        star.GetQueryLocation());
   if (!found.table) {
-    bind_context.NotFound(relation).Throw();
+    irs::ThrowSqlError(bind_context.NotFound(relation));
   }
   if (!found.table->IsNullExtended()) {
     return nullptr;
@@ -672,9 +672,10 @@ void Binder::ExpandStarExpression(
                  LogicalTypeId::VARCHAR) {
       // list of varchar columns
       if (val.IsNull() || ListValue::GetChildren(val).empty()) {
-        auto err = absl::StrCat("Star expression \"", star->ToString(),
-                                "\" resulted in an empty set of columns");
-        throw BinderException(*star, err);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("Star expression \"", star->ToString(),
+                                "\" resulted in an empty set of columns"),
+                        CURSOR_POS(*star));
       }
       auto& children = ListValue::GetChildren(val);
       std::vector<StarColumn> new_list;

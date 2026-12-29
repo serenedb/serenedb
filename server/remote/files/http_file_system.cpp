@@ -289,12 +289,12 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
                                 page);
     }
     if (response.status != 200) {
-      const auto code = duckdb::ToHTTPStatusCode(response.status);
-      throw duckdb::HTTPException(
-        response.status, response.body, response.headers,
-        duckdb::HTTPStatusMessage(code), "HTTP %s error %s '%s' (HTTP %d %s)",
-        "GET", "listing", page, static_cast<int>(response.status),
-        duckdb::HTTPStatusMessage(code));
+      THROW_SQL_ERROR(
+        ERR_REMOTE(), ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+        ERR_MSG(
+          "HTTP GET error listing '", page, "' (HTTP ", response.status, " ",
+          duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(response.status)),
+          ")"));
     }
     auto link = response.Find("Link");
     page = link ? NextPage(*link) : std::string{};

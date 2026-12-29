@@ -305,7 +305,7 @@ duckdb::FileExistence S3FileSystem::TryDirectoryExists(
     store->List(object.key, false, {}, 1, page);
     return page.objects.empty() ? duckdb::FileExistence::MISSING
                                 : duckdb::FileExistence::EXISTS;
-  } catch (std::exception& ex) {
+  } catch (const SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }

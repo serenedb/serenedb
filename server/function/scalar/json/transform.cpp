@@ -163,7 +163,7 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
     cast = MakeValueDecoder(*context, result.GetType(), options.rendering)
              ->Decode(source, result, 0, count, error);
     if (!cast) {
-      options.error_message = error.RawMessage();
+      options.error_message = std::move(error.errmsg);
     }
   } else if (context) {
     cast = VectorOperations::TryCast(*context, source, result, count,
@@ -590,7 +590,8 @@ static bool JSONToAnyCast(Vector& source, Vector& result, idx_t count,
   auto success =
     TransformFunctionInternal(source, count, result, lstate, options);
   if (!success) {
-    HandleCastError::AssignError(options.error_message, parameters);
+    HandleCastError::AssignError(options.error_message, parameters,
+                                 ERRCODE_INVALID_TEXT_REPRESENTATION);
   }
   return success;
 }

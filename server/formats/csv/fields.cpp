@@ -34,7 +34,6 @@
 namespace duckdb {
 namespace {
 
-constexpr const char* SQLSTATE_BAD_COPY_FILE_FORMAT = "22P04";
 constexpr idx_t PRINTOUT_BYTES = 100;
 
 enum class Marker : uint8_t {
@@ -126,7 +125,7 @@ std::string_view UnescapePostgresText(std::string_view field, char* out,
           break;
         }
         case '.':
-          ThrowCopyError(SQLSTATE_BAD_COPY_FILE_FORMAT,
+          ThrowCopyError(ERRCODE_BAD_COPY_FILE_FORMAT,
                          "end-of-copy marker is not alone on its line");
         default:
           *cursor++ = e;

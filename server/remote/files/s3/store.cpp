@@ -900,11 +900,12 @@ bool S3Store::TryPostXml(Call& call, std::string_view xml, std::string& body,
   }
   if (!failure.Received() && !failure.unsent &&
       (call.op == Op::Complete || call.op == Op::Begin)) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 ", Verb(call.op), " \"", Display(call.key),
-      "\" has an unknown outcome because the response was not received; "
-      "the request was not retried: ",
-      failure.error));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 ", Verb(call.op), " \"", Display(call.key),
+              "\" has an unknown outcome because the response was not "
+              "received; the request was not retried: ",
+              failure.error));
   }
   return false;
 }
@@ -1006,10 +1007,11 @@ std::string S3Store::UploadBegin(std::string_view key, bool checksum,
                   ? std::optional<std::string>{std::move(root->value)}
                   : std::nullopt;
   if (!upload || upload->empty()) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload initialization for \"", Display(key),
-      "\" returned an unrecognized response; the request was not retried and "
-      "cannot be aborted without an upload ID"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload initialization for \"", Display(key),
+              "\" returned an unrecognized response; the request was not "
+              "retried and cannot be aborted without an upload ID"));
   }
   return std::string{*upload};
 }
@@ -1085,9 +1087,11 @@ std::string S3Store::UploadComplete(std::string_view key,
   }
   auto root = ParseRoot(response, "ETag");
   if (!root) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key),
-      "\" returned malformed XML; the request was not retried or aborted"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" returned malformed XML; the request was not retried or "
+              "aborted"));
   }
   if (root->name == "Error") {
     throw duckdb::HTTPException(absl::StrCat(
@@ -1100,10 +1104,11 @@ std::string S3Store::UploadComplete(std::string_view key,
                 ? std::optional<std::string>{std::move(root->value)}
                 : std::nullopt;
   if (!etag || etag->empty()) {
-    throw AmbiguousUpload(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key),
-      "\" returned an unrecognized response; the request was not retried or "
-      "aborted"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" returned an unrecognized response; the request was not "
+              "retried or aborted"));
   }
   return std::string{*etag};
 }

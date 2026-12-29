@@ -40,13 +40,13 @@ template<auto Probe>
 std::optional<bool> ExistsIfSupported(FileSystem& fs, const std::string& path) {
   ErrorData error;
   const auto status = (fs.*Probe)(path, nullptr, &error);
-  if (!error.HasError()) {
+  if (!error.errcode) {
     return status == FileExistence::EXISTS;
   }
-  if (error.Type() == ExceptionType::NOT_IMPLEMENTED) {
+  if (error.errcode == ERRCODE_FEATURE_NOT_SUPPORTED) {
     return std::nullopt;
   }
-  error.Throw();
+  irs::ThrowSqlError(std::move(error));
 }
 
 }  // namespace
@@ -163,7 +163,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
     if (!fs.HasGlob(pattern)) {
       return result;
     }
-  } catch (const NotImplementedException&) {
+  } catch (const irs::FeatureNotSupported&) {
     return result;
   }
 
@@ -181,7 +181,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(
         result.push_back(std::move(file));
       }
     }
-  } catch (const NotImplementedException&) {
+  } catch (const irs::FeatureNotSupported&) {
     // No glob support
   }
   absl::c_sort(result);
@@ -208,7 +208,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(
   auto memory = source->Memory();
   const std::string_view content(memory.data, size);
   if (!Value::StringIsValid(content.data(), content.size())) {
-    throw ErrorManager::InvalidUnicodeError(content, "markdown file");
+    irs::utf8_utils::ThrowInvalid(content, "markdown file");
   }
 
   // Normalize content if requested

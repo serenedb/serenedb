@@ -133,11 +133,11 @@ std::unique_ptr<IcebergScanPlanProvider> TryPlanOnServer(
                                std::move(plan->storage_credentials));
     }
     return std::make_unique<ServerSideScanPlanProvider>(std::move(*plan));
-  } catch (const std::exception& error) {
+  } catch (const irs::SqlError& error) {
     context.context.InterruptCheck();
     DUCKDB_LOG_WARNING(context.context,
                        "Scan planning failed, Plan resulted in error: %s",
-                       ErrorData(error).Message());
+                       irs::pg::FullMessage(error.Error()));
     return nullptr;
   }
 }

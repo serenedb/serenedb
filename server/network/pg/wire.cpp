@@ -381,8 +381,7 @@ void WriteExecute(duckdb::message::Buffer& out, std::string_view portal,
 }
 
 SqlErrorData ParseErrorResponse(std::string_view body) {
-  SqlErrorData error;
-  error.errcode = ERRCODE_INTERNAL_ERROR;
+  SqlErrorData error{.errcode = ERRCODE_INTERNAL_ERROR, .remote = true};
   while (body.size() > 1) {
     const char field = body.front();
     body.remove_prefix(1);
@@ -391,9 +390,8 @@ SqlErrorData ParseErrorResponse(std::string_view body) {
     body.remove_prefix(end == std::string_view::npos ? body.size() : end + 1);
     switch (field) {
       case 'C':
-        if (value.size() == 5) {
-          error.errcode =
-            MAKE_SQLSTATE(value[0], value[1], value[2], value[3], value[4]);
+        if (const auto errcode = PackSqlState(value)) {
+          error.errcode = errcode;
         }
         break;
       case 'M':

@@ -62,7 +62,8 @@ BindResult ExpressionBinder::BindExpression(
   optional_ptr<bind_lambda_function_t> bind_lambda_function,
   optional_ptr<BindLambdaContext> bind_lambda_context) {
   if (!bind_lambda_function) {
-    return BindResult("invalid lambda expression");
+    return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("invalid lambda expression"), CURSOR_POS(expr));
   }
 
   // extract and verify lambda parameters to create dummy columns

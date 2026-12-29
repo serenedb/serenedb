@@ -190,12 +190,12 @@ class MultiFileFunction : public TableFunction {
                             out->append(file.path);
                           });
         }
-        throw ConversionException(
-          "Failed to read file(s) \"%s\" - column count mismatch: expected %d "
-          "columns but found %d\n%s",
-          file_string, return_types.size(), result->types.size(),
-          absl::StrCat(
-            "Table schema: ",
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG(
+            "Failed to read file(s) \"", file_string,
+            "\" - column count mismatch: expected ", return_types.size(),
+            " columns but found ", result->types.size(), "\nTable schema: ",
             absl::StrJoin(
               std::views::iota(size_t{0}, return_types.size()), ", ",
               [&](std::string* out, size_t col_idx) {
@@ -210,8 +210,7 @@ class MultiFileFunction : public TableFunction {
                                 " ", result->types[col_idx].ToString());
               }),
             "\n\nPossible solutions:\n* Manually specify which columns to "
-            "insert using \"INSERT "
-            "INTO tbl SELECT ... FROM ",
+            "insert using \"INSERT INTO tbl SELECT ... FROM ",
             function_name.GetIdentifierName(), "(...)\""));
       }
       // expected types - overwrite the types we want to read instead
@@ -504,18 +503,12 @@ class MultiFileFunction : public TableFunction {
     try {
       OpenMarkedFile(context, bind_data, gstate, reader_data, file_index,
                      parallel_lock);
-    } catch (std::exception& ex) {
+    } catch (...) {
       if (!parallel_lock.owns_lock()) {
         parallel_lock.lock();
       }
-      PushAsyncOpenError(gstate, ErrorData(ex));
-    } catch (...) {  // LCOV_EXCL_START
-      if (!parallel_lock.owns_lock()) {
-        parallel_lock.lock();
-      }
-      PushAsyncOpenError(gstate,
-                         ErrorData("Unknown exception while opening a file"));
-    }  // LCOV_EXCL_STOP
+      PushAsyncOpenError(gstate, irs::pg::ToSqlError(std::current_exception()));
+    }
     if (file_index == gstate.file_index || gstate.error_opening_file) {
       gstate.async_open_settled.SignalAll();
     }

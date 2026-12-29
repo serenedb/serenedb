@@ -190,9 +190,9 @@ std::shared_ptr<VectorBuffer> VectorBuffer::Deserialize(
     case VectorType::SHREDDED_VECTOR:
       return ShreddedVectorBuffer::Deserialize(deserializer, type, count);
     default:
-      throw SerializationException(
-        "Unsupported vector type %s for deserialization",
-        magic_enum::enum_name(vector_type));
+      deserializer.ThrowInvalid(absl::StrCat("Unsupported vector type ",
+                                             magic_enum::enum_name(vector_type),
+                                             " for deserialization"));
   }
 }
 

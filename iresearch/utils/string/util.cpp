@@ -241,12 +241,12 @@ std::string StringUtil::BytesToHumanReadableString(idx_t bytes,
 
 std::string StringUtil::FormatTiming(double seconds) {
   if (seconds >= 1.0) {
-    return StringUtil::Format("%.2fs", seconds);
+    return absl::StrFormat("%.2fs", seconds);
   }
   if (seconds >= 0.001) {
-    return StringUtil::Format("%.1fms", seconds * 1000.0);
+    return absl::StrFormat("%.1fms", seconds * 1000.0);
   }
-  return StringUtil::Format("%.0fµs", seconds * 1000000.0);
+  return absl::StrFormat("%.0fµs", seconds * 1000000.0);
 }
 
 std::string StringUtil::StripOuterParens(std::string text) {
@@ -625,26 +625,6 @@ std::string StringUtil::ValidateJSON(const char* data, const idx_t& len) {
                         std::string_view(data, len), "\"");
   }
   return std::string();
-}
-
-std::string StringUtil::ExceptionToJSONMap(
-  ExceptionType type, std::string_view message,
-  const irs::containers::FlatHashMap<std::string, std::string>& map) {
-  D_ASSERT(map.find("exception_type") == map.end());
-  D_ASSERT(map.find("exception_message") == map.end());
-
-  JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
-  writer.StartObject();
-  writer.Key("exception_type");
-  writer.String(Exception::ExceptionTypeToString(type));
-  writer.Key("exception_message");
-  writer.String(message);
-  for (auto& entry : map) {
-    writer.Key(entry.first);
-    writer.String(entry.second);
-  }
-  writer.EndObject();
-  return writer.ToString();
 }
 
 std::string_view StringUtil::GetFileName(std::string_view file_path) {

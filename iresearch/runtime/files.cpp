@@ -138,7 +138,7 @@ class RemoteFileWriter final : public FileWriter {
         }
         window = appender->Window();
         return window;
-      } catch (const OutOfMemoryException&) {
+      } catch (const irs::InsufficientResources&) {
         appender->Abandon();
         appender.reset();
       }

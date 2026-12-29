@@ -44,11 +44,8 @@ namespace {
 bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
-  } catch (const std::exception& ex) {
-    duckdb::ErrorData data{ex};
-    auto status = data.ExtraInfo().find("status_code");
-    return status != data.ExtraInfo().end() &&
-           (status->second == "429" || status->second == "503");
+  } catch (const SqlError& ex) {
+    return ex.Code() == ERRCODE_INSUFFICIENT_RESOURCES;
   } catch (...) {
     return false;
   }

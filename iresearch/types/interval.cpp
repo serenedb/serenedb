@@ -47,7 +47,7 @@ void AssignFieldOverflowErrorOrThrow(std::string_view input,
                                      std::string* error_message) {
   HandleCastError::AssignError(
     absl::StrCat("interval field value out of range: \"", input, "\""),
-    error_message, nullptr, QueryLocation(), "INTERVAL_FIELD_OVERFLOW");
+    error_message, ERRCODE_INTERVAL_FIELD_OVERFLOW);
 }
 
 }  // namespace
@@ -237,7 +237,7 @@ bool IntervalTryAddition(std::string_view input, T& target, int64_t value,
       HandleCastError::AssignError(
         absl::StrCat("extract specifier \"", specifier_str,
                      "\" not supported for interval"),
-        error_message);
+        error_message, ERRCODE_INVALID_DATETIME_FORMAT);
       return false;
   }
   return true;
@@ -522,7 +522,7 @@ class IntervalReader {
       if (last == Field::NUMBER) {
         HandleCastError::AssignError(
           absl::StrCat("extract specifier \"", word, "\" not recognized"),
-          error_message);
+          error_message, ERRCODE_INVALID_DATETIME_FORMAT);
       }
       return false;
     }
@@ -962,7 +962,7 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
                   ERR_MSG("cannot subtract infinite timestamps"));
 }
 
-[[noreturn, gnu::noinline]] void Interval::ThrowDifferenceRange() {
+[[noreturn, gnu::noinline]] void Interval::ThrowOutOfRange() {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                   ERR_MSG("interval out of range"));
 }

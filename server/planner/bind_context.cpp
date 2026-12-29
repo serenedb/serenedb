@@ -642,8 +642,8 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
     candidates.push_back(NameLike(table, NameOf(*binding)));
   }
   const auto name = NameLike(table, table);
-  return ErrorData(ExceptionType::BINDER,
-                   absl::StrCat("Referenced table \"", name, "\" not found!",
+  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+                        ERR_MSG("Referenced table \"", name, "\" not found!",
                                 StringUtil::CandidatesMessage(
                                   StringUtil::TopNJaroWinkler(candidates, name),
                                   "Candidate tables")));
@@ -1025,7 +1025,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
   }
   if (!binding) {
     require_from();
-    NotFound(relation).Throw();
+    irs::ThrowSqlError(NotFound(relation));
   }
   if (!column.table) {
     add_table(*binding, false);

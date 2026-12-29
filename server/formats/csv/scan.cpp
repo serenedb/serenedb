@@ -312,7 +312,7 @@ bool LeanUnescapeText(const LeanSource& source, const char* value, idx_t size,
   try {
     text = UnescapePostgresText(std::string_view(value, size),
                                 target.GetDataWriteable(), escaped_high_or_nul);
-  } catch (const Exception&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
   if (escaped_high_or_nul &&
@@ -677,7 +677,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
   const auto match = [&](const std::string& context, idx_t count,
                          auto&& field_at) {
     if (count != names.size()) {
-      ThrowCopyError("22P04",
+      ThrowCopyError(ERRCODE_BAD_COPY_FILE_FORMAT,
                      absl::StrCat("wrong number of fields in header line: got ",
                                   count, ", expected ", names.size()),
                      context);
@@ -691,7 +691,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
       const auto kind = ReadCopyField(*copy, column, raw, buffer.data(), value);
       if (kind == CopyFieldKind::NULL_VALUE) {
         ThrowCopyError(
-          "22P04",
+          ERRCODE_BAD_COPY_FILE_FORMAT,
           absl::StrCat("column name mismatch in header line field ", column + 1,
                        ": got null value (\"", copy->options.null_str,
                        "\"), expected \"", names[column], "\""),
@@ -702,7 +702,7 @@ void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
       }
       if (value != names[column]) {
         ThrowCopyError(
-          "22P04",
+          ERRCODE_BAD_COPY_FILE_FORMAT,
           absl::StrCat("column name mismatch in header line field ", column + 1,
                        ": got \"", value, "\", expected \"", names[column],
                        "\""),
@@ -729,7 +729,8 @@ void CsvScanGlobal::MatchCopyHeader(RowSource& rows) const {
       const auto context = CopyContext(absl::StrCat("COPY ", copy->table), 1,
                                        {}, true, CopyPrintout(line));
       if (reader.cursor.unfinished) {
-        ThrowCopyError("22P04", "unterminated CSV quoted field", context);
+        ThrowCopyError(ERRCODE_BAD_COPY_FILE_FORMAT,
+                       "unterminated CSV quoted field", context);
       }
       const auto* anomaly = fields.HasAnomalies() ? fields.Anomaly(0) : nullptr;
       const idx_t delimiter_size = lexer.Dialect().delimiter_size;
@@ -1260,15 +1261,14 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
         return &copy_buffer[0];
       },
       value);
-  } catch (const Exception& ex) {
-    const ErrorData data(ex);
+  } catch (const irs::SqlError& ex) {
     error = {
       .type = CSVErrorType::INVALID_STATE,
+      .errcode = ex.Code(),
       .column = column.file_column,
       .position = position,
-      .message = data.RawMessage(),
+      .message = ex.Message(),
     };
-    error.sqlstate = data.ExtraInfo().at("sqlstate");
     error.value = CopyPrintout(raw);
     error.has_value = true;
     error.line_error = true;
@@ -1284,11 +1284,11 @@ bool CsvScan::DecodeCopyValue(const CsvScanColumn& column, idx_t row,
     if (!copy_defaults[column_idx]) {
       error = {
         .type = CSVErrorType::INVALID_STATE,
+        .errcode = ERRCODE_BAD_COPY_FILE_FORMAT,
         .column = column.file_column,
         .position = position,
         .message = "unexpected default marker in COPY data",
       };
-      error.sqlstate = "22P04";
       error.detail =
         absl::StrCat("Column \"", global.copy->names[column.file_column],
                      "\" has no default value.");
@@ -1403,7 +1403,7 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
   auto& copy = *global.copy;
   CSVError result(error.message, error.type,
                   LinesPerBoundary(range, LeanLinesAt(row.end)));
-  result.sqlstate = error.sqlstate;
+  result.errcode = error.errcode;
   result.detail = error.detail;
   result.hint = error.hint;
   result.copy_table = copy.table;
@@ -1411,39 +1411,39 @@ CSVError CsvScan::CopyRowError(const CsvRow& row, const CsvRowError& error) {
   switch (error.type) {
     case CSVErrorType::TOO_MANY_COLUMNS:
       result.error_message = "extra data after last expected column";
-      result.sqlstate = "22P04";
+      result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
       line_value = true;
       break;
     case CSVErrorType::TOO_FEW_COLUMNS:
       result.error_message = absl::StrCat("missing data for column \"",
                                           copy.names[error.column + 1], "\"");
-      result.sqlstate = "22P04";
+      result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
       line_value = true;
       break;
     case CSVErrorType::UNTERMINATED_QUOTES:
       result.error_message = "unterminated CSV quoted field";
-      result.sqlstate = "22P04";
+      result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
       line_value = true;
       break;
     case CSVErrorType::INVALID_ENCODING: {
       const idx_t at = error.position - bytes->offset;
       result.error_message =
         CopyInvalidUtf8(std::string_view(bytes->data + at, bytes->size - at));
-      result.sqlstate = "22021";
+      result.errcode = ERRCODE_CHARACTER_NOT_IN_REPERTOIRE;
       break;
     }
     case CSVErrorType::CAST_ERROR:
-      if (result.sqlstate.empty()) {
-        result.sqlstate = "22P02";
+      if (!result.errcode) {
+        result.errcode = ERRCODE_INVALID_TEXT_REPRESENTATION;
       }
       result.copy_column = copy.names[error.column];
       result.copy_has_value = true;
       result.copy_value = error.value;
       break;
     default:
-      if (result.sqlstate.empty()) {
+      if (!result.errcode) {
         result.error_message = "unterminated CSV quoted field";
-        result.sqlstate = "22P04";
+        result.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
         line_value = true;
         break;
       }
@@ -1636,18 +1636,13 @@ void CsvScan::FlushCast(idx_t column_idx, idx_t from, idx_t count,
       const auto value = FlatVector::GetData<string_t>(parse)[i];
       CsvRowError row_error{
         .type = CSVErrorType::CAST_ERROR,
+        .errcode = decode_error.errcode,
         .column = column.file_column,
         .position = 0,
-        .message = decode_error.RawMessage(),
+        .message = std::move(decode_error.errmsg),
+        .detail = std::move(decode_error.errdetail),
+        .hint = std::move(decode_error.errhint),
       };
-      auto& extra_info = decode_error.ExtraInfo();
-      const auto extra = [&](const char* key) {
-        const auto entry = extra_info.find(key);
-        return entry == extra_info.end() ? std::string() : entry->second;
-      };
-      row_error.sqlstate = extra("sqlstate");
-      row_error.detail = extra("detail");
-      row_error.hint = extra("hint");
       row_error.value = CopyPrintout(value.AsView());
       row_error.has_value = true;
       if (value_errors.empty()) {
@@ -2066,11 +2061,11 @@ void CsvScan::ReportCopyTail(idx_t row) {
   reader.ResetLines();
   CsvRowError error{
     .type = CSVErrorType::INVALID_STATE,
+    .errcode = ERRCODE_BAD_COPY_FILE_FORMAT,
     .column = 0,
     .position = 0,
     .message = "end-of-copy marker is followed by data",
   };
-  error.sqlstate = "22P04";
   auto csv_error = CopyRowError(LeanRow(row), error);
   Report(row, csv_error, false);
 }
@@ -2216,7 +2211,7 @@ CsvRowError CsvScan::EventError(const RowEvent& event) const {
                    carriage ? "carriage return" : "newline", " found in data"),
   };
   error.from_lexer = true;
-  error.sqlstate = "22P04";
+  error.errcode = ERRCODE_BAD_COPY_FILE_FORMAT;
   if (text) {
     error.hint = carriage ? "Use \"\\r\" to represent carriage return."
                           : "Use \"\\n\" to represent newline.";

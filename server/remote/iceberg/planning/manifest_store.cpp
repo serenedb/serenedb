@@ -373,12 +373,9 @@ void IcebergManifestStore::ReadDeleteManifests(
         D_ASSERT(!target.HasManifestEntries());
         target.manifest_entries = std::move(source.manifest_entries);
       }
-    } catch (std::exception& ex) {
-      load_error = ErrorData(ex);
-    } catch (...) {  // LCOV_EXCL_START
-      load_error =
-        ErrorData("Unknown exception while reading Iceberg delete manifests");
-    }  // LCOV_EXCL_STOP
+    } catch (...) {
+      load_error = std::current_exception();
+    }
 
     {
       absl::MutexLock guard(new_load->lock);
@@ -391,8 +388,8 @@ void IcebergManifestStore::ReadDeleteManifests(
     absl::MutexLock guard(load->lock);
     auto complete = [&load] { return load->complete; };
     load->lock.Await(absl::Condition(&complete));
-    if (load->error.HasError()) {
-      load->error.Throw();
+    if (load->error) {
+      std::rethrow_exception(load->error);
     }
   }
 }

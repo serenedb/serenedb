@@ -303,10 +303,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
       Execute(*expr.GetChildren()[0], &child_state, sel, count, try_result);
       result.Reference(try_result);
       return;
-    } catch (const std::exception& ex) {
-      if (!irs::pg::IsCausedByValue(ex)) {
-        throw;
-      }
+    } catch (const irs::InputError&) {
     }
 
     // On error, evaluate per row
@@ -330,10 +327,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression& expr,
         Execute(*expr.GetChildren()[0], &child_state, &selvec, 1,
                 intermediate.data[0]);
         val = intermediate.GetValue(0, 0);
-      } catch (const std::exception& ex) {
-        if (!irs::pg::IsCausedByValue(ex)) {
-          throw;
-        }
+      } catch (const irs::InputError&) {
       }
       result.SetValue(i, val);
     }

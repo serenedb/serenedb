@@ -109,7 +109,7 @@ class JsonSource {
  public:
   using JsonType = simdjson::ondemand::json_type;
 
-  explicit JsonSource(Document& doc) : _curr{doc.get_value().value()} {}
+  explicit JsonSource(Document& doc) : _curr{Take(doc.get_value())} {}
 
   JsonType Type() {
     JsonType type;
@@ -133,16 +133,16 @@ class JsonSource {
   }
   std::string ReadString() { return std::string{ReadStringView()}; }
 
-  bool OnNullableBegin() { return !_curr.is_null().value(); }
+  bool OnNullableBegin() { return !Take(_curr.is_null()); }
 
   bool OnListBegin() {
     auto arr = Read(_curr.get_array(), JsonType::array);
-    auto first = arr.begin().value();
-    auto last = arr.end().value();
+    auto first = Take(arr.begin());
+    auto last = Take(arr.end());
     if (first == last) {
       return false;
     }
-    _curr = (*first).value();
+    _curr = Take(*first);
     _frames.emplace_back(first, last);
     return true;
   }
@@ -158,7 +158,7 @@ class JsonSource {
     if (a.first == a.second) {
       return false;
     }
-    _curr = (*a.first).value();
+    _curr = Take(*a.first);
     return true;
   }
 
@@ -166,8 +166,8 @@ class JsonSource {
   void ForEachObjectField(F&& callback) {
     auto obj = Read(_curr.get_object(), JsonType::object);
     for (auto field : obj) {
-      const std::string_view name = field.unescaped_key().value();
-      _curr = field.value().value();
+      const std::string_view name = Take(field.unescaped_key());
+      _curr = Take(field.value());
       callback(name);
     }
   }
@@ -176,12 +176,22 @@ class JsonSource {
   void ForEachListElement(F&& callback) {
     auto arr = Read(_curr.get_array(), JsonType::array);
     for (auto elem : arr) {
-      _curr = elem.value();
+      _curr = Take(std::move(elem));
       callback();
     }
   }
 
  private:
+  template<typename T>
+  static T Take(simdjson::simdjson_result<T> result) {
+    if (const auto error = result.error(); error != simdjson::SUCCESS)
+      [[unlikely]] {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG(simdjson::error_message(error)));
+    }
+    return std::move(result).value_unsafe();
+  }
+
   template<typename T>
   T Read(simdjson::simdjson_result<T> result, JsonType expected) {
     if (result.error() != simdjson::SUCCESS) [[unlikely]] {

@@ -278,7 +278,7 @@ void CheckConnection(std::string_view connection, bool must_use_password) {
   const auto options = [&] {
     try {
       return irs::pg::ConnInfoValues(connection);
-    } catch (const irs::SqlException& ex) {
+    } catch (const irs::SqlError& ex) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("invalid connection string syntax: ", ex.message()));
@@ -313,8 +313,8 @@ PublisherResult Call(ClientContext& context, const Object& subscription,
   try {
     publisher = sdb::replication::PublisherOf(
       sdb::ConnectionContext::Get(context).View().Stored(), subscription);
-  } catch (const irs::SqlException& ex) {
-    return {.error = ex.error()};
+  } catch (const irs::SqlError& ex) {
+    return {.error = ex.Error()};
   }
   return sdb::replication::CallPublisher(context, publisher.connection,
                                          subscription.header.name,

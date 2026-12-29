@@ -1128,7 +1128,7 @@ const std::shared_ptr<const RemoteObject>& GetRemote(
   const RemotePath& path) {
   const auto& object = DescribeRemote(context, server, path, nullptr);
   if (!object) {
-    THROW_SQL_ERROR_FROM_DATA(
+    irs::ThrowSqlError(
       NameMissing(NameSet::Relations, absl::StrJoin(path, ".")));
   }
   return object;
@@ -1317,7 +1317,7 @@ irs::pg::SqlErrorData NameMissing(NameSet set, std::string_view name) {
 void SkipOrThrow(duckdb::ClientContext& context, bool skips,
                  irs::pg::SqlErrorData problem) {
   if (!skips) {
-    THROW_SQL_ERROR_FROM_DATA(std::move(problem));
+    irs::ThrowSqlError(std::move(problem));
   }
   problem.errcode = ERRCODE_SUCCESSFUL_COMPLETION;
   problem.errmsg += ", skipping";

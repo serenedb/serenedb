@@ -20,10 +20,15 @@ namespace duckdb {
 class BinaryDeserializer final : public Deserializer {
  public:
   using List = TypedList<BinaryDeserializer>;
+  using Refuse = absl::FunctionRef<void(const std::string& error)>;
 
-  explicit BinaryDeserializer(ReadStream& stream) : stream(stream) {
+  explicit BinaryDeserializer(ReadStream& stream,
+                              const Refuse* refuse = nullptr)
+    : stream(stream), refuse(refuse) {
     deserialize_enum_from_string = false;
   }
+
+  [[noreturn]] void ThrowInvalid(const std::string& error) const final;
 
   template<typename T>
   std::unique_ptr<T> Deserialize() {
@@ -51,6 +56,7 @@ class BinaryDeserializer final : public Deserializer {
 
  private:
   ReadStream& stream;
+  const Refuse* refuse;
   idx_t nesting_level = 0;
 
   // Allow peeking 1 field ahead

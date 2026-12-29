@@ -500,10 +500,7 @@ class TableAlteration final {
         ExpressionExecutor::EvaluateScalar(_context, *value, true);
       }
       return true;
-    } catch (const std::exception& e) {
-      if (ErrorData{e}.Type() == ExceptionType::INTERRUPT) {
-        throw;
-      }
+    } catch (const irs::SqlError&) {
       return false;
     }
   }

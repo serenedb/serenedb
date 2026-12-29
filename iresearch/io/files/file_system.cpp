@@ -616,26 +616,26 @@ void FileSystem::Truncate(FileHandle& handle, int64_t new_size) {
 }
 
 FileExistence FileSystem::ClassifyExistenceFailure(
-  const std::exception& ex, optional_ptr<ErrorData> error) {
-  ErrorData data(ex);
-  auto status = data.ExtraInfo().find("status_code");
-  const bool forbidden = data.Type() == ExceptionType::PERMISSION ||
-                         (status != data.ExtraInfo().end() &&
-                          (status->second == "401" || status->second == "403"));
+  const std::exception& ex, optional_ptr<irs::pg::SqlErrorData> error) {
+  auto data = irs::pg::ToSqlError(ex);
+  const auto code = data.errcode;
+  const bool forbidden = code == ERRCODE_INSUFFICIENT_PRIVILEGE ||
+                         code == ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
   if (error) {
     *error = std::move(data);
   }
   return forbidden ? FileExistence::FORBIDDEN : FileExistence::UNKNOWN;
 }
 
-static bool ExistsOrThrow(FileExistence existence, const ErrorData& error) {
+static bool ExistsOrThrow(FileExistence existence,
+                          irs::pg::SqlErrorData&& error) {
   switch (existence) {
     case FileExistence::EXISTS:
       return true;
     case FileExistence::MISSING:
       return false;
     default:
-      error.Throw();
+      irs::ThrowSqlError(std::move(error));
   }
 }
 
@@ -651,8 +651,9 @@ FileExistence FileSystem::TryDirectoryExists(const std::string& directory,
 
 bool FileSystem::DirectoryExists(const std::string& directory,
                                  optional_ptr<FileOpener> opener) {
-  ErrorData error;
-  return ExistsOrThrow(TryDirectoryExists(directory, opener, &error), error);
+  irs::pg::SqlErrorData error;
+  const auto existence = TryDirectoryExists(directory, opener, &error);
+  return ExistsOrThrow(existence, std::move(error));
 }
 
 void FileSystem::CreateDirectory(const std::string& directory,
@@ -819,8 +820,9 @@ FileExistence FileSystem::TryFileExists(const std::string& filename,
 
 bool FileSystem::FileExists(const std::string& filename,
                             optional_ptr<FileOpener> opener) {
-  ErrorData error;
-  return ExistsOrThrow(TryFileExists(filename, opener, &error), error);
+  irs::pg::SqlErrorData error;
+  const auto existence = TryFileExists(filename, opener, &error);
+  return ExistsOrThrow(existence, std::move(error));
 }
 
 bool FileSystem::IsPipe(const std::string& filename,
@@ -849,9 +851,9 @@ void FileSystem::RemoveFiles(std::span<const std::string> filenames,
   for (const auto& filename : filenames) {
     try {
       TryRemoveFile(filename, opener);
-    } catch (std::exception& ex) {
-      if (!first.HasError()) {
-        first = ErrorData(ex);
+    } catch (...) {
+      if (!first) {
+        first = std::current_exception();
       }
     }
   }

@@ -86,9 +86,7 @@ class ListedColumns {
     _definitions = {};
     try {
       _columns = sdb::connector::ColumnsOf(context, RelationOf(relation));
-    } catch (const InterruptException&) {
-      throw;
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return;
     }
     if (const auto* table = relation.object

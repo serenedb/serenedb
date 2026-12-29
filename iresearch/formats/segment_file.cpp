@@ -60,8 +60,9 @@ void WriteMeta(duckdb::WriteStream& out, MetaWriter write) {
   serializer.End();
 }
 
-void ReadMeta(duckdb::InputFileReader& stream, MetaReader read) {
-  duckdb::BinaryDeserializer deserializer{stream};
+void ReadMeta(duckdb::InputFileReader& stream, MetaReader read,
+              duckdb::BinaryDeserializer::Refuse refuse) {
+  duckdb::BinaryDeserializer deserializer{stream, &refuse};
   deserializer.Begin();
   read(deserializer, stream);
   deserializer.End();
@@ -102,9 +103,14 @@ void PackMeta(duckdb::WriteStream& out, const duckdb::MemoryStream& object,
 void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
   duckdb::InputFileReader stream{std::span{
     reinterpret_cast<const duckdb::data_t*>(meta.data()), meta.size()}};
-  try {
-    ReadMeta(stream, [&](duckdb::BinaryDeserializer& deserializer,
-                         duckdb::InputFileReader& in) {
+  const auto refuse = [&] [[noreturn]] (const std::string& error) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG(what(), " cannot be read: ", error,
+                            "; it was written by a newer release of SereneDB"));
+  };
+  ReadMeta(
+    stream,
+    [&](duckdb::BinaryDeserializer& deserializer, duckdb::InputFileReader& in) {
       compression::Packed packed;
       const auto present = deserializer.ReadOptionalObject(
         kMetaFieldPacked, "packed", [&](duckdb::BinaryDeserializer& object) {
@@ -118,14 +124,9 @@ void UnpackMeta(MetaName what, std::string_view meta, MetaReader read) {
       duckdb::InputFileReader unpacked{
         std::span{reinterpret_cast<const duckdb::data_t*>(raw.get()),
                   static_cast<size_t>(packed.frames.raw_bytes)}};
-      ReadMeta(unpacked, read);
-    });
-  } catch (const duckdb::SerializationException& e) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(what(), " cannot be read: ", duckdb::ErrorData{e}.RawMessage(),
-              "; it was written by a newer release of SereneDB"));
-  }
+      ReadMeta(unpacked, read, refuse);
+    },
+    refuse);
 }
 
 std::shared_ptr<duckdb::InputFile> OpenInput(

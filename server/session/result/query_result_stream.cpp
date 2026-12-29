@@ -21,14 +21,13 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result,
                                    const char* expected_format)
   : handle(std::move(result)) {
   if (!handle) {
-    throw InvalidInputException(
-      "Attempting to open a stream on a query result that does not exist");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "Attempting to open a stream on a query result that does not exist"));
   }
-  if (handle->HasError()) {
-    throw InvalidInputException(
-      "Attempting to open a stream on an unsuccessful query result\nError: %s",
-      handle->GetError());
-  }
+  handle->ThrowIfError(
+    "Attempting to open a stream on an unsuccessful query result\nError: ");
   if (handle->GetStatementProperties().result_eagerness ==
       ResultEagerness::FORCED) {
     throw InvalidInputException(
@@ -73,7 +72,7 @@ std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnitInternal(
     }
     return unit;
   } catch (const std::exception& ex) {
-    handle->HandleFetchFailure(lock, ErrorData(ex));
+    handle->HandleFetchFailure(lock, irs::pg::ToSqlError(ex));
   }
   return nullptr;
 }
@@ -102,9 +101,7 @@ std::unique_ptr<ResultUnit> ResultStreamBase::FetchUnit() {
 
 bool ResultStreamBase::HasError() const { return handle->HasError(); }
 
-const std::string& ResultStreamBase::GetError() const {
-  return handle->GetError();
-}
+std::string ResultStreamBase::GetError() const { return handle->GetError(); }
 
 const std::vector<LogicalType>& ResultStreamBase::GetTypes() const {
   return handle->GetTypes();

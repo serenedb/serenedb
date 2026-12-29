@@ -69,6 +69,11 @@ http::Options TokenOptions(const http::Options& base) {
   return options;
 }
 
+int ErrcodeForRefusal(const http::Response& response) {
+  return response.status == 0 ? ERRCODE_CONNECTION_FAILURE
+                              : ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
+}
+
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {

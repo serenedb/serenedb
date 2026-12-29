@@ -85,12 +85,13 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
   flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
   auto file_handle = context.fs.OpenFile(data_file.file_path, flags);
   if (!data_file.content_offset) {
-    throw InvalidConfigurationException(
-      "Puffin delete file is missing 'content_offset");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Puffin delete file is missing 'content_offset'"));
   }
   if (!data_file.content_size_in_bytes) {
-    throw InvalidConfigurationException(
-      "Puffin delete file is missing 'content_size_in_bytes");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Puffin delete file is missing 'content_size_in_bytes'"));
   }
 
   auto offset = *data_file.content_offset;
@@ -529,11 +530,9 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
           entry.load->equality_delete = std::move(entry.delete_file);
         }
       }
-    } catch (std::exception& ex) {
-      error = ErrorData(ex);
-    } catch (...) {  // LCOV_EXCL_START
-      error = ErrorData("Unknown exception while reading Iceberg delete files");
-    }  // LCOV_EXCL_STOP
+    } catch (...) {
+      error = std::current_exception();
+    }
     CompleteDeleteFileLoads(new_loads, error);
   }
   std::vector<std::shared_ptr<IcebergDeleteData>> positions;
@@ -541,8 +540,8 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
     absl::MutexLock guard(load->lock);
     auto complete = [&load] { return load->complete; };
     load->lock.Await(absl::Condition(&complete));
-    if (load->error.HasError()) {
-      load->error.Throw();
+    if (load->error) {
+      std::rethrow_exception(load->error);
     }
     if (load->equality_delete) {
       result.equality_deletes.emplace_back(*load->equality_delete);

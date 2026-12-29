@@ -30,10 +30,12 @@ BindResult WhereBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
       return BindUnsupportedExpression(
-        expr, depth, "WHERE clause cannot contain DEFAULT clause");
+        expr, depth, ERRCODE_SYNTAX_ERROR,
+        "WHERE clause cannot contain DEFAULT clause");
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, "WHERE clause cannot contain window functions!");
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        "WHERE clause cannot contain window functions!");
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }

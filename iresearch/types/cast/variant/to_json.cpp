@@ -353,7 +353,7 @@ std::optional<string_t> VariantJSONWriter::Into(StringHeap& target,
     JSONWriteToHeap(target, 2 * blob_size, writer, result, [&] {
       try {
         visit();
-      } catch (SerializationException&) {
+      } catch (const irs::CharacterNotInRepertoire&) {
         return false;
       }
       return true;

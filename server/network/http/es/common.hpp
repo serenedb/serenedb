@@ -27,11 +27,6 @@
 #include "server/network/http/common.hpp"
 #include "server/network/http/response_writer.hpp"
 
-namespace duckdb {
-
-class ErrorData;
-}
-
 namespace sdb::network::http::es {
 
 // Official ES clients (and esrally) refuse to talk to a server whose
@@ -55,12 +50,8 @@ void WriteError(HttpResponseWriter& writer, HttpStatus status,
 
 void WriteIndexNotFound(HttpResponseWriter& writer, std::string_view index);
 
-// Maps a failed es_*() call to the ES error envelope. Rethrows the ErrorData
-// (which preserves the original exception) to recover the typed SqlException
-// and its sqlstate; raw DuckDB errors go through the wire-frame
-// ExceptionType mapping. A missing table (42P01) becomes the canonical
-// index_not_found reason when the handler passes its index name.
-void WriteSqlError(HttpResponseWriter& writer, const duckdb::ErrorData& error,
+void WriteSqlError(HttpResponseWriter& writer,
+                   const irs::pg::SqlErrorData& error,
                    std::string_view index = {});
 
 }  // namespace sdb::network::http::es

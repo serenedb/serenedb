@@ -88,10 +88,8 @@ bool ArrowType::RunEndEncoded() const { return run_end_encoded; }
 
 void ArrowType::ThrowIfInvalid() const {
   if (type.id() == LogicalTypeId::INVALID) {
-    if (not_implemented) {
-      throw NotImplementedException(error_message);
-    }
-    throw InvalidInputException(error_message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(error_message));
   }
 }
 

@@ -510,8 +510,8 @@ std::unique_ptr<duckdb::LogicalGet> BindRemoteSource(
     .object = catalog::DescribeRemote(context, server, fp.path, nullptr),
   };
   if (!relation.object) {
-    THROW_SQL_ERROR_FROM_DATA(catalog::NameMissing(
-      catalog::NameSet::Relations, absl::StrJoin(fp.path, ".")));
+    irs::ThrowSqlError(catalog::NameMissing(catalog::NameSet::Relations,
+                                            absl::StrJoin(fp.path, ".")));
   }
   auto scan = catalog::ScanRemote(context, relation, nullptr);
   std::vector<duckdb::LogicalType> types;

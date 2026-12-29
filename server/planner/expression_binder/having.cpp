@@ -66,11 +66,12 @@ BindResult HavingBinder::BindColumnRef(
   if (aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
     // the name is not a group of this query, but it may belong to an enclosing
     // one
-    ErrorData local_error(
-      ExceptionType::BINDER,
-      absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
-                   " must appear in the GROUP BY clause or be used in an "
-                   "aggregate function"));
+    ColumnError local_error{
+      .error = std::make_unique<irs::pg::SqlErrorData>(SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_GROUPING_ERROR),
+        ERR_MSG("column ", SQLQuotedIdentifier::ToString(column_name),
+                " must appear in the GROUP BY clause or be used in an "
+                "aggregate function")))};
     auto result = BindInEnclosingScope(downCast<ColumnRefExpression>(*expr_ptr),
                                        depth, expr_ptr, std::move(local_error));
     if (auto keyword = KeywordFunction(col_ref); keyword && result.HasError()) {

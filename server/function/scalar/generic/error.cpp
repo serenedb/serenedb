@@ -20,16 +20,16 @@ namespace duckdb {
 namespace {
 
 struct ErrorBindData final : FunctionData {
-  explicit ErrorBindData(std::string subtype) : subtype(std::move(subtype)) {}
+  explicit ErrorBindData(int errcode) : errcode{errcode} {}
 
   std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<ErrorBindData>(subtype);
+    return std::make_unique<ErrorBindData>(errcode);
   }
   bool Equals(const FunctionData& other) const override {
-    return subtype == downCast<ErrorBindData>(other).subtype;
+    return errcode == downCast<ErrorBindData>(other).errcode;
   }
 
-  std::string subtype;
+  int errcode;
 };
 
 static void ErrorFunction(DataChunk& args, ExpressionState& state,
@@ -39,14 +39,19 @@ static void ErrorFunction(DataChunk& args, ExpressionState& state,
       FlatVector::SetNull(result, entry.GetIndex(), true);
       continue;
     }
-    const auto& bind_info =
-      downCast<BoundFunctionExpression>(state.expr).BindInfo();
-    if (bind_info) {
-      throw InvalidInputException(
-        {{"error_subtype", downCast<ErrorBindData>(*bind_info).subtype}},
-        entry.GetValue().AsView());
-    }
-    throw InvalidInputException(entry.GetValue().AsView());
+    const auto errcode = [&] {
+      if (args.ColumnCount() > 1) {
+        const auto state = args.data[1].GetValue(entry.GetIndex()).ToString();
+        if (const auto code = irs::pg::PackSqlState(state)) {
+          return code;
+        }
+      }
+      const auto& bind_info =
+        downCast<BoundFunctionExpression>(state.expr).BindInfo();
+      return bind_info ? downCast<ErrorBindData>(*bind_info).errcode
+                       : ERRCODE_INVALID_PARAMETER_VALUE;
+    }();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.GetValue().AsView()));
   }
 }
 
@@ -59,8 +64,8 @@ bool ErrorFun::IsError(const BoundScalarFunction& function) {
   return target && *target == ErrorFunction;
 }
 
-void ErrorFun::SetSubtype(BoundFunctionExpression& error, std::string subtype) {
-  error.BindInfoMutable() = std::make_unique<ErrorBindData>(std::move(subtype));
+void ErrorFun::SetErrcode(BoundFunctionExpression& error, int errcode) {
+  error.BindInfoMutable() = std::make_unique<ErrorBindData>(errcode);
 }
 
 ScalarFunction ErrorFun::GetFunction() {
@@ -69,6 +74,13 @@ ScalarFunction ErrorFun::GetFunction() {
   // Set the function with side effects to avoid the optimization.
   fun.SetVolatile();
   fun.SetFallible();
+  return fun;
+}
+
+ScalarFunction ErrorWithCodeFun::GetFunction() {
+  auto fun = ErrorFun::GetFunction();
+  fun.SetName(Identifier{Name});
+  fun.GetSignature().AddParameter("sqlstate", LogicalType::VARCHAR);
   return fun;
 }
 

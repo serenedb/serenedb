@@ -415,7 +415,7 @@ class Planning final {
       DUCKDB_LOG(_call.session, IcebergLogType,
                  "Iceberg server-side scan planning failed to cancel plan "
                  "'%s' during cleanup: %s",
-                 _plan, ErrorData{error}.Message());
+                 _plan, irs::pg::FullMessage(irs::pg::ToSqlError(error)));
     }
   }
 

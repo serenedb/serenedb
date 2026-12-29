@@ -42,8 +42,7 @@ class Uhugeint {
   static uhugeint_t Convert(T value) {
     uhugeint_t result;
     if (!TryConvert(value, result)) {  // LCOV_EXCL_START
-      throw OutOfRangeException(double(value), GetTypeId<T>(),
-                                GetTypeId<uhugeint_t>());
+      ThrowConvertOutOfRange(double(value), GetTypeId<T>());
     }  // LCOV_EXCL_STOP
     return result;
   }
@@ -57,12 +56,14 @@ class Uhugeint {
   // from 2^n, where n is the number of bits in the promoted operand."
   template<bool CHECK_OVERFLOW = true>
   inline static void NegateInPlace(uhugeint_t& input) {
-    if (!TryNegate(input, input)) {
-      throw OutOfRangeException("UHUGEINT is out of range");
-    }
+    input = -input;
   }
-  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(const char* format,
+  [[noreturn, gnu::noinline]] static void ThrowConvertOutOfRange(
+    double value, PhysicalType source);
+  [[noreturn, gnu::noinline]] static void ThrowOutOfRange(int errcode,
+                                                          std::string_view what,
                                                           uhugeint_t lhs,
+                                                          std::string_view op,
                                                           uhugeint_t rhs);
 
   template<bool CHECK_OVERFLOW = true>
@@ -105,7 +106,8 @@ class Uhugeint {
   inline static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result;
     if (!TryMultiply(lhs, rhs, result)) {
-      ThrowOutOfRange("Overflow in UHUGEINT multiplication: %s * %s", lhs, rhs);
+      ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE,
+                      "Overflow in UHUGEINT multiplication", lhs, "*", rhs);
     }
     return result;
   }
@@ -124,7 +126,8 @@ class Uhugeint {
     // division between two same-size unsigned integers can only go wrong with
     // division by zero
     if (rhs == 0) {
-      ThrowOutOfRange("Division of UHUGEINT by zero: %s / %s", lhs, rhs);
+      ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Division of UHUGEINT by zero",
+                      lhs, "/", rhs);
     }
     return Divide<false>(lhs, rhs);
   }
@@ -132,7 +135,8 @@ class Uhugeint {
   template<bool CHECK_OVERFLOW = true>
   inline static uhugeint_t Modulo(uhugeint_t lhs, uhugeint_t rhs) {
     if (rhs == 0) {
-      ThrowOutOfRange("Modulo of UHUGEINT by zero: %s %% %s", lhs, rhs);
+      ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Modulo of UHUGEINT by zero",
+                      lhs, "%", rhs);
     }
     return Modulo<false>(lhs, rhs);
   }
@@ -161,7 +165,8 @@ class Uhugeint {
   inline static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TryAddInPlace(result, rhs)) {
-      ThrowOutOfRange("Overflow in UHUGEINT addition: %s + %s", lhs, rhs);
+      ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE,
+                      "Overflow in UHUGEINT addition", lhs, "+", rhs);
     }
     return result;
   }
@@ -187,7 +192,8 @@ class Uhugeint {
   inline static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TrySubtractInPlace(result, rhs)) {
-      ThrowOutOfRange("Underflow in UHUGEINT subtraction: %s - %s", lhs, rhs);
+      ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE,
+                      "Underflow in UHUGEINT subtraction", lhs, "-", rhs);
     }
     return result;
   }

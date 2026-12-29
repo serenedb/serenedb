@@ -60,8 +60,9 @@ const char* ArrowIpcCodecName(ArrowIpcCodec codec) {
 
 namespace {
 
-[[noreturn]] void ThrowIpc(std::string_view message) {
-  throw IOException("Arrow IPC: %s", message);
+[[noreturn]] void ThrowIpc(std::string_view message,
+                           int errcode = ERRCODE_BAD_COPY_FILE_FORMAT) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("Arrow IPC: ", message));
 }
 
 enum MessageField : idx_t {
@@ -176,7 +177,8 @@ std::string IntFormat(int32_t bit_width, bool is_signed) {
       return is_signed ? "l" : "L";
     default:
       ThrowIpc(
-        absl::StrCat("an integer of ", bit_width, " bits is not supported"));
+        absl::StrCat("an integer of ", bit_width, " bits is not supported"),
+        ERRCODE_FEATURE_NOT_SUPPORTED);
   }
 }
 
@@ -216,7 +218,8 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
       if (bit_width != 32 && bit_width != 64 && bit_width != 128 &&
           bit_width != 256) {
         ThrowIpc(
-          absl::StrCat("a decimal of ", bit_width, " bits is not supported"));
+          absl::StrCat("a decimal of ", bit_width, " bits is not supported"),
+          ERRCODE_FEATURE_NOT_SUPPORTED);
       }
       if (bit_width == 128) {
         return absl::StrCat("d:", precision, ",", scale);
@@ -301,7 +304,8 @@ std::string TypeFormat(uint8_t type_id, FlatBufferTable type, int64_t& flags) {
     case TYPE_LARGE_LIST_VIEW:
       return "+vL";
     default:
-      ThrowIpc(absl::StrCat("type ", type_id, " is not supported"));
+      ThrowIpc(absl::StrCat("type ", type_id, " is not supported"),
+               ERRCODE_FEATURE_NOT_SUPPORTED);
   }
 }
 
@@ -517,7 +521,8 @@ void LayoutOf(const char* format, ArrowIpcField& field) {
     }
     return;
   }
-  ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"));
+  ThrowIpc(absl::StrCat("the format \"", text, "\" is not supported"),
+           ERRCODE_FEATURE_NOT_SUPPORTED);
 }
 
 bool HasValidity(ArrowIpcLayout layout) {
@@ -541,7 +546,8 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
   if (result.version < ARROW_IPC_METADATA_V4 ||
       result.version > ARROW_IPC_METADATA_V5) {
     ThrowIpc(absl::StrCat("metadata version ", result.version + 1,
-                          " is not supported, expected V4 or V5"));
+                          " is not supported, expected V4 or V5"),
+             ERRCODE_FEATURE_NOT_SUPPORTED);
   }
   const auto type = message.Scalar<uint8_t>(MESSAGE_HEADER_TYPE, 0);
   if (type > uint8_t(ArrowIpcMessageType::SPARSE_TENSOR)) {
@@ -579,7 +585,8 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
       auto compression = header.Table(BATCH_COMPRESSION);
       if (compression.Exists()) {
         if (compression.Scalar<int8_t>(1, 0) != 0) {
-          ThrowIpc("only buffer by buffer body compression is supported");
+          ThrowIpc("only buffer by buffer body compression is supported",
+                   ERRCODE_FEATURE_NOT_SUPPORTED);
         }
         switch (compression.Scalar<int8_t>(0, 0)) {
           case 0:
@@ -962,7 +969,8 @@ std::shared_ptr<ArrowArrayWrapper> AppendDictionary(const ArrowIpcField& field,
       break;
     }
     default:
-      ThrowIpc("a delta dictionary batch of this type is not supported");
+      ThrowIpc("a delta dictionary batch of this type is not supported",
+               ERRCODE_FEATURE_NOT_SUPPORTED);
   }
   out.n_buffers = static_cast<int64_t>(data->buffers.size());
   out.buffers = data->buffers.data();
@@ -1032,7 +1040,8 @@ ArrowIpcDecoder::ArrowIpcDecoder(const ArrowIpcSchema& schema,
     dictionaries(std::make_shared<ArrowIpcDictionaries>()),
     decompressor(std::make_unique<BlockDecompressor>()) {
   if (schema.dictionary_replacement) {
-    ThrowIpc("the stream uses the unsupported feature DICTIONARY_REPLACEMENT");
+    ThrowIpc("the stream uses the unsupported feature DICTIONARY_REPLACEMENT",
+             ERRCODE_FEATURE_NOT_SUPPORTED);
   }
 }
 
@@ -1221,7 +1230,8 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage& message,
     case ArrowIpcLayout::SPARSE_UNION:
     case ArrowIpcLayout::DENSE_UNION:
       if (message.version < ARROW_IPC_METADATA_V5) {
-        ThrowIpc("unions are only supported with metadata version V5");
+        ThrowIpc("unions are only supported with metadata version V5",
+                 ERRCODE_FEATURE_NOT_SUPPORTED);
       }
       read_buffer(0);
       if (data->sizes.back() < static_cast<idx_t>(length)) {

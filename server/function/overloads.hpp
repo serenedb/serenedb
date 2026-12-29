@@ -193,7 +193,8 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
     const auto types = ToCallTypes(arguments);
     set.no_match_error(context, set, types.positional, types.named);
   }
-  error = OverloadError(name, FunctionsOf(set), arguments, cheapest);
+  error = std::make_unique<irs::pg::SqlErrorData>(
+    OverloadError(name, FunctionsOf(set), arguments, cheapest));
   return {};
 }
 

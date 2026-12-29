@@ -175,7 +175,7 @@ bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
   if constexpr (P != Parsing::FromIndex) {
     try {
       parse();
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlError&) {
       return false;
     }
   } else {

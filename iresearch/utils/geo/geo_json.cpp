@@ -764,8 +764,8 @@ void ParseRegion(ondemand::value json, ShapeContainer& region,
   } else if constexpr (kIsMaintainer) {
     try {
       ParseRegionImpl<true>(json, region, cache, options, encoder);
-    } catch (const irs::SqlException& e) {
-      SDB_ASSERT(false, e.message());
+    } catch (const irs::SqlError& e) {
+      SDB_ASSERT(false, e.Message());
     }
   } else {
     ParseRegionImpl<false>(json, region, cache, options, encoder);
@@ -797,8 +797,8 @@ void ParseCoordinates(ondemand::value json, ShapeContainer& region,
   if constexpr (!Valid && kIsMaintainer) {
     try {
       parse();
-    } catch (const irs::SqlException& e) {
-      SDB_ASSERT(false, e.message());
+    } catch (const irs::SqlError& e) {
+      SDB_ASSERT(false, e.Message());
     }
   } else {
     parse();

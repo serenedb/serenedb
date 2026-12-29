@@ -19,23 +19,40 @@
 
 namespace duckdb {
 
-void WriteJSONError(JSONStringWriter& writer, const std::exception& exception) {
-  ErrorData error(exception);
+void WriteJSONErrorFields(JSONStringWriter& writer,
+                          const irs::pg::SqlErrorData& error) {
+  const auto write = [&](std::string_view key, std::string_view value) {
+    if (!value.empty()) {
+      writer.Key(key);
+      writer.String(value);
+    }
+  };
+  write("detail", error.errdetail);
+  write("hint", error.errhint);
+  write("context", error.context);
+  if (error.cursorpos > 0) {
+    writer.Key("position");
+    writer.SignedInteger(error.cursorpos - 1);
+    if (error.cursorlen > 0) {
+      writer.Key("length");
+      writer.SignedInteger(error.cursorlen);
+    }
+  }
+}
+
+void WriteJSONError(JSONStringWriter& writer,
+                    const irs::pg::SqlErrorData& error) {
+  char sqlstate[irs::pg::kSqlStateSize];
+  irs::pg::UnpackSqlState(sqlstate, error.errcode);
   writer.Clear();
   writer.StartObject();
   writer.Key("error");
   writer.Boolean(true);
-  // error type and message
   writer.Key("error_type");
-  writer.String(
-    absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
+  writer.String({sqlstate, irs::pg::kSqlStateSize});
   writer.Key("error_message");
-  writer.String(error.RawMessage().c_str());
-  // add extra info
-  for (auto& entry : error.ExtraInfo()) {
-    writer.Key(entry.first.c_str());
-    writer.String(entry.second.c_str());
-  }
+  writer.String(error.errmsg);
+  WriteJSONErrorFields(writer, error);
   writer.EndObject();
 }
 

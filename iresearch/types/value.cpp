@@ -180,7 +180,7 @@ Value::Value(string_t val) : Value(val.AsView()) {}
 
 Value::Value(std::string val) : type_(LogicalType::VARCHAR), is_null(false) {
   if (!Value::StringIsValid(val.c_str(), val.size())) {
-    throw ErrorManager::InvalidUnicodeError(val, "value construction");
+    irs::utf8_utils::ThrowInvalid(val, "value construction");
   }
   value_info_ = std::make_shared<StringValueInfo>(std::move(val));
 }
@@ -188,7 +188,7 @@ Value::Value(std::string val) : type_(LogicalType::VARCHAR), is_null(false) {
 Value::Value(std::string_view val)
   : type_(LogicalType::VARCHAR), is_null(false) {
   if (!Value::StringIsValid(val.data(), val.size())) {
-    throw ErrorManager::InvalidUnicodeError(val, "value construction");
+    irs::utf8_utils::ThrowInvalid(val, "value construction");
   }
   value_info_ = std::make_shared<StringValueInfo>(std::string(val));
 }
@@ -2149,8 +2149,17 @@ Value Value::CastAs(CastFunctionSet& set, GetCastFunctionInput& get_input,
 
 Value Value::CastAs(ClientContext& context, const LogicalType& target_type,
                     bool strict) const {
-  GetCastFunctionInput get_input(context);
-  return CastAs(CastFunctionSet::Get(), get_input, target_type, strict);
+  if (target_type.id() == LogicalTypeId::ANY || type_ == target_type) {
+    return Copy();
+  }
+  Vector input(*this, count_t(1));
+  Vector result(target_type, 1);
+  try {
+    VectorOperations::Cast(context, input, result, 1, strict);
+  } catch (const irs::SqlError& error) {
+    irs::pg::ThrowWithContext("Failed to cast value", error);
+  }
+  return result.GetValue(0);
 }
 
 Value Value::DefaultCastAs(const LogicalType& target_type, bool strict) const {
@@ -2372,7 +2381,7 @@ Value Value::Deserialize(Deserializer& deserializer) {
 
   switch (type.InternalType()) {
     case PhysicalType::BIT:
-      throw InternalException("BIT type should not be deserialized");
+      deserializer.ThrowInvalid("BIT type should not be deserialized");
     case PhysicalType::BOOL:
       new_value.value_.boolean = deserializer.ReadProperty<bool>(102, "value");
       break;
@@ -2437,7 +2446,7 @@ Value Value::Deserialize(Deserializer& deserializer) {
         auto type = deserializer.ReadProperty<GeometryStorageType>(
           103, "geometry_format");
         if (type != GeometryStorageType::WKB) {
-          throw InternalException(
+          deserializer.ThrowInvalid(
             "Unknown geometry format in value deserialization");
         }
         new_value.value_info_ =

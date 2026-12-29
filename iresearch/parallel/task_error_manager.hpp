@@ -22,47 +22,34 @@ namespace duckdb {
 
 class TaskErrorManager {
  public:
-  TaskErrorManager() : has_error(false) {}
-
-  void PushError(ErrorData error) {
+  void PushError(irs::pg::SqlErrorData error) {
     absl::MutexLock elock(error_lock);
-    this->exceptions.push_back(std::move(error));
-    has_error = true;
+    if (!first.errcode) {
+      first = std::move(error);
+      has_error = true;
+    }
   }
 
   ErrorData GetError() {
     absl::MutexLock elock(error_lock);
-    D_ASSERT(!exceptions.empty());
-
-    // FIXME: Should we try to get the biggest priority error?
-    // In case the first exception is a StandardException but a regular
-    // Exception or a FatalException occurred Maybe we should throw the more
-    // critical exception instead, as that changes behavior.
-    auto& entry = exceptions[0];
-    return entry;
+    SDB_ASSERT(first.errcode);
+    return first;
   }
 
   bool HasError() { return has_error; }
 
-  void ThrowException() {
-    absl::MutexLock elock(error_lock);
-    D_ASSERT(!exceptions.empty());
-    auto& entry = exceptions[0];
-    entry.Throw();
-  }
+  [[noreturn]] void ThrowException() { irs::ThrowSqlError(GetError()); }
 
   void Reset() {
     absl::MutexLock elock(error_lock);
-    exceptions.clear();
+    first = {};
     has_error = false;
   }
 
  private:
   absl::Mutex error_lock;
-  //! Exceptions that occurred during the execution of the current query
-  std::vector<ErrorData> exceptions;
-  //! Lock-free error flag
-  std::atomic<bool> has_error;
+  irs::pg::SqlErrorData first ABSL_GUARDED_BY(error_lock);
+  std::atomic<bool> has_error{false};
 };
 
 }  // namespace duckdb

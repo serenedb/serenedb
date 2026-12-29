@@ -76,10 +76,9 @@ const Value& GetRequiredArg(const Identifier& name,
   return arg[0];
 }
 
-bool GetBooleanArg(ClientContext& context, const Identifier& name,
-                   const std::vector<Value>& arg) {
+bool GetBooleanArg(const Identifier& name, const std::vector<Value>& arg) {
   return arg.empty() || GetRequiredArg(name, arg)
-                          .CastAs(context, LogicalType::BOOLEAN)
+                          .DefaultCastAs(LogicalType::BOOLEAN)
                           .GetValue<bool>();
 }
 
@@ -600,8 +599,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
   stmt.info->options.clear();
   for (auto& [option_name, option_values] : original_options) {
     if (option_name == "use_tmp_file") {
-      parsed_options.use_tmp_file =
-        GetBooleanArg(context, option_name, option_values);
+      parsed_options.use_tmp_file = GetBooleanArg(option_name, option_values);
     } else if (option_name == "overwrite_or_ignore" ||
                option_name == "overwrite" || option_name == "append") {
       if (parsed_options.overwrite_mode.has_value()) {
@@ -609,7 +607,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
           "Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND");
       }
 
-      auto boolean = GetBooleanArg(context, option_name, option_values);
+      auto boolean = GetBooleanArg(option_name, option_values);
       if (boolean) {
         if (option_name == "overwrite_or_ignore") {
           parsed_options.overwrite_mode =
@@ -637,7 +635,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
                                     .GetValue<std::string>();
     } else if (option_name == "per_thread_output") {
       parsed_options.per_thread_output =
-        GetBooleanArg(context, option_name, option_values);
+        GetBooleanArg(option_name, option_values);
     } else if (option_name == "batch_size" || option_name == "row_group_size") {
       parsed_options.batch_size = CheckSizeArg(
         option_name,
@@ -671,30 +669,30 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
       parsed_options.order_columns =
         ParseOrderByColumns(*this, option_values, select_node);
     } else if (option_name == "return_files") {
-      if (GetBooleanArg(context, option_name, option_values)) {
+      if (GetBooleanArg(option_name, option_values)) {
         parsed_options.SetReturnType(
           CopyFunctionReturnType::CHANGED_ROWS_AND_FILE_LIST);
       }
     } else if (option_name == "preserve_order") {
-      if (GetBooleanArg(context, option_name, option_values)) {
+      if (GetBooleanArg(option_name, option_values)) {
         parsed_options.preserve_order = PreserveOrderType::PRESERVE_ORDER;
       } else {
         parsed_options.preserve_order = PreserveOrderType::DONT_PRESERVE_ORDER;
       }
     } else if (option_name == "return_stats") {
-      if (GetBooleanArg(context, option_name, option_values)) {
+      if (GetBooleanArg(option_name, option_values)) {
         parsed_options.SetReturnType(
           CopyFunctionReturnType::WRITTEN_FILE_STATISTICS);
       }
     } else if (option_name == "write_partition_columns") {
       parsed_options.write_partition_columns =
-        GetBooleanArg(context, option_name, option_values);
+        GetBooleanArg(option_name, option_values);
     } else if (option_name == "write_empty_file") {
       parsed_options.write_empty_file =
-        GetBooleanArg(context, option_name, option_values);
+        GetBooleanArg(option_name, option_values);
     } else if (option_name == "hive_file_pattern") {
       parsed_options.hive_file_pattern =
-        GetBooleanArg(context, option_name, option_values);
+        GetBooleanArg(option_name, option_values);
     } else {
       stmt.info->options[option_name] = option_values;
     }
@@ -851,6 +849,12 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
   names.reserve(columns.size());
   types.reserve(columns.size());
   for (const auto column : columns) {
+    if (target.IsGenerated(column)) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+                      ERR_MSG("column \"", target.columns[column].name,
+                              "\" is a generated column"),
+                      ERR_DETAIL("Generated columns cannot be used in COPY."));
+    }
     names.emplace_back(target.columns[column].name);
     types.push_back(*target.columns[column].type);
   }

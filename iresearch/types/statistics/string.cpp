@@ -889,10 +889,11 @@ void StringStats::Verify(const BaseStatistics& stats, const Vector& vector,
   // this is not exhaustive but it's better than nothing
   if (const auto sum = stats.Sum();
       sum && Hugeint::Convert(str_len_in_vector) > *sum) {
-    throw InternalException(
-      "Statistics mismatch: string length in vector exceeds total string "
-      "length reported in stats",
-      stats.ToString(), vector.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Statistics mismatch: string length in vector exceeds total "
+              "string length reported in stats.\nStatistics: ",
+              stats.ToString(), "\nVector: ", vector.ToString()));
   }
 }
 

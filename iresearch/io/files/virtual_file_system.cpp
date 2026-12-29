@@ -275,7 +275,7 @@ FileExistence VirtualFileSystem::TryDirectoryExists(
   try {
     return FindFileSystem(directory).TryDirectoryExists(directory, opener,
                                                         error);
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }
@@ -333,7 +333,7 @@ FileExistence VirtualFileSystem::TryFileExists(const std::string& filename,
                                                optional_ptr<ErrorData> error) {
   try {
     return FindFileSystem(filename).TryFileExists(filename, opener, error);
-  } catch (std::exception& ex) {
+  } catch (const irs::SqlError& ex) {
     return ClassifyExistenceFailure(ex, error);
   }
 }

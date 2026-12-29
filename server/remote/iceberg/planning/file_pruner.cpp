@@ -436,13 +436,12 @@ bool IcebergFilePruner::EqualityDeleteMatchesDataFile(
                    data_stats.upper_bound->ToString());
         return false;
       }
-    } catch (std::exception& e) {
-      ErrorData error(e);
+    } catch (const irs::SqlError& e) {
       DUCKDB_LOG_DEBUG(
         context,
         "Bounds for data file / equality delete file failed to deserialize in "
         "EqualityDeleteMatchesDataFile, ignoring error: %s",
-        error.Message());
+        irs::pg::FullMessage(e.Error()));
       continue;
     }
   }

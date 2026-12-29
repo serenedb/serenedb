@@ -62,7 +62,7 @@ struct ListedCell {
   static LogicalType Type() { return LogicalType::VARCHAR; }
   static void Write(Vector& vector, idx_t row, std::string_view value) {
     if (!Value::StringIsValid(value)) {
-      throw ErrorManager::InvalidUnicodeError(value, "value construction");
+      irs::utf8_utils::ThrowInvalid(value, "value construction");
     }
     FlatVector::GetDataMutable<string_t>(vector)[row] =
       StringVector::AddStringOrBlob(vector, value);

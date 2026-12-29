@@ -421,11 +421,9 @@ class Refresh final {
         }
       }
       return true;
-    } catch (const std::exception& e) {
-      const duckdb::ErrorData error{e};
-      if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-        throw;
-      }
+    } catch (const irs::OperatorIntervention&) {
+      throw;
+    } catch (const irs::SqlException& error) {
       ConnectionContext::Get(_context).AddNotice(SQL_ERROR_DATA(
         ERR_CODE(ERRCODE_WARNING),
         ERR_MSG("reindex \"", _index->header.name,
@@ -583,9 +581,9 @@ void RefreshIndex(duckdb::ClientContext& context, catalog::Oid oid) {
     } while (!done);
     context.InterruptCheck();
   } catch (const std::exception& ex) {
-    duckdb::ErrorData error{ex};
+    auto error = irs::pg::ToSqlError(ex);
     ConnectionContext::Get(context).NameTimeout(error);
-    run.error = irs::pg::ToSqlError(error).errmsg;
+    run.error = std::move(error.errmsg);
     Record(std::move(run));
     throw;
   }

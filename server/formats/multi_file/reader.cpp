@@ -914,21 +914,22 @@ void MultiFileReader::FinalizeChunk(
   executor.SetChunk(input_chunk);
   for (idx_t i = 0; i < executor.expressions.size(); i++) {
     try {
-      executor.ExecuteExpression(i, output_chunk.data[i]);
-    } catch (std::exception& ex) {
-      // error while converting - try to create a nice error message
-      ErrorData error(ex);
-      if (error.Type() == ExceptionType::INTERNAL) {
-        throw;
+      SDB_IF_FAILURE("file_cast_out_of_memory") {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("intentional debug error", irs::pg::kOutOfMemoryAdvice));
       }
-      auto& original_error = error.RawMessage();
+      executor.ExecuteExpression(i, output_chunk.data[i]);
+    } catch (const irs::SqlError& error) {
       std::string first_message;
-      std::string extended_error = GetExtendedMultiFileError(
+      const auto extended_error = GetExtendedMultiFileError(
         bind_data, *executor.expressions[i], reader, i, first_message);
-      throw ConversionException(absl::StrCat(
+      auto data = error.Error();
+      data.errmsg = absl::StrCat(
         "Error while reading file \"", reader.GetFileName(),
-        "\": ", first_message, first_message.empty() ? "" : ": ",
-        original_error, extended_error.empty() ? "" : "\n\n", extended_error));
+        "\": ", first_message, first_message.empty() ? "" : ": ", data.errmsg,
+        extended_error.empty() ? "" : "\n\n", extended_error);
+      irs::ThrowSqlError(std::move(data));
     }
   }
 }

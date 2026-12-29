@@ -261,8 +261,9 @@ struct ScalarExecutor {
     auto assert_restrict = [&](auto input_index) {
       constexpr idx_t INPUT_INDEX = decltype(input_index)::value;
       if constexpr (!(CONSTANT_MASK & (uint64_t(1) << INPUT_INDEX))) {
-        auto data = std::get<INPUT_INDEX>(input_data);
-        ASSERT_RESTRICT(data, data + count, result_data, result_data + count);
+        const void* data = std::get<INPUT_INDEX>(input_data);
+        const void* end = std::get<INPUT_INDEX>(input_data) + count;
+        D_ASSERT(end <= result_data || result_data + count <= data);
       }
     };
     (assert_restrict(std::integral_constant<idx_t, Is>{}), ...);

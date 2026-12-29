@@ -179,12 +179,11 @@ class GeometryTextParser {
 
   [[noreturn]] IRS_NO_INLINE void ThrowError(
     QueryLocation query_location) const {
-    if (!query_location.IsValid()) {
-      throw InvalidInputException(error_message);
+    if (query_location.IsValid()) {
+      query_location = QueryLocation(query_location.Start() + (pos - beg), 0);
     }
-    const QueryLocation error_location(query_location.Start() + (pos - beg), 0);
-    throw InvalidInputException(Exception::InitializeExtraInfo(error_location),
-                                error_message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(error_message), CURSOR_POS(query_location));
   }
 
  private:
@@ -707,7 +706,7 @@ class WKBParser {
       return false;
     }
     if (pos != end) [[unlikely]] {
-      return SetError("Unexpected trailing data at position %zu", pos - beg);
+      return SetError("Unexpected trailing data at position ", pos - beg);
     }
     return true;
   }
@@ -748,8 +747,7 @@ class WKBParser {
       return false;
     }
     if (byte_order > 1) [[unlikely]] {
-      return SetError("Unsupported byte order %d in WKB",
-                      static_cast<int>(byte_order));
+      return SetError("Unsupported byte order ", byte_order, " in WKB");
     }
     header.is_little_endian = byte_order == 1;
 
@@ -763,16 +761,16 @@ class WKBParser {
       return false;
     }
     if (!type_code.HasValidVertexType()) [[unlikely]] {
-      return SetError("Unsupported geometry flag %d in WKB",
-                      type_code.vertex_type_id);
+      return SetError("Unsupported geometry flag ", type_code.vertex_type_id,
+                      " in WKB");
     }
     header.vertex_type = type_code.GetVertexType();
     if (!type_code.HasValidType()) [[unlikely]] {
       constexpr std::string_view kFlags[] = {"", " Z", " M", " ZM"};
-      return SetError(
-        "WKB type '%s%s' is not supported! (type id: %u, SRID: %u)",
-        GetUnsupportedTypeName(type_code.type_id),
-        kFlags[type_code.vertex_type_id], code, srid);
+      return SetError("WKB type '", GetUnsupportedTypeName(type_code.type_id),
+                      kFlags[type_code.vertex_type_id],
+                      "' is not supported! (type id: ", code, ", SRID: ", srid,
+                      ")");
     }
     header.type = type_code.GetType();
     header.is_normalized =
@@ -784,15 +782,15 @@ class WKBParser {
   bool CheckPart(const WKBHeader& parent, const WKBHeader& part) {
     if (parent.type != GeometryType::GEOMETRYCOLLECTION &&
         part.type != GetPartType(parent.type)) [[unlikely]] {
-      return SetError(
-        "Unexpected geometry type %d in a collection of type %d at position "
-        "%zu",
-        static_cast<int>(part.type), static_cast<int>(parent.type), pos - beg);
+      return SetError("Unexpected geometry type ", static_cast<int>(part.type),
+                      " in a collection of type ",
+                      static_cast<int>(parent.type), " at position ",
+                      pos - beg);
     }
     if (parent.vertex_type != part.vertex_type &&
         mixed_dimensions == MixedDimensions::REJECT) [[unlikely]] {
       return SetError(
-        "Geometry has inconsistent Z/M dimensions, starting at position %zu",
+        "Geometry has inconsistent Z/M dimensions, starting at position ",
         pos - beg);
     }
     return true;
@@ -828,7 +826,7 @@ class WKBParser {
     const auto size =
       count * GetDimensions(header.vertex_type) * sizeof(double);
     if (size > static_cast<idx_t>(end - pos)) [[unlikely]] {
-      return SetError("Skipping beyond end of binary data at position %zu",
+      return SetError("Skipping beyond end of binary data at position ",
                       pos - beg);
     }
     sink.WriteVertices(header, pos, count);
@@ -839,8 +837,7 @@ class WKBParser {
   template<typename T>
   IRS_FORCE_INLINE bool Read(T& value, bool is_little_endian) {
     if (sizeof(T) > static_cast<idx_t>(end - pos)) [[unlikely]] {
-      return SetError("Unexpected end of binary data at position %zu",
-                      pos - beg);
+      return SetError("Unexpected end of binary data at position ", pos - beg);
     }
     value = is_little_endian ? absl::little_endian::Load<T>(pos)
                              : absl::big_endian::Load<T>(pos);
@@ -848,9 +845,9 @@ class WKBParser {
     return true;
   }
 
-  template<typename... ARGS>
-  [[gnu::noinline]] bool SetError(const char* format, ARGS... args) {
-    error_message = StringUtil::Format(format, args...);
+  template<typename... Parts>
+  [[gnu::noinline]] bool SetError(Parts... parts) {
+    error_message = absl::StrCat(parts...);
     return false;
   }
 
@@ -1071,8 +1068,8 @@ bool Geometry::TryFromHexBinary(const string_t& hex, string_t& result,
     const auto high = digits[2 * i];
     const auto low = digits[2 * i + 1];
     if (!absl::IsHexDigit(high) || !absl::IsHexDigit(low)) {
-      error_message = StringUtil::Format(
-        "Invalid character in HEX WKB string: '%c%c'", high, low);
+      error_message = absl::StrCat("Invalid character in HEX WKB string: '",
+                                   std::string_view(digits + 2 * i, 2), "'");
       return false;
     }
     out[i] = static_cast<char>(absl::HexDigitValue(high) << 4 |

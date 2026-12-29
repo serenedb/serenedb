@@ -27,8 +27,7 @@ namespace {
 
 [[noreturn]] void ThrowMarkdownError(const char* action,
                                      const std::exception& e) {
-  throw InvalidInputException("Error %s: %s", action,
-                              ErrorData(e).RawMessage());
+  irs::pg::ThrowWithContext(absl::StrCat("Error ", action), e);
 }
 
 }  // namespace
@@ -120,21 +119,6 @@ void MarkdownFunctions::RegisterConversionFunctions(BuiltinFunctions& loader) {
         });
     });
 
-  // Both convert through a third-party renderer and rethrow its failures as
-  // InvalidInputException. v2.0 requires a scalar function that can throw at
-  // execution time to declare it, or the throw becomes an InternalException
-  // complaining the function is not marked fallible.
-  //
-  // Called directly, NOT through a compat shim: SetFallible() is identical on
-  // v1.5 (function.hpp:211) and on main, so a probe would take the same branch
-  // on both -- feature detection that detects nothing.
-  //
-  // It is NOT inert on v1.5 either. `errors` feeds BoundFunctionExpression::
-  // CanThrow(), which gates conjunct reordering (expression_heuristics,
-  // adaptive_filter), filter pushdown (pushdown_get/_projection/_outer_join)
-  // and dictionary-expression caching (execute_function.cpp). Declaring it
-  // makes the shipped planner strictly more conservative around these two
-  // functions -- safe in direction, but a real change.
   md_to_html_fun.SetFallible();
   md_to_text_fun.SetFallible();
 

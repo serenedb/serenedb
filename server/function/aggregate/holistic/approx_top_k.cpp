@@ -740,6 +740,7 @@ AggregateFunction ApproxTopKFun::GetFunction() {
                               ApproxTopKExportState<VALUES, false>,
                               ApproxTopKImportState<VALUES, false>);
   fun.SetUnbindCallback(ApproxTopKUnbind);
+  fun.SetFallible();
   return fun;
 }
 

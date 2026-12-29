@@ -528,8 +528,6 @@ idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
       throw InternalException(
         "Unsupported comparison type for PhysicalRangeJoin");
   }
-
-  return count;
 }
 
 }  // namespace duckdb

@@ -70,10 +70,11 @@ std::unique_ptr<Expression> BucketRewrite::UnbucketCore(
   return Unbucket(std::move(bucket));
 }
 
+#ifdef SDB_DEV
 void ThrowNonFallibleFunctionError(const Identifier& name,
-                                   const std::exception& ex) {
-  const ErrorData error{ex};
-  if (!Exception::IsExecutionError(error.Type())) {
+                                   const irs::DataException& error) {
+  if (error.Code() == ERRCODE_UNTRANSLATABLE_CHARACTER ||
+      error.Code() == ERRCODE_INVALID_ESCAPE_SEQUENCE) {
     throw;
   }
   THROW_SQL_ERROR(
@@ -83,6 +84,7 @@ void ThrowNonFallibleFunctionError(const Identifier& name,
             "fallible - the function must call SetFallible(). Error: ",
             error.RawMessage()));
 }
+#endif
 
 bool ScalarFunctionCallbacks::operator==(
   const ScalarFunctionCallbacks& other) const noexcept {

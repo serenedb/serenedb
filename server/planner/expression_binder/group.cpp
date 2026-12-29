@@ -36,10 +36,12 @@ BindResult GroupBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
       return BindUnsupportedExpression(
-        expr, depth, "GROUP BY clause cannot contain DEFAULT clause");
+        expr, depth, ERRCODE_SYNTAX_ERROR,
+        "GROUP BY clause cannot contain DEFAULT clause");
     case ExpressionClass::WINDOW:
       return BindUnsupportedExpression(
-        expr, depth, "GROUP BY clause cannot contain window functions!");
+        expr, depth, ERRCODE_WINDOWING_ERROR,
+        "GROUP BY clause cannot contain window functions!");
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
   }

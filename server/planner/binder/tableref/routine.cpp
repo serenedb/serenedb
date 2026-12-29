@@ -205,7 +205,7 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
 UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
                                     std::span<const Object* const> overloads) {
   auto& call = downCast<FunctionExpression>(*ref.function);
-  const auto location = call.GetQueryLocation().CursorPosition();
+  const auto location = call.GetQueryLocation();
   auto chosen = ChooseRoutine(*this, overloads, call, 0);
   const auto& function = *chosen.function;
   const auto& definition = function.As<FunctionDefinition>();

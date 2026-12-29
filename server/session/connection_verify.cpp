@@ -173,8 +173,8 @@ std::unique_ptr<duckdb::SQLStatement> ConnectionContext::VerifyPrepared(
   const auto prepared =
     RunStatement(lock, std::move(prepare), parameters, false);
   if (prepared->HasError()) {
-    if (prepared->GetErrorType() == duckdb::ExceptionType::INTERNAL) {
-      prepared->ThrowError("Failed prepare during verify: ");
+    if (prepared->GetErrorObject().errcode == ERRCODE_INTERNAL_ERROR) {
+      prepared->ThrowIfError("Failed prepare during verify: ");
     }
     return nullptr;
   }

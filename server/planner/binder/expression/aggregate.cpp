@@ -376,12 +376,11 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   // function, throw a specific error message
   if (!aggregate->Function().CanAggregate() &&
       aggregate->Function().CanWindow()) {
-    auto msg =
-      absl::StrCat("Function ", SQLQuotedIdentifier::ToString(func.header.name),
-                   " can only be used as a window function");
-    error = BinderException(msg);
-    error.AddQueryLocation(aggr);
-    error.Throw();
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Function ", SQLQuotedIdentifier::ToString(func.header.name),
+              " can only be used as a window function"),
+      CURSOR_POS(aggr));
   }
 
   // attach the ORDER BY before the state export: an ordered aggregate's

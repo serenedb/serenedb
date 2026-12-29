@@ -444,11 +444,7 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
               absl::FunctionRef<void()> bind) {
   try {
     bind();
-  } catch (const std::exception& e) {
-    const duckdb::ErrorData error{e};
-    if (error.Type() == duckdb::ExceptionType::INTERRUPT) {
-      throw;
-    }
+  } catch (const irs::SqlError& error) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(refusal, " because ", DescribeDependent(names, user),

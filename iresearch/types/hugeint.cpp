@@ -166,14 +166,25 @@ hugeint_t::operator uhugeint_t() const {
   return {static_cast<uint64_t>(this->upper), this->lower};
 }
 
-[[noreturn, gnu::noinline]] void Hugeint::ThrowNegateOutOfRange() {
-  throw OutOfRangeException("Negation of HUGEINT is out of range!");
+void Hugeint::ThrowConvertOutOfRange(double value, PhysicalType source) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG(absl::StrFormat(
+      "Type %s with value %f can't be cast because the value is out of range "
+      "for the destination type %s",
+      magic_enum::enum_name(source), value,
+      magic_enum::enum_name(PhysicalType::INT128))));
 }
 
-[[noreturn, gnu::noinline]] void Hugeint::ThrowOutOfRange(const char* format,
-                                                          hugeint_t lhs,
-                                                          hugeint_t rhs) {
-  throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
+void Hugeint::ThrowNegateOutOfRange() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG("Negation of HUGEINT is out of range!"));
+}
+
+void Hugeint::ThrowOutOfRange(int errcode, std::string_view what, hugeint_t lhs,
+                              std::string_view op, hugeint_t rhs) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(what, ": ", lhs, " ", op, " ", rhs));
 }
 
 std::string hugeint_t::ToString() const { return Hugeint::ToString(*this); }

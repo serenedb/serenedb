@@ -216,27 +216,20 @@ std::string UnknownParameterHint(
   return {};
 }
 
-BinderException NoMatchingFunction(const Identifier& name,
-                                   const CallTypes& types,
-                                   std::span<const std::string> candidates,
-                                   std::string_view hint) {
-  auto extra_info =
-    Exception::InitializeExtraInfo("NO_MATCHING_FUNCTION", QueryLocation{});
-  auto call = Function::CallToString(name, types.positional, types.named);
-  auto text = absl::StrCat(
-    "No function matches the given name and argument types '", call,
-    "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
-    absl::StrJoin(candidates, "",
-                  [](std::string* out, const std::string& candidate) {
-                    absl::StrAppend(out, "\t", candidate, "\n");
-                  }),
-    hint.empty() ? "" : "\n", hint);
-  extra_info["name"] = name.GetIdentifierName();
-  extra_info["call"] = std::move(call);
-  if (!candidates.empty()) {
-    extra_info["candidates"] = absl::StrJoin(candidates, ",");
-  }
-  return BinderException(extra_info, text);
+irs::pg::SqlErrorData NoMatchingFunction(
+  const Identifier& name, const CallTypes& types,
+  std::span<const std::string> candidates, std::string_view hint) {
+  return SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+    ERR_MSG(
+      "No function matches the given name and argument types '",
+      Function::CallToString(name, types.positional, types.named),
+      "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
+      absl::StrJoin(candidates, "",
+                    [](std::string* out, const std::string& candidate) {
+                      absl::StrAppend(out, "\t", candidate, "\n");
+                    }),
+      hint.empty() ? "" : "\n", hint));
 }
 
 }  // namespace
@@ -541,9 +534,7 @@ ErrorData OverloadError(const Identifier& name,
   };
   absl::c_for_each(cheapest.subspan(1), add);
   add(cheapest.front());
-  return BinderException(
-    Exception::InitializeExtraInfo("AMBIGUOUS_FUNCTION", QueryLocation()),
-    text);
+  return SQL_ERROR_DATA(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION), ERR_MSG(text));
 }
 
 void ThrowUnknownParameter(const Identifier& name,

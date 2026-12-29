@@ -96,7 +96,7 @@ Executor::Executor(ClientContext& context)
   : context(context), executor_tasks(0), blocked_thread_time(0) {}
 
 Executor::~Executor() {
-  D_ASSERT(Exception::UncaughtException() || executor_tasks == 0);
+  D_ASSERT(std::uncaught_exceptions() > 0 || executor_tasks == 0);
 }
 
 Executor& Executor::Get(ClientContext& context) {
@@ -729,8 +729,8 @@ QueryResultState Executor::FinishExecution() {
   if (progress_verifier && !HasError()) {
     auto progress_error = progress_verifier->Finalize(pipelines);
     if (!progress_error.empty()) {
-      error_manager.PushError(
-        ErrorData(ExceptionType::INVALID_INPUT, progress_error));
+      error_manager.PushError(SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                                             ERR_MSG(progress_error)));
     }
   }
   NextExecutor();

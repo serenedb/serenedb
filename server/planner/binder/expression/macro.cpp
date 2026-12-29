@@ -251,11 +251,11 @@ void RenameCaught(
 [[noreturn]] void ThrowNotOfBody(Binder& binder,
                                  std::span<const Identifier> column) {
   if (column.size() == 1) {
-    throw BinderException::ColumnNotFound(column.front(), {});
+    irs::ThrowSqlError(std::move(*ColumnNotFound(column.front(), {}).error));
   }
   const auto table =
     column.first(std::min<size_t>(column.size() - 1, kTableNameParts));
-  BindContext{binder}.NotFound(QualifiedNameView{table}).Throw();
+  irs::ThrowSqlError(BindContext{binder}.NotFound(QualifiedNameView{table}));
 }
 
 bool FindsColumns(ExpressionBinder& caller, ParsedExpression& argument,
@@ -703,7 +703,7 @@ const MacroBodyUse& ExpressionBinder::GetMacroBodyUse(const Object& function) {
   const auto body = [&]() -> optional_ptr<const RoutineBody> {
     try {
       return RoutineBody::Of(function);
-    } catch (const std::exception&) {
+    } catch (const irs::SqlError&) {
       return nullptr;
     }
   }();

@@ -1158,6 +1158,7 @@ void RegisterPgMathFunctions(duckdb::BuiltinFunctions& loader) {
       DateBinFunction,
       BindDateBin};
     func.SetBucketRewriteCallback(duckdb::DateBinBucketRewrite);
+    func.SetFallible();
     loader.AddFunction(func);
   }
 

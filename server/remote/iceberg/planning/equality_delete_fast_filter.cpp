@@ -211,8 +211,7 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
     }
     if (build) {
       IcebergEqualityDeleteFastFilter::LayoutBuildResult built;
-      ErrorData error;
-      std::string error_context;
+      irs::pg::SqlErrorData error;
       D_ASSERT(!group.files.empty());
       std::string_view error_file_path =
         delete_files[group.files[0].file_index].get().file_path;
@@ -233,23 +232,18 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
             AddDeleteFile(*layout->hash_table, layout->types, file,
                           descriptor.source_indices);
         }
-      } catch (std::exception& ex) {
-        error = ErrorData(ex);
-        error_context = absl::StrCat(
-          "Failed to build an equality-delete hash filter for file '",
-          error_file_path, "': ");
-      } catch (...) {  // LCOV_EXCL_START
-        error =
-          ErrorData(absl::StrCat("Unknown exception while building an Iceberg "
-                                 "equality-delete hash filter for file '",
-                                 error_file_path, "'"));
-      }  // LCOV_EXCL_STOP
+      } catch (...) {
+        error = irs::pg::ToSqlError(std::current_exception());
+        error.errmsg.insert(
+          0, absl::StrCat(
+               "Failed to build an equality-delete hash filter for file '",
+               error_file_path, "': "));
+      }
 
       {
         absl::MutexLock guard(load->lock);
         load->result = std::move(built);
         load->error = std::move(error);
-        load->error_context = std::move(error_context);
         load->complete = true;
       }
     }
@@ -259,8 +253,8 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       absl::MutexLock guard(load->lock);
       auto complete = [&load] { return load->complete; };
       load->lock.Await(absl::Condition(&complete));
-      if (load->error.HasError()) {
-        load->error.Throw(load->error_context);
+      if (load->error.errcode) {
+        irs::ThrowSqlError(load->error);
       }
       cached = load->result;
     }

@@ -524,7 +524,7 @@ bool ParseWkb(WkbCursor cursor, ShapeContainer& region) {
       THROW_SQL_ERROR(ERR_MSG("WKB: degenerate geometry has no centroid"));
     }
     return true;
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlError&) {
     return false;
   }
 }

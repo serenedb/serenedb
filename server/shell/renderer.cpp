@@ -1847,7 +1847,7 @@ class ModeDuckBoxRenderer : public ShellRenderer {
   std::unique_ptr<duckdb::ClientBoxRendererContext> render_context;
   std::unique_ptr<duckdb::BoxRendererState> render_state;
   std::unique_ptr<duckdb::ColumnDataCollectionWrapper> wrapper;
-  std::string error_str;
+  std::exception_ptr analyze_error;
 };
 
 ModeDuckBoxRenderer::ModeDuckBoxRenderer(ShellState& state)
@@ -1908,9 +1908,9 @@ void ModeDuckBoxRenderer::Analyze(RenderingQueryResult& result) {
       std::make_unique<duckdb::ClientBoxRendererContext>(*con.context);
     render_state =
       renderer.Prepare(*render_context, result.metadata.column_names, *wrapper);
-  } catch (std::exception& ex) {
+  } catch (...) {
     // store the error - throw on render
-    error_str = ex.what();
+    analyze_error = std::current_exception();
   }
 }
 
@@ -1945,14 +1945,14 @@ SuccessState ModeDuckBoxRenderer::RenderQueryResult(
   DuckBoxRenderer result_renderer(
     out, state, state.HighlightResults() && out.SupportsHighlight());
   try {
-    if (!error_str.empty()) {
-      throw std::runtime_error(error_str);
+    if (analyze_error) {
+      std::rethrow_exception(analyze_error);
     }
     render_state->Render(result_renderer);
     return SuccessState::SUCCESS;
   } catch (std::exception& ex) {
     result_renderer.RenderLayout(
-      absl::StrCat(duckdb::ErrorData(ex).Message(), "\n"));
+      absl::StrCat(irs::pg::FullMessage(irs::pg::ToSqlError(ex)), "\n"));
     return SuccessState::FAILURE;
   }
 }

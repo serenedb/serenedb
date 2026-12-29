@@ -161,14 +161,16 @@ idx_t StandardBufferManager::GetOperatorMemoryLimit() const {
 
 BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
   QueryContext context, SharedBudget& budget, MemoryTag tag, idx_t memory_delta,
-  std::unique_ptr<FileBuffer>* buffer, const char* error_message) {
+  std::unique_ptr<FileBuffer>* buffer, std::string_view failed) {
   auto reservation =
     buffer_pool.EvictBlocks(context, budget, tag, memory_delta, buffer);
   if (!reservation) {
-    throw OutOfMemoryException(
-      error_message, StringUtil::BytesToHumanReadableString(memory_delta),
-      absl::StrCat(" (", reservation.error().full->Usage(), ")",
-                   InMemoryWarning()));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_MSG(failed, " block of size ",
+              StringUtil::BytesToHumanReadableString(memory_delta), " (",
+              reservation.error().full->Usage(), ")", InMemoryWarning(),
+              irs::pg::kOutOfMemoryAdvice));
   }
   return std::move(*reservation);
 }
@@ -176,9 +178,9 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(
   QueryContext context, MemoryTag tag, const idx_t size) {
   D_ASSERT(size < GetBlockSize());
-  auto reservation = EvictBlocksOrThrow(
-    context, BudgetFor(context, FileBufferType::TINY_BUFFER), tag, size,
-    nullptr, "could not allocate block of size %s%s");
+  auto reservation =
+    EvictBlocksOrThrow(context, BudgetFor(context, FileBufferType::TINY_BUFFER),
+                       tag, size, nullptr, "could not allocate");
 
   auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE,
                                        nullptr, FileBufferType::TINY_BUFFER);
@@ -202,9 +204,9 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(
 
   // Evict blocks until there is enough memory to store the buffer.
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto res = EvictBlocksOrThrow(
-    context, BudgetFor(context, FileBufferTypeOf(tag)), tag, alloc_size,
-    &reusable_buffer, "could not allocate block of size %s%s");
+  auto res =
+    EvictBlocksOrThrow(context, BudgetFor(context, FileBufferTypeOf(tag)), tag,
+                       alloc_size, &reusable_buffer, "could not allocate");
 
   // Create a new buffer and a block to hold the buffer.
   auto buffer =
@@ -513,8 +515,7 @@ BufferHandle StandardBufferManager::LoadClaimed(
   std::unique_ptr<FileBuffer> reusable_buffer;
   auto reservation = EvictBlocksOrThrow(
     context, block_memory.GetBudget(), block_memory.GetMemoryTag(),
-    block_memory.GetMemoryUsage(), &reusable_buffer,
-    "failed to pin block of size %s%s");
+    block_memory.GetMemoryUsage(), &reusable_buffer, "failed to pin");
 
   // lock the handle again and repeat the check (in case anybody loaded in the
   // meantime)
@@ -606,10 +607,9 @@ void StandardBufferManager::Unpin(BlockMemory& memory) {
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory& memory,
                                              idx_t block_size) {
   std::unique_ptr<FileBuffer> reusable_buffer;
-  auto reservation =
-    EvictBlocksOrThrow(QueryContext(), memory.GetBudget(),
-                       memory.GetMemoryTag(), memory.GetMemoryUsage(),
-                       &reusable_buffer, "failed to pin block of size %s%s");
+  auto reservation = EvictBlocksOrThrow(
+    QueryContext(), memory.GetBudget(), memory.GetMemoryTag(),
+    memory.GetMemoryUsage(), &reusable_buffer, "failed to pin");
   auto buffer = ConstructManagedBuffer(
     block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
   D_ASSERT(buffer->AllocSize() == memory.GetMemoryUsage());
@@ -814,11 +814,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(
       temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
     return false;
   }
-  try {
-    WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
-  } catch (const OutOfMemoryException&) {
-    return false;
-  }
+  WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
   copy_bytes.fetch_add(size, std::memory_order_relaxed);
   return true;
 } catch (const std::exception&) {

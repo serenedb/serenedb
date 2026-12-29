@@ -422,7 +422,7 @@ static bool ImpossibleUnionCast(Vector& source, Vector& result, idx_t count,
   if (!success) {
     HandleCastError::AssignError(
       downCast<ImpossibleUnionCastData>(*parameters.cast_data).error,
-      parameters);
+      parameters, ERRCODE_CANNOT_COERCE);
   }
   ConstantVector::SetNull(result, count_t(count));
   return success;

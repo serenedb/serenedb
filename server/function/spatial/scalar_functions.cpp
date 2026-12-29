@@ -44,8 +44,9 @@
 namespace duckdb {
 namespace {
 
-[[noreturn]] IRS_NO_INLINE void ThrowInputError(std::string_view message) {
-  throw InvalidInputException(std::string(message));
+[[noreturn]] IRS_NO_INLINE void ThrowInputError(
+  std::string_view message, int errcode = ERRCODE_INVALID_PARAMETER_VALUE) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message));
 }
 
 IRS_FORCE_INLINE std::optional<sgl::vertex_xy> ReadPoint(
@@ -3037,7 +3038,7 @@ struct ST_GeomFromText {
         return geom;
       }
       if (!ignore_invalid) {
-        ThrowInputError(error);
+        ThrowInputError(error, ERRCODE_INVALID_TEXT_REPRESENTATION);
       }
       return std::nullopt;
     };

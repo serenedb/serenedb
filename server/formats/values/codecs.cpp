@@ -61,7 +61,8 @@ class CastDecoder final : public ValueDecoder {
     if (cast) {
       return true;
     }
-    error = ErrorData(ExceptionType::CONVERSION, message);
+    error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                           ERR_MSG(message));
     return false;
   }
 

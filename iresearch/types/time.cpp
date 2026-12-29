@@ -368,12 +368,50 @@ std::string Time::ConversionError(string_t str) {
   return Time::ConversionError(str.AsView());
 }
 
+int Time::ConversionErrcode(std::string_view str) {
+  const auto end = FieldsEnd(str.data(), str.size());
+  int separators = 0;
+  bool digits = false;
+  for (const char c : absl::StripAsciiWhitespace(str.substr(0, end))) {
+    if (absl::ascii_isdigit(c)) {
+      digits = true;
+      continue;
+    }
+    if (!digits || (c == ':' ? separators > 1 : separators != 2)) {
+      return ERRCODE_INVALID_DATETIME_FORMAT;
+    }
+    separators++;
+    digits = c == '.';
+  }
+  if (separators == 0 || !digits) {
+    return ERRCODE_INVALID_DATETIME_FORMAT;
+  }
+  const auto suffix = absl::StripAsciiWhitespace(str.substr(end));
+  if (suffix.empty() || absl::EqualsIgnoreCase(suffix, "am") ||
+      absl::EqualsIgnoreCase(suffix, "pm")) {
+    return ERRCODE_DATETIME_FIELD_OVERFLOW;
+  }
+  if ((suffix.front() != '+' && suffix.front() != '-') || suffix.size() == 1 ||
+      !absl::ascii_isdigit(suffix[1])) {
+    return ERRCODE_INVALID_DATETIME_FORMAT;
+  }
+  idx_t pos = 0;
+  int32_t offset;
+  bool has_offset;
+  return TryParseOffsetSuffix(suffix.data(), suffix.size(), pos, offset,
+                              has_offset)
+           ? ERRCODE_DATETIME_FIELD_OVERFLOW
+           : ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE;
+}
+
 dtime_t Time::FromCString(const char* buf, idx_t len, bool strict,
                           optional_ptr<int32_t> nanos) {
   dtime_t result;
   idx_t pos;
   if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-    throw ConversionException(ConversionError(std::string_view(buf, len)));
+    const std::string_view text(buf, len);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(ConversionError(text)));
   }
   return result;
 }

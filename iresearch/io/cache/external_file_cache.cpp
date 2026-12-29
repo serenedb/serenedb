@@ -1526,7 +1526,7 @@ void ExternalFileCache::FetchConcurrently(InputFile& file,
          out = std::span(fetch->pins).subspan(piece_first - first, count)] {
           try {
             Fetch(*state->file, piece_first, part, out);
-          } catch (InterruptException&) {  // NOLINT
+          } catch (const irs::QueryCanceled&) {  // NOLINT
           }
         },
         "ExternalFileCacheFetchTask");

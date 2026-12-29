@@ -145,18 +145,8 @@ std::string DescribeStatus(uint16_t status) {
 }
 
 int SqlStateOf(uint16_t status) noexcept {
-  switch (status) {
-    case 401:
-      return ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION;
-    case 403:
-      return ERRCODE_INSUFFICIENT_PRIVILEGE;
-    case 404:
-      return ERRCODE_UNDEFINED_OBJECT;
-    case 409:
-      return ERRCODE_T_R_SERIALIZATION_FAILURE;
-    default:
-      return ERRCODE_FDW_ERROR;
-  }
+  return status == 404 ? ERRCODE_UNDEFINED_OBJECT
+                       : duckdb::ErrcodeForHttpStatus(status);
 }
 
 std::optional<api::ErrorModel> ErrorOf(const irs::http::Response& response) {
@@ -259,7 +249,7 @@ class OAuthTokens final : public irs::cloud::TokenSource {
       if (!_credentials.refresh_token.empty()) {
         try {
           return FetchIcebergToken(_credentials, _options);
-        } catch (const std::exception&) {
+        } catch (const irs::SqlError&) {
           _credentials.refresh_token.clear();
         }
       }

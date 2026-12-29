@@ -264,9 +264,9 @@ static void ApplyWindowStats(const WindowBoundary& boundary, FrameDelta& delta,
     case WindowBoundary::EXPR_FOLLOWING_GROUPS:
       return;
     case WindowBoundary::INVALID:
-      throw InternalException(is_start ? "Unknown window start boundary"
-                                       : "Unknown window end boundary");
-      break;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG(is_start ? "Unknown window start boundary"
+                                       : "Unknown window end boundary"));
   }
 
   if (is_start) {

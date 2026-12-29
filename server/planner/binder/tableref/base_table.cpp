@@ -773,6 +773,14 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
     });
   }();
   if (!found && cte) {
+    if (cte->IsOutsideRecursiveTerm()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_RECURSION),
+        ERR_MSG("recursive query \"", ref.Table().GetIdentifierName(),
+                "\" does not have the form non-recursive-term UNION [ALL] "
+                "recursive-term"),
+        CURSOR_POS(ref.query_location));
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),
       ERR_MSG("Circular reference to CTE \"", ref.Table().GetIdentifierName(),

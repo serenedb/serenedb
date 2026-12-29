@@ -89,7 +89,7 @@ struct MetricsTimer {
     profiler.Start();
   }
   ~MetricsTimer() {
-    if (is_active && !Exception::UncaughtException()) {
+    if (is_active && std::uncaught_exceptions() == 0) {
       EndTimer();
     }
   }

@@ -140,10 +140,8 @@ static void JsonSerializeFunction(DataChunk& args, ExpressionState& state,
           }
           writer.EndArray();
           writer.EndObject();
-        } catch (const OutOfMemoryException&) {
-          throw;
-        } catch (const std::exception& ex) {
-          WriteJSONError(writer, ex);
+        } catch (const irs::SqlError& ex) {
+          WriteJSONError(writer, ex.Error());
         }
       });
     });
@@ -203,7 +201,7 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
     if (!stmt_json.Get("node")) {
       throw ParserException("Error parsing json: no select node found in json");
     }
-    JsonDeserializer deserializer(&stmt_json);
+    JsonDeserializer deserializer(&stmt_json, JsonDocumentSource::INPUT);
     result.push_back(SelectStatement::Deserialize(deserializer));
   }
 

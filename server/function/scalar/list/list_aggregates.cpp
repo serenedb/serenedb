@@ -389,8 +389,8 @@ std::unique_ptr<FunctionData> ListAggregateBind(
   auto best_function_idx =
     function_binder.BindFunction(functions.name, functions, types, error);
   if (!best_function_idx.IsValid()) {
-    throw BinderException("No matching aggregate function\n%s",
-                          error.Message());
+    error->errmsg.insert(0, "No matching aggregate function\n");
+    irs::ThrowSqlError(std::move(*error));
   }
 
   // found a matching function, bind it as an aggregate

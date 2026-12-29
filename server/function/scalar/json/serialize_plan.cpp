@@ -195,10 +195,8 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
           }
           writer.EndArray();
           writer.EndObject();
-        } catch (const OutOfMemoryException&) {
-          throw;
-        } catch (const std::exception& ex) {
-          WriteJSONError(writer, ex);
+        } catch (const irs::SqlError& ex) {
+          WriteJSONError(writer, ex.Error());
         }
       });
     });

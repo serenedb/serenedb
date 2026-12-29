@@ -562,9 +562,11 @@ void AzureStore::Delete(std::string_view key) {
   Must(call);
 }
 
-bool AzureStore::DeleteTree(std::string_view key) {
+bool AzureStore::TryDelete(std::string_view key, bool recursive) {
   Call call{.method = http::Method::Delete, .op = Op::Delete, .key = key};
-  call.query.emplace_back("recursive", "true");
+  if (recursive) {
+    call.query.emplace_back("recursive", "true");
+  }
   Failure failure;
   bool ok = false;
   Send(call, failure, ok);

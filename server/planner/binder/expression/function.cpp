@@ -411,10 +411,10 @@ void ExpressionBinder::RejectArrowLambda(const ParsedExpression& expr,
       ReadsAsParameterNames(
         *downCast<OperatorExpression>(expr).GetChildren().front(),
         takes_value)) {
-    auto extra_info = Exception::InitializeExtraInfo(expr);
-    extra_info["hint"] = LAMBDA_SYNTAX_HINT;
-    throw BinderException(extra_info,
-                          "\"->\" is the JSON operator, not a lambda");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("\"->\" is the JSON operator, not a lambda"),
+                    ERR_HINT(LAMBDA_SYNTAX_HINT),
+                    CURSOR_POS(expr.GetQueryLocation()));
   }
   if (expr.GetExpressionClass() != ExpressionClass::LAMBDA) {
     ParsedExpressionIterator::EnumerateChildren(
@@ -815,7 +815,9 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
                                                 const Object& func,
                                                 idx_t depth) {
   if (!ScalarsOf(func).functions.front()->GetBindLambdaCallback()) {
-    return BindResult("This scalar function does not support lambdas!");
+    return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+                      ERR_MSG("This scalar function does not support lambdas!"),
+                      CURSOR_POS(function));
   }
 
   auto& args = function.GetArgumentsMutable();
@@ -827,15 +829,21 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
   if (args.size() <= lambda_expr_idx ||
       args[lambda_expr_idx].GetExpression().GetExpressionClass() !=
         ExpressionClass::LAMBDA) {
-    return BindResult("This scalar function requires a lambda expression!");
+    return BIND_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("This scalar function requires a lambda expression!"),
+      CURSOR_POS(function));
   }
 
   for (idx_t i = 0; i < args.size(); i++) {
     if (i != lambda_expr_idx && args[i].GetExpression().GetExpressionClass() ==
                                   ExpressionClass::LAMBDA) {
-      return BindResult(absl::StrCat(
-        "No function matches the given name and argument types: '",
-        function.ToString(), "'. You might need to add explicit type casts."));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("No function matches the given name and argument types: '",
+                function.ToString(),
+                "'. You might need to add explicit type casts."),
+        CURSOR_POS(function));
     }
   }
 
@@ -866,8 +874,10 @@ BindResult ExpressionBinder::BindLambdaFunction(FunctionExpression& function,
         list_child.GetReturnType().id() != LogicalTypeId::ARRAY &&
         list_child.GetReturnType().id() != LogicalTypeId::SQLNULL &&
         list_child.GetReturnType().id() != LogicalTypeId::UNKNOWN) {
-      return BindResult(
-        "Invalid LIST argument during lambda function binding!");
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+        ERR_MSG("Invalid LIST argument during lambda function binding!"),
+        CURSOR_POS(list_child));
     }
   }
 
@@ -905,7 +915,7 @@ BindResult ExpressionBinder::BindLambdaFunction(
   auto capture_child_types = function_child_types;
 
   if (bind_lambda_result.HasError()) {
-    return BindResult(bind_lambda_result.error);
+    return bind_lambda_result;
   }
   auto bind_lambda_expression =
     [&](LambdaExpression& expr, idx_t lambda_depth,
@@ -1063,22 +1073,28 @@ BindResult ExpressionBinder::BindLambdaFunction(
 BindResult ExpressionBinder::BindAggregate(FunctionExpression& expr,
                                            const Object& function,
                                            idx_t depth) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedAggregateMessage());
+  return BindUnsupportedExpression(expr, depth, ERRCODE_GROUPING_ERROR,
+                                   UnsupportedAggregateMessage());
 }
 
 IRS_NO_INLINE BindResult ExpressionBinder::BindWindow(FunctionExpression& expr,
                                                       const Object& function,
                                                       idx_t depth) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedWindowMessage());
+  return BindUnsupportedExpression(
+    expr, depth, ERRCODE_WRONG_OBJECT_TYPE,
+    absl::StrCat("window function ", expr.FunctionName().GetIdentifierName(),
+                 " requires an OVER clause"));
 }
 
 BindResult ExpressionBinder::BindUnnest(FunctionExpression& expr, idx_t depth,
                                         bool root_expression) {
-  return BindUnsupportedExpression(expr, depth, UnsupportedUnnestMessage());
+  return BindUnsupportedExpression(expr, depth, ERRCODE_FEATURE_NOT_SUPPORTED,
+                                   UnsupportedUnnestMessage());
 }
 
 BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
-  return BindUnsupportedExpression(call, depth, UnsupportedUnnestMessage());
+  return BindUnsupportedExpression(call, depth, ERRCODE_FEATURE_NOT_SUPPORTED,
+                                   UnsupportedUnnestMessage());
 }
 
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,

@@ -447,16 +447,13 @@ class MergeIntoGlobalState : public GlobalSinkState {
     if (matched_rows->Register(matched, row_id_index) == count) {
       return;
     }
-    auto extra_info =
-      Exception::InitializeExtraInfo("CARDINALITY_VIOLATION", QueryLocation());
     if (on_conflict_update) {
-      extra_info["hint"] =
-        "Ensure that no rows proposed for insertion within the same command "
-        "have duplicate "
-        "constrained values.";
-      throw InvalidInputException(
-        extra_info,
-        "ON CONFLICT DO UPDATE command cannot affect row a second time");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+        ERR_MSG(
+          "ON CONFLICT DO UPDATE command cannot affect row a second time"),
+        ERR_HINT("Ensure that no rows proposed for insertion within the same "
+                 "command have duplicate constrained values."));
     }
     throw InvalidInputException(
       extra_info,

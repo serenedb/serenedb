@@ -687,7 +687,7 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
           all_valid = false;
         }
         result.SetValue(i + offset, *cast_value);
-      } catch (const BinderException&) {
+      } catch (const irs::SyntaxErrorOrAccessRuleViolation&) {
         // Bind-time exceptions (e.g., incompatible struct layouts) should be
         // treated as conversion failures Set the value to NULL and mark as
         // failed

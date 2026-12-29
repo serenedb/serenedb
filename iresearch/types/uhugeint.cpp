@@ -142,10 +142,21 @@ uhugeint_t::operator hugeint_t() const {
   return {static_cast<int64_t>(this->upper), this->lower};
 }
 
-[[noreturn, gnu::noinline]] void Uhugeint::ThrowOutOfRange(const char* format,
-                                                           uhugeint_t lhs,
-                                                           uhugeint_t rhs) {
-  throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
+void Uhugeint::ThrowConvertOutOfRange(double value, PhysicalType source) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG(absl::StrFormat(
+      "Type %s with value %f can't be cast because the value is out of range "
+      "for the destination type %s",
+      magic_enum::enum_name(source), value,
+      magic_enum::enum_name(PhysicalType::UINT128))));
+}
+
+void Uhugeint::ThrowOutOfRange(int errcode, std::string_view what,
+                               uhugeint_t lhs, std::string_view op,
+                               uhugeint_t rhs) {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(what, ": ", lhs, " ", op, " ", rhs));
 }
 
 std::string uhugeint_t::ToString() const { return Uhugeint::ToString(*this); }

@@ -193,19 +193,11 @@ public:
 #ifdef LINENOISE_LOGGING
 	// Logging
 	template <typename... Args>
-	static void Log(std::string_view msg, Args... params) {
-		std::vector<ExceptionFormatValue> values;
-		LogMessageRecursive(msg, values, params...);
+	static void Log(const absl::FormatSpec<Args...> &format, const Args &...args) {
+		LogMessage(absl::StrFormat(format, args...));
 	}
 
-	static void LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values);
-
-	template <class T, typename... Args>
-	static void LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values, T param,
-	                                Args... params) {
-		values.push_back(ExceptionFormatValue::CreateFormatValue<T>(param));
-		LogMessageRecursive(msg, values, params...);
-	}
+	static void LogMessage(std::string_view message);
 #else
 	template <typename... Args>
 	static void Log(std::string_view msg, Args... params) {

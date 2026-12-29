@@ -90,7 +90,7 @@ template<typename RESULT_TYPE, typename INPUT_TYPE, typename DATA>
                  : std::string();
   return HandleVectorCastError::Operation<RESULT_TYPE>(
     std::move(error), mask, idx, data.vector_cast_data,
-    HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 }
 
 struct DecimalScaleUpOperator {

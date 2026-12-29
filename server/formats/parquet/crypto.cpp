@@ -484,9 +484,11 @@ void ParquetCrypto::AddKey(ClientContext& context,
     std::string decoded_key;
     try {
       decoded_key = Base64Decode(key);
-    } catch (const ConversionException&) {
-      throw InvalidInputException(
-        "Invalid AES key. Not a plain AES key NOR a base64 encoded string");
+    } catch (const irs::DataException&) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Invalid AES key. Not a plain AES key NOR a base64 encoded string"));
     }
     if (!ValidKey(decoded_key)) {
       throw InvalidInputException(

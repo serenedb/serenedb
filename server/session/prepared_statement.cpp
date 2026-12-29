@@ -39,12 +39,20 @@ PreparedStatement::PreparedStatement(
   D_ASSERT(_plan->unbound_statement);
 }
 
-PreparedStatement::PreparedStatement(ErrorData error)
-  : _error{std::move(error)} {}
+PreparedStatement::PreparedStatement(irs::pg::SqlErrorData error,
+                                     std::string_view failed_query)
+  : _error{std::move(error)},
+    _failed_query{_error.cursorpos > 0 ? failed_query : ""} {}
 
 PreparedStatement::~PreparedStatement() {
   if (const auto context = _context.lock()) {
     context->RemovePreparedStatement(_name);
+  }
+}
+
+void PreparedStatement::ThrowIfError() const {
+  if (HasError()) {
+    irs::ThrowSqlError(_error);
   }
 }
 
@@ -152,7 +160,7 @@ std::unique_ptr<QueryResult> PreparedStatement::Execute(
     return RequireContext()->RunInternalStatement(ExecuteWith(values),
                                                   parameters);
   } catch (const std::exception& ex) {
-    return std::make_unique<QueryResult>(ErrorData{ex});
+    return std::make_unique<QueryResult>(irs::pg::ToSqlError(ex));
   }
 }
 
@@ -162,7 +170,7 @@ std::unique_ptr<QueryResult> PreparedStatement::Submit(
     return RequireContext()->SubmitInternalStatement(ExecuteWith(values),
                                                      parameters);
   } catch (const std::exception& ex) {
-    return std::make_unique<QueryResult>(ErrorData{ex});
+    return std::make_unique<QueryResult>(irs::pg::ToSqlError(ex));
   }
 }
 

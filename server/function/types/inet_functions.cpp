@@ -229,32 +229,33 @@ static bool TextToInet(Vector& text, idx_t count,
       continue;
     }
     const auto& input = entry.GetValue();
-    INET_IPAddress inet;
-    try {
-      inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
-                  : ipaddress_from_string(input.GetData(), input.GetSize());
-    } catch (const std::exception&) {
+    const auto inet =
+      CIDR ? cidr_from_string(input.GetData(), input.GetSize())
+           : ipaddress_from_string(input.GetData(), input.GetSize());
+    if (!inet) {
       HandleCastError::AssignError(
         absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet",
                      ": \"", input.AsView(), "\""),
-        parameters);
+        parameters, ERRCODE_INVALID_TEXT_REPRESENTATION);
       out.SetNull(row);
       success = false;
       continue;
     }
-    if (CIDR && ipaddress_has_host_bits(&inet)) {
+    if (CIDR && ipaddress_has_host_bits(&*inet)) {
       const auto message =
         absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
       if (!parameters.error_message) {
-        throw Exception({{"detail", "Value has bits set to right of mask."}},
-                        ExceptionType::CONVERSION, message);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG(message),
+                        ERR_DETAIL("Value has bits set to right of mask."));
       }
-      HandleCastError::AssignError(message, parameters);
+      HandleCastError::AssignError(message, parameters,
+                                   ERRCODE_INVALID_TEXT_REPRESENTATION);
       out.SetNull(row);
       success = false;
       continue;
     }
-    out.Set(row, inet);
+    out.Set(row, *inet);
   }
   return success;
 }
@@ -378,7 +379,7 @@ static bool FieldsToInet(const StructToInetCastData& cast_data,
     if (reason) {
       HandleCastError::AssignError(
         absl::StrCat("Invalid ", CIDR ? "CIDR" : "INET", " value: ", reason),
-        parameters);
+        parameters, ERRCODE_INVALID_PARAMETER_VALUE);
       out.SetNull(row);
       success = false;
       continue;

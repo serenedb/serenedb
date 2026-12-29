@@ -234,8 +234,7 @@ void ShellProgressBarDisplay::PrintProgressInternal(
         estimated_remaining_seconds;
       result += state.progress_bar->GenerateProgressBar(state, terminal_width);
     } catch (std::exception& ex) {
-      ErrorData error(ex);
-      result += error.Message();
+      result += irs::pg::FullMessage(irs::pg::ToSqlError(ex));
     }
     state.progress_bar->connection.reset();
   }

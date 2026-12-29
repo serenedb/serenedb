@@ -84,6 +84,11 @@ struct BoundColumnReferenceInfo {
   QueryLocation query_location;
 };
 
+struct ColumnError {
+  std::unique_ptr<irs::pg::SqlErrorData> error;
+  std::optional<std::vector<Identifier>> similar;
+};
+
 //! The outcome of resolving a name against the chain of enclosing query scopes
 struct ColumnResolution {
   //! Whether some scope in the chain resolves the name
@@ -96,26 +101,27 @@ struct ColumnResolution {
   std::unique_ptr<ParsedExpression> qualified;
   //! The errors of every probed scope, combined - only set when the name is not
   //! found
-  ErrorData error;
+  ColumnError error;
 };
 
 struct BindResult {
   BindResult() {}
-  explicit BindResult(const Exception& ex) : error(ex) {}
-  explicit BindResult(const std::string& error_msg)
-    : error(ExceptionType::BINDER, error_msg) {}
-  explicit BindResult(ErrorData error) : error(std::move(error)) {}
+  explicit BindResult(irs::pg::SqlErrorData error);
+  explicit BindResult(absl::FunctionRef<void(irs::pg::SqlErrorData&)> fill);
+  explicit BindResult(std::unique_ptr<irs::pg::SqlErrorData> error)
+    : error(std::move(error)) {}
   explicit BindResult(std::unique_ptr<Expression> expr)
     : expression(std::move(expr)) {}
 
-  bool HasError() const { return error.HasError(); }
-  void SetError(const std::string& error_message) {
-    error = ErrorData(ExceptionType::BINDER, error_message);
-  }
+  bool HasError() const { return static_cast<bool>(error); }
 
   std::unique_ptr<Expression> expression;
   ErrorData error;
 };
+
+#define BIND_ERROR(...) \
+  ::duckdb::BindResult( \
+    [&](::irs::pg::SqlErrorData& sdb_sql_error_data) { __VA_ARGS__; })
 
 class ExpressionBinder {
  public:
@@ -273,7 +279,8 @@ class ExpressionBinder {
   //! Merge the error of a newly probed scope into the error accumulated over
   //! the previous ones, preferring a missing column over any other error and
   //! merging the candidate bindings
-  static void CombineErrors(ErrorData& current, ErrorData new_error);
+  static void CombineErrors(const Identifier& name, ColumnError& current,
+                            ColumnError added);
 
   //! Bind the expression in the scope at the given depth, so that the semantics
   //! of that scope apply, and register the correlated columns of the result on
@@ -287,7 +294,7 @@ class ExpressionBinder {
   //! it is passed over, and the search continues outward.
   BindResult BindInEnclosingScope(ColumnRefExpression& col_ref, idx_t depth,
                                   std::unique_ptr<ParsedExpression>& expr_ptr,
-                                  ErrorData local_error);
+                                  ColumnError local_error);
 
   //! Bind an aggregate owned by an enclosing scope, starting at the given
   //! scope. Ownership follows from column resolutions, which are only a lower
@@ -331,7 +338,7 @@ class ExpressionBinder {
   static LogicalType GetExpressionReturnType(const Expression& expr);
 
   std::unique_ptr<ParsedExpression> QualifyColumnName(
-    ColumnRefExpression& col_ref, ErrorData& error);
+    ColumnRefExpression& col_ref, ColumnError& error);
 
   //! Returns true if the function name is an alias for the UNNEST function
   static bool IsUnnestFunction(const Identifier& function_name);
@@ -416,7 +423,7 @@ class ExpressionBinder {
     OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children);
 
   BindResult BindUnsupportedExpression(ParsedExpression& expr, idx_t depth,
-                                       const std::string& message);
+                                       int errcode, const std::string& message);
 
   FoundFunctions FindFunctions(FunctionExpression& function);
   bool CallReturnsSet(const FunctionExpression& function,

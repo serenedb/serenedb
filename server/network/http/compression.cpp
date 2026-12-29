@@ -236,7 +236,10 @@ void Encoding(ContentCoding coding, Op op) {
   try {
     op();
   } catch (const std::exception& e) {
-    ThrowCodecError(ContentCodingToken(coding), e.what());
+    irs::pg::ThrowWithContext(
+      absl::StrCat("HTTP response compression (", ContentCodingToken(coding),
+                   ") failed"),
+      e);
   }
 }
 

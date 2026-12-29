@@ -93,17 +93,15 @@ bool DefaultCasts::NopCast(Vector& source, Vector& result, idx_t count,
 }
 
 void HandleCastError::AssignError(std::string_view error_message,
-                                  CastParameters& parameters,
-                                  std::string_view error_subtype) {
-  AssignError(error_message, parameters.error_message, parameters.source_name,
-              parameters.query_location, error_subtype);
+                                  CastParameters& parameters, int errcode) {
+  AssignError(error_message, parameters.error_message, errcode,
+              parameters.source_name, parameters.query_location);
 }
 
 void HandleCastError::AssignError(std::string_view error_message,
-                                  std::string* error_message_ptr,
+                                  std::string* error_message_ptr, int errcode,
                                   optional_ptr<const Identifier> source_name,
-                                  QueryLocation error_location,
-                                  std::string_view error_subtype) {
+                                  QueryLocation error_location) {
   std::string_view column_prefix;
   std::string_view column;
   if (source_name && !source_name->empty()) {
@@ -111,13 +109,9 @@ void HandleCastError::AssignError(std::string_view error_message,
     column = source_name->GetIdentifierName();
   }
   if (!error_message_ptr) {
-    if (error_subtype.empty()) {
-      throw ConversionException(
-        error_location, absl::StrCat(error_message, column_prefix, column));
-    }
-    throw ConversionException(
-      Exception::InitializeExtraInfo(error_subtype, error_location),
-      absl::StrCat(error_message, column_prefix, column));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(error_message, column_prefix, column),
+                    CURSOR_POS(error_location));
   }
   if (error_message_ptr->empty()) {
     *error_message_ptr = absl::StrCat(error_message, column_prefix, column);
@@ -126,8 +120,7 @@ void HandleCastError::AssignError(std::string_view error_message,
 
 namespace {
 
-std::string_view StringToDecimalErrorSubtype(string_t input,
-                                             char decimal_separator) {
+int StringToDecimalErrcode(string_t input, char decimal_separator) {
   std::string_view text(input.GetData(), input.GetSize());
   while (!text.empty() && absl::ascii_isspace(text.front())) {
     text.remove_prefix(1);
@@ -136,20 +129,20 @@ std::string_view StringToDecimalErrorSubtype(string_t input,
     text.remove_suffix(1);
   }
   if (absl::EqualsIgnoreCase(text, "nan")) {
-    return HandleCastError::FEATURE_NOT_SUPPORTED;
+    return ERRCODE_FEATURE_NOT_SUPPORTED;
   }
   if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
     text.remove_prefix(1);
   }
   if (absl::EqualsIgnoreCase(text, "infinity") ||
       absl::EqualsIgnoreCase(text, "inf")) {
-    return HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE;
+    return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
   }
   if (TextParse::DecimalSyntax(input.GetData(), input.GetSize(),
                                decimal_separator)) {
-    return HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE;
+    return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
   }
-  return std::string_view();
+  return ERRCODE_INVALID_TEXT_REPRESENTATION;
 }
 
 }  // namespace
@@ -162,8 +155,16 @@ void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width,
                                   "\" to DECIMAL(", width, ",", scale, ")");
   AssignError(error, parameters,
               parameters.error_message
-                ? std::string_view()
-                : StringToDecimalErrorSubtype(input, decimal_separator));
+                ? ERRCODE_INVALID_TEXT_REPRESENTATION
+                : StringToDecimalErrcode(input, decimal_separator));
+}
+
+void HandleCastError::AssignStringToTimeError(string_t input,
+                                              CastParameters& parameters) {
+  AssignError(Time::ConversionError(input), parameters,
+              parameters.error_message
+                ? ERRCODE_INVALID_DATETIME_FORMAT
+                : Time::ConversionErrcode(input.AsView()));
 }
 
 // NULL cast only works if all values in source are NULL, otherwise an
@@ -174,7 +175,7 @@ bool DefaultCasts::TryVectorNullCast(Vector& source, Vector& result,
   if (VectorOperations::HasNotNull(source)) {
     HandleCastError::AssignError(
       TryCast::UnimplementedCastMessage(source.GetType(), result.GetType()),
-      parameters);
+      parameters, ERRCODE_CANNOT_COERCE);
     success = false;
   }
   ConstantVector::SetNull(result, count_t(count));

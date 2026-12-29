@@ -128,7 +128,6 @@ struct GlobalFileState {
   std::unique_ptr<GlobalFunctionData> data;
   const std::string path;
   idx_t num_batches ABSL_GUARDED_BY(lock);
-  std::unique_ptr<LocalFunctionData> legacy_local ABSL_GUARDED_BY(lock);
 };
 
 //===--------------------------------------------------------------------===//
@@ -1803,17 +1802,6 @@ static void FinalizeLifecycleFileState(ClientContext& context,
   if (!state || !state->data) {
     throw InternalException(
       "COPY file lifecycle finalize reached an empty file state");
-  }
-  std::unique_ptr<LocalFunctionData> legacy_local;
-  {
-    absl::MutexLock guard(state->lock);
-    legacy_local = std::move(state->legacy_local);
-  }
-  if (legacy_local) {
-    ThreadContext thread_context(context);
-    ExecutionContext execution_context(context, thread_context, nullptr);
-    function.copy_to_combine(execution_context, bind_data, *state->data,
-                             *legacy_local);
   }
   function.copy_to_finalize(context, bind_data, *state->data);
 }
@@ -4699,58 +4687,6 @@ void PhysicalCopyToFile::PrepareAndFlushBatch(
 }
 
 //===--------------------------------------------------------------------===//
-// Legacy Batch API
-//===--------------------------------------------------------------------===//
-struct LegacyCopyPreparedBatch : public PreparedBatchData {
-  explicit LegacyCopyPreparedBatch(
-    std::unique_ptr<ColumnDataCollection> collection_p)
-    : collection(std::move(collection_p)) {}
-
-  std::unique_ptr<ColumnDataCollection> collection;
-};
-
-static bool UsesLegacyCopyBatchAPI(const CopyFunction& function) {
-  if (!function.prepare_batch && !function.flush_batch) {
-    return true;
-  }
-  if (!function.prepare_batch || !function.flush_batch) {
-    throw InternalException(
-      "Copy function must implement both prepare_batch and flush_batch");
-  }
-  return false;
-}
-
-static std::unique_ptr<PreparedBatchData> PrepareLegacyCopyBatch(
-  std::unique_ptr<ColumnDataCollection> batch) {
-  return std::make_unique<LegacyCopyPreparedBatch>(std::move(batch));
-}
-
-static void FlushLegacyCopyBatch(ClientContext& context,
-                                 const CopyFunction& function,
-                                 FunctionData& bind_data,
-                                 GlobalFileState& file_state,
-                                 PreparedBatchData& prepared_batch)
-  ABSL_EXCLUSIVE_LOCKS_REQUIRED(file_state.lock) {
-  if (!function.copy_to_initialize_local || !function.copy_to_sink ||
-      !function.copy_to_combine) {
-    throw InternalException(
-      "Legacy copy function is missing required sink/combine callbacks");
-  }
-
-  auto& legacy_batch = downCast<LegacyCopyPreparedBatch>(prepared_batch);
-  ThreadContext thread_context(context);
-  ExecutionContext execution_context(context, thread_context, nullptr);
-  if (!file_state.legacy_local) {
-    file_state.legacy_local =
-      function.copy_to_initialize_local(execution_context, bind_data);
-  }
-  for (auto& chunk : legacy_batch.collection->Chunks()) {
-    function.copy_to_sink(execution_context, bind_data, *file_state.data,
-                          *file_state.legacy_local, chunk);
-  }
-}
-
-//===--------------------------------------------------------------------===//
 // Batch Interface
 //===--------------------------------------------------------------------===//
 std::pair<const CopyFunctionBatchAnalyzer, std::unique_ptr<PreparedBatchData>>
@@ -4762,10 +4698,6 @@ PhysicalCopyToFile::PrepareBatch(
   auto& gstate = downCast<CopyToFileGlobalState>(gstate_p);
   const CopyFunctionBatchAnalyzer batch_analyzer(*batch, batch_size,
                                                  batch_size_bytes);
-
-  if (UsesLegacyCopyBatchAPI(function)) {
-    return {batch_analyzer, PrepareLegacyCopyBatch(std::move(batch))};
-  }
 
   auto& data = SinkFileData(gstate, file_state, create_file_state_fun);
   return {batch_analyzer,
@@ -4829,13 +4761,8 @@ void PhysicalCopyToFile::FlushBatch(
          {"rows", absl::StrCat(batch_analyzer.current_batch_size)},
          {"size", absl::StrCat(batch_analyzer.current_batch_size_bytes)},
          {"reason", magic_enum::enum_name(batch_analyzer.ToReason())}});
-      if (UsesLegacyCopyBatchAPI(function)) {
-        FlushLegacyCopyBatch(context, function, *bind_data, *ready_file_state,
-                             *prepared_batch);
-      } else {
-        function.flush_batch(context, *bind_data, *ready_file_state->data,
-                             *prepared_batch);
-      }
+      function.flush_batch(context, *bind_data, *ready_file_state->data,
+                           *prepared_batch);
       break;
     }
   }

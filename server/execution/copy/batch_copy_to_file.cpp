@@ -194,22 +194,14 @@ enum class FixedBatchCopyState : uint8_t {
 
 class FixedBatchCopyLocalState : public LocalSinkState {
  public:
-  explicit FixedBatchCopyLocalState(
-    std::unique_ptr<LocalFunctionData> local_state_p)
-    : local_state(std::move(local_state_p)),
-      rows_copied(0),
-      local_memory_usage(0) {}
-
-  //! Local copy state
-  std::unique_ptr<LocalFunctionData> local_state;
   //! The current collection we are appending to
   std::unique_ptr<ColumnDataCollection> collection;
   //! The append state of the collection
   ColumnDataAppendState append_state;
   //! How many rows have been copied in total
-  idx_t rows_copied;
+  idx_t rows_copied = 0;
   //! Memory usage of the thread-local collection
-  idx_t local_memory_usage;
+  idx_t local_memory_usage = 0;
   //! The current batch index
   optional_idx batch_index;
   //! Current task
@@ -821,8 +813,7 @@ SinkNextBatchType PhysicalBatchCopyToFile::UpdateMinBatchIndex(
 
 std::unique_ptr<LocalSinkState> PhysicalBatchCopyToFile::GetLocalSinkState(
   ExecutionContext& context) const {
-  return std::make_unique<FixedBatchCopyLocalState>(
-    function.copy_to_initialize_local(context, *bind_data));
+  return std::make_unique<FixedBatchCopyLocalState>();
 }
 
 std::unique_ptr<GlobalSinkState> PhysicalBatchCopyToFile::GetGlobalSinkState(

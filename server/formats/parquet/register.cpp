@@ -91,7 +91,6 @@ struct ParquetWriteBindData : public TableFunctionData {
     duckdb_parquet::CompressionCodec::ZSTD;
   std::vector<std::pair<std::string, std::string>> kv_metadata;
   idx_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-  idx_t row_group_size_bytes = std::numeric_limits<idx_t>::max();
 
   //! Encryption configuration
   std::shared_ptr<ParquetEncryptionConfig> encryption_config;
@@ -437,10 +436,9 @@ static void ParquetWriteSink(ExecutionContext& context,
   // append data to the local (buffered) chunk collection
   local_state.buffer.Append(local_state.append_state, input);
 
-  if (local_state.buffer.Count() >= bind_data.row_group_size ||
-      local_state.buffer.SizeInBytes() >= bind_data.row_group_size_bytes) {
-    // if the chunk collection exceeds a certain size (rows/bytes) we flush it
-    // to the parquet file
+  if (local_state.buffer.Count() >= bind_data.row_group_size) {
+    // if the chunk collection exceeds a certain size we flush it to the parquet
+    // file
     local_state.append_state.current_chunk_state.handles.clear();
     global_state.writer->Flush(local_state.buffer);
     local_state.buffer.InitializeAppend(local_state.append_state);

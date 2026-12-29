@@ -1,0 +1,64 @@
+# A partitioned COPY of a spilled outer join ends, also when the last thread at work has many rows and all others wait in the join.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE a AS SELECT i AS k FROM range(6000000) t(i);
+
+
+statement ok
+CREATE TABLE b AS SELECT CASE WHEN i < 300000 THEN 7 ELSE i END AS k, i AS w, i * 3 AS x FROM range(5000000) t(i);
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+SET partitioned_write_flush_threshold = 4096;
+
+
+statement ok
+SET memory_limit = '200MB';
+
+
+statement ok
+SET statement_timeout = '100s';
+
+
+foreach join LEFT FULL RIGHT
+
+
+statement ok
+COPY (
+  SELECT a.k, b.w, b.x, coalesce(a.k, b.k) % 2 AS part, CASE WHEN a.k = 7 THEN md5(repeat(b.w::VARCHAR, 100)) END AS slow
+  FROM a ${join} JOIN b ON a.k = b.k
+) TO '${__TEST_DIR__}/${join}' (FORMAT parquet, PARTITION_BY (part));
+
+
+endloop
+
+
+query
+SELECT count(*), count(k), count(w), sum(w), sum(x), count(slow), count(DISTINCT slow)
+FROM read_parquet('${__TEST_DIR__}/LEFT/**/*.parquet');
+----
+count	count	count	sum	sum	count	count
+6299999	6299999	5000000	12499997500000	37499992500000	300000	300000
+
+
+query
+SELECT count(*), count(k), count(w), sum(w), sum(x), count(slow), count(DISTINCT slow)
+FROM read_parquet('${__TEST_DIR__}/FULL/**/*.parquet');
+----
+count	count	count	sum	sum	count	count
+6299999	6299999	5000000	12499997500000	37499992500000	300000	300000
+
+
+query
+SELECT count(*), count(k), count(w), sum(w), sum(x), count(slow), count(DISTINCT slow)
+FROM read_parquet('${__TEST_DIR__}/RIGHT/**/*.parquet');
+----
+count	count	count	sum	sum	count	count
+5000000	5000000	5000000	12499997500000	37499992500000	300000	300000

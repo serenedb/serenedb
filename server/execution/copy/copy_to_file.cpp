@@ -1372,6 +1372,45 @@ class PartitionedCopyHashGroup {
   std::atomic<idx_t> flushed;
 };
 
+class PartitionedCopyProducer {
+ public:
+  bool Sink(const SortStrategy& sort_strategy,
+            ExecutionContext& execution_context, DataChunk& chunk,
+            GlobalSinkState& global_sink_state, InterruptState& interrupt_state)
+    ABSL_LOCKS_EXCLUDED(_lock) {
+    absl::MutexLock guard(_lock);
+    if (!_rows) {
+      return false;
+    }
+    OperatorSinkInput input{global_sink_state, *_rows, interrupt_state};
+    sort_strategy.Sink(execution_context, chunk, input);
+    return true;
+  }
+
+  void Start(std::unique_ptr<LocalSinkState> rows) ABSL_LOCKS_EXCLUDED(_lock) {
+    absl::MutexLock guard(_lock);
+    _rows = std::move(rows);
+  }
+
+  std::unique_ptr<LocalSinkState> Take() ABSL_LOCKS_EXCLUDED(_lock) {
+    absl::MutexLock guard(_lock);
+    return std::move(_rows);
+  }
+
+  std::unique_ptr<LocalSinkState> TakeIfIdle() ABSL_LOCKS_EXCLUDED(_lock) {
+    if (!_lock.TryLock()) {
+      return nullptr;
+    }
+    auto rows = std::move(_rows);
+    _lock.Unlock();
+    return rows;
+  }
+
+ private:
+  absl::Mutex _lock;
+  std::unique_ptr<LocalSinkState> _rows ABSL_GUARDED_BY(_lock);
+};
+
 enum class PartitionedCopyInputState : uint8_t {
   OPEN,
   CLOSED,
@@ -1433,9 +1472,9 @@ class PartitionedCopyState {
   std::vector<idx_t> active_groups ABSL_GUARDED_BY(lock);
   //! The number of started tasks
   idx_t next_group ABSL_GUARDED_BY(lock);
-  //! The number of local states
-  idx_t locals ABSL_GUARDED_BY(lock);
-  //! The number of combined local states
+  std::vector<std::shared_ptr<PartitionedCopyProducer>> producers
+    ABSL_GUARDED_BY(lock);
+  //! The number of combined producers
   idx_t combined ABSL_GUARDED_BY(lock);
 };
 
@@ -1521,6 +1560,12 @@ class PartitionedCopy : public StateWithBlockableTasks {
 
  private:
   std::unique_ptr<const SortStrategy> ConstructSortStrategy() const;
+  void CombineRows(ExecutionContext& execution_context,
+                   PartitionedCopyState& state, LocalSinkState& rows,
+                   InterruptState& interrupt_state) ABSL_LOCKS_EXCLUDED(lock);
+  void CombineIdleProducers(ExecutionContext& execution_context,
+                            InterruptState& interrupt_state)
+    ABSL_LOCKS_EXCLUDED(lock);
   template<typename FUNC>
   bool TryBlockOnFlush(ExecutionContext& execution_context,
                        InterruptState& interrupt_state, idx_t observed_progress,
@@ -1627,7 +1672,7 @@ class PartitionFileRequestBuilder {
 class PartitionedCopyLocalState : public LocalSinkState {
  public:
   std::shared_ptr<PartitionedCopyState> current_state;
-  std::unique_ptr<LocalSinkState> sort_strategy_local_state;
+  std::shared_ptr<PartitionedCopyProducer> producer;
   idx_t append_count = 0;
 };
 
@@ -2771,7 +2816,6 @@ PartitionedCopyState::PartitionedCopyState(
     global_sink_state(std::move(global_sink_state_p)),
     total_blocks(0),
     next_group(0),
-    locals(0),
     combined(0) {}
 
 bool PartitionedCopyState::ShouldInitiateFlush(
@@ -2805,7 +2849,7 @@ bool PartitionedCopyState::ShouldInitiateFlush(
 }
 
 bool PartitionedCopyState::IsCombineComplete() const {
-  return combined == locals;
+  return combined == producers.size();
 }
 
 void PartitionedCopyState::CreateTaskList() {
@@ -2845,7 +2889,7 @@ void PartitionedCopyState::CreateTaskList() {
   const auto& max_block = partition_blocks.front();
 
   const auto threads = std::min<idx_t>(
-    locals, TaskScheduler::QueryThreads(partitioned_copy.context));
+    producers.size(), TaskScheduler::QueryThreads(partitioned_copy.context));
   const auto aligned_scale =
     std::max<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
   const auto aligned_count =
@@ -3030,7 +3074,7 @@ void PartitionedCopy::InitializeFlush() {
 
 void PartitionedCopy::FinalizeState(PartitionedCopyState& state,
                                     InterruptState& interrupt_state) {
-  D_ASSERT(state.combined == state.locals);
+  D_ASSERT(state.IsCombineComplete());
   // The flush finalizes a state once all producers have combined.
   D_ASSERT(!state.global_source_state);
   OperatorSinkFinalizeInput sort_strategy_finalize_input{
@@ -3066,6 +3110,7 @@ bool PartitionedCopy::TryBlockOnFlush(ExecutionContext& execution_context,
                                       idx_t observed_progress,
                                       FUNC&& can_continue) {
   context.InterruptCheck();
+  CombineIdleProducers(execution_context, interrupt_state);
   Flush(execution_context, interrupt_state);
   if (!interrupt_state.CanCallback()) {
     copy_gstate.lifecycle_executor.WorkOnTaskOrYield();
@@ -3102,18 +3147,18 @@ bool PartitionedCopy::TryPrepareSink(ExecutionContext& execution_context,
             *this, std::move(global_sink_state));
         }
         lstate.current_state = sinking_state;
+        lstate.producer = std::make_shared<PartitionedCopyProducer>();
         absl::MutexLock state_guard(lstate.current_state->lock);
-        lstate.current_state->locals++;
+        lstate.current_state->producers.push_back(lstate.producer);
         joined_state = true;
       }
       observed_progress = flush_progress;
     }
     if (joined_state) {
-      lstate.sort_strategy_local_state =
-        sort_strategy->GetLocalSinkState(execution_context);
+      auto rows = sort_strategy->GetLocalSinkState(execution_context);
       sort_strategy->RegisterHyperLogLog(
-        *lstate.sort_strategy_local_state,
-        lstate.current_state->hll.GetLocalState());
+        *rows, lstate.current_state->hll.GetLocalState());
+      lstate.producer->Start(std::move(rows));
       lstate.append_count = 0;
       return true;
     }
@@ -3134,15 +3179,13 @@ SinkResultType PartitionedCopy::Sink(ExecutionContext& execution_context,
                                      DataChunk& chunk,
                                      PartitionedCopyLocalState& lstate,
                                      InterruptState& interrupt_state) {
-  if (!TryPrepareSink(execution_context, lstate, interrupt_state)) {
-    return SinkResultType::BLOCKED;
-  }
-
-  // Sink into sort strategy
-  OperatorSinkInput sort_strategy_sink_input{
-    *lstate.current_state->global_sink_state, *lstate.sort_strategy_local_state,
-    interrupt_state};
-  sort_strategy->Sink(execution_context, chunk, sort_strategy_sink_input);
+  do {
+    if (!TryPrepareSink(execution_context, lstate, interrupt_state)) {
+      return SinkResultType::BLOCKED;
+    }
+  } while (!lstate.producer->Sink(*sort_strategy, execution_context, chunk,
+                                  *lstate.current_state->global_sink_state,
+                                  interrupt_state));
   lstate.append_count += chunk.size();
 
   if (lstate.current_state->CanSink() &&
@@ -3172,30 +3215,60 @@ void PartitionedCopy::Combine(ExecutionContext& execution_context,
 
   if (combine_type == PartitionedCopyCombineType::DURING_SINK) {
     absl::MutexLock guard(lock);
-    if (!flushing_state ||
-        !RefersToSameObject(*lstate.current_state, *flushing_state)) {
-      return;  // Not flushing anymore, or can't combine this state into the
-               // flushing state
+    if (lstate.current_state == sinking_state) {
+      return;
     }
   }
 
-  OperatorSinkCombineInput sort_strategy_combine_input{
-    *lstate.current_state->global_sink_state, *lstate.sort_strategy_local_state,
-    interrupt_state};
-  sort_strategy->Combine(execution_context, sort_strategy_combine_input);
+  if (const auto rows = lstate.producer->Take()) {
+    CombineRows(execution_context, *lstate.current_state, *rows,
+                interrupt_state);
+  }
+  lstate.producer.reset();
+  lstate.current_state.reset();
+}
+
+void PartitionedCopy::CombineRows(ExecutionContext& execution_context,
+                                  PartitionedCopyState& state,
+                                  LocalSinkState& rows,
+                                  InterruptState& interrupt_state) {
+  OperatorSinkCombineInput input{*state.global_sink_state, rows,
+                                 interrupt_state};
+  sort_strategy->Combine(execution_context, input);
 
   bool is_last;
   {
-    absl::MutexLock guard(lstate.current_state->lock);
-    ++lstate.current_state->combined;
-    is_last = lstate.current_state->IsCombineComplete();
+    absl::MutexLock guard(state.lock);
+    ++state.combined;
+    is_last = state.IsCombineComplete();
   }
-
-  // Reset local state
-  lstate.sort_strategy_local_state.reset();
-  lstate.current_state.reset();
   if (is_last) {
     NotifyFlushProgress();
+  }
+}
+
+void PartitionedCopy::CombineIdleProducers(ExecutionContext& execution_context,
+                                           InterruptState& interrupt_state) {
+  std::shared_ptr<PartitionedCopyState> state;
+  {
+    absl::MutexLock guard(lock);
+    state = flushing_state;
+  }
+  if (!state) {
+    return;
+  }
+  std::vector<std::shared_ptr<PartitionedCopyProducer>> producers;
+  {
+    absl::MutexLock guard(state->lock);
+    if (state->IsCombineComplete()) {
+      return;
+    }
+    producers = state->producers;
+  }
+  for (const auto& producer : producers) {
+    if (const auto rows = producer->TakeIfIdle()) {
+      CombineRows(execution_context, *state, *rows, interrupt_state);
+    }
   }
 }
 
@@ -3276,8 +3349,8 @@ class PartitionedCopyFinalizeEvent : public BasePipelineEvent {
     if (partitioned_copy.flushing_state) {
       auto& flushing_state = *partitioned_copy.flushing_state;
       absl::MutexLock state_guard(flushing_state.lock);
-      D_ASSERT(flushing_state.combined == flushing_state.locals);
-      task_count = flushing_state.locals;
+      D_ASSERT(flushing_state.IsCombineComplete());
+      task_count = flushing_state.producers.size();
     } else {
       task_count = std::max<idx_t>(
         partitioned_copy.locals.load(std::memory_order_relaxed), 1);
@@ -3358,7 +3431,8 @@ void PartitionedCopy::Flush(ExecutionContext& execution_context,
 
   {
     absl::MutexLock guard(flushing_state_copy->lock);
-    D_ASSERT(flushing_state_copy->combined <= flushing_state_copy->locals);
+    D_ASSERT(flushing_state_copy->combined <=
+             flushing_state_copy->producers.size());
     if (!flushing_state_copy->global_source_state) {
       if (!flushing_state_copy->IsCombineComplete()) {
         return;  // Combine not complete yet

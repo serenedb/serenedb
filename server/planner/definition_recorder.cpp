@@ -21,6 +21,7 @@
 #include "server/planner/definition_recorder.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -226,9 +227,8 @@ void DefinitionRecorder::Found(uint32_t node,
 void DefinitionRecorder::Refer(uint32_t node, Reference reference,
                                const sdb::catalog::Object& object) {
   auto& answer = _answers[node];
-  answer.builtin_schema = reference.builtin == sdb::catalog::Kind::None
-                            ? std::string_view{}
-                            : SchemaOfBuiltin(object);
+  answer.builtin =
+    reference.builtin == sdb::catalog::Kind::None ? nullptr : &object;
   answer.reference = std::move(reference);
 }
 
@@ -458,7 +458,7 @@ void DefinitionRecorder::Share() {
   const auto take = [&](Answer& to, const Answer& from) {
     if (!to.reference && !to.in_tree && (from.reference || from.in_tree)) {
       to.reference = from.reference;
-      to.builtin_schema = from.builtin_schema;
+      to.builtin = from.builtin;
       to.in_tree = from.in_tree;
       to.seen = from.seen;
       to.read = from.read;
@@ -611,10 +611,15 @@ void DefinitionRecorder::WriteStars(
 template<typename Node>
 void DefinitionRecorder::TakeReference(Node& node, Answer& answer) {
   node.reference = std::move(answer.reference);
-  if (node.reference.builtin != sdb::catalog::Kind::None) {
-    auto name = node.GetQualifiedName().name;
+  if (answer.builtin) {
+    const std::string_view found = answer.builtin->header.name;
+    std::string name{node.GetQualifiedName().name.GetIdentifierName()};
+    if (absl::EndsWithIgnoreCase(name, found)) {
+      name.replace(name.size() - found.size(), found.size(), found);
+    }
     node.SetQualifiedName(
-      QualifiedName{Identifier{answer.builtin_schema}, std::move(name)});
+      QualifiedName{Identifier{SchemaOfBuiltin(*answer.builtin)},
+                    Identifier{std::move(name)}});
   }
 }
 
@@ -674,11 +679,13 @@ void DefinitionRecorder::WriteNode(ParsedExpression& node) {
                             ? answer.reference.oid
                             : answer.row_fields.front().column;
       literal.named_builtin = answer.reference.builtin;
-      if (!answer.builtin_schema.empty()) {
+      if (const auto schema = answer.builtin ? SchemaOfBuiltin(*answer.builtin)
+                                             : std::string_view{};
+          !schema.empty()) {
         const auto name = QualifiedName::TryParse(
           std::string_view{literal.text}.substr(0, EndOfName(literal.text)));
         if (name && !name->IsQualified()) {
-          literal.text = absl::StrCat(answer.builtin_schema, ".", literal.text);
+          literal.text = absl::StrCat(schema, ".", literal.text);
         }
       }
       break;

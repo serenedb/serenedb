@@ -34,6 +34,7 @@
 
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/selection.hpp"
 
@@ -69,10 +70,23 @@ class FilterMemory {
 
   using Pieces = std::shared_ptr<std::atomic<uint64_t>[]>;
 
+  struct Known {
+    uint64_t Union(uint64_t word) const noexcept {
+      uint64_t pieces = 0;
+      for (const auto& entry : entries) {
+        pieces |= entry[word].load(std::memory_order_relaxed);
+      }
+      return pieces;
+    }
+
+    containers::SmallVector<Pieces, 4> entries;
+    std::atomic<uint64_t>* all_filters = nullptr;
+  };
+
   static bool CameBefore(uint64_t filters_hash) noexcept;
 
   bool Empty() const noexcept { return _empty.load(std::memory_order_relaxed); }
-  Pieces Recall(std::span<const FilterOnColumn> filters, uint64_t rows);
+  Known Recall(std::span<const FilterOnColumn> filters, uint64_t rows);
   bool Remember(std::span<const FilterOnColumn> filters, uint64_t rows,
                 Pieces& pieces) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
@@ -85,11 +99,13 @@ class FilterMemory {
 
   struct Entry {
     bool FollowsFrom(std::span<const FilterOnColumn> others) const;
+    bool HasAll(std::span<const FilterOnColumn> others) const;
 
     uint64_t first_hash = 0;
     std::vector<Filter> filters;
     Pieces pieces;
     uint64_t bytes = 0;
+    int64_t last_used = 0;
   };
 
   std::atomic<bool> _empty{true};
@@ -114,21 +130,20 @@ class EmptyRows {
     return end <= _rows && Next(begin, end) == end;
   }
 
-  uint64_t SkipVectors(uint64_t row) const noexcept;
+  uint64_t SkipVectors(uint64_t row, uint64_t end) const noexcept;
   uint64_t CountOthers(uint64_t begin, uint64_t end) const noexcept;
   Others KeepOthers(uint64_t anchor, duckdb::idx_t span,
                     duckdb::SelectionVector& sel, duckdb::idx_t count) const;
 
  private:
-  uint64_t Word(uint64_t word) const noexcept {
-    return _pieces[word].load(std::memory_order_relaxed);
-  }
+  uint64_t Word(uint64_t vector) const noexcept;
+  uint64_t NextVector(uint64_t vector, uint64_t end) const noexcept;
   uint64_t Next(uint64_t row, uint64_t end) const noexcept;
   uint64_t CountPieces(uint64_t first, uint64_t last) const noexcept;
 
   FilterMemory* _records = nullptr;
   uint64_t _rows = 0;
-  FilterMemory::Pieces _pieces;
+  FilterMemory::Known _known;
 };
 
 class WholePieces {

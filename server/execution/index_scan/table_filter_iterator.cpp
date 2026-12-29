@@ -937,10 +937,7 @@ void ColFilterChain::Rewind(irs::ReadContext& ctx) {
 
 uint64_t ColFilterChain::DeadUntil(uint64_t row) {
   uint64_t dead_end = 0;
-  if (_known) {
-    const auto next = _known->SkipVectors(row);
-    dead_end = next != row ? next : 0;
-  }
+  auto block_end = std::numeric_limits<uint64_t>::max();
   for (auto& f : _cols) {
     if (f.nested || row >= f.reader->RowCount()) {
       continue;
@@ -953,9 +950,14 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
       const auto& stats = f.reader->DataBlocks()[f.checked.block].statistics;
       f.verdict = f.expr->CheckStatistics(stats, *f.state);
     }
+    block_end = std::min<uint64_t>(block_end, f.checked.end);
     if (ZoneDead(f.verdict)) {
       dead_end = std::max<uint64_t>(dead_end, f.checked.end);
     }
+  }
+  if (_known && dead_end == 0) {
+    const auto next = _known->SkipVectors(row, block_end);
+    dead_end = next != row ? next : 0;
   }
   return dead_end;
 }

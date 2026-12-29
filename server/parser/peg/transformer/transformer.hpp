@@ -360,8 +360,6 @@ class PEGTransformerFactory {
     std::unique_ptr<QueryNode> node, const Identifier& name,
     const std::vector<Identifier>& aliases,
     std::vector<std::unique_ptr<ParsedExpression>> key_targets);
-  static void RemoveOrderQualificationRecursive(
-    std::unique_ptr<ParsedExpression>& root_expr);
   static bool TransformPivotInList(std::unique_ptr<ParsedExpression>& expr,
                                    PivotColumnEntry& entry);
 

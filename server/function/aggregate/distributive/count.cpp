@@ -100,6 +100,7 @@ struct AddCountsFunction : public BaseCountFunction, public ClusteredStateCopy {
         inputs[0], states, data, count);
       return;
     }
+    D_ASSERT(!ConstantVector::IsNull(counts));
     const int64_t rows = *ConstantVector::GetData<INPUT_TYPE>(counts);
     auto* const* totals = FlatVector::GetData<int64_t*>(states);
     for (idx_t i = 0; i != count; ++i) {

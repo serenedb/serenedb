@@ -189,7 +189,9 @@ class PatchedColumnReader final : public ColumnReader {
   PatchedColumnReader(std::unique_ptr<const ColumnReader> base,
                       std::shared_ptr<const ColumnPatch> patch);
 
-  const ColumnPatch& Patch() const noexcept { return *_patch; }
+  const std::shared_ptr<const ColumnPatch>& Patch() const noexcept {
+    return _patch;
+  }
 
   uint64_t RowGroupEnd(uint64_t row) const noexcept final {
     return _patch_base->RowGroupEnd(row);
@@ -244,8 +246,8 @@ class PatchedColumnReader final : public ColumnReader {
 inline bool Changed(const ColumnReader& column, uint64_t begin,
                     uint64_t end) noexcept {
   return column.Patched() &&
-         utils::downCast<PatchedColumnReader>(column).Patch().Overlaps(begin,
-                                                                       end);
+         utils::downCast<PatchedColumnReader>(column).Patch()->Overlaps(begin,
+                                                                        end);
 }
 
 }  // namespace irs

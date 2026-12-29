@@ -764,6 +764,12 @@ void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
 }
 
 template<typename Scan>
+void EntryCodes(const ColumnSegment&, ColumnScanState& state, uint64_t row,
+                idx_t count, uint32_t* out) {
+  utils::downCast<Scan>(*state.scan_state).ReadCodes(row, count, out);
+}
+
+template<typename Scan>
 inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   DecompressionFunction f{
     .init_scan = InitScan<Scan>,
@@ -780,6 +786,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   if constexpr (Scan::kShape == Shape::Dictionary) {
     f.entries = Entries<Scan>;
     f.entry_values = EntryValues<Scan>;
+    f.codes = EntryCodes<Scan>;
     f.codes_range = CodesRange;
   }
   return f;

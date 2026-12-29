@@ -87,6 +87,8 @@ class DifferentRowsScanner {
     uint64_t block = kNone;
     irs::codecs::BlockEntries entries;
     uint32_t given = 0;
+    bool gives_null = false;
+    bool has_dead = false;
   };
 
   struct Judged {
@@ -108,6 +110,10 @@ class DifferentRowsScanner {
                                           duckdb::idx_t most,
                                           duckdb::DataChunk& output,
                                           absl::FunctionRef<void()> read_ahead);
+  bool ListsBlock(uint64_t begin, uint64_t end);
+  void OpenBlock(Column& column);
+  bool FindDead(Column& column);
+  void MarkEntries(Column& column, uint64_t row, bool doubts);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end, duckdb::idx_t most,
@@ -142,6 +148,9 @@ class DifferentRowsScanner {
   duckdb::ValidityMask _live_rows;
   uint64_t _rows_per_run = 0;
   WholeBlock _whole;
+  irs::ScratchVector<uint64_t> _gone;
+  irs::ScratchVector<uint32_t> _codes;
+  irs::ScratchVector<uint8_t> _alive;
   Judged _judged;
 };
 

@@ -308,6 +308,7 @@ struct FrameRuns {
 struct BlockEntries {
   uint32_t total = 0;
   uint32_t count = 0;
+  uint32_t first_code = 0;
   bool complete = false;
 };
 
@@ -345,6 +346,8 @@ struct DecompressionFunction {
   void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
                        uint32_t first, duckdb::idx_t count,
                        duckdb::Vector& result) = nullptr;
+  void (*codes)(const ColumnSegment& segment, ColumnScanState& state,
+                uint64_t row, duckdb::idx_t count, uint32_t* out) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,

@@ -1191,17 +1191,21 @@ struct DictionaryScan final : SegmentScanState {
       dict_count{dictionary.Strings().entries.header.entry_count},
       streams{dictionary.Strings().entries.streams} {}
 
+  void ReadCodes(idx_t start, idx_t count, uint32_t* codes) {
+    if (!code_frames) {
+      const auto& entries = dictionary.Strings().entries;
+      code_frames.emplace(entries.base, entries.header);
+    }
+    code_frames->Visit([&](auto& reader) { reader.Read(start, count, codes); });
+  }
+
   const duckdb::SelectionVector& Codes(idx_t start, idx_t count) {
     if (!code_sel || code_sel_size < count) {
       code_sel_size = count;
       code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
-    if (!code_frames) {
-      const auto& entries = dictionary.Strings().entries;
-      code_frames.emplace(entries.base, entries.header);
-    }
-    code_frames->Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    ReadCodes(start, count, codes);
     duckdb::sel_t max_code = 0;
     for (idx_t i = 0; i < count; ++i) {
       max_code = std::max(max_code, codes[i]);
@@ -1277,21 +1281,23 @@ struct DictionaryScan final : SegmentScanState {
     auto& strings = dictionary.Strings();
     state.rows_read = strings.entries.header.row_count;
     first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
-    const auto total = dict_count - first_entry;
+    BlockEntries entries{
+      .total = dict_count - first_entry,
+      .first_code = first_entry,
+      .complete = true,
+    };
     accepted.clear();
     if (!filter_state) {
-      return {.total = total, .count = total, .complete = true};
+      entries.count = entries.total;
+      return entries;
     }
     auto& filter = *filter_state->executor;
     if (!strings.Resolve(filter, verdicts)) {
       FilterEveryEntry(filter);
     }
     verdicts.ListAccepted(first_entry, accepted);
-    return {
-      .total = total,
-      .count = static_cast<uint32_t>(accepted.size()),
-      .complete = true,
-    };
+    entries.count = static_cast<uint32_t>(accepted.size());
+    return entries;
   }
 
   void WriteEntries(uint32_t first, idx_t count, duckdb::Vector& result) {
@@ -1447,6 +1453,7 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.select = Select<Scan>;
   f.entries = Entries<Scan>;
   f.entry_values = EntryValues<Scan>;
+  f.codes = EntryCodes<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
   }

@@ -45,6 +45,8 @@
 
 namespace irs {
 
+class DocumentMask;
+
 struct BlockWindow {
   size_t block = 0;
   duckdb::idx_t begin = 0;
@@ -163,6 +165,7 @@ class ColumnReader {
     double prefix_row_bytes = 0;
     size_t advised_end = 0;
     CodesPlace* unread_codes = nullptr;
+    const DocumentMask* deleted = nullptr;
     size_t newest_part = 0;
     size_t unseen_block = 0;
     std::optional<ScanColumn> projected;
@@ -294,6 +297,12 @@ class ColumnReader {
   codecs::BlockEntries Entries(ScanState& s, uint64_t row,
                                duckdb::TableFilterState* filter_state) const;
 
+  bool Changed(size_t block, const ScanState& s) const noexcept;
+  bool HasCodes(size_t block, const ScanState& s) const noexcept {
+    return Functions(block, s.column).codes;
+  }
+  void Codes(ScanState& s, uint64_t row, duckdb::idx_t count,
+             uint32_t* out) const;
   void EntryValues(ScanState& s, uint32_t first, duckdb::idx_t count,
                    duckdb::Vector& result) const;
   void RunValues(ScanState& s, uint32_t first, std::span<const uint64_t> ended,

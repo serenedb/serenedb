@@ -183,7 +183,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=41362, rows=701, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=41362, rows=701, time=0.000000s) Groups: #0; Counted Groups: #0
-            TABLE_SCAN (est=65435, rows=34067, time=0.000000s) Table: rep_new_runs; Projections: d
+            TABLE_SCAN (est=65435, rows=18484, time=0.000000s) Table: rep_new_runs; Projections: d
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
 
 statement ok

@@ -22,9 +22,11 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -32,6 +34,7 @@
 
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/selection.hpp"
 
 namespace irs {
@@ -120,6 +123,20 @@ class EmptyRows {
   std::vector<uint64_t> _pieces;
 };
 
+class WholePieces {
+ public:
+  WholePieces(uint64_t anchor, const duckdb::SelectionVector& given,
+              duckdb::idx_t count, uint64_t rows) noexcept;
+
+  uint64_t InWord(uint64_t word) const noexcept {
+    return word - _word < _pieces.size() ? _pieces[word - _word] : 0;
+  }
+
+ private:
+  uint64_t _word;
+  std::array<uint64_t, 2> _pieces{};
+};
+
 class EmptyRun {
  public:
   EmptyRun() = default;
@@ -128,7 +145,14 @@ class EmptyRun {
     : _memory{&memory}, _filters{filters}, _rows{rows} {}
 
   bool Records() const noexcept { return _memory != nullptr; }
-  void NoteShortRuns() noexcept { _least = FilterMemory::kPieceRows; }
+  void NotePieces() noexcept { _least = FilterMemory::kPieceRows; }
+  bool NotesPieces() const noexcept {
+    return _memory && _least == FilterMemory::kPieceRows;
+  }
+  WholePieces FindWhole(uint64_t anchor, const duckdb::SelectionVector& given,
+                        duckdb::idx_t count) const noexcept {
+    return {anchor, given, count, _rows};
+  }
 
   IRS_FORCE_INLINE void Note(uint64_t anchor, duckdb::idx_t span,
                              const duckdb::SelectionVector& sel,
@@ -139,31 +163,38 @@ class EmptyRun {
     if (_end != anchor) {
       _begin = anchor;
     }
-    _end = anchor + span;
+    _end = EndOf(anchor + span);
     if (passed == span) {
       _begin = _end;
       return;
     }
     if (passed * _least < span) {
-      MarkGaps(anchor, sel, passed);
+      MarkGaps(anchor, sel, passed, nullptr);
       return;
     }
     MarkUntil(anchor + sel.get_index(0));
     _begin = anchor + sel.get_index(passed - 1) + 1;
     MarkUntil(_end);
   }
+  void NoteWithin(const WholePieces& whole, uint64_t anchor, duckdb::idx_t span,
+                  const duckdb::SelectionVector& sel, duckdb::idx_t passed);
 
  private:
   void MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
-                duckdb::idx_t passed);
+                duckdb::idx_t passed, const WholePieces* whole);
   bool Open();
   template<typename Without>
   void Mark(uint64_t end, Without without);
   void Mark(uint64_t end);
   void MarkUntil(uint64_t end) {
-    if (end - _begin >= _least || end == _rows) {
+    if (end - _begin >= _least) {
       Mark(end);
     }
+  }
+  uint64_t EndOf(uint64_t row) const noexcept {
+    return row == _rows
+             ? math::DivCeil64(row, STANDARD_VECTOR_SIZE) * STANDARD_VECTOR_SIZE
+             : row;
   }
 
   FilterMemory* _memory = nullptr;

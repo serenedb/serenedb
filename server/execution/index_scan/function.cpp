@@ -112,10 +112,9 @@ bool RecordsEmptyRows(const ScanGlobalState& g,
   for (const auto& cf : g.col_filters) {
     if (cf.lasting) {
       filters.push_back({.field = cf.field, .filter = cf.lasting.get()});
-      fast = fast &&
-             (cf.split || irs::utils::downCast<duckdb::ExpressionFilterState>(
-                            states.State(*g.client_context, *cf.filter))
-                            .HasFastExecutor());
+      fast =
+        fast && (cf.split || duckdb::ExpressionFilterState::IsFast(
+                               states.State(*g.client_context, *cf.filter)));
     }
   }
   return !filters.empty() && (irs::FilterMemory::CameBefore(filters) || !fast);

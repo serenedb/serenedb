@@ -278,6 +278,53 @@ doubles	texts	points
 statement ok
 RESET extra_float_digits;
 
+# A condition that fails on one row shows whether that row is still read. The rows that were deleted lie in other places than that row.
+
+statement ok
+CREATE TABLE fm_holes (id BIGINT, line TEXT, code TEXT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO fm_holes SELECT i, 'line ' || i || CASE WHEN i = 3000 THEN ' needle' ELSE ' hay' END, CASE WHEN i = 100 THEN 'x' ELSE i::TEXT END FROM range(65536) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) fm_holes;
+
+statement ok
+DELETE FROM fm_holes WHERE id % 1000 = 999;
+
+query error
+SELECT id FROM fm_holes WHERE code::BIGINT > 0 AND line LIKE '%ne%dle%';
+----
+db error: ERROR: Could not convert string 'x' to INT64 when casting from source column code
+
+
+query
+SELECT count(*) AS n FROM fm_holes WHERE line LIKE '%ne%dle%';
+----
+n
+1
+
+query
+SELECT id FROM fm_holes WHERE code::BIGINT > 0 AND line LIKE '%ne%dle%';
+----
+id
+3000
+
+statement ok
+DELETE FROM fm_holes WHERE id = 3001;
+
+query
+SELECT id FROM fm_holes WHERE code::BIGINT > 0 AND line LIKE '%ne%dle%';
+----
+id
+3000
+
+query
+SELECT count(*) AS n, min(id) AS first, max(id) AS last FROM fm_holes WHERE id % 1000 = 998 AND line LIKE '%h%y';
+----
+n	first	last
+65	998	64998
+
 connection fm_older
 statement ok
 BEGIN ISOLATION LEVEL REPEATABLE READ;

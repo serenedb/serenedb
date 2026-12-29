@@ -184,9 +184,9 @@ EmptyRows::Others EmptyRows::KeepOthers(uint64_t anchor, duckdb::idx_t span,
                                         duckdb::idx_t count) const {
   const auto end = anchor + span;
   SDB_ASSERT(end <= _rows);
-  constexpr uint64_t kFewPieces = 8;
+  constexpr uint64_t kPiecesWorthASelection = 8;
   if (CountPieces(anchor / kPieceRows, math::DivCeil64(end, kPieceRows)) <
-      kFewPieces) {
+      kPiecesWorthASelection) {
     return {.offered = span, .kept = count};
   }
   const duckdb::SelectionVector every_row;
@@ -208,6 +208,26 @@ EmptyRows::Others EmptyRows::KeepOthers(uint64_t anchor, duckdb::idx_t span,
   return others;
 }
 
+WholePieces::WholePieces(uint64_t anchor, const duckdb::SelectionVector& given,
+                         duckdb::idx_t count, uint64_t rows) noexcept
+  : _word{anchor / kPieceRows / 64} {
+  for (duckdb::idx_t i = 0; i < count;) {
+    const auto row = anchor + given.get_index(i);
+    const auto piece = row / kPieceRows;
+    const auto end = std::min((piece + 1) * kPieceRows, rows);
+    const auto next = i + (end - row);
+    if (row % kPieceRows == 0 && next <= count &&
+        anchor + given.get_index(next - 1) == end - 1) {
+      _pieces[piece / 64 - _word] |= uint64_t{1} << (piece % 64);
+      i = next;
+      continue;
+    }
+    while (i < count && anchor + given.get_index(i) < end) {
+      ++i;
+    }
+  }
+}
+
 bool EmptyRun::Open() {
   if (!_pieces && _memory && _memory->Remember(_filters, _rows, _pieces) &&
       !_pieces) {
@@ -219,9 +239,7 @@ bool EmptyRun::Open() {
 template<typename Without>
 void EmptyRun::Mark(uint64_t end, Without without) {
   const auto first = math::DivCeil64(_begin, kPieceRows);
-  const auto last =
-    end == _rows ? math::DivCeil64(end, kPieceRows) : end / kPieceRows;
-  VisitWords(first, last, [&](uint64_t word, uint64_t bits) {
+  VisitWords(first, end / kPieceRows, [&](uint64_t word, uint64_t bits) {
     bits = without(word, bits);
     if (bits == 0 || !Open()) {
       return;
@@ -240,15 +258,31 @@ void EmptyRun::Mark(uint64_t end) {
   }
 }
 
+void EmptyRun::NoteWithin(const WholePieces& whole, uint64_t anchor,
+                          duckdb::idx_t span,
+                          const duckdb::SelectionVector& sel,
+                          duckdb::idx_t passed) {
+  if (!NotesPieces() || passed * kPieceRows >= span) {
+    return;
+  }
+  _begin = anchor;
+  _end = EndOf(anchor + span);
+  MarkGaps(anchor, sel, passed, &whole);
+  _begin = _end;
+}
+
 void EmptyRun::MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
-                        duckdb::idx_t passed) {
-  if (passed == 0) {
+                        duckdb::idx_t passed, const WholePieces* whole) {
+  if (passed == 0 && !whole) {
     MarkUntil(_end);
     return;
   }
   SDB_ASSERT(_least == kPieceRows);
   duckdb::idx_t i = 0;
   Mark(_end, [&](uint64_t word, uint64_t bits) {
+    if (whole) {
+      bits &= whole->InWord(word);
+    }
     for (; i < passed; ++i) {
       const auto piece = (anchor + sel.get_index(i)) / kPieceRows;
       if (piece / 64 > word) {
@@ -260,7 +294,9 @@ void EmptyRun::MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
     }
     return bits;
   });
-  _begin = anchor + sel.get_index(passed - 1) + 1;
+  if (passed != 0) {
+    _begin = anchor + sel.get_index(passed - 1) + 1;
+  }
 }
 
 }  // namespace irs

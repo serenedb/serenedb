@@ -342,11 +342,10 @@ void ColFilterChain::FinishBind() {
     c.column_filter = derived ? c.split->filter.get() : c.filter;
     c.column_state =
       derived ? &_states->State(*_context, *c.column_filter) : c.state;
-    c.slow = !utils::downCast<duckdb::ExpressionFilterState>(*c.column_state)
-                .HasFastExecutor();
+    c.slow = !duckdb::ExpressionFilterState::IsFast(*c.column_state);
     if (c.lasting && c.slow) {
-      c.empty.NoteShortRuns();
-      _empty.NoteShortRuns();
+      c.empty.NotePieces();
+      _empty.NotePieces();
     }
     if (c.output_slots.empty()) {
       c.scratch = &_states->Scratch(
@@ -466,10 +465,21 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                            duckdb::idx_t survivors,
                                            duckdb::DataChunk* output) {
   SDB_ASSERT(span <= STANDARD_VECTOR_SIZE);
-  const bool every_row = survivors == span;
-  bool lasting = every_row && _empty.Records();
+  const auto rows_given = survivors;
+  std::optional<WholePieces> whole;
+  if (rows_given != span && _empty.NotesPieces()) {
+    whole = _empty.FindWhole(anchor, sel, rows_given);
+  }
+  const auto note = [&](EmptyRun& empty) {
+    if (whole) {
+      empty.NoteWithin(*whole, anchor, span, sel, survivors);
+    } else if (rows_given == span) {
+      empty.Note(anchor, span, sel, survivors);
+    }
+  };
+  bool lasting = _empty.Records();
+  bool leaves_out = _known != nullptr;
   auto rows_offered = span;
-  bool leaves_out = every_row && _known;
   duckdb::AdaptiveFilterState timing;
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
@@ -489,11 +499,11 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     if (survivors == 0) {
       break;
     }
-    const absl::Cleanup note = [&, offered = survivors] {
+    const absl::Cleanup note_filter = [&, offered = survivors] {
       if (!f.lasting) {
         lasting = lasting && survivors == offered;
-      } else if (offered == span) {
-        f.empty.Note(anchor, span, sel, survivors);
+      } else if (offered == rows_given) {
+        note(f.empty);
       }
     };
     f.deferred = false;
@@ -586,7 +596,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     _adaptive->EndFilter(timing);
   }
   if (lasting) {
-    _empty.Note(anchor, span, sel, survivors);
+    note(_empty);
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
 }

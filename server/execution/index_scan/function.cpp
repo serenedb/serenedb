@@ -520,6 +520,7 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
   auto& local = irs::utils::downCast<ScanLocalState>(*result);
   local.worker = worker;
   local.batch = uint64_t{g.units.Size()} + worker;
+  local.filter_states.ShareOrder(g.filter_order, worker == 0);
   return result;
 }
 

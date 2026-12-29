@@ -160,32 +160,29 @@ void AdaptiveFilter::Begin(Phase next, idx_t windows) {
   current = {.efforts = std::vector<Effort>(order.permutation.size())};
 }
 
-void AdaptiveFilter::EndPhase() {
+bool AdaptiveFilter::EndPhase() {
   switch (phase) {
     case Phase::LOOK:
       settled = std::move(current);
       if (timed) {
         Begin(Phase::SECOND_LOOK);
-        return;
+        return false;
       }
-      EndLooks();
-      return;
+      return EndLooks();
     case Phase::SECOND_LOOK:
       if (current.FasterThan(settled, 1)) {
         settled = std::move(current);
       }
-      EndLooks();
-      return;
+      return EndLooks();
     case Phase::TRY:
-      EndTry();
-      return;
+      return EndTry();
     case Phase::REST:
       Begin(Phase::LOOK);
-      return;
+      return false;
   }
 }
 
-void AdaptiveFilter::EndLooks() {
+bool AdaptiveFilter::EndLooks() {
   settled_order = order.permutation;
   const bool moved = MoveCheaperForward();
   if (!timed) {
@@ -193,7 +190,7 @@ void AdaptiveFilter::EndLooks() {
       LogReorder("kept", {});
     }
     Rest();
-    return;
+    return moved;
   }
   needed = moved ? 1 : CLEARLY;
   if (moved || MoveNextToFront()) {
@@ -201,9 +198,10 @@ void AdaptiveFilter::EndLooks() {
   } else {
     Rest();
   }
+  return false;
 }
 
-void AdaptiveFilter::EndTry() {
+bool AdaptiveFilter::EndTry() {
   const bool kept = current.FasterThan(settled, needed);
   const auto tried_order = order.permutation;
   if (!kept) {
@@ -223,6 +221,7 @@ void AdaptiveFilter::EndTry() {
        {"tried_us", microseconds(current)}});
   }
   Rest();
+  return kept;
 }
 
 void AdaptiveFilter::Rest() {

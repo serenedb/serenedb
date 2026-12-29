@@ -41,6 +41,7 @@
 #include "iresearch/search/plan/table_filter.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/sync/published.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -121,8 +122,18 @@ struct ColFilterSpec {
 // an ExpressionExecutor per segment is pure waste. The VectorScratch is the
 // filter-only decode target: the engines on one worker run sequentially and
 // every use goes through Reset(), so one per filter is enough.
+using LearnedFilterOrder =
+  irs::Published<std::vector<const duckdb::TableFilter*>>;
+
 class ColFilterStateCache {
  public:
+  void ShareOrder(LearnedFilterOrder& order, bool learns) noexcept {
+    _learned_order = &order;
+    _learns_order = learns;
+  }
+  LearnedFilterOrder* LearnedOrder() const noexcept { return _learned_order; }
+  bool LearnsOrder() const noexcept { return _learns_order; }
+
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
   bool AdmitsNull(duckdb::ClientContext& context,
@@ -146,6 +157,8 @@ class ColFilterStateCache {
   Entry& Find(const duckdb::TableFilter& filter);
 
   std::vector<Entry> _entries;
+  LearnedFilterOrder* _learned_order = nullptr;
+  bool _learns_order = true;
 };
 
 // One segment's bound `.col` filters plus the per-block filter chain shared
@@ -361,10 +374,15 @@ class ColFilterChain {
   // the full-capacity `_sel_data` store before refilling.
   std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
-  // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
-  // more selective filters drift to the front by measured runtime. Kept
-  // across segments while the filter count is stable.
+  std::vector<duckdb::idx_t> LearnedOrder() const;
+  const std::vector<duckdb::idx_t>& NewestOrder();
+  void PublishOrder();
+
   std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
+  std::vector<const duckdb::TableFilter*> _ordered_filters;
+  std::vector<duckdb::idx_t> _order;
+  LearnedFilterOrder* _shared_order = nullptr;
+  LearnedFilterOrder::Reader _learned;
 };
 
 // Whole-segment classification of a scan's pushed `.col` filters (see

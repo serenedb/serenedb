@@ -42,6 +42,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace irs {
@@ -325,24 +326,36 @@ void ColFilterChain::FinishBind() {
     _cols.size() > 1 && absl::c_none_of(_cols, [](const Col& c) {
       return c.expr->expr->CanThrow();
     });
+  _shared_order = nullptr;
   if (can_reorder) {
-    // The learned order survives rebinding onto the next segment as long as
-    // the active filter count is unchanged.
     absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {
       return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
              duckdb::ExpressionHeuristics::Cost(*rhs.filter);
     });
-    if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
+    _shared_order = _states->LearnedOrder();
+    if (_shared_order) {
+      _learned.Refresh(*_shared_order);
+    }
+    std::vector<const duckdb::TableFilter*> filters;
+    for (const auto& c : _cols) {
+      filters.push_back(c.filter);
+    }
+    if (_states->LearnsOrder() && (!_adaptive || filters != _ordered_filters)) {
       auto order = duckdb::FilterOrder::AsGiven(_cols.size());
+      order.permutation = LearnedOrder();
       for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
         order.prices[i] = duckdb::ExpressionHeuristics::Price(
           duckdb::ExpressionHeuristics::Cost(*_cols[i].filter));
+        order.fixed |=
+          duckdb::ExpressionBarrier::Contains(*_cols[i].expr->expr);
       }
       _adaptive = std::make_unique<duckdb::AdaptiveFilter>(std::move(order));
     }
+    _ordered_filters = std::move(filters);
   } else {
     _adaptive.reset();
   }
+  _order = LearnedOrder();
   _dense = nullptr;
   if (_rows.empty() && _cols.size() == 1) {
     const auto& c = _cols.front();
@@ -354,6 +367,47 @@ void ColFilterChain::FinishBind() {
     }
   }
   _point_reads = ClassifyPointReads();
+}
+
+std::vector<duckdb::idx_t> ColFilterChain::LearnedOrder() const {
+  std::vector<duckdb::idx_t> order(_cols.size());
+  absl::c_iota(order, 0);
+  if (!_shared_order || !_learned) {
+    return order;
+  }
+  std::vector<duckdb::idx_t> learned;
+  for (const auto* filter : *_learned) {
+    const auto it =
+      absl::c_find_if(_cols, [&](const Col& c) { return c.filter == filter; });
+    if (it != _cols.end()) {
+      learned.push_back(it - _cols.begin());
+    }
+  }
+  auto next = learned.begin();
+  for (auto& place : order) {
+    if (absl::c_linear_search(learned, place)) {
+      place = *next++;
+    }
+  }
+  return order;
+}
+
+const std::vector<duckdb::idx_t>& ColFilterChain::NewestOrder() {
+  if (_adaptive) {
+    return _adaptive->GetPermutation();
+  }
+  if (_shared_order && _learned.TryRefresh(*_shared_order)) {
+    _order = LearnedOrder();
+  }
+  return _order;
+}
+
+void ColFilterChain::PublishOrder() {
+  std::vector<const duckdb::TableFilter*> filters;
+  for (const auto place : _adaptive->GetPermutation()) {
+    filters.push_back(_cols[place].filter);
+  }
+  _shared_order->Set(std::move(filters));
 }
 
 template<bool Keep>
@@ -432,9 +486,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   if (_adaptive) {
     timing = _adaptive->BeginFilter();
   }
+  const auto& order = NewestOrder();
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-    auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
+    auto& f = _cols[order[i]];
     if (survivors == 0) {
       break;
     }
@@ -523,8 +578,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                        *f.column_state, null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-  if (_adaptive) {
-    _adaptive->EndFilter();
+  if (_adaptive && _adaptive->EndFilter() && _shared_order) {
+    PublishOrder();
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
 }

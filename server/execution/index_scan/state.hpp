@@ -556,6 +556,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
+  irs::LearnedFilterOrder filter_order;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> deferred_filters;

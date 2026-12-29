@@ -86,14 +86,13 @@ class AdaptiveFilter {
     Count(place, {state.since - since, rows, rows - left});
   }
   void Count(idx_t place, const Effort& effort);
-  void EndFilter() {
+  bool EndFilter() {
     if (order.fixed) {
-      return;
+      return false;
     }
     was_measured = true;
-    if (--windows_left == 0 || (phase == Phase::TRY && !CanStillWin())) {
-      EndPhase();
-    }
+    return (--windows_left == 0 || (phase == Phase::TRY && !CanStillWin())) &&
+           EndPhase();
   }
 
   const std::vector<idx_t>& GetPermutation() const { return order.permutation; }
@@ -135,9 +134,9 @@ class AdaptiveFilter {
   bool MoveCheaperForward();
   bool MoveNextToFront();
   void Begin(Phase next, idx_t windows = WINDOWS_PER_LOOK);
-  void EndPhase();
-  void EndLooks();
-  void EndTry();
+  bool EndPhase();
+  bool EndLooks();
+  bool EndTry();
   void Rest();
   void LogReorder(std::string_view action,
                   std::vector<std::pair<std::string, std::string>> info) const;

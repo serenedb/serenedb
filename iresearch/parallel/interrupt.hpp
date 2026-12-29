@@ -119,6 +119,10 @@ class StateWithBlockableTasks {
     return can_block;
   }
 
+  idx_t CountBlockedTasks() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
+    return blocked_tasks.size();
+  }
+
   //! Take the blocked tasks so their callbacks can run after releasing the lock
   std::vector<InterruptState> TakeBlockedTasks()
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
@@ -164,19 +168,10 @@ class StateWithBlockableTasks {
   //! same lock as the failed search, or the unblock could slip in between and
   //! no one would ever wake this task up again.
   SourceResultType BlockOrFinishSource(const InterruptState& interrupt_state,
-                                       const bool more_tasks,
-                                       const bool produced)
+                                       const bool more_tasks)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock) {
     if (!more_tasks) {
       UnblockTasks();
-      return SourceResultType::FINISHED;
-    }
-    if (produced) {
-      // The remaining tasks can only start once the other tasks of this stage
-      // have finished. This task has already handed rows to the sink, which may
-      // in turn be waiting for this task (e.g., a partitioned COPY cannot flush
-      // until every producer has combined), so blocking here could deadlock:
-      // let the tasks that are still running finish instead.
       return SourceResultType::FINISHED;
     }
     return BlockSource(interrupt_state);

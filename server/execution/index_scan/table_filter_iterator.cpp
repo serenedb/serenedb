@@ -472,6 +472,9 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     whole = _empty.FindWhole(anchor, sel, rows_given);
   }
   const auto note = [&](EmptyRun& empty) {
+    if (survivors != 0 && !empty.NotesPieces()) {
+      return;
+    }
     if (whole) {
       empty.NoteWithin(*whole, anchor, span, sel, survivors);
     } else if (rows_given == span) {
@@ -501,10 +504,11 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
     note_last();
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
-    const bool looks_up = f.scan.st.every_entry_filtered &&
-                          anchor >= f.checked.begin &&
-                          anchor + span <= f.checked.end;
-    if (leaves_out && f.slow && !looks_up) {
+    const bool evaluates =
+      _known && f.slow &&
+      !(f.scan.st.every_entry_filtered && anchor >= f.checked.begin &&
+        anchor + span <= f.checked.end);
+    if (leaves_out && evaluates) {
       const auto others = _known->KeepOthers(anchor, span, sel, survivors);
       rows_offered = others.offered;
       survivors = others.kept;
@@ -591,11 +595,13 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       filter_only ? f.null_check : irs::NullCheckKind::None;
     auto& target =
       filter_only ? f.scratch->Reset() : output->data[f.output_slots.front()];
-    f.scan.st.rows_offered = 0;
-    if (_known && f.slow && !looks_up) {
-      f.scan.st.rows_offered = rows_offered;
-      f.scan.st.rows_to_come = std::max<uint64_t>(
-        rows_offered, _known->CountOthers(anchor, f.checked.end));
+    if (_known) {
+      f.scan.st.rows_offered = 0;
+      if (evaluates) {
+        f.scan.st.rows_offered = rows_offered;
+        f.scan.st.rows_to_come = std::max<uint64_t>(
+          rows_offered, _known->CountOthers(anchor, f.checked.end));
+      }
     }
     survivors = f.reader->GatherFilter(f.scan, anchor, span, sel, survivors,
                                        *f.column_state, null_check, target);

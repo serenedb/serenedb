@@ -63,6 +63,50 @@ n
 
 
 query
+SELECT a.id, (SELECT count(x.*) FILTER (WHERE a.id > 1) FROM cos_x x) AS n FROM cos_a a ORDER BY a.id;
+----
+id	n
+1	0
+2	1
+3	1
+
+
+query
+SELECT a.id, (SELECT count(x.* ORDER BY a.id) FROM cos_x x) AS n FROM cos_a a ORDER BY a.id;
+----
+id	n
+1	1
+2	1
+3	1
+
+
+query
+SELECT a.id, (SELECT count(x.*) FILTER (WHERE a.id > 1) FROM (VALUES (2), (9)) AS v(i) LEFT JOIN cos_x x ON x.id = v.i) AS n FROM cos_a a ORDER BY a.id;
+----
+id	n
+1	0
+2	1
+3	1
+
+
+query
+SELECT a.id, l.n FROM cos_a a, LATERAL (SELECT count(x.*) FILTER (WHERE a.id > 1) AS n FROM cos_x x) l ORDER BY a.id;
+----
+id	n
+1	0
+2	1
+3	1
+
+
+query
+SELECT a.id FROM cos_a a WHERE EXISTS (SELECT 1 FROM cos_x x HAVING count(x.*) FILTER (WHERE a.id > 1) > 0) ORDER BY a.id;
+----
+id
+2
+3
+
+
+query
 SELECT (SELECT count(a.*) OVER ()) AS n FROM cos_a a;
 ----
 n

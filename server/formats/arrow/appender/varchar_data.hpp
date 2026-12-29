@@ -71,14 +71,18 @@ struct ArrowVarcharData {
     // resize the offset buffer - the offset buffer holds the offsets into the
     // child array
     main_buffer.resize((append_data.row_count + size + 1) * sizeof(BUFTYPE));
-    auto data = UnifiedVectorFormat::GetData<SRC>(format);
+    const auto* data = UnifiedVectorFormat::GetData<SRC>(format);
+    const auto* sel = format.sel->data();
+    const auto source_index = [&](idx_t row) {
+      return sel ? sel[from + row] : from + row;
+    };
     auto offsets = main_buffer.GetData<BUFTYPE>() + append_data.row_count;
     const auto appended = aux_buffer.size();
     auto total = appended;
     offsets[0] = static_cast<BUFTYPE>(total);
     const bool all_valid = format.validity.CannotHaveNull();
     for (idx_t i = 0; i < size; i++) {
-      auto source_idx = format.sel->get_index(from + i);
+      const auto source_idx = source_index(i);
       if (all_valid || format.validity.RowIsValid(source_idx)) {
         total += OP::GetLength(data[source_idx]);
       }
@@ -86,13 +90,7 @@ struct ArrowVarcharData {
     }
     if (std::is_same_v<BUFTYPE, int32_t> &&
         total > std::numeric_limits<int32_t>::max()) {
-      throw InvalidInputException(
-        "Arrow Appender: The maximum total string size for regular string "
-        "buffers is "
-        "%u but the offset of %lu exceeds this.\n* SET "
-        "arrow_large_buffer_size=true to use large string "
-        "buffers",
-        std::numeric_limits<int32_t>::max(), total);
+      ThrowTooLong(total);
     }
     aux_buffer.reserve(total + OP::WRITE_SLACK);
     auto aux = aux_buffer.data();
@@ -100,12 +98,22 @@ struct ArrowVarcharData {
     for (idx_t i = 0; i < size; i++) {
       const auto current = UnsafeNumericCast<idx_t>(offsets[i + 1]);
       if (current != previous) {
-        OP::WriteData(aux + previous, data[format.sel->get_index(from + i)]);
+        OP::WriteData(aux + previous, data[source_index(i)]);
       }
       previous = current;
     }
     aux_buffer.resize(total);
     append_data.row_count += size;
+  }
+
+  [[noreturn]] static void ThrowTooLong(idx_t total) {
+    throw InvalidInputException(
+      "Arrow Appender: The maximum total string size for regular string "
+      "buffers is "
+      "%u but the offset of %lu exceeds this.\n* SET "
+      "arrow_large_buffer_size=true to use large string "
+      "buffers",
+      std::numeric_limits<int32_t>::max(), total);
   }
 
   static void Finalize(ArrowAppendData& append_data, const LogicalType& type,

@@ -212,10 +212,10 @@ optional_ptr<const BoundIcebergManifestEntry> IcebergScanPlanner::GetDataFile(
         partition;
       shared_state->data_file_partitions[data_file.file_path] =
         std::move(partition);
-      auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if (manifest_entry.status == IcebergManifestEntryStatusType::DELETED) {
         continue;
       }
+      auto bound_entry = bound_manifest.BindEntry(manifest_entry);
       if ((!only_files.empty() && !only_files.contains(data_file.file_path)) ||
           (pending && pending->Replaces({data_file.file_path}))) {
         continue;

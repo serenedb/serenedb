@@ -121,7 +121,8 @@ void SetRowIds(IcebergManifestListEntry& manifest) {
   }
   auto next = *manifest.file.first_row_id;
   for (auto& entry : manifest.GetManifestEntries()) {
-    if (!entry.data_file.HasFirstRowId()) {
+    if (entry.status != IcebergManifestEntryStatusType::DELETED &&
+        !entry.data_file.HasFirstRowId()) {
       entry.data_file.SetFirstRowId(next);
       next += entry.data_file.record_count;
     }

@@ -11,7 +11,12 @@
 
 #include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 
 namespace duckdb {
@@ -63,6 +68,7 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
     auto& manifest_list_entry = manifest_files[manifest_idx];
     auto& manifest = manifest_list_entry.file;
     partition_spec_ids.insert(manifest.partition_spec_id);
+    in_order |= read_state && manifest.first_row_id;
   }
   //! The schema of a manifest is affected by the 'partition_spec_id' of the
   //! 'manifest_file', because the 'partition' struct has a field for every
@@ -92,6 +98,81 @@ absl::Mutex& IcebergManifestFileScanInfo::GetManifestLock(
                             manifest_index);
   }
   return *manifest_locks[manifest_index];
+}
+
+void IcebergManifestFileScanInfo::PublishEntries(
+  idx_t manifest_index, std::vector<IcebergManifestEntry>& entries) {
+  if (entries.empty()) {
+    return;
+  }
+  auto& manifest_file = manifest_files[manifest_index];
+  absl::MutexLock manifest_guard(GetManifestLock(manifest_index));
+  auto& manifest_entries = manifest_file.GetOrCreateManifestEntries();
+  const idx_t start_index = manifest_entries.size();
+  if (read_state) {
+    //! Streaming consumers retain references into this vector after
+    //! publication. LoadManifestList reserves the exact manifest-list file
+    //! count before it enables this path, so exceeding the reserved
+    //! capacity means the advertised count was wrong; appending would
+    //! invalidate those references.
+    if (entries.size() > manifest_entries.capacity() - start_index) {
+      throw InvalidConfigurationException(
+        "Manifest '%s' contains more entries than its manifest-list counts",
+        manifest_file.file.manifest_path);
+    }
+  }
+  irs::containers::ReserveMore(manifest_entries, entries.size());
+  absl::c_move(entries, std::back_inserter(manifest_entries));
+  if (read_state) {
+    read_state->PushBatch(ManifestReadBatch(manifest_index, start_index,
+                                            manifest_entries.size(),
+                                            manifest_entries.data()));
+  }
+}
+
+void IcebergManifestFileScanInfo::AddEntries(
+  idx_t batch_index, idx_t manifest_index,
+  std::vector<IcebergManifestEntry> entries) {
+  if (!in_order) {
+    PublishEntries(manifest_index, entries);
+    return;
+  }
+  absl::MutexLock guard(batch_lock);
+  if (batch_index == next_batch_index) {
+    PublishEntries(manifest_index, entries);
+    return;
+  }
+  auto& pending = pending_batches[batch_index];
+  pending.manifest_index = manifest_index;
+  irs::containers::ReserveMore(pending.entries, entries.size());
+  absl::c_move(entries, std::back_inserter(pending.entries));
+}
+
+void IcebergManifestFileScanInfo::FinishBatch(idx_t batch_index) {
+  if (!in_order) {
+    return;
+  }
+  absl::MutexLock guard(batch_lock);
+  pending_batches[batch_index].finished = true;
+  for (auto pending = pending_batches.begin();
+       pending != pending_batches.end() && pending->first == next_batch_index;
+       pending = pending_batches.erase(pending)) {
+    PublishEntries(pending->second.manifest_index, pending->second.entries);
+    if (!pending->second.finished) {
+      pending->second.entries.clear();
+      return;
+    }
+    next_batch_index++;
+  }
+}
+
+void IcebergManifestFileScanInfo::FlushBatches() {
+  absl::MutexLock guard(batch_lock);
+  for (auto& [batch_index, pending] : pending_batches) {
+    PublishEntries(pending.manifest_index, pending.entries);
+    next_batch_index = batch_index + 1;
+  }
+  pending_batches.clear();
 }
 
 IcebergAvroMultiFileList::IcebergAvroMultiFileList(

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/base/thread_annotations.h>
+#include <absl/container/btree_map.h>
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/io/files/file_list.hpp"
@@ -83,6 +85,21 @@ class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
   idx_t GetManifestIndex(idx_t scan_index) const;
   absl::Mutex& GetManifestLock(idx_t manifest_index);
 
+  void AddEntries(idx_t batch_index, idx_t manifest_index,
+                  std::vector<IcebergManifestEntry> entries);
+  void FinishBatch(idx_t batch_index);
+  void FlushBatches();
+
+ private:
+  struct PendingBatch {
+    idx_t manifest_index = 0;
+    std::vector<IcebergManifestEntry> entries;
+    bool finished = false;
+  };
+
+  void PublishEntries(idx_t manifest_index,
+                      std::vector<IcebergManifestEntry>& entries);
+
  public:
   std::vector<IcebergManifestListEntry>& manifest_files;
   //! Maps the compact multi-file scan index to the owning manifest-list entry.
@@ -96,6 +113,13 @@ class IcebergManifestFileScanInfo : public IcebergAvroScanInfo {
   //! partition_field_id -> semantic column type (e.g. INTEGER for DAY)
   std::map<idx_t, LogicalType> partition_field_id_to_type;
   optional_ptr<ManifestEntryReadState> read_state;
+
+ private:
+  bool in_order = false;
+  absl::Mutex batch_lock;
+  idx_t next_batch_index ABSL_GUARDED_BY(batch_lock) = 0;
+  absl::btree_map<idx_t, PendingBatch> pending_batches
+    ABSL_GUARDED_BY(batch_lock);
 };
 
 class IcebergAvroMultiFileList : public SimpleMultiFileList {

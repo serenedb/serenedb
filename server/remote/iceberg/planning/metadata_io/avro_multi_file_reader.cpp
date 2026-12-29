@@ -441,65 +441,8 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
   auto scan_info = downCast<IcebergAvroScanInfo>(function_info);
   auto& metadata = scan_info->metadata;
   switch (scan_info->type) {
-    case AvroScanInfoType::MANIFEST_FILE: {
-      auto& manifest_scan_info =
-        downCast<IcebergManifestFileScanInfo>(*scan_info);
-      auto manifest_file_idx =
-        manifest_scan_info.GetManifestIndex(reader.file_list_idx.GetIndex());
-      auto& manifest_file =
-        manifest_scan_info.manifest_files[manifest_file_idx];
-
-      //! InitializeReader publishes this immutable value under the per-manifest
-      //! lock before this reader can produce chunks.
-      D_ASSERT(manifest_file.manifest_metadata);
-      auto& manifest_metadata = *manifest_file.manifest_metadata;
-      auto spec_id = manifest_metadata.partition_spec_id;
-      auto partition_spec_p = metadata.FindPartitionSpecById(spec_id);
-      if (!partition_spec_p) {
-        throw InvalidConfigurationException(
-          "Manifest file '%s' key-value metadata references partition-spec-id: "
-          "%d, but no spec with that ID exists in the metadata",
-          manifest_file.file.manifest_path, spec_id);
-      }
-      auto& partition_spec = *partition_spec_p;
-
-      IcebergManifestReaderInput input(manifest_metadata, partition_spec,
-                                       metadata.iceberg_version);
-
-      std::vector<IcebergManifestEntry> decoded_entries;
-      manifest_file::ManifestReader::ReadChunk(
-        output_chunk, manifest_scan_info.partition_field_id_to_type, input,
-        decoded_entries);
-
-      absl::MutexLock manifest_guard(
-        manifest_scan_info.GetManifestLock(manifest_file_idx));
-      auto& manifest_entries = manifest_file.GetOrCreateManifestEntries();
-      idx_t start_index = manifest_entries.size();
-      if (manifest_scan_info.read_state) {
-        //! Streaming consumers retain references into this vector after
-        //! publication. LoadManifestList reserves the exact manifest-list file
-        //! count before it enables this path, so exceeding the reserved
-        //! capacity means the advertised count was wrong; appending would
-        //! invalidate those references.
-        if (decoded_entries.size() >
-            manifest_entries.capacity() - manifest_entries.size()) {
-          throw InvalidConfigurationException(
-            "Manifest '%s' contains more entries than its manifest-list counts",
-            manifest_file.file.manifest_path);
-        }
-      }
-      irs::containers::ReserveMore(manifest_entries, decoded_entries.size());
-      for (auto& entry : decoded_entries) {
-        manifest_entries.push_back(std::move(entry));
-      }
-      if (manifest_scan_info.read_state) {
-        auto& read_state = *manifest_scan_info.read_state;
-        read_state.PushBatch(ManifestReadBatch(manifest_file_idx, start_index,
-                                               manifest_entries.size(),
-                                               manifest_entries.data()));
-      }
+    case AvroScanInfoType::MANIFEST_FILE:
       break;
-    }
     case AvroScanInfoType::MANIFEST_LIST: {
       auto& manifest_scan_info =
         downCast<IcebergManifestListScanInfo>(*scan_info);

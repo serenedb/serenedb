@@ -17,8 +17,11 @@
 #include <functional>
 #include <span>
 
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/formats/multi_file/states.hpp"
 #include "server/remote/iceberg/metadata/record_columns.hpp"
+#include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
 
 namespace duckdb {
 namespace manifest_file {
@@ -33,6 +36,40 @@ void ManifestReader::Read() {
     return;
   }
   ScanInternal();
+  auto& scan_info = downCast<IcebergManifestFileScanInfo>(*scan.scan_info);
+  if (finished) {
+    if (current_batch.IsValid()) {
+      scan_info.FinishBatch(current_batch.GetIndex());
+    }
+    return;
+  }
+  const auto& job = *downCast<MultiFileLocalState>(*local_state).job;
+  if (current_batch.IsValid() && current_batch.GetIndex() != job.batch_index) {
+    scan_info.FinishBatch(current_batch.GetIndex());
+  }
+  current_batch = job.batch_index;
+
+  const auto manifest_index =
+    scan_info.GetManifestIndex(job.reader->file_list_idx.GetIndex());
+  const auto& manifest_file = scan_info.manifest_files[manifest_index];
+  //! InitializeReader publishes this immutable value under the per-manifest
+  //! lock before this reader can produce chunks.
+  D_ASSERT(manifest_file.manifest_metadata);
+  const auto& manifest_metadata = *manifest_file.manifest_metadata;
+  const auto& metadata = scan_info.metadata;
+  const auto spec_id = manifest_metadata.partition_spec_id;
+  const auto partition_spec = metadata.FindPartitionSpecById(spec_id);
+  if (!partition_spec) {
+    throw InvalidConfigurationException(
+      "Manifest file '%s' key-value metadata references partition-spec-id: "
+      "%d, but no spec with that ID exists in the metadata",
+      manifest_file.file.manifest_path, spec_id);
+  }
+  IcebergManifestReaderInput input(manifest_metadata, *partition_spec,
+                                   metadata.iceberg_version);
+  std::vector<IcebergManifestEntry> entries;
+  ReadChunk(chunk, scan_info.partition_field_id_to_type, input, entries);
+  scan_info.AddEntries(job.batch_index, manifest_index, std::move(entries));
 }
 
 namespace {

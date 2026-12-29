@@ -1,0 +1,84 @@
+control substitution on
+
+# Files without row ids of their own take them in the order of their manifest, however many threads read it. A file that was deleted takes none.
+
+statement ok
+CREATE TABLE rlm_entries AS SELECT i, CASE WHEN i < 90000 THEN 'large' ELSE 'small' END AS manifest, CASE WHEN i % 10 = 3 THEN 2 ELSE 1 END AS status, 1 + i % 7 AS rows FROM range(90010) t(i);
+
+foreach manifest large small
+
+statement ok
+COPY (
+	SELECT status::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, 1::BIGINT AS file_sequence_number,
+		{
+			content: 0::INTEGER, file_path: '${__TEST_DIR__}/' || md5(i::VARCHAR) || '_' || i || '.parquet', file_format: 'PARQUET', partition: {},
+			record_count: rows::BIGINT, file_size_in_bytes: 1000::BIGINT
+		} AS data_file
+	FROM rlm_entries WHERE manifest = '${manifest}' ORDER BY i
+) TO '${__TEST_DIR__}/${manifest}.avro' (
+	FORMAT AVRO, CODEC 'null',
+	METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '3', 'content': 'data'},
+	FIELD_IDS {
+		status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4,
+		data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101, partition: 102, record_count: 103, file_size_in_bytes: 104}
+	}
+);
+
+endloop
+
+query
+SELECT size > 6000000 AS large FROM read_blob('${__TEST_DIR__}/large.avro');
+----
+large
+t
+
+statement ok
+COPY (
+	SELECT filename AS manifest_path, size::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id, 0::INTEGER AS content,
+		1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, 1::BIGINT AS added_snapshot_id,
+		added_files_count, 0::INTEGER AS existing_files_count, deleted_files_count, added_rows_count, 0::BIGINT AS existing_rows_count, deleted_rows_count,
+		CASE manifest WHEN 'large' THEN 1000 ELSE 1000000 END::BIGINT AS first_row_id
+	FROM read_blob('${__TEST_DIR__}/*.avro')
+	JOIN (
+		SELECT manifest, count(*) FILTER (WHERE status = 1)::INTEGER AS added_files_count, count(*) FILTER (WHERE status = 2)::INTEGER AS deleted_files_count,
+			sum(rows) FILTER (WHERE status = 1)::BIGINT AS added_rows_count, sum(rows) FILTER (WHERE status = 2)::BIGINT AS deleted_rows_count
+		FROM rlm_entries GROUP BY manifest
+	) c ON filename LIKE '%/' || manifest || '.avro'
+	ORDER BY manifest
+) TO '${__TEST_DIR__}/list.avro' (
+	FORMAT AVRO,
+	FIELD_IDS {
+		manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503,
+		added_files_count: 504, existing_files_count: 505, deleted_files_count: 506, added_rows_count: 512, existing_rows_count: 513, deleted_rows_count: 514, first_row_id: 520
+	}
+);
+
+statement ok
+COPY (
+	SELECT to_json({
+		'format-version': 3, 'table-uuid': 'bb588b10-22c8-4976-b3d9-25410fa402c5', 'location': '${__TEST_DIR__}', 'next-row-id': 2000000,
+		'last-sequence-number': 1, 'last-updated-ms': 1700000000000, 'last-column-id': 1, 'current-schema-id': 0,
+		'schemas': [{'type': 'struct', 'schema-id': 0, 'fields': [{'id': 1, 'name': 'id', 'required': false, 'type': 'int'}]}],
+		'default-spec-id': 0, 'partition-specs': [{'spec-id': 0, 'fields': '[]'::JSON}],
+		'last-partition-id': 999, 'default-sort-order-id': 0, 'sort-orders': [{'order-id': 0, 'fields': []}], 'current-snapshot-id': 1,
+		'snapshots': [{
+			'snapshot-id': 1, 'sequence-number': 1, 'timestamp-ms': 1700000000000, 'manifest-list': '${__TEST_DIR__}/list.avro',
+			'schema-id': 0, 'summary': {'operation': 'append'}, 'first-row-id': 1000, 'added-rows': 1000000
+		}]
+	})
+) TO '${__TEST_DIR__}/large.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
+
+foreach threads 1 8 8 8
+
+statement ok
+SET threads = ${threads};
+
+query
+SELECT count(*) AS files, count(*) FILTER (WHERE first_row_id = expected) AS right_ids
+FROM (SELECT regexp_extract(file_path, '_([0-9]+)[.]parquet$', 1)::INTEGER AS i, first_row_id FROM iceberg_scan_plan('${__TEST_DIR__}/large.metadata.json')) p
+JOIN (SELECT i, CASE manifest WHEN 'large' THEN 1000 ELSE 1000000 END + sum(rows) OVER (PARTITION BY manifest ORDER BY i) - rows AS expected FROM rlm_entries WHERE status = 1) e USING (i);
+----
+files	right_ids
+81009	81009
+
+endloop

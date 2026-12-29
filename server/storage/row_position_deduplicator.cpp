@@ -128,6 +128,12 @@ duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
   return kept;
 }
 
+void RowPositionDeduplicator::Register(uint32_t segment, irs::doc_id_t doc) {
+  auto& word = WordsOf(segment, doc)[(doc & kPageLow) / kWordBits];
+  std::atomic_ref{word}.fetch_or(uint64_t{1} << doc % kWordBits,
+                                 std::memory_order_relaxed);
+}
+
 irs::DocRemovalBuilder RowPositionDeduplicator::Positions() && {
   irs::DocRemovalBuilder positions;
   for (uint32_t segment = 0; segment != _segments; ++segment) {

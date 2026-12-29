@@ -1190,6 +1190,9 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
       return result;
     }
   }
+  if (insert->action_type == OnConflictAction::REPLACE) {
+    scope->row_writers.push_back(insert->table_index);
+  }
   RequireIndexCalls(target, nullptr);
 
   insert->AddChild(bind_rows());

@@ -32,6 +32,7 @@
 #include "server/execution/dml/row_checks.hpp"
 #include "server/execution/dml/table_write.hpp"
 #include "server/execution/index/sink_rows.hpp"
+#include "server/planner/operator/row_id_handling.hpp"
 #include "server/storage/keys/conflict_target.hpp"
 #include "server/storage/writes.hpp"
 
@@ -80,6 +81,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
                        RowRules rules, std::vector<duckdb::LogicalType> types,
                        duckdb::idx_t estimated_cardinality, bool return_chunk,
                        InsertOrder order, bool replace, bool in_place,
+                       duckdb::RowIdHandling row_id_handling,
                        search::ConflictTarget target,
                        std::vector<PatchedColumn> patched);
 
@@ -103,6 +105,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
  private:
   bool _replace;
   bool _in_place;
+  duckdb::RowIdHandling _row_id_handling;
   search::ConflictTarget _target;
   std::vector<PatchedColumn> _patched;
 };

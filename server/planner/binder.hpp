@@ -289,6 +289,7 @@ struct BodyScope : CastScope {
   bool trusted = false;
   bool restricted = false;
   bool trigger_body = false;
+  absl::InlinedVector<TableIndex, 1> row_writers;
   irs::containers::NodeHashMap<const sdb::catalog::Definition*, MacroBodyUse>
     uses;
   irs::containers::FlatHashMap<sdb::catalog::Oid, Value> constants;
@@ -817,6 +818,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement BindNode(QueryNode& node);
   BoundStatement BindMain(QueryNode& node);
   BoundStatement BindWithCTEs(QueryNode& node);
+  void OrderRowWriters(std::span<const BoundCTEData> ctes, size_t first_writer,
+                       BoundStatement& statement);
   BoundStatement BindNode(SelectNode& node);
   BoundStatement BindNode(SetOperationNode& node);
   BoundStatement BindNode(RecursiveCTENode& node);

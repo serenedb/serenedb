@@ -72,16 +72,23 @@ void WrittenRows::Take(WrittenRows& rows) {
 
 void RemovedRows::Start(duckdb::ClientContext& context, search::Store& store,
                         duckdb::RowIdHandling row_ids) {
-  if (row_ids != duckdb::RowIdHandling::ASSUME_UNIQUE) {
-    _once.emplace(ConnectionContext::Get(context)
-                    .Transaction()
-                    .Writes()
-                    .PinnedVersion(context, store)
-                    .Segments());
+  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
+  switch (row_ids) {
+    case duckdb::RowIdHandling::ASSUME_UNIQUE:
+      break;
+    case duckdb::RowIdHandling::KEEP_FIRST:
+      _once.emplace(writes.PinnedVersion(context, store).Segments());
+      break;
+    case duckdb::RowIdHandling::KEEP_FIRST_OF_STATEMENT:
+      _of_statement = writes.RowsOfStatement(context, store);
+      break;
   }
 }
 
 bool RemovedRows::Register(duckdb::DataChunk& chunk, duckdb::idx_t row_id) {
+  if (_of_statement) {
+    return _of_statement->Register(chunk, row_id) != 0;
+  }
   return !_once || _once->Register(chunk, row_id) != 0;
 }
 

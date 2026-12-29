@@ -310,7 +310,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
     insert.estimated_cardinality, insert.return_chunk, order, replace, in_place,
-    std::move(insert.conflict_target), std::move(patched));
+    insert.row_id_handling, std::move(insert.conflict_target),
+    std::move(patched));
   result.children.emplace_back(child);
   return result;
 }
@@ -415,6 +416,7 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
       auto& source = PlanMergeActionSource(planner, input, condition, *result);
       update.columns = std::move(action.columns);
       update.return_chunk = merge.return_chunk;
+      update.row_id_handling = merge.row_id_handling;
       update.update_is_del_and_insert = action.update_is_del_and_insert;
       update.update_column_count = action.update_column_count;
       plan(update, source);
@@ -426,6 +428,7 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
                                 duckdb::TableIndex{0}};
       del.expressions = RowIdReferences(merge, input);
       del.return_chunk = merge.return_chunk;
+      del.row_id_handling = merge.row_id_handling;
       del.return_columns.reserve(merge.delete_return_columns.size());
       for (const auto column : merge.delete_return_columns) {
         if (column == duckdb::DConstants::INVALID_INDEX) {

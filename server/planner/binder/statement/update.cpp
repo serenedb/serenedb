@@ -201,6 +201,7 @@ BoundStatement Binder::BindNode(UpdateQueryNode& node) {
   const bool captures = base != bases.end() && base->second.old_row;
   auto update = std::make_unique<LogicalUpdate>(target.relation, GetRunScope());
   update->table_index = GenerateTableIndex();
+  scope->row_writers.push_back(update->table_index);
   update->return_chunk = captures || !node.returning_list.empty();
   update->capture_old_rows = captures;
   update->row_id_handling =

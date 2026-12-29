@@ -61,6 +61,7 @@
 #include "server/storage/keys/key_spec.hpp"
 #include "server/storage/keys/table_keys.hpp"
 #include "server/storage/layout.hpp"
+#include "server/storage/row_position_deduplicator.hpp"
 #include "server/storage/store.hpp"
 #include "server/storage/store_commit.hpp"
 #include "server/storage/store_version.hpp"
@@ -73,6 +74,12 @@ class Transaction;
 
 }  // namespace sdb::catalog
 namespace sdb::search {
+
+enum class KeyConflict : uint8_t {
+  Unique,
+  Upsert,
+  UpsertUpdate,
+};
 
 struct StoreWrites {
   mutable absl::Mutex mutex;
@@ -99,6 +106,8 @@ struct StoreWrites {
   };
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
+  std::unique_ptr<connector::RowPositionDeduplicator> rows_of_statement;
+  std::optional<KeyConflict> keys_to_check;
   StoreWrites* listed = nullptr;
   HeldSegment piece;
   uint64_t piece_id = 0;
@@ -172,12 +181,6 @@ struct StoreWrites {
                                  std::shared_ptr<const StoreVersion>>;
   CheckedByForeignKey referenced_checked;
   CheckedByForeignKey referencing_checked;
-};
-
-enum class KeyConflict : uint8_t {
-  Unique,
-  Upsert,
-  UpsertUpdate,
 };
 
 class ProposedKeys {
@@ -267,6 +270,7 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
+  std::optional<LiveSegments> _live;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
@@ -354,6 +358,8 @@ class Writes {
   const StoreVersion* CommittedVersion(const Store& store);
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
+  connector::RowPositionDeduplicator& RowsOfStatement(
+    duckdb::ClientContext& context, Store& store);
   void ResetPins(bool all) noexcept;
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);
 
@@ -405,6 +411,8 @@ class Writes {
 
  private:
   StoreWrites& EnsureStoreWrites(const std::shared_ptr<Store>& store);
+  void CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
+                 KeyConflict conflict, const ConflictArbiter* arbiter);
   StoreWrites* FindStoreWrites(catalog::Oid store_id) const;
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,

@@ -1179,9 +1179,22 @@ const StoreVersion& Writes::PinnedVersion(duckdb::ClientContext& context,
   return EnsurePin(context, *w).Version();
 }
 
+connector::RowPositionDeduplicator& Writes::RowsOfStatement(
+  duckdb::ClientContext& context, Store& store) {
+  const auto segments = PinnedVersion(context, store).Segments();
+  auto& w = *FindStoreWrites(store.GetId());
+  absl::MutexLock lock{&w.mutex};
+  if (!w.rows_of_statement) {
+    w.rows_of_statement =
+      std::make_unique<connector::RowPositionDeduplicator>(segments);
+  }
+  return *w.rows_of_statement;
+}
+
 void Writes::ResetPins(bool all) noexcept {
   absl::MutexLock lock{&_mutex};
   for (auto& [store_id, w] : _writes) {
+    w.rows_of_statement.reset();
     if (all || (w.pin && w.pin->revision != w.revision)) {
       ResetPin(w);
     }
@@ -1860,6 +1873,16 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     }
   }
   const LockedWrites locked{_writes, w};
+  if (w.rows_of_statement) {
+    w.keys_to_check = std::max(w.keys_to_check.value_or(conflict), conflict);
+    _statement_checks.store(true, std::memory_order_relaxed);
+    return;
+  }
+  CheckKeys(context, w, conflict, arbiter);
+}
+
+void Writes::CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
+                       KeyConflict conflict, const ConflictArbiter* arbiter) {
   const auto& role = ConnectionContext::Get(context).Role();
   w.writer = !w.writer || *w.writer == role.role ? role.role : catalog::kPublic;
   if (w.keyed_generation != w.rows_generation) {
@@ -1922,7 +1945,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       }
     }
   }
-  LiveSegments live{store.State(), w.changes.removals};
+  LiveSegments live{w.store->State(), w.changes.removals};
   const auto rows_id = OwnRowsId(w.rows_generation);
   std::vector<KeyProbe::Segment> segments;
   segments.reserve(w.own_segments.size() - w.checked_segments);
@@ -2024,6 +2047,9 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
   absl::MutexLock all{&_mutex};
   for (auto& [store_id, w] : _writes) {
     const LockedWrites locked{_writes, w};
+    if (const auto conflict = std::exchange(w.keys_to_check, std::nullopt)) {
+      CheckKeys(context, w, *conflict, nullptr);
+    }
     const auto& role = ConnectionContext::Get(context).Role();
     for (size_t spec = 0; spec != w.statement_references.size(); ++spec) {
       auto& keys = w.statement_references[spec];
@@ -2070,6 +2096,9 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
                                  const StoreVersion& reader,
                                  std::span<const irs::field_id> fields)
   : _context{context}, _w{w} {
+  if (w.pin && w.pin->revision != w.revision) {
+    _live.emplace(w.store->State(), w.changes.removals);
+  }
   _arbiters.reserve(fields.size());
   for (const auto& spec : w.keys) {
     if (spec.kind != KeyKind::Unique ||
@@ -2085,7 +2114,12 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
     arbiter.key.types = spec.types;
     reader.Open();
     for (uint32_t i = 0; i < reader.Segments().size(); ++i) {
-      arbiter.held.Add({.id = i, .sub = reader.Segments()[i]});
+      const auto& segment = reader.Segments()[i];
+      arbiter.held.Add({
+        .id = i,
+        .sub = segment,
+        .removed = _live ? _live->Removed(segment.Id()) : nullptr,
+      });
     }
   }
   for (const auto& segment : reader.Segments()) {
@@ -2100,7 +2134,8 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
       _own.emplace(OwnRows{
         .index = i,
         .docs = static_cast<irs::doc_id_t>(w.keyed_rows),
-        .removed = reader.Segments()[i].Deleted(),
+        .removed =
+          _live ? _live->Removed(rows_id) : reader.Segments()[i].Deleted(),
         .generation = w.keyed_generation,
       });
       return;

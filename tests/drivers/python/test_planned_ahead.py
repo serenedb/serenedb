@@ -5,6 +5,7 @@ in between, or runs something else first, gets the files as they are when the st
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -229,6 +230,21 @@ def test_a_pipe_is_read_once(conn: WireConn, tmp_path: Path, params: list[bytes]
     query = f"SELECT sum(id) FROM read_csv('{pipe}') {condition}"
     assert first_field(_batch(conn, query, params)) == b"7000"
     writer.join(10)
+
+
+@pytest.mark.parametrize("params", [[], [b"1"]])
+def test_a_profile_counts_the_reads_of_the_planning(conn: WireConn, tmp_path: Path,
+                                                    params: list[bytes]) -> None:
+    source = tmp_path / "source.csv"
+    source.write_text("id\n" + "7\n" * 1000)
+    profile = tmp_path / "profile.json"
+    conn.run_ok("SET enable_profiling = 'json'")
+    conn.run_ok(f"SET profiling_output = '{profile}'")
+    conn.run_ok("SET tracked_metrics = ['io.*']")
+    condition = "WHERE id > $1" if params else ""
+    query = f"SELECT sum(id) FROM read_csv('{source}') {condition}"
+    assert first_field(_batch(conn, query, params)) == b"7000"
+    assert json.loads(profile.read_text())["io"]["total_bytes_read"] == source.stat().st_size
 
 
 def test_columns_name_their_table_beside_a_value_of_the_run(conn: WireConn) -> None:

@@ -1,4 +1,4 @@
-# description: GROUP BY looks a run of equal keys up once, also when a filter or a join above the scan hands the rows over as a selection, or when the runs begin after many rows without any
+# description: GROUP BY looks a run of equal keys up once, also when a filter or a join above the scan hands the rows over as a selection, or when the runs begin after many rows without any, and also when the keys are lists
 
 statement ok
 SET threads = 1
@@ -21,6 +21,17 @@ SELECT CASE WHEN i < 150000 THEN i ELSE 150000 + (i - 150000) // 20 END * 100000
 
 statement ok
 VACUUM (FLUSH_TABLE) gbro_late
+
+statement ok
+CREATE TABLE gbro_lists (tags TEXT[], parts INTEGER[][], sizes MAP(TEXT, INTEGER), f INTEGER) WITH (compaction_interval = 0)
+
+statement count 204800
+INSERT INTO gbro_lists
+SELECT CASE WHEN i // 20 % 50 <> 3 THEN ['tag ' || i // 20 % 3000, NULL] END, [[i // 20 // 7], NULL, []], MAP {'width': i // 20}, i % 10
+FROM generate_series(0, 204799) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) gbro_lists
 
 statement ok
 CALL enable_logging('PhysicalOperator', storage='memory')
@@ -67,6 +78,30 @@ SELECT count(*) AS groups, sum(n) AS n FROM (SELECT r, count(*) AS n FROM gbro_l
 groups	n
 155000	250000
 
+query
+SELECT count(*) AS groups, sum(n) AS n, max(n) FILTER (WHERE tags IS NULL) AS missing FROM (SELECT tags, count(*) AS n FROM gbro_lists GROUP BY tags)
+----
+groups	n	missing
+2941	204800	4100
+
+query
+SELECT count(*) AS groups, sum(n) AS n, max(n) AS most FROM (SELECT parts, count(*) AS n FROM gbro_lists GROUP BY parts)
+----
+groups	n	most
+1463	204800	140
+
+query
+SELECT count(*) AS groups, sum(n) AS n, max(n) AS most FROM (SELECT sizes, count(*) AS n FROM gbro_lists GROUP BY sizes)
+----
+groups	n	most
+10240	204800	20
+
+query
+SELECT count(*) AS groups, sum(n) AS n, max(n) FILTER (WHERE tags IS NULL) AS missing FROM (SELECT tags, count(*) AS n FROM gbro_lists WHERE f < 5 OR random() < 0 GROUP BY tags)
+----
+groups	n	missing
+2941	102400	2050
+
 statement ok
 CALL disable_logging()
 
@@ -83,6 +118,10 @@ groups	rows	once_per_run
 #0	102400	t
 #0	102400	t
 #0	102400	f
+#0	204800	t
+#0	204800	t
+#0	204800	t
+#0	102400	t
 
 query
 SELECT info['lookups']::BIGINT < 160000 AS once_per_late_run

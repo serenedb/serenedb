@@ -96,9 +96,12 @@ constexpr idx_t kRowsPerRepeat = 8;
 constexpr idx_t kRowsPerSlicedRun = 2;
 constexpr idx_t kFirstRows = ValidityMask::BITS_PER_VALUE + 1;
 
-bool HasDictionary(const Vector& vector) {
+bool ComparesIndices(const Vector& vector) {
   if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
     return false;
+  }
+  if (!RunKeyAxis::Contains(vector.GetType().InternalType())) {
+    return true;
   }
   const auto size = DictionaryVector::DictionarySize(vector);
   return size.IsValid() && (!DictionaryVector::DictionaryId(vector).empty() ||
@@ -107,14 +110,14 @@ bool HasDictionary(const Vector& vector) {
 
 bool IsSlice(const Vector& vector) {
   return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
-         !HasDictionary(vector);
+         !ComparesIndices(vector);
 }
 
 bool CanMarkRunStarts(const Vector& vector) {
   if (vector.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     return true;
   }
-  return HasDictionary(vector)
+  return ComparesIndices(vector)
            ? DictionaryVector::SelVector(vector).IsSet()
            : RunKeyAxis::Contains(vector.GetType().InternalType());
 }
@@ -131,7 +134,7 @@ bool MarkRunStarts(Vector& vector, idx_t count, idx_t most,
   }
   UnifiedVectorFormat format;
   vector.ToUnifiedFormat(format);
-  if (HasDictionary(vector)) {
+  if (ComparesIndices(vector)) {
     MarkRunStarts(format.sel->data(), ValidityMask{}, count, starts);
     return true;
   }

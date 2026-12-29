@@ -46,6 +46,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
@@ -1059,6 +1060,9 @@ bool Exchange::Attempt() {
     }
     if (reused) {
       LogConnection(_options, "connection_cache_hit", url);
+      SDB_IF_FAILURE("http_reused_connection_closed") {
+        _connection->stream.Close();
+      }
     }
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {

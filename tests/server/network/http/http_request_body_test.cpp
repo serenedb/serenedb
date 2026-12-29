@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/cleanup/cleanup.h>
 #include <gtest/gtest.h>
 
 #include <chrono>
@@ -26,6 +27,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "server/network/http/client.hpp"
 #include "tests/server/network/http/test_server.hpp"
 
@@ -81,6 +83,32 @@ TEST(HttpRequestBodyTest, ResendsAllPiecesAfterRedirect) {
     {.method = Method::Put, .url = server.Url("/first"), .body = pieces}, {});
   ASSERT_EQ(response.status, 200) << response.error;
   EXPECT_EQ(response.body, "abcdefghij");
+  EXPECT_EQ(server.Requests(), 2);
+}
+
+TEST(HttpRequestBodyTest, ReconnectsForAnUnsentPostOnAStalePooledSocket) {
+  test::Server server{[](const std::string& head, const std::string& body) {
+    if (head.starts_with("GET ")) {
+      return test::Reply{test::Ok("ready")};
+    }
+    EXPECT_TRUE(head.starts_with("POST /upload "));
+    return test::Reply{test::Ok(body)};
+  }};
+  const Options options{.retries = 0};
+  const auto url = server.Url("/upload");
+  ASSERT_EQ(Fetch({.url = url}, options).body, "ready");
+
+  constexpr std::string_view kClosed = "http_reused_connection_closed";
+  if (!duckdb::FaultPoints::Arm(kClosed)) {
+    GTEST_SKIP() << "this build has no fault injection";
+  }
+  absl::Cleanup clear = [&] { duckdb::FaultPoints::Disarm(kClosed); };
+  const std::span<const char> payload[] = {{"data", 4}};
+  const auto post =
+    Fetch({.method = Method::Post, .url = url, .body = payload}, options);
+  ASSERT_EQ(post.status, 200) << post.error;
+  EXPECT_EQ(post.body, "data");
+  EXPECT_EQ(server.Accepted(), 2);
   EXPECT_EQ(server.Requests(), 2);
 }
 

@@ -64,6 +64,26 @@ id	inside	outside	mixed
 
 
 query
+SELECT id, l BETWEEN SYMMETRIC ARRAY[hi] AND ARRAY[lo / 50] AS arrays, d BETWEEN SYMMETRIC d - 1 AND '2024-01-01' AS dates, n NOT BETWEEN SYMMETRIC lo AND x + 0.5 AS numbers,
+	8 BETWEEN SYMMETRIC x AND lo AS value, x BETWEEN SYMMETRIC lo AND (SELECT 7) AS subquery FROM bsy ORDER BY id;
+----
+id	arrays	dates	numbers	value	subquery
+1	f	f	f	f	t
+2	t	f	f	t	f
+3	NULL	t	NULL	NULL	NULL
+4	t	NULL	NULL	t	t
+5	f	f	NULL	NULL	NULL
+6	t	f	f	f	t
+
+
+query
+SELECT count(*) AS n FROM bsy a JOIN bsy b ON a.x BETWEEN SYMMETRIC b.hi AND b.lo;
+----
+n
+10
+
+
+query
 SELECT id, p BETWEEN SYMMETRIC ROW(2, 1)::bsy_pair AND ROW(1, 2)::bsy_pair AS composite, ROW(x, lo) BETWEEN SYMMETRIC ROW(100, 1) AND ROW(9, 200) AS pair FROM bsy ORDER BY id;
 ----
 id	composite	pair

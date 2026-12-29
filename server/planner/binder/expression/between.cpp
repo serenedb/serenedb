@@ -14,6 +14,9 @@
 #include <array>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/builtin/lookup.hpp"
+#include "server/function/scalar/generic/functions.hpp"
+#include "server/optimizer/expression_rewriter.hpp"
 #include "server/parser/expression/comparison.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression/function.hpp"
@@ -53,8 +56,10 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
   const bool is_row =
     expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
     downCast<FunctionExpression>(expr.Input()).FunctionName() == "row";
-  if (expr.Symmetric() && (is_row || !expr.LowerBound().IsScalar() ||
-                           !expr.UpperBound().IsScalar())) {
+  const bool same_for_all_rows =
+    expr.LowerBound().IsScalar() && expr.UpperBound().IsScalar();
+  if (expr.Symmetric() && (is_row || expr.LowerBound().HasSubquery() ||
+                           expr.UpperBound().HasSubquery())) {
     const auto between = [&](const ParsedExpression& lower,
                              const ParsedExpression& upper) {
       auto range = std::make_unique<BetweenExpression>(
@@ -98,6 +103,24 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
   }
   CompareAsOneType(expr, sides, "BETWEEN");
   auto& [input, lower, upper] = sides;
+  if (expr.Symmetric() && !same_for_all_rows) {
+    const auto pick = [&](const Identifier& function) {
+      std::vector<std::unique_ptr<Expression>> bounds;
+      bounds.push_back(lower->Copy());
+      bounds.push_back(upper->Copy());
+      return BindBuiltinScalarExpression(context, function, std::move(bounds));
+    };
+    auto range =
+      BoundBetweenExpression::Create(std::move(input), pick(LeastFun::Name),
+                                     pick(GreatestFun::Name), true, true);
+    std::vector<std::unique_ptr<Expression>> bounds;
+    bounds.push_back(std::move(lower));
+    bounds.push_back(std::move(upper));
+    return BindResult(BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_EQUAL, std::move(range),
+      ExpressionRewriter::ConstantOrNull(context, std::move(bounds),
+                                         Value::BOOLEAN(true))));
+  }
   if (expr.Symmetric()) {
     auto smaller = PickOrdered(*lower, *upper, *lower, *upper);
     upper = PickOrdered(*lower, *upper, *upper, *lower);

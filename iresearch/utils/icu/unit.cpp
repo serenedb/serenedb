@@ -24,9 +24,9 @@
 
 #include <memory>
 
-#include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "zstd.h"
 
 namespace duckdb {
 namespace text {
@@ -39,15 +39,20 @@ class UnitCache {
     return cache;
   }
 
-  LoadedUnit Load(const TextUnit& unit) {
+  LoadedUnit Load(const TextUnit& unit, std::span<const uint8_t> dictionary) {
     absl::MutexLock guard(lock);
     auto& loaded = units[&unit];
     if (!loaded) {
-      auto data = std::unique_ptr<uint8_t[]>(new uint8_t[unit.size]);
-      std::string error;
-      if (!decompressor.TryDecompress(BlockCodec::ZSTD, unit.data,
-                                      unit.compressed_size, data.get(),
-                                      unit.size, error)) {
+      auto data = std::make_unique_for_overwrite<uint8_t[]>(unit.size);
+      const std::unique_ptr<ZSTD_DCtx, decltype(&ZSTD_freeDCtx)> context(
+        ZSTD_createDCtx(), &ZSTD_freeDCtx);
+      if (!context) {
+        throw OutOfMemoryException("Failed to allocate the zstd decoder");
+      }
+      const auto size = ZSTD_decompress_usingDict(
+        context.get(), data.get(), unit.size, unit.data, unit.compressed_size,
+        dictionary.data(), dictionary.size());
+      if (ZSTD_isError(size) || size != unit.size) {
         throw InternalException("Failed to decompress the text data");
       }
       loaded = std::move(data);
@@ -57,15 +62,14 @@ class UnitCache {
 
  private:
   absl::Mutex lock;
-  BlockDecompressor decompressor;
   irs::containers::FlatHashMap<const TextUnit*, std::unique_ptr<uint8_t[]>>
     units;
 };
 
 }  // namespace
 
-LoadedUnit LoadUnit(const TextUnit& unit) {
-  return UnitCache::Get().Load(unit);
+LoadedUnit LoadUnit(const TextUnit& unit, std::span<const uint8_t> dictionary) {
+  return UnitCache::Get().Load(unit, dictionary);
 }
 
 TextUnitReader::TextUnitReader(LoadedUnit unit, uint32_t array_count)

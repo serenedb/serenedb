@@ -47,16 +47,14 @@
 
 namespace duckdb {
 
-//! The collation settings of the tagged collations that are registered by the
-//! extension
-static collation::CollationSettings SettingsFromTag(const std::string& tag) {
-  collation::CollationSettings settings;
+//! The collators of the tagged collations that are registered by the extension
+static const collation::Collator& GetTaggedCollator(const std::string& tag) {
   // "und-u-ks-level1-kc-true": compare at the primary level, but keep case
   // differences
   if (tag == "und-u-ks-level1-kc-true") {
-    settings.strength = collation::CollationStrength::PRIMARY;
-    settings.case_level = true;
-    return settings;
+    static const collation::Collator collator(
+      {.strength = collation::CollationStrength::PRIMARY, .case_level = true});
+    return collator;
   }
   throw InvalidInputException("Unknown collation tag %s", tag);
 }
@@ -68,19 +66,20 @@ struct CollationTag final : ScalarFunctionInfo {
 };
 
 struct IcuBindData : public FunctionData {
-  collation::Collator collator;
+  const collation::Collator& collator;
   std::string language;
   std::string country;
   std::string tag;
 
   IcuBindData(std::string language_p, std::string country_p)
-    : collator(country_p.empty() ? language_p
-                                 : absl::StrCat(language_p, "_", country_p)),
+    : collator(collation::Collator::Get(
+        country_p.empty() ? language_p
+                          : absl::StrCat(language_p, "_", country_p))),
       language(std::move(language_p)),
       country(std::move(country_p)) {}
 
   explicit IcuBindData(std::string tag_p)
-    : collator(SettingsFromTag(tag_p)), tag(std::move(tag_p)) {}
+    : collator(GetTaggedCollator(tag_p)), tag(std::move(tag_p)) {}
 
   static std::unique_ptr<FunctionData> CreateInstance(
     const std::string& language, const std::string& country,
@@ -94,7 +93,7 @@ struct IcuBindData : public FunctionData {
   }
 
   std::unique_ptr<FunctionData> Copy() const override {
-    return CreateInstance(language, country, tag);
+    return std::make_unique<IcuBindData>(*this);
   }
 
   bool Equals(const FunctionData& other_p) const override {
@@ -175,19 +174,15 @@ static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
       .buffer;
   UnaryExecutor::Execute<string_t, string_t>(
     args.data[0], result, [&](string_t input) {
-      // create a sort key from the string, the trailing null byte is not part
-      // of the result
-      collator.GetSortKey(input.GetData(), input.GetSize(), buffer);
-      auto& key = buffer.key;
-      auto key_size = key.size() - 1;
+      const auto key =
+        collator.GetSortKey({input.GetData(), input.GetSize()}, buffer);
       if (!HEX) {
         return StringVector::AddStringOrBlob(
-          result, const_char_ptr_cast(key.data()), key_size);
+          result, const_char_ptr_cast(key.data()), key.size());
       }
-      auto str_result = StringVector::EmptyString(result, key_size * 2);
+      auto str_result = StringVector::EmptyString(result, key.size() * 2);
       absl::BytesToHexStringInternal<true>(
-        reinterpret_cast<const unsigned char*>(key.data()),
-        str_result.GetDataWriteable(), key_size);
+        key.data(), str_result.GetDataWriteable(), key.size());
       str_result.Finalize();
       return str_result;
     });

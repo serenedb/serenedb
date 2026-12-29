@@ -897,8 +897,6 @@ bool IsKatakana(uint32_t c) {
          (c >= 0xFF66 && c <= 0xFF9F);
 }
 
-bool IsHangulSyllable(uint32_t c) { return c >= 0xAC00 && c <= 0xD7A3; }
-
 int32_t MatchCj(const uint16_t* trie_units, std::span<const uint32_t> text,
                 size_t start, int32_t max_length, int32_t limit,
                 int32_t* cp_lengths, int32_t* values) {
@@ -998,7 +996,8 @@ int32_t DictionaryEngines::DivideCj(EngineText& text, int32_t range_start,
     int32_t count =
       MatchCj(trie, cj_chars, static_cast<size_t>(i), MAX_WORD_SIZE,
               code_points, cj_lengths.data(), cj_values.data());
-    if ((count == 0 || cj_lengths[0] != 1) && !IsHangulSyllable(cj_chars[i])) {
+    if ((count == 0 || cj_lengths[0] != 1) &&
+        !Normalizer::IsHangulSyllable(cj_chars[i])) {
       cj_values[count] = MAX_SNLP;
       cj_lengths[count] = 1;
       count++;

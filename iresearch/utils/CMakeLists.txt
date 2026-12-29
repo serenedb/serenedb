@@ -31,7 +31,6 @@ target_sources(
         icu/casing.cpp
         icu/collation/collator.cpp
         icu/collation/loader.cpp
-        icu/collation/normalizer.cpp
         icu/datetime/astronomy.cpp
         icu/datetime/calendar.cpp
         icu/datetime/chinese.cpp

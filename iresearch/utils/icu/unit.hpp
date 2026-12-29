@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 
 namespace duckdb {
 namespace text {
@@ -36,7 +37,8 @@ struct LoadedUnit {
   uint32_t size;
 };
 
-LoadedUnit LoadUnit(const TextUnit& unit);
+LoadedUnit LoadUnit(const TextUnit& unit,
+                    std::span<const uint8_t> dictionary = {});
 
 class TextUnitReader {
  public:

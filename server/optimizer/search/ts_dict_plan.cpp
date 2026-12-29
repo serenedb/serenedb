@@ -358,8 +358,10 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
                                ", which ts_dict_raw_agg returns"));
     }
   }
+  const auto field = index->TermField(col_id);
+  scan.Bind().ts_dict.For(field).lifts_fuzzy_cap = true;
   return MakeTsDictAggregate(
-    plan, context, scan, index->TermField(col_id),
+    plan, context, scan, field,
     connector::term_dict::LayoutOf(col_type, info->HasJsonLeafFields()), bytes,
     col_id, kind, agg_name, col_ref->Binding(), agg.GetAlias());
 }
@@ -1709,13 +1711,17 @@ bool TrySplitMixedTsDictAggregates(
   return true;
 }
 
+bool KeepsFuzzyCaps(const duckdb::LogicalFilter& filter, irs::field_id field,
+                    PlannedScan& scan, duckdb::ClientContext& context);
+
 // A WHERE clause is convertible when every conjunct is claimable by the
 // dict scan: same-field predicates (term level or post-filter) and indexed
 // @@ document predicates (where level). Otherwise the conversion is dropped
 // and the aggregates stay on the document scan.
 bool KeywordAggsConvertible(
   std::span<const std::pair<size_t, KeywordDictAgg>> keyword_aggs,
-  const PlannedScan& target, duckdb::LogicalFilter* filter) {
+  PlannedScan& target, duckdb::LogicalFilter* filter,
+  duckdb::ClientContext& context) {
   if (!filter) {
     return true;
   }
@@ -1738,7 +1744,7 @@ bool KeywordAggsConvertible(
       return false;
     }
   }
-  return true;
+  return KeepsFuzzyCaps(*filter, field, target, context);
 }
 
 // min/max are duplicate-insensitive: the dedup GROUP BY would only bury
@@ -1796,7 +1802,8 @@ void PushdownTsDictAggregates(
   }
 
   if (!keyword_aggs.empty() &&
-      !KeywordAggsConvertible(keyword_aggs, *target_scan, implicit_filter)) {
+      !KeywordAggsConvertible(keyword_aggs, *target_scan, implicit_filter,
+                              context)) {
     keyword_aggs.clear();
     other = true;
   }
@@ -2002,8 +2009,34 @@ irs::Filter::ptr ClaimOptimizedConjunct(
   return one;
 }
 
+bool IsCappedFuzzy(const irs::Filter& filter) {
+  return filter.type() == irs::Type<irs::LevenshteinAutomatonFilter>::id() &&
+         irs::utils::downCast<irs::LevenshteinAutomatonFilter>(filter)
+             .options()
+             .max_terms != 0;
+}
+
 bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
-  return IsAcceptorTreeOn(filter, field) && filter.CompileTermPredicate();
+  return IsAcceptorTreeOn(filter, field) &&
+         (IsCappedFuzzy(filter) || filter.CompileTermPredicate());
+}
+
+bool KeepsFuzzyCaps(const duckdb::LogicalFilter& filter, irs::field_id field,
+                    PlannedScan& scan, duckdb::ClientContext& context) {
+  return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
+    size_t capped = 0;
+    return absl::c_all_of(filter.expressions, [&](const auto& condition) {
+      if (condition->HasParameter() || !ContainsTSQueryExpr(*condition)) {
+        return true;
+      }
+      const auto one =
+        ClaimOptimizedConjunct(condition, getters.getter, getters.expr_getter,
+                               getters.analyzed_fields, context);
+      return !one || !IsAcceptorTreeOn(*one, field) ||
+             (IsCompilableAcceptorOn(*one, field) &&
+              (!IsCappedFuzzy(*one) || ++capped == 1));
+    });
+  });
 }
 
 bool TsDictFacetPushdown::OverProjection(
@@ -2035,6 +2068,7 @@ bool TsDictFacetPushdown::WhereOk() {
     WithSearchGetters(*_found, _context, [&](const SearchGetters& getters) {
       auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
       size_t computed_column_filters = 0;
+      size_t capped = 0;
       for (const auto& condition : _where->expressions) {
         if (condition->HasParameter() || condition->IsVolatile() ||
             OverProjection(*condition)) {
@@ -2086,7 +2120,8 @@ bool TsDictFacetPushdown::WhereOk() {
         if (!one) {
           return false;
         }
-        if (need_acceptor && !IsCompilableAcceptorOn(*one, acceptor_field)) {
+        if (need_acceptor && (!IsCompilableAcceptorOn(*one, acceptor_field) ||
+                              (IsCappedFuzzy(*one) && ++capped > 1))) {
           return false;
         }
       }
@@ -2106,7 +2141,6 @@ bool TsDictFacetPushdown::AnswersConditionsAbove() const {
           auto info = getter(expr);
           if (info) {
             info->nullable = false;
-            info->levenshtein_max_terms = 0;
           }
           return info;
         };
@@ -2202,6 +2236,7 @@ class TsDictFilterClaim {
       _multi_term(filters.size(), false),
       _row_origin(filters.size(), false),
       _having_and(_bind_data.ts_dict.requests.size()),
+      _capped(_bind_data.ts_dict.requests.size()),
       _where_and{std::make_unique<irs::BooleanFilter>()} {
     const auto& requests = _bind_data.ts_dict.requests;
     _key_by_field.reserve(requests.size());
@@ -2230,10 +2265,16 @@ class TsDictFilterClaim {
   }
 
   template<typename Getter>
-  auto Uncapping(const Getter& getter) const {
-    return [this, &getter](const auto& expr) {
+  auto Uncapping(const Getter& getter, bool lifts_cap) const {
+    return [this, &getter, lifts_cap](const auto& expr) {
       auto info = getter(expr);
-      if (info && Enumerated(info->field_id)) {
+      if (!info) {
+        return info;
+      }
+      if (const auto it = _key_by_field.find(info->field_id);
+          it != _key_by_field.end() &&
+          (lifts_cap ||
+           _bind_data.ts_dict.requests[it->second].lifts_fuzzy_cap)) {
         info->levenshtein_max_terms = 0;
       }
       return info;
@@ -2334,13 +2375,25 @@ class TsDictFilterClaim {
     return info;
   }
 
-  irs::Filter::ptr ClaimConjunct(
-    std::unique_ptr<duckdb::Expression>& conjunct,
-    const connector::ColumnGetter& col_getter,
-    const connector::ExpressionGetter& e_getter) const {
-    return ClaimOptimizedConjunct(conjunct, Uncapping(col_getter),
-                                  Uncapping(e_getter), _getters.analyzed_fields,
-                                  _context);
+  irs::Filter::ptr ClaimConjunct(std::unique_ptr<duckdb::Expression>& conjunct,
+                                 const connector::ColumnGetter& col_getter,
+                                 const connector::ExpressionGetter& e_getter,
+                                 bool lifts_cap = false) const {
+    return ClaimOptimizedConjunct(conjunct, Uncapping(col_getter, lifts_cap),
+                                  Uncapping(e_getter, lifts_cap),
+                                  _getters.analyzed_fields, _context);
+  }
+
+  bool LosesCap(irs::Filter& one) const {
+    for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
+      const auto field = _bind_data.ts_dict.requests[f].field_id;
+      if (IsAcceptorTreeOn(one, field) &&
+          (!IsCompilableAcceptorOn(one, field) ||
+           (_capped[f] && IsCappedFuzzy(one)))) {
+        return true;
+      }
+    }
+    return false;
   }
 
   void RouteConjuncts() {
@@ -2369,6 +2422,10 @@ class TsDictFilterClaim {
       }
       auto one =
         ClaimConjunct(_filters[i], _acceptor_getter, _acceptor_expr_getter);
+      if (one && LosesCap(*one)) {
+        one = ClaimConjunct(_filters[i], _acceptor_getter,
+                            _acceptor_expr_getter, true);
+      }
       if (!one) {
         continue;
       }
@@ -2383,6 +2440,7 @@ class TsDictFilterClaim {
           if (!_having_and[f]) {
             _having_and[f] = std::make_unique<irs::BooleanFilter>();
           }
+          _capped[f] = _capped[f] || IsCappedFuzzy(*one);
           _having_and[f]->Add(std::move(one), irs::Occur::Must);
           const bool exact =
             _row_origin[i] || (EnumeratedFieldCount() == 1 && !req.nulls);
@@ -2563,6 +2621,7 @@ class TsDictFilterClaim {
   std::vector<bool> _multi_term;
   std::vector<bool> _row_origin;
   std::vector<std::unique_ptr<irs::BooleanFilter>> _having_and;
+  std::vector<bool> _capped;
   std::unique_ptr<irs::BooleanFilter> _where_and;
   irs::containers::FlatHashMap<irs::field_id, size_t> _key_by_field;
 };

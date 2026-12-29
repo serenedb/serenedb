@@ -34,9 +34,9 @@ Targeting specific tables, each optionally with a column list, is also accepted 
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_004" />
 
-So are PostgreSQL's options that choose how the work is done, as its tool `vacuumdb` sends them: `SKIP_DATABASE_STATS`, `ONLY_DATABASE_STATS`, `SKIP_LOCKED`, `PARALLEL`, `INDEX_CLEANUP`, `TRUNCATE`, `PROCESS_MAIN`, `PROCESS_TOAST` and `BUFFER_USAGE_LIMIT`. `ANALYZE` takes `SKIP_LOCKED` and `BUFFER_USAGE_LIMIT`.
+So are PostgreSQL's options that choose how the work is done, as its tool `vacuumdb` sends them: `FREEZE`, `VERBOSE`, `DISABLE_PAGE_SKIPPING`, `SKIP_DATABASE_STATS`, `ONLY_DATABASE_STATS`, `SKIP_LOCKED`, `PARALLEL`, `INDEX_CLEANUP`, `TRUNCATE`, `PROCESS_MAIN`, `PROCESS_TOAST` and `BUFFER_USAGE_LIMIT`. `ANALYZE` takes `VERBOSE`, `SKIP_LOCKED` and `BUFFER_USAGE_LIMIT`. They change nothing, and `VERBOSE` prints nothing.
 
-`VACUUM FULL` is not supported, and neither are `FREEZE`, `VERBOSE` and `DISABLE_PAGE_SKIPPING`:
+`VACUUM FULL` is not supported:
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_005" />
 

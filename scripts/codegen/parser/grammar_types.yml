@@ -88,6 +88,15 @@ SQLStatement:
     - UseStatement
     - VacuumStatement
     - ReindexStatement
+    - ClusterStatement
+
+ReindexStatement:
+  type: "std::unique_ptr<ReindexStatement>"
+  rules:
+    - ReindexTarget
+    - ReindexRelation
+    - ReindexSchema
+    - ReindexDatabase
 
 SelectStatement:
   type: "std::unique_ptr<SelectStatement>"
@@ -1352,6 +1361,7 @@ String:
     - OptVerbose
     - UpdateSetColumnTarget
     - ReindexKind
+    - ReindexDatabaseKind
     - ReindexConcurrently
 
 Bool:

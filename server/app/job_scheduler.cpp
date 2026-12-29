@@ -540,8 +540,8 @@ void JobState::RunWork(Work& work, duckdb::ClientContext* caller) {
   duckdb::QueryParameters parameters;
   parameters.caller_drives = true;
   if (work.index) {
-    auto reindex =
-      std::make_unique<duckdb::ReindexStatement>(*work.index, false);
+    auto reindex = std::make_unique<duckdb::ReindexStatement>(
+      duckdb::ReindexScope::INDEX, *work.index);
     reindex->reference.oid = std::get<catalog::Oid>(definition.work);
     context.Query(std::move(reindex), parameters)->ThrowIfError();
     return;

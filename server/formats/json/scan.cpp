@@ -31,11 +31,8 @@ JSONScanData::JSONScanData() {}
 
 JSONScanData::~JSONScanData() = default;
 
-void JSONScanData::InitializeFormats() {
-  InitializeFormats(options.auto_detect);
-}
-
-void JSONScanData::InitializeFormats(bool auto_detect_p) {
+static std::shared_ptr<const DateFormatMap> MakeDateFormats(
+  const JSONReaderOptions& options) {
   type_id_map_t<std::vector<JSONDateFormat>> candidate_formats;
   // Initialize date_format_map if anything was specified
   if (!options.date_format.empty()) {
@@ -47,7 +44,7 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
                              options.timestamp_format);
   }
 
-  if (auto_detect_p) {
+  if (options.auto_detect) {
     static const type_id_map_t<std::vector<std::vector<const char*>>>
       FORMAT_TEMPLATES = {
         {LogicalTypeId::DATE,
@@ -82,8 +79,14 @@ void JSONScanData::InitializeFormats(bool auto_detect_p) {
       }
     }
   }
-  date_format_map =
-    std::make_unique<DateFormatMap>(std::move(candidate_formats));
+  return std::make_shared<const DateFormatMap>(std::move(candidate_formats));
+}
+
+void JSONScanData::InitializeFormats() {
+  static const auto DETECTED_FORMATS = MakeDateFormats({.auto_detect = true});
+  const bool detects_all = options.auto_detect && options.date_format.empty() &&
+                           options.timestamp_format.empty();
+  date_format_map = detects_all ? DETECTED_FORMATS : MakeDateFormats(options);
 }
 
 void JSONScan::Serialize(Serializer& serializer,

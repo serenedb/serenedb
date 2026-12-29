@@ -46,7 +46,6 @@ struct JSONScanData : public TableFunctionData {
   ~JSONScanData() override;
 
   void InitializeFormats();
-  void InitializeFormats(bool auto_detect);
 
  public:
   //! JSON reader options
@@ -59,7 +58,7 @@ struct JSONScanData : public TableFunctionData {
   std::vector<JSONFeatureColumn> feature_columns;
 
   //! The date format map
-  std::unique_ptr<DateFormatMap> date_format_map;
+  std::shared_ptr<const DateFormatMap> date_format_map;
   //! Options when transforming the JSON to columnar data
   JSONTransformOptions transform_options;
 

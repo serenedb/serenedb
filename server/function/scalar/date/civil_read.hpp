@@ -138,6 +138,7 @@ class RowReader {
 
   size_t TextSize() const { return _plan ? _plan->layout.size : 0; }
   std::span<const uint64_t> Irregular() const { return _irregular; }
+  bool AnyIrregular() const { return _any_irregular; }
 
   void Store(int32_t* IRS_RESTRICT days) const;
   void Store(int64_t* IRS_RESTRICT micros);

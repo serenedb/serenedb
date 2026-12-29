@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 

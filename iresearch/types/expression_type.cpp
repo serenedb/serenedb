@@ -11,7 +11,8 @@
 
 #include "iresearch/types/expression_type.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -234,7 +235,8 @@ ExpressionType NegateComparisonExpression(ExpressionType type) {
       negated_type = ExpressionType::COMPARE_DISTINCT_FROM;
       break;
     default:
-      throw InternalException("Unsupported comparison type in negation");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported comparison type in negation"));
   }
   return negated_type;
 }
@@ -261,7 +263,8 @@ ExpressionType FlipComparisonExpression(ExpressionType type) {
       flipped_type = ExpressionType::COMPARE_LESSTHANOREQUALTO;
       break;
     default:
-      throw InternalException("Unsupported comparison type in flip");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported comparison type in flip"));
   }
   return flipped_type;
 }

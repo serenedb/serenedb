@@ -30,7 +30,9 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 
@@ -97,8 +99,9 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(
 void StandardBufferManager::SetTemporaryDirectory(const std::string& new_dir) {
   absl::MutexLock guard(temporary_directory.lock);
   if (temporary_directory.handle) {
-    throw NotImplementedException(
-      "Cannot switch temporary directory after the current one has been used");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot switch temporary directory after the "
+                            "current one has been used"));
   }
   temporary_directory.path = new_dir;
   no_copies.store(false, std::memory_order_relaxed);
@@ -707,11 +710,12 @@ std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 void StandardBufferManager::RequireTemporaryDirectory() {
   absl::MutexLock guard(temporary_directory.lock);
   if (temporary_directory.path.empty()) {
-    throw InvalidInputException(
-      "Out-of-memory: cannot write buffer because no temporary directory is "
-      "specified!\nTo enable "
-      "temporary buffer eviction set a temporary directory using SET "
-      "temp_directory='/path/to/tmp.tmp'");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "Out-of-memory: cannot write buffer because no temporary directory is "
+        "specified!\nTo enable temporary buffer eviction set a temporary "
+        "directory using SET temp_directory='/path/to/tmp.tmp'"));
   }
   if (!temporary_directory.handle) {
     // temp directory has not been created yet: initialize it
@@ -765,7 +769,8 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
     temporary_directory.handle->GetTempFile().IncreaseSizeOnDisk(file_size);
     size_on_disk_increased = true;
     SDB_IF_FAILURE("temporary_block_file_write") {
-      throw IOException("Could not write temporary file \"%s\"", path);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("Could not write temporary file \"", path, "\""));
     }
     handle->Write(context, &sizes, sizeof(sizes), 0);
     handle->Write(context, buffer.InternalBuffer(), stored_size, sizeof(sizes));
@@ -873,22 +878,23 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(
   const auto memory_usage = memory.GetMemoryUsage();
   if (block_header_size >= memory_usage ||
       block_size != memory_usage - block_header_size) {
-    throw IOException(
-      "Corrupt temporary file \"%s\": header size (%llu) and block size (%llu) "
-      "do not match the block's %llu bytes",
-      path, block_header_size, block_size, memory_usage);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Corrupt temporary file \"", path, "\": header size (",
+              block_header_size, ") and block size (", block_size,
+              ") do not match the block's ", memory_usage, " bytes"));
   }
   if (stored_size < block_header_size || stored_size > memory_usage) {
-    throw IOException(
-      "Corrupt temporary file \"%s\": it stores %llu bytes of a %llu-byte "
-      "block",
-      path, stored_size, memory_usage);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Corrupt temporary file \"", path, "\": it stores ", stored_size,
+              " bytes of a ", memory_usage, "-byte block"));
   }
   if (offset + stored_size != file_size) {
-    throw IOException(
-      "Corrupt temporary file \"%s\": header describes %llu bytes but file is "
-      "%llu",
-      path, offset + stored_size, file_size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Corrupt temporary file \"", path, "\": header describes ",
+              offset + stored_size, " bytes but file is ", file_size));
   }
 
   // Allocate a buffer of the file's size and read the data into that buffer.

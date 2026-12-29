@@ -19,6 +19,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -93,10 +95,12 @@ PhysicalType GetTypeId() {
     } else if (sizeof(uintptr_t) == sizeof(uint64_t)) {
       return PhysicalType::UINT64;
     } else {
-      throw InternalException("Unsupported pointer size in GetTypeId");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported pointer size in GetTypeId"));
     }
   } else {
-    throw InternalException("Unsupported type in GetTypeId");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type in GetTypeId"));
   }
 }
 
@@ -187,7 +191,8 @@ LogicalType PrimitiveToLogicalType() {
              std::is_same<TYPE, string_t>() || std::is_same<TYPE, bignum_t>()) {
     return LogicalType::VARCHAR;
   } else {
-    throw InternalException("Unsupported type in PrimitiveToLogicalType");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type in PrimitiveToLogicalType"));
   }
 }
 
@@ -230,8 +235,9 @@ auto VisitPhysicalType(PhysicalType type, OP&& op) {
     default:
       break;
   }
-  throw InternalException("Unsupported physical type %s",
-                          magic_enum::enum_name(type));
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Unsupported physical type ", magic_enum::enum_name(type)));
 }
 
 }  // namespace duckdb

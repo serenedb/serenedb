@@ -21,8 +21,9 @@
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -109,7 +110,8 @@ static bool FinalizeErrorMessage(FromVariantConversionData& conversion_data,
     *parameters.error_message = std::move(conversion_error);
     return false;
   }
-  throw ConversionException(conversion_error);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG(conversion_error));
 }
 
 //! ------- Primitive Conversion Methods -------
@@ -821,9 +823,11 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
               conversion_data, result, sel, offset, count, row,
               decimal_payload);
           default:
-            throw NotImplementedException(
-              "Can't convert VARIANT to DECIMAL value of physical type: %s",
-              magic_enum::enum_name(physical_type));
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG(
+                "Can't convert VARIANT to DECIMAL value of physical type: ",
+                magic_enum::enum_name(physical_type)));
         };
       }
       case LogicalTypeId::TIME:

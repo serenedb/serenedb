@@ -13,6 +13,8 @@
 
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace variant {
@@ -151,8 +153,9 @@ struct VariantToVariantSizeAnalyzer {
 
   static uint32_t VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
                                AnalyzeState&) {
-    throw InternalException("Unrecognized VariantLogicalType: %s",
-                            magic_enum::enum_name(type_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unrecognized VariantLogicalType: ",
+                            magic_enum::enum_name(type_id)));
   }
 };
 
@@ -264,8 +267,9 @@ struct VariantToVariantDataWriter {
 
   static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
                            WriteState&) {
-    throw InternalException("Unrecognized VariantLogicalType: %s",
-                            magic_enum::enum_name(type_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unrecognized VariantLogicalType: ",
+                            magic_enum::enum_name(type_id)));
   }
 };
 

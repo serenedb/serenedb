@@ -16,7 +16,9 @@
 #include <tuple>
 #include <type_traits>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -379,8 +381,10 @@ struct ScalarExecutor {
                                         result_validity, adapter);
         return;
       default:
-        throw InternalException(
-          "Invalid nullable generic scalar executor selection profile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Invalid nullable generic scalar executor selection profile"));
     }
   }
 
@@ -453,8 +457,10 @@ struct ScalarExecutor {
                                       adapter);
         return;
       default:
-        throw InternalException(
-          "Invalid non-null generic scalar executor selection profile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Invalid non-null generic scalar executor selection profile"));
     }
   }
 
@@ -599,8 +605,9 @@ struct ScalarExecutor {
             }
             break;
           default:
-            throw InternalException(
-              "Invalid flat/constant scalar executor profile");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Invalid flat/constant scalar executor profile"));
         }
       }
     }
@@ -1072,7 +1079,8 @@ struct ScalarExecutor {
                       SelectionVector* true_sel, SelectionVector* false_sel,
                       ADAPTER& adapter) {
     if (!true_sel && !false_sel) {
-      throw InternalException("Either true or false sel must be set");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Either true or false sel must be set"));
     }
     if (!sel) {
       sel = FlatVector::IncrementalSelectionVector();

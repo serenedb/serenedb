@@ -19,7 +19,8 @@
 #include <utility>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
@@ -214,7 +215,8 @@ struct GenericListType {
 
   static bool ConstructType(STRUCT_STATE& state, idx_t i,
                             GenericListType<CHILD_TYPE>& result) {
-    throw InternalException("FIXME: implement ConstructType for lists");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("FIXME: implement ConstructType for lists"));
   }
 
   static void AssignResult(RESULT_STATE& state, idx_t i,
@@ -288,10 +290,11 @@ struct GenericExecutor {
     idx_t count = (*inputs.begin())->size();
     for (auto* v : inputs) {
       if (v->size() != count) {
-        throw InternalException(
-          "Mismatch in input vector sizes for GenericExecutor - "
-          "expected %d rows but got %d",
-          count, v->size());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Mismatch in input vector sizes for GenericExecutor - expected ",
+            count, " rows but got ", v->size()));
       }
     }
     return count;

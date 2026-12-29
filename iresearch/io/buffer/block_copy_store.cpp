@@ -30,8 +30,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/log/log.hpp"
 

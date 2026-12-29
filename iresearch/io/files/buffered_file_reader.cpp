@@ -14,7 +14,8 @@
 #include <algorithm>
 #include <cstring>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -50,8 +51,9 @@ void BufferedFileReader::Underflow(QueryContext context,
       const auto read_data =
         UnsafeNumericCast<idx_t>(fs.Read(*handle, data.get(), BUFFER_SIZE));
       if (read_data == 0) {
-        throw SerializationException(
-          "not enough data in file to deserialize result");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("not enough data in file to deserialize result"));
       }
       SetReadWindow(data.get(), read_data);
     } else {

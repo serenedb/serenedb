@@ -27,8 +27,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/time_zone_names.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/windows.hpp"
 
@@ -306,12 +306,15 @@ timestamp_t Timestamp::FromCString(const char* str, idx_t len, bool use_offset,
     case TimestampCastResult::STRICT_UTC:
       break;
     case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-      throw ConversionException(
-        UnsupportedTimezoneError(std::string_view(str, len)));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG(UnsupportedTimezoneError(std::string_view(str, len))));
     case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-      throw ConversionException(FormatError(std::string_view(str, len)));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG(FormatError(std::string_view(str, len))));
     case TimestampCastResult::ERROR_RANGE:
-      throw ConversionException(RangeError(std::string_view(str, len)));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG(RangeError(std::string_view(str, len))));
   }
   return result;
 }
@@ -488,7 +491,8 @@ date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
   const char* type) {
-  throw ConversionException("Can't get %s of infinite TIMESTAMP", type);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
 }
 
 bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
@@ -505,13 +509,15 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
-  throw ConversionException("Date and time not in timestamp range");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                  ERR_MSG("Date and time not in timestamp range"));
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
                         dtime_t& out_time) {
   if (!timestamp.IsFinite()) [[unlikely]] {
-    throw ConversionException("Date out of range in timestamp conversion");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Date out of range in timestamp conversion"));
   }
   int64_t days = 0;
   SplitCivilDays<CIVIL_MICROS_PER_DAY>(timestamp.value, days, out_time.value);
@@ -536,8 +542,9 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
-  throw ConversionException("Could not convert Timestamp(%s) to Timestamp(US)",
-                            unit);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
 }
 
 timestamp_t Timestamp::FromEpochMicroSeconds(int64_t micros) {

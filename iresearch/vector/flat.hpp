@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -88,9 +90,9 @@ struct FlatVector {
     D_ASSERT(vector.GetVectorType() == VectorType::FLAT_VECTOR);
 #else
     if (vector.GetVectorType() != VectorType::FLAT_VECTOR) {
-      throw InternalException(
-        "Operation requires a flat vector but a non-flat vector was "
-        "encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a flat vector but a non-flat "
+                              "vector was encountered"));
     }
 #endif
   }
@@ -101,9 +103,10 @@ struct FlatVector {
 #else
     if (vector.GetVectorType() != VectorType::CONSTANT_VECTOR &&
         vector.GetVectorType() != VectorType::FLAT_VECTOR) {
-      throw InternalException(
-        "Operation requires a flat or constant vector but a "
-        "non-flat/non-constant vector was encountered");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Operation requires a flat or constant vector but a "
+                "non-flat/non-constant vector was encountered"));
     }
 #endif
   }
@@ -142,8 +145,9 @@ struct FlatVector {
     }
     auto& buffer = *buffer_ref;
     if (buffer.GetVectorType() != VectorType::FLAT_VECTOR) {
-      throw InternalException(
-        "FlatVector::GetCapacity requires a flat vector buffer");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("FlatVector::GetCapacity requires a flat vector buffer"));
     }
     return buffer.Capacity();
   }
@@ -151,9 +155,9 @@ struct FlatVector {
     auto& buffer_ref = vector.GetBufferRef();
     if (!buffer_ref) {
       if (new_size != 0) {
-        throw InternalException(
-          "Calling FlatVector::SetSize on a vector without a buffer with "
-          "non-zero size");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Calling FlatVector::SetSize on a vector "
+                                "without a buffer with non-zero size"));
       }
       return;
     }

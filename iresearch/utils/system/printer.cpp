@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 #include <stdio.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/windows.hpp"
 #include "iresearch/utils/system/windows_util.hpp"
 
@@ -75,7 +77,8 @@ bool Printer::IsTerminal(OutputStream stream) {
   return isatty(stream == OutputStream::STREAM_STDERR ? 2 : 1);
 #endif
 #else
-  throw InternalException("IsTerminal called while printing is disabled");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("IsTerminal called while printing is disabled"));
 #endif
 }
 
@@ -97,7 +100,8 @@ idx_t Printer::TerminalWidth() {
   return w.ws_col;
 #endif
 #else
-  throw InternalException("TerminalWidth called while printing is disabled");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("TerminalWidth called while printing is disabled"));
 #endif
 }
 // LCOV_EXCL_STOP

@@ -25,7 +25,8 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/string.hpp"
@@ -242,8 +243,9 @@ struct TimeToStringCast {
 
   static void FormatTwoDigits(char* ptr, int32_t value) {
     if (value < 0 || value > 99) {
-      throw InternalException(
-        "FormatTwoDigits called with out-of-range value %d", value);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("FormatTwoDigits called with out-of-range value ", value));
     }
     memcpy(ptr, fmt::detail::digits2(UnsafeNumericCast<size_t>(value)), 2);
   }

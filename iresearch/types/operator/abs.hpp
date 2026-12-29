@@ -16,7 +16,9 @@
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 

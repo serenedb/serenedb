@@ -42,6 +42,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 #include "iresearch/utils/string/util.hpp"
 

@@ -14,6 +14,8 @@
 #include "iresearch/types/cast/variant/to_variant_fwd.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
@@ -221,8 +223,9 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
 void VariantNormalizer::VisitDefault(VariantLogicalType type_id,
                                      const_data_ptr_t,
                                      VariantNormalizerState& state) {
-  throw InternalException("VariantLogicalType(%s) not handled",
-                          magic_enum::enum_name(type_id));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("VariantLogicalType(", magic_enum::enum_name(type_id),
+                          ") not handled"));
 }
 
 idx_t VariantNormalizer::MaxBlobSize(const UnifiedVariantVectorData& variant,

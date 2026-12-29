@@ -13,6 +13,7 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 namespace {

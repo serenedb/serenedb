@@ -11,6 +11,9 @@
 
 #include "iresearch/types/operator/add.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 namespace duckdb {
 
 void DecimalAddOverflowCheck::ThrowOverflow(int64_t left, int64_t right) {
@@ -21,8 +24,9 @@ void DecimalAddOverflowCheck::ThrowOverflow(int64_t left, int64_t right) {
 }
 
 void DecimalAddOverflowCheck::ThrowOverflow(hugeint_t left, hugeint_t right) {
-  throw OutOfRangeException("Overflow in addition of DECIMAL(38) (%s + %s);",
-                            left.ToString(), right.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Overflow in addition of DECIMAL(38) (", left, " + ", right, ");"));
 }
 
 }  // namespace duckdb

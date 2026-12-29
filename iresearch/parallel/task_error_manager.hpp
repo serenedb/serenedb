@@ -13,9 +13,11 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <vector>
+#include <utility>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 
 namespace duckdb {

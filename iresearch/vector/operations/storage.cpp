@@ -11,7 +11,8 @@
 
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -84,7 +85,8 @@ void VectorOperations::WriteToStorage(const Vector& source, data_ptr_t target) {
       CopyToStorageLoop<interval_t>(source, target);
       break;
     default:
-      throw NotImplementedException("Unimplemented type for WriteToStorage");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented type for WriteToStorage"));
   }
 }
 

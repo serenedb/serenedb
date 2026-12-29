@@ -15,7 +15,8 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/geometry_crs.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -78,10 +79,11 @@ BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,
         // cast is okay (crs's are equivalent)
 
         if (!source_crs.Equals(target_crs)) {
-          throw BinderException(absl::StrCat(
-            "Cannot cast GEOMETRY with CRS '", source_crs.GetIdentifier(),
-            "' to GEOMETRY with different CRS '", target_crs.GetIdentifier(),
-            "'"));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                          ERR_MSG("Cannot cast GEOMETRY with CRS '",
+                                  source_crs.GetIdentifier(),
+                                  "' to GEOMETRY with different CRS '",
+                                  target_crs.GetIdentifier(), "'"));
         }
       }
       // The actual data representation stays the same, so we can do a

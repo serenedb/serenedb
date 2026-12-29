@@ -17,6 +17,7 @@
 #include <absl/strings/str_replace.h>
 #include <absl/strings/str_split.h>
 
+#include <cerrno>
 #include <cstdint>
 #include <cstdio>
 
@@ -30,7 +31,9 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/operator/multiply.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/checksum.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -198,7 +201,8 @@ std::string FileSystem::GetWorkingDirectory() {
   auto buffer = std::make_unique_for_overwrite<char[]>(PATH_MAX);
   char* ret = getcwd(buffer.get(), PATH_MAX);
   if (!ret) {
-    throw IOException("Could not get working directory!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Could not get working directory!"));
   }
   return std::string(buffer.get());
 }
@@ -294,12 +298,14 @@ optional_idx FileSystem::GetAvailableDiskSpace(const std::string& path) {
 std::string FileSystem::GetWorkingDirectory() {
   idx_t count = GetCurrentDirectoryW(0, nullptr);
   if (count == 0) {
-    throw IOException("Could not get working directory!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Could not get working directory!"));
   }
   auto buffer = std::make_unique<wchar_t[]>(count);
   idx_t ret = GetCurrentDirectoryW(count, buffer.get());
   if (count != ret + 1) {
-    throw IOException("Could not get working directory!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("Could not get working directory!"));
   }
   return WindowsUtil::UnicodeToUTF8(buffer.get());
 }
@@ -460,16 +466,17 @@ std::unique_ptr<FileHandle> FileSystem::OpenFileExtended(
   const OpenFileInfo& path,
   FileOpenFlags flags,  // NOLINT: virtual, overrides mutate flags
   optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: OpenFileExtended is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": OpenFileExtended is not implemented!"));
 }
 
 bool FileSystem::ListFilesExtended(
   const std::string& directory,
   const std::function<void(OpenFileInfo& info)>& callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
-  throw NotImplementedException("%s: ListFilesExtended is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(), ": ListFilesExtended is not implemented!"));
 }
 
 std::unique_ptr<FileHandle> FileSystem::OpenFile(
@@ -478,7 +485,8 @@ std::unique_ptr<FileHandle> FileSystem::OpenFile(
   if (SupportsOpenFileExtended()) {
     return OpenFileExtended(OpenFileInfo(path), std::move(flags), opener);
   }
-  throw NotImplementedException("%s: OpenFile is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": OpenFile is not implemented!"));
 }
 
 std::unique_ptr<FileHandle> FileSystem::OpenFile(
@@ -510,8 +518,9 @@ bool FileSystem::SupportsGlobExtended() const { return false; }
 
 void FileSystem::Read(FileHandle& handle, void* buffer, int64_t nr_bytes,
                       idx_t location) {
-  throw NotImplementedException("%s: Read (with location) is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(), ": Read (with location) is not implemented!"));
 }
 
 bool FileSystem::TryReadWithoutWaiting(FileHandle& handle, void* buffer,
@@ -547,16 +556,19 @@ void FileSystem::ReadStreamed(FileHandle& handle,
 
 void FileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
                        idx_t location) {
-  throw NotImplementedException("%s: Write (with location) is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(), ": Write (with location) is not implemented!"));
 }
 
 int64_t FileSystem::Read(FileHandle& handle, void* buffer, int64_t nr_bytes) {
-  throw NotImplementedException("%s: Read is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": Read is not implemented!"));
 }
 
 int64_t FileSystem::Write(FileHandle& handle, void* buffer, int64_t nr_bytes) {
-  throw NotImplementedException("%s: Write is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": Write is not implemented!"));
 }
 
 bool FileSystem::Trim(FileHandle& handle, idx_t offset_bytes,
@@ -567,13 +579,14 @@ bool FileSystem::Trim(FileHandle& handle, idx_t offset_bytes,
 }
 
 int64_t FileSystem::GetFileSize(FileHandle& handle) {
-  throw NotImplementedException("%s: GetFileSize is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": GetFileSize is not implemented!"));
 }
 
 timestamp_t FileSystem::GetLastModifiedTime(FileHandle& handle) {
-  throw NotImplementedException("%s: GetLastModifiedTime is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(), ": GetLastModifiedTime is not implemented!"));
 }
 
 std::string FileSystem::GetVersionTag(FileHandle& handle) {
@@ -612,7 +625,8 @@ std::optional<FileMetadata> FileSystem::GetStatsIfExists(
 }
 
 void FileSystem::Truncate(FileHandle& handle, int64_t new_size) {
-  throw NotImplementedException("%s: Truncate is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": Truncate is not implemented!"));
 }
 
 FileExistence FileSystem::ClassifyExistenceFailure(
@@ -643,8 +657,9 @@ FileExistence FileSystem::TryDirectoryExists(
   const std::string& directory, optional_ptr<FileOpener> opener,
   optional_ptr<irs::pg::SqlErrorData> error) {
   if (error) {
-    *error = ErrorData(NotImplementedException(
-      "%s: DirectoryExists is not implemented!", GetName()));
+    *error = SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG(GetName(), ": DirectoryExists is not implemented!"));
   }
   return FileExistence::UNKNOWN;
 }
@@ -658,8 +673,8 @@ bool FileSystem::DirectoryExists(const std::string& directory,
 
 void FileSystem::CreateDirectory(const std::string& directory,
                                  optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: CreateDirectory is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": CreateDirectory is not implemented!"));
 }
 
 bool FileSystem::CreateDirectoryExtended(const std::string& directory,
@@ -698,7 +713,8 @@ bool FileSystem::CreateDirectoryExtended(const std::string& directory,
         opener);
     }
     default:
-      throw InternalException("Unknown CreateDirectoryMode");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown CreateDirectoryMode"));
   }
 }
 
@@ -709,8 +725,8 @@ void FileSystem::CreateDirectoriesRecursive(const std::string& path,
 
 void FileSystem::RemoveDirectory(const std::string& directory,
                                  optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: RemoveDirectory is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": RemoveDirectory is not implemented!"));
 }
 
 bool FileSystem::RemoveDirectoryExtended(const std::string& directory,
@@ -723,7 +739,8 @@ bool FileSystem::RemoveDirectoryExtended(const std::string& directory,
       RemoveDirectory(directory, opener);
       return false;
     default:
-      throw InternalException("Unknown RemoveDirectoryMode");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unknown RemoveDirectoryMode"));
   }
 }
 
@@ -744,7 +761,8 @@ bool FileSystem::ListFiles(
       },
       opener, ListFilesOptions());
   }
-  throw NotImplementedException("%s: ListFiles is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": ListFiles is not implemented!"));
 }
 
 bool FileSystem::ListFiles(
@@ -800,20 +818,23 @@ bool FileSystem::WalkFiles(
 
 void FileSystem::MoveFile(const std::string& source, const std::string& target,
                           optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: MoveFile is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": MoveFile is not implemented!"));
 }
 
 void FileSystem::CopyFile(const std::string& source, const std::string& target,
                           optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: CopyFile is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": CopyFile is not implemented!"));
 }
 
 FileExistence FileSystem::TryFileExists(
   const std::string& filename, optional_ptr<FileOpener> opener,
   optional_ptr<irs::pg::SqlErrorData> error) {
   if (error) {
-    *error = ErrorData(
-      NotImplementedException("%s: FileExists is not implemented!", GetName()));
+    *error =
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                     ERR_MSG(GetName(), ": FileExists is not implemented!"));
   }
   return FileExistence::UNKNOWN;
 }
@@ -832,8 +853,8 @@ bool FileSystem::IsPipe(const std::string& filename,
 
 void FileSystem::RemoveFile(const std::string& filename,
                             optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: RemoveFile is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": RemoveFile is not implemented!"));
 }
 
 bool FileSystem::TryRemoveFile(const std::string& filename,
@@ -863,7 +884,8 @@ void FileSystem::RemoveFiles(std::span<const std::string> filenames,
 }
 
 void FileSystem::FileSync(FileHandle& handle) {
-  throw NotImplementedException("%s: FileSync is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": FileSync is not implemented!"));
 }
 
 FileSyncParallelism FileSystem::SyncParallelism(FileHandle& handle) {
@@ -931,7 +953,8 @@ std::vector<OpenFileInfo> FileSystem::Glob(const std::string& path,
     auto result = GlobFilesExtended(path, FileGlobOptions::ALLOW_EMPTY, opener);
     return result->GetAllFiles();
   }
-  throw NotImplementedException("%s: Glob is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": Glob is not implemented!"));
 }
 
 std::unique_ptr<MultiFileList> FileSystem::Glob(
@@ -948,42 +971,51 @@ std::unique_ptr<MultiFileList> FileSystem::Glob(
 std::unique_ptr<MultiFileList> FileSystem::GlobFilesExtended(
   const std::string& path, const FileGlobInput& input,
   optional_ptr<FileOpener> opener) {
-  throw NotImplementedException("%s: GlobFilesExtended is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(), ": GlobFilesExtended is not implemented!"));
 }
 
 void FileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> sub_fs) {
-  throw NotImplementedException(
-    "%s: Can't register a sub system on a non-virtual file system", GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(),
+            ": Can't register a sub system on a non-virtual file system"));
 }
 
 void FileSystem::UnregisterSubSystem(const std::string& name) {
-  throw NotImplementedException(
-    "%s: Can't unregister a sub system on a non-virtual file system",
-    GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(),
+            ": Can't unregister a sub system on a non-virtual file system"));
 }
 
 void FileSystem::RegisterCompressionFilesystem(
   std::unique_ptr<CompressedFileSystem> fs) {
-  throw NotImplementedException(
-    "%s: Can't register a compression filesystem on a non-virtual file system",
-    GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(),
+                          ": Can't register a compression filesystem on a "
+                          "non-virtual file system"));
 }
 
 std::unique_ptr<FileSystem> FileSystem::ExtractSubSystem(
   const std::string& name) {
-  throw NotImplementedException(
-    "%s: Can't extract a sub system on a non-virtual file system", GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(),
+            ": Can't extract a sub system on a non-virtual file system"));
 }
 
 std::vector<std::string> FileSystem::ListSubSystems() {
-  throw NotImplementedException(
-    "%s: Can't list sub systems on a non-virtual file system", GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(),
+            ": Can't list sub systems on a non-virtual file system"));
 }
 
 bool FileSystem::CanHandleFile(const std::string& fpath) {
-  throw NotImplementedException("%s: CanHandleFile is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": CanHandleFile is not implemented!"));
 }
 
 std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
@@ -994,8 +1026,9 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
       // if we have no glob in the pattern and we have an extension, we try to
       // glob
       if (input.extension.empty()) {
-        throw InternalException(
-          "FALLBACK_GLOB requires an extension to be specified");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("FALLBACK_GLOB requires an extension to be specified"));
       }
       std::string new_pattern =
         JoinPath(JoinPath(pattern, "**"), absl::StrCat("*.", input.extension));
@@ -1007,8 +1040,9 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
       }
     }
     if (!input.AllowsEmpty()) {
-      throw IOException("No files found that match the pattern \"%s\"",
-                        pattern);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("No files found that match the pattern \"", pattern, "\""));
     }
   }
   return result;
@@ -1021,18 +1055,20 @@ std::vector<OpenFileInfo> FileSystem::GlobFiles(const std::string& pattern,
 }
 
 void FileSystem::Seek(FileHandle& handle, idx_t location) {
-  throw NotImplementedException("%s: Seek is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": Seek is not implemented!"));
 }
 
 void FileSystem::Reset(FileHandle& handle) { handle.Seek(0); }
 
 idx_t FileSystem::SeekPosition(FileHandle& handle) {
-  throw NotImplementedException("%s: SeekPosition is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": SeekPosition is not implemented!"));
 }
 
 bool FileSystem::CanSeek() {
-  throw NotImplementedException("%s: CanSeek is not implemented!", GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": CanSeek is not implemented!"));
 }
 
 bool FileSystem::IsManuallySet() { return false; }
@@ -1045,8 +1081,9 @@ bool FileSystem::WritesMayBlock(FileHandle& handle) { return true; }
 
 std::unique_ptr<FileHandle> FileSystem::OpenCompressedFile(
   QueryContext context, std::unique_ptr<FileHandle> handle, bool write) {
-  throw NotImplementedException("%s: OpenCompressedFile is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(GetName(), ": OpenCompressedFile is not implemented!"));
 }
 
 optional_ptr<CompressedFileSystem> FileSystem::GetCompressedFileSystem(
@@ -1057,8 +1094,8 @@ optional_ptr<CompressedFileSystem> FileSystem::GetCompressedFileSystem(
 bool FileSystem::IsLocalFileSystem() const { return false; }
 
 bool FileSystem::OnDiskFile(FileHandle& handle) {
-  throw NotImplementedException("%s: OnDiskFile is not implemented!",
-                                GetName());
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(GetName(), ": OnDiskFile is not implemented!"));
 }
 // LCOV_EXCL_STOP
 
@@ -1251,8 +1288,9 @@ void FileHandle::TryAddLogger(FileOpener& opener) {
 }
 
 idx_t FileHandle::GetProgress() {
-  throw NotImplementedException(
-    "GetProgress is not implemented for this file handle");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("GetProgress is not implemented for this file handle"));
 }
 
 bool FileSystem::IsRemoteFile(const std::string& path) {

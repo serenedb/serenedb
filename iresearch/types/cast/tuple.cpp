@@ -12,7 +12,8 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/struct.hpp"
@@ -137,8 +138,11 @@ BoundCastInfo DefaultCasts::TupleCastSwitch(BindCastInput& input,
     case LogicalTypeId::MAP:
       // a TUPLE is unnamed, so (unlike a named STRUCT) it cannot be cast to a
       // MAP
-      throw TypeMismatchException(input.query_location, source, target,
-                                  "Cannot cast unnamed STRUCTs to MAP");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATA_EXCEPTION),
+        ERR_MSG("Type ", source.ToString(), " does not match with ",
+                target.ToString(), ". Cannot cast unnamed STRUCTs to MAP"),
+        CURSOR_POS(input.query_location));
     default:
       return TryVectorNullCast;
   }

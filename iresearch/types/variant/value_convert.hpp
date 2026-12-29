@@ -13,7 +13,8 @@
 
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/variant/visitor.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -26,7 +27,8 @@ struct ValueConverter {
 
   template<typename T>
   static Value VisitInteger(T val) {
-    throw InternalException("ValueConverter::VisitInteger not implemented!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("ValueConverter::VisitInteger not implemented!"));
   }
 
   static Value VisitTime(dtime_t val) { return Value::TIME(val); }
@@ -92,7 +94,8 @@ struct ValueConverter {
       return Value::DECIMAL(val, static_cast<uint8_t>(width),
                             static_cast<uint8_t>(scale));
     } else {
-      throw InternalException("Unhandled decimal type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unhandled decimal type"));
     }
   }
 
@@ -127,8 +130,9 @@ struct ValueConverter {
   }
 
   static Value VisitDefault(VariantLogicalType type_id, const_data_ptr_t) {
-    throw InternalException("VariantLogicalType(%s) not handled",
-                            magic_enum::enum_name(type_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("VariantLogicalType(",
+                            magic_enum::enum_name(type_id), ") not handled"));
   }
 };
 

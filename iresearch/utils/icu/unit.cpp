@@ -26,7 +26,8 @@
 
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 namespace text {
@@ -48,7 +49,8 @@ class UnitCache {
       if (!decompressor.TryDecompress(BlockCodec::ZSTD, unit.data,
                                       unit.compressed_size, data.get(),
                                       unit.size, error)) {
-        throw InternalException("Failed to decompress the text data");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Failed to decompress the text data"));
       }
       loaded = std::move(data);
     }
@@ -81,7 +83,8 @@ TextUnitReader::TextUnitReader(LoadedUnit unit, uint32_t array_count)
 
 void TextUnitReader::Check() const {
   if (position > end) {
-    throw InternalException("Text data is corrupt");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Text data is corrupt"));
   }
 }
 

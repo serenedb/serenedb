@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"

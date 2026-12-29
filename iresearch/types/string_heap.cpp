@@ -15,7 +15,6 @@
 #include <cstring>
 
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
 namespace duckdb {

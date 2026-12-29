@@ -12,7 +12,6 @@
 #include "iresearch/io/files/file_list.hpp"
 
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

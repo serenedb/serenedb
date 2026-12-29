@@ -22,7 +22,6 @@
 #include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/validity_range.hpp"

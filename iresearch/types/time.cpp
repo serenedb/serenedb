@@ -25,8 +25,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
@@ -471,8 +471,8 @@ int64_t Time::ToNanoTime(int32_t hour, int32_t minute, int32_t second,
 }
 
 void Time::ThrowOutsideDay(const char* source, int64_t value) {
-  throw InvalidInputException("%s time %lld is outside of a day", source,
-                              value);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(source, " time ", value, " is outside of a day"));
 }
 
 bool Time::IsValidTime(int32_t hour, int32_t minute, int32_t second,
@@ -510,7 +510,8 @@ dtime_t Time::FromTimeMs(int64_t time_ms) {
   int64_t result;
   if (!TryMultiplyOperator::Operation(time_ms, Interval::MICROS_PER_MSEC,
                                       result)) {
-    throw ConversionException("Could not convert Time(MS) to Time(US)");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Could not convert Time(MS) to Time(US)"));
   }
   return dtime_t(result);
 }

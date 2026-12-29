@@ -11,6 +11,8 @@
 
 #include "iresearch/types/uhugeint.hpp"
 
+#include <absl/strings/str_format.h>
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -19,7 +21,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {

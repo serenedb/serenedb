@@ -11,10 +11,9 @@
 
 #include "iresearch/utils/json/serializer.hpp"
 
-#include <absl/strings/ascii.h>
-
 #include "iresearch/types/blob.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
@@ -66,7 +65,8 @@ void JsonSerializer::AddValue(JSONBuildValue* val, const char* tag) {
   }
   // Else throw
   else {
-    throw InternalException("Cannot add value to non-array/object json value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot add value to non-array/object json value"));
   }
 }
 

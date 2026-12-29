@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <atomic>
 #include <memory>
 #include <string_view>
@@ -27,7 +29,6 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/log/logging.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

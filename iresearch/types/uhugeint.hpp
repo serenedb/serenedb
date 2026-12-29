@@ -11,11 +11,13 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 
 namespace duckdb {
 

@@ -20,7 +20,7 @@
 #include "iresearch/io/files/async_memory_governor.hpp"
 #include "iresearch/io/files/write_mode.hpp"
 #include "iresearch/utils/constants.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 

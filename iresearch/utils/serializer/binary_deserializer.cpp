@@ -11,6 +11,8 @@
 
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {

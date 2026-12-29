@@ -18,6 +18,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parallel/task_scheduler_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 
@@ -41,8 +44,9 @@ class BaseExecutorTask {
   //! captures the error and cancels the other tasks. Run-to-completion tasks
   //! override this.
   virtual void ExecuteTask() {
-    throw InternalException(
-      "BaseExecutorTask::ExecuteTask was not implemented");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("BaseExecutorTask::ExecuteTask was not implemented"));
   }
   //! Perform one unit of work, returning TASK_NOT_FINISHED while more remains
   //! and TASK_FINISHED when done. Incremental tasks override this instead of

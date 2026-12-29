@@ -16,6 +16,8 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/utils/bits/swar.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/order_type.hpp"
@@ -369,8 +371,10 @@ void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
       GetSortKeyLengthList<SortKeyArrayEntry>(vector_data, chunk, result);
       break;
     default:
-      throw NotImplementedException(
-        "Unsupported physical type %s in GetSortKeyLength", physical_type);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported physical type ",
+                magic_enum::enum_name(physical_type), " in GetSortKeyLength"));
   }
 }
 
@@ -673,8 +677,10 @@ void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
       ConstructSortKeyList<SortKeyArrayEntry>(vector_data, chunk, info);
       break;
     default:
-      throw NotImplementedException("Unsupported type %s in ConstructSortKey",
-                                    vector_data.vec.GetType());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unsupported type ", vector_data.vec.GetType().ToString(),
+                " in ConstructSortKey"));
   }
 }
 
@@ -722,7 +728,8 @@ void PrepareSortData(Vector& result, idx_t size, SortKeyLengthInfo& key_lengths,
       break;
     }
     default:
-      throw InternalException("Unsupported key type for CreateSortKey");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported key type for CreateSortKey"));
   }
 }
 
@@ -748,7 +755,8 @@ void FinalizeSortData(Vector& result, idx_t size,
       break;
     }
     default:
-      throw InternalException("Unsupported key type for CreateSortKey");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported key type for CreateSortKey"));
   }
 }
 
@@ -1280,9 +1288,9 @@ void DecodeSortKeyArray(DecodeSortKeyData decode_data_arr[],
       array_size * result_idx, array_size, list_delimiter);
     if (decode_data.ReadByte("consuming array delimiter") != list_delimiter ||
         found_elements != array_size) {
-      throw InvalidInputException(
-        "Failed to decode array - found %d elements but expected %d",
-        found_elements, array_size);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Failed to decode array - found ", found_elements,
+                              " elements but expected ", array_size));
     }
   }
 }

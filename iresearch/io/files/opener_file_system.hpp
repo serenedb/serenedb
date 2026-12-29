@@ -17,6 +17,8 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/opener.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -57,7 +59,8 @@ class OpenerFileSystem : public FileSystem {
 
   void Write(FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
-    throw InternalException("writing on the OpenerFileSystem is undefined");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("writing on the OpenerFileSystem is undefined"));
   }
 
   int64_t Read(FileHandle& handle, void* buffer, int64_t nr_bytes) override {

@@ -11,10 +11,12 @@
 
 #pragma once
 
+#include <exception>
 #include <tuple>
 #include <utility>
 
 #include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/vector/flat.hpp"
 
 namespace duckdb {

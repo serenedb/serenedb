@@ -16,6 +16,8 @@
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -40,7 +42,9 @@ struct HashOp {
 struct CachedHashOp {
   template<typename T>
   static hash_t Operation(T) {
-    throw InternalException("CachedHashOp::Operation called on non-hash input");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("CachedHashOp::Operation called on non-hash input"));
   }
 };
 
@@ -406,7 +410,9 @@ void HashTypeSwitch(const Vector& input, Vector& result,
       NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel, count);
       break;
     default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", input.GetType().ToString(),
+                              "]: Invalid type for hash"));
   }
 }
 
@@ -570,7 +576,9 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
       NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
       break;
     default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", input.GetType().ToString(),
+                              "]: Invalid type for hash"));
   }
 }
 

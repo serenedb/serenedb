@@ -31,7 +31,6 @@
 
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/runtime/settings.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 ABSL_DECLARE_FLAG(std::string, log_storage);

@@ -12,7 +12,8 @@
 #include "iresearch/io/files/memory_mapped_file.hpp"
 
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -56,20 +57,23 @@ MappedRange::~MappedRange() { mapping->Release(begin, end - begin); }
 const_data_ptr_t MemoryMappedFile::GetData(idx_t location,
                                            idx_t nr_bytes) const {
   if (location + nr_bytes > size) {
-    throw IOException(
-      "MemoryMappedFile::GetData: out-of-bounds access in file \"%s\" "
-      "(location=%llu, nr_bytes=%llu, size=%llu)",
-      path, location, nr_bytes, size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("MemoryMappedFile::GetData: out-of-bounds access in file \"",
+              path, "\" (location=", location, ", nr_bytes=", nr_bytes,
+              ", size=", size, ")"));
   }
   return data + location;
 }
 
 data_ptr_t MemoryMappedFile::GetDataMutable(idx_t location, idx_t nr_bytes) {
   if (location + nr_bytes > size) {
-    throw IOException(
-      "MemoryMappedFile::GetDataMutable: out-of-bounds access in file \"%s\" "
-      "(location=%llu, nr_bytes=%llu, size=%llu)",
-      path, location, nr_bytes, size);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG(
+        "MemoryMappedFile::GetDataMutable: out-of-bounds access in file \"",
+        path, "\" (location=", location, ", nr_bytes=", nr_bytes,
+        ", size=", size, ")"));
   }
   return data + location;
 }
@@ -78,10 +82,10 @@ std::unique_ptr<MemoryMappedFile> FileSystem::MemoryMapFile(
   const OpenFileInfo& path,
   FileOpenFlags flags,  // NOLINT: signature fixed by virtual API
   const MMapOptions& options, optional_ptr<FileOpener> opener) {
-  throw NotImplementedException(
-    "Memory-mapped file access is not supported by this file system (%s) for "
-    "path \"%s\"",
-    GetName(), path.path);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("Memory-mapped file access is not supported by this file system (",
+            GetName(), ") for path \"", path.path, "\""));
 }
 
 }  // namespace duckdb

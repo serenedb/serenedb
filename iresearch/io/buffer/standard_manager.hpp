@@ -16,6 +16,7 @@
 
 #include <array>
 #include <map>
+#include <string_view>
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"

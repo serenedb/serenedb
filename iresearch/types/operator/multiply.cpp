@@ -25,11 +25,11 @@ void DecimalMultiplyOverflowCheck::ThrowOverflow(int64_t left, int64_t right) {
 
 void DecimalMultiplyOverflowCheck::ThrowOverflow(hugeint_t left,
                                                  hugeint_t right) {
-  throw OutOfRangeException(
-    "Overflow in multiplication of DECIMAL(38) (%s * %s). You might want to "
-    "add an "
-    "explicit cast to a decimal with a smaller scale.",
-    left.ToString(), right.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Overflow in multiplication of DECIMAL(38) (", left, " * ", right,
+            "). You might want to add an explicit cast to a decimal with a "
+            "smaller scale."));
 }
 
 }  // namespace duckdb

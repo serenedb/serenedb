@@ -21,6 +21,8 @@
 #include "iresearch/types/operator/string_cast.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -219,8 +221,9 @@ BoundCastInfo DefaultCasts::NumericCastSwitch(BindCastInput& input,
     case LogicalTypeId::DOUBLE:
       return InternalNumericCastSwitch<double>(source, target);
     default:
-      throw InternalException(
-        "NumericCastSwitch called with non-numeric argument");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("NumericCastSwitch called with non-numeric argument"));
   }
 }
 

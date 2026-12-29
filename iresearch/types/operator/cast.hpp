@@ -24,9 +24,9 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/string.hpp"
@@ -509,7 +509,8 @@ bool TryCast::Operation(date_t input, timestamp_sec_t& result, bool strict);
 struct TryCastToTimeNS {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, bool strict = false) {
-    throw InternalException("Unsupported type for try cast to time (ns)");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast to time (ns)"));
   }
 };
 
@@ -524,8 +525,8 @@ bool TryCastToTimeNS::Operation(string_t input, dtime_ns_t& result,
 struct CastFromTimeNS {
   template<typename SRC>
   static inline string_t Operation(SRC input, Vector& result) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast to string could not be performed!"));
   }
 };
 
@@ -540,24 +541,24 @@ duckdb::string_t CastFromTimeNS::Operation(duckdb::dtime_ns_t input,
 struct CastFromTimestampNS {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast to string could not be performed!"));
   }
 };
 
 struct CastFromTimestampMS {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast to string could not be performed!"));
   }
 };
 
 struct CastFromTimestampSec {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast to string could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast to string could not be performed!"));
   }
 };
 
@@ -618,8 +619,8 @@ duckdb::string_t CastFromTimestampSec::Operation(duckdb::timestamp_sec_t input,
 struct CastFromBlob {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from blob could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from blob could not be performed!"));
   }
 };
 template<>
@@ -629,7 +630,8 @@ duckdb::string_t CastFromBlob::Operation(duckdb::string_t input,
 struct CastFromBlobToBit {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw NotImplementedException("Cast from blob could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from blob could not be performed!"));
   }
 };
 template<>
@@ -639,7 +641,8 @@ struct TryCastToBlob {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,
                                CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to blob");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast to blob"));
   }
 };
 template<>
@@ -653,8 +656,8 @@ bool TryCastToBlob::Operation(string_t input, string_t& result,
 struct CastFromBitToString {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from bit could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from bit could not be performed!"));
   }
 };
 template<>
@@ -703,7 +706,8 @@ struct TryCastToBit {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,
                                CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to bit");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast to bit"));
   }
 };
 
@@ -717,8 +721,8 @@ bool TryCastToBit::Operation(string_t input, string_t& result,
 struct CastFromUUID {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from uuid could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from uuid could not be performed!"));
   }
 };
 template<>
@@ -729,7 +733,8 @@ struct TryCastToUUID {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,
                                CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to uuid");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast to uuid"));
   }
 };
 
@@ -741,8 +746,8 @@ bool TryCastToUUID::Operation(string_t input, hugeint_t& result,
 struct CastFromUUIDToBlob {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from uuid to blob could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from uuid to blob could not be performed!"));
   }
 };
 template<>
@@ -753,7 +758,8 @@ struct TryCastBlobToUUID {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,
                                CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast blob to uuid");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast blob to uuid"));
   }
 };
 template<>
@@ -764,8 +770,9 @@ bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
 struct CastFromUUIDToUHugeint {
   template<typename SRC, typename DST>
   static inline DST Operation(SRC input) {
-    throw duckdb::NotImplementedException(
-      "Cast from uuid to uhugeint could not be performed!");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cast from uuid to uhugeint could not be performed!"));
   }
 };
 template<>
@@ -774,8 +781,9 @@ duckdb::uhugeint_t CastFromUUIDToUHugeint::Operation(duckdb::hugeint_t input);
 struct CastFromUHugeintToUUID {
   template<typename SRC, typename DST>
   static inline DST Operation(SRC input) {
-    throw duckdb::NotImplementedException(
-      "Cast from uhugeint to uuid could not be performed!");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Cast from uhugeint to uuid could not be performed!"));
   }
 };
 template<>
@@ -788,7 +796,8 @@ struct TryCastToGeometry {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,
                                CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to geometry");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast to geometry"));
   }
 };
 
@@ -803,8 +812,8 @@ bool TryCastToGeometry::Operation(string_t input, string_t& result,
 struct CastFromPointer {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from pointer could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from pointer could not be performed!"));
   }
 };
 template<>
@@ -814,8 +823,8 @@ duckdb::string_t CastFromPointer::Operation(uintptr_t input, StringHeap& heap);
 struct CastToPointer {
   template<typename SRC, typename DST>
   static inline DST Operation(SRC input) {
-    throw duckdb::NotImplementedException(
-      "Cast to pointer could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast to pointer could not be performed!"));
   }
 };
 template<>
@@ -827,8 +836,8 @@ uintptr_t CastToPointer::Operation(string_t input);
 struct CastFromType {
   template<typename SRC>
   static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from pointer could not be performed!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cast from pointer could not be performed!"));
   }
 };
 template<>

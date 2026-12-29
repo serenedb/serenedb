@@ -11,11 +11,11 @@
 
 #pragma once
 
+#include <string>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/string/util.hpp"
 
 namespace duckdb {
 

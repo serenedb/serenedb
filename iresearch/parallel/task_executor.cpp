@@ -19,6 +19,9 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -63,13 +66,15 @@ class TaskExecutorTask : public Task {
   }
 
   void Deschedule() override {
-    throw InternalException(
-      "Tasks scheduled on a TaskExecutor cannot be descheduled");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Tasks scheduled on a TaskExecutor cannot be descheduled"));
   }
 
   void Reschedule(std::shared_ptr<Task>) override {
-    throw InternalException(
-      "Tasks scheduled on a TaskExecutor cannot be rescheduled");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Tasks scheduled on a TaskExecutor cannot be rescheduled"));
   }
 
   std::string TaskType() const override { return task->TaskType(); }

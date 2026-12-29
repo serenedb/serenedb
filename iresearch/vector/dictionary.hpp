@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
 
@@ -118,9 +120,9 @@ struct DictionaryVector {
     D_ASSERT(vector.GetVectorType() == VectorType::DICTIONARY_VECTOR);
 #else
     if (vector.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
-      throw InternalException(
-        "Operation requires a dictionary vector but a non-dictionary vector "
-        "was encountered");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Operation requires a dictionary vector but a "
+                              "non-dictionary vector was encountered"));
     }
 #endif
   }

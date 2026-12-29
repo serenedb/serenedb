@@ -23,7 +23,8 @@
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -361,8 +362,9 @@ class VariantVisitor {
 
   static void CheckDepth(idx_t depth) {
     if (depth >= MAX_RECURSION_DEPTH) {
-      throw InvalidInputException(
-        "VARIANT exceeds maximum recursion depth of %d", MAX_RECURSION_DEPTH);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("VARIANT exceeds maximum recursion depth of ",
+                              MAX_RECURSION_DEPTH));
     }
   }
 
@@ -406,8 +408,9 @@ class VariantVisitor {
       return Visitor::VisitBitstring(decoded_string,
                                      std::forward<Args>(args)...);
     }
-    throw InternalException("String-backed variant type (%s) not handled",
-                            magic_enum::enum_name(type_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("String-backed variant type (",
+                            magic_enum::enum_name(type_id), ") not handled"));
   }
 
   template<typename... Args>
@@ -428,8 +431,9 @@ class VariantVisitor {
     if (type_id == VariantLogicalType::BITSTRING) {
       return Visitor::VisitBitstring(value, std::forward<Args>(args)...);
     }
-    throw InternalException("String-backed variant type (%s) not handled",
-                            magic_enum::enum_name(type_id));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("String-backed variant type (",
+                            magic_enum::enum_name(type_id), ") not handled"));
   }
 
   template<typename... Args>
@@ -442,7 +446,8 @@ class VariantVisitor {
     auto& scale = decoded_decimal.scale;
     auto& ptr = decoded_decimal.value_ptr;
     if (width > DecimalWidth<hugeint_t>::max) {
-      throw InternalException("Can't handle decimal of width: %d", width);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Can't handle decimal of width: ", width));
     } else if (width > DecimalWidth<int64_t>::max) {
       return Visitor::template VisitDecimal<hugeint_t>(
         Load<hugeint_t>(ptr), width, scale, std::forward<Args>(args)...);
@@ -462,8 +467,9 @@ class VariantVisitor {
   static ReturnType VisitDecimal(const VariantNode& node, Args&&... args) {
     auto decimal = node.GetDecimal();
     if (decimal.width > DecimalWidth<hugeint_t>::max) {
-      throw InternalException("Can't handle decimal of width: %d",
-                              decimal.width);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Can't handle decimal of width: ", decimal.width));
     } else if (decimal.width > DecimalWidth<int64_t>::max) {
       return Visitor::template VisitDecimal<hugeint_t>(
         node.GetData<hugeint_t>(), decimal.width, decimal.scale,

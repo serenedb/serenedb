@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <absl/strings/str_format.h>
+
 #include <cmath>
 #include <type_traits>
 
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/limits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -179,10 +182,11 @@ TO ExactNumericCast(double val) {
   auto res = LossyNumericCast<TO>(val);
 #if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
   if (val != double(res)) {
-    throw InternalException(
-      "Information loss on double cast: value %lf outside of target range "
-      "[%lf, %lf]",
-      val, double(res), double(res));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(absl::StrFormat("Information loss on double cast: value %f "
+                              "outside of target range [%f, %f]",
+                              val, double(res), double(res))));
   }
 #endif
   return res;
@@ -193,10 +197,11 @@ TO ExactNumericCast(float val) {
   auto res = LossyNumericCast<TO>(val);
 #if defined(DEBUG) || defined(UNSAFE_NUMERIC_CAST)
   if (val != float(res)) {
-    throw InternalException(
-      "Information loss on float cast: value %f outside of target range [%f, "
-      "%f]",
-      val, float(res), float(res));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(absl::StrFormat("Information loss on float cast: value %f "
+                              "outside of target range [%f, %f]",
+                              val, float(res), float(res))));
   }
 #endif
   return res;

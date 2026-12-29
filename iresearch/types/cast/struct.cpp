@@ -15,7 +15,8 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/name/lookup.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -39,8 +40,11 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
 
   auto is_unnamed = target_is_unnamed || source_is_unnamed;
   if (is_unnamed && source_children.size() != target_children.size()) {
-    throw TypeMismatchException(input.query_location, source, target,
-                                "Cannot cast STRUCTs of different size");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_MSG("Type ", source.ToString(), " does not match with ",
+              target.ToString(), ". Cannot cast STRUCTs of different size"),
+      CURSOR_POS(input.query_location));
   }
 
   const auto matches = MatchFields(target, source);
@@ -63,10 +67,11 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
   }
 
   if (!is_unnamed && source_indexes.empty()) {
-    throw BinderException(
-      "STRUCT to STRUCT cast must have at least one matching member, inputs "
-      "are (%s) and (%s)",
-      source.ToString(), target.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("STRUCT to STRUCT cast must have at least one matching member, "
+              "inputs are (",
+              source.ToString(), ") and (", target.ToString(), ")"));
   }
 
   // The remaining target children have no match in the source struct.
@@ -239,8 +244,11 @@ static bool StructToVarcharCast(Vector& source, Vector& result, idx_t count,
 std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(
   BindCastInput& input, const LogicalType& source, const LogicalType& target) {
   if (StructType::IsUnnamed(source)) {
-    throw TypeMismatchException(input.query_location, source, target,
-                                "Cannot cast unnamed STRUCTs to MAP");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_MSG("Type ", source.ToString(), " does not match with ",
+              target.ToString(), ". Cannot cast unnamed STRUCTs to MAP"),
+      CURSOR_POS(input.query_location));
   }
   // Get a cast function for the keys (struct has varchar keys, map has
   // single-type keys)

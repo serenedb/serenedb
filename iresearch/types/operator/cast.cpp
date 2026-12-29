@@ -40,7 +40,8 @@
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -178,7 +179,8 @@ template<typename SRC, typename DST>
 static DST CastTimeBase(const SRC& input) {
   DST result;
   if (!TryCastTimeBase(input, result)) {
-    throw ConversionException("Could not convert time to higher precision.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Could not convert time to higher precision."));
   }
   return result;
 }
@@ -246,7 +248,8 @@ static DST CastTimestampOperation(const SRC& input,
                                   std::string_view error_message) {
   DST result;
   if (!TryCast::Operation(input, result)) {
-    throw ConversionException(std::string(error_message));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(error_message));
   }
   return result;
 }
@@ -827,15 +830,17 @@ uintptr_t CastToPointer::Operation(string_t input) {
   auto data = input.GetData();
   auto size = input.GetSize();
   if (size < 3 || data[0] != '0' || (data[1] != 'x' && data[1] != 'X')) {
-    throw ConversionException("Could not convert string '%s' to a pointer",
-                              input.AsView());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("Could not convert string '", input.AsView(), "' to a pointer"));
   }
   uint64_t address = 0;
   for (idx_t i = 2; i < size; i++) {
     if (!absl::ascii_isxdigit(data[i]) ||
         address > (std::numeric_limits<uint64_t>::max() >> 4)) {
-      throw ConversionException("Could not convert string '%s' to a pointer",
-                                input.AsView());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("Could not convert string '", input.AsView(),
+                              "' to a pointer"));
     }
     address = (address << 4) | StringUtil::GetHexValue(data[i]);
   }
@@ -1077,9 +1082,11 @@ date_t Cast::Operation(string_t input) {
       return result;
     case TextFailure::RANGE:
     case TextFailure::MONTH:
-      throw ConversionException(Date::RangeError(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG(Date::RangeError(input)));
     default:
-      throw ConversionException(Date::FormatError(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG(Date::FormatError(input)));
   }
 }
 
@@ -1138,7 +1145,8 @@ template<>
 dtime_ns_t Cast::Operation(string_t input) {
   dtime_ns_t result;
   if (!TryCast::Operation(input, result, false)) {
-    throw ConversionException(Time::ConversionError(input));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(Time::ConversionError(input)));
   }
   return result;
 }
@@ -1169,7 +1177,8 @@ template<>
 dtime_tz_t Cast::Operation(string_t input) {
   dtime_tz_t result;
   if (!TryCast::Operation(input, result, false)) {
-    throw ConversionException(Time::ConversionError(input));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(Time::ConversionError(input)));
   }
   return result;
 }
@@ -1310,7 +1319,8 @@ timestamp_tz_ns_t Cast::Operation(string_t input) {
     Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
   timestamp_ns_t ns;
   if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-    throw ConversionException(Timestamp::RangeError(input));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(Timestamp::RangeError(input)));
   }
   return CastTimestampPrecisionOperation<timestamp_ns_t, timestamp_tz_ns_t>(ns);
 }
@@ -1322,7 +1332,8 @@ timestamp_ns_t Cast::Operation(string_t input) {
     Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
   timestamp_ns_t result;
   if (!Timestamp::TryFromTimestampNanos(ts, nanos, result)) {
-    throw ConversionException(Timestamp::RangeError(input));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG(Timestamp::RangeError(input)));
   }
   return result;
 }

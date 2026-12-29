@@ -14,7 +14,8 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/utils.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
@@ -232,7 +233,8 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
                                                    right_children.size());
     }
     default:
-      throw InternalException("Unimplemented type for value comparison");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for value comparison"));
   }
 }
 
@@ -240,14 +242,16 @@ static bool TemplatedBooleanOperation(const Value& left, const Value& right) {
 
 bool ValueOperations::Equals(const Value& left, const Value& right) {
   if (left.IsNull() || right.IsNull()) {
-    throw InternalException("Comparison on NULL values");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Comparison on NULL values"));
   }
   return TemplatedBooleanOperation<duckdb::Equals>(left, right);
 }
 
 bool ValueOperations::GreaterThan(const Value& left, const Value& right) {
   if (left.IsNull() || right.IsNull()) {
-    throw InternalException("Comparison on NULL values");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Comparison on NULL values"));
   }
   return TemplatedBooleanOperation<duckdb::GreaterThan>(left, right);
 }

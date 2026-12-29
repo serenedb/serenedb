@@ -22,6 +22,8 @@
 #include "fast_float/fast_float.h"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -152,11 +154,15 @@ class WKTParser {
   void Match(char c) {
     if (!TryMatch(c)) {
       if (pos == end) {
-        throw InvalidInputException(
-          "Expected '%c' but got end of input at position %zu", c, pos - beg);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Expected '", std::string_view(&c, 1),
+                  "' but got end of input at position ", pos - beg));
       }
-      throw InvalidInputException("Expected '%c' but got '%c' at position %zu",
-                                  c, *pos, pos - beg);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Expected '", std::string_view(&c, 1), "' but got '",
+                std::string_view(pos, 1), "' at position ", pos - beg));
     }
   }
 
@@ -203,8 +209,9 @@ class WKTParser {
       }
     }
     if (pos == end) {
-      throw InvalidInputException(
-        "Unterminated string starting at position %zu", start - beg);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Unterminated string starting at position ", start - beg));
     }
     // Append any remaining content before the closing quote
     result.append(start, UnsafeNumericCast<size_t>(pos - start));
@@ -270,7 +277,8 @@ class WKTParser {
   std::unique_ptr<WKTValue> ParseNode() {
     // Increment depth to avoid stack overflow on malicious input
     if (depth++ > 1000) {
-      throw InvalidInputException("WKT input is too deeply nested to parse");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("WKT input is too deeply nested to parse"));
     }
 
     std::unique_ptr<WKTValue> node = nullptr;

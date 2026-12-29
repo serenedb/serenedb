@@ -14,7 +14,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -28,8 +29,8 @@ std::string JSONCommon::ValToString(const JSONNode& val, idx_t max_len) {
 
 void JSONCommon::ThrowValFormatError(std::string_view prefix,
                                      const JSONNode& val) {
-  throw InvalidInputException(
-    absl::StrCat(prefix, JSONCommon::ValToString(val)));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(prefix, JSONCommon::ValToString(val)));
 }
 
 [[noreturn]] void ThrowPathError(const char* ptr, const char* end) {
@@ -299,9 +300,9 @@ static inline const JSONNode* GetPathElement(const JSONNode* val,
       // [#] always returns NULL in SQLite
       return nullptr;
     default:  // LCOV_EXCL_START
-      throw InternalException(
-        "Invalid JSON path element encountered, call JSONCommon::ValidatePath "
-        "first!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid JSON path element encountered, call "
+                              "JSONCommon::ValidatePath first!"));
   }  // LCOV_EXCL_STOP
 }
 

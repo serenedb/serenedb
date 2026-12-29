@@ -23,7 +23,9 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/process_util.hpp"
 
 namespace duckdb {
@@ -72,8 +74,9 @@ static const std::vector<TemporaryBufferSize> TemporaryBufferSizes() {
 }
 
 [[noreturn]] static void ThrowDamagedFile(const std::string& path) {
-  throw IOException(
-    "Could not read temporary file \"%s\": it was changed or damaged", path);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                  ERR_MSG("Could not read temporary file \"", path,
+                          "\": it was changed or damaged"));
 }
 
 static TemporaryBufferSize MinimumCompressedTemporaryBufferSize() {
@@ -139,8 +142,9 @@ bool BlockIndexManager::RemoveIndex(idx_t index,
   // remove this block from the set of blocks
   auto entry = indexes_in_use.find(index);
   if (entry == indexes_in_use.end()) {
-    throw InternalException(
-      "RemoveIndex - index %llu not found in indexes_in_use", index);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("RemoveIndex - index ", index, " not found in indexes_in_use"));
   }
   indexes_in_use.erase(entry);
   free_indexes.insert(index);
@@ -745,8 +749,9 @@ void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock& lock,
                                           TemporaryFileIndex index) {
   auto entry = used_blocks.find(id);
   if (entry == used_blocks.end()) {
-    throw InternalException(
-      "EraseUsedBlock - Block %llu not found in used blocks", id);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("EraseUsedBlock - Block ", id, " not found in used blocks"));
   }
   used_blocks.erase(entry);
   handle.EraseBlockIndex(NumericCast<block_id_t>(index.block_index.GetIndex()));

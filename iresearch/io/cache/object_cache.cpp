@@ -30,7 +30,9 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/lru_cache.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -326,7 +328,8 @@ std::shared_ptr<void> GlobalObjectCache::GetOrCreatePersistent(
   absl::FunctionRef<std::shared_ptr<void>()> create) {
   auto* objects = target.cache->Persistent();
   if (!objects) {
-    throw ConnectionException("Cannot create objects in a closed database");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+                    ERR_MSG("Cannot create objects in a closed database"));
   }
   return objects->GetOrCreate(key, create);
 }

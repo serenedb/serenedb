@@ -20,9 +20,10 @@
 
 #pragma once
 
+#include <exception>
 #include <string_view>
+#include <utility>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/string/util.hpp"

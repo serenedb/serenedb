@@ -30,8 +30,9 @@ void DecimalSubtractOverflowCheck::ThrowOverflow(int64_t left, int64_t right) {
 
 void DecimalSubtractOverflowCheck::ThrowOverflow(hugeint_t left,
                                                  hugeint_t right) {
-  throw OutOfRangeException("Overflow in subtract of DECIMAL(38) (%s - %s);",
-                            left.ToString(), right.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    ERR_MSG("Overflow in subtract of DECIMAL(38) (", left, " - ", right, ");"));
 }
 
 }  // namespace duckdb

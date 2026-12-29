@@ -14,7 +14,8 @@
 #include <memory>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/collation/data.hpp"
 #include "zstd.h"
@@ -44,7 +45,8 @@ class UnitReader {
     auto result = reinterpret_cast<const T*>(position);
     position += count_p * sizeof(T);
     if (position > end) {
-      throw InternalException("Collation data is corrupt");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Collation data is corrupt"));
     }
     return result;
   }
@@ -62,7 +64,8 @@ class UnitReader {
     auto result = reinterpret_cast<const T*>(position);
     position += count_p * sizeof(T);
     if (position > end) {
-      throw InternalException("Collation data is corrupt");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Collation data is corrupt"));
     }
     return result;
   }
@@ -102,7 +105,8 @@ class UnitCache {
       GetContext(), data.get(), compressed.size, compressed.data,
       compressed.compressed_size, GetDict());
     if (ZSTD_isError(size) || size != compressed.size) {
-      throw InternalException("Failed to decompress the collation data");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to decompress the collation data"));
     }
     auto result = data.get();
     units[unit] = std::move(data);
@@ -115,7 +119,8 @@ class UnitCache {
     if (!dict) {
       dict = ZSTD_createDDict(collation_dictionary, collation_dictionary_size);
       if (!dict) {
-        throw InternalException("Failed to load the collation dictionary");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Failed to load the collation dictionary"));
       }
     }
     return dict;
@@ -124,7 +129,8 @@ class UnitCache {
     if (!context) {
       context = ZSTD_createDCtx();
       if (!context) {
-        throw InternalException("Failed to create a decompression context");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Failed to create a decompression context"));
       }
     }
     return context;

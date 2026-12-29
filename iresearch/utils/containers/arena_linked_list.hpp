@@ -13,6 +13,8 @@
 
 #include <type_traits>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 
 namespace duckdb {
@@ -60,7 +62,8 @@ class ArenaLinkedList {
       }
       i++;
     }
-    throw InternalException("index out of bounds in ArenaLinkedList");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("index out of bounds in ArenaLinkedList"));
   }
 
   //! FIXME: eventually remove this.
@@ -72,7 +75,8 @@ class ArenaLinkedList {
       }
       i++;
     }
-    throw InternalException("index out of bounds in ArenaLinkedList");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("index out of bounds in ArenaLinkedList"));
   }
 
   struct Iterator;

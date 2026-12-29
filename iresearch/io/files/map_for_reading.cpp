@@ -22,6 +22,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 
 namespace duckdb {
 

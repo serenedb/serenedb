@@ -23,7 +23,8 @@
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/uhugeint.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -205,17 +206,19 @@ struct MultiplyOperatorOverflowCheck {
 
   template<typename TA, typename TB>
   [[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-    throw OutOfRangeException("Overflow in multiplication of %s (%s * %s)!",
-                              magic_enum::enum_name(GetTypeId<TA>()),
-                              NumericHelper::ToString(left),
-                              NumericHelper::ToString(right));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                    ERR_MSG("Overflow in multiplication of ",
+                            magic_enum::enum_name(GetTypeId<TA>()), " (",
+                            NumericHelper::ToString(left), " * ",
+                            NumericHelper::ToString(right), ")!"));
   }
 };
 
 struct TryDecimalMultiply {
   template<typename TA, typename TB, typename TR>
   static inline bool Operation(TA left, TB right, TR& result) {
-    throw InternalException("Unimplemented type for TryDecimalMultiply");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for TryDecimalMultiply"));
   }
 };
 

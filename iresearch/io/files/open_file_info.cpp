@@ -11,7 +11,8 @@
 
 #include "iresearch/io/files/open_file_info.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb {
 
@@ -20,10 +21,10 @@ static bool OptionAsBoolean(const std::string& name, const Value& value) {
   auto bool_value =
     value.DefaultTryCastAs(LogicalType::BOOLEAN, &error_message);
   if (!bool_value || bool_value->IsNull()) {
-    throw InvalidInputException(
-      "Invalid value for file option \"%s\" - expected a BOOLEAN, but \"%s\" "
-      "was provided",
-      name, value.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid value for file option \"", name,
+                            "\" - expected a BOOLEAN, but \"", value.ToString(),
+                            "\" was provided"));
   }
   return BooleanValue::Get(*bool_value);
 }
@@ -31,10 +32,10 @@ static bool OptionAsBoolean(const std::string& name, const Value& value) {
 static std::string OptionAsVarchar(const std::string& name,
                                    const Value& value) {
   if (value.IsNull()) {
-    throw InvalidInputException(
-      "Invalid value for file option \"%s\" - expected a VARCHAR, but \"%s\" "
-      "was provided",
-      name, value.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid value for file option \"", name,
+                            "\" - expected a VARCHAR, but \"", value.ToString(),
+                            "\" was provided"));
   }
   // VARCHAR and BLOB are read back as-is - casting a BLOB to VARCHAR would
   // escape the bytes it holds
@@ -62,10 +63,10 @@ static idx_t OptionAsUBigint(const std::string& name, const Value& value) {
   auto ubigint_value =
     value.DefaultTryCastAs(LogicalType::UBIGINT, &error_message);
   if (!ubigint_value || ubigint_value->IsNull()) {
-    throw InvalidInputException(
-      "Invalid value for file option \"%s\" - expected a UBIGINT, but \"%s\" "
-      "was provided",
-      name, value.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid value for file option \"", name,
+                            "\" - expected a UBIGINT, but \"", value.ToString(),
+                            "\" was provided"));
   }
   return UBigIntValue::Get(*ubigint_value);
 }
@@ -79,10 +80,10 @@ static timestamp_t OptionAsTimestamp(const std::string& name,
   auto timestamp_value =
     value.DefaultTryCastAs(LogicalType::TIMESTAMP, &error_message);
   if (!timestamp_value || timestamp_value->IsNull()) {
-    throw InvalidInputException(
-      "Invalid value for file option \"%s\" - expected a TIMESTAMP, but \"%s\" "
-      "was provided",
-      name, value.ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid value for file option \"", name,
+                            "\" - expected a TIMESTAMP, but \"",
+                            value.ToString(), "\" was provided"));
   }
   return TimestampValue::Get(*timestamp_value);
 }

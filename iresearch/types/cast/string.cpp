@@ -20,7 +20,8 @@
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/text/parse.hpp"
-#include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -121,9 +122,9 @@ static BoundCastInfo VectorStringCastNumericSwitch(BindCastInput& input,
         case PhysicalType::UINT32:
           return StringEnumCast<uint32_t>;
         default:
-          throw InternalException(
-            "ENUM can only have unsigned integers (except UINT64) as physical "
-            "types");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("ENUM can only have unsigned integers "
+                                  "(except UINT64) as physical types"));
       }
     }
     case LogicalTypeId::BOOLEAN:

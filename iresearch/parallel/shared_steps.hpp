@@ -24,11 +24,12 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <exception>
 #include <vector>
 
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/relax.hpp"
 #include "iresearch/utils/typedefs.hpp"
 
@@ -72,7 +73,8 @@ class SharedSteps {
                           1, std::memory_order_relaxed)) < units;
            ++finished) {
         SDB_IF_FAILURE("shared_step_fails") {
-          throw IOException("intentional debug error");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                          ERR_MSG("intentional debug error"));
         }
         operation(unit);
       }

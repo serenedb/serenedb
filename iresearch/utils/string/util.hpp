@@ -22,8 +22,8 @@
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/parser_exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
@@ -44,8 +44,9 @@ class StringUtil {
     if (c >= '0' && c <= '1') {
       return UnsafeNumericCast<uint8_t>(c - '0');
     }
-    throw InvalidInputException("Invalid input for binary digit: %s",
-                                std::string_view(&c, 1));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid input for binary digit: ", std::string_view(&c, 1)));
   }
 
   static bool CharacterIsNewline(char c) { return c == '\n' || c == '\r'; }

@@ -20,6 +20,8 @@
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -185,8 +187,9 @@ struct JSONCommon {
       case JSONValueType::RAW:
         return LogicalTypeId::DOUBLE;
       default:
-        throw InternalException(
-          "Unexpected JSON value type in ValTypeToLogicalTypeId");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Unexpected JSON value type in ValTypeToLogicalTypeId"));
     }
   }
 
@@ -235,7 +238,8 @@ struct JSONCommon {
   static void ThrowParseError(const char* data, idx_t length,
                               const JSONParseError& error,
                               std::string_view extra = {}) {
-    throw InvalidInputException(FormatParseError(data, length, error, extra));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(FormatParseError(data, length, error, extra)));
   }
   static inline string_t WriteDocument(JSONTreeParser& parser,
                                        const string_t& input,

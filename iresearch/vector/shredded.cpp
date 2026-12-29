@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/variant/utils.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -59,9 +61,9 @@ std::string ShreddedVectorBuffer::ToString(const LogicalType& type,
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
-  throw InternalException(
-    "ShreddedVectorBuffer::SetVectorType is not implemented and shouldn't be "
-    "reached");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("ShreddedVectorBuffer::SetVectorType is not "
+                          "implemented and shouldn't be reached"));
 }
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer& serializer,

@@ -29,7 +29,6 @@
 
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"

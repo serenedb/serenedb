@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/blob.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
@@ -40,7 +42,9 @@ T JsonDeserializer::CheckUnsignedRange(uint64_t value,
 }
 
 void JsonDeserializer::ThrowInvalid(const std::string& error) const {
-  throw ParserException(error);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG(error));
 }
 
 void JsonDeserializer::OnPropertyBegin(const field_id_t, const char* tag) {

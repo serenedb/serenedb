@@ -45,8 +45,9 @@
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -92,7 +93,8 @@ struct ExtraValueInfo {
   template<typename T>
   T& Get() {
     if (type != T::TYPE) {
-      throw InternalException("ExtraValueInfo type mismatch");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("ExtraValueInfo type mismatch"));
     }
     return (T&)*this;
   }
@@ -288,7 +290,8 @@ Value Value::MinimumValue(const LogicalType& type) {
           return Value::DECIMAL(-Hugeint::POWERS_OF_TEN[width] + 1, width,
                                 scale);
         default:
-          throw InternalException("Unknown decimal type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unknown decimal type"));
       }
     }
     case LogicalTypeId::ENUM:
@@ -302,7 +305,9 @@ Value Value::MinimumValue(const LogicalType& type) {
         "4230458323690322294816580855933212334827479782620414472316873817718091"
         "9299881250404026184124858368"));
     default:
-      throw InvalidTypeException(type, "MinimumValue requires numeric type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", type.ToString(),
+                              "]: MinimumValue requires numeric type"));
   }
 }
 
@@ -396,7 +401,8 @@ Value Value::MaximumValue(const LogicalType& type) {
           return Value::DECIMAL(Hugeint::POWERS_OF_TEN[width] - 1, width,
                                 scale);
         default:
-          throw InternalException("Unknown decimal type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unknown decimal type"));
       }
     }
     case LogicalTypeId::ENUM: {
@@ -412,7 +418,9 @@ Value Value::MaximumValue(const LogicalType& type) {
         "2304583236903222948165808559332123348274797826204144723168738177180919"
         "299881250404026184124858368"));
     default:
-      throw InvalidTypeException(type, "MaximumValue requires numeric type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", type.ToString(),
+                              "]: MaximumValue requires numeric type"));
   }
 }
 
@@ -437,7 +445,9 @@ Value Value::Infinity(const LogicalType& type) {
     case LogicalTypeId::DOUBLE:
       return Value::DOUBLE(std::numeric_limits<double>::infinity());
     default:
-      throw InvalidTypeException(type, "Infinity requires numeric type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", type.ToString(),
+                              "]: Infinity requires numeric type"));
   }
 }
 
@@ -462,8 +472,9 @@ Value Value::NegativeInfinity(const LogicalType& type) {
     case LogicalTypeId::DOUBLE:
       return Value::DOUBLE(-std::numeric_limits<double>::infinity());
     default:
-      throw InvalidTypeException(type,
-                                 "NegativeInfinity requires numeric type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", type.ToString(),
+                              "]: NegativeInfinity requires numeric type"));
   }
 }
 
@@ -898,9 +909,10 @@ Value Value::LIST(const LogicalType& child_type, std::vector<Value> values) {
 
 Value Value::LIST(std::vector<Value> values) {
   if (values.empty()) {
-    throw InternalException(
-      "Value::LIST(values) cannot be used to make an empty list - use "
-      "Value::LIST(type, values) instead");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Value::LIST(values) cannot be used to make an empty list - use "
+              "Value::LIST(type, values) instead"));
   }
   auto& type = values[0].type();
   return Value::LIST(type, std::move(values));
@@ -1021,7 +1033,8 @@ Value Value::ENUM(uint64_t value, const LogicalType& original_type) {
       result.value_.uinteger = NumericCast<uint32_t>(value);
       break;
     default:
-      throw InternalException("Incorrect Physical Type for ENUM");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Incorrect Physical Type for ENUM"));
   }
   result.is_null = false;
   return result;
@@ -1184,7 +1197,9 @@ Value Value::CreateValue(Value value) {
 template<typename T>
 T Value::GetValueInternal() const {
   if (IsNull()) {
-    throw InternalException("Calling GetValueInternal on a value that is NULL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Calling GetValueInternal on a value that is NULL"));
   }
   switch (type_.id()) {
     case LogicalTypeId::BOOLEAN:
@@ -1249,12 +1264,14 @@ T Value::GetValueInternal() const {
         case PhysicalType::UINT32:
           return Cast::Operation<uint32_t, T>(value_.uinteger);
         default:
-          throw InternalException("Invalid Internal Type for ENUMs");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Invalid Internal Type for ENUMs"));
       }
     }
     default:
-      throw NotImplementedException("Unimplemented type \"%s\" for GetValue()",
-                                    type_.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented type \"", type_.ToString(),
+                              "\" for GetValue()"));
   }
 }
 
@@ -1280,7 +1297,8 @@ int32_t Value::GetValue() const {
 template<>
 int64_t Value::GetValue() const {
   if (IsNull()) {
-    throw InternalException("Calling GetValue on a value that is NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling GetValue on a value that is NULL"));
   }
   switch (type_.id()) {
     case LogicalTypeId::TIMESTAMP:
@@ -1476,7 +1494,9 @@ Value Value::Numeric(const LogicalType& type, int64_t value) {
     case LogicalTypeId::ENUM:
       return Value::ENUM(NumericCast<uint64_t>(value), type);
     default:
-      throw InvalidTypeException(type, "Numeric requires numeric type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                      ERR_MSG("Invalid Type [", type.ToString(),
+                              "]: Numeric requires numeric type"));
   }
 }
 
@@ -1862,9 +1882,10 @@ std::string Value::NestedToSQLString(
                           ")::", type.ToString());
     }
     default:
-      throw InternalException(
-        "Value::NestedToSQLString called on non-nested type %s",
-        type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Value::NestedToSQLString called on non-nested type ",
+                type.ToString()));
   }
 }
 
@@ -1874,8 +1895,9 @@ std::string Value::NestedToSQLString(
 namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowGetOnNull(const LogicalType& type) {
-  throw InternalException("Calling a getter of type %s on a NULL value",
-                          type.ToString());
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Calling a getter of type ", type.ToString(), " on a NULL value"));
 }
 
 template<typename T>
@@ -1938,7 +1960,8 @@ double DoubleValue::Get(const Value& value) {
 
 const std::string& StringValue::Get(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling StringValue::Get on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling StringValue::Get on a NULL value"));
   }
   D_ASSERT(value.type().InternalType() == PhysicalType::VARCHAR);
   D_ASSERT(value.value_info_);
@@ -1947,7 +1970,8 @@ const std::string& StringValue::Get(const Value& value) {
 
 LogicalType TypeValue::GetType(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling TypeValue::GetType on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling TypeValue::GetType on a NULL value"));
   }
   D_ASSERT(value.type().id() == LogicalTypeId::TYPE);
   D_ASSERT(value.value_info_);
@@ -1968,7 +1992,9 @@ interval_t IntervalValue::Get(const Value& value) {
 
 const std::vector<Value>& StructValue::GetChildren(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling StructValue::GetChildren on a NULL value");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Calling StructValue::GetChildren on a NULL value"));
   }
   D_ASSERT(value.type().InternalType() == PhysicalType::STRUCT);
   D_ASSERT(value.value_info_);
@@ -1977,7 +2003,8 @@ const std::vector<Value>& StructValue::GetChildren(const Value& value) {
 
 const std::vector<Value>& MapValue::GetChildren(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling MapValue::GetChildren on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling MapValue::GetChildren on a NULL value"));
   }
   D_ASSERT(value.type().id() == LogicalTypeId::MAP);
   D_ASSERT(value.type().InternalType() == PhysicalType::LIST);
@@ -1987,7 +2014,8 @@ const std::vector<Value>& MapValue::GetChildren(const Value& value) {
 
 const std::vector<Value>& ListValue::GetChildren(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling ListValue::GetChildren on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling ListValue::GetChildren on a NULL value"));
   }
   D_ASSERT(value.type().InternalType() == PhysicalType::LIST);
   D_ASSERT(value.value_info_);
@@ -1996,7 +2024,8 @@ const std::vector<Value>& ListValue::GetChildren(const Value& value) {
 
 const std::vector<Value>& ArrayValue::GetChildren(const Value& value) {
   if (value.is_null) {
-    throw InternalException("Calling ArrayValue::GetChildren on a NULL value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Calling ArrayValue::GetChildren on a NULL value"));
   }
   D_ASSERT(value.type().InternalType() == PhysicalType::ARRAY);
   D_ASSERT(value.value_info_);
@@ -2058,9 +2087,10 @@ hugeint_t IntegralValue::Get(const Value& value) {
     case PhysicalType::UINT128:
       return static_cast<hugeint_t>(UhugeIntValue::Get(value));
     default:
-      throw InternalException(
-        "Invalid internal type \"%s\" for IntegralValue::Get",
-        value.type().ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Invalid internal type \"", value.type().ToString(),
+                "\" for IntegralValue::Get"));
   }
 }
 
@@ -2142,7 +2172,8 @@ Value Value::CastAs(CastFunctionSet& set, GetCastFunctionInput& get_input,
   auto new_value =
     TryCastAs(set, get_input, target_type, &error_message, strict);
   if (!new_value) {
-    throw InvalidInputException("Failed to cast value: %s", error_message);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Failed to cast value: ", error_message));
   }
   return std::move(*new_value);
 }
@@ -2184,7 +2215,8 @@ static const LogicalType& GetChildType(const LogicalType& parent_type,
     case PhysicalType::ARRAY:
       return ArrayType::GetChildType(parent_type);
     default:
-      throw InternalException("Parent type is not a nested type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Parent type is not a nested type"));
   }
 }
 
@@ -2215,11 +2247,12 @@ void Value::SerializeChildren(Serializer& serializer,
           value_type.InternalType() == PhysicalType::INVALID;
         if (!serialize_type &&
             !SerializeTypeMatches(value_type, children[i].type())) {
-          throw InternalException(
-            "Error when serializing type - serializing a child of a nested "
-            "value with type "
-            "%s, but expected type %s",
-            children[i].type(), value_type);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Error when serializing type - serializing a child of a "
+                    "nested value with type ",
+                    children[i].type().ToString(), ", but expected type ",
+                    value_type.ToString()));
         }
         list.WriteObject([&](Serializer& element_serializer) {
           children[i].SerializeInternal(element_serializer, serialize_type);
@@ -2248,7 +2281,8 @@ void Value::SerializeInternal(Serializer& serializer,
 
   switch (type_.InternalType()) {
     case PhysicalType::BIT:
-      throw InternalException("BIT type should not be serialized");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("BIT type should not be serialized"));
     case PhysicalType::BOOL:
       serializer.WriteProperty(102, "value", value_.boolean);
       break;
@@ -2314,7 +2348,8 @@ void Value::SerializeInternal(Serializer& serializer,
       SerializeChildren(serializer, ArrayValue::GetChildren(*this), type_);
       break;
     default:
-      throw NotImplementedException("Unimplemented type for Serialize");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented type for Serialize"));
   }
 }
 
@@ -2464,7 +2499,8 @@ Value Value::Deserialize(Deserializer& deserializer) {
         DeserializeChildren(deserializer, type));
       break;
     default:
-      throw NotImplementedException("Unimplemented type for Deserialize");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Unimplemented type for Deserialize"));
   }
   if (type.id() == LogicalTypeId::ENUM &&
       new_value.GetValue<uint32_t>() >= EnumType::GetSize(type)) {

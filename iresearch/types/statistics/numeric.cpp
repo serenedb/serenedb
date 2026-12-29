@@ -21,6 +21,8 @@
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -243,8 +245,10 @@ bool NumericStats::ConstantsCoverRange(const BaseStatistics& stats,
 bool NumericStats::IsConstant(const BaseStatistics& stats) {
   const auto& data = GetDataUnsafe(stats);
   if (!data.has_min || !data.has_max) {
-    throw InternalException(
-      "IsConstant() called on statistics that does not have min and max");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "IsConstant() called on statistics that does not have min and max"));
   }
   return VisitPhysicalType(stats.GetType().InternalType(), [&]<typename T>() {
     return IsConstant(GetMinUnsafe<T>(stats), GetMaxUnsafe<T>(stats));
@@ -258,9 +262,9 @@ void SetNumericValueInternal(const Value& input, const LogicalType& type,
     return;
   }
   if (input.type().InternalType() != type.InternalType()) {
-    throw InternalException(
-      "SetMin or SetMax called with Value that does not match statistics' "
-      "column value");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("SetMin or SetMax called with Value that does not "
+                            "match statistics' column value"));
   }
   has_val = true;
   switch (type.InternalType()) {
@@ -307,8 +311,9 @@ void SetNumericValueInternal(const Value& input, const LogicalType& type,
       val.value_.interval = IntervalValue::Get(input);
       break;
     default:
-      throw InternalException(
-        "Unsupported type for NumericStatistics::SetValueInternal");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported type for NumericStatistics::SetValueInternal"));
   }
 }
 
@@ -354,7 +359,8 @@ Value NumericValueUnionToValueInternal(const LogicalType& type,
     case PhysicalType::INTERVAL:
       return Value::INTERVAL(val.value_.interval);
     default:
-      throw InternalException("Unsupported type for NumericValueUnionToValue");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for NumericValueUnionToValue"));
   }
 }
 
@@ -410,8 +416,9 @@ bool NumericStats::HasMax(const BaseStatistics& stats) {
 
 Value NumericStats::Min(const BaseStatistics& stats) {
   if (!NumericStats::HasMin(stats)) {
-    throw InternalException(
-      "Min() called on statistics that does not have min");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Min() called on statistics that does not have min"));
   }
   return NumericValueUnionToValue(stats.GetType(),
                                   NumericStats::GetDataUnsafe(stats).min);
@@ -419,8 +426,9 @@ Value NumericStats::Min(const BaseStatistics& stats) {
 
 Value NumericStats::Max(const BaseStatistics& stats) {
   if (!NumericStats::HasMax(stats)) {
-    throw InternalException(
-      "Max() called on statistics that does not have max");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Max() called on statistics that does not have max"));
   }
   return NumericValueUnionToValue(stats.GetType(),
                                   NumericStats::GetDataUnsafe(stats).max);
@@ -491,8 +499,9 @@ static void SerializeNumericStatsValue(const LogicalType& type,
       serializer.WriteProperty(101, "value", val.value_.interval);
       break;
     default:
-      throw InternalException(
-        "Unsupported type for serializing numeric statistics");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported type for serializing numeric statistics"));
   }
 }
 
@@ -555,8 +564,9 @@ static void DeserializeNumericStatsValue(const LogicalType& type,
         deserializer.ReadProperty<interval_t>(101, "value");
       break;
     default:
-      throw InternalException(
-        "Unsupported type for serializing numeric statistics");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unsupported type for serializing numeric statistics"));
   }
 }
 
@@ -619,18 +629,18 @@ void NumericStats::TemplatedVerify(const BaseStatistics& stats,
         LessThan::Operation(
           entry.GetValue(),
           min_value.GetValueUnsafe<T>())) {  // LCOV_EXCL_START
-      throw InternalException(
-        "Statistics mismatch: value is smaller than min.\nStatistics: "
-        "%s\nVector: %s",
-        stats.ToString(), vector.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Statistics mismatch: value is smaller than min.\nStatistics: ",
+                stats.ToString(), "\nVector: ", vector.ToString()));
     }  // LCOV_EXCL_STOP
     if (!max_value.IsNull() &&
         GreaterThan::Operation(entry.GetValue(),
                                max_value.GetValueUnsafe<T>())) {
-      throw InternalException(
-        "Statistics mismatch: value is bigger than max.\nStatistics: "
-        "%s\nVector: %s",
-        stats.ToString(), vector.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Statistics mismatch: value is bigger than max.\nStatistics: ",
+                stats.ToString(), "\nVector: ", vector.ToString()));
     }
   }
 }
@@ -681,8 +691,9 @@ void NumericStats::Verify(const BaseStatistics& stats, const Vector& vector,
       TemplatedVerify<interval_t>(stats, vector, sel, count);
       break;
     default:
-      throw InternalException(
-        "Unsupported type %s for numeric statistics verify", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type ", type.ToString(),
+                              " for numeric statistics verify"));
   }
 }
 

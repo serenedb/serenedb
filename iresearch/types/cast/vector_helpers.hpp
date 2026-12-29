@@ -21,6 +21,8 @@
 #include "iresearch/types/operator/decimal_cast.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/general_cast.hpp"
 
@@ -372,7 +374,8 @@ struct VectorCastHelpers {
         return NumericToDecimalCast<T, hugeint_t, OP>(source, result, count,
                                                       parameters, width, scale);
       default:
-        throw InternalException("Unimplemented internal type for decimal");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unimplemented internal type for decimal"));
     }
   }
 

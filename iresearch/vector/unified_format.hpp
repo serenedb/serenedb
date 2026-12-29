@@ -19,6 +19,8 @@
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/type.hpp"
@@ -47,9 +49,11 @@ struct UnifiedVectorFormat {
     D_ASSERT(StorageTypeCompatible<T>(physical_type));
 #else
     if (!StorageTypeCompatible<T>(physical_type)) {
-      throw InternalException(
-        "Expected unified vector format of type %s, but found type %s",
-        GetTypeId<T>(), physical_type);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Expected unified vector format of type ",
+                magic_enum::enum_name(GetTypeId<T>()), ", but found type ",
+                magic_enum::enum_name(physical_type)));
     }
 #endif
   }

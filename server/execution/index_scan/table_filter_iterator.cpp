@@ -477,7 +477,9 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
     SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
     auto& f = _cols[_adaptive ? _adaptive->GetPermutation()[i] : i];
-    if (leaves_out && f.slow) {
+    const bool looks_up = f.scan.st.every_entry_filtered &&
+                          anchor >= f.checked.begin && anchor < f.checked.end;
+    if (leaves_out && f.slow && !looks_up) {
       const auto others = _known->KeepOthers(anchor, span, sel, survivors);
       rows_offered = others.offered;
       survivors = others.kept;

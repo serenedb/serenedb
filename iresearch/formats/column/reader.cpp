@@ -612,6 +612,7 @@ void ColumnReader::OpenScanSegment(ScanState& s) const {
   s.st.internal_index = 0;
   s.st.rows_read = 0;
   s.st.rows_expected = static_cast<uint64_t>(share * segment.count);
+  s.st.every_entry_filtered = false;
   s.st.strings_follow =
     s.projected && !Functions(s.window.block, *s.projected).prefix_bytes;
 }

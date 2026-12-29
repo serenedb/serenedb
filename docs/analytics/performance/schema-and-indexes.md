@@ -124,7 +124,7 @@ Another way to profit from ordering is an `INTEGER` key that grows with each row
 
 ### Repeated filters
 
-A scan skips the parts of a table in which an earlier scan found no row for the same filter. This helps where a zonemap can't, such as with `url LIKE '%google%'` or `length(title) > 500` on unordered texts. The rest of the query may differ, so a dashboard that keeps a condition and moves its time range gets faster as well. The second query with a filter profits from the first one, and with a plain comparison such as `k = 5`, the third. In the output of [`EXPLAIN ANALYZE`](./query-plans.md#explain-analyze), the `Rows` of the scan's `Column Filter` are the rows it still had to check.
+A scan skips the parts of a table in which an earlier scan found no row for the same filter. This helps where a zonemap can't, such as with `url LIKE '%google%'` or `upper(title) = 'HOME'` on unordered texts. The rest of the query may differ, so a dashboard that keeps a condition and moves its time range gets faster as well. The second query with a filter profits from the first one, and with a plain comparison such as `k = 5` or `length(title) > 500`, the third. In the output of [`EXPLAIN ANALYZE`](./query-plans.md#explain-analyze), the `Rows` of the scan's `Column Filter` are the rows it still had to check.
 
 A filter that finds rows in every part of the table gains nothing, and neither does one whose result depends on more than the row, such as `random() < 0.5` or a `TIMESTAMPTZ` cast to `TEXT`, which follows the `TimeZone` setting.
 

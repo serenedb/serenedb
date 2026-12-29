@@ -238,6 +238,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
       PlannerPassInput input{context, *binder};
       sdb::optimizer::WrapVariantOutputs(input, bound);
       plan = std::move(bound.plan);
+    } else {
+      binder->Reads().Restart(std::move(bound.plan));
     }
     names = std::move(bound.names);
     types = std::move(bound.types);

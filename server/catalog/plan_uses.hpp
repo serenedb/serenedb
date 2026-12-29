@@ -56,6 +56,20 @@ struct UsedData {
 
 class PlanUses final : public duckdb::PlanReads {
  public:
+  struct Numbers {
+    explicit Numbers(duckdb::ClientContext& context);
+    bool operator==(const Numbers&) const = default;
+
+    uint64_t stored;
+    uint64_t newest;
+    uint64_t session;
+    uint64_t settings;
+    uint64_t global_settings;
+    CurrentPlace current;
+    Oid session_role;
+    Oid current_role;
+  };
+
   using duckdb::PlanReads::NoteSetting;
 
   explicit PlanUses(duckdb::ClientContext& context);
@@ -85,25 +99,9 @@ class PlanUses final : public duckdb::PlanReads {
 
   void Finish(duckdb::ClientContext& context);
   bool Holds(duckdb::ClientContext& context);
-  bool NothingChanged(duckdb::ClientContext& context) {
-    return Holds(context) && !_renumbered;
-  }
+  const Numbers& PlannedAt() const noexcept { return _numbers; }
 
  private:
-  struct Numbers {
-    explicit Numbers(duckdb::ClientContext& context);
-    bool operator==(const Numbers&) const = default;
-
-    uint64_t stored;
-    uint64_t newest;
-    uint64_t session;
-    uint64_t settings;
-    uint64_t global_settings;
-    CurrentPlace current;
-    Oid session_role;
-    Oid current_role;
-  };
-
   struct UsedObject {
     Oid oid = 0;
     const Definition* definition = nullptr;
@@ -198,7 +196,6 @@ class PlanUses final : public duckdb::PlanReads {
   bool _depends_on_data = false;
   bool _points_only = false;
   bool _depends_on_segments = false;
-  bool _renumbered = false;
   std::atomic<bool> _outdated{false};
 };
 

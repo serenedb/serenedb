@@ -46,18 +46,13 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
   Planner planner{context};
   planner.parameter_type_hints = std::move(statement.parameter_type_hints);
   statement.statement->query = statement.query;
+  if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(
+        statement.query)) {
+    planner.binder->TakeReads(*ahead->binder, std::move(ahead->plan));
+  }
   auto prepared =
     planner.PrepareSQLStatement(std::move(statement.statement), true);
-  TakeTables(*planner.binder);
-  auto reads = planner.binder->TakeReads();
-  if (reads || planner.properties.always_require_rebind) {
-    auto ahead = std::make_unique<PlannedAhead>(prepared, std::move(reads));
-    if (planner.properties.always_require_rebind) {
-      ahead->binder = shared_from_this();
-      ahead->plan = std::move(planner.plan);
-    }
-    sdb::ConnectionContext::Get(context).PlanAhead(std::move(ahead));
-  }
+  TakeOver(*planner.binder);
 
   auto& properties = GetStatementProperties();
   properties.result_eagerness = ResultEagerness::FORCED;

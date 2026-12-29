@@ -158,27 +158,68 @@ bool SupportsCache(const LogicalOperator& plan) {
 }
 
 bool IsSame(const Value& a, const Value& b) {
-  return a.type() == b.type() && Value::NotDistinctFrom(a, b);
+  return a.type() == b.type() && a.HasSameData(b);
 }
 
-FileScan* FindScan(PlanningReads* reads, TableFunctionBindInput& input) {
-  if (!reads) {
-    return nullptr;
+bool IsSameCall(const LogicalGet& get, const TableFunctionBindInput& input,
+                const sdb::ConnectionContext::AccessScope& access) {
+  return get.function.GetDefinition() == input.table_function.GetDefinition() &&
+         get.file_scan->role == access.role &&
+         get.file_scan->secrets == access.secrets &&
+         absl::c_equal(get.parameters, input.inputs, IsSame) &&
+         absl::c_equal(get.named_parameters, input.named_parameters,
+                       [](const auto& a, const auto& b) {
+                         return a.first == b.first && IsSame(a.second, b.second);
+                       });
+}
+
+std::unique_ptr<FunctionData> BindScan(
+  TableFunctionBindInput& input,
+  const sdb::ConnectionContext::AccessScope& access,
+  std::vector<LogicalType>& types, std::vector<Identifier>& names,
+  std::unique_ptr<FileScan>& file_scan) {
+  auto& binder = *input.binder;
+  auto& function = input.table_function;
+  if (binder.GetBindingMode() != BindingMode::PREPARE) {
+    return function.bind(binder.context, input, types, names);
   }
-  const auto found = reads->scans.find(input.table_index);
-  if (found == reads->scans.end() || !found->second.get) {
-    return nullptr;
+  auto& properties = binder.GetStatementProperties();
+  auto& scans = binder.Reads().scans;
+  if (!scans.empty()) {
+    BindTypeNames(input);
   }
-  BindTypeNames(input);
-  const auto& get = downCast<LogicalGet>(*found->second.get);
-  const bool is_same =
-    get.function.GetDefinition() == input.table_function.GetDefinition() &&
-    absl::c_equal(get.parameters, input.inputs, IsSame) &&
-    absl::c_equal(get.named_parameters, input.named_parameters,
-                  [](const auto& a, const auto& b) {
-                    return a.first == b.first && IsSame(a.second, b.second);
-                  });
-  return is_same ? &found->second : nullptr;
+  const auto known = absl::c_find_if(scans, [&](const auto& scan) {
+    return IsSameCall(downCast<LogicalGet>(*scan), input, access);
+  });
+  if (known != scans.end()) {
+    const auto scan = std::move(*known);
+    scans.erase(known);
+    auto& get = downCast<LogicalGet>(*scan);
+    function = std::move(get.function);
+    file_scan = std::move(get.file_scan);
+    names = file_scan->names;
+    types.assign(get.returned_types.begin(),
+                 get.returned_types.begin() + names.size());
+    properties.AddFiles(file_scan->files);
+    return std::move(get.bind_data);
+  }
+  StatementProperties files;
+  const sdb::ConnectionContext::AccessScope own{
+    .role = access.role,
+    .secrets = access.secrets,
+    .properties = &files,
+  };
+  auto bind_data = [&] {
+    const sdb::ConnectionContext::AccessScopeGuard guard{binder.context, own};
+    return function.bind(binder.context, input, types, names);
+  }();
+  properties.AddFiles(files);
+  if (bind_data && !bind_data->SupportStatementCache()) {
+    files.storage_locations = std::move(own.storage_locations);
+    file_scan = std::make_unique<FileScan>(access.role, access.secrets, names,
+                                           std::move(files));
+  }
+  return bind_data;
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -329,43 +370,6 @@ ShownColumns Binder::ColumnsOfCall(
            : ColumnsOfNow(std::move(columns));
 }
 
-std::unique_ptr<FunctionData> Binder::BindScan(TableFunctionBindInput& input,
-                                               std::vector<LogicalType>& types,
-                                               std::vector<Identifier>& names) {
-  auto& function = input.table_function;
-  auto& properties = GetStatementProperties();
-  if (auto* known = FindScan(global_binder_state->reads.get(), input)) {
-    auto& get = downCast<LogicalGet>(*known->get);
-    auto bind_data = std::move(get.bind_data);
-    function = std::move(get.function);
-    known->get.reset();
-    types = known->types;
-    names = known->names;
-    properties.hide_secrets |= known->hide_secrets;
-    properties.file_grants.append_range(known->file_grants);
-    properties.storage_locations.append_range(known->storage_locations);
-    return bind_data;
-  }
-  const auto grants = properties.file_grants.size();
-  const auto locations = properties.storage_locations.size();
-  auto bind_data = function.bind(context, input, types, names);
-  if (bind_data && !bind_data->SupportStatementCache() &&
-      GetBindingMode() == BindingMode::PREPARE) {
-    Reads().scans.insert_or_assign(
-      input.table_index,
-      FileScan{
-        .types = types,
-        .names = names,
-        .file_grants{properties.file_grants.begin() + grants,
-                     properties.file_grants.end()},
-        .storage_locations{properties.storage_locations.begin() + locations,
-                           properties.storage_locations.end()},
-        .hide_secrets = properties.hide_secrets,
-      });
-  }
-  return bind_data;
-}
-
 BoundStatement Binder::BindCall(BoundTableFunction function,
                                 const TableFunctionRef& ref,
                                 std::vector<Value> parameters,
@@ -488,7 +492,9 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
                       CURSOR_POS(ref.query_location.CursorPosition()));
     }
   }
-  auto bind_data = BindScan(input, result.types, own_names);
+  std::unique_ptr<FileScan> file_scan;
+  auto bind_data =
+    BindScan(input, access_scope, result.types, own_names, file_scan);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
   if (bind_data && !bind_data->SupportStatementCache()) {
@@ -536,6 +542,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     own_index, std::move(function), std::move(bind_data),
     counts_itself ? result.types : own_types, std::move(names_in_plan),
     virtual_columns);
+  get->file_scan = std::move(file_scan);
   get->bind_info = ref.bind_info;
   get->scope = GetRunScope();
   get->parameters = std::move(parameters);

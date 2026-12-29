@@ -102,6 +102,7 @@ struct StatementProperties {
   std::vector<std::string> storage_locations;
 
   void Writes(sdb::catalog::Oid server);
+  void AddFiles(const StatementProperties& scan);
 };
 
 }  // namespace duckdb

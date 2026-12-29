@@ -27,19 +27,27 @@
 #include "server/planner/operator/get.hpp"
 
 namespace duckdb {
+namespace {
 
-void PlanningReads::TakeScans(std::unique_ptr<LogicalOperator>& plan) {
+void TakeScans(std::unique_ptr<LogicalOperator> plan,
+               std::vector<std::unique_ptr<LogicalOperator>>& scans) {
   StackDepth::Check();
   if (plan->type == LogicalOperatorType::LOGICAL_GET &&
-      plan->children.empty()) {
-    const auto scan = scans.find(downCast<LogicalGet>(*plan).table_index);
-    if (scan != scans.end()) {
-      scan->second.get = std::move(plan);
-      return;
-    }
+      downCast<LogicalGet>(*plan).file_scan) {
+    scans.push_back(std::move(plan));
+    return;
   }
   for (auto& child : plan->children) {
-    TakeScans(child);
+    TakeScans(std::move(child), scans);
+  }
+}
+
+}  // namespace
+
+void PlanningReads::Restart(std::unique_ptr<LogicalOperator> replaced) {
+  next = 0;
+  if (replaced) {
+    TakeScans(std::move(replaced), scans);
   }
 }
 

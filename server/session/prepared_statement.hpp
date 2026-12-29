@@ -33,7 +33,6 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "server/parser/sql_statement.hpp"
-#include "server/parser/statement/execute.hpp"
 #include "server/parser/statement_type.hpp"
 #include "server/planner/bound_parameter_data.hpp"
 #include "server/planner/column_origin.hpp"
@@ -123,7 +122,7 @@ class PreparedStatement final {
   [[noreturn]] static void ThrowExcess(std::vector<std::string_view> names);
 
   std::shared_ptr<sdb::ConnectionContext> RequireContext() const;
-  std::unique_ptr<ExecuteStatement> ExecuteWith(
+  std::unique_ptr<SQLStatement> ExecuteWith(
     const std::vector<Value>& values) const;
 
   std::weak_ptr<sdb::ConnectionContext> _context;

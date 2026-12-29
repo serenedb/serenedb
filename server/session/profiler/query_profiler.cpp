@@ -155,7 +155,6 @@ void QueryProfiler::Reset() {
   metrics.reset();
   running = false;
   query_metrics.Reset();
-  context.counters.Reset();
   result_tree.reset();
   metrics_finalized = false;
 }
@@ -166,10 +165,6 @@ void QueryProfiler::StartQuery(std::string_view query,
   absl::MutexLock guard(lock);
   query_running = true;
   profiles_query = context.config.enable_profiler;
-  // Always reset byte counters at the start of each query so the progress bar
-  // shows per-query values
-  context.counters.bytes_read = 0;
-  context.counters.bytes_written = 0;
   if (is_explain_analyze_p) {
     StartExplainAnalyze();
   }

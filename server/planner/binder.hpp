@@ -124,7 +124,6 @@ struct CopyOption;
 struct MergeRows;
 struct PivotColumn;
 struct PivotColumnEntry;
-struct TableFunctionBindInput;
 struct UnpivotEntry;
 enum class CopyToType : uint8_t;
 
@@ -420,7 +419,7 @@ struct GlobalBinderState {
   size_t texts_of_call = 0;
   std::vector<RelationInText> relations_in_texts;
   std::vector<CallSite> calls;
-  std::shared_ptr<PlanningReads> reads;
+  PlanningReads reads;
 };
 
 SeenRelation FullNameOf(const sdb::catalog::CatalogView& view,
@@ -668,12 +667,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   void SetAlwaysRequireRebind() {
     global_binder_state->prop.always_require_rebind = true;
   }
-  void UseReads(std::shared_ptr<PlanningReads> reads) {
-    global_binder_state->reads = std::move(reads);
-  }
-  std::shared_ptr<PlanningReads> TakeReads() {
-    return std::move(global_binder_state->reads);
-  }
+  PlanningReads& Reads() const { return global_binder_state->reads; }
   BindingMode GetBindingMode() const { return global_binder_state->mode; }
   bool IsRoot() const noexcept { return !parent; }
   void SetBindingMode(BindingMode mode) { global_binder_state->mode = mode; }
@@ -778,7 +772,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const sdb::catalog::RoleAccess& role, const sdb::catalog::Object& relation,
     std::span<const sdb::catalog::Oid> columns, sdb::catalog::AclMode use);
 
-  void TakeTables(Binder& planned);
+  void TakeOver(Binder& planned);
+  void TakeReads(Binder& planned, std::unique_ptr<LogicalOperator> replaced);
 
   BoundStatement Bind(SelectStatement& stmt);
   BoundStatement Bind(InsertStatement& stmt);
@@ -849,13 +844,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<LogicalOperator> plan);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
-  PlanningReads& Reads() {
-    auto& reads = global_binder_state->reads;
-    if (!reads) {
-      reads = std::make_shared<PlanningReads>();
-    }
-    return *reads;
-  }
   template<typename Read>
   PlanningRead ReadNow(Read&& read) {
     return Reads().Next(std::forward<Read>(read));
@@ -977,9 +965,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
                              std::span<const LogicalType> types,
                              std::span<const sdb::catalog::Oid> oids = {},
                              const virtual_column_map_t& virtual_columns = {});
-  std::unique_ptr<FunctionData> BindScan(TableFunctionBindInput& input,
-                                         std::vector<LogicalType>& types,
-                                         std::vector<Identifier>& names);
   BoundStatement BindCall(BoundTableFunction function,
                           const TableFunctionRef& ref,
                           std::vector<Value> parameters,

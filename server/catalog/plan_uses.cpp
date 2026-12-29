@@ -364,7 +364,6 @@ bool PlanUses::Holds(duckdb::ClientContext& context) {
       return false;
     }
     _numbers = std::move(now);
-    _renumbered = true;
   }
   return SameRemotes(context) && SameData(context);
 }

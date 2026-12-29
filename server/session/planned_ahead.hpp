@@ -21,22 +21,23 @@
 #pragma once
 
 #include <memory>
+#include <string_view>
 
+#include "server/catalog/plan_uses.hpp"
+#include "server/parser/sql_statement.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/operator.hpp"
-#include "server/planner/planning_reads.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
 namespace duckdb {
 
 struct PlannedAhead {
+  std::string_view Query() const { return statement->unbound_statement->query; }
+
   std::shared_ptr<const PreparedStatementData> statement;
-  std::shared_ptr<PlanningReads> reads;
+  sdb::catalog::PlanUses::Numbers planned_at;
   std::shared_ptr<Binder> binder;
   std::unique_ptr<LogicalOperator> plan;
-  idx_t bytes_read = 0;
-  idx_t read_operations = 0;
-  idx_t read_time_us = 0;
 };
 
 }  // namespace duckdb

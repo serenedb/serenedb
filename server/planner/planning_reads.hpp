@@ -22,18 +22,11 @@
 
 #include <cstddef>
 #include <memory>
-#include <optional>
-#include <string>
 #include <utility>
 #include <vector>
 
-#include "iresearch/types/logical_type.hpp"
-#include "iresearch/types/name/identifier.hpp"
-#include "iresearch/types/table_index.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
-#include "server/parser/statement_type.hpp"
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
@@ -41,15 +34,6 @@ namespace duckdb {
 struct PlanningRead {
   std::vector<Value> values;
   std::shared_ptr<ColumnDataCollection> rows;
-};
-
-struct FileScan {
-  std::vector<LogicalType> types;
-  std::vector<Identifier> names;
-  std::vector<FileGrant> file_grants;
-  std::vector<std::string> storage_locations;
-  bool hide_secrets = false;
-  std::unique_ptr<LogicalOperator> get;
 };
 
 struct PlanningReads {
@@ -61,11 +45,11 @@ struct PlanningReads {
     return found[next++];
   }
 
-  void TakeScans(std::unique_ptr<LogicalOperator>& plan);
+  void Restart(std::unique_ptr<LogicalOperator> replaced);
 
   size_t next = 0;
   std::vector<PlanningRead> found;
-  irs::containers::FlatHashMap<TableIndex, FileScan> scans;
+  std::vector<std::unique_ptr<LogicalOperator>> scans;
 };
 
 }  // namespace duckdb

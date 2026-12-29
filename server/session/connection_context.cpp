@@ -558,11 +558,8 @@ void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
     prepared.origins = pg::OriginsOf(binder, plan);
     return;
   }
-  if (!plan.children.empty()) {
+  if (shown->origins.empty() && !plan.children.empty()) {
     shown->origins = pg::OriginsOf(binder, *plan.children.front());
-  } else if (_planned_ahead && _planned_ahead->plan &&
-             _planned_ahead->statement.get() == shown) {
-    shown->origins = pg::OriginsOf(binder, *_planned_ahead->plan);
   }
   if (plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) {
     prepared.origins = shown->origins;

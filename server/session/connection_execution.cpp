@@ -523,6 +523,7 @@ std::shared_ptr<duckdb::PreparedStatementData> ConnectionContext::Plan(
   const PlanningGuard planning{*this, planner.properties};
   if (planner.properties.bound_all_parameters) {
     OnShownPlan(*planner.binder, *planner.plan, *prepared);
+    PlanAhead(planner);
     planner.Optimize();
   }
   prepared->properties = planner.properties;
@@ -693,8 +694,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
   ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement> statement,
   const duckdb::QueryParameters& parameters) {
   const auto& executed = ExecutedBy(*statement);
-  if (_planned_ahead &&
-      _planned_ahead->statement->unbound_statement.get() != &executed) {
+  if (_planned_ahead && _planned_ahead->Query() != executed.query) {
     ForgetPlannedAhead();
   }
   const auto type = executed.type;
@@ -723,6 +723,9 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
       result = EmptyResult(type);
       result->SetError(EndQuery(QueryEnd::Finished));
       return result;
+    }
+    if (!_planned_ahead) {
+      counters.Reset();
     }
     profiler->StartQuery(query, IsExplainAnalyze(executed));
     profiler->AddParserTime(parser_timer);
@@ -914,6 +917,35 @@ void ConnectionContext::RunNested(
   CheckWrites(prepared->properties, command);
   RunToEnd(std::move(prepared));
   Transaction().EndStatement(*this);
+}
+
+std::shared_ptr<const duckdb::PreparedStatementData>
+ConnectionContext::DescribeExecution(
+  std::unique_ptr<duckdb::SQLStatement> execute,
+  std::shared_ptr<const duckdb::PreparedStatementData> statement) {
+  auto bound = std::make_shared<duckdb::PreparedStatementData>(execute->type);
+  RunFunctionInTransaction([&] {
+    const NestedQuery nested{*this, execute->query};
+    if (!_planned_ahead) {
+      counters.Reset();
+    }
+    catalog::PlanUses::Numbers planned_at{*this};
+    duckdb::Planner planner{*this};
+    planner.CreatePlan(std::move(execute));
+    if (planner.plan) {
+      OnShownPlan(*planner.binder, *planner.plan, *bound);
+    }
+    if (planner.properties.always_require_rebind) {
+      planner.binder->Reads().found.clear();
+      _planned_ahead = std::make_unique<duckdb::PlannedAhead>(
+        std::move(statement), std::move(planned_at), planner.binder,
+        std::move(planner.plan));
+    }
+    bound->names = std::move(planner.names);
+    bound->types = std::move(planner.types);
+    bound->properties = planner.properties;
+  });
+  return bound;
 }
 
 std::unique_ptr<duckdb::QueryResult> ConnectionContext::RunBound(

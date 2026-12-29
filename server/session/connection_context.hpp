@@ -76,10 +76,10 @@ namespace duckdb {
 class Binder;
 class BufferedData;
 class CopyOutputGate;
-class ExecuteStatement;
 class Executor;
 class LogicalOperator;
 class PhysicalOperator;
+class Planner;
 class PreparedStatement;
 class PreparedStatementData;
 class PreparedStatementEntry;
@@ -316,7 +316,8 @@ class ConnectionContext final
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<duckdb::LogicalOperator> ExtractPlan(std::string_view query);
   std::shared_ptr<const duckdb::PreparedStatementData> DescribeExecution(
-    std::unique_ptr<duckdb::ExecuteStatement> execute);
+    std::unique_ptr<duckdb::SQLStatement> execute,
+    std::shared_ptr<const duckdb::PreparedStatementData> statement);
   void Destroy();
 
   std::unique_ptr<duckdb::PreparedStatement> Prepare(
@@ -343,17 +344,16 @@ class ConnectionContext final
   bool IsCurrent(std::string_view handle,
                  const std::shared_ptr<duckdb::PreparedStatementData>& plan);
 
-  void PlanAhead(std::unique_ptr<duckdb::PlannedAhead> planned) noexcept;
-  std::unique_ptr<duckdb::PlannedAhead> TakePlannedAhead(
-    const duckdb::PreparedStatementData& statement);
-  void ForgetPlannedAhead() noexcept;
-
   catalog::PlanUses* Uses() const noexcept {
     return OnPlannerThread() ? _uses.get() : nullptr;
   }
   std::shared_ptr<catalog::PlanUses> SwapUses(
     std::shared_ptr<catalog::PlanUses> uses) noexcept;
   void OutdatePlan() noexcept;
+
+  std::unique_ptr<duckdb::PlannedAhead> TakePlannedAhead(
+    std::string_view query);
+  void ForgetPlannedAhead() noexcept;
 
   duckdb::SettingLookupResult TryGetCurrentSetting(
     const catalog::RunScope* scope, std::string_view name,
@@ -539,7 +539,6 @@ class ConnectionContext final
   void StartDeadline();
   duckdb::ErrorData EndQuery(QueryEnd end);
   void FinishQuery(duckdb::ErrorData& error);
-  void ForgetRemoteFiles() noexcept;
   void CleanupInternal(ConnectionLock& lock,
                        duckdb::BaseQueryResult* result = nullptr);
   void InitialCleanup(ConnectionLock& lock);
@@ -547,6 +546,8 @@ class ConnectionContext final
   void OnQueryEnd();
   void OnShownPlan(duckdb::Binder& binder, duckdb::LogicalOperator& plan,
                    duckdb::PreparedStatementData& prepared);
+  void PlanAhead(duckdb::Planner& planner);
+  void ForgetRemoteFiles() noexcept;
 
   std::unique_ptr<duckdb::SQLStatement> ParseStatement(std::string_view query);
   std::unique_ptr<duckdb::SQLStatement> VerifyPrepared(

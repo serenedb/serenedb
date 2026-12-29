@@ -392,10 +392,18 @@ void Binder::AddUsingBindingSet(std::unique_ptr<UsingColumnSet> set) {
   global_binder_state->using_column_sets.push_back(std::move(set));
 }
 
-void Binder::TakeTables(Binder& planned) {
-  auto& tables = *planned.global_binder_state;
-  global_binder_state->bound_tables = tables.bound_tables;
-  global_binder_state->bound_views = std::move(tables.bound_views);
+void Binder::TakeOver(Binder& planned) {
+  auto& state = *planned.global_binder_state;
+  global_binder_state->bound_tables = state.bound_tables;
+  global_binder_state->bound_views = std::move(state.bound_views);
+  global_binder_state->reads = std::move(state.reads);
+}
+
+void Binder::TakeReads(Binder& planned,
+                       std::unique_ptr<LogicalOperator> replaced) {
+  auto& reads = global_binder_state->reads;
+  reads = std::move(planned.global_binder_state->reads);
+  reads.Restart(std::move(replaced));
 }
 
 void Binder::MoveCorrelatedExpressions(Binder& other) {

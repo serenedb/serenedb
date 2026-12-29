@@ -125,7 +125,7 @@ std::shared_ptr<sdb::ConnectionContext> PreparedStatement::RequireContext()
   return context;
 }
 
-std::unique_ptr<ExecuteStatement> PreparedStatement::ExecuteWith(
+std::unique_ptr<SQLStatement> PreparedStatement::ExecuteWith(
   const std::vector<Value>& values) const {
   auto execute = std::make_unique<ExecuteStatement>();
   execute->name = Identifier{_name};
@@ -143,7 +143,7 @@ std::shared_ptr<const PreparedStatementData> PreparedStatement::Describe(
   const std::vector<Value>& values) const {
   return _plan->properties.bound_all_parameters
            ? _plan
-           : RequireContext()->DescribeExecution(ExecuteWith(values));
+           : RequireContext()->DescribeExecution(ExecuteWith(values), _plan);
 }
 
 std::unique_ptr<QueryResult> PreparedStatement::Execute(

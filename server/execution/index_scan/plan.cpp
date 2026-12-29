@@ -158,8 +158,12 @@ template<ScoreEmit E>
 void EmitScoreFilterExec(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<float, float>(
-    args.data[0], result, args.size(),
-    [](float score) { return ApplyScoreEmit(E, score); });
+    args.data[0], result, args.size(), [](float score) -> std::optional<float> {
+      if (std::isnan(score)) {
+        return std::nullopt;
+      }
+      return ApplyScoreEmit(E, score);
+    });
 }
 
 std::unique_ptr<duckdb::Expression> WrapScoreEmit(
@@ -179,7 +183,8 @@ std::unique_ptr<duckdb::Expression> WrapScoreEmit(
       exec = EmitScoreFilterExec<ScoreEmit::ZeroMinus>;
       break;
     case ScoreEmit::Identity:
-      return score_ref;
+      exec = EmitScoreFilterExec<ScoreEmit::Identity>;
+      break;
   }
   duckdb::ScalarFunction fn(duckdb::Identifier{"sdb_score_emit"},
                             {duckdb::LogicalType::FLOAT},
@@ -217,16 +222,13 @@ void BindExpressionFilter(ScanGlobalState::ColFilter& cf,
 
 void BuildTableFilter(ScanGlobalState& state, const ScanBindData& bind_data,
                       const duckdb::TableFilterSet& filters) {
-  const auto score_emit = bind_data.score.vector
-                            ? bind_data.score.vector->score_emit
-                            : ScoreEmit::Identity;
   const auto push_score_filter = [&](const duckdb::TableFilter& filter) {
     const duckdb::TableFilter* pushed = &filter;
-    if (score_emit != ScoreEmit::Identity) {
+    if (bind_data.score.vector) {
       auto adjusted = duckdb::ExpressionFilter::GetExpressionFilter(
                         filter, "BuildTableFilter")
                         .expr->Copy();
-      WrapScoreRefsWithEmit(adjusted, score_emit);
+      WrapScoreRefsWithEmit(adjusted, bind_data.score.vector->score_emit);
       auto owned =
         std::make_unique<duckdb::ExpressionFilter>(std::move(adjusted));
       pushed = owned.get();

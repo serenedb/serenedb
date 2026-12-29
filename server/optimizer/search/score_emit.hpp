@@ -65,25 +65,6 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
   SDB_UNREACHABLE();
 }
 
-inline float SquaredRadius(float radius, bool inclusive) {
-  constexpr auto kInfinity = std::numeric_limits<float>::infinity();
-  float square = radius * radius;
-  if (!(radius > 0.0F) || square == kInfinity) {
-    return std::copysign(square, radius);
-  }
-  const auto inside = [&](float value) {
-    const auto distance = std::sqrt(value);
-    return inclusive ? distance <= radius : distance < radius;
-  };
-  while (inside(std::nextafter(square, kInfinity))) {
-    square = std::nextafter(square, kInfinity);
-  }
-  while (square > 0.0F && !inside(square)) {
-    square = std::nextafter(square, 0.0F);
-  }
-  return inclusive ? square : std::nextafter(square, kInfinity);
-}
-
 struct VectorScorerOptions {
   irs::field_id field_id;
   std::vector<float> query_vector;
@@ -123,27 +104,7 @@ struct VectorScorerOptions {
            radius == std::numeric_limits<float>::max();
   }
 
-  float EffectiveRadius() const {
-    if (radius == std::numeric_limits<float>::max()) {
-      return radius;
-    }
-    // The radius filter runs on the natural (positive) distance kernel, so map
-    // the user radius into that space -- the collector-side score negation does
-    // not apply here.
-    switch (score_emit) {
-      case ScoreEmit::Identity:
-        return radius;
-      case ScoreEmit::SqrtNeg:
-        return SquaredRadius(radius, radius_inclusive);
-      case ScoreEmit::OneMinus:
-        return 1.0f - radius;
-      case ScoreEmit::Negate:
-        return -radius;
-      case ScoreEmit::ZeroMinus:
-        return radius;
-    }
-    SDB_UNREACHABLE();
-  }
+  float EffectiveRadius() const;
 };
 
 irs::Filter::ptr MakeVectorFilter(

@@ -1246,7 +1246,7 @@ std::optional<float> RadiusOf(double bound, bool inclusive) {
   if (inclusive ? radius > bound : radius < bound) {
     radius = std::nextafter(radius, inclusive ? -kInfinity : kInfinity);
   }
-  if (radius == std::numeric_limits<float>::max()) {
+  if (!std::isfinite(radius) || radius == std::numeric_limits<float>::max()) {
     return std::nullopt;
   }
   return radius;

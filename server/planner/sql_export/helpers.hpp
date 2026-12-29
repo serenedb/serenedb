@@ -16,7 +16,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "server/function/builtin/types.hpp"
+#include "server/catalog/builtin.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/collate.hpp"
 #include "server/parser/expression/function.hpp"
@@ -74,7 +74,8 @@ struct SQLExportHelpers {
     return TypeExpression::CanRepresent(type) &&
            !TypeVisitor::Contains(type, [](const LogicalType& child) {
              return child.Oid() != 0 && sdb::catalog::IsBuiltin(child.Oid()) &&
-                    !FindDefaultType(child.Name());
+                    !sdb::catalog::Builtins::Get().Find(
+                      sdb::catalog::Kind::Type, child.Name());
            });
   }
 

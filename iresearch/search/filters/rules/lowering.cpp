@@ -30,12 +30,10 @@
 #include "iresearch/search/filters/levenshtein.hpp"
 #include "iresearch/search/filters/ngram_similarity.hpp"
 #include "iresearch/search/filters/phrase.hpp"
-#include "iresearch/search/filters/regexp.hpp"
 #include "iresearch/search/filters/rules/boolean.hpp"
 #include "iresearch/search/filters/rules/common.hpp"
 #include "iresearch/search/filters/rules/optimizer.hpp"
 #include "iresearch/search/filters/term.hpp"
-#include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 
@@ -90,17 +88,11 @@ struct NGramSimilarityLowerRule {
   static bool Apply(Filter::ptr& slot, const OptimizeContext& ctx);
 };
 
-}  // namespace
-
-bool WildcardSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
-  auto& node = irs::utils::downCast<ByWildcard>(*slot);
-  const auto target = TargetOf(node);
-  bstring buf;
-  auto lowered = ExecuteWildcard(
-    buf, node.options().term, node.options().bytes,
-    [&](bytes_view term) { return target.Term(term); },
-    [&](bytes_view prefix) { return target.Prefix(prefix); },
-    [](bytes_view) -> Filter::ptr { return nullptr; });
+template<typename Node>
+bool SimplifyPattern(Filter::ptr& slot) {
+  auto lowered =
+    LowerPattern(irs::utils::downCast<Node>(*slot),
+                 [](const FieldTarget&, bytes_view) { return nullptr; });
   if (lowered == nullptr) {
     return false;
   }
@@ -108,20 +100,14 @@ bool WildcardSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   return true;
 }
 
+}  // namespace
+
+bool WildcardSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
+  return SimplifyPattern<ByWildcard>(slot);
+}
+
 bool RegexpSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
-  auto& node = irs::utils::downCast<ByRegexp>(*slot);
-  const auto target = TargetOf(node);
-  bstring buf;
-  auto lowered = ExecuteRegexp(
-    buf, node.options().pattern, node.options().syntax,
-    [&](bytes_view term) { return target.Term(term); },
-    [&](bytes_view prefix) { return target.Prefix(prefix); },
-    [](bytes_view) -> Filter::ptr { return nullptr; });
-  if (lowered == nullptr) {
-    return false;
-  }
-  slot = std::move(lowered);
-  return true;
+  return SimplifyPattern<ByRegexp>(slot);
 }
 
 bool EditDistanceSimplifyRule::Apply(Filter::ptr& slot,
@@ -183,13 +169,7 @@ bool NGramSimilarityLowerRule::Apply(Filter::ptr& slot,
     static_cast<size_t>(std::ceil(static_cast<float>(terms_count) * threshold)),
     size_t{1}, terms_count);
   if (terms_count == 1) {
-    auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field_id() = node.field_id();
-    *by_term->mutable_dict() = node.dict();
-    by_term->mutable_options()->term = ngrams.front();
-    by_term->SetBoost(node.GetBoost());
-    by_term->SetScorer(node.GetScorer());
-    slot = std::move(by_term);
+    slot = TargetOf(node).Term(ngrams.front());
     return true;
   }
   if (ScoreIsIgnored(node, ctx) && min_match == 1) {
@@ -223,16 +203,20 @@ void InitNGramSimilarityLower() { RegisterRule<NGramSimilarityLowerRule>(); }
 
 namespace {
 
+template<typename Node>
+Filter::ptr LowerPatternOf(const Filter& filter) {
+  const auto& node = irs::utils::downCast<Node>(filter);
+  return LowerPattern(node, [&](const FieldTarget& target, bytes_view pattern) {
+    return target.Automaton(pattern, PatternOf(node.options()));
+  });
+}
+
 void LowerNode(Filter::ptr& slot) {
   const auto type = slot->type();
   if (type == Type<ByWildcard>::id()) {
-    auto& node = irs::utils::downCast<ByWildcard>(*slot);
-    slot = LowerWildcard(node.field_id(), node.dict(), node.options(),
-                         node.GetBoost());
+    slot = LowerPatternOf<ByWildcard>(*slot);
   } else if (type == Type<ByRegexp>::id()) {
-    auto& node = irs::utils::downCast<ByRegexp>(*slot);
-    slot = LowerRegexp(node.field_id(), node.dict(), node.options(),
-                       node.GetBoost());
+    slot = LowerPatternOf<ByRegexp>(*slot);
   } else if (type == Type<ByEditDistance>::id()) {
     auto& node = irs::utils::downCast<ByEditDistance>(*slot);
     const auto& opts = node.options();

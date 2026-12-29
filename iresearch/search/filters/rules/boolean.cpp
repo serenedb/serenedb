@@ -818,8 +818,8 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   bstring buf;
   if (type == Type<ByWildcard>::id()) {
     const auto& options = irs::utils::downCast<ByWildcard>(child).options();
-    return ExecuteWildcard(
-      buf, options.term, options.bytes, part(Kind::Term), part(Kind::Prefix),
+    return ExecutePattern(
+      buf, options, part(Kind::Term), part(Kind::Prefix),
       part(options.bytes ? Kind::WildcardBytes : Kind::Wildcard));
   }
   if (type == Type<AutomatonFilter>::id()) {
@@ -851,8 +851,8 @@ bool OrAcceptorFusionRule::AppendParts(bstring& key, const Filter& child) {
   const auto kind = options.syntax == RegexpSyntax::Perl
                       ? (options.bytes ? Kind::PerlBytes : Kind::Perl)
                       : (options.bytes ? Kind::PosixEreBytes : Kind::PosixEre);
-  return ExecuteRegexp(buf, options.pattern, options.syntax, part(Kind::Term),
-                       part(Kind::Prefix), part(kind));
+  return ExecutePattern(buf, options, part(Kind::Term), part(Kind::Prefix),
+                        part(kind));
 }
 
 bool OrAcceptorFusionRule::Apply(Filter::ptr& slot,

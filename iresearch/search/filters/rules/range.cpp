@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/field_target.hpp"
 #include "iresearch/search/filters/granular_range.hpp"
 #include "iresearch/search/filters/levenshtein.hpp"
 #include "iresearch/search/filters/prefix.hpp"
@@ -503,13 +504,7 @@ bool Degenerate(Filter::ptr& slot) {
   }
   if (rng.min_type == BoundType::Inclusive &&
       rng.max_type == BoundType::Inclusive) {
-    auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field_id() = node.field_id();
-    *by_term->mutable_dict() = node.dict();
-    by_term->mutable_options()->term = rng.min;
-    by_term->SetBoost(node.GetBoost());
-    by_term->SetScorer(node.GetScorer());
-    slot = std::move(by_term);
+    slot = TargetOf(node).Term(rng.min);
     return true;
   }
   slot = std::make_unique<Empty>();

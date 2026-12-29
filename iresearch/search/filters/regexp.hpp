@@ -32,10 +32,25 @@ namespace irs {
 
 class ByRegexp;
 
+struct ByRegexpFilterOptions {
+  bstring pattern;
+  RegexpSyntax syntax{RegexpSyntax::Perl};
+  bool bytes{false};
+
+  ByRegexpFilterOptions() = default;
+  explicit ByRegexpFilterOptions(bytes_view pattern,
+                                 RegexpSyntax syntax = RegexpSyntax::Perl,
+                                 bool bytes = false)
+    : pattern{pattern}, syntax{syntax}, bytes{bytes} {}
+
+  bool operator==(const ByRegexpFilterOptions& rhs) const noexcept = default;
+};
+
 template<typename Term, typename Prefix, typename Complex>
-auto ExecuteRegexp(bstring& buf, bytes_view pattern, RegexpSyntax syntax,
-                   Term&& t, Prefix&& p, Complex&& c) {
-  switch (ComputeRegexpType(pattern, syntax)) {
+auto ExecutePattern(bstring& buf, const ByRegexpFilterOptions& options,
+                    Term&& t, Prefix&& p, Complex&& c) {
+  const bytes_view pattern = options.pattern;
+  switch (ComputeRegexpType(pattern, options.syntax)) {
     case RegexpType::LiteralEscaped:
       return t(UnescapeRegexp(pattern, buf));
     case RegexpType::Literal:
@@ -51,20 +66,6 @@ auto ExecuteRegexp(bstring& buf, bytes_view pattern, RegexpSyntax syntax,
   }
 }
 
-struct ByRegexpFilterOptions {
-  bstring pattern;
-  RegexpSyntax syntax{RegexpSyntax::Perl};
-  bool bytes{false};
-
-  ByRegexpFilterOptions() = default;
-  explicit ByRegexpFilterOptions(bytes_view pattern,
-                                 RegexpSyntax syntax = RegexpSyntax::Perl,
-                                 bool bytes = false)
-    : pattern{pattern}, syntax{syntax}, bytes{bytes} {}
-
-  bool operator==(const ByRegexpFilterOptions& rhs) const noexcept = default;
-};
-
 struct ByRegexpOptions : ByRegexpFilterOptions {
   using FilterType = ByRegexp;
   using filter_options = ByRegexpFilterOptions;
@@ -78,9 +79,6 @@ struct ByRegexpOptions : ByRegexpFilterOptions {
 Filter::ptr CreateByRegexp(irs::field_id id, DictRef dict, bytes_view pattern,
                            RegexpSyntax syntax = RegexpSyntax::Perl,
                            score_t boost = kNoBoost, bool bytes = false);
-
-Filter::ptr LowerRegexp(irs::field_id id, DictRef dict,
-                        const ByRegexpOptions& options, score_t boost);
 
 class ByRegexp final : public FilterWithField<ByRegexpOptions> {
  public:

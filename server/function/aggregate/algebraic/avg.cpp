@@ -18,6 +18,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/set.hpp"
 #include "server/planner/expression/expression.hpp"
@@ -63,7 +64,7 @@ struct KahanAvgState {
   void Combine(const KahanAvgState& other) {
     this->count += other.count;
     KahanAddInternal(other.value, this->value, this->err);
-    KahanAddInternal(other.err, this->value, this->err);
+    this->err += other.err;
   }
 };
 
@@ -164,10 +165,96 @@ struct DiscreteAverageOperation
       finalize_data.ReturnNull();
     } else {
       hugeint_t remainder;
-      target =
-        Hugeint::Cast<T>(Hugeint::DivMod(state.value, state.count, remainder));
+      if (!Hugeint::TryCast(
+            Hugeint::DivMod(state.value, state.count, remainder), target)) {
+        throw OutOfRangeException("Average out of range");
+      }
       // Round the result
       target += (remainder > (state.count / 2));
+    }
+  }
+};
+
+template<typename INPUT, typename RESULT = INPUT, int64_t UNITS = 1>
+struct TimestampAverageOperation
+  : public BaseSumOperation<AverageSetOperation, AddToHugeint> {
+  static constexpr uint64_t INFINITE_COUNT =
+    std::numeric_limits<uint64_t>::max();
+  static constexpr uint64_t SAW_INFINITY = 1;
+  static constexpr uint64_t SAW_NEGATIVE_INFINITY = 2;
+
+  template<typename STATE>
+  [[gnu::noinline]] static void AddInfinities(STATE& state,
+                                              uint64_t infinities) {
+    if (state.count != INFINITE_COUNT) {
+      state.count = INFINITE_COUNT;
+      state.value = hugeint_t(0);
+    }
+    state.value.lower |= infinities;
+  }
+
+  template<typename STATE>
+  static bool TryAddInfinity(STATE& state, auto input) {
+    if (INPUT(input).IsFinite()) [[likely]] {
+      return false;
+    }
+    AddInfinities(state, input > 0 ? SAW_INFINITY : SAW_NEGATIVE_INFINITY);
+    return true;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput& unary_input) {
+    if (!TryAddInfinity(state, input) && state.count != INFINITE_COUNT) {
+      DiscreteAverageOperation::Operation<INPUT_TYPE, STATE, OP>(state, input,
+                                                                 unary_input);
+    }
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput& unary_input, idx_t count) {
+    if (!TryAddInfinity(state, input) && state.count != INFINITE_COUNT) {
+      DiscreteAverageOperation::ConstantOperation<INPUT_TYPE, STATE, OP>(
+        state, input, unary_input, count);
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    if (source.count == INFINITE_COUNT) {
+      AddInfinities(target, source.value.lower);
+    } else if (target.count != INFINITE_COUNT) {
+      target.Combine(source);
+    }
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    if (source.count == INFINITE_COUNT || target.count == INFINITE_COUNT) {
+      Combine<STATE, OP>(source, target, input);
+    } else {
+      RepeatedAverageState::Combine(source, target, input, count);
+    }
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target,
+                       AggregateFinalizeData& finalize_data) {
+    if (state.count != INFINITE_COUNT) {
+      auto scaled = state;
+      if constexpr (UNITS != 1) {
+        scaled.value *= hugeint_t(UNITS);
+      }
+      DiscreteAverageOperation::Finalize<T, STATE>(scaled, target,
+                                                   finalize_data);
+    } else if (state.value == hugeint_t(SAW_INFINITY)) {
+      target = RESULT::infinity().value;
+    } else if (state.value == hugeint_t(SAW_NEGATIVE_INFINITY)) {
+      target = RESULT::ninfinity().value;
+    } else {
+      finalize_data.ReturnNull();
     }
   }
 };
@@ -228,14 +315,30 @@ struct NumericAverageOperation
 };
 
 struct KahanAverageOperation
-  : public BaseSumOperation<AverageSetOperation, KahanAdd> {
+  : public BaseSumOperation<AverageSetOperation, KahanAdd>,
+    public ClusteredStateCopy {
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count = 1) {
+    local.count += count;
+    KahanAdd::AddConstant(local, input, count);
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocalRun(STATE& local, const INPUT_TYPE* input,
+                                      idx_t count) {
+    local.count += count;
+    KahanAddRun(input, count, local.value, local.err);
+  }
+
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
     if (state.count == 0) {
       finalize_data.ReturnNull();
     } else {
-      target = (state.value / state.count) + (state.err / state.count);
+      target = KahanFinalize(state.value, state.err) /
+               static_cast<double>(state.count);
     }
   }
 };
@@ -369,6 +472,14 @@ std::unique_ptr<FunctionData> BindDecimalAvg(
     Hugeint::POWERS_OF_TEN[DecimalType::GetScale(decimal_type)]));
 }
 
+template<typename TIMESTAMP>
+AggregateFunction GetTimestampAverage(const LogicalType& type) {
+  return NameXParameter(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
+                                      TimestampAverageOperation<TIMESTAMP>>(
+      type, type));
+}
+
 }  // namespace
 
 AggregateFunctionSet AvgFun::GetFunctions() {
@@ -395,19 +506,24 @@ AggregateFunctionSet AvgFun::GetFunctions() {
                                       NumericAverageOperation>(
       LogicalType::FLOAT, LogicalType::DOUBLE)));
 
-  auto timestamp_avg =
-    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      DiscreteAverageOperation>(
-      LogicalType::TIMESTAMP, LogicalType::TIMESTAMP);
-  timestamp_avg.GetSignature().GetParameter(0).SetName("x");
-  avg.AddFunction(timestamp_avg);
-
-  auto timestamp_tz_avg =
-    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                      DiscreteAverageOperation>(
-      LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ);
-  timestamp_tz_avg.GetSignature().GetParameter(0).SetName("x");
-  avg.AddFunction(timestamp_tz_avg);
+  auto date_avg = NameXParameter(
+    AggregateFunction::UnaryAggregate<
+      AvgState<hugeint_t>, int32_t, int64_t,
+      TimestampAverageOperation<date_t, timestamp_t, Interval::MICROS_PER_DAY>>(
+      LogicalType::DATE, LogicalType::TIMESTAMP));
+  date_avg.SetFallible();
+  avg.AddFunction(date_avg);
+  avg.AddFunction(GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_sec_t>(LogicalType::TIMESTAMP_S));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_ms_t>(LogicalType::TIMESTAMP_MS));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_ns_t>(LogicalType::TIMESTAMP_NS));
+  avg.AddFunction(
+    GetTimestampAverage<timestamp_tz_ns_t>(LogicalType::TIMESTAMP_TZ_NS));
 
   auto time_avg =
     AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, interval_t,
@@ -423,13 +539,10 @@ AggregateFunctionSet AvgFun::GetFunctions() {
   time_tz_avg.GetSignature().GetParameter(0).SetName("x");
   avg.AddFunction(time_tz_avg);
 
-  for (auto& type : {LogicalType::TIME_NS, LogicalType::TIMESTAMP_S,
-                     LogicalType::TIMESTAMP_MS, LogicalType::TIMESTAMP_NS,
-                     LogicalType::TIMESTAMP_TZ_NS}) {
-    avg.AddFunction(NameXParameter(
-      AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
-                                        DiscreteAverageOperation>(type, type)));
-  }
+  avg.AddFunction(NameXParameter(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
+                                      DiscreteAverageOperation>(
+      LogicalType::TIME_NS, LogicalType::TIME_NS)));
 
   return avg;
 }

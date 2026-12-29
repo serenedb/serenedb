@@ -16,6 +16,7 @@ target_sources(
         index/sink_writer.cpp
         index_scan/ahead.cpp
         index_scan/ann.cpp
+        index_scan/ann_join.cpp
         index_scan/barrier.cpp
         index_scan/bind.cpp
         index_scan/claim.cpp

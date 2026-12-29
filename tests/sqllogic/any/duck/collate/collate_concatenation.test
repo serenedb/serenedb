@@ -1,0 +1,51 @@
+# A text put together from three or more parts keeps the collation of its parts.
+statement ok
+CREATE TABLE cc (id INTEGER, s VARCHAR, n VARCHAR COLLATE NOCASE);
+
+
+statement ok
+INSERT INTO cc VALUES (1, 'a', 'A'), (2, 'B', 'b'), (3, 'q', NULL);
+
+
+query
+SELECT id FROM cc WHERE n || s || 'x' = 'aax' ORDER BY id;
+----
+id
+1
+
+
+query
+SELECT id FROM cc WHERE 'x' || n || 'x' LIKE '%' || s || '%' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT id FROM cc WHERE n LIKE '%' || s || '%' ORDER BY id;
+----
+id
+1
+2
+
+
+query
+SELECT lower(k) AS k, n FROM (SELECT n || s || 'x' AS k, count(*) AS n FROM (SELECT * FROM cc UNION ALL SELECT id, lower(s), upper(n) FROM cc) t WHERE id < 3 GROUP BY k) g ORDER BY 1;
+----
+k	n
+aax	2
+bbx	2
+
+
+query
+SELECT (s || s || 'X') COLLATE NOCASE = 'aax' AS same FROM cc ORDER BY id;
+----
+same
+t
+f
+f
+
+
+statement ok
+DROP TABLE cc;

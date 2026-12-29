@@ -1,0 +1,37 @@
+# A cast to name writes a value as a cast to text does, for constants, columns and the elements of an array.
+statement ok
+SET timezone = 'America/New_York';
+
+
+query
+SELECT '\x41ff'::bytea::name AS bytes, 'nan'::float8::name AS nan, '-infinity'::float4::name AS infinite, '10.0.0.0/8'::inet::name AS network, '2020-02-29 12:34:56.789+00'::timestamptz::name AS instant, 'int4'::regtype::name AS type;
+----
+bytes	nan	infinite	network	instant	type
+\\x41ff	NaN	-Infinity	10.0.0.0/8	2020-02-29 07:34:56.789-05	integer
+
+
+query
+SELECT b::name AS bytes, f::name AS float, i::name AS network, t::name AS instant, r::name AS type, b::name = b::text::name AS same FROM (VALUES ('\x41'::bytea, 'nan'::float8, '10.0.0.0/8'::inet, '2020-07-01 00:00:00+00'::timestamptz, 'text'::regtype), ('\x', 1e300, '::/0', 'infinity', 'bool'), (NULL, NULL, NULL, NULL, NULL)) AS v(b, f, i, t, r) ORDER BY f;
+----
+bytes	float	network	instant	type	same
+\\x	1e+300	::/0	infinity	boolean	t
+\\x41	NaN	10.0.0.0/8	2020-06-30 20:00:00-04	text	t
+NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT ARRAY['\x41'::bytea, NULL]::name[] AS bytes, ARRAY['nan'::float8, 1]::name[] AS floats, ARRAY['2020-02-29 12:34:56.789+00'::timestamptz]::name[] AS instants;
+----
+bytes	floats	instants
+{"\\\\x41",NULL}	{NaN,1}	{"2020-02-29 07:34:56.789-05"}
+
+
+query
+SELECT pg_typeof('\x41'::bytea::name) AS type, 'abc'::name::text AS there, 'abc'::text::name AS back, 'abc'::name::varchar::name AS around;
+----
+type	there	back	around
+name	abc	abc	abc
+
+
+statement ok
+RESET timezone;

@@ -632,10 +632,10 @@ ScalarFunctionSet ListSortFun::GetFunctions() {
   const auto add =
     [&](
       std::initializer_list<std::pair<std::string_view, LogicalType>> orders) {
-      ScalarFunction sort({}, LogicalType::LIST(LogicalType::ANY),
+      ScalarFunction sort({}, LogicalType::LIST(LogicalType::TEMPLATE("T")),
                           ListSortFunction, ListNormalSortBind);
-      sort.GetSignature().AddParameter("list",
-                                       LogicalType::LIST(LogicalType::ANY));
+      sort.GetSignature().AddParameter(
+        "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
       for (const auto& [name, type] : orders) {
         sort.GetSignature().AddParameter(name, type);
       }
@@ -654,22 +654,23 @@ ScalarFunctionSet ListSortFun::GetFunctions() {
 
 ScalarFunctionSet ListGradeUpFun::GetFunctions() {
   // one parameter: list
-  ScalarFunction sort({}, LogicalType::LIST(LogicalType::ANY), ListSortFunction,
-                      ListGradeUpBind);
-  sort.GetSignature().AddParameter("list", LogicalType::LIST(LogicalType::ANY));
+  ScalarFunction sort({}, LogicalType::LIST(LogicalType::BIGINT),
+                      ListSortFunction, ListGradeUpBind);
+  sort.GetSignature().AddParameter(
+    "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
 
   // two parameters: list, order
-  ScalarFunction sort_order({}, LogicalType::LIST(LogicalType::ANY),
+  ScalarFunction sort_order({}, LogicalType::LIST(LogicalType::BIGINT),
                             ListSortFunction, ListGradeUpBind);
   sort_order.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
+    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
     .AddParameter("sort_order", LogicalType::VARCHAR);
 
   // three parameters: list, order, null order
-  ScalarFunction sort_orders({}, LogicalType::LIST(LogicalType::ANY),
+  ScalarFunction sort_orders({}, LogicalType::LIST(LogicalType::BIGINT),
                              ListSortFunction, ListGradeUpBind);
   sort_orders.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
+    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
     .AddParameter("sort_order", LogicalType::VARCHAR)
     .AddParameter("null_order", LogicalType::VARCHAR);
   SetListSortCallbacks(sort);
@@ -685,17 +686,17 @@ ScalarFunctionSet ListGradeUpFun::GetFunctions() {
 
 ScalarFunctionSet ListReverseSortFun::GetFunctions() {
   // one parameter: list
-  ScalarFunction sort_reverse({}, LogicalType::LIST(LogicalType::ANY),
+  ScalarFunction sort_reverse({}, LogicalType::LIST(LogicalType::TEMPLATE("T")),
                               ListSortFunction, ListReverseSortBind);
-  sort_reverse.GetSignature().AddParameter("list",
-                                           LogicalType::LIST(LogicalType::ANY));
+  sort_reverse.GetSignature().AddParameter(
+    "list", LogicalType::LIST(LogicalType::TEMPLATE("T")));
 
   // two parameters: list, null order
-  ScalarFunction sort_reverse_null_order({},
-                                         LogicalType::LIST(LogicalType::ANY),
-                                         ListSortFunction, ListReverseSortBind);
+  ScalarFunction sort_reverse_null_order(
+    {}, LogicalType::LIST(LogicalType::TEMPLATE("T")), ListSortFunction,
+    ListReverseSortBind);
   sort_reverse_null_order.GetSignature()
-    .AddParameter("list", LogicalType::LIST(LogicalType::ANY))
+    .AddParameter("list", LogicalType::LIST(LogicalType::TEMPLATE("T")))
     .AddParameter("null_order", LogicalType::VARCHAR);
   SetListSortCallbacks(sort_reverse);
   SetListSortCallbacks(sort_reverse_null_order);

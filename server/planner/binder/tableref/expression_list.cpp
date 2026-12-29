@@ -143,7 +143,7 @@ BoundStatement Binder::Bind(ExpressionListRef& expr) {
     }
   }
   auto bind_index = GenerateTableIndex();
-  bind_context.AddGenericBinding(bind_index, expr.alias, result.names,
+  bind_context.AddGenericBinding(bind_index, AliasOrUnnamed(expr), result.names,
                                  result.types);
 
   // values list, first plan any subqueries in the list

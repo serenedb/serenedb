@@ -153,8 +153,10 @@ struct TableFunctionFileInitInput {
 struct TableFunctionCombineSchemaInput {
   TableFunctionCombineSchemaInput(
     std::span<const std::reference_wrapper<const FunctionData>> bind_data_p,
-    bool union_by_name_p)
-    : bind_data(bind_data_p), union_by_name(union_by_name_p) {}
+    bool union_by_name_p, bool has_every_file_p)
+    : bind_data(bind_data_p),
+      union_by_name(union_by_name_p),
+      has_every_file(has_every_file_p) {}
 
   //! The bind data of each of the files whose schemas are being combined - in
   //! file order
@@ -164,6 +166,8 @@ struct TableFunctionCombineSchemaInput {
   //! Otherwise the files are expected to have the same columns, and the schemas
   //! are combined to determine the schema of the scan more accurately
   bool union_by_name;
+  //! Whether the scan is known to read no other files than these
+  bool has_every_file;
 };
 
 //! Claims the next batch for the given local state - returns false when there
@@ -631,8 +635,8 @@ class TableFunctionMultiFileWrapper {
   void CombineSchemas(
     ClientContext& context,
     std::span<const std::shared_ptr<BaseUnionData>> union_data,
-    bool union_by_name, std::vector<LogicalType>& return_types,
-    std::vector<Identifier>& names);
+    const MultiFileOptions& file_options,
+    std::vector<LogicalType>& return_types, std::vector<Identifier>& names);
   void FinalizeBindData(MultiFileBindData& multi_file_data);
   void GetVirtualColumns(ClientContext& context, MultiFileBindData& bind_data,
                          virtual_column_map_t& result);

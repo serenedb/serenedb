@@ -61,6 +61,19 @@ bool IsTerminal(FilterPropagateResult result) {
          result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
 }
 
+//! The opposite of a condition that no row fulfils isn't known: it can be NULL
+//! instead of false, and then the opposite is NULL too
+inline FilterPropagateResult NotVerdict(FilterPropagateResult child_result) {
+  switch (child_result) {
+    case FilterPropagateResult::FILTER_ALWAYS_TRUE:
+      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+    case FilterPropagateResult::FILTER_TRUE_OR_NULL:
+      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
+    default:
+      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+}
+
 template<bool IS_AND>
 FilterPropagateResult ConjunctionIdentity() {
   return IS_AND ? FilterPropagateResult::FILTER_ALWAYS_TRUE

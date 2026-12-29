@@ -71,11 +71,9 @@ FilterPropagateResult BetweenVerdict(const BaseStatistics& stats,
 
 FilterPropagateResult InVerdict(const BaseStatistics& stats,
                                 FilterPropagateResult result) {
-  if (result == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-      stats.CanHaveNull()) {
-    return FilterPropagateResult::FILTER_TRUE_OR_NULL;
-  }
-  return result;
+  return result == FilterPropagateResult::FILTER_ALWAYS_TRUE
+           ? TrueUnlessNull(stats.CanHaveNull())
+           : result;
 }
 
 template<typename T, ExpressionType COMPARISON>

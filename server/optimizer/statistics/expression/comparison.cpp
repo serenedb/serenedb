@@ -43,11 +43,8 @@ template<typename T>
 static FilterPropagateResult PropagateRangeComparison(
   const T* lmin, const T* lmax, const T* rmin, const T* rmax,
   ExpressionType comparison, bool has_null) {
-  const auto always_true = has_null ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                                    : FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  const auto always_false = has_null
-                              ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                              : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  const auto always_true = TrueUnlessNull(has_null);
+  const auto always_false = FalseUnlessNull(has_null);
   const auto disjoint = Greater(lmin, rmax) || Greater(rmin, lmax);
   switch (comparison) {
     case ExpressionType::COMPARE_EQUAL:

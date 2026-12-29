@@ -16,6 +16,7 @@
 
 #include <vector>
 
+#include "iresearch/formats/column/filter/conjunction_verdict.hpp"
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
 #include "iresearch/formats/column/output.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -846,8 +847,8 @@ static FilterPropagateResult CheckBetweenStatistics(
   return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 }
 
-static FilterPropagateResult CheckBoolStatistics(const BaseStatistics& stats,
-                                                 bool negated) {
+FilterPropagateResult ExpressionFilter::CheckBooleanStatistics(
+  const BaseStatistics& stats, bool negated) {
   if (stats.GetType().id() != LogicalTypeId::BOOLEAN) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
@@ -862,13 +863,8 @@ static FilterPropagateResult CheckBoolStatistics(const BaseStatistics& stats,
   if (min_v != max_v) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  const bool value = negated ? !min_v : min_v;
-  if (!value) {
-    return stats.CanHaveNull() ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                               : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  return stats.CanHaveNull() ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                             : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+  return min_v == negated ? FalseUnlessNull(stats.CanHaveNull())
+                          : TrueUnlessNull(stats.CanHaveNull());
 }
 
 static FilterPropagateResult CheckFunctionStatistics(
@@ -897,7 +893,8 @@ static FilterPropagateResult CheckFunctionStatistics(
     if (!function_stats) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    return CheckBoolStatistics(*function_stats, /*negated=*/false);
+    return ExpressionFilter::CheckBooleanStatistics(*function_stats,
+                                                    /*negated=*/false);
   }
   // Derive the statistics of each argument. This lets a callback prune
   // regardless of which argument is the column and which is the constant (e.g.
@@ -983,11 +980,9 @@ static FilterPropagateResult CheckInOperatorStatistics(
     // an integral column whose whole [min, max] range is listed always matches
     result = FilterPropagateResult::FILTER_ALWAYS_TRUE;
   }
-  if (result == FilterPropagateResult::FILTER_ALWAYS_TRUE &&
-      filter_stats->CanHaveNull()) {
-    return FilterPropagateResult::FILTER_TRUE_OR_NULL;
-  }
-  return result;
+  return result == FilterPropagateResult::FILTER_ALWAYS_TRUE
+           ? TrueUnlessNull(filter_stats->CanHaveNull())
+           : result;
 }
 
 static FilterPropagateResult CheckBoolRefStatistics(
@@ -1001,7 +996,7 @@ static FilterPropagateResult CheckBoolRefStatistics(
   if (index >= input_stats.size()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  return CheckBoolStatistics(input_stats[index], negated);
+  return ExpressionFilter::CheckBooleanStatistics(input_stats[index], negated);
 }
 
 static FilterPropagateResult CheckNotOperatorStatistics(
@@ -1013,9 +1008,9 @@ static FilterPropagateResult CheckNotOperatorStatistics(
   auto& child = *op_expr.GetChildren()[0];
   if (child.GetExpressionType() == ExpressionType::COMPARE_IN) {
     auto& children = downCast<BoundOperatorExpression>(child).GetChildren();
-    const auto is_null = [](const std::unique_ptr<Expression>& value) {
-      return value->GetExpressionType() == ExpressionType::VALUE_CONSTANT &&
-             downCast<BoundConstantExpression>(*value).GetValue().IsNull();
+    const auto is_null = [](const std::unique_ptr<Expression>& expr) {
+      const auto* value = BoundConstantExpression::TryGet(*expr);
+      return value && value->IsNull();
     };
     if (!child.CanThrow() &&
         std::any_of(children.begin() + 1, children.end(), is_null)) {
@@ -1028,18 +1023,8 @@ static FilterPropagateResult CheckNotOperatorStatistics(
   if (bool_ref != FilterPropagateResult::NO_PRUNING_POSSIBLE) {
     return bool_ref;
   }
-  // a child matching every row makes NOT match no row - the converse does not
-  // hold, since a child that matches no row may be NULL rather than false, and
-  // NOT NULL does not match either
-  auto child_result =
-    ExpressionFilter::CheckExpressionStatistics(context_p, child, input_stats);
-  if (child_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (child_result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  return NotVerdict(
+    ExpressionFilter::CheckExpressionStatistics(context_p, child, input_stats));
 }
 
 static FilterPropagateResult CheckOperatorStatistics(

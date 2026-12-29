@@ -105,6 +105,8 @@ class ExpressionFilter : public TableFilter {
                                  ExpressionType& comparison_type);
 
   //! Enhanced CheckStatistics that recognizes standard expression patterns
+  static FilterPropagateResult CheckBooleanStatistics(
+    const BaseStatistics& stats, bool negated);
   static FilterPropagateResult CheckExpressionStatistics(
     const Expression& expr, const BaseStatistics& stats);
   static FilterPropagateResult CheckExpressionStatistics(

@@ -17,6 +17,7 @@
 #include <bit>
 #include <utility>
 
+#include "iresearch/types/statistics/string.hpp"
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/swar.hpp"
 #include "iresearch/utils/icu/utf8_count.hpp"
@@ -25,6 +26,8 @@
 #include "iresearch/utils/typedefs.hpp"
 #include "re2/literal_finder.h"
 #include "server/function/scalar_function.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/function.hpp"
 
 namespace duckdb {
 
@@ -107,6 +110,29 @@ bool SubstringInSupportedRange(int64_t offset, int64_t length);
 std::unique_ptr<BaseStatistics> PropagateStringSliceStats(
   FunctionStatisticsInput& input, idx_t start_character_index,
   optional_idx character_count);
+inline bool LongerThanEveryText(const BaseStatistics& stats, idx_t size) {
+  return StringStats::HasMaxStringLength(stats) &&
+         StringStats::MaxStringLength(stats) < size;
+}
+//! Pruning of a filter on a text and a constant pattern: 'prune' decides it
+//! from the statistics of the text and the pattern when neither is always NULL
+template<typename Prune>
+FilterPropagateResult PruneByPattern(const FunctionStatisticsPruneInput& input,
+                                     Prune&& prune) {
+  auto& children = input.function.GetChildren();
+  const auto* pattern = children.size() < 2
+                          ? nullptr
+                          : BoundConstantExpression::TryGet(*children[1]);
+  const auto* stats = input.ChildStats(0);
+  if (!pattern || !stats ||
+      stats->GetStatsType() != StatisticsType::STRING_STATS) {
+    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+  if (!stats->CanHaveNoNull() || pattern->IsNull()) {
+    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  }
+  return prune(*stats, StringValue::Get(*pattern));
+}
 //! Common util zonemap pruning for `prefix(s, constant)`.
 FilterPropagateResult PrefixFilterPrune(
   const FunctionStatisticsPruneInput& input);

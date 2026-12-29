@@ -680,45 +680,25 @@ template<bool GLOB>
 FilterPropagateResult PatternFilterPrune(
   const FunctionStatisticsPruneInput& input) {
   auto& children = input.function.GetChildren();
-  if (children.size() < 2 ||
-      children[1]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
   bool has_escape = true;
   char escape = '\\';
   if (children.size() == 3) {
-    if (children[2]->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+    const auto* value = BoundConstantExpression::TryGetNotNull(*children[2]);
+    if (!value || StringValue::Get(*value).size() > 1) {
       return FilterPropagateResult::NO_PRUNING_POSSIBLE;
     }
-    auto& escape_value =
-      downCast<BoundConstantExpression>(*children[2]).GetValue();
-    if (escape_value.IsNull() || StringValue::Get(escape_value).size() > 1) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    has_escape = !StringValue::Get(escape_value).empty();
-    escape = has_escape ? StringValue::Get(escape_value)[0] : '\0';
+    auto& text = StringValue::Get(*value);
+    has_escape = !text.empty();
+    escape = has_escape ? text[0] : '\0';
   }
-  auto column_stats = input.ChildStats(0);
-  if (!column_stats ||
-      column_stats->GetStatsType() != StatisticsType::STRING_STATS) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  if (!column_stats->CanHaveNoNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  auto& pattern_value =
-    downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (pattern_value.IsNull()) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  idx_t min_size = 0;
-  if (!PatternMinSize<GLOB>(StringValue::Get(pattern_value), has_escape, escape,
-                            min_size) ||
-      !StringStats::HasMaxStringLength(*column_stats) ||
-      StringStats::MaxStringLength(*column_stats) >= min_size) {
-    return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  return PruneByPattern(
+    input, [&](const BaseStatistics& stats, const std::string& pattern) {
+      idx_t min_size = 0;
+      return PatternMinSize<GLOB>(pattern, has_escape, escape, min_size) &&
+                 LongerThanEveryText(stats, min_size)
+               ? FilterPropagateResult::FILTER_ALWAYS_FALSE
+               : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+    });
 }
 
 template<bool INVERT, bool BYTES>

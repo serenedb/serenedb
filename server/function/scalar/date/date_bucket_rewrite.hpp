@@ -235,6 +235,29 @@ std::unique_ptr<Expression> RebuildShell(ClientContext& context,
 std::string_view DateTruncPartName(DatePartSpecifier part);
 bool TryGetStrfTimeGranularity(const std::string& format, bool sub_day_constant,
                                DatePartSpecifier& part, bool& two_digit_year);
+
+//! Buckets what a format shows: 'by_part' for a whole part of the date,
+//! 'by_time' for a number of microseconds of the day
+template<typename BY_PART, typename BY_TIME>
+std::unique_ptr<BucketRewrite> RewriteFormat(
+  const BoundFunctionExpression& expr, idx_t input_index,
+  const std::string& format, bool sub_day_constant, BY_PART&& by_part,
+  BY_TIME&& by_time) {
+  DatePartSpecifier part;
+  bool two_digit_year = false;
+  if (TryGetStrfTimeGranularity(format, sub_day_constant, part,
+                                two_digit_year)) {
+    if (auto inner = by_part(part)) {
+      if (two_digit_year) {
+        inner->RequireYearSpanBelow(100);
+      }
+      return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr,
+                                                     input_index);
+    }
+  }
+  int64_t width = 0;
+  return TryGetTimeOfDayWidth(format, width) ? by_time(width) : nullptr;
+}
 bool TryGetMicrosRange(const BaseStatistics& stats, int64_t& min, int64_t& max,
                        bool& zoned);
 

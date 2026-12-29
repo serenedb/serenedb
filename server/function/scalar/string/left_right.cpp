@@ -77,23 +77,16 @@ static std::unique_ptr<BaseStatistics> LeftPropagateStats(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& children = input.expr.GetChildren();
   D_ASSERT(children.size() == 2);
-  if (children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return nullptr;
-  }
-  auto& length_value =
-    downCast<BoundConstantExpression>(*children[1]).GetValue();
-  if (length_value.IsNull()) {
-    return nullptr;
-  }
-  auto length = length_value.GetValue<int64_t>();
+  const auto length = BoundConstantExpression::TryGetInt64(*children[1]);
   // a negative length counts from the back of each string, so no bounds can be
   // derived
-  if (length < 0 || length > std::numeric_limits<uint32_t>::max()) {
+  if (!length || *length < 0 ||
+      *length > std::numeric_limits<uint32_t>::max()) {
     return nullptr;
   }
   return PropagateStringSliceStats(
     input, /*start_character_index=*/0,
-    /*character_count=*/NumericCast<idx_t>(length));
+    /*character_count=*/NumericCast<idx_t>(*length));
 }
 
 static std::unique_ptr<FunctionData> LeftBind(BindScalarFunctionInput& input) {

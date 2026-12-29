@@ -80,12 +80,8 @@ FilterPropagateResult ConstantOrNullFilterPrune(
     auto stats = input.ChildStats(i);
     can_have_null |= !stats || stats->CanHaveNull();
   }
-  if (BooleanValue::Get(value)) {
-    return can_have_null ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                         : FilterPropagateResult::FILTER_ALWAYS_TRUE;
-  }
-  return can_have_null ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                       : FilterPropagateResult::FILTER_ALWAYS_FALSE;
+  return BooleanValue::Get(value) ? TrueUnlessNull(can_have_null)
+                                  : FalseUnlessNull(can_have_null);
 }
 
 }  // namespace

@@ -41,6 +41,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/bucket_batch.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/timestamptz/constant_args.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
@@ -692,34 +693,24 @@ struct ICUBucket : public ICUDateFunc {
     ClientContext& context, const BoundFunctionExpression& expr) {
     auto& children = expr.GetChildren();
     auto info = ZonedBindData(expr, 0, 2, 2);
-    if (!info ||
-        children[1]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto* format =
+      info ? BoundConstantExpression::TryGetText(*children[1]) : nullptr;
+    if (!format) {
       return nullptr;
     }
-    const auto& format_value =
-      downCast<BoundConstantExpression>(*children[1]).GetValue();
-    if (format_value.IsNull() ||
-        format_value.type().id() != LogicalTypeId::VARCHAR) {
-      return nullptr;
-    }
-    DatePartSpecifier part;
-    BucketSpec spec;
-    bool two_digit_year = false;
-    if (!TryGetStrfTimeGranularity(StringValue::Get(format_value), false, part,
-                                   two_digit_year) ||
-        !TryGetBucketSpec(part, spec)) {
-      int64_t width = 0;
-      if (!TryGetTimeOfDayWidth(StringValue::Get(format_value), width)) {
-        return nullptr;
-      }
-      return ZonedTimeOfDay(context, *info, width, format_value, nullptr);
-    }
-    TryCountLocally(*info->lut, spec);
-    auto inner = std::make_unique<Rewrite>(spec, *info, Value(PartName(spec)));
-    if (two_digit_year) {
-      inner->RequireYearSpanBelow(100);
-    }
-    return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr, 0);
+    return RewriteFormat(
+      expr, 0, *format, false,
+      [&](DatePartSpecifier part) -> std::unique_ptr<Rewrite> {
+        BucketSpec spec;
+        if (!TryGetBucketSpec(part, spec)) {
+          return nullptr;
+        }
+        TryCountLocally(*info->lut, spec);
+        return std::make_unique<Rewrite>(spec, *info, Value(PartName(spec)));
+      },
+      [&](int64_t width) {
+        return ZonedTimeOfDay(context, *info, width, Value(*format), nullptr);
+      });
   }
 
   static std::unique_ptr<BucketRewrite> LastDayRewrite(
@@ -738,20 +729,14 @@ struct ICUBucket : public ICUDateFunc {
     ClientContext& context, const BoundFunctionExpression& expr) {
     auto& children = expr.GetChildren();
     auto info = ZonedBindData(expr, 1, 2, 2);
-    if (!info ||
-        children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-      return nullptr;
-    }
-    const auto& part =
-      downCast<BoundConstantExpression>(*children[0]).GetValue();
-    DatePartSpecifier specifier;
+    DatePartSpecifier part;
     BucketSpec spec;
-    if (part.IsNull() ||
-        !TryGetDatePartSpecifier(StringValue::Get(part), specifier) ||
-        !TryGetBucketSpec(specifier, spec)) {
+    if (!info || !TryGetConstantPart(*children[0], part) ||
+        !TryGetBucketSpec(part, spec)) {
       return nullptr;
     }
-    return std::make_unique<Rewrite>(spec, *info, part);
+    return std::make_unique<Rewrite>(
+      spec, *info, *BoundConstantExpression::TryGet(*children[0]));
   }
 
   static std::unique_ptr<BucketRewrite> DateCastRewriteCallback(
@@ -778,17 +763,15 @@ struct ICUBucket : public ICUDateFunc {
     ClientContext& context, const BoundFunctionExpression& expr) {
     auto& children = expr.GetChildren();
     if (children.size() < 2 || children.size() > 4 ||
-        children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
         children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ) {
       return nullptr;
     }
-    const auto& width_value =
-      downCast<BoundConstantExpression>(*children[0]).GetValue();
-    if (width_value.IsNull() ||
-        width_value.type().id() != LogicalTypeId::INTERVAL) {
+    const auto* width_value = BoundConstantExpression::TryGetNotNull(
+      *children[0], LogicalTypeId::INTERVAL);
+    if (!width_value) {
       return nullptr;
     }
-    const auto width = width_value.GetValue<interval_t>();
+    const auto width = width_value->GetValue<interval_t>();
     DateBucketSpec spec;
     switch (ICUTimeBucketFast::Classify(width)) {
       case ICUTimeBucketFast::Kind::MICROS:
@@ -811,18 +794,13 @@ struct ICUBucket : public ICUDateFunc {
         return nullptr;
     }
     if (children.size() == 3) {
-      if (children[2]->GetExpressionClass() !=
-          ExpressionClass::BOUND_CONSTANT) {
+      const auto* third = BoundConstantExpression::TryGetNotNull(*children[2]);
+      if (!third) {
         return nullptr;
       }
-      const auto& third =
-        downCast<BoundConstantExpression>(*children[2]).GetValue();
-      if (third.IsNull()) {
-        return nullptr;
-      }
-      switch (third.type().id()) {
+      switch (third->type().id()) {
         case LogicalTypeId::INTERVAL: {
-          const auto offset = third.GetValue<interval_t>();
+          const auto offset = third->GetValue<interval_t>();
           int64_t shift = 0;
           if (spec.calendar || offset.months != 0 ||
               !Interval::TryGetMicro(offset, shift) ||
@@ -834,7 +812,7 @@ struct ICUBucket : public ICUDateFunc {
           break;
         }
         case LogicalTypeId::TIMESTAMP_TZ: {
-          const auto origin = third.GetValue<timestamp_tz_t>();
+          const auto origin = third->GetValue<timestamp_tz_t>();
           if (!origin.IsFinite() || !ICUTimeBucketFast::InRange(origin.value)) {
             return nullptr;
           }
@@ -845,34 +823,24 @@ struct ICUBucket : public ICUDateFunc {
         }
         case LogicalTypeId::VARCHAR:
           return ZonedTimeBucketRewrite(context, expr, width,
-                                        StringValue::Get(third),
+                                        StringValue::Get(*third),
                                         timestamp_tz_t(0), false);
         default:
           return nullptr;
       }
     }
     if (children.size() == 4) {
-      if (children[2]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT ||
-          children[3]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT) {
+      const auto* zone = BoundConstantExpression::TryGetText(*children[2]);
+      const auto* origin_value = BoundConstantExpression::TryGetNotNull(
+        *children[3], LogicalTypeId::TIMESTAMP_TZ);
+      if (!zone || !origin_value) {
         return nullptr;
       }
-      const auto& zone =
-        downCast<BoundConstantExpression>(*children[2]).GetValue();
-      const auto& origin_value =
-        downCast<BoundConstantExpression>(*children[3]).GetValue();
-      if (zone.IsNull() || origin_value.IsNull() ||
-          zone.type().id() != LogicalTypeId::VARCHAR ||
-          origin_value.type().id() != LogicalTypeId::TIMESTAMP_TZ) {
-        return nullptr;
-      }
-      const auto origin = origin_value.GetValue<timestamp_tz_t>();
+      const auto origin = origin_value->GetValue<timestamp_tz_t>();
       if (!origin.IsFinite() || !ICUTimeBucketFast::InRange(origin.value)) {
         return nullptr;
       }
-      return ZonedTimeBucketRewrite(context, expr, width,
-                                    StringValue::Get(zone), origin, true);
+      return ZonedTimeBucketRewrite(context, expr, width, *zone, origin, true);
     }
     return std::make_unique<DateBucketRewrite>(context, spec, 1,
                                                LogicalType::TIMESTAMP_TZ,

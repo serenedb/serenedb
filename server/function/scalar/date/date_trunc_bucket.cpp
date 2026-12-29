@@ -40,6 +40,7 @@
 #include "server/function/binder.hpp"
 #include "server/function/scalar/date/bucket_batch.hpp"
 #include "server/function/scalar/date/date_bucket_rewrite.hpp"
+#include "server/function/scalar/date/date_part_reader.hpp"
 #include "server/function/scalar/date/functions.hpp"
 #include "server/function/scalar/date/strftime_format.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -49,18 +50,6 @@
 
 namespace duckdb {
 namespace {
-
-bool TryGetConstant(const Expression& expr, int64_t& value) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-    return false;
-  }
-  const auto& constant = downCast<BoundConstantExpression>(expr).GetValue();
-  if (constant.IsNull() || constant.type().id() != LogicalTypeId::BIGINT) {
-    return false;
-  }
-  value = BigIntValue::Get(constant);
-  return true;
-}
 
 template<int64_t SCALE, bool NS>
 int64_t RawValue(timestamp_base_t<SCALE, NS> value) {
@@ -193,10 +182,9 @@ template<typename INPUT, typename RESULT,
 std::unique_ptr<BaseStatistics> RangeStatistics(
   ClientContext& context, FunctionStatisticsInput& input) {
   auto& children = input.expr.GetChildren();
-  int64_t width = 0;
-  int64_t anchor = 0;
-  if (!TryGetConstant(*children[1], width) ||
-      !TryGetConstant(*children[2], anchor) || width <= 0) {
+  const auto width = BoundConstantExpression::TryGetInt64(*children[1]);
+  const auto anchor = BoundConstantExpression::TryGetInt64(*children[2]);
+  if (!width || !anchor || *width <= 0) {
     return nullptr;
   }
   auto& child = input.child_stats[0];
@@ -211,8 +199,8 @@ std::unique_ptr<BaseStatistics> RangeStatistics(
   Value min_bucket;
   Value max_bucket;
   try {
-    min_bucket = Value::CreateValue(FUN(min, width, anchor));
-    max_bucket = Value::CreateValue(FUN(max, width, anchor));
+    min_bucket = Value::CreateValue(FUN(min, *width, *anchor));
+    max_bucket = Value::CreateValue(FUN(max, *width, *anchor));
   } catch (const OutOfRangeException&) {
     return nullptr;
   } catch (const ConversionException&) {
@@ -315,22 +303,18 @@ bool TryMoveBuckets(const Value& value, DateTruncUnit& unit) {
 
 bool TryGetTimeBucketSpec(std::span<const std::unique_ptr<Expression>> children,
                           DateBucketSpec& spec) {
-  const auto& width =
-    downCast<BoundConstantExpression>(*children[0]).GetValue();
-  if (width.IsNull() || width.type().id() != LogicalTypeId::INTERVAL) {
+  const auto* width = BoundConstantExpression::TryGetNotNull(
+    *children[0], LogicalTypeId::INTERVAL);
+  if (!width) {
     return false;
   }
-  auto unit = DateTrunc::BucketUnit(width.GetValue<interval_t>());
+  auto unit = DateTrunc::BucketUnit(width->GetValue<interval_t>());
   if (!unit) {
     return false;
   }
   if (children.size() >= 3) {
-    if (children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
-      return false;
-    }
-    const auto& moved =
-      downCast<BoundConstantExpression>(*children[2]).GetValue();
-    if (moved.IsNull() || !TryMoveBuckets(moved, *unit)) {
+    const auto* moved = BoundConstantExpression::TryGetNotNull(*children[2]);
+    if (!moved || !TryMoveBuckets(*moved, *unit)) {
       return false;
     }
   }
@@ -374,8 +358,7 @@ std::unique_ptr<Expression> MakeBucketCall(
 std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(
   ClientContext& context, const BoundFunctionExpression& expr) {
   auto& children = expr.GetChildren();
-  if (children.size() != 2 ||
-      children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+  if (children.size() != 2) {
     return nullptr;
   }
   const auto& input_type = children[1]->GetReturnType();
@@ -383,10 +366,9 @@ std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(
       input_type.id() != LogicalTypeId::DATE) {
     return nullptr;
   }
-  const auto& unit = downCast<BoundConstantExpression>(*children[0]).GetValue();
   DatePartSpecifier part;
   DateBucketSpec spec;
-  if (unit.IsNull() || !TryGetDatePartSpecifier(StringValue::Get(unit), part) ||
+  if (!TryGetConstantPart(*children[0], part) ||
       !TryGetDateTruncSpec(part, spec)) {
     return nullptr;
   }
@@ -397,8 +379,7 @@ std::unique_ptr<BucketRewrite> DateTruncBucketRewrite(
 std::unique_ptr<BucketRewrite> TimeBucketBucketRewrite(
   ClientContext& context, const BoundFunctionExpression& expr) {
   auto& children = expr.GetChildren();
-  if (children.size() < 2 || children.size() > 3 ||
-      children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+  if (children.size() < 2 || children.size() > 3) {
     return nullptr;
   }
   const auto& input_type = children[1]->GetReturnType();
@@ -468,22 +449,18 @@ std::unique_ptr<BucketRewrite> DateBinBucketRewrite(
   auto& children = expr.GetChildren();
   if (children.size() != 3 ||
       expr.GetReturnType().id() != LogicalTypeId::TIMESTAMP ||
-      children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP ||
-      children[0]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
-      children[2]->GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+      children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP) {
     return nullptr;
   }
-  const auto& stride_value =
-    downCast<BoundConstantExpression>(*children[0]).GetValue();
-  const auto& origin_value =
-    downCast<BoundConstantExpression>(*children[2]).GetValue();
-  if (stride_value.IsNull() || origin_value.IsNull() ||
-      stride_value.type().id() != LogicalTypeId::INTERVAL ||
-      origin_value.type().id() != LogicalTypeId::TIMESTAMP) {
+  const auto* stride_value = BoundConstantExpression::TryGetNotNull(
+    *children[0], LogicalTypeId::INTERVAL);
+  const auto* origin_value = BoundConstantExpression::TryGetNotNull(
+    *children[2], LogicalTypeId::TIMESTAMP);
+  if (!stride_value || !origin_value) {
     return nullptr;
   }
-  const auto stride = stride_value.GetValue<interval_t>();
-  const auto origin = origin_value.GetValue<timestamp_t>();
+  const auto stride = stride_value->GetValue<interval_t>();
+  const auto origin = origin_value->GetValue<timestamp_t>();
   if (stride.months != 0 || !Value::IsFinite(origin)) {
     return nullptr;
   }
@@ -875,37 +852,25 @@ std::unique_ptr<BucketRewrite> StrfTimeBucketRewrite(
     return nullptr;
   }
   auto& format_expr = *children[1 - input_index];
-  if (format_expr.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
-      format_expr.GetReturnType().id() != LogicalTypeId::VARCHAR) {
-    return nullptr;
-  }
-  const auto& format_value =
-    downCast<BoundConstantExpression>(format_expr).GetValue();
-  if (format_value.IsNull()) {
+  const auto* format = BoundConstantExpression::TryGetText(format_expr);
+  if (!format) {
     return nullptr;
   }
   const auto& input_type = children[input_index]->GetReturnType();
-  DatePartSpecifier part;
-  DateBucketSpec spec;
-  bool two_digit_year = false;
-  if (!TryGetStrfTimeGranularity(StringValue::Get(format_value),
-                                 input_type.id() == LogicalTypeId::DATE, part,
-                                 two_digit_year) ||
-      !TryGetDateTruncSpec(part, spec)) {
-    int64_t width = 0;
-    if (!TryGetTimeOfDayWidth(StringValue::Get(format_value), width)) {
-      return nullptr;
-    }
-    return NaiveTimeOfDay(context, input_type, input_index, width, format_value,
-                          nullptr);
-  }
-  auto inner = std::make_unique<DateBucketRewrite>(
-    context, spec, input_index, input_type, input_type, false);
-  if (two_digit_year) {
-    inner->RequireYearSpanBelow(100);
-  }
-  return std::make_unique<FunctionBucketRewrite>(std::move(inner), expr,
-                                                 input_index);
+  return RewriteFormat(
+    expr, input_index, *format, input_type.id() == LogicalTypeId::DATE,
+    [&](DatePartSpecifier part) -> std::unique_ptr<DateBucketRewrite> {
+      DateBucketSpec spec;
+      if (!TryGetDateTruncSpec(part, spec)) {
+        return nullptr;
+      }
+      return std::make_unique<DateBucketRewrite>(context, spec, input_index,
+                                                 input_type, input_type, false);
+    },
+    [&](int64_t width) {
+      return NaiveTimeOfDay(context, input_type, input_index, width,
+                            Value(*format), nullptr);
+    });
 }
 
 namespace {

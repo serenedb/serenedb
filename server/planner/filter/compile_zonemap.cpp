@@ -42,40 +42,12 @@
 namespace duckdb {
 namespace {
 
-FilterPropagateResult NotVerdict(FilterPropagateResult child_result) {
-  if (child_result == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
-    return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  }
-  if (child_result == FilterPropagateResult::FILTER_TRUE_OR_NULL) {
-    return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-  }
-  return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-}
-
 template<bool NEGATED>
 class BoolZonemapChecker final : public ZonemapChecker {
  public:
   FilterPropagateResult Check(const BaseStatistics& stats,
                               optional_ptr<ClientContext> context) const final {
-    if (stats.GetType().id() != LogicalTypeId::BOOLEAN) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    if (!stats.CanHaveNoNull()) {
-      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
-    }
-    if (!NumericStats::HasMinMax(stats)) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    const auto min_value = NumericStats::GetMinUnsafe<bool>(stats);
-    if (min_value != NumericStats::GetMaxUnsafe<bool>(stats)) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    if (min_value == NEGATED) {
-      return stats.CanHaveNull() ? FilterPropagateResult::FILTER_FALSE_OR_NULL
-                                 : FilterPropagateResult::FILTER_ALWAYS_FALSE;
-    }
-    return stats.CanHaveNull() ? FilterPropagateResult::FILTER_TRUE_OR_NULL
-                               : FilterPropagateResult::FILTER_ALWAYS_TRUE;
+    return ExpressionFilter::CheckBooleanStatistics(stats, NEGATED);
   }
 };
 

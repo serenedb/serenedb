@@ -112,10 +112,14 @@ void PartitionedTupleData::AppendUnified(PartitionedTupleDataAppendState& state,
   }
   FlatVector::SetSize(chunk_state.row_locations, count_t(actual_append_count));
   const auto& hash_format = chunk_state.vector_data[hash_col_idx].unified;
-  const auto heap_size = TakeHashedRows(
-    state, UnifiedVectorFormat::GetData<hash_t>(hash_format), *hash_format.sel,
-    append_sel, actual_append_count,
-    FlatVector::GetData<idx_t>(chunk_state.heap_sizes), radix_bits);
+  const auto heap_sizes = FlatVector::GetData<idx_t>(chunk_state.heap_sizes);
+  const auto heap_size = chunk_state.refers_to_strings
+                           ? 0
+                           : TupleDataCollection::TotalHeapSize(
+                               layout, heap_sizes, actual_append_count);
+  TakeHashedRows(state, UnifiedVectorFormat::GetData<hash_t>(hash_format),
+                 *hash_format.sel, append_sel, actual_append_count, heap_sizes,
+                 heap_size, radix_bits);
   partitions[0]->Scatter(chunk_state, input, append_sel, actual_append_count);
   ReleasePreviousBlocks(state);
   count += actual_append_count;
@@ -198,9 +202,11 @@ void PartitionedTupleData::Append(PartitionedTupleDataAppendState& state,
   if (own_strings) {
     ComputeStringHeapSizes(layout, input, append_count);
   }
+  const auto heap_sizes = FlatVector::GetData<idx_t>(input.heap_sizes);
   const auto heap_size =
-    TakeHashedRows(state, hashes, incremental, incremental, append_count,
-                   FlatVector::GetData<idx_t>(input.heap_sizes), fanout_bits);
+    TupleDataCollection::TotalHeapSize(layout, heap_sizes, append_count);
+  TakeHashedRows(state, hashes, incremental, incremental, append_count,
+                 heap_sizes, heap_size, fanout_bits);
   if (own_strings) {
     CopyRowsAndStrings(layout, state.chunk_state, input, append_count);
   } else {
@@ -212,16 +218,15 @@ void PartitionedTupleData::Append(PartitionedTupleDataAppendState& state,
   data_size += append_count * layout.GetRowWidth() + heap_size;
 }
 
-idx_t PartitionedTupleData::TakeHashedRows(
+void PartitionedTupleData::TakeHashedRows(
   PartitionedTupleDataAppendState& state, const hash_t* hashes,
   const SelectionVector& hash_sel, const SelectionVector& append_sel,
-  const idx_t append_count, const idx_t heap_sizes[], const idx_t fanout_bits) {
+  const idx_t append_count, const idx_t heap_sizes[],
+  const idx_t total_heap_size, const idx_t fanout_bits) {
   const auto rows =
     FlatVector::GetDataMutable<data_ptr_t>(state.chunk_state.row_locations);
   const auto heaps =
     FlatVector::GetDataMutable<data_ptr_t>(state.chunk_state.heap_locations);
-  const auto total_heap_size =
-    TupleDataCollection::TotalHeapSize(layout, heap_sizes, append_count);
   if (radix_bits == 0) {
     const auto advance = [&](const idx_t heap_size) {
       AdvanceCursor(state, 0, heap_size);
@@ -234,7 +239,7 @@ idx_t PartitionedTupleData::TakeHashedRows(
                        append_count, advance);
                    });
     });
-    return total_heap_size;
+    return;
   }
   const auto prefetch = fanout_bits >= PREFETCH_MIN_FANOUT_BITS &&
                         fanout_bits <= PREFETCH_MAX_FANOUT_BITS;
@@ -252,7 +257,6 @@ idx_t PartitionedTupleData::TakeHashedRows(
       });
     });
   });
-  return total_heap_size;
 }
 
 template<bool HEAP, bool DESTRUCTOR, bool PREFETCH, bool HASH_SEL,

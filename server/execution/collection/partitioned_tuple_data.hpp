@@ -128,10 +128,11 @@ class PartitionedTupleData {
                     idx_t partition_index);
   void AdvanceCursor(PartitionedTupleDataAppendState& state,
                      idx_t partition_index, idx_t heap_size);
-  idx_t TakeHashedRows(PartitionedTupleDataAppendState& state,
-                       const hash_t* hashes, const SelectionVector& hash_sel,
-                       const SelectionVector& append_sel, idx_t append_count,
-                       const idx_t heap_sizes[], idx_t fanout_bits);
+  void TakeHashedRows(PartitionedTupleDataAppendState& state,
+                      const hash_t* hashes, const SelectionVector& hash_sel,
+                      const SelectionVector& append_sel, idx_t append_count,
+                      const idx_t heap_sizes[], idx_t total_heap_size,
+                      idx_t fanout_bits);
   template<bool HEAP, bool DESTRUCTOR, bool PREFETCH, bool HASH_SEL,
            bool APPEND_SEL>
   void TakeHashedRows(PartitionedTupleDataAppendState& state, data_ptr_t rows[],

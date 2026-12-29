@@ -122,41 +122,21 @@ struct FloatingTryOperator {
 //===--------------------------------------------------------------------===//
 namespace {
 
-struct AddPropagateStatistics {
+//! The result grows with the left input, and with the right one unless 'FALLS'
+template<bool FALLS>
+struct MonotonePropagateStatistics {
   template<typename T, typename OP>
   static bool Operation(const LogicalType& type, BaseStatistics& lstats,
                         BaseStatistics& rstats, Value& new_min,
                         Value& new_max) {
+    auto rmin = NumericStats::GetMin<T>(rstats);
+    auto rmax = NumericStats::GetMax<T>(rstats);
+    if constexpr (FALLS) {
+      std::swap(rmin, rmax);
+    }
     T min, max;
-    // new min is min+min
-    if (!OP::Operation(NumericStats::GetMin<T>(lstats),
-                       NumericStats::GetMin<T>(rstats), min)) {
-      return true;
-    }
-    // new max is max+max
-    if (!OP::Operation(NumericStats::GetMax<T>(lstats),
-                       NumericStats::GetMax<T>(rstats), max)) {
-      return true;
-    }
-
-    new_min = NumericStatsValue(type, min);
-    new_max = NumericStatsValue(type, max);
-    return false;
-  }
-};
-
-struct SubtractPropagateStatistics {
-  template<typename T, typename OP>
-  static bool Operation(const LogicalType& type, BaseStatistics& lstats,
-                        BaseStatistics& rstats, Value& new_min,
-                        Value& new_max) {
-    T min, max;
-    if (!OP::Operation(NumericStats::GetMin<T>(lstats),
-                       NumericStats::GetMax<T>(rstats), min)) {
-      return true;
-    }
-    if (!OP::Operation(NumericStats::GetMax<T>(lstats),
-                       NumericStats::GetMin<T>(rstats), max)) {
+    if (!OP::Operation(NumericStats::GetMin<T>(lstats), rmin, min) ||
+        !OP::Operation(NumericStats::GetMax<T>(lstats), rmax, max)) {
       return true;
     }
     new_min = NumericStatsValue(type, min);
@@ -164,6 +144,9 @@ struct SubtractPropagateStatistics {
     return false;
   }
 };
+
+using AddPropagateStatistics = MonotonePropagateStatistics<false>;
+using SubtractPropagateStatistics = MonotonePropagateStatistics<true>;
 
 struct DecimalArithmeticBindData : public FunctionData {
   DecimalArithmeticBindData() : check_overflow(false) {}
@@ -1210,29 +1193,8 @@ struct DividePropagateStatistics {
         NumericStats::GetMax<T>(rstats) >= T(0)) {
       return true;
     }
-    // The extremes depend on the signs of the inputs: evaluate all combinations
-    // of the bounds and take the minimum/maximum
-    T lvals[]{NumericStats::GetMin<T>(lstats), NumericStats::GetMax<T>(lstats)};
-    T rvals[]{NumericStats::GetMin<T>(rstats), NumericStats::GetMax<T>(rstats)};
-    T min = NumericLimits<T>::Maximum();
-    T max = NumericLimits<T>::Minimum();
-    for (idx_t l = 0; l < 2; l++) {
-      for (idx_t r = 0; r < 2; r++) {
-        T result;
-        if (!OP::Operation(lvals[l], rvals[r], result)) {
-          return true;
-        }
-        if (result < min) {
-          min = result;
-        }
-        if (result > max) {
-          max = result;
-        }
-      }
-    }
-    new_min = NumericStatsValue(type, min);
-    new_max = NumericStatsValue(type, max);
-    return false;
+    return MultiplyPropagateStatistics::Operation<T, OP>(type, lstats, rstats,
+                                                         new_min, new_max);
   }
 };
 

@@ -1470,7 +1470,9 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(
         addresses[index] = entry.GetPointer();
       }
 
-      PrefetchTexts(groups, addresses, need_compare_count);
+      if (!layout_ptr->AllConstant()) {
+        PrefetchTexts(groups, addresses, need_compare_count);
+      }
 
       // Perform group comparisons
       row_matcher.Match(state.group_chunk,

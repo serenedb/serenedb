@@ -20,6 +20,7 @@
 #include <bit>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
@@ -2036,18 +2037,20 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
     lstate.CreateTable(context.client, *this, gstate);
   }
 
-  PrefetchTextsApart(groups);
+  if (!GetLayout().AllConstant()) {
+    PrefetchTextsApart(groups);
+    const auto ends_soon =
+      gstate.found_groups &&
+      op.group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE;
+    if (!ends_soon) {
+      lstate.ht->KeepTextHashes(groups);
+    }
+  }
   if (gstate.pruning) {
     gstate.pruning->CheckSigns(payload);
   }
 
   auto& ht = *lstate.ht;
-  const auto ends_soon =
-    gstate.found_groups &&
-    op.group_limit.limit.GetIndex() <= STANDARD_VECTOR_SIZE;
-  if (!ends_soon) {
-    ht.KeepTextHashes(groups);
-  }
   const auto limit_use = gstate.limit_use.load(std::memory_order_acquire);
   if (gstate.found_groups) {
     if (!lstate.found_groups) {
@@ -2524,7 +2527,7 @@ class RadixHTLocalSourceState : public LocalSourceState {
   DataChunk location_chunk;
   Vector alive_row_locations;
   Vector kept_row_locations;
-  Vector column_hashes;
+  std::optional<Vector> column_hashes;
   std::vector<std::unique_ptr<Vector>> alive_cast_vectors;
   SelectionVector bound_sel{STANDARD_VECTOR_SIZE};
   std::unique_ptr<irs::GroupBoundFilter> bound;
@@ -2615,11 +2618,13 @@ RadixHTLocalSourceState::RadixHTLocalSourceState(
     aggregate_allocator(BufferAllocator::Get(context.client)),
     row_state(aggregate_allocator),
     alive_row_locations(LogicalType::POINTER),
-    kept_row_locations(LogicalType::POINTER),
-    column_hashes(LogicalType::HASH) {
+    kept_row_locations(LogicalType::POINTER) {
   scan_chunk.Initialize(BufferAllocator::Get(context.client),
                         radix_ht.ScanChunkTypes());
   alive_cast_vectors.resize(layout.ColumnCount());
+  if (radix_ht.op.hashed_groups != 0) {
+    column_hashes.emplace(LogicalType::HASH);
+  }
   ResetForReuse();
 }
 
@@ -2907,9 +2912,9 @@ void RadixHTLocalSourceState::HashLeadingGroups(const idx_t leading,
                                                 const idx_t count) {
   const auto hash_column = layout.ColumnCount() - 1;
   for (auto column = hash_column; column-- > leading;) {
-    VectorOperations::Hash(scan_chunk.data[column], column_hashes, count);
-    VectorOperations::UncombineHash(scan_chunk.data[hash_column], column_hashes,
-                                    count);
+    VectorOperations::Hash(scan_chunk.data[column], *column_hashes, count);
+    VectorOperations::UncombineHash(scan_chunk.data[hash_column],
+                                    *column_hashes, count);
   }
 }
 

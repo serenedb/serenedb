@@ -312,6 +312,12 @@ CREATE TABLE idc_wrong (a INTEGER NULL GENERATED ALWAYS AS IDENTITY);
 <REGEX>:(?s).*conflicting NULL/NOT NULL declarations for column "a" of table "idc_wrong".*
 
 
+statement error
+CREATE DOMAIN idc_domain AS INTEGER GENERATED ALWAYS AS IDENTITY;
+----
+db error: ERROR: specifying GENERATED not supported for domains
+
+
 statement ok
 TRUNCATE idc_orders RESTART IDENTITY;
 

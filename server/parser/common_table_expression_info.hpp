@@ -11,8 +11,11 @@
 
 #pragma once
 
+#include <cstdint>
+#include <memory>
 #include <vector>
 
+#include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/object.hpp"
 #include "server/parser/query_node/cte_materialize.hpp"

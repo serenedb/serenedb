@@ -12,6 +12,8 @@
 #include "server/optimizer/join_order/relation_manager.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -826,7 +828,8 @@ bool RelationManager::ExtractRelations(
         // children
         cte_cardinality = child_2_card;
       } else {
-        throw InternalException("Unexpected CTE type in join order optimizer");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unexpected CTE type in join order optimizer"));
       }
       op->SetEstimatedCardinality(cte_cardinality);
       auto output_stats =
@@ -1078,9 +1081,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
           } else if (semantic_left_bindings.count(binding)) {
             left_bindings.insert(binding);
           } else {
-            throw InternalException(
-              "Non-inner join condition references a binding outside both "
-              "inputs");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Non-inner join condition references a "
+                                    "binding outside both inputs"));
           }
         }
       }
@@ -1294,9 +1297,10 @@ JoinOrderExtraction RelationManager::ExtractEdges(
     }
     if (current.children.size() != 2 ||
         !JoinIsReorderable(current, in_recursive_cte)) {
-      throw InternalException(
-        "Could not map operator %s into the extracted join-order tree",
-        magic_enum::enum_name(current.type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Could not map operator ", magic_enum::enum_name(current.type),
+                " into the extracted join-order tree"));
     }
 
     auto left = extract_operator_tree(*current.children[0]);
@@ -1320,8 +1324,9 @@ JoinOrderExtraction RelationManager::ExtractEdges(
           operator_type = JoinOrderOperatorType::ANTI;
           break;
         default:
-          throw InternalException("Unexpected reorderable join type %s",
-                                  magic_enum::enum_name(join.join_type));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unexpected reorderable join type ",
+                                  magic_enum::enum_name(join.join_type)));
       }
     }
 

@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
@@ -326,7 +327,7 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
   if (array->GetReturnType().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("op ANY/ALL (array) requires array on right side"),
-                    CURSOR_POS(expr.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(expr.GetQueryLocation()));
   }
 
   const auto element_type = ListType::GetChildType(array->GetReturnType());
@@ -344,12 +345,12 @@ BindResult ExpressionBinder::BindExpression(ArrayOperatorExpression& expr,
         ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("row comparison operator must yield type boolean, not type ",
                 irs::pg::TypeName(context, predicate->GetReturnType())),
-        CURSOR_POS(position));
+        CURSOR_POS(expr.GetQueryLocation()));
     }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("op ANY/ALL (array) requires operator to yield boolean"),
-      CURSOR_POS(position));
+      CURSOR_POS(expr.GetQueryLocation()));
   }
 
   Value elements;

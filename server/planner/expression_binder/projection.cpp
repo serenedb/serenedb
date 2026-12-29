@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "server/planner/expression/columnref.hpp"
 
 namespace duckdb {

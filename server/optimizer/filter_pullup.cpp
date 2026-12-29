@@ -15,6 +15,8 @@
 
 #include <magic_enum/magic_enum.hpp>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -140,9 +142,9 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
       break;
     }
     default:
-      throw NotImplementedException(
-        "PullupInnerJoin for LogicalOperatorType::%s",
-        magic_enum::enum_name(op->type));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("PullupInnerJoin for LogicalOperatorType::",
+                              magic_enum::enum_name(op->type)));
   }
 
   // Convert to cross product

@@ -108,8 +108,7 @@ void ForEachColumn(const ParsedExpression& expression, const Visit& visit) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
       ERR_MSG("cannot use whole-row variable in column generation expression"),
-      ERR_DETAIL(kDependsOnItself),
-      CURSOR_POS(expression.GetQueryLocation().CursorPosition()));
+      ERR_DETAIL(kDependsOnItself), CURSOR_POS(expression.GetQueryLocation()));
   }
   if (expression.GetExpressionClass() == ExpressionClass::COLUMN_REF) {
     const auto& column = downCast<ColumnRefExpression>(expression);

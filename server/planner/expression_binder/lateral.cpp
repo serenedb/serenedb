@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -47,7 +49,8 @@ BindResult LateralBinder::BindColumnRef(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
   if (depth == 0) {
-    throw InternalException("Lateral binder can only bind correlated columns");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Lateral binder can only bind correlated columns"));
   }
   auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
   if (result.HasError()) {

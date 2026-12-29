@@ -44,7 +44,7 @@ std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(
           ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("Cannot pivot on ", constant ? "constant value" : "subquery",
                   " \"", expression->ToString(), "\""),
-          CURSOR_POS(expression->GetQueryLocation().CursorPosition()));
+          CURSOR_POS(expression->GetQueryLocation()));
       }
     }
   }

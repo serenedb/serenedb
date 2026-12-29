@@ -11,7 +11,6 @@
 
 #pragma once
 
-#include "iresearch/utils/error/parser_exception.hpp"
 #include "server/parser/options.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/peg/matcher/matcher.hpp"

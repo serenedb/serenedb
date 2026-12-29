@@ -12,7 +12,9 @@
 #include "server/parser/query_node/select.hpp"
 
 #include <absl/strings/match.h>
+#include <absl/strings/str_format.h>
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -111,9 +113,10 @@ PEGTransformerFactory::TransformSelectStatementInternal(
   transformer.TransformOptional(list_pr, 2, result_modifiers);
   if (cte_map) {
     if (!select_statement->node->cte_map.map.empty()) {
-      throw ParserException(
-        transformer.GetLocation(with_clause_opt.GetResult()),
-        "multiple WITH clauses not allowed");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("multiple WITH clauses not allowed"),
+        CURSOR_POS(transformer.GetLocation(with_clause_opt.GetResult())));
     }
     select_statement->node->cte_map = std::move(*cte_map);
   }
@@ -125,15 +128,16 @@ PEGTransformerFactory::TransformSelectStatementInternal(
     if (select_node.from_table->type == TableReferenceType::SHOW_REF) {
       auto& show_ref = downCast<ShowRef>(*select_node.from_table);
       if (!select_statement->node->cte_map.map.empty()) {
-        throw ParserException(
-          "%s with CTE not allowed - wrap the statement in a subquery instead",
-          magic_enum::enum_name(show_ref.show_type));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG(magic_enum::enum_name(show_ref.show_type),
+                                " with CTE not allowed - wrap the statement in "
+                                "a subquery instead"));
       }
       if (!select_statement->node->modifiers.empty()) {
-        throw ParserException(
-          "%s with ORDER BY not allowed - wrap the statement in a subquery "
-          "instead",
-          magic_enum::enum_name(show_ref.show_type));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG(magic_enum::enum_name(show_ref.show_type),
+                                " with ORDER BY not allowed - wrap the "
+                                "statement in a subquery instead"));
       }
     }
   }
@@ -231,8 +235,10 @@ std::unique_ptr<SetOperationNode> PEGTransformerFactory::TransformSetopClause(
     if (result->setop_type == SetOperationType::UNION) {
       result->setop_type = SetOperationType::UNION_BY_NAME;
     } else {
-      throw ParserException("Invalid combination of %s and BY NAME",
-                            magic_enum::enum_name(result->setop_type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Invalid combination of ",
+                magic_enum::enum_name(result->setop_type), " and BY NAME"));
     }
   }
   return result;
@@ -387,7 +393,8 @@ PEGTransformerFactory::TransformTableUnpivotClauseBody(
   result->unpivot_names = StringsToIdentifiers(unpivot_header);
   result->pivots = std::move(unpivot_value_list);
   if (result->pivots.size() > 1) {
-    throw ParserException("UNPIVOT requires a single pivot element");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("UNPIVOT requires a single pivot element"));
   }
   return std::move(result);
 }
@@ -410,9 +417,10 @@ bool PEGTransformerFactory::TransformPivotInList(
     case ExpressionType::COLUMN_REF: {
       auto& colref = downCast<ColumnRefExpression>(*expr);
       if (colref.IsQualified()) {
-        throw ParserException(
-          expr->GetQueryLocation(),
-          "PIVOT IN list cannot contain qualified column references");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("PIVOT IN list cannot contain qualified column references"),
+          CURSOR_POS(*expr));
       }
       entry.values.emplace_back(colref.GetColumnName());
       return true;
@@ -502,8 +510,9 @@ PivotColumn PEGTransformerFactory::TransformPivotValueList(
     return result;
   }
   if (func_expr.GetArguments().empty()) {
-    throw ParserException(func_expr.GetQueryLocation(),
-                          "PIVOT requires at least one expression");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("PIVOT requires at least one expression"),
+                    CURSOR_POS(func_expr));
   }
   // Unpack row() only when IN list entries are tuples (multi-value).
   // For scalar IN entries like IN ('xx'), keep row() as a single compound
@@ -542,7 +551,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformRegularJoinClause(
   } else if (!join_qualifier.using_columns.empty()) {
     result->using_columns = std::move(join_qualifier.using_columns);
   } else {
-    throw InternalException("Invalid join qualifier found.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid join qualifier found."));
   }
   return std::move(result);
 }
@@ -557,9 +567,10 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
   auto result = std::make_unique<JoinRef>(JoinRefType::NEAREST);
   result->type = join_type.value_or(JoinType::INNER);
   if (result->type != JoinType::INNER && result->type != JoinType::LEFT) {
-    throw ParserException(
-      "NEAREST BY only supports INNER and LEFT OUTER joins, not %s",
-      magic_enum::enum_name(result->type));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("NEAREST BY only supports INNER and LEFT OUTER joins, not ",
+              magic_enum::enum_name(result->type)));
   }
   if (number_literal) {
     auto& literal = downCast<ConstantExpression>(**number_literal).GetLiteral();
@@ -567,8 +578,10 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
     int64_t count = 0;
     literal.TryGetInt64(count);
     if (count < 1) {
-      throw ParserException(
-        "NEAREST expects a positive integer literal, got \"%s\"", literal_text);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("NEAREST expects a positive integer literal, got \"",
+                literal_text, "\""));
     }
     result->nearest_count = NumericCast<idx_t>(count);
   }
@@ -701,8 +714,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(
   }
   result->type = EnumFromString<JoinType>(type_name);
   if (result->type == JoinType::INVALID) {
-    throw ParserException("\"%s\" is not a valid join type for JOIN BY",
-                          col_label);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("\"", col_label, "\" is not a valid join type for JOIN BY"));
   }
   result->right = std::move(table_ref);
   if (join_qualifier.on_clause) {
@@ -710,7 +724,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(
   } else if (!join_qualifier.using_columns.empty()) {
     result->using_columns = std::move(join_qualifier.using_columns);
   } else {
-    throw InternalException("Invalid join qualifier found.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid join qualifier found."));
   }
   return std::move(result);
 }
@@ -755,8 +770,9 @@ PEGTransformerFactory::TransformTableFunctionLateralOpt(
   std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
   if (lateral.value_or(false) && sample_clause) {
-    throw ParserException(
-      "TABLESAMPLE cannot be applied to a LATERAL table function");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("TABLESAMPLE cannot be applied to a LATERAL table function"));
   }
   auto result = std::make_unique<TableFunctionRef>();
 
@@ -822,7 +838,8 @@ OrderByNullType PEGTransformerFactory::TransformNullsLast(
 std::unique_ptr<ResultModifier> PEGTransformerFactory::VerifyLimitOffset(
   LimitPercentResult& limit, LimitPercentResult& offset) {
   if (offset.is_percent) {
-    throw ParserException("Percentage for offsets are not supported.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Percentage for offsets are not supported."));
   }
   auto result = std::make_unique<LimitModifier>();
   result->limit_type =
@@ -855,8 +872,9 @@ struct GroupingExpressionMap {
 static void CheckGroupingSetMax(idx_t count) {
   static constexpr const idx_t MAX_GROUPING_SETS = 65535;
   if (count > MAX_GROUPING_SETS) {
-    throw ParserException("Maximum grouping set count of %d exceeded",
-                          MAX_GROUPING_SETS);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Maximum grouping set count of ", MAX_GROUPING_SETS,
+                            " exceeded"));
   }
 }
 
@@ -935,7 +953,8 @@ std::vector<GroupingSet> PEGTransformerFactory::GroupByExpressionUnfolding(
   } else if (group_by_expr.type == GroupByExpressionInfoType::CUBE ||
              group_by_expr.type == GroupByExpressionInfoType::ROLLUP) {
     if (group_by_expr.expressions.empty()) {
-      throw ParserException("CUBE or ROLLUP column list cannot be empty");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("CUBE or ROLLUP column list cannot be empty"));
     }
 
     std::vector<GroupingSet> unfolding_sets;
@@ -1057,8 +1076,9 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
     if (has_result) {
       auto& query_node = info->query_node;
       if (!query_node) {
-        throw ParserException(
-          "Recursive CTEs with DML statements are not supported");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Recursive CTEs with DML statements are not supported"));
       }
       ValidateRecursiveCTEQueryNode(*query_node);
       info->is_recursive = true;
@@ -1067,7 +1087,9 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
     }
     auto it = result.map.find(cte_name);
     if (it != result.map.end()) {
-      throw ParserException("Duplicate CTE name %s", cte_name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Duplicate CTE name ",
+                              SQLQuotedIdentifier::ToString(cte_name)));
     }
     result.map.insert(cte_name, std::move(info));
   }
@@ -1150,18 +1172,20 @@ static void SetSampleSize(SampleOptions& options, const Value& value,
   if (percentage) {
     auto percent = value.GetValue<double>();
     if (percent > 100) {
-      throw ParserException(
-        "Sample sample_size %llf out of range, must be between 0 and 100",
-        percent);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Sample sample_size ", absl::StrFormat("%f", percent),
+                " out of range, must be between 0 and 100"));
     }
     options.sample_size = Value::DOUBLE(percent);
     options.method = SampleMethod::SYSTEM_SAMPLE;
   } else {
     auto rows = value.GetValue<int64_t>();
     if (value.GetValue<uint64_t>() > SampleOptions::MAX_SAMPLE_ROWS) {
-      throw ParserException(
-        "Sample rows %lld out of range, must be between 0 and %lld", rows,
-        SampleOptions::MAX_SAMPLE_ROWS);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG("Sample rows ", rows, " out of range, must be between 0 and ",
+                SampleOptions::MAX_SAMPLE_ROWS));
     }
     options.sample_size = Value::BIGINT(rows);
     options.method = SampleMethod::RESERVOIR_SAMPLE;
@@ -1336,7 +1360,8 @@ std::unique_ptr<SelectNode> PEGTransformerFactory::TransformSelectClause(
     result->modifiers.push_back(std::move(distinct_modifier));
   }
   if (!target_list) {
-    throw ParserException("SELECT clause without selection list");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("SELECT clause without selection list"));
   }
   result->select_list = std::move(*target_list);
   if (select_into_clause) {
@@ -1427,14 +1452,16 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableRef(
     base_table_name->at_clause = std::move(*at_clause);
   }
   if (table_alias && table_alias_colon) {
-    throw ParserException("Table reference %s cannot have two aliases",
-                          base_table_name->ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Table reference ", base_table_name->ToString(),
+                            " cannot have two aliases"));
   }
   SetTableAlias(*base_table_name, std::move(table_alias));
   if (at_clause_1) {
     if (base_table_name->at_clause) {
-      throw ParserException("Table reference %s cannot have two AT clauses",
-                            base_table_name->ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Table reference ", base_table_name->ToString(),
+                              " cannot have two AT clauses"));
     }
     base_table_name->at_clause = std::move(*at_clause_1);
   }
@@ -1480,7 +1507,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformValuesRef(
   std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
   if (table_alias_colon && table_alias) {
-    throw ParserException("Table reference cannot have two aliases");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Table reference cannot have two aliases"));
   }
   auto subquery_ref = std::make_unique<SubqueryRef>(std::move(values_clause));
   if (table_alias_colon) {
@@ -1499,8 +1527,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(
   std::unique_ptr<TableRef> table_ref, std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
   if (table_alias_colon && table_alias) {
-    throw ParserException("Table reference %s cannot have two aliases",
-                          table_ref->ToString());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                    ERR_MSG("Table reference ", table_ref->ToString(),
+                            " cannot have two aliases"));
   }
   if (!table_alias_colon && !table_alias && !sample_clause) {
     return table_ref;
@@ -1535,8 +1564,9 @@ PivotColumn PEGTransformerFactory::TransformUnpivotValueList(
   PivotColumn result;
   result.unpivot_names = StringsToIdentifiers(unpivot_header);
   if (result.unpivot_names.size() != 1) {
-    throw ParserException(
-      "UNPIVOT requires a single column name for the PIVOT IN clause");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("UNPIVOT requires a single column name for the PIVOT IN clause"));
   }
   result.entries = std::move(unpivot_target_list);
   return result;
@@ -1670,7 +1700,8 @@ JoinQualifier PEGTransformerFactory::TransformUsingClause(
   JoinQualifier result;
   for (auto& col_identifier : column_name) {
     if (col_identifier.empty()) {
-      throw ParserException("Column identifier cannot be empty");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Column identifier cannot be empty"));
     }
     result.using_columns.push_back(col_identifier);
   }
@@ -1786,9 +1817,10 @@ std::unique_ptr<SampleOptions> PEGTransformerFactory::TransformSampleCount(
   const std::optional<bool>& sample_unit) {
   auto result = std::make_unique<SampleOptions>();
   if (sample_value->GetExpressionClass() != ExpressionClass::CONSTANT) {
-    throw ParserException(
-      sample_value->GetQueryLocation(),
-      "Only constants are supported in sample clause currently");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Only constants are supported in sample clause currently"),
+      CURSOR_POS(*sample_value));
   }
   auto& const_expr = downCast<ConstantExpression>(*sample_value);
   auto sample_value_const = const_expr.GetLiteral().ToValue();

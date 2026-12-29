@@ -18,6 +18,8 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
@@ -168,16 +170,19 @@ std::unique_ptr<Expression> CMHelper::CreateDefaultStatsAwareCast(
   auto result = BoundCastExpression::AddSessionFreeCastToType(std::move(input),
                                                               target_type);
   if (!BoundCastExpression::IsCast(*result)) {  // LCOV_EXCL_START
-    throw InternalException(
-      "Expected a cast in CMHelper::CreateDefaultStatsAwareCast");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Expected a cast in CMHelper::CreateDefaultStatsAwareCast"));
   }  // LCOV_EXCL_STOP
   auto& cast = downCast<BoundFunctionExpression>(*result);
   CMUtils::MarkCast(cast);
   result_stats =
     BoundCastExpression::PropagateStatistics(cast, input_stats, context);
   if (!result_stats) {  // LCOV_EXCL_START
-    throw InternalException(
-      "Could not propagate cast statistics in compressed materialization");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG(
+        "Could not propagate cast statistics in compressed materialization"));
   }
   // LCOV_EXCL_STOP
   return result;
@@ -794,8 +799,10 @@ std::unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(
       auto source_stats = CMHelper::PropagateDefaultCastStatistics(
         context, binding_info.type, source_type, stats);
       if (!source_stats) {  // LCOV_EXCL_START
-        throw InternalException(
-          "Could not obtain compressed statistics for cast restoration");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG(
+            "Could not obtain compressed statistics for cast restoration"));
       }  // LCOV_EXCL_STOP
       std::unique_ptr<BaseStatistics> result_stats;
       return CMHelper::CreateDefaultStatsAwareCast(context, std::move(input),
@@ -803,7 +810,8 @@ std::unique_ptr<Expression> CompressedMaterialization::CreateRestoreExpression(
                                                    *source_stats, result_stats);
     }
     default:
-      throw InternalException("Invalid compressed materialization type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Invalid compressed materialization type"));
   }
 }
 
@@ -1313,8 +1321,10 @@ std::unique_ptr<Expression> CompressedMaterialization::GetDecompressExpression(
     case LogicalTypeId::VARCHAR:
       return GetStringDecompress(std::move(input), result_type, stats);
     default:
-      throw InternalException(
-        "Type other than integral/string/variant marked for decompression!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Type other than integral/string/variant marked for decompression!"));
   }
 }
 
@@ -1377,8 +1387,9 @@ std::unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(
   LogicalType shredded_type;
   std::unique_ptr<BaseStatistics> typed_stats;
   if (!CMHelper::GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
-    throw InternalException(
-      "Could not obtain compress info for VARIANT decompression!");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Could not obtain compress info for VARIANT decompression!"));
   }
   if (input->GetReturnType() != shredded_type) {
     // The cast to the shredded type was compressed further, decompress to the
@@ -1390,8 +1401,9 @@ std::unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(
       input =
         GetStringDecompress(std::move(input), shredded_type, *typed_stats);
     } else {  // LCOV_EXCL_START
-      throw InternalException(
-        "Cannot decompress to the shredded type of a VARIANT!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Cannot decompress to the shredded type of a VARIANT!"));
     }  // LCOV_EXCL_STOP
   }
   return BoundCastExpression::AddCastToType(context, std::move(input),

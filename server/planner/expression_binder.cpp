@@ -19,6 +19,9 @@
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -117,10 +120,11 @@ BindResult ExpressionBinder::BindExpression(
           function.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER) {
         // RUNNING and FINAL say how much of a match the call below them reads,
         // and only the MEASURES binder knows what a match is
-        return BindResult(
-          BinderException::Unsupported(function,
-                                       "RUNNING and FINAL are only meaningful "
-                                       "in the MEASURES of a MATCH_RECOGNIZE"));
+        return BIND_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("RUNNING and FINAL are only meaningful in the MEASURES of a "
+                  "MATCH_RECOGNIZE"),
+          CURSOR_POS(function));
       }
       return forgets_texts(
         [&] { return BindExpression(function, depth, expr); });
@@ -133,10 +137,10 @@ BindResult ExpressionBinder::BindExpression(
     case ExpressionClass::PATTERN:
       // a row pattern is matched by MATCH_RECOGNIZE rather than evaluated, so
       // it is not an expression anywhere an expression is expected
-      return BindResult(BinderException::Unsupported(
-        expr_ref,
-        "A row pattern is only meaningful in the PATTERN "
-        "clause of MATCH_RECOGNIZE"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("A row pattern is only meaningful in the "
+                                "PATTERN clause of MATCH_RECOGNIZE"),
+                        CURSOR_POS(expr_ref));
     case ExpressionClass::OPERATOR:
       return forgets_texts([&] {
         return BindExpression(downCast<OperatorExpression>(expr_ref), depth);
@@ -156,10 +160,11 @@ BindResult ExpressionBinder::BindExpression(
       return BindUnsupportedExpression(expr_ref, depth, ERRCODE_WINDOWING_ERROR,
                                        UnsupportedWindowMessage());
     default:
-      return BindResult(NotImplementedException(
-        "Unimplemented expression class in ExpressionBinder::BindExpression: "
-        "%s",
-        magic_enum::enum_name(expr_ref.GetExpressionClass())));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unimplemented expression class in "
+                "ExpressionBinder::BindExpression: ",
+                magic_enum::enum_name(expr_ref.GetExpressionClass())));
   }
 }
 
@@ -356,7 +361,7 @@ BindResult ExpressionBinder::BindUnsupportedExpression(
   if (error) {
     return BindResult(std::move(error));
   }
-  return BindResult(BinderException::Unsupported(expr, message));
+  return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(message), CURSOR_POS(expr));
 }
 
 bool ExpressionBinder::IsUnnestFunction(const Identifier& function_name) {

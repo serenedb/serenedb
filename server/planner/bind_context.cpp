@@ -227,7 +227,7 @@ class StarList final {
                                        : std::string_view{_star.RelationName()},
           StringUtil::CandidatesMessage(
             StringUtil::TopNJaroWinkler(names, column), "Candidate bindings")),
-        CURSOR_POS(_star.GetQueryLocation().CursorPosition()));
+        CURSOR_POS(_star.GetQueryLocation()));
     };
     if (_excluded.size() != _star.ExcludeList().size()) {
       for (const auto& column : _star.ExcludeList()) {
@@ -432,7 +432,7 @@ optional_ptr<Binding> BindContext::GetMatchingBinding(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                     ERR_MSG("Ambiguous reference to column name \"",
                             sought.name.GetIdentifierName(), "\"", use),
-                    CURSOR_POS(location.CursorPosition()));
+                    CURSOR_POS(location));
   }
   return result;
 }
@@ -879,7 +879,7 @@ std::unique_ptr<ColumnRefExpression> BindContext::PositionToColumn(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                     ERR_MSG("Positional reference ", ref.Index(),
                             " out of range (total ", count, " columns)"),
-                    CURSOR_POS(ref.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(ref.GetQueryLocation()));
   }
   return column;
 }
@@ -995,7 +995,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     if (bindings_list.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("* expression without FROM clause!"),
-                      CURSOR_POS(star.GetQueryLocation().CursorPosition()));
+                      CURSOR_POS(star.GetQueryLocation()));
     }
   };
   if (star.RelationName().empty()) {
@@ -1043,7 +1043,7 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("Cannot extract field from expression \"",
                             star.ToString(), "\" because it is not a struct"),
-                    CURSOR_POS(star.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(star.GetQueryLocation()));
   }
   const QualifiedName no_table;
   for (const auto& [field, _] : StructType::GetChildTypes(type)) {

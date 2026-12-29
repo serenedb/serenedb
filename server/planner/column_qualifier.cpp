@@ -28,7 +28,10 @@
 #include <string_view>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/string/util.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/search_path.hpp"
 #include "server/parser/expression/constant.hpp"

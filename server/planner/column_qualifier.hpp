@@ -28,7 +28,6 @@
 #include <vector>
 
 #include "iresearch/types/name/identifier.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/parser/expression/columnref.hpp"

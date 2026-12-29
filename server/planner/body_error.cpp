@@ -22,9 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <string>
+#include <utility>
 
-#include "iresearch/utils/error/data.hpp"
 #include "server/catalog/names.hpp"
 
 namespace duckdb {

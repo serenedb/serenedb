@@ -39,6 +39,7 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"

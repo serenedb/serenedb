@@ -248,7 +248,8 @@ LogicalType PEGTransformerFactory::GetIntervalTargetType(
     case DatePartSpecifier::SECOND:
       return LogicalType::DOUBLE;
     default:
-      throw InternalException("Unsupported interval post-fix");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported interval post-fix"));
   }
 }
 

@@ -16,6 +16,8 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -73,12 +75,14 @@ std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
 TableIndex LogicalOperator::GetRootIndex() {
   auto bindings = GetColumnBindings();
   if (bindings.empty()) {
-    throw InternalException("Empty bindings in GetRootIndex");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Empty bindings in GetRootIndex"));
   }
   auto root_index = bindings[0].table_index;
   for (idx_t i = 1; i < bindings.size(); i++) {
     if (bindings[i].table_index != root_index) {
-      throw InternalException("GetRootIndex - multiple column bindings found");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("GetRootIndex - multiple column bindings found"));
     }
   }
   return root_index;

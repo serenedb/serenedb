@@ -33,7 +33,7 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/catalog/table_column.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/parsed_expression.hpp"

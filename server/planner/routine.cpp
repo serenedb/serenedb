@@ -355,7 +355,7 @@ std::string_view KindOf(const catalog::Object& routine) {
                    "arguments.\nIn order to select one, please supply all "
                    "arguments by name, and/or add explicit type casts.",
             "\nCandidate ", absl::AsciiStrToLower(kind), "s:", candidates),
-    CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+    CURSOR_POS(call.GetQueryLocation()));
 }
 
 }  // namespace
@@ -545,7 +545,7 @@ RoutineCall ChooseRoutine(Binder& binder,
           ERR_MSG(KindOf(*overloads.front()), " ",
                   SQLQuotedIdentifier::ToString(name),
                   "() has positional argument following named argument"),
-          CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+          CURSOR_POS(call.GetQueryLocation()));
       }
       continue;
     }
@@ -556,7 +556,7 @@ RoutineCall ChooseRoutine(Binder& binder,
                               SQLQuotedIdentifier::ToString(name),
                               "() has named argument repeated ",
                               SQLQuotedIdentifier::ToString(each.GetName())),
-                      CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+                      CURSOR_POS(call.GetQueryLocation()));
     }
     ++named;
   }

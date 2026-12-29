@@ -25,6 +25,8 @@
 #include "iresearch/types/statistics/string.hpp"
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -67,7 +69,8 @@ const ExpressionFilter& ExpressionFilter::GetExpressionFilter(
   const TableFilter& filter, const char* context) {
   D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
-    throw InternalException("%s expected ExpressionFilter", context);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(context, " expected ExpressionFilter"));
   }
   return downCast<ExpressionFilter>(filter);
 }
@@ -76,7 +79,8 @@ ExpressionFilter& ExpressionFilter::GetExpressionFilter(TableFilter& filter,
                                                         const char* context) {
   D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
   if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
-    throw InternalException("%s expected ExpressionFilter", context);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(context, " expected ExpressionFilter"));
   }
   return downCast<ExpressionFilter>(filter);
 }

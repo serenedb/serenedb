@@ -11,6 +11,8 @@
 
 #include "server/parser/parsed_expression_iterator.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/list.hpp"
@@ -196,8 +198,8 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
     case TableReferenceType::INVALID:
     case TableReferenceType::CTE:
     case TableReferenceType::BOUND_TABLE_REF:
-      throw NotImplementedException(
-        "TableRef type not implemented for traversal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("TableRef type not implemented for traversal"));
   }
   ref_callback(ref);
 }
@@ -368,8 +370,8 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     default:
-      throw NotImplementedException(
-        "QueryNode type not implemented for traversal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("QueryNode type not implemented for traversal"));
   }
 
   if (!node.modifiers.empty()) {

@@ -13,6 +13,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/aggregate_rewrite.hpp"
 #include "server/optimizer/aggregate_rewrite_helper.hpp"
@@ -349,7 +351,8 @@ static BranchResult CreateRewriteBranch(
   const column_binding_map_t<ColumnBinding>& input_replacements) {
   if (set.plan->stages.empty() ||
       set.plan->result_stage >= set.plan->stages.size()) {
-    throw InternalException("Invalid aggregate rewrite plan");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Invalid aggregate rewrite plan"));
   }
 
   for (auto& stage : set.plan->stages) {
@@ -362,8 +365,9 @@ static BranchResult CreateRewriteBranch(
   }
   for (auto& result : set.results) {
     if (!result) {
-      throw InternalException(
-        "Aggregate rewrite plan has no result expression");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Aggregate rewrite plan has no result expression"));
     }
     RebindRewriteExpression(result, input_replacements);
   }
@@ -373,30 +377,35 @@ static BranchResult CreateRewriteBranch(
   for (idx_t stage_idx = 0; stage_idx < set.plan->stages.size(); stage_idx++) {
     auto& stage = set.plan->stages[stage_idx];
     if (stage.sources.empty()) {
-      throw InternalException("Aggregate rewrite stage has no source");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Aggregate rewrite stage has no source"));
     }
     if (stage.groups.size() < aggr.groups.size()) {
-      throw InternalException(
-        "Aggregate rewrite stage does not preserve the original groups");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Aggregate rewrite stage does not preserve the original groups"));
     }
     for (idx_t group_idx = 0; group_idx < aggr.groups.size(); group_idx++) {
       if (stage.groups[group_idx]->GetReturnType() !=
           aggr.groups[group_idx]->GetReturnType()) {
-        throw InternalException(
-          "Aggregate rewrite stage changed an original group type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Aggregate rewrite stage changed an original group type"));
       }
     }
     for (auto& source : stage.sources) {
       if (source.type == AggregateRewriteSourceType::INPUT) {
         input_consumers++;
         if (stage.sources.size() != 1) {
-          throw InternalException(
-            "Aggregate rewrite input cannot be joined directly to another "
-            "source");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Aggregate rewrite input cannot be joined "
+                                  "directly to another source"));
         }
       } else if (source.stage_index >= stage_idx) {
-        throw InternalException(
-          "Aggregate rewrite plan is not topologically ordered");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Aggregate rewrite plan is not topologically ordered"));
       } else {
         stage_consumers[source.stage_index]++;
       }
@@ -405,8 +414,9 @@ static BranchResult CreateRewriteBranch(
   stage_consumers[set.plan->result_stage]++;
   for (auto count : stage_consumers) {
     if (count == 0) {
-      throw InternalException(
-        "Aggregate rewrite plan contains an unused stage");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Aggregate rewrite plan contains an unused stage"));
     }
   }
 
@@ -788,8 +798,9 @@ bool MultiStageAggregateRewriter::TryRewrite(
       AggregateRewriteInput rewrite_input(optimizer, aggr, aggregate);
       auto rewrite = aggregate.Function().GetRewriteCallback()(rewrite_input);
       if (!rewrite) {
-        throw InternalException(
-          "Selected aggregate rewrite did not return a plan");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Selected aggregate rewrite did not return a plan"));
       }
       bool merged = false;
       for (auto& set : rewrite_sets) {

@@ -13,7 +13,8 @@
 
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/value_operations.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/optimizer/expression_rewriter.hpp"
@@ -338,7 +339,8 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(
         outer_constant.SetValue(Value::DECIMAL(negated_value, width, scale));
         break;
       default:
-        throw InternalException("Unknown DECIMAL physical type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unknown DECIMAL physical type"));
     }
   } else {
     // integer path

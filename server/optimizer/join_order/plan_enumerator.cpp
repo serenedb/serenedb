@@ -20,6 +20,8 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/optimizer/join_order/join_node.hpp"
 #include "server/optimizer/join_order/query_graph_manager.hpp"
 #include "server/session/settings/settings.hpp"
@@ -159,8 +161,9 @@ optional_ptr<DPJoinNode> PlanEnumerator::EmitPair(
   auto left_plan = plans.find(left);
   auto right_plan = plans.find(right);
   if (left_plan == plans.end() || right_plan == plans.end()) {
-    throw InternalException(
-      "No left or right plan: internal error in join order optimizer");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("No left or right plan: internal error in join order optimizer"));
   }
   auto& new_set = query_graph_manager.set_manager.Union(left, right);
   // create the join tree based on combining the two plans
@@ -609,23 +612,24 @@ bool PlanEnumerator::SolveJoinOrder() {
   auto final_plan = plans.find(query_graph_manager.GetTotalRelation());
   if (!solved) {
     if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
-      throw InvalidInputException(
-        "Query requires a cross-product, but 'force_no_cross_product' is "
-        "armed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Query requires a cross-product, but "
+                              "'force_no_cross_product' is armed"));
     }
     return false;
   }
   if (final_plan == plans.end()) {
     if (force_no_cross_product) {
-      throw InvalidInputException(
-        "Query requires a cross-product, but 'force_no_cross_product' is "
-        "armed");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Query requires a cross-product, but "
+                              "'force_no_cross_product' is armed"));
     }
     return false;
   }
   if (force_no_cross_product && PlanUsesCrossProduct(*final_plan->second)) {
-    throw InvalidInputException(
-      "Query requires a cross-product, but 'force_no_cross_product' is armed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Query requires a cross-product, but "
+                            "'force_no_cross_product' is armed"));
   }
   return true;
 }

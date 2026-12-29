@@ -20,7 +20,6 @@
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1271,7 +1270,7 @@ std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(
             names[i], "\""),
           ERR_DETAIL("The macro aggregates the rows of its caller and has a "
                      "query of its own."),
-          CURSOR_POS(argument->GetQueryLocation().CursorPosition()));
+          CURSOR_POS(argument->GetQueryLocation()));
       }
       continue;
     }
@@ -1794,14 +1793,14 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG(function.FunctionName(), "() is a procedure"),
                     ERR_HINT("To call a procedure, use CALL."),
-                    CURSOR_POS(function.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(function.GetQueryLocation()));
   }
   if (is_window && definition.type != FunctionDefinition::Type::ScalarMacro) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("OVER specified, but ", function.FunctionName(),
               " is not a window function nor an aggregate function"),
-      CURSOR_POS(function.GetQueryLocation().CursorPosition()));
+      CURSOR_POS(function.GetQueryLocation()));
   }
   binder.Call(routine, function.node);
   auto& scope = binder.ScopeOf(routine);
@@ -1884,7 +1883,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("Window function macro bodies must contain exactly "
                             "one aggregate function"),
-                    CURSOR_POS(window->GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(window->GetQueryLocation()));
   }
 
   for (idx_t i = 0; use && i < positional_arguments.size(); i++) {

@@ -31,7 +31,7 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"

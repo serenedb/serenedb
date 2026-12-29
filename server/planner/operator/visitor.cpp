@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/visitor.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -310,8 +312,9 @@ void LogicalOperatorVisitor::VisitExpression(
       result = VisitReplace(downCast<BoundUnnestExpression>(expr), expression);
       break;
     default:
-      throw InternalException(
-        "Unrecognized expression type in logical operator visitor");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized expression type in logical operator visitor"));
   }
   if (result) {
     *expression = std::move(result);

@@ -11,7 +11,6 @@
 
 #include "server/parser/common_table_expression_info.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/parser/statement/select.hpp"
 

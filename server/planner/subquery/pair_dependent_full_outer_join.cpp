@@ -14,6 +14,8 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/window/functions.hpp"
@@ -155,8 +157,9 @@ static PairDependentJoinSide PreparePairDependentJoinSide(
     }
   }
   if (result.domain_positions.empty()) {
-    throw InternalException(
-      "Pair-dependent FULL OUTER join side has no domain bindings");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Pair-dependent FULL OUTER join side has no domain bindings"));
   }
   if (preserve_row_identity) {
     result.domain_positions.push_back(result.bindings.size() - 1);

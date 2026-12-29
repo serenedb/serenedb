@@ -138,8 +138,9 @@ LogicalType ListReduceBindLambdaOverride(
     } else if (list_child_type.id() == LogicalTypeId::LIST) {
       list_child_type = ListType::GetChildType(list_child_type);
     } else {
-      throw InternalException(
-        "The first argument must be a list or array type");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("The first argument must be a list or array type"));
     }
   }
   switch (parameter_idx) {
@@ -150,8 +151,10 @@ LogicalType ListReduceBindLambdaOverride(
     case 2:
       return LogicalType::BIGINT;
     default:
-      throw BinderException(
-        "This lambda function only supports up to three lambda parameters!");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG(
+          "This lambda function only supports up to three lambda parameters!"));
   }
 }
 
@@ -191,7 +194,9 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     } else if (list_child_type.id() == LogicalTypeId::LIST) {
       list_child_type = ListType::GetChildType(list_child_type);
     } else {
-      throw BinderException("The first argument must be a list or array type");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("The first argument must be a list or array type"));
     }
   }
 
@@ -200,18 +205,20 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     const auto& initial_type = function_child_types[2];
     if (!LogicalType::TryGetMaxLogicalType(
           context, initial_type, lambda_return_type, accumulator_type)) {
-      throw BinderException(
-        "No common super type between initial value type %s and lambda return "
-        "type %s",
-        initial_type.ToString(), lambda_return_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("No common super type between initial value type ",
+                initial_type.ToString(), " and lambda return type ",
+                lambda_return_type.ToString()));
     }
   } else {
     if (!LogicalType::TryGetMaxLogicalType(
           context, list_child_type, lambda_return_type, accumulator_type)) {
-      throw BinderException(
-        "No common super type between list element type %s and lambda return "
-        "type %s",
-        list_child_type.ToString(), lambda_return_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("No common super type between list element type ",
+                list_child_type.ToString(), " and lambda return type ",
+                lambda_return_type.ToString()));
     }
   }
 
@@ -240,7 +247,8 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     result.capture_child_types = std::move(rebind_child_types);
   } else if (accumulator_type != list_child_type) {
     if (!lambda_expr_copy) {
-      throw InternalException("list_reduce lambda copy is missing for rebind");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("list_reduce lambda copy is missing for rebind"));
     }
     auto& lambda_expr_rebind = downCast<LambdaExpression>(*lambda_expr_copy);
     result.override_bind_lambda = &ListReduceBindLambdaOverride;
@@ -547,7 +555,7 @@ void ExpressionBinder::ThrowNoModifiers(const sdb::catalog::Header& function,
                           ". \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are "
                           "only applicable to window and aggregate "
                           "functions."),
-                  CURSOR_POS(location.CursorPosition()));
+                  CURSOR_POS(location));
 }
 
 //! Runs `fun` with the select-list set-returning rewrite disabled, so a nested
@@ -1100,8 +1108,9 @@ BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
 
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
-  return BindResult(BinderException::Unsupported(
-    expr, "STAR expression is not supported here"));
+  return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("STAR expression is not supported here"),
+                    CURSOR_POS(expr));
 }
 
 void ExpressionBinder::ThrowIfUnnestInLambda(

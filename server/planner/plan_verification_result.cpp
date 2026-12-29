@@ -14,7 +14,8 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 
@@ -67,8 +68,9 @@ static uint8_t PathComponentOrder(
     case LogicalPlanVerificationPathComponentType::EXPRESSION_CHILD:
       return 2;
   }
-  throw InternalException(
-    "Unknown logical plan verification path component type");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("Unknown logical plan verification path component type"));
 }
 
 bool LogicalPlanVerificationPath::operator<(

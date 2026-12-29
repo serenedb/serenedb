@@ -14,7 +14,6 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/hash.hpp"
-#include "iresearch/utils/error/exception.hpp"
 
 namespace duckdb {
 

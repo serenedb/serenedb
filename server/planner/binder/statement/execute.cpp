@@ -32,7 +32,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -189,7 +188,7 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
               " cannot be coerced to the expected type ",
               sdb::catalog::TypeName(names, type)),
       ERR_HINT("You will need to rewrite or cast the expression."),
-      CURSOR_POS(location.CursorPosition()));
+      CURSOR_POS(location));
   }
   const auto cast = BoundCastExpression::AddCastToType(
     binder, std::make_unique<BoundConstantExpression>(value), type);

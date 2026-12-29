@@ -11,6 +11,9 @@
 
 #include "server/planner/expression_binder/select.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/bound_parameter_map.hpp"
@@ -82,11 +85,12 @@ bool SelectBinder::TryResolveAliasReference(
     return true;
   }
   if (node.bind_state.AliasHasSubquery(alias_index)) {
-    throw BinderException(colref,
-                          "Alias %s referenced in a SELECT clause - but the "
-                          "expression has a subquery. This is "
-                          "not yet supported.",
-                          alias_name);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(alias_name),
+              " referenced in a SELECT clause - but the expression has a "
+              "subquery. This is not yet supported."),
+      CURSOR_POS(colref));
   }
   auto copied_unbound = node.bind_state.BindAlias(alias_index);
   ShareAliasReferences(copied_unbound, node.bind_state);

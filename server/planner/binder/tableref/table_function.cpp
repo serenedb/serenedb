@@ -34,6 +34,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -406,7 +407,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("function ", function.GetName(), "() is for internal use only"),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (const auto* created = global_binder_state->created;
       GetRecorder() && ref.node != 0 &&
@@ -422,7 +423,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(option, " is not allowed in a stored definition"),
                       ERR_DETAIL("It creates tables in pg_temp."),
-                      CURSOR_POS(ref.query_location.CursorPosition()));
+                      CURSOR_POS(ref.query_location));
     }
   }
   auto bind_data = function.bind(context, input, result.types, own_names);

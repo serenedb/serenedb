@@ -23,7 +23,6 @@
 #include <string_view>
 #include <utility>
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/query_location.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/catalog/object.hpp"

@@ -281,7 +281,7 @@ void CheckConnection(std::string_view connection, bool must_use_password) {
     } catch (const irs::SqlError& ex) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("invalid connection string syntax: ", ex.message()));
+        ERR_MSG("invalid connection string syntax: ", ex.Message()));
     }
   }();
   if (must_use_password &&

@@ -11,6 +11,9 @@
 
 #include "server/parser/expression/collate.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression_binder.hpp"
@@ -33,8 +36,9 @@ BindResult ExpressionBinder::BindExpression(CollateExpression& expr,
                                                LogicalType::VARCHAR);
   }
   if (child->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-    throw BinderException(child->GetQueryLocation(),
-                          "collations are only supported for type varchar");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("collations are only supported for type varchar"),
+                    CURSOR_POS(*child));
   }
   // Validate the collation, but don't use it
   std::unique_ptr<Expression> collation_test =

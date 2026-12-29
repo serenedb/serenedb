@@ -16,6 +16,8 @@
 #include <bit>
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/collection/tuple_data_layout.hpp"
@@ -114,8 +116,9 @@ static void FlipChildren(LogicalOperator& op) {
       return;
     }
     default:
-      throw InternalException(
-        "Flipping children, but children were not flipped");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Flipping children, but children were not flipped"));
   }
 }
 

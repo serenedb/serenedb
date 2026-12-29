@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/builtin/lookup.hpp"
@@ -279,8 +281,9 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(
       auto unnest_depth = i - 1;
       auto entry = unnests.find(unnest_depth);
       if (entry == unnests.end()) {
-        throw InternalException(
-          "unnests specified at level %d but none were found", unnest_depth);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("unnests specified at level ", unnest_depth,
+                                " but none were found"));
       }
       auto& unnest_node = entry->second;
       auto unnest = std::make_unique<LogicalUnnest>(unnest_node.index);

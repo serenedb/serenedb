@@ -393,7 +393,7 @@ std::unique_ptr<TableRef> Binder::ReaderFor(const FileRef& file) {
       ERR_HINT("If this file is a supported file format you can explicitly use "
                "the reader functions, such as read_csv, read_json or "
                "read_parquet"),
-      CURSOR_POS(file.query_location.CursorPosition()));
+      CURSOR_POS(file.query_location));
   }
   if (!file.alias.empty()) {
     reader->alias = file.alias;
@@ -785,7 +785,7 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
       ERR_CODE(ERRCODE_UNDEFINED_TABLE),
       ERR_MSG("Circular reference to CTE \"", ref.Table().GetIdentifierName(),
               "\", use WITH RECURSIVE to use recursive CTEs."),
-      CURSOR_POS(ref.query_location.CursorPosition()));
+      CURSOR_POS(ref.query_location));
   }
   if (!found && !ref.reference && use == TableRefUse::READ &&
       !name.IsQualified() && !GetRecorder()) {

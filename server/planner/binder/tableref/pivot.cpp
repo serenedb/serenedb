@@ -20,6 +20,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/value_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -154,8 +155,10 @@ static void ExtractPivotExpressions(BindContext& source,
               child_colref, child_colref.ColumnNames().size() - 1)) {
           throw irs::ParameterNotResolved{};
         }
-        throw BinderException(
-          child_colref, "PIVOT expression cannot contain qualified columns");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("PIVOT expression cannot contain qualified columns"),
+          CURSOR_POS(child_colref));
       }
       handled_columns.insert(NameInSource(source, child_colref));
     });
@@ -181,9 +184,10 @@ static void VisitPivotAggregates(Binder& binder,
     }
   }
   if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    throw BinderException(*expr,
-                          "Columns can only be referenced within the aggregate "
-                          "of a PIVOT expression");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Columns can only be referenced within the "
+                            "aggregate of a PIVOT expression"),
+                    CURSOR_POS(*expr));
   }
   ParsedExpressionIterator::EnumerateChildren(
     *expr, [&](std::unique_ptr<ParsedExpression>& child) {
@@ -206,10 +210,9 @@ static void ReplacePivotAggregateExpression(
   VisitPivotAggregates(
     binder, expr, [&](std::unique_ptr<ParsedExpression>& aggregate) {
       if (replacement_expr->GetExpressionType() != ExpressionType::COLUMN_REF) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-          ERR_MSG("Pivot expression can only have one aggregate"),
-          CURSOR_POS(aggregate->GetQueryLocation().CursorPosition()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Pivot expression can only have one aggregate"),
+                        CURSOR_POS(aggregate->GetQueryLocation()));
       }
       std::swap(aggregate, replacement_expr);
     });
@@ -228,8 +231,9 @@ static std::vector<Identifier> ColumnsIn(
   for (const auto& item : star) {
     const auto column = Binder::GetResolvedColumnExpression(*item);
     if (!column) {
-      throw InternalException(
-        "Unexpected child of pivot source - not a ColumnRef");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected child of pivot source - not a ColumnRef"));
     }
     names.push_back(downCast<ColumnRefExpression>(*column).GetColumnName());
   }
@@ -534,7 +538,8 @@ void ExtractPivotAggregates(
       found_first_aggregate = true;
     }
     if (op.get().children.empty()) {
-      throw InternalException("Pivot - expected an aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Pivot - expected an aggregate"));
     }
     op = *op.get().children[0];
   }
@@ -573,9 +578,10 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
     }
 
     if (unique_names.size() != aggregates.size()) {
-      throw InternalException(
-        "Pivot aggregate mismatch: %llu unique names, %llu aggregates",
-        unique_names.size(), aggregates.size());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Pivot aggregate mismatch: ", unique_names.size(),
+                " unique names, ", aggregates.size(), " aggregates"));
     }
 
     identifier_map_t<idx_t> name_to_position;
@@ -593,9 +599,10 @@ BoundStatement Binder::BindBoundPivot(PivotRef& ref) {
   }
 
   if (aggregates.size() != ref.bound_aggregate_names.size()) {
-    throw InternalException(
-      "Pivot aggregate count mismatch (expected %llu, found %llu)",
-      ref.bound_aggregate_names.size(), aggregates.size());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Pivot aggregate count mismatch (expected ",
+                            ref.bound_aggregate_names.size(), ", found ",
+                            aggregates.size(), ")"));
   }
 
   std::vector<Identifier> child_names;
@@ -651,8 +658,9 @@ static void BindPivotConstantInList(std::unique_ptr<ParsedExpression>& expr,
   ConstantBinder const_binder(binder, binder.context, "PIVOT IN list");
   auto bound_expr = const_binder.Bind(expr);
   if (!bound_expr->IsFoldable()) {
-    throw BinderException(expr->GetQueryLocation(),
-                          "PIVOT IN list must contain constant expressions");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("PIVOT IN list must contain constant expressions"),
+                    CURSOR_POS(*expr));
   }
   auto folded_value =
     ExpressionExecutor::EvaluateScalar(binder.context, *bound_expr);
@@ -675,7 +683,9 @@ static bool TryExtractUnpivotList(
       Identifier name(
         downCast<ConstantExpression>(expr).GetLiteral().ToValue().ToString());
       if (name.empty()) {
-        throw BinderException("UNPIVOT - empty column name not supported");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("UNPIVOT - empty column name not supported"),
+                        CURSOR_POS(expr));
       }
       columns.push_back(std::make_unique<ColumnRefExpression>(std::move(name)));
       return true;
@@ -704,9 +714,10 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression>& expr,
         break;
       }
       if (colref.IsQualified()) {
-        throw BinderException(
-          expr->GetQueryLocation(),
-          "PIVOT IN list cannot contain qualified column references");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("PIVOT IN list cannot contain qualified column references"),
+          CURSOR_POS(*expr));
       }
       values.emplace_back(colref.GetColumnName());
     } break;
@@ -735,12 +746,12 @@ std::vector<PivotColumnEntry> Binder::ValuesOfEnum(const PivotRef& ref,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("Pivot must reference an ENUM type: \"", name,
                             "\" is of type \"", type.ToString(), "\""),
-                    CURSOR_POS(ref.query_location.CursorPosition()));
+                    CURSOR_POS(ref.query_location));
   }
   if (!type.IsComplete()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                     ERR_MSG("ENUM type is incomplete"),
-                    CURSOR_POS(ref.query_location.CursorPosition()));
+                    CURSOR_POS(ref.query_location));
   }
   const auto list = [&] {
     std::vector<PivotColumnEntry> entries;
@@ -899,9 +910,11 @@ static PivotValues NamedValues(ClientContext& context, const PivotRef& ref,
     const auto value =
       values.size() == 1 ? values.front() : Value::TUPLE(values);
     if (!seen.insert(value).second) {
-      throw BinderException(
-        ref, "The value \"%s\" was specified multiple times in the IN clause",
-        TextOf(context, value));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("The value \"", TextOf(context, value),
+                "\" was specified multiple times in the IN clause"),
+        CURSOR_POS(ref));
     }
   }
   return result;
@@ -991,25 +1004,30 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   // parse the aggregate, and extract the referenced columns from the aggregate
   for (auto& aggr : ref.aggregates) {
     if (aggr->HasSubquery()) {
-      throw BinderException(*aggr,
-                            "Pivot expression cannot contain subqueries");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Pivot expression cannot contain subqueries"),
+                      CURSOR_POS(*aggr));
     }
     if (aggr->IsWindow()) {
-      throw BinderException(*aggr,
-                            "Pivot expression cannot contain window functions");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Pivot expression cannot contain window functions"),
+        CURSOR_POS(*aggr));
     }
     idx_t aggregate_count = pivot_aggregates.size();
     ExtractPivotAggregateExpression(*this, aggr, pivot_aggregates);
     if (pivot_aggregates.size() != aggregate_count + 1) {
       if (pivot_aggregates.size() == aggregate_count) {
-        throw BinderException(*aggr,
-                              "Pivot expression must contain exactly one "
-                              "aggregate, but no aggregates were found");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("Pivot expression must contain exactly one "
+                                "aggregate, but no aggregates were found"),
+                        CURSOR_POS(*aggr));
       }
-      throw BinderException(*aggr,
-                            "Pivot expression must contain exactly one "
-                            "aggregate, but %d were found",
-                            pivot_aggregates.size() - aggregate_count);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Pivot expression must contain exactly one aggregate, but ",
+                pivot_aggregates.size() - aggregate_count, " were found"),
+        CURSOR_POS(*aggr));
     }
   }
   // process the in-lists
@@ -1025,8 +1043,10 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
       // bind the expressions in the IN list
       if (pivot_entry.values.empty()) {
         if (!pivot_entry.expr) {
-          throw BinderException(
-            "PIVOT IN list - expected an expression or value");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_MSG("PIVOT IN list - expected an expression or value"),
+            CURSOR_POS(ref));
         }
         BindPivotInList(pivot_entry.expr, pivot_entry.values, *this);
         // clear the expression after binding, we only need the values from now
@@ -1035,10 +1055,11 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
       const auto expected_size = pivot_column.pivot_expressions.size();
       const auto values_size = pivot_entry.values.size();
       if (values_size != expected_size) {
-        throw BinderException(ref,
-                              "PIVOT IN list - inconsistent amount of rows - "
-                              "expected %d but got %d",
-                              expected_size, values_size);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("PIVOT IN list - inconsistent amount of rows - expected ",
+                  expected_size, " but got ", values_size),
+          CURSOR_POS(ref));
       }
     }
   }
@@ -1119,10 +1140,11 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   }
   auto pivot_limit = Settings::Get<PivotLimitSetting>(context);
   if (total_pivots >= pivot_limit) {
-    throw BinderException(ref,
-                          "Pivot column limit of %llu exceeded. Use SET "
-                          "pivot_limit=X to increase the limit.",
-                          pivot_limit);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Pivot column limit of ", pivot_limit,
+              " exceeded. Use SET pivot_limit=X to increase the limit."),
+      CURSOR_POS(ref));
   }
 
   // construct the required pivot values recursively
@@ -1222,7 +1244,9 @@ static void ExtractUnpivotColumns(
     return;
   }
   if (expr.GetExpressionType() == ExpressionType::SUBQUERY) {
-    throw BinderException(expr, "UNPIVOT list cannot contain subqueries");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("UNPIVOT list cannot contain subqueries"),
+                    CURSOR_POS(expr));
   }
   ParsedExpressionIterator::EnumerateChildren(
     expr, [&](const ParsedExpression& child) {
@@ -1248,9 +1272,10 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
     ExtractUnpivotEntries(child_binder, entry, unpivot_entries);
   }
   if (unpivot_entries.empty()) {
-    throw BinderException(ref,
-                          "UNPIVOT clause must unpivot on at least one column "
-                          "- zero were provided");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("UNPIVOT clause must unpivot on at least one "
+                            "column - zero were provided"),
+                    CURSOR_POS(ref));
   }
 
   identifier_set_t handled_columns;
@@ -1259,22 +1284,26 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
       std::vector<std::reference_wrapper<const ColumnRefExpression>> columns;
       ExtractUnpivotColumns(*unpivot_expr, columns);
       if (columns.empty()) {
-        throw BinderException(*unpivot_expr,
-                              "UNPIVOT clause must contain exactly one column "
-                              "- expression \"%s\" does not contain any",
-                              unpivot_expr->ToString());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG(
+            "UNPIVOT clause must contain exactly one column - expression \"",
+            unpivot_expr->ToString(), "\" does not contain any"),
+          CURSOR_POS(*unpivot_expr));
       }
       if (columns.size() > 1) {
-        throw BinderException(
-          *unpivot_expr,
-          "UNPIVOT clause must contain exactly one column - expression \"%s\" "
-          "contains multiple (%s)",
-          unpivot_expr->ToString(),
-          absl::StrJoin(
-            columns, ", ",
-            [](std::string* out, const ColumnRefExpression& column) {
-              absl::StrAppend(out, column.GetColumnName());
-            }));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG(
+            "UNPIVOT clause must contain exactly one column - expression \"",
+            unpivot_expr->ToString(), "\" contains multiple (",
+            absl::StrJoin(
+              columns, ", ",
+              [](std::string* out, const ColumnRefExpression& column) {
+                absl::StrAppend(out, column.GetColumnName());
+              }),
+            ")"),
+          CURSOR_POS(*unpivot_expr));
       }
       const auto& name = entry.column_names.emplace_back(
         NameInSource(child_binder.bind_context, columns.front()));
@@ -1286,8 +1315,9 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
   std::vector<Identifier> select_names;
   for (auto& col_expr : all_columns) {
     if (col_expr->GetExpressionType() != ExpressionType::COLUMN_REF) {
-      throw InternalException(
-        "Unexpected child of pivot source - not a ColumnRef");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected child of pivot source - not a ColumnRef"));
     }
     if (handled_columns.erase(
           downCast<ColumnRefExpression>(*col_expr).GetColumnName()) == 0) {
@@ -1298,10 +1328,11 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
   }
   if (!handled_columns.empty()) {
     for (auto& entry : handled_columns) {
-      throw BinderException(ref,
-                            "Column %s referenced in UNPIVOT but no matching "
-                            "entry was found in the table",
-                            entry);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Column ", SQLQuotedIdentifier::ToString(entry),
+                              " referenced in UNPIVOT but no matching entry "
+                              "was found in the table"),
+                      CURSOR_POS(ref));
     }
   }
   std::vector<Value> unpivot_names;
@@ -1317,12 +1348,12 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
   for (idx_t v_idx = 1; v_idx < unpivot_entries.size(); v_idx++) {
     if (unpivot_entries[v_idx].expressions.size() !=
         unpivot_entries[0].expressions.size()) {
-      throw BinderException(
-        ref,
-        "UNPIVOT value count mismatch - entry has %llu values, but expected "
-        "all entries to have %llu values",
-        unpivot_entries[v_idx].expressions.size(),
-        unpivot_entries[0].expressions.size());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("UNPIVOT value count mismatch - entry has ",
+                              unpivot_entries[v_idx].expressions.size(),
+                              " values, but expected all entries to have ",
+                              unpivot_entries[0].expressions.size(), " values"),
+                      CURSOR_POS(ref));
     }
   }
 
@@ -1359,9 +1390,11 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
 
   // construct the unpivot lists for the set of unpivoted columns
   if (ref.unpivot_names.size() != unpivot_expressions.size()) {
-    throw BinderException(
-      ref, "UNPIVOT name count mismatch - got %d names but %d expressions",
-      ref.unpivot_names.size(), unpivot_expressions.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("UNPIVOT name count mismatch - got ", ref.unpivot_names.size(),
+              " names but ", unpivot_expressions.size(), " expressions"),
+      CURSOR_POS(ref));
   }
   for (idx_t i = 0; i < unpivot_expressions.size(); i++) {
     auto list_expr = FunctionExpression::Builtin(
@@ -1429,7 +1462,8 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
 
 BoundStatement Binder::Bind(PivotRef& ref) {
   if (!ref.source) {
-    throw InternalException("Pivot without a source!?");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Pivot without a source!?"));
   }
   if (!ref.bound_pivot_values.empty() || !ref.bound_group_names.empty() ||
       !ref.bound_aggregate_names.empty()) {

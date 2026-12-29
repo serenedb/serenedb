@@ -16,6 +16,8 @@
 
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -799,8 +801,11 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(
         // PhysicalHashJoin::InitializeHashTable this contains code that is
         // hard-coded for a single comparison this needs to be generalized to
         // get this to work
-        throw NotImplementedException(
-          "Correlated IN/ANY/ALL with multiple columns not yet supported");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "Correlated IN/ANY/ALL with multiple columns not yet supported"),
+          CURSOR_POS(expr));
       }
 
       auto plan_columns = plan->GetColumnBindings();
@@ -850,10 +855,9 @@ static std::unique_ptr<LogicalOperator>& GetJoinSideRoot(
   if (side == JoinSide::RIGHT) {
     return join.children[1];
   }
-  throw NotImplementedException(
-    "Correlated subquery in a non-inner join condition cannot reference both "
-    "sides of "
-    "the join");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Correlated subquery in a non-inner join condition "
+                          "cannot reference both sides of the join"));
 }
 
 namespace {
@@ -1601,9 +1605,9 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
-    throw BinderException(
-      "A function whose body modifies data cannot be called for each row of a "
-      "query");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("A function whose body modifies data cannot be "
+                            "called for each row of a query"));
   }
 
   std::unique_ptr<Expression> result_expression;
@@ -1645,14 +1649,16 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
   // correlated LATERAL JOIN
   if (condition) {
     if (condition->HasSubquery()) {
-      throw BinderException(
-        *condition, "Subqueries are not supported in LATERAL join conditions");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Subqueries are not supported in LATERAL join conditions"),
+        CURSOR_POS(*condition));
     }
   }
   if (ModifiesData(*right)) {
-    throw BinderException(
-      "A function whose body modifies data cannot be called for each row of a "
-      "query");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("A function whose body modifies data cannot be "
+                            "called for each row of a query"));
   }
 
   auto deduplicate =

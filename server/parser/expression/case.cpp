@@ -11,7 +11,6 @@
 
 #include "server/parser/expression/case.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 

@@ -11,8 +11,11 @@
 
 #include "server/planner/expression/function.hpp"
 
+#include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/arg_properties.hpp"
@@ -242,9 +245,11 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
     return nullptr;
   }
   if (out_hi < out_lo) {
-    throw InternalException(
-      "Monotonic arg annotation violated for %s: output min exceeds output max",
-      func.Function().GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Monotonic arg annotation violated for ",
+              SQLQuotedIdentifier::ToString(func.Function().GetName()),
+              ": output min exceeds output max"));
   }
 
   auto result = NumericStats::CreateEmpty(func.GetReturnType());

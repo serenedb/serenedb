@@ -11,6 +11,7 @@
 
 #include "server/planner/expression_binder/where.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/expression_binder/column_alias.hpp"
 

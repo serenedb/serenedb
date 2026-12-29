@@ -30,6 +30,7 @@
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/data_chunk.hpp"

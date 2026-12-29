@@ -130,8 +130,7 @@ Value ConstantOf(ClientContext& context, const Expression& bound,
   }
   if (!bound.IsFoldable()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG(what, " is not a constant"),
-                    CURSOR_POS(location.CursorPosition()));
+                    ERR_MSG(what, " is not a constant"), CURSOR_POS(location));
   }
   return ExpressionExecutor::EvaluateScalar(context, bound);
 }
@@ -202,7 +201,7 @@ LogicalType Binder::BindLogicalType(const ParsedExpression& expression) {
                     ERR_MSG("Expected a type returning expression, but got "
                             "expression of type '",
                             bound->GetReturnType().ToString(), "'"),
-                    CURSOR_POS(location.CursorPosition()));
+                    CURSOR_POS(location));
   }
   return TypeValue::GetType(
     ConstantOf(context, *bound, "Type expression", location));

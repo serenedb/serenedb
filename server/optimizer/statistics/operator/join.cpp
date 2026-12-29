@@ -12,8 +12,11 @@
 #include "server/planner/operator/join.hpp"
 
 #include "iresearch/types/hugeint.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
+#include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -362,7 +365,8 @@ void StatisticsPropagator::MultiplyCardinalities(
   if (new_max < std::numeric_limits<int64_t>::max()) {
     int64_t result;
     if (!Hugeint::TryCast<int64_t>(new_max, result)) {
-      throw InternalException("Overflow in cast in statistics propagation");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Overflow in cast in statistics propagation"));
     }
     D_ASSERT(result >= 0);
     stats->max_cardinality = idx_t(result);

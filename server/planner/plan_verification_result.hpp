@@ -20,6 +20,8 @@
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "server/planner/operator/type.hpp"
 
@@ -193,16 +195,20 @@ class LogicalPlanVerificationResult {
 
   T& GetValue() {
     if (!value) {
-      throw InternalException(
-        "Cannot get the value of a failed logical plan verification result");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Cannot get the value of a failed logical plan verification result"));
     }
     return *value;
   }
 
   const T& GetValue() const {
     if (!value) {
-      throw InternalException(
-        "Cannot get the value of a failed logical plan verification result");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Cannot get the value of a failed logical plan verification result"));
     }
     return *value;
   }

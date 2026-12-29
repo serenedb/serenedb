@@ -15,6 +15,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
 #include "server/optimizer/optimizer.hpp"
@@ -353,8 +355,9 @@ std::unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(
   BoundReferenceExpression& expr, std::unique_ptr<Expression>* expr_ptr) {
   // BoundReferenceExpression should not be used here yet, they only belong in
   // the physical plan
-  throw InternalException(
-    "BoundReferenceExpression should not be used here yet!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("BoundReferenceExpression should not be used here yet!"));
 }
 
 }  // namespace duckdb

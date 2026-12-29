@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/error/errcodes.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {

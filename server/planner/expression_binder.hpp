@@ -12,13 +12,13 @@
 #pragma once
 
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 
+#include <memory>
 #include <optional>
 #include <span>
 
-#include "iresearch/utils/error/binder_exception.hpp"
-#include "iresearch/utils/error/data.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/lookup.hpp"
 #include "server/catalog/object.hpp"

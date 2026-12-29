@@ -15,6 +15,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/binder.hpp"
 
@@ -49,8 +51,9 @@ BoundStatement Binder::Bind(LogicalPlanStatement& stmt) {
     StatementReturnType::QUERY_RESULT;  // TODO could also be something else
 
   if (parent) {
-    throw InternalException(
-      "LogicalPlanStatement should be bound in root binder");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("LogicalPlanStatement should be bound in root binder"));
   }
   global_binder_state->bound_tables = GetMaxTableIndex(*result.plan).index + 1;
   return result;

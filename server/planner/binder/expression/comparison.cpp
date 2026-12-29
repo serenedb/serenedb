@@ -11,9 +11,9 @@
 
 #include "server/parser/expression/comparison.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/overloads.hpp"
 #include "server/function/scalar/comparison/row_comparison.hpp"
@@ -140,8 +140,9 @@ bool BoundComparisonExpression::TryBindComparison(
         auto right_collation = StringType::GetCollation(right_type);
         if (!left_collation.empty() && !right_collation.empty() &&
             left_collation != right_collation) {
-          throw BinderException(
-            "Cannot combine types with different collation!");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_MSG("Cannot combine types with different collation!"));
         }
         if (res.IsNamed() &&
             !(left_collation.empty() && right_collation.empty())) {
@@ -162,9 +163,10 @@ LogicalType BoundComparisonExpression::BindComparison(
   LogicalType result_type;
   if (!BoundComparisonExpression::TryBindComparison(
         context, left_type, right_type, result_type, comparison_type)) {
-    throw BinderException(
-      "Cannot mix values of type %s and %s - an explicit cast is required",
-      left_type.ToString(), right_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Cannot mix values of type ", left_type.ToString(), " and ",
+              right_type.ToString(), " - an explicit cast is required"));
   }
   return result_type;
 }
@@ -200,10 +202,11 @@ void ExpressionBinder::CompareAsOneType(
       common = type;
     } else if (!BoundComparisonExpression::TryBindComparison(
                  context, common, type, common, expr.GetExpressionType())) {
-      throw BinderException(expr,
-                            "Cannot mix values of type %s and %s in %s clause "
-                            "- an explicit cast is required",
-                            common.ToString(), type.ToString(), clause);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Cannot mix values of type ", common.ToString(),
+                              " and ", type.ToString(), " in ", clause,
+                              " clause - an explicit cast is required"),
+                      CURSOR_POS(expr.GetQueryLocation()));
     }
   }
   for (auto& side : sides) {

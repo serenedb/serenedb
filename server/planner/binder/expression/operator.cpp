@@ -14,6 +14,9 @@
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
@@ -76,10 +79,12 @@ LogicalType ExpressionBinder::ResolveCoalesceType(
     auto child_return = ExpressionBinder::GetExpressionReturnType(*children[i]);
     if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return,
                                            max_type)) {
-      throw BinderException(op,
-                            "Cannot mix values of type %s and %s in COALESCE "
-                            "operator - an explicit cast is required",
-                            max_type.ToString(), child_return.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Cannot mix values of type ", max_type.ToString(), " and ",
+                child_return.ToString(),
+                " in COALESCE operator - an explicit cast is required"),
+        CURSOR_POS(op.GetQueryLocation()));
     }
   }
 
@@ -118,8 +123,9 @@ LogicalType ExpressionBinder::ResolveOperatorType(
     case ExpressionType::OPERATOR_NOT:
       return ResolveNotType(op, children);
     default:
-      throw InternalException(
-        "Unrecognized expression type for ResolveOperatorType");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unrecognized expression type for ResolveOperatorType"));
   }
 }
 
@@ -317,12 +323,17 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     case ExpressionType::OPERATOR_TRY: {
       auto& expr = *children[0];
       if (expr.HasSubquery()) {
-        throw BinderException(
-          "TRY can not be used in combination with a scalar subquery");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG("TRY can not be used in combination with a scalar subquery"),
+          CURSOR_POS(op));
       }
       if (expr.IsVolatile()) {
-        throw BinderException(
-          "TRY can not be used in combination with a volatile function");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG(
+            "TRY can not be used in combination with a volatile function"),
+          CURSOR_POS(op));
       }
       break;
     }

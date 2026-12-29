@@ -180,7 +180,8 @@ class FrequentValues {
   bool HasRoomFor(double values, double text_size, uint64_t counts);
   void ReserveFor(uint64_t bytes);
   void ReserveUsed();
-  Way FindWay(uint64_t rows, const CountedList& list, uint64_t counts);
+  Way FindWay(uint64_t rows, uint64_t values, const CountedList& list,
+              uint64_t counts);
   uint32_t LeastChosen(std::span<const uint8_t> counts, uint32_t values) const;
   double ShareAdded(double left_out_per_weight) const;
   uint64_t LeastToWin() const;

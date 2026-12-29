@@ -202,7 +202,7 @@ uint64_t FrequentValues::Add(uint32_t worker, const duckdb::Vector& values,
   return nulls;
 }
 
-FrequentValues::Way FrequentValues::FindWay(uint64_t rows,
+FrequentValues::Way FrequentValues::FindWay(uint64_t rows, uint64_t values,
                                             const CountedList& list,
                                             uint64_t counts) {
   auto way = _way.load(std::memory_order_relaxed);
@@ -221,9 +221,13 @@ FrequentValues::Way FrequentValues::FindWay(uint64_t rows,
       found = Way::PassOn;
     }
   }
+  const auto chosen =
+    _blocks_to_count * std::max<uint64_t>(2 * _limit, kFewValues);
+  const auto plain = _plain * rows / list.rows_seen;
+  const bool adds_most = plain > _blocks_to_count * values;
   if (found == Way::Choose &&
-      !HasRoomFor(_blocks_to_count * std::max<uint64_t>(2 * _limit, kFewValues),
-                  list.text_size, _blocks_to_count * counts)) {
+      (adds_most || !HasRoomFor(chosen + plain, list.text_size,
+                                _blocks_to_count * counts))) {
     found = Way::PassOn;
     ReserveUsed();
   }
@@ -247,7 +251,7 @@ bool FrequentValues::AddBlock(uint32_t worker, const CountedList& list,
     packed[entry] = std::min(counts[entry], CountedBlock::kMost);
   }
   own.rows += rows;
-  const auto way = FindWay(rows, list, counts.size());
+  const auto way = FindWay(rows, values, list, counts.size());
   const bool adds_all = way == Way::AddFew && rows < list.texts;
   if (values <= kFewValues || adds_all || way == Way::PassOn) {
     ListEntries<uint8_t>(packed, chosen, 1);

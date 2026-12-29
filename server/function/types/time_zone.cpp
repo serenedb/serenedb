@@ -21,8 +21,10 @@
 #include "server/function/types/time_zone.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/ascii.h>
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
 #include <iterator>
 #include <string_view>
 
@@ -33,23 +35,32 @@ constexpr ConfiguredAbbreviation kAbbreviations[] = {
 #include "server/catalog/types/generated/time_zone_abbreviations.gen.inc"
 };
 
-bool LessIgnoringCase(std::string_view lhs, std::string_view rhs) {
-  return absl::c_lexicographical_compare(lhs, rhs, [](char l, char r) {
-    return absl::ascii_toupper(l) < absl::ascii_toupper(r);
-  });
+constexpr uint64_t KeyOf(std::string_view name) {
+  uint64_t key = 0;
+  for (const char c : name) {
+    key = key << 8 | static_cast<uint8_t>(c >= 'a' && c <= 'z' ? c ^ 0x20 : c);
+  }
+  return key << 8 * (sizeof(key) - name.size());
 }
 
+constexpr auto kKeys = [] {
+  std::array<uint64_t, std::size(kAbbreviations)> keys;
+  for (size_t i = 0; i < keys.size(); ++i) {
+    keys[i] = KeyOf(kAbbreviations[i].abbreviation.name);
+  }
+  return keys;
+}();
+static_assert(std::is_sorted(kKeys.begin(), kKeys.end()));
+
 const duckdb::TimeZoneAbbreviation* FindAbbreviation(std::string_view name) {
-  const auto* entry = absl::c_lower_bound(
-    kAbbreviations, name,
-    [](const ConfiguredAbbreviation& configured, std::string_view key) {
-      return LessIgnoringCase(configured.abbreviation.name, key);
-    });
-  if (entry == std::end(kAbbreviations) ||
-      LessIgnoringCase(name, entry->abbreviation.name)) {
+  if (name.empty() || name.size() > sizeof(uint64_t)) {
     return nullptr;
   }
-  return &entry->abbreviation;
+  const auto key = KeyOf(name);
+  const auto it = absl::c_lower_bound(kKeys, key);
+  return it != kKeys.end() && *it == key
+           ? &kAbbreviations[it - kKeys.begin()].abbreviation
+           : nullptr;
 }
 
 }  // namespace

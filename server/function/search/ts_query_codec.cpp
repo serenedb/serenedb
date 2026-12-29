@@ -191,6 +191,24 @@ bool WhitelistWalk(const duckdb::ParsedExpression& expr, size_t depth,
   }
 }
 
+bool MakesTSQuery(const duckdb::ParsedExpression& expr) {
+  switch (expr.GetExpressionClass()) {
+    case duckdb::ExpressionClass::FUNCTION:
+      return ClassifyTSQueryFunction(
+               irs::utils::downCast<duckdb::FunctionExpression>(expr)
+                 .FunctionName()
+                 .GetIdentifierName()) != TSQueryOp::Unknown;
+    case duckdb::ExpressionClass::CAST:
+      return IsTSQueryFamilyTypeName(
+        irs::utils::downCast<duckdb::CastExpression>(expr)
+          .TargetType()
+          .GetTypeName()
+          .GetIdentifierName());
+    default:
+      return false;
+  }
+}
+
 std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
   std::string_view text) {
   if (text.size() > kMaxTSQueryStructuredTextSize ||
@@ -202,13 +220,8 @@ std::unique_ptr<duckdb::ParsedExpression> ParseWhitelisted(
     if (exprs.size() != 1 || !exprs[0]) {
       return nullptr;
     }
-    const auto root_class = exprs[0]->GetExpressionClass();
-    if (root_class != duckdb::ExpressionClass::FUNCTION &&
-        root_class != duckdb::ExpressionClass::CAST) {
-      return nullptr;
-    }
     size_t nodes = 0;
-    if (!WhitelistWalk(*exprs[0], 0, nodes)) {
+    if (!MakesTSQuery(*exprs[0]) || !WhitelistWalk(*exprs[0], 0, nodes)) {
       return nullptr;
     }
     return std::move(exprs[0]);
@@ -364,7 +377,7 @@ void WriteScoreSQL(TSQueryTextWrite write, std::string_view scorer) {
   write(")");
 }
 
-std::string BoostOperand(std::string rendered) {
+std::string AsTypedOperand(std::string rendered) {
   if (rendered.size() >= 2 && rendered.front() == '\'' &&
       rendered.back() == '\'') {
     rendered += "::tsquery";
@@ -373,7 +386,7 @@ std::string BoostOperand(std::string rendered) {
 }
 
 std::string RenderBoosted(std::string operand, double factor) {
-  auto out = absl::StrCat("(", BoostOperand(std::move(operand)), " ^ ");
+  auto out = absl::StrCat("(", AsTypedOperand(std::move(operand)), " ^ ");
   WriteDoubleSQL(AppendTo(out), factor);
   out += ')';
   return out;
@@ -495,7 +508,7 @@ std::string RenderTSQueryValueConstant(const duckdb::Value& value) {
 std::optional<std::string> RenderConstant(const duckdb::Value& value) {
   const auto& type = value.type();
   if (irs::pg::IsTsquery(type)) {
-    return RenderTSQueryValueConstant(value);
+    return AsTypedOperand(RenderTSQueryValueConstant(value));
   }
   if (value.IsNull()) {
     return "NULL";

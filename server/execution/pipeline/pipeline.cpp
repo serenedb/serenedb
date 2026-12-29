@@ -238,7 +238,7 @@ optional_idx Pipeline::GetScheduledThreads() const {
   return threads == 0 ? optional_idx() : optional_idx(threads);
 }
 
-bool Pipeline::IsOrderDependent(UnorderedOperators unordered) const {
+bool Pipeline::IsOrderDependent() const {
   if (source) {
     auto source_order = source->SourceOrder();
     if (source_order == OrderPreservationType::FIXED_ORDER) {
@@ -250,8 +250,7 @@ bool Pipeline::IsOrderDependent(UnorderedOperators unordered) const {
   }
   for (auto& op_ref : operators) {
     auto& op = op_ref.get();
-    if (op.OperatorOrder() == OrderPreservationType::NO_ORDER &&
-        unordered == UnorderedOperators::END_ORDER) {
+    if (op.OperatorOrder() == OrderPreservationType::NO_ORDER) {
       return false;
     }
     if (op.OperatorOrder() == OrderPreservationType::FIXED_ORDER) {
@@ -270,8 +269,8 @@ bool Pipeline::IsOrderDependent(UnorderedOperators unordered) const {
 OperatorPartitionInfo Pipeline::SourcePartitionInfo() const {
   auto result = sink ? sink->RequiredPartitionInfo()
                      : OperatorPartitionInfo::NoPartitionInfo();
-  result.order_dependent = !(sink && SupportsParallelism()) &&
-                           IsOrderDependent(UnorderedOperators::PASS_ORDER);
+  result.order_dependent =
+    !(sink && SupportsParallelism()) && IsOrderDependent();
   return result;
 }
 

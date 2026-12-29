@@ -580,7 +580,14 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
       break;
     }
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT: {
-      TryFlipJoinChildren(op);
+      if (op.children[1]->ReturnsOneRow()) {
+        break;
+      }
+      if (op.children[0]->ReturnsOneRow()) {
+        FlipChildren(op);
+      } else {
+        TryFlipJoinChildren(op);
+      }
       break;
     }
     default:

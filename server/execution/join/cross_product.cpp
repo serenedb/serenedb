@@ -23,9 +23,11 @@ PhysicalCrossProduct::PhysicalCrossProduct(PhysicalPlan& physical_plan,
                                            std::vector<LogicalType> types,
                                            PhysicalOperator& left,
                                            PhysicalOperator& right,
+                                           OrderPreservationType order,
                                            idx_t estimated_cardinality)
   : CachingPhysicalOperator(physical_plan, PhysicalOperatorType::CROSS_PRODUCT,
-                            std::move(types), estimated_cardinality) {
+                            std::move(types), estimated_cardinality),
+    order(order) {
   children.push_back(left);
   children.push_back(right);
 }

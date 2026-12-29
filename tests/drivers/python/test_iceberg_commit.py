@@ -99,3 +99,34 @@ def test_a_merge_that_lost_a_race_is_not_committed_again(shell, tmp_path, statem
         else:
             assert "a newer snapshot" in result.stderr
             assert rows(query(shell, catalog, LOOK[0])) == []
+
+
+def test_a_merged_manifest_keeps_the_row_ids(shell, tmp_path):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    manifest, manifest_list = f"{tmp_path}/metadata/1.avro", f"{tmp_path}/metadata/list.avro"
+    written = [f"COPY (SELECT {i}::BIGINT AS id, 'k{i}' AS kind) TO '{tmp_path}/data/{i}.parquet' "
+               "(FORMAT parquet, FIELD_IDS {id: 1, kind: 2})" for i in (1, 2)]
+    written += [
+        "COPY (SELECT status::INTEGER AS status, 1::BIGINT AS snapshot_id, 1::BIGINT AS sequence_number, "
+        "1::BIGINT AS file_sequence_number, {content: 0::INTEGER, "
+        f"file_path: '{tmp_path}/data/' || i || '.parquet', file_format: 'PARQUET', partition: {{}}, "
+        "record_count: rows::BIGINT, file_size_in_bytes: 1000::BIGINT} AS data_file "
+        f"FROM (VALUES (1, 1, 1), (2, 9, 5), (1, 2, 1)) e(status, i, rows)) TO '{manifest}' (FORMAT avro, "
+        "METADATA {'schema-id': '0', 'partition-spec-id': '0', 'format-version': '3', 'content': 'data'}, "
+        "FIELD_IDS {status: 0, snapshot_id: 1, sequence_number: 3, file_sequence_number: 4, "
+        "data_file: {__duckdb_field_id: 2, content: 134, file_path: 100, file_format: 101, partition: 102, "
+        "record_count: 103, file_size_in_bytes: 104}})",
+        f"COPY (SELECT '{manifest}' AS manifest_path, 1000::BIGINT AS manifest_length, 0::INTEGER AS partition_spec_id, "
+        "0::INTEGER AS content, 1::BIGINT AS sequence_number, 1::BIGINT AS min_sequence_number, "
+        f"1::BIGINT AS added_snapshot_id, 100::BIGINT AS first_row_id) TO '{manifest_list}' (FORMAT avro, "
+        "FIELD_IDS {manifest_path: 500, manifest_length: 501, partition_spec_id: 502, content: 517, "
+        "sequence_number: 515, min_sequence_number: 516, added_snapshot_id: 503, first_row_id: 520})"]
+    look = ("SELECT id, _row_id FROM lake.db.events ORDER BY id",
+            "SELECT count(DISTINCT manifest_path) FROM iceberg_metadata('lake.db.events')")
+    with Catalog(tmp_path) as catalog:
+        catalog.metadata |= {"format-version": 3, "next-row-id": 107}
+        catalog.metadata["snapshots"][0] |= {"manifest-list": manifest_list, "first-row-id": 100, "added-rows": 7}
+        catalog.metadata["properties"]["commit.manifest.min-count-to-merge"] = "2"
+        result = query(shell, catalog, *written, *look, "INSERT INTO lake.db.events VALUES (3, 'k3')", *look)
+        assert rows(result) == ["1,100", "2,101", "1", "1,100", "2,101", "3,107", "1"]

@@ -45,8 +45,6 @@ using irs::codecs::FrameRuns;
 using Column = DifferentRowsScanner::Column;
 
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
-constexpr uint64_t kMostRowsPerRun = 255;
-constexpr uint64_t kLongestPause = 1024 * STANDARD_VECTOR_SIZE;
 
 bool TooMany(uint64_t runs, uint64_t rows, double passing) {
   return 5 * runs > 2 * passing * rows;
@@ -246,7 +244,8 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   if (!_filter) {
     read_ahead();
   }
-  LocateBlocks(begin, end);
+  const auto blocks_end = LocateBlocks(begin);
+  end = std::min(end, blocks_end);
   std::optional<DifferentRows> rows;
   if (_changing.empty()) {
     rows = {
@@ -259,13 +258,17 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
     rows = ScanColumns(begin, std::min(end, begin + most.scanned), most.count,
                        output, read_ahead);
   }
-  if (rows && rows->count != 0) {
+  if (!rows) {
+    _resume_at = blocks_end;
+    _rows_per_run = 0;
+  } else if (rows->count != 0) {
     WriteConstants(begin, rows->count, output);
   }
   return rows;
 }
 
-void DifferentRowsScanner::LocateBlocks(uint64_t begin, uint64_t& end) {
+uint64_t DifferentRowsScanner::LocateBlocks(uint64_t begin) {
+  uint64_t end = kNone;
   _changing.clear();
   _constant.clear();
   for (auto& column : _columns) {
@@ -280,6 +283,7 @@ void DifferentRowsScanner::LocateBlocks(uint64_t begin, uint64_t& end) {
     const bool filtered = _filter && _filtered == &column;
     (constant && !filtered ? _constant : _changing).push_back(&column);
   }
+  return end;
 }
 
 bool DifferentRowsScanner::GivesValuesOnce(uint64_t begin, uint64_t end) const {
@@ -344,7 +348,6 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
         break;
       }
       if (runs.ends.empty()) {
-        _resume_at = block.end;
         return std::nullopt;
       }
       const auto read =
@@ -418,15 +421,10 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
     _passing = 0;
     return true;
   }
-  if (runs.ends.empty()) {
-    _resume_at = runs.end;
-    return false;
-  }
   const bool every_value_is_live =
     !stats.CanHaveNull() && DeletedIn(begin, runs.end) == 0;
-  if (TooMany(runs, 1) ||
+  if (runs.ends.empty() || TooMany(runs, 1) ||
       (_filter->column_state->can_throw && !every_value_is_live)) {
-    Pause(begin, runs.end);
     return false;
   }
   auto& values = irs::ResetScratch(
@@ -455,12 +453,7 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
 bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end) {
   for (auto* column : _changing) {
     column->runs = column->reader->Runs(column->state, begin);
-    if (column->runs.ends.empty()) {
-      _resume_at = column->runs.end;
-      return false;
-    }
-    if (TooMany(column->runs, _passing)) {
-      Pause(begin, column->runs.end);
+    if (column->runs.ends.empty() || TooMany(column->runs, _passing)) {
       return false;
     }
     end = std::min(end, column->runs.end);
@@ -479,11 +472,9 @@ bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end) {
     [](uint64_t ends) { return static_cast<uint32_t>(std::popcount(ends)); });
   const auto runs = _merged_before.back();
   if (TooMany(runs - 1, rows, _passing)) {
-    Pause(begin, end);
     return false;
   }
-  _rows_per_run = std::min<uint64_t>(rows / runs, kMostRowsPerRun);
-  _pause = STANDARD_VECTOR_SIZE;
+  _rows_per_run = rows / runs;
   MarkLive(begin, end);
   return true;
 }
@@ -550,12 +541,6 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
   rows.scanned += merged.size() * kBits - std::countl_zero(merged.back());
   rows.count += count;
   return all;
-}
-
-void DifferentRowsScanner::Pause(uint64_t begin, uint64_t end) {
-  _resume_at = std::max(end, begin + _pause);
-  _pause = std::min(4 * _pause, kLongestPause);
-  _rows_per_run = 0;
 }
 
 duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,

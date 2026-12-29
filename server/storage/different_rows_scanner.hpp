@@ -94,7 +94,7 @@ class DifferentRowsScanner {
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
   bool StopAtUpdatedRow(uint64_t begin, uint64_t& end);
-  void LocateBlocks(uint64_t begin, uint64_t& end);
+  uint64_t LocateBlocks(uint64_t begin);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end,
@@ -109,7 +109,6 @@ class DifferentRowsScanner {
   bool MergeRuns(uint64_t begin, uint64_t end);
   void MarkLive(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
-  void Pause(uint64_t begin, uint64_t end);
   duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
 
   irs::ReadContext& _ctx;
@@ -130,7 +129,6 @@ class DifferentRowsScanner {
   irs::ScratchVector<uint64_t> _live;
   irs::ScratchVector<duckdb::sel_t> _dead_rows;
   uint64_t _rows_per_run = 0;
-  uint64_t _pause = STANDARD_VECTOR_SIZE;
   uint64_t _judged_end = 0;
   double _passing = 1;
 };

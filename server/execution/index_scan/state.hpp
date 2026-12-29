@@ -224,6 +224,7 @@ class ScanUnits {
   struct OrderEntry {
     duckdb::RowGroupOrderKey key;
     uint32_t index = 0;
+    uint32_t last_in_file_order = 0;
 
     auto operator<=>(const OrderEntry&) const = default;
   };
@@ -231,11 +232,13 @@ class ScanUnits {
     std::priority_queue<OrderEntry, std::vector<OrderEntry>, std::greater<>>
       runs;
     size_t next_run = 0;
+    uint32_t last_in_file_order = 0;
   };
   template<typename KeysOf, typename Pruned>
   bool ClaimOrdered(OrderCursor& cursor, Range& range, uint32_t& run,
                     KeysOf&& keys_of, Pruned&& pruned) {
-    auto& [runs, next_run] = cursor;
+    auto& runs = cursor.runs;
+    auto& next_run = cursor.next_run;
     std::vector<OrderEntry> busy;
     const auto return_busy = [&] {
       for (const auto& entry : busy) {
@@ -357,6 +360,15 @@ class ScanUnits {
       sorted.push_back({keys[i], run.first + i});
     }
     absl::c_sort(sorted);
+    const auto rows = [&](uint32_t i) {
+      return units[sorted[i].index - run.first].rows;
+    };
+    for (auto i = run.count; i-- != 0;) {
+      const bool goes_on =
+        i + 1 != run.count && rows(i + 1).begin == rows(i).end;
+      sorted[i].last_in_file_order =
+        goes_on ? sorted[i + 1].last_in_file_order : sorted[i].index;
+    }
   }
 
   std::vector<Run> _runs;
@@ -858,6 +870,8 @@ bool RunPrepareStage(duckdb::TableFunctionInput& input, ScanGlobalState& g,
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context);
 bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l);
+uint64_t FileOrderEnd(const ScanGlobalState& g,
+                      const ScanLocalState& l) noexcept;
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l);
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l);
 void BuildRowGroupChecks(const ScanGlobalState& g,

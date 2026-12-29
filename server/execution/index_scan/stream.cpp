@@ -57,7 +57,9 @@ void StartUnit(ScanGlobalState& g, StreamLocalState<Scored>& l) {
     SDB_ASSERT(l.hit_batcher->Empty());
     l.hit_batcher->BeginSegment(seg_idx, seg, g.client_context,
                                 &l.filter_states, l.seg_cls.active);
-  } else if (!g.remote) {
+  }
+  l.hit_batcher->Filters().file_order_end = FileOrderEnd(g, l);
+  if (resume && !g.remote) {
     l.unit_done = !l.root;
     return;
   }

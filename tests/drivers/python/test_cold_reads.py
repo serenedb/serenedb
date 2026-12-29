@@ -801,3 +801,41 @@ def test_a_cold_scan_reads_ahead_only_what_its_filters_leave(
     assert result == expected
     assert size > 64 * 12288 * 3 * 7, size
     assert size // 16 * 9 < read * 10 < size // 16 * 20, (read, size // 16)
+
+
+def test_a_cold_ordered_scan_reads_ahead_only_in_the_row_group_it_took(tmp_path: Path) -> None:
+    rows = 64 * 12288
+    query = ("SELECT bit_xor(b) FROM (SELECT b FROM t WHERE a % 4 = 0 "
+             "ORDER BY o LIMIT 20000) q")
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            conn.execute(
+                "CREATE TABLE t(o BIGINT, a BIGINT, b BIGINT) "
+                "WITH (compaction_interval = 0, row_group_size = 12288)")
+            conn.execute(
+                "INSERT INTO t SELECT (i / 24576 * 13 % 32) * 24576 + i % 24576, "
+                "(hash(i) >> 2)::BIGINT, (hash(i + 1000000) >> 2)::BIGINT "
+                f"FROM range({rows}) r(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) t")
+            expected = conn.execute(
+                "SELECT bit_xor(b) FROM (SELECT b, row_number() OVER (ORDER BY o) AS n "
+                "FROM t WHERE a % 4 = 0) q WHERE n <= 20000").fetchone()
+    finally:
+        server.stop()
+    size = _drop_from_page_cache(tmp_path / "data")
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            before = _faults_and_reads(server.proc.pid)[1]
+            result = conn.execute(query).fetchone()
+            read = _faults_and_reads(server.proc.pid)[1] - before
+    finally:
+        server.stop()
+    assert result == expected
+    assert size > rows * 2 * 7, size
+    assert read * 5 < size, (read, size)

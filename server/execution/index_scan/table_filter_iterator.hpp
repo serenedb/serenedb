@@ -325,6 +325,7 @@ class ColFilterChain final : public irs::RowsAhead {
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
+  irs::RowsAhead* _rows_ahead = nullptr;
   uint64_t _excluded_begin = 0;
   uint64_t _excluded_end = 0;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the

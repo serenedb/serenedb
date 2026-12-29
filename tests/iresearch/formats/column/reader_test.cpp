@@ -3221,6 +3221,146 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   EXPECT_FALSE(prefetched(blocks[0]));
 }
 
+TEST_F(ColumnReaderTest, ScansReadAheadOnlyWhatTheirRowsAheadLeave) {
+  constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kGroups = 32;
+  const auto bigint = duckdb::LogicalType::BIGINT;
+  const std::vector<duckdb::LogicalType> types{
+    bigint,
+    duckdb::LogicalType::STRUCT({{"a", bigint}, {"b", bigint}}),
+    duckdb::LogicalType::LIST(bigint),
+  };
+  const auto value = [](uint64_t row) {
+    return duckdb::Value::BIGINT(static_cast<int64_t>(absl::HashOf(row) >> 2));
+  };
+  const auto value_of = [&](const duckdb::LogicalType& type, uint64_t row) {
+    if (type == bigint) {
+      return value(row);
+    }
+    if (row % 11 == 0) {
+      return duckdb::Value{type};
+    }
+    if (type == types[1]) {
+      duckdb::child_list_t<duckdb::Value> fields;
+      fields.emplace_back("a",
+                          row % 7 == 0 ? duckdb::Value{bigint} : value(row));
+      fields.emplace_back("b", value(row + 1));
+      return duckdb::Value::STRUCT(std::move(fields));
+    }
+    return duckdb::Value::LIST(bigint,
+                               std::vector<duckdb::Value>(row % 4, value(row)));
+  };
+  tests::IndexDir mem{TestEnv::MemoryRoot()};
+  {
+    irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
+    std::vector<irs::ColumnWriter*> writers;
+    for (irs::field_id id = 0; id != types.size(); ++id) {
+      writers.push_back(
+        &w.OpenColumn(id + 1, types[id], {.row_group_size = kRgSize}));
+    }
+    for (uint64_t pos = 0; pos != kGroups * kRgSize; pos += kRgSize) {
+      for (size_t i = 0; i != types.size(); ++i) {
+        duckdb::Vector values{types[i], kRgSize};
+        for (duckdb::idx_t k = 0; k != kRgSize; ++k) {
+          values.SetValue(k, value_of(types[i], pos + k));
+        }
+        writers[i]->Append(values, kRgSize);
+      }
+    }
+    w.Commit(0);
+    mem.Seal("seg", *w.TakeReader());
+  }
+
+  ScriptedFileSystem fs{mem.Fs()};
+  irs::SegmentReader r{irs::format_utils::OpenInput(
+                         fs, mem.Root(), irs::FileName("seg", irs::kColFile),
+                         mem.Written("seg").Size(irs::kColFile), {},
+                         duckdb::MappedFileAccess::SEQUENTIAL),
+                       mem.ReadMeta("seg")};
+  ASSERT_NE(fs.mapped, nullptr);
+  auto& mapping = *fs.mapped;
+
+  struct Rows final : irs::RowsAhead {
+    bool Excludes(uint64_t begin, uint64_t end) final {
+      return begin >= left_out && end <= left_out + kRgSize;
+    }
+    uint64_t left_out = kGroups * kRgSize;
+  };
+  const auto visit_blocks = [&](const irs::ColumnReader& column, auto visit) {
+    uint64_t row = 0;
+    for (const auto& block : column.DataBlocks()) {
+      const bool asked =
+        absl::c_any_of(mapping.prefetched, [&](const PrefetchRange& p) {
+          return p.offset <= block.file_offset &&
+                 block.file_offset + block.byte_size <= p.offset + p.size;
+        });
+      if (block.byte_size != 0) {
+        visit(row, row + block.tuple_count, asked);
+      }
+      row += block.tuple_count;
+    }
+  };
+  const auto check = [&](Rows* rows) {
+    const auto allowed = [&](uint64_t begin, uint64_t end) {
+      return !rows || begin == 0 ||
+             (begin < rows->file_order_end &&
+              !(rows->excludes && rows->Excludes(begin, end)));
+    };
+    for (irs::field_id id = 1; id <= types.size(); ++id) {
+      const auto& column = *r.Column(id);
+      duckdb::PageResidency::Invalidate();
+      ASSERT_NO_FATAL_FAILURE(mapping.DropAll());
+      mapping.prefetched.clear();
+      auto state = column.InitScan(r.Ctx());
+      column.SetRowsAhead(state, rows);
+      for (uint64_t group = 0; group != 2; ++group) {
+        duckdb::Vector result{types[id - 1], kRgSize};
+        column.Scan(state, result, kRgSize);
+      }
+      if (types[id - 1] == bigint) {
+        visit_blocks(column, [&](uint64_t begin, uint64_t end, bool asked) {
+          EXPECT_EQ(asked, allowed(begin, end)) << "row " << begin;
+        });
+        continue;
+      }
+      std::vector<const irs::ColumnReader*> by_row{&column};
+      uint64_t furthest = 0;
+      for (size_t i = 0; i != by_row.size(); ++i) {
+        const auto& part = *by_row[i];
+        visit_blocks(part, [&](uint64_t begin, uint64_t end, bool asked) {
+          if (asked) {
+            EXPECT_TRUE(allowed(begin, end))
+              << types[id - 1].ToString() << " part " << i << " row " << begin;
+            furthest = std::max(furthest, begin);
+          }
+        });
+        part.VisitSubColumns([&](const irs::ColumnReader::SubColumn& sub) {
+          if (part.Child() == &sub.column) {
+            visit_blocks(sub.column, [&](uint64_t begin, uint64_t, bool asked) {
+              EXPECT_TRUE(asked) << "element " << begin;
+            });
+          } else {
+            by_row.push_back(&sub.column);
+          }
+        });
+      }
+      EXPECT_EQ(furthest >= 2 * kRgSize,
+                !rows || rows->file_order_end > 2 * kRgSize)
+        << types[id - 1].ToString();
+    }
+  };
+  ASSERT_NO_FATAL_FAILURE(check(nullptr));
+  Rows rows;
+  rows.left_out = 4 * kRgSize;
+  ASSERT_NO_FATAL_FAILURE(check(&rows));
+  rows.excludes = true;
+  ASSERT_NO_FATAL_FAILURE(check(&rows));
+  rows.file_order_end = 9 * kRgSize;
+  ASSERT_NO_FATAL_FAILURE(check(&rows));
+  rows.file_order_end = 2 * kRgSize;
+  ASSERT_NO_FATAL_FAILURE(check(&rows));
+}
+
 TEST_F(ColumnReaderTest, PointReaderReopensBlocksItClosed) {
   constexpr uint32_t kRgSize = 4096;
   constexpr uint64_t kGroups = 20;

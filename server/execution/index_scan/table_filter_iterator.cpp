@@ -78,7 +78,10 @@ void ConfigureScan(ColFilterChain::Col& c, RowsAhead* rows_ahead) {
   c.scan.st.filter_only = c.output_slots.empty();
   c.scan.column = c.column;
   c.scan.projected = c.projected;
-  c.scan.rows_ahead = rows_ahead;
+  c.reader->SetRowsAhead(c.scan, rows_ahead);
+  if (c.extract) {
+    c.extract->SetRowsAhead(rows_ahead);
+  }
   if (c.projected) {
     c.scan.ctx->PairScans(c.field);
   }
@@ -298,6 +301,8 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
 }
 
 void ColFilterChain::FinishBind(RowsAhead* rows_ahead) {
+  excludes = !_cols.empty();
+  _rows_ahead = rows_ahead ? rows_ahead : this;
   // Filter-only columns (not projected) decode into a cache-owned scratch just
   // to evaluate the predicate.
   for (auto& c : _cols) {
@@ -315,7 +320,14 @@ void ColFilterChain::FinishBind(RowsAhead* rows_ahead) {
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
-    ConfigureScan(c, rows_ahead ? rows_ahead : this);
+    ConfigureScan(c, _rows_ahead);
+  }
+  for (auto& r : _rows) {
+    for (size_t j = 0; j < r.readers.size(); ++j) {
+      if (r.readers[j]) {
+        r.readers[j]->SetRowsAhead(r.scans[j], _rows_ahead);
+      }
+    }
   }
   if (!Empty() && !_sel_data) {
     _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -822,18 +834,18 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
-    auto* rows_ahead = f.scan.rows_ahead;
     f.scan = f.reader->InitScan(ctx);
-    ConfigureScan(f, rows_ahead);
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);
     }
+    ConfigureScan(f, _rows_ahead);
   }
   for (auto& r : _rows) {
     for (size_t j = 0; j < r.readers.size(); ++j) {
       if (r.readers[j]) {
         r.scans[j] = r.readers[j]->InitScan(ctx);
+        r.readers[j]->SetRowsAhead(r.scans[j], _rows_ahead);
       }
     }
   }

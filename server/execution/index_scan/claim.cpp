@@ -164,6 +164,7 @@ bool ScanUnits::TakeUnit(const OrderEntry& expected, OrderCursor& cursor,
     return false;
   }
   range = {units[taken].index, units[taken].index + 1};
+  cursor.last_in_file_order = units[taken].last_in_file_order;
   return true;
 }
 
@@ -904,6 +905,14 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
   l.has_unit = true;
   l.rg_units += l.unit.live;
   return true;
+}
+
+uint64_t FileOrderEnd(const ScanGlobalState& g,
+                      const ScanLocalState& l) noexcept {
+  return g.Ordered()
+           ? g.units.At(l.claimed_run, l.order_cursor.last_in_file_order)
+               .rows.end
+           : std::numeric_limits<uint64_t>::max();
 }
 
 namespace {

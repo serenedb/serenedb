@@ -94,6 +94,7 @@ FullScanner::FullScanner(
       b.extract = std::make_unique<irs::ExtractBinding>();
       b.extract->Bind(*column_reader, *_ctx, projection.extract_path,
                       projection.extract_scan_type, context);
+      b.extract->SetRowsAhead(this);
       continue;
     }
     const auto type_id = column_reader->Type().id();
@@ -104,10 +105,11 @@ FullScanner::FullScanner(
                      : column_reader->InitScan(*_ctx));
     b.state->column = projection.output;
     b.state->read_share = read_share;
-    b.state->rows_ahead = _filters.Empty() && _multi.empty() ? nullptr : this;
+    b.reader->SetRowsAhead(*b.state, this);
   }
 
   _filters.FinishBind(this);
+  excludes = !_filters.Empty() || !_multi.empty();
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,

@@ -453,9 +453,12 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   uint64_t budget = duckdb::InputFile::MAX_HINT;
   auto shared = std::numeric_limits<uint64_t>::max();
   auto b = block;
+  auto* const rows = s->rows_ahead;
+  const auto rows_end =
+    rows ? rows->file_order_end : std::numeric_limits<uint64_t>::max();
   do {
-    if (b != block && s->rows_ahead &&
-        s->rows_ahead->Excludes(_offsets[b], _offsets[b + 1])) {
+    if (b != block && rows && rows->excludes &&
+        rows->Excludes(_offsets[b], _offsets[b + 1])) {
       ++b;
       continue;
     }
@@ -475,7 +478,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       break;
     }
     budget -= cost;
-  } while (b < _segments.size());
+  } while (b < _segments.size() && _offsets[b] < rows_end);
   if (file->IsMapped()) {
     for (const auto& range : ahead) {
       file->Prefetch(range.offset, range.size);
@@ -517,6 +520,24 @@ uint64_t ColumnReader::AheadBytes(size_t block,
   return std::min(
     m.byte_size,
     static_cast<uint64_t>(std::ceil(m.tuple_count * s.prefix_row_bytes)));
+}
+
+void ColumnReader::SetRowsAhead(ScanState& s, RowsAhead* rows) const noexcept {
+  if (_patch_base) {
+    _patch_base->SetRowsAhead(s, rows);
+    return;
+  }
+  s.rows_ahead = rows;
+  if (_validity) {
+    _validity->SetRowsAhead(s.child_states[0], rows);
+  }
+  for (size_t i = 0; i != StructFieldCount(); ++i) {
+    _children[i]->SetRowsAhead(s.child_states[i + 1], rows);
+  }
+  if (_children.size() == 2 &&
+      _type.InternalType() == duckdb::PhysicalType::LIST) {
+    _children[1]->SetRowsAhead(s.child_states[2], rows);
+  }
 }
 
 ColumnReader::ScanState ColumnReader::InitScan(

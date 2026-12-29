@@ -49,6 +49,7 @@ void OpenScanner(ScanGlobalState& g, ColScanLocalState& l) {
       l.filter_states, g.Bind().share_payloads, read_share);
   }
   l.scanner = slot.get();
+  l.scanner->file_order_end = FileOrderEnd(g, l);
 }
 
 uint64_t RowsBeforeCursor(const ScanGlobalState& g, ColScanLocalState& l) {

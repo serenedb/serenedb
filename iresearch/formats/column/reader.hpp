@@ -123,6 +123,9 @@ struct ListScanState;
 struct RowsAhead {
   virtual bool Excludes(uint64_t begin, uint64_t end) = 0;
 
+  bool excludes = false;
+  uint64_t file_order_end = std::numeric_limits<uint64_t>::max();
+
  protected:
   ~RowsAhead() = default;
 };
@@ -273,6 +276,7 @@ class ColumnReader {
       std::shared_ptr<ReadContext>{std::shared_ptr<ReadContext>{}, &ctx});
   }
   virtual ScanState InitScan(std::shared_ptr<ReadContext> ctx) const;
+  void SetRowsAhead(ScanState& s, RowsAhead* rows) const noexcept;
 
   virtual uint64_t GatherCursor(const ScanState& s) const noexcept {
     return s.window.begin + s.st.offset_in_column;

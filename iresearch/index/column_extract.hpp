@@ -71,6 +71,9 @@ class ExtractBinding {
             std::span<const std::string_view> path,
             const duckdb::LogicalType& scan_type,
             duckdb::ClientContext* context);
+  void SetRowsAhead(irs::RowsAhead* rows) noexcept {
+    _reader->SetRowsAhead(*_state, rows);
+  }
 
   void MaterializeRows(DocRows rows, duckdb::Vector& out_vec, duckdb::idx_t at,
                        bool entire) const;

@@ -17,6 +17,7 @@
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -1448,7 +1449,7 @@ int64_t DatePart::EpochMicrosecondsOperator::Operation(interval_t input) {
 template<>
 int64_t DatePart::EpochMillisOperator::Operation(timestamp_t input) {
   D_ASSERT(input.IsFinite());
-  return Cast::Operation<timestamp_t, timestamp_ms_t>(input).value;
+  return CoarsenTimestamp::Round<timestamp_t, timestamp_ms_t>(input).value;
 }
 
 template<>
@@ -3031,16 +3032,24 @@ ScalarFunctionSet TimezoneFun::GetFunctions() {
   return operator_set;
 }
 
-ScalarFunctionSet TimezoneHourFun::GetFunctions() {
-  auto set = GetTimePartFunction<DatePart::TimezoneHourOperator>();
-  set.SetFallible();
+static ScalarFunctionSet WithFallibleDatesAndIntervals(ScalarFunctionSet set) {
+  set.ApplyToFunctions([](ScalarFunction& function) {
+    const auto type = function.GetSignature().GetParameter(0).GetType().id();
+    if (type == LogicalTypeId::DATE || type == LogicalTypeId::INTERVAL) {
+      function.SetFallible();
+    }
+  });
   return set;
 }
 
+ScalarFunctionSet TimezoneHourFun::GetFunctions() {
+  return WithFallibleDatesAndIntervals(
+    GetTimePartFunction<DatePart::TimezoneHourOperator>());
+}
+
 ScalarFunctionSet TimezoneMinuteFun::GetFunctions() {
-  auto set = GetTimePartFunction<DatePart::TimezoneMinuteOperator>();
-  set.SetFallible();
-  return set;
+  return WithFallibleDatesAndIntervals(
+    GetTimePartFunction<DatePart::TimezoneMinuteOperator>());
 }
 
 ScalarFunctionSet EpochFun::GetFunctions() {

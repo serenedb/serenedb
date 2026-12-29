@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <array>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <type_traits>
@@ -23,6 +25,7 @@
 #include "iresearch/types/statistics/numeric_sum.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/unified_format.hpp"
+#include "iresearch/vector/validity_range.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -84,10 +87,37 @@ struct RepeatedStateValue {
 };
 
 static inline void KahanAddInternal(double input, double& summed, double& err) {
-  double diff = input - err;
-  double newval = summed + diff;
-  err = (newval - summed) - diff;
+  const double newval = summed + input;
+  const double input_part = newval - summed;
+  err += ((newval - input_part) - summed) + (input_part - input);
   summed = newval;
+}
+
+static inline void KahanAddRun(const double* input, idx_t count, double& summed,
+                               double& err) {
+  constexpr idx_t LANES = 8;
+  if (count >= LANES) {
+    std::array<double, LANES> sums{};
+    std::array<double, LANES> errs{};
+    const auto* end = input + count - count % LANES;
+    for (; input != end; input += LANES) {
+      for (idx_t lane = 0; lane < LANES; ++lane) {
+        KahanAddInternal(input[lane], sums[lane], errs[lane]);
+      }
+    }
+    for (idx_t lane = 0; lane < LANES; ++lane) {
+      KahanAddInternal(sums[lane], summed, err);
+      err += errs[lane];
+    }
+    count %= LANES;
+  }
+  for (idx_t i = 0; i < count; ++i) {
+    KahanAddInternal(input[i], summed, err);
+  }
+}
+
+static inline double KahanFinalize(double summed, double err) {
+  return std::isfinite(summed) ? summed - err : summed;
 }
 
 template<typename T>
@@ -121,7 +151,7 @@ struct KahanSumState {
   void Combine(const KahanSumState& other) {
     this->is_set = other.is_set || this->is_set;
     KahanAddInternal(other.value, this->value, this->err);
-    KahanAddInternal(other.err, this->value, this->err);
+    this->err += other.err;
   }
 };
 
@@ -403,6 +433,25 @@ struct ClusteredSumOperation : public BaseSumOperation<STATEOP, ADDOP>,
 
   static void AddSum(int64_t& value, const hugeint_t& sum) {
     value += static_cast<int64_t>(sum.lower);
+  }
+};
+
+template<typename STATEOP>
+struct ClusteredKahanOperation : public BaseSumOperation<STATEOP, KahanAdd>,
+                                 public ClusteredStateCopy {
+  template<typename INPUT_TYPE, typename STATE, typename OP, typename ROWS>
+  static void ClusteredOp(STATE& state, const INPUT_TYPE* values,
+                          AggregateUnaryInput& input, const ROWS& rows) {
+    if constexpr (std::is_same_v<ROWS, ClusteredAggr::RowRange>) {
+      const auto end = rows.begin + rows.count;
+      if (CountValid(input.input_mask, rows.begin, end) == rows.count) {
+        STATEOP::AddValues(state, rows.count);
+        KahanAddRun(values + rows.begin, rows.count, state.value, state.err);
+        return;
+      }
+    }
+    ClusteredStateCopy::ClusteredOp<INPUT_TYPE, STATE, OP>(state, values, input,
+                                                           rows);
   }
 };
 

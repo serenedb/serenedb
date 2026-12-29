@@ -279,6 +279,7 @@ class ConnectionContext final
                        duckdb::RoleCapability sufficient);
   catalog::SecretsOf SecretsFor(std::string_view path) const;
 
+  void NameTimeout(duckdb::ErrorData& error) const;
   void ProcessError(duckdb::ErrorData& error, std::string_view query) const;
   [[noreturn]] static void ThrowAborted();
   [[noreturn]] static void ThrowSeveralStatements();

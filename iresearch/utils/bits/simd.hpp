@@ -280,6 +280,25 @@ IRS_FORCE_INLINE V Permute(const V& lanes, const U32x8& index) noexcept {
 #endif
 }
 
+IRS_FORCE_INLINE inline I32x4 MulAddPairs(const I16x8& a,
+                                          const I16x8& b) noexcept {
+#if defined(__SSSE3__)
+  return std::bit_cast<I32x4>(
+    _mm_madd_epi16(std::bit_cast<__m128i>(a), std::bit_cast<__m128i>(b)));
+#elif defined(__ARM_NEON)
+  const auto sa = std::bit_cast<int16x8_t>(a);
+  const auto sb = std::bit_cast<int16x8_t>(b);
+  return std::bit_cast<I32x4>(vpaddq_s32(
+    vmull_s16(vget_low_s16(sa), vget_low_s16(sb)), vmull_high_s16(sa, sb)));
+#else
+  I32x4 out;
+  for (size_t i = 0; i != kLanes<I32x4>; ++i) {
+    out[i] = a[2 * i] * b[2 * i] + a[2 * i + 1] * b[2 * i + 1];
+  }
+  return out;
+#endif
+}
+
 template<size_t N>
 IRS_FORCE_INLINE Vec<int16_t, N / 2> MulAddPairs(
   const Vec<uint8_t, N>& a, const Vec<int8_t, N>& b) noexcept {

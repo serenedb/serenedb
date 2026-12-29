@@ -1,0 +1,69 @@
+# A full-text search with a parameter returns whole rows and takes a row, also after its table got another column.
+
+statement ok
+CREATE TABLE tqr (a INTEGER PRIMARY KEY, b VARCHAR);
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY tqr_words AS split_text(case := 'lower') WITH (frequency, position);
+
+statement ok
+CREATE INDEX tqr_idx ON tqr USING inverted(a, b tqr_words);
+
+statement ok
+INSERT INTO tqr VALUES (1, 'quick brown fox'), (2, 'lazy dog');
+
+statement ok
+PREPARE tqr_rows AS SELECT tqr_idx FROM tqr_idx WHERE b @@ $1 ORDER BY a;
+
+statement ok
+PREPARE tqr_field(tqr) AS SELECT ($1).b, a FROM tqr_idx WHERE b @@ ($1).b;
+
+query
+EXECUTE tqr_rows('quick');
+----
+tqr_idx
+(1,"quick brown fox")
+
+query
+EXECUTE tqr_field(ROW(1, 'lazy'));
+----
+b	a
+lazy	2
+
+statement ok
+INSERT INTO tqr VALUES (3, 'quick turtle');
+
+query
+EXECUTE tqr_rows('quick');
+----
+tqr_idx
+(1,"quick brown fox")
+(3,"quick turtle")
+
+statement ok
+ALTER TABLE tqr ADD COLUMN c INTEGER DEFAULT 5;
+
+query
+EXECUTE tqr_rows('quick');
+----
+tqr_idx
+(1,"quick brown fox",5)
+(3,"quick turtle",5)
+
+query
+EXECUTE tqr_field(ROW(1, 'lazy', 2));
+----
+b	a
+lazy	2
+
+query
+EXECUTE tqr_rows('lazy');
+----
+tqr_idx
+(2,"lazy dog",5)
+
+statement ok
+DROP TABLE tqr;
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tqr_words;

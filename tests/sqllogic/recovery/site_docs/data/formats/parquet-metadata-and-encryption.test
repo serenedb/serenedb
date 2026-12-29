@@ -446,15 +446,11 @@ COPY (
 # DOCS_TEST_RAW
 #| PRAGMA add_parquet_key('orders_key', '0123456789abcdef0123456789abcdef');
 #|
-#| CREATE TABLE orders AS
 #| SELECT *
 #| FROM read_parquet(
 #|     '/data/orders.parquet',
 #|     encryption_config = {footer_key: 'orders_key'}
-#| );
-#|
-#| SELECT *
-#| FROM orders
+#| )
 #| WHERE amount > 40
 #| ORDER BY id;
 
@@ -463,17 +459,12 @@ COPY (
 statement ok
 PRAGMA add_parquet_key('orders_key', '0123456789abcdef0123456789abcdef');
 
-statement ok
-CREATE TABLE orders AS
+query
 SELECT *
 FROM read_parquet(
     '${__TEST_DIR__}/orders.parquet',
     encryption_config = {footer_key: 'orders_key'}
-);
-
-query
-SELECT *
-FROM orders
+)
 WHERE amount > 40
 ORDER BY id;
 ----

@@ -575,6 +575,8 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
     throw InternalException(
       "REGEXP_EXTRACT struct variant executed without constant pattern state");
   }
+  auto& func_expr = downCast<BoundFunctionExpression>(state.expr);
+  const auto& info = downCast<RegexpExtractBindData>(*func_expr.BindInfo());
   auto& lstate =
     downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
 
@@ -608,14 +610,10 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
       for (size_t col = 0; col < child_entries.size(); ++col) {
         auto& child_entry = child_entries[col];
         ConstantVector::SetNull(child_entry, false);
-        auto& extracted = submatch[col + 1];
-        if (match) {
-          VerifyUTF8Result(re, extracted.data(), extracted.size());
-        }
         auto cdata = ConstantVector::GetData<string_t>(child_entry);
-        cdata[0] =
-          string_t(extracted.data(),
-                   UnsafeNumericCast<uint32_t>(match ? extracted.size() : 0));
+        cdata[0] = ExtractCaptureGroup(re, idata[0],
+                                       match ? &submatch[col + 1] : nullptr,
+                                       info.no_match_returns_input);
       }
     }
   } else {
@@ -639,13 +637,9 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
       for (size_t col = 0; col < child_entries.size(); ++col) {
         auto& child_entry = child_entries[col];
         auto cdata = FlatVector::GetDataMutable<string_t>(child_entry);
-        auto& extracted = submatch[col + 1];
-        if (match) {
-          VerifyUTF8Result(re, extracted.data(), extracted.size());
-        }
         cdata[entry.GetIndex()] =
-          string_t(extracted.data(),
-                   UnsafeNumericCast<uint32_t>(match ? extracted.size() : 0));
+          ExtractCaptureGroup(re, value, match ? &submatch[col + 1] : nullptr,
+                              info.no_match_returns_input);
       }
     }
   }

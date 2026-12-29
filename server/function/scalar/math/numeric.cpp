@@ -1586,12 +1586,10 @@ struct CbRtOperator {
 }  // namespace
 
 ScalarFunction CbrtFun::GetFunction() {
-  auto func = NameXArgument(
+  return NameXArgument(
     ScalarFunction({}, LogicalType::DOUBLE,
                    ScalarFunction::UnaryFunction<double, double, CbRtOperator>),
     LogicalType::DOUBLE);
-  func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
-  return func;
 }
 
 //===--------------------------------------------------------------------===//

@@ -179,8 +179,13 @@ void ListSelectFunction(const DataChunk& args, ExpressionState& state,
     result_entry.Slice(input_entry, result_selection_vec, offset);
     result_entry.Flatten();
 
-    FlatVector::ValidityMutable(result_entry)
-      .Combine(entry_validity_mask, offset);
+    if (entry_validity_mask.CanHaveNull()) {
+      for (idx_t i = 0; i < offset; i++) {
+        if (!entry_validity_mask.RowIsValid(i)) {
+          FlatVector::SetNull(result_entry, i, true);
+        }
+      }
+    }
   }
 }
 

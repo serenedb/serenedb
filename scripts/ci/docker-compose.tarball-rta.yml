@@ -88,7 +88,8 @@ services:
           pg_isready -h 127.0.0.1 -p 7890 -U postgres -q 2>/dev/null && break
           sleep 1
         done &&
-        pg_isready -h 127.0.0.1 -p 7890 -U postgres &&
+        PGPASSWORD=postgres psql -h 127.0.0.1 -p 7890 -U postgres \
+          -c "SET GLOBAL fsync_mode = none" &&
         mkdir -p /tmp/serenedb &&
         tar -xzf /workspace/$TARBALL_NAME -C /tmp/serenedb --strip-components=1 &&
         exec python3 /workspace/scripts/ci/test.py --server 127.0.0.1:7890 \

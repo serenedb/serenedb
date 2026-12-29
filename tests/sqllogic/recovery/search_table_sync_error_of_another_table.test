@@ -68,7 +68,7 @@ DROP TABLESPACE sea_space;
 
 
 system ok
-sleep 1 && rm -r $__TEST_DIR__/sea_space
+sleep 1 && rm -rf $__TEST_DIR__/sea_space
 
 
 statement ok

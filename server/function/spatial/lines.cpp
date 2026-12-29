@@ -72,7 +72,8 @@ struct OnPlane {
   static double Distance(const Values& from, const Values& to) noexcept {
     const auto dx = to[0] - from[0];
     const auto dy = to[1] - from[1];
-    return std::sqrt(dx * dx + dy * dy);
+    const auto length = std::sqrt(dx * dx + dy * dy);
+    return std::isfinite(length) ? length : std::hypot(dx, dy);
   }
 
   static Values Between(const Values& from, const Values& to,
@@ -93,7 +94,8 @@ struct InSpace {
     const auto dx = to[0] - from[0];
     const auto dy = to[1] - from[1];
     const auto dz = to[2] - from[2];
-    return std::sqrt(dx * dx + dy * dy + dz * dz);
+    const auto length = std::sqrt(dx * dx + dy * dy + dz * dz);
+    return std::isfinite(length) ? length : std::hypot(dx, dy, dz);
   }
 
   static Values Between(const Values& from, const Values& to,
@@ -155,7 +157,7 @@ class Track {
   Track(const Space& space, std::vector<double>& ends) noexcept
     : _space{space}, _ends{ends} {}
 
-  void Follow(const Vertices& line) {
+  void Follow(const Vertices& line, const char* function) {
     _line = line;
     _ends.clear();
     double length = 0;
@@ -165,6 +167,9 @@ class Track {
           _space.Distance(Columns::At(line, at - 1), Columns::At(line, at));
       }
       _ends.push_back(length);
+    }
+    if (!std::isfinite(length)) {
+      irs::geo::ThrowNotFinite(function);
     }
   }
 
@@ -251,7 +256,7 @@ class PointInterpolator {
       return _writer.Finish();
     }
     Track track{space, _reader.ends};
-    track.Follow(*line);
+    track.Follow(*line, function);
     _points.Clear();
     const auto points = repeat && fraction > 0 ? std::floor(1 / fraction) : 1.0;
     for (double at = 1; at <= points; ++at) {
@@ -362,7 +367,7 @@ std::optional<double> LocatePoint(LineReader& reader, const Space& space,
     return std::nullopt;
   }
   Track track{space, reader.ends};
-  track.Follow(*line);
+  track.Follow(*line, kName);
   const auto found = Located<Space>::Find(space, *line, at);
   if (!found || track.Length() == 0) {
     return found ? 1.0 : 0.0;
@@ -418,7 +423,7 @@ void SubstringIn(const Space& space, DataChunk& args, Vector& result) {
       tree.Read(row);
       const auto lines = tree.RunsOf(tree.Root());
       if (type == LINESTRING) {
-        track.Follow(lines[0]);
+        track.Follow(lines[0], kName);
         columns.Clear();
         if (lines[0].size() != 0) {
           track.Cut(from * track.Length(), to * track.Length(), columns);
@@ -431,13 +436,13 @@ void SubstringIn(const Space& space, DataChunk& args, Vector& result) {
       }
       double total = 0;
       for (const auto& line : lines) {
-        track.Follow(line);
+        track.Follow(line, kName);
         total += track.Length();
       }
       const auto for_each_cut = [&](auto&& on_cut) {
         double start = 0;
         for (const auto& line : lines) {
-          track.Follow(line);
+          track.Follow(line, kName);
           const auto length = track.Length();
           const auto first = std::max(from * total - start, 0.0);
           const auto last = std::min(to * total - start, length);
@@ -619,7 +624,8 @@ class RangeCutter {
       const auto to = Columns::At(line, at);
       const auto start = from[_axis];
       const auto end = to[_axis];
-      if (std::max(start, end) < _low || std::min(start, end) > _high) {
+      if (!std::isfinite(start) || !std::isfinite(end) ||
+          std::max(start, end) < _low || std::min(start, end) > _high) {
         Close();
         continue;
       }
@@ -722,6 +728,7 @@ void InterpolateMeasure(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 void AddMeasure(DataChunk& args, ExpressionState&, Vector& result) {
+  constexpr const char* kName = "ST_AddMeasure";
   constexpr size_t kM = 3;
   GeometryTree tree;
   Columns columns;
@@ -735,20 +742,20 @@ void AddMeasure(DataChunk& args, ExpressionState&, Vector& result) {
       const auto [type, axes] = row.Shape();
       if (type != LINESTRING && type != MULTILINESTRING) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("ST_AddMeasure takes only lines"));
+                        ERR_MSG(kName, " takes only lines"));
       }
       tree.Read(row);
       const auto lines = tree.RunsOf(tree.Root());
       double total = 0;
       for (const auto& line : lines) {
-        track.Follow(line);
+        track.Follow(line, kName);
         total += track.Length();
       }
       writer.Begin({type, HasZ(axes) ? VertexType::XYZM : VertexType::XYM},
                    static_cast<uint32_t>(lines.size()));
       double start = 0;
       for (const auto& line : lines) {
-        track.Follow(line);
+        track.Follow(line, kName);
         columns.Clear();
         columns.Add(line);
         for (idx_t at = 0; at != line.size(); ++at) {

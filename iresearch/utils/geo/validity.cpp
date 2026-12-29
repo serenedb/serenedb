@@ -119,15 +119,39 @@ Location LocateInRing(const PlaneShape& shape, const Run& ring,
   return crossings.odd ? Location::Interior : Location::Exterior;
 }
 
+class NotFiniteFinder {
+ public:
+  explicit NotFiniteFinder(Point& at) noexcept : _at{at} {}
+
+  void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
+    _is_point = shape.type == duckdb::GeometryType::POINT ||
+                shape.type == duckdb::GeometryType::MULTIPOINT;
+  }
+  void Part(const Vertices& vertices) noexcept {
+    for (duckdb::idx_t at = 0; !_found && at != vertices.size(); ++at) {
+      const Point point{vertices.X(at), vertices.Y(at)};
+      if (!point.IsFinite() && !(_is_point && vertices.IsEmpty(at))) {
+        _at = point;
+        _found = true;
+      }
+    }
+  }
+  void End() noexcept {}
+
+ private:
+  Point& _at;
+  bool _is_point = false;
+  bool _found = false;
+};
+
 }  // namespace
 
 std::optional<FlawAt> Validity::CheckVertices(const PlaneShape& shape) const {
-  const bool is_finite = !shape.HasNaN() && shape.Bounds().IsFinite();
+  const bool is_finite = shape.IsFinite();
   for (const auto& run : shape.Runs()) {
     if (!is_finite) {
       for (auto at = run.first; at != run.first + run.size; ++at) {
-        const auto point = shape.At(at);
-        if (!std::isfinite(point.x) || !std::isfinite(point.y)) {
+        if (const auto point = shape.At(at); !point.IsFinite()) {
           return FlawAt{Flaw::NotFinite, point};
         }
       }
@@ -433,6 +457,9 @@ std::optional<FlawAt> Validity::FindFlaw(const GeometryRow& row,
     flaw = Check(shape);
     return !flaw;
   });
+  if (flaw && flaw->flaw == Flaw::NotFinite) {
+    row.Read(NotFiniteFinder{flaw->at});
+  }
   return flaw;
 }
 

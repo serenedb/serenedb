@@ -89,10 +89,10 @@ OffsetCurves::OffsetCurves(const BufferStyle& style, double distance) noexcept
 }
 
 std::span<const Point> OffsetCurves::Simplified(std::span<const Point> line,
-                                                double tolerance) {
+                                                double tolerance,
+                                                bool is_ring) {
   constexpr size_t kSamples = 10;
   const auto count = line.size();
-  const bool is_ring = count > 3 && line.front() == line.back();
   const auto concave = tolerance < 0 ? -1 : 1;
   const auto most = std::abs(tolerance);
   _dropped.assign(count, 0);
@@ -396,11 +396,11 @@ void OffsetCurves::AroundPoint(const Point& center) {
 
 void OffsetCurves::AroundLine(std::span<const Point> line) {
   const auto tolerance = _distance * kSimplifyFactor;
-  const auto there = Simplified(line, tolerance);
+  const auto there = Simplified(line, tolerance, /*is_ring=*/false);
   Start(there[0], there[1], /*on_left=*/true);
   Follow(there);
   AddEndCap(there[there.size() - 2], there.back());
-  const auto back = Simplified(line, -tolerance);
+  const auto back = Simplified(line, -tolerance, /*is_ring=*/false);
   Start(back.back(), back[back.size() - 2], /*on_left=*/true);
   FollowBack(back);
   AddEndCap(back[1], back[0]);
@@ -409,7 +409,8 @@ void OffsetCurves::AroundLine(std::span<const Point> line) {
 
 void OffsetCurves::AlongLine(std::span<const Point> line, bool on_right) {
   const auto tolerance = _distance * kSimplifyFactor;
-  const auto path = Simplified(line, on_right ? -tolerance : tolerance);
+  const auto path =
+    Simplified(line, on_right ? -tolerance : tolerance, /*is_ring=*/false);
   if (on_right) {
     Start(path.back(), path[path.size() - 2], /*on_left=*/true);
     Add(_outgoing.from);
@@ -437,7 +438,9 @@ void OffsetCurves::BesideLine(std::span<const Point> line, bool on_right) {
 
 void OffsetCurves::BesideRing(std::span<const Point> ring, bool on_left) {
   const auto tolerance = _distance * kSimplifyFactor;
-  const auto path = Simplified(ring, on_left ? tolerance : -tolerance);
+  const auto path =
+    Simplified(ring, on_left ? tolerance : -tolerance,
+               /*is_ring=*/ring.size() > 3 && ring.front() == ring.back());
   const auto last = path.size() - 1;
   Start(path[last - 1], path[0], on_left);
   for (size_t at = 1; at <= last; ++at) {

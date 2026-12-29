@@ -122,7 +122,7 @@ ScalarFunctionSet StIntersectsExtentFun::GetFunctions() {
 }
 
 ScalarFunctionSet ExtentsOverlapFun::GetFunctions() {
-  return IntersectsExtent(nullptr);
+  return AsOperator(IntersectsExtent(nullptr));
 }
 
 static Value GetCRSValue(const LogicalType& logical_type) {

@@ -105,11 +105,12 @@ D& BuiltinFunctions::Merge(Set functions, std::string_view alias_of) {
   }
   for (auto& function : functions.functions) {
     definition->required |= function->required_capability;
-    if (function->name != name || function->alias_of != alias_of) {
+    const auto alias = alias_of.empty() ? function->alias_of : alias_of;
+    if (function->name != name || function->alias_of != alias) {
       auto renamed =
         std::make_shared<std::remove_cvref_t<decltype(*function)>>(*function);
       renamed->name = name;
-      renamed->alias_of = alias_of;
+      renamed->alias_of = alias;
       function = std::move(renamed);
     }
   }

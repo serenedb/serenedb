@@ -1508,10 +1508,8 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
     if (!string_validity.RowIsValid(i)) {
       continue;
     }
-    if (Geometry::TryFromString(strings[i], results[i], heap, error)) {
-      if (geography) {
-        results[i] = irs::geo::OntoGlobe(results[i], heap);
-      }
+    if (Geometry::TryFromString(strings[i], results[i], heap, error) &&
+        (!geography || irs::geo::TryOntoGlobe(results[i], heap, error))) {
       state.validity->SetValid(i);
       continue;
     }

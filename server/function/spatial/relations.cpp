@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <magic_enum/magic_enum.hpp>
 #include <optional>
 #include <vector>
 
@@ -38,6 +39,7 @@
 namespace duckdb {
 namespace {
 
+using irs::geo::BoundaryRule;
 using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Globe;
@@ -207,6 +209,31 @@ void RelateMatrix(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
+void RelateMatrixByRule(DataChunk& args, ExpressionState& state,
+                        Vector& result) {
+  auto& own = BeginChunk<RelateState>(args, state);
+  auto& heap = StringVector::GetStringHeap(result);
+  Evaluate<string_t, GeometryRow, GeometryRow, int32_t>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right, int32_t number) {
+      const auto rule = magic_enum::enum_cast<BoundaryRule>(number);
+      if (!rule) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("ST_Relate takes a boundary node rule from 1 to 4, not ",
+                  number),
+          ERR_HINT("An end of a line is on the boundary when an odd number of "
+                   "lines end there (1), always (2), when several lines end "
+                   "there (3), or when only one does (4)."));
+      }
+      auto& first = own.left.Of(left);
+      auto& second = own.right.Of(right);
+      first.SetBoundary(*rule);
+      second.SetBoundary(*rule);
+      return heap.AddString(own.relate.MatrixOf(first, second).ToString());
+    });
+}
+
 IntersectionMatrix ParseMatrix(const string_t& text) {
   const auto matrix = IntersectionMatrix::Parse(text.AsView());
   if (!matrix) {
@@ -237,15 +264,16 @@ void MatchMatrix(DataChunk& args, ExpressionState&, Vector& result) {
 }
 
 ScalarFunction OfGeometries(LogicalType result, scalar_function_t execute,
-                            bool with_pattern = false) {
-  const std::array<GeoParameter, 3> parameters{{
+                            std::optional<GeoParameter> more = std::nullopt) {
+  std::vector<GeoParameter> parameters{
     {"geom1", LogicalType::GEOMETRY()},
     {"geom2", LogicalType::GEOMETRY()},
-    {"pattern", LogicalType::VARCHAR},
-  }};
-  auto function =
-    MakeGeoFunction(std::span{parameters}.first(with_pattern ? 3 : 2),
-                    std::move(result), execute, GeoTypes::PropagateCRS);
+  };
+  if (more) {
+    parameters.push_back(std::move(*more));
+  }
+  auto function = MakeGeoFunction(parameters, std::move(result), execute,
+                                  GeoTypes::PropagateCRS);
   function.SetInitStateCallback(InitGeoState<RelateState>);
   return function;
 }
@@ -406,7 +434,10 @@ ScalarFunctionSet StRelateFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfGeometries(LogicalType::VARCHAR, RelateMatrix));
   set.AddFunction(OfGeometries(LogicalType::BOOLEAN, RelatePattern,
-                               /*with_pattern=*/true));
+                               GeoParameter{"pattern", LogicalType::VARCHAR}));
+  set.AddFunction(
+    OfGeometries(LogicalType::VARCHAR, RelateMatrixByRule,
+                 GeoParameter{"boundary_node_rule", LogicalType::INTEGER}));
   return set;
 }
 

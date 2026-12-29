@@ -730,10 +730,14 @@ bool ShapeLayers::HasZ() const noexcept {
                         [](const PlaneShape& layer) { return layer.HasZ(); });
 }
 
-void Overlay::CheckFinite(const ShapeLayers& shapes) const {
-  for (const auto& layer : shapes.All()) {
-    layer.CheckFinite(_function);
+void ShapeLayers::CheckFinite(const char* function) const {
+  for (const auto& layer : _layers) {
+    layer.CheckFinite(function);
   }
+}
+
+void Overlay::ThrowCrossing(const Point& near) const {
+  ThrowCrossesItself(_function, _window ? _window->DegreesAt(near) : near);
 }
 
 void Overlay::ComputeEdges(OverlayKind kind, const PlaneShape& left,
@@ -768,7 +772,7 @@ void Overlay::ComputeEdges(OverlayKind kind, const PlaneShape& left,
                           noding, /*strict=*/false, result);
   });
   if (!done) {
-    ThrowCrossesItself(_function, *conflict);
+    ThrowCrossing(*conflict);
   }
 }
 
@@ -883,7 +887,7 @@ void Overlay::ComputePair(OverlayKind kind, const PlaneShape& left,
 void Overlay::UniteAreas(const PlaneShape& areas, double grid_size,
                          PlaneResult& result) {
   if (!_dissolver.Unite(areas, grid_size, result)) {
-    ThrowCrossesItself(_function, _dissolver.Conflict());
+    ThrowCrossing(_dissolver.Conflict());
   }
 }
 
@@ -895,7 +899,7 @@ void Overlay::SplitAreas(const PlaneShape& areas, const PlaneShape& blade,
     return _edges.Split(areas, blade, noding, result);
   });
   if (!done) {
-    ThrowCrossesItself(_function, _edges.Conflict());
+    ThrowCrossing(_edges.Conflict());
   }
 }
 
@@ -950,7 +954,7 @@ duckdb::string_t Overlay::Finish(const PlaneResult& result, uint8_t dimension,
 
 duckdb::string_t Overlay::Unite(const ShapeLayers& shapes, double grid_size,
                                 ShapeWriter& writer) {
-  CheckFinite(shapes);
+  shapes.CheckFinite(_function);
   UniteLayers(shapes, grid_size, /*splits_areas=*/true, _result);
   const auto& [points, lines, areas] = shapes.All();
   FillHeights(std::array<const PlaneShape*, 3>{&points, &lines, &areas},
@@ -1028,8 +1032,6 @@ duckdb::string_t Overlay::Compute(OverlayKind kind, const GeometryRow& left,
   left.Read(_left);
   _right.Clear();
   right.Read(_right);
-  const bool is_symmetric =
-    kind == OverlayKind::Union || kind == OverlayKind::SymmetricDifference;
   if (_left.IsEmpty() || _right.IsEmpty()) {
     const bool takes_right = [&] {
       switch (kind) {
@@ -1046,8 +1048,15 @@ duckdb::string_t Overlay::Compute(OverlayKind kind, const GeometryRow& left,
     (takes_right ? right : left).Read(writer);
     return writer.Finish();
   }
-  CheckFinite(_left);
-  CheckFinite(_right);
+  const auto [result, dimension, order] = ComputeSides(kind, grid_size);
+  return Finish(result, dimension, order, writer);
+}
+
+Overlay::Outcome Overlay::ComputeSides(OverlayKind kind, double grid_size) {
+  const bool is_symmetric =
+    kind == OverlayKind::Union || kind == OverlayKind::SymmetricDifference;
+  _left.CheckFinite(_function);
+  _right.CheckFinite(_function);
   const auto& own = _left.Highest();
   const auto& other = _right.Highest();
   auto order = PartOrder::AreasLinesPoints;
@@ -1079,7 +1088,7 @@ duckdb::string_t Overlay::Compute(OverlayKind kind, const GeometryRow& left,
         return std::max(_left.Dimension(), _right.Dimension());
     }
   }();
-  return Finish(_result, dimension, order, writer);
+  return {_result, dimension, order};
 }
 
 }  // namespace irs::geo

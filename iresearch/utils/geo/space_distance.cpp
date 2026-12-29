@@ -29,14 +29,16 @@ namespace {
 
 constexpr uint32_t kLeafEdges = 16;
 
+template<typename Place>
 struct Feet {
   double squared;
-  SpacePoint left;
-  SpacePoint right;
+  Place left;
+  Place right;
 };
 
-Feet FeetOf(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c,
-            const SpacePoint& d) noexcept {
+template<typename Place>
+Feet<Place> FeetOf(const Place& a, const Place& b, const Place& c,
+                   const Place& d) noexcept {
   const auto along = b - a;
   const auto other = d - c;
   const auto between = a - c;
@@ -68,8 +70,8 @@ Feet FeetOf(const SpacePoint& a, const SpacePoint& b, const SpacePoint& c,
       }
     }
   }
-  const auto point_at = [](const SpacePoint& from, const SpacePoint& to,
-                           const SpacePoint& way, double part) {
+  const auto point_at = [](const Place& from, const Place& to, const Place& way,
+                           double part) {
     return part == 0 ? from : part == 1 ? to : from + part * way;
   };
   const auto left = point_at(a, b, along, s);
@@ -111,8 +113,8 @@ class Search {
   void Use(double squared, const SpacePoint& left, const SpacePoint& right,
            bool swapped) {
     if (squared < _nearest.squared) {
-      _nearest =
-        swapped ? Feet{squared, right, left} : Feet{squared, left, right};
+      _nearest = swapped ? Feet<SpacePoint>{squared, right, left}
+                         : Feet<SpacePoint>{squared, left, right};
     }
   }
 
@@ -181,19 +183,20 @@ class Search {
   const SpaceShape& _left;
   const SpaceShape& _right;
   double _enough;
-  Feet _nearest{std::numeric_limits<double>::infinity(), {}, {}};
+  Feet<SpacePoint> _nearest{std::numeric_limits<double>::infinity(), {}, {}};
 };
 
 }  // namespace
 
-void SpaceShape::Read(const GeometryRow& row) {
+void SpaceShape::Read(const GeometryRow& row, SpaceAxes axes) {
+  _axes = axes;
   _xs.clear();
   _ys.clear();
   _zs.clear();
+  _ms.clear();
   _leaves.clear();
   _rings.clear();
   _faces.clear();
-  _has_z = duckdb::HasZ(row.Shape().vertex);
   row.Read(*this);
 }
 
@@ -208,11 +211,18 @@ void SpaceShape::Begin(duckdb::GeometryShape shape, uint32_t parts) {
 void SpaceShape::Part(const Vertices& vertices) {
   using enum duckdb::GeometryType;
   const auto first = static_cast<uint32_t>(_xs.size());
+  const size_t height = _axes == SpaceAxes::M ? 3 : 2;
+  const auto at_axis = [&](size_t axis, duckdb::idx_t at) {
+    return vertices.Has(axis) ? vertices.At(axis, at) : 0;
+  };
   for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
     if (!vertices.IsEmpty(at)) {
       _xs.push_back(vertices.X(at));
       _ys.push_back(vertices.Y(at));
-      _zs.push_back(vertices.Has(2) ? vertices.At(2, at) : 0);
+      _zs.push_back(at_axis(height, at));
+      if (_axes == SpaceAxes::ZAndM) {
+        _ms.push_back(at_axis(3, at));
+      }
     }
   }
   const auto size = static_cast<uint32_t>(_xs.size()) - first;
@@ -299,6 +309,30 @@ SpaceNearest SpaceDistance::Between(const SpaceShape& left,
     return {};
   }
   return Search{left, right, enough}.Run();
+}
+
+double SpaceDistance::BetweenTimed(const SpaceShape& left,
+                                   const SpaceShape& right) {
+  auto nearest = std::numeric_limits<double>::infinity();
+  for (const auto& own : left.Leaves()) {
+    const auto own_next = own.connected ? 1U : 0U;
+    for (const auto& other : right.Leaves()) {
+      const auto other_next = other.connected ? 1U : 0U;
+      if (own.box.SquaredGap(other.box) >= nearest) {
+        continue;
+      }
+      for (uint32_t i = own.first; i != own.first + own.edges; ++i) {
+        const auto a = left.TimedAt(i);
+        const auto b = left.TimedAt(i + own_next);
+        for (uint32_t j = other.first; j != other.first + other.edges; ++j) {
+          nearest = std::min(nearest, FeetOf(a, b, right.TimedAt(j),
+                                             right.TimedAt(j + other_next))
+                                        .squared);
+        }
+      }
+    }
+  }
+  return std::sqrt(nearest);
 }
 
 SpaceNearest SpaceDistance::Farthest(const SpaceShape& left,

@@ -232,6 +232,7 @@ void Hull(DataChunk& args, ExpressionState&, Vector& result) {
         row.Read(writer);
         return writer.Finish();
       }
+      shape.CheckFinite("ST_ConvexHull");
       const auto vertices = hull.Compute(shape);
       area.Clear(shape.HasZ());
       auto& into = vertices.size() == 1

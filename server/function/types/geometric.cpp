@@ -30,10 +30,12 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <numbers>
 #include <span>
 #include <string>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
@@ -55,6 +57,7 @@
 #include "server/function/types/cast.hpp"
 #include "server/function/types/float.hpp"
 #include "server/function/types/function.hpp"
+#include "server/planner/expression/cast.hpp"
 
 #pragma clang fp contract(off)
 
@@ -2810,6 +2813,7 @@ void RegisterImplicitCast(duckdb::CastFunctionSet& casts) {
 void Operator(Functions& functions, std::string_view symbol,
               std::string_view procedure, duckdb::ScalarFunction function) {
   Add(functions, procedure, function);
+  function.alias_of = procedure;
   Add(functions, symbol, std::move(function));
 }
 
@@ -2864,7 +2868,22 @@ void RegisterCasts(duckdb::CastFunctionSet& casts) {
   RegisterCast<&CirclePolygon>(casts);
 }
 
+std::unique_ptr<duckdb::Expression> BindAsCast(
+  duckdb::FunctionBindExpressionInput& input) {
+  return duckdb::BoundCastExpression::AddCastToType(
+    input.context, std::move(input.children[0]),
+    input.bound_function.GetReturnType());
+}
+
+duckdb::ScalarFunction CastOf(duckdb::LogicalType from,
+                              duckdb::LogicalType to) {
+  duckdb::ScalarFunction function({std::move(from)}, std::move(to), nullptr);
+  function.SetBindExpressionCallback(BindAsCast);
+  return function;
+}
+
 void RegisterPointFunctions(Functions& functions) {
+  Add(functions, "point", CastOf(duckdb::LogicalType::GEOMETRY(), POINT()));
   Add(functions, "point", Function<&ConstructPoint>());
   Add(functions, "point", Function<&BoxCenter>());
   Add(functions, "point", Function<&CircleCenter>());
@@ -2964,6 +2983,8 @@ void RegisterLsegFunctions(Functions& functions) {
 }
 
 void RegisterBoxFunctions(Functions& functions) {
+  Add(functions, "box", CastOf(duckdb::LogicalType::GEOMETRY(), BOX()));
+  Add(functions, "box", CastOf(BOX3D(), BOX()));
   Add(functions, "box", Function<&PointBox>());
   Add(functions, "box", Function<&MakeBox>());
   Add(functions, "box", Function<&PolygonBounds>());
@@ -3007,6 +3028,7 @@ void RegisterBoxFunctions(Functions& functions) {
 }
 
 void RegisterPathFunctions(Functions& functions) {
+  Add(functions, "path", CastOf(duckdb::LogicalType::GEOMETRY(), PATH()));
   Add(functions, "path", Function<&PolygonPath>());
   Add(functions, "area", Function<&PathArea>());
   Add(functions, "length", Function<&PathLength>());
@@ -3038,6 +3060,7 @@ void RegisterPathFunctions(Functions& functions) {
 }
 
 void RegisterPolygonFunctions(Functions& functions) {
+  Add(functions, "polygon", CastOf(duckdb::LogicalType::GEOMETRY(), POLYGON()));
   Add(functions, "polygon", Function<&BoxPolygon>());
   Add(functions, "polygon", Function<&CirclePolygon>());
   Add(functions, "polygon", Function<&CirclePolygonWith>());

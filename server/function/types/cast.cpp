@@ -23,8 +23,10 @@
 #include <absl/algorithm/container.h>
 
 #include <array>
+#include <iterator>
 #include <string>
 
+#include "iresearch/types/name/lookup.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -233,11 +235,29 @@ void ReplaceTextInput(duckdb::CastFunctionSet& casts,
     });
 }
 
+bool HasEveryField(const duckdb::LogicalType& source,
+                   const duckdb::LogicalType& storage) {
+  if (source.id() != duckdb::LogicalTypeId::STRUCT ||
+      storage.id() != duckdb::LogicalTypeId::STRUCT) {
+    return true;
+  }
+  const auto matches = duckdb::MatchFields(storage, source);
+  return absl::c_count_if(matches, [](const auto& match) {
+           return match.IsValid();
+         }) == std::ssize(duckdb::StructType::GetChildTypes(storage));
+}
+
 duckdb::BoundCastInfo BindStorageCast(duckdb::BindCastInput& input,
                                       const duckdb::LogicalType& source,
                                       const duckdb::LogicalType& target,
                                       duckdb::cast_function_t check) {
   auto storage = target.WithoutName();
+  if (!HasEveryField(source, storage)) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+                    ERR_MSG("cannot cast type ", source.ToString(), " to ",
+                            target.ToString()),
+                    CURSOR_POS(input.query_location.CursorPosition()));
+  }
   auto convert = input.GetCastFunction(source, storage);
   return {StorageCast,
           std::make_unique<StorageCastData>(std::move(storage),

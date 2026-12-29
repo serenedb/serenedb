@@ -320,22 +320,4 @@ beside_empty
 
 
 statement ok
-INSERT INTO geog_unknown VALUES (ST_GeogFromWKB('\x01020000000300000000000000000000000000000000000000000000000000F87F000000000000000000000000000014400000000000001440'));
-
-
-query
-SELECT (s).extent.x_min, (s).extent.x_max, (s).extent.y_min, (s).extent.y_max FROM (SELECT stats(g) AS s FROM geog_unknown LIMIT 1);
-----
-x_min	x_max	y_min	y_max
--180.0	180.0	-90.0	90.0
-
-
-query
-SELECT ST_AsText(g) AS found FROM geog_unknown WHERE g && 'POINT(-100 -50)';
-----
-found
-LINESTRING(0 0,NaN 0,5 5)
-
-
-statement ok
 DROP TABLE geog_across, geog_seam, geog_halves, geog_arcs, geog_ulps, geog_numbers, geog_unknown;

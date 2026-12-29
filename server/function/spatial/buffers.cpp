@@ -31,6 +31,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/buffer.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/globe_buffer.hpp"
 #include "iresearch/utils/geo/offset_line.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
@@ -162,7 +163,7 @@ double RequireFinite(double distance, const char* function) {
 
 class Buffers {
  public:
-  explicit Buffers(Vector& result)
+  Buffers(const ExpressionState&, Vector& result)
     : _writer{StringVector::GetStringHeap(result)} {}
 
   string_t Compute(const GeometryRow& row, double distance,
@@ -194,8 +195,28 @@ class Buffers {
   PlaneResult _result;
 };
 
-void BufferStyled(DataChunk& args, ExpressionState&, Vector& result) {
-  Buffers buffers{result};
+class GlobeBuffers {
+ public:
+  GlobeBuffers(const ExpressionState& state, Vector& result)
+    : _spheroid{GlobeData::Get(state).OfSpheroid()},
+      _writer{StringVector::GetStringHeap(result)} {}
+
+  string_t Compute(const GeometryRow& row, double distance,
+                   const Style& style) {
+    RequireFinite(distance, Buffers::kName);
+    return _buffer.Compute(row, style.on_right ? -distance : distance,
+                           style.buffer, _spheroid, _writer);
+  }
+
+ private:
+  const irs::geo::Spheroid& _spheroid;
+  ShapeWriter _writer;
+  irs::geo::GlobeBuffer _buffer{Buffers::kName};
+};
+
+template<typename Own>
+void BufferStyled(DataChunk& args, ExpressionState& state, Vector& result) {
+  Own buffers{state, result};
   Evaluate<string_t, GeometryRow, double, string_t>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& row, double distance, const string_t& options) {
@@ -204,8 +225,9 @@ void BufferStyled(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-void BufferSegments(DataChunk& args, ExpressionState&, Vector& result) {
-  Buffers buffers{result};
+template<typename Own>
+void BufferSegments(DataChunk& args, ExpressionState& state, Vector& result) {
+  Own buffers{state, result};
   Style style{{}, Buffers::kName};
   Evaluate<string_t, GeometryRow, double, int32_t>(
     ArgumentsOf(args), args.size(), result,
@@ -231,6 +253,9 @@ class LineSink {
     auto& line = lines.emplace_back();
     for (idx_t at = 0; at != vertices.size(); ++at) {
       const irs::geo::Point point{vertices.X(at), vertices.Y(at)};
+      if (!point.IsFinite()) {
+        irs::geo::ThrowNotFinite("ST_OffsetCurve");
+      }
       if (line.empty() || line.back() != point) {
         line.push_back(point);
       }
@@ -281,16 +306,22 @@ ScalarFunction StOffsetcurveFun::GetFunction() {
 }
 
 ScalarFunctionSet StBufferFun::GetFunctions() {
-  const GeoParameter geom{"geom", LogicalType::GEOMETRY()};
-  const GeoParameter radius{"radius", LogicalType::DOUBLE};
   ScalarFunctionSet set;
-  set.AddFunction(MakeGeoFunction(
-    std::array{geom, radius,
-               GeoParameter{"options", LogicalType::VARCHAR, Value{""}}},
-    LogicalType::GEOMETRY(), BufferStyled, GeoTypes::PropagateCRS));
-  set.AddFunction(MakeGeoFunction(
-    std::array{geom, radius, GeoParameter{"quadsegs", LogicalType::INTEGER}},
-    LogicalType::GEOMETRY(), BufferSegments, GeoTypes::PropagateCRS));
+  const auto add = [&]<typename Own>(const GeoParameter& shape,
+                                     bind_scalar_function_t bind) {
+    const GeoParameter radius{"radius", LogicalType::DOUBLE};
+    set.AddFunction(MakeGeoFunction(
+      std::array{shape, radius,
+                 GeoParameter{"options", LogicalType::VARCHAR, Value{""}}},
+      shape.type, BufferStyled<Own>, bind));
+    set.AddFunction(MakeGeoFunction(
+      std::array{shape, radius, GeoParameter{"quadsegs", LogicalType::INTEGER}},
+      shape.type, BufferSegments<Own>, bind));
+  };
+  add.operator()<Buffers>({"geom", LogicalType::GEOMETRY()},
+                          GeoTypes::PropagateCRS);
+  add.operator()<GlobeBuffers>({"geog", LogicalType::GEOGRAPHY()},
+                               GlobeData::Bind);
   return set;
 }
 

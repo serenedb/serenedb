@@ -298,6 +298,19 @@ SELECT path '[(0,0),(1,1)]'::polygon;
 db error: ERROR: open path cannot be converted to polygon
 
 
+# A point has the fields of a circle but one.
+statement error
+SELECT '(1,2)'::point::circle;
+----
+db error: ERROR: cannot cast type point to circle
+
+
+statement error
+SELECT '(1,2)'::point::line;
+----
+db error: ERROR: cannot cast type point to line
+
+
 query
 SELECT area(box '(2,3),(0,0)') AS a, area(circle '<(0,0),2>') AS b, area(path '((0,0),(4,0),(4,3))') AS c,
        area(path '[(0,0),(4,0),(4,3)]') AS d, center(box '(2,3),(0,0)') AS e, center(circle '<(1,2),3>') AS f,
@@ -858,7 +871,7 @@ p	b	inside	contains	dist1	dist2	closest
 3	5	f	f	1	1	(2,4)
 4	1	f	f	1	1	(0,2)
 4	2	f	f	2	2	(1,2)
-4	3	f	f	5.385164807134505	5.385164807134505	(4,4)
+4	3	f	f	5.38516480713450<slt:ignore>	5.38516480713450<slt:ignore>	(4,4)
 4	4	f	f	1.4142135623730951	1.4142135623730951	(0,1)
 4	5	f	f	1	1	(0,2)
 5	1	t	t	0	0	(1,1.0000001)

@@ -72,6 +72,13 @@ enum class Relation : uint8_t {
   WithinProperly,
 };
 
+enum class BoundaryRule : uint8_t {
+  OddEnds = 1,
+  AnyEnd,
+  SharedEnds,
+  SingleEnd,
+};
+
 class RelateShape {
  public:
   struct Place {
@@ -80,6 +87,10 @@ class RelateShape {
   };
 
   void Read(const GeometryRow& row);
+  void SetBoundary(BoundaryRule rule) noexcept {
+    _has_line_ends &= rule == _boundary;
+    _boundary = rule;
+  }
 
   const PlaneShape& Shape() const noexcept { return _shape; }
 
@@ -120,6 +131,7 @@ class RelateShape {
   std::array<bool, 3> _has{};
   bool _without_length = false;
   int8_t _dimension = -1;
+  BoundaryRule _boundary = BoundaryRule::OddEnds;
 };
 
 struct NodeSection {

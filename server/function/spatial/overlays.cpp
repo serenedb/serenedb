@@ -23,6 +23,7 @@
 
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/globe_overlay.hpp"
 #include "iresearch/utils/geo/overlay.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
@@ -84,6 +85,16 @@ ScalarFunction OverlayFunction() {
                          OverlayShapes<Kind>, GeoTypes::PropagateCRS);
 }
 
+void IntersectOnGlobe(DataChunk& args, ExpressionState&, Vector& result) {
+  ShapeWriter writer{StringVector::GetStringHeap(result)};
+  irs::geo::GlobeOverlay overlay{NameOf(OverlayKind::Intersection)};
+  Evaluate<string_t, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return overlay.Intersect(left, right, writer);
+    });
+}
+
 void UniteShapes(DataChunk& args, ExpressionState&, Vector& result) {
   ShapeWriter writer{StringVector::GetStringHeap(result)};
   Overlay overlay{"ST_UnaryUnion"};
@@ -133,9 +144,9 @@ class Wrapper {
   string_t Wrap(const GeometryRow& row, double at, double by) {
     _shapes.Clear();
     row.Read(_shapes);
+    _shapes.CheckFinite(kName);
     auto box = irs::geo::Box::Nothing();
     for (const auto& layer : _shapes.All()) {
-      layer.CheckFinite(kName);
       box.Add(layer.Bounds());
     }
     const bool moves_left = by > 0;
@@ -303,8 +314,14 @@ std::unique_ptr<FunctionData> BindGrid(BindAggregateFunctionInput& input) {
 
 }  // namespace
 
-ScalarFunction StIntersectionFun::GetFunction() {
-  return OverlayFunction<OverlayKind::Intersection>();
+ScalarFunctionSet StIntersectionFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OverlayFunction<OverlayKind::Intersection>());
+  set.AddFunction(MakeGeoFunction(
+    std::array{GeoParameter{"geog1", LogicalType::GEOGRAPHY()},
+               GeoParameter{"geog2", LogicalType::GEOGRAPHY()}},
+    LogicalType::GEOGRAPHY(), IntersectOnGlobe, GeoTypes::PropagateCRS));
+  return set;
 }
 
 AggregateFunction IntersectionAggregateFun::GetFunction() {

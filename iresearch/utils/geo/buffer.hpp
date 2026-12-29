@@ -29,6 +29,7 @@
 #include "iresearch/utils/geo/offset_curves.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/validity.hpp"
 
 namespace irs::geo {
 
@@ -43,6 +44,7 @@ class Buffer {
   void AddRun(const PlaneShape& shape, uint32_t run);
   void AddPoint(const Point& point);
   void AddLine();
+  void AddTangledRing();
   void AddRing(bool is_hole);
   void AddRingSide(double distance, bool on_left, int32_t area_on_right);
   void AddCurve(std::span<const Point> curve, int32_t area_on_right);
@@ -53,6 +55,7 @@ class Buffer {
   LineSet _curves;
   std::vector<uint32_t> _elements;
   Dissolver _dissolver;
+  Validity _validity;
 };
 
 }  // namespace irs::geo

@@ -303,6 +303,10 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
   if (target_type.id() == LogicalTypeId::VARCHAR) {
     return false;
   }
+  if (source_type.id() == LogicalTypeId::GEOMETRY &&
+      target_type.id() == LogicalTypeId::GEOGRAPHY) {
+    return true;
+  }
   if (GeoType::IsGeo(target_type) && GeoType::GetShape(target_type) &&
       (!GeoType::IsGeo(source_type) ||
        GeoType::GetShape(source_type) != GeoType::GetShape(target_type))) {

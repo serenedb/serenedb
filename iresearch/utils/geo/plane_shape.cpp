@@ -20,9 +20,13 @@
 
 #include "iresearch/utils/geo/plane_shape.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
+#include <span>
 
 #include "iresearch/formats/column/codecs/numeric/kernels.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -347,8 +351,22 @@ void PlaneShape::Part(const Vertices& vertices) {
   if (size == 0) {
     return;
   }
-  const auto xs = codecs::numeric::FloatBoundsOf<double>(Xs() + first, size);
-  const auto ys = codecs::numeric::FloatBoundsOf<double>(Ys() + first, size);
+  const auto bounds = [&](ScratchVector<double>& column) {
+    constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+    const auto numbers = std::span{column}.subspan(first);
+    const auto found =
+      codecs::numeric::FloatBoundsOf<double>(numbers.data(), size);
+    if (role == Role::Point ||
+        (found.hi != kInfinity && found.lo != -kInfinity)) [[likely]] {
+      return found;
+    }
+    absl::c_replace_if(
+      numbers, [](double number) { return std::isinf(number); },
+      std::numeric_limits<double>::quiet_NaN());
+    return codecs::numeric::FloatBoundsOf<double>(numbers.data(), size);
+  };
+  const auto xs = bounds(_xs);
+  const auto ys = bounds(_ys);
   const Box box{{xs.lo, ys.lo}, {xs.hi, ys.hi}};
   _has_nan |= xs.nan || ys.nan;
   _bounds.Add(box);
@@ -394,11 +412,15 @@ double PlaneShape::Area() const noexcept {
 }
 
 void PlaneShape::CheckFinite(const char* function) const {
-  if (_has_nan || (!IsEmpty() && !_bounds.IsFinite())) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG(function, " takes only shapes with finite coordinates"));
+  if (!IsFinite()) {
+    ThrowNotFinite(function);
   }
+}
+
+void ThrowNotFinite(const char* function) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(function, " takes only shapes with finite coordinates"));
 }
 
 void ThrowCrossesItself(const char* function, const Point& near) {

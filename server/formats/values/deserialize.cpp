@@ -1338,8 +1338,8 @@ struct GeographyValue {
             !ReadGeometry(data, geography, heap)) {
           return false;
         }
-        geography = irs::geo::OntoGlobe(geography, heap);
-        return true;
+        std::string error;
+        return irs::geo::TryOntoGlobe(geography, heap, error);
       });
   }
 };

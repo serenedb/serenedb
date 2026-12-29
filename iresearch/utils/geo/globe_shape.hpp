@@ -36,7 +36,7 @@
 
 namespace irs::geo {
 
-S2Point PointAt(const Point& degrees) noexcept;
+S2Point PointAt(const Point& degrees);
 
 Point DegreesOf(const S2Point& point) noexcept;
 
@@ -86,6 +86,19 @@ class GlobeShape {
   bool HasAreas() const noexcept { return _has_areas; }
   bool IsEverywhere() const noexcept { return _everywhere; }
   std::span<const Run> Runs() const noexcept { return _runs; }
+  template<typename OnPart>
+  void ForEachPart(OnPart&& on_part) const {
+    const auto runs = Runs();
+    for (size_t at = 0; at != runs.size();) {
+      auto end = at + 1;
+      while (runs[at].role == Role::Shell && end != runs.size() &&
+             runs[end].role == Role::Hole) {
+        ++end;
+      }
+      on_part(runs.subspan(at, end - at));
+      at = end;
+    }
+  }
   uint32_t VertexCount() const noexcept {
     return static_cast<uint32_t>(_points.size());
   }
@@ -95,12 +108,18 @@ class GlobeShape {
   const Point& DegreesAt(uint32_t vertex) const noexcept {
     return _degrees[vertex];
   }
+  bool HasHeights() const noexcept { return !_heights.empty(); }
+  double HeightAt(uint32_t vertex) const noexcept {
+    return HasHeights() ? _heights[vertex] : 0;
+  }
 
   std::span<const Layer> Layers() const noexcept { return _layers; }
 
   const MutableS2ShapeIndex& Index() const;
 
   bool Contains(const S2Point& point) const;
+
+  int Dimension() const noexcept;
 
  private:
   bool OrientRing(const Run& ring);
@@ -109,6 +128,7 @@ class GlobeShape {
   std::vector<uint32_t> _first_edges;
   std::vector<S2Point> _points;
   std::vector<Point> _degrees;
+  std::vector<double> _heights;
   std::vector<Layer> _layers;
   mutable MutableS2ShapeIndex _index;
   mutable uint32_t _located = 0;

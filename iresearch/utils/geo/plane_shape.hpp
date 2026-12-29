@@ -172,6 +172,9 @@ class PlaneShape {
   bool HasPoints() const noexcept { return _has_points; }
   bool HasZ() const noexcept { return _has_z; }
   bool HasNaN() const noexcept { return _has_nan; }
+  bool IsFinite() const noexcept {
+    return !_has_nan && (IsEmpty() || _bounds.IsFinite());
+  }
   const Box& Bounds() const noexcept { return _bounds; }
   std::span<const Run> Runs() const noexcept { return _runs; }
   uint32_t VertexCount() const noexcept {
@@ -242,6 +245,7 @@ class PlaneShape {
   bool _skipped = false;
 };
 
+[[noreturn]] void ThrowNotFinite(const char* function);
 [[noreturn]] void ThrowCrossesItself(const char* function, const Point& near);
 
 class PlaneShapeZ : public PlaneShape {

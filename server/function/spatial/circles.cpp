@@ -179,6 +179,7 @@ void BoundingRadius(DataChunk& args, ExpressionState&, Vector& result) {
   EvaluateCircles<GeometryRow>(args, result, /*has_nearest=*/false,
                                [&](const GeometryRow& row) {
                                  shape.Read(row);
+                                 shape.CheckFinite("ST_MinimumBoundingRadius");
                                  return circles.Around(shape);
                                });
 }
@@ -199,6 +200,7 @@ void BoundingCircles(DataChunk& args, ExpressionState&, Vector& result) {
                   " segments for a quarter of a circle"));
       }
       shape.Read(row);
+      shape.CheckFinite("ST_MinimumBoundingCircle");
       const auto circle = circles.Around(shape);
       if (!circle) {
         writer.Empty({GeometryType::POINT, VertexType::XY});
@@ -233,6 +235,7 @@ void OrientedEnvelopes(DataChunk& args, ExpressionState&, Vector& result) {
         writer.Empty({GeometryType::POLYGON, VertexType::XY});
         return writer.Finish();
       }
+      shape.CheckFinite("ST_OrientedEnvelope");
       const auto corners = irs::geo::OrientedEnvelope(shape);
       if (corners.size() == 1) {
         return writer.Point(corners[0]);

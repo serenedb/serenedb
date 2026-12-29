@@ -564,8 +564,7 @@ bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
            IsIndexOnlyPredicateName(
              irs::utils::downCast<duckdb::BoundFunctionExpression>(node)
                .Function()
-               .GetName()
-               .GetIdentifierName());
+               .GetPrimaryName());
   });
 }
 
@@ -645,8 +644,7 @@ bool IsStrictPredicate(const duckdb::Expression& expr) {
     return IsIndexOnlyPredicateName(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(peeled)
         .Function()
-        .GetName()
-        .GetIdentifierName());
+        .GetPrimaryName());
   }
   return false;
 }

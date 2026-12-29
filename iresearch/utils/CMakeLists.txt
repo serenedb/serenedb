@@ -267,9 +267,12 @@ target_sources(
         geo/centroid.cpp
         geo/coding.cpp
         geo/geo_json.cpp
+        geo/globe_buffer.cpp
         geo/globe_covers.cpp
         geo/globe_distance.cpp
+        geo/globe_overlay.cpp
         geo/globe_shape.cpp
+        geo/globe_window.cpp
         geo/s2/multi_point_region.cpp
         geo/s2/multi_polyline_region.cpp
         geo/shape_container.cpp

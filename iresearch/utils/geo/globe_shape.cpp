@@ -27,9 +27,12 @@
 #include <s2/s2shapeutil_get_reference_point.h>
 #include <s2/s2wrapped_shape.h>
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <numbers>
+
+#include "iresearch/utils/geo/sphere.hpp"
 
 namespace irs::geo {
 namespace {
@@ -47,7 +50,10 @@ int DimensionOf(Role role) noexcept {
 
 }  // namespace
 
-S2Point PointAt(const Point& degrees) noexcept {
+S2Point PointAt(const Point& degrees) {
+  if (!std::isfinite(degrees.x) || !std::isfinite(degrees.y)) [[unlikely]] {
+    ThrowOffGlobe();
+  }
   const auto longitude = Direction::OfDegrees(degrees.x);
   const auto latitude = Direction::OfDegrees(degrees.y);
   return {latitude.cos * longitude.cos, latitude.cos * longitude.sin,
@@ -146,6 +152,7 @@ void GlobeShape::Read(const GeometryRow& row) {
   _first_edges.clear();
   _points.clear();
   _degrees.clear();
+  _heights.clear();
   _located = 0;
   _edges = 0;
   _has_areas = false;
@@ -193,15 +200,23 @@ void GlobeShape::Part(const Vertices& vertices) {
     _degrees.push_back(degrees);
     _points.push_back(PointAt(degrees));
   };
+  constexpr size_t kHeight = 2;
+  const bool has_heights = vertices.Has(kHeight);
   for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
     if (role != Role::Point || !vertices.IsEmpty(at)) {
       add({vertices.X(at), vertices.Y(at)});
+      if (has_heights) {
+        _heights.push_back(vertices.At(kHeight, at));
+      }
     }
   }
   if (role != Role::Point &&
       (vertices.size() == 1 ||
        (role != Role::Line && _points[first] != _points.back()))) {
     add(Point{_degrees[first]});
+    if (has_heights) {
+      _heights.push_back(_heights[first]);
+    }
   }
   Run run{.box = Box::Nothing(),
           .first = first,
@@ -266,6 +281,10 @@ bool GlobeShape::OrientRing(const Run& ring) {
     auto degrees = std::span{_degrees}.subspan(ring.first, ring.size);
     absl::c_reverse(points);
     absl::c_reverse(degrees);
+    if (HasHeights()) {
+      auto heights = std::span{_heights}.subspan(ring.first, ring.size);
+      absl::c_reverse(heights);
+    }
   }
   return true;
 }
@@ -278,6 +297,14 @@ const MutableS2ShapeIndex& GlobeShape::Index() const {
     _has_index = true;
   }
   return _index;
+}
+
+int GlobeShape::Dimension() const noexcept {
+  int dimension = 0;
+  for (const auto& run : _runs) {
+    dimension = std::max(dimension, DimensionOf(run.role));
+  }
+  return dimension;
 }
 
 bool GlobeShape::Contains(const S2Point& point) const {

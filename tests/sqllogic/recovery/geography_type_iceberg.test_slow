@@ -28,11 +28,11 @@ query
 SELECT id, typeof(g) AS type, ST_AsText(g) AS text FROM geog_lake.geog_${__DATABASE__}.places ORDER BY id;
 ----
 id	type	text
-1	GEOGRAPHY	LINESTRING (170 10, -170 20)
-2	GEOGRAPHY	POINT (175 0)
+1	GEOGRAPHY	LINESTRING(170 10,-170 20)
+2	GEOGRAPHY	POINT(175 0)
 3	GEOGRAPHY	NULL
-4	GEOGRAPHY	LINESTRING (0 45, 90 45)
-5	GEOGRAPHY	POINT (-169 5)
+4	GEOGRAPHY	LINESTRING(0 45,90 45)
+5	GEOGRAPHY	POINT(-169 5)
 
 
 # The bounds of a file wrap around the antimeridian and cover the arcs.
@@ -65,8 +65,8 @@ query
 SELECT id, typeof(nested) AS type, ST_AsText((nested).inside) AS text FROM geog_lake.geog_${__DATABASE__}.copy WHERE id <= 2 ORDER BY id;
 ----
 id	type	text
-1	STRUCT(inside GEOGRAPHY)	LINESTRING (170 10, -170 20)
-2	STRUCT(inside GEOGRAPHY)	POINT (175 0)
+1	STRUCT(inside GEOGRAPHY)	LINESTRING(170 10,-170 20)
+2	STRUCT(inside GEOGRAPHY)	POINT(175 0)
 
 
 statement error Non-null DEFAULT values are not accepted for columns of type geography

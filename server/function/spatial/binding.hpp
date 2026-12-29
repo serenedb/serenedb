@@ -56,6 +56,8 @@ ScalarFunction MakeGeoFunction(std::span<const GeoParameter> parameters,
                                LogicalType result, scalar_function_t execute,
                                bind_scalar_function_t bind = nullptr);
 
+ScalarFunctionSet AsOperator(ScalarFunctionSet functions);
+
 template<typename MakeFunction>
 ScalarFunctionSet ForEachGeoType(MakeFunction&& make_function) {
   ScalarFunctionSet set;
@@ -148,7 +150,7 @@ class ShapeArgument {
     }
   }
 
-  const Shape& Of(const irs::geo::GeometryRow& row) {
+  Shape& Of(const irs::geo::GeometryRow& row) {
     if (!_read || !_constant) {
       _shape.Read(row);
       _read = _constant;

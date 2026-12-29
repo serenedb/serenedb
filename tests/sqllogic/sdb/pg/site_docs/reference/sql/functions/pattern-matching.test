@@ -1065,7 +1065,6 @@ db error: ERROR: No function matches the given name and argument types 'regexp_m
 	Candidate functions:
 	regexp_matches(string VARCHAR, regex VARCHAR) -> BOOLEAN
 	regexp_matches(string VARCHAR, regex VARCHAR, options VARCHAR) -> BOOLEAN
-	regexp_matches(geom1 GEOMETRY, geom2 GEOMETRY) -> BOOLEAN
 
 
 query

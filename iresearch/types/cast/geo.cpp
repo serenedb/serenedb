@@ -36,14 +36,32 @@ bool GeometryToVarcharCast(Vector& source, Vector& result, idx_t count,
 
 bool GeometryToBlobCast(Vector& source, Vector& result, idx_t count,
                         CastParameters& parameters) {
-  Geometry::ToBinary(source, result);
+  const auto srid = GeoType::GetSrid(source.GetType());
+  auto& heap = StringVector::GetStringHeap(result);
+  bool shares_input = false;
+  UnaryExecutor::Execute<string_t, string_t>(
+    source, result, count, [&](const string_t& shape) {
+      if (Geometry::IsExtended(shape, srid)) {
+        shares_input = true;
+        return shape;
+      }
+      auto extended = heap.EmptyString(Geometry::ExtendedSize(shape, srid));
+      Geometry::WriteExtended(shape, srid, extended.GetDataWriteable());
+      extended.Finalize();
+      return extended;
+    });
+  if (shares_input) {
+    StringVector::AddHeapReference(result, source);
+  }
   return true;
 }
 
 bool GeometryToGeographyCast(Vector& source, Vector& result, idx_t count,
                              CastParameters& parameters) {
-  irs::geo::OntoGlobe(source, count, result);
-  return true;
+  return irs::geo::OntoGlobe(source, count, result,
+                             [&](std::string_view error) {
+                               HandleCastError::AssignError(error, parameters);
+                             });
 }
 
 template<BrokenShapes Broken>
@@ -80,8 +98,12 @@ struct OntoGlobe {
                                                   parameters)) {
       return false;
     }
-    result =
-      irs::geo::OntoGlobe(result, StringVector::GetStringHeap(result_vector));
+    std::string error;
+    if (!irs::geo::TryOntoGlobe(
+          result, StringVector::GetStringHeap(result_vector), error)) {
+      HandleCastError::AssignError(error, parameters);
+      return false;
+    }
     return true;
   }
 };

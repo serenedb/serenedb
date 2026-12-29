@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <array>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <vector>
@@ -43,19 +44,40 @@ using irs::geo::PlaneDistance;
 using irs::geo::PlaneShapeZ;
 using irs::geo::Point;
 using irs::geo::ShapeWriter;
+using irs::geo::SpaceAxes;
 using irs::geo::SpaceDistance;
 using irs::geo::SpaceNearest;
 using irs::geo::SpacePoint;
 using irs::geo::SpaceShape;
 
-struct SpaceArgument {
-  void Read(const GeometryRow& row) {
-    space.Read(row);
-    flat.Read(row);
+class SpaceArgument {
+ public:
+  void Read(const GeometryRow&) noexcept {
+    _axes.reset();
+    _has_flat = false;
   }
 
-  SpaceShape space;
-  PlaneShapeZ flat;
+  const SpaceShape& Space(const GeometryRow& row, SpaceAxes axes) {
+    if (_axes != axes) {
+      _space.Read(row, axes);
+      _axes = axes;
+    }
+    return _space;
+  }
+
+  const PlaneShapeZ& Flat(const GeometryRow& row) {
+    if (!_has_flat) {
+      _flat.Read(row);
+      _has_flat = true;
+    }
+    return _flat;
+  }
+
+ private:
+  SpaceShape _space;
+  PlaneShapeZ _flat;
+  std::optional<SpaceAxes> _axes;
+  bool _has_flat = false;
 };
 
 double HeightAt(const PlaneShapeZ& shape, const Point& at) {
@@ -84,24 +106,63 @@ struct SpaceState final : FunctionLocalState {
   std::optional<SpaceNearest> Measure(const GeometryRow& left_row,
                                       const GeometryRow& right_row,
                                       bool farthest, double enough = 0) {
-    const auto& [left, left_flat] = this->left.Of(left_row);
-    const auto& [right, right_flat] = this->right.Of(right_row);
-    if (left.IsEmpty() || right.IsEmpty()) {
+    auto& left = this->left.Of(left_row);
+    auto& right = this->right.Of(right_row);
+    const bool left_has_z = HasZ(left_row.Shape().vertex);
+    const bool right_has_z = HasZ(right_row.Shape().vertex);
+    has_z = left_has_z || right_has_z;
+    if (left_has_z && right_has_z) {
+      const auto& own = left.Space(left_row, SpaceAxes::Z);
+      const auto& other = right.Space(right_row, SpaceAxes::Z);
+      const auto found = farthest ? SpaceDistance::Farthest(own, other)
+                                  : SpaceDistance::Between(own, other, enough);
+      return found.IsNothing() ? std::nullopt : std::optional{found};
+    }
+    const auto& own = left.Flat(left_row);
+    const auto& other = right.Flat(right_row);
+    const auto found = farthest ? PlaneDistance::Farthest(own, other)
+                                : distance.Between(own, other);
+    if (found.IsNothing()) {
       return std::nullopt;
     }
-    has_z = left.HasZ() || right.HasZ();
-    if (left.HasZ() && right.HasZ()) {
-      return farthest ? SpaceDistance::Farthest(left, right)
-                      : SpaceDistance::Between(left, right, enough);
-    }
-    const auto found = farthest ? PlaneDistance::Farthest(left_flat, right_flat)
-                                : distance.Between(left_flat, right_flat);
-    const auto height = left.HasZ()    ? HeightAt(left_flat, found.left)
-                        : right.HasZ() ? HeightAt(right_flat, found.right)
-                                       : 0;
+    const auto height = left_has_z    ? HeightAt(own, found.left)
+                        : right_has_z ? HeightAt(other, found.right)
+                                      : 0;
     return SpaceNearest{found.distance,
                         {found.left.x, found.left.y, height},
                         {found.right.x, found.right.y, height}};
+  }
+
+  std::optional<double> InSharedAxes(const GeometryRow& left_row,
+                                     const GeometryRow& right_row) {
+    const auto left_axes = left_row.Shape().vertex;
+    const auto right_axes = right_row.Shape().vertex;
+    const bool share_z = HasZ(left_axes) && HasZ(right_axes);
+    const bool share_m = HasM(left_axes) && HasM(right_axes);
+    const auto unless_nothing = [](double found) {
+      return std::isinf(found) ? std::nullopt : std::optional{found};
+    };
+    if (!share_z && !share_m) {
+      return unless_nothing(distance
+                              .Between(left.Of(left_row).Flat(left_row),
+                                       right.Of(right_row).Flat(right_row))
+                              .distance);
+    }
+    const auto axes = !share_m   ? SpaceAxes::Z
+                      : !share_z ? SpaceAxes::M
+                                 : SpaceAxes::ZAndM;
+    const auto& own = left.Of(left_row).Space(left_row, axes);
+    const auto& other = right.Of(right_row).Space(right_row, axes);
+    if (axes != SpaceAxes::ZAndM) {
+      return unless_nothing(SpaceDistance::Between(own, other).distance);
+    }
+    if (!own.Faces().empty() || !other.Faces().empty()) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("<<->> takes a polygon with Z or with M, but not with both"),
+        ERR_HINT("ST_Force3DZ and ST_Force3DM leave only one of them."));
+    }
+    return unless_nothing(SpaceDistance::BetweenTimed(own, other));
   }
 
   VertexType Axes() const noexcept {
@@ -123,6 +184,16 @@ void SpaceDistances(DataChunk& args, ExpressionState& state, Vector& result) {
         const GeometryRow& right) -> std::optional<double> {
       const auto nearest = own.Measure(left, right, Farthest);
       return nearest ? std::optional{nearest->distance} : std::nullopt;
+    });
+}
+
+void SharedAxesDistances(DataChunk& args, ExpressionState& state,
+                         Vector& result) {
+  auto& own = BeginChunk<SpaceState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return own.InSharedAxes(left, right);
     });
 }
 
@@ -194,6 +265,11 @@ ScalarFunction OfSpace(const LogicalType& result, scalar_function_t execute,
 
 ScalarFunction St3DdistanceFun::GetFunction() {
   return OfSpace(LogicalType::DOUBLE, SpaceDistances<false>);
+}
+
+ScalarFunctionSet GeoDistanceNdFun::GetFunctions() {
+  return AsOperator(
+    ScalarFunctionSet{OfSpace(LogicalType::DOUBLE, SharedAxesDistances)});
 }
 
 ScalarFunction St3DmaxdistanceFun::GetFunction() {

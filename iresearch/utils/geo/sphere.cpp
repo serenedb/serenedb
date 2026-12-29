@@ -34,6 +34,7 @@
 #include <string>
 
 #include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -112,25 +113,43 @@ double FoldLatitude(double y) noexcept {
 }
 
 struct GlobeCheck {
-  void Begin(duckdb::GeometryShape, uint32_t) noexcept {}
+  void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
+    is_point = shape.type == duckdb::GeometryType::POINT ||
+               shape.type == duckdb::GeometryType::MULTIPOINT;
+  }
   void Part(const Vertices& vertices) noexcept {
     for (idx_t i = 0; i != vertices.size(); ++i) {
       const auto x = vertices.X(i);
       const auto y = vertices.Y(i);
-      leaves |= (x < kWestmost) | (x > kEastmost) | (y < -kPole) | (y > kPole);
+      leaves |=
+        !((x >= kWestmost) & (x <= kEastmost) & (y >= -kPole) & (y <= kPole)) &
+        !(is_point && vertices.IsEmpty(i));
     }
   }
   void End() noexcept {}
 
+  bool is_point = false;
   bool leaves = false;
 };
 
 struct GlobeWrap {
-  void Begin(duckdb::GeometryShape, uint32_t) noexcept {}
+  void Begin(duckdb::GeometryShape shape, uint32_t) noexcept {
+    is_point = shape.type == duckdb::GeometryType::POINT ||
+               shape.type == duckdb::GeometryType::MULTIPOINT;
+  }
   void Part(const Vertices& vertices) noexcept {
     for (idx_t i = 0; i != vertices.size(); ++i) {
-      Put(vertices, 0, i, WrapLongitude(vertices.X(i)));
-      Put(vertices, 1, i, FoldLatitude(vertices.Y(i)));
+      if (is_point && vertices.IsEmpty(i)) {
+        continue;
+      }
+      const auto x = vertices.X(i);
+      const auto y = vertices.Y(i);
+      if (!std::isfinite(x) || !std::isfinite(y)) {
+        is_finite = false;
+        return;
+      }
+      Put(vertices, 0, i, WrapLongitude(x));
+      Put(vertices, 1, i, FoldLatitude(y));
     }
   }
   void End() noexcept {}
@@ -142,6 +161,8 @@ struct GlobeWrap {
 
   duckdb::const_data_ptr_t read;
   duckdb::data_ptr_t own;
+  bool is_point = false;
+  bool is_finite = true;
 };
 
 std::optional<uint32_t> SridOfBinary(std::string_view ewkb) {
@@ -433,34 +454,62 @@ bool HasProjectedSrid(std::string_view input) {
   return srid && duckdb::CoordinateReferenceSystem::IsProjected(*srid);
 }
 
-duckdb::string_t OntoGlobe(const duckdb::string_t& wkb,
-                           duckdb::StringHeap& heap) {
-  GlobeCheck check;
-  BlobStream{wkb, check}.Read();
-  if (!check.leaves) {
-    return wkb;
-  }
-  auto wrapped = heap.CopyBlob(wkb);
-  GlobeWrap wrap{
-    .read = duckdb::const_data_ptr_cast(wkb.GetData()),
-    .own = duckdb::data_ptr_cast(wrapped.GetDataWriteable()),
-  };
-  BlobStream{wkb, wrap}.Read();
-  wrapped.Finalize();
-  return wrapped;
+void ThrowOffGlobe() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG(kOnlyFinite));
 }
 
-void OntoGlobe(const duckdb::Vector& geometries, idx_t count,
-               duckdb::Vector& result) {
+bool TryOntoGlobe(duckdb::string_t& shape, duckdb::StringHeap& heap,
+                  std::string& error) {
+  GlobeCheck check;
+  BlobStream{shape, check}.Read();
+  if (!check.leaves) {
+    return true;
+  }
+  auto wrapped = heap.CopyBlob(shape);
+  GlobeWrap wrap{
+    .read = duckdb::const_data_ptr_cast(shape.GetData()),
+    .own = duckdb::data_ptr_cast(wrapped.GetDataWriteable()),
+  };
+  BlobStream{shape, wrap}.Read();
+  if (!wrap.is_finite) {
+    error = kOnlyFinite;
+    return false;
+  }
+  wrapped.Finalize();
+  shape = wrapped;
+  return true;
+}
+
+duckdb::string_t OntoGlobe(duckdb::string_t shape, duckdb::StringHeap& heap) {
+  if (std::string error; !TryOntoGlobe(shape, heap, error)) {
+    ThrowOffGlobe();
+  }
+  return shape;
+}
+
+bool OntoGlobe(const duckdb::Vector& geometries, idx_t count,
+               duckdb::Vector& result,
+               absl::FunctionRef<void(std::string_view error)> on_error) {
   if (AllOnGlobe(geometries, count)) {
     result.Reinterpret(geometries);
-    return;
+    return true;
   }
   auto& heap = duckdb::StringVector::GetStringHeap(result);
+  std::string error;
+  bool all_moved = true;
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     geometries, result, count,
-    [&](const duckdb::string_t& wkb) { return OntoGlobe(wkb, heap); });
+    [&](duckdb::string_t shape) -> std::optional<duckdb::string_t> {
+      if (!TryOntoGlobe(shape, heap, error)) {
+        on_error(error);
+        all_moved = false;
+        return std::nullopt;
+      }
+      return shape;
+    });
   duckdb::StringVector::AddHeapReference(result, geometries);
+  return all_moved;
 }
 
 }  // namespace irs::geo

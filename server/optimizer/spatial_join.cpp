@@ -43,7 +43,7 @@ struct SpatialPredicate {
 };
 
 static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
-  {"&&", "&&"},
+  {"geometry_overlaps", "geometry_overlaps"},
   {"st_intersects_extent", "st_intersects_extent"},
   {"st_equals", "st_equals"},
   {"st_intersects", "st_intersects"},
@@ -61,7 +61,7 @@ static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
 
 static const SpatialPredicate* FindSpatialPredicate(
   const BoundFunctionExpression& call) {
-  const std::string_view name = call.Function().GetName();
+  const auto name = call.Function().GetPrimaryName();
   const auto* predicate = absl::c_find_if(
     SPATIAL_PREDICATES,
     [&](const SpatialPredicate& each) { return each.name == name; });

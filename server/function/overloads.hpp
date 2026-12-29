@@ -64,7 +64,7 @@ ArgumentTypes ArgumentTypesOf(std::span<const LogicalType> types);
 LogicalType ToLogicalType(const ArgumentType& argument);
 CallTypes ToCallTypes(std::span<const ArgumentType> arguments);
 
-bool HasNamedType(std::span<const ArgumentType> arguments);
+bool HaveOwnOverloads(std::span<const ArgumentType> arguments);
 bool HasUnknownPosition(std::span<const ArgumentType> arguments);
 bool HasUntypedBesideTyped(std::span<const ArgumentType> arguments);
 
@@ -135,12 +135,12 @@ template<typename T>
 OverloadIndexes ChooseOverloads(const FunctionSet<T>& set,
                                 std::span<const ArgumentType> arguments,
                                 bool infer_parameters = false) {
-  const bool has_named_type = HasNamedType(arguments);
+  const bool have_own_overloads = HaveOwnOverloads(arguments);
   OverloadIndexes cheapest;
   auto lowest = kNoMatch;
   for (uint32_t i = 0; i < set.functions.size(); ++i) {
     const auto& signature = set.functions[i]->GetSignature();
-    if (signature.IsTypeScoped() && !has_named_type) {
+    if (signature.IsTypeScoped() && !have_own_overloads) {
       break;
     }
     const auto cost = OverloadCost(signature, arguments);

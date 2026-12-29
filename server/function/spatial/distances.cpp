@@ -56,9 +56,9 @@ struct PlaneState final : FunctionLocalState {
   irs::geo::PlaneDistance distance;
 };
 
-template<typename Result, typename OnSquared, typename OnEmpty>
+template<typename Result, typename OnSquared, typename OnNothing>
 bool EvaluatePoints(const DataChunk& args, Vector& result,
-                    OnSquared&& on_squared, OnEmpty&& on_empty) {
+                    OnSquared&& on_squared, OnNothing&& on_nothing) {
   if (irs::geo::AreConstant(ArgumentsOf(args).first(2))) {
     return false;
   }
@@ -81,9 +81,8 @@ bool EvaluatePoints(const DataChunk& args, Vector& result,
     const auto dx = a.x - b.x;
     const auto dy = a.y - b.y;
     const auto squared = dx * dx + dy * dy;
-    if (std::isnan(squared) &&
-        (PointColumn::IsEmpty(a) || PointColumn::IsEmpty(b))) [[unlikely]] {
-      on_empty(out, valid, row);
+    if (!(squared < std::numeric_limits<double>::infinity())) [[unlikely]] {
+      on_nothing(out, valid, row);
     } else {
       out[row] = on_squared(squared);
     }
@@ -92,14 +91,8 @@ bool EvaluatePoints(const DataChunk& args, Vector& result,
   return true;
 }
 
-std::optional<double> DistanceOf(const PlaneShape& left,
-                                 const PlaneShape& right,
-                                 const Nearest& nearest) {
-  if (left.IsEmpty() || right.IsEmpty()) {
-    return std::nullopt;
-  }
-  return std::isinf(nearest.distance) ? std::numeric_limits<double>::quiet_NaN()
-                                      : nearest.distance;
+std::optional<double> DistanceOf(const Nearest& nearest) {
+  return nearest.IsNothing() ? std::nullopt : std::optional{nearest.distance};
 }
 
 void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -116,7 +109,7 @@ void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row) {
       const auto& left = own.left.Of(left_row);
       const auto& right = own.right.Of(right_row);
-      return DistanceOf(left, right, own.distance.Between(left, right));
+      return DistanceOf(own.distance.Between(left, right));
     });
 }
 
@@ -162,8 +155,7 @@ void PlaneFarthest(DataChunk& args, ExpressionState& state, Vector& result) {
     [&](const GeometryRow& left_row, const GeometryRow& right_row) {
       const auto& left = own.left.Of(left_row);
       const auto& right = own.right.Of(right_row);
-      return DistanceOf(left, right,
-                        irs::geo::PlaneDistance::Farthest(left, right));
+      return DistanceOf(irs::geo::PlaneDistance::Farthest(left, right));
     });
 }
 
@@ -189,12 +181,12 @@ void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
         const GeometryRow& right_row) -> std::optional<string_t> {
       const auto& left = own.left.Of(left_row);
       const auto& right = own.right.Of(right_row);
-      if (left.IsEmpty() || right.IsEmpty()) {
-        return std::nullopt;
-      }
       const auto nearest = Farthest
                              ? irs::geo::PlaneDistance::Farthest(left, right)
                              : own.distance.Between(left, right);
+      if (nearest.IsNothing()) {
+        return std::nullopt;
+      }
       return Write(writer, E, nearest.left, nearest.right);
     });
 }
@@ -422,7 +414,7 @@ ScalarFunctionSet GeoDistanceFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfPlane(LogicalType::DOUBLE, PlaneDistances));
   set.AddFunction(OfGlobe(LogicalType::DOUBLE, SphereDistances));
-  return set;
+  return AsOperator(std::move(set));
 }
 
 ScalarFunctionSet StDwithinFun::GetFunctions() {

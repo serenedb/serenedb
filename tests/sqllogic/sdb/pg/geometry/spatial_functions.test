@@ -71,3 +71,18 @@ SELECT octet_length(ST_AsMVT({'geom': g})) > 0 AS written FROM (VALUES ('POINT(1
 ----
 written
 t
+
+
+# There is no such distance for areas in four axes, and no version of a library that isn't there.
+statement error
+SELECT 'POLYGON ZM ((0 0 0 0, 4 0 0 0, 4 4 0 0, 0 0 0 0))'::GEOMETRY <<->> 'POINT ZM (2 1 5 12)'::GEOMETRY;
+----
+db error: ERROR: <<->> takes a polygon with Z or with M, but not with both
+HINT: ST_Force3DZ and ST_Force3DM leave only one of them.
+
+
+query
+SELECT postgis_libjson_version() AS json, postgis_libprotobuf_version() AS protobuf, postgis_libxml_version() AS xml, postgis_wagyu_version() AS wagyu, postgis_proj_version() AS proj;
+----
+json	protobuf	xml	wagyu	proj
+NULL	NULL	NULL	NULL	9.9.0

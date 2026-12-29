@@ -251,8 +251,7 @@ Nearest PlaneDistance::Search(const PlaneShape& left, const PlaneShape& right,
 
 Nearest PlaneDistance::Farthest(const PlaneShape& left,
                                 const PlaneShape& right) {
-  Nearest farthest{.distance =
-                     left.IsEmpty() || right.IsEmpty() ? kInfinity : -1};
+  Nearest farthest;
   auto squared = -1.0;
   for (uint32_t i = 0; i != left.VertexCount(); ++i) {
     const auto a = left.At(i);
@@ -262,7 +261,7 @@ Nearest PlaneDistance::Farthest(const PlaneShape& left,
       const auto dy = a.y - b.y;
       if (const auto length = dx * dx + dy * dy; length > squared) {
         squared = length;
-        farthest = {.distance = std::sqrt(length), .left = a, .right = b};
+        farthest = {.distance = std::hypot(dx, dy), .left = a, .right = b};
       }
     }
   }

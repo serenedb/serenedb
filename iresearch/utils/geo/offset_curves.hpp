@@ -69,7 +69,7 @@ class OffsetCurves {
   };
 
   std::span<const Point> Simplified(std::span<const Point> line,
-                                    double tolerance);
+                                    double tolerance, bool is_ring);
 
   Edge Moved(const Point& from, const Point& to, bool on_left) const noexcept;
 

@@ -471,18 +471,23 @@ void ForEachPlace(const PlaneShape& shape, double fraction,
                   OnPoint&& on_point) {
   const auto parts =
     fraction > 0 ? static_cast<uint32_t>(std::rint(1 / fraction)) : 1;
+  const auto use = [&](const Point& point) {
+    if (point.IsFinite()) {
+      on_point(point);
+    }
+  };
   for (const auto& run : shape.Runs()) {
     const auto last = run.first + run.size - 1;
     for (auto at = run.first; at <= last; ++at) {
       const auto from = shape.At(at);
-      on_point(from);
+      use(from);
       if (run.role == Role::Point || at == last) {
         continue;
       }
       const auto to = shape.At(at + 1);
       for (uint32_t part = 1; part < parts; ++part) {
-        on_point(Point{from.x + part * ((to.x - from.x) / parts),
-                       from.y + part * ((to.y - from.y) / parts)});
+        use({from.x + part * ((to.x - from.x) / parts),
+             from.y + part * ((to.y - from.y) / parts)});
       }
     }
   }
@@ -505,18 +510,18 @@ std::optional<double> HausdorffDistance(const PlaneShape& left,
       most = std::max(most, edges.Find(to, point, kInfinity, most).squared);
     });
   }
-  return std::sqrt(most);
+  return std::isinf(most) ? std::nullopt : std::optional{std::sqrt(most)};
 }
 
 std::optional<double> FrechetDistance(const PlaneShape& left,
                                       const PlaneShape& right,
                                       double fraction) {
-  if (left.IsEmpty() || right.IsEmpty()) {
-    return std::nullopt;
-  }
   std::vector<Point> columns;
   ForEachPlace(right, fraction,
                [&](const Point& point) { columns.push_back(point); });
+  if (columns.empty()) {
+    return std::nullopt;
+  }
   std::vector<double> before(columns.size(), kInfinity);
   std::vector<double> row(columns.size());
   bool is_first = true;
@@ -531,7 +536,7 @@ std::optional<double> FrechetDistance(const PlaneShape& left,
     is_first = false;
     before.swap(row);
   });
-  return std::sqrt(before.back());
+  return is_first ? std::nullopt : std::optional{std::sqrt(before.back())};
 }
 
 }  // namespace irs::geo

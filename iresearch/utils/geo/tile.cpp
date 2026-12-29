@@ -239,7 +239,7 @@ void TileShaper::Compute(const GeometryRow& row, const Tile& tile,
   _layers.Clear();
   row.Read(_layers);
   const auto& shape = _layers.Highest();
-  if (shape.IsEmpty() || !shape.Bounds().IsFinite()) {
+  if (shape.IsEmpty() || !shape.IsFinite()) {
     return;
   }
   const auto& [low, high] = shape.Bounds();

@@ -1,10 +1,15 @@
-# Points along a line without a finite length, and joins by a distance below the spacing of floats.
+# Points along a line whose squared length is no float, and joins by a distance below the spacing of floats.
 query
-SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, true)) AS long_line,
-       ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, inf 0)'::GEOMETRY, 0.5, true)) AS endless_line;
+SELECT ST_AsText(ST_LineInterpolatePoints('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, true)) AS quarters, ST_AsText(ST_LineSubstring('LINESTRING(0 0, 1e200 0)'::GEOMETRY, 0.25, 0.5)) AS part;
 ----
-long_line	endless_line
-MULTIPOINT((1e+200 0),(1e+200 0),(1e+200 0),(1e+200 0))	MULTIPOINT((Infinity 0),(Infinity 0))
+quarters	part
+MULTIPOINT((2.5e+199 0),(5e+199 0),(7.5e+199 0),(1e+200 0))	LINESTRING(2.5e+199 0,5e+199 0)
+
+
+statement error
+SELECT ST_LineInterpolatePoints('LINESTRING(0 0, inf 0)'::GEOMETRY, 0.5, true);
+----
+db error: ERROR: ST_LineInterpolatePoints takes only shapes with finite coordinates
 
 
 query

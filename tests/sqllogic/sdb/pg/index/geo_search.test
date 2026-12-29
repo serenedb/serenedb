@@ -1009,8 +1009,6 @@ db error: ERROR: No function matches the given name and argument types '<->(JSON
 	"<->"(array1 FLOAT[ANY], array2 FLOAT[ANY]) -> FLOAT
 	"<->"(list1 DOUBLE[], list2 DOUBLE[]) -> DOUBLE
 	"<->"(array1 DOUBLE[ANY], array2 DOUBLE[ANY]) -> DOUBLE
-	"<->"(geom1 GEOMETRY, geom2 GEOMETRY) -> DOUBLE
-	"<->"(geog1 GEOGRAPHY, geog2 GEOGRAPHY) -> DOUBLE
 
 
 # --- EXPLAIN: geo predicate composes with @@ inside IRESEARCH_SCAN ---

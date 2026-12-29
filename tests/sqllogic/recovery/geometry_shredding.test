@@ -399,7 +399,7 @@ VACUUM (FLUSH_TABLE) gs_heights;
 
 
 query
-SELECT count(*) AS rows, count(*) FILTER (WHERE h.g::BLOB IS DISTINCT FROM e.wkb) AS mismatches
+SELECT count(*) AS rows, count(*) FILTER (WHERE ST_AsWKB(h.g) IS DISTINCT FROM e.wkb) AS mismatches
 FROM gs_heights h JOIN gs_heights_expected e USING (id);
 ----
 rows	mismatches

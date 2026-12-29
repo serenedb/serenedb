@@ -200,3 +200,115 @@ SELECT 'LINESTRING Z (0 0 0, 1 1 1)'::geometry && 'LINESTRING Z (0 0 5, 1 1 6)':
 ----
 on_plane	in_space	shape_and_box	boxes	box_contains	box_inside
 t	f	t	t	t	t
+
+
+# Boxes in more axes: &&&, ~~, @@ and ~~= look at the axes both shapes have, &/&, @>>, <<@ and ~== at X, Y and Z, which is 0 where there is none.
+statement ok
+CREATE TABLE solids (id INTEGER, shape GEOMETRY);
+
+
+statement ok
+INSERT INTO solids VALUES (1, 'POINT(1 1)'), (2, 'POINT Z (1 1 5)'), (3, 'POINT M (1 1 5)'), (4, 'POINT ZM (1 1 5 7)'), (5, 'LINESTRING Z (0 0 0, 2 2 2)'), (6, 'LINESTRING M (0 0 0, 2 2 2)'), (7, 'LINESTRING(0 0, 2 2)'), (8, 'LINESTRING Z (0 0 4, 9 9 9)'), (9, 'POINT Z (1 1 0)'), (10, 'LINESTRING ZM (0 0 0 0, 2 2 9 9)');
+
+
+query
+SELECT a.id, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape &&& b.shape) AS meet, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape ~~ b.shape) AS cover, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape @@ b.shape) AS are_covered, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape ~~= b.shape) AS same FROM solids a, solids b GROUP BY a.id ORDER BY a.id;
+----
+id	meet	cover	are_covered	same
+1	1,2,3,4,5,6,7,8,9,10	1,2,3,4,9	1,2,3,4,5,6,7,8,9,10	1,2,3,4,9
+2	1,2,3,4,6,7,8,10	1,2,3,4	1,2,3,4,6,7,8,10	1,2,3,4
+3	1,2,3,5,7,8,9,10	1,2,3,9	1,2,3,5,7,8,9,10	1,2,3,9
+4	1,2,4,7,8,10	1,2,4	1,2,4,7,8,10	1,2,4
+5	1,3,5,6,7,9,10	1,3,5,6,7,9	5,6,7,10	5,6,7
+6	1,2,5,6,7,8,9,10	1,2,5,6,7,9	5,6,7,8,10	5,6,7
+7	1,2,3,4,5,6,7,8,9,10	1,2,3,4,5,6,7,9,10	5,6,7,8,10	5,6,7,10
+8	1,2,3,4,6,7,8,10	1,2,3,4,6,7,8	8	8
+9	1,3,5,6,7,9,10	1,3,9	1,3,5,6,7,9,10	1,3,9
+10	1,2,3,4,5,6,7,8,9,10	1,2,3,4,5,6,7,9,10	7,10	7,10
+
+
+query
+SELECT a.id, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape &/& b.shape) AS meet, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape @>> b.shape) AS cover, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape <<@ b.shape) AS are_covered, string_agg(b.id::text, ',' ORDER BY b.id) FILTER (WHERE a.shape ~== b.shape) AS same FROM solids a, solids b GROUP BY a.id ORDER BY a.id;
+----
+id	meet	cover	are_covered	same
+1	1,3,5,6,7,9,10	1,3,9	1,3,5,6,7,9,10	1,3,9
+2	2,4,8,10	2,4	2,4,8,10	2,4
+3	1,3,5,6,7,9,10	1,3,9	1,3,5,6,7,9,10	1,3,9
+4	2,4,8,10	2,4	2,4,8,10	2,4
+5	1,3,5,6,7,9,10	1,3,5,6,7,9	5,10	5
+6	1,3,5,6,7,9,10	1,3,6,7,9	5,6,7,10	6,7
+7	1,3,5,6,7,9,10	1,3,6,7,9	5,6,7,10	6,7
+8	2,4,8,10	2,4,8	8	8
+9	1,3,5,6,7,9,10	1,3,9	1,3,5,6,7,9,10	1,3,9
+10	1,2,3,4,5,6,7,8,9,10	1,2,3,4,5,6,7,9,10	10	10
+
+
+# Every operator in a filter, against a constant on either side.
+query
+SELECT operator, shapes FROM (SELECT 0 AS n, '&&' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape && 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 1 AS n, '&&&' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape &&& 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 2 AS n, '&/&' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape &/& 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 3 AS n, '~' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape ~ 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 4 AS n, '~~' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape ~~ 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 5 AS n, '@>>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape @>> 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 6 AS n, '@' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape @ 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 7 AS n, '@@' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape @@ 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 8 AS n, '<<@' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape <<@ 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 9 AS n, '~=' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape ~= 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 10 AS n, '~~=' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape ~~= 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 11 AS n, '~==' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape ~== 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 12 AS n, '<<' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape << 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 13 AS n, '&<' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape &< 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 14 AS n, '>>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape >> 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 15 AS n, '&>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape &> 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 16 AS n, '<<|' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape <<| 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 17 AS n, '&<|' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape &<| 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 18 AS n, '|>>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape |>> 'LINESTRING Z (1 1 0, 2 2 2)'::geometry UNION ALL SELECT 19 AS n, '|&>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE shape |&> 'LINESTRING Z (1 1 0, 2 2 2)'::geometry) o ORDER BY n;
+----
+operator	shapes
+&&	1,2,3,4,5,6,7,8,9,10
+&&&	1,3,5,6,7,9,10
+&/&	1,3,5,6,7,9,10
+~	5,6,7,8,10
+~~	5,6,7,10
+@>>	5,10
+@	1,2,3,4,9
+@@	1,3,9
+<<@	1,3,9
+~=	NULL
+~~=	NULL
+~==	NULL
+<<	NULL
+&<	1,2,3,4,5,6,7,9,10
+>>	NULL
+&>	1,2,3,4,9
+<<|	NULL
+&<|	1,2,3,4,5,6,7,9,10
+|>>	NULL
+|&>	1,2,3,4,9
+
+
+query
+SELECT operator, shapes FROM (SELECT 0 AS n, '&&' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry && shape UNION ALL SELECT 1 AS n, '&&&' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry &&& shape UNION ALL SELECT 2 AS n, '&/&' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry &/& shape UNION ALL SELECT 3 AS n, '~' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry ~ shape UNION ALL SELECT 4 AS n, '~~' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry ~~ shape UNION ALL SELECT 5 AS n, '@>>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry @>> shape UNION ALL SELECT 6 AS n, '@' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry @ shape UNION ALL SELECT 7 AS n, '@@' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry @@ shape UNION ALL SELECT 8 AS n, '<<@' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry <<@ shape UNION ALL SELECT 9 AS n, '~=' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry ~= shape UNION ALL SELECT 10 AS n, '~~=' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry ~~= shape UNION ALL SELECT 11 AS n, '~==' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry ~== shape UNION ALL SELECT 12 AS n, '<<' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry << shape UNION ALL SELECT 13 AS n, '&<' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry &< shape UNION ALL SELECT 14 AS n, '>>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry >> shape UNION ALL SELECT 15 AS n, '&>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry &> shape UNION ALL SELECT 16 AS n, '<<|' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry <<| shape UNION ALL SELECT 17 AS n, '&<|' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry &<| shape UNION ALL SELECT 18 AS n, '|>>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry |>> shape UNION ALL SELECT 19 AS n, '|&>' AS operator, string_agg(id::text, ',' ORDER BY id) AS shapes FROM solids WHERE 'LINESTRING Z (1 1 0, 2 2 2)'::geometry |&> shape) o ORDER BY n;
+----
+operator	shapes
+&&	1,2,3,4,5,6,7,8,9,10
+&&&	1,3,5,6,7,9,10
+&/&	1,3,5,6,7,9,10
+~	1,2,3,4,9
+~~	1,3,9
+@>>	1,3,9
+@	5,6,7,8,10
+@@	5,6,7,10
+<<@	5,10
+~=	NULL
+~~=	NULL
+~==	NULL
+<<	NULL
+&<	5,6,7,8,10
+>>	NULL
+&>	1,2,3,4,5,6,7,8,9,10
+<<|	NULL
+&<|	5,6,7,8,10
+|>>	NULL
+|&>	1,2,3,4,5,6,7,8,9,10
+
+
+# An empty shape has no box: every box covers it, and it covers only another empty one. PostGIS has an internal error for the last four.
+onlyif postgres
+query error
+SELECT shape &&& 'POINT EMPTY'::geometry AS meet, shape ~~ 'POINT EMPTY'::geometry AS cover, shape @@ 'POINT EMPTY'::geometry AS are_covered, shape ~~= 'POINT EMPTY'::geometry AS same, shape &/& 'POINT EMPTY'::geometry AS meet3, shape @>> 'POINT EMPTY'::geometry AS cover3, shape <<@ 'POINT EMPTY'::geometry AS are_covered3, shape ~== 'POINT EMPTY'::geometry AS same3 FROM (VALUES (1, 'POINT(1 1)'::geometry), (2, 'POINT EMPTY'), (3, NULL)) t(id, shape) ORDER BY id;
+----
+db error: ERROR: function 0xffffe72eab80 returned NULL
+
+
+skipif postgres
+query
+SELECT shape &&& 'POINT EMPTY'::geometry AS meet, shape ~~ 'POINT EMPTY'::geometry AS cover, shape @@ 'POINT EMPTY'::geometry AS are_covered, shape ~~= 'POINT EMPTY'::geometry AS same, shape &/& 'POINT EMPTY'::geometry AS meet3, shape @>> 'POINT EMPTY'::geometry AS cover3, shape <<@ 'POINT EMPTY'::geometry AS are_covered3, shape ~== 'POINT EMPTY'::geometry AS same3 FROM (VALUES (1, 'POINT(1 1)'::geometry), (2, 'POINT EMPTY'), (3, NULL)) t(id, shape) ORDER BY id;
+----
+meet	cover	are_covered	same	meet3	cover3	are_covered3	same3
+f	t	f	f	f	t	f	f
+f	t	t	t	f	t	t	t
+NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL

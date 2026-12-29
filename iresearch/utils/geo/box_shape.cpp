@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/geo/box_shape.hpp"
 
+#include <limits>
 #include <span>
 
 namespace irs::geo {
@@ -30,10 +31,13 @@ using duckdb::GeometryType;
 using Corner = std::array<double, kAxes>;
 
 Corner CornerOf(const ShapeRanges& ranges, bool high_x, bool high_y) {
-  return {high_x ? ranges[0].max : ranges[0].min,
-          high_y ? ranges[1].max : ranges[1].min,
-          high_x ? ranges[2].max : ranges[2].min,
-          high_x ? ranges[3].max : ranges[3].min};
+  const auto end = [&](size_t axis, bool high) {
+    const auto& range = ranges[axis];
+    return range.IsEmpty() ? std::numeric_limits<double>::quiet_NaN()
+           : high          ? range.max
+                           : range.min;
+  };
+  return {end(0, high_x), end(1, high_y), end(2, high_x), end(3, high_x)};
 }
 
 duckdb::string_t WriteCorners(duckdb::GeometryShape shape,

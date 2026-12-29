@@ -553,7 +553,8 @@ struct ArrowGeometry {
     }
     Vector geometries{LogicalType::GEOMETRY(), count};
     Geometry::FromStoredBinary(source, geometries, count);
-    irs::geo::OntoGlobe(geometries, count, result);
+    irs::geo::OntoGlobe(geometries, count, result,
+                        [](std::string_view) { irs::geo::ThrowOffGlobe(); });
   }
 
   static void DuckToArrow(ClientContext& context, const Vector& source,

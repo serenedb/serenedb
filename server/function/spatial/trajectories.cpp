@@ -273,8 +273,8 @@ ScalarFunction StDistancecpaFun::GetFunction() {
   return OfTracks({}, LogicalType::DOUBLE, ClosestDistance);
 }
 
-ScalarFunction GeoTrackDistanceFun::GetFunction() {
-  return StDistancecpaFun::GetFunction();
+ScalarFunctionSet GeoTrackDistanceFun::GetFunctions() {
+  return AsOperator(ScalarFunctionSet{StDistancecpaFun::GetFunction()});
 }
 
 ScalarFunction StCpawithinFun::GetFunction() {

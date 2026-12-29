@@ -452,4 +452,8 @@ AggregateFunction CollectAggregateFun::GetFunction() {
   return GeoListAggregate<CollectLists>();
 }
 
+AggregateFunction StMemcollectFun::GetFunction() {
+  return CollectAggregateFun::GetFunction();
+}
+
 }  // namespace duckdb

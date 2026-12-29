@@ -25,6 +25,7 @@
 #include <compare>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 #include "iresearch/utils/compiler.hpp"
 
@@ -33,6 +34,15 @@ namespace irs::geo {
 struct Point {
   friend bool operator==(const Point&, const Point&) noexcept = default;
   friend auto operator<=>(const Point&, const Point&) noexcept = default;
+
+  template<typename H>
+  friend H AbslHashValue(H state, const Point& point) {
+    return H::combine(std::move(state), point.x, point.y);
+  }
+
+  bool IsFinite() const noexcept {
+    return std::isfinite(x) && std::isfinite(y);
+  }
 
   double x;
   double y;

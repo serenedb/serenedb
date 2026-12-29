@@ -243,13 +243,13 @@ query
 SELECT ST_Distance('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS polygon_without_a_number, ST_Contains('POLYGON((nan nan, nan nan, nan nan, nan nan))'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS contains;
 ----
 polygon_without_a_number	contains
-NaN	f
+NULL	f
 
-query
+query error
 SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 1, nan nan)'::GEOMETRY, 'POINT(0 0)'::GEOMETRY) AS at_start;
 ----
-at_start
-NaN
+db error: ERROR: ST_LineLocatePoint takes only shapes with finite coordinates
+
 
 statement ok
 CREATE TABLE nan_bounds AS SELECT * FROM (VALUES ('POINT Z (1 2 3)'::GEOMETRY), ('POINT Z (nan 5 nan)'::GEOMETRY)) v(geom);
@@ -273,5 +273,153 @@ id	lone_vertices	gaps	far_vertex
 1	5	0.707107	0.707107
 2	75.05997601918082	3	3
 3	60	6	6
-4	NaN	NaN	NaN
+4	NULL	NULL	NULL
 5	14.142135623730951	7.071068	7.071068
+
+
+# Without two places that have numbers there is no distance, and no line between them.
+query
+SELECT id, ST_Distance(a, b) AS distance, a <-> b AS nearest, ST_MaxDistance(a, b) AS farthest, a <#> b AS boxes, ST_HausdorffDistance(a, b) AS hausdorff, ST_FrechetDistance(a, b) AS frechet, ST_AsText(ST_ShortestLine(a, b)) AS shortest, ST_AsText(ST_LongestLine(a, b)) AS longest, ST_AsText(ST_ClosestPoint(a, b)) AS closest, ST_DWithin(a, b, 1e9) AS within FROM (VALUES (1, 'POINT(nan 0)'::GEOMETRY, 'POINT(3 4)'::GEOMETRY), (2, 'LINESTRING(0 nan, nan 1)', 'POINT(3 4)'), (3, 'LINESTRING(nan 0, 0 0)', 'POINT(3 4)'), (4, 'LINESTRING(0 inf, 0 0)', 'POINT(3 4)'), (5, 'POINT(inf 0)', 'POINT(3 4)')) t(id, a, b) ORDER BY id;
+----
+id	distance	nearest	farthest	boxes	hausdorff	frechet	shortest	longest	closest	within
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f
+2	NULL	NULL	NULL	4.242640687119285	NULL	NULL	NULL	NULL	NULL	f
+3	5	5	5	5	5	5	LINESTRING(0 0,3 4)	LINESTRING(0 0,3 4)	POINT(0 0)	t
+4	5	5	5	3	5	5	LINESTRING(0 0,3 4)	LINESTRING(0 0,3 4)	POINT(0 0)	t
+5	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL	f
+
+
+query
+SELECT id, ST_3DDistance(a, b) AS distance, a <<->> b AS in_all_axes, ST_3DMaxDistance(a, b) AS farthest, ST_AsText(ST_3DShortestLine(a, b)) AS shortest, ST_AsText(ST_3DClosestPoint(a, b)) AS closest, ST_3DDWithin(a, b, 1e9) AS within FROM (VALUES (1, 'POINT Z (0 0 nan)'::GEOMETRY, 'POINT Z (3 4 0)'::GEOMETRY), (2, 'POINT Z (nan 0 0)', 'POINT Z (3 4 0)'), (3, 'POINT Z (0 0 nan)', 'POINT(3 4)')) t(id, a, b) ORDER BY id;
+----
+id	distance	in_all_axes	farthest	shortest	closest	within
+1	NULL	NULL	NULL	NULL	NULL	f
+2	NULL	NULL	NULL	NULL	NULL	f
+3	5	5	5	LINESTRING Z (0 0 NaN,3 4 NaN)	POINT Z (0 0 NaN)	t
+
+
+# Nothing is between a measure and none.
+query
+SELECT ST_AsText(ST_LocateBetween('LINESTRING M (0 0 nan, 1 1 1, 2 2 0)'::GEOMETRY, 0.2, 0.5)) AS measures, ST_AsText(ST_LocateBetweenElevations('LINESTRING Z (0 0 0, 1 1 nan, 2 2 1)'::GEOMETRY, 0.2, 0.5)) AS heights, ST_AsText(ST_Envelope('LINESTRING(nan 0, nan 1)'::GEOMETRY)) AS envelope;
+----
+measures	heights	envelope
+MULTILINESTRING M ((1.5 1.5 0.5,1.8 1.8 0.2))	MULTILINESTRING Z EMPTY	POLYGON((NaN 0,NaN 1,NaN 1,NaN 0,NaN 0))
+
+
+# A row that is no shape for a tile is left out of it, and a flaw is shown as it is.
+query
+SELECT ST_AsMVTGeom('POLYGON((0 0, nan 0, 1 1, 0 0))'::GEOMETRY, 'BOX(0 0, 10 10)'::box2d) IS NULL AS polygon, ST_AsMVTGeom('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'BOX(0 0, 10 10)'::box2d) IS NULL AS line, ST_IsValidReason('GEOMETRYCOLLECTION(POINT(1 1), LINESTRING(0 0, 1 inf))'::GEOMETRY) AS reason;
+----
+polygon	line	reason
+t	t	Invalid Coordinate[1 inf]
+
+
+# An edge that ends nowhere meets nothing, but a point at infinity is where another one like it is.
+query
+SELECT ST_Intersects('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS line, ST_Touches('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::GEOMETRY) AS touches, ST_Intersects('POINT(inf 1)'::GEOMETRY, 'POINT(inf 1)'::GEOMETRY) AS points;
+----
+line	touches	points
+f	f	t
+
+
+# Functions that make new shapes of a shape need its numbers.
+statement error
+SELECT ST_LineInterpolatePoint('LINESTRING(nan 0, 1 1)'::GEOMETRY, 0.5);
+----
+db error: ERROR: ST_LineInterpolatePoint takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_LineLocatePoint('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY);
+----
+db error: ERROR: ST_LineLocatePoint takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_AddMeasure('LINESTRING(nan 0, 1 1)'::GEOMETRY, 0, 1);
+----
+db error: ERROR: ST_AddMeasure takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_BuildArea('POLYGON((0 0, nan 0, 1 1, 0 0))'::GEOMETRY);
+----
+db error: ERROR: ST_BuildArea takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Polygonize('LINESTRING(0 0, nan 0, 1 1, 0 0)'::GEOMETRY);
+----
+db error: ERROR: ST_Polygonize takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Node('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_Node takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_LineMerge('MULTILINESTRING((0 0, 1 inf), (0 0, 1 1))'::GEOMETRY);
+----
+db error: ERROR: ST_LineMerge takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_ReducePrecision('POLYGON((0 0, nan 0, 1 1, 0 0))'::GEOMETRY, 0.1);
+----
+db error: ERROR: ST_ReducePrecision takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Split('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'LINESTRING(0 1, 1 0)'::GEOMETRY);
+----
+db error: ERROR: ST_Split takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_SharedPaths('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'LINESTRING(0 0, 1 0)'::GEOMETRY);
+----
+db error: ERROR: ST_SharedPaths takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_Subdivide('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_Subdivide takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_ClipByBox2D('LINESTRING(0 0, 1 inf)'::GEOMETRY, 'BOX(0 0, 1 1)'::box2d);
+----
+db error: ERROR: ST_ClipByBox2D takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_ConvexHull('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_ConvexHull takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_OrientedEnvelope('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_OrientedEnvelope takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_MinimumBoundingCircle('LINESTRING(0 0, 1 inf)'::GEOMETRY);
+----
+db error: ERROR: ST_MinimumBoundingCircle takes only shapes with finite coordinates
+
+
+statement error
+SELECT (ST_MinimumBoundingRadius('LINESTRING(0 0, 1 inf)'::GEOMETRY)).radius;
+----
+db error: ERROR: ST_MinimumBoundingRadius takes only shapes with finite coordinates
+
+
+statement error
+SELECT ST_OffsetCurve('LINESTRING(0 0, 1 nan)'::GEOMETRY, 1);
+----
+db error: ERROR: ST_OffsetCurve takes only shapes with finite coordinates

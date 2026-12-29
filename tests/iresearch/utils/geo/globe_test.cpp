@@ -447,14 +447,38 @@ TEST(GeographyTests, ArcsStayInTheCoverOfTheirVertices) {
   }
 }
 
-TEST(GeographyTests, CoordinatesWrapOntoTheGlobe) {
+TEST(GeographyTests, OnlyNumbersAreOnTheGlobe) {
   constexpr auto kNan = std::numeric_limits<double>::quiet_NaN();
+  constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+  const std::vector<std::string> shapes = {
+    Wkb(GeometryType::POINT, {{1, 2}}),
+    Wkb(GeometryType::POINT, {{kNan, kNan}}),
+    Wkb(GeometryType::POINT, {{kNan, 2}}),
+    Wkb(GeometryType::POINT, {{1, -kInfinity}}),
+    Wkb(GeometryType::LINESTRING, {{190, 0}, {0, 0}}),
+    Wkb(GeometryType::LINESTRING, {{0, 0}, {kNan, kNan}, {1, 1}}),
+  };
+  const std::vector<bool> are_places = {true, true, false, false, true, false};
+  const auto type = duckdb::LogicalType::GEOGRAPHY();
+  duckdb::Vector result{type, shapes.size()};
+  size_t errors = 0;
+  ASSERT_FALSE(irs::geo::OntoGlobe(Blobs(type, shapes), shapes.size(), result,
+                                   [&](std::string_view error) {
+                                     EXPECT_EQ(error, irs::geo::kOnlyFinite);
+                                     ++errors;
+                                   }));
+  EXPECT_EQ(errors, 3);
+  for (size_t i = 0; i != shapes.size(); ++i) {
+    EXPECT_EQ(!result.GetValue(i).IsNull(), are_places[i]) << "row " << i;
+  }
+}
+
+TEST(GeographyTests, CoordinatesWrapOntoTheGlobe) {
   const auto line = [](const Line& vertices) {
     return Wkb(GeometryType::LINESTRING, vertices);
   };
   const std::vector<std::string> on_the_globe = {
     line({{180, 90}, {-180, -90}}),
-    line({{0, 0}, {kNan, 0}}),
     line({{1, 2}, {3, 4}}),
   };
   const std::vector<std::string> beyond = {
@@ -462,14 +486,12 @@ TEST(GeographyTests, CoordinatesWrapOntoTheGlobe) {
     line({{181, 0}, {-181, 0}, {540, 0}, {-540, 0}}),
     line({{0, 91}, {0, -91}, {0, 270}, {10, 361}}),
     on_the_globe[1],
-    line({{kNan, 95}, {725, kNan}}),
   };
   const std::vector<std::string> wrapped = {
     on_the_globe[0],
     line({{-179, 0}, {179, 0}, {180, 0}, {180, 0}}),
     line({{0, 89}, {0, -89}, {0, -90}, {10, 1}}),
     on_the_globe[1],
-    line({{kNan, 85}, {5, kNan}}),
   };
   const auto type = duckdb::LogicalType::GEOGRAPHY();
   for (const auto& [from, to] : {std::pair{&on_the_globe, &on_the_globe},
@@ -481,7 +503,8 @@ TEST(GeographyTests, CoordinatesWrapOntoTheGlobe) {
         ASSERT_EQ(rows.GetVectorType(), duckdb::VectorType::SHREDDED_VECTOR);
       }
       duckdb::Vector result{type, from->size()};
-      irs::geo::OntoGlobe(rows, from->size(), result);
+      ASSERT_TRUE(irs::geo::OntoGlobe(rows, from->size(), result,
+                                      [](std::string_view) { FAIL(); }));
       const auto expected = Blobs(type, *to);
       for (size_t i = 0; i != to->size(); ++i) {
         EXPECT_EQ(duckdb::StringValue::Get(result.GetValue(i)),

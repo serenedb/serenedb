@@ -81,6 +81,34 @@ parts	area
 1	87.9356
 
 
+# A closed line that crosses itself has room around all of it: a circle of that radius alone is larger than what PostGIS answers.
+onlyif postgres
+query
+SELECT radius, round(ST_Area(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius))::numeric, 3) AS area, round(ST_Area(ST_Buffer('POINT(6 0)'::geometry, radius))::numeric, 3) AS of_one_corner, ST_NumInteriorRings(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius)) AS holes FROM (VALUES (0.1), (10), (30)) r(radius) ORDER BY radius;
+----
+radius	area	of_one_corner	holes
+0.1	5.020	0.031	3
+10	233.414	312.145	0
+30	936.183	2809.301	0
+
+
+skipif postgres
+query
+SELECT radius, round(ST_Area(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius))::numeric, 3) AS area, round(ST_Area(ST_Buffer('POINT(6 0)'::geometry, radius))::numeric, 3) AS of_one_corner, ST_NumInteriorRings(ST_Buffer('LINESTRING(2 5, 8 3, 10 7, 6 0, 4 6, 2 5)'::geometry, radius)) AS holes FROM (VALUES (0.1), (10), (30)) r(radius) ORDER BY radius;
+----
+radius	area	of_one_corner	holes
+0.1	5.020	0.031	3
+10.0	564.506	312.145	0
+30.0	3518.424	2809.301	0
+
+
+query
+SELECT ST_AsText(ST_Normalize(ST_Buffer('LINESTRING(0 0, 4 4, 4 0, 0 4, 0 0)'::geometry, 1, 'join=mitre')), 3) AS bow_tie_line, ST_AsText(ST_Buffer('LINESTRING(0 0, 4 0, 4 4, 0 0)'::geometry, 0.5, 'join=mitre'), 3) AS triangle;
+----
+bow_tie_line	triangle
+POLYGON((-1 -2.414,-1 6.414,2 3.414,5 6.414,5 -2.414,2 0.586,-1 -2.414))	POLYGON((-1.207 -0.5,4.5 5.207,4.5 -0.5,-1.207 -0.5),(1.207 0.5,3.5 0.5,3.5 2.793,1.207 0.5))
+
+
 query
 SELECT ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10)'::geometry, 1)) AS on_the_left, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10)'::geometry, -1, 'join=mitre')) AS mitre, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10)'::geometry, -1, 'join=bevel')) AS bevel, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0)'::geometry, 0)) AS same,
        ST_AsText(ST_OffsetCurve('MULTILINESTRING((0 0, 10 0), (0 5, 10 5))'::geometry, 1)) AS lines, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 1, 0 1)'::geometry, 2)) AS no_room, ST_AsText(ST_OffsetCurve('LINESTRING(0 0, 10 0, 10 10, 0 10, 0 0)'::geometry, 1)) AS ring, ST_AsText(ST_OffsetCurve('LINESTRING EMPTY'::geometry, 1)) AS nothing;

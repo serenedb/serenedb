@@ -68,7 +68,7 @@ query
 SELECT explicit_default::VARCHAR, nested_geometry.g[1]::VARCHAR, other_crs::VARCHAR
 FROM my_datalake.default_${__DATABASE__}.tbl_geo_ctas;
 ----
-POINT EMPTY	POINT EMPTY	POINT (1 2)
+POINT EMPTY	POINT EMPTY	POINT(1 2)
 
 # Iceberg assigns its default CRS even when DuckDB's input has no CRS.
 query

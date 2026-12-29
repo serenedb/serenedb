@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cmath>
 #include <limits>
 #include <vector>
 
@@ -28,6 +29,8 @@
 namespace irs::geo {
 
 struct Nearest {
+  bool IsNothing() const noexcept { return std::isinf(distance); }
+
   double distance = std::numeric_limits<double>::infinity();
   Point left{};
   Point right{};

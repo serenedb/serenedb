@@ -59,6 +59,27 @@ struct SpacePoint {
   double z;
 };
 
+struct TimedPoint {
+  friend TimedPoint operator+(const TimedPoint& a,
+                              const TimedPoint& b) noexcept {
+    return {a.place + b.place, a.m + b.m};
+  }
+  friend TimedPoint operator-(const TimedPoint& a,
+                              const TimedPoint& b) noexcept {
+    return {a.place - b.place, a.m - b.m};
+  }
+  friend TimedPoint operator*(double factor, const TimedPoint& a) noexcept {
+    return {factor * a.place, factor * a.m};
+  }
+
+  double Dot(const TimedPoint& other) const noexcept {
+    return place.Dot(other.place) + m * other.m;
+  }
+
+  SpacePoint place;
+  double m;
+};
+
 struct SpaceBox {
   static constexpr SpaceBox Nothing() noexcept {
     constexpr auto kInfinity = std::numeric_limits<double>::infinity();
@@ -99,6 +120,12 @@ struct SpaceBox {
   SpacePoint high;
 };
 
+enum class SpaceAxes : uint8_t {
+  Z,
+  M,
+  ZAndM,
+};
+
 class SpaceShape {
  public:
   struct Leaf {
@@ -121,17 +148,19 @@ class SpaceShape {
     uint32_t rings;
   };
 
-  void Read(const GeometryRow& row);
+  void Read(const GeometryRow& row, SpaceAxes axes);
 
   void Begin(duckdb::GeometryShape shape, uint32_t parts);
   void Part(const Vertices& vertices);
   void End() noexcept {}
 
   bool IsEmpty() const noexcept { return _xs.empty(); }
-  bool HasZ() const noexcept { return _has_z; }
 
   SpacePoint At(uint32_t vertex) const noexcept {
     return {_xs[vertex], _ys[vertex], _zs[vertex]};
+  }
+  TimedPoint TimedAt(uint32_t vertex) const noexcept {
+    return {At(vertex), _ms[vertex]};
   }
   std::span<const Leaf> Leaves() const noexcept { return _leaves; }
   std::span<const Face> Faces() const noexcept { return _faces; }
@@ -145,16 +174,19 @@ class SpaceShape {
   ScratchVector<double> _xs;
   ScratchVector<double> _ys;
   ScratchVector<double> _zs;
+  ScratchVector<double> _ms;
   std::vector<Leaf> _leaves;
   std::vector<Ring> _rings;
   std::vector<Face> _faces;
   duckdb::GeometryType _type = duckdb::GeometryType::POINT;
+  SpaceAxes _axes = SpaceAxes::Z;
   uint32_t _rings_left = 0;
   uint32_t _first_ring = 0;
-  bool _has_z = false;
 };
 
 struct SpaceNearest {
+  bool IsNothing() const noexcept { return std::isinf(distance); }
+
   double distance = std::numeric_limits<double>::infinity();
   SpacePoint left{};
   SpacePoint right{};
@@ -165,6 +197,7 @@ class SpaceDistance {
   static SpaceNearest Between(const SpaceShape& left, const SpaceShape& right,
                               double enough = 0);
   static SpaceNearest Farthest(const SpaceShape& left, const SpaceShape& right);
+  static double BetweenTimed(const SpaceShape& left, const SpaceShape& right);
 };
 
 }  // namespace irs::geo

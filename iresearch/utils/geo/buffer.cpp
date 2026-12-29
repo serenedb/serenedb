@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <utility>
 
 namespace irs::geo {
@@ -131,6 +132,10 @@ void Buffer::AddLine() {
     AddCurve(curves.Curve(), 1);
     return;
   }
+  if (!_validity.IsValidRing(VerticesOf(_line))) {
+    AddTangledRing();
+    return;
+  }
   const bool has_hole = !IsEroded(_line, _distance);
   const bool turns_left = SignedArea(_line) > 0;
   if (!turns_left || has_hole) {
@@ -139,6 +144,20 @@ void Buffer::AddLine() {
   if (turns_left || has_hole) {
     AddRingSide(_distance, /*on_left=*/false, -1);
   }
+}
+
+void Buffer::AddTangledRing() {
+  auto style = _style;
+  style.cap = EndCap::Round;
+  if (style.join != LineJoin::Round) {
+    const Point cut{std::midpoint(_line[0].x, _line[1].x),
+                    std::midpoint(_line[0].y, _line[1].y)};
+    _line.front() = cut;
+    _line.push_back(cut);
+  }
+  OffsetCurves curves{style, _distance};
+  curves.AroundLine(_line);
+  AddCurve(curves.Curve(), 1);
 }
 
 void Buffer::AddRing(bool is_hole) {

@@ -249,10 +249,8 @@ bool GeoJSONReader::Read(const JSONNode& value, Vector& target,
   auto& heap = StringVector::GetStringHeap(target);
   const auto shape = _writer.View();
   result = heap.AddBlob(shape.data(), shape.size());
-  if (type.id() == LogicalTypeId::GEOGRAPHY) {
-    result = irs::geo::OntoGlobe(result, heap);
-  }
-  return true;
+  return type.id() != LogicalTypeId::GEOGRAPHY ||
+         irs::geo::TryOntoGlobe(result, heap, error);
 }
 
 namespace {

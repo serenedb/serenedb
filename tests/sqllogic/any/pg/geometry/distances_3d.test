@@ -112,3 +112,35 @@ SELECT ST_DFullyWithin('POINT(0 0)'::geometry, 'LINESTRING(1 0, 3 4)'::geometry,
 ----
 exactly
 t
+
+
+# <<->> measures in all axes both shapes have.
+query
+SELECT 'POINT Z (0 0 0)'::geometry <<->> 'POINT Z (3 4 12)'::geometry AS z, 'POINT M (0 0 0)'::geometry <<->> 'POINT M (3 4 12)'::geometry AS m, 'POINT ZM (0 0 0 0)'::geometry <<->> 'POINT ZM (3 4 12 84)'::geometry AS z_and_m, 'POINT Z (0 0 9)'::geometry <<->> 'POINT(3 4)'::geometry AS one_z, 'POINT Z (0 0 9)'::geometry <<->> 'POINT M (3 4 12)'::geometry AS z_beside_m, 'POINT(0 0)'::geometry <<->> 'LINESTRING(3 4, 9 9)'::geometry AS flat;
+----
+z	m	z_and_m	one_z	z_beside_m	flat
+13	13	85	5	5	5
+
+
+query
+SELECT 'LINESTRING Z (0 0 0, 4 0 4)'::geometry <<->> 'POINT Z (0 0 4)'::geometry AS slanted, 'POLYGON Z ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry <<->> 'POINT Z (2 2 5)'::geometry AS above_area, 'POLYGON M ((0 0 0, 4 0 0, 4 4 0, 0 4 0, 0 0 0))'::geometry <<->> 'POINT M (2 2 5)'::geometry AS above_in_m, 'LINESTRING ZM (0 0 0 0, 4 0 0 0)'::geometry <<->> 'LINESTRING ZM (2 -1 3 4, 2 1 3 4)'::geometry AS crossing, 'POINT(0 0)'::geometry <<->> NULL AS of_null;
+----
+slanted	above_area	above_in_m	crossing	of_null
+2.8284271247461903	5	5	5	NULL
+
+
+# PostGIS measures in X, Y and Z first and adds M where it found the nearest points, so a line that changes in M is too far away for it.
+onlyif postgres
+query
+SELECT 'LINESTRING M (0 0 0, 4 0 4)'::geometry <<->> 'POINT M (0 0 4)'::geometry AS slanted_in_m, 'LINESTRING ZM (0 0 0 0, 4 0 0 4)'::geometry <<->> 'LINESTRING ZM (0 3 0 4, 4 3 0 0)'::geometry AS two_slanted, 'MULTIPOINT ZM (0 0 0 0, 9 9 9 9)'::geometry <<->> 'MULTIPOINT ZM (0 0 0 9, 9 9 0 0)'::geometry AS points, 'POINT EMPTY'::geometry <<->> 'POINT(1 1)'::geometry AS of_nothing;
+----
+slanted_in_m	two_slanted	points	of_nothing
+4	5	0	0
+
+
+skipif postgres
+query
+SELECT 'LINESTRING M (0 0 0, 4 0 4)'::geometry <<->> 'POINT M (0 0 4)'::geometry AS slanted_in_m, 'LINESTRING ZM (0 0 0 0, 4 0 0 4)'::geometry <<->> 'LINESTRING ZM (0 3 0 4, 4 3 0 0)'::geometry AS two_slanted, 'MULTIPOINT ZM (0 0 0 0, 9 9 9 9)'::geometry <<->> 'MULTIPOINT ZM (0 0 0 9, 9 9 0 0)'::geometry AS points, 'POINT EMPTY'::geometry <<->> 'POINT(1 1)'::geometry AS of_nothing;
+----
+slanted_in_m	two_slanted	points	of_nothing
+2.8284271247461903	3	9	NULL

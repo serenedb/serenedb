@@ -20,9 +20,12 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstdint>
 #include <numbers>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include "iresearch/types/geometry.hpp"
@@ -109,10 +112,18 @@ std::optional<uint32_t> SridOf(std::string_view input);
 
 bool HasProjectedSrid(std::string_view input);
 
-duckdb::string_t OntoGlobe(const duckdb::string_t& wkb,
-                           duckdb::StringHeap& heap);
+inline constexpr std::string_view kOnlyFinite =
+  "geography takes only finite coordinates";
 
-void OntoGlobe(const duckdb::Vector& geometries, duckdb::idx_t count,
-               duckdb::Vector& result);
+[[noreturn]] void ThrowOffGlobe();
+
+bool TryOntoGlobe(duckdb::string_t& shape, duckdb::StringHeap& heap,
+                  std::string& error);
+
+duckdb::string_t OntoGlobe(duckdb::string_t shape, duckdb::StringHeap& heap);
+
+bool OntoGlobe(const duckdb::Vector& geometries, duckdb::idx_t count,
+               duckdb::Vector& result,
+               absl::FunctionRef<void(std::string_view error)> on_error);
 
 }  // namespace irs::geo

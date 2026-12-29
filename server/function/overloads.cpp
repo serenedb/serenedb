@@ -48,29 +48,39 @@ idx_t PositionalCount(std::span<const ArgumentType> arguments) {
                             arguments.begin());
 }
 
-bool HoldsNamedType(const LogicalType& type) {
-  return type.IsNamed() || (type.id() == LogicalTypeId::LIST &&
-                            HoldsNamedType(ListType::GetChildType(type)));
+bool HasOwnOverloads(const LogicalType& type) {
+  return type.IsNamed() || GeoType::IsGeo(type) ||
+         (type.id() == LogicalTypeId::LIST &&
+          HasOwnOverloads(ListType::GetChildType(type)));
 }
 
 int64_t CastCost(const ArgumentType& argument, const LogicalType& to) {
-  return argument.integer
-           ? CastRules::ImplicitCastOfInteger(*argument.integer, to)
-           : CastFunctionSet::Get().ImplicitCastCost(*argument.type, to);
+  if (argument.integer) {
+    return CastRules::ImplicitCastOfInteger(*argument.integer, to);
+  }
+  const auto& type = *argument.type;
+  const bool is_text_of_shape =
+    to.id() == LogicalTypeId::GEOMETRY && !type.IsNamed() &&
+    (type.id() == LogicalTypeId::VARCHAR || type.id() == LogicalTypeId::BLOB);
+  constexpr int64_t kReadShape = 1000;
+  return is_text_of_shape ? kReadShape
+                          : CastFunctionSet::Get().ImplicitCastCost(type, to);
 }
 
 bool HasParameterOf(const FunctionSignature& signature,
                     const LogicalType& argument) {
   const auto plain = argument.Base();
-  if (!HoldsNamedType(plain)) {
+  if (!HasOwnOverloads(plain)) {
     return false;
   }
-  const bool is_list = !plain.IsNamed();
   return absl::c_any_of(
     signature.GetParameters(), [&](const FunctionParameter& parameter) {
       const auto& type = parameter.GetType();
-      return type == plain ||
-             (is_list && type.IsNamed() &&
+      const bool takes_shapes = GeoType::IsGeo(type);
+      const bool may_convert =
+        takes_shapes ? plain.IsNamed() : !plain.IsNamed() && type.IsNamed();
+      return type == plain || (takes_shapes && type.id() == plain.id()) ||
+             (may_convert &&
               CastFunctionSet::Get().ImplicitCastCost(plain, type) >= 0);
     });
 }
@@ -290,9 +300,9 @@ CallTypes ToCallTypes(std::span<const ArgumentType> arguments) {
   return types;
 }
 
-bool HasNamedType(std::span<const ArgumentType> arguments) {
+bool HaveOwnOverloads(std::span<const ArgumentType> arguments) {
   return absl::c_any_of(arguments, [](const ArgumentType& argument) {
-    return HoldsNamedType(*argument.type);
+    return HasOwnOverloads(*argument.type);
   });
 }
 

@@ -1094,6 +1094,18 @@ std::span<const Point> RelateShape::UniquePoints() const {
 }
 
 std::span<const Point> RelateShape::LineEnds() const {
+  const auto is_boundary = [&](size_t ends) {
+    switch (_boundary) {
+      case BoundaryRule::OddEnds:
+        return ends % 2 != 0;
+      case BoundaryRule::AnyEnd:
+        return true;
+      case BoundaryRule::SharedEnds:
+        return ends > 1;
+      case BoundaryRule::SingleEnd:
+        return ends == 1;
+    }
+  };
   if (!_has_line_ends) {
     _line_ends.clear();
     for (const auto& run : _shape.Runs()) {
@@ -1109,7 +1121,7 @@ std::span<const Point> RelateShape::LineEnds() const {
       while (end != _line_ends.size() && _line_ends[end] == _line_ends[at]) {
         ++end;
       }
-      if ((end - at) % 2 != 0) {
+      if (is_boundary(end - at)) {
         _line_ends[kept++] = _line_ends[at];
       }
       at = end;

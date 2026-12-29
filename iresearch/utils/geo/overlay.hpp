@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/utils/geo/dissolve.hpp"
+#include "iresearch/utils/geo/globe_window.hpp"
 #include "iresearch/utils/geo/line_graph.hpp"
 #include "iresearch/utils/geo/noder.hpp"
 #include "iresearch/utils/geo/plane_result.hpp"
@@ -151,6 +152,7 @@ class ShapeLayers {
   bool IsCollection() const noexcept { return _is_collection; }
   bool IsEmpty() const noexcept;
   bool HasZ() const noexcept;
+  void CheckFinite(const char* function) const;
 
  private:
   std::array<PlaneShapeZ, 3> _layers;
@@ -163,9 +165,21 @@ class Overlay {
  public:
   explicit Overlay(const char* function) : _function{function} {}
 
+  struct Outcome {
+    const PlaneResult& result;
+    uint8_t dimension;
+    PartOrder order;
+  };
+
   duckdb::string_t Compute(OverlayKind kind, const GeometryRow& left,
                            const GeometryRow& right, double grid_size,
                            ShapeWriter& writer);
+
+  ShapeLayers& Left() noexcept { return _left; }
+  ShapeLayers& Right() noexcept { return _right; }
+  Outcome ComputeSides(OverlayKind kind, double grid_size);
+
+  void SetWindow(const GlobeWindow* window) noexcept { _window = window; }
 
   duckdb::string_t Unite(const ShapeLayers& shapes, double grid_size,
                          ShapeWriter& writer);
@@ -186,7 +200,7 @@ class Overlay {
     double z;
   };
 
-  void CheckFinite(const ShapeLayers& shapes) const;
+  [[noreturn]] void ThrowCrossing(const Point& near) const;
 
   void ComputeEdges(OverlayKind kind, const PlaneShape& left,
                     const PlaneShape* right, double grid_size,
@@ -208,6 +222,7 @@ class Overlay {
                                  PartOrder order, ShapeWriter& writer);
 
   const char* _function;
+  const GlobeWindow* _window = nullptr;
   EdgeOverlay _edges;
   Dissolver _dissolver;
   ShapeLayers _left;

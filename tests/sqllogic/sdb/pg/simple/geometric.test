@@ -80,6 +80,18 @@ db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
 statement error
+SELECT {'x': 1, 'y': 2}::circle;
+----
+db error: ERROR: cannot cast type STRUCT(x INTEGER, y INTEGER) to circle
+
+
+statement error
+SELECT {'lower': 1}::int4range;
+----
+db error: ERROR: cannot cast type STRUCT(lower INTEGER) to int4range
+
+
+statement error
 SELECT {'x': 1, 'y': 2, 'radius': -3}::circle;
 ----
 db error: ERROR: invalid radius in external "circle" value

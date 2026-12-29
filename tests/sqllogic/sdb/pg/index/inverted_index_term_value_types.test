@@ -68,11 +68,12 @@ id
 1
 
 
-statement error
-SELECT id FROM tvt_idx WHERE g @@ 'POINT(1 1)';
+# Between geometries @@ is PostGIS's: the box of the first is in the second one's.
+query
+SELECT id FROM tvt_idx WHERE g @@ 'POINT(1 1)' ORDER BY id;
 ----
-db error: ERROR: Unsupported type for term filter: 60
-HINT: The value's type must match the column's indexed type.
+id
+1
 
 
 statement error

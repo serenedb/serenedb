@@ -223,7 +223,6 @@ sdb_unity_sources(
 sdb_unity_sources(
     sereneserver
     function_scalar
-    scalar/array/array_functions.cpp
     scalar/array/array_value.cpp
     scalar/array/vector_distance.cpp
     scalar/bit/bitstring.cpp

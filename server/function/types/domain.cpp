@@ -253,9 +253,11 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
   auto cast = input.GetCastFunction(source, base);
   auto data = std::make_unique<DomainCastData>(std::move(cast), std::move(base),
                                                (*object)->header.name);
-  AddConstraints(*input.context,
-                 static_cast<const duckdb::BodyScope*>(input.scope), **object,
-                 *data);
+  if (!ConnectionContext::Get(*input.context).replays_rows) {
+    AddConstraints(*input.context,
+                   static_cast<const duckdb::BodyScope*>(input.scope), **object,
+                   *data);
+  }
   if (!data->not_null && data->checks.empty()) {
     return duckdb::DefaultCasts::Reinterpreting(std::move(data->base_cast));
   }

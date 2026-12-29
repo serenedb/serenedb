@@ -3939,7 +3939,7 @@ TEST_F(ColumnReaderTest, AScanStateMovedOntoItselfKeepsItsRow) {
               [](uint64_t g) {
                 return duckdb::Value::BIGINT(static_cast<int64_t>(g * 7));
               });
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -6917,7 +6917,7 @@ TEST_F(ColumnReaderTest, BlocksAreCopiedOnlyIntoTheirTypeWithoutDistinctStats) {
               [](uint64_t g) {
                 return duckdb::Value::BIGINT(static_cast<int64_t>(g % 300));
               });
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   const irs::ColumnWriterOptions plain{.row_group_size = kRgSize};

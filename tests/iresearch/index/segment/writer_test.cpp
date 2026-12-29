@@ -536,8 +536,8 @@ TEST_F(SegmentWriterTests, sorted_flush_of_single_doc_keeps_identity_order) {
   {
     irs::SegmentWriter::Batch batch{*writer};
     ASSERT_TRUE(writer->Valid());
-    irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
-                             RawField{"only"});
+    tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
+                        RawField{"only"});
     ASSERT_TRUE(writer->Valid());
   }
   ASSERT_EQ(1u, writer->Docs());

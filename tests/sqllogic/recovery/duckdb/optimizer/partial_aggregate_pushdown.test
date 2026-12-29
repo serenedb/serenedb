@@ -93,6 +93,34 @@ GROUP BY d_a
 ----
 physical_plan	<!REGEX>:.*combine_aggr.*
 
+# Aggregating a side whose join key is unique does not reduce the rows of the join.
+statement ok
+CREATE TABLE grouped_fact AS SELECT i % 1000 AS dim_key, i % 7 AS a, i % 11 AS b FROM range(100000) _(i);
+
+query
+SELECT count(*), sum(s) FROM (SELECT a, b, sum(d_a) AS s FROM grouped_fact JOIN dim USING (dim_key) GROUP BY a, b);
+----
+77	299700
+
+query
+EXPLAIN
+SELECT a, b, sum(d_a) FROM grouped_fact JOIN dim USING (dim_key) GROUP BY a, b
+----
+physical_plan	<!REGEX>:.*combine_aggr.*
+
+# A filter that leaves few values of a grouping column keeps the aggregation below the join.
+statement ok
+CREATE TABLE sales AS SELECT (hash(i) % 1000)::BIGINT AS customer, (hash(i * 64 + 1) % 200 + 1900)::INTEGER AS year, i % 10 AS price FROM range(200000) _(i);
+
+statement ok
+CREATE TABLE customers AS SELECT i AS customer, 'customer ' || i AS name, 'city ' || i % 50 AS city FROM range(1000) _(i);
+
+query
+EXPLAIN
+SELECT name, city, year, sum(price) FROM sales JOIN customers USING (customer) WHERE year = 1999 OR year = 2000 GROUP BY name, city, year
+----
+physical_plan	<REGEX>:.*combine_aggr.*
+
 # Preserved-side LEFT/RIGHT joins remain correct when equal-width grouping skips pushdown.
 statement ok
 CREATE TABLE pap_oj_fact(k INTEGER, m INTEGER)

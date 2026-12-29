@@ -684,14 +684,21 @@ struct DoubleEagerHeuristics {
   }
 };
 
-static bool CollapsesByKeys(
+struct KeyEstimate {
+  idx_t rows;
+  idx_t min_keys;
+  idx_t max_keys;
+};
+
+static std::optional<KeyEstimate> EstimateKeys(
   ClientContext& context, LogicalOperator& input,
   const std::vector<std::unique_ptr<Expression>>& keys) {
   RelationStatsExtractor extractor(context);
   const auto stats = extractor.Extract(input);
   if (!stats) {
-    return false;
+    return {};
   }
+  idx_t min_keys = 0;
   std::vector<DistinctCount> counts;
   counts.reserve(keys.size());
   for (const auto& key : keys) {
@@ -699,13 +706,34 @@ static bool CollapsesByKeys(
       stats->GetColumnStats(downCast<BoundColumnRefExpression>(*key).Binding())
         ->distinct_count;
     if (count.source == DistinctCountSource::CARDINALITY) {
-      return false;
+      return {};
     }
+    min_keys = std::max(min_keys, count.distinct_count);
     counts.push_back(count);
   }
-  const auto ndv = RelationStatisticsHelper::EstimateDistinctCardinality(
-    counts, stats->cardinality);
-  return stats->cardinality / DoubleEagerHeuristics::MinCollapse(ndv) >= ndv;
+  return KeyEstimate{
+    .rows = stats->cardinality,
+    .min_keys = min_keys,
+    .max_keys = RelationStatisticsHelper::EstimateDistinctCardinality(
+      counts, stats->cardinality)};
+}
+
+static bool CollapsesByKeys(
+  ClientContext& context, LogicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& keys) {
+  const auto estimate = EstimateKeys(context, input, keys);
+  return estimate && estimate->rows / DoubleEagerHeuristics::MinCollapse(
+                                        estimate->max_keys) >=
+                       estimate->max_keys;
+}
+
+static bool HardlyCollapsesByKeys(
+  ClientContext& context, LogicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& keys) {
+  const auto estimate = EstimateKeys(context, input, keys);
+  return estimate &&
+         estimate->rows / DoubleEagerHeuristics::MIN_SMALL_COLLAPSE <
+           estimate->min_keys;
 }
 
 static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
@@ -1270,6 +1298,27 @@ static optional_ptr<const LogicalCTERef> GetRecurringRef(
   return ref.is_recurring ? &ref : nullptr;
 }
 
+static bool AreGroupsSingleRows(
+  const LogicalOperator& input,
+  const irs::containers::FlatHashMap<TableIndex, std::vector<idx_t>>&
+    recurring_keys,
+  const column_binding_map_t<ColumnBinding>& groups) {
+  optional_ptr<const LogicalOperator> source = input;
+  while (source->type == LogicalOperatorType::LOGICAL_FILTER) {
+    source = *source->children[0];
+  }
+  const auto ref = GetRecurringRef(*source);
+  if (!ref) {
+    return false;
+  }
+  const auto keys = recurring_keys.find(ref->cte_index);
+  return keys != recurring_keys.end() &&
+         absl::c_all_of(keys->second, [&](idx_t key) {
+           return groups.contains(
+             ColumnBinding(ref->table_index, ProjectionIndex(key)));
+         });
+}
+
 static bool Refers(const Expression& expr, TableIndex table) {
   return GetExpressionBindings(expr).contains(table);
 }
@@ -1681,9 +1730,12 @@ bool PartialAggregatePushdown::TryPushdownAggregate(
   if (!PassesLowerGroupHeuristic(*aggr, info)) {
     return false;
   }
-  if (aggr->groups.empty() &&
-      !CollapsesByKeys(optimizer.context, *join->children[info.aggregate_side],
-                       info.lower_groups)) {
+  auto& input = *join->children[info.aggregate_side];
+  if (aggr->groups.empty()
+        ? !CollapsesByKeys(optimizer.context, input, info.lower_groups)
+        : AreGroupsSingleRows(input, recurring_keys, info.lower_group_map) ||
+            HardlyCollapsesByKeys(optimizer.context, input,
+                                  info.lower_groups)) {
     return false;
   }
 

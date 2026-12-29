@@ -27,6 +27,7 @@
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression_nullability.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
 #include "server/planner/operator/empty_result.hpp"
@@ -59,6 +60,16 @@ static std::unique_ptr<Expression> ReplaceColRefWithNull(
 static bool FilterRemovesNull(
   ClientContext& context, ExpressionRewriter& rewriter, Expression* expr,
   irs::containers::FlatHashSet<TableIndex>& right_bindings) {
+  const auto is_null = [&](const Expression& child) {
+    return ExpressionBecomesNull(
+      child, [&](const BoundColumnRefExpression& column) {
+        return column.Depth() == 0 &&
+               right_bindings.contains(column.Binding().table_index);
+      });
+  };
+  if (ConditionIsNotTrue(*expr, is_null, is_null)) {
+    return true;
+  }
   // make a copy of the expression
   auto copy = expr->Copy();
   // replace all BoundColumnRef expressions from the RHS with NULL constants in

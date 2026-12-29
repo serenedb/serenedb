@@ -15,6 +15,7 @@
 #include <span>
 
 #include "iresearch/types/statistics/array.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
@@ -31,8 +32,8 @@ static const Identifier& BoundFunctionName(ExpressionState& state) {
   return downCast<BoundFunctionExpression>(lstate.expr).Function().GetName();
 }
 
-static void ThrowNullElements(const Identifier& func_name,
-                              const char* argument) {
+[[noreturn]] static void ThrowNullElements(const Identifier& func_name,
+                                           const char* argument) {
   throw InvalidInputException(absl::StrCat(SQLIdentifier::ToString(func_name),
                                            ": ", argument,
                                            " can not contain NULL values"));
@@ -109,64 +110,79 @@ static bool TakesOtherArgumentType(const Expression& argument) {
   return type.IsUnknown() || type.id() == LogicalTypeId::STRING_LITERAL;
 }
 
-static std::unique_ptr<FunctionData> ArrayBinaryBind(
-  BindScalarFunctionInput& input) {
-  auto& context = input.GetClientContext();
-  auto& bound_function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  const auto& lhs_type = arguments[0]->GetReturnType();
-  const auto& rhs_type = arguments[1]->GetReturnType();
-
-  if (lhs_type.IsUnknown() && rhs_type.IsUnknown()) {
-    bound_function.GetArguments()[0] = rhs_type;
-    bound_function.GetArguments()[1] = lhs_type;
-    bound_function.SetReturnType(LogicalType::UNKNOWN);
-    return nullptr;
+static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
+  auto& function = input.GetBoundFunction();
+  auto& types = function.GetArguments();
+  const auto& arguments = input.GetArguments();
+  const auto& lhs = arguments[0]->GetReturnType();
+  const auto& rhs = arguments[1]->GetReturnType();
+  if (lhs.IsUnknown() && rhs.IsUnknown()) {
+    types[0] = rhs;
+    types[1] = lhs;
+    function.SetReturnType(LogicalType::UNKNOWN);
+    return LogicalType::UNKNOWN;
   }
-
-  bound_function.GetArguments()[0] =
-    TakesOtherArgumentType(*arguments[0]) ? rhs_type : lhs_type;
-  bound_function.GetArguments()[1] =
-    TakesOtherArgumentType(*arguments[1]) ? lhs_type : rhs_type;
-
-  if (bound_function.GetArguments()[0].id() != LogicalTypeId::ARRAY ||
-      bound_function.GetArguments()[1].id() != LogicalTypeId::ARRAY) {
+  const auto takes_other = [multi](const Expression& argument) {
+    const auto& type = argument.GetReturnType();
+    return TakesOtherArgumentType(argument) ||
+           (multi &&
+            (type.id() == LogicalTypeId::SQLNULL ||
+             (type.id() == LogicalTypeId::LIST &&
+              ListType::GetChildType(type).id() == LogicalTypeId::SQLNULL)));
+  };
+  const auto shape = multi ? "lists of arrays" : "arrays";
+  const auto invalid = [&] {
     throw InvalidInputException(
-      absl::StrCat(SQLIdentifier::ToString(bound_function.GetName()),
-                   ": Arguments must be arrays of FLOAT or DOUBLE"));
+      absl::StrCat(SQLIdentifier::ToString(function.GetName()),
+                   ": Arguments must be ", shape, " of FLOAT or DOUBLE"));
+  };
+  optional_idx size;
+  const auto element = [&](const LogicalType& type) -> const LogicalType& {
+    if (multi && type.id() != LogicalTypeId::LIST) {
+      invalid();
+    }
+    const auto& vector = multi ? ListType::GetChildType(type) : type;
+    if (multi && vector.id() == LogicalTypeId::LIST) {
+      return ListType::GetChildType(vector);
+    }
+    if (vector.id() != LogicalTypeId::ARRAY) {
+      invalid();
+    }
+    const auto dim = ArrayType::GetSize(vector);
+    if (size.IsValid() && size.GetIndex() != dim) {
+      throw BinderException("%s: Array arguments must be of the same size",
+                            SQLIdentifier::ToString(function.GetName()));
+    }
+    size = dim;
+    return ArrayType::GetChildType(vector);
+  };
+  const auto& left = element(takes_other(*arguments[0]) ? rhs : lhs);
+  const auto& right = element(takes_other(*arguments[1]) ? lhs : rhs);
+  if (!size.IsValid()) {
+    invalid();
   }
-
-  const auto lhs_size = ArrayType::GetSize(bound_function.GetArguments()[0]);
-  const auto rhs_size = ArrayType::GetSize(bound_function.GetArguments()[1]);
-
-  if (lhs_size != rhs_size) {
-    throw BinderException("%s: Array arguments must be of the same size",
-                          SQLIdentifier::ToString(bound_function.GetName()));
-  }
-
-  const auto& lhs_element_type =
-    ArrayType::GetChildType(bound_function.GetArguments()[0]);
-  const auto& rhs_element_type =
-    ArrayType::GetChildType(bound_function.GetArguments()[1]);
-
-  LogicalType common_type;
-  if (!LogicalType::TryGetMaxLogicalType(context, lhs_element_type,
-                                         rhs_element_type, common_type)) {
+  LogicalType common;
+  if (!LogicalType::TryGetMaxLogicalType(input.GetClientContext(), left, right,
+                                         common)) {
     throw BinderException(
       "%s: Cannot infer common element type (left = '%s', right = '%s')",
-      SQLIdentifier::ToString(bound_function.GetName()),
-      lhs_element_type.ToString(), rhs_element_type.ToString());
+      SQLIdentifier::ToString(function.GetName()), left.ToString(),
+      right.ToString());
   }
-
-  if (common_type.id() != LogicalTypeId::FLOAT &&
-      common_type.id() != LogicalTypeId::DOUBLE) {
-    throw BinderException("%s: Arguments must be arrays of FLOAT or DOUBLE",
-                          SQLIdentifier::ToString(bound_function.GetName()));
+  if (common.id() != LogicalTypeId::FLOAT &&
+      common.id() != LogicalTypeId::DOUBLE) {
+    throw BinderException("%s: Arguments must be %s of FLOAT or DOUBLE",
+                          SQLIdentifier::ToString(function.GetName()), shape);
   }
+  auto target = LogicalType::ARRAY(common, size.GetIndex());
+  types[0] = multi ? LogicalType::LIST(target) : std::move(target);
+  types[1] = types[0];
+  return common;
+}
 
-  bound_function.GetArguments()[0] = LogicalType::ARRAY(common_type, lhs_size);
-  bound_function.GetArguments()[1] = LogicalType::ARRAY(common_type, rhs_size);
-
+static std::unique_ptr<FunctionData> ArrayBinaryBind(
+  BindScalarFunctionInput& input) {
+  BindVectorPair(input, false);
   return nullptr;
 }
 
@@ -468,6 +484,133 @@ static ScalarFunctionSet NormalizeSet() {
     set.AddFunction(array_fun);
   }
   return set;
+}
+
+template<typename TYPE>
+static void MaxSimAccumulateImpl(const TYPE* query, idx_t query_count,
+                                 const TYPE* doc, idx_t doc_count, idx_t dim,
+                                 TYPE* best) {
+  for (idx_t j = 0; j < doc_count; j++) {
+    const auto vector = doc + j * dim;
+    for (idx_t i = 0; i < query_count; i++) {
+      const auto score =
+        InnerProductOp::Operation(query + i * dim, vector, dim);
+      if (score > best[i]) {
+        best[i] = score;
+      }
+    }
+  }
+}
+
+template<typename TYPE>
+static TYPE MaxSimSumImpl(const TYPE* best, idx_t count) {
+  TYPE sum = 0;
+  for (idx_t i = 0; i < count; i++) {
+    sum += best[i];
+  }
+  return sum;
+}
+
+IRS_NO_INLINE void MaxSimAccumulate(const float* query, idx_t query_count,
+                                    const float* doc, idx_t doc_count,
+                                    idx_t dim, float* best) {
+  MaxSimAccumulateImpl(query, query_count, doc, doc_count, dim, best);
+}
+
+IRS_NO_INLINE void MaxSimAccumulate(const double* query, idx_t query_count,
+                                    const double* doc, idx_t doc_count,
+                                    idx_t dim, double* best) {
+  MaxSimAccumulateImpl(query, query_count, doc, doc_count, dim, best);
+}
+
+IRS_NO_INLINE float MaxSimSum(const float* best, idx_t count) {
+  return MaxSimSumImpl(best, count);
+}
+
+IRS_NO_INLINE double MaxSimSum(const double* best, idx_t count) {
+  return MaxSimSumImpl(best, count);
+}
+
+void ThrowMaxSimNullDocument() {
+  ThrowNullElements(Identifier{"maxsim"}, "left argument");
+}
+
+template<typename TYPE>
+static void ListOfArraysMaxSim(DataChunk& args, ExpressionState& state,
+                               Vector& result) {
+  const auto& func_name = BoundFunctionName(state);
+
+  auto& doc_vec = args.data[0];
+  auto& query_vec = args.data[1];
+  auto& doc_arrays = ListVector::GetChildMutable(doc_vec);
+  auto& query_arrays = ListVector::GetChildMutable(query_vec);
+  doc_arrays.Flatten();
+  query_arrays.Flatten();
+
+  const auto dim = ArrayType::GetSize(doc_arrays.GetType());
+  D_ASSERT(dim == ArrayType::GetSize(query_arrays.GetType()));
+  auto& doc_values = ArrayVector::GetChildMutable(doc_arrays);
+  auto& query_values = ArrayVector::GetChildMutable(query_arrays);
+  const auto& doc_array_validity = FlatVector::Validity(doc_arrays);
+  const auto& query_array_validity = FlatVector::Validity(query_arrays);
+  const auto& doc_value_validity = FlatVector::Validity(doc_values);
+  const auto& query_value_validity = FlatVector::Validity(query_values);
+  const auto doc_data = FlatVector::GetData<TYPE>(doc_values);
+  const auto query_data = FlatVector::GetData<TYPE>(query_values);
+
+  const auto all_valid = [dim](const ValidityMask& arrays,
+                               const ValidityMask& values,
+                               const list_entry_t& entry) {
+    return arrays.CheckAllValid(entry.offset + entry.length, entry.offset) &&
+           values.CheckAllValid((entry.offset + entry.length) * dim,
+                                entry.offset * dim);
+  };
+
+  std::vector<TYPE> best;
+  BinaryExecutor::Execute<list_entry_t, list_entry_t, TYPE>(
+    doc_vec, query_vec, result,
+    [&](const list_entry_t& doc,
+        const list_entry_t& query) -> std::optional<TYPE> {
+      if (doc.length == 0 || query.length == 0) {
+        return std::nullopt;
+      }
+      if (!all_valid(doc_array_validity, doc_value_validity, doc)) {
+        ThrowMaxSimNullDocument();
+      }
+      if (!all_valid(query_array_validity, query_value_validity, query)) {
+        ThrowNullElements(func_name, "right argument");
+      }
+      best.assign(query.length, NumericLimits<TYPE>::Minimum());
+      MaxSimAccumulate(query_data + query.offset * dim, query.length,
+                       doc_data + doc.offset * dim, doc.length, dim,
+                       best.data());
+      return MaxSimSum(best.data(), query.length);
+    });
+}
+
+static std::unique_ptr<FunctionData> MaxSimBind(
+  BindScalarFunctionInput& input) {
+  const auto common_type = BindVectorPair(input, true);
+  if (common_type.IsUnknown()) {
+    return nullptr;
+  }
+  auto& bound_function = input.GetBoundFunction();
+  bound_function.SetReturnType(common_type);
+  bound_function.SetFunctionCallback(common_type.id() == LogicalTypeId::FLOAT
+                                       ? ListOfArraysMaxSim<float>
+                                       : ListOfArraysMaxSim<double>);
+  return nullptr;
+}
+
+ScalarFunctionSet MaxsimFun::GetFunctions() {
+  const auto vectors = LogicalType::LIST(LogicalType::ANY);
+  ScalarFunction fun({}, LogicalType::FLOAT, ListOfArraysMaxSim<float>,
+                     MaxSimBind);
+  fun.SetFallible();
+  fun.GetSignature()
+    .AddParameter("document", vectors)
+    .AddParameter("query", vectors);
+  return ScalarFunctionSet(fun);
 }
 
 ScalarFunctionSet L2DistanceFun::GetFunctions() {

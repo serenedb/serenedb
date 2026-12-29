@@ -1,6 +1,9 @@
 target_sources(
     iresearch
     PRIVATE
+        ann/batch.cpp
+        ann/ivf_batch.cpp
+        ann/maxsim.cpp
         bitset/build.cpp
         bitset/of.cpp
         boolean/bitset.cpp

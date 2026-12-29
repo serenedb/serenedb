@@ -72,6 +72,8 @@ class DifferentRowsScanner {
     irs::ReadContext& ctx,
     std::span<irs::ColumnReader::CodesPlace> unread_codes);
 
+  bool IsPaused(uint64_t row) const noexcept { return row < _resume_at; }
+
   std::optional<DifferentRows> Scan(uint64_t begin, uint64_t end,
                                     duckdb::idx_t most,
                                     std::span<Filter> filters,

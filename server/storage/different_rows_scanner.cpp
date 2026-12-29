@@ -266,9 +266,6 @@ bool DifferentRowsScanner::StopAtUpdatedRow(uint64_t begin, uint64_t& end) {
 std::optional<DifferentRows> DifferentRowsScanner::Scan(
   uint64_t begin, uint64_t end, duckdb::idx_t most, std::span<Filter> filters,
   duckdb::DataChunk& output, absl::FunctionRef<void()> read_ahead) {
-  if (begin < _resume_at) {
-    return std::nullopt;
-  }
   if (!SetFilter(end, filters)) {
     _resume_at = end;
     return std::nullopt;

@@ -32,12 +32,39 @@
 #include "server/optimizer/search/plan_index.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/expression/function.hpp"
 #include "server/storage/index_form.hpp"
 
 namespace sdb::optimizer {
 
 std::optional<duckdb::TableIndex> SingleReferencedTableIndex(
   const duckdb::Expression& expr);
+
+struct AnnFunctionInfo {
+  irs::VectorMetric metric;
+  duckdb::OrderType order;
+  bool is_norm;
+  connector::ScoreEmit score_emit;
+  bool maxsim = false;
+};
+
+std::optional<AnnFunctionInfo> GetAnnFunctionInfo(
+  const duckdb::BoundFunctionExpression& func);
+
+const duckdb::Expression& PeelArrayToListCast(const duckdb::Expression& expr);
+
+connector::VectorScorerOptions MakeVectorScorer(irs::field_id field_id,
+                                                const AnnFunctionInfo& info,
+                                                const irs::AnnInfo& ann,
+                                                duckdb::ClientContext& context);
+
+irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
+                                      PlannedScan& scan,
+                                      duckdb::ClientContext& client_context);
+
+bool TryClaimSearchFilter(
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context, bool keep_column_forms);
 
 bool TryClaimIResearchConjunct(
   irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,

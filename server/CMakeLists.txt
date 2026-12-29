@@ -9,6 +9,14 @@ target_link_libraries(
         libcmark-gfm_static
         unwind-headers
 )
+sdb_precompile_headers(
+    sereneserver
+    PRIVATE
+        <server/function/builtin/loader.hpp>
+        <server/planner/binder.hpp>
+        <server/planner/expression/function.hpp>
+        <server/session/connection_context.hpp>
+)
 
 include(Codegen)
 sdb_server_codegen()
@@ -60,6 +68,7 @@ target_link_libraries(
     serenedb
     PRIVATE sereneserver serene_docs_builder serene_listeners
 )
+sdb_precompile_headers(serenedb REUSE_FROM sereneserver)
 if(SDB_EMBEDDED_DOCS)
     target_link_libraries(serenedb PRIVATE serene_docs_index)
     sdb_build_docs_index(serenedb)

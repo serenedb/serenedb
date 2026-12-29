@@ -22,6 +22,13 @@ target_link_libraries(
     iresearch-test-support
     PUBLIC iresearch iresearch-test-object-store serenedb-gtest
 )
+sdb_precompile_headers(
+    iresearch-test-support
+    PRIVATE
+        <iresearch/search/filters/filter.hpp>
+        <tests/iresearch/formats/column/test_helpers.hpp>
+        <tests/iresearch/index/index_test.hpp>
+)
 
 add_library(
     iresearch-tests
@@ -59,6 +66,7 @@ add_library(
     analysis/tokenizers/union_test.cpp
     analysis/tokenizers/wildcard_test.cpp
     analysis/tokenizers/wordnet_synonyms_test.cpp
+    formats/array_tokenizer_test.cpp
     formats/column/codecs/byte_codecs_test.cpp
     formats/column/codecs/codecs_test.cpp
     formats/column/codecs/compression_function_test.cpp
@@ -146,6 +154,7 @@ add_library(
     parallel/shared_steps_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
+    search/ann_batch_test.cpp
     search/bitset/segment_folds_test.cpp
     search/boolean/window_test.cpp
     search/count/single_valued_test.cpp
@@ -182,6 +191,7 @@ add_library(
     search/match/phrase_slop_matcher_test.cpp
     search/match/token_phrase_test.cpp
     search/match/verified_batch_test.cpp
+    search/maxsim_test.cpp
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp
     search/plan/profile_test.cpp
@@ -257,6 +267,7 @@ add_library(
     utils/geo/coordinate_system_test.cpp
     utils/geo/globe_test.cpp
     utils/geo/plane_test.cpp
+    utils/geo/s2_headers_test.cpp
     utils/geo/shredding_test.cpp
     utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
@@ -314,9 +325,11 @@ target_link_libraries(
         iresearch-test-writer
         search-benchmark-common
 )
+sdb_precompile_headers(iresearch-tests REUSE_FROM iresearch-test-support)
 
 add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(
     iresearch-load-tests
     PUBLIC iresearch-test-support iresearch-test-writer search-benchmark-common
 )
+sdb_precompile_headers(iresearch-load-tests REUSE_FROM iresearch-test-support)

@@ -18,6 +18,7 @@
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -455,22 +456,23 @@ bool VectorStringToMap::StringToNestedTypeCastLoop(
   // the child buffers
   ListVector::SetListSize(result, total);
 
-  if (!vector_cast_data.all_converted) {
-    auto& key_validity = FlatVector::ValidityMutable(result_key_child);
-    for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-      if (!result_mask.RowIsValid(row_idx)) {
-        continue;
-      }
-      auto list = list_data[row_idx];
-      for (idx_t list_idx = 0; list_idx < list.length; list_idx++) {
-        auto idx = list.offset + list_idx;
-        if (!key_validity.RowIsValid(idx)) {
-          result_mask.SetInvalid(row_idx);
-        }
-      }
+  if (!parameters.error_message) {
+    MapVector::MapConversionVerify(result, count);
+    return vector_cast_data.all_converted;
+  }
+  MapValidityChecker checker(result, result_key_child);
+  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
+    if (!result_mask.RowIsValid(row_idx)) {
+      continue;
+    }
+    const auto reason = checker.CheckRow(row_idx);
+    if (reason != MapInvalidReason::VALID) {
+      HandleVectorCastError::Operation<string_t>(
+        reason == MapInvalidReason::NULL_KEY ? "Map keys can not be NULL."
+                                             : "Map keys must be unique.",
+        result_mask, row_idx, vector_cast_data);
     }
   }
-  MapVector::MapConversionVerify(result, count);
   return vector_cast_data.all_converted;
 }
 
@@ -531,13 +533,9 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(
     }
   }
 
-  auto& result_child = ArrayVector::GetChildMutable(result);
   auto& cast_data = downCast<ArrayBoundCastData>(*parameters.cast_data);
-  CastParameters child_parameters(parameters,
-                                  cast_data.child_cast_info.GetCastData(),
-                                  parameters.local_state);
-  bool cast_result = cast_data.child_cast_info.Cast(
-    varchar_vector, result_child, child_count, child_parameters);
+  const bool cast_result = ArrayBoundCastData::CastElements(
+    cast_data.child_cast_info, varchar_vector, result, child_count, parameters);
 
   return all_lengths_match && cast_result && vector_cast_data.all_converted;
 }
@@ -600,6 +598,23 @@ BoundCastInfo DefaultCasts::StringToListCast(BindCastInput& input,
                        ListBoundCastData::InitListLocalState);
 }
 
+struct TryCastTimestampText {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
+    if (duckdb::TryCast::Operation(input, result, parameters.strict))
+      [[likely]] {
+      return true;
+    }
+    timestamp_t micros;
+    if (duckdb::TryCastErrorMessage::Operation(input, micros, parameters)) {
+      HandleCastError::AssignError(
+        CoarsenTimestamp::kOutOfRange, parameters,
+        HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+    }
+    return false;
+  }
+};
+
 BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
                                              const LogicalType& source,
                                              const LogicalType& target) {
@@ -634,16 +649,16 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
                                              duckdb::TryCastErrorMessage>);
     case LogicalTypeId::TIMESTAMP_NS:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_ns_t,
-                                              duckdb::TryCast>);
+        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ns_t,
+                                             TryCastTimestampText>);
     case LogicalTypeId::TIMESTAMP_SEC:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_sec_t,
-                                              duckdb::TryCast>);
+        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_sec_t,
+                                             TryCastTimestampText>);
     case LogicalTypeId::TIMESTAMP_MS:
       return BoundCastInfo(
-        &VectorCastHelpers::TryCastStrictLoop<string_t, timestamp_ms_t,
-                                              duckdb::TryCast>);
+        &VectorCastHelpers::TryCastErrorLoop<string_t, timestamp_ms_t,
+                                             TryCastTimestampText>);
     case LogicalTypeId::BLOB:
       return BoundCastInfo(
         &VectorCastHelpers::TryCastStringLoop<string_t, string_t,

@@ -34,6 +34,7 @@ struct ParquetOptions;
 
 enum class ParquetColumnSchemaType {
   COLUMN,
+  REPAIRED_TEXT,
   FILE_ROW_NUMBER,
   EXPRESSION,
   VARIANT,

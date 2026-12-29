@@ -32,7 +32,8 @@ namespace irs::column_internal {
 
 inline bool BorrowsBlockStrings(const codecs::ColumnSegment& segment) {
   return segment.codec == duckdb::CompressionType::COMPRESSION_UNCOMPRESSED &&
-         segment.type.InternalType() == duckdb::PhysicalType::VARCHAR;
+         segment.column.Type(segment.type).InternalType() ==
+           duckdb::PhysicalType::VARCHAR;
 }
 
 inline duckdb::ValidityMask& ResetAllValid(duckdb::Vector& v,

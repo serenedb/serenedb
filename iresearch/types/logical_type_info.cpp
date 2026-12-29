@@ -16,9 +16,11 @@
 #include "iresearch/types/enum_type_info.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
+#include "iresearch/utils/memory/iterative_delete.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 
 namespace duckdb {
 
@@ -95,6 +97,8 @@ LogicalTypeInfo::LogicalTypeInfo(LogicalTypeInfoType type) noexcept
   : type(type) {}
 LogicalTypeInfo::~LogicalTypeInfo() {}
 
+void LogicalTypeInfo::Destroy() const noexcept { DeleteNode(this); }
+
 LogicalTypeInfo::LogicalTypeInfo(const LogicalTypeInfo& other)
   : type(other.type) {
   other.CopyBaseInfo(*this);
@@ -141,6 +145,7 @@ bool LogicalTypeInfo::Equals(const LogicalTypeInfo& other) const {
   if (type != other.type) {
     return false;
   }
+  StackDepth::Check();
   return (is_stored && type == LogicalTypeInfoType::ENUM_TYPE_INFO) ||
          EqualsInternal(&other);
 }

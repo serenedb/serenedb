@@ -53,7 +53,7 @@ struct ReplayToken {
 };
 
 class ReplayStream final
-  : public ::tests::MockTokenizer<
+  : public tests::MockTokenizer<
       ReplayStream, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
@@ -69,7 +69,7 @@ class ReplayStream final
     uint32_t pos = 0;
     for (const auto& t : *_tokens) {
       pos += t.inc;
-      ::tests::EmitCopy<Layout>(
+      tests::EmitCopy<Layout>(
         sink,
         bytes_view{reinterpret_cast<const byte_type*>(t.term.data()),
                    t.term.size()},
@@ -118,7 +118,7 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
   std::filesystem::remove_all(out_dir);
   std::filesystem::create_directories(out_dir);
 
-  ::tests::IndexDir dir{out_dir};
+  tests::IndexDir dir{out_dir};
   auto writer = dir.Session();
   constexpr field_id kText = 1;
   constexpr field_id kKeyword = 2;
@@ -141,28 +141,28 @@ TEST(InverterOracleTest, WriteDeterministicIndex) {
 
       const auto text_tokens = MakeDocTokens(d, 40 + d % 90);
       text_stream.Reset(&text_tokens);
-      ASSERT_TRUE(::tests::InsertField(
+      ASSERT_TRUE(tests::InsertField(
         doc, OracleField{kText, kTextFeatures, &text_stream}));
 
       std::vector<ReplayToken> extra;
       if (d % 3 == 0) {
         extra = MakeDocTokens(d + 100000, 7);
         text_stream.Reset(&extra);
-        ASSERT_TRUE(::tests::InsertField(
+        ASSERT_TRUE(tests::InsertField(
           doc, OracleField{kText, kTextFeatures, &text_stream}));
       }
 
       const std::vector<ReplayToken> kw = {
         {"cat" + std::to_string(d % 17), 1, 0, 0}};
       keyword_stream.Reset(&kw);
-      ASSERT_TRUE(::tests::InsertField(
+      ASSERT_TRUE(tests::InsertField(
         doc, OracleField{kKeyword, kKeywordFeatures, &keyword_stream}));
 
       const std::vector<ReplayToken> fo = {
         {"bucket" + std::to_string(d % 5), 1, 0, 0},
         {"bucket" + std::to_string((d + 1) % 5), 1, 0, 0}};
       freq_stream.Reset(&fo);
-      ASSERT_TRUE(::tests::InsertField(
+      ASSERT_TRUE(tests::InsertField(
         doc, OracleField{kFreqOnly, kFreqOnlyFeatures, &freq_stream}));
     }
   }

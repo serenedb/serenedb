@@ -324,6 +324,9 @@ struct LogicalTypeInfo {
   // copy  constructor (protected)
   LogicalTypeInfo(const LogicalTypeInfo& other);
 
+ private:
+  void Destroy() const noexcept;
+
  public:
   LogicalTypeInfo& operator=(const LogicalTypeInfo& other) = delete;
 
@@ -342,7 +345,7 @@ struct LogicalTypeInfo {
     auto previous = ref_count.fetch_sub(1, std::memory_order_acq_rel);
     D_ASSERT(previous > 0);
     if (previous == 1) {
-      delete this;
+      Destroy();
     }
   }
 

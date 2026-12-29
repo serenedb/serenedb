@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <s2/s2edge_distances.h>
 
@@ -25,6 +26,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <compare>
 #include <optional>
 #include <span>
 #include <vector>
@@ -33,6 +35,7 @@
 #include "iresearch/utils/geo/geometry_tree.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/plane.hpp"
+#include "iresearch/utils/geo/snapping.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
@@ -414,16 +417,21 @@ class Thinner {
     const auto runs = tree.RunsOf(node);
     if (node.Type() == GEOMETRYCOLLECTION || node.Type() == MULTIPOLYGON) {
       bool kept = false;
+      bool is_empty = true;
       tree.ForEachChild(node, [&](const GeometryTree::Node& child) {
         kept = kept || IsKept(tree, child);
+        is_empty = false;
       });
-      return kept;
+      return is_empty ? !Thin::kDropsEmpty : kept;
+    }
+    const bool is_empty = absl::c_all_of(runs, [&](const Vertices& run) {
+      return run.size() == 0 || (node.Type() == POINT && run.IsEmpty(0));
+    });
+    if (is_empty) {
+      return !Thin::kDropsEmpty;
     }
     if (node.Type() == POLYGON) {
-      return !runs.empty() && Size(node, runs[0]) >= 4;
-    }
-    if (node.Type() == POINT && runs[0].IsEmpty(0)) {
-      return !Thin::kDropsEmpty;
+      return Size(node, runs[0]) >= 4;
     }
     return absl::c_any_of(runs, [&](const Vertices& run) {
       return Size(node, run) >= MinimumOf(node.Type());
@@ -561,34 +569,27 @@ void SnapToPointGrid(DataChunk& args, ExpressionState&, Vector& result) {
     });
 }
 
-struct Repeated {
+class Repeated {
+ public:
   static constexpr bool kDropsEmpty = false;
 
-  void operator()(GeometryType type, const Vertices& vertices,
-                  Columns& out) const {
+  explicit Repeated(double tolerance) noexcept : _tolerance{tolerance} {}
+
+  void operator()(GeometryType type, const Vertices& vertices, Columns& out) {
+    if (type == MULTIPOINT) {
+      return DropPoints(vertices, out);
+    }
     const auto first = out.size();
-    const auto squared = tolerance * tolerance;
+    const auto squared = _tolerance * _tolerance;
     const auto near = [&](idx_t kept, idx_t at) {
       const auto view = out.View();
       const auto dx = view.X(kept) - vertices.X(at);
       const auto dy = view.Y(kept) - vertices.Y(at);
-      return tolerance > 0
+      return _tolerance > 0
                ? dx * dx + dy * dy <= squared
                : Columns::At(view, kept) == Columns::At(vertices, at);
     };
     const auto count = vertices.size();
-    if (type == MULTIPOINT) {
-      for (idx_t at = 0; at != count; ++at) {
-        bool repeated = false;
-        for (auto kept = first; !repeated && kept != out.size(); ++kept) {
-          repeated = near(kept, at);
-        }
-        if (!repeated) {
-          out.Add(vertices, at);
-        }
-      }
-      return;
-    }
     const idx_t minimum = type == POLYGON ? 4 : 2;
     for (idx_t at = 0; at != count; ++at) {
       const bool last = at + 1 == count;
@@ -606,13 +607,49 @@ struct Repeated {
     }
   }
 
-  double tolerance;
+ private:
+  void DropPoints(const Vertices& vertices, Columns& out) {
+    _order.clear();
+    for (idx_t at = 0; at != vertices.size(); ++at) {
+      if (!vertices.IsEmpty(at)) {
+        _order.push_back(at);
+      }
+    }
+    absl::c_stable_sort(_order, [&](idx_t left, idx_t right) {
+      return std::weak_order(vertices.Y(left), vertices.Y(right)) < 0;
+    });
+    _known.Clear(_tolerance);
+    std::erase_if(_order, [&](idx_t at) {
+      const irs::geo::Point point{vertices.X(at), vertices.Y(at)};
+      if (!point.IsFinite()) {
+        return false;
+      }
+      if (_known.Nearest(point)) {
+        return true;
+      }
+      _known.Add(point);
+      return false;
+    });
+    if (_order.size() == vertices.size()) {
+      out.Add(vertices);
+      return;
+    }
+    absl::c_stable_sort(_order, [&](idx_t left, idx_t right) {
+      return std::weak_order(vertices.X(left), vertices.X(right)) < 0;
+    });
+    for (const auto at : _order) {
+      out.Add(vertices, at);
+    }
+  }
+
+  double _tolerance;
+  irs::geo::SnapIndex _known;
+  std::vector<idx_t> _order;
 };
 
 void RemoveRepeatedPoints(DataChunk& args, ExpressionState&, Vector& result) {
-  SnapTo<double>(args, result, [](double tolerance) {
-    return Repeated{.tolerance = tolerance};
-  });
+  SnapTo<double>(args, result,
+                 [](double tolerance) { return Repeated{tolerance}; });
 }
 
 struct PlaneSegment {

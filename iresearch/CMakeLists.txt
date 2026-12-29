@@ -51,6 +51,12 @@ target_link_libraries(
         zstd::zstd
     PRIVATE absl::failure_signal_handler absl::stacktrace absl::symbolize
 )
+sdb_precompile_headers(
+    iresearch
+    PRIVATE
+        <iresearch/search/lead/family.hpp>
+        <iresearch/search/plan/make_term.hpp>
+)
 
 include(Codegen)
 sdb_iresearch_codegen()

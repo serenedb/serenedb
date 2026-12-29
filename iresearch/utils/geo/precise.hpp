@@ -22,6 +22,7 @@
 
 #include <cmath>
 
+#pragma float_control(push)
 #pragma clang fp contract(off)
 
 namespace irs::geo {
@@ -73,3 +74,5 @@ struct Precise {
 };
 
 }  // namespace irs::geo
+
+#pragma float_control(pop)

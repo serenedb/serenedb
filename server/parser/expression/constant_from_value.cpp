@@ -17,7 +17,6 @@
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/types/value_operations.hpp"
 #include "iresearch/types/variant/iterator.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -78,8 +77,7 @@ std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text) {
 //! contents)
 static bool RoundTrips(const Literal& literal, const Value& value) {
   auto bound = literal.ToValue();
-  return bound.type() == value.type() &&
-         !ValueOperations::DistinctFrom(bound, value);
+  return bound.type() == value.type() && bound.HasSameData(value);
 }
 
 static std::unique_ptr<ParsedExpression> CastTo(

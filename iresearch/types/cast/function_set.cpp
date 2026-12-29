@@ -92,10 +92,16 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     }
   }
 
-  if (source.id() == LogicalTypeId::VARCHAR && source.IsNamed() &&
-      !source.IsJSONType() && target.id() != LogicalTypeId::UNION) {
-    return DefaultCasts::Reinterpreting(
-      GetCastFunction(source.WithoutName(), target, get_input));
+  const auto names_text = [](const LogicalType& type) {
+    return type.id() == LogicalTypeId::VARCHAR && type.IsNamed() &&
+           !type.IsJSONType();
+  };
+  const bool from_name =
+    names_text(source) && target.id() != LogicalTypeId::UNION;
+  if (from_name || names_text(target)) {
+    return DefaultCasts::Reinterpreting(GetCastFunction(
+      from_name ? source.WithoutName() : source,
+      names_text(target) ? target.WithoutName() : target, get_input));
   }
 
   // Built-in casts inherit generic propagation unless they provide a more

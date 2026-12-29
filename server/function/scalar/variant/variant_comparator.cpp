@@ -10,6 +10,9 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <magic_enum/magic_enum.hpp>
+#include <string>
+#include <variant>
+#include <vector>
 
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/datetime.hpp"
@@ -45,6 +48,7 @@ namespace {
 // compared against other variant_comparator outputs.
 
 constexpr char LIST_DELIMITER = 0;
+constexpr char OBJECT_ENTRY = 1;
 
 template<typename OPERATOR>
 void VariantEncodeString(string_t str, std::string& key) {
@@ -56,7 +60,13 @@ void VariantEncodeString(string_t str, std::string& key) {
     });
 }
 
-void EncodeVariantValue(const VariantNode& it, std::string& key) {
+struct OpenValue {
+  std::variant<VariantArrayIterator, VariantObjectIterator> children;
+  idx_t next = 0;
+};
+
+bool EncodeVariantNode(const VariantNode& it, std::string& key,
+                       std::vector<OpenValue>& open) {
   const auto type_id = it.GetTypeId();
   const auto comparison_type = GetVariantComparisonType(type_id);
   // write the type rank - this guarantees values are ordered by type first
@@ -122,28 +132,54 @@ void EncodeVariantValue(const VariantNode& it, std::string& key) {
       key.push_back(SortKeyWord::STRING_DELIMITER);
       break;
     }
-    case VariantComparisonType::ARRAY: {
-      for (auto child : it.GetArrayChildren()) {
-        EncodeVariantValue(child, key);
-      }
-      key.push_back(LIST_DELIMITER);
-      break;
-    }
-    case VariantComparisonType::OBJECT: {
+    case VariantComparisonType::ARRAY:
+      open.push_back({.children = it.GetArrayChildren()});
+      return true;
+    case VariantComparisonType::OBJECT:
       // process the children in string-sorted key order so that objects that
       // only differ in key order compare equal
-      for (auto& entry :
-           it.GetObjectChildren(VariantIterationOrder::LEXICOGRAPHIC)) {
-        VariantEncodeString<SortKeyVarcharOperator>(entry.key, key);
-        EncodeVariantValue(entry.value, key);
-      }
-      key.push_back(LIST_DELIMITER);
-      break;
-    }
+      open.push_back({.children = it.GetObjectChildren(
+                        VariantIterationOrder::LEXICOGRAPHIC)});
+      return true;
     default:
       throw NotImplementedException(
         "Variant type %s is not supported in variant_comparator",
         magic_enum::enum_name(type_id));
+  }
+  return false;
+}
+
+bool EncodeChildren(std::string& key, std::vector<OpenValue>& open) {
+  auto& [children, next] = open.back();
+  if (const auto* elements = std::get_if<VariantArrayIterator>(&children)) {
+    while (next != elements->size()) {
+      if (EncodeVariantNode((*elements)[next++], key, open)) {
+        return false;
+      }
+    }
+    return true;
+  }
+  const auto& entries =
+    std::get<VariantObjectIterator>(children).OrderedEntries();
+  while (next != entries.size()) {
+    const auto& entry = entries[next++];
+    key.push_back(OBJECT_ENTRY);
+    VariantEncodeString<SortKeyVarcharOperator>(entry.key, key);
+    if (EncodeVariantNode(entry.value, key, open)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+void EncodeVariantValue(const VariantNode& root, std::string& key,
+                        std::vector<OpenValue>& open) {
+  EncodeVariantNode(root, key, open);
+  while (!open.empty()) {
+    if (EncodeChildren(key, open)) {
+      open.pop_back();
+      key.push_back(LIST_DELIMITER);
+    }
   }
 }
 
@@ -163,6 +199,7 @@ void CreateVariantComparator(const Vector& input, idx_t count, Vector& result) {
   //! reused growable buffer - the key is encoded once and then copied into the
   //! result vector
   std::string buffer;
+  std::vector<OpenValue> open;
   for (idx_t r = 0; r < count; r++) {
     auto root = variant[r];
     // a VARIANT is only NULL at the root via a genuine SQL NULL (never a
@@ -177,7 +214,7 @@ void CreateVariantComparator(const Vector& input, idx_t count, Vector& result) {
     // (which copies it). NULLs are handled via validity above, so no
     // NULL/validity prefix byte is needed in the key.
     buffer.clear();
-    EncodeVariantValue(root, buffer);
+    EncodeVariantValue(root, buffer, open);
     writer.WriteValue(
       string_t(buffer.data(), NumericCast<uint32_t>(buffer.size())));
   }

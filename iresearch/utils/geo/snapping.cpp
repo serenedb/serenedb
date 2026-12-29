@@ -24,15 +24,15 @@ void SnapIndex::Clear(double tolerance) {
   _cells.clear();
   _entries.clear();
   _tolerance = tolerance;
-  _size = tolerance;
 }
 
-Point SnapIndex::Snap(const Point& point) {
+const Point* SnapIndex::Nearest(const Point& point) const {
   const auto own = CellOf(point);
   const Point* nearest = nullptr;
   auto squared = _tolerance * _tolerance;
-  for (const auto dx : {-1.0, 0.0, 1.0}) {
-    for (const auto dy : {-1.0, 0.0, 1.0}) {
+  const double reach = _tolerance > 0 ? 1 : 0;
+  for (auto dx = -reach; dx <= reach; ++dx) {
+    for (auto dy = -reach; dy <= reach; ++dy) {
       const auto found = _cells.find(Cell{own.x + dx, own.y + dy});
       if (found == _cells.end()) {
         continue;
@@ -50,13 +50,21 @@ Point SnapIndex::Snap(const Point& point) {
       }
     }
   }
-  if (nearest) {
-    return *nearest;
-  }
+  return nearest;
+}
+
+void SnapIndex::Add(const Point& point) {
   const auto at = static_cast<uint32_t>(_entries.size());
-  const auto [cell, added] = _cells.try_emplace(own, at);
+  const auto [cell, added] = _cells.try_emplace(CellOf(point), at);
   _entries.push_back({point, added ? kLast : cell->second});
   cell->second = at;
+}
+
+Point SnapIndex::Snap(const Point& point) {
+  if (const auto* nearest = Nearest(point)) {
+    return *nearest;
+  }
+  Add(point);
   return point;
 }
 

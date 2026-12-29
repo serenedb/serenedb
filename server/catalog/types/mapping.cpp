@@ -258,6 +258,7 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
     case CHAR:
     case VARCHAR:
     case ENUM:
+    case TYPE:
       return make(kText);
     case STRUCT:
     case TUPLE:

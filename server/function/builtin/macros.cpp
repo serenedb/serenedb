@@ -21,7 +21,9 @@ namespace {
 constexpr BuiltinMacro kMacros[] = {
   {"current_catalog", {}, "current_database()"},
   {"user", {}, "current_user"},
-  {"pg_sleep", {{"seconds"}}, "sleep_ms(CAST(ceil(seconds * 1000) AS BIGINT))"},
+  {"pg_sleep",
+   {{"seconds"}},
+   "sleep_ms(CAST(ceil(CAST(seconds AS DOUBLE) * 1000) AS BIGINT))"},
   {"if", {{"a"}, {"b"}, {"c"}}, "CASE WHEN a THEN b ELSE c END"},
   {"assert_true",
    {{"condition"}},
@@ -54,7 +56,6 @@ constexpr BuiltinMacro kMacros[] = {
   {"array_reverse", {{"l"}}, "list_reverse(l)"},
 
   {"fdiv", {{"x"}, {"y"}}, "floor(x/y)"},
-  {"fmod", {{"x"}, {"y"}}, "(x-y*floor(x/y))"},
   {"geomean", {{"x"}}, "exp(avg(ln(x)))"},
   {"geometric_mean", {{"x"}}, "geomean(x)"},
   {"weighted_avg",

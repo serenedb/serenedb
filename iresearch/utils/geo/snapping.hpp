@@ -49,6 +49,8 @@ struct Grid {
 class SnapIndex {
  public:
   void Clear(double tolerance);
+  const Point* Nearest(const Point& point) const;
+  void Add(const Point& point);
   Point Snap(const Point& point);
 
  private:
@@ -65,7 +67,9 @@ class SnapIndex {
   };
 
   Cell CellOf(const Point& point) const noexcept {
-    return {std::floor(point.x / _size), std::floor(point.y / _size)};
+    return _tolerance > 0 ? Cell{std::floor(point.x / _tolerance),
+                                 std::floor(point.y / _tolerance)}
+                          : Cell{point.x, point.y};
   }
 
   static constexpr uint32_t kLast = static_cast<uint32_t>(-1);
@@ -78,7 +82,6 @@ class SnapIndex {
   containers::FlatHashMap<Cell, uint32_t> _cells;
   std::vector<Entry> _entries;
   double _tolerance = 0;
-  double _size = 1;
 };
 
 class HotPixels {

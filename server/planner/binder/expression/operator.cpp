@@ -13,6 +13,7 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
@@ -265,12 +266,11 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
     case ExpressionType::STRUCT_EXTRACT: {
       D_ASSERT(children.size() == 2);
       auto& extract_exp = *children[0];
-      if (extract_exp.HasParameter() ||
-          extract_exp.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-        throw ParameterNotResolvedException();
-      }
       auto& name_exp = *children[1];
       const auto& extract_expr_type = extract_exp.GetReturnType();
+      if (TypeVisitor::Contains(extract_expr_type, LogicalTypeId::UNKNOWN)) {
+        throw ParameterNotResolvedException();
+      }
       if (!HasFields(extract_expr_type)) {
         return BindResult(absl::StrCat(
           "Cannot extract field ", name_exp.ToString(), " from expression \"",

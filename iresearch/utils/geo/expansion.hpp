@@ -27,6 +27,7 @@
 
 #include "iresearch/utils/geo/precise.hpp"
 
+#pragma float_control(push)
 #pragma clang fp contract(off)
 
 namespace irs::geo {
@@ -142,3 +143,5 @@ Expansion<2 * Left * Right> operator*(const Expansion<Left>& left,
 }
 
 }  // namespace irs::geo
+
+#pragma float_control(pop)

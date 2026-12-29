@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
 
@@ -21,10 +22,18 @@ struct NestedChildText {
   idx_t (*write)(void* dest, const string_t& string, bool needs_quotes);
 };
 
+struct StructBoundCastData;
+
 struct NestedToVarcharCast {
  public:
   static const ByteSet QUOTE_BYTES;
   static const ByteSet OWN_TEXT_QUOTE_BYTES;
+
+  static void WrapChildCast(BindCastInput& input, const LogicalType& child_type,
+                            BoundCastInfo& child_cast);
+  static void WrapChildCasts(BindCastInput& input,
+                             const child_list_t<LogicalType>& children,
+                             StructBoundCastData& data);
 };
 
 }  // namespace duckdb

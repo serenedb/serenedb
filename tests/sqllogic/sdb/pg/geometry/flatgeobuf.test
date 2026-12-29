@@ -258,7 +258,7 @@ query
 SELECT id, name, ST_AsText(ST_Centroid(geom), 6) AS center FROM fgb_grid_index WHERE id IN (703, 9999, 0) ORDER BY id;
 ----
 id	name	center
-0	cell 0 0	POINT(-1.110223e-16 -1.110223e-16)
+0	cell 0 0	POINT(0 0)
 703	cell 7 3	POINT(7 3)
 9999	cell 99 99	POINT(99 99)
 
@@ -275,7 +275,7 @@ query
 SELECT id, name, ST_AsText(ST_Centroid(geom), 6) AS center FROM fgb_grid_plain_index WHERE id IN (703, 9999, 0) ORDER BY id;
 ----
 id	name	center
-0	cell 0 0	POINT(-1.110223e-16 -1.110223e-16)
+0	cell 0 0	POINT(0 0)
 703	cell 7 3	POINT(7 3)
 9999	cell 99 99	POINT(99 99)
 

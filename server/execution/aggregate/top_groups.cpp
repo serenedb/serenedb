@@ -90,9 +90,7 @@ void ReplaceColumns(Expressions& expressions, const Replacement& replacement) {
 }
 
 bool IsColumn(const std::unique_ptr<Expression>& expression) {
-  const auto recoded = duckdb::CMUtils::GetWrappedInput(*expression);
-  return (recoded ? *recoded : *expression).GetExpressionType() ==
-         duckdb::ExpressionType::BOUND_REF;
+  return expression->GetExpressionType() == duckdb::ExpressionType::BOUND_REF;
 }
 
 void ReadAgain(duckdb::Pipeline& pipeline, duckdb::Event& after) {
@@ -119,7 +117,6 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   GroupKeys keys;
   for (const auto& group : data.groups) {
     keys.expressions.push_back(group->Copy());
-    keys.types.push_back(group->GetReturnType());
   }
   std::reference_wrapper<duckdb::PhysicalOperator> source = input;
   while (source.get().type == duckdb::PhysicalOperatorType::PROJECTION) {
@@ -151,6 +148,12 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
         return std::make_unique<BoundReferenceExpression>(
           column.GetReturnType(), scan.projection_ids[column.Index()]);
       });
+  }
+  for (auto& key : keys.expressions) {
+    while (const auto stored = duckdb::CMUtils::GetWrappedInput(*key)) {
+      key = stored->Copy();
+    }
+    keys.types.push_back(key->GetReturnType());
   }
   keys.columns = ColumnsOf(keys.expressions);
   if (keys.columns.empty()) {

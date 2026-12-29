@@ -7,7 +7,7 @@ SET timezone='Europe/Paris';
 
 # Create a table spanning the autumn DST switch (2026-10-25, clocks go back at 3:00 -> 2:00)
 # This creates 10 hours of TIMESTAMPTZ data in 1-minute intervals around the switch
-# We need enough data so that the relaxed filter bounds (with 2h margin) are not trivially true,
+# We need enough data so that the relaxed filter bounds are not trivially true,
 # otherwise the statistics propagator will remove them.
 statement ok
 CREATE TABLE dst_table AS

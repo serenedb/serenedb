@@ -72,6 +72,11 @@ struct FunctionStatisticsPruneInput {
 };
 
 struct FunctionStatisticsInput {
+  FunctionStatisticsInput(BoundFunctionExpression& expr,
+                          optional_ptr<FunctionData> bind_data,
+                          std::vector<BaseStatistics>& child_stats,
+                          std::unique_ptr<Expression>* expr_ptr);
+
   BoundFunctionExpression& expr;
   optional_ptr<FunctionData> bind_data;
   std::vector<BaseStatistics>& child_stats;

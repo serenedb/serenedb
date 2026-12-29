@@ -27,6 +27,8 @@
 
 #include "iresearch/utils/system/cpu_groups.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "iresearch/utils/system/time_point.hpp"
+#include "server/network/io/asio_ns.hpp"
 
 ABSL_FLAG(uint64_t, io_threads, 0,
           "IO threads for HTTP and pg-wire connections and for timers (0 = one "
@@ -61,6 +63,24 @@ AsyncRuntime::~AsyncRuntime() {
   _background.Drain();
   StopScheduler();
   _io.Stop();
+}
+
+std::shared_ptr<void> AsyncRuntime::CallAt(int64_t ticks,
+                                           absl::AnyInvocable<void()> call) {
+  auto timer = std::make_shared<asio_ns::steady_timer>(
+    _io.Next().Context(), std::chrono::nanoseconds(duckdb::TimePoint::ToNanos(
+                            ticks - duckdb::TimePoint::Now())));
+  timer->async_wait([timer, call = std::move(call)](
+                      const asio_ns::error_code& canceled) mutable {
+    if (!canceled) {
+      call();
+    }
+  });
+  return {nullptr, [waiting = std::weak_ptr{timer}](void*) {
+            if (const auto timer = waiting.lock()) {
+              timer->cancel();
+            }
+          }};
 }
 
 }  // namespace irs

@@ -104,3 +104,22 @@ query
 SELECT LEFT_GRAPHEME('🦆🤦S̈', 0), LEFT_GRAPHEME('🦆🤦S̈', -1), LEFT_GRAPHEME('🦆🤦S̈', -2), LEFT_GRAPHEME('🦆🤦S̈', -3)
 ----
 (empty)	🦆🤦	🦆	(empty)
+
+# a count beyond the number of characters returns the whole string, consistent with right
+skipif duckdb
+query
+SELECT left('hello', 4294967295), left('hello', 4294967296), left('hello', 9223372036854775807), left('héllo', 4294967296)
+----
+hello	hello	hello	héllo
+
+skipif duckdb
+query
+SELECT left_grapheme('🦆🤦S̈', 4294967296), left_grapheme('🦆🤦S̈', 9223372036854775807)
+----
+🦆🤦S̈	🦆🤦S̈
+
+# negative counts at and beyond the character count still return an empty string
+query
+SELECT left('hello', -4294967296), left('hello', -9223372036854775808), left_grapheme('hello', -9223372036854775808)
+----
+(empty)	(empty)	(empty)

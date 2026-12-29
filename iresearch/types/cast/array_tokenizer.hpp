@@ -356,13 +356,17 @@ bool SplitDuckDBStruct(std::string_view text, KEY&& key, VALUE&& value) {
 struct PostgresArrayGrammar {
   static idx_t SkipGroup(std::string_view text, idx_t pos) {
     idx_t depth = 0;
-    const auto match = MatchAny('"', '{', '}');
+    const auto match = MatchAny('"', '{', '}', '\\');
     while (true) {
       pos = FindSpecial(text, pos, match);
       if (pos >= text.size()) {
         return DConstants::INVALID_INDEX;
       }
       const char c = text[pos];
+      if (c == '\\') {
+        pos += 2;
+        continue;
+      }
       if (c == '"') {
         pos = SkipArrayQuoted(text, pos);
         if (pos == DConstants::INVALID_INDEX) {
@@ -383,8 +387,8 @@ struct PostgresArrayGrammar {
 //! Splits the body of a PostgreSQL array, the text inside its braces. Each
 //! element is a nested
 //! `{...}` group (emitted with group = true), a quoted string or a plain run;
-//! it is handed to `emit` trimmed, with its quotes and escapes kept. Empty or
-//! blank text has no elements.
+//! it is handed to `emit` trimmed, with its quotes and escapes kept; false from
+//! `emit` ends the split. Empty or blank text has no elements.
 template<typename EMIT>
 bool SplitPostgresArray(std::string_view body, char delimiter, EMIT&& emit) {
   const idx_t size = body.size();
@@ -418,7 +422,9 @@ bool SplitPostgresArray(std::string_view body, char delimiter, EMIT&& emit) {
     }
     const auto blank = absl::StripTrailingAsciiWhitespace(
       body.substr(escaped_end, pos - escaped_end));
-    emit(body.substr(begin, escaped_end + blank.size() - begin), group);
+    if (!emit(body.substr(begin, escaped_end + blank.size() - begin), group)) {
+      return false;
+    }
     pos = SkipArraySpace(body, pos);
     if (pos >= size) {
       return true;

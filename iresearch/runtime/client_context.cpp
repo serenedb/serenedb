@@ -105,6 +105,7 @@ absl::Mutex& ClientContext::AwaitMutex() { return gAwaitMutex; }
 void ClientContext::Notify() { absl::MutexLock wake{gAwaitMutex}; }
 
 void ClientContext::Block(const absl::Condition& ready) {
+  TaskScheduler::BlockingScope blocking;
   while (!gAwaitMutex.AwaitWithTimeout(ready, TimeLeft()) || IsInterrupted()) {
     InterruptCheck();
   }
@@ -116,6 +117,16 @@ void ClientContext::ClearInterrupt() {
   if (_terminated) {
     Interrupt();
   }
+}
+
+void ClientContext::SetDeadline(optional_idx deadline) {
+  query_deadline = deadline;
+  _scheduler_account->interrupts.SetDeadline(deadline);
+}
+
+void ClientContext::SuppressInterrupts() {
+  interrupt_state = ClientInterruptState::INTERRUPTS_SUPPRESSED;
+  SetDeadline({});
 }
 
 void ClientContext::InterruptCheck() const {

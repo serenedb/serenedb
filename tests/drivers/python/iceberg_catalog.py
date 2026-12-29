@@ -17,6 +17,7 @@ class Catalog:
     def __init__(self, directory: Path, planning_mode: str | None = None, metadata: dict | None = None) -> None:
         self.directory = directory
         self.planning_mode = planning_mode
+        self.config: dict[str, str] = {}
         self.metadata = metadata or self.without_manifests()
         self.replies: dict[tuple[str, str], list[tuple[int, dict]]] = {}
         self.requests: list[tuple[str, str, dict]] = []
@@ -80,7 +81,7 @@ class Catalog:
         return 404, {"error": {"message": f"no {method} {path}", "type": "NotFoundException", "code": 404}}
 
     def table(self) -> dict:
-        config = {"scan-planning-mode": self.planning_mode} if self.planning_mode else {}
+        config = self.config | ({"scan-planning-mode": self.planning_mode} if self.planning_mode else {})
         return {"metadata-location": f"{self.directory}/v1.metadata.json", "metadata": self.metadata, "config": config}
 
     def commit(self, update: dict) -> None:

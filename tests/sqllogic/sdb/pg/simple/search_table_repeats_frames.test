@@ -242,7 +242,7 @@ wrong	missing
 
 endloop
 
-foreach column n m t u w
+foreach column a n m t u w
 
 foreach order ASC DESC
 

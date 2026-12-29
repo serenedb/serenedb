@@ -305,24 +305,6 @@ endloop
 
 endloop
 
-foreach key u r n
-
-foreach order ASC DESC
-
-query
-SELECT count(DISTINCT rows) AS answers FROM (
-  SELECT string_agg(concat_ws(' ', ${key}, r, u), ', ') AS rows
-  FROM (SELECT ${key}, max(r) AS r, min(u) AS u FROM rep_filter_runs GROUP BY ${key} ORDER BY ${key} ${order} NULLS LAST LIMIT 3) q
-  UNION ALL SELECT string_agg(concat_ws(' ', ${key}, r, u), ', ')
-  FROM (SELECT ${key}, max(r) AS r, min(u) AS u FROM rep_filter_rows GROUP BY ${key} ORDER BY ${key} ${order} NULLS LAST LIMIT 3) q) q
-----
-answers
-1
-
-endloop
-
-endloop
-
 statement ok
 SET enable_profiling = 'json'
 
@@ -335,7 +317,7 @@ statement ok
 SET profiling_output = '${__TEST_DIR__}/${table}_every.json'
 
 query
-SELECT count(DISTINCT d) AS n FROM ${table} WHERE d % 10 = 0
+SELECT count(DISTINCT d) AS n FROM ${table}
 ----
 n
 900

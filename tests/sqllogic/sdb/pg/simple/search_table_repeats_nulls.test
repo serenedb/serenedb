@@ -327,26 +327,15 @@ SELECT count(*) > 2 AS cut_into_blocks FROM pragma_storage_info('rep_null_parts'
 cut_into_blocks
 t
 
-statement ok
-SET threads = 1
-
 query
-SELECT count(*) AS late, count(late) AS late_not_null FROM (SELECT DISTINCT late FROM rep_null_parts WHERE cut IS NOT NULL)
+SELECT 'late' AS nulls, count(*) AS n, count(late) AS not_null FROM (SELECT DISTINCT late FROM rep_null_parts WHERE cut IS NOT NULL) q
+UNION ALL SELECT 'early', count(*), count(early) FROM (SELECT DISTINCT early FROM rep_null_parts WHERE cut IS NOT NULL) q
+UNION ALL SELECT 'none', count(*), count(none) FROM (SELECT DISTINCT none FROM rep_null_parts WHERE cut IS NOT NULL) q
 ----
-late	late_not_null
-33	32
-
-query
-SELECT count(*) AS early, count(early) AS early_not_null FROM (SELECT DISTINCT early FROM rep_null_parts WHERE cut IS NOT NULL)
-----
-early	early_not_null
-33	32
-
-query
-SELECT count(*) AS none, count(none) AS none_not_null FROM (SELECT DISTINCT none FROM rep_null_parts WHERE cut IS NOT NULL)
-----
-none	none_not_null
-32	32
+nulls	n	not_null
+late	33	32
+early	33	32
+none	32	32
 
 query
 EXPLAIN (ANALYZE, FORMAT compact)

@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <string_view>
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
@@ -38,6 +39,7 @@ class Blob {
   static void ToString(string_t blob, char* output);
   //! Convert a blob object to a string
   static std::string ToString(string_t blob);
+  static void ToHex(std::string_view blob, char* output);
 
   //! Returns the blob size of a string -> blob conversion
   static bool TryGetBlobSize(string_t str, idx_t& result_size,

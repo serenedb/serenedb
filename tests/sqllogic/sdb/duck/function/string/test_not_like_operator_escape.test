@@ -1,0 +1,66 @@
+show-column-names false
+
+# description: The !~~ and !~~* operators accept an ESCAPE clause, like NOT LIKE and NOT ILIKE
+
+query
+SELECT 'prefix_x' !~~ 'prefix%' ESCAPE '!', 'prefix_x' NOT LIKE 'prefix%' ESCAPE '!', 'prefix_x' !~~* 'PREFIX%' ESCAPE '!', 'prefix_x' NOT ILIKE 'PREFIX%' ESCAPE '!';
+----
+f	f	f	f
+
+# the escape character is applied, so '*%' only matches a literal '%'
+query
+SELECT '%++' !~~ '*%++' ESCAPE '*', 'a++' !~~ '*%++' ESCAPE '*', '%++' !~~* '*%++' ESCAPE '*', 'a++' !~~* '*%++' ESCAPE '*';
+----
+f	t	f	t
+
+# !~~ is case sensitive, !~~* is not
+query
+SELECT 'A%C' !~~ 'a$%c' ESCAPE '$', 'A%C' !~~* 'a$%c' ESCAPE '$';
+----
+t	f
+
+# NULL in any argument
+query
+SELECT NULL !~~ 'a' ESCAPE '$', 'a' !~~ NULL ESCAPE '$', 'a' !~~ 'a' ESCAPE NULL, NULL !~~* 'a' ESCAPE '$', 'a' !~~* NULL ESCAPE '$', 'a' !~~* 'a' ESCAPE NULL;
+----
+NULL	NULL	NULL	NULL	NULL	NULL
+
+# NOT in front of an operator that is already negated is rejected, as without ESCAPE
+statement error
+SELECT 'abc' NOT !~~ 'a*bc' ESCAPE '*';
+----
+<REGEX>:(?s).*already negated.*
+
+
+statement error
+SELECT 'ABC' NOT !~~* 'a*bc' ESCAPE '*';
+----
+<REGEX>:(?s).*already negated.*
+
+
+# same errors as NOT LIKE ... ESCAPE
+statement ok
+SELECT 'a' !~~ 'a*' ESCAPE '*';
+
+statement error
+SELECT 'a' !~~* 'a' ESCAPE '**';
+----
+db error: ERROR: invalid escape string
+HINT: Escape string must be empty or one character.
+
+
+# matches NOT LIKE / NOT ILIKE over a table
+
+
+
+statement ok
+CREATE TABLE strings AS SELECT * FROM (VALUES ('a%c'), ('A%C'), ('abc'), ('a_c'), (NULL)) t(s);
+
+query
+SELECT s, s !~~ 'a#%c' ESCAPE '#', s NOT LIKE 'a#%c' ESCAPE '#', s !~~* 'a#%c' ESCAPE '#', s NOT ILIKE 'a#%c' ESCAPE '#' FROM strings ORDER BY s;
+----
+A%C	t	t	f	f
+a%c	f	f	f	f
+a_c	t	t	t	t
+abc	t	t	t	t
+NULL	NULL	NULL	NULL	NULL

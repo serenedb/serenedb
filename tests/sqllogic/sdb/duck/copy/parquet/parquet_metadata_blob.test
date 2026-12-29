@@ -15,7 +15,7 @@ copy (select * from values (from_hex('0A6EC3B5')::blob), (from_hex('FF586C9D')::
 query
 select stats_min_value from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
-\\x0An\\xC3\\xB5
+\\x0a6ec3b5
 
 query
 select min(b) from '${__TEST_DIR__}/blobs.parquet'
@@ -25,7 +25,7 @@ select min(b) from '${__TEST_DIR__}/blobs.parquet'
 query
 select stats_max_value from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
-\\xFFXl\\x9D
+\\xff586c9d
 
 query
 select max(b) from '${__TEST_DIR__}/blobs.parquet'
@@ -35,24 +35,20 @@ select max(b) from '${__TEST_DIR__}/blobs.parquet'
 # also test cast to hex - should be same
 # note that we need to cast to BLOB for this to be the same
 # stats_{min,max}_value is VARCHAR
-# serened casts text to a BLOB as PostgreSQL casts text to bytea, which reads hex digits after a leading \x
-statement error
+query
 select hex(stats_min_value::BLOB) from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
-db error: ERROR: invalid hexadecimal digit: "n"
-
+0A6EC3B5
 
 query
 select hex(min(b)) from '${__TEST_DIR__}/blobs.parquet'
 ----
 0A6EC3B5
 
-# as above
-statement error
+query
 select hex(stats_max_value::BLOB) from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
-db error: ERROR: invalid hexadecimal digit: "X"
-
+FF586C9D
 
 query
 select hex(max(b)) from '${__TEST_DIR__}/blobs.parquet'

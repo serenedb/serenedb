@@ -1908,7 +1908,7 @@ std::vector<CachedFileInformation> ExternalFileCache::GetCachedFileInformation()
       const auto memory = slot.load(std::memory_order_acquire);
       const bool loaded =
         memory && memory->GetState() == BlockState::BLOCK_LOADED;
-      const bool spilled = memory && memory->HasTemporaryFile();
+      const bool spilled = memory && buffer_manager.HasTemporaryCopy(*memory);
       if (loaded || spilled) {
         result.push_back({file.path,
                           BlockBytesOf(*file.blocks, file.size, block),

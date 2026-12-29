@@ -1,0 +1,185 @@
+# A list of columns takes the columns of a sub-SELECT in order, and NULLs when it finds no row.
+
+statement ok
+CREATE TABLE usr_t (id INTEGER, a INTEGER, b INTEGER, c TEXT);
+
+statement ok
+CREATE TABLE usr_s (id INTEGER, x INTEGER, y INTEGER);
+
+statement ok
+INSERT INTO usr_t VALUES (1, 10, 20, 'one'), (2, 11, 21, 'two'), (3, 12, 22, 'three');
+
+statement ok
+INSERT INTO usr_s VALUES (1, 7, 8), (2, 9, NULL);
+
+statement count 3
+UPDATE usr_t SET (a, b) = (SELECT x, y FROM usr_s WHERE usr_s.id = usr_t.id);
+
+query
+SELECT * FROM usr_t ORDER BY id;
+----
+id	a	b	c
+1	7	8	one
+2	9	NULL	two
+3	NULL	NULL	three
+
+statement count 3
+UPDATE usr_t SET c = 'x', (b, a) = (SELECT x, y FROM usr_s WHERE usr_s.id = usr_t.id), id = id + 10;
+
+query
+SELECT * FROM usr_t ORDER BY id;
+----
+id	a	b	c
+11	8	7	x
+12	NULL	9	x
+13	NULL	NULL	x
+
+statement count 3
+UPDATE usr_t SET (id, a) = (SELECT usr_t.id - 10, count(*) FROM usr_s), (b, c) = (SELECT max(y), 'greatest' FROM usr_s);
+
+query
+SELECT * FROM usr_t ORDER BY id;
+----
+id	a	b	c
+1	2	8	greatest
+2	2	8	greatest
+3	2	8	greatest
+
+statement count 2
+UPDATE usr_t SET (id, a, b) = (SELECT s.* FROM usr_s s WHERE s.id = usr_t.id) WHERE id < 3;
+
+query
+SELECT * FROM usr_t ORDER BY id;
+----
+id	a	b	c
+1	7	8	greatest
+2	9	NULL	greatest
+3	2	8	greatest
+
+statement count 3
+UPDATE usr_t SET (a, b) = (VALUES (1, 2));
+
+statement count 3
+UPDATE usr_t SET (a, b) = (WITH w AS (SELECT 3 AS i) SELECT i, i + 1 FROM w ORDER BY i LIMIT 1);
+
+statement count 1
+UPDATE usr_t SET (a, b) = (SELECT s.x, u.id FROM usr_s u WHERE u.id = s.id) FROM usr_s s WHERE s.id = usr_t.id AND s.x = 9;
+
+query
+SELECT * FROM usr_t ORDER BY id;
+----
+id	a	b	c
+1	3	4	greatest
+2	9	2	greatest
+3	3	4	greatest
+
+statement count 1
+UPDATE usr_t SET (id, a) = (SELECT max(id), max(x) FROM usr_s), (b, c) = (SELECT max(id), max(x) FROM usr_s) WHERE id = 3;
+
+query
+SELECT * FROM usr_t ORDER BY id, a;
+----
+id	a	b	c
+1	3	4	greatest
+2	9	2	greatest
+2	9	2	9
+
+statement ok
+MERGE INTO usr_t USING usr_s ON usr_t.id = usr_s.id WHEN MATCHED THEN UPDATE SET (a, b) = (SELECT max(x), min(y) FROM usr_s), c = 'merged';
+
+query
+SELECT * FROM usr_t ORDER BY id, a;
+----
+id	a	b	c
+1	9	8	merged
+2	9	8	merged
+2	9	8	merged
+
+# The sub-select runs once for all its columns.
+statement ok
+MERGE INTO usr_t USING usr_s ON usr_t.id = usr_s.id WHEN MATCHED THEN UPDATE SET (a, b) = (SELECT v, v FROM generate_series(1, 100000) g(v) ORDER BY random() LIMIT 1);
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE a = b) AS equal FROM usr_t;
+----
+rows	equal
+3	3
+
+statement ok
+CREATE SEQUENCE usr_seq;
+
+statement ok
+MERGE INTO usr_t USING (SELECT 1 AS id) s ON usr_t.id = s.id WHEN MATCHED THEN UPDATE SET (a, b) = (SELECT nextval('usr_seq'), nextval('usr_seq')), c = 'numbered';
+
+query
+SELECT a, b, c, nextval('usr_seq') AS next FROM usr_t WHERE id = 1;
+----
+a	b	c	next
+1	2	numbered	3
+
+statement ok
+DROP SEQUENCE usr_seq;
+
+statement ok
+CREATE TABLE usr_one AS SELECT 1 AS id, 0 AS a, 0 AS b;
+
+onlyif postgres
+statement error
+UPDATE usr_one SET (a, b) = (SELECT 7);
+----
+db error: ERROR: number of columns does not match number of values
+
+
+skipif postgres
+query
+UPDATE usr_one SET (a, b) = (SELECT 7) RETURNING a, b;
+----
+a	b
+7	7
+
+statement ok
+DROP TABLE usr_one;
+
+statement error
+UPDATE usr_t SET (a, b) = (SELECT x, y, id FROM usr_s LIMIT 1);
+----
+db error: ERROR: number of columns does not match number of values
+
+
+statement error
+UPDATE usr_t SET (a, b, id) = (SELECT x, y FROM usr_s LIMIT 1);
+----
+db error: ERROR: number of columns does not match number of values
+
+
+statement error
+UPDATE usr_t SET (a, b) = (SELECT x, y FROM usr_s);
+----
+<REGEX>:.*[Mm]ore than one row returned by a subquery used as an expression.*
+
+
+statement ok
+CREATE FUNCTION usr_set(integer) RETURNS void LANGUAGE sql AS $$UPDATE usr_t SET (a, b) = (SELECT x + $1, y FROM usr_s WHERE usr_s.id = usr_t.id), c = 'f'$$;
+
+statement ok
+ALTER TABLE usr_s RENAME COLUMN x TO x2;
+
+statement ok
+ALTER TABLE usr_s RENAME COLUMN x2 TO x;
+
+statement ok
+SELECT usr_set(100);
+
+query
+SELECT * FROM usr_t ORDER BY id;
+----
+id	a	b	c
+1	107	8	f
+2	109	NULL	f
+2	109	NULL	f
+
+statement ok
+DROP FUNCTION usr_set(integer);
+
+statement ok
+DROP TABLE usr_t, usr_s;

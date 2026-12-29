@@ -72,7 +72,7 @@ struct ReplayToken {
 };
 
 class ReplayStream final
-  : public ::tests::MockTokenizer<
+  : public tests::MockTokenizer<
       ReplayStream, irs::TokenTraits{.explicit_pos = true, .offsets = true}> {
  public:
   static constexpr std::string_view type_name() noexcept {
@@ -88,7 +88,7 @@ class ReplayStream final
     uint32_t pos = 0;
     for (const auto& t : *_tokens) {
       pos += t.inc;
-      ::tests::EmitCopy<Layout>(
+      tests::EmitCopy<Layout>(
         sink,
         bytes_view{reinterpret_cast<const byte_type*>(t.term.data()),
                    t.term.size()},
@@ -146,24 +146,24 @@ void InsertDocs(SegmentSession& trx, uint32_t docs, uint32_t first = 0,
   for (uint32_t d = first; d < first + docs; ++d) {
     auto doc = trx.Insert();
     if (!keys.empty()) {
-      ::tests::merge::WriteValue(doc, kKey, duckdb::LogicalType::BIGINT,
-                                 duckdb::Value::BIGINT(keys[d]));
+      tests::merge::WriteValue(doc, kKey, duckdb::LogicalType::BIGINT,
+                               duckdb::Value::BIGINT(keys[d]));
     }
     const auto text_tokens = MakeDocTokens(d, 3 + d % 40);
     text.Reset(&text_tokens);
     ASSERT_TRUE(
-      ::tests::InsertField(doc, ReplayField{kText, kTextFeatures, &text}));
+      tests::InsertField(doc, ReplayField{kText, kTextFeatures, &text}));
     const std::vector<ReplayToken> kw = {
       {"cat" + std::to_string(d % 17), 1, 0, 0}};
     keyword.Reset(&kw);
-    ASSERT_TRUE(::tests::InsertField(
+    ASSERT_TRUE(tests::InsertField(
       doc, ReplayField{kKeyword, kKeywordFeatures, &keyword}));
     if (d % 4 != 0) {
       const std::vector<ReplayToken> fo = {
         {"bucket" + std::to_string(d % 5), 1, 0, 0},
         {"bucket" + std::to_string((d + 1) % 5), 1, 0, 0}};
       freq.Reset(&fo);
-      ASSERT_TRUE(::tests::InsertField(
+      ASSERT_TRUE(tests::InsertField(
         doc, ReplayField{kFreqOnly, kFreqOnlyFeatures, &freq}));
     }
   }
@@ -288,7 +288,7 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
   constexpr uint32_t kPieceDocs = 100;
 
-  ::tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
     InsertDocs(flushed_writer, kDocs);
@@ -297,7 +297,7 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   for (uint32_t first = 0; first != kDocs; first += kPieceDocs) {
     auto trx = piece_dir.Session();
@@ -311,13 +311,13 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   const auto files = piece_dir.Files().size();
   EXPECT_EQ(0, files);
 
-  ::tests::Reader source;
+  tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir written_dir{TestEnv::MemoryRoot()};
-  const ::tests::IndexOptions options;
+  tests::IndexDir written_dir{TestEnv::MemoryRoot()};
+  const tests::IndexOptions options;
   MergeWriter writer{written_dir.Directory(), options.Writer()};
   writer.Reset(source);
-  const ::tests::merge::MergeSession session{1};
+  const tests::merge::MergeSession session{1};
   const auto written =
     writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
                  [] { return true; });
@@ -333,7 +333,7 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   std::iota(keys.begin(), keys.end(), int64_t{0});
   std::shuffle(keys.begin(), keys.end(), std::mt19937_64{3});
   const auto make_options = [](bool sorted) {
-    ::tests::IndexOptions options;
+    tests::IndexOptions options;
     if (sorted) {
       options.sort =
         std::make_shared<const std::vector<SortKey>>(std::vector<SortKey>{
@@ -344,7 +344,7 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
 
   const auto sorted_options = make_options(true);
   const auto plain_options = make_options(false);
-  ::tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
   {
     auto trx = flushed_dir.Session(sorted_options);
     InsertDocs(trx, kDocs, 0, keys);
@@ -353,7 +353,7 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint32_t first = 0;
   for (const auto docs : kPieceDocs) {
@@ -368,20 +368,20 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
   }
   ASSERT_EQ(kDocs, first);
 
-  ::tests::Reader source;
+  tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir written_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir written_dir{TestEnv::MemoryRoot()};
   const auto merge_options = make_options(true);
   MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
   writer.Reset(source);
-  const ::tests::merge::MergeSession session{1};
+  const tests::merge::MergeSession session{1};
   const auto written = writer.Flush(
     session.Context(), NextSegmentId(written_dir.SegmentIds()),
     [] { return true; }, nullptr, /*presorted=*/false);
   ASSERT_TRUE(written);
   ASSERT_NE(nullptr, written->segment);
   ExpectSameSegment(flushed[0], written->View());
-  const auto values = ::tests::merge::LiveValues(written->View(), kKey);
+  const auto values = tests::merge::LiveValues(written->View(), kKey);
   ASSERT_EQ(kDocs, values.size());
   for (uint32_t row = 0; row != kDocs; ++row) {
     ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>()) << row;
@@ -404,7 +404,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   constexpr std::array<uint32_t, 5> kPieceDocs{1, 1, 37, 100, 161};
   constexpr uint32_t kDocs = 300;
 
-  ::tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
     InsertDocs(flushed_writer, kDocs);
@@ -413,7 +413,7 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint32_t first = 0;
   for (const auto docs : kPieceDocs) {
@@ -428,10 +428,10 @@ TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   }
   ASSERT_EQ(kDocs, first);
 
-  ::tests::Reader source;
+  tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
-  const ::tests::IndexOptions options;
+  tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
+  const tests::IndexOptions options;
   MergeWriter writer{merged_dir.Directory(), options.Writer()};
   writer.Reset(source);
   const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
@@ -447,7 +447,7 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
   const auto label = [](uint32_t d) {
     return absl::StrCat(std::string(40, 'x'), d);
   };
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   uint64_t bytes = 0;
   uint32_t first = 0;
@@ -456,8 +456,8 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
     trx.SetHot(first + 1);
     for (uint32_t d = first; d != first + docs; ++d) {
       auto doc = trx.Insert();
-      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
-                                 duckdb::Value{label(d)});
+      tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
+                               duckdb::Value{label(d)});
       bytes += label(d).size();
     }
     auto piece = trx.Seal();
@@ -477,10 +477,10 @@ TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
     first += docs;
   }
 
-  ::tests::Reader source;
+  tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
-  const ::tests::IndexOptions options;
+  tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
+  const tests::IndexOptions options;
   MergeWriter writer{merged_dir.Directory(), options.Writer()};
   writer.Reset(source);
   const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
@@ -495,15 +495,15 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
   constexpr field_id kOther = 12;
   constexpr uint32_t kLabeled = 10;
   constexpr uint32_t kUnlabeled = 3 * STANDARD_VECTOR_SIZE;
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   std::vector<WrittenSegment> pieces;
   {
     auto trx = piece_dir.Session();
     trx.SetHot(1);
     for (uint32_t d = 0; d != kLabeled; ++d) {
       auto doc = trx.Insert();
-      ::tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
-                                 duckdb::Value{absl::StrCat("x", d)});
+      tests::merge::WriteValue(doc, kLabel, duckdb::LogicalType::VARCHAR,
+                               duckdb::Value{absl::StrCat("x", d)});
     }
     auto piece = trx.Seal();
     trx.Abort();
@@ -515,8 +515,8 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
     trx.SetHot(kLabeled + 1);
     for (uint32_t d = 0; d != kUnlabeled; ++d) {
       auto doc = trx.Insert();
-      ::tests::merge::WriteValue(doc, kOther, duckdb::LogicalType::BIGINT,
-                                 duckdb::Value::BIGINT(d));
+      tests::merge::WriteValue(doc, kOther, duckdb::LogicalType::BIGINT,
+                               duckdb::Value::BIGINT(d));
     }
     auto piece = trx.Seal();
     trx.Abort();
@@ -525,10 +525,10 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
     pieces.push_back(std::move(piece));
   }
 
-  ::tests::Reader source;
+  tests::Reader source;
   source.Add(pieces);
-  ::tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
-  const ::tests::IndexOptions options;
+  tests::IndexDir merged_dir{TestEnv::MemoryRoot()};
+  const tests::IndexOptions options;
   MergeWriter writer{merged_dir.Directory(), options.Writer()};
   writer.Reset(source);
   const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
@@ -550,7 +550,7 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
 TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 
-  ::tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
     InsertDocs(flushed_writer, kDocs);
@@ -560,7 +560,7 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   ASSERT_EQ(1, flushed.size());
   const auto& expected = flushed[0];
 
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   WrittenSegment sealed;
   {
     auto trx = piece_dir.Session();
@@ -601,7 +601,7 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
 }
 
 TEST(PieceTest, AbortedPieceRemovesItsFiles) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   {
     auto trx = dir.Session();
     trx.SetHot(1);
@@ -613,7 +613,7 @@ TEST(PieceTest, AbortedPieceRemovesItsFiles) {
       text.Reset(d % 2 == 0 ? &short_doc : &long_doc);
       auto doc = trx.Insert();
       ASSERT_TRUE(
-        ::tests::InsertField(doc, ReplayField{kText, kTextFeatures, &text}));
+        tests::InsertField(doc, ReplayField{kText, kTextFeatures, &text}));
     }
     trx.Abort();
   }
@@ -622,7 +622,7 @@ TEST(PieceTest, AbortedPieceRemovesItsFiles) {
 }
 
 TEST(PieceTest, SealsSingleDocumentPieces) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   for (uint64_t id = 1; id != 4; ++id) {
     auto trx = dir.Session();
     trx.SetHot(id);
@@ -646,7 +646,7 @@ TEST(PieceTest, SealsSingleDocumentPieces) {
 
 TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   constexpr uint32_t kDocs = 50;
-  ::tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir flushed_dir{TestEnv::MemoryRoot()};
   {
     auto flushed_writer = flushed_dir.Session();
     InsertDocs(flushed_writer, kDocs);
@@ -655,7 +655,7 @@ TEST(PieceTest, FuzzyWalksPublishTheirDistanceFromTheStart) {
   const auto flushed = flushed_dir.Read();
   ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
+  tests::IndexDir piece_dir{TestEnv::MemoryRoot()};
   auto trx = piece_dir.Session();
   trx.SetHot(9);
   InsertDocs(trx, kDocs);
@@ -713,12 +713,12 @@ TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
   }
   ReplayStream stream;
   stream.Reset(&tokens);
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(1);
   {
     auto doc = trx.Insert();
-    ASSERT_TRUE(::tests::InsertField(
+    ASSERT_TRUE(tests::InsertField(
       doc, ReplayField{kKeyword, kKeywordFeatures, &stream}));
   }
   const auto sealed = trx.Seal();
@@ -791,7 +791,7 @@ TEST(PieceTest, FuzzyWalksFindWhatWholeTermsMatch) {
 }
 
 TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(7);
   InsertDocs(trx, 50);
@@ -909,7 +909,7 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
 }
 
 TEST(PieceTest, SeeksAmongMatchesFindTheirTerms) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(7);
   InsertDocs(trx, 50);
@@ -948,7 +948,7 @@ TEST(PieceTest, SeeksAmongMatchesFindTheirTerms) {
 }
 
 TEST(PieceTest, BatchesOverOneTermMatchSingleLookups) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(7);
   InsertDocs(trx, 1);
@@ -989,7 +989,7 @@ struct SampledKey {
 };
 
 TEST(PieceTest, SampledKeysAreEvenlySpacedTerms) {
-  ::tests::IndexDir dir{TestEnv::MemoryRoot()};
+  tests::IndexDir dir{TestEnv::MemoryRoot()};
   auto trx = dir.Session();
   trx.SetHot(7);
   InsertDocs(trx, 50);

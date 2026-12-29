@@ -36,6 +36,7 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/formats/column/codecs/type.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/write_chunk.hpp"
 #include "iresearch/formats/column/write_context.hpp"
@@ -81,6 +82,7 @@ struct ColumnSegment {
   const duckdb::LogicalType& type;
   const duckdb::BaseStatistics& stats;
   ReadContext& ctx;
+  ScanColumn column;
   std::shared_ptr<duckdb::BlockHandle> block;
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
@@ -90,6 +92,12 @@ struct ColumnSegment {
   uint64_t shared_offset = 0;
   uint64_t shared_size = 0;
   SharedScanState* shared_state = nullptr;
+};
+
+enum class AcrossBlocks : uint8_t {
+  No,
+  Scanned,
+  Gathered,
 };
 
 class BlockLooks {
@@ -125,7 +133,12 @@ struct ColumnScanState {
   uint64_t offset_in_column = 0;
   uint64_t internal_index = 0;
   uint64_t last_offset = 0;
+  uint64_t rows_read = 0;
+  uint64_t rows_expected = 0;
   bool dynamic_filter = false;
+  bool filter_only = false;
+  bool strings_follow = false;
+  AcrossBlocks across = AcrossBlocks::No;
   BlockLooks looks;
 };
 
@@ -309,15 +322,38 @@ struct DecompressionFunction {
                duckdb::idx_t skip_count) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
+  uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
+                           uint64_t size) noexcept = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
   bool filters_only_selected = false;
 };
 
+using OutputFunctions = std::array<const DecompressionFunction*,
+                                   magic_enum::enum_count<ColumnOutput>() - 1>;
+
+template<typename TableOf>
+consteval OutputFunctions TablesOf(TableOf table_of) {
+  return [&]<size_t... I>(std::index_sequence<I...>) {
+    return OutputFunctions{
+      table_of.template operator()<static_cast<ColumnOutput>(I + 1)>()...};
+  }(std::make_index_sequence<std::tuple_size_v<OutputFunctions>>{});
+}
+
 struct Codec {
+  const DecompressionFunction& Functions(ColumnOutput output) const noexcept {
+    if (output == ColumnOutput::Values) {
+      return decompression;
+    }
+    const auto* functions = outputs[std::to_underlying(output) - 1];
+    SDB_ASSERT(functions);
+    return *functions;
+  }
+
   duckdb::CompressionType type =
     duckdb::CompressionType::COMPRESSION_UNCOMPRESSED;
   CompressionFunctions compression;
   const DecompressionFunction& decompression;
+  OutputFunctions outputs{};
 };
 
 void CompressAuto(ColumnDataCheckpointData& data);

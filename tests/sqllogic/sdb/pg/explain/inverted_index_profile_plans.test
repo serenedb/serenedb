@@ -591,7 +591,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
         Vector Similarity {Field: emb; Metric: l2; Top: 3000; Estimated Matches: 963; Time: 0µs}
       Index Filter Execute: Total: 0µs; Rows: 5,833
         ann::ExactChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 4,870}
-        ann::VectorChain {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 963}
+        ann::IvfScanRoot {Plans: 1; Calls: 1; Plan: 0µs; Time: 0µs; Rows: 963}
 
 
 statement ok

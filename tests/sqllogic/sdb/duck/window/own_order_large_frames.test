@@ -1,0 +1,46 @@
+control substitution on
+
+# Window functions with an ORDER BY of their own, over frames from one row to all, against the same answers worked out from the rows of the frame.
+statement ok
+CREATE TABLE own AS SELECT i, hash(i) % 20000 AS k, CASE WHEN hash(i + 7) % 3 <> 0 THEN i END AS x FROM range(110000) t(i);
+
+foreach lower 0 700 200000
+
+foreach upper 0 3000
+
+query
+WITH asked AS (
+    SELECT i, lag(i ORDER BY k, i) OVER w AS lag, lead(i, 2, -1 ORDER BY k, i) OVER w AS lead,
+        lag(x, 3, -1 ORDER BY k, i IGNORE NULLS) OVER w AS lag_value, lead(x ORDER BY k, i IGNORE NULLS) OVER w AS lead_value,
+        first_value(x ORDER BY k, i IGNORE NULLS) OVER w AS first, last_value(i ORDER BY k, i) OVER w AS last,
+        nth_value(x, 40 ORDER BY k, i IGNORE NULLS) OVER w AS nth, rank(ORDER BY k) OVER w AS rank,
+        cume_dist(ORDER BY k) OVER w AS cume_dist, row_number(ORDER BY k, i) OVER w AS row_number
+    FROM own
+    WINDOW w AS (ORDER BY i ROWS BETWEEN ${lower} PRECEDING AND ${upper} FOLLOWING)
+), rows_of AS (
+    SELECT s.i, count(*) AS n, count(*) FILTER (f.k < s.k) AS smaller, count(*) FILTER (f.k <= s.k) AS not_larger,
+        list(f.i ORDER BY f.k DESC, f.i DESC) FILTER ((f.k, f.i) < (s.k, s.i)) AS before,
+        list(f.i ORDER BY f.k, f.i) FILTER ((f.k, f.i) > (s.k, s.i)) AS after,
+        list(f.x ORDER BY f.k DESC, f.i DESC) FILTER ((f.k, f.i) < (s.k, s.i) AND f.x IS NOT NULL) AS values_before,
+        list(f.x ORDER BY f.k, f.i) FILTER ((f.k, f.i) > (s.k, s.i) AND f.x IS NOT NULL) AS values_after,
+        list(f.i ORDER BY f.k, f.i) AS all_rows, list(f.x ORDER BY f.k, f.i) FILTER (f.x IS NOT NULL) AS all_values
+    FROM own s JOIN own f ON f.i BETWEEN s.i - ${lower} AND s.i + ${upper}
+    WHERE s.i % 5437 = 11
+    GROUP BY s.i
+)
+SELECT count(*) AS checked, count(*) FILTER (lag IS DISTINCT FROM before[1]) AS lag, count(*) FILTER (lead IS DISTINCT FROM coalesce(after[2], -1)) AS lead,
+    count(*) FILTER (lag_value IS DISTINCT FROM coalesce(values_before[3], -1)) AS lag_value, count(*) FILTER (lead_value IS DISTINCT FROM values_after[1]) AS lead_value,
+    count(*) FILTER (first IS DISTINCT FROM all_values[1]) AS first, count(*) FILTER (last IS DISTINCT FROM all_rows[-1]) AS last,
+    count(*) FILTER (nth IS DISTINCT FROM all_values[40]) AS nth, count(*) FILTER (rank IS DISTINCT FROM smaller + 1) AS rank,
+    count(*) FILTER (cume_dist IS DISTINCT FROM not_larger::DOUBLE / n) AS cume_dist, count(*) FILTER (row_number IS DISTINCT FROM len(coalesce(before, [])) + 1) AS row_number
+FROM asked JOIN rows_of USING (i);
+----
+checked	lag	lead	lag_value	lead_value	first	last	nth	rank	cume_dist	row_number
+21	0	0	0	0	0	0	0	0	0	0
+
+endloop
+
+endloop
+
+statement ok
+DROP TABLE own;

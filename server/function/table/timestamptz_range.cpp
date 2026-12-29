@@ -11,7 +11,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -19,6 +18,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"
 #include "server/function/set.hpp"
+#include "server/function/table/range.hpp"
 #include "server/function/table_function.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -33,11 +33,11 @@ struct ICUTableRange {
         tz_setting(other.tz_setting),
         cal_setting(other.cal_setting),
         calendar(other.calendar->Copy()),
-        cardinality(other.cardinality) {}
+        estimate(other.estimate) {}
 
     explicit ICURangeBindData(ClientContext& context,
                               std::span<const Value> inputs)
-      : cal_setting("gregorian"), cardinality(0) {
+      : cal_setting("gregorian") {
       sdb::ConnectionContext::Get(context).TryGetCurrentSetting("TimeZone",
                                                                 tz_setting);
       sdb::ConnectionContext::Get(context).TryGetCurrentSetting("Calendar",
@@ -64,18 +64,8 @@ struct ICUTableRange {
           bounds[i] = inputs[i].GetValue<timestamp_tz_t>();
         }
       }
-      // Estimate cardinality using micros.
-      int64_t increment = 0;
-      if (!Interval::TryGetMicro(step, increment) || !increment) {
-        return;
-      }
-      int64_t delta = 0;
-      if (!TrySubtractOperator::Operation(bounds[1].value, bounds[0].value,
-                                          delta)) {
-        return;
-      }
-
-      cardinality = idx_t(delta / increment);
+      estimate = RangeTableFunction::EstimateRows(bounds[0].value,
+                                                  bounds[1].value, step);
     }
 
     std::unique_ptr<FunctionData> Copy() const final {
@@ -85,7 +75,7 @@ struct ICUTableRange {
     std::string tz_setting;
     std::string cal_setting;
     CalendarPtr calendar;
-    idx_t cardinality;
+    optional_idx estimate;
   };
 
   //! Progress of a range used as a source (i.e. with a single input row)
@@ -232,8 +222,9 @@ struct ICUTableRange {
       return nullptr;
     }
     auto& bind_data = downCast<ICURangeBindData>(*bind_data_p);
-    return std::make_unique<NodeStatistics>(bind_data.cardinality,
-                                            bind_data.cardinality);
+    return bind_data.estimate.IsValid()
+             ? std::make_unique<NodeStatistics>(bind_data.estimate.GetIndex())
+             : nullptr;
   }
 
   template<bool GENERATE_SERIES>

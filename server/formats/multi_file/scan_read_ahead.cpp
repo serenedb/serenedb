@@ -16,6 +16,7 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "server/function/table_function.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/settings/settings.hpp"
@@ -183,6 +184,7 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
   try {
     std::vector<std::unique_ptr<AsyncTask>> io_tasks;
     auto outcome = ScanReadAheadProduce::DONE;
+    const auto resumes_before_claim = resumes.load(std::memory_order_relaxed);
     auto job = claim_and_schedule(io_tasks, outcome);
     if (!job) {
       if (outcome == ScanReadAheadProduce::SKIPPED) {
@@ -191,7 +193,8 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
       // an async open that failed while we were claiming must fail the scan,
       // not quiet-finish it
       ThrowIfError();
-      SetDone();
+      SDB_PARK_ONCE_ON_FAILURE("pause_read_ahead_exhausted");
+      done_at_resumes.store(resumes_before_claim, std::memory_order_release);
       return false;
     }
     produced_ready = io_tasks.empty();
@@ -207,7 +210,10 @@ bool ScanReadAhead::TryProduceJob(const ProduceJobCallback& claim_and_schedule,
   return true;
 }
 
-bool ScanReadAhead::IsDone() const { return done.load(); }
+bool ScanReadAhead::IsDone() const {
+  return done_at_resumes.load(std::memory_order_acquire) ==
+         resumes.load(std::memory_order_relaxed);
+}
 
 bool ScanReadAhead::HasActiveProducers() const {
   return active_producers.load() > 0;
@@ -283,8 +289,6 @@ ScanReadAheadAcquire ScanReadAhead::AcquireJob(
     return ScanReadAheadAcquire::ACQUIRED;
   }
 }
-
-void ScanReadAhead::SetDone() { done = true; }
 
 bool ScanReadAhead::TryReserveSlot() {
   const bool over_budget = pending_io_bytes.load() >= backlog_budget.load();

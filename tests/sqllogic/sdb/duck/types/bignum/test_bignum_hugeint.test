@@ -3,13 +3,11 @@ control comparemode duckdb
 
 # description: Test bignum double
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 Select 85070591730234614260976917445211069672::BIGNUM::TEXT ;
 ----
 85070591730234614260976917445211069672
 
-# as above
 query
 Select (-85070591730234614260976917445211069672)::BIGNUM::TEXT ;
 ----

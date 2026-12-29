@@ -993,9 +993,6 @@ void GroupTopNGlobalSinkState::Add(std::unique_ptr<KeptGroups> run) {
 
 void GroupTopNGlobalSinkState::HandOver(KeptRuns added) {
   handed_over.Add(std::move(added), [](auto& own, auto& waiting) {
-    if (own.size() < waiting.size()) {
-      std::swap(own, waiting);
-    }
     absl::c_move(waiting, std::back_inserter(own));
   });
 }

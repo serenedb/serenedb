@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -29,7 +27,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
@@ -41,31 +38,74 @@ class IvfBackendException : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+struct IvfClusters {
+  std::vector<float> centroids;
+  std::vector<uint32_t> assigned;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+
+class IvfTrainer {
+ public:
+  virtual ~IvfTrainer() = default;
+
+  virtual IvfClusters Train(std::span<const float> rows, uint32_t k,
+                            uint32_t niter, uint32_t seed) = 0;
+};
+
+class IvfAssigner {
+ public:
+  virtual ~IvfAssigner() = default;
+
+  virtual void Assign(std::span<const float> rows,
+                      std::vector<uint32_t>& out) = 0;
+};
+
+class IvfEncoder {
+ public:
+  virtual ~IvfEncoder() = default;
+
+  virtual void Encode(duckdb::WriteStream& out, const float* rows,
+                      size_t n) = 0;
+};
+
+////////////////////////////////////////////////////////////////////////////////
+
+struct IvfTrain {
+  using Strategy = IvfTrainer;
+
+  VectorMetric metric;
+  uint32_t d;
+};
+
+struct IvfAssign {
+  using Strategy = IvfAssigner;
+
+  VectorMetric metric;
+  uint32_t d;
+  std::span<const float> centroids;
+};
+
+struct IvfEncode {
+  using Strategy = IvfEncoder;
+
+  uint32_t d;
+  QuantizerWriter* qw;
+};
+
 ////////////////////////////////////////////////////////////////////////////////
 
 class IvfBuildBackend {
  public:
   virtual ~IvfBuildBackend() = default;
 
-  virtual std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
-                                         size_t k,
-                                         const KMeansParams& params) = 0;
+  virtual std::unique_ptr<IvfTrainer> Make(const IvfTrain& stage) = 0;
 
-  virtual void FindNearestCentroids(VectorMetric metric,
-                                    std::span<const float> centroids, size_t d,
-                                    std::span<const float> rows,
-                                    std::vector<uint32_t>& out) = 0;
+  virtual std::unique_ptr<IvfAssigner> Make(const IvfAssign& stage) = 0;
 
-  virtual void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
-                             const float* rows, size_t n) = 0;
+  virtual std::unique_ptr<IvfEncoder> Make(const IvfEncode& stage) = 0;
 };
 
-////////////////////////////////////////////////////////////////////////////////
-
-std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,
-                                                     uint32_t d);
-
-void RunWithCpuFallback(std::unique_ptr<IvfBuildBackend>& backend,
-                        absl::FunctionRef<void(IvfBuildBackend&)> work);
+std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info);
 
 }  // namespace irs

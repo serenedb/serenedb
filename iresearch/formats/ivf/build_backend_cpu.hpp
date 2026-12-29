@@ -20,26 +20,19 @@
 
 #pragma once
 
+#include <memory>
+
 #include "iresearch/formats/ivf/build_backend.hpp"
 
 namespace irs {
 
 class CpuIvfBuildBackend final : public IvfBuildBackend {
  public:
-  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
-                                 size_t k, const KMeansParams& params) final {
-    return TrainLloyd(rows, n, d, k, params);
-  }
+  std::unique_ptr<IvfTrainer> Make(const IvfTrain& stage) final;
 
-  void FindNearestCentroids(VectorMetric metric,
-                            std::span<const float> centroids, size_t d,
-                            std::span<const float> rows,
-                            std::vector<uint32_t>& out) final;
+  std::unique_ptr<IvfAssigner> Make(const IvfAssign& stage) final;
 
-  void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
-                     const float* rows, size_t n) final {
-    qw.Encode(out, rows, n);
-  }
+  std::unique_ptr<IvfEncoder> Make(const IvfEncode& stage) final;
 };
 
 }  // namespace irs

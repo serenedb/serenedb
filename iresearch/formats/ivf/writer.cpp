@@ -57,7 +57,7 @@ constexpr uint32_t kTrainSeed = 0x51ED270Bu;
 
 }  // namespace
 
-BuiltIvf IvfBuilder::Compute(IvfBuildBackend& backend,
+BuiltIvf IvfBuilder::Compute(IvfBuildCoordinator& coordinator,
                              const ColumnReader& vector_column,
                              ReadContext& ctx, QuantizerWriter* qw) const {
   SDB_ASSERT(qw);
@@ -78,7 +78,8 @@ BuiltIvf IvfBuilder::Compute(IvfBuildBackend& backend,
   const bool train_residuals = sample_train && needs_centroid;
 
   auto centroids = CentroidsBuilder::Create(
-    backend, vector_column, ctx, rows, _info.metric, d,
+    *coordinator.MakeTrainer({.metric = _info.metric, .d = d}), vector_column,
+    ctx, rows, _info.metric, d,
     CentroidsBuildParams{
       .posting_size = _info.posting_size,
       .sample_factor = _info.sample_factor,
@@ -96,6 +97,11 @@ BuiltIvf IvfBuilder::Compute(IvfBuildBackend& backend,
   valid_rows.reserve(rows);
 
   {
+    const auto assigner = coordinator.MakeAssigner({
+      .metric = _info.metric,
+      .d = d,
+      .centroids = centroids.RootCentroids(),
+    });
     std::vector<float> gather;
     gather.reserve(STANDARD_VECTOR_SIZE * d);
     std::vector<std::span<const float>> cents(
@@ -119,7 +125,7 @@ BuiltIvf IvfBuilder::Compute(IvfBuildBackend& backend,
         NormalizeRows(gather.data(), gathered, d);
       }
       auto assigned = centroids.AssignCentroids(
-        backend, {gather.data(), gathered * d}, d,
+        *assigner, {gather.data(), gathered * d}, d,
         needs_centroid ? std::span{cents.data(), gathered}
                        : std::span<std::span<const float>>{});
       SDB_ASSERT(assigned.ids.size() == gathered);
@@ -285,14 +291,14 @@ class IvfTermIterator final : public TermOnlyIterator {
 };
 
 IvfTermReader::IvfTermReader(
-  std::unique_ptr<IvfBuildBackend>& backend, field_id postings_id,
+  std::unique_ptr<IvfEncoder> encoder, field_id postings_id,
   std::span<const doc_id_t> cluster_docs,
   std::span<const uint64_t> cluster_offsets, QuantizerWriter* qw,
   const ColumnReader* vectors, ReadContext* ctx, uint32_t d,
   const irs::containers::FlatHashMap<uint32_t, std::span<const float>>*
     cluster_centroids,
   bool normalize)
-  : _backend{backend},
+  : _encoder{std::move(encoder)},
     _cluster_docs{cluster_docs},
     _cluster_offsets{cluster_offsets},
     _qw{qw},
@@ -340,9 +346,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
     if (_normalize) {
       NormalizeRows(vecs, m, _d);
     }
-    RunWithCpuFallback(_backend, [&](IvfBuildBackend& backend) {
-      backend.EncodePayload(*_qw, out, vecs, m);
-    });
+    _encoder->Encode(out, vecs, m);
     b += m;
   }
 }
@@ -357,12 +361,9 @@ void IvfWriter::Compute(const ColumnReader& col, ReadContext& ctx) {
     col.Type().id() == duckdb::LogicalTypeId::LIST ? *col.Child() : col;
   const auto d = static_cast<uint32_t>(vectors.ArraySize());
   const IvfBuilder builder{_info};
-  _result.backend = MakeIvfBuildBackend(_info, d);
-  RunWithCpuFallback(_result.backend, [&](IvfBuildBackend& backend) {
-    _result.qw = MakeQuantizerWriter(
-      _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
-    _result.data = builder.Compute(backend, vectors, ctx, _result.qw.get());
-  });
+  _result.qw = MakeQuantizerWriter(
+    _info.quant, d, EffectiveQuantMetric(_info.metric), kDefaultClusterIters);
+  _result.data = builder.Compute(_coordinator, vectors, ctx, _result.qw.get());
   _built = !_result.data.empty;
 }
 
@@ -388,14 +389,15 @@ const BasicTermReader* IvfWriter::ClusterReader(
       vectors = vectors->Child();
     }
     _reader = std::make_unique<IvfTermReader>(
-      _result.backend, _info.index_id, _result.data.cluster_docs,
-      _result.data.cluster_offsets, _result.qw.get(), vectors, &ctx,
-      _result.data.d, &_result.data.cluster_centroids,
-      _info.metric == VectorMetric::Cosine);
+      _coordinator.MakeEncoder({.d = _result.data.d, .qw = _result.qw.get()}),
+      _info.index_id, _result.data.cluster_docs, _result.data.cluster_offsets,
+      _result.qw.get(), vectors, &ctx, _result.data.d,
+      &_result.data.cluster_centroids, _info.metric == VectorMetric::Cosine);
   }
   return _reader.get();
 }
 
-IvfWriter::IvfWriter(AnnInfo info) : _info{info} {}
+IvfWriter::IvfWriter(AnnInfo info)
+  : _info{info}, _coordinator{MakeIvfBuildBackend(_info)} {}
 
 }  // namespace irs

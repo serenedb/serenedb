@@ -33,23 +33,27 @@ class FlatSearch final : public KMeansAssigner {
  public:
   explicit FlatSearch(uint32_t d);
 
-  void Load(const float* x, size_t n) final;
+  void LoadSample(const float* rows, size_t n);
 
-  void Unload() noexcept;
+  void UnloadSample() noexcept;
+
+  void LoadCentroids(const float* centroids, size_t k);
 
   void Assign(const float* centroids, size_t k, float* dis, int64_t* ids) final;
 
-  void AssignRows(size_t k, const float* centroids, size_t n, const float* rows,
-                  std::vector<uint32_t>& out);
+  void AssignSample(std::vector<uint32_t>& out);
+
+  void AssignRows(const float* rows, size_t n, std::vector<uint32_t>& out);
 
  private:
-  void UploadCentroids(const float* centroids, size_t k);
+  void Search(const float* host_rows, const float* device_rows, size_t n);
 
-  void Search(const float* host_rows, const float* device_rows, size_t n,
-              size_t k);
+  void SearchAndDownload(const float* host_rows, const float* device_rows,
+                         size_t n, std::vector<uint32_t>& out);
 
   uint32_t _d;
   Context _context;
+  size_t _k = 0;
   const float* _rows = nullptr;
   size_t _n = 0;
   DeviceBuffer<float> _sample;

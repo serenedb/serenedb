@@ -20,13 +20,98 @@
 
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 
-#include <absl/cleanup/cleanup.h>
 #include <cuda_runtime_api.h>
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "iresearch/formats/ivf/build_backend_cpu.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/cuda/flat_search.hpp"
+#include "iresearch/formats/ivf/cuda/rotation.hpp"
+#include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/log/log.hpp"
 
 namespace irs {
+namespace {
+
+class CudaTrainerStrategy final : public IvfTrainer {
+ public:
+  explicit CudaTrainerStrategy(const IvfTrain& stage)
+    : _d{stage.d}, _search{stage.d} {}
+
+  IvfClusters Train(std::span<const float> rows, uint32_t k, uint32_t niter,
+                    uint32_t seed) final {
+    const size_t n = rows.size() / _d;
+    k = static_cast<uint32_t>(std::min<size_t>(k, n));
+    SDB_ASSERT(k != 0);
+    auto params = MakeKMeansParams(niter, /*nredo=*/1, seed, n, k);
+    params.spherical = true;
+    params.inner_product = true;
+    _search.LoadSample(rows.data(), n);
+    IvfClusters clusters{
+      .centroids = TrainLloyd(rows.data(), n, _d, k, params, &_search),
+    };
+    SDB_IF_FAILURE("irs::CudaTrainerStrategy::Train") {
+      throw cuda::CudaException{"training: intentional debug error"};
+    }
+    _search.LoadCentroids(clusters.centroids.data(),
+                          clusters.centroids.size() / _d);
+    _search.AssignSample(clusters.assigned);
+    _search.UnloadSample();
+    return clusters;
+  }
+
+ private:
+  uint32_t _d;
+  cuda::FlatSearch _search;
+};
+
+class CudaAssignerStrategy final : public IvfAssigner {
+ public:
+  explicit CudaAssignerStrategy(const IvfAssign& stage)
+    : _d{stage.d}, _search{stage.d} {
+    _search.LoadCentroids(stage.centroids.data(), stage.centroids.size() / _d);
+  }
+
+  void Assign(std::span<const float> rows, std::vector<uint32_t>& out) final {
+    SDB_IF_FAILURE("irs::CudaAssignerStrategy::Assign") {
+      throw cuda::CudaException{"assigning vectors: intentional debug error"};
+    }
+    _search.AssignRows(rows.data(), rows.size() / _d, out);
+  }
+
+ private:
+  uint32_t _d;
+  cuda::FlatSearch _search;
+};
+
+class CudaRotationEncoderStrategy final : public IvfEncoder {
+ public:
+  explicit CudaRotationEncoderStrategy(const IvfEncode& stage)
+    : _qw{*stage.qw}, _rotation{stage.d, _qw.Rotation()} {}
+
+  void Encode(duckdb::WriteStream& out, const float* rows, size_t n) final {
+    SDB_IF_FAILURE("irs::CudaRotationEncoderStrategy::Encode") {
+      throw cuda::CudaException{"rotating vectors: intentional debug error"};
+    }
+    _qw.EncodeRotated(out, _rotation.Apply(n, rows), n);
+  }
+
+ private:
+  QuantizerWriter& _qw;
+  cuda::HostRotation _rotation;
+};
+
+}  // namespace
+
+////////////////////////////////////////////////////////////////////////////////
 
 bool CudaIvfBuildBackend::Available() {
   static const bool kAvailable = [] {
@@ -43,54 +128,24 @@ bool CudaIvfBuildBackend::Available() {
   return kAvailable;
 }
 
-////////////////////////////////////////////////////////////////////////////////
-
-cuda::FlatSearch& CudaIvfBuildBackend::Search() {
-  if (!_search) {
-    _search = std::make_unique<cuda::FlatSearch>(_d);
-  }
-  return *_search;
+std::unique_ptr<IvfTrainer> CudaIvfBuildBackend::Make(const IvfTrain& stage) {
+  SDB_ASSERT(stage.metric == VectorMetric::InnerProduct);
+  return std::make_unique<CudaTrainerStrategy>(stage);
 }
 
-std::vector<float> CudaIvfBuildBackend::TrainKMeans(
-  const float* rows, size_t n, size_t d, size_t k, const KMeansParams& params) {
-  SDB_ASSERT(params.inner_product);
-  SDB_ASSERT(d == _d);
-  auto& search = Search();
-  absl::Cleanup unload = [&] noexcept { search.Unload(); };
-  return TrainLloyd(rows, n, d, k, params, &search);
+std::unique_ptr<IvfAssigner> CudaIvfBuildBackend::Make(const IvfAssign& stage) {
+  SDB_ASSERT(stage.metric == VectorMetric::InnerProduct);
+  if (stage.centroids.size() <= stage.d) {
+    return CpuIvfBuildBackend{}.Make(stage);
+  }
+  return std::make_unique<CudaAssignerStrategy>(stage);
 }
 
-void CudaIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
-                                               std::span<const float> centroids,
-                                               size_t d,
-                                               std::span<const float> rows,
-                                               std::vector<uint32_t>& out) {
-  SDB_ASSERT(metric == VectorMetric::InnerProduct);
-  SDB_ASSERT(d == _d);
-  const auto n = rows.size() / d;
-  const auto k = centroids.size() / d;
-  if (k <= 1) {
-    out.assign(n, 0);
-    return;
+std::unique_ptr<IvfEncoder> CudaIvfBuildBackend::Make(const IvfEncode& stage) {
+  if (!stage.qw->Rotation()) {
+    return CpuIvfBuildBackend{}.Make(stage);
   }
-  Search().AssignRows(k, centroids.data(), n, rows.data(), out);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-
-void CudaIvfBuildBackend::EncodePayload(QuantizerWriter& qw,
-                                        duckdb::WriteStream& out,
-                                        const float* rows, size_t n) {
-  const float* matrix = qw.Rotation();
-  if (!matrix) {
-    qw.Encode(out, rows, n);
-    return;
-  }
-  if (!_rotation) {
-    _rotation = std::make_unique<cuda::HostRotation>(_d, matrix);
-  }
-  qw.EncodeRotated(out, _rotation->Apply(n, rows), n);
+  return std::make_unique<CudaRotationEncoderStrategy>(stage);
 }
 
 }  // namespace irs

@@ -79,7 +79,7 @@ add_library(
     formats/column/reader_test.cpp
     formats/column/sparse_bitmap_test.cpp
     formats/hnsw/hnsw_test.cpp
-    formats/ivf/build_backend_test.cpp
+    formats/ivf/build_coordinator_test.cpp
     formats/ivf/centroids_test.cpp
     formats/ivf/kmeans_test.cpp
     formats/ivf/knn_test.cpp

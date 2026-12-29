@@ -33,7 +33,6 @@
 
 #include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
-#include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
@@ -86,14 +85,30 @@ std::vector<float> Payload(duckdb::MemoryStream& file) {
   return floats;
 }
 
+std::vector<uint32_t> Assign(IvfBuildBackend& backend,
+                             std::span<const float> centroids, uint32_t d,
+                             std::span<const float> rows) {
+  std::vector<uint32_t> out;
+  backend.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids})
+    ->Assign(rows, out);
+  return out;
+}
+
+IvfClusters Train(IvfBuildBackend& backend, std::span<const float> rows,
+                  uint32_t d, uint32_t k) {
+  return backend.Make(IvfTrain{VectorMetric::InnerProduct, d})
+    ->Train(rows, k, /*niter=*/10, /*seed=*/11);
+}
+
 std::vector<float> EncodeChunks(IvfBuildBackend& backend,
                                 QuantizerWriter& writer,
                                 std::span<const float> rows, uint32_t d) {
   constexpr std::array<size_t, 5> kChunks{7, 2048, 1, 900, 44};
+  const auto encoder = backend.Make(IvfEncode{d, &writer});
   duckdb::MemoryStream file;
   size_t off = 0;
   for (const size_t m : kChunks) {
-    backend.EncodePayload(writer, file, rows.data() + off * d, m);
+    encoder->Encode(file, rows.data() + off * d, m);
     off += m;
   }
   writer.Finish(file);
@@ -127,30 +142,21 @@ TEST_F(ivf_cuda_build_backend_test, assigns_like_the_cpu) {
   const auto rows = MakeRows(d, n, 1);
   const auto centroids = MakeRows(d, k, 2);
   CpuIvfBuildBackend cpu;
-  CudaIvfBuildBackend cuda{d};
-  std::vector<uint32_t> want;
+  CudaIvfBuildBackend cuda;
+  const auto want = Assign(cpu, centroids, d, rows);
+  const auto assigner =
+    cuda.Make(IvfAssign{VectorMetric::InnerProduct, d, centroids});
   std::vector<uint32_t> got;
-  for (int round = 0; round < 2; ++round) {
-    cpu.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                             want);
-    cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                              got);
-    ASSERT_EQ(want.size(), n);
-    ASSERT_EQ(got.size(), n);
-    for (size_t i = 0; i < n; ++i) {
-      if (want[i] == got[i]) {
-        continue;
-      }
-      const float* row = rows.data() + i * d;
-      const float best = Dot(row, centroids.data() + size_t{want[i]} * d, d);
-      const float other = Dot(row, centroids.data() + size_t{got[i]} * d, d);
-      EXPECT_NEAR(best, other, 1e-4f * (1.f + std::fabs(best))) << "row " << i;
-    }
-  }
+  assigner->Assign(rows, got);
+  ExpectNearTies(rows, centroids, d, want, got);
 
-  cuda.FindNearestCentroids(VectorMetric::InnerProduct,
-                            std::span{centroids}.first(d), d, rows, got);
-  EXPECT_EQ(got, std::vector<uint32_t>(n, 0));
+  constexpr size_t kTail = 700;
+  assigner->Assign(std::span{rows}.last(kTail * d), got);
+  ExpectNearTies(std::span{rows}.last(kTail * d), centroids, d,
+                 {want.end() - kTail, want.end()}, got);
+
+  EXPECT_EQ(Assign(cuda, std::span{centroids}.first(d), d, rows),
+            std::vector<uint32_t>(n, 0));
 }
 
 TEST_F(ivf_cuda_build_backend_test, assigns_across_tiles_like_the_cpu) {
@@ -160,14 +166,9 @@ TEST_F(ivf_cuda_build_backend_test, assigns_across_tiles_like_the_cpu) {
   const auto rows = MakeRows(d, n, 6);
   const auto centroids = MakeRows(d, k, 7);
   CpuIvfBuildBackend cpu;
-  CudaIvfBuildBackend cuda{d};
-  std::vector<uint32_t> want;
-  std::vector<uint32_t> got;
-  cpu.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                           want);
-  cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                            got);
-  ExpectNearTies(rows, centroids, d, want, got);
+  CudaIvfBuildBackend cuda;
+  ExpectNearTies(rows, centroids, d, Assign(cpu, centroids, d, rows),
+                 Assign(cuda, centroids, d, rows));
 }
 
 TEST_F(ivf_cuda_build_backend_test, ties_pick_the_lowest_centroid) {
@@ -205,15 +206,9 @@ TEST_F(ivf_cuda_build_backend_test, ties_pick_the_lowest_centroid) {
     }
   }
   CpuIvfBuildBackend cpu;
-  CudaIvfBuildBackend cuda{d};
-  std::vector<uint32_t> want;
-  std::vector<uint32_t> got;
-  cpu.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                           want);
-  cuda.FindNearestCentroids(VectorMetric::InnerProduct, centroids, d, rows,
-                            got);
-  EXPECT_EQ(want, lowest);
-  EXPECT_EQ(got, lowest);
+  CudaIvfBuildBackend cuda;
+  EXPECT_EQ(Assign(cpu, centroids, d, rows), lowest);
+  EXPECT_EQ(Assign(cuda, centroids, d, rows), lowest);
 }
 
 TEST_F(ivf_cuda_build_backend_test, recovers_from_a_failed_allocation) {
@@ -243,7 +238,7 @@ TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
   constexpr uint32_t kNoCentroid = std::numeric_limits<uint32_t>::max();
   const auto rows = MakeRows(d, n, 13);
   cuda::FlatSearch search{d};
-  search.Load(rows.data(), n);
+  search.LoadSample(rows.data(), n);
   {
     std::vector<float> dis(n, kNoScore);
     std::vector<int64_t> ids(n);
@@ -255,8 +250,8 @@ TEST_F(ivf_cuda_build_backend_test, finishes_copies_before_an_error) {
   {
     std::vector<uint32_t> out(n, kNoCentroid);
     const auto lock = PageLock(out);
-    EXPECT_THROW(search.AssignRows(n, rows.data(), n, rows.data(), out),
-                 IvfBackendException);
+    search.LoadCentroids(rows.data(), n);
+    EXPECT_THROW(search.AssignRows(rows.data(), n, out), IvfBackendException);
     EXPECT_EQ(absl::c_count(out, kNoCentroid), 0);
   }
 }
@@ -272,7 +267,7 @@ TEST_F(ivf_cuda_build_backend_test, kmeans_assignment_matches_nearest_ip) {
   NearestIP(rows.data(), n, centroids.data(), k, d, want_dis.data(),
             want_ids.data());
   cuda::FlatSearch search{d};
-  search.Load(rows.data(), n);
+  search.LoadSample(rows.data(), n);
   std::vector<float> dis(n);
   std::vector<int64_t> ids(n);
   for (int round = 0; round < 2; ++round) {
@@ -288,27 +283,39 @@ TEST_F(ivf_cuda_build_backend_test, kmeans_assignment_matches_nearest_ip) {
       }
     }
   }
-  search.Unload();
 }
 
 TEST_F(ivf_cuda_build_backend_test, trains_like_the_cpu) {
   constexpr uint32_t d = 64;
-  constexpr size_t n = 4000;
   constexpr uint32_t k = 32;
-  const auto rows = MakeRows(d, n, 3);
   CpuIvfBuildBackend cpu;
-  CudaIvfBuildBackend cuda{d};
-  const auto want = TrainCentroids(cpu, VectorMetric::InnerProduct, rows.data(),
-                                   n, k, d, /*seed=*/11, /*niter=*/10,
-                                   /*nredo=*/1, ClusteringAlgo::Lloyd);
-  const auto got = TrainCentroids(cuda, VectorMetric::InnerProduct, rows.data(),
-                                  n, k, d, /*seed=*/11, /*niter=*/10,
-                                  /*nredo=*/1, ClusteringAlgo::Lloyd);
-  ASSERT_EQ(want.size(), size_t{k} * d);
-  ASSERT_EQ(got.size(), want.size());
-  for (size_t i = 0; i < want.size(); ++i) {
-    EXPECT_NEAR(want[i], got[i], 1e-4f) << "value " << i;
+  CudaIvfBuildBackend cuda;
+  const auto trainer = cuda.Make(IvfTrain{VectorMetric::InnerProduct, d});
+  for (const size_t n : {size_t{4000}, size_t{1500}}) {
+    SCOPED_TRACE(n);
+    const auto rows = MakeRows(d, n, 3);
+    const auto want = Train(cpu, rows, d, k);
+    const auto got = trainer->Train(rows, k, /*niter=*/10, /*seed=*/11);
+    ASSERT_EQ(want.centroids.size(), size_t{k} * d);
+    ASSERT_EQ(got.centroids.size(), want.centroids.size());
+    for (size_t i = 0; i < want.centroids.size(); ++i) {
+      EXPECT_NEAR(want.centroids[i], got.centroids[i], 1e-4f) << "value " << i;
+    }
+    ExpectNearTies(rows, want.centroids, d, want.assigned, got.assigned);
   }
+}
+
+TEST_F(ivf_cuda_build_backend_test, trains_a_centroid_per_row) {
+  constexpr uint32_t d = 64;
+  constexpr uint32_t n = 40;
+  const auto rows = MakeRows(d, n, 13);
+  CpuIvfBuildBackend cpu;
+  CudaIvfBuildBackend cuda;
+  const auto want = Train(cpu, rows, d, n);
+  const auto got = Train(cuda, rows, d, n);
+  EXPECT_EQ(got.centroids, rows);
+  EXPECT_EQ(got.centroids, want.centroids);
+  ExpectNearTies(rows, want.centroids, d, want.assigned, got.assigned);
 }
 
 TEST_F(ivf_cuda_build_backend_test, encodes_like_the_cpu) {
@@ -322,7 +329,7 @@ TEST_F(ivf_cuda_build_backend_test, encodes_like_the_cpu) {
   cuda_writer->Train(rows.data(), n);
   ASSERT_NE(cuda_writer->Rotation(), nullptr);
   CpuIvfBuildBackend cpu;
-  CudaIvfBuildBackend cuda{d};
+  CudaIvfBuildBackend cuda;
   const auto want = EncodeChunks(cpu, *cpu_writer, rows, d);
   const auto got = EncodeChunks(cuda, *cuda_writer, rows, d);
   ASSERT_EQ(want.size(), got.size());
@@ -343,7 +350,7 @@ TEST_F(ivf_cuda_build_backend_test, encodes_unrotated_rows_unchanged) {
   cuda_writer->Train(rows.data(), n);
   ASSERT_EQ(cuda_writer->Rotation(), nullptr);
   CpuIvfBuildBackend cpu;
-  CudaIvfBuildBackend cuda{d};
+  CudaIvfBuildBackend cuda;
   EXPECT_EQ(EncodeChunks(cpu, *cpu_writer, rows, d),
             EncodeChunks(cuda, *cuda_writer, rows, d));
 }

@@ -412,6 +412,7 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
   SDB_ASSERT(n >= k);
   std::vector<float> sampled;
   if (n > k * params.max_points_per_centroid) {
+    SDB_ASSERT(!assigner);
     const size_t keep = k * params.max_points_per_centroid;
     sampled = Subsample(x, n, d, keep, params.seed);
     x = sampled.data();
@@ -419,9 +420,6 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
   }
   if (n == k) {
     return {x, x + d * k};
-  }
-  if (assigner) {
-    assigner->Load(x, n);
   }
   std::vector<int64_t> assign(n);
   std::vector<float> dis(n);

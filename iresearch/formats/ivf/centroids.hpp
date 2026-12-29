@@ -153,31 +153,35 @@ class CentroidsBuilder {
 
   CentroidsBuilder() = default;
 
-  static CentroidsBuilder Create(IvfBuildBackend& backend,
+  static CentroidsBuilder Create(IvfTrainer& trainer,
                                  const ColumnReader& vector_column,
                                  ReadContext& ctx, size_t rows,
                                  VectorMetric metric, uint32_t d,
                                  const CentroidsBuildParams& params = {});
 
   static CentroidsBuilder CreateFromSample(
-    IvfBuildBackend& backend, std::vector<float> sample, uint32_t d,
+    IvfTrainer& trainer, std::vector<float> sample, uint32_t d,
     VectorMetric metric, const CentroidsBuildParams& params = {});
 
   IvfMeta Serialize(duckdb::WriteStream& out) const;
 
   AssignedCentroids AssignCentroids(
-    IvfBuildBackend& root_backend, std::span<float> data, size_t d,
+    IvfAssigner& root_assigner, std::span<float> data, size_t d,
     std::span<std::span<const float>> centroids_out = {}) const;
 
   size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
 
+  std::span<const float> RootCentroids() const noexcept {
+    return _nodes.empty() ? std::span<const float>{} : _nodes[0].centroids;
+  }
+
  private:
-  static CentroidsBuilder BuildFromSample(IvfBuildBackend& backend,
+  static CentroidsBuilder BuildFromSample(IvfTrainer& trainer,
                                           std::vector<float> sample, uint32_t d,
                                           VectorMetric metric, size_t leaf_size,
                                           size_t max_fanout);
 
-  void BuildTree(IvfBuildBackend& backend, std::vector<float> sample,
+  void BuildTree(IvfTrainer& trainer, std::vector<float> sample,
                  size_t leaf_size, size_t max_fanout);
 
   std::vector<Node> _nodes;

@@ -40,9 +40,9 @@ constexpr size_t kSampleFreeMemoryShare = 2;
 
 FlatSearch::FlatSearch(uint32_t d) : _d{d}, _context{CUBLAS_DEFAULT_MATH} {}
 
-void FlatSearch::Load(const float* x, size_t n) {
-  Unload();
-  _rows = x;
+void FlatSearch::LoadSample(const float* rows, size_t n) {
+  UnloadSample();
+  _rows = rows;
   _n = n;
   const size_t bytes = n * _d * sizeof(float);
   size_t free = 0;
@@ -55,15 +55,24 @@ void FlatSearch::Load(const float* x, size_t n) {
   if (!_sample) {
     return;
   }
-  CheckCuda(cudaMemcpyAsync(_sample.get(), x, bytes, cudaMemcpyHostToDevice,
+  CheckCuda(cudaMemcpyAsync(_sample.get(), rows, bytes, cudaMemcpyHostToDevice,
                             _context.Stream()),
             "uploading the training sample");
 }
 
-void FlatSearch::Unload() noexcept {
+void FlatSearch::UnloadSample() noexcept {
   _sample.reset();
   _rows = nullptr;
   _n = 0;
+}
+
+void FlatSearch::LoadCentroids(const float* centroids, size_t k) {
+  const size_t count = k * _d;
+  CheckCuda(cudaMemcpyAsync(_centroids.Reserve(count, "allocating centroids"),
+                            centroids, count * sizeof(float),
+                            cudaMemcpyHostToDevice, _context.Stream()),
+            "uploading centroids");
+  _k = k;
 }
 
 void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
@@ -71,8 +80,8 @@ void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
   absl::Cleanup wait = [&] noexcept {
     cudaStreamSynchronize(_context.Stream());
   };
-  UploadCentroids(centroids, k);
-  Search(_rows, _sample.get(), _n, k);
+  LoadCentroids(centroids, k);
+  Search(_rows, _sample.get(), _n);
   _ids.resize(_n);
   const auto stream = _context.Stream();
   CheckCuda(cudaMemcpyAsync(dis, _best.get(), _n * sizeof(float),
@@ -90,13 +99,24 @@ void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
   std::copy_n(_ids.data(), _n, ids);
 }
 
-void FlatSearch::AssignRows(size_t k, const float* centroids, size_t n,
-                            const float* rows, std::vector<uint32_t>& out) {
+void FlatSearch::AssignSample(std::vector<uint32_t>& out) {
+  SearchAndDownload(_rows, _sample.get(), _n, out);
+}
+
+void FlatSearch::AssignRows(const float* rows, size_t n,
+                            std::vector<uint32_t>& out) {
+  SearchAndDownload(rows, nullptr, n, out);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+
+void FlatSearch::SearchAndDownload(const float* host_rows,
+                                   const float* device_rows, size_t n,
+                                   std::vector<uint32_t>& out) {
   absl::Cleanup wait = [&] noexcept {
     cudaStreamSynchronize(_context.Stream());
   };
-  UploadCentroids(centroids, k);
-  Search(rows, nullptr, n, k);
+  Search(host_rows, device_rows, n);
   out.resize(n);
   CheckCuda(cudaMemcpyAsync(out.data(), _best_id.get(), n * sizeof(uint32_t),
                             cudaMemcpyDeviceToHost, _context.Stream()),
@@ -108,21 +128,11 @@ void FlatSearch::AssignRows(size_t k, const float* centroids, size_t n,
   _context.Synchronize("assigning vectors");
 }
 
-////////////////////////////////////////////////////////////////////////////////
-
-void FlatSearch::UploadCentroids(const float* centroids, size_t k) {
-  const size_t count = k * _d;
-  CheckCuda(cudaMemcpyAsync(_centroids.Reserve(count, "allocating centroids"),
-                            centroids, count * sizeof(float),
-                            cudaMemcpyHostToDevice, _context.Stream()),
-            "uploading centroids");
-}
-
 void FlatSearch::Search(const float* host_rows, const float* device_rows,
-                        size_t n, size_t k) {
+                        size_t n) {
   constexpr float kOne = 1.f;
   constexpr float kZero = 0.f;
-  const size_t cols = std::min(k, kMaxTileCols);
+  const size_t cols = std::min(_k, kMaxTileCols);
   const size_t rows = std::max<size_t>(
     1, std::min({n, kScoreFloats / cols, kStagingFloats / _d}));
   const auto d = static_cast<int>(_d);
@@ -144,8 +154,8 @@ void FlatSearch::Search(const float* host_rows, const float* device_rows,
                                 cudaMemcpyHostToDevice, stream),
                 "uploading vectors");
     }
-    for (size_t c0 = 0; c0 < k; c0 += cols) {
-      const size_t tile_cols = std::min(cols, k - c0);
+    for (size_t c0 = 0; c0 < _k; c0 += cols) {
+      const size_t tile_cols = std::min(cols, _k - c0);
       CheckBlas(
         cublasSgemm(_context.Blas(), CUBLAS_OP_T, CUBLAS_OP_N,
                     static_cast<int>(tile_cols), static_cast<int>(tile_rows), d,

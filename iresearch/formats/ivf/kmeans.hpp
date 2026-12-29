@@ -39,8 +39,6 @@ class KMeansAssigner {
  public:
   virtual ~KMeansAssigner() = default;
 
-  virtual void Load(const float* x, size_t n) = 0;
-
   virtual void Assign(const float* centroids, size_t k, float* dis,
                       int64_t* ids) = 0;
 };

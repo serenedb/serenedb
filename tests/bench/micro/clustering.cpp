@@ -31,7 +31,6 @@
 #include <random>
 #include <vector>
 
-#include "iresearch/formats/ivf/build_backend_cpu.hpp"
 #include "iresearch/utils/distance/array_kernels.hpp"
 
 // Compares the clustering primitive (produce k centroids from n sample vectors)
@@ -109,10 +108,9 @@ std::vector<float> RunHierarchical(const std::vector<float>& data, size_t n,
   const uint32_t k_meso = static_cast<uint32_t>(std::clamp<size_t>(
     static_cast<size_t>(std::lround(std::sqrt(static_cast<double>(k)))),
     size_t{2}, size_t{k}));
-  irs::CpuIvfBuildBackend cpu;
   auto meso =
-    irs::TrainCentroids(cpu, irs::VectorMetric::L2Sqr, data.data(), n, k_meso,
-                        d, seed, /*niter=*/8, /*nredo=*/1, meso_algo);
+    irs::TrainCentroids(irs::VectorMetric::L2Sqr, data.data(), n, k_meso, d,
+                        seed, /*niter=*/8, /*nredo=*/1, meso_algo);
   const uint32_t km = static_cast<uint32_t>(meso.size() / d);
 
   std::vector<uint32_t> label(n);
@@ -170,7 +168,7 @@ std::vector<float> RunHierarchical(const std::vector<float>& data, size_t n,
       continue;
     }
     auto c = irs::TrainCentroids(
-      cpu, irs::VectorMetric::L2Sqr, grouped.data() + offset[g] * d, counts[g],
+      irs::VectorMetric::L2Sqr, grouped.data() + offset[g] * d, counts[g],
       kg[g], d, seed, /*niter=*/5, /*nredo=*/1, irs::ClusteringAlgo::Lloyd);
     out.insert(out.end(), c.begin(), c.end());
   }
@@ -183,9 +181,8 @@ class ClusteringFixture : public benchmark::Fixture {
     if (data.empty()) {
       data = MakeMixture(kN, kDim, kSeed);
     }
-    irs::CpuIvfBuildBackend cpu;
     auto warm = irs::TrainCentroids(
-      cpu, irs::VectorMetric::L2Sqr, data.data(), std::min<size_t>(kN, 4096),
+      irs::VectorMetric::L2Sqr, data.data(), std::min<size_t>(kN, 4096),
       /*k=*/64, kDim, kSeed, /*niter=*/3,
       /*nredo=*/1, irs::ClusteringAlgo::FlatSuperKMeans);
     benchmark::DoNotOptimize(warm.data());
@@ -197,11 +194,10 @@ class ClusteringFixture : public benchmark::Fixture {
 void RunVariant(benchmark::State& state, irs::ClusteringAlgo algo,
                 const std::vector<float>& data) {
   const uint32_t k = static_cast<uint32_t>(state.range(0));
-  irs::CpuIvfBuildBackend cpu;
   std::vector<float> c;
   for (auto _ : state) {
-    c = irs::TrainCentroids(cpu, irs::VectorMetric::L2Sqr, data.data(), kN, k,
-                            kDim, kSeed, /*niter=*/8, /*nredo=*/1, algo);
+    c = irs::TrainCentroids(irs::VectorMetric::L2Sqr, data.data(), kN, k, kDim,
+                            kSeed, /*niter=*/8, /*nredo=*/1, algo);
     benchmark::DoNotOptimize(c.data());
   }
   state.counters["k"] = static_cast<double>(k);

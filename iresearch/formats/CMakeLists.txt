@@ -122,6 +122,7 @@ target_sources(
         ivf/clustering.cpp
         ivf/build_backend.cpp
         ivf/build_backend_cpu.cpp
+        ivf/build_coordinator.cpp
         ivf/kmeans.cpp
         ivf/knn.cpp
         ivf/quantizer.cpp

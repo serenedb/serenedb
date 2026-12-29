@@ -169,7 +169,7 @@ void TupleDataCollection::ComputeHeapSizes(TupleDataChunkState& chunk_state,
     FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes), append_count};
   chunk_state.refers_to_strings =
     references &&
-    references->TryRefer(new_chunk, chunk_state.column_ids, append_count,
+    references->TryRefer(new_chunk, chunk_state, append_sel, append_count,
                          absl::c_accumulate(heap_sizes, idx_t{0}));
   if (chunk_state.refers_to_strings) {
     absl::c_fill(heap_sizes, 0);

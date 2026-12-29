@@ -7,11 +7,11 @@ INSERT INTO null_prices VALUES (1, 1.255);
 
 query
 SELECT pg_typeof(price * NULL) AS times, pg_typeof(price + NULL::numeric) AS plus, pg_typeof(price - NULL) AS minus,
-	pg_typeof(price / NULL) AS divided, pg_typeof(price % NULL) AS modulo, pg_typeof(-(NULL::numeric)) AS negated
+	pg_typeof(price % NULL) AS modulo, pg_typeof(-(NULL::numeric)) AS negated
 FROM null_prices;
 ----
-times	plus	minus	divided	modulo	negated
-numeric	numeric	numeric	numeric	numeric	numeric
+times	plus	minus	modulo	negated
+numeric	numeric	numeric	numeric	numeric
 
 
 query

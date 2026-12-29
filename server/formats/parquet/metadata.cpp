@@ -88,8 +88,6 @@ struct ParquetMetadataFilePaths {
 };
 
 struct ParquetMetaDataBindData : public TableFunctionData {
-  bool SupportStatementCache() const override { return false; }
-
   std::shared_ptr<MultiFileList> file_list;
 };
 

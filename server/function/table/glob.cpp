@@ -10,6 +10,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <cmath>
+#include <tuple>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/runtime/config.hpp"
@@ -28,24 +29,33 @@ struct GlobFunctionBindData : public TableFunctionData {
     return std::make_unique<GlobFunctionBindData>(*this);
   }
 
-  std::shared_ptr<MultiFileList> file_list;
+  Value patterns;
 };
+
+static std::shared_ptr<MultiFileList> FilesOf(ClientContext& context,
+                                              const Value& patterns) {
+  return MultiFileReader::CreateDefault("glob")->CreateFileList(
+    context, patterns, FileGlobOptions::ALLOW_EMPTY);
+}
 
 static std::unique_ptr<FunctionData> GlobFunctionBind(
   ClientContext& context, TableFunctionBindInput& input,
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   auto result = std::make_unique<GlobFunctionBindData>();
-  auto multi_file_reader = MultiFileReader::Create(input.table_function);
-  result->file_list = multi_file_reader->CreateFileList(
-    context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
+  result->patterns = input.inputs[0];
+  std::ignore = FilesOf(context, result->patterns);
   return_types.emplace_back(LogicalType::VARCHAR);
   names.emplace_back("file");
   return std::move(result);
 }
 
 struct GlobFunctionState : public GlobalTableFunctionState {
-  GlobFunctionState() : files_returned(0) {}
+  explicit GlobFunctionState(std::shared_ptr<MultiFileList> files)
+    : file_list(std::move(files)), files_returned(0) {
+    file_list->InitializeScan(file_list_scan);
+  }
 
+  std::shared_ptr<MultiFileList> file_list;
   MultiFileListScanData file_list_scan;
   std::atomic<idx_t> files_returned;
   //! The progress is estimated while the glob is being expanded - keeps it
@@ -56,16 +66,12 @@ struct GlobFunctionState : public GlobalTableFunctionState {
 static std::unique_ptr<GlobalTableFunctionState> GlobFunctionInit(
   ClientContext& context, TableFunctionInitInput& input) {
   auto& bind_data = downCast<GlobFunctionBindData>(*input.bind_data);
-  auto res = std::make_unique<GlobFunctionState>();
-
-  bind_data.file_list->InitializeScan(res->file_list_scan);
-
-  return std::move(res);
+  return std::make_unique<GlobFunctionState>(
+    FilesOf(context, bind_data.patterns));
 }
 
 static void GlobFunction(ClientContext& context, TableFunctionInput& data_p,
                          DataChunk& output) {
-  auto& bind_data = downCast<GlobFunctionBindData>(*data_p.bind_data);
   auto& state = downCast<GlobFunctionState>(*data_p.global_state);
 
   state.file_list_scan.scan_type = MultiFileListScanType::ALWAYS_FETCH;
@@ -73,7 +79,7 @@ static void GlobFunction(ClientContext& context, TableFunctionInput& data_p,
   auto& file_column = output.data[0];
   while (count < STANDARD_VECTOR_SIZE) {
     OpenFileInfo file;
-    if (!bind_data.file_list->Scan(state.file_list_scan, file)) {
+    if (!state.file_list->Scan(state.file_list_scan, file)) {
       break;
     }
     file_column.Append(Value(file.path));
@@ -86,13 +92,12 @@ static void GlobFunction(ClientContext& context, TableFunctionInput& data_p,
 static double GlobFunctionProgress(
   ClientContext& context, const FunctionData* bind_data_p,
   const GlobalTableFunctionState* global_state) {
-  auto& bind_data = downCast<GlobFunctionBindData>(*bind_data_p);
   auto& state = downCast<GlobFunctionState>(*global_state);
   auto files_returned =
     static_cast<double>(state.files_returned.load(std::memory_order_relaxed));
   // only look at the files that have been expanded so far - expanding the glob
   // here would perform I/O
-  auto file_count = bind_data.file_list->GetFileCount(0);
+  auto file_count = state.file_list->GetFileCount(0);
   double fraction;
   if (file_count.type == FileExpansionType::ALL_FILES_EXPANDED) {
     fraction = file_count.count == 0

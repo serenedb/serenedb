@@ -74,7 +74,6 @@ struct FunctionData : Castable {
 
   virtual std::unique_ptr<FunctionData> Copy() const = 0;
   virtual bool Equals(const FunctionData& other) const = 0;
-  virtual bool SupportStatementCache() const { return true; }
   virtual bool ReadsParametersAtExecution() const { return false; }
   virtual bool IsPointRead() const { return false; }
 

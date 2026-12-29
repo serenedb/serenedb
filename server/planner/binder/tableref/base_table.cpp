@@ -452,15 +452,15 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
     uses->NoteData(context, *local->object, index);
   }
   auto scan = [&] {
-    const sdb::ConnectionContext::AccessScope scope{.catalog = true};
+    const sdb::ConnectionContext::AccessScope scope{
+      .catalog = true,
+      .properties = &GetStatementProperties(),
+    };
     const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
     return sdb::connector::ScanOf(context, relation, at);
   }();
   if (!scan.location.empty()) {
     AllowLocation(scan.location);
-  }
-  if (scan.bind_data && !scan.bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
   }
   auto virtual_columns =
     scan.function.get_virtual_columns

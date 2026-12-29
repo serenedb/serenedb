@@ -277,6 +277,7 @@ class ConnectionContext final
   ActiveStatementProperties() const;
   void CheckFileAccess(const std::string& path,
                        duckdb::RoleCapability sufficient);
+  void UsePlanOnce();
   catalog::SecretsOf SecretsFor(std::string_view path) const;
 
   void NameTimeout(duckdb::ErrorData& error) const;

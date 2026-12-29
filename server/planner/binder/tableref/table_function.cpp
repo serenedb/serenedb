@@ -36,7 +36,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
@@ -141,18 +140,6 @@ CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
            [](const auto& function) { return !!function->in_out_function; })
            ? CallShape::InOut
            : CallShape::Table;
-}
-
-bool SupportsCache(const LogicalOperator& plan) {
-  StackDepth::Check();
-  if (plan.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = downCast<LogicalGet>(plan);
-    if (get.bind_data && !get.bind_data->SupportStatementCache()) {
-      return false;
-    }
-  }
-  return absl::c_all_of(
-    plan.children, [](const auto& child) { return SupportsCache(*child); });
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -357,9 +344,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   };
   if (function.bind_operator) {
     if (auto plan = function.bind_operator(context, input, index, own_names)) {
-      if (!SupportsCache(*plan)) {
-        SetAlwaysRequireRebind();
-      }
       plan->ResolveOperatorTypes();
       SDB_ASSERT(plan->types.size() == own_names.size());
       SDB_ASSERT(absl::c_all_of(plan->GetColumnBindings(),
@@ -428,9 +412,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   auto bind_data = function.bind(context, input, result.types, own_names);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
-  if (bind_data && !bind_data->SupportStatementCache()) {
-    SetAlwaysRequireRebind();
-  }
 
   auto virtual_columns =
     function.get_virtual_columns

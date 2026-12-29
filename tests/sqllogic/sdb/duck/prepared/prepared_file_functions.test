@@ -1,0 +1,155 @@
+# A prepared statement reads files as they are when it runs, also with functions that look at them while the statement is planned.
+
+control substitution on
+
+
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/pff_list_1.arrow' (FORMAT arrow, KV_METADATA {'k': 'v'});
+
+
+statement ok
+PREPARE pff_glob AS SELECT count(*) AS n FROM glob('${__TEST_DIR__}/pff_list_*');
+
+
+statement ok
+PREPARE pff_arrow AS SELECT count(*) AS n FROM arrow_kv_metadata('${__TEST_DIR__}/pff_list_*');
+
+
+query
+EXECUTE pff_glob;
+----
+n
+1
+
+
+query
+EXECUTE pff_arrow;
+----
+n
+1
+
+
+statement ok
+COPY (SELECT 1 AS a) TO '${__TEST_DIR__}/pff_list_2.arrow' (FORMAT arrow, KV_METADATA {'k': 'v'});
+
+
+query
+EXECUTE pff_glob;
+----
+n
+2
+
+
+query
+EXECUTE pff_arrow;
+----
+n
+2
+
+
+# The column has another type when the statement runs again.
+
+foreach format arrow avro json parquet
+
+statement ok
+COPY (SELECT 'a long text that is no number' AS a FROM range(2)) TO '${__TEST_DIR__}/pff_type.${format}' (FORMAT ${format});
+
+
+statement ok
+PREPARE pff_type AS SELECT a::VARCHAR AS a FROM read_single_${format}_file('${__TEST_DIR__}/pff_type.${format}');
+
+
+query
+EXECUTE pff_type;
+----
+a
+a long text that is no number
+a long text that is no number
+
+
+statement ok
+COPY (SELECT i::INTEGER * 100000000 AS a FROM range(1, 4) t(i)) TO '${__TEST_DIR__}/pff_type.${format}' (FORMAT ${format});
+
+
+query
+EXECUTE pff_type;
+----
+a
+100000000
+200000000
+300000000
+
+
+statement ok
+DEALLOCATE pff_type;
+
+
+endloop
+
+
+# An Iceberg table gets its first snapshot.
+
+foreach function iceberg_snapshots iceberg_metadata iceberg_column_stats iceberg_partition_stats iceberg_scan_plan
+
+system ok
+rm -rf $__TEST_DIR__/pff_ice && cp -rL ${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_integer $__TEST_DIR__/pff_ice && chmod -R u+w $__TEST_DIR__/pff_ice && printf 1 > $__TEST_DIR__/pff_ice/metadata/version-hint.text
+
+
+statement ok
+PREPARE pff_ice AS SELECT count(*) > 0 AS any_rows FROM ${function}('${__TEST_DIR__}/pff_ice', allow_moved_paths = true);
+
+
+query
+EXECUTE pff_ice;
+----
+any_rows
+f
+
+
+system ok
+printf 2 > $__TEST_DIR__/pff_ice/metadata/version-hint.text
+
+
+query
+EXECUTE pff_ice;
+----
+any_rows
+t
+
+
+statement ok
+DEALLOCATE pff_ice;
+
+
+endloop
+
+
+# The file of the first run stays when the second one fails.
+
+system ok
+printf 2 > $__TEST_DIR__/pff_divisor.txt
+
+
+statement ok
+PREPARE pff_copy AS COPY (SELECT i, CASE WHEN i = 100000 THEN 10 // content::INTEGER END AS x FROM read_single_text_file('${__TEST_DIR__}/pff_divisor.txt'), range(1, 100001) t(i)) TO '${__TEST_DIR__}/pff_copy.csv' (FORMAT csv);
+
+
+statement ok
+EXECUTE pff_copy;
+
+
+system ok
+printf 0 > $__TEST_DIR__/pff_divisor.txt
+
+
+statement error
+EXECUTE pff_copy;
+----
+<REGEX>:.*Division by zero.*
+
+
+query
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/pff_copy.csv', header = false);
+----
+n
+100000

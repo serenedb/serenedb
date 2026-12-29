@@ -40,6 +40,9 @@ void ConnectionFileOpener::CheckAccess(const std::string& path,
     }
   }();
   _connection.CheckFileAccess(path, sufficient);
+  if (use != duckdb::FileUse::Write) {
+    _connection.UsePlanOnce();
+  }
 }
 
 duckdb::Logger& ConnectionFileOpener::GetLogger() const {

@@ -93,6 +93,16 @@ duckdb::SettingLookupResult ConnectionContext::TryGetFileSetting(
   return SessionSettings::Read(*this, *option, result);
 }
 
+void ConnectionContext::UsePlanOnce() {
+  if (!access_scope) {
+    return;
+  }
+  if (auto* properties = access_scope->properties.get_mutable()) {
+    absl::MutexLock lock{access_scope->recording};
+    properties->always_require_rebind = true;
+  }
+}
+
 void ConnectionContext::CheckFileAccess(const std::string& requested,
                                         duckdb::RoleCapability sufficient) {
   if (duckdb::OpenerFileSystem::IsClientStream(requested)) {

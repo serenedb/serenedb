@@ -693,9 +693,10 @@ connector::RelationScan ScanRemote(duckdb::ClientContext& context,
   }
   connector::RelationScan scan{.location = object.location};
   if (kind.reads_files) {
+    auto& connection = ConnectionContext::Get(context);
+    connection.UsePlanOnce();
     auto call = CallOf(context, *relation.server);
-    scan.function = ConnectionContext::Get(context)
-                      .Transaction()
+    scan.function = connection.Transaction()
                       .Remote(context, *relation.server)
                       .Files(call, relation.object, at, scan.bind_data);
     return scan;

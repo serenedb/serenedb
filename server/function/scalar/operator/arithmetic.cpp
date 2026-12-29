@@ -436,21 +436,58 @@ std::unique_ptr<FunctionData> BindTimestampShift(
   return nullptr;
 }
 
+template<typename OP, typename CHECKED_OP, typename TRY_OP, typename PROPAGATE>
+ScalarFunction NumericBinary(const LogicalType& type) {
+  if (type.IsIntegral()) {
+    return ScalarFunction(
+      {type, type}, type,
+      GetOverflowCheckFunction<CHECKED_OP, IntegerOverflowMode::ERROR>(
+        type.InternalType()),
+      BindIntegerArithmetic<CHECKED_OP>,
+      PropagateNumericStats<TRY_OP, PROPAGATE, OP>);
+  }
+  ScalarFunction function({type, type}, type,
+                          GetScalarBinaryFunction<OP>(type.InternalType()));
+  if (type.IsFloating()) {
+    function.SetStatisticsCallback(PropagateFloatingStats<PROPAGATE, OP>);
+  }
+  return function;
+}
+
+template<typename OP, typename OVERFLOW_CHECK>
+ScalarFunction DecimalBinary(const LogicalType& type,
+                             bind_scalar_function_t bind) {
+  ScalarFunction function({type, type}, type, nullptr, bind);
+  function.SetSerializeCallback(SerializeDecimalArithmetic);
+  function.SetDeserializeCallback(
+    DeserializeDecimalArithmetic<OP, OVERFLOW_CHECK>);
+  return function;
+}
+
+template<typename TA, typename TB, typename TR, typename OP>
+ScalarFunction TemporalBinary(std::vector<ArgProperties> properties = {}) {
+  ScalarFunction function(
+    {PrimitiveToLogicalType<TA>(), PrimitiveToLogicalType<TB>()},
+    PrimitiveToLogicalType<TR>(),
+    ScalarFunction::BinaryFunction<TA, TB, TR, OP>);
+  function.SetFallible();
+  if (!properties.empty()) {
+    function.SetArgProperties(properties);
+  }
+  return function;
+}
+
+template<idx_t INTERVAL>
+ScalarFunction ShiftsTimestamp(ScalarFunction function) {
+  function.SetBindCallback(BindTimestampShift<INTERVAL>);
+  return function;
+}
+
 }  // namespace
 
 bool ArithmeticWraps(const BoundFunctionExpression& arithmetic) {
   return arithmetic.GetReturnType().IsIntegral() &&
          arithmetic.Function().GetErrorMode() == FunctionErrors::CANNOT_ERROR;
-}
-
-ScalarFunction AddFunction::GetFunction(const LogicalType& type) {
-  D_ASSERT(type.IsNumeric());
-  auto fn = type.id() == LogicalTypeId::DECIMAL
-              ? ScalarFunction("+", {type}, type, ScalarFunction::NopFunction,
-                               NopDecimalBind)
-              : ScalarFunction("+", {type}, type, ScalarFunction::NopFunction);
-  fn.SetUnaryArgProperties(ArgProperties().StrictlyIncreasing());
-  return fn;
 }
 
 static void BignumAdd(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -488,211 +525,6 @@ static void BignumNegate(DataChunk& args, ExpressionState& state,
                                              });
 }
 
-ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
-                                        const LogicalType& right_type) {
-  const auto inc = ArgProperties().StrictlyIncreasing();
-  const auto unset = ArgProperties();
-  if (left_type.IsNumeric() && left_type.id() == right_type.id()) {
-    if (left_type.id() == LogicalTypeId::DECIMAL) {
-      auto function = ScalarFunction(
-        "+", {left_type, right_type}, left_type, nullptr,
-        BindDecimalAddSubtract<AddOperator, DecimalAddOverflowCheck>);
-      function.SetFallible();
-      function.SetSerializeCallback(SerializeDecimalArithmetic);
-      function.SetDeserializeCallback(
-        DeserializeDecimalArithmetic<AddOperator, DecimalAddOverflowCheck>);
-      function.SetArgProperties({inc, inc});
-      return function;
-    } else if (left_type.IsIntegral()) {
-      ScalarFunction function(
-        "+", {left_type, right_type}, left_type,
-        GetOverflowCheckFunction<AddOperatorOverflowCheck,
-                                 IntegerOverflowMode::ERROR>(
-          left_type.InternalType()),
-        BindIntegerArithmetic<AddOperatorOverflowCheck>,
-        PropagateNumericStats<TryAddOperator, AddPropagateStatistics,
-                              AddOperator>);
-      function.SetFallible();
-      function.SetArgProperties({inc, inc});
-      return function;
-    } else if (left_type.IsFloating()) {
-      ScalarFunction function(
-        "+", {left_type, right_type}, left_type,
-        GetScalarBinaryFunction<AddOperator>(left_type.InternalType()));
-      function.SetFallible();
-      function.SetArgProperties({inc, inc});
-      function.SetStatisticsCallback(
-        PropagateFloatingStats<AddPropagateStatistics, AddOperator>);
-      return function;
-    } else {
-      ScalarFunction function(
-        "+", {left_type, right_type}, left_type,
-        GetScalarBinaryFunction<AddOperator>(left_type.InternalType()));
-      function.SetFallible();
-      function.SetArgProperties({inc, inc});
-      return function;
-    }
-  }
-
-  switch (left_type.id()) {
-    case LogicalTypeId::BIGNUM:
-      if (right_type.id() == LogicalTypeId::BIGNUM) {
-        ScalarFunction function("+", {left_type, right_type},
-                                LogicalType::BIGNUM, BignumAdd);
-        function.SetFallible();
-        function.SetArgProperties({inc, inc});
-        return function;
-      }
-      break;
-
-    case LogicalTypeId::DATE:
-      if (right_type.id() == LogicalTypeId::INTEGER) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::DATE,
-          ScalarFunction::BinaryFunction<date_t, int32_t, date_t, AddOperator>);
-        function.SetFallible();
-        function.SetArgProperties({inc, inc});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<date_t, interval_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        // INTERVAL ordering uses 30-day months but DATE arithmetic uses
-        // calendar months, e.g. '2025-02-01' + INTERVAL '29 days' =
-        // '2025-03-02' > + INTERVAL '1 month' = '2025-03-01'.
-        function.SetArgProperties({ArgProperties().NonDecreasing(), unset});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::TIME) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<date_t, dtime_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        return function;
-      } else if (right_type.id() == LogicalTypeId::TIME_TZ) {
-        // DATE + TIME_TZ -> TIMESTAMP_TZ orders in UTC, but TIME_TZ ordering
-        // does not agree with UTC instant ordering -- corner-evaluation picks
-        // the wrong extremum.
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP_TZ,
-          ScalarFunction::BinaryFunction<date_t, dtime_tz_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        return function;
-      }
-      break;
-    case LogicalTypeId::INTEGER:
-      if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, right_type,
-          ScalarFunction::BinaryFunction<int32_t, date_t, date_t, AddOperator>);
-        function.SetFallible();
-        function.SetArgProperties({inc, inc});
-        return function;
-      }
-      break;
-    case LogicalTypeId::INTERVAL:
-      if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::INTERVAL,
-          ScalarFunction::BinaryFunction<interval_t, interval_t, interval_t,
-                                         AddOperator>);
-        function.SetFallible();
-        function.SetArgProperties({inc, inc});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<interval_t, date_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        function.SetArgProperties({unset, ArgProperties().NonDecreasing()});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::TIME) {
-        // TIME +/- INTERVAL wraps modulo 24h.
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIME,
-          ScalarFunction::BinaryFunction<interval_t, dtime_t, dtime_t,
-                                         AddTimeOperator>);
-        function.SetFallible();
-        return function;
-      } else if (right_type.id() == LogicalTypeId::TIME_TZ) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIME_TZ,
-          ScalarFunction::BinaryFunction<interval_t, dtime_tz_t, dtime_tz_t,
-                                         AddTimeOperator>);
-        function.SetFallible();
-        return function;
-      } else if (right_type.id() == LogicalTypeId::TIMESTAMP) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<interval_t, timestamp_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        function.SetArgProperties({unset, inc});
-        function.SetBindCallback(BindTimestampShift<0>);
-        return function;
-      }
-      break;
-    case LogicalTypeId::TIME:
-      if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIME,
-          ScalarFunction::BinaryFunction<dtime_t, interval_t, dtime_t,
-                                         AddTimeOperator>);
-        function.SetFallible();
-        return function;
-      } else if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<dtime_t, date_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        return function;
-      }
-      break;
-    case LogicalTypeId::TIME_TZ:
-      if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP_TZ,
-          ScalarFunction::BinaryFunction<dtime_tz_t, date_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        return function;
-      } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIME_TZ,
-          ScalarFunction::BinaryFunction<dtime_tz_t, interval_t, dtime_tz_t,
-                                         AddTimeOperator>);
-        function.SetFallible();
-        return function;
-      }
-      break;
-    case LogicalTypeId::TIMESTAMP:
-      if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "+", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t,
-                                         AddOperator>);
-        function.SetFallible();
-        function.SetArgProperties(
-          {ArgProperties().StrictlyIncreasing(), ArgProperties()});
-        function.SetBindCallback(BindTimestampShift<1>);
-        return function;
-      }
-      break;
-    default:
-      break;
-  }
-  // LCOV_EXCL_START
-  throw NotImplementedException("AddFunction for types %s, %s",
-                                magic_enum::enum_name(left_type.id()),
-                                magic_enum::enum_name(right_type.id()));
-  // LCOV_EXCL_STOP
-}
-
 // The overloads built up in this file leave their signature's parameter names
 // at the auto-generated "colN" default; name unary/binary numeric operators
 // consistently with the rest of the catalog (x / left,right) without touching
@@ -714,60 +546,87 @@ static void NameOperatorParameters(ScalarFunction& fun) {
 }
 
 ScalarFunctionSet OperatorAddFun::GetFunctions() {
+  const auto inc = ArgProperties().StrictlyIncreasing();
+  const auto unset = ArgProperties();
   ScalarFunctionSet add("+");
   for (auto& type : LogicalType::Numeric()) {
+    const bool is_decimal = type.id() == LogicalTypeId::DECIMAL;
     // unary add function is a nop, but only exists for numeric types
-    add.AddFunction(AddFunction::GetFunction(type));
+    ScalarFunction nop({type}, type, ScalarFunction::NopFunction,
+                       is_decimal ? NopDecimalBind : nullptr);
+    nop.SetUnaryArgProperties(inc);
+    add.AddFunction(nop);
     // binary add function adds two numbers together
-    add.AddFunction(AddFunction::GetFunction(type, type));
+    auto function =
+      is_decimal
+        ? DecimalBinary<AddOperator, DecimalAddOverflowCheck>(
+            type, BindDecimalAddSubtract<AddOperator, DecimalAddOverflowCheck>)
+        : NumericBinary<AddOperator, AddOperatorOverflowCheck, TryAddOperator,
+                        AddPropagateStatistics>(type);
+    function.SetFallible();
+    function.SetArgProperties({inc, inc});
+    add.AddFunction(function);
   }
   // we can add integers to dates
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::DATE, LogicalType::INTEGER));
+    TemporalBinary<date_t, int32_t, date_t, AddOperator>({inc, inc}));
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::INTEGER, LogicalType::DATE));
+    TemporalBinary<int32_t, date_t, date_t, AddOperator>({inc, inc}));
   // we can add intervals together
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::INTERVAL, LogicalType::INTERVAL));
+    TemporalBinary<interval_t, interval_t, interval_t, AddOperator>(
+      {inc, inc}));
   // we can add intervals to dates/times/timestamps
+  // INTERVAL ordering uses 30-day months but DATE arithmetic uses
+  // calendar months, e.g. '2025-02-01' + INTERVAL '29 days' =
+  // '2025-03-02' > + INTERVAL '1 month' = '2025-03-01'.
+  add.AddFunction(TemporalBinary<date_t, interval_t, timestamp_t, AddOperator>(
+    {ArgProperties().NonDecreasing(), unset}));
+  add.AddFunction(TemporalBinary<interval_t, date_t, timestamp_t, AddOperator>(
+    {unset, ArgProperties().NonDecreasing()}));
+
+  // TIME +/- INTERVAL wraps modulo 24h.
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::DATE, LogicalType::INTERVAL));
+    TemporalBinary<dtime_t, interval_t, dtime_t, AddTimeOperator>());
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::INTERVAL, LogicalType::DATE));
+    TemporalBinary<interval_t, dtime_t, dtime_t, AddTimeOperator>());
+
+  add.AddFunction(ShiftsTimestamp<1>(
+    TemporalBinary<timestamp_t, interval_t, timestamp_t, AddOperator>(
+      {inc, unset})));
+  add.AddFunction(ShiftsTimestamp<0>(
+    TemporalBinary<interval_t, timestamp_t, timestamp_t, AddOperator>(
+      {unset, inc})));
 
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::TIME, LogicalType::INTERVAL));
+    TemporalBinary<dtime_tz_t, interval_t, dtime_tz_t, AddTimeOperator>());
   add.AddFunction(
-    AddFunction::GetFunction(LogicalType::INTERVAL, LogicalType::TIME));
-
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::TIMESTAMP, LogicalType::INTERVAL));
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::INTERVAL, LogicalType::TIMESTAMP));
-
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::TIME_TZ, LogicalType::INTERVAL));
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::INTERVAL, LogicalType::TIME_TZ));
+    TemporalBinary<interval_t, dtime_tz_t, dtime_tz_t, AddTimeOperator>());
 
   // we can add times to dates
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::TIME, LogicalType::DATE));
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::DATE, LogicalType::TIME));
+  add.AddFunction(TemporalBinary<dtime_t, date_t, timestamp_t, AddOperator>());
+  add.AddFunction(TemporalBinary<date_t, dtime_t, timestamp_t, AddOperator>());
 
   // we can add times with time zones (offsets) to dates
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::TIME_TZ, LogicalType::DATE));
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::DATE, LogicalType::TIME_TZ));
+  // DATE + TIME_TZ -> TIMESTAMP_TZ orders in UTC, but TIME_TZ ordering
+  // does not agree with UTC instant ordering -- corner-evaluation picks
+  // the wrong extremum.
+  for (auto function :
+       {TemporalBinary<dtime_tz_t, date_t, timestamp_t, AddOperator>(),
+        TemporalBinary<date_t, dtime_tz_t, timestamp_t, AddOperator>()}) {
+    function.SetReturnType(LogicalType::TIMESTAMP_TZ);
+    add.AddFunction(function);
+  }
 
   // we can add lists together
   add.AddFunction(ListConcatFun::GetFunction());
 
   // we can add bignums together
-  add.AddFunction(
-    AddFunction::GetFunction(LogicalType::BIGNUM, LogicalType::BIGNUM));
+  ScalarFunction bignum({LogicalType::BIGNUM, LogicalType::BIGNUM},
+                        LogicalType::BIGNUM, BignumAdd);
+  bignum.SetFallible();
+  bignum.SetArgProperties({inc, inc});
+  add.AddFunction(bignum);
 
   add.ApplyToFunctions(NameOperatorParameters);
   return add;
@@ -785,29 +644,10 @@ interval_t NegateOperator::Operation(interval_t input) {
   return result;
 }
 
-struct DecimalNegateBindData : public FunctionData {
-  DecimalNegateBindData() : bound_type(LogicalTypeId::INVALID) {}
-
-  std::unique_ptr<FunctionData> Copy() const override {
-    auto res = std::make_unique<DecimalNegateBindData>();
-    res->bound_type = bound_type;
-    return std::move(res);
-  }
-
-  bool Equals(const FunctionData& other_p) const override {
-    const auto& other = downCast<DecimalNegateBindData>(other_p);
-    return other.bound_type == bound_type;
-  }
-
-  LogicalTypeId bound_type;
-};
-
 static std::unique_ptr<FunctionData> DecimalNegateBind(
   BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
-
-  auto bind_data = std::make_unique<DecimalNegateBindData>();
 
   auto& decimal_type = arguments[0]->GetReturnType();
   bound_function.SetFunctionCallback(
@@ -868,35 +708,30 @@ static std::unique_ptr<FunctionData> IntegerNegateBind(
   return nullptr;
 }
 
-ScalarFunction SubtractFunction::GetFunction(const LogicalType& type) {
-  if (type.id() == LogicalTypeId::INTERVAL) {
-    ScalarFunction func(
-      "-", {type}, type,
-      ScalarFunction::UnaryFunction<interval_t, interval_t, NegateOperator>);
-    func.SetFallible();
-    func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
-    return func;
-  } else if (type.id() == LogicalTypeId::DECIMAL) {
-    ScalarFunction func("-", {type}, type, nullptr, DecimalNegateBind);
-    func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
-    return func;
-  } else if (type.id() == LogicalTypeId::BIGNUM) {
-    ScalarFunction func("+", {type}, LogicalType::BIGNUM, BignumNegate);
-    func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
-    return func;
-  } else {
-    D_ASSERT(type.IsNumeric());
-    ScalarFunction func(
-      "-", {type}, type,
-      type.IsIntegral()
-        ? GetOverflowCheckFunction<NegateOperator, IntegerOverflowMode::ERROR>(
-            type.InternalType())
-        : ScalarFunction::GetScalarUnaryFunction<NegateOperator>(type),
-      IntegerNegateBind);
-    func.SetFallible();
-    func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
-    return func;
+static ScalarFunction NegateFunction(const LogicalType& type) {
+  switch (type.id()) {
+    case LogicalTypeId::DECIMAL:
+      return ScalarFunction({type}, type, nullptr, DecimalNegateBind);
+    case LogicalTypeId::BIGNUM:
+      return ScalarFunction({type}, type, BignumNegate);
+    default:
+      break;
   }
+  auto function =
+    type.id() == LogicalTypeId::INTERVAL
+      ? ScalarFunction(
+          {type}, type,
+          ScalarFunction::UnaryFunction<interval_t, interval_t, NegateOperator>)
+      : ScalarFunction(
+          {type}, type,
+          type.IsIntegral()
+            ? GetOverflowCheckFunction<NegateOperator,
+                                       IntegerOverflowMode::ERROR>(
+                type.InternalType())
+            : ScalarFunction::GetScalarUnaryFunction<NegateOperator>(type),
+          IntegerNegateBind);
+  function.SetFallible();
+  return function;
 }
 
 struct DaysBetweenOperator {
@@ -950,213 +785,82 @@ static void SubtractDates(DataChunk& args, ExpressionState& state,
   }
 }
 
-ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
-                                             const LogicalType& right_type) {
-  if (left_type.IsNumeric() && left_type.id() == right_type.id()) {
-    if (left_type.id() == LogicalTypeId::DECIMAL) {
-      ScalarFunction function(
-        "-", {left_type, right_type}, left_type, nullptr,
-        BindDecimalAddSubtract<SubtractOperator, DecimalSubtractOverflowCheck,
-                               true>);
-      function.SetFallible();
-      function.SetSerializeCallback(SerializeDecimalArithmetic);
-      function.SetDeserializeCallback(
-        DeserializeDecimalArithmetic<SubtractOperator,
-                                     DecimalSubtractOverflowCheck>);
-      function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                 ArgProperties().StrictlyDecreasing()});
-      return function;
-    } else if (left_type.IsIntegral()) {
-      ScalarFunction function(
-        "-", {left_type, right_type}, left_type,
-        GetOverflowCheckFunction<SubtractOperatorOverflowCheck,
-                                 IntegerOverflowMode::ERROR>(
-          left_type.InternalType()),
-        BindIntegerArithmetic<SubtractOperatorOverflowCheck>,
-        PropagateNumericStats<TrySubtractOperator, SubtractPropagateStatistics,
-                              SubtractOperator>);
-      function.SetFallible();
-      function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                 ArgProperties().StrictlyDecreasing()});
-      return function;
-
-    } else if (left_type.IsFloating()) {
-      ScalarFunction function(
-        "-", {left_type, right_type}, left_type,
-        GetScalarBinaryFunction<SubtractOperator>(left_type.InternalType()));
-      function.SetFallible();
-      function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                 ArgProperties().StrictlyDecreasing()});
-      function.SetStatisticsCallback(
-        PropagateFloatingStats<SubtractPropagateStatistics, SubtractOperator>);
-      return function;
-    } else {
-      ScalarFunction function(
-        "-", {left_type, right_type}, left_type,
-        GetScalarBinaryFunction<SubtractOperator>(left_type.InternalType()));
-      function.SetFallible();
-      function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                 ArgProperties().StrictlyDecreasing()});
-      return function;
-    }
-  }
-
-  switch (left_type.id()) {
-    case LogicalTypeId::BIGNUM: {
-      ScalarFunction function("-", {left_type, right_type}, left_type,
-                              BignumSubtract);
-      function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                 ArgProperties().StrictlyDecreasing()});
-      return function;
-    }
-    case LogicalTypeId::DATE:
-      if (right_type.id() == LogicalTypeId::DATE) {
-        ScalarFunction function("-", {left_type, right_type},
-                                LogicalType::BIGINT, SubtractDates, nullptr,
-                                PropagateDaysBetweenStats);
-        function.SetFallible();
-        function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                   ArgProperties().StrictlyDecreasing()});
-        return function;
-
-      } else if (right_type.id() == LogicalTypeId::INTEGER) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::DATE,
-          ScalarFunction::BinaryFunction<date_t, int32_t, date_t,
-                                         SubtractOperator>);
-        function.SetFallible();
-        function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                   ArgProperties().StrictlyDecreasing()});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<date_t, interval_t, timestamp_t,
-                                         SubtractOperator>);
-        function.SetFallible();
-        // Monotonic in DATE only; INTERVAL ordering uses 30-day months but DATE
-        // arithmetic uses calendar months so monotonicity in the INTERVAL arg
-        // is broken (see OperatorAddFun).
-        function.SetArgProperties(
-          {ArgProperties().NonDecreasing(), ArgProperties()});
-        return function;
-      }
-      break;
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-      if (right_type.id() == left_type.id()) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::INTERVAL,
-          ScalarFunction::BinaryFunction<timestamp_t, timestamp_t, interval_t,
-                                         SubtractOperator>);
-        function.SetFallible();
-        function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                   ArgProperties().StrictlyDecreasing()});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::TIMESTAMP,
-          ScalarFunction::BinaryFunction<timestamp_t, interval_t, timestamp_t,
-                                         SubtractOperator>);
-        function.SetFallible();
-        function.SetArgProperties(
-          {ArgProperties().StrictlyIncreasing(), ArgProperties()});
-        function.SetBindCallback(BindTimestampShift<1>);
-        return function;
-      }
-      break;
-    case LogicalTypeId::INTERVAL:
-      if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::INTERVAL,
-          ScalarFunction::BinaryFunction<interval_t, interval_t, interval_t,
-                                         SubtractOperator>);
-        function.SetFallible();
-        function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                   ArgProperties().StrictlyDecreasing()});
-        return function;
-      }
-      break;
-    case LogicalTypeId::TIME:
-      if (right_type.id() == left_type.id()) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::INTERVAL,
-          ScalarFunction::BinaryFunction<dtime_t, dtime_t, interval_t,
-                                         SubtractOperator>);
-        function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
-                                   ArgProperties().StrictlyDecreasing()});
-        return function;
-      } else if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::TIME,
-          ScalarFunction::BinaryFunction<dtime_t, interval_t, dtime_t,
-                                         SubtractTimeOperator>);
-        function.SetFallible();
-        // TIME - INTERVAL wraps modulo 24h (e.g. 04:00 - INTERVAL '5 hours' =
-        // 23:00), so monotonicity in either argument does not hold.
-        return function;
-      }
-      break;
-    case LogicalTypeId::TIME_TZ:
-      if (right_type.id() == LogicalTypeId::INTERVAL) {
-        ScalarFunction function(
-          "-", {left_type, right_type}, LogicalType::TIME_TZ,
-          ScalarFunction::BinaryFunction<dtime_tz_t, interval_t, dtime_tz_t,
-                                         SubtractTimeOperator>);
-        function.SetFallible();
-        // TIME_TZ - INTERVAL wraps modulo 24h, same reasoning as TIME above.
-        return function;
-      }
-      break;
-    default:
-      break;
-  }
-  // LCOV_EXCL_START
-  throw NotImplementedException("SubtractFun for types %s, %s",
-                                magic_enum::enum_name(left_type.id()),
-                                magic_enum::enum_name(right_type.id()));
-  // LCOV_EXCL_STOP
-}
-
 ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
+  const auto inc = ArgProperties().StrictlyIncreasing();
+  const auto dec = ArgProperties().StrictlyDecreasing();
+  const auto unset = ArgProperties();
   ScalarFunctionSet subtract("-");
+  const auto add_negate = [&](const LogicalType& type) {
+    auto function = NegateFunction(type);
+    function.SetUnaryArgProperties(dec);
+    subtract.AddFunction(function);
+  };
   for (auto& type : LogicalType::Numeric()) {
     // unary subtract function, negates the input (i.e. multiplies by -1)
-    subtract.AddFunction(SubtractFunction::GetFunction(type));
+    add_negate(type);
     // binary subtract function "a - b", subtracts b from a
-    subtract.AddFunction(SubtractFunction::GetFunction(type, type));
+    auto function =
+      type.id() == LogicalTypeId::DECIMAL
+        ? DecimalBinary<SubtractOperator, DecimalSubtractOverflowCheck>(
+            type, BindDecimalAddSubtract<SubtractOperator,
+                                         DecimalSubtractOverflowCheck, true>)
+        : NumericBinary<SubtractOperator, SubtractOperatorOverflowCheck,
+                        TrySubtractOperator, SubtractPropagateStatistics>(type);
+    function.SetFallible();
+    function.SetArgProperties({inc, dec});
+    subtract.AddFunction(function);
   }
-  subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::BIGNUM));
-  subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::BIGNUM, LogicalType::BIGNUM));
+  add_negate(LogicalType::BIGNUM);
+  ScalarFunction bignum({LogicalType::BIGNUM, LogicalType::BIGNUM},
+                        LogicalType::BIGNUM, BignumSubtract);
+  bignum.SetFallible();
+  bignum.SetArgProperties({inc, dec});
+  subtract.AddFunction(bignum);
   // we can subtract dates from each other
-  subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::DATE, LogicalType::DATE));
+  ScalarFunction dates({LogicalType::DATE, LogicalType::DATE},
+                       LogicalType::BIGINT, SubtractDates, nullptr,
+                       PropagateDaysBetweenStats);
+  dates.SetFallible();
+  dates.SetArgProperties({inc, dec});
+  subtract.AddFunction(dates);
   // we can subtract integers from dates
   subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::DATE, LogicalType::INTEGER));
+    TemporalBinary<date_t, int32_t, date_t, SubtractOperator>({inc, dec}));
   // we can subtract timestamps from each other
-  subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP,
-                                                     LogicalType::TIMESTAMP));
-  subtract.AddFunction(SubtractFunction::GetFunction(
-    LogicalType::TIMESTAMP_TZ, LogicalType::TIMESTAMP_TZ));
+  auto timestamps =
+    TemporalBinary<timestamp_t, timestamp_t, interval_t, SubtractOperator>(
+      {inc, dec});
+  subtract.AddFunction(timestamps);
+  timestamps.GetSignature().GetParameter(0).SetType(LogicalType::TIMESTAMP_TZ);
+  timestamps.GetSignature().GetParameter(1).SetType(LogicalType::TIMESTAMP_TZ);
+  subtract.AddFunction(timestamps);
   // we can subtract intervals from each other
-  subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::INTERVAL,
-                                                     LogicalType::INTERVAL));
+  subtract.AddFunction(
+    TemporalBinary<interval_t, interval_t, interval_t, SubtractOperator>(
+      {inc, dec}));
   // we can subtract intervals from dates/times/timestamps, but not the other
   // way around
+  // Monotonic in DATE only; INTERVAL ordering uses 30-day months but DATE
+  // arithmetic uses calendar months so monotonicity in the INTERVAL arg
+  // is broken (see OperatorAddFun).
   subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::DATE, LogicalType::INTERVAL));
+    TemporalBinary<date_t, interval_t, timestamp_t, SubtractOperator>(
+      {ArgProperties().NonDecreasing(), unset}));
+  // TIME - INTERVAL wraps modulo 24h (e.g. 04:00 - INTERVAL '5 hours' =
+  // 23:00), so monotonicity in either argument does not hold.
   subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::TIME, LogicalType::INTERVAL));
+    TemporalBinary<dtime_t, interval_t, dtime_t, SubtractTimeOperator>());
+  auto times =
+    TemporalBinary<dtime_t, dtime_t, interval_t, SubtractOperator>({inc, dec});
+  times.SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  subtract.AddFunction(times);
+  subtract.AddFunction(ShiftsTimestamp<1>(
+    TemporalBinary<timestamp_t, interval_t, timestamp_t, SubtractOperator>(
+      {inc, unset})));
   subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::TIME, LogicalType::TIME));
-  subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::TIMESTAMP,
-                                                     LogicalType::INTERVAL));
-  subtract.AddFunction(
-    SubtractFunction::GetFunction(LogicalType::TIME_TZ, LogicalType::INTERVAL));
+    TemporalBinary<dtime_tz_t, interval_t, dtime_tz_t, SubtractTimeOperator>());
   // we can negate intervals
-  subtract.AddFunction(SubtractFunction::GetFunction(LogicalType::INTERVAL));
+  add_negate(LogicalType::INTERVAL);
 
   subtract.ApplyToFunctions(NameOperatorParameters);
   return subtract;
@@ -1289,49 +993,22 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(
 ScalarFunctionSet OperatorMultiplyFun::GetFunctions() {
   ScalarFunctionSet multiply("*");
   for (auto& type : LogicalType::Numeric()) {
-    if (type.id() == LogicalTypeId::DECIMAL) {
-      ScalarFunction function({type, type}, type, nullptr, BindDecimalMultiply);
-      function.SetSerializeCallback(SerializeDecimalArithmetic);
-      function.SetDeserializeCallback(
-        DeserializeDecimalArithmetic<MultiplyOperator,
-                                     DecimalMultiplyOverflowCheck>);
-      multiply.AddFunction(function);
-    } else if (TypeIsIntegral(type.InternalType())) {
-      multiply.AddFunction(ScalarFunction(
-        {type, type}, type,
-        GetOverflowCheckFunction<MultiplyOperatorOverflowCheck,
-                                 IntegerOverflowMode::ERROR>(
-          type.InternalType()),
-        BindIntegerArithmetic<MultiplyOperatorOverflowCheck>,
-        PropagateNumericStats<TryMultiplyOperator, MultiplyPropagateStatistics,
-                              MultiplyOperator>));
-    } else if (type.IsFloating()) {
-      multiply.AddFunction(ScalarFunction(
-        {type, type}, type,
-        GetScalarBinaryFunction<MultiplyOperator>(type.InternalType()), nullptr,
-        PropagateFloatingStats<MultiplyPropagateStatistics, MultiplyOperator>));
-    } else {
-      multiply.AddFunction(ScalarFunction(
-        {type, type}, type,
-        GetScalarBinaryFunction<MultiplyOperator>(type.InternalType())));
-    }
+    multiply.AddFunction(
+      type.id() == LogicalTypeId::DECIMAL
+        ? DecimalBinary<MultiplyOperator, DecimalMultiplyOverflowCheck>(
+            type, BindDecimalMultiply)
+        : NumericBinary<MultiplyOperator, MultiplyOperatorOverflowCheck,
+                        TryMultiplyOperator, MultiplyPropagateStatistics>(
+            type));
   }
-  multiply.AddFunction(ScalarFunction(
-    {LogicalType::INTERVAL, LogicalType::DOUBLE}, LogicalType::INTERVAL,
-    ScalarFunction::BinaryFunction<interval_t, double, interval_t,
-                                   MultiplyOperator>));
-  multiply.AddFunction(ScalarFunction(
-    {LogicalType::DOUBLE, LogicalType::INTERVAL}, LogicalType::INTERVAL,
-    ScalarFunction::BinaryFunction<double, interval_t, interval_t,
-                                   MultiplyOperator>));
-  multiply.AddFunction(ScalarFunction(
-    {LogicalType::BIGINT, LogicalType::INTERVAL}, LogicalType::INTERVAL,
-    ScalarFunction::BinaryFunction<int64_t, interval_t, interval_t,
-                                   MultiplyOperator>));
-  multiply.AddFunction(ScalarFunction(
-    {LogicalType::INTERVAL, LogicalType::BIGINT}, LogicalType::INTERVAL,
-    ScalarFunction::BinaryFunction<interval_t, int64_t, interval_t,
-                                   MultiplyOperator>));
+  multiply.AddFunction(
+    TemporalBinary<interval_t, double, interval_t, MultiplyOperator>());
+  multiply.AddFunction(
+    TemporalBinary<double, interval_t, interval_t, MultiplyOperator>());
+  multiply.AddFunction(
+    TemporalBinary<int64_t, interval_t, interval_t, MultiplyOperator>());
+  multiply.AddFunction(
+    TemporalBinary<interval_t, int64_t, interval_t, MultiplyOperator>());
   multiply.SetFallible();
 
   multiply.ApplyToFunctions(NameOperatorParameters);

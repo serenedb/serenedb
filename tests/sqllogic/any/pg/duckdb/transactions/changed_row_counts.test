@@ -1,0 +1,46 @@
+statement ok
+CREATE TABLE changes(i INTEGER);
+
+statement ok
+BEGIN;
+
+statement count 1
+INSERT INTO changes VALUES (42);
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) AS n FROM changes;
+----
+n
+0
+
+statement ok
+BEGIN;
+
+statement count 3
+INSERT INTO changes VALUES (1), (2), (3);
+
+statement count 2
+UPDATE changes SET i = i + 10 WHERE i >= 2;
+
+statement count 1
+DELETE FROM changes WHERE i = 1;
+
+statement count 0
+UPDATE changes SET i = i WHERE false;
+
+statement count 0
+DELETE FROM changes WHERE false;
+
+statement ok
+COMMIT;
+
+connection observer
+query
+SELECT i FROM changes ORDER BY i;
+----
+i
+12
+13

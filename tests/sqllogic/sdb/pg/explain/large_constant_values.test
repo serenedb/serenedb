@@ -32,6 +32,14 @@ QUERY PLAN
 PROJECTION (est=10) Expressions: (x + 1000000)
   IRESEARCH_SCAN (est=10) Table: pg_temp.t
 
+query
+EXPLAIN (FORMAT compact) SELECT range(3)[i + 1], range(1000000)[i + 1] FROM range(3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Expressions: array_extract([0, 1, 2], #0), array_extract(range(1000000), #0)
+  PROJECTION (est=3) Expressions: (i + 1)
+    RANGE (est=3)
+
 statement ok
 CREATE MACRO twice_len(l) AS len(l) + len(l);
 

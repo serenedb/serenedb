@@ -26,6 +26,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 #include <utility>
 
@@ -178,6 +179,46 @@ TEST_F(ScanProgressTest, InterruptWhileReadingTheFirstOfTwoGlobs) {
   EXPECT_TRUE(result->HasError());
   con.context->ClearInterrupt();
   con.Query("SELECT 42")->ThrowIfError();
+}
+
+TEST_F(ScanProgressTest, GeneratorsReportProgressBeforeCompletion) {
+  const tests::ScopedSetting threads{"threads", Value::BIGINT(4)};
+  Connection con;
+  Enable(con);
+  for (const auto* count : {"1", "4"}) {
+    con.Query(absl::StrCat("SET threads=", count))->ThrowIfError();
+    for (const auto* sql : {"CALL dbgen(sf=0.01, suffix='_progress')",
+                            "CALL dsdgen(sf=0.01, suffix='_progress')"}) {
+      SCOPED_TRACE(absl::StrCat(sql, " threads=", count));
+      con.Query("BEGIN")->ThrowIfError();
+      auto result = con.Submit(sql, {.caller_drives = true});
+      result->ThrowIfError();
+      double previous = -1;
+      bool intermediate = false;
+      while (true) {
+        auto wake = std::make_shared<absl::Notification>();
+        const auto state = result->ExecuteTask([wake] { wake->Notify(); });
+        if (IsObservable(state)) {
+          break;
+        }
+        const auto progress = con.context->GetQueryProgress().GetPercentage();
+        if (progress >= 0) {
+          EXPECT_GE(progress, previous);
+          EXPECT_LT(progress, 100);
+          intermediate |= progress > 0;
+          previous = progress;
+        }
+        if (state == QueryResultState::BLOCKED ||
+            state == QueryResultState::NO_TASKS_AVAILABLE) {
+          ASSERT_TRUE(wake->WaitForNotificationWithTimeout(absl::Seconds(10)));
+        }
+      }
+      result->Complete();
+      result->ThrowIfError();
+      EXPECT_TRUE(intermediate);
+      con.Query("ROLLBACK")->ThrowIfError();
+    }
+  }
 }
 
 TEST_F(ScanProgressTest, WorkersReportProgressBeforeTheClientCollects) {

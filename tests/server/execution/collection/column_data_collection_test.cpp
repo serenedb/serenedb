@@ -21,10 +21,16 @@
 #include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
+#include <array>
+#include <bitset>
 #include <cstdint>
+#include <string>
+#include <thread>
+#include <vector>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -36,6 +42,112 @@
 
 namespace sdb {
 namespace {
+
+TEST(ColumnDataCollectionTest, CombineTransfersRowsAndResetKeepsTypes) {
+  duckdb::Connection connection;
+  auto rows = connection.Query(
+    "SELECT i, 'long string number ' || i FROM range_st(1, 4) t(i)");
+  rows->ThrowIfError();
+  auto& buffers = irs::Runtime::Get().Buffers();
+  duckdb::ColumnDataCollection left{buffers, rows->GetTypes()};
+  duckdb::ColumnDataCollection right{buffers, rows->GetTypes()};
+  auto chunk = rows->Fetch();
+  ASSERT_TRUE(chunk);
+  left.Append(*chunk);
+  rows = connection.Query(
+    "SELECT i, 'long string number ' || i FROM range_st(4, 6) t(i)");
+  rows->ThrowIfError();
+  chunk = rows->Fetch();
+  ASSERT_TRUE(chunk);
+  right.Append(*chunk);
+  left.Combine(right);
+  EXPECT_EQ(right.Count(), 0);
+  ASSERT_EQ(left.Count(), 5);
+  for (int64_t i = 0; i < 5; ++i) {
+    EXPECT_EQ(left.GetValue(0, i), duckdb::Value::BIGINT(i + 1));
+    EXPECT_EQ(left.GetValue(1, i).ToString(),
+              absl::StrCat("long string number ", i + 1));
+  }
+  for (auto reset : {&duckdb::ColumnDataCollection::Reset,
+                     &duckdb::ColumnDataCollection::ResetForReuse}) {
+    (left.*reset)();
+    EXPECT_EQ(left.Count(), 0);
+    EXPECT_EQ(left.Types(), rows->GetTypes());
+    left.Append(*chunk);
+    ASSERT_EQ(left.Count(), 2);
+    EXPECT_EQ(left.GetValue(0, 0), duckdb::Value::BIGINT(4));
+    EXPECT_EQ(left.GetValue(1, 1).ToString(), "long string number 5");
+  }
+}
+
+TEST(ColumnDataCollectionTest, CopiedStringsOutliveTheScanAndCollection) {
+  duckdb::DataChunk copy;
+  {
+    duckdb::Connection connection;
+    auto rows = connection.Query(
+      "SELECT * FROM (VALUES ('short'), (NULL), (repeat('x', 50))) t(s)");
+    rows->ThrowIfError();
+    duckdb::ColumnDataCollection data{irs::Runtime::Get().Buffers(),
+                                      rows->GetTypes()};
+    while (auto chunk = rows->Fetch()) {
+      data.Append(*chunk);
+    }
+    duckdb::ColumnDataScanState scan;
+    data.InitializeScan(scan);
+    duckdb::DataChunk chunk;
+    data.InitializeScanChunk(chunk);
+    data.InitializeScanChunk(copy);
+    ASSERT_TRUE(data.Scan(scan, chunk));
+    chunk.Copy(copy);
+    EXPECT_FALSE(data.Scan(scan, chunk));
+    EXPECT_EQ(chunk.size(), 0);
+  }
+  ASSERT_EQ(copy.size(), 3);
+  EXPECT_EQ(copy.GetValue(0, 0).ToString(), "short");
+  EXPECT_TRUE(copy.GetValue(0, 1).IsNull());
+  EXPECT_EQ(copy.GetValue(0, 2).ToString(), std::string(50, 'x'));
+}
+
+TEST(ColumnDataCollectionTest, ParallelScansVisitEachRowOnce) {
+  constexpr auto kRows = 8 * STANDARD_VECTOR_SIZE;
+  duckdb::Connection connection;
+  auto rows = connection.Query(
+    absl::StrCat("SELECT i::INTEGER FROM range_st(", kRows, ") t(i)"));
+  rows->ThrowIfError();
+  duckdb::ColumnDataCollection data{irs::Runtime::Get().Buffers(),
+                                    rows->GetTypes()};
+  while (auto chunk = rows->Fetch()) {
+    data.Append(*chunk);
+  }
+  ASSERT_EQ(data.Count(), kRows);
+  duckdb::ColumnDataParallelScanState scan;
+  data.InitializeScan(scan);
+  std::array<std::vector<int32_t>, 4> seen;
+  {
+    std::vector<std::jthread> workers;
+    for (auto& values : seen) {
+      workers.emplace_back([&] {
+        duckdb::ColumnDataLocalScanState local;
+        duckdb::DataChunk chunk;
+        data.InitializeScanChunk(chunk);
+        while (data.Scan(scan, local, chunk)) {
+          for (auto entry : chunk.data[0].Values<int32_t>()) {
+            values.push_back(entry.GetValue());
+          }
+        }
+      });
+    }
+  }
+  std::bitset<kRows> visited;
+  for (const auto& values : seen) {
+    for (auto value : values) {
+      ASSERT_LT(static_cast<size_t>(value), visited.size());
+      EXPECT_FALSE(visited[value]);
+      visited[value] = true;
+    }
+  }
+  EXPECT_TRUE(visited.all());
+}
 
 TEST(ColumnDataCollectionTest, ArraySlicesSerializeEveryChildValue) {
   constexpr duckdb::idx_t kRows =

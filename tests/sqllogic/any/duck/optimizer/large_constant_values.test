@@ -24,3 +24,11 @@ SELECT twice_len(range(1000000)) AS doubled, either_len(false, range(10000)) AS 
 ----
 doubled	negated
 2000000	-10000
+
+query
+SELECT range(3)[i + 1] AS small_item, range(1000000)[i + 1] AS large_item FROM range(3) t(i) ORDER BY i;
+----
+small_item	large_item
+0	0
+1	1
+2	2

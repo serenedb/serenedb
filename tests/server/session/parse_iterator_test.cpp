@@ -20,7 +20,9 @@
 
 #include <gtest/gtest.h>
 
+#include <initializer_list>
 #include <memory>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -31,6 +33,8 @@
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
+#include "server/parser/peg/compiled_grammar.hpp"
+#include "server/parser/peg/tokenizer/highlight.hpp"
 #include "server/parser/query_node/select.hpp"
 #include "server/parser/simplified_token.hpp"
 #include "server/parser/statement/select.hpp"
@@ -123,6 +127,112 @@ TEST(ParseIteratorTest, TokensIncludeCommentsButNoEndSentinel) {
   EXPECT_LT(tokens.back().start, sql.size());
 }
 
+std::vector<MatcherToken> Highlight(std::string_view sql) {
+  std::vector<MatcherToken> tokens;
+  HighlightTokenizerBehavior behavior{sql, tokens};
+  CompiledGrammar::Base().GetTokenizer().TokenizeInput(behavior);
+  return tokens;
+}
+
+void CheckTokens(
+  std::string_view sql,
+  std::initializer_list<std::pair<TokenType, std::string_view>> expected) {
+  SCOPED_TRACE(sql);
+  const auto tokens = Highlight(sql);
+  ASSERT_EQ(tokens.size(), expected.size() + 1);
+  size_t offset = 0;
+  auto it = tokens.begin();
+  for (auto [type, text] : expected) {
+    offset = sql.find(text, offset);
+    ASSERT_NE(offset, std::string_view::npos);
+    EXPECT_EQ(it->type, type);
+    EXPECT_EQ(it->text, text);
+    EXPECT_EQ(it->offset, offset);
+    EXPECT_NE(it->token_class, TokenClass::UNTERMINATED);
+    offset += text.size();
+    ++it;
+  }
+  EXPECT_EQ(it->type, TokenType::END_OF_INPUT);
+  EXPECT_EQ(it->offset, sql.size());
+}
+
+TEST(ParseIteratorTest, HighlightsTokenSpansInBytes) {
+  using enum TokenType;
+  CheckTokens("SELECT \"my col\", 'it''s', $$d$$, 1e5, a <> b -- c\n/* d */;",
+              {{KEYWORD, "SELECT"},
+               {IDENTIFIER, "\"my col\""},
+               {OPERATOR, ","},
+               {STRING_LITERAL, "'it''s'"},
+               {OPERATOR, ","},
+               {STRING_LITERAL, "$$d$$"},
+               {OPERATOR, ","},
+               {NUMBER_LITERAL, "1e5"},
+               {OPERATOR, ","},
+               {IDENTIFIER, "a"},
+               {OPERATOR, "<>"},
+               {IDENTIFIER, "b"},
+               {COMMENT, "-- c\n"},
+               {COMMENT, "/* d */"},
+               {TERMINATOR, ";"}});
+  CheckTokens("select Select foo \"select\"", {{KEYWORD, "select"},
+                                               {KEYWORD, "Select"},
+                                               {IDENTIFIER, "foo"},
+                                               {IDENTIFIER, "\"select\""}});
+  CheckTokens("SELECT 'é'; SELECT ';'; -- ;\r\nSELECT 2; -- end",
+              {{KEYWORD, "SELECT"},
+               {STRING_LITERAL, "'é'"},
+               {TERMINATOR, ";"},
+               {KEYWORD, "SELECT"},
+               {STRING_LITERAL, "';'"},
+               {TERMINATOR, ";"},
+               {COMMENT, "-- ;\r"},
+               {KEYWORD, "SELECT"},
+               {NUMBER_LITERAL, "2"},
+               {TERMINATOR, ";"},
+               {COMMENT, "-- end"}});
+  CheckTokens(" \t\n", {});
+}
+
+TEST(ParseIteratorTest, HighlightsParametersAndOperatorBoundaries) {
+  using enum TokenType;
+  CheckTokens("SELECT $1, $foo", {{KEYWORD, "SELECT"},
+                                  {OPERATOR, "$"},
+                                  {NUMBER_LITERAL, "1"},
+                                  {OPERATOR, ","},
+                                  {OPERATOR, "$"},
+                                  {IDENTIFIER, "foo"}});
+  CheckTokens(
+    "a+-b",
+    {{IDENTIFIER, "a"}, {OPERATOR, "+"}, {OPERATOR, "-"}, {IDENTIFIER, "b"}});
+  for (const auto op : {"~+", "->>"}) {
+    CheckTokens(std::string("a") + op + "b",
+                {{IDENTIFIER, "a"}, {OPERATOR, op}, {IDENTIFIER, "b"}});
+  }
+  CheckTokens("f(1,2)", {{IDENTIFIER, "f"},
+                         {OPERATOR, "("},
+                         {NUMBER_LITERAL, "1"},
+                         {OPERATOR, ","},
+                         {NUMBER_LITERAL, "2"},
+                         {OPERATOR, ")"}});
+}
+
+TEST(ParseIteratorTest, UnterminatedTokensIncludeAllRemainingBytes) {
+  using enum TokenType;
+  for (const auto& [type, text] : {std::pair{STRING_LITERAL, "'abc"},
+                                   {IDENTIFIER, "\"abc"},
+                                   {COMMENT, "/* abc"},
+                                   {STRING_LITERAL, "$tag$abc"}}) {
+    SCOPED_TRACE(text);
+    const auto sql = std::string("SELECT ") + text;
+    const auto tokens = Highlight(sql);
+    ASSERT_EQ(tokens.size(), 3);
+    EXPECT_EQ(tokens[1].type, type);
+    EXPECT_EQ(tokens[1].text, text);
+    EXPECT_EQ(tokens[1].offset, 7);
+    EXPECT_EQ(tokens[1].token_class, TokenClass::UNTERMINATED);
+  }
+}
+
 TEST(ParseIteratorTest, StarReplacementRetainsItsParameter) {
   Connection con;
   auto statements = con.ExtractStatements(
@@ -136,6 +246,7 @@ TEST(ParseIteratorTest, StarReplacementRetainsItsParameter) {
 
 TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliases) {
   Connection con;
+  con.Query("CREATE TEMP TABLE effects(id INTEGER)")->ThrowIfError();
   for (const auto* sql :
        {"INSERT INTO effects(id) VALUES (1) RETURNING id AS inserted",
         "UPDATE effects SET id = 1 RETURNING id AS updated",
@@ -146,6 +257,14 @@ TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliases) {
     const std::string_view text{sql};
     EXPECT_TRUE(rendered.ends_with(text.substr(text.find("RETURNING"))))
       << rendered;
+    auto prepared = con.Prepare(std::move(statements.front()));
+    ASSERT_FALSE(prepared->HasError()) << prepared->GetError();
+    auto result = prepared->Execute({});
+    result->ThrowIfError();
+    ASSERT_EQ(result->ColumnCount(), 1);
+    EXPECT_EQ(result->ColumnName(0),
+              Identifier{text.substr(text.rfind(' ') + 1)});
+    EXPECT_EQ(result->RowCount(), 1);
   }
 }
 

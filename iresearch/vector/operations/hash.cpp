@@ -580,6 +580,38 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
   }
 }
 
+template<bool HAS_RSEL>
+void HashTexts(const Vector& input, Vector& result, const SelectionVector* rsel,
+               idx_t count) {
+  const auto known = FlatVector::GetData<hash_t>(
+    DictionaryVector::GetCachedHashes(input, rsel, count));
+  result.SetVectorType(VectorType::FLAT_VECTOR);
+  FlatVector::SetSize(result, count_t(count));
+  TightLoopHash<HAS_RSEL, true, hash_t, true>(
+    known, FlatVector::GetDataMutable<hash_t>(result), rsel, count,
+    &DictionaryVector::SelVector(input), ValidityMask{});
+}
+
+template<bool HAS_RSEL>
+void CombineTexts(const Vector& input, Vector& hashes,
+                  const SelectionVector* rsel, idx_t count) {
+  const auto known = FlatVector::GetData<hash_t>(
+    DictionaryVector::GetCachedHashes(input, rsel, count));
+  const auto& texts = DictionaryVector::SelVector(input);
+  if (hashes.GetVectorType() == VectorType::CONSTANT_VECTOR) {
+    const auto constant = *ConstantVector::GetData<hash_t>(hashes);
+    hashes.SetVectorType(VectorType::FLAT_VECTOR);
+    FlatVector::SetSize(hashes, count_t(count));
+    TightLoopCombineHashConstant<HAS_RSEL, hash_t, true>(
+      known, constant, FlatVector::GetDataMutable<hash_t>(hashes), rsel, count,
+      &texts, ValidityMask{});
+    return;
+  }
+  TightLoopCombineHash<HAS_RSEL, true, hash_t, true>(
+    known, FlatVector::GetDataMutable<hash_t>(hashes), rsel, count, &texts,
+    ValidityMask{});
+}
+
 }  // namespace
 
 TextHashes::TextHashes(const idx_t size) : hashes(LogicalType::HASH, size) {
@@ -651,11 +683,7 @@ void VectorOperations::Hash(const Vector& input, Vector& result, idx_t count) {
   }
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(
-      DictionaryVector::GetCachedHashes(input, nullptr, count),
-      DictionaryVector::SelVector(input), count);
-    TemplatedLoopHash<false, hash_t, true>(input_hashes, result, nullptr,
-                                           count);
+    HashTexts<false>(input, result, nullptr, count);
   } else {
     HashTypeSwitch<false>(input, result, nullptr, count);
   }
@@ -665,9 +693,7 @@ void VectorOperations::Hash(const Vector& input, Vector& result,
                             const SelectionVector& sel, idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &sel, count),
-                        DictionaryVector::SelVector(input), count);
-    TemplatedLoopHash<true, hash_t, true>(input_hashes, result, &sel, count);
+    HashTexts<true>(input, result, &sel, count);
   } else {
     HashTypeSwitch<true>(input, result, &sel, count);
   }
@@ -713,11 +739,7 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(
-      DictionaryVector::GetCachedHashes(input, nullptr, count),
-      DictionaryVector::SelVector(input), count);
-    TemplatedLoopCombineHash<false, hash_t, true>(input_hashes, hashes, nullptr,
-                                                  count);
+    CombineTexts<false>(input, hashes, nullptr, count);
   } else {
     CombineHashTypeSwitch<false>(hashes, input, nullptr, count);
   }
@@ -727,10 +749,7 @@ void VectorOperations::CombineHash(Vector& hashes, const Vector& input,
                                    const SelectionVector& rsel, idx_t count) {
   if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
       DictionaryVector::CanCacheHashes(input)) {
-    Vector input_hashes(DictionaryVector::GetCachedHashes(input, &rsel, count),
-                        DictionaryVector::SelVector(input), count);
-    TemplatedLoopCombineHash<true, hash_t, true>(input_hashes, hashes, &rsel,
-                                                 count);
+    CombineTexts<true>(input, hashes, &rsel, count);
   } else {
     CombineHashTypeSwitch<true>(hashes, input, &rsel, count);
   }

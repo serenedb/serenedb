@@ -344,6 +344,7 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
   // structure are carried over
   result->date_format_map =
     std::make_unique<DateFormatMap>(*first_file->date_format_map);
+  JSONStructure::PreferFittingFormats(merged, *result->date_format_map);
   // the merged structure describes the schema of the scan by itself
   return_types.clear();
   names.clear();

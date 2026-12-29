@@ -465,8 +465,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           STREAMING_LIMIT (est=10, rows=10, time=0.000000s) Limit: 10
             PROJECTION (est=65536, rows=13, time=0.000000s) Projections: CAST(#0 AS INTEGER)
               PERFECT_HASH_GROUP_BY (est=65536, rows=13, time=0.000000s) Groups: #0; Group Limit: 10
-                PROJECTION (est=65536, rows=16, time=0.000000s) Projections: CAST(a AS TINYINT)
-                  TABLE_SCAN (est=65536, rows=16, time=0.000000s) Table: rep_limit; Projections: a
+                PROJECTION (est=65536, rows=15, time=0.000000s) Projections: CAST(a AS TINYINT)
+                  TABLE_SCAN (est=65536, rows=15, time=0.000000s) Table: rep_limit; Projections: a
                     Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=10, rows=10, time=0.000000s) Projections: 42
@@ -581,6 +581,6 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
     PROJECTION (est=4, rows=4, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, #2, #3, #4
       ORDER_BY (est=4, rows=4, time=0.000000s) Order By: k ASC
         PERFECT_HASH_GROUP_BY (est=4, rows=4, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#1), min(#2), max(#2)
-          PROJECTION (est=65536, rows=49408, time=0.000000s) Projections: CAST(k AS TINYINT), up, down
-            TABLE_SCAN (est=65536, rows=49408, time=0.000000s) Table: rep_stops; Projections: k, up, down
+          PROJECTION (est=65536, rows=33280, time=0.000000s) Projections: CAST(k AS TINYINT), up, down
+            TABLE_SCAN (est=65536, rows=33280, time=0.000000s) Table: rep_stops; Projections: k, up, down
               Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

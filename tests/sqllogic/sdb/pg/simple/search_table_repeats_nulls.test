@@ -134,8 +134,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=65483, rows=495, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=65483, rows=495, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
-            PROJECTION (est=65536, rows=496, time=0.000000s) Projections: CAST(none AS SMALLINT), __internal_compress_string_uhugeint(t)
-              TABLE_SCAN (est=65536, rows=496, time=0.000000s) Table: rep_null_runs; Projections: none, t
+            PROJECTION (est=65536, rows=495, time=0.000000s) Projections: CAST(none AS SMALLINT), __internal_compress_string_uhugeint(t)
+              TABLE_SCAN (est=65536, rows=495, time=0.000000s) Table: rep_null_runs; Projections: none, t
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=1557, rows=3278, time=0.000000s) Projections: 42
@@ -296,8 +296,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=149999, rows=3, time=0.000000s) Projections: 42
           HASH_GROUP_BY (est=149999, rows=3, time=0.000000s) Groups: #0, #1, #2, #3, #4; Unread Groups: #0, #1, #2, #3, #4
-            PROJECTION (est=150000, rows=4, time=0.000000s) Projections: CAST(k1 AS TINYINT), k2, __internal_compress_integral_utinyint(k3, 1000000000007), CAST(k4 AS TINYINT), __internal_compress_string_ubigint(k5)
-              TABLE_SCAN (est=150000, rows=4, time=0.000000s) Table: rep_wide_runs; Projections: k1, k2, k3, k4, k5
+            PROJECTION (est=150000, rows=3, time=0.000000s) Projections: CAST(k1 AS TINYINT), k2, __internal_compress_integral_utinyint(k3, 1000000000007), CAST(k4 AS TINYINT), __internal_compress_string_ubigint(k5)
+              TABLE_SCAN (est=150000, rows=3, time=0.000000s) Table: rep_wide_runs; Projections: k1, k2, k3, k4, k5
                 Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
       UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
         PROJECTION (est=149999, rows=5500, time=0.000000s) Projections: 42

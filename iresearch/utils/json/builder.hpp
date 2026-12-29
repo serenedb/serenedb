@@ -56,7 +56,7 @@ class JsonBuilder {
       Write(duckdb::JSONStringWriter::MAX_DOUBLE_LENGTH, [&](char* out) {
         return duckdb::JSONStringWriter::WriteDouble(
           out, static_cast<double>(value),
-          duckdb::JSONWriteFlags::ALLOW_INF_AND_NAN);
+          duckdb::JSONWriteFlags::QUOTE_INF_AND_NAN);
       });
     } else if constexpr (std::is_signed_v<T>) {
       Write(duckdb::NumberText::SLACK, [&](char* out) {

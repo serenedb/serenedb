@@ -14,6 +14,8 @@
 #include <vector>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
+#include "server/parser/expression/function.hpp"
 
 namespace duckdb {
 
@@ -36,6 +38,10 @@ bool TableFunctionRef::Equals(const TableRef& other_p) const {
   return bind_info == other.bind_info &&
          with_ordinality == other.with_ordinality &&
          function->Equals(*other.function);
+}
+
+void TableFunctionRef::VerifyFunction(const Deserializer& deserializer) const {
+  deserializer.RequireKind<FunctionExpression>("function", *function);
 }
 
 const std::unique_ptr<ParsedExpression>&

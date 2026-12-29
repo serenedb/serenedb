@@ -103,7 +103,7 @@ class LoserScoreCollector {
 
   void Restart(score_t seed) noexcept {
     _size = 0;
-    *_score_threshold = seed;
+    _score_threshold->store(seed, std::memory_order_relaxed);
   }
 
   void Seed(score_t threshold) noexcept {

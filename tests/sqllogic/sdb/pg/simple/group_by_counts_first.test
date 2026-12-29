@@ -71,10 +71,10 @@ statement ok
 SET threads = ${threads};
 
 query
-SELECT count(*) AS rows, min(c) AS fewest, max(c) AS most FROM (SELECT i, count(*) AS c FROM visits GROUP BY i ORDER BY count(*) DESC LIMIT 10) q;
+SELECT count(*) AS rows, min(c) AS fewest, max(c) AS most, bool_and(least = total AND longest = total) AS single FROM (SELECT i, count(*) AS c, min(duration) AS least, max(duration) AS longest, sum(duration) AS total FROM visits GROUP BY i ORDER BY count(*) DESC LIMIT 10) q;
 ----
-rows	fewest	most
-10	1	1
+rows	fewest	most	single
+10	1	1	t
 
 statement ok
 BEGIN;

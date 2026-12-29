@@ -50,8 +50,8 @@ class RadixPartitionedHashTable final : public GroupingSetTable {
   void ResetLocalSinkState(ExecutionContext& context, GlobalSinkState& gstate,
                            LocalSinkState& lstate) const;
 
-  bool HasManyRareGroups(const GlobalSinkState& gstate,
-                         const LocalSinkState& lstate, double rows) const;
+  double BytesSavedByCounts(const GlobalSinkState& gstate,
+                            const LocalSinkState& lstate, double rows) const;
   RowsOfTop CountRowsOfTop(const GlobalSinkState& gstate,
                            const LocalSinkState& lstate) const;
   static idx_t AddedGroups(const LocalSinkState& lstate);

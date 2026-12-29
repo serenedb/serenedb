@@ -36,6 +36,7 @@
 #include "server/execution/aggregate/group_limits.hpp"
 #include "server/execution/aggregate/group_pruning.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/aggregate/hash_runs.hpp"
 #include "server/execution/aggregate/hashtable.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
 #include "server/execution/aggregate/pruned_merge.hpp"
@@ -1405,12 +1406,12 @@ idx_t RadixPartitionedHashTable::AddedGroups(const LocalSinkState& lstate_p) {
   return abandoned + (lstate.ht ? lstate.AddedGroups() : 0);
 }
 
-bool RadixPartitionedHashTable::HasManyRareGroups(
+double RadixPartitionedHashTable::BytesSavedByCounts(
   const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p,
   const double rows) const {
   static constexpr double LEAST_NEW_PART = 0.2;
   static constexpr double MOST_GROUPS_PER_ROW = 100;
-  static constexpr idx_t LEAST_STORED_TABLES = 4;
+  static constexpr double MOVED_BYTES = irs::HashRun::kMovedBytes;
   const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
   const auto& ht = *lstate.ht;
@@ -1419,26 +1420,24 @@ bool RadixPartitionedHashTable::HasManyRareGroups(
                                  ? 1.
                                  : static_cast<double>(ht.GetSinkCount()) /
                                      static_cast<double>(ht.GetLookupCount());
-  const auto least_stored = static_cast<double>(
-    LEAST_STORED_TABLES * GroupedAggregateHashTable::ResizeThreshold(
-                            RadixHTConfig::PARTITIONED_CAPACITY));
   if (!lstate.looks.Compares() ||
-      seen.distinct * rows_per_lookup < LEAST_NEW_PART * seen.draws ||
-      seen.distinct / seen.draws * rows < least_stored) {
-    return false;
+      seen.distinct * rows_per_lookup < LEAST_NEW_PART * seen.draws) {
+    return 0;
   }
   const auto values = lstate.looks.RareValues(seen, MOST_GROUPS_PER_ROW * rows);
   const auto rare_part =
     std::min(1., irs::DrawsForDistinct(seen.distinct, values) / seen.draws);
   const auto groups = irs::ExpectedDistinct(values, rare_part * rows);
-  if (groups < static_cast<double>(RadixHTConfig::PARTITIONED_CAPACITY)) {
-    return false;
-  }
-  const auto bytes_of_groups =
-    groups * static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
+  const auto bytes_per_group =
+    static_cast<double>(ht.GetPartitionedData().SizeInBytes()) /
     static_cast<double>(ht.GetMaterializedCount());
-  return 2 * sizeof(uint64_t) * rows / rows_per_lookup <=
-         std::max(static_cast<double>(gstate.memory_limit), bytes_of_groups);
+  if (groups < static_cast<double>(RadixHTConfig::PARTITIONED_CAPACITY) ||
+      MOVED_BYTES * rows / rows_per_lookup >
+        std::max(static_cast<double>(gstate.memory_limit),
+                 groups * bytes_per_group)) {
+    return 0;
+  }
+  return seen.distinct / seen.draws * rows * (bytes_per_group - MOVED_BYTES);
 }
 
 RowsOfTop RadixPartitionedHashTable::CountRowsOfTop(

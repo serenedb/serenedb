@@ -31,6 +31,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/pipeline/finish_event.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -204,8 +205,14 @@ bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
     static_cast<double>(trial.chunks) / static_cast<double>(_live_windows);
   const auto part_read = static_cast<double>(threads) * part_of_thread;
   if (part_read >= kMostRead ||
-      part_read * rows_read > kRowsReadForOneGrouped * rows ||
-      !groups.are_many_and_rare(rows / part_of_thread)) {
+      part_read * rows_read > kRowsReadForOneGrouped * rows) {
+    return false;
+  }
+  const auto rows_of_table = rows / part_of_thread;
+  const auto saved = groups.bytes_saved(rows_of_table);
+  const auto least_saved = static_cast<double>(
+    2 * threads * duckdb::PerfectHashBudget::BYTES_PER_THREAD);
+  if (saved < least_saved) {
     return false;
   }
   const auto top = groups.count_rows_of_top();
@@ -218,7 +225,10 @@ bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
   const size_t in_top = _judged_in_top += top.in_top - before.in_top;
   const size_t most_in_top =
     absl::c_all_of(_keys.expressions, IsColumn) ? judged / 2 : judged_groups;
-  if (2 * judged < threads * kFirstJudgedRows || in_top > most_in_top) {
+  const auto rows_of_winners =
+    rows_of_table * static_cast<double>(in_top) / static_cast<double>(judged);
+  if (2 * judged < threads * kFirstJudgedRows || in_top > most_in_top ||
+      saved < least_saved + HashRun::kMovedBytes * rows_of_winners) {
     return false;
   }
   _counts_first.store(true, std::memory_order_relaxed);

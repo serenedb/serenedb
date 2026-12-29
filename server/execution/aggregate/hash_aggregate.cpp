@@ -616,9 +616,9 @@ static bool CountsFirst(ExecutionContext& context,
   return op.top_groups->Judge(
     lstate.trial, context.pipeline->GetScheduledThreads().GetIndex(),
     {
-      .are_many_and_rare =
+      .bytes_saved =
         [&](const double rows) {
-          return table.HasManyRareGroups(table_gstate, table_lstate, rows);
+          return table.BytesSavedByCounts(table_gstate, table_lstate, rows);
         },
       .count_rows_of_top =
         [&] { return table.CountRowsOfTop(table_gstate, table_lstate); },

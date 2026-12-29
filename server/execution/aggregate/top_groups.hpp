@@ -44,7 +44,7 @@ class Pipeline;
 namespace irs {
 
 struct GroupsSoFar {
-  absl::FunctionRef<bool(double rows)> are_many_and_rare;
+  absl::FunctionRef<double(double rows)> bytes_saved;
   absl::FunctionRef<duckdb::RowsOfTop()> count_rows_of_top;
 };
 

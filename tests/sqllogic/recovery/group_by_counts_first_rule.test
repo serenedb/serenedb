@@ -1,19 +1,19 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, where a selective WHERE leaves little to group, and where the table is small; a rare key with the greatest of all hashes doesn't bring a second plain read
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, and where counting would save little for the number of threads, because a selective WHERE leaves little to group or the table is small; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
 CREATE TABLE shapes AS
 SELECT h1 % 1000000000 AS rare,
        hash(i // 6) % 1000000000 AS repeated,
-       CASE WHEN h2 % 8 = 0 THEN 'phrase ' || h1 % 1000000 ELSE '' END AS phrase,
+       CASE WHEN h2 % 4 = 0 THEN 'phrase ' || h1 % 1000000 ELSE '' END AS phrase,
        CASE WHEN h2 % 100 < 30 THEN h3 % 10 ELSE h1 % 1000000000 END AS third_in_ten,
        CASE WHEN h2 % 100 < 50 THEN h3 % 1000 ELSE h1 % 1000000000 END AS half_in_thousand,
        CASE WHEN h2 % 100 < 60 THEN h3 % 10 ELSE h1 % 1000000000 END AS most_in_ten,
        CASE WHEN h2 % 100 < 90 THEN h3 % 100 ELSE h1 % 1000000000 END AS most_in_hundred,
        host, 'https://' || host || '/page/' || i % 1000 AS url,
        'group ' || h1 % 60000 AS many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
-FROM (SELECT *, CASE WHEN h2 % 100 < 45 THEN 'often' || h3 % 10 WHEN h2 % 100 < 75 THEN 'known' || h3 % 100 ELSE 'rare' || h1 % 1000000000 END AS host
+FROM (SELECT *, CASE WHEN h2 % 100 < 45 THEN 'often' || h3 % 10 WHEN h2 % 100 < 65 THEN 'known' || h3 % 100 ELSE 'rare' || h1 % 1000000000 END AS host
       FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q) q;
 
 statement ok
@@ -95,7 +95,7 @@ endloop
 
 endloop
 
-foreach threads,least,starts 1,95,true 1,96,false 4,95,false
+foreach threads,least,starts 1,85,true 1,95,false 4,85,false
 
 statement ok
 SET threads = ${threads};

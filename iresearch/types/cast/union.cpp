@@ -223,7 +223,7 @@ static std::unique_ptr<FunctionLocalState> InitToUnionLocalState(
     }
     return std::move(result);
   } else {
-    auto member_cast_info = cast_data.member_casts[0].Copy();
+    const auto& member_cast_info = cast_data.member_casts[0];
     if (!member_cast_info.HasInitLocalState()) {
       return nullptr;
     }
@@ -239,7 +239,7 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
   auto& cast_data = downCast<UnionMemberBoundCastData>(*parameters.cast_data);
   auto& selected_member_vector =
     UnionVector::GetMember(result, cast_data.tag_map[0]);
-  auto member_cast_info = cast_data.member_casts[0].Copy();
+  const auto& member_cast_info = cast_data.member_casts[0];
 
   CastParameters child_parameters(parameters, member_cast_info.GetCastData(),
                                   parameters.local_state);

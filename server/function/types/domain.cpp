@@ -42,6 +42,7 @@
 #include "server/catalog/plan_uses.hpp"
 #include "server/catalog/view.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/function/types/cast.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/binder/statement/ddl.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -238,7 +239,14 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
                                      const duckdb::LogicalType& source,
                                      const duckdb::LogicalType& target) {
   if (!target.IsDomain()) {
-    return duckdb::BoundCastInfo{nullptr};
+    if (source.id() != duckdb::LogicalTypeId::VARIANT ||
+        !target.ContainsDomain()) {
+      return duckdb::BoundCastInfo{nullptr};
+    }
+    auto storage = target.WithBases();
+    auto check = input.GetCastFunction(storage, target);
+    return irs::pg::BindStorageCast(input, source, std::move(storage),
+                                    std::move(check));
   }
   const catalog::ObjectPtr* object =
     input.context

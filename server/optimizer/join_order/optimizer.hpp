@@ -12,7 +12,6 @@
 #pragma once
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/optimizer/join_order/query_graph_manager.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -38,7 +37,7 @@ class JoinOrderOptimizer {
   struct CTEScopes {
     irs::containers::FlatHashMap<TableIndex, RelationStats>
       materialized_cte_stats;
-    irs::containers::FlatHashSet<TableIndex> recursive_cte_indexes;
+    irs::containers::FlatHashMap<TableIndex, RelationStats> recurring_stats;
   };
 
   JoinOrderOptimizer(ClientContext& context,
@@ -61,7 +60,7 @@ class JoinOrderOptimizer {
   expression_map_t<std::vector<FilterInfo*>> equivalence_sets;
 
  public:
-  irs::containers::FlatHashSet<TableIndex>& recursive_cte_indexes;
+  irs::containers::FlatHashMap<TableIndex, RelationStats>& recurring_stats;
   bool counts_duplicates = false;
 };
 

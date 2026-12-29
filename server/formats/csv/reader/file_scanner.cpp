@@ -46,10 +46,10 @@ CSVFileScan::CSVFileScan(ClientContext& context, const OpenFileInfo& file_p,
     // this must be in the sql_type_list
     options.dialect_options.num_cols = options.sql_type_list.size();
   }
-  if (options.dialect_options.state_machine_options.new_line ==
-      NewLineIdentifier::NOT_SET) {
-    options.dialect_options.state_machine_options.new_line =
-      CSVSniffer::DetectNewLineDelimiter(*buffer_manager, options);
+  auto& dialect = options.dialect_options.state_machine_options;
+  if (dialect.new_line == NewLineIdentifier::NOT_SET) {
+    dialect.new_line =
+      CSVSniffer::DetectNewLineDelimiter(*buffer_manager, dialect);
   }
   state_machine = std::make_shared<CSVStateMachine>(options);
 }

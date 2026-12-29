@@ -133,6 +133,25 @@ NULL
 endloop
 
 statement ok
+COPY (SELECT encode(E'\n\n\n')) TO '${__TEST_DIR__}/only_empty_lines.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'\n\n\n\nx\ny\n')) TO '${__TEST_DIR__}/text_below_empty_lines.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/only_empty_lines.csv', '${__TEST_DIR__}/text_below_empty_lines.csv']);
+----
+column0
+NULL
+NULL
+NULL
+NULL
+NULL
+x
+y
+
+
+statement ok
 COPY (SELECT encode(E'12,o\n')) TO '${__TEST_DIR__}/one_row.csv' (FORMAT blob);
 
 query rowsort

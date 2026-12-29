@@ -85,6 +85,30 @@ say "hi"
 endloop
 
 statement ok
+COPY (SELECT encode(E'a\n' || string_agg(CASE i WHEN 5 THEN '''it''''s''' WHEN 2100 THEN '1,234' ELSE '''x''' END || E'\n', '' ORDER BY i)) FROM range(2200) t(i)) TO '${__TEST_DIR__}/one_column_late_comma.csv' (FORMAT blob);
+
+query
+SELECT count(*), count(*) FILTER (a = '1,234') FROM read_csv(['${__TEST_DIR__}/one_column_late_comma.csv', '${__TEST_DIR__}/one_column_late_comma.csv'], strict_mode = false);
+----
+count	count
+4400	2
+
+
+statement ok
+COPY (SELECT encode(E'"p"|1|q\r\n')) TO '${__TEST_DIR__}/one_quoted_row.csv' (FORMAT blob);
+
+statement ok
+COPY (SELECT encode(E'r|2|"x\\"y"\r\n')) TO '${__TEST_DIR__}/one_row_with_backslash.csv' (FORMAT blob);
+
+query rowsort
+SELECT * FROM read_csv(['${__TEST_DIR__}/one_quoted_row.csv', '${__TEST_DIR__}/one_row_with_backslash.csv']);
+----
+column0	column1	column2
+p	1	q
+r	2	x"y
+
+
+statement ok
 COPY (SELECT encode(E'a|b\nx|07:27:01\n')) TO '${__TEST_DIR__}/bars.csv' (FORMAT blob);
 
 statement ok

@@ -43,6 +43,22 @@ struct CSVStateMachineOptions {
   CSVOption<bool> strict_mode = true;
 
   bool operator==(const CSVStateMachineOptions& other) const = default;
+
+  CSVStateMachineOptions SetByUser() const {
+    CSVStateMachineOptions result;
+    const auto keep = [](auto& kept, const auto& option) {
+      if (option.IsSetByUser()) {
+        kept = option;
+      }
+    };
+    keep(result.delimiter, delimiter);
+    keep(result.quote, quote);
+    keep(result.escape, escape);
+    keep(result.comment, comment);
+    keep(result.new_line, new_line);
+    keep(result.strict_mode, strict_mode);
+    return result;
+  }
 };
 
 }  // namespace duckdb

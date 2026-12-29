@@ -217,10 +217,11 @@ DialectCandidates::DialectCandidates(const CSVStateMachineOptions& options) {
 std::vector<CsvDialectCandidate> CSVSniffer::GenerateSearchSpace(
   const DialectCandidates& dialect_candidates) const {
   D_ASSERT(buffer_manager);
-  auto& dialect = options.dialect_options.state_machine_options;
+  const auto dialect =
+    options.dialect_options.state_machine_options.SetByUser();
   const auto new_line = dialect.new_line.IsSetByUser()
                           ? dialect.new_line.GetValue()
-                          : DetectNewLineDelimiter(*buffer_manager, options);
+                          : DetectNewLineDelimiter(*buffer_manager, dialect);
   std::vector<CsvDialectCandidate> search_space;
   search_space.reserve(dialect_candidates.comment_candidates.size() *
                        dialect_candidates.quote_escape_candidates.size() *
@@ -640,8 +641,7 @@ void CSVSniffer::RefineCandidates(CsvCandidateBytes& bytes) {
 }
 
 NewLineIdentifier CSVSniffer::DetectNewLineDelimiter(
-  CSVBufferManager& buffer_manager, const CSVReaderOptions& options) {
-  auto dialect = options.dialect_options.state_machine_options;
+  CSVBufferManager& buffer_manager, CSVStateMachineOptions dialect) {
   dialect.new_line = NewLineIdentifier::CARRY_ON;
   dialect.strict_mode = false;
   RowLineBreakSearch search(RowDialect::DuckDB(CsvGrammar::For(dialect)), true);

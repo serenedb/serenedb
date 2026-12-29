@@ -113,10 +113,10 @@ class CSVSniffer {
 
   //! Function that sniffs up to STANDARD_VECTOR_SIZE rows to detect a header
   //! and data types
-  AdaptiveSnifferResult MinimalSniff();
+  AdaptiveSnifferResult MinimalSniff(optional_idx skip = optional_idx());
 
   static NewLineIdentifier DetectNewLineDelimiter(
-    CSVBufferManager& buffer_manager, const CSVReaderOptions& options);
+    CSVBufferManager& buffer_manager, CSVStateMachineOptions dialect);
 
   //! If a string_t value can be cast to a type
   static bool CanYouCastIt(ClientContext& context, const string_t value,

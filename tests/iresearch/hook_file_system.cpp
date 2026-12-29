@@ -231,7 +231,7 @@ void HookFileSystem::RemoveDirectory(
 
 bool HookFileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   duckdb::FileOpener* opener) {
   return _inner.ListFiles(directory, callback, opener);
 }

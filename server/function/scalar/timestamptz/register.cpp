@@ -35,14 +35,12 @@
 #include "server/function/scalar/timestamptz/date_part.hpp"
 #include "server/function/scalar/timestamptz/date_sub.hpp"
 #include "server/function/scalar/timestamptz/date_trunc.hpp"
-#include "server/function/scalar/timestamptz/list_range.hpp"
 #include "server/function/scalar/timestamptz/make_date.hpp"
 #include "server/function/scalar/timestamptz/strptime.hpp"
 #include "server/function/scalar/timestamptz/time_bucket.hpp"
 #include "server/function/scalar/timestamptz/time_zone.hpp"
 #include "server/function/scalar/timestamptz/zone_transitions.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/function/table/timestamptz_range.hpp"
 #include "server/optimizer/rule/monotone_predicate.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/settings/settings.hpp"
@@ -355,8 +353,6 @@ void RegisterIcu(BuiltinFunctions& loader) {
   RegisterICUDateSubFunctions(loader);
   RegisterICUDateTruncFunctions(loader);
   RegisterICUMakeDateFunctions(loader);
-  RegisterICUTableRangeFunctions(loader);
-  RegisterICUListRangeFunctions(loader);
   RegisterICUStrptimeFunctions(loader);
   RegisterICUTimeBucketFunctions(loader);
   RegisterICUTimeZoneFunctions(loader);

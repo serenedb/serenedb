@@ -72,7 +72,6 @@ target_sources(
         scalar/timestamptz/date_part.cpp
         scalar/timestamptz/date_sub.cpp
         scalar/timestamptz/date_trunc.cpp
-        scalar/timestamptz/list_range.cpp
         scalar/timestamptz/make_date.cpp
         scalar/timestamptz/register.cpp
         scalar/timestamptz/strptime.cpp
@@ -124,7 +123,6 @@ target_sources(
         table/autocomplete.cpp
         table/es.cpp
         table/otel.cpp
-        table/timestamptz_range.cpp
         types/aclitem.cpp
         types/bytea.cpp
         types/cast.cpp

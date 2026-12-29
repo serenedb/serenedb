@@ -11,7 +11,12 @@
 
 #include "iresearch/utils/system/thread.hpp"
 
+#ifndef _WIN32
+#include <sys/resource.h>
+#endif
+
 #include <chrono>
+#include <ctime>
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -38,6 +43,21 @@ void ThreadUtil::SleepMs(idx_t sleep_ms, optional_ptr<ClientContext> context) {
     std::this_thread::sleep_for(std::chrono::milliseconds(
       std::min(remaining_ms, DEFAULT_SLEEP_INTERVAL_MS)));
   }
+}
+
+int64_t ThreadUtil::Preemptions() {
+#ifdef RUSAGE_THREAD
+  if (rusage usage; ::getrusage(RUSAGE_THREAD, &usage) == 0) {
+    return usage.ru_nivcsw;
+  }
+#endif
+  return 0;
+}
+
+int64_t ThreadUtil::CpuNanos() {
+  timespec time{};
+  ::clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+  return int64_t{time.tv_sec} * 1'000'000'000 + time.tv_nsec;
 }
 
 }  // namespace duckdb

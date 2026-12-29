@@ -23,6 +23,7 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/system/thread.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 
 namespace duckdb {
@@ -67,7 +68,8 @@ class AdaptiveFilter {
     idx_t dropped = 0;
   };
 
-  explicit AdaptiveFilter(FilterOrder order);
+  explicit AdaptiveFilter(FilterOrder order,
+                          int64_t (*preemptions)() = ThreadUtil::Preemptions);
 
  public:
   bool Remap(const std::vector<idx_t>& new_ids);
@@ -76,13 +78,13 @@ class AdaptiveFilter {
 
   AdaptiveFilterState BeginFilter() const {
     const bool looks = !order.fixed && phase != Phase::REST;
-    return {.since = looks && timed ? TimePoint::Now() : 0, .looks = looks};
+    return {.since = looks && timed ? Now() : 0, .looks = looks};
   }
   void Passed(AdaptiveFilterState& state, idx_t place, idx_t rows, idx_t left) {
     if (!state.looks) {
       return;
     }
-    const auto since = std::exchange(state.since, timed ? TimePoint::Now() : 0);
+    const auto since = std::exchange(state.since, timed ? Now() : 0);
     Count(place, {state.since - since, rows, rows - left});
   }
   void Count(idx_t place, const Effort& effort);
@@ -103,10 +105,10 @@ class AdaptiveFilter {
  private:
   static constexpr idx_t WINDOWS_PER_LOOK = 20;
   static constexpr double CLEARLY = 1.25;
+  static constexpr double WITHOUT_EVIDENCE = 2;
 
   enum class Phase : uint8_t {
     LOOK,
-    SECOND_LOOK,
     TRY,
     REST,
   };
@@ -125,6 +127,10 @@ class AdaptiveFilter {
 
   std::vector<std::pair<std::string, std::string>> BuildInitInfo(
     AdaptiveFilterSource source) const;
+  int64_t Now() const {
+    return by_cpu_time ? TimePoint::FromNanos(ThreadUtil::CpuNanos())
+                       : TimePoint::Now();
+  }
   bool CanSwap(idx_t idx) const;
   bool CanStillWin() const {
     return static_cast<double>(current.ticks) * needed <
@@ -135,7 +141,7 @@ class AdaptiveFilter {
   bool MoveNextToFront();
   void Begin(Phase next, idx_t windows = WINDOWS_PER_LOOK);
   bool EndPhase();
-  bool EndLooks();
+  bool EndLook();
   bool EndTry();
   void Rest();
   void LogReorder(std::string_view action,
@@ -147,12 +153,15 @@ class AdaptiveFilter {
   Look settled;
   Look current;
   double needed = 1;
-  idx_t windows_left = WINDOWS_PER_LOOK;
+  idx_t windows_left = 0;
   idx_t windows_of_rest = WINDOWS_PER_LOOK;
   idx_t tries = 0;
   Phase phase = Phase::LOOK;
   bool timed = false;
+  int64_t (*preemptions)();
+  int64_t preemptions_before = 0;
   bool was_measured = false;
+  bool by_cpu_time = false;
   std::shared_ptr<Logger> logger;
   std::string log_file_path;
 };

@@ -115,6 +115,9 @@ struct ColFilterSpec {
   const irs::ScanFilter* split = nullptr;
 };
 
+using LearnedFilterOrder =
+  irs::Published<std::vector<const duckdb::TableFilter*>>;
+
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL
 // replacements live for the query). duckdb builds these once per scan
@@ -122,9 +125,6 @@ struct ColFilterSpec {
 // an ExpressionExecutor per segment is pure waste. The VectorScratch is the
 // filter-only decode target: the engines on one worker run sequentially and
 // every use goes through Reset(), so one per filter is enough.
-using LearnedFilterOrder =
-  irs::Published<std::vector<const duckdb::TableFilter*>>;
-
 class ColFilterStateCache {
  public:
   void ShareOrder(LearnedFilterOrder& order, bool learns) noexcept {
@@ -335,6 +335,10 @@ class ColFilterChain {
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
+  std::vector<duckdb::idx_t> LearnedOrder() const;
+  const std::vector<duckdb::idx_t>& NewestOrder();
+  void PublishOrder();
+
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>
@@ -374,10 +378,6 @@ class ColFilterChain {
   // the full-capacity `_sel_data` store before refilling.
   std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
-  std::vector<duckdb::idx_t> LearnedOrder() const;
-  const std::vector<duckdb::idx_t>& NewestOrder();
-  void PublishOrder();
-
   std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
   std::vector<const duckdb::TableFilter*> _ordered_filters;
   std::vector<duckdb::idx_t> _order;

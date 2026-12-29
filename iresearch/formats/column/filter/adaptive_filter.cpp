@@ -54,13 +54,13 @@ FilterOrder FilterOrder::AsGiven(idx_t count, std::optional<idx_t> price) {
   return order;
 }
 
-AdaptiveFilter::AdaptiveFilter(FilterOrder order_p)
-  : order(std::move(order_p)) {
+AdaptiveFilter::AdaptiveFilter(FilterOrder order_p, int64_t (*preemptions_p)())
+  : order(std::move(order_p)), preemptions(preemptions_p) {
   order.prices.resize(order.permutation.size());
   order.fixed |=
     order.permutation.size() <= 1 || order.reorder == FilterReorder::NEVER;
-  timed = absl::c_linear_search(order.prices, std::nullopt);
-  current.efforts.resize(order.permutation.size());
+  timed = !order.fixed && absl::c_linear_search(order.prices, std::nullopt);
+  Begin(Phase::LOOK);
 }
 
 bool AdaptiveFilter::Remap(const std::vector<idx_t>& new_ids) {
@@ -158,22 +158,24 @@ void AdaptiveFilter::Begin(Phase next, idx_t windows) {
   phase = next;
   windows_left = windows;
   current = {.efforts = std::vector<Effort>(order.permutation.size())};
+  if (timed && next != Phase::REST) {
+    preemptions_before = preemptions();
+  }
 }
 
 bool AdaptiveFilter::EndPhase() {
+  if (timed && !by_cpu_time && phase != Phase::REST &&
+      preemptions() != preemptions_before) {
+    by_cpu_time = true;
+    if (phase == Phase::TRY) {
+      order.permutation = settled_order;
+    }
+    Begin(Phase::LOOK);
+    return false;
+  }
   switch (phase) {
     case Phase::LOOK:
-      settled = std::move(current);
-      if (timed) {
-        Begin(Phase::SECOND_LOOK);
-        return false;
-      }
-      return EndLooks();
-    case Phase::SECOND_LOOK:
-      if (current.FasterThan(settled, 1)) {
-        settled = std::move(current);
-      }
-      return EndLooks();
+      return EndLook();
     case Phase::TRY:
       return EndTry();
     case Phase::REST:
@@ -182,7 +184,8 @@ bool AdaptiveFilter::EndPhase() {
   }
 }
 
-bool AdaptiveFilter::EndLooks() {
+bool AdaptiveFilter::EndLook() {
+  settled = std::move(current);
   settled_order = order.permutation;
   const bool moved = MoveCheaperForward();
   if (!timed) {
@@ -192,7 +195,7 @@ bool AdaptiveFilter::EndLooks() {
     Rest();
     return moved;
   }
-  needed = moved ? 1 : CLEARLY;
+  needed = moved ? 1 : WITHOUT_EVIDENCE;
   if (moved || MoveNextToFront()) {
     Begin(Phase::TRY);
   } else {

@@ -746,14 +746,17 @@ std::unique_ptr<FilterExecutor> TryCreateFastExecutor(
             return left.cost < right.cost;
           });
       }
-      auto order = OrderOf(expression, reorder);
       std::vector<std::unique_ptr<FilterExecutor>> children;
       children.reserve(filters.size());
-      for (idx_t i = 0; i < filters.size(); i++) {
-        order.prices[i] = ExpressionHeuristics::Price(filters[i].cost);
-        children.push_back(std::move(filters[i].executor));
+      for (auto& filter : filters) {
+        children.push_back(std::move(filter.executor));
       }
       if (is_and) {
+        auto order = OrderOf(expression, reorder);
+        absl::c_transform(filters, order.prices.begin(),
+                          [](const FilterCost& filter) {
+                            return ExpressionHeuristics::Price(filter.cost);
+                          });
         return MakeAndFilter(std::move(children), std::move(order));
       }
       return MakeOrFilter(std::move(children));

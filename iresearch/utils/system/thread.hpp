@@ -23,6 +23,8 @@ class ClientContext;
 
 struct ThreadUtil {
   static void SleepMs(idx_t ms, optional_ptr<ClientContext> context = nullptr);
+  static int64_t Preemptions();
+  static int64_t CpuNanos();
 };
 
 }  // namespace duckdb

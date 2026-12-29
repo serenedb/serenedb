@@ -156,6 +156,9 @@ class EmptyRun {
  private:
   void MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
                 duckdb::idx_t passed);
+  bool Open();
+  template<typename Without>
+  void Mark(uint64_t end, Without without);
   void Mark(uint64_t end);
   void MarkUntil(uint64_t end) {
     if (end - _begin >= _least || end == _rows) {

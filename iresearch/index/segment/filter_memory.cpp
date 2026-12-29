@@ -208,39 +208,59 @@ EmptyRows::Others EmptyRows::KeepOthers(uint64_t anchor, duckdb::idx_t span,
   return others;
 }
 
-void EmptyRun::MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
-                        duckdb::idx_t passed) {
-  for (duckdb::idx_t i = 0; i < passed; ++i) {
-    const auto row = anchor + sel.get_index(i);
-    MarkUntil(row);
-    _begin = row + 1;
+bool EmptyRun::Open() {
+  if (!_pieces && _memory && _memory->Remember(_filters, _rows, _pieces) &&
+      !_pieces) {
+    _memory = nullptr;
   }
-  MarkUntil(_end);
+  return static_cast<bool>(_pieces);
 }
 
-void EmptyRun::Mark(uint64_t end) {
+template<typename Without>
+void EmptyRun::Mark(uint64_t end, Without without) {
   const auto first = math::DivCeil64(_begin, kPieceRows);
   const auto last =
     end == _rows ? math::DivCeil64(end, kPieceRows) : end / kPieceRows;
-  if (first >= last || !_memory) {
-    return;
-  }
-  if (!_pieces) {
-    if (!_memory->Remember(_filters, _rows, _pieces)) {
-      return;
-    }
-    if (!_pieces) {
-      _memory = nullptr;
-      return;
-    }
-  }
   VisitWords(first, last, [&](uint64_t word, uint64_t bits) {
+    bits = without(word, bits);
+    if (bits == 0 || !Open()) {
+      return;
+    }
     auto& pieces = _pieces[word];
     if ((pieces.load(std::memory_order_relaxed) & bits) != bits) {
       pieces.fetch_or(bits, std::memory_order_relaxed);
     }
   });
-  _begin = last * kPieceRows;
+}
+
+void EmptyRun::Mark(uint64_t end) {
+  Mark(end, [](uint64_t, uint64_t bits) { return bits; });
+  if (_pieces) {
+    _begin = std::max(_begin, end / kPieceRows * kPieceRows);
+  }
+}
+
+void EmptyRun::MarkGaps(uint64_t anchor, const duckdb::SelectionVector& sel,
+                        duckdb::idx_t passed) {
+  if (passed == 0) {
+    MarkUntil(_end);
+    return;
+  }
+  SDB_ASSERT(_least == kPieceRows);
+  duckdb::idx_t i = 0;
+  Mark(_end, [&](uint64_t word, uint64_t bits) {
+    for (; i < passed; ++i) {
+      const auto piece = (anchor + sel.get_index(i)) / kPieceRows;
+      if (piece / 64 > word) {
+        break;
+      }
+      if (piece / 64 == word) {
+        bits &= ~(uint64_t{1} << (piece % 64));
+      }
+    }
+    return bits;
+  });
+  _begin = anchor + sel.get_index(passed - 1) + 1;
 }
 
 }  // namespace irs

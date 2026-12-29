@@ -40,6 +40,9 @@ struct ValidityMask;
 class Vector;
 
 template<typename T>
+bool TextToNumber(string_t input, T& result, bool strict);
+
+template<typename T>
 struct TextToTemporal {
   static bool Try(string_t input, T& result, bool strict);
   static bool Try(string_t input, T& result, CastParameters& parameters);
@@ -51,6 +54,56 @@ inline constexpr bool IS_TEXT_TO_TEMPORAL =
   std::is_same_v<SRC, string_t> &&
   (std::is_same_v<DST, date_t> || TemporalCast::IS_TIME<DST> ||
    TemporalCast::IS_TIMESTAMP<DST>);
+
+inline bool TryCastStringBool(std::string_view value, bool& result,
+                              bool strict) {
+  static constexpr auto kWord = [](std::string_view text) {
+    uint64_t word = 0;
+    for (const char letter : text) {
+      word = word << 8 | static_cast<uint8_t>(letter | 0x20);
+    }
+    return word;
+  };
+  if (!strict) {
+    value = absl::StripAsciiWhitespace(value);
+  }
+  if (value.size() > 5) {
+    return false;
+  }
+  switch (kWord(value)) {
+    case kWord("t"):
+    case kWord("true"):
+    case kWord("yes"):
+      result = true;
+      return true;
+    case kWord("f"):
+    case kWord("false"):
+    case kWord("no"):
+      result = false;
+      return true;
+    case kWord("tr"):
+    case kWord("tru"):
+    case kWord("y"):
+    case kWord("ye"):
+    case kWord("on"):
+      result = true;
+      return !strict;
+    case kWord("fa"):
+    case kWord("fal"):
+    case kWord("fals"):
+    case kWord("n"):
+    case kWord("of"):
+    case kWord("off"):
+      result = false;
+      return !strict;
+    case kWord("0"):
+    case kWord("1"):
+      result = value[0] == '1';
+      return !strict && (result || value[0] == '0');
+    default:
+      return false;
+  }
+}
 
 struct TryCast {
   static ConversionException UnimplementedErrorMessage(PhysicalType source,
@@ -66,21 +119,14 @@ struct TryCast {
       return TemporalCast::Try(input, result);
     } else if constexpr (IS_TEXT_TO_TEMPORAL<SRC, DST>) {
       return TextToTemporal<DST>::Try(input, result, strict);
+    } else if constexpr (std::is_same_v<SRC, string_t> &&
+                         std::is_same_v<DST, bool>) {
+      return TryCastStringBool(input.AsView(), result, strict);
+    } else if constexpr (std::is_same_v<SRC, string_t> && TypeIsNumber<DST>()) {
+      return TextToNumber(input, result, strict);
     } else {
       throw UnimplementedErrorMessage(GetTypeId<SRC>(), GetTypeId<DST>());
     }
-  }
-};
-
-struct TryCastErrorMessage {
-  template<typename SRC, typename DST>
-  static bool Operation(SRC input, DST& result,
-                        CastParameters& parameters) = delete;
-
-  template<typename SRC, typename DST>
-    requires IS_TEXT_TO_TEMPORAL<SRC, DST>
-  static bool Operation(SRC input, DST& result, CastParameters& parameters) {
-    return TextToTemporal<DST>::Try(input, result, parameters);
   }
 };
 
@@ -176,315 +222,5 @@ struct HandleCastError {
                                          uint8_t scale, char decimal_separator,
                                          CastParameters& parameters);
 };
-
-//===--------------------------------------------------------------------===//
-// String -> Numeric Casts
-//===--------------------------------------------------------------------===//
-inline bool TryCastStringBool(std::string_view value, bool& result,
-                              bool strict) {
-  if (!strict) {
-    value = absl::StripAsciiWhitespace(value);
-  }
-  if (value.empty()) {
-    return false;
-  }
-  std::string_view word;
-  bool strict_letter = false;
-  switch (absl::ascii_tolower(static_cast<unsigned char>(value[0]))) {
-    case 't':
-      result = true;
-      word = "true";
-      strict_letter = true;
-      break;
-    case 'f':
-      result = false;
-      word = "false";
-      strict_letter = true;
-      break;
-    case 'y':
-      result = true;
-      word = "yes";
-      break;
-    case 'n':
-      result = false;
-      word = "no";
-      break;
-    case 'o':
-      if (strict || value.size() < 2) {
-        return false;
-      }
-      result = absl::ascii_tolower(static_cast<unsigned char>(value[1])) == 'n';
-      word = result ? "on" : "off";
-      break;
-    case '0':
-    case '1':
-      result = value[0] == '1';
-      return !strict && value.size() == 1;
-    default:
-      return false;
-  }
-  if (strict && value.size() != word.size() &&
-      !(strict_letter && value.size() == 1)) {
-    return false;
-  }
-  return value.size() <= word.size() &&
-         absl::EqualsIgnoreCase(value, word.substr(0, value.size()));
-}
-
-template<>
-bool TryCast::Operation(string_t input, bool& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, int8_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, int16_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, int32_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, int64_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, uint8_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, uint16_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, uint32_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, uint64_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, hugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, uhugeint_t& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, float& result, bool strict);
-template<>
-bool TryCast::Operation(string_t input, double& result, bool strict);
-
-//===--------------------------------------------------------------------===//
-// String -> Interval Casts
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastErrorMessage::Operation(string_t input, interval_t& result,
-                                    CastParameters& parameters);
-
-//===--------------------------------------------------------------------===//
-// Blobs
-//===--------------------------------------------------------------------===//
-struct CastFromBlob {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from blob could not be performed!");
-  }
-};
-template<>
-duckdb::string_t CastFromBlob::Operation(duckdb::string_t input,
-                                         StringHeap& heap);
-
-struct CastFromBlobToBit {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw NotImplementedException("Cast from blob could not be performed!");
-  }
-};
-template<>
-string_t CastFromBlobToBit::Operation(string_t input, StringHeap& heap);
-
-struct TryCastToBlob {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
-                               CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to blob");
-  }
-};
-template<>
-bool TryCastToBlob::Operation(string_t input, string_t& result,
-                              Vector& result_vector,
-                              CastParameters& parameters);
-
-//===--------------------------------------------------------------------===//
-// Bits
-//===--------------------------------------------------------------------===//
-struct CastFromBitToString {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from bit could not be performed!");
-  }
-};
-template<>
-duckdb::string_t CastFromBitToString::Operation(duckdb::string_t input,
-                                                StringHeap& heap);
-
-struct CastFromBitToNumeric {
-  template<typename SRC = string_t, typename DST>
-  static inline bool Operation(SRC input, DST& result,
-                               CastParameters& parameters) {
-    // TODO: Allow conversion if the significant bytes of the bitstring can be
-    // cast to the target type Currently only allows bitstring -> numeric if the
-    // full bitstring fits inside the numeric type
-    if (input.GetSize() - 1 > sizeof(DST)) {
-      HandleCastError::AssignError(
-        absl::StrCat("Bitstring doesn't fit inside of ",
-                     magic_enum::enum_name(GetTypeId<DST>())),
-        parameters);
-      return false;
-    }
-    Bit::BitToNumeric(input, result);
-    return (true);
-  }
-};
-template<>
-bool CastFromBitToNumeric::Operation(string_t input, bool& result,
-                                     CastParameters& parameters);
-template<>
-bool CastFromBitToNumeric::Operation(string_t input, hugeint_t& result,
-                                     CastParameters& parameters);
-template<>
-bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t& result,
-                                     CastParameters& parameters);
-
-struct CastFromBitToBlob {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    string_t result = heap.EmptyString(input.GetSize() - 1);
-    Bit::BitToBlob(input, result);
-    result.Finalize();
-    return result;
-  }
-};
-
-struct TryCastToBit {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
-                               CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to bit");
-  }
-};
-
-template<>
-bool TryCastToBit::Operation(string_t input, string_t& result,
-                             Vector& result_vector, CastParameters& parameters);
-
-//===--------------------------------------------------------------------===//
-// UUID
-//===--------------------------------------------------------------------===//
-struct CastFromUUID {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from uuid could not be performed!");
-  }
-};
-template<>
-duckdb::string_t CastFromUUID::Operation(duckdb::hugeint_t input,
-                                         StringHeap& heap);
-
-struct TryCastToUUID {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
-                               CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to uuid");
-  }
-};
-
-template<>
-bool TryCastToUUID::Operation(string_t input, hugeint_t& result,
-                              Vector& result_vector,
-                              CastParameters& parameters);
-
-struct CastFromUUIDToBlob {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from uuid to blob could not be performed!");
-  }
-};
-template<>
-duckdb::string_t CastFromUUIDToBlob::Operation(duckdb::hugeint_t input,
-                                               StringHeap& heap);
-
-struct TryCastBlobToUUID {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
-                               CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast blob to uuid");
-  }
-};
-template<>
-bool TryCastBlobToUUID::Operation(string_t input, hugeint_t& result,
-                                  Vector& result_vector,
-                                  CastParameters& parameters);
-
-struct CastFromUUIDToUHugeint {
-  template<typename SRC, typename DST>
-  static inline DST Operation(SRC input) {
-    throw duckdb::NotImplementedException(
-      "Cast from uuid to uhugeint could not be performed!");
-  }
-};
-template<>
-duckdb::uhugeint_t CastFromUUIDToUHugeint::Operation(duckdb::hugeint_t input);
-
-struct CastFromUHugeintToUUID {
-  template<typename SRC, typename DST>
-  static inline DST Operation(SRC input) {
-    throw duckdb::NotImplementedException(
-      "Cast from uhugeint to uuid could not be performed!");
-  }
-};
-template<>
-duckdb::hugeint_t CastFromUHugeintToUUID::Operation(duckdb::uhugeint_t input);
-
-//===--------------------------------------------------------------------===//
-// GEOMETRY
-//===--------------------------------------------------------------------===//
-struct TryCastToGeometry {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result, Vector& result_vector,
-                               CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to geometry");
-  }
-};
-
-template<>
-bool TryCastToGeometry::Operation(string_t input, string_t& result,
-                                  Vector& result_vector,
-                                  CastParameters& parameters);
-
-//===--------------------------------------------------------------------===//
-// Pointers
-//===--------------------------------------------------------------------===//
-struct CastFromPointer {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from pointer could not be performed!");
-  }
-};
-template<>
-duckdb::string_t CastFromPointer::Operation(uintptr_t input, StringHeap& heap);
-
-//! Parses the text produced by CastFromPointer; not registered as a SQL cast
-struct CastToPointer {
-  template<typename SRC, typename DST>
-  static inline DST Operation(SRC input) {
-    throw duckdb::NotImplementedException(
-      "Cast to pointer could not be performed!");
-  }
-};
-template<>
-uintptr_t CastToPointer::Operation(string_t input);
-
-//===--------------------------------------------------------------------===//
-// Types
-//===--------------------------------------------------------------------===//
-struct CastFromType {
-  template<typename SRC>
-  static inline string_t Operation(SRC input, StringHeap& heap) {
-    throw duckdb::NotImplementedException(
-      "Cast from pointer could not be performed!");
-  }
-};
-template<>
-duckdb::string_t CastFromType::Operation(string_t input, StringHeap& heap);
 
 }  // namespace duckdb

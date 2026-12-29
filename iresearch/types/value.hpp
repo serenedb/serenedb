@@ -219,7 +219,7 @@ class Value {
   static Value BLOB(const std::string& data);
   //! Creates a bitstring by casting a specified string to a bitstring
   static Value BIT(const_data_ptr_t data, idx_t len);
-  static Value BIT(const std::string& data);
+  static Value BIT(std::string_view data);
   static Value BIGNUM(const_data_ptr_t data, idx_t len);
   static Value BIGNUM(std::string data);
 

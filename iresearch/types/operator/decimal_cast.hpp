@@ -112,6 +112,13 @@ struct TryCastToDecimal {
                         uint8_t width, uint8_t scale) {
     if constexpr (std::is_same_v<SRC, bool>) {
       return TryCastBoolToDecimal(input, result, parameters, width, scale);
+    } else if constexpr (std::is_same_v<SRC, string_t>) {
+      if (Batch(&input, 1, &result, width, scale)) {
+        return true;
+      }
+      HandleCastError::AssignStringToDecimalError(input, width, scale, '.',
+                                                  parameters);
+      return false;
     } else if constexpr (std::is_floating_point_v<SRC>) {
       return DoubleToDecimalCast(input, result, parameters, width, scale);
     } else if constexpr (!TypeIsNumber<SRC>()) {
@@ -218,25 +225,5 @@ struct TryCastFromDecimal {
     }
   }
 };
-
-//===--------------------------------------------------------------------===//
-// Cast Decimal <-> VARCHAR
-//===--------------------------------------------------------------------===//
-template<>
-bool TryCastToDecimal::Operation(string_t input, int16_t& result,
-                                 CastParameters& parameters, uint8_t width,
-                                 uint8_t scale);
-template<>
-bool TryCastToDecimal::Operation(string_t input, int32_t& result,
-                                 CastParameters& parameters, uint8_t width,
-                                 uint8_t scale);
-template<>
-bool TryCastToDecimal::Operation(string_t input, int64_t& result,
-                                 CastParameters& parameters, uint8_t width,
-                                 uint8_t scale);
-template<>
-bool TryCastToDecimal::Operation(string_t input, hugeint_t& result,
-                                 CastParameters& parameters, uint8_t width,
-                                 uint8_t scale);
 
 }  // namespace duckdb

@@ -135,12 +135,10 @@ struct VectorSink {
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
-    duckdb::string_t result;
-    if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
-                                         vec, params)) {
-      return false;
-    }
+    const auto text = duckdb::string_t::Unsafe(bits);
+    auto result =
+      duckdb::StringVector::EmptyString(vec, duckdb::Bit::BitStringSize(text));
+    duckdb::Bit::ToBit(text, result, nullptr);
     duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row] = result;
     return true;
   }
@@ -198,19 +196,8 @@ struct ValueSink {
 
   duckdb::TextParsed ByteaText(std::string_view text);
 
-  // The bitstring cast needs a Vector for its heap; bind BIT is rare, so pack
-  // through a one-slot scratch and lift out the Value rather than duplicating
-  // the bit-packing logic non-throwing here.
   bool Bit(std::string_view bits) {
-    duckdb::Vector scratch{duckdb::LogicalType::BIT, 1};
-    duckdb::CastParameters params(/*strict=*/true, nullptr);
-    duckdb::string_t result;
-    if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
-                                         scratch, params)) {
-      return false;
-    }
-    out = duckdb::Value::BIT(duckdb::const_data_ptr_cast(result.GetData()),
-                             result.GetSize());
+    out = duckdb::Value::BIT(bits);
     return true;
   }
 

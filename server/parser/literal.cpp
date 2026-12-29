@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
 #include <absl/strings/strip.h>
@@ -431,6 +432,15 @@ Literal Literal::Negate() const {
   return Literal(kind, absl::StrCat("-", text));
 }
 
+static uintptr_t ParsePointer(std::string_view text) {
+  uintptr_t address;
+  if (!text.starts_with("0x") || !absl::SimpleHexAtoi(text, &address)) {
+    throw ConversionException("Could not convert string '%s' to a pointer",
+                              text);
+  }
+  return address;
+}
+
 static Value NumberToValue(std::string_view val) {
   string_t str_val(val);
   bool try_cast_as_decimal = true;
@@ -503,8 +513,7 @@ Value Literal::ToValue() const {
     case LiteralKind::BIT:
       return Value::BIT(text);
     case LiteralKind::POINTER:
-      return Value::POINTER(
-        CastToPointer::Operation<string_t, uintptr_t>(string_t(text)));
+      return Value::POINTER(ParsePointer(text));
     default:
       throw InternalException("Cannot convert an invalid literal to a value");
   }

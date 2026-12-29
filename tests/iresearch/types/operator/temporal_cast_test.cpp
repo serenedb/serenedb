@@ -50,16 +50,6 @@ std::string ErrorOf(const auto& input) {
   }
 }
 
-template<typename DST>
-std::string TextErrorOf(const char* text) {
-  DST result;
-  std::string error;
-  CastParameters parameters{false, &error};
-  return TryCastErrorMessage::Operation(string_t{text}, result, parameters)
-           ? ConvertToString::Operation<DST>(result)
-           : error;
-}
-
 constexpr int64_t kSecond = 1'000'000;
 const timestamp_t kLeapDay{1'709'208'000 * kSecond + 1'500'000};
 constexpr auto kLargest = std::numeric_limits<int64_t>::max();
@@ -113,12 +103,13 @@ TEST(TemporalCastTest, TextWithAnOffsetKeepsItsInstant) {
 }
 
 TEST(TemporalCastTest, TextOutOfRangeIsNotAFormatError) {
-  const std::string error =
-    "timestamp field value out of range: \"2262-04-12\"";
-  EXPECT_EQ(TextErrorOf<timestamp_tz_ns_t>("2262-04-12"), error);
-  EXPECT_EQ(ErrorOf<timestamp_ns_t>(string_t{"2262-04-12"}), error);
+  const string_t late{"2262-04-12"};
+  EXPECT_EQ(ErrorOf<timestamp_ns_t>(late), "timestamp out of range");
+  EXPECT_EQ(ErrorOf<timestamp_tz_ns_t>(late), "timestamp out of range");
   EXPECT_EQ(ErrorOf<date_t>(string_t{"2024-02-30"}),
             "date field value out of range: \"2024-02-30\"");
+  EXPECT_EQ(ErrorOf<timestamp_ns_t>(string_t{"2024-02-30"}),
+            "timestamp field value out of range: \"2024-02-30\"");
 }
 
 }  // namespace

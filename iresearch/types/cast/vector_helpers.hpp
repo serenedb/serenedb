@@ -32,7 +32,7 @@ struct VectorStringCastOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                StringHeap& heap) {
-    return OP::template Operation<INPUT_TYPE>(input, heap);
+    return OP::Operation(input, heap);
   }
 };
 
@@ -100,8 +100,7 @@ struct VectorTryCastErrorOperator {
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(
-          input, output, data.parameters)) [[likely]] {
+    if (OP::Operation(input, output, data.parameters)) [[likely]] {
       return output;
     }
     return VectorTryCastFailure<RESULT_TYPE>(input, mask, idx, data);
@@ -114,8 +113,7 @@ struct VectorTryCastStringOperator {
   static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask& mask, idx_t idx,
                                VectorTryCastData& data) {
     RESULT_TYPE output;
-    if (OP::template Operation<INPUT_TYPE, RESULT_TYPE>(
-          input, output, data.result, data.parameters)) [[likely]] {
+    if (OP::Operation(input, output, data.result, data.parameters)) [[likely]] {
       return output;
     }
     return VectorTryCastStringFailure<RESULT_TYPE>(input, mask, idx, data);

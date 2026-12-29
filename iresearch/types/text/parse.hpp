@@ -456,20 +456,6 @@ template<typename T>
   return true;
 }
 
-template<typename T>
-[[gnu::always_inline]] inline bool FastTemporal(const char* value, idx_t size,
-                                                T& out) {
-  if constexpr (std::is_same_v<T, date_t>) {
-    return FastDate(value, size, out);
-  } else if constexpr (TemporalCast::IS_TIME<T>) {
-    dtime_t micros;
-    return FastTime(value, size, micros) && TemporalCast::Try(micros, out);
-  } else {
-    timestamp_t micros;
-    return FastTimestamp(value, size, micros) && TemporalCast::Try(micros, out);
-  }
-}
-
 struct TextParse {
   template<typename FORM>
   static constexpr bool STRICT_FORM =
@@ -614,11 +600,33 @@ struct TextParse {
                .failure != TextFailure::SYNTAX;
   }
 
+  template<typename T>
+  [[gnu::always_inline]] static bool FastTemporal(const char* value, idx_t size,
+                                                  T& out, TextParsed& parsed) {
+    parsed = Parsed(size);
+    if constexpr (std::is_same_v<T, date_t>) {
+      return FastDate(value, size, out);
+    } else if constexpr (TemporalCast::IS_TIME<T>) {
+      dtime_t micros;
+      return FastTime(value, size, micros) && TemporalCast::Try(micros, out);
+    } else {
+      timestamp_t micros;
+      if (!FastTimestamp(value, size, micros)) {
+        return false;
+      }
+      if (!TemporalCast::Try(micros, out)) [[unlikely]] {
+        parsed = Failed(TextFailure::RANGE, size);
+      }
+      return true;
+    }
+  }
+
   template<typename FORM, typename T>
   [[gnu::always_inline]] static TextParsed Temporal(const char* value,
                                                     idx_t size, T& out) {
-    if (FastTemporal(value, size, out)) {
-      return Parsed(size);
+    TextParsed parsed;
+    if (FastTemporal(value, size, out, parsed)) {
+      return parsed;
     }
     return TemporalSlow<FORM>(value, size, out);
   }
@@ -637,8 +645,9 @@ struct TextParse {
     } else if constexpr (TemporalCast::IS_TIMESTAMP_WITH_ZONE<T>) {
       return ReadTimestamp(value, size, strict, out);
     } else {
-      if (FastTemporal(value, size, out)) {
-        return Parsed(size);
+      TextParsed parsed;
+      if (FastTemporal(value, size, out, parsed)) {
+        return parsed;
       }
       return WithDuckDBForm(strict, [&](auto form) {
         return TemporalSlow<decltype(form)>(value, size, out);

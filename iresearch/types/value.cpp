@@ -941,7 +941,7 @@ Value Value::BIT(const_data_ptr_t data, idx_t len) {
   return result;
 }
 
-Value Value::BIT(const std::string& data) {
+Value Value::BIT(std::string_view data) {
   Value result(LogicalType::BIT);
   result.is_null = false;
   result.value_info_ =

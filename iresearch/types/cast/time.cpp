@@ -11,47 +11,12 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/operator/string_cast.hpp"
 
 namespace duckdb {
 namespace {
-
-template<LogicalTypeId ID, typename T>
-struct TemporalType {
-  static constexpr auto kId = ID;
-  using Type = T;
-};
-
-template<typename... TYPES>
-struct BasicTemporalAxis : irs::Axis<TYPES::kId...> {
-  static constexpr LogicalTypeId Of(LogicalTypeId id) noexcept { return id; }
-
-  static constexpr bool Contains(LogicalTypeId id) noexcept {
-    return ((id == TYPES::kId) || ...);
-  }
-
-  template<LogicalTypeId K, typename F>
-  static decltype(auto) Call(F&& f) {
-    constexpr auto& kKeys = BasicTemporalAxis::kKeys;
-    constexpr auto kAt = absl::c_find(kKeys, K) - kKeys.begin();
-    return std::forward<F>(f)
-      .template operator()<typename TYPES...[kAt] ::Type>();
-  }
-};
-
-using TemporalAxis = BasicTemporalAxis<
-  TemporalType<LogicalTypeId::DATE, date_t>,
-  TemporalType<LogicalTypeId::TIME, dtime_t>,
-  TemporalType<LogicalTypeId::TIME_NS, dtime_ns_t>,
-  TemporalType<LogicalTypeId::TIME_TZ, dtime_tz_t>,
-  TemporalType<LogicalTypeId::TIMESTAMP, timestamp_t>,
-  TemporalType<LogicalTypeId::TIMESTAMP_TZ, timestamp_tz_t>,
-  TemporalType<LogicalTypeId::TIMESTAMP_NS, timestamp_ns_t>,
-  TemporalType<LogicalTypeId::TIMESTAMP_TZ_NS, timestamp_tz_ns_t>,
-  TemporalType<LogicalTypeId::TIMESTAMP_MS, timestamp_ms_t>,
-  TemporalType<LogicalTypeId::TIMESTAMP_SEC, timestamp_sec_t>,
-  TemporalType<LogicalTypeId::INTERVAL, interval_t>>;
 
 template<typename T>
 struct WithoutZone {
@@ -121,18 +86,18 @@ BoundCastInfo DefaultCasts::TemporalCastSwitch(BindCastInput&,
                                                const LogicalType& source,
                                                const LogicalType& target) {
   if (target.id() == LogicalTypeId::VARCHAR) {
-    return irs::Resolve<TemporalAxis>(source.id(), []<typename SRC> {
+    return irs::Resolve<LogicalTemporalTypes>(source.id(), []<typename SRC> {
       return BoundCastInfo(
         &VectorCastHelpers::StringCast<SRC, duckdb::StringCast>);
     });
   }
-  if (!TemporalAxis::Contains(target.id()) ||
+  if (!LogicalTemporalTypes::Contains(target.id()) ||
       (source.id() == LogicalTypeId::TIMESTAMP_TZ_NS &&
        target.id() == LogicalTypeId::TIMESTAMP)) {
     return TryVectorNullCast;
   }
-  return irs::Resolve<TemporalAxis>(source.id(), [&]<typename SRC> {
-    return irs::Resolve<TemporalAxis>(
+  return irs::Resolve<LogicalTemporalTypes>(source.id(), [&]<typename SRC> {
+    return irs::Resolve<LogicalTemporalTypes>(
       target.id(), []<typename DST> -> BoundCastInfo {
         using To = typename WithoutZone<DST>::Type;
         if constexpr (TemporalCast::Exists<SRC, To>()) {

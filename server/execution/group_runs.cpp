@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <span>
 #include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
@@ -98,6 +99,12 @@ void MarkRunStarts(Vector& vector, idx_t count, validity_t starts[]) {
     });
 }
 
+bool HasRows(const Vector& slice, const SelectionVector& rows) {
+  return slice.GetBufferRef() &&
+         slice.GetVectorType() == VectorType::DICTIONARY_VECTOR &&
+         DictionaryVector::SelVector(slice).data() == rows.data();
+}
+
 }  // namespace
 
 bool GroupRuns::Find(DataChunk& chunk, idx_t most) {
@@ -123,12 +130,57 @@ DataChunk& GroupRuns::Reduce(DataChunk& chunk) {
   if (groups.ColumnCount() == 0) {
     groups.InitializeEmpty(chunk.GetTypes());
   }
-  groups.Slice(chunk, starts, count);
+  Slice(chunk);
   return groups;
 }
 
 void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
   Reduce(chunk).Hash(hashes);
+}
+
+const SelectionVector& GroupRuns::AtStarts(const SelectionVector& rows) {
+  const auto known = std::span{merged}.first(merged_count);
+  const auto same = absl::c_find_if(
+    known, [&](const MergedRows& other) { return other.from == rows.data(); });
+  if (same != known.end()) {
+    return same->at_starts;
+  }
+  if (merged_count == merged.size()) {
+    merged.emplace_back().at_starts.Initialize(STANDARD_VECTOR_SIZE);
+  }
+  auto& next = merged[merged_count++];
+  next.from = rows.data();
+  auto* const to = next.at_starts.data();
+  for (idx_t run = 0; run < count; run++) {
+    to[run] = next.from[starts.data()[run]];
+  }
+  return next.at_starts;
+}
+
+void GroupRuns::Slice(DataChunk& chunk) {
+  merged_count = 0;
+  for (idx_t i = 0; i < chunk.ColumnCount(); i++) {
+    auto& column = chunk.data[i];
+    auto& slice = groups.data[i];
+    if (column.GetVectorType() == VectorType::DICTIONARY_VECTOR) {
+      auto& dictionary = downCast<DictionaryBuffer>(column.BufferMutable());
+      const auto& rows = AtStarts(dictionary.GetSelVector());
+      if (HasRows(slice, rows) &&
+          &DictionaryVector::Child(slice) == &dictionary.GetEntry().data) {
+        slice.BufferMutable().SetVectorSizeOnly(count);
+      } else {
+        slice.Dictionary(dictionary.GetEntryPtr(), rows, count);
+      }
+    } else if (column.GetVectorType() == VectorType::FLAT_VECTOR &&
+               HasRows(slice, starts) &&
+               DictionaryVector::Child(slice).GetBufferRef() ==
+                 column.GetBufferRef()) {
+      slice.BufferMutable().SetVectorSizeOnly(count);
+    } else {
+      slice.Slice(column, starts, count);
+    }
+  }
+  groups.SetCardinalityUnsafe(count);
 }
 
 bool GroupRuns::Mark(DataChunk& chunk, idx_t most) {

@@ -1147,7 +1147,7 @@ bool JsonDirectDecoder::GeometryValue(idx_t id, ondemand::value& value,
       state.any_object = true;
       std::string message;
       auto& result = reinterpret_cast<string_t*>(state.data)[row];
-      if (geojson.Read(*root, *state.target, result, message)) {
+      if (ReadGeoJSON(geojson, *root, *state.target, result, message)) {
         state.validity->SetValid(row);
         return true;
       }

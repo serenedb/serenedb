@@ -20,37 +20,15 @@
 
 #pragma once
 
-#include <optional>
 #include <string>
-#include <string_view>
 
-#include "iresearch/types/string_heap.hpp"
-#include "iresearch/utils/geo/columns.hpp"
-#include "iresearch/utils/geo/shape_writer.hpp"
+#include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/utils/json/document.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
 
-class GeoJSONReader {
- public:
-  static bool IsShape(const JSONNode& value);
-  static std::optional<uint32_t> SridOf(const JSONNode& value);
-
-  bool Read(const JSONNode& value, Vector& target, string_t& result,
-            std::string& error);
-
- private:
-  bool Shape(const JSONNode& value);
-  bool Lines(const JSONNode& lines, std::string_view name);
-  bool Positions(const JSONNode& positions, std::string_view name);
-  bool Position(const JSONNode& position, std::string_view name);
-  bool Fail(std::string_view message);
-
-  StringHeap _heap;
-  irs::geo::ShapeWriter _writer{_heap};
-  irs::geo::Columns _vertices;
-  std::string _error;
-  VertexType _axes = VertexType::XY;
-};
+bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
+                 Vector& target, string_t& result, std::string& error);
 
 }  // namespace duckdb

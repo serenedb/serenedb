@@ -11,11 +11,7 @@
 
 #include "server/parser/expression/cast.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include "iresearch/types/cast/function_set.hpp"
-#include "iresearch/utils/geo/sphere.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/function/function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -32,27 +28,6 @@ bool TakesLambdaSource(const LogicalType& type) {
   const auto source = FunctionSignature::LambdaSourceType();
   return casts.HasExactRegisteredCast(source, type) &&
          casts.ImplicitCastCost(source, type) >= 0;
-}
-
-LogicalType KeepSrid(ClientContext& context, const Expression& child,
-                     const LogicalType& type) {
-  const auto& source = child.GetReturnType();
-  if (GeoType::IsGeo(source)) {
-    const auto* crs = GeoType::GetCRS(source);
-    return crs ? GeoType::WithCRS(type, *crs) : type;
-  }
-  if (source.InternalType() != PhysicalType::VARCHAR || !child.IsFoldable()) {
-    return type;
-  }
-  Value constant;
-  if (!ExpressionExecutor::TryEvaluateFoldable(context, child, constant) ||
-      constant.IsNull()) {
-    return type;
-  }
-  const auto srid = irs::geo::SridOf(StringValue::Get(constant));
-  return srid && *srid != 0
-           ? GeoType::WithCRS(type, absl::StrCat("EPSG:", *srid))
-           : type;
 }
 
 }  // namespace
@@ -79,7 +54,8 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   // the children have been successfully resolved
   auto child = std::move(result.expression);
   if (GeoType::IsGeo(target_type) && !GeoType::NamesCRS(target_type)) {
-    target_type = KeepSrid(context, *child, target_type);
+    target_type =
+      BoundCastExpression::WithSourceSrid(context, *child, target_type);
   }
   if (expr.IsTryCast()) {
     if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {

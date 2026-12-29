@@ -210,10 +210,11 @@ void ListCells(DataChunk& args, ExpressionState&, Vector& result) {
   FlatVector::SetSize(result, args.size());
 }
 
-LogicalType CellListType(const LogicalType& geometry) {
-  return LogicalType::LIST(LogicalType::STRUCT({{"geom", geometry},
-                                                {"i", LogicalType::INTEGER},
-                                                {"j", LogicalType::INTEGER}}));
+LogicalType CellListType() {
+  return LogicalType::LIST(
+    LogicalType::STRUCT({{"geom", LogicalType::GEOMETRY()},
+                         {"i", LogicalType::INTEGER},
+                         {"j", LogicalType::INTEGER}}));
 }
 
 template<typename Grid>
@@ -230,12 +231,7 @@ ScalarFunction AllCells() {
   return MakeGeoFunction(
     std::array{GeoParameter{"size", LogicalType::DOUBLE},
                GeoParameter{"bounds", LogicalType::GEOMETRY()}},
-    CellListType(LogicalType::GEOMETRY()), ListCells<Grid>,
-    [](BindScalarFunctionInput& input) -> std::unique_ptr<FunctionData> {
-      input.GetBoundFunction().SetReturnType(
-        CellListType(input.GetArguments()[1]->GetReturnType()));
-      return nullptr;
-    });
+    CellListType(), ListCells<Grid>, GeoTypes::PropagateCRS);
 }
 
 }  // namespace

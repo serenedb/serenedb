@@ -18,6 +18,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/function/scalar_function.hpp"
+#include "server/function/window_function.hpp"
 
 namespace duckdb {
 namespace {
@@ -98,6 +99,12 @@ std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(
 
 std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(
   BindAggregateFunctionInput& input) {
+  PropagateTypes(input.GetBoundFunction(), input.GetArguments());
+  return nullptr;
+}
+
+std::unique_ptr<FunctionData> GeoTypes::PropagateCRS(
+  BindWindowFunctionInput& input) {
   PropagateTypes(input.GetBoundFunction(), input.GetArguments());
   return nullptr;
 }

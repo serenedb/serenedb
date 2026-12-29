@@ -61,9 +61,14 @@ S2Point PointAt(const Point& degrees) {
 }
 
 Point DegreesOf(const S2Point& point) noexcept {
+  const auto degrees = [](const Direction& direction) {
+    constexpr double kNoise = 1e-14;
+    const auto value = direction.Degrees();
+    return std::abs(value) < kNoise ? 0 : value;
+  };
   return {
-    Direction{point.y(), point.x()}.Degrees(),
-    Direction{point.z(), std::hypot(point.x(), point.y())}.Degrees(),
+    degrees({point.y(), point.x()}),
+    degrees({point.z(), std::hypot(point.x(), point.y())}),
   };
 }
 

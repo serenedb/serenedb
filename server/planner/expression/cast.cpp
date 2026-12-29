@@ -12,6 +12,7 @@
 #include "server/planner/expression/cast.hpp"
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/planner/binder.hpp"
@@ -110,6 +111,28 @@ static std::unique_ptr<Expression> AddCastToTypeInternal(
   return AddCastExpressionInternal(std::move(expr), target_type,
                                    std::move(cast_function), try_cast,
                                    bind_source, binder);
+}
+
+LogicalType BoundCastExpression::WithSourceSrid(ClientContext& context,
+                                                const Expression& child,
+                                                const LogicalType& type) {
+  const auto& source = child.GetReturnType();
+  if (GeoType::IsGeo(source)) {
+    const auto* crs = GeoType::GetCRS(source);
+    return crs ? GeoType::WithCRS(type, *crs) : type;
+  }
+  if (source.InternalType() != PhysicalType::VARCHAR || !child.IsFoldable()) {
+    return type;
+  }
+  Value constant;
+  if (!ExpressionExecutor::TryEvaluateFoldable(context, child, constant) ||
+      constant.IsNull()) {
+    return type;
+  }
+  const auto srid = irs::geo::SridOf(StringValue::Get(constant));
+  return srid && *srid != 0
+           ? GeoType::WithCRS(type, absl::StrCat("EPSG:", *srid))
+           : type;
 }
 
 std::unique_ptr<Expression> BoundCastExpression::AddSessionFreeCastToType(

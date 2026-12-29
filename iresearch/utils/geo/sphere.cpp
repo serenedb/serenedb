@@ -35,6 +35,7 @@
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
@@ -431,6 +432,9 @@ std::optional<uint32_t> SridOf(std::string_view input) {
   }
   if (input[0] <= 1) {
     return SridOfBinary(input);
+  }
+  if (input[0] == '{') {
+    return GeoJsonReader::SridOfText(input);
   }
   if (input[0] == '0') {
     std::string ewkb;

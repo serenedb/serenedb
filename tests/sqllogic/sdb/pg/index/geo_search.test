@@ -337,7 +337,7 @@ SELECT id FROM geo_idx WHERE ST_Contains(geo, '{"type":"Unknown","coordinates":[
 db error: ERROR: Geo argument is not valid GeoJSON
 
 
-# ST_Intersects / ST_Contains on a column indexed with a non-geo (text) analyzer.
+# A text column without a geo analyzer holds shapes like any other: they are compared on the plane, without the index.
 
 statement ok
 CREATE TABLE geo_plain (id INTEGER PRIMARY KEY, geo VARCHAR)
@@ -353,16 +353,18 @@ statement ok
 INSERT INTO geo_plain VALUES (1, '{"type":"Point","coordinates":[0,0]}')
 
 
-statement error
+query
 SELECT id FROM geo_plain_idx WHERE ST_Intersects(geo, '{"type":"Point","coordinates":[0,0]}')
 ----
-db error: ERROR: Tokenizer for field is not a geo analyzer
+id
+1
 
 
-statement error
+query
 SELECT id FROM geo_plain_idx WHERE ST_Contains(geo, '{"type":"Point","coordinates":[0,0]}')
 ----
-db error: ERROR: Tokenizer for field is not a geo analyzer
+id
+1
 
 
 # --- GEOMETRY column ---

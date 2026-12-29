@@ -24,6 +24,7 @@ struct LogicalType;
 struct FunctionData;
 class BindScalarFunctionInput;
 class BindAggregateFunctionInput;
+class BindWindowFunctionInput;
 
 typedef std::unique_ptr<FunctionData> (*bind_scalar_function_t)(
   BindScalarFunctionInput& input);
@@ -38,6 +39,8 @@ struct GeoTypes {
     BindScalarFunctionInput& input);
   static std::unique_ptr<FunctionData> PropagateCRS(
     BindAggregateFunctionInput& input);
+  static std::unique_ptr<FunctionData> PropagateCRS(
+    BindWindowFunctionInput& input);
 
   template<bind_scalar_function_t BIND>
   static std::unique_ptr<FunctionData> PropagateCRS(

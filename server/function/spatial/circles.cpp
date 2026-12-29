@@ -376,28 +376,13 @@ GeoParameter Shape(const char* name = "geom") {
   return {name, LogicalType::GEOMETRY()};
 }
 
-LogicalType CircleType(const LogicalType& point, bool has_nearest) {
-  child_list_t<LogicalType> fields{{"center", point}};
+LogicalType CircleType(bool has_nearest) {
+  child_list_t<LogicalType> fields{{"center", LogicalType::GEOMETRY()}};
   if (has_nearest) {
-    fields.emplace_back("nearest", point);
+    fields.emplace_back("nearest", LogicalType::GEOMETRY());
   }
   fields.emplace_back("radius", LogicalType::DOUBLE);
   return LogicalType::STRUCT(std::move(fields));
-}
-
-template<bool HasNearest>
-std::unique_ptr<FunctionData> BindCircle(BindScalarFunctionInput& input) {
-  input.GetBoundFunction().SetReturnType(
-    CircleType(input.GetArguments()[0]->GetReturnType(), HasNearest));
-  return nullptr;
-}
-
-template<bool HasNearest>
-ScalarFunction OfCircles(const ParameterList& parameters,
-                         scalar_function_t execute) {
-  return MakeGeoFunction(parameters,
-                         CircleType(LogicalType::GEOMETRY(), HasNearest),
-                         execute, BindCircle<HasNearest>);
 }
 
 ScalarFunction OfShapes(const ParameterList& parameters,
@@ -415,7 +400,7 @@ Value EmptyPoint() {
 }  // namespace
 
 ScalarFunction StMinimumboundingradiusFun::GetFunction() {
-  return OfCircles<false>({Shape()}, BoundingRadius);
+  return OfShapes({Shape()}, CircleType(/*has_nearest=*/false), BoundingRadius);
 }
 
 ScalarFunction StMinimumboundingcircleFun::GetFunction() {
@@ -426,14 +411,15 @@ ScalarFunction StMinimumboundingcircleFun::GetFunction() {
 }
 
 ScalarFunction StMaximuminscribedcircleFun::GetFunction() {
-  return OfCircles<true>({Shape()}, InscribedCircles);
+  return OfShapes({Shape()}, CircleType(/*has_nearest=*/true),
+                  InscribedCircles);
 }
 
 ScalarFunction StLargestemptycircleFun::GetFunction() {
-  return OfCircles<true>({Shape(),
-                          {"tolerance", LogicalType::DOUBLE, Value::DOUBLE(0)},
-                          {"boundary", LogicalType::GEOMETRY(), EmptyPoint()}},
-                         EmptyCircles);
+  return OfShapes({Shape(),
+                   {"tolerance", LogicalType::DOUBLE, Value::DOUBLE(0)},
+                   {"boundary", LogicalType::GEOMETRY(), EmptyPoint()}},
+                  CircleType(/*has_nearest=*/true), EmptyCircles);
 }
 
 ScalarFunction StOrientedenvelopeFun::GetFunction() {

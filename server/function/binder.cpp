@@ -712,11 +712,30 @@ std::unique_ptr<Expression> ResultParameter(const Identifier& function,
   return result;
 }
 
+void ReadShapes(ClientContext& context, const BoundSimpleFunction& function,
+                std::vector<std::unique_ptr<Expression>>& arguments) {
+  const auto& types = function.GetArguments();
+  for (idx_t i = 0; i < std::min(types.size(), arguments.size()); ++i) {
+    auto& argument = arguments[i];
+    const auto given = argument->GetReturnType().id();
+    const bool is_text = given == LogicalTypeId::VARCHAR ||
+                         given == LogicalTypeId::STRING_LITERAL ||
+                         given == LogicalTypeId::BLOB;
+    if (is_text && GeoType::IsGeo(types[i])) {
+      const auto type =
+        BoundCastExpression::WithSourceSrid(context, *argument, types[i]);
+      argument =
+        BoundCastExpression::AddCastToType(context, std::move(argument), type);
+    }
+  }
+}
+
 void Prepare(ClientContext& context, const SimpleFunction& function,
              BoundSimpleFunction& bound, Call& call) {
   Arrange(function, bound, call);
   ApplyDeclaredTypes(context, bound, call.positional);
   DropDomains(context, bound, call.positional);
+  ReadShapes(context, bound, call.positional);
   ResolveTemplates(context, bound, call.positional);
   bound.SetLogicalArguments(LogicalTypes(bound, call.positional));
 }
@@ -958,11 +977,7 @@ ResolvedFunction<BoundScalarFunction> Resolve(
   std::shared_ptr<const ScalarFunction> function, Call& call) {
   BoundScalarFunction bound{std::move(function)};
   auto& arguments = call.positional;
-  Arrange(*bound.GetDefinition(), bound, call);
-  ApplyDeclaredTypes(context, bound, arguments);
-  DropDomains(context, bound, arguments);
-  ResolveTemplates(context, bound, arguments);
-  bound.SetLogicalArguments(LogicalTypes(bound, arguments));
+  Prepare(context, *bound.GetDefinition(), bound, call);
   if (binder && bound.GetCollationHandling() ==
                   FunctionCollationHandling::PUSH_COMBINABLE_COLLATIONS) {
     UseDefaultCollation(context, arguments);

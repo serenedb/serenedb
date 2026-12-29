@@ -612,7 +612,7 @@ class JsonDirectDecoder {
   std::unique_ptr<simdjson::ondemand::parser> key_parser;
   std::vector<char> wrap;
   std::vector<char> key_wrap;
-  GeoJSONReader geojson;
+  irs::geo::GeoJsonReader geojson;
   bool conversion = false;
   bool keep_going = false;
   bool failed = false;

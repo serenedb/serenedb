@@ -209,6 +209,7 @@ target_sources(
         geo/coverage_simplifier.cpp
         geo/dissolve.cpp
         geo/edge_tree.cpp
+        geo/geojson_reader.cpp
         geo/geojson_writer.cpp
         geo/geometry_rows.cpp
         geo/geometry_tree.cpp

@@ -281,17 +281,22 @@ void RegisterGeoFunctions(duckdb::BuiltinFunctions& loader) {
   // the column reference. Builds an iresearch GeoFilter with type=Intersects.)
   // ST_Contains(field, shape)   -> bool    (indexed ⊇ shape, type=IsContained)
   // ST_Contains(shape, field)   -> bool    (shape ⊇ indexed, type=Contains)
+  //
+  // Only a JSON argument makes a call one of these: any other text is a shape.
+  const auto json = duckdb::LogicalType::JSON();
   for (auto name : {kGeoIntersects, kGeoContains}) {
     duckdb::ScalarFunctionSet set{duckdb::Identifier{name}};
-    for (const auto& a : geo_arg_types) {
-      for (const auto& b : geo_arg_types) {
-        if (a.id() == duckdb::LogicalTypeId::GEOMETRY &&
-            b.id() == duckdb::LogicalTypeId::GEOMETRY) {
-          continue;
-        }
-        set.AddFunction(duckdb::ScalarFunction(
-          {a, b}, duckdb::LogicalType::BOOLEAN, SearchStubFn));
-      }
+    const auto add = [&](const duckdb::LogicalType& a,
+                         const duckdb::LogicalType& b) {
+      duckdb::ScalarFunction function({a, b}, duckdb::LogicalType::BOOLEAN,
+                                      SearchStubFn);
+      function.GetSignature().SetTypeScoped();
+      set.AddFunction(std::move(function));
+    };
+    add(json, json);
+    for (const auto& other : geo_arg_types) {
+      add(json, other);
+      add(other, json);
     }
     loader.AddFunction(std::move(set));
   }

@@ -665,7 +665,7 @@ void JSONStructure::ExtractStructure(const JSONNode& val,
       // A GeoJSON geometry is a leaf: it becomes GEOMETRY rather than a struct
       // of type/coordinates. Detecting it here (rather than on the finished
       // tree) means geometries of different kinds still merge into one type.
-      if (detect_geojson && GeoJSONReader::IsShape(val)) {
+      if (detect_geojson && irs::geo::GeoJsonReader::IsShape(val)) {
         node.GetOrCreateDescription(LogicalTypeId::GEOMETRY);
         return;
       }

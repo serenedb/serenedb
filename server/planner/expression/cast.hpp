@@ -76,6 +76,9 @@ struct BoundCastExpression {
   static std::unique_ptr<Expression> AddCastToType(
     Binder& binder, std::unique_ptr<Expression> expr,
     const LogicalType& target_type, bool try_cast = false);
+  static LogicalType WithSourceSrid(ClientContext& context,
+                                    const Expression& child,
+                                    const LogicalType& type);
 
   //! If the expression returns an array, cast it to return a list with the same
   //! child type. Otherwise do nothing.

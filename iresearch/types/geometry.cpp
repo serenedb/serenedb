@@ -26,6 +26,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/utils/geo/shape_text.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -782,9 +783,14 @@ bool TryNormalizeBinary(const string_t& wkb, string_t& result, StringHeap& heap,
 
 bool TryParseText(const string_t& text, GeometryTextParser& parser,
                   string_t& result, StringHeap& heap) {
-  if (text.GetSize() > 0 && text.GetData()[0] == '0') {
+  const auto first = text.GetSize() > 0 ? text.GetData()[0] : '\0';
+  if (first == '0') {
     return Geometry::TryFromHexBinary(text, result, heap,
                                       parser.GetErrorMessage());
+  }
+  if (first == '{') {
+    return irs::geo::GeoJsonReader{}.ReadText(text.AsView(), heap, result,
+                                              parser.GetErrorMessage());
   }
   return parser.Parse(result);
 }

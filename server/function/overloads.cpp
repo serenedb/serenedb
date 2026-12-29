@@ -36,6 +36,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/function/types/geometric.hpp"
 #include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
@@ -60,12 +61,19 @@ int64_t CastCost(const ArgumentType& argument, const LogicalType& to) {
     return CastRules::ImplicitCastOfInteger(*argument.integer, to);
   }
   const auto& type = *argument.type;
-  const bool is_text_of_shape =
-    to.id() == LogicalTypeId::GEOMETRY && !type.IsNamed() &&
+  const bool may_hold_shape =
+    !type.IsNamed() &&
     (type.id() == LogicalTypeId::VARCHAR || type.id() == LogicalTypeId::BLOB);
-  constexpr int64_t kReadShape = 1000;
-  return is_text_of_shape ? kReadShape
-                          : CastFunctionSet::Get().ImplicitCastCost(type, to);
+  if (may_hold_shape && to.id() == LogicalTypeId::GEOMETRY) {
+    constexpr int64_t kReadShape = 1000;
+    return kReadShape;
+  }
+  if (const auto box = irs::pg::GeometricOf(to);
+      may_hold_shape &&
+      (box == irs::pg::Geometric::Box2d || box == irs::pg::Geometric::Box3d)) {
+    return -1;
+  }
+  return CastFunctionSet::Get().ImplicitCastCost(type, to);
 }
 
 bool HasParameterOf(const FunctionSignature& signature,

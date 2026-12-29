@@ -286,16 +286,10 @@ void UniteCoverages(const Vector& lists, idx_t count, Vector& result,
   }
 }
 
-std::unique_ptr<FunctionData> BindCoverage(BindWindowFunctionInput& input) {
-  input.GetBoundFunction().SetReturnType(
-    input.GetArguments()[0]->GetReturnType());
-  return nullptr;
-}
-
 template<typename Work>
 WindowFunction OverCoverage(const std::vector<GeoParameter>& others) {
   auto function = PartitionWindow<CoveragePartition<Work>>::Function(
-    LogicalType::GEOMETRY(), BindCoverage);
+    LogicalType::GEOMETRY(), GeoTypes::PropagateCRS);
   auto& signature = function.GetSignature();
   signature.AddParameter("geom", LogicalType::GEOMETRY());
   for (const auto& [name, type, value] : others) {

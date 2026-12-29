@@ -553,6 +553,8 @@ int64_t CastRules::ImplicitCast(const LogicalType& from,
       case LogicalTypeId::DOUBLE:
       case LogicalTypeId::DECIMAL:
         return 19;
+      case LogicalTypeId::GEOMETRY:
+        return 18;
       case LogicalTypeId::GEOGRAPHY:
         return 21;
       default:

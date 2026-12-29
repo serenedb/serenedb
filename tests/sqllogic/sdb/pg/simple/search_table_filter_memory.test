@@ -112,12 +112,34 @@ n
 
 endloop
 
+foreach run 1 2
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_h_regexp_${run}.json';
+
+query
+SELECT count(*) AS n FROM fm WHERE line ~ 'ne+dle$';
+----
+n
+4
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/fm_i_cast_${run}.json';
+
+query
+SELECT count(*) AS n FROM fm WHERE split_part(line, ' ', 2)::INT = 65536;
+----
+n
+3
+
+endloop
+
 statement ok
 RESET enable_profiling;
 
 query
 SELECT parse_filename(filename, true) AS run, json_extract(content, '$.operator[0].children[0].children[0].row_groups_scanned') AS row_groups_scanned
-FROM read_text('${__TEST_DIR__}/fm_[a-g]_*.json') ORDER BY 1;
+FROM read_text('${__TEST_DIR__}/fm_[a-i]_*.json') ORDER BY 1;
 ----
 run	row_groups_scanned
 fm_a_like_1	64
@@ -132,6 +154,10 @@ fm_e_parameter_2	3
 fm_f_other_parameter	64
 fm_g_settings_1	64
 fm_g_settings_2	64
+fm_h_regexp_1	64
+fm_h_regexp_2	4
+fm_i_cast_1	64
+fm_i_cast_2	3
 
 foreach run 1 2 3
 

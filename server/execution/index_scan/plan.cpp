@@ -268,8 +268,8 @@ class LastingExpression final : public irs::LastingFilter {
 
 std::unique_ptr<const irs::LastingFilter> ToLastingFilter(
   const duckdb::Expression& expr) {
-  if (!expr.IsConsistent() || expr.CanThrow() || expr.HasParameter() ||
-      HoldsRuntimeFilter(expr) || !ComputedFromRowAlone(expr)) {
+  if (!expr.IsConsistent() || expr.HasParameter() || HoldsRuntimeFilter(expr) ||
+      !ComputedFromRowAlone(expr)) {
     return nullptr;
   }
   return std::make_unique<LastingExpression>(expr);

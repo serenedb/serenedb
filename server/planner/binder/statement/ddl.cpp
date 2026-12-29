@@ -740,6 +740,18 @@ const Object* FindRole(Binder& binder, const RoleSpec& role, bool if_exists) {
                    : &lookup.Get(NameSet::Roles, asked);
 }
 
+std::vector<Oid> OidsOf(Binder& binder, const std::vector<RoleSpec>& roles,
+                        absl::FunctionRef<void(const Object&)> check) {
+  std::vector<Oid> oids;
+  oids.reserve(roles.size());
+  for (const auto& spec : roles) {
+    const auto& role = *FindRole(binder, spec);
+    check(role);
+    oids.push_back(role.header.oid);
+  }
+  return oids;
+}
+
 std::vector<Oid> GranteesOf(Binder& binder,
                             const std::vector<RoleSpec>& roles) {
   std::vector<Oid> grantees;

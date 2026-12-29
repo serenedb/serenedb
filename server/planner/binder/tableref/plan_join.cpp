@@ -32,54 +32,17 @@
 
 namespace duckdb {
 
-//! Check if a filter can be safely pushed to the left child
+//! Check if a filter can be safely pushed to a child
 //! This is used ONLY for join conditions in the ON clause, not for WHERE clause
-//! filters. The logic determines whether a condition that references only the
-//! left side can be pushed down as a filter on the left child operator.
-static bool CanPushToLeftChild(JoinType type, JoinRefType ref_type) {
+//! filters. The logic determines whether a condition that references only one
+//! side can be pushed down as a filter on that child operator.
+static bool CanPushToChild(JoinType type, JoinRefType ref_type, idx_t child) {
   // Unsupported arbitrary predicates for some ASOF types
   if (ref_type == JoinRefType::ASOF && type != JoinType::INNER &&
       type != JoinType::LEFT) {
     return false;
   }
-
-  switch (type) {
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::RIGHT:
-      return true;
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-    case JoinType::OUTER:
-      return false;
-    default:
-      return false;
-  }
-}
-
-//! Check if a filter can be safely pushed to the right child
-//! This is used ONLY for join conditions in the ON clause, not for WHERE clause
-//! filters. The logic determines whether a condition that references only the
-//! right side can be pushed down as a filter on the right child operator.
-static bool CanPushToRightChild(JoinType type, JoinRefType ref_type) {
-  // Unsupported arbitrary predicates for some ASOF types
-  if (ref_type == JoinRefType::ASOF && type != JoinType::INNER &&
-      type != JoinType::LEFT) {
-    return false;
-  }
-
-  switch (type) {
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-      return true;
-    case JoinType::RIGHT:
-    case JoinType::OUTER:
-      return false;
-    default:
-      return false;
-  }
+  return DropsUnmatched(type, child);
 }
 
 //! Push a filter expression to a child operator
@@ -224,12 +187,12 @@ void LogicalComparisonJoin::ExtractJoinConditions(
         continue;
       }
     } else if (side == JoinSide::LEFT) {
-      if (CanPushToLeftChild(type, ref_type)) {
+      if (CanPushToChild(type, ref_type, 0)) {
         PushFilterToChild(left_child, expr);
         continue;
       }
     } else if (side == JoinSide::RIGHT) {
-      if (CanPushToRightChild(type, ref_type)) {
+      if (CanPushToChild(type, ref_type, 1)) {
         PushFilterToChild(right_child, expr);
         continue;
       }
@@ -407,9 +370,9 @@ static std::unique_ptr<Expression> PushSingleSideConjuncts(
   std::vector<std::unique_ptr<Expression>> remaining;
   for (auto& expr : expressions) {
     auto side = JoinSide::GetJoinSide(*expr, left_bindings, right_bindings);
-    if (side == JoinSide::LEFT && CanPushToLeftChild(type, ref_type)) {
+    if (side == JoinSide::LEFT && CanPushToChild(type, ref_type, 0)) {
       PushFilterToChild(left_child, expr);
-    } else if (side == JoinSide::RIGHT && CanPushToRightChild(type, ref_type)) {
+    } else if (side == JoinSide::RIGHT && CanPushToChild(type, ref_type, 1)) {
       PushFilterToChild(right_child, expr);
     } else {
       remaining.push_back(std::move(expr));

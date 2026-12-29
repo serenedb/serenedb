@@ -47,6 +47,7 @@ class LogicalOperatorDeepCopy : public LogicalOperatorVisitor {
 
  private:
   // Single-field version
+  void Renumber(TableIndex& field);
   template<typename T>
   void ReplaceTableIndex(LogicalOperator& op);
   // Multi-field version

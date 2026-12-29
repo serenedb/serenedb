@@ -440,25 +440,23 @@ struct TableIndexAccessor<LogicalJoin> {
   static TableIndex& Get(LogicalJoin& plan) { return plan.mark_index; }
 };
 
-// Single-field version
-template<typename T>
-void LogicalOperatorDeepCopy::ReplaceTableIndex(LogicalOperator& op) {
-  auto& plan = downCast<T>(op);
-  auto& field = TableIndexAccessor<T>::Get(plan);
+void LogicalOperatorDeepCopy::Renumber(TableIndex& field) {
   auto new_idx = binder.GenerateTableIndex();
   table_idx_replacements[field] = new_idx;
   field = new_idx;
 }
 
+// Single-field version
+template<typename T>
+void LogicalOperatorDeepCopy::ReplaceTableIndex(LogicalOperator& op) {
+  Renumber(TableIndexAccessor<T>::Get(downCast<T>(op)));
+}
+
 // Multi-field version
 template<typename T>
 void LogicalOperatorDeepCopy::ReplaceTableIndexMulti(LogicalOperator& op) {
-  auto& plan = downCast<T>(op);
-  for (auto& field_ref : TableIndexAccessor<T>::Get(plan)) {
-    auto& field = field_ref.get();
-    auto new_idx = binder.GenerateTableIndex();
-    table_idx_replacements[field] = new_idx;
-    field = new_idx;
+  for (auto& field : TableIndexAccessor<T>::Get(downCast<T>(op))) {
+    Renumber(field.get());
   }
 }
 

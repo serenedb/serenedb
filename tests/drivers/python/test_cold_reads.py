@@ -738,3 +738,54 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def _keep_in_page_cache(path: Path, begin: int) -> None:
+    """Leaves of the file only its bytes from [begin] on in the page cache."""
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_RANDOM)
+        while piece := os.pread(fd, 1 << 20, begin):
+            begin += len(piece)
+    finally:
+        os.close(fd)
+
+
+def test_a_scan_begins_with_the_row_groups_in_the_page_cache(tmp_path: Path) -> None:
+    rows = 80 * 122880
+    few = rows // 5
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            conn.execute("CREATE TABLE t(v BIGINT) WITH (compaction_interval = 0)")
+            conn.execute("INSERT INTO t SELECT (hash(i) >> 2)::BIGINT "
+                         f"FROM range({rows}) r(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) t")
+            expected = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
+    finally:
+        server.stop()
+    [path] = (tmp_path / "data").rglob("*.col")
+    size = path.stat().st_size
+    missing = size * 3 // 4
+    _keep_in_page_cache(path, missing)
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 2")
+            conn.execute("SET preserve_insertion_order = false")
+            before = _faults_and_reads(server.proc.pid)[1]
+            conn.execute(f"SELECT bit_xor(v) FROM (SELECT v FROM t LIMIT {few})").fetchone()
+            after_few = _faults_and_reads(server.proc.pid)[1]
+            result = conn.execute("SELECT bit_xor(v) FROM t").fetchone()
+            after_all = _faults_and_reads(server.proc.pid)[1]
+    finally:
+        server.stop()
+    assert size > rows * 7, size
+    assert (after_few - before) * 3 < size // 5, (after_few - before, size)
+    assert result == expected
+    assert missing * 9 < (after_all - before) * 10 < missing * 11, (after_all - before, missing)

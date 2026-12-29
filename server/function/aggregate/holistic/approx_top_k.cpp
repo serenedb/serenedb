@@ -335,9 +335,16 @@ struct ApproxTopKOperation {
     }
     // copy over the filter before evicting, so that an evicted value sets its
     // slot to its merged count
-    for (idx_t filter_idx = 0; filter_idx < source.filter.size();
-         filter_idx++) {
-      target.filter[filter_idx] += source.filter[filter_idx];
+    const auto* const from = source.filter.data();
+    auto* const to = target.filter.data();
+    const auto slots = source.filter.size();
+    bool fits = true;
+    for (idx_t slot = 0; slot < slots; slot++) {
+      to[slot] += from[slot];
+      fits &= to[slot] >= from[slot];
+    }
+    if (!fits) {
+      ThrowCombineOverflow();
     }
     // now for each entry in source, if it is not tracked by the target
     for (idx_t source_idx = 0; source_idx < source.values.size();
@@ -355,7 +362,11 @@ struct ApproxTopKOperation {
         current_min = target.values.back().get().count;
         if (merged_count <= current_min) {
           // if we do not we can skip this entry
-          target.FilterSlot(source_val.hash) += source_val.count;
+          auto& slot = target.FilterSlot(source_val.hash);
+          slot += source_val.count;
+          if (slot < source_val.count) {
+            ThrowCombineOverflow();
+          }
           continue;
         }
       }

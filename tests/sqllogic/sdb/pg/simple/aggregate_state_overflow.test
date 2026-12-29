@@ -83,6 +83,36 @@ SELECT finalize(combine(half, half)) FROM (SELECT combine_aggr(s, 92233720368547
 db error: ERROR: Overflow in aggregate state combine
 
 
+# approx_top_k(x, 1) tracks three values, and counts the others in 32 slots by their hash.
+statement ok
+CREATE TABLE top AS
+SELECT name, to_aggregate_state({
+    'k': 1::UBIGINT,
+    'values': list_transform(tracked, lambda x: {'value': x, 'count': tracked_count::UBIGINT}),
+    'filter': list_transform(range(32), lambda i: other_count::UBIGINT)
+  }, 'approx_top_k', ['VARCHAR', 'BIGINT'], [NULL, 1]) AS s
+FROM (VALUES
+  ('one', ['a'], 30, 0),
+  ('few', ['b', 'c', 'd'], 20, 0),
+  ('others', ['e', 'f', 'g'], 10, 18446744073709551600),
+  ('full', ['h', 'i', 'j'], 18446744073709551615, 18446744073709551600)) v(name, tracked, tracked_count, other_count);
+
+query
+SELECT finalize(combine(few.s, one.s)) AS top, finalize(combine(one.s, few.s)) AS swapped FROM top few, top one WHERE few.name = 'few' AND one.name = 'one';
+----
+top	swapped
+{a}	{a}
+
+foreach target,source full,one full,few others,others
+
+statement error
+SELECT finalize(combine(target.s, source.s)) FROM top target, top source WHERE target.name = '${target}' AND source.name = '${source}';
+----
+db error: ERROR: Overflow in aggregate state combine
+
+
+endloop
+
 # Every thread merges its own states first, and none of them alone has too many.
 statement ok
 CREATE TABLE many AS SELECT count(*) EXPORT_STATE AS s FROM range(500000) t(i) GROUP BY i;

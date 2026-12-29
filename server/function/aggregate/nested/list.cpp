@@ -44,6 +44,7 @@ AggregateFunction ListFun::GetFunction() {
     ListClusterUpdate<>, nullptr, nullptr, nullptr);
   func.GetSignature().AddParameter("arg", LogicalType::TEMPLATE("T"));
   func.SetConcatenation(AggregateConcatenation::LINKS);
+  func.SetNeverFails();
   AggregateFunction::WireStructStateType<ListAggState>(func);
 
   return func;

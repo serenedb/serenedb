@@ -39,6 +39,7 @@
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
+#include "server/execution/aggregate/group_counts.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/table_filter_iterator.hpp"
@@ -683,6 +684,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     threads =
       std::min(threads, static_cast<uint64_t>(irs::CountCoresOfAffinity()));
   }
+  if (g.counts) {
+    threads = std::min<uint64_t>(threads, g.counts->Threads());
+  }
 
   g.segments = std::make_unique<ScanSegment[]>(g.total_segments);
   size_t row_groups = 0;
@@ -951,6 +955,10 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   if (unit.whole) {
     return true;
   }
+  if (!MayHaveWinners(g, unit.seg, unit.rg_begin)) {
+    l.rg_units -= unit.live;
+    return false;
+  }
   if (l.checked_seg != unit.seg) {
     l.checked_seg = unit.seg;
     l.rg_checks.Clear();
@@ -1043,6 +1051,14 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                            return RowGroupDead(check, begin, end);
                          }) &&
          !MultiColumnDead(context, checks, begin, end);
+}
+
+bool MayHaveWinners(const ScanGlobalState& g, uint32_t seg, uint32_t rg) {
+  if (!g.counts || !g.counts->HasWinners()) {
+    return true;
+  }
+  const auto& first_windows = g.first_windows[seg];
+  return g.counts->HasWinnersIn(first_windows[rg], first_windows[rg + 1]);
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {

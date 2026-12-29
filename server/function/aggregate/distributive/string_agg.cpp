@@ -271,6 +271,7 @@ AggregateFunctionSet StringAggFun::GetFunctions() {
   string_agg_param.SetDeserializeCallback(StringAggDeserialize);
   string_agg_param.SetStructStateExport(StringAggStateType);
   string_agg_param.SetConcatenation(AggregateConcatenation::COPIES);
+  string_agg_param.SetNeverFails();
   string_agg.AddFunction(string_agg_param);
   string_agg_param.GetSignature().AddParameter("arg", LogicalType::VARCHAR);
   string_agg.AddFunction(string_agg_param);

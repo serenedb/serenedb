@@ -134,7 +134,8 @@ void DeclareUnits(ScanGlobalState& g, const AheadScratch& scratch,
                               scratch.states, scratch.checks);
           classified = true;
         }
-        if (!RowGroupLive(scratch.context, scratch.checks, group.begin,
+        if (!MayHaveWinners(g, seg, rg) ||
+            !RowGroupLive(scratch.context, scratch.checks, group.begin,
                           group.end)) {
           extents.resize(kept);
         }
@@ -232,7 +233,8 @@ void CollectProjectedAhead(const ScanGlobalState& g, ScanLocalState& l,
     static_cast<uint32_t>(std::min<uint64_t>(end, first + ahead));
   for (auto next = declared; next < stop; ++next) {
     const auto group = RowGroupRows(groups, next);
-    if (RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
+    if (MayHaveWinners(g, l.unit.seg, next) &&
+        RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                      group.end)) {
       CollectRowGroup(col_reader, g.ahead_projections, group, l.ahead_extents);
     }
@@ -345,7 +347,8 @@ void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row) {
       CollectRowGroup(columns, g.ahead_fields, group, l.ahead_extents);
     if (Cached(columns, std::span{l.ahead_extents}.subspan(kept))) {
       l.ahead_extents.resize(kept);
-    } else if (!RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
+    } else if (!MayHaveWinners(g, l.unit.seg, next) ||
+               !RowGroupLive(*g.client_context, l.ahead_checks, group.begin,
                              group.end)) {
       l.ahead_extents.resize(kept);
       continue;

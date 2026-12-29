@@ -429,6 +429,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput& input) {
   minmax_func.SetDistinctDependent(
     AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   minmax_func.SetSingleValueIdentity(true);
+  minmax_func.SetNeverFails();
   minmax_func.SetStatisticsCallback(
     AggregateFunction::PropagateInputValueStats);
 

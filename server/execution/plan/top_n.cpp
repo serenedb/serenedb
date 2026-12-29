@@ -16,6 +16,7 @@
 #include "server/execution/aggregate/hash_aggregate.hpp"
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/aggregate/state_spilling.hpp"
+#include "server/execution/aggregate/top_groups.hpp"
 #include "server/execution/join/join.hpp"
 #include "server/execution/order/order.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -48,7 +49,7 @@ static void LimitPerfectHash(PhysicalPerfectHashAggregate& aggregate,
 }
 
 static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
-                           const LogicalTopN& op) {
+                           const LogicalTopN& op, const bool runs_once) {
   idx_t limit;
   if (!TryAddOperator::Operation(op.limit, op.offset, limit) || limit == 0) {
     return false;
@@ -93,6 +94,10 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
     group_limit.filter_column = group_limit.columns[0];
   }
   data.group_limit = std::move(group_limit);
+  if (runs_once) {
+    aggregate->top_groups =
+      irs::TopGroups::TryCreate(data, aggregate->children[0]);
+  }
   const auto orders_all_groups =
     data.group_limit.columns.size() == data.groups.size();
   if (data.group_limit.RanksByAggregate(data.groups.size()) ||
@@ -159,7 +164,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalTopN& op) {
   }
   auto& plan = CreatePlan(*op.children[0]);
   auto projections = PhysicalJoin::FillProjectionMap(plan, op.projection_map);
-  if (TryLimitGroups(context, plan, op)) {
+  if (TryLimitGroups(context, plan, op, planning_recursive_cte_depth == 0)) {
     if (op.projection_map.empty()) {
       return plan;
     }

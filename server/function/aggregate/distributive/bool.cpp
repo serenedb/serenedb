@@ -76,6 +76,7 @@ AggregateFunction BoolOrFun::GetFunction() {
     AggregateFunction::UnaryAggregate<BoolState, bool, bool, BoolOrFunFunction>(
       LogicalType(LogicalTypeId::BOOLEAN), LogicalType::BOOLEAN);
   fun.GetSignature().GetParameter(0).SetName("arg");
+  fun.SetNeverFails();
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   return fun;
@@ -86,6 +87,7 @@ AggregateFunction BoolAndFun::GetFunction() {
                                                BoolAndFunFunction>(
     LogicalType(LogicalTypeId::BOOLEAN), LogicalType::BOOLEAN);
   fun.GetSignature().GetParameter(0).SetName("arg");
+  fun.SetNeverFails();
   fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
   fun.SetDistinctDependent(AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT);
   return fun;

@@ -245,6 +245,30 @@ LogicalPlanSQLExportContext::ExportChild(
   return ExportChild(child, path);
 }
 
+LogicalPlanVerificationResult<LogicalPlanSQLExportedInput>
+LogicalPlanSQLExportContext::ExportInput(
+  LogicalOperator& op, const LogicalPlanVerificationPath& path) {
+  using Result = LogicalPlanVerificationResult<LogicalPlanSQLExportedInput>;
+  D_ASSERT(op.children.size() == 1);
+  auto fields = LogicalPlanSQLExportHelpers::CreateFields(op, path);
+  if (fields.HasError()) {
+    return Result::Failure(fields);
+  }
+  auto exported = ExportChild(
+    *op.children[0], LogicalPlanSQLExportHelpers::PlanChildPath(path, 0));
+  if (exported.HasError()) {
+    return Result::Failure(exported);
+  }
+  auto& child = exported.GetValue();
+  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
+                                                      {child});
+  auto plain = LogicalPlanSQLExportHelpers::PlainScope(*child.relation.query);
+  auto expression_context =
+    LogicalPlanSQLExportHelpers::CreateBindingContext({child}, {plain});
+  return Result::Success({std::move(fields.GetValue()), std::move(child), plain,
+                          std::move(expression_context)});
+}
+
 LogicalPlanVerificationResult<std::unique_ptr<ParsedExpression>>
 LogicalPlanSQLExportContext::ExportExpression(
   const LogicalOperator& op,

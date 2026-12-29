@@ -236,21 +236,16 @@ BoundExpressionSQLExportState::ExportWindowFunction(
       SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
                                         std::move(children[ordinal++])));
   }
-  auto& named_arguments = function.GetNamedArguments();
-  auto positional_count = function.GetPositionalArgumentCount();
-  if (!named_arguments.empty() && positional_count + named_arguments.size() !=
-                                    expression.GetChildren().size()) {
+  const auto argument_count = expression.GetChildren().size();
+  auto arguments = CallArguments(
+    function, std::span{children}.subspan(ordinal, argument_count));
+  if (!arguments) {
     return BoundExpressionSQLExportResult::Failure(
       {BoundExpressionSQLExportState::UnsupportedFunction(
         path, std::move(identity), "The named SQL arguments are incomplete")});
   }
-  for (idx_t i = 0; i < expression.GetChildren().size(); i++) {
-    auto argument_name = !named_arguments.empty() && i >= positional_count
-                           ? named_arguments[i - positional_count]
-                           : Identifier();
-    window->GetArgumentsMutable().emplace_back(std::move(argument_name),
-                                               std::move(children[ordinal++]));
-  }
+  window->GetArgumentsMutable() = std::move(*arguments);
+  ordinal += argument_count;
   if (expression.Filter()) {
     window->FilterMutable() = std::move(children[ordinal++]);
   }
@@ -272,14 +267,8 @@ BoundExpressionSQLExportState::ExportWindowFunction(
   window->WindowStartMutable() = expression.WindowStart();
   window->WindowEndMutable() = expression.WindowEnd();
   window->WindowExcludeMutable() = expression.WindowExclude();
-  std::unique_ptr<ParsedExpression> result = std::move(window);
-  if (SQLExportHelpers::IsSQLRepresentableType(expression.GetReturnType()) &&
-      definition->HasBindCallback() &&
-      definition->GetReturnType() != expression.GetReturnType()) {
-    return RestoreResultType(expression.GetReturnType(), std::move(result),
-                             path);
-  }
-  return BoundExpressionSQLExportResult::Success(std::move(result));
+  return RestoreResultType(*definition, expression.GetReturnType(),
+                           std::move(window), path);
 }
 
 }  // namespace duckdb

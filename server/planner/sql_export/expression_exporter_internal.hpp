@@ -108,9 +108,30 @@ class BoundExpressionSQLExportState {
   BoundExpressionSQLExportResult ExportWindowFunction(
     const BoundWindowExpression& expression, const FUNCTION& function,
     const LogicalPlanVerificationPath& path);
+  //! Restore result types when binding or optimization changed argument types.
+  template<typename FUNCTION>
   BoundExpressionSQLExportResult RestoreResultType(
+    const FUNCTION& definition, const LogicalType& type,
+    std::unique_ptr<ParsedExpression> result,
+    const LogicalPlanVerificationPath& path) {
+    const auto& defined = definition.GetReturnType();
+    if (defined == type ||
+        (!definition.HasBindCallback() &&
+         defined.id() != LogicalTypeId::SQLNULL) ||
+        type.IsAggregateState() ||
+        !SQLExportHelpers::IsSQLRepresentableType(type)) {
+      return BoundExpressionSQLExportResult::Success(std::move(result));
+    }
+    return CastToResultType(type, std::move(result), path);
+  }
+  BoundExpressionSQLExportResult CastToResultType(
     const LogicalType& type, std::unique_ptr<ParsedExpression> result,
     const LogicalPlanVerificationPath& path);
+  //! The arguments of a call by position and by name, nothing when some of the
+  //! names are missing
+  static std::optional<std::vector<FunctionArgument>> CallArguments(
+    const BoundSimpleFunction& function,
+    std::span<std::unique_ptr<ParsedExpression>> children);
   static bool RequiresConstantConstructor(const LogicalType& type);
   BoundExpressionSQLExportResult CastToConstructedType(
     const LogicalType& type, std::unique_ptr<ParsedExpression> child,

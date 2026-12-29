@@ -2219,9 +2219,8 @@ void ConflictArbiter::ForEachHolder(
   Scratch& scratch, duckdb::idx_t count,
   absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)> visit)
   const {
-  absl::call_once(_removed_once,
-                  [&] { _removed = CollectRemoved(_w, _segments); });
-  const auto* removed = _removed.get();
+  const auto* removed =
+    _removed.Get([&] { return CollectRemoved(_w, _segments); }).get();
   std::optional<absl::ReaderMutexLock> lock;
   bool own = false;
   if (_own) {

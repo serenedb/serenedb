@@ -12,11 +12,11 @@
 #include "server/execution/dml/merge_into.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/call_once.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/dml/row_id_deduplicator.hpp"
@@ -444,14 +444,16 @@ class MergeIntoGlobalState : public GlobalSinkState {
   }
 
   const sdb::search::RowsRemovedByStatement* RemovedRows() const {
-    absl::call_once(removed_once, [&] {
-      if (absl::c_any_of(op.actions, [](const auto& action) {
-            return action->on_conflict_update;
-          })) {
-        removed_rows = sdb::connector::RemovedRowsOf(context, op.table);
-      }
-    });
-    return removed_rows.get();
+    return removed_rows
+      .Get([&] -> std::unique_ptr<const sdb::search::RowsRemovedByStatement> {
+        if (absl::c_none_of(op.actions, [](const auto& action) {
+              return action->on_conflict_update;
+            })) {
+          return nullptr;
+        }
+        return sdb::connector::RemovedRowsOf(context, op.table);
+      })
+      .get();
   }
 
   ClientContext& context;
@@ -463,8 +465,7 @@ class MergeIntoGlobalState : public GlobalSinkState {
   //! Target row-ids already matched by a WHEN MATCHED modifying action, to
   //! detect a second action on a row.
   std::unique_ptr<RowIdSet> matched_rows;
-  mutable absl::once_flag removed_once;
-  mutable std::unique_ptr<const sdb::search::RowsRemovedByStatement>
+  irs::Lazy<std::unique_ptr<const sdb::search::RowsRemovedByStatement>>
     removed_rows;
 
   //! Record the matched target rows; throw if any row was already matched

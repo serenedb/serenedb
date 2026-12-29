@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/base/call_once.h>
 #include <absl/container/btree_map.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
@@ -46,6 +45,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/size.hpp"
@@ -294,8 +294,7 @@ class ConflictArbiter {
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
   const std::span<const irs::SegmentView> _segments;
-  mutable absl::once_flag _removed_once;
-  mutable std::unique_ptr<const RowsRemovedByStatement> _removed;
+  irs::Lazy<std::unique_ptr<const RowsRemovedByStatement>> _removed;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;

@@ -194,6 +194,9 @@ struct VectorOperations {
   //! Convenience overload without explicit count - count is derived from
   //! input.size()
   static void Hash(const Vector& input, Vector& hashes);
+  static bool HashIdentifies(PhysicalType type);
+  static bool HashGivesValue(PhysicalType type);
+  static void Unhash(const hash_t* hashes, idx_t count, Vector& values);
   // hashes ^= HASH(input)
   // FIXME: this "count" needs to go
   static void CombineHash(Vector& hashes, const Vector& input, idx_t count);

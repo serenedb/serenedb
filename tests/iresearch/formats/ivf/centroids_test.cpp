@@ -600,7 +600,7 @@ TEST(centroids_builder_test, open_reads_exactly_the_root_level) {
 
   check(data, {.posting_size = 1, .max_fanout = 4});
   EXPECT_GE(levels, 3u);
-  check(data, {.posting_size = 16, .max_fanout = 16});
+  check(data, {.posting_size = 100, .max_fanout = 2});
   EXPECT_EQ(levels, 2u);
   check(data, {.posting_size = 256});
   EXPECT_EQ(levels, 1u);

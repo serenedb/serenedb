@@ -93,7 +93,7 @@ page_cost	tuple_cost	jit	delay	effort
 1.1	1e-05	-1	500us	7
 
 
-foreach value,shown off,off false,off 1,on local,local REMOTE_APPLY,remote_apply
+foreach value,shown off,off false,off 1,on NO,off yes,on local,local REMOTE_APPLY,remote_apply
 
 statement ok
 SET synchronous_commit = ${value};
@@ -107,6 +107,17 @@ t
 
 
 endloop
+
+
+statement ok
+SET wal_compression = on;
+
+
+query
+SELECT current_setting('wal_compression') AS compression, set_config('wal_compression', 'zstd', false) AS other, set_config('wal_compression', 'no', false) AS off;
+----
+compression	other	off
+pglz	zstd	off
 
 
 statement ok

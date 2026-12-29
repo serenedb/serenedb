@@ -33,6 +33,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/list.hpp"
 #include "server/catalog/column_id.hpp"
@@ -245,16 +246,16 @@ class LastingExpression final : public irs::LastingFilter {
  public:
   explicit LastingExpression(const duckdb::Expression& expr)
     : LastingFilter{expr.Hash()}, _expr{&expr} {}
+  explicit LastingExpression(std::unique_ptr<duckdb::Expression> expr)
+    : LastingFilter{expr->Hash()}, _expr{expr.get()}, _owned{std::move(expr)} {}
 
   bool Equals(const irs::LastingFilter& other) const final {
     return _expr->Equals(*irs::utils::downCast<LastingExpression>(other)._expr);
   }
 
-  std::unique_ptr<const irs::LastingFilter> Copy() const final {
-    auto owned = _expr->Copy();
-    auto copy = std::make_unique<LastingExpression>(*owned);
-    copy->_owned = std::move(owned);
-    return copy;
+  std::shared_ptr<const irs::LastingFilter> Share() const final {
+    return _shared.Get(
+      [&] { return std::make_shared<LastingExpression>(_expr->Copy()); });
   }
 
   uint64_t Bytes() const final { return BytesOf(*_expr); }
@@ -262,6 +263,7 @@ class LastingExpression final : public irs::LastingFilter {
  private:
   const duckdb::Expression* _expr;
   std::unique_ptr<duckdb::Expression> _owned;
+  irs::Lazy<std::shared_ptr<const irs::LastingFilter>> _shared;
 };
 
 std::unique_ptr<const irs::LastingFilter> ToLastingFilter(

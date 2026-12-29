@@ -44,7 +44,7 @@ class LastingFilter {
   virtual ~LastingFilter() = default;
 
   virtual bool Equals(const LastingFilter& other) const = 0;
-  virtual std::unique_ptr<const LastingFilter> Copy() const = 0;
+  virtual std::shared_ptr<const LastingFilter> Share() const = 0;
   virtual uint64_t Bytes() const = 0;
 
   const uint64_t hash;
@@ -62,6 +62,7 @@ struct RowFilter {
 class FilterMemory {
  public:
   static constexpr uint64_t kPieceRows = STANDARD_VECTOR_SIZE / 64;
+  static constexpr uint64_t kMostFilterBytes = 64 << 10;
 
   using Pieces = std::shared_ptr<std::atomic<uint64_t>[]>;
 
@@ -75,7 +76,7 @@ class FilterMemory {
  private:
   struct Filter {
     field_id field;
-    std::unique_ptr<const LastingFilter> filter;
+    std::shared_ptr<const LastingFilter> filter;
     std::vector<std::string> path;
   };
 

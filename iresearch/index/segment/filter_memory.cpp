@@ -104,19 +104,20 @@ bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
     return true;
   }
   const auto words = math::DivCeil64(rows, 64 * kPieceRows);
-  Entry entry{.bytes = sizeof(Entry) + words * sizeof(uint64_t)};
-  for (const auto& filter : filters) {
-    entry.bytes += filter.filter->Bytes();
-  }
+  Entry entry{.bytes = sizeof(Entry) + filters.size() * sizeof(Filter) +
+                       words * sizeof(uint64_t)};
   const auto limit = rows / 8;
-  if (entry.bytes > limit) {
+  if (entry.bytes > limit ||
+      absl::c_any_of(filters, [](const RowFilter& filter) {
+        return filter.filter->Bytes() > kMostFilterBytes;
+      })) {
     return true;
   }
   entry.filters.reserve(filters.size());
   for (const auto& [field, filter, path] : filters) {
     entry.filters.push_back({
       .field = field,
-      .filter = filter->Copy(),
+      .filter = filter->Share(),
       .path = {path.begin(), path.end()},
     });
   }

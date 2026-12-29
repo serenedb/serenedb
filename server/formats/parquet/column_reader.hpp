@@ -120,6 +120,7 @@ class ColumnReader {
   const ParquetReader& Reader();
   const LogicalType& Type() const { return column_schema.type; }
   const ParquetColumnSchema& Schema() const { return column_schema; }
+  virtual bool ReadsByteLengths() const { return false; }
 
   inline idx_t ColumnIndex() const { return column_schema.column_index; }
   inline idx_t MaxDefine() const { return column_schema.max_define; }
@@ -152,6 +153,8 @@ class ColumnReader {
 
   virtual std::unique_ptr<BaseStatistics> Stats(
     idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns);
+  virtual std::unique_ptr<BaseStatistics> PageStats(
+    const duckdb_parquet::Statistics& page_stats) const;
   void ValidateColumnMetadata(idx_t row_group_num_rows,
                               const ColumnChunk& column);
 

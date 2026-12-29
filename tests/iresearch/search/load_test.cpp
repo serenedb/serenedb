@@ -629,21 +629,20 @@ std::vector<ParsedQuery> LoadQueries(const std::filesystem::path& path) {
 struct StoredIdBatchHandler : bench::IBatchHandler {
   bench::Document doc;
   std::string token;
-  irs::tests::StringField bucket{.field_name = "bucket", .id = kBucketId};
+  tests::KeywordField bucket{.field_name = "bucket", .id = kBucketId};
 
   void operator()(const bench::Batch& batch,
                   irs::SegmentSession& ctx) override {
     for (const auto& item : batch.Docs()) {
       doc.Fill(item);
       auto trx = ctx.Insert();
-      ::tests::InsertField(trx, doc.fields[0]);
-      irs::tests::StoreFieldAt(*trx.Columns(), kIdId, trx.DocId(),
-                               doc.fields[0]);
-      ::tests::InsertField(trx, doc.fields[1]);
+      tests::InsertField(trx, doc.fields[0]);
+      tests::StoreFieldAt(*trx.Columns(), kIdId, trx.DocId(), doc.fields[0]);
+      tests::InsertField(trx, doc.fields[1]);
       if (gBucketField) {
         token = BucketToken(BucketAt(doc.fields[0].text, gDocPosition++));
         bucket.value = token;
-        ::tests::InsertField(trx, bucket);
+        tests::InsertField(trx, bucket);
       }
     }
   }
@@ -683,7 +682,7 @@ std::vector<std::string> BuildDocIdMap(const tests::Reader& reader) {
       return {};
     }
 
-    irs::tests::VisitBlobColumn(
+    tests::VisitBlobColumn(
       segment.Base().Reader(), *column,
       [&](irs::doc_id_t doc, irs::bytes_view payload) {
         auto idx = base + doc;

@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
@@ -71,6 +72,18 @@ class ColFilterLeaf {
   std::unique_ptr<detail::LazyBitset> _set;
 };
 
+struct ScanFilter {
+  static std::optional<ScanFilter> Of(const duckdb::Expression& expr);
+
+  bool TestsEmptiness() const noexcept {
+    return input.Output() == ColumnOutput::NonZeroLength;
+  }
+
+  ScanColumn input;
+  std::unique_ptr<duckdb::TableFilter> filter;
+  bool keeps_empty = false;
+};
+
 struct ColFilterSpec {
   irs::field_id field;
   const duckdb::TableFilter* filter;
@@ -98,6 +111,7 @@ struct ColFilterSpec {
   std::span<const duckdb::LogicalType> row_types;
   std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
+  const irs::ScanFilter* split = nullptr;
 };
 
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
@@ -152,6 +166,12 @@ class ColFilterChain {
     // zero-copy. Empty => filter-only: decodes into `scratch` purely to
     // evaluate the predicate.
     std::vector<duckdb::idx_t> output_slots;
+    std::vector<duckdb::idx_t> constant_slots;
+    const irs::ScanFilter* split = nullptr;
+    irs::ScanColumn column;
+    std::optional<irs::ScanColumn> projected;
+    const duckdb::TableFilter* column_filter = nullptr;
+    duckdb::TableFilterState* column_state = nullptr;
     // Window-local: the zonemap said ALWAYS_TRUE, so the filter pass skipped
     // this column and the final survivors gather it densely instead.
     bool deferred = false;
@@ -210,12 +230,13 @@ class ColFilterChain {
   void Bind(const irs::SegmentView& segment, irs::ReadContext& ctx,
             std::span<const ColFilterSpec> specs,
             duckdb::ClientContext& context, ColFilterStateCache& states);
-  // Attaches a projected output slot to the filter bound on `field`; false
-  // when no filter binds that column (the caller scans it as a plain column).
-  bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot);
+  bool AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
+                        const irs::ScanColumn& output);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
   void FinishBind();
+
+  duckdb::TableFilterState* ValueFilter() const noexcept;
 
   // The filter chain over one block window [anchor, anchor+span): narrows
   // sel[0..survivors) in place and returns the new survivor count. The span is

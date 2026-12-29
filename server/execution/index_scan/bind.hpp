@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
@@ -222,9 +223,21 @@ struct ViewSpec {
   std::optional<ViewFastPath> fast_path;
 };
 
+struct PushedOutput {
+  irs::ScanColumn output;
+  std::string name;
+
+  bool operator==(const PushedOutput&) const = default;
+};
+
 struct ScanColumns {
   std::vector<ColumnId> ids;
   std::vector<duckdb::LogicalType> types;
+  std::vector<PushedOutput> pushed;
+
+  irs::ScanColumn Output(duckdb::idx_t column) const {
+    return column < pushed.size() ? pushed[column].output : irs::ScanColumn{};
+  }
 };
 
 struct RelationSpec {
@@ -260,6 +273,10 @@ struct RelationSpec {
   }
   bool StoresExpression(ColumnId field) const noexcept {
     return !config->StoredExpression(field).empty();
+  }
+  bool Reads(ColumnId column) const noexcept {
+    return column > kMaxRealColumnIdValue ? StoresExpression(column)
+                                          : Stores(column);
   }
 };
 

@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string_view>
 
 #include "iresearch/formats/column/codecs/text/entry_ranges.hpp"
@@ -23,11 +24,20 @@
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/vector.hpp"
 
+namespace re2 {
+
+class LiteralFinder;
+
+}  // namespace re2
 namespace duckdb {
 
 class TextLookup {
  public:
-  virtual irs::codecs::text::EntryRange Find(std::string_view key) = 0;
+  virtual irs::codecs::text::EntryRange Equal(std::string_view key) = 0;
+  virtual uint32_t Lower(std::string_view key) = 0;
+  virtual uint32_t Upper(std::string_view key) = 0;
+
+  std::optional<std::string_view> KeyOf(const Value& constant) const;
 
   bool BoundMoved() const noexcept {
     return bound && !bound_constant.IsNewest(bound->Constant());
@@ -35,11 +45,18 @@ class TextLookup {
 
   uint32_t lookup_size = 0;
   bool sorted = false;
+  bool compares_lengths = false;
   std::shared_ptr<DynamicFilterData> bound;
   irs::Published<Value>::Reader bound_constant;
 
  protected:
   ~TextLookup() = default;
+};
+
+struct TextNeedle {
+  std::string_view text;
+  const re2::LiteralFinder& finder;
+  bool negated;
 };
 
 class FilterExecutor {
@@ -62,6 +79,7 @@ class FilterExecutor {
                            irs::codecs::text::EntryRanges& out) {
     return false;
   }
+  virtual std::optional<TextNeedle> Needle() { return std::nullopt; }
 
  protected:
   std::unique_ptr<TableFilterCache> CreateBooleanCache(Vector& values,

@@ -55,7 +55,7 @@ class FullScanner {
               std::span<const irs::ColFilterSpec> filters,
               std::span<const MultiColumnCheck> multi,
               duckdb::ClientContext* context, irs::ColFilterStateCache& states,
-              bool share_payloads);
+              bool share_payloads, double read_share = 0);
 
   FullScanner(const FullScanner&) = delete;
   FullScanner& operator=(const FullScanner&) = delete;
@@ -66,6 +66,8 @@ class FullScanner {
   // ColScanLocalState::StartUnit, where a scan order can hand out units of one
   // segment out of row order).
   uint64_t ScannedEnd() const noexcept { return _scanned_end; }
+
+  double ReadShare() const noexcept { return irs::LargestReadShare(_bound); }
 
   // Zonemap skip for the bulk loop: no row before the returned end can pass
   // the pushed filters (0 = no skip), so the caller jumps the scan cursor.
@@ -90,7 +92,10 @@ class FullScanner {
     return _selection;
   }
 
-  irs::ColumnReader::ScanState& OnlyColumn(uint64_t row) noexcept;
+  irs::ColumnReader::ScanState* OnlyColumn(uint64_t row) noexcept;
+  duckdb::TableFilterState* ValueFilter() const noexcept {
+    return _filters.ValueFilter();
+  }
   bool FiltersOutput() const noexcept { return _filters_output; }
 
   void KeepEveryRow(bool keep) noexcept { _keeps_every_row = keep; }

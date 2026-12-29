@@ -95,7 +95,7 @@ inline std::shared_ptr<const search::StoreVersion> VersionOf(
 }
 
 inline std::shared_ptr<const search::StoreVersion> VersionOf(
-  const ::tests::Reader& reader) {
+  const tests::Reader& reader) {
   return VersionOf(reader.Written());
 }
 
@@ -132,8 +132,8 @@ inline std::vector<std::pair<uint64_t, irs::doc_id_t>> RemovedDocs(
 }
 
 struct OneRowIndex {
-  ::tests::IndexDir dir{MemoryRoot("one_row_segments")};
-  ::tests::Reader reader = [this] {
+  tests::IndexDir dir{MemoryRoot("one_row_segments")};
+  tests::Reader reader = [this] {
     for (int64_t value = 0; value != 8; ++value) {
       auto session = dir.Session();
       WriteValues(session, std::array{value});
@@ -145,7 +145,7 @@ struct OneRowIndex {
 
 inline std::unique_ptr<OneRowIndex> gOneRowIndex;
 
-inline const ::tests::Reader& OneRowSegments() { return gOneRowIndex->reader; }
+inline const tests::Reader& OneRowSegments() { return gOneRowIndex->reader; }
 
 class OneRowSegmentsTest : public ::testing::Test {
  protected:

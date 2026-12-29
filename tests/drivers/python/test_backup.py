@@ -39,6 +39,11 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture
+def tmp_path(memory_path: Path) -> Path:
+    return memory_path
+
+
 def _connect(server: Serened, database: str = "postgres") -> psycopg.Connection:
     return psycopg.connect(server.dsn(database), autocommit=True)
 
@@ -390,7 +395,9 @@ def _check(seed: int, journal: Journal, state: State, cut_called: float,
     assert not problems, f"seed {seed}:\n" + "\n".join(problems[:50])
 
 
-def test_backup_under_load_restores_exactly_the_cut(tmp_path: Path) -> None:
+def test_backup_under_load_restores_exactly_the_cut(
+        tmp_path_factory: pytest.TempPathFactory) -> None:
+    tmp_path = tmp_path_factory.mktemp("load")
     seed = int(os.environ.get("SDB_DRV_BACKUP_SEED",
                               random.SystemRandom().randrange(1 << 32)))
     print(f"SDB_DRV_BACKUP_SEED={seed}")

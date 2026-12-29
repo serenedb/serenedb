@@ -24,36 +24,58 @@
 
 namespace duckdb {
 
+std::optional<std::string_view> TextLookup::KeyOf(const Value& constant) const {
+  const auto type = constant.type().id();
+  if (compares_lengths) {
+    const bool empty =
+      type == LogicalTypeId::BIGINT && BigIntValue::Get(constant) == 0;
+    return empty ? std::optional{std::string_view{}} : std::nullopt;
+  }
+  if (type != LogicalTypeId::VARCHAR && type != LogicalTypeId::BLOB) {
+    return std::nullopt;
+  }
+  return StringValue::Get(constant);
+}
+
 bool FindComparedEntries(TextLookup& lookup, ExpressionType comparison,
                          const Value& constant,
                          irs::codecs::text::EntryRanges& out) {
-  if (!lookup.sorted || constant.type().id() != LogicalTypeId::VARCHAR) {
-    return false;
-  }
   if (constant.IsNull()) {
     out.clear();
     return true;
   }
+  const auto key = lookup.KeyOf(constant);
+  if (!key || (!lookup.sorted && !key->empty())) {
+    return false;
+  }
+  if (key->empty()) {
+    if (comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO) {
+      comparison = ExpressionType::COMPARE_EQUAL;
+    } else if (comparison == ExpressionType::COMPARE_GREATERTHAN) {
+      comparison = ExpressionType::COMPARE_NOTEQUAL;
+    }
+  }
   const auto size = lookup.lookup_size;
-  const auto [lower, upper] = lookup.Find(StringValue::Get(constant));
   switch (comparison) {
     case ExpressionType::COMPARE_EQUAL:
-      out = irs::codecs::text::Normalize({{lower, upper}});
+      out = irs::codecs::text::Normalize({lookup.Equal(*key)});
       return true;
-    case ExpressionType::COMPARE_NOTEQUAL:
-      out = irs::codecs::text::Normalize({{1, lower}, {upper, size}});
+    case ExpressionType::COMPARE_NOTEQUAL: {
+      const auto [lo, hi] = lookup.Equal(*key);
+      out = irs::codecs::text::Normalize({{1, lo}, {hi, size}});
       return true;
+    }
     case ExpressionType::COMPARE_LESSTHAN:
-      out = irs::codecs::text::Normalize({{1, lower}});
+      out = irs::codecs::text::Normalize({{1, lookup.Lower(*key)}});
       return true;
     case ExpressionType::COMPARE_LESSTHANOREQUALTO:
-      out = irs::codecs::text::Normalize({{1, upper}});
+      out = irs::codecs::text::Normalize({{1, lookup.Upper(*key)}});
       return true;
     case ExpressionType::COMPARE_GREATERTHAN:
-      out = irs::codecs::text::Normalize({{upper, size}});
+      out = irs::codecs::text::Normalize({{lookup.Upper(*key), size}});
       return true;
     case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
-      out = irs::codecs::text::Normalize({{lower, size}});
+      out = irs::codecs::text::Normalize({{lookup.Lower(*key), size}});
       return true;
     default:
       return false;

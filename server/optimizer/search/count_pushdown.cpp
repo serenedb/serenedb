@@ -83,22 +83,29 @@ bool OnlyCounts(const duckdb::LogicalAggregate& aggregate) {
          absl::c_none_of(aggregate.groups, IsVolatile);
 }
 
-bool ReadsOneText(duckdb::LogicalGet& get) {
+std::optional<irs::ScanColumn> OnlyText(duckdb::LogicalGet& get) {
   const auto* bind = SearchBindOf(get);
   if (!bind || bind->HasPushdowns() || get.extra_info.sample_options ||
       !get.FiltersBeforeLimit()) {
-    return false;
+    return std::nullopt;
   }
   get.ResolveOperatorTypes();
-  if (get.types.size() != 1 ||
-      get.types[0].InternalType() != duckdb::PhysicalType::VARCHAR) {
-    return false;
+  if (get.types.size() != 1) {
+    return std::nullopt;
   }
   const auto& column = get.GetColumnIds()[get.projection_ids.empty()
                                             ? 0
                                             : get.projection_ids[0].GetIndex()];
-  return !column.IsVirtualColumn() && !column.HasChildren() &&
-         bind->relation.Stores(bind->columns.ids[column.GetPrimaryIndex()]);
+  if (column.IsVirtualColumn() || column.HasChildren()) {
+    return std::nullopt;
+  }
+  const auto& columns = bind->columns;
+  const auto stored = column.GetPrimaryIndex();
+  if (columns.types[stored].InternalType() != duckdb::PhysicalType::VARCHAR ||
+      !bind->relation.Stores(columns.ids[stored])) {
+    return std::nullopt;
+  }
+  return columns.Output(stored);
 }
 
 uint64_t LeastCount(duckdb::LogicalOperator& having,
@@ -147,11 +154,13 @@ void CountInScan(duckdb::LogicalAggregate& aggregate,
     return;
   }
   auto& get = irs::utils::downCast<duckdb::LogicalGet>(source);
-  if (!ReadsOneText(get)) {
+  const auto text = OnlyText(get);
+  if (!text) {
     return;
   }
   const bool one_to_one =
-    aggregate.groups.size() == 1 && IsOneToOne(aggregate.groups[0]) &&
+    !text->Derived() && aggregate.groups.size() == 1 &&
+    IsOneToOne(aggregate.groups[0]) &&
     (!projects || absl::c_all_of(below.expressions, IsOneToOne));
   PlanIndex index{below};
   auto& scan = *index.Scan(get.table_index);

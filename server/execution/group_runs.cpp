@@ -54,7 +54,7 @@ IRS_NO_INLINE bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
   idx_t changes = 0;
   for (idx_t begin = 0; begin + 1 < count; begin += BITS) {
     const auto rows = std::min(BITS + 1, count - begin);
-    std::ranges::fill(valid, validity_t(0));
+    absl::c_fill(valid, validity_t(0));
     for (idx_t row = 0; row < rows; row++) {
       const auto index = format.sel->get_index(begin + row);
       const auto is_valid = format.validity.RowIsValid(index);

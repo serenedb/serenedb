@@ -28,6 +28,7 @@
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/join.hpp"
+#include "server/planner/operator/unnest.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/operator/window.hpp"
 
@@ -160,14 +161,21 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
       op->children[1] = Rewrite(std::move(op->children[1]));
       return op;
     }
-    case LogicalOperatorType::LOGICAL_GET:
+    case LogicalOperatorType::LOGICAL_GET: {
+      auto& get = downCast<LogicalGet>(*op);
+      if (get.ProjectsAllInput() && !get.ordinality_idx.IsValid()) {
+        return PushdownExpansion(std::move(op), get.table_index);
+      }
       return PushdownGet(std::move(op));
+    }
     case LogicalOperatorType::LOGICAL_LIMIT:
       return PushdownLimit(std::move(op));
     case LogicalOperatorType::LOGICAL_WINDOW:
       return PushdownWindow(std::move(op));
-    case LogicalOperatorType::LOGICAL_UNNEST:
-      return PushdownUnnest(std::move(op));
+    case LogicalOperatorType::LOGICAL_UNNEST: {
+      const auto generated = downCast<LogicalUnnest>(*op).unnest_index;
+      return PushdownExpansion(std::move(op), generated);
+    }
     case LogicalOperatorType::LOGICAL_SECURE_VIEW:
       return PushdownSecureView(std::move(op));
     default:
@@ -324,6 +332,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::AddLogicalFilter(
 std::unique_ptr<LogicalOperator> FilterPushdown::PushFinalFilters(
   std::unique_ptr<LogicalOperator> op) {
   std::vector<std::unique_ptr<Expression>> expressions;
+  expressions.reserve(filters.size());
   for (auto& f : filters) {
     expressions.push_back(std::move(f->filter));
   }

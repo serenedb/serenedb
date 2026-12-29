@@ -625,7 +625,7 @@ void Optimizer::RunBuiltInOptimizers() {
   });
 
   RunOptimizer(OptimizerType::SPATIAL_JOIN,
-               [&] { SpatialJoinOptimizer::Optimize(input, plan); });
+               [&] { sdb::optimizer::PlanSpatialJoins(context, plan); });
   RunOptimizer(OptimizerType::REMOTE_PUSHDOWN,
                [&] { sdb::remote::PushOrderAndLimit(input, plan); });
   RunOptimizer(OptimizerType::EXPRESSION_REWRITER,

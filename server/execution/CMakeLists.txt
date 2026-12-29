@@ -233,6 +233,7 @@ sdb_unity_sources(
     execution_plan
     plan/aggregate.cpp
     plan/any_join.cpp
+    plan/spatial_join.cpp
     plan/asof_join.cpp
     plan/column_data_get.cpp
     plan/command.cpp

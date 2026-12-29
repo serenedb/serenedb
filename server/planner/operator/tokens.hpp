@@ -17,6 +17,7 @@ class LogicalOperator;
 
 class LogicalAggregate;
 class LogicalAnyJoin;
+class LogicalSpatialJoin;
 class LogicalBuildIndex;
 class LogicalColumnDataGet;
 class LogicalCommand;

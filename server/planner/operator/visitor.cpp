@@ -16,6 +16,7 @@
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/list.hpp"
 #include "server/planner/operator/list.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 #include "server/planner/subquery/column_binding_layout.hpp"
 
 namespace duckdb {
@@ -51,6 +52,7 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN: {
       auto& join = downCast<LogicalJoin>(op);
       return child_index == 0 ? optional_ptr<std::vector<ProjectionIndex>>(
@@ -194,6 +196,21 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
     case LogicalOperatorType::LOGICAL_ANY_JOIN: {
       auto& join = downCast<LogicalAnyJoin>(op);
       callback(&join.condition);
+      break;
+    }
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN: {
+      auto& conditions = downCast<LogicalSpatialJoin>(op).conditions;
+      for (auto* side : {&conditions.left, &conditions.right}) {
+        callback(&side->shape);
+        if (side->distance) {
+          callback(&side->distance);
+        }
+      }
+      for (auto* group : {&conditions.cheap, &conditions.costly}) {
+        for (auto& condition : *group) {
+          callback(&condition);
+        }
+      }
       break;
     }
     case LogicalOperatorType::LOGICAL_LIMIT: {

@@ -23,6 +23,7 @@
 #include <s2/s1chord_angle.h>
 #include <s2/s2closest_edge_query.h>
 
+#include <cmath>
 #include <optional>
 
 #include "iresearch/utils/geo/globe_shape.hpp"
@@ -34,6 +35,11 @@ namespace irs::geo {
 class Globe {
  public:
   static constexpr double kTouching = 1e-5;
+
+  static double Rounded(double meters) noexcept {
+    constexpr double kPerMeter = 1e8;
+    return std::round(meters * kPerMeter) / kPerMeter;
+  }
 
   explicit Globe(const Spheroid& spheroid) noexcept
     : _spheroid{spheroid}, _sphere{spheroid.MeanRadius()} {}
@@ -47,6 +53,7 @@ class Globe {
   double ShortestPerRadian(bool use_spheroid) const noexcept;
   double LongestPerRadian(bool use_spheroid) const noexcept;
   S1ChordAngle ReachOf(double distance, bool use_spheroid) const;
+  S1ChordAngle CertainReachOf(double distance, bool use_spheroid) const;
 
  private:
   Spheroid _spheroid;

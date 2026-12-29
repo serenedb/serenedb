@@ -262,6 +262,7 @@ add_library(
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
+    utils/geo/box_tree_test.cpp
     utils/geo/cells_test.cpp
     utils/geo/coordinate_system_test.cpp
     utils/geo/globe_test.cpp

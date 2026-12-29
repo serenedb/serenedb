@@ -267,14 +267,17 @@ endif()
 target_sources(
     iresearch
     PRIVATE
+        geo/box_order.cpp
         geo/cells.cpp
         geo/centroid.cpp
+        geo/globe_box.cpp
         geo/globe_buffer.cpp
         geo/globe_covers.cpp
         geo/globe_distance.cpp
         geo/globe_overlay.cpp
         geo/globe_shape.cpp
         geo/globe_window.cpp
+        geo/shape_join.cpp
         geo/shape_text_reader.cpp
         icu/segment/block_masks.cpp
         icu/segment/case.cpp

@@ -20,6 +20,7 @@
 
 #include "server/optimizer/distance_filters.hpp"
 
+#include <cmath>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -66,41 +67,44 @@ std::unique_ptr<Expression> Constant(duckdb::Value value) {
   return std::make_unique<duckdb::BoundConstantExpression>(std::move(value));
 }
 
+std::optional<double> LargestLimit(double limit, bool inclusive) noexcept {
+  constexpr double kMost = 1e15;
+  if (!(limit <= kMost)) {
+    return std::nullopt;
+  }
+  const auto largest = inclusive ? limit : std::nextafter(limit, -1.0);
+  return largest >= 0 ? std::optional{largest} : std::nullopt;
+}
+
 std::unique_ptr<Expression> AreWithin(duckdb::ClientContext& context,
                                       const Expression& distance,
-                                      const Expression& limit, bool inclusive) {
+                                      const Expression& limit, bool inclusive,
+                                      bool& is_exact) {
   const auto number = NumberOf(limit);
-  if (!number || distance.GetExpressionClass() !=
-                   duckdb::ExpressionClass::BOUND_FUNCTION) {
+  if (!number) {
     return nullptr;
   }
-  const auto& call = downCast<BoundFunctionExpression>(distance);
-  const auto& operands = call.GetChildren();
-  if (operands.size() < 2 || !GeoType::IsGeo(operands[0]->GetReturnType()) ||
-      !GeoType::IsGeo(operands[1]->GetReturnType())) {
+  const auto shapes = ShapeDistance::Of(distance);
+  if (!shapes) {
     return nullptr;
   }
-  const bool on_globe =
-    operands[0]->GetReturnType().id() == LogicalTypeId::GEOGRAPHY;
-  const std::string_view name = call.Function().GetPrimaryName();
-  const bool is_distance = name == "st_distance";
-  const bool is_on_sphere =
-    on_globe && name == "st_distancesphere" && operands.size() == 2;
-  if (!is_distance && !is_on_sphere && name != "geometry_distance_centroid") {
-    return nullptr;
-  }
-  const auto farthest = duckdb::FarthestWithin(
-    *number, inclusive, /*rounded=*/on_globe && (is_distance || is_on_sphere));
+  auto farthest = LargestLimit(*number, inclusive);
   if (!farthest) {
     return nullptr;
   }
+  is_exact = !shapes->on_globe || shapes->is_rounded;
+  if (!is_exact) {
+    constexpr double kRounding = 1e-8;
+    *farthest += kRounding;
+  }
   std::vector<std::unique_ptr<Expression>> arguments;
-  arguments.push_back(operands[0]->Copy());
-  arguments.push_back(operands[1]->Copy());
+  arguments.push_back(shapes->first.Copy());
+  arguments.push_back(shapes->second.Copy());
   arguments.push_back(Constant(duckdb::Value::DOUBLE(*farthest)));
-  if (on_globe) {
-    arguments.push_back(is_distance ? operands[2]->Copy()
-                                    : Constant(duckdb::Value::BOOLEAN(false)));
+  if (shapes->on_globe) {
+    arguments.push_back(shapes->use_spheroid
+                          ? shapes->use_spheroid->Copy()
+                          : Constant(duckdb::Value::BOOLEAN(false)));
   }
   return duckdb::BindBuiltinScalarExpression(context, "st_dwithin",
                                              std::move(arguments));
@@ -116,16 +120,20 @@ void SimplifyBetween(duckdb::ClientContext& context,
                      std::unique_ptr<Expression>& filter) {
   const auto& between = downCast<BoundFunctionExpression>(*filter);
   const auto& distance = BoundBetweenExpression::Input(between);
+  bool is_exact = false;
   auto within =
     AreWithin(context, distance, BoundBetweenExpression::UpperBound(between),
-              BoundBetweenExpression::UpperInclusive(between));
-  if (within) {
-    filter = Both(
-      std::move(within),
-      BoundComparisonExpression::Create(
-        BoundBetweenExpression::LowerComparisonType(between), distance.Copy(),
-        BoundBetweenExpression::LowerBound(between).Copy()));
+              BoundBetweenExpression::UpperInclusive(between), is_exact);
+  if (!within) {
+    return;
   }
+  filter =
+    Both(std::move(within),
+         is_exact ? BoundComparisonExpression::Create(
+                      BoundBetweenExpression::LowerComparisonType(between),
+                      distance.Copy(),
+                      BoundBetweenExpression::LowerBound(between).Copy())
+                  : std::move(filter));
 }
 
 void Simplify(duckdb::ClientContext& context,
@@ -157,16 +165,46 @@ void Simplify(duckdb::ClientContext& context,
   if (!inclusive && comparison != ExpressionType::COMPARE_LESSTHAN) {
     return;
   }
-  auto within = AreWithin(context, distance, limit, inclusive);
+  bool is_exact = false;
+  auto within = AreWithin(context, distance, limit, inclusive, is_exact);
   if (!within) {
     return;
   }
-  filter = is_equal && NumberOf(limit) != 0
-             ? Both(std::move(within), std::move(filter))
-             : std::move(within);
+  filter = is_exact && (!is_equal || NumberOf(limit) == 0)
+             ? std::move(within)
+             : Both(std::move(within), std::move(filter));
 }
 
 }  // namespace
+
+std::optional<ShapeDistance> ShapeDistance::Of(const Expression& expression) {
+  if (expression.GetExpressionClass() !=
+      duckdb::ExpressionClass::BOUND_FUNCTION) {
+    return std::nullopt;
+  }
+  const auto& call = downCast<BoundFunctionExpression>(expression);
+  const auto& operands = call.GetChildren();
+  if (operands.size() < 2 || !GeoType::IsGeo(operands[0]->GetReturnType()) ||
+      !GeoType::IsGeo(operands[1]->GetReturnType())) {
+    return std::nullopt;
+  }
+  const bool on_globe =
+    operands[0]->GetReturnType().id() == LogicalTypeId::GEOGRAPHY;
+  const std::string_view name = call.Function().GetPrimaryName();
+  const bool is_distance = name == "st_distance";
+  const bool is_on_sphere =
+    on_globe && name == "st_distancesphere" && operands.size() == 2;
+  if (!is_distance && !is_on_sphere && name != "geometry_distance_centroid") {
+    return std::nullopt;
+  }
+  return ShapeDistance{
+    .first = *operands[0],
+    .second = *operands[1],
+    .use_spheroid = on_globe && is_distance ? operands[2].get() : nullptr,
+    .on_globe = on_globe,
+    .is_rounded = on_globe && (is_distance || is_on_sphere),
+  };
+}
 
 void SimplifyDistanceFilters(duckdb::ClientContext& context,
                              duckdb::LogicalOperator& op) {

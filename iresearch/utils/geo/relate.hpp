@@ -72,6 +72,60 @@ enum class Relation : uint8_t {
   WithinProperly,
 };
 
+constexpr Relation Mirrored(Relation relation) noexcept {
+  using enum Relation;
+  switch (relation) {
+    case Contains:
+      return Within;
+    case Within:
+      return Contains;
+    case Covers:
+      return CoveredBy;
+    case CoveredBy:
+      return Covers;
+    case ContainsProperly:
+      return WithinProperly;
+    case WithinProperly:
+      return ContainsProperly;
+    default:
+      return relation;
+  }
+}
+
+class PointPlaces {
+ public:
+  explicit constexpr PointPlaces(Relation of_area_and_point) noexcept
+    : _places{[&] {
+        constexpr auto kBits = [](auto... locations) {
+          return static_cast<uint8_t>(
+            ((1U << static_cast<uint8_t>(locations)) | ...));
+        };
+        using enum Relation;
+        switch (of_area_and_point) {
+          case Disjoint:
+            return kBits(Location::Exterior);
+          case Touches:
+            return kBits(Location::Boundary);
+          case Contains:
+          case ContainsProperly:
+            return kBits(Location::Interior);
+          case Intersects:
+          case Covers:
+            return kBits(Location::Interior, Location::Boundary);
+          default:
+            return uint8_t{0};
+        }
+      }()} {}
+
+  constexpr bool Decide() const noexcept { return _places != 0; }
+  constexpr bool Hold(Location point) const noexcept {
+    return (_places >> static_cast<uint8_t>(point) & 1) != 0;
+  }
+
+ private:
+  uint8_t _places;
+};
+
 enum class BoundaryRule : uint8_t {
   OddEnds = 1,
   AnyEnd,
@@ -87,6 +141,11 @@ class RelateShape {
   };
 
   void Read(const GeometryRow& row);
+  void PrepareToShare() const {
+    _shape.PrepareToShare();
+    UniquePoints();
+    LineEnds();
+  }
   void SetBoundary(BoundaryRule rule) noexcept {
     _has_line_ends &= rule == _boundary;
     _boundary = rule;

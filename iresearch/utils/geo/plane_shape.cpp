@@ -400,6 +400,11 @@ void PlaneShape::PrepareToShare() const {
   if (_has_areas) {
     _locator.Prepare(_runs, Xs(), Ys(), _bounds);
   }
+  for (uint32_t run = 0; run != _runs.size(); ++run) {
+    if (_runs[run].IsRing()) {
+      IsCounterClockwise(run);
+    }
+  }
 }
 
 double PlaneShape::Area() const noexcept {

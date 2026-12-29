@@ -232,6 +232,7 @@ bool QueryProfiler::OperatorRequiresProfiling(
     case PhysicalOperatorType::CROSS_PRODUCT:
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
+    case PhysicalOperatorType::SPATIAL_JOIN:
     case PhysicalOperatorType::UNION:
     case PhysicalOperatorType::CTE:
     case PhysicalOperatorType::CTE_SCAN:

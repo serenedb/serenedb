@@ -26,6 +26,7 @@
 #include "server/planner/operator/extension_operator.hpp"
 #include "server/planner/operator/list.hpp"
 #include "server/planner/operator/repeatability.hpp"
+#include "server/planner/operator/spatial_join.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 #include "server/session/settings/settings.hpp"
@@ -158,6 +159,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalOperator& op) {
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
       LogicalOperatorVisitor::EnumerateExpressions(
         op, [](std::unique_ptr<Expression>* expr) {
           LowerEqualityToILike::Rewrite(*expr);
@@ -205,6 +207,8 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
       return CreatePlan(downCast<LogicalDummyScan>(op));
     case LogicalOperatorType::LOGICAL_ANY_JOIN:
       return CreatePlan(downCast<LogicalAnyJoin>(op));
+    case LogicalOperatorType::LOGICAL_SPATIAL_JOIN:
+      return CreatePlan(downCast<LogicalSpatialJoin>(op));
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN:
       return CreatePlan(downCast<LogicalComparisonJoin>(op));

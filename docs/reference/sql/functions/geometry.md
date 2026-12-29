@@ -928,6 +928,21 @@ Reports whether a line is closed and simple. Anything but a line is an error. Se
 
 Reports whether a geometry doesn't pass a point twice: a line may touch itself, or another line of the same geometry, only with its ends, and a `MULTIPOINT` has no point twice. See the `ST_IsClosed` example.
 
+### Joins on Shapes {#joins-on-shapes}
+
+A join on a condition between shapes tests only the pairs of rows whose shapes are near each other, so joining two large tables takes seconds, not hours. It shows as a `SPATIAL_JOIN` in the [query plan](../../../analytics/performance/query-plans.md#notation-in-query-plans). One of the conditions, joined by `AND`, has to compare a shape of one table with a shape of the other by:
+
+-   `ST_Intersects`, `NOT ST_Disjoint`, `ST_Contains`, `ST_Within`, `ST_Covers`, `ST_CoveredBy`, `ST_ContainsProperly`, `ST_WithinProperly`, `ST_Crosses`, `ST_Overlaps`, `ST_Touches`, `ST_Equals` or the operator `&&`;
+-   `ST_Relate` with a pattern that needs the geometries to share something;
+-   `ST_DWithin`, `ST_DFullyWithin`, `ST_3DIntersects`, `ST_3DDWithin` or `ST_3DDFullyWithin`;
+-   `<`, `<=`, `=` or `BETWEEN` on `ST_Distance` or `<->`.
+
+A distance may be a constant, a parameter, an expression over the columns of one of the tables, or the sum of one such expression for each table, as in `ST_DWithin(a.geom, b.geom, a.radius + b.radius)`. The shapes may be columns or expressions, and [`GEOGRAPHY`](#geography-functions) values work too. All types of join and any further conditions are supported. If one of these is an equality of columns that leaves few pairs, the join looks for equal values first, as a `HASH_JOIN`.
+
+An `OR` between two such conditions makes the join test every pair of rows. A `UNION` of two joins is faster.
+
+<SqlLogicTest id="reference/sql/functions/geometry/joins_on_shapes" />
+
 ## Deriving New Geometries
 
 | Name | Description |

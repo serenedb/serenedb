@@ -306,45 +306,6 @@ FilterPropagateResult PruneByBoxOperator(
   return PruneByBoxes(input, rule);
 }
 
-double RoundedMeters(double meters) noexcept {
-  constexpr double kPerMeter = 1e8;
-  return std::round(meters * kPerMeter) / kPerMeter;
-}
-
-std::optional<double> FarthestWithin(double limit, bool inclusive,
-                                     bool rounded) noexcept {
-  constexpr double kMost = 1e15;
-  if (!(limit <= kMost)) {
-    return std::nullopt;
-  }
-  if (!inclusive) {
-    limit = std::nextafter(limit, -1.0);
-  }
-  if (!(limit >= 0)) {
-    return std::nullopt;
-  }
-  if (!rounded) {
-    return limit;
-  }
-  constexpr double kMostRounded = 4e7;
-  if (limit >= kMostRounded) {
-    return kMostRounded;
-  }
-  constexpr double kStep = 1e-8;
-  auto farthest = RoundedMeters(limit) + kStep / 2;
-  while (RoundedMeters(farthest - kStep) > limit) {
-    farthest -= kStep;
-  }
-  while (RoundedMeters(farthest) > limit) {
-    farthest = std::nextafter(farthest, 0.0);
-  }
-  for (auto next = farthest; RoundedMeters(next) <= limit;
-       next = std::nextafter(next, kMostRounded)) {
-    farthest = next;
-  }
-  return farthest;
-}
-
 std::optional<double> ConstantDistance(
   const BoundFunctionExpression& function) {
   const auto& children = function.GetChildren();

@@ -1,75 +1,69 @@
 ////////////////////////////////////////////////////////////////////////////////
 /// DISCLAIMER
 ///
-/// Copyright 2018-2026 Stichting DuckDB Foundation
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
 ///
-/// Licensed under the MIT License, the text of which is in
-/// resources/licenses/duckdb/LICENSE
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
 ///
-/// Copyright holder is Stichting DuckDB Foundation
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
 #pragma once
 
-#include "server/execution/join/spatial_join.hpp"
-#include "server/planner/operator/extension_operator.hpp"
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "iresearch/utils/geo/shape_join.hpp"
+#include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/set.hpp"
+#include "server/planner/operator/join.hpp"
 
 namespace duckdb {
 
-class LogicalSpatialJoin final : public LogicalExtensionOperator {
+struct SpatialJoinSide {
+  std::unique_ptr<Expression> shape;
+  std::unique_ptr<Expression> distance;
+};
+
+struct SpatialJoinConditions {
+  SpatialJoinSide left;
+  SpatialJoinSide right;
+  irs::geo::ShapeRule rule;
+  std::vector<std::unique_ptr<Expression>> cheap;
+  std::vector<std::unique_ptr<Expression>> costly;
+  std::string text;
+};
+
+struct SpatialFilterTarget {
+  std::shared_ptr<DynamicTableFilterSet> filters;
+  ProjectionIndex column;
+  LogicalType type;
+};
+
+class LogicalSpatialJoin final : public LogicalJoin {
  public:
-  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_EXTENSION_OPERATOR;
+  static constexpr auto TYPE = LogicalOperatorType::LOGICAL_SPATIAL_JOIN;
 
- public:
-  //! The type of the join (INNER, OUTER, etc...)
-  JoinType join_type;
-  bool has_const_distance = false;
-  //! Table index used to refer to the MARK column (in case of a MARK join)
-  TableIndex mark_index{};
+  LogicalSpatialJoin(JoinType type, SpatialJoinConditions conditions)
+    : LogicalJoin{type, TYPE}, conditions{std::move(conditions)} {}
 
-  //! The spatial predicate of the join
-  std::unique_ptr<Expression> spatial_predicate;
+  InsertionOrderPreservingMap<std::string> ParamsToString() const final;
+  bool SupportSerialization() const final { return false; }
 
-  //! Extra conditions to be applied after the join, e.g. for filtering
-  std::vector<std::unique_ptr<Expression>> extra_conditions;
-
-  //! The columns of the LHS that are output by the join
-  std::vector<ProjectionIndex> left_projection_map;
-  //! The columns of the RHS that are output by the join
-  std::vector<ProjectionIndex> right_projection_map;
-  //! Join Keys statistics (optional)
-  std::vector<std::unique_ptr<BaseStatistics>> join_stats;
-  double const_distance = 0.0;
-
-  //! Probe-side targets into which we push a bounding-box filter derived from
-  //! the build-side R-tree. Populated by the optimizer; not serialized (holds
-  //! runtime shared_ptrs).
-  std::vector<SpatialJoinPushdownTarget> filter_pushdown_targets;
-
- public:
-  explicit LogicalSpatialJoin(JoinType join_type_p);
-
-  std::vector<ColumnBinding> GetColumnBindings() override;
-
-  void ResolveColumnBindings(ColumnBindingResolver& res,
-                             std::vector<ColumnBinding>& bindings) override;
-
-  bool HasProjectionMap() const override {
-    return !left_projection_map.empty() || !right_projection_map.empty();
-  }
-
-  PhysicalOperator& CreatePlan(ClientContext& context,
-                               PhysicalPlanGenerator& generator) override;
-
- public:
-  void Serialize(Serializer& serializer) const override;
-
- public:
-  std::string GetName() const override { return "SPATIAL_JOIN"; }
-  std::string GetExtensionName() const override { return "duckdb_spatial"; }
-
- protected:
-  void ResolveTypes() override;
+  SpatialJoinConditions conditions;
+  std::vector<SpatialFilterTarget> filter_targets;
 };
 
 }  // namespace duckdb

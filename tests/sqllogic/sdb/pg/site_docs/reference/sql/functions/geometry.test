@@ -1466,6 +1466,31 @@ FROM (SELECT
 some_point_within_5	all_of_b_within_5	all_of_b_within_9
 t	f	t
 
+# DOCS_TEST: joins_on_shapes
+# DOCS_TEST_BODY
+query
+SELECT
+    d.name AS district,
+    count(s.id) AS shops,
+    string_agg(s.id::TEXT, ', ' ORDER BY s.id) AS ids
+FROM (VALUES
+    ('Center', 'POLYGON((0 0, 4 0, 4 4, 0 4, 0 0))'::GEOMETRY),
+    ('East', 'POLYGON((4 0, 8 0, 8 4, 4 4, 4 0))'::GEOMETRY),
+    ('Lake', 'POLYGON((0 4, 8 4, 8 8, 0 8, 0 4))'::GEOMETRY)
+) AS d(name, area)
+LEFT JOIN (VALUES
+    (1, 'POINT(1 1)'::GEOMETRY),
+    (2, 'POINT(3 2)'::GEOMETRY),
+    (3, 'POINT(6 3)'::GEOMETRY)
+) AS s(id, place) ON ST_Contains(d.area, s.place)
+GROUP BY d.name
+ORDER BY d.name;
+----
+district	shops	ids
+Center	2	1, 2
+East	1	3
+Lake	0	NULL
+
 # DOCS_TEST: st_orderingequals
 # DOCS_TEST_BODY
 query

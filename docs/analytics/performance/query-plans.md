@@ -244,6 +244,8 @@ A join operator shows its join type:
 - `LEFT` and `RIGHT` for left and right outer joins;
 - `FULL` for a full outer join.
 
+A `SPATIAL_JOIN` has a condition between shapes among its `Conditions` and tests only the pairs of rows whose shapes are near each other: see [Joins on Shapes](../../reference/sql/functions/geometry.md#joins-on-shapes).
+
 A `LOOKUP_JOIN` reads columns of rows its left input picked — after a `TOP_N`, a `LIMIT` or a `SAMPLE` — from the scan on its right. The right scan is not run as a scan: it reads only the rows the left input produces, and its row count in `EXPLAIN ANALYZE` is the number of rows it read. Its `Key` names the row ids it finds the rows by:
 
 | Scan on the right | `Key` |

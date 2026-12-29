@@ -36,6 +36,8 @@ struct Nearest {
   Point right{};
 };
 
+[[noreturn]] void ThrowNegativeDistance();
+
 class PlaneDistance {
  public:
   Nearest Between(const PlaneShape& left, const PlaneShape& right) {

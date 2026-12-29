@@ -116,6 +116,7 @@ class GlobeShape {
   std::span<const Layer> Layers() const noexcept { return _layers; }
 
   const MutableS2ShapeIndex& Index() const;
+  void PrepareToShare() const { Index().ForceBuild(); }
 
   bool Contains(const S2Point& point) const;
 

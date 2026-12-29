@@ -125,6 +125,11 @@ S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid) const {
            : S1ChordAngle::Infinity();
 }
 
+S1ChordAngle Globe::CertainReachOf(double distance, bool use_spheroid) const {
+  return S1ChordAngle(
+    S1Angle::Radians(distance / LongestPerRadian(use_spheroid) - kReachSlack));
+}
+
 GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
                                      S1ChordAngle reach) {
   if (shape.IsEmpty() || shape.IsEverywhere() || !(reach.length2() < 4)) {
@@ -255,14 +260,12 @@ bool GlobeDistance::Within(const Globe& globe, const GlobeShape& left,
   if (!nearest) {
     return false;
   }
-  const auto certain =
-    distance / globe.LongestPerRadian(use_spheroid) - kReachSlack;
-  if (S1ChordAngle(PointAt(nearest->left), PointAt(nearest->right)).radians() <
-      certain) {
+  if (S1ChordAngle(PointAt(nearest->left), PointAt(nearest->right)) <
+      globe.CertainReachOf(distance, use_spheroid)) {
     return true;
   }
-  return globe.Distance(nearest->left, nearest->right, use_spheroid) <=
-         distance;
+  return Globe::Rounded(globe.Distance(nearest->left, nearest->right,
+                                       use_spheroid)) <= distance;
 }
 
 }  // namespace irs::geo

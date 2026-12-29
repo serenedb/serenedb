@@ -45,7 +45,6 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Globe;
 using irs::geo::IntersectionMatrix;
-using irs::geo::Location;
 using irs::geo::PlaneShape;
 using irs::geo::Point;
 using irs::geo::PointColumn;
@@ -58,54 +57,11 @@ struct RelateState final : FunctionLocalState {
   irs::geo::Relate relate;
 };
 
-constexpr Relation Mirrored(Relation relation) noexcept {
-  using enum Relation;
-  switch (relation) {
-    case Contains:
-      return Within;
-    case Within:
-      return Contains;
-    case Covers:
-      return CoveredBy;
-    case CoveredBy:
-      return Covers;
-    case ContainsProperly:
-      return WithinProperly;
-    case WithinProperly:
-      return ContainsProperly;
-    default:
-      return relation;
-  }
-}
-
-struct WithPoint {
-  static constexpr bool Decides(Relation relation) noexcept {
-    using enum Relation;
-    return relation == Intersects || relation == Disjoint ||
-           relation == Contains || relation == Covers || relation == Touches ||
-           relation == ContainsProperly;
-  }
-
-  static constexpr bool Holds(Relation relation, Location location) noexcept {
-    using enum Relation;
-    switch (relation) {
-      case Disjoint:
-        return location == Location::Exterior;
-      case Touches:
-        return location == Location::Boundary;
-      case Contains:
-      case ContainsProperly:
-        return location == Location::Interior;
-      default:
-        return location != Location::Exterior;
-    }
-  }
-};
-
 bool HoldPerPoint(Relation relation, const Vector& areas,
                   ShapeArgument<RelateShape>& area, const Vector& points,
                   idx_t count, Vector& result) {
-  if (!WithPoint::Decides(relation) ||
+  const irs::geo::PointPlaces places{relation};
+  if (!places.Decide() ||
       areas.GetVectorType() != VectorType::CONSTANT_VECTOR ||
       points.GetVectorType() == VectorType::CONSTANT_VECTOR ||
       ConstantVector::IsNull(areas)) {
@@ -125,11 +81,6 @@ bool HoldPerPoint(Relation relation, const Vector& areas,
   if (shape.HasNaN()) {
     return false;
   }
-  std::array<bool, 3> holds;
-  for (const auto location :
-       {Location::Interior, Location::Boundary, Location::Exterior}) {
-    holds[static_cast<size_t>(location)] = WithPoint::Holds(relation, location);
-  }
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
   auto& valid = result.BufferMutable().GetValidityMask();
@@ -138,7 +89,7 @@ bool HoldPerPoint(Relation relation, const Vector& areas,
       valid.SetInvalid(at);
       continue;
     }
-    out[at] = holds[static_cast<size_t>(shape.Locate(column.At(at)))];
+    out[at] = places.Hold(shape.Locate(column.At(at)));
   }
   FlatVector::SetSize(result, count);
   return true;

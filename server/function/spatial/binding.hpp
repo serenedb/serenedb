@@ -135,11 +135,6 @@ FilterPropagateResult PruneByBoxOperator(
 
 std::optional<double> ConstantDistance(const BoundFunctionExpression& function);
 
-double RoundedMeters(double meters) noexcept;
-
-std::optional<double> FarthestWithin(double limit, bool inclusive,
-                                     bool rounded) noexcept;
-
 FilterPropagateResult PruneByDistance(
   const FunctionStatisticsPruneInput& input);
 

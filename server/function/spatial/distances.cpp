@@ -51,6 +51,7 @@ using irs::geo::Nearest;
 using irs::geo::PlaneShape;
 using irs::geo::PointColumn;
 using irs::geo::ShapeWriter;
+using irs::geo::ThrowNegativeDistance;
 
 struct PlaneState final : FunctionLocalState {
   ShapeArgument<PlaneShape> left;
@@ -78,11 +79,7 @@ bool EvaluatePoints(const DataChunk& args, Vector& result,
       valid.SetInvalid(row);
       continue;
     }
-    const auto a = left.At(row);
-    const auto b = right.At(row);
-    const auto dx = a.x - b.x;
-    const auto dy = a.y - b.y;
-    const auto squared = dx * dx + dy * dy;
+    const auto squared = irs::geo::SquaredGap(left.At(row), right.At(row));
     if (!(squared < std::numeric_limits<double>::infinity())) [[unlikely]] {
       on_nothing(out, valid, row);
     } else {
@@ -113,11 +110,6 @@ void PlaneDistances(DataChunk& args, ExpressionState& state, Vector& result) {
       const auto& right = own.right.Of(right_row);
       return DistanceOf(own.distance.Between(left, right));
     });
-}
-
-[[noreturn]] IRS_NO_INLINE void ThrowNegativeDistance() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG("Tolerance cannot be less than zero"));
 }
 
 void PlaneWithin(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -222,7 +214,7 @@ void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return RoundedMeters(meter.Distance(from, to, use_spheroid));
+          return Globe::Rounded(meter.Distance(from, to, use_spheroid));
         });
     });
 }
@@ -378,7 +370,7 @@ void RoundedDistanceSphere(DataChunk& args, ExpressionState& state,
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return RoundedMeters(
+          return Globe::Rounded(
             meter.Distance(from, to, /*use_spheroid=*/false));
         });
     });

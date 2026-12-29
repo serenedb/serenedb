@@ -25,6 +25,8 @@
 #include <array>
 #include <cmath>
 
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+
 #pragma clang fp contract(off)
 
 namespace irs::geo {
@@ -266,6 +268,11 @@ Nearest PlaneDistance::Farthest(const PlaneShape& left,
     }
   }
   return farthest;
+}
+
+void ThrowNegativeDistance() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Tolerance cannot be less than zero"));
 }
 
 }  // namespace irs::geo

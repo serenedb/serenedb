@@ -21,7 +21,9 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
+#include <cstddef>
 #include <limits>
 
 namespace irs::geo {
@@ -40,38 +42,44 @@ inline float RoundedDown(double value) noexcept {
 
 inline float RoundedUp(double value) noexcept { return -RoundedDown(-value); }
 
+template<size_t Axes>
 struct FloatBox {
+  static constexpr auto kInfinity = std::numeric_limits<float>::infinity();
+
+  static constexpr FloatBox Of(float low, float high) noexcept {
+    FloatBox box;
+    box.low.fill(low);
+    box.high.fill(high);
+    return box;
+  }
   static constexpr FloatBox Nothing() noexcept {
-    constexpr auto kLargest = std::numeric_limits<float>::max();
-    return {kLargest, kLargest, -kLargest, -kLargest};
+    return Of(kInfinity, -kInfinity);
   }
-
+  static constexpr FloatBox Everything() noexcept {
+    return Of(-kInfinity, kInfinity);
+  }
   static constexpr FloatBox Nowhere() noexcept {
-    constexpr auto kInfinity = std::numeric_limits<float>::infinity();
-    return {kInfinity, kInfinity, kInfinity, kInfinity};
-  }
-
-  bool Meets(const FloatBox& other) const noexcept {
-    return !(low_x > other.high_x || high_x < other.low_x ||
-             low_y > other.high_y || high_y < other.low_y);
+    return Of(kInfinity, kInfinity);
   }
 
   void Add(const FloatBox& other) noexcept {
-    low_x = std::min(other.low_x, low_x);
-    low_y = std::min(other.low_y, low_y);
-    high_x = std::max(other.high_x, high_x);
-    high_y = std::max(other.high_y, high_y);
+    for (size_t axis = 0; axis != Axes; ++axis) {
+      low[axis] = std::min(other.low[axis], low[axis]);
+      high[axis] = std::max(other.high[axis], high[axis]);
+    }
   }
 
   FloatBox Grown(double distance) const noexcept {
-    return {RoundedDown(low_x - distance), RoundedDown(low_y - distance),
-            RoundedUp(high_x + distance), RoundedUp(high_y + distance)};
+    FloatBox grown;
+    for (size_t axis = 0; axis != Axes; ++axis) {
+      grown.low[axis] = RoundedDown(low[axis] - distance);
+      grown.high[axis] = RoundedUp(high[axis] + distance);
+    }
+    return grown;
   }
 
-  float low_x;
-  float low_y;
-  float high_x;
-  float high_y;
+  std::array<float, Axes> low;
+  std::array<float, Axes> high;
 };
 
 }  // namespace irs::geo

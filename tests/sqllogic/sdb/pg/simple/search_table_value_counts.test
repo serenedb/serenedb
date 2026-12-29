@@ -18,7 +18,7 @@ FROM (SELECT i, CASE WHEN i % 11 = 0 THEN NULL
                      WHEN i % 13 = 0 THEN ''
                      WHEN i % 5 = 0 THEN 'often ' || (i % 35)
                      WHEN i < 30000 THEN 'a longer value ' || (i // 8 % 3000)
-                     ELSE 'short ' || (i * 7919 % 3001) END AS v
+                     ELSE 'shört ' || (i * 7919 % 3001) END AS v
       FROM range(60000) t(i));
 
 statement ok
@@ -63,7 +63,25 @@ UNION ALL SELECT 'uneven', plain, count(*) FROM vc WHERE id % 5000 < 2500 OR id 
 UNION ALL SELECT 'sparse', plain, count(*) FROM vc WHERE id % 40 = 7 GROUP BY plain
 UNION ALL SELECT 'sparser', plain, count(*) FROM vc WHERE id % 120 = 7 GROUP BY plain
 UNION ALL SELECT 'upper', upper(plain), count(*) FROM vc GROUP BY upper(plain)
-UNION ALL SELECT 'length', length(plain)::VARCHAR, count(*) FROM vc GROUP BY length(plain);
+UNION ALL SELECT 'length', length(plain)::VARCHAR, count(*) FROM vc GROUP BY length(plain)
+UNION ALL SELECT 'octets', octet_length(plain)::VARCHAR, count(*) FROM vc GROUP BY octet_length(plain)
+UNION ALL SELECT 'length not empty', length(plain)::VARCHAR, count(*) FROM vc WHERE plain <> '' GROUP BY length(plain)
+UNION ALL SELECT 'length empty', length(plain)::VARCHAR, count(*) FROM vc WHERE plain = '' GROUP BY length(plain)
+UNION ALL SELECT 'length null', length(plain)::VARCHAR, count(*) FROM vc WHERE plain IS NULL GROUP BY length(plain)
+UNION ALL SELECT 'length not null', length(plain)::VARCHAR, count(*) FROM vc WHERE plain IS NOT NULL GROUP BY length(plain)
+UNION ALL SELECT 'length above', length(plain)::VARCHAR, count(*) FROM vc WHERE length(plain) > 8 GROUP BY length(plain)
+UNION ALL SELECT 'octets above', octet_length(plain)::VARCHAR, count(*) FROM vc WHERE octet_length(plain) > 8 GROUP BY octet_length(plain)
+UNION ALL SELECT 'length like', length(plain)::VARCHAR, count(*) FROM vc WHERE plain LIKE '%9' GROUP BY length(plain)
+UNION ALL SELECT 'length other', length(plain)::VARCHAR, count(*) FROM vc WHERE g = 3 GROUP BY length(plain)
+UNION ALL SELECT 'length few', length(plain)::VARCHAR, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY length(plain)
+UNION ALL SELECT 'length sparse', length(plain)::VARCHAR, count(*) FROM vc WHERE id % 40 = 7 GROUP BY length(plain)
+UNION ALL SELECT 'slice', left(plain, 4)::VARCHAR, count(*) FROM vc GROUP BY left(plain, 4)
+UNION ALL SELECT 'slice not empty', left(plain, 4)::VARCHAR, count(*) FROM vc WHERE plain <> '' GROUP BY left(plain, 4)
+UNION ALL SELECT 'slice null', left(plain, 4)::VARCHAR, count(*) FROM vc WHERE plain IS NULL GROUP BY left(plain, 4)
+UNION ALL SELECT 'slice like', substr(plain, 3, 7)::VARCHAR, count(*) FROM vc WHERE plain LIKE '%9' GROUP BY substr(plain, 3, 7)
+UNION ALL SELECT 'slice other', substr(plain, 3, 7)::VARCHAR, count(*) FROM vc WHERE g = 3 GROUP BY substr(plain, 3, 7)
+UNION ALL SELECT 'slice few', left(plain, 4)::VARCHAR, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY left(plain, 4)
+UNION ALL SELECT 'slice sparse', substr(plain, 3, 7)::VARCHAR, count(*) FROM vc WHERE id % 40 = 7 GROUP BY substr(plain, 3, 7);
 
 statement ok
 RESET disabled_optimizers;
@@ -91,7 +109,25 @@ UNION ALL SELECT 'uneven', ${column}, count(*) FROM vc WHERE id % 5000 < 2500 OR
 UNION ALL SELECT 'sparse', ${column}, count(*) FROM vc WHERE id % 40 = 7 GROUP BY ${column}
 UNION ALL SELECT 'sparser', ${column}, count(*) FROM vc WHERE id % 120 = 7 GROUP BY ${column}
 UNION ALL SELECT 'upper', upper(${column}), count(*) FROM vc GROUP BY upper(${column})
-UNION ALL SELECT 'length', length(${column})::VARCHAR, count(*) FROM vc GROUP BY length(${column});
+UNION ALL SELECT 'length', length(${column})::VARCHAR, count(*) FROM vc GROUP BY length(${column})
+UNION ALL SELECT 'octets', octet_length(${column})::VARCHAR, count(*) FROM vc GROUP BY octet_length(${column})
+UNION ALL SELECT 'length not empty', length(${column})::VARCHAR, count(*) FROM vc WHERE ${column} <> '' GROUP BY length(${column})
+UNION ALL SELECT 'length empty', length(${column})::VARCHAR, count(*) FROM vc WHERE ${column} = '' GROUP BY length(${column})
+UNION ALL SELECT 'length null', length(${column})::VARCHAR, count(*) FROM vc WHERE ${column} IS NULL GROUP BY length(${column})
+UNION ALL SELECT 'length not null', length(${column})::VARCHAR, count(*) FROM vc WHERE ${column} IS NOT NULL GROUP BY length(${column})
+UNION ALL SELECT 'length above', length(${column})::VARCHAR, count(*) FROM vc WHERE length(${column}) > 8 GROUP BY length(${column})
+UNION ALL SELECT 'octets above', octet_length(${column})::VARCHAR, count(*) FROM vc WHERE octet_length(${column}) > 8 GROUP BY octet_length(${column})
+UNION ALL SELECT 'length like', length(${column})::VARCHAR, count(*) FROM vc WHERE ${column} LIKE '%9' GROUP BY length(${column})
+UNION ALL SELECT 'length other', length(${column})::VARCHAR, count(*) FROM vc WHERE g = 3 GROUP BY length(${column})
+UNION ALL SELECT 'length few', length(${column})::VARCHAR, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY length(${column})
+UNION ALL SELECT 'length sparse', length(${column})::VARCHAR, count(*) FROM vc WHERE id % 40 = 7 GROUP BY length(${column})
+UNION ALL SELECT 'slice', left(${column}, 4)::VARCHAR, count(*) FROM vc GROUP BY left(${column}, 4)
+UNION ALL SELECT 'slice not empty', left(${column}, 4)::VARCHAR, count(*) FROM vc WHERE ${column} <> '' GROUP BY left(${column}, 4)
+UNION ALL SELECT 'slice null', left(${column}, 4)::VARCHAR, count(*) FROM vc WHERE ${column} IS NULL GROUP BY left(${column}, 4)
+UNION ALL SELECT 'slice like', substr(${column}, 3, 7)::VARCHAR, count(*) FROM vc WHERE ${column} LIKE '%9' GROUP BY substr(${column}, 3, 7)
+UNION ALL SELECT 'slice other', substr(${column}, 3, 7)::VARCHAR, count(*) FROM vc WHERE g = 3 GROUP BY substr(${column}, 3, 7)
+UNION ALL SELECT 'slice few', left(${column}, 4)::VARCHAR, count(*) FROM vc WHERE id BETWEEN 40000 AND 40010 GROUP BY left(${column}, 4)
+UNION ALL SELECT 'slice sparse', substr(${column}, 3, 7)::VARCHAR, count(*) FROM vc WHERE id % 40 = 7 GROUP BY substr(${column}, 3, 7);
 
 query
 SELECT q, count(*) AS differ
@@ -113,13 +149,31 @@ equal	1	1439
 few	11	11
 in	2	5635
 length	10	60000
+length above	6	39601
+length empty	1	4196
+length few	6	11
+length like	8	4220
+length not empty	8	50349
+length not null	9	54545
+length null	1	5455
+length other	10	8571
+length sparse	10	1500
 like	600	4220
 not empty	6008	50349
 not null	6009	54545
 null	1	5455
+octets	11	60000
+octets above	7	40215
 other	4648	8571
 piece	75	101
 range	1113	10768
+slice	5	60000
+slice few	4	11
+slice like	281	4220
+slice not empty	3	50349
+slice null	1	5455
+slice other	829	8571
+slice sparse	375	1500
 sparse	1158	1500
 sparser	387	500
 uneven	4721	30100
@@ -139,6 +193,48 @@ QUERY PLAN
 HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star(#1)
   PROJECTION (est=60000) Projections: upper(fsst), sdb_value_count
     IRESEARCH_SCAN (est=60000) Table: vc; Value Counts: all; Projections: fsst, sdb_value_count
+
+query
+EXPLAIN (FORMAT compact) SELECT length(fsst), count(*) FROM vc WHERE fsst <> '' GROUP BY length(fsst);
+----
+QUERY PLAN
+PROJECTION (est=6000) Projections: CAST(#0 AS BIGINT), count_star()
+  PERFECT_HASH_GROUP_BY (est=6000) Groups: #0; Aggregates: count_star(#1)
+    PROJECTION (est=12000) Projections: CAST(length(fsst) AS TINYINT), sdb_value_count
+      IRESEARCH_SCAN (est=12000) Table: vc; Value Counts: all; Projections: length(fsst), sdb_value_count; Column Filter: (fsst != '')
+
+query
+EXPLAIN (FORMAT compact) SELECT left(fsst, 4), count(*) AS n FROM vc WHERE fsst LIKE '%9' GROUP BY left(fsst, 4) HAVING count(*) > 5 ORDER BY n DESC LIMIT 2;
+----
+QUERY PLAN
+TOP_N (est=2) Top: 2; Order By: n DESC
+  FILTER (est=1200) Expression: (count_star() > 5)
+    HASH_GROUP_BY (est=6000) Groups: #0; Aggregates: count_star(#1); Having: count_star(#1) > 5
+      PROJECTION (est=12000) Projections: "\\"left\\"(fsst, 4), sdb_value_count"
+        IRESEARCH_SCAN (est=12000) Table: vc; Value Counts: all; Projections: fsst, sdb_value_count; Column Filter: suffix(fsst, '9')
+
+query
+EXPLAIN (FORMAT compact) SELECT left(fsst, 4), count(*) AS n FROM vc GROUP BY left(fsst, 4) ORDER BY n DESC LIMIT 2;
+----
+QUERY PLAN
+TOP_N (est=2) Top: 2; Order By: n DESC
+  HASH_GROUP_BY (est=30000) Groups: #0; Aggregates: count_star(#1); Group Limit: 2
+    IRESEARCH_SCAN (est=60000) Table: vc; Value Counts: all; Projections: "\\"left\\"(fsst, 4), sdb_value_count"
+
+query
+SELECT left(fsst, 4) AS v, count(*) AS n FROM vc WHERE fsst LIKE '%9' GROUP BY v HAVING count(*) > 5 ORDER BY n DESC LIMIT 2;
+----
+v	n
+a lo	2201
+shör	2019
+
+query
+SELECT length(fsst) AS v, count(*) AS n FROM vc GROUP BY v ORDER BY n DESC LIMIT 3;
+----
+v	n
+10	13429
+19	10742
+18	8324
 
 query
 EXPLAIN (FORMAT compact) SELECT fsst, count(*) FROM vc GROUP BY fsst ORDER BY fsst LIMIT 3;
@@ -205,7 +301,9 @@ SELECT 'fsst' AS q, fsst AS v, count(*) AS n FROM vc GROUP BY fsst
 UNION ALL SELECT 'lz4', lz4, count(*) FROM vc WHERE lz4 <> '' GROUP BY lz4
 UNION ALL SELECT 'plain', plain, count(*) FROM vc WHERE g = 2 GROUP BY plain
 UNION ALL SELECT 'zstd', zstd, count(*) FROM vc GROUP BY zstd
-UNION ALL SELECT 'later', later, count(*) FROM vc GROUP BY later;
+UNION ALL SELECT 'later', later, count(*) FROM vc GROUP BY later
+UNION ALL SELECT 'length', length(lz4)::VARCHAR, count(*) FROM vc WHERE lz4 <> '' GROUP BY length(lz4)
+UNION ALL SELECT 'slice', left(zstd, 7), count(*) FROM vc GROUP BY left(zstd, 7);
 
 statement ok
 RESET disabled_optimizers;
@@ -216,7 +314,9 @@ SELECT 'fsst' AS q, fsst AS v, count(*) AS n FROM vc GROUP BY fsst
 UNION ALL SELECT 'lz4', lz4, count(*) FROM vc WHERE lz4 <> '' GROUP BY lz4
 UNION ALL SELECT 'plain', plain, count(*) FROM vc WHERE g = 2 GROUP BY plain
 UNION ALL SELECT 'zstd', zstd, count(*) FROM vc GROUP BY zstd
-UNION ALL SELECT 'later', later, count(*) FROM vc GROUP BY later;
+UNION ALL SELECT 'later', later, count(*) FROM vc GROUP BY later
+UNION ALL SELECT 'length', length(lz4)::VARCHAR, count(*) FROM vc WHERE lz4 <> '' GROUP BY length(lz4)
+UNION ALL SELECT 'slice', left(zstd, 7), count(*) FROM vc GROUP BY left(zstd, 7);
 
 query
 SELECT count(*) AS differ
@@ -231,8 +331,10 @@ SELECT q, count(*) AS groups, sum(n) AS rows FROM vc_expected GROUP BY q ORDER B
 q	groups	rows
 fsst	6044	56909
 later	51	56909
+length	8	47496
 lz4	6042	47496
 plain	4211	8129
+slice	23	56909
 zstd	6041	56909
 
 query

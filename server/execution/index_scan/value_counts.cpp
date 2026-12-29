@@ -45,7 +45,9 @@ namespace {
 
 const irs::ColumnReader* CountedColumn(const ScanGlobalState& g, uint32_t seg) {
   SDB_ASSERT(g.cs_projections.size() == 1);
-  return g.reader[seg].Column(g.cs_projections.front().column_id);
+  return g.segments[seg].planned
+           ? g.reader[seg].Column(g.cs_projections.front().column_id)
+           : nullptr;
 }
 
 duckdb::Vector& Values(const ScanGlobalState& g, duckdb::DataChunk& chunk) {

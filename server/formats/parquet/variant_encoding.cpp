@@ -38,6 +38,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/utils/typedefs.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/selection.hpp"
@@ -246,13 +247,12 @@ std::vector<idx_t> GetChildIndices(
     }
     return child_indices;
   }
-  auto shredded_fields = shredding_state->ObjectFields();
 
   for (idx_t i = 0; i < nested_data.child_count; i++) {
     auto keys_index = variant.GetKeysIndex(row, i + nested_data.children_idx);
     auto& key = variant.GetKey(row, keys_index);
 
-    if (shredded_fields.count(key.AsView())) {
+    if (shredding_state->shredded_fields.contains(key.AsView())) {
       //! This field is shredded on, omit it from the value
       continue;
     }
@@ -265,6 +265,7 @@ static idx_t AnalyzeValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
   std::vector<uint32_t>& offsets,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  StackDepth::Check();
   idx_t total_size = 0;
   //! Every value has at least a value header
   total_size++;
@@ -412,6 +413,7 @@ static idx_t AnalyzeValueData(
     case VariantLogicalType::TIMESTAMP_MICROS:
     case VariantLogicalType::TIMESTAMP_NANOS:
     case VariantLogicalType::TIMESTAMP_MICROS_TZ:
+    case VariantLogicalType::TIMESTAMP_NANOS_TZ:
       total_size += sizeof(uint64_t);
       break;
     case VariantLogicalType::UINT8:
@@ -602,6 +604,11 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
         value_data);
       CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
       break;
+    case VariantLogicalType::TIMESTAMP_NANOS_TZ:
+      WritePrimitiveTypeHeader<VariantPrimitiveType::TIMESTAMP_NANOS>(
+        value_data);
+      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
+      break;
     case VariantLogicalType::DECIMAL: {
       auto decimal_data =
         VariantUtils::DecodeDecimalData(variant, row, values_index);
@@ -694,6 +701,7 @@ static void WriteValueData(
   data_ptr_t& value_data, std::span<const uint32_t> offsets,
   idx_t& offset_index,
   optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  StackDepth::Check();
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
     type_id = variant.GetTypeId(row, values_index);

@@ -61,9 +61,6 @@ idx_t TableFilterSet::FilterCount() const { return filters.size(); }
 bool TableFilterSet::HasMultiColumnFilters() const {
   return !multi_column_filters.empty();
 }
-bool TableFilterSet::HasFilter(ProjectionIndex col_idx) const {
-  return filters.find(col_idx) != filters.end();
-}
 
 const TableFilter& TableFilterSet::GetFilterByColumnIndex(
   ProjectionIndex col_idx) const {

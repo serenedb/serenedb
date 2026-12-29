@@ -25,6 +25,8 @@
 #include <absl/strings/match.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_replace.h>
+#include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
 
@@ -38,8 +40,10 @@
 #include <system_error>
 #include <utility>
 
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/io/files/virtual_file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
@@ -90,6 +94,11 @@ irs::containers::FlatHashMap<std::string, const ConfigurationOption*> NamesOf(
     names.try_emplace(absl::AsciiStrToLower(setting.name), &setting);
   }
   return names;
+}
+
+idx_t MachineMemory() {
+  const auto memory = FileSystem::GetAvailableMemory();
+  return memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
 }
 
 }  // namespace
@@ -293,9 +302,7 @@ idx_t RuntimeConfig::GetSystemMaxAsyncThreads() {
 }
 
 idx_t RuntimeConfig::GetSystemAvailableMemory() {
-  const auto memory = FileSystem::GetAvailableMemory();
-  const auto available =
-    memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
+  const auto available = MachineMemory();
 #ifdef __linux__
   if (const char* per_node = std::getenv("SLURM_MEM_PER_NODE")) {
     if (const auto limit = ParseMemoryLimitSlurm(per_node); limit.IsValid()) {
@@ -314,8 +321,22 @@ idx_t RuntimeConfig::GetSystemAvailableMemory() {
 }
 
 idx_t RuntimeConfig::DefaultMaxMemory() {
-  const auto memory = GetSystemAvailableMemory();
-  return memory == DConstants::INVALID_INDEX ? memory : memory * 8 / 10;
+  return DefaultMaxMemory(GetSystemAvailableMemory(), MachineMemory());
+}
+
+idx_t RuntimeConfig::DefaultMaxMemory(idx_t available, idx_t machine) {
+  constexpr idx_t kServerBesideLimit = idx_t{400} << 20;
+  constexpr idx_t kMachineBesideLimit = idx_t{1200} << 20;
+  if (available == DConstants::INVALID_INDEX) {
+    return available;
+  }
+  const auto without = [](idx_t memory, idx_t bytes) {
+    return memory - std::min(memory, bytes);
+  };
+  return std::max(
+    available / 2,
+    std::min({available * 8 / 10, without(available, kServerBesideLimit),
+              without(machine, kMachineBesideLimit)}));
 }
 
 std::string RuntimeConfig::UserAgent() const {
@@ -385,6 +406,30 @@ std::vector<std::string> RuntimeConfig::GetAllowedPaths() const {
   return {_allowed_paths.begin(), _allowed_paths.end()};
 }
 
+bool HasRemoteParentFolder(std::string_view path) {
+  constexpr std::string_view kSchemeEnd = "://";
+  const auto scheme = path.find(kSchemeEnd);
+  if (scheme == std::string_view::npos || Path::FromString(path).IsLocal()) {
+    return false;
+  }
+  const bool is_http = absl::StartsWithIgnoreCase(path, "http://") ||
+                       absl::StartsWithIgnoreCase(path, "https://");
+  if (is_http) {
+    path = path.substr(0, path.find_first_of("?#"));
+  }
+  const auto begin = path.find_first_of("/\\", scheme + kSchemeEnd.size());
+  if (begin == std::string_view::npos) {
+    return false;
+  }
+  const auto decoded = absl::StrReplaceAll(
+    absl::AsciiStrToLower(path.substr(begin)),
+    {{"\\", "/"}, {"%2f", "/"}, {"%5c", "/"}, {"%2e", "."}});
+  return absl::c_any_of(
+    absl::StrSplit(decoded, '/'), [&](std::string_view folder) {
+      return (is_http ? folder.substr(0, folder.find(';')) : folder) == "..";
+    });
+}
+
 bool RuntimeConfig::CanAccessFile(const std::string& path,
                                   FileType type) const {
   if (Settings::Get<EnableExternalAccessSetting>(*this)) {
@@ -394,6 +439,9 @@ bool RuntimeConfig::CanAccessFile(const std::string& path,
   absl::MutexLock lock{_mutex};
   if (_allowed_paths.contains(sanitized)) {
     return true;
+  }
+  if (HasRemoteParentFolder(path)) {
+    return false;
   }
   if (type == FileType::FILE_TYPE_DIR) {
     sanitized = AsDirectory(std::move(sanitized));

@@ -103,6 +103,13 @@ static idx_t GetConsecutiveChildList(Vector& list, Vector& result, idx_t offset,
   return total_length;
 }
 
+void ListColumnWriter::ResizeLevels(ListColumnWriterState& state,
+                                    idx_t count) const {
+  state.definition_levels.resize(count, PARQUET_DEFINE_VALID);
+  state.repetition_levels.resize(count, MaxRepeat() + 1);
+  state.is_empty.resize(count, false);
+}
+
 void ListColumnWriter::Prepare(ColumnWriterState& state_p,
                                ColumnWriterState* parent, Vector& vector,
                                idx_t count,
@@ -112,46 +119,43 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
   auto list_data = FlatVector::GetData<list_entry_t>(vector);
   auto& validity = FlatVector::ValidityMutable(vector);
 
+  auto& list_child = ListVector::GetChildMutable(vector);
+  Vector child_list(Vector::Ref(list_child));
+  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
+
   // write definition levels and repeats
-  idx_t start = 0;
-  idx_t vcount =
+  const idx_t vcount =
     parent ? parent->definition_levels.size() - state.parent_index : count;
+  idx_t level_index = state.definition_levels.size();
+  ResizeLevels(state, level_index + vcount + child_length);
+  auto* const definition_levels = state.definition_levels.data();
+  auto* const repetition_levels = state.repetition_levels.data();
+  auto* const is_empty = state.is_empty.data();
   idx_t vector_index = 0;
-  for (idx_t i = start; i < vcount; i++) {
+  for (idx_t i = 0; i < vcount; i++) {
     idx_t parent_index = state.parent_index + i;
     if (parent && !parent->is_empty.empty() && parent->is_empty[parent_index]) {
-      state.definition_levels.push_back(
-        parent->definition_levels[parent_index]);
-      state.repetition_levels.push_back(
-        parent->repetition_levels[parent_index]);
-      state.is_empty.push_back(true);
+      definition_levels[level_index] = parent->definition_levels[parent_index];
+      repetition_levels[level_index] = parent->repetition_levels[parent_index];
+      is_empty[level_index++] = true;
       continue;
     }
-    auto first_repeat_level = parent && !parent->repetition_levels.empty()
-                                ? parent->repetition_levels[parent_index]
-                                : MaxRepeat();
+    repetition_levels[level_index] =
+      parent && !parent->repetition_levels.empty()
+        ? parent->repetition_levels[parent_index]
+        : MaxRepeat();
     if (parent &&
         parent->definition_levels[parent_index] != PARQUET_DEFINE_VALID) {
-      state.definition_levels.push_back(
-        parent->definition_levels[parent_index]);
-      state.repetition_levels.push_back(first_repeat_level);
-      state.is_empty.push_back(true);
+      definition_levels[level_index] = parent->definition_levels[parent_index];
+      is_empty[level_index++] = true;
     } else if (validity.RowIsValid(vector_index)) {
       state.num_values++;
-      // push the repetition levels
-      if (list_data[vector_index].length == 0) {
-        state.definition_levels.push_back(MaxDefine());
-        state.is_empty.push_back(true);
-      } else {
-        state.definition_levels.push_back(PARQUET_DEFINE_VALID);
-        state.is_empty.push_back(false);
+      const idx_t length = list_data[vector_index].length;
+      if (length == 0) {
+        definition_levels[level_index] = MaxDefine();
+        is_empty[level_index++] = true;
       }
-      state.repetition_levels.push_back(first_repeat_level);
-      for (idx_t k = 1; k < list_data[vector_index].length; k++) {
-        state.repetition_levels.push_back(MaxRepeat() + 1);
-        state.definition_levels.push_back(PARQUET_DEFINE_VALID);
-        state.is_empty.push_back(false);
-      }
+      level_index += length;
     } else {
       if (!can_have_nulls) {
         throw IOException(
@@ -161,17 +165,14 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
       }
       state.own_null_count++;
       state.num_values++;
-      state.definition_levels.push_back(MaxDefine() - 1);
-      state.repetition_levels.push_back(first_repeat_level);
-      state.is_empty.push_back(true);
+      definition_levels[level_index] = MaxDefine() - 1;
+      is_empty[level_index++] = true;
     }
     vector_index++;
   }
   state.parent_index += vcount;
+  ResizeLevels(state, level_index);
 
-  auto& list_child = ListVector::GetChildMutable(vector);
-  Vector child_list(Vector::Ref(list_child));
-  auto child_length = GetConsecutiveChildList(vector, child_list, 0, count);
   // The elements of a single list should not span multiple Parquet pages
   // So, we force the entire vector to fit on a single page by setting
   // "vector_can_span_multiple_pages=false"

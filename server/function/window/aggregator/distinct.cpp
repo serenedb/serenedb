@@ -765,8 +765,7 @@ void WindowDistinctAggregatorLocalState::Evaluate(
     bounds, exclude_mode, count, row_idx, frames, [&](idx_t rid) {
       auto agg_state = statef.GetStatePtr(rid);
 
-      // TODO: Extend AggregateLowerBound to handle subframes, just like
-      // SelectNth.
+      // TODO: Extend AggregateLowerBound to handle subframes.
       const auto lower = frames[0].start;
       const auto upper = frames[0].end;
       merge_sort_tree.AggregateLowerBound(

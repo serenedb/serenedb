@@ -55,8 +55,8 @@ bool Throttled(const std::exception_ptr& error) {
 }
 
 void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
-  if (context && context->IsInterrupted()) {
-    throw duckdb::InterruptException();
+  if (context) {
+    context->InterruptCheck();
   }
 }
 

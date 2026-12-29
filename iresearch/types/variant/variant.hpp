@@ -16,13 +16,13 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/typedefs.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/unified_format.hpp"
 #include "iresearch/vector/validity_mask.hpp"
+#include "iresearch/vector/variant.hpp"
+#include "iresearch/vector/vector.hpp"
 
 namespace duckdb {
-
-class Vector;
-struct UnifiedVariantVector;
 
 enum class VariantChildLookupMode : uint8_t {
   INVALID,
@@ -93,10 +93,30 @@ struct VariantDecimalData {
 
 struct VariantVectorData {
  public:
-  explicit VariantVectorData(Vector& variant);
+  explicit VariantVectorData(Vector& variant)
+    : variant(variant),
+      keys(VariantVector::GetKeys(variant)),
+      blob_data(
+        FlatVector::GetDataMutable<string_t>(VariantVector::GetData(variant))),
+      type_ids_data(FlatVector::GetDataMutable<uint8_t>(
+        VariantVector::GetValuesTypeId(variant))),
+      byte_offset_data(FlatVector::GetDataMutable<uint32_t>(
+        VariantVector::GetValuesByteOffset(variant))),
+      keys_index_data(FlatVector::GetDataMutable<uint32_t>(
+        VariantVector::GetChildrenKeysIndex(variant))),
+      values_index_data(FlatVector::GetDataMutable<uint32_t>(
+        VariantVector::GetChildrenValuesIndex(variant))),
+      keys_index_validity(FlatVector::ValidityMutable(
+        VariantVector::GetChildrenKeysIndex(variant))),
+      values_data(FlatVector::GetDataMutable<list_entry_t>(
+        VariantVector::GetValues(variant))),
+      children_data(FlatVector::GetDataMutable<list_entry_t>(
+        VariantVector::GetChildren(variant))),
+      keys_data(FlatVector::GetDataMutable<list_entry_t>(keys)) {}
 
  public:
   Vector& variant;
+  Vector& keys;
 
   //! value
   string_t* blob_data;
@@ -114,8 +134,6 @@ struct VariantVectorData {
   list_entry_t* values_data;
   list_entry_t* children_data;
   list_entry_t* keys_data;
-
-  Vector& keys;
 };
 
 enum class VariantLogicalType : uint8_t {
@@ -159,8 +177,27 @@ enum class VariantLogicalType : uint8_t {
 
 struct UnifiedVariantVectorData {
  public:
-  explicit UnifiedVariantVectorData(
-    const RecursiveUnifiedVectorFormat& variant);
+  explicit UnifiedVariantVectorData(const RecursiveUnifiedVectorFormat& variant)
+    : variant(variant),
+      keys(UnifiedVariantVector::GetKeys(variant)),
+      keys_entry(UnifiedVariantVector::GetKeysEntry(variant)),
+      children(UnifiedVariantVector::GetChildren(variant)),
+      keys_index(UnifiedVariantVector::GetChildrenKeysIndex(variant)),
+      values_index(UnifiedVariantVector::GetChildrenValuesIndex(variant)),
+      values(UnifiedVariantVector::GetValues(variant)),
+      type_id(UnifiedVariantVector::GetValuesTypeId(variant)),
+      byte_offset(UnifiedVariantVector::GetValuesByteOffset(variant)),
+      data(UnifiedVariantVector::GetData(variant)),
+      keys_data(keys.GetData<list_entry_t>()),
+      keys_entry_data(keys_entry.GetData<string_t>()),
+      children_data(children.GetData<list_entry_t>()),
+      keys_index_data(keys_index.GetData<uint32_t>()),
+      values_index_data(values_index.GetData<uint32_t>()),
+      values_data(values.GetData<list_entry_t>()),
+      type_id_data(type_id.GetData<uint8_t>()),
+      byte_offset_data(byte_offset.GetData<uint32_t>()),
+      blob_data(data.GetData<string_t>()),
+      keys_index_validity(keys_index.validity) {}
 
  public:
   bool RowIsValid(idx_t row) const {
@@ -217,15 +254,15 @@ struct UnifiedVariantVectorData {
   const UnifiedVectorFormat& byte_offset;
   const UnifiedVectorFormat& data;
 
-  const list_entry_t* keys_data = nullptr;
-  const string_t* keys_entry_data = nullptr;
-  const list_entry_t* children_data = nullptr;
-  const uint32_t* keys_index_data = nullptr;
-  const uint32_t* values_index_data = nullptr;
-  const list_entry_t* values_data = nullptr;
-  const uint8_t* type_id_data = nullptr;
-  const uint32_t* byte_offset_data = nullptr;
-  const string_t* blob_data = nullptr;
+  const list_entry_t* keys_data;
+  const string_t* keys_entry_data;
+  const list_entry_t* children_data;
+  const uint32_t* keys_index_data;
+  const uint32_t* values_index_data;
+  const list_entry_t* values_data;
+  const uint8_t* type_id_data;
+  const uint32_t* byte_offset_data;
+  const string_t* blob_data;
 
   const ValidityMask& keys_index_validity;
 };

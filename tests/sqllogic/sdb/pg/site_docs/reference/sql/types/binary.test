@@ -80,6 +80,31 @@ SELECT
 hex	escaped	text	literal
 \\x48656c6c6f	\\x636166c3a9	\\x636166c3a9	\\xcafe
 
+# DOCS_TEST: plan_literal
+
+# DOCS_TEST_RAW
+#| EXPLAIN (FORMAT compact) SELECT X'006162';
+#| ----
+#| QUERY PLAN
+#| PROJECTION (est=1) Projections: '\x006162'::BLOB
+#|   DUMMY_SCAN
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN (FORMAT compact) SELECT X'006162';
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: '\\x006162'::BLOB
+  DUMMY_SCAN
+
+# The PostgreSQL wire spells a true comparison as t.
+query
+SELECT '\x006162'::BLOB = X'006162' AS same_bytes;
+----
+same_bytes
+t
+
 # DOCS_TEST: input_odd
 
 # DOCS_TEST_BODY

@@ -11,9 +11,12 @@
 
 #include "server/formats/parquet/writer/primitive.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <bit>
 #include <functional>
 #include <limits>
+#include <span>
 #include <utility>
 #include <vector>
 
@@ -144,41 +147,48 @@ void PrimitiveColumnWriter::Prepare(ColumnWriterState& state_p,
 
   const idx_t page_size_limit = writer.DataPageSizeLimit();
   const bool check_parent_empty = parent && !parent->is_empty.empty();
-  if (!check_parent_empty && validity.CannotHaveNull() &&
-      TypeIsConstantSize(vector.GetType().InternalType()) &&
-      page_info_ref.get().estimated_page_size +
-          GetRowSize(vector, vector_index, state) * vcount <
-        page_size_limit) {
-    // Fast path: fixed-size type, all valid, and it fits on the current page
+  if (HasDictionary(state) ||
+      TypeIsConstantSize(vector.GetType().InternalType())) {
+    const idx_t empty_count =
+      check_parent_empty
+        ? absl::c_count(
+            std::span(parent->is_empty).subspan(parent_index, vcount), true)
+        : 0;
+    const idx_t valid_count = validity.CountValid(vcount - empty_count);
     auto& page_info = page_info_ref.get();
-    page_info.row_count += vcount;
-    page_info.estimated_page_size +=
-      GetRowSize(vector, vector_index, state) * vcount;
-  } else {
-    for (idx_t i = 0; i < vcount; i++) {
-      auto& page_info = page_info_ref.get();
-      page_info.row_count++;
-      if (check_parent_empty && parent->is_empty[parent_index + i]) {
-        page_info.empty_count++;
-        continue;
-      }
-      if (validity.RowIsValid(vector_index)) {
-        page_info.estimated_page_size +=
-          GetRowSize(vector, vector_index, state);
-        // a vector that cannot span multiple pages stays on the page it started
-        // on
-        if (page_info.estimated_page_size >= page_size_limit &&
-            (vector_can_span_multiple_pages || i == 0)) {
-          PageInformation new_info;
-          new_info.offset = page_info.offset + page_info.row_count;
-          state.page_info.push_back(new_info);
-          page_info_ref = state.page_info.back();
-        }
-      } else {
-        page_info.null_count++;
-      }
-      vector_index++;
+    const idx_t page_size =
+      page_info.estimated_page_size +
+      GetRowSize(vector, vector_index, state) * valid_count;
+    if (page_size < page_size_limit) {
+      page_info.row_count += vcount;
+      page_info.empty_count += empty_count;
+      page_info.null_count += vcount - empty_count - valid_count;
+      page_info.estimated_page_size = page_size;
+      return;
     }
+  }
+  for (idx_t i = 0; i < vcount; i++) {
+    auto& page_info = page_info_ref.get();
+    page_info.row_count++;
+    if (check_parent_empty && parent->is_empty[parent_index + i]) {
+      page_info.empty_count++;
+      continue;
+    }
+    if (validity.RowIsValid(vector_index)) {
+      page_info.estimated_page_size += GetRowSize(vector, vector_index, state);
+      // a vector that cannot span multiple pages stays on the page it started
+      // on
+      if (page_info.estimated_page_size >= page_size_limit &&
+          (vector_can_span_multiple_pages || i == 0)) {
+        PageInformation new_info;
+        new_info.offset = page_info.offset + page_info.row_count;
+        state.page_info.push_back(new_info);
+        page_info_ref = state.page_info.back();
+      }
+    } else {
+      page_info.null_count++;
+    }
+    vector_index++;
   }
 }
 
@@ -437,11 +447,8 @@ void PrimitiveColumnWriter::SetParquetStatistics(
   if (!state.stats_state) {
     return;
   }
-  auto null_count = MaxRepeat() == 0
-                      ? state.null_count
-                      : state.null_count + state.parent_null_count;
   column_chunk.meta_data.statistics.null_count =
-    NumericCast<int64_t>(null_count);
+    NumericCast<int64_t>(state.null_count + state.parent_null_count);
   column_chunk.meta_data.statistics.__isset.null_count = true;
   column_chunk.meta_data.__isset.statistics = true;
   if (column_chunk.meta_data.type == duckdb_parquet::Type::FLOAT ||

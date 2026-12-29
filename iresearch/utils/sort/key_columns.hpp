@@ -202,7 +202,14 @@ class KeyColumns {
   }
   void Append(const duckdb::DataChunk& keys);
   void Reorder(size_t begin, std::span<const uint32_t> order);
-  void DropRows();
+  void DropRows() {
+    ShareTexts();
+    for (Column& column : _columns) {
+      column.shared_rows = 0;
+    }
+    _rows = 0;
+    _heap.Reset();
+  }
   void Clear();
 
   size_t Rows() const { return _rows; }

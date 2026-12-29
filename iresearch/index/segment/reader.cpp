@@ -113,6 +113,14 @@ void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
   const bool ok = _by_id.try_emplace(added->Id(), std::move(column)).second;
   SDB_ENSURE(ok, "columns: duplicate column field_id ", added->Id());
   _columns.push_back(added);
+#ifndef IRESEARCH_NO_VECTOR
+  const auto& type = added->Type();
+  if (type.id() == duckdb::LogicalTypeId::LIST &&
+      duckdb::ListType::GetChildType(type).id() ==
+        duckdb::LogicalTypeId::ARRAY) {
+    _entries.try_emplace(added->Id());
+  }
+#endif
 }
 
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
@@ -264,6 +272,21 @@ const CentroidsTree* SegmentReader::Centroids(
   return it == _centroids.end() ? nullptr : it->second.get();
 #endif
 }
+
+#ifndef IRESEARCH_NO_VECTOR
+const AnnEntries* SegmentReader::Entries(field_id column) const {
+  const auto it = _entries.find(column);
+  if (it == _entries.end()) {
+    return nullptr;
+  }
+  return it->second
+    .Get([&] {
+      ReadContext ctx{*this};
+      return std::make_unique<const AnnEntries>(*Column(column), ctx);
+    })
+    .get();
+}
+#endif
 
 PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
   return _pieces.emplace_back(*this, std::move(meta), width);

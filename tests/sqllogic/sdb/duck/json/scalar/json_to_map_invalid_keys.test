@@ -1,0 +1,80 @@
+# A JSON object with a key that can't be converted to the key type of a MAP: the map is NULL where the conversion may fail.
+
+query
+SELECT from_json('{"x":2}', '"MAP(INT,INT)"') IS NULL AS one, from_json('{"x":2}', '"MAP(INT,INT)"')::MAP(BIGINT, INT) IS NULL AS cast_again, from_json('{"k": {"x":2}, "n": 1}', '{"k": "MAP(INT,INT)", "n": "INT"}')::TEXT AS in_record;
+----
+one	cast_again	in_record
+t	t	{'k': NULL, 'n': 1}
+
+query
+SELECT from_json(j, '"MAP(INT,INT)"') AS m FROM (VALUES ('{"1":2}'), ('{"x":2}'), ('{"1":2,"y":3}'), ('{}'), (NULL), ('{"3":4,"5":null}')) t(j);
+----
+m
+{"(1,2)"}
+NULL
+NULL
+{}
+NULL
+{"(3,4)","(5,)"}
+
+query
+SELECT from_json(j, '"MAP(DATE,INT[])"') AS m FROM (VALUES ('{"2024-01-02":[1]}'), ('{"2024-13-02":[2],"2024-01-03":[3]}'), ('{"2024-01-04":[4,5]}')) t(j);
+----
+m
+{"(2024-01-02,{1})"}
+NULL
+{"(2024-01-04,\\"{4,5}\\")"}
+
+query
+SELECT from_json(j, '["MAP(DATE,INT)"]')::TEXT AS l FROM (VALUES ('[{"2024-01-02":1},{"x":2},{"2024-01-03":3}]'), ('[]'), ('[{"y":4}]')) t(j);
+----
+l
+[{2024-01-02=1}, NULL, {2024-01-03=3}]
+[]
+[NULL]
+
+statement error
+SELECT json_transform_strict('{"x":2}', '"MAP(INT,INT)"');
+----
+<REGEX>:.*Could not convert string.*to INTEGER.*
+
+
+query
+SELECT '{"1":1,"2":2}'::JSON::MAP(INT, INT) AS m;
+----
+m
+{"(1,1)","(2,2)"}
+
+query
+SELECT TRY_CAST('{"a":"x"}'::JSON AS MAP(INT, VARCHAR)) IS NULL AS try_cast;
+----
+try_cast
+t
+
+query
+SELECT TRY_CAST(j::JSON AS MAP(INT, VARCHAR)) AS m FROM (VALUES ('{"1":"x"}'), ('{"a":"x"}'), ('{"2":"y"}')) t(j);
+----
+m
+{"(1,x)"}
+NULL
+{"(2,y)"}
+
+query
+SELECT TRY_CAST(j::JSON AS MAP(DATE, INT)) AS m FROM (VALUES ('{"2024-01-02":1}'), ('{"a":2}'), ('{"2024-01-03":"b"}')) t(j);
+----
+m
+{"(2024-01-02,1)"}
+NULL
+{"(2024-01-03,)"}
+
+statement error
+SELECT '{"a":"x"}'::JSON::MAP(INT, VARCHAR);
+----
+<REGEX>:.*Could not convert string.*to INTEGER.*
+
+
+statement error
+SELECT '{"a":1}'::JSON::MAP(DATE, INT);
+----
+db error: ERROR: invalid date field format: "a", expected format is (YYYY-MM-DD)
+ If this error occurred during read_json, line/object number information is approximate

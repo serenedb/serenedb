@@ -30,7 +30,6 @@
 
 #include <algorithm>
 #include <bit>
-#include <chrono>
 #include <limits>
 #include <utility>
 
@@ -68,16 +67,9 @@
 namespace sdb::search {
 namespace {
 
-uint64_t MillisSince(std::chrono::steady_clock::time_point begin) {
-  return std::chrono::duration_cast<std::chrono::milliseconds>(
-           std::chrono::steady_clock::now() - begin)
-    .count();
-}
-
-std::string NextMemoryRoot() {
+uint64_t NextStoreSerial() {
   static constinit std::atomic<uint64_t> gStores{0};
-  return absl::StrCat(duckdb::MemoryFileSystem::PREFIX,
-                      gStores.fetch_add(1, std::memory_order_relaxed));
+  return gStores.fetch_add(1, std::memory_order_relaxed);
 }
 
 std::shared_ptr<const StoreVersion> EmptyVersion(LayoutPtr layout) {
@@ -207,17 +199,27 @@ size_t MergeInputsMax(const Layout& layout) {
   return irs::kSortedMergeInputsMax;
 }
 
-irs::WrittenSegment RunMerge(irs::MergeWriter& merger, uint64_t id,
+irs::WrittenSegment RunMerge(irs::MergeWriter& merger, MergeInfo info,
+                             const MergeContexts::Lease* lease,
                              bool presorted = true) {
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
   const auto workers = engine.BackgroundWorkers(merge.threads);
-  const MergeContexts::Lease context{engine.Merges(), merge};
-  auto merged =
-    irs::StartMerge(
-      *context, merger, id, [] { return true; }, &workers, presorted)
-      ->Finish();
-  SDB_ASSERT(merged);
+  std::optional<MergeContexts::Lease> own;
+  const auto& context = lease ? *lease : own.emplace(engine.Merges(), merge);
+  const auto running = irs::StartMerge(
+    *context, merger, info.merge_id, [] { return true; }, &workers, presorted);
+  MergeRegistry::Entry entry{engine.Registry(), std::move(info), *running};
+  std::optional<irs::WrittenSegment> merged;
+  try {
+    merged = running->Finish();
+  } catch (const std::exception& e) {
+    entry.Finish(MergeEnd::Failed, 0, 0, duckdb::ErrorData{e}.RawMessage());
+    throw;
+  }
+  SDB_ASSERT(merged && merged->segment);
+  const auto& segment = *merged->segment;
+  entry.Finish(MergeEnd::Merged, segment.Docs(), segment.Bytes());
   return std::move(*merged);
 }
 
@@ -264,7 +266,8 @@ Store::Store(catalog::Oid id, std::string path, bool read_only,
   : _on_disk{!path.empty()},
     _read_only{read_only},
     _remote{duckdb::FileSystem::IsRemoteFile(path)},
-    _memory{NextMemoryRoot()},
+    _serial{NextStoreSerial()},
+    _memory{absl::StrCat(duckdb::MemoryFileSystem::PREFIX, _serial)},
     _root{_on_disk ? std::move(path)
                    : duckdb::FileSystem::JoinPath(_memory, "segments")},
     _location{std::move(location)},
@@ -487,11 +490,27 @@ void Store::PruneVersions(std::span<const Tick> running, Tick published) {
 
 bool Store::FreeVersions() { return Versions().FreeRetired(); }
 
-bool Store::Settle() {
+void Store::Settle() {
   if (!Unsettled()) {
-    return false;
+    return;
   }
   WriteOut();
+}
+
+bool Store::TrySettle(const MergeContexts::Lease& lease) {
+  SDB_ASSERT(_pieces);
+  if (IsDropped()) {
+    return false;
+  }
+  if (!_write_out_mutex.TryLock()) {
+    SDB_PARK_ONCE_ON_FAILURE("pause_settle_gave_up");
+    return false;
+  }
+  absl::Cleanup unlock = [this] ABSL_NO_THREAD_SAFETY_ANALYSIS {
+    _write_out_mutex.Unlock();
+  };
+  while (WriteOutLocked(&lease)) {
+  }
   return true;
 }
 
@@ -620,15 +639,16 @@ void Store::MaintainPieces() {
     const auto dirty = DirtyBytes();
     if (pieces + dirty < _segment_memory_max.load(std::memory_order_relaxed)) {
       const auto run = MergeRun();
-      if (run.empty() || !MergePiecesLocked(run)) {
+      if (run.empty()) {
         return;
       }
+      MergePiecesLocked(run);
       continue;
     }
     if (pieces < dirty) {
       break;
     }
-    WriteOutLocked();
+    WriteOutLocked(nullptr);
   }
   RewriteDirtiest();
 }
@@ -670,20 +690,20 @@ void Store::RewriteDirtiest() {
     };
   auto& engine = GetSearchEngine();
   const auto merge = engine.BackgroundMerges();
-  Merge::Submit(
-    Claim(
-      fold, [] { return true; }, engine.BackgroundWorkers(merge.threads)),
-    merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
-      if (!outcome.merged) {
-        return;
-      }
-      if (const auto store = weak.lock()) {
-        store->PiecesAdded();
-      }
-    });
+  Merge::Submit(Claim(
+                  MergeOrigin::Rewrite, fold, [] { return true; },
+                  engine.BackgroundWorkers(merge.threads)),
+                merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
+                  if (!outcome.merged) {
+                    return;
+                  }
+                  if (const auto store = weak.lock()) {
+                    store->PiecesAdded();
+                  }
+                });
 }
 
-bool Store::MergePiecesLocked(
+void Store::MergePiecesLocked(
   std::span<const std::shared_ptr<const StoreEntry>> pieces) {
   const auto layout = CurrentLayout();
   const auto views = Store::PieceView(pieces, /*keep_deleted=*/true);
@@ -698,15 +718,12 @@ bool Store::MergePiecesLocked(
   if (docs < layout->Options().row_group_size) {
     written = merger.FlushPiece(id);
   } else {
-    written = RunMerge(merger, id);
-    if (written.segment) {
-      irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
-                            irs::SegmentFileNames(written.segment->Files()));
-    }
+    written = RunMerge(
+      merger, DescribeMerge(id, _serial, MergeOrigin::Pieces, views), nullptr);
+    irs::RemoveIndexFiles(catalog::StorageFileSystem(), _pieces->Root(),
+                          irs::SegmentFileNames(written.segment->Files()));
   }
-  if (!written.segment) {
-    return false;
-  }
+  SDB_ASSERT(written.segment);
   auto maps = MergeMaps(pieces, views, merger, id, /*sorted=*/false);
   std::vector<std::shared_ptr<StoreEntry>> added;
   added.push_back(PieceEntry(
@@ -715,7 +732,6 @@ bool Store::MergePiecesLocked(
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
                 0, /*logged=*/false);
   SDB_PARK_ONCE_ON_FAILURE("pause_search_pieces_merged");
-  return true;
 }
 
 std::shared_ptr<const StoreVersion> Store::CommitReplace(
@@ -756,11 +772,11 @@ void Store::WriteOut() {
     return;
   }
   absl::MutexLock lock{&_write_out_mutex};
-  while (WriteOutLocked()) {
+  while (WriteOutLocked(nullptr)) {
   }
 }
 
-bool Store::WriteOutLocked() {
+bool Store::WriteOutLocked(const MergeContexts::Lease* lease) {
   auto memory = InMemory();
   auto& pieces = memory.pieces;
   if (pieces.empty()) {
@@ -770,10 +786,11 @@ bool Store::WriteOutLocked() {
   const bool complete = layout->Complete(pieces.front()->holds);
   bool rest = false;
   uint64_t docs = 0;
+  const auto docs_max = PieceDocsMax();
+  const auto inputs_max = MergeInputsMax(*layout);
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
-    if (docs > irs::doc_limits::kMaxDocs ||
-        (layout->Sort() && i == irs::kSortedMergeInputsMax) ||
+    if (docs > docs_max || i == inputs_max ||
         layout->Complete(pieces[i]->holds) != complete) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;
@@ -786,19 +803,18 @@ bool Store::WriteOutLocked() {
   const auto id = irs::NextSegmentId(catalog::SegmentIds());
   irs::MergeWriter merger{_writes, MergeOptions(*layout, /*to_disk=*/true)};
   merger.Reset(views);
-  auto written = RunMerge(merger, id, /*presorted=*/false);
+  auto written = RunMerge(
+    merger, DescribeMerge(id, _serial, MergeOrigin::WriteOut, views), lease,
+    /*presorted=*/false);
   SDB_IF_FAILURE("search_cleanup_during_write_out") {
     RemoveUnpinned(_root, *_released);
   }
   SDB_PARK_ONCE_ON_FAILURE("pause_search_write_out");
+  irs::SyncSegments({&written, 1});
+  auto maps = MergeMaps(pieces, views, merger, id, layout->Sort());
   std::vector<std::shared_ptr<StoreEntry>> added;
-  std::vector<irs::DocMap> maps;
-  if (written.segment) {
-    irs::SyncSegments({&written, 1});
-    maps = MergeMaps(pieces, views, merger, id, layout->Sort());
-    added.push_back(SegmentEntry(
-      {.written = std::move(written), .holds = HeldByAll(pieces, *layout)}));
-  }
+  added.push_back(SegmentEntry(
+    {.written = std::move(written), .holds = HeldByAll(pieces, *layout)}));
   SyncSegments();
   CommitReplace(Ids(pieces), Folded(pieces), std::move(added), std::move(maps),
                 memory.end, /*logged=*/true);
@@ -879,7 +895,7 @@ std::optional<catalog::RecordBuffer> Store::SnapshotRecord(
 }
 
 ResultWithTime Store::CleanupUnsafe() {
-  const auto begin = std::chrono::steady_clock::now();
+  const auto begin = duckdb::TimePoint::Tick();
   auto& transactions = catalog::Transactions::Get();
   const auto oldest = transactions.RefreshOldest();
   if (!_read_only && Collectable(oldest)) {
@@ -895,7 +911,7 @@ ResultWithTime Store::CleanupUnsafe() {
   }
   auto result = RemoveReleased();
   SDB_PARK_ONCE_ON_FAILURE("search_cleanup_after_remove");
-  const auto time_ms = MillisSince(begin);
+  const auto time_ms = static_cast<uint64_t>(begin.ElapsedMillis());
   _maintenance.RecordCleanup(result, time_ms);
   return {std::move(result), time_ms};
 }
@@ -920,10 +936,11 @@ void Store::RequestCleanup() noexcept {
   RunCoalesced(&Store::_cleanup_requests, &DoCleanup, "cleaning up its files");
 }
 
-std::shared_ptr<Store::Merge> Store::Claim(const irs::CompactionPolicy& policy,
+std::shared_ptr<Store::Merge> Store::Claim(MergeOrigin origin,
+                                           const irs::CompactionPolicy& policy,
                                            irs::MergeProgress progress,
                                            const irs::Workers& workers) {
-  return std::make_shared<Merge>(shared_from_this(), policy,
+  return std::make_shared<Merge>(shared_from_this(), origin, policy,
                                  std::move(progress), workers);
 }
 
@@ -934,7 +951,7 @@ ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
                                     const MergeWorkers& merge) {
   MergeOutcome outcome;
   absl::Notification finished;
-  Merge::Submit(Claim(policy, progress, workers), merge,
+  Merge::Submit(Claim(MergeOrigin::Vacuum, policy, progress, workers), merge,
                 [&](const MergeOutcome& result) {
                   outcome = result;
                   finished.Notify();
@@ -947,14 +964,15 @@ ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
   return {std::move(outcome.status), outcome.time_ms};
 }
 
-Store::Merge::Merge(std::shared_ptr<Store> owner,
+Store::Merge::Merge(std::shared_ptr<Store> owner, MergeOrigin origin,
                     const irs::CompactionPolicy& policy,
                     irs::MergeProgress progress, const irs::Workers& workers)
   : _store{std::move(owner)},
     _counted{*_store},
     _progress{std::move(progress)},
     _workers{workers},
-    _begin{std::chrono::steady_clock::now()} {
+    _begin{duckdb::TimePoint::Tick()},
+    _origin{origin} {
   if (!_entered || _store->IsDropped()) {
     return;
   }
@@ -1000,7 +1018,6 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
                    " failed: ", duckdb::ErrorData{e}.RawMessage()));
     return;
   }
-  _active.emplace(metrics::Gauge::CompactionActive);
 }
 
 void Store::Merge::Submit(std::shared_ptr<Merge> merge,
@@ -1014,9 +1031,14 @@ void Store::Merge::Submit(std::shared_ptr<Merge> merge,
   }
   try {
     self._lease.emplace(GetSearchEngine().Merges(), workers);
-    self._running = irs::StartMerge(
+    auto running = irs::StartMerge(
       **self._lease, *self._merger, self._id,
       [&self] { return self.Progress(); }, &self._workers);
+    self._entry.emplace(
+      GetSearchEngine().Registry(),
+      DescribeMerge(self._id, self._store->_serial, self._origin, self._views),
+      *running);
+    self._running = std::move(running);
   } catch (const std::exception& e) {
     self._error = absl::InternalError(
       absl::StrCat("compaction of table ", self._store->_id,
@@ -1045,11 +1067,17 @@ bool Store::Merge::Progress() {
 MergeOutcome Store::Merge::Commit() {
   auto& store = *_store;
   MergeOutcome outcome;
+  auto end = MergeEnd::Stopped;
+  uint64_t output_docs = 0;
+  uint64_t output_bytes = 0;
+  std::string error;
   if (_running) {
     SDB_ASSERT(_error.ok());
     try {
       if (auto written = _running->Finish(); written && !store.IsDropped()) {
         SDB_ASSERT(written->segment);
+        output_docs = written->segment->Docs();
+        output_bytes = written->segment->Bytes();
         irs::SyncSegments({&*written, 1});
         SDB_PARK_ONCE_ON_FAILURE("pause_search_compact_before_publish");
         auto maps = MergeMaps(_entries, _views, *_merger, _id, _layout->Sort());
@@ -1061,15 +1089,21 @@ MergeOutcome Store::Merge::Commit() {
         store.CommitReplace(Ids(_entries), Folded(_entries), std::move(added),
                             std::move(maps), 0, /*logged=*/true);
         outcome.merged = true;
+        end = MergeEnd::Merged;
       }
     } catch (const std::exception& e) {
+      auto message = duckdb::ErrorData{e}.RawMessage();
       _error = absl::InternalError(
-        absl::StrCat("compaction of table ", store._id,
-                     " failed: ", duckdb::ErrorData{e}.RawMessage()));
+        absl::StrCat("compaction of table ", store._id, " failed: ", message));
+      end = MergeEnd::Failed;
+      error = std::move(message);
     }
   }
+  if (_entry) {
+    _entry->Finish(end, output_docs, output_bytes, std::move(error));
+  }
   outcome.status = std::move(_error);
-  outcome.time_ms = MillisSince(_begin);
+  outcome.time_ms = static_cast<uint64_t>(_begin.ElapsedMillis());
   store._maintenance.RecordCompaction(outcome.status, !outcome.merged,
                                       outcome.time_ms);
   if (outcome.merged) {

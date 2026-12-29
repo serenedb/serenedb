@@ -31,7 +31,7 @@ bool ConvertUnionToVariant(
 
     //! Convert all the children, ignore nulls, only write the non-null values
     //! UNION will have exactly 1 non-null value for each row
-    member_data.emplace_back(child, source.source_size, source.source_sel);
+    member_data.emplace_back(child, source.source_sel);
     if (!ConvertToVariant<WRITE_DATA, /*ignore_nulls = */ true>(
           member_data.back(), result, count, selvec, values_index_selvec,
           is_root)) {
@@ -51,13 +51,9 @@ bool ConvertUnionToVariant(
     bool is_null = true;
     for (idx_t child_idx = 1; child_idx < children.size() && is_null;
          child_idx++) {
-      auto& child = children[child_idx];
-      if (child.GetType().id() == LogicalTypeId::SQLNULL) {
-        continue;
-      }
-      auto& member_format = member_data[child_idx - 1].source_format;
-      auto& member_validity = member_format.validity;
-      is_null = !member_validity.RowIsValid(member_format.sel->get_index(i));
+      const auto& member = member_data[child_idx - 1];
+      is_null = member.vec.GetType().id() == LogicalTypeId::SQLNULL ||
+                !member.source_format.validity.RowIsValid(member[i]);
     }
     if (!is_null) {
       continue;

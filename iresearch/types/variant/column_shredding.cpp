@@ -56,50 +56,11 @@ struct VariantStatsVisitor {
     column_stats.SetType(type_id);
   }
 
-  template<typename T>
-  static void VisitInteger(T val, VariantShreddingStats& stats,
-                           idx_t stats_column_index) {}
-  static void VisitFloat(float val, VariantShreddingStats& stats,
-                         idx_t stats_column_index) {}
-  static void VisitDouble(double val, VariantShreddingStats& stats,
-                          idx_t stats_column_index) {}
-  static void VisitUUID(hugeint_t val, VariantShreddingStats& stats,
-                        idx_t stats_column_index) {}
-  static void VisitDate(date_t val, VariantShreddingStats& stats,
-                        idx_t stats_column_index) {}
-  static void VisitInterval(interval_t val, VariantShreddingStats& stats,
-                            idx_t stats_column_index) {}
-  static void VisitTime(dtime_t val, VariantShreddingStats& stats,
-                        idx_t stats_column_index) {}
-  static void VisitTimeNanos(dtime_ns_t val, VariantShreddingStats& stats,
-                             idx_t stats_column_index) {}
-  static void VisitTimeTZ(dtime_tz_t val, VariantShreddingStats& stats,
-                          idx_t stats_column_index) {}
-  static void VisitTimestampSec(timestamp_sec_t val,
-                                VariantShreddingStats& stats,
-                                idx_t stats_column_index) {}
-  static void VisitTimestampMs(timestamp_ms_t val, VariantShreddingStats& stats,
-                               idx_t stats_column_index) {}
-  static void VisitTimestamp(timestamp_t val, VariantShreddingStats& stats,
-                             idx_t stats_column_index) {}
-  static void VisitTimestampNanos(timestamp_ns_t val,
-                                  VariantShreddingStats& stats,
-                                  idx_t stats_column_index) {}
-  static void VisitTimestampTZ(timestamp_tz_t val, VariantShreddingStats& stats,
-                               idx_t stats_column_index) {}
-  static void VisitTimestampTZNanos(timestamp_tz_ns_t val,
-                                    VariantShreddingStats& stats,
-                                    idx_t stats_column_index) {}
-  static void VisitString(const string_t& str, VariantShreddingStats& stats,
-                          idx_t stats_column_index) {}
-  static void VisitBlob(const string_t& blob, VariantShreddingStats& stats,
-                        idx_t stats_column_index) {}
-  static void VisitBignum(const string_t& bignum, VariantShreddingStats& stats,
-                          idx_t stats_column_index) {}
-  static void VisitGeometry(const string_t& geom, VariantShreddingStats& stats,
-                            idx_t stats_column_index) {}
-  static void VisitBitstring(const string_t& bits, VariantShreddingStats& stats,
-                             idx_t stats_column_index) {}
+  template<VariantLogicalType, typename T>
+  static void VisitFixed(T, VariantShreddingStats&, idx_t) {}
+
+  template<VariantLogicalType>
+  static void VisitText(const string_t&, VariantShreddingStats&, idx_t) {}
 
   template<typename T>
   static void VisitDecimal(T val, uint32_t width, uint32_t scale,
@@ -392,52 +353,6 @@ void VariantShreddingStats::Update(const Vector& input, idx_t count) {
   }
 }
 
-static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
-                        const VariantNestedData& nested_data,
-                        VariantNormalizerState& state,
-                        std::span<const uint32_t> child_indices) {
-  D_ASSERT(child_indices.size() <= nested_data.child_count);
-  //! First iterate through all fields to populate the map of key -> field
-  std::map<std::string, idx_t> sorted_fields;
-  for (auto& child_idx : child_indices) {
-    auto keys_index =
-      variant.GetKeysIndex(row, nested_data.children_idx + child_idx);
-    auto& key = variant.GetKey(row, keys_index);
-    sorted_fields.emplace(key, child_idx);
-  }
-
-  state.blob_size += EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(),
-                                                        sorted_fields.size());
-  D_ASSERT(!sorted_fields.empty());
-
-  uint32_t children_idx = state.children_size;
-  uint32_t keys_idx = state.keys_size;
-  state.blob_size +=
-    EncodingUtil::EncodeUnsignedLEB128(state.GetDestination(), children_idx);
-  state.children_size += sorted_fields.size();
-  state.keys_size += sorted_fields.size();
-
-  //! Then visit the fields in sorted order
-  for (auto& entry : sorted_fields) {
-    auto source_children_idx = nested_data.children_idx + entry.second;
-
-    //! Add the key of the field to the result
-    auto keys_index = variant.GetKeysIndex(row, source_children_idx);
-    auto& key = variant.GetKey(row, keys_index);
-    auto dict_index = state.GetOrCreateIndex(key);
-    state.keys_selvec.set_index(state.keys_offset + keys_idx, dict_index);
-
-    //! Visit the child value
-    auto values_index = variant.GetValuesIndex(row, source_children_idx);
-    state.values_indexes[children_idx] = state.values_size;
-    state.keys_indexes[children_idx] = keys_idx;
-    children_idx++;
-    keys_idx++;
-    VariantVisitor<VariantNormalizer>::Visit(variant, row, values_index, 0,
-                                             state);
-  }
-}
-
 static std::vector<uint32_t> UnshreddedObjectChildren(
   UnifiedVariantVectorData& variant, uint32_t row, uint32_t value_index,
   VariantShreddingState& shredding_state) {
@@ -655,95 +570,25 @@ void VariantShredding::ShredVariantData(const Vector& input, Vector& output,
 
   //! Now we can write the unshredded values
   auto& unshredded = child_vectors[0];
-  auto original_keys_size =
-    ListVector::GetListSize(VariantVector::GetKeys(input));
-  auto original_children_size =
-    ListVector::GetListSize(VariantVector::GetChildren(input));
-  auto original_values_size =
-    ListVector::GetListSize(VariantVector::GetValues(input));
-
-  auto& keys = VariantVector::GetKeys(unshredded);
-  auto& children = VariantVector::GetChildren(unshredded);
-  auto& values = VariantVector::GetValues(unshredded);
-  auto& data = VariantVector::GetData(unshredded);
-
-  ListVector::Reserve(keys, original_keys_size);
-  ListVector::SetListSize(keys, 0);
-  ListVector::Reserve(children, original_children_size);
-  ListVector::SetListSize(children, 0);
-  ListVector::Reserve(values, original_values_size);
-  ListVector::SetListSize(values, 0);
-
-  auto& keys_entry = ListVector::GetChildMutable(keys);
-  OrderedOwningStringMap<uint32_t> dictionary(
-    StringVector::GetStringAllocator(keys_entry));
-  SelectionVector keys_selvec;
-  keys_selvec.Initialize(original_keys_size);
-
-  VariantVectorData variant_data(unshredded);
-  for (idx_t row = 0; row < count; row++) {
-    auto& unshredded_values = shredding.unshredded_values[row];
-
-    if (unshredded_values.empty()) {
-      FlatVector::SetNull(unshredded, row, true);
-      continue;
-    }
-
-    //! Allocate for the new data
-    auto& blob_data = variant_data.blob_data[row];
-    const auto max_size = VariantNormalizer::MaxBlobSize(variant, row);
-    blob_data = StringVector::EmptyString(data, max_size);
-
-    auto& keys_list_entry = variant_data.keys_data[row];
-    keys_list_entry.offset = ListVector::GetListSize(keys);
-
-    auto& children_list_entry = variant_data.children_data[row];
-    children_list_entry.offset = ListVector::GetListSize(children);
-
-    auto& values_list_entry = variant_data.values_data[row];
-    values_list_entry.offset = ListVector::GetListSize(values);
-
-    VariantNormalizerState normalizer_state(row, variant_data, dictionary,
-                                            keys_selvec);
-    for (idx_t i = 0; i < unshredded_values.size(); i++) {
-      auto& unshredded_value = unshredded_values[i];
-      auto value_index = unshredded_value.source_value_index;
-
-      unshredded_value.target_value_index = normalizer_state.values_size + 1;
-      if (!unshredded_value.unshredded_children.empty()) {
-        D_ASSERT(variant.GetTypeId(row, value_index) ==
-                 VariantLogicalType::OBJECT);
-        auto nested_data =
-          VariantUtils::DecodeNestedData(variant, row, value_index);
-
-        normalizer_state.type_ids[normalizer_state.values_size] =
-          static_cast<uint8_t>(VariantLogicalType::OBJECT);
-        normalizer_state.byte_offsets[normalizer_state.values_size] =
-          normalizer_state.blob_size;
-        normalizer_state.values_size++;
-        VisitObject(variant, row, nested_data, normalizer_state,
-                    unshredded_value.unshredded_children);
-        continue;
+  VariantNormalizer::WriteRows(
+    input, variant, count,
+    [&](idx_t row) { return !shredding.unshredded_values[row].empty(); },
+    [&](idx_t row, VariantNormalizerState& state) {
+      for (auto& value : shredding.unshredded_values[row]) {
+        value.target_value_index = state.values_size + 1;
+        if (value.unshredded_children.empty()) {
+          VariantVisitor<VariantNormalizer>::Visit(
+            variant, row, value.source_value_index, 0, state);
+          continue;
+        }
+        VariantNormalizer::WriteFields(
+          variant, row,
+          VariantUtils::DecodeNestedData(variant, row,
+                                         value.source_value_index),
+          value.unshredded_children, state);
       }
-      VariantVisitor<VariantNormalizer>::Visit(variant, row, value_index, 0,
-                                               normalizer_state);
-    }
-    blob_data.SetSizeAndFinalize(normalizer_state.blob_size, max_size);
-    keys_list_entry.length = normalizer_state.keys_size;
-    children_list_entry.length = normalizer_state.children_size;
-    values_list_entry.length = normalizer_state.values_size;
-
-    ListVector::SetListSize(
-      keys, ListVector::GetListSize(keys) + normalizer_state.keys_size);
-    ListVector::SetListSize(children, ListVector::GetListSize(children) +
-                                        normalizer_state.children_size);
-    ListVector::SetListSize(
-      values, ListVector::GetListSize(values) + normalizer_state.values_size);
-  }
-
-  VariantUtils::FinalizeVariantKeys(unshredded, dictionary, keys_selvec,
-                                    ListVector::GetListSize(keys));
-  keys_entry.Slice(keys_selvec, ListVector::GetListSize(keys));
+    },
+    unshredded);
 
   if (input.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     unshredded.SetVectorType(VectorType::CONSTANT_VECTOR);

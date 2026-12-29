@@ -185,51 +185,20 @@ class VariantVisitor {
                                                 VariantLogicalType type_id,
                                                 idx_t depth, Args&&... args) {
     VisitMetadata(type_id, args...);
-    return irs::ResolveOr<FixedVariantTypes>(
+    return irs::ResolveOr<FixedVariantTypes::Join<TextVariantTypes>>(
       type_id,
       [&]<typename T, VariantLogicalType ID> IRS_FORCE_INLINE {
-        return VisitFixed<ID>(Load<T>(value.GetData()),
-                              std::forward<Args>(args)...);
+        if constexpr (std::is_same_v<T, string_t>) {
+          return Visitor::template VisitText<ID>(value.GetString(),
+                                                 std::forward<Args>(args)...);
+        } else {
+          return Visitor::template VisitFixed<ID>(Load<T>(value.GetData()),
+                                                  std::forward<Args>(args)...);
+        }
       },
       [&] IRS_FORCE_INLINE {
         return VisitOther(value, type_id, depth, std::forward<Args>(args)...);
       });
-  }
-
-  template<VariantLogicalType ID, typename T, typename... Args>
-  IRS_FORCE_INLINE static ReturnType VisitFixed(T value, Args&&... args) {
-    if constexpr (ID == VariantLogicalType::UUID) {
-      return Visitor::VisitUUID(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, float>) {
-      return Visitor::VisitFloat(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, double>) {
-      return Visitor::VisitDouble(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, date_t>) {
-      return Visitor::VisitDate(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, interval_t>) {
-      return Visitor::VisitInterval(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, dtime_t>) {
-      return Visitor::VisitTime(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, dtime_ns_t>) {
-      return Visitor::VisitTimeNanos(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, dtime_tz_t>) {
-      return Visitor::VisitTimeTZ(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, timestamp_sec_t>) {
-      return Visitor::VisitTimestampSec(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, timestamp_ms_t>) {
-      return Visitor::VisitTimestampMs(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, timestamp_t>) {
-      return Visitor::VisitTimestamp(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, timestamp_ns_t>) {
-      return Visitor::VisitTimestampNanos(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, timestamp_tz_t>) {
-      return Visitor::VisitTimestampTZ(value, std::forward<Args>(args)...);
-    } else if constexpr (std::is_same_v<T, timestamp_tz_ns_t>) {
-      return Visitor::VisitTimestampTZNanos(value, std::forward<Args>(args)...);
-    } else {
-      return Visitor::template VisitInteger<T>(value,
-                                               std::forward<Args>(args)...);
-    }
   }
 
   template<typename VALUE, typename... Args>
@@ -243,21 +212,6 @@ class VariantVisitor {
       case VariantLogicalType::BOOL_FALSE:
         return Visitor::VisitBoolean(type_id == VariantLogicalType::BOOL_TRUE,
                                      std::forward<Args>(args)...);
-      case VariantLogicalType::VARCHAR:
-        return Visitor::VisitString(value.GetString(),
-                                    std::forward<Args>(args)...);
-      case VariantLogicalType::BLOB:
-        return Visitor::VisitBlob(value.GetString(),
-                                  std::forward<Args>(args)...);
-      case VariantLogicalType::BIGNUM:
-        return Visitor::VisitBignum(value.GetString(),
-                                    std::forward<Args>(args)...);
-      case VariantLogicalType::GEOMETRY:
-        return Visitor::VisitGeometry(value.GetString(),
-                                      std::forward<Args>(args)...);
-      case VariantLogicalType::BITSTRING:
-        return Visitor::VisitBitstring(value.GetString(),
-                                       std::forward<Args>(args)...);
       case VariantLogicalType::DECIMAL: {
         const auto decimal = value.GetDecimal();
         if (decimal.width > DecimalWidth<hugeint_t>::max) {

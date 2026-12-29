@@ -254,7 +254,7 @@ static bool CastToVARIANT(Vector& source, Vector& result, idx_t count,
   OrderedOwningStringMap<uint32_t> dictionary(
     StringVector::GetStringAllocator(keys_entry));
   SelectionVector keys_selvec;
-  ToVariantSourceData source_data(source, count);
+  ToVariantSourceData source_data(source);
 
   {
     VariantVectorData variant_data(result);

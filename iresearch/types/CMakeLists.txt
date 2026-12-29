@@ -73,5 +73,4 @@ sdb_unity_sources(
     variant/shredding.cpp
     variant/unshredding.cpp
     variant/utils.cpp
-    variant/value_convert.cpp
 )

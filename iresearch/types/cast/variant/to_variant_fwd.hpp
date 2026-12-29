@@ -147,6 +147,36 @@ void WriteContainerData(VariantVectorData& result, idx_t result_index,
   blob_offset += length_varint_size + child_offset_varint_size;
 }
 
+struct ToVariantSourceData {
+ public:
+  explicit ToVariantSourceData(
+    Vector& source, optional_ptr<const SelectionVector> sel = nullptr)
+    : vec(source), source_sel(sel) {
+    vec.ToUnifiedFormat(source_format);
+  }
+
+ public:
+  uint32_t operator[](idx_t i) const {
+    return static_cast<uint32_t>(
+      source_format.sel->get_index(source_sel ? source_sel->get_index(i) : i));
+  }
+  uint32_t GetMappedIndex(idx_t i) const {
+    return static_cast<uint32_t>(source_sel ? source_sel->get_index(i) : i);
+  }
+
+ public:
+  Vector& vec;
+  UnifiedVectorFormat source_format;
+  optional_ptr<const SelectionVector> source_sel;
+};
+
+template<bool WRITE_DATA, bool IGNORE_NULLS = false>
+bool ConvertToVariant(ToVariantSourceData& source,
+                      ToVariantGlobalResultData& result, idx_t count,
+                      optional_ptr<const SelectionVector> selvec,
+                      optional_ptr<const SelectionVector> values_index_selvec,
+                      const bool is_root);
+
 struct ContainerSelectionVectors {
  public:
   explicit ContainerSelectionVectors(idx_t max_size)
@@ -165,6 +195,13 @@ struct ContainerSelectionVectors {
   //! Create a selection vector that maps to the children.values_index entry of
   //! the parent
   SelectionVector children_selection;
+
+  template<bool WRITE_DATA>
+  bool Convert(Vector& child, ToVariantGlobalResultData& result) const {
+    ToVariantSourceData source(child, non_null_selection);
+    return ConvertToVariant<WRITE_DATA>(source, result, count, new_selection,
+                                        children_selection, false);
+  }
 };
 
 template<bool WRITE_DATA>
@@ -227,46 +264,6 @@ void HandleVariantNull(ToVariantGlobalResultData& result, idx_t result_index,
                                    blob_offset, value_index_selvec, i,
                                    VariantLogicalType::VARIANT_NULL);
 }
-
-struct ToVariantSourceData {
- public:
-  ToVariantSourceData(Vector& source, idx_t source_size)
-    : vec(source), source_size(source_size) {
-    vec.ToUnifiedFormat(source_format);
-  }
-  ToVariantSourceData(Vector& source, idx_t source_size,
-                      const SelectionVector& sel)
-    : vec(source), source_size(source_size), source_sel(sel) {
-    vec.ToUnifiedFormat(source_format);
-  }
-  ToVariantSourceData(Vector& source, idx_t source_size,
-                      optional_ptr<const SelectionVector> sel)
-    : vec(source), source_size(source_size), source_sel(sel) {
-    vec.ToUnifiedFormat(source_format);
-  }
-
- public:
-  uint32_t operator[](idx_t i) const {
-    return static_cast<uint32_t>(
-      source_format.sel->get_index(source_sel ? source_sel->get_index(i) : i));
-  }
-  uint32_t GetMappedIndex(idx_t i) {
-    return static_cast<uint32_t>(source_sel ? source_sel->get_index(i) : i);
-  }
-
- public:
-  Vector& vec;
-  UnifiedVectorFormat source_format;
-  idx_t source_size;
-  optional_ptr<const SelectionVector> source_sel = nullptr;
-};
-
-template<bool WRITE_DATA, bool IGNORE_NULLS = false>
-bool ConvertToVariant(ToVariantSourceData& source,
-                      ToVariantGlobalResultData& result, idx_t count,
-                      optional_ptr<const SelectionVector> selvec,
-                      optional_ptr<const SelectionVector> values_index_selvec,
-                      const bool is_root);
 
 }  // namespace variant
 }  // namespace duckdb

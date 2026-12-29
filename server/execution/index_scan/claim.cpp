@@ -635,11 +635,11 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
          kFewRowsPerThread * static_cast<double>(threads);
 }
 
-bool FiltersReadOtherColumns(const ScanGlobalState& g) {
-  return g.pushed_filters &&
-         (g.pushed_filters->FilterCount() != 1 ||
-          g.cs_projections.size() != 1 ||
-          !g.pushed_filters->HasFilter(
+bool KnowsDifferentRows(const ScanGlobalState& g) {
+  return !g.pushed_filters ||
+         (g.pushed_filters->FilterCount() == 1 &&
+          g.cs_projections.size() == 1 &&
+          g.pushed_filters->HasFilter(
             duckdb::ProjectionIndex{g.cs_projections.front().output_slot}));
 }
 
@@ -879,7 +879,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     parallel = std::min(parallel, WindowsFor(g, g.row_limit.GetIndex()));
   }
   if (g.distinct_limit.IsValid() && g.shape == ScanShape::ColScan &&
-      !FiltersReadOtherColumns(g)) {
+      KnowsDifferentRows(g)) {
     const auto full_vectors =
       irs::math::DivCeil64(CountDifferentRows(g), STANDARD_VECTOR_SIZE);
     const auto row_groups_of_vectors =

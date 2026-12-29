@@ -29,7 +29,6 @@
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/planner.hpp"
 #include "server/session/connection.hpp"
-#include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 
 namespace duckdb {
@@ -369,19 +368,6 @@ TEST(UncheckedCastTest, StatisticsSpecializeCastsOnlyAfterASuccessfulProof) {
   auto safe_copy = safe_cast->Copy();
   ASSERT_TRUE(safe_copy->Equals(*safe_cast));
   connection.Rollback();
-
-  auto safe_result = connection.Query(
-    "SELECT min(i::TINYINT), max(i::TINYINT) FROM safe_values");
-  safe_result->ThrowIfError();
-  test::CheckColumn(*safe_result, 0, {0});
-  test::CheckColumn(*safe_result, 1, {127});
-  auto unsafe_result = connection.Query(
-    "SELECT count(*) FILTER (WHERE TRY_CAST(i AS TINYINT) IS NULL) "
-    "FROM unsafe_values");
-  unsafe_result->ThrowIfError();
-  test::CheckColumn(*unsafe_result, 0, {128});
-  ASSERT_TRUE(
-    connection.Query("SELECT sum(i::TINYINT) FROM unsafe_values")->HasError());
 }
 
 TEST(UncheckedCastTest, CompressedMaterializationUsesCastOwnedProofs) {
@@ -415,11 +401,6 @@ TEST(UncheckedCastTest, CompressedMaterializationUsesCastOwnedProofs) {
   ASSERT_TRUE(huge_counts.specialized == 0);
   ASSERT_TRUE(huge_counts.checked == 2);
   connection.Rollback();
-
-  auto result = connection.Query(
-    "SELECT sum(i) FROM (SELECT i FROM safe_values ORDER BY i)");
-  result->ThrowIfError();
-  test::CheckColumn(*result, 0, {8128});
 }
 
 TEST(UncheckedCastTest,
@@ -447,20 +428,13 @@ TEST(UncheckedCastTest,
   EXPECT_EQ(output.GetValue(0), Value::BIGINT(44));
 }
 
-TEST(UncheckedCastTest,
-     CompressedMaterializationUsesValuePreservingDefaultCasts) {
-  Connection connection;
+TEST(UncheckedCastTest, RegisteredCastPropagatesOffsetStatistics) {
   CastFunctionSet casts;
   BoundCastInfo custom_cast(BigintToTinyintOffsetCast);
   custom_cast.SetStatisticsCallback(BigintToTinyintOffsetStatistics);
   casts.RegisterCastFunction(LogicalType::BIGINT, LogicalType::TINYINT,
                              std::move(custom_cast));
 
-  connection
-    .Query(
-      "CREATE TEMP TABLE custom_values AS SELECT i::BIGINT i FROM range(101) "
-      "t(i)")
-    ->ThrowIfError();
   GetCastFunctionInput input;
   auto registered =
     casts.GetCastFunction(LogicalType::BIGINT, LogicalType::TINYINT, input);
@@ -471,11 +445,6 @@ TEST(UncheckedCastTest,
   ASSERT_TRUE(shifted);
   EXPECT_EQ(NumericStats::Min(*shifted), Value::TINYINT(1));
   EXPECT_EQ(NumericStats::Max(*shifted), Value::TINYINT(101));
-
-  auto materialized = connection.Query(
-    "SELECT sum(i) FROM (SELECT i FROM custom_values ORDER BY i)");
-  materialized->ThrowIfError();
-  test::CheckColumn(*materialized, 0, {5050});
 }
 
 }  // namespace

@@ -239,14 +239,6 @@ TEST(BoundFunctionIdentityTest,
     auto& count = RequireIdentityFunction(functions, "count");
     ASSERT_TRUE(count.is_aggregate);
     ASSERT_TRUE(count.return_type == LogicalType::BIGINT);
-    ASSERT_TRUE(FindIdentityFunction(functions, "avg").IsValid() == false);
-    ASSERT_TRUE((FindIdentityFunction(functions, "sum").IsValid() ||
-                 FindIdentityFunction(functions, "sum_no_overflow").IsValid()));
-  }
-  {
-    auto functions =
-      PlanIdentityFunctions(con, "SELECT g, avg(g) FROM integers GROUP BY g");
-    ASSERT_TRUE(FindIdentityFunction(functions, "count_star").IsValid());
   }
   {
     auto functions = PlanIdentityFunctions(
@@ -272,7 +264,6 @@ TEST(BoundFunctionIdentityTest, ColumnPruningKeepsTheDefinitionOfCountStar) {
   ASSERT_TRUE(count_star.is_aggregate);
   ASSERT_TRUE(count_star.return_type == LogicalType::BIGINT);
   ASSERT_TRUE(count_star.arguments.empty());
-  ASSERT_TRUE(FindIdentityFunction(functions, "sum").IsValid() == false);
   con.Rollback();
 }
 

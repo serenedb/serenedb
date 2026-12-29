@@ -1,0 +1,11 @@
+statement error
+FROM read_csv('x.csv', heder := true);
+----
+db error: ERROR: Invalid named parameter "heder" for function read_csv
+Did you mean: "header"
+
+
+statement error
+FROM read_csv('x.csv', header := ['a']);
+----
+db error: ERROR: Could not cast value ['a'] to named parameter "header" of type BOOLEAN: Unimplemented type for cast (VARCHAR[] -> BOOLEAN)

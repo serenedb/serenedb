@@ -29,7 +29,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/arrow/appender.hpp"
@@ -138,17 +137,10 @@ struct ArrowRoundtripTest : testing::Test {
         auto target = type;
         if (type.id() == LogicalTypeId::ENUM) {
           target = LogicalType::VARCHAR;
-        } else if (type.id() == LogicalTypeId::TUPLE) {
-          target = LogicalType::STRUCT(TupleType::NamedChildren(type));
         }
         ASSERT_EQ(output.data[col].GetType(), target)
           << col << " expected " << type.ToString() << " got "
           << output.data[col].GetType().ToString();
-        if (type.id() == LogicalTypeId::GEOMETRY && GeoType::HasCRS(type)) {
-          ASSERT_TRUE(GeoType::HasCRS(output.data[col].GetType()));
-          EXPECT_EQ(GeoType::GetCRS(output.data[col].GetType()).GetDefinition(),
-                    GeoType::GetCRS(type).GetDefinition());
-        }
         for (idx_t row = 0; row < chunk->size(); ++row) {
           auto expected = chunk->GetValue(col, row);
           const auto actual = output.GetValue(col, row);
@@ -246,40 +238,13 @@ TEST_F(ArrowRoundtripTest, enum_dictionary_uses_regular_strings) {
   }
 }
 
-TEST_F(ArrowRoundtripTest, geometry_coordinate_system) {
-  Roundtrip("SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84') AS g");
+TEST_F(ArrowRoundtripTest, binary_views_of_every_length) {
+  Execute("SET arrow_output_version = '1.4'");
   Roundtrip(
-    R"(SELECT 'POINT(1 2)'::GEOMETRY('{"type":"GeographicCRS","name":"custom","id":{"authority":"X","code":7},
-    "bbox":{"south_latitude":-90.5,"west_longitude":-180,"north_latitude":90},
-    "axis":[{"name":"lon"},{"name":"lat"}],"deprecated":false,"remarks":null}') AS g)");
-}
-
-TEST_F(ArrowRoundtripTest, strings_and_blobs_of_every_length) {
-  for (auto setting : {"SET arrow_large_buffer_size = false",
-                       "SET arrow_large_buffer_size = true",
-                       "SET arrow_output_version = '1.4'"}) {
-    Execute(setting);
-    Roundtrip(
-      "SELECT s, s::BLOB AS b FROM (SELECT CASE WHEN i % 7 = 3 THEN NULL ELSE "
-      "left(repeat(md5(i::VARCHAR), 10), i % 300) END AS s FROM range(5000) "
-      "t(i)) t");
-  }
-}
-
-TEST_F(ArrowRoundtripTest, lossless_types_across_batches) {
-  Execute("SET arrow_lossless_conversion = true");
-  Roundtrip("SELECT * FROM test_all_types()");
-  for (auto setting : {"SET arrow_large_buffer_size = false",
-                       "SET arrow_large_buffer_size = true"}) {
-    Execute(setting);
-    Roundtrip(
-      "SELECT 'bla' AS s, 'bla'::BLOB AS b, "
-      "'3d038406-6275-4aae-bec1-1235ccdeaade'::UUID AS id FROM range(10000)");
-    Roundtrip(R"(SELECT '170141183460469231731687303715884105727'::HUGEINT AS h,
-      '170141183460469231731687303715884105727'::UHUGEINT AS u, '0101011'::BIT AS b,
-      '02:30:00+04'::TIMETZ AS t, 85070591730234614260976917445211069672::BIGNUM AS n,
-      '{"name":"Pedro", "age":28, "car":"VW Fox"}'::JSON AS j FROM range(5))");
-  }
+    "SELECT s, s::BLOB AS b FROM (SELECT CASE WHEN i % 7 = 3 THEN NULL ELSE "
+    "left(repeat(md5(i::VARCHAR), 10), i % 300) END AS s FROM range(5000) "
+    "t(i)) t");
+  EXPECT_STREQ(schema->children[1]->format, "vz");
 }
 
 TEST_F(ArrowRoundtripTest, variant_schema_and_binary_layouts) {

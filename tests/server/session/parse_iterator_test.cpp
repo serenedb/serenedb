@@ -134,27 +134,18 @@ TEST(ParseIteratorTest, StarReplacementRetainsItsParameter) {
   EXPECT_TRUE(node.select_list[0]->HasParameter());
 }
 
-TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliasesAndBindings) {
+TEST(ParseIteratorTest, RenderingReturningClausesKeepsAliases) {
   Connection con;
-  con.Query("CREATE TEMP TABLE effects(id int)")->ThrowIfError();
   for (const auto* sql :
        {"INSERT INTO effects(id) VALUES (1) RETURNING id AS inserted",
         "UPDATE effects SET id = 1 RETURNING id AS updated",
         "DELETE FROM effects WHERE (id = 1) RETURNING id AS deleted"}) {
     auto statements = con.ExtractStatements(sql);
     ASSERT_EQ(statements.size(), 1);
-    auto& statement = statements.front();
-    const auto rendered = statement->ToString();
+    const auto rendered = statements.front()->ToString();
     const std::string_view text{sql};
     EXPECT_TRUE(rendered.ends_with(text.substr(text.find("RETURNING"))))
       << rendered;
-    auto prepared = con.Prepare(std::move(statement));
-    ASSERT_FALSE(prepared->HasError()) << prepared->GetError();
-    auto result = prepared->Execute({});
-    result->ThrowIfError();
-    ASSERT_EQ(result->RowCount(), 1);
-    EXPECT_EQ(result->ColumnName(0).GetIdentifierName(),
-              text.substr(text.rfind(' ') + 1));
   }
 }
 

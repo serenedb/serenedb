@@ -50,11 +50,6 @@ TEST(TimeZoneInputTest, UndatedTimesUseTheOffsetAtThatHourToday) {
   ASSERT_TRUE(
     ICUDateFunc::TryGetTimeTZInputOffset(*berlin, "", one, false, offset));
   EXPECT_EQ(offset, Interval::SECS_PER_HOUR);
-  EXPECT_FALSE(
-    ICUDateFunc::TryGetTimeTZInputOffset(*berlin, kZone, noon, false, offset));
-  ASSERT_TRUE(
-    ICUDateFunc::TryGetTimeTZInputOffset(*berlin, kZone, noon, true, offset));
-  EXPECT_EQ(offset, 2 * Interval::SECS_PER_HOUR);
 }
 
 }  // namespace

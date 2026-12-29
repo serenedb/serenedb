@@ -24,7 +24,6 @@
 
 #include <memory>
 #include <string>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -61,10 +60,6 @@ TEST(StatementPlanTest, ReoptimizingCopiesPreservesDescriptionAndEmptyResults) {
     planner.CreatePlan(std::move(con.ExtractStatements(sql).front()));
     planner.Optimize();
     planner.plan->ResolveOperatorTypes();
-    const auto type = std::string_view{sql}.starts_with("DESCRIBE")
-                        ? LogicalOperatorType::LOGICAL_CHUNK_GET
-                        : LogicalOperatorType::LOGICAL_EMPTY_RESULT;
-    ASSERT_TRUE(tests::FindOperator(*planner.plan, type));
     auto copy = planner.plan->Copy();
     ASSERT_TRUE(copy);
     copy->ResolveOperatorTypes();

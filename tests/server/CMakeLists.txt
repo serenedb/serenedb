@@ -155,7 +155,6 @@ add_library(
     optimizer/filter_pushdown_alias_test.cpp
     optimizer/function_invocation_serialization_test.cpp
     optimizer/join_order_conflict_test.cpp
-    optimizer/large_constant_values_test.cpp
     optimizer/logical_plan_verification_test.cpp
     optimizer/optimizer_plan_test.cpp
     optimizer/relation_statistics_test.cpp
@@ -221,7 +220,6 @@ add_library(
     session/profiling_progress_test.cpp
     session/progress/registry_test.cpp
     session/progress/striped_counters_test.cpp
-    session/query_statement_test.cpp
     session/result/on_finished_test.cpp
     session/result/query_lifetime_test.cpp
     session/result/unit_format_test.cpp

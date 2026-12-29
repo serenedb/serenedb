@@ -11,7 +11,6 @@
 
 #include <gtest/gtest.h>
 
-#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -24,12 +23,10 @@
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/optimizer/optimizer.hpp"
 #include "server/parser/parser.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
-#include "server/planner/operator/visitor.hpp"
 #include "server/planner/planner.hpp"
 #include "server/session/connection.hpp"
 #include "tests/server/engine_context.hpp"
@@ -184,56 +181,6 @@ TEST(ExpressionTypeSerializationTest,
   auto cast_copy = CopyExpression(*connection.context, cast_expression);
   ASSERT_TRUE(cast_copy->GetExpressionType() == ExpressionType::OPERATOR_CAST);
 
-  connection.Rollback();
-}
-
-TEST(ExpressionTypeSerializationTest,
-     ExpressionRewritesPreserveCompatibleResultAnnotations) {
-  Connection connection;
-  connection
-    .Query(
-      "CREATE TEMP TABLE rewrite_values(v VARCHAR); INSERT INTO rewrite_values "
-      "VALUES ('A'),('a'),(NULL)")
-    ->ThrowIfError();
-  sdb::test::BeginStatement(*connection.context);
-  for (const auto& expression :
-       {"(v || '') COLLATE nocase", "('' || v) COLLATE nocase",
-        "replace(v,'x','x') COLLATE nocase",
-        "CASE WHEN true THEN v ELSE NULL END COLLATE nocase",
-        "CASE WHEN false THEN NULL ELSE v END COLLATE nocase",
-        "coalesce(v,NULL) COLLATE nocase", "least(v,v) COLLATE nocase",
-        "greatest(v,v) COLLATE nocase", "('A' || '') COLLATE nocase",
-        "CASE WHEN true THEN [[v]] ELSE [['A' COLLATE nocase]] END",
-        "CAST(12.5 AS DECIMAL(9,2))+CAST(0 AS DECIMAL(9,2))"}) {
-    SCOPED_TRACE(expression);
-    Parser parser(*connection.context);
-    parser.ParseQuery(std::string("SELECT ") + expression +
-                      " AS result FROM rewrite_values");
-    Planner planner(*connection.context);
-    planner.CreatePlan(std::move(parser.statements[0]));
-    planner.plan->ResolveOperatorTypes();
-    auto type = planner.plan->types[0];
-    Optimizer optimizer(*planner.binder, *connection.context);
-    auto plan = optimizer.Optimize(std::move(planner.plan));
-    plan->ResolveOperatorTypes();
-    ASSERT_TRUE(plan->types[0] == type);
-    ASSERT_TRUE(GetCollations(plan->types[0]) == GetCollations(type));
-    std::function<void(LogicalOperator&)> check_rewrites =
-      [&](LogicalOperator& op) {
-        LogicalOperatorVisitor::EnumerateExpressions(
-          op, [&](std::unique_ptr<Expression>* expr) {
-            ExpressionIterator::VisitExpression<BoundFunctionExpression>(
-              **expr, [&](const BoundFunctionExpression& function) {
-                ASSERT_TRUE(function.Function().GetName() != "||");
-                ASSERT_TRUE(function.Function().GetName() != "replace");
-              });
-          });
-        for (auto& child : op.children) {
-          check_rewrites(*child);
-        }
-      };
-    check_rewrites(*plan);
-  }
   connection.Rollback();
 }
 

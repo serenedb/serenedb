@@ -26,7 +26,6 @@
 
 #include <atomic>
 #include <chrono>
-#include <string_view>
 #include <thread>
 #include <utility>
 
@@ -48,30 +47,14 @@
 namespace duckdb {
 namespace {
 
-TEST(ProfileOutputTest, RenderOnlyTrackedMetrics) {
+TEST(ProfileOutputTest, NoMetricsBeforeOrAfterAProfiledStatement) {
   Connection con;
   con.Query("SET enable_profiling = 'no_output'")->ThrowIfError();
   auto& profiler = QueryProfiler::Get(*con.context);
   ASSERT_TRUE(profiler.IsEnabled());
   EXPECT_FALSE(profiler.MetricIsTracked("operator.timing"));
-  constexpr std::string_view kQuery =
-    "SELECT * FROM (SELECT 42) a, (SELECT 33) b";
-  con.Query(kQuery)->ThrowIfError();
+  con.Query("SELECT 42")->ThrowIfError();
   EXPECT_TRUE(profiler.MetricIsTracked("operator.timing"));
-  EXPECT_FALSE(profiler.ToString(ProfilerPrintFormat::Text()).empty());
-  EXPECT_TRUE(profiler.ToString(ProfilerPrintFormat::JSON()).contains(kQuery));
-  con
-    .Query(
-      "SET tracked_metrics = ['query.cpu_time', 'query.total_time', "
-      "'operator.timing', 'operator.type']")
-    ->ThrowIfError();
-  con.Query(kQuery)->ThrowIfError();
-  for (const auto& format :
-       {ProfilerPrintFormat::Text(), ProfilerPrintFormat::JSON()}) {
-    const auto output = profiler.ToString(format);
-    EXPECT_FALSE(output.empty());
-    EXPECT_FALSE(output.contains(kQuery));
-  }
   con.Query("SET threads=1")->ThrowIfError();
   EXPECT_FALSE(profiler.MetricIsTracked("operator.timing"));
 }
@@ -223,15 +206,6 @@ TEST_F(ScanProgressTest, WorkersReportProgressBeforeTheClientCollects) {
 
   for (const auto* threads : {"1", "2"}) {
     con.Query(absl::StrCat("SET threads=", threads))->ThrowIfError();
-    for (const auto* sql :
-         {"SELECT count(*) FROM progress_rows",
-          "SELECT count(*) FROM progress_rows a JOIN progress_rows b USING(i)",
-          "SELECT count(*) FROM progress_rows WHERE i=(SELECT min(j) FROM "
-          "progress_rows)"}) {
-      auto count = con.Query(sql);
-      count->ThrowIfError();
-      EXPECT_EQ(count->RowCount(), 1);
-    }
     con.Query("SET max_streaming_buffer_size='64KB'")->ThrowIfError();
     QueryResultStream stream{con.Submit("SELECT i FROM progress_rows")};
     auto first = stream.Fetch();

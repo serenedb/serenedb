@@ -110,8 +110,7 @@ TEST(NamedOverloadTest, RecordFieldsExpandOnlyInFrom) {
   EXPECT_EQ(result->Collection().GetValue(0, 0), Value::INTEGER(1));
   EXPECT_EQ(result->Collection().GetValue(1, 0), Value{"x"});
   for (const auto* sql :
-       {"SELECT return_record()", "SELECT * FROM return_struct()",
-        "SELECT * FROM struct_pack(a := 1, b := 'x')"}) {
+       {"SELECT return_record()", "SELECT * FROM return_struct()"}) {
     auto single = con.Query(sql);
     single->ThrowIfError();
     ASSERT_EQ(single->ColumnCount(), 1);

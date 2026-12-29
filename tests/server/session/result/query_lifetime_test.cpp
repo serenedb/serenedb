@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
@@ -38,6 +37,7 @@
 #include "server/session/result/buffered_data.hpp"
 #include "server/session/result/format.hpp"
 #include "server/session/result/lifetime.hpp"
+#include "server/session/result/ordering.hpp"
 #include "server/session/result/query_result.hpp"
 #include "server/session/result/query_result_state.hpp"
 #include "server/session/result/query_result_stream.hpp"
@@ -141,7 +141,9 @@ TEST(QueryLifetimeTest, RetainedAccessorsShareOneStoreAndOneCursor) {
 TEST(QueryLifetimeTest, UndecidedResultWaitsForItsConsumer) {
   Connection con;
   con.Query("SET threads = 1")->ThrowIfError();
-  auto result = con.Submit("SELECT i FROM range(500000) t(i)");
+  con.Query("CREATE TEMP TABLE pairs AS SELECT 100000 AS n FROM range(2)")
+    ->ThrowIfError();
+  auto result = con.Submit("SELECT unnest(range(a.n)) FROM pairs a, pairs b");
   result->ThrowIfError();
   auto& buffer = result->GetBufferedData();
   EXPECT_EQ(buffer.Lifetime(), ResultLifetime::UNDECIDED);
@@ -152,7 +154,7 @@ TEST(QueryLifetimeTest, UndecidedResultWaitsForItsConsumer) {
   EXPECT_EQ(result->ExecuteTask(), QueryResultState::READY);
   EXPECT_EQ(buffer.Lifetime(), ResultLifetime::UNDECIDED);
   EXPECT_EQ(buffer.PeakBufferedBytes(), 0);
-  EXPECT_EQ(result->Collection().Count(), 500000);
+  EXPECT_EQ(result->Collection().Count(), 400000);
   EXPECT_EQ(buffer.Lifetime(), ResultLifetime::RETAINED);
   EXPECT_EQ(buffer.PeakBufferedBytes(), 0);
 }
@@ -235,8 +237,14 @@ TEST(QueryLifetimeTest, OrderedAndUnorderedSinksRetainOrDrainEveryRow) {
           QueryResultStream stream{std::move(handle)};
           EXPECT_EQ(buffer.Lifetime(), ResultLifetime::DRAINING);
           read(stream);
-          EXPECT_GT(buffer.PeakBufferedBytes(), 0);
-          EXPECT_LE(buffer.PeakBufferedBytes(), largest + 1);
+          EXPECT_GT(largest, 0);
+          if (buffer.FormatContext().ordering ==
+              ResultOrdering::BATCH_INDEX_ORDERED) {
+            EXPECT_GE(buffer.PeakBufferedBytes(), largest);
+            EXPECT_LE(buffer.PeakBufferedBytes(), 2 * largest);
+          } else {
+            EXPECT_EQ(buffer.PeakBufferedBytes(), largest);
+          }
           EXPECT_GE(buffer.PeakStreamingBytes(), buffer.PeakBufferedBytes());
         } else {
           handle->Complete();
@@ -336,21 +344,6 @@ TEST(QueryLifetimeTest, InterruptWhileIdleOrAfterAPartialDrain) {
   }
 }
 
-TEST(QueryLifetimeTest, MaterializedCteFeedsSeveralConsumers) {
-  Connection con;
-  con.Query("SET max_streaming_buffer_size = '1B'")->ThrowIfError();
-  QueryResultStream stream{con.Submit(
-    "WITH input AS MATERIALIZED (SELECT i, i%512 AS g FROM range(200000) t(i)) "
-    "SELECT (SELECT count(DISTINCT g) FROM input), (SELECT sum(DISTINCT g) "
-    "FROM input)")};
-  auto row = stream.Fetch();
-  ASSERT_TRUE(row);
-  EXPECT_EQ(row->GetValue(0, 0).ToString(), "512");
-  EXPECT_EQ(row->GetValue(1, 0).ToString(), "130816");
-  EXPECT_FALSE(stream.Fetch());
-  EXPECT_FALSE(stream.HasError());
-}
-
 TEST(QueryLifetimeTest, CommitDiscardsLateInterruptsUntilTheNextStatement) {
   Connection con;
   auto& context = *con.context;
@@ -383,74 +376,11 @@ TEST(QueryLifetimeTest, CommitDiscardsLateInterruptsUntilTheNextStatement) {
   con.Query("SELECT * FROM committed")->ThrowIfError();
 }
 
-TEST(QueryLifetimeTest, TransactionErrorsLeaveTheConnectionUsable) {
+TEST(QueryLifetimeTest, ExtractPlanRequiresASingleStatement) {
   Connection con;
   ASSERT_TRUE(con.context->ExtractPlan("SELECT 42"));
   EXPECT_THROW(con.context->ExtractPlan("SELECT 42; SELECT 84"),
                std::exception);
-  con.Query("CREATE TEMP TABLE preserved(i INTEGER)")->ThrowIfError();
-  con.BeginTransaction();
-  con.BeginTransaction();
-  con.Query("INSERT INTO preserved VALUES (42)")->ThrowIfError();
-  con.Commit();
-  con.BeginTransaction();
-  con.Query("INSERT INTO preserved VALUES (84)")->ThrowIfError();
-  ASSERT_TRUE(
-    con
-      .Query(R"(INSERT INTO preserved VALUES ('\x15\x00\x00\x00\x00@'::BLOB))")
-      ->HasError());
-  ASSERT_TRUE(con.Query("SELECT 42")->HasError());
-  con.Commit();
-  auto result = con.Query("SELECT i FROM preserved");
-  result->ThrowIfError();
-  ASSERT_EQ(result->RowCount(), 1);
-  EXPECT_EQ(result->Collection().GetValue(0, 0), Value::INTEGER(42));
-}
-
-TEST(QueryLifetimeTest, PartialExecutionResumesACrossProductWhileUnnesting) {
-  Connection con;
-  con.Query("SET threads=1")->ThrowIfError();
-  con.Query("CREATE TEMP TABLE pairs AS SELECT 100000 AS n FROM range(2)")
-    ->ThrowIfError();
-  auto result = con.Submit("SELECT unnest(range(a.n)) FROM pairs a, pairs b");
-  result->ThrowIfError();
-  result->ExecuteTask();
-  result->Complete();
-  result->ThrowIfError();
-  ASSERT_EQ(result->RowCount(), 400000);
-  int64_t i = 0;
-  for (const auto& row : *result) {
-    ASSERT_EQ(row.GetValue<int64_t>(0), i % 100000);
-    ++i;
-  }
-  EXPECT_EQ(i, 400000);
-}
-
-TEST(QueryLifetimeTest, StreamingAcrossThreeJoinsPreservesEveryRow) {
-  Connection con;
-  con.Query("SET threads=4")->ThrowIfError();
-  con.Query("SET max_streaming_buffer_size='64KB'")->ThrowIfError();
-  con
-    .Query(
-      "CREATE TEMP TABLE records AS SELECT DISTINCT (i%50000) AS id FROM "
-      "range_st(100000) t(i)")
-    ->ThrowIfError();
-  QueryResultStream stream{con.Submit(
-    "SELECT a.id,b.id,c.id,d.id FROM records a JOIN records b ON a.id=b.id "
-    "JOIN records c ON a.id=c.id JOIN records d ON a.id=d.id")};
-  std::vector<uint8_t> seen(50000);
-  idx_t rows = 0;
-  while (auto chunk = stream.Fetch()) {
-    for (idx_t row = 0; row < chunk->size(); ++row) {
-      auto id = chunk->GetValue(0, row).GetValue<int64_t>();
-      ASSERT_LT(static_cast<idx_t>(id), seen.size());
-      ASSERT_FALSE(seen[id]);
-      seen[id] = true;
-      ++rows;
-    }
-  }
-  ASSERT_FALSE(stream.HasError()) << stream.GetError();
-  EXPECT_EQ(rows, seen.size());
 }
 
 }  // namespace

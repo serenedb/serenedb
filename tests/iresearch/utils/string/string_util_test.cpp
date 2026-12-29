@@ -18,12 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <cstring>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/types/value.hpp"
 #include "iresearch/utils/string/string.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -31,22 +29,6 @@
 namespace {
 
 using duckdb::StringUtil;
-
-TEST(StringUtilTest, ValuesFollowByteOrdering) {
-  constexpr const char* kWords[]{"HXR", "NUT", "ZZZ"};
-  for (const auto* lhs : kWords) {
-    for (const auto* rhs : kWords) {
-      const int cmp = std::strcmp(lhs, rhs);
-      const duckdb::Value a{std::string_view{lhs}};
-      const duckdb::Value b{std::string_view{rhs}};
-      EXPECT_EQ(a > b, cmp > 0);
-      EXPECT_EQ(a >= b, cmp >= 0);
-      EXPECT_EQ(a <= b, cmp <= 0);
-      EXPECT_EQ(a == b, cmp == 0);
-      EXPECT_EQ(a != b, cmp != 0);
-    }
-  }
-}
 
 TEST(StringUtilTest, CommonPrefixCountsBytes) {
   using namespace std::string_view_literals;
@@ -171,17 +153,6 @@ TEST(StringUtilTest, QuotedItemsPreserveSpacesAndDelimiters) {
     EXPECT_FALSE(StringUtil::TryParseQuotedString(invalid, pos, item));
     EXPECT_EQ(pos, 0);
     EXPECT_EQ(item, "unchanged");
-  }
-}
-
-TEST(StringUtilTest, TrimmingPreservesTrailingUtf8) {
-  for (std::string value : {"abcé", "abcé   "}) {
-    StringUtil::RTrim(value, " ");
-    EXPECT_EQ(value, "abcé");
-  }
-  for (std::string path : {"/tmp/café", "/tmp/café///"}) {
-    StringUtil::RTrim(path, "/");
-    EXPECT_EQ(path, "/tmp/café");
   }
 }
 

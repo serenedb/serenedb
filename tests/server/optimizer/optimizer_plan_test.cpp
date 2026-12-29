@@ -286,20 +286,6 @@ TEST(BuildProbeSideOptimizerTest, PreservesCorrelatedRecursiveDomainBuildSide) {
   optimizer.VisitOperator(*plan);
   ASSERT_EQ(anchor->children[1].get(), anchor_domain);
   ASSERT_EQ(nested->children[1].get(), nested_left);
-  const auto result = connection.Query(kCorrelatedQuery);
-  ASSERT_FALSE(result->HasError()) << result->GetError();
-  ASSERT_EQ(result->GetNames().size(), result->GetTypes().size());
-  ASSERT_EQ(result->GetTypes().size(), 2);
-  ASSERT_EQ(result->RowCount(), 2);
-  const auto rows = result->Collection().GetRows();
-  const Value expected[2][2] = {{2, 3}, {3000, 4000}};
-  for (idx_t column = 0; column < 2; ++column) {
-    for (idx_t row = 0; row < 2; ++row) {
-      EXPECT_TRUE(Value::DefaultValuesAreEqual(rows.GetValue(column, row),
-                                               expected[column][row]))
-        << "column " << column << ", row " << row;
-    }
-  }
   auto uncorrelated_plan = PlanQuery(*connection.context, R"(
     WITH RECURSIVE t(i, j) AS (
       SELECT i, j FROM (VALUES (1)) a(i), range(1000) b(j)

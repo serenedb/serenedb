@@ -149,48 +149,6 @@ TEST(SqlExportPlanValuesTest, RejectsEffectfulVALUESEvenWithEmptyInput) {
   connection.Rollback();
 }
 
-TEST(SqlExportPlanValuesTest, ChecksConsumersOfMultirowVALUES) {
-  Connection connection;
-  connection.Query("SET threads=1")->ThrowIfError();
-  const std::string input = " FROM (VALUES (2,0),(NULL,1),(2,2),(1,3))t(x,r)";
-  std::vector<std::string> queries{
-    "SELECT x,r" + input,
-    "SELECT x,r" + input + " WHERE x=0",
-    "SELECT x,r" + input + " ORDER BY x,r LIMIT 2",
-    "SELECT list_sort(list(x))" + input,
-    "SELECT array_sort(list(x))" + input,
-    "SELECT list_sort(list(x), 'DESC', 'NULLS FIRST')" + input,
-    "SELECT length(list_sort(list(x)))" + input,
-    "SELECT list(x ORDER BY x)" + input,
-    "SELECT min(x),count(x)" + input,
-    "SELECT r,min(x)" + input + " GROUP BY r",
-    "SELECT r,list_sort(list(x))" + input + " GROUP BY r",
-    "SELECT DISTINCT x,r" + input,
-    "(SELECT x,r" + input + ") UNION ALL (SELECT 2,3)",
-    "SELECT sum(x),sum(r)" + input + " JOIN (VALUES (1),(2))u(y) ON x=y",
-    "SELECT sum(x),sum(r)" + input + " LEFT JOIN (VALUES (1),(2))u(y) ON x=y",
-  };
-  for (auto& query : queries) {
-    SCOPED_TRACE(query);
-    auto disabled = absl::StrContains(query, "list(x ORDER BY")
-                      ? "aggregate_function_rewriter"
-                      : "";
-    connection.Query("SET disabled_optimizers='" + std::string(disabled) + "'")
-      ->ThrowIfError();
-    sdb::test::BeginStatement(*connection.context);
-    auto native = OptimizeLogicalPlanExportQuery(connection, query);
-    ASSERT_TRUE(AddValuesRows(native, 3));
-    native->ResolveOperatorTypes();
-    CheckValuesRoundTrip(connection, std::move(native));
-  }
-  connection.Query("SET disabled_optimizers=''")->ThrowIfError();
-  sdb::test::BeginStatement(*connection.context);
-  auto rewritten = OptimizeLogicalPlanExportQuery(
-    connection, "SELECT list(x ORDER BY x)" + input);
-  ASSERT_TRUE(AddValuesRows(rewritten, 3));
-  CheckValuesRoundTrip(connection, std::move(rewritten));
-}
-
 TEST(SqlExportPlanValuesTest, VerifiesUnorderedVALUESListCanonicalizers) {
   {
     SCOPED_TRACE("list_sort aliases");

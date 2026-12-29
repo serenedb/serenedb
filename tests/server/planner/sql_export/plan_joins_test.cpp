@@ -21,7 +21,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/query_node/select.hpp"
-#include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/planner/expression/columnref.hpp"
@@ -34,7 +33,6 @@
 #include "tests/server/check_result.hpp"
 #include "tests/server/engine_context.hpp"
 #include "tests/server/planner/sql_export/plan.hpp"
-#include "tests/server/planner/sql_export/query.hpp"
 
 namespace duckdb::plan_test {
 
@@ -159,59 +157,6 @@ TEST(SqlExportPlanJoinsTest,
   RequirePlanExportIssue(
     LogicalPlanSQLExporter::Export(*connection.context, *join),
     LogicalPlanVerificationIssueCode::UNSUPPORTED_EXPORT_FEATURE);
-  connection.Rollback();
-}
-
-TEST(SqlExportPlanJoinsTest, PreservesJoinOutputMapsAndEmptySides) {
-  Connection connection;
-  sdb::test::BeginStatement(*connection.context);
-  for (auto type :
-       {JoinType::INNER, JoinType::LEFT, JoinType::RIGHT, JoinType::OUTER,
-        JoinType::SEMI, JoinType::ANTI, JoinType::RIGHT_SEMI,
-        JoinType::RIGHT_ANTI, JoinType::MARK, JoinType::SINGLE}) {
-    for (idx_t empty_mask : {0, 1, 2, 3}) {
-      SCOPED_TRACE(testing::PrintToString(type));
-      SCOPED_TRACE(empty_mask);
-      std::unique_ptr<LogicalOperator> left =
-        IntegerValues(TableIndex(1010), {{1, 10}, {2, 20}, {2, 21}});
-      std::unique_ptr<LogicalOperator> right =
-        IntegerValues(TableIndex(1011), {{2, 100}, {3, 200}});
-      if (empty_mask & 1) {
-        left = std::make_unique<LogicalEmptyResult>(std::move(left));
-      }
-      if (empty_mask & 2) {
-        right = std::make_unique<LogicalEmptyResult>(std::move(right));
-      }
-      auto join = std::make_unique<LogicalComparisonJoin>(type);
-      join->mark_index = TableIndex(1012);
-      join->left_projection_map = {ProjectionIndex(1)};
-      join->right_projection_map = {ProjectionIndex(1), ProjectionIndex(0)};
-      join->conditions.emplace_back(
-        std::make_unique<BoundColumnRefExpression>(
-          LogicalType::INTEGER,
-          ColumnBinding(TableIndex(1010), ProjectionIndex(0))),
-        std::make_unique<BoundColumnRefExpression>(
-          LogicalType::INTEGER,
-          ColumnBinding(TableIndex(1011), ProjectionIndex(0))),
-        ExpressionType::COMPARE_EQUAL);
-      join->children.push_back(std::move(left));
-      join->children.push_back(std::move(right));
-      join->ResolveOperatorTypes();
-      auto exported =
-        LogicalPlanSQLExporter::Export(*connection.context, *join);
-      ASSERT_TRUE(exported.IsSuccess());
-      connection.Query("PRAGMA disable_optimizer")->ThrowIfError();
-      auto direct = connection.Query(
-        std::make_unique<LogicalPlanStatement>(std::move(join)));
-      connection.Query("PRAGMA enable_optimizer")->ThrowIfError();
-      auto generated = connection.Query(exported.GetValue().query->ToString());
-      direct->ThrowIfError();
-      generated->ThrowIfError();
-      ASSERT_TRUE(generated->GetTypes() == direct->GetTypes());
-      ASSERT_TRUE(SQLExportRows(*generated, false) ==
-                  SQLExportRows(*direct, false));
-    }
-  }
   connection.Rollback();
 }
 

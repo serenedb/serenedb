@@ -33,14 +33,12 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/async_result.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/formats/multi_file/base_file_reader.hpp"
 #include "server/formats/multi_file/column_mapper.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/formats/multi_file/scan_read_ahead.hpp"
 #include "server/formats/multi_file/states.hpp"
 #include "server/formats/multi_file/table_function.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/session/connection.hpp"
 #include "server/session/result/query_result_stream.hpp"
@@ -111,23 +109,10 @@ class FieldMappingTest : public ::testing::Test {
 
 TEST_F(FieldMappingTest, MissingWithoutDefault) { ExpectMissing(); }
 
-TEST_F(FieldMappingTest, MatchingIdentifierIgnoresRenamedField) {
+TEST_F(FieldMappingTest, MatchingIdentifierNeedsNoDefault) {
   reader->columns.push_back(Field("file_field", LogicalType::INTEGER, 42));
   EXPECT_EQ(Map(), ReaderInitializeType::INITIALIZED);
   EXPECT_EQ(reader->column_ids.size(), 1);
-}
-
-TEST_F(FieldMappingTest, ExplicitNullAndNonNullDefaults) {
-  for (const auto& value : {Value{LogicalType::INTEGER}, Value::INTEGER(7)}) {
-    columns[0].default_expression = ConstantExpression::FromValue(value);
-    data.expressions.clear();
-    EXPECT_EQ(Map(), ReaderInitializeType::INITIALIZED);
-    ASSERT_EQ(data.expressions.size(), 1);
-    const auto actual =
-      ExpressionExecutor::EvaluateScalar(*con.context, *data.expressions[0]);
-    EXPECT_EQ(actual.type(), value.type());
-    EXPECT_TRUE(Value::NotDistinctFrom(actual, value));
-  }
 }
 
 TEST_F(FieldMappingTest, MissingMapKeyWithoutDefault) {

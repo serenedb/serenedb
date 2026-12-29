@@ -31,7 +31,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/function_set.hpp"
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -284,8 +283,12 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     planner.parameter_type_hints = stored->parameter_type_hints;
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
-    if (!given && !planned->properties.bound_all_parameters) {
-      return false;
+    if (!planned->properties.bound_all_parameters) {
+      if (!given) {
+        return false;
+      }
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Not all parameters were bound"));
     }
     prepared = std::move(planned);
     plan = std::move(planner.plan);
@@ -341,7 +344,6 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     if (changes_result()) {
       plan_again(nullptr, false);
     }
-    SDB_ASSERT(prepared->properties.bound_all_parameters);
   }
   if (changes_result()) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

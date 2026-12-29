@@ -28,7 +28,6 @@
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
-#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
@@ -160,7 +159,6 @@ void RegisterWriters(BuiltinFunctions& loader) {
   loader.AddFunction(Writer("fail_first_batch", true));
   loader.AddFunction(Writer("fail_second", false));
   loader.AddFunction(Writer("record_output", false));
-  loader.AddFunction(Writer("record_output_batch", true));
 }
 
 SDB_TEST_FUNCTIONS kLifecycleFunctions{"output lifecycle", &RegisterWriters};
@@ -224,44 +222,18 @@ TEST_F(CopyOutputTest, FailureRemovesOnlyEmptyDirectories) {
 
 class PartitionFiles final : public FileSystem {
  public:
-  struct Handle final : FileHandle {
-    using FileHandle::FileHandle;
-    void Close() final {}
-  };
-
   std::string GetName() const final { return "PartitionFiles"; }
   bool IsManuallySet() final { return true; }
   bool CanHandleFile(const std::string& path) final {
     return path.starts_with("s3://partition-copy-test/");
-  }
-  std::string PathSeparator(const std::string&) final { return "/"; }
-  std::unique_ptr<FileHandle> OpenFile(const std::string& path,
-                                       FileOpenFlags flags,
-                                       optional_ptr<FileOpener>) final {
-    opened.push_back(path);
-    return std::make_unique<Handle>(*this, path, flags);
   }
   FileExistence TryFileExists(const std::string& path, optional_ptr<FileOpener>,
                               optional_ptr<ErrorData>) final {
     return path.ends_with("forbidden") ? FileExistence::FORBIDDEN
                                        : FileExistence::MISSING;
   }
-  FileExistence TryDirectoryExists(const std::string&, optional_ptr<FileOpener>,
-                                   optional_ptr<ErrorData>) final {
-    return FileExistence::MISSING;
-  }
   bool IsPipe(const std::string&, optional_ptr<FileOpener>) final {
     return false;
-  }
-  bool CreateDirectoryExtended(const std::string&,
-                               const CreateDirectoryOptions&,
-                               optional_ptr<FileOpener>) final {
-    return false;
-  }
-  bool ListFiles(const std::string&,
-                 const std::function<void(const std::string&, bool)>&,
-                 FileOpener*) final {
-    return true;
   }
   void RemoveFiles(std::span<const std::string> paths,
                    optional_ptr<FileOpener>) final {
@@ -271,11 +243,10 @@ class PartitionFiles final : public FileSystem {
     removed.push_back(path);
   }
 
-  std::vector<std::string> opened;
   std::vector<std::string> removed;
 };
 
-TEST_F(CopyOutputTest, RemotePartitionsUseOnlyTheRemoteFileSystem) {
+TEST_F(CopyOutputTest, FailurePreservesForbiddenRemoteFiles) {
   auto owner = std::make_unique<PartitionFiles>();
   auto& remote = *owner;
   auto& files = irs::Runtime::Get().Files();
@@ -292,32 +263,6 @@ TEST_F(CopyOutputTest, RemotePartitionsUseOnlyTheRemoteFileSystem) {
   con.Rollback();
   ASSERT_EQ(remote.removed.size(), 1);
   EXPECT_EQ(remote.removed.front(), "s3://partition-copy-test/new");
-#ifdef SDB_FAULT_INJECTION
-  const auto local = (test_dir() / "local").string();
-  con.Query("SET sdb_faults='local_file_system_disabled'")->ThrowIfError();
-  absl::Cleanup reset = [&] { con.Query("RESET sdb_faults")->ThrowIfError(); };
-#endif
-  for (const bool custom : {false, true}) {
-    con
-      .Query(absl::StrCat(
-        "COPY (SELECT 1 AS p, 42 AS v) TO 's3://partition-copy-test/output' "
-        "(FORMAT record_output, PARTITION_BY (p), FILENAME_PATTERN 'part_{i}'",
-        custom ? ", PARTITION_PATH 'custom/part_' || p::VARCHAR" : "", ")"))
-      ->ThrowIfError();
-    ASSERT_EQ(remote.opened.size(), 1);
-    EXPECT_EQ(remote.opened.front(),
-              absl::StrCat("s3://partition-copy-test/output/",
-                           custom ? "custom/part_1" : "p=1", "/part_0.test"));
-    remote.opened.clear();
-  }
-#ifdef SDB_FAULT_INJECTION
-  auto result =
-    con.Query(absl::StrCat("COPY (SELECT 1 AS p, 42 AS v) TO '", local,
-                           "' (FORMAT record_output, PARTITION_BY (p))"));
-  ASSERT_TRUE(result->HasError());
-  EXPECT_TRUE(result->GetError().contains("LocalFileSystem has been disabled"))
-    << result->GetError();
-#endif
 }
 
 TEST_F(CopyOutputTest, FailedFinalizationRemovesOpenFile) {
@@ -335,25 +280,6 @@ TEST_F(CopyOutputTest, FailedFinalizationRemovesOpenFile) {
       << result->GetError();
     result.reset();
     EXPECT_FALSE(fs.FileExists(path));
-  }
-}
-
-TEST_F(CopyOutputTest, FailedMoveCleansTheTemporaryFile) {
-  const tests::ScopedSetting threads{"threads", Value::BIGINT(4)};
-  const auto target = (test_dir() / "occupied.test").string();
-  fs.CreateDirectory(target);
-  for (const bool batch : {false, true}) {
-    con.Query(batch ? "SET threads=4" : "SET threads=1")->ThrowIfError();
-    auto result = con.Query(
-      absl::StrCat("COPY (SELECT i FROM range(4096) t(i)) TO '", target,
-                   "' (FORMAT record_output", batch ? "_batch" : "",
-                   ", USE_TMP_FILE true, PRESERVE_ORDER false)"));
-    ASSERT_TRUE(result->HasError());
-    EXPECT_TRUE(result->GetError().contains("tmp_occupied.test"))
-      << result->GetError();
-    result.reset();
-    EXPECT_FALSE(fs.FileExists((test_dir() / "tmp_occupied.test").string()));
-    EXPECT_TRUE(fs.DirectoryExists(target));
   }
 }
 

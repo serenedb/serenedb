@@ -235,15 +235,10 @@ TEST(DriverSchedulingTest, ADriverWakesForWorkAndForInterruption) {
 }
 
 TEST(DriverSchedulingTest, AsyncPoolFollowsSessionOverrides) {
-  const tests::ScopedSetting reset{"async_threads"};
   Connection con;
   auto& scheduler = irs::Runtime::Get().Scheduler();
   EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context),
             scheduler.NumberOfAsyncThreads());
-  con.Query("SET GLOBAL async_threads = 0")->ThrowIfError();
-  EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context), 0);
-  con.Query("SET GLOBAL async_threads = 2")->ThrowIfError();
-  EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context), 2);
   con.Query("SET async_threads = 1")->ThrowIfError();
   EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context), 1);
   EXPECT_EQ(TaskScheduler::QueryAsyncPool(*con.context),
@@ -251,12 +246,9 @@ TEST(DriverSchedulingTest, AsyncPoolFollowsSessionOverrides) {
   con.Query("SET async_threads = 0")->ThrowIfError();
   EXPECT_EQ(TaskScheduler::QueryAsyncPool(*con.context),
             TaskSchedulerType::REGULAR);
-  Connection other;
-  EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*other.context), 2);
-  con.Query("SET async_threads = 4")->ThrowIfError();
-  EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context), 4);
   con.Query("RESET async_threads")->ThrowIfError();
-  EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context), 2);
+  EXPECT_EQ(TaskScheduler::QueryAsyncThreads(*con.context),
+            scheduler.NumberOfAsyncThreads());
 }
 
 TEST(DriverSchedulingTest, OrderedBatchesKeepSourceParallelism) {

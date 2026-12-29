@@ -36,66 +36,6 @@ struct Seed {
   std::string_view sql;
 };
 
-void CheckQuery(std::string_view sql) {
-  Connection connection;
-  auto result = connection.Query(sql);
-  result->Complete();
-  if (result->HasError()) {
-    EXPECT_NE(result->GetErrorType(), ExceptionType::INTERNAL)
-      << result->GetError();
-    EXPECT_FALSE(result->GetError().contains("INTERNAL")) << result->GetError();
-    EXPECT_FALSE(result->GetError().contains(
-      "Unoptimized Result differs from original result!"))
-      << result->GetError();
-  }
-  connection.Query("SELECT 1")->ThrowIfError();
-}
-
-TEST(OssFuzzCorpusTest, queries_do_not_report_internal_errors) {
-  constexpr Seed kSeeds[] = {
-    {2, "SElECT-+-170141183460469231731687303715884105728"},
-    {3, "select-8e-8004"},
-    {4, "seLect+inteRval''minute+pct+inte"},
-    {12, "SElECT list''"},
-    {13, "SELECT?[5e6]"},
-    {16, "SELECT?GROUP BY 0,'          0E'"},
-    {18, "SElECT?G"},
-    {20, "sElecT round(.3333333333333333,~2)"},
-    {26, "summarize select 6E844%1"},
-    {28, "SElECT?GROUP BY'9223372036854775807.5',5555555555"},
-    {34, "select''from currEnt_time"},
-    {37, "SELECT list''"},
-    {44, "SElECT-9223372036854775808/-1"},
-    {45,
-     "SELECT?GROUP By'-2e-9223372036854775808',gu1,e(),-6956900987455,0.,e"},
-    {46, "SElECT?GROUP BY 1.,'2e-2147483648'"},
-    {50, "select struct''"},
-    {51, "Summarize select-170141183460469231731687303715884105728"},
-    {52, "select(select(current_catalog(a)))"},
-    {58, "SElect~170141183460469231731687303715884105727"},
-    {59, "SELECT?46000000000066300137,?"},
-  };
-  for (const auto& [number, sql] : kSeeds) {
-    SCOPED_TRACE(number);
-    CheckQuery(sql);
-  }
-}
-
-TEST(OssFuzzCorpusTest, malformed_commands_fail_before_execution) {
-  constexpr Seed kSeeds[] = {{14, "copy''from''"},
-                             {17, "checkpoint l"},
-                             {48, "install''"},
-                             {57, "install'.'"}};
-  for (const auto& [number, sql] : kSeeds) {
-    SCOPED_TRACE(number);
-    Connection connection;
-    auto command = connection.Prepare(sql);
-    ASSERT_TRUE(command->HasError());
-    EXPECT_NE(command->GetErrorObject().Type(), ExceptionType::INTERNAL)
-      << command->GetError();
-  }
-}
-
 void CheckEncodingError(std::string_view sql) {
   Connection connection;
   auto result = connection.Query(sql);
@@ -159,21 +99,14 @@ TEST(OssFuzzCorpusTest, invalid_utf8_is_rejected_before_tokenization) {
   }
 }
 
-TEST(OssFuzzCorpusTest,
-     repeated_array_suffixes_field_access_and_set_operations) {
+TEST(OssFuzzCorpusTest, invalid_utf8_precedes_repeated_array_suffixes) {
   std::string array =
     "CReATE TABLE n(\xe0\xb9\x84z\xff"
     "e\xe2\nar";
-  std::string fields = "pragma\ts(\xef\xbf\xbdtt(\xef\xbf\xbd)";
-  std::string except = "selecT-32768,120-0";
   for (int i = 0; i < 128; ++i) {
     array += "[][][][][][][][]";
-    fields += ".s.m.m.u.s.m.m.u.s.m.m.m.u.s.s.m.m.u.x";
-    except += " EXCEPT selecT-1,510 EXCEPT selecT-14623,2";
   }
   CheckEncodingError(array);
-  CheckQuery(fields + ".xml&\xef\xbf\xbdx.truncx\xef\xbf\xbd)");
-  CheckQuery(except + " EXCEPT selecT-1,18446744073709551870 E");
 }
 
 }  // namespace

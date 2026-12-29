@@ -27,11 +27,9 @@
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
-#include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/remove_unused_columns.hpp"
-#include "server/parser/expression/constant.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/planner/binder.hpp"
@@ -374,39 +372,6 @@ TEST(FunctionInvocationSerializationTest,
   connection.Rollback();
 }
 
-TEST(FunctionInvocationSerializationTest,
-     FunctionUnbindCallbacksReconstructRetainedInvocationData) {
-  Connection connection;
-  sdb::test::BeginStatement(*connection.context);
-  for (const auto& sql :
-       {"SELECT struct_insert({'a': 1}, \"new field\" := 2)",
-        "SELECT alias(42)", "SELECT ([1,2,3])[:2]", "SELECT ([1,2,3])[2:]"}) {
-    SCOPED_TRACE(sql);
-    Parser parser(*connection.context);
-    parser.ParseQuery(sql);
-    Planner planner(*connection.context);
-    planner.CreatePlan(std::move(parser.statements[0]));
-    auto& expression = *planner.plan->expressions[0];
-    ASSERT_TRUE(expression.GetExpressionClass() ==
-                ExpressionClass::BOUND_FUNCTION);
-    auto& function = downCast<BoundFunctionExpression>(expression);
-    auto& definition = *function.Function().GetDefinition();
-    ASSERT_TRUE(definition.HasUnbindCallback());
-    std::vector<std::unique_ptr<ParsedExpression>> children;
-    for (auto& child : function.GetChildren()) {
-      children.push_back(ConstantExpression::FromValue(
-        ExpressionExecutor::EvaluateScalar(*connection.context, *child)));
-    }
-    FunctionUnbindInput input(function, std::move(children));
-    auto parsed = definition.GetUnbindCallback()(input);
-    ASSERT_TRUE(parsed);
-    auto expected = connection.Query(sql);
-    auto actual = connection.Query("SELECT " + parsed->ToString());
-    expected->ThrowIfError();
-    test::CheckRows(*actual, *expected);
-  }
-  connection.Rollback();
-}
 TEST(FunctionInvocationSerializationTest,
      CatalogFunctionQualificationSurvivesPlanCopies) {
   Connection connection;

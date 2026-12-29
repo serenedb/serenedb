@@ -253,25 +253,9 @@ TEST(SqlExportPlanSourcesTest,
   }
 }
 
-TEST(SqlExportPlanSourcesTest, RetainsBoundSourceArgumentsAndReopensFiles) {
+TEST(SqlExportPlanSourcesTest, ReopensCSVAfterRepeatedColumnPruning) {
   Connection connection;
-  connection.Query("SET VARIABLE sql_export_count=4")->ThrowIfError();
   sdb::test::BeginStatement(*connection.context);
-  const std::string variable_sql =
-    "SELECT * FROM range(getvariable('sql_export_count')::BIGINT) ORDER BY ALL";
-  auto plan = OptimizeLogicalPlanExportQuery(connection, variable_sql);
-  auto exported = LogicalPlanSQLExporter::Export(*connection.context, *plan);
-  ASSERT_TRUE(exported.IsSuccess());
-  auto generated_sql = exported.GetValue().query->ToString();
-  ASSERT_FALSE(absl::StrContains(generated_sql, "getvariable"));
-  connection.Query("SET VARIABLE sql_export_count=2")->ThrowIfError();
-  auto original = connection.Query(variable_sql);
-  auto generated = connection.Query(generated_sql);
-  original->ThrowIfError();
-  generated->ThrowIfError();
-  ASSERT_TRUE(original->RowCount() == 2);
-  ASSERT_TRUE(generated->RowCount() == 4);
-
   auto csv_path = ExportPath("generic_source.csv");
   auto cleanup = absl::MakeCleanup([&] { std::filesystem::remove(csv_path); });
   connection

@@ -497,22 +497,6 @@ TEST(SignatureTest, IndistinguishableOverloads) {
   EXPECT_EQ(set.Size(), 2);
 }
 
-TEST(SignatureTest, ErrorsAfterOverloadResolution) {
-  Connection con;
-  auto result = con.Query("FROM read_csv('x.csv', heder := true)");
-  ASSERT_TRUE(result->HasError());
-  ASSERT_TRUE(result->GetError().contains(
-    "Invalid named parameter \"heder\" for function read_csv"));
-  ASSERT_TRUE(result->GetError().contains("header"));
-  EXPECT_FALSE(result->GetError().contains("Candidate functions"));
-  result = con.Query("FROM read_csv('x.csv', header := ['a'])");
-  ASSERT_TRUE(result->HasError());
-  ASSERT_TRUE(
-    result->GetError().contains("Could not cast value ['a'] to named parameter "
-                                "\"header\" of type BOOLEAN"));
-  EXPECT_FALSE(result->GetError().contains("No function matches"));
-}
-
 template<typename Definition, typename Function>
 void CheckNoMatchError(Function function) {
   Definition info;

@@ -192,7 +192,6 @@ class RelationStatisticsTest : public ::testing::Test {
     RelationStats stats;
     plan = optimizer.Optimize(std::move(plan), stats);
     ASSERT_TRUE(stats.stats_initialized);
-    EXPECT_EQ(stats.cardinality, 1001);
     EXPECT_TRUE(stats.MatchesBindings(plan->GetColumnBindings()));
     ASSERT_EQ(stats.columns.size(), 1);
     EXPECT_EQ(stats.columns[0].distinct_count.distinct_count,

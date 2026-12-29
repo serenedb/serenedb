@@ -40,7 +40,23 @@ cache	table_scan	index_scan	io	flush	delay	wal
 
 
 statement ok
-SET work_mem = '1.5MB'; SET maintenance_work_mem = '2GB'; SET temp_buffers = 1000; SET effective_cache_size = '10 MB'; SET hash_mem_multiplier = 1.5;
+SET work_mem = '1.5MB';
+
+
+statement ok
+SET maintenance_work_mem = '2GB';
+
+
+statement ok
+SET temp_buffers = 1000;
+
+
+statement ok
+SET effective_cache_size = '10 MB';
+
+
+statement ok
+SET hash_mem_multiplier = 1.5;
 
 
 query
@@ -51,7 +67,23 @@ work_mem	maintenance	buffers	cache	multiplier
 
 
 statement ok
-SET random_page_cost = '1.10'; SET cpu_tuple_cost = 0.00001; SET jit_above_cost = -1; SET vacuum_cost_delay = '0.5'; SET geqo_effort = 7;
+SET random_page_cost = '1.10';
+
+
+statement ok
+SET cpu_tuple_cost = 0.00001;
+
+
+statement ok
+SET jit_above_cost = -1;
+
+
+statement ok
+SET vacuum_cost_delay = '0.5';
+
+
+statement ok
+SET geqo_effort = 7;
 
 
 query
@@ -78,7 +110,15 @@ endloop
 
 
 statement ok
-BEGIN; SET LOCAL enable_nestloop = off; SET LOCAL plan_cache_mode = force_custom_plan;
+BEGIN;
+
+
+statement ok
+SET LOCAL enable_nestloop = off;
+
+
+statement ok
+SET LOCAL plan_cache_mode = force_custom_plan;
 
 
 query
@@ -102,7 +142,19 @@ on	auto
 foreach locale C POSIX
 
 statement ok
-SET lc_monetary = '${locale}'; SET lc_numeric = '${locale}'; SET lc_time = '${locale}'; SET lc_messages = '${locale}';
+SET lc_monetary = '${locale}';
+
+
+statement ok
+SET lc_numeric = '${locale}';
+
+
+statement ok
+SET lc_time = '${locale}';
+
+
+statement ok
+SET lc_messages = '${locale}';
 
 
 query
@@ -172,7 +224,19 @@ db error: ERROR: invalid value for parameter "lc_time": "xx_XX.UTF-8"
 
 
 statement ok
-SET default_statistics_target = 1; SET vacuum_cost_delay = 0; SET synchronous_commit TO OFF; SET commit_delay = 100;
+SET default_statistics_target = 1;
+
+
+statement ok
+SET vacuum_cost_delay = 0;
+
+
+statement ok
+SET synchronous_commit TO OFF;
+
+
+statement ok
+SET commit_delay = 100;
 
 
 statement ok

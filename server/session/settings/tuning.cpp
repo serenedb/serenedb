@@ -19,13 +19,14 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
-#include <absl/strings/match.h>
+#include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 
 #include <cmath>
 #include <iterator>
 #include <limits>
 #include <span>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -255,22 +256,23 @@ constexpr TuningSetting kTuningSettings[] = {
   Size("work_mem", 4096, 64, kIntMax),
 };
 
-[[noreturn]] void ThrowOutside(const TuningSetting& setting, double value) {
-  const std::string_view unit =
-    setting.units.empty() ? "" : setting.units[1].name;
-  const auto separator = unit.empty() ? "" : " ";
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-    ERR_MSG(absl::StrFormat(
-      "%.15g%s%s is outside the valid range for parameter \"%s\" (%.15g%s%s "
-      ".. %.15g%s%s)",
-      value, separator, unit, setting.name, setting.min, separator, unit,
-      setting.max, separator, unit)));
+std::string Written(const TuningSetting& setting, double value) {
+  const bool whole =
+    setting.type == LogicalTypeId::INTEGER || setting.step != 0;
+  auto number =
+    whole ? absl::StrFormat("%.0f", value) : absl::StrFormat("%g", value);
+  return setting.units.empty()
+           ? number
+           : absl::StrCat(number, " ", setting.units[1].name);
 }
 
 void RequireInside(const TuningSetting& setting, double value) {
   if (!(setting.min <= value && value <= setting.max)) {
-    ThrowOutside(setting, value);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(Written(setting, value),
+                            " is outside the valid range for parameter \"",
+                            setting.name, "\" (", Written(setting, setting.min),
+                            " .. ", Written(setting, setting.max), ")"));
   }
 }
 

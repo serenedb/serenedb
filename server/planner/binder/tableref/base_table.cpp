@@ -456,11 +456,11 @@ BoundStatement Binder::BindTable(BaseTableRef& ref, Relation relation,
     const sdb::ConnectionContext::AccessScopeGuard guard{context, scope};
     return sdb::connector::ScanOf(context, relation, at);
   }();
-  if (!scan.location.empty()) {
-    AllowLocation(scan.location);
-  }
   if (!scan.files_of_view.empty()) {
     AllowFilesOfView(*local, scan.files_of_view);
+  }
+  if (!scan.location.empty()) {
+    AllowLocation(scan.location);
   }
   if (scan.bind_data && !scan.bind_data->SupportStatementCache()) {
     SetAlwaysRequireRebind();

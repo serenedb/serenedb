@@ -119,6 +119,15 @@ TOP_N (est=0) Top: 10; Order By: count DESC
       IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
 
 query
+EXPLAIN (FORMAT compact) SELECT visitor, count(*), arg_max(url, duration), bit_or(duration), stddev(duration), median(duration), percentile_disc(0.9) WITHIN GROUP (ORDER BY duration) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
+----
+QUERY PLAN
+TOP_N (est=0) Top: 10; Order By: count DESC
+  HASH_GROUP_BY (est=0) Groups: #0; Aggregates: count_star(), arg_max(#1, #2), bit_or(#2), stddev(#3), median(#2), quantile_disc(#2, #4); Group Limit: 10; Top Groups: chosen while reading
+    PROJECTION (est=0) Projections: visitor, url, duration, CAST(duration AS DOUBLE), 0.9
+      IRESEARCH_SCAN (est=0) Table: visits; Projections: visitor, url, duration
+
+query
 EXPLAIN (FORMAT compact) SELECT visitor, count(*), bitstring_agg(duration, 0, 1000) FROM visits GROUP BY visitor ORDER BY count(*) DESC LIMIT 10;
 ----
 QUERY PLAN

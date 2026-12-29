@@ -58,6 +58,14 @@ rows	fewest	most	sums
 20	3	3	t
 
 query
+SELECT count(*) AS rows, count(*) FILTER (WHERE q.last = t.last AND q.bits = t.bits AND q.middle = t.middle AND q.high = t.high AND round(q.spread, 6) = round(t.spread, 6)) AS same
+FROM (SELECT visitor, count(*), arg_max(i, i) AS last, bit_xor(i) AS bits, median(i) AS middle, percentile_disc(0.9) WITHIN GROUP (ORDER BY i) AS high, stddev(i) AS spread FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 20) q
+JOIN (SELECT visitor, max(i) AS last, bit_xor(i) AS bits, median(i) AS middle, percentile_disc(0.9) WITHIN GROUP (ORDER BY i) AS high, stddev(i) AS spread FROM events WHERE visitor < 1000 GROUP BY visitor) t USING (visitor);
+----
+rows	same
+20	20
+
+query
 SELECT * FROM (SELECT k, count(*) AS c, min(i) AS first, max(i) AS last FROM greatest_hash GROUP BY k ORDER BY count(*) DESC LIMIT 2) q ORDER BY k;
 ----
 k	c	first	last

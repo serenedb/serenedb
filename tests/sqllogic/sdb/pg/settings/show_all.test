@@ -37,6 +37,7 @@ azure_storage_connection_string	(empty)	Azure connection string, used for authen
 azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.
 azure_write_blocks_in_flight	20	Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.
 azure_write_staged_blocks_per_commit	0	Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.
+backend_flush_after	0	Not used. Added for PostgreSQL compatibility only.
 binary_as_string	off	In Parquet files, interpret binary data as a string.
 block_allocator_memory	0 bytes	Physical memory that the block allocator is allowed to use. This memory is allocated once, never freed, and cannot be reduced.
 bytea_output	hex	Sets the output format for bytea.
@@ -51,20 +52,28 @@ check_function_bodies	on	Checks routine bodies during CREATE FUNCTION and CREATE
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
+commit_delay	0	Not used. Added for PostgreSQL compatibility only.
+commit_siblings	5	Not used. Added for PostgreSQL compatibility only.
 compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted index over a view below this size count as equal-sized for compaction candidate selection. Their WITH (compaction_floor_segment_bytes = ...) overrides it. Default 2097152 (2MB).
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
 compaction_max_merges	0	Limits how much background compaction of tables and of inverted indexes over views adds to a busy server: while this many merges run at once, in any database, background compaction checks no further table. Every merge counts, but only background compaction waits: merges that VACUUM runs, the rewrite of the segment with the most deletes, and writes and merges of a table's in-memory rows start at once. Rows a write or an index build puts on disk as segments of their own are not merges and do not count. 0 = no limit. Default 0. Server-global.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
+constraint_exclusion	partition	Not used. Added for PostgreSQL compatibility only.
+cpu_index_tuple_cost	0.005	Not used. Added for PostgreSQL compatibility only.
+cpu_operator_cost	0.0025	Not used. Added for PostgreSQL compatibility only.
+cpu_tuple_cost	0.01	Not used. Added for PostgreSQL compatibility only.
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
+cursor_tuple_fraction	0.1	Not used. Added for PostgreSQL compatibility only.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
+default_statistics_target	100	Not used. Added for PostgreSQL compatibility only.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
 default_transaction_deferrable	off	Sets the default deferrable status of new transactions.
@@ -76,18 +85,44 @@ disabled_compression_methods	(empty)	Disable a specific, comma-separated set of 
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
+effective_cache_size	4GB	Not used. Added for PostgreSQL compatibility only.
+effective_io_concurrency	16	Not used. Added for PostgreSQL compatibility only.
+enable_async_append	on	Not used. Added for PostgreSQL compatibility only.
+enable_bitmapscan	on	Not used. Added for PostgreSQL compatibility only.
 enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
+enable_distinct_reordering	on	Not used. Added for PostgreSQL compatibility only.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
+enable_gathermerge	on	Not used. Added for PostgreSQL compatibility only.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files.
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
+enable_group_by_reordering	on	Not used. Added for PostgreSQL compatibility only.
+enable_hashagg	on	Not used. Added for PostgreSQL compatibility only.
+enable_hashjoin	on	Not used. Added for PostgreSQL compatibility only.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
+enable_incremental_sort	on	Not used. Added for PostgreSQL compatibility only.
+enable_indexonlyscan	on	Not used. Added for PostgreSQL compatibility only.
+enable_indexscan	on	Not used. Added for PostgreSQL compatibility only.
 enable_logging	on	Enables the logger.
+enable_material	on	Not used. Added for PostgreSQL compatibility only.
+enable_memoize	on	Not used. Added for PostgreSQL compatibility only.
+enable_mergejoin	on	Not used. Added for PostgreSQL compatibility only.
+enable_nestloop	on	Not used. Added for PostgreSQL compatibility only.
 enable_optimizer	on	Whether the query optimizer is enabled.
+enable_parallel_append	on	Not used. Added for PostgreSQL compatibility only.
+enable_parallel_hash	on	Not used. Added for PostgreSQL compatibility only.
+enable_partition_pruning	on	Not used. Added for PostgreSQL compatibility only.
+enable_partitionwise_aggregate	off	Not used. Added for PostgreSQL compatibility only.
+enable_partitionwise_join	off	Not used. Added for PostgreSQL compatibility only.
+enable_presorted_aggregate	on	Not used. Added for PostgreSQL compatibility only.
 enable_profiling	(empty)	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
+enable_self_join_elimination	on	Not used. Added for PostgreSQL compatibility only.
+enable_seqscan	on	Not used. Added for PostgreSQL compatibility only.
 enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
+enable_sort	on	Not used. Added for PostgreSQL compatibility only.
+enable_tidscan	on	Not used. Added for PostgreSQL compatibility only.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -101,14 +136,25 @@ external_file_cache_spill_size	<slt:ignore>	The disk space in the temporary dire
 external_threads	0	The number of external threads that work on the database's tasks.
 extra_float_digits	1	Sets the number of digits displayed for floating-point values.
 extra_http_headers	{}	Extra HTTP headers added to every request
+file_copy_method	copy	Not used. Added for PostgreSQL compatibility only.
 file_search_path	(empty)	A comma separated list of directories to search for input files.
 filter_reorder	fast	How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone
 force_compression	auto	Forces the usage of a specific compression method.
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
+from_collapse_limit	8	Not used. Added for PostgreSQL compatibility only.
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	(empty)	GCS billing project for Requester Pays
 geometry_always_xy	(empty)	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geqo	on	Not used. Added for PostgreSQL compatibility only.
+geqo_effort	5	Not used. Added for PostgreSQL compatibility only.
+geqo_generations	0	Not used. Added for PostgreSQL compatibility only.
+geqo_pool_size	0	Not used. Added for PostgreSQL compatibility only.
+geqo_seed	0	Not used. Added for PostgreSQL compatibility only.
+geqo_selection_bias	2	Not used. Added for PostgreSQL compatibility only.
+geqo_threshold	12	Not used. Added for PostgreSQL compatibility only.
+gin_pending_list_limit	4MB	Not used. Added for PostgreSQL compatibility only.
+hash_mem_multiplier	2	Not used. Added for PostgreSQL compatibility only.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -141,20 +187,35 @@ integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
 integer_overflow	ERROR	What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).
 IntervalStyle	postgres	Sets the display format for interval values.
+io_combine_limit	128kB	Not used. Added for PostgreSQL compatibility only.
+jit	on	Not used. Added for PostgreSQL compatibility only.
+jit_above_cost	100000	Not used. Added for PostgreSQL compatibility only.
+jit_inline_above_cost	500000	Not used. Added for PostgreSQL compatibility only.
+jit_optimize_above_cost	500000	Not used. Added for PostgreSQL compatibility only.
+join_collapse_limit	8	Not used. Added for PostgreSQL compatibility only.
 json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.
 json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
+lc_messages	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
+lc_monetary	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
+lc_numeric	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
+lc_time	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
 lock_configuration	off	Whether configurations can be altered.
 lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
+logical_decoding_work_mem	64MB	Not used. Added for PostgreSQL compatibility only.
+maintenance_io_concurrency	16	Not used. Added for PostgreSQL compatibility only.
+maintenance_work_mem	64MB	Not used. Added for PostgreSQL compatibility only.
 match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RECOGNIZE explores for a single match, before it refuses the pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would take.
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
 max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
+max_parallel_maintenance_workers	2	Not used. Added for PostgreSQL compatibility only.
+max_parallel_workers	8	Not used. Added for PostgreSQL compatibility only.
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
@@ -163,10 +224,15 @@ max_wal_size	1GB	Size of the write-ahead log (WAL) written since the last snapsh
 memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
+min_parallel_index_scan_size	512kB	Not used. Added for PostgreSQL compatibility only.
+min_parallel_table_scan_size	8MB	Not used. Added for PostgreSQL compatibility only.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
 operator_memory_limit	(empty)	The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).
 order_by_non_integer_literal	off	Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.
 ordered_aggregate_threshold	65536	The number of rows to accumulate before sorting.
+parallel_leader_participation	on	Not used. Added for PostgreSQL compatibility only.
+parallel_setup_cost	1000	Not used. Added for PostgreSQL compatibility only.
+parallel_tuple_cost	0.1	Not used. Added for PostgreSQL compatibility only.
 parquet_metadata_cache	off	Cache Parquet metadata - useful when reading the same files multiple times
 parquet_prefetch_column_gap	(empty)	Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)
 partitioned_write_flush_threshold	524288	The number of rows threshold after which a thread state is flushed when writing using PARTITION_BY.
@@ -184,13 +250,16 @@ pg_use_ctid_scan	on	Whether or not to parallelize scanning using table ctids
 pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
+plan_cache_mode	auto	Not used. Added for PostgreSQL compatibility only.
 prefer_range_joins	off	Force the use of range joins with mixed predicates.
 preserve_insertion_order	off	Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.
 profiling_coverage	SELECT	The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).
 profiling_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_renderer_settings	{}	A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.
 progress_bar_time	2000	Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.
+random_page_cost	4	Not used. Added for PostgreSQL compatibility only.
 read_ahead_depth	-1	The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.
+recursive_worktable_factor	10	Not used. Added for PostgreSQL compatibility only.
 reindex_interval	0	Periodic reindex interval (ms) for newly created VIEW-backed inverted indexes: a non-zero value creates a job named after the index that runs the ordinary REINDEX road (up_to_date / delta / rebuild) as the index owner, AFTER the interval. Per-index WITH (reindex_interval = ...) overrides; ALTER INDEX SET retunes, creates or drops the job. 0 disables it. Hint-less iceberg sources refresh from the background only when the GLOBAL unsafe_enable_version_guessing is set. Default: 0.
 request.jwt.claims	NULL	The claims of the token the session logged in with, as JSON, which such a session cannot change. Other sessions may set it.
 row_group_size	122880	Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880.
@@ -258,6 +327,7 @@ search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX
 search_path	<slt:ignore>	Sets the schema search order for names that are not schema-qualified.
 segment_docs_max	0	Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs).
 segment_memory_max	268435456	In-memory bytes of committed rows, deletes and in-place updates a table holds before writing them to disk, and the bytes a parallel write to a table or the segment writer of an inverted index over a view fills before rolling over to a new on-disk segment (also the CREATE INDEX backfill commit cadence). Their WITH (segment_memory_max = ...) overrides it. A write to a table holds up to compaction_floor_segment_bytes of its own rows in memory; more go to disk as segments of their own, and to a segment of its own when the table already holds this much. Below 4294967296. Default 268435456 (256MB).
+seq_page_cost	1	Not used. Added for PostgreSQL compatibility only.
 server_encoding	UTF8	Shows the server (database) character set encoding.
 server_version	18.6	Shows the server version.
 server_version_num	180006	Shows the server version as an integer.
@@ -267,6 +337,8 @@ standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
 storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
+synchronous_commit	on	Not used. Added for PostgreSQL compatibility only.
+temp_buffers	8MB	Not used. Added for PostgreSQL compatibility only.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
 TimeZone	Etc/UTC	Sets the time zone for displaying and interpreting time stamps.
@@ -277,12 +349,31 @@ transaction_read_only	off	Sets the current transaction's read-only status.
 transaction_timeout	0	Not used. Added for PostgreSQL compatibility only.
 unsafe_disable_etag_checks	off	Disable checks on ETag consistency
 unsafe_enable_version_guessing	off	Enable globbing the filesystem (if possible) to find the latest version metadata. This could result in reading an uncommitted version.
+vacuum_buffer_usage_limit	2MB	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_delay	0	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_limit	200	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_page_dirty	20	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_page_hit	1	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_page_miss	2	Not used. Added for PostgreSQL compatibility only.
+vacuum_failsafe_age	1600000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_freeze_min_age	50000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_freeze_table_age	150000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_max_eager_freeze_failure_rate	0.03	Not used. Added for PostgreSQL compatibility only.
+vacuum_multixact_failsafe_age	1600000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_multixact_freeze_min_age	5000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_multixact_freeze_table_age	150000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_truncate	on	Not used. Added for PostgreSQL compatibility only.
 validate_external_file_cache	VALIDATE_ALL	The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.
 variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.
+wal_compression	off	Not used. Added for PostgreSQL compatibility only.
+wal_init_zero	on	Not used. Added for PostgreSQL compatibility only.
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
+wal_recycle	on	Not used. Added for PostgreSQL compatibility only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
+wal_skip_threshold	2MB	Not used. Added for PostgreSQL compatibility only.
 warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
+work_mem	4MB	Not used. Added for PostgreSQL compatibility only.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.
 
 
@@ -329,6 +420,7 @@ azure_storage_connection_string	(empty)	Azure connection string, used for authen
 azure_write_block_size	8388608	Size in bytes of each block for Blob/DFS writes. 0 restores the default (8 MiB). Max 4000 MiB (Azure per-request limit). Azure hard-limits a blob to 50,000 blocks; increase this to write files larger than 50,000 x azure_write_block_size bytes.
 azure_write_blocks_in_flight	20	Blocks of one blob write staged at the same time, on the async threads; 1 stages each block from the write that fills it.
 azure_write_staged_blocks_per_commit	0	Number of blocks staged before an intermediate CommitBlockList. 0 (default) disables intermediate commits; the full block list is committed on close. Non-zero values make partial writes visible sooner at the cost of extra commit RPCs. Does not affect the 50,000-block blob limit; increase azure_write_block_size for that.
+backend_flush_after	0	Not used. Added for PostgreSQL compatibility only.
 binary_as_string	off	In Parquet files, interpret binary data as a string.
 block_allocator_memory	0 bytes	Physical memory that the block allocator is allowed to use. This memory is allocated once, never freed, and cannot be reduced.
 bytea_output	hex	Sets the output format for bytea.
@@ -343,20 +435,28 @@ check_function_bodies	on	Checks routine bodies during CREATE FUNCTION and CREATE
 checkpoint_timeout	300	Not used. Added for PostgreSQL compatibility only.
 client_encoding	UTF8	Sets the client's character set encoding.
 client_min_messages	notice	Sets the message levels that are sent to the client.
+commit_delay	0	Not used. Added for PostgreSQL compatibility only.
+commit_siblings	5	Not used. Added for PostgreSQL compatibility only.
 compaction_floor_segment_bytes	2097152	Segments of a table or of an inverted index over a view below this size count as equal-sized for compaction candidate selection. Their WITH (compaction_floor_segment_bytes = ...) overrides it. Default 2097152 (2MB).
 compaction_interval	1000	Background compaction interval (ms) for newly created tables and inverted indexes over views. Their WITH (compaction_interval = ...) overrides it, ALTER TABLE / ALTER INDEX ... SET changes it later. 0 disables background compaction; VACUUM (COMPACT_*) still merges on demand. Default: 1000.
 compaction_max_merges	0	Limits how much background compaction of tables and of inverted indexes over views adds to a busy server: while this many merges run at once, in any database, background compaction checks no further table. Every merge counts, but only background compaction waits: merges that VACUUM runs, the rewrite of the segment with the most deletes, and writes and merges of a table's in-memory rows start at once. Rows a write or an index build puts on disk as segments of their own are not merges and do not count. 0 = no limit. Default 0. Server-global.
 compaction_max_segments	10	Maximum segments of a table or of an inverted index over a view merged by one background compaction. Their WITH (compaction_max_segments = ...) overrides it. Default 10.
 compaction_max_segments_bytes	5368709120	Byte budget of one background compaction of a table or of an inverted index over a view (the tier target size). Their WITH (compaction_max_segments_bytes = ...) overrides it. Default 5368709120 (5GB).
 compaction_threads	0	Caps the threads each background merge of a table or of an inverted index over a view runs on: background compaction and the writes of rows held in memory to disk, vector index builds included, and the snapshots of background checkpoints. More threads finish a merge sooner, fewer leave more CPU to queries. VACUUM runs on the threads of its session. 0 = half of threads, at least 1. At most 1024. Default 0. Server-global.
+constraint_exclusion	partition	Not used. Added for PostgreSQL compatibility only.
+cpu_index_tuple_cost	0.005	Not used. Added for PostgreSQL compatibility only.
+cpu_operator_cost	0.0025	Not used. Added for PostgreSQL compatibility only.
+cpu_tuple_cost	0.01	Not used. Added for PostgreSQL compatibility only.
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
+cursor_tuple_fraction	0.1	Not used. Added for PostgreSQL compatibility only.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
 default_block_size	262144	The block size of new tables in databases created without BLOCK_SIZE.
 default_collation	(empty)	The collation setting used when none is specified.
 default_null_order	NULLS_LAST	The NULL ordering used when none is specified (NULLS_FIRST or NULLS_LAST).
 default_order	ASCENDING	The order type used when none is specified (ASC or DESC).
+default_statistics_target	100	Not used. Added for PostgreSQL compatibility only.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
 default_transaction_deferrable	off	Sets the default deferrable status of new transactions.
@@ -368,18 +468,44 @@ disabled_compression_methods	(empty)	Disable a specific, comma-separated set of 
 disabled_log_types	(empty)	Sets the list of disabled log types.
 disabled_optimizers	(empty)	Disable a specific, comma-separated set of optimizers.
 dynamic_or_filter_threshold	50	The maximum amount of OR filters that are generated dynamically from a hash join.
+effective_cache_size	4GB	Not used. Added for PostgreSQL compatibility only.
+effective_io_concurrency	16	Not used. Added for PostgreSQL compatibility only.
+enable_async_append	on	Not used. Added for PostgreSQL compatibility only.
+enable_bitmapscan	on	Not used. Added for PostgreSQL compatibility only.
 enable_curl_server_cert_verification	on	Verify the certificates of HTTPS servers; a secret's VERIFY_SSL overrides it for its paths.
+enable_distinct_reordering	on	Not used. Added for PostgreSQL compatibility only.
 enable_external_access	on	Allow the database to access external state, e.g. through loading/installing modules, COPY TO/FROM, CSV readers, pandas replacement scans, etc.
 enable_external_file_cache	on	Allow the database to cache external files like Parquet in memory.
+enable_gathermerge	on	Not used. Added for PostgreSQL compatibility only.
 enable_geoparquet_conversion	on	Attempt to decode/encode geometry data in/as GeoParquet files.
 enable_global_s3_configuration	on	Automatically fetch AWS credentials from environment variables.
+enable_group_by_reordering	on	Not used. Added for PostgreSQL compatibility only.
+enable_hashagg	on	Not used. Added for PostgreSQL compatibility only.
+enable_hashjoin	on	Not used. Added for PostgreSQL compatibility only.
 enable_http_metadata_cache	off	Whether or not the global http metadata is used to cache HTTP metadata.
+enable_incremental_sort	on	Not used. Added for PostgreSQL compatibility only.
+enable_indexonlyscan	on	Not used. Added for PostgreSQL compatibility only.
+enable_indexscan	on	Not used. Added for PostgreSQL compatibility only.
 enable_logging	on	Enables the logger.
+enable_material	on	Not used. Added for PostgreSQL compatibility only.
+enable_memoize	on	Not used. Added for PostgreSQL compatibility only.
+enable_mergejoin	on	Not used. Added for PostgreSQL compatibility only.
+enable_nestloop	on	Not used. Added for PostgreSQL compatibility only.
 enable_optimizer	on	Whether the query optimizer is enabled.
+enable_parallel_append	on	Not used. Added for PostgreSQL compatibility only.
+enable_parallel_hash	on	Not used. Added for PostgreSQL compatibility only.
+enable_partition_pruning	on	Not used. Added for PostgreSQL compatibility only.
+enable_partitionwise_aggregate	off	Not used. Added for PostgreSQL compatibility only.
+enable_partitionwise_join	off	Not used. Added for PostgreSQL compatibility only.
+enable_presorted_aggregate	on	Not used. Added for PostgreSQL compatibility only.
 enable_profiling	(empty)	Enables profiling and sets the output format, which can be JSON, QUERY_TREE, or QUERY_TREE_OPTIMIZER.
 enable_progress_bar	on	Enables the progress bar, which prints progress to the terminal during long queries.
 enable_progress_bar_print	off	Controls the printing of the progress bar and requires 'enable_progress_bar' to be true.
+enable_self_join_elimination	on	Not used. Added for PostgreSQL compatibility only.
+enable_seqscan	on	Not used. Added for PostgreSQL compatibility only.
 enable_server_cert_verification	off	Has no effect; enable_curl_server_cert_verification turns certificate verification off.
+enable_sort	on	Not used. Added for PostgreSQL compatibility only.
+enable_tidscan	on	Not used. Added for PostgreSQL compatibility only.
 enabled_log_types	(empty)	Sets the list of enabled log types.
 errors_as_json	off	Output error messages as structured JSON instead of as a raw string.
 explain_output	PHYSICAL_ONLY	Configure the output of EXPLAIN statements (ALL, OPTIMIZED_ONLY, PHYSICAL_ONLY).
@@ -393,14 +519,25 @@ external_file_cache_spill_size	<slt:ignore>	The disk space in the temporary dire
 external_threads	0	The number of external threads that work on the database's tasks.
 extra_float_digits	1	Sets the number of digits displayed for floating-point values.
 extra_http_headers	{}	Extra HTTP headers added to every request
+file_copy_method	copy	Not used. Added for PostgreSQL compatibility only.
 file_search_path	(empty)	A comma separated list of directories to search for input files.
 filter_reorder	fast	How far filter reordering may move conjuncts that can throw: 'never' does not reorder filters at all; 'safe' reorders only between them; 'fast' may move other conjuncts ahead of them, which can skip an error; 'always' orders by cost alone
 force_compression	auto	Forces the usage of a specific compression method.
 force_download	off	Forces upfront download of file
 force_download_threshold	0	Forces upfront download of files smaller than the given size in bytes
+from_collapse_limit	8	Not used. Added for PostgreSQL compatibility only.
 fsync_mode	STANDARD	How to synchronize database file changes to stable storage (STANDARD, NONE or FULL). NONE may cause database corruption after an operating system or hardware crash. FULL uses fullfsync on macOS.
 gcs_user_project	(empty)	GCS billing project for Requester Pays
 geometry_always_xy	(empty)	ignore the defined axis order of coordinate reference systems and always treat them as (easting, northing) instead of e.g. (latitude, longitude)
+geqo	on	Not used. Added for PostgreSQL compatibility only.
+geqo_effort	5	Not used. Added for PostgreSQL compatibility only.
+geqo_generations	0	Not used. Added for PostgreSQL compatibility only.
+geqo_pool_size	0	Not used. Added for PostgreSQL compatibility only.
+geqo_seed	0	Not used. Added for PostgreSQL compatibility only.
+geqo_selection_bias	2	Not used. Added for PostgreSQL compatibility only.
+geqo_threshold	12	Not used. Added for PostgreSQL compatibility only.
+gin_pending_list_limit	4MB	Not used. Added for PostgreSQL compatibility only.
+hash_mem_multiplier	2	Not used. Added for PostgreSQL compatibility only.
 hba	(empty)	Host-based authentication ruleset (pg_hba.conf syntax) as a single string: one rule per line, first match wins, applied to connections opened after the SET. An un-removable local + loopback rule for the bootstrap superuser is force-prepended so a bad ruleset cannot lock you out; it asks for the superuser's password once it has one. An empty value restores the default (SCRAM for every role). Server-global.
 hf_endpoint	(empty)	Hugging Face Hub that hf:// paths read from; empty means the HF_ENDPOINT environment variable, else https://huggingface.co
 hf_max_per_page	0	Debug option to limit number of items returned in list requests
@@ -433,20 +570,35 @@ integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
 integer_overflow	ERROR	What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).
 IntervalStyle	postgres	Sets the display format for interval values.
+io_combine_limit	128kB	Not used. Added for PostgreSQL compatibility only.
+jit	on	Not used. Added for PostgreSQL compatibility only.
+jit_above_cost	100000	Not used. Added for PostgreSQL compatibility only.
+jit_inline_above_cost	500000	Not used. Added for PostgreSQL compatibility only.
+jit_optimize_above_cost	500000	Not used. Added for PostgreSQL compatibility only.
+join_collapse_limit	8	Not used. Added for PostgreSQL compatibility only.
 json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.
 json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, json_value, ...) reject a malformed document even when the error is outside the part they read
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
+lc_messages	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
+lc_monetary	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
+lc_numeric	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
+lc_time	C.UTF-8	Not used. Added for PostgreSQL compatibility only.
 lock_configuration	off	Whether configurations can be altered.
 lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
+logical_decoding_work_mem	64MB	Not used. Added for PostgreSQL compatibility only.
+maintenance_io_concurrency	16	Not used. Added for PostgreSQL compatibility only.
+maintenance_work_mem	64MB	Not used. Added for PostgreSQL compatibility only.
 match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RECOGNIZE explores for a single match, before it refuses the pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would take.
 max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
 max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
+max_parallel_maintenance_workers	2	Not used. Added for PostgreSQL compatibility only.
+max_parallel_workers	8	Not used. Added for PostgreSQL compatibility only.
 max_parallel_workers_per_gather	2	Not used. Added for PostgreSQL compatibility only.
 max_streaming_buffer_size	10.0 MiB	The maximum number of bytes a streaming query result buffers (e.g. 1GB). Queued output stays under this cap, and each engine thread may hold, beyond the queue, the units it is still building or handing over from its current chunk.
 max_sync_workers_per_subscription	2	How many tables one subscription copies at the same time during its initial synchronization. Server-wide, superuser only.
@@ -455,10 +607,15 @@ max_wal_size	1GB	Size of the write-ahead log (WAL) written since the last snapsh
 memory_limit	<slt:ignore>	The maximum memory of the system (e.g. 1GB); a session or transaction value caps the memory its queries use.
 merge_http_secret_into_s3_request	on	Merges HTTP secret parameters into S3 requests
 merge_join_threshold	1000	The maximum number of rows on either table to choose a merge join.
+min_parallel_index_scan_size	512kB	Not used. Added for PostgreSQL compatibility only.
+min_parallel_table_scan_size	8MB	Not used. Added for PostgreSQL compatibility only.
 nested_loop_join_threshold	5	The maximum number of rows on either table to choose a nested loop join.
 operator_memory_limit	(empty)	The maximum memory available for query intermediates (sorts, hash tables) per connection (e.g. 256MB).
 order_by_non_integer_literal	off	Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.
 ordered_aggregate_threshold	65536	The number of rows to accumulate before sorting.
+parallel_leader_participation	on	Not used. Added for PostgreSQL compatibility only.
+parallel_setup_cost	1000	Not used. Added for PostgreSQL compatibility only.
+parallel_tuple_cost	0.1	Not used. Added for PostgreSQL compatibility only.
 parquet_metadata_cache	off	Cache Parquet metadata - useful when reading the same files multiple times
 parquet_prefetch_column_gap	(empty)	Byte gap under which Parquet prefetch I/O ranges are coalesced (NULL lets the cost model adapt it)
 partitioned_write_flush_threshold	524288	The number of rows threshold after which a thread state is flushed when writing using PARTITION_BY.
@@ -476,13 +633,16 @@ pg_use_ctid_scan	on	Whether or not to parallelize scanning using table ctids
 pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is AUTO. AUTO means the setting is on when there are more than 64 cores.
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
+plan_cache_mode	auto	Not used. Added for PostgreSQL compatibility only.
 prefer_range_joins	off	Force the use of range joins with mixed predicates.
 preserve_insertion_order	off	Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.
 profiling_coverage	SELECT	The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).
 profiling_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_renderer_settings	{}	A map of settings passed to the renderer of the profiler output, e.g. {'max_extra_lines': 100}. Settings not recognized by the active renderer are ignored.
 progress_bar_time	2000	Configures how long (in milliseconds) a query needs to take before we start printing a progress bar.
+random_page_cost	4	Not used. Added for PostgreSQL compatibility only.
 read_ahead_depth	-1	The number of scan jobs prefetched ahead of decoding. -1 = automatic, with the backlog being bound by a memory budget, 0 = disabled.
+recursive_worktable_factor	10	Not used. Added for PostgreSQL compatibility only.
 reindex_interval	0	Periodic reindex interval (ms) for newly created VIEW-backed inverted indexes: a non-zero value creates a job named after the index that runs the ordinary REINDEX road (up_to_date / delta / rebuild) as the index owner, AFTER the interval. Per-index WITH (reindex_interval = ...) overrides; ALTER INDEX SET retunes, creates or drops the job. 0 disables it. Hint-less iceberg sources refresh from the background only when the GLOBAL unsafe_enable_version_guessing is set. Default: 0.
 request.jwt.claims	NULL	The claims of the token the session logged in with, as JSON, which such a session cannot change. Other sessions may set it.
 row_group_size	122880	Default columnstore row-group size for newly created tables and inverted indexes over views. Their WITH (row_group_size = ...) overrides it. Reads from existing ones are unaffected. Default: 122'880.
@@ -550,6 +710,7 @@ search_backfill_group_bytes	1073741824	Bytes of existing segments a CREATE INDEX
 search_path	<slt:ignore>	Sets the schema search order for names that are not schema-qualified.
 segment_docs_max	0	Document count at which the segment writer of an inverted index over a view rolls over to a new on-disk segment. The index's WITH (segment_docs_max = ...) overrides it. 0 = unlimited (memory limit governs).
 segment_memory_max	268435456	In-memory bytes of committed rows, deletes and in-place updates a table holds before writing them to disk, and the bytes a parallel write to a table or the segment writer of an inverted index over a view fills before rolling over to a new on-disk segment (also the CREATE INDEX backfill commit cadence). Their WITH (segment_memory_max = ...) overrides it. A write to a table holds up to compaction_floor_segment_bytes of its own rows in memory; more go to disk as segments of their own, and to a segment of its own when the table already holds this much. Below 4294967296. Default 268435456 (256MB).
+seq_page_cost	1	Not used. Added for PostgreSQL compatibility only.
 server_encoding	UTF8	Shows the server (database) character set encoding.
 server_version	18.6	Shows the server version.
 server_version_num	180006	Shows the server version as an integer.
@@ -559,6 +720,8 @@ standard_vector_size	2048	The compiled-in STANDARD_VECTOR_SIZE (read-only).
 statement_timeout	0	Aborts any statement that takes more than the specified amount of time (milliseconds without a unit). 0 disables the timeout.
 storage_block_prefetch	REMOTE_ONLY	Configures the scenario in which to use storage block prefetching.
 synchronize_seqscans	on	Not used. Added for PostgreSQL compatibility only.
+synchronous_commit	on	Not used. Added for PostgreSQL compatibility only.
+temp_buffers	8MB	Not used. Added for PostgreSQL compatibility only.
 temp_directory	<slt:ignore>	Set the directory to which temporary files are written.
 threads	<slt:ignore>	The number of total background threads used by the system; a session or transaction value caps the threads its queries use.
 TimeZone	Etc/UTC	Sets the time zone for displaying and interpreting time stamps.
@@ -569,10 +732,29 @@ transaction_read_only	off	Sets the current transaction's read-only status.
 transaction_timeout	0	Not used. Added for PostgreSQL compatibility only.
 unsafe_disable_etag_checks	off	Disable checks on ETag consistency
 unsafe_enable_version_guessing	off	Enable globbing the filesystem (if possible) to find the latest version metadata. This could result in reading an uncommitted version.
+vacuum_buffer_usage_limit	2MB	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_delay	0	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_limit	200	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_page_dirty	20	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_page_hit	1	Not used. Added for PostgreSQL compatibility only.
+vacuum_cost_page_miss	2	Not used. Added for PostgreSQL compatibility only.
+vacuum_failsafe_age	1600000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_freeze_min_age	50000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_freeze_table_age	150000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_max_eager_freeze_failure_rate	0.03	Not used. Added for PostgreSQL compatibility only.
+vacuum_multixact_failsafe_age	1600000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_multixact_freeze_min_age	5000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_multixact_freeze_table_age	150000000	Not used. Added for PostgreSQL compatibility only.
+vacuum_truncate	on	Not used. Added for PostgreSQL compatibility only.
 validate_external_file_cache	VALIDATE_ALL	The cache validation mode. VALIDATE_ALL is the default, it validates all cache entries., VALIDATE_REMOTE only validates remote cache entries. NO_VALIDATION disables cache validation.
 variant_minimum_shredding_size	30000	Minimum size of a row group to have VARIANT shredding enabled. Set to -1 to disable shredding entirely. Defaults to 1/4th of the row group size.
+wal_compression	off	Not used. Added for PostgreSQL compatibility only.
+wal_init_zero	on	Not used. Added for PostgreSQL compatibility only.
 wal_receiver_status_interval	10s	How often a logical replication worker reports its position to the publisher (seconds without a unit); 0 disables the periodic reports. Server-wide, superuser only.
 wal_receiver_timeout	1min	Terminates a logical replication worker whose publisher sent nothing for this long (milliseconds without a unit); 0 disables the timeout. Server-wide, superuser only.
+wal_recycle	on	Not used. Added for PostgreSQL compatibility only.
 wal_retrieve_retry_interval	5s	How long a failed logical replication worker waits before it reconnects (milliseconds without a unit). Server-wide, superuser only.
+wal_skip_threshold	2MB	Not used. Added for PostgreSQL compatibility only.
 warnings_as_errors	off	Makes a statement fail when it logs a warning; the server's own warnings are only recorded.
+work_mem	4MB	Not used. Added for PostgreSQL compatibility only.
 xmloption	content	Sets whether XML data in implicit parsing and serialization operations is to be considered as documents or content fragments.

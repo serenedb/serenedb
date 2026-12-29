@@ -76,6 +76,7 @@ ORDER BY name;
 name	context	setting
 max_identifier_length	internal	63
 standard_vector_size	internal	2048
+work_mem	user	4MB
 
 
 query

@@ -1318,6 +1318,9 @@ duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base, uint64_t size,
   return {.offset = begin, .size = size - begin};
 }
 
+template<typename T>
+inline constexpr bool kIsWide = sizeof(T) == 16;
+
 template<typename R>
 constexpr DecompressionFunction Decompression(
   decltype(DecompressionFunction::get_segment_info) info) {
@@ -1338,6 +1341,8 @@ constexpr DecompressionFunction Decompression(
     if constexpr (std::derived_from<R, FrameReader<typename R::Value>>) {
       function.codes_range = CodesRange;
     }
+  } else {
+    static_assert(!R::kHasRuns || kIsWide<typename R::Value>);
   }
   return function;
 }
@@ -1614,6 +1619,21 @@ class WideReader {
     return true;
   }
 
+  uint32_t EntryCount() const noexcept
+    requires R::kFiltersEntries
+  {
+    return _high ? 0 : _low.EntryCount();
+  }
+
+  void Entries(uint32_t first, uint32_t count, W* out) const noexcept {
+    const auto base = Base();
+    for (uint32_t i = 0; i < count; ++i) {
+      uint64_t low;
+      _low.Entries(first + i, 1, &low);
+      out[i] = WideValue<W>(base + low);
+    }
+  }
+
  private:
   static WideHeader Header(duckdb::const_data_ptr_t base, uint64_t size) {
     if (size < sizeof(WideHeader)) [[unlikely]] {
@@ -1669,6 +1689,7 @@ class WideDictionaryReader {
     const auto header = duckdb::Load<WideHeader>(base);
     if (header.form != WideForm::Entries) {
       _parts.emplace(base, segment);
+      _count = _parts->EntryCount();
       return;
     }
     const uint64_t at =
@@ -1796,6 +1817,10 @@ class WideDictionaryReader {
   uint32_t EntryCount() const noexcept { return _count; }
 
   void Entries(uint32_t first, uint32_t count, W* out) const noexcept {
+    if (_parts) {
+      _parts->Entries(first, count, out);
+      return;
+    }
     std::memcpy(out, _entries + size_t{first} * sizeof(W),
                 size_t{count} * sizeof(W));
   }
@@ -1869,9 +1894,6 @@ template<typename R>
 inline constexpr auto kWideDecompression = Decompression<R>(WideSegmentInfo<R>);
 
 namespace {
-
-template<typename T>
-constexpr bool kIsWide = sizeof(T) == 16;
 
 template<typename T>
 using Inner = std::conditional_t<kIsWide<T>, uint64_t, T>;

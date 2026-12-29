@@ -85,6 +85,9 @@ struct ScanFilter {
   bool keeps_empty = false;
 };
 
+using LearnedFilterOrder =
+  irs::Published<std::vector<const duckdb::TableFilter*>>;
+
 struct ColFilterSpec {
   irs::field_id field;
   const duckdb::TableFilter* filter;
@@ -114,9 +117,6 @@ struct ColFilterSpec {
   const duckdb::BaseStatistics* stats = nullptr;
   const irs::ScanFilter* split = nullptr;
 };
-
-using LearnedFilterOrder =
-  irs::Published<std::vector<const duckdb::TableFilter*>>;
 
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL

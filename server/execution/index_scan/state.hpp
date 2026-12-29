@@ -556,10 +556,10 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   };
   std::vector<ColFilter> col_filters;
   std::vector<ColFilter> dual_filters;
-  irs::LearnedFilterOrder filter_order;
   std::vector<std::unique_ptr<duckdb::TableFilter>> emit_score_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> dynamic_filters;
   std::vector<std::unique_ptr<duckdb::TableFilter>> deferred_filters;
+  irs::LearnedFilterOrder filter_order;
   std::vector<DeferredCheck> deferred_checks;
   std::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
   std::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;

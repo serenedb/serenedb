@@ -493,12 +493,12 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     if (survivors == 0) {
       break;
     }
+    f.deferred = false;
     const absl::Cleanup passed = [&, offered = survivors] {
       if (_adaptive) {
         _adaptive->Passed(timing, i, offered, survivors);
       }
     };
-    f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound
     // only tightens -- every dynamic filter is advisory (prune-only), so a

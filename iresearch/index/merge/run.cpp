@@ -46,12 +46,6 @@ bool Shuffled() {
   return false;
 }
 
-size_t MergeThreads(duckdb::ClientContext& context, const MergePlan& plan) {
-  return plan.Stage() == MergeStage::Setup
-           ? std::max<size_t>(duckdb::TaskScheduler::QueryThreads(context), 1)
-           : plan.Threads();
-}
-
 std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
                                               size_t threads) {
   switch (unit.stage) {
@@ -66,6 +60,12 @@ std::unique_ptr<MergeUnitItem> StartStageUnit(MergePlan& plan, StageUnit unit,
 }
 
 }  // namespace
+
+size_t MergeThreads(duckdb::ClientContext& context, const MergePlan& plan) {
+  return plan.Stage() == MergeStage::Setup
+           ? std::max<size_t>(duckdb::TaskScheduler::QueryThreads(context), 1)
+           : plan.Threads();
+}
 
 MergeRun::MergeRun(duckdb::ClientContext& context, MergePlan& plan,
                    duckdb::StateWithBlockableTasks& blocked)

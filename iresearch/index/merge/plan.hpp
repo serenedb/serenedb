@@ -143,8 +143,6 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
 
 uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
 
-std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
-
 std::vector<MergeSource> MergeSources(std::span<const MergeInput> inputs);
 
 struct MergeKeptRange {
@@ -189,7 +187,9 @@ class MergePlan {
     return _aborted.load(std::memory_order_relaxed);
   }
 
-  MergeMemory& Memory() noexcept { return _memory; }
+  auto& Memory(this auto& self) noexcept { return self._memory; }
+
+  auto& Parts(this auto& self) noexcept { return self._part_counter; }
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 
@@ -290,6 +290,7 @@ class MergePlan {
   MergeProgress _makes_way;
   size_t _threads = 1;
   MergeMemory _memory;
+  PartCounter _part_counter;
   MergeProfile _profile;
   uint32_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};

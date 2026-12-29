@@ -26,7 +26,6 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -46,7 +45,7 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "server/app/metrics.hpp"
+#include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/directory.hpp"
 #include "server/catalog/log/log.hpp"
 #include "server/catalog/object.hpp"
@@ -58,6 +57,7 @@
 #include "server/storage/maintenance/compaction_claims.hpp"
 #include "server/storage/maintenance/maintenance.hpp"
 #include "server/storage/maintenance/merge_executor.hpp"
+#include "server/storage/merge_registry.hpp"
 #include "server/storage/store_commit.hpp"
 #include "server/storage/store_stats.hpp"
 #include "server/storage/version_chain.hpp"
@@ -100,6 +100,7 @@ class Store final : public catalog::Running,
   Store& operator=(const Store&) = delete;
 
   catalog::Oid GetId() const noexcept { return _id; }
+  uint64_t Serial() const noexcept { return _serial; }
   void Renumber(absl::FunctionRef<catalog::Oid(catalog::Oid)> number);
   const std::string& Root() const noexcept { return _root; }
   bool Remote() const noexcept { return _remote; }
@@ -238,7 +239,8 @@ class Store final : public catalog::Running,
     return _dirty_bytes.load(std::memory_order_relaxed);
   }
   bool OverBudget() const noexcept {
-    return PieceBytes() + DirtyBytes() >= _segment_memory_max;
+    return PieceBytes() + DirtyBytes() >=
+           _segment_memory_max.load(std::memory_order_relaxed);
   }
   uint64_t InlineRowsMax() noexcept {
     return GetTasksSettings().compaction_floor_segment_bytes.load(
@@ -255,8 +257,8 @@ class Store final : public catalog::Running,
   class Merge;
 
   [[nodiscard]] std::shared_ptr<Merge> Claim(
-    const irs::CompactionPolicy& policy, irs::MergeProgress progress,
-    const irs::Workers& workers);
+    MergeOrigin origin, const irs::CompactionPolicy& policy,
+    irs::MergeProgress progress, const irs::Workers& workers);
 
   ResultWithTime CompactUnsafe(const irs::CompactionPolicy& policy,
                                const irs::MergeProgress& progress,
@@ -266,7 +268,9 @@ class Store final : public catalog::Running,
   ResultWithTime CleanupUnsafe();
   void RequestCleanup() noexcept;
 
-  bool Settle();
+  void Settle();
+  bool TrySettle(const MergeContexts::Lease& lease)
+    ABSL_NO_THREAD_SAFETY_ANALYSIS;
   void Pack();
   void AwaitStorage() const;
   [[nodiscard]] absl::Status VacuumCompact(duckdb::ClientContext& context,
@@ -349,8 +353,9 @@ class Store final : public catalog::Running,
   void MaintainPieces();
   void RunCoalesced(std::atomic<uint64_t> Store::* requests,
                     void (*work)(Store&), std::string_view what) noexcept;
-  bool WriteOutLocked() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
-  bool MergePiecesLocked(
+  bool WriteOutLocked(const MergeContexts::Lease* lease)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
+  void MergePiecesLocked(
     std::span<const std::shared_ptr<const StoreEntry>> pieces)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_write_out_mutex);
 
@@ -362,6 +367,7 @@ class Store final : public catalog::Running,
   bool _remote;
   std::atomic<bool> _dropped{false};
   std::atomic<uint32_t> _reindex_state{0};
+  uint64_t _serial;
   std::string _memory;
   std::string _root;
   std::shared_ptr<const catalog::LocationUse> _location;
@@ -395,8 +401,9 @@ class Store final : public catalog::Running,
 
 class Store::Merge final {
  public:
-  Merge(std::shared_ptr<Store> store, const irs::CompactionPolicy& policy,
-        irs::MergeProgress progress, const irs::Workers& workers);
+  Merge(std::shared_ptr<Store> store, MergeOrigin origin,
+        const irs::CompactionPolicy& policy, irs::MergeProgress progress,
+        const irs::Workers& workers);
 
   Merge(const Merge&) = delete;
   Merge& operator=(const Merge&) = delete;
@@ -404,7 +411,7 @@ class Store::Merge final {
   bool Empty() const noexcept { return _claim.Empty(); }
 
   static void Submit(std::shared_ptr<Merge> merge, const MergeWorkers& workers,
-                     MergeDone done, bool yields_to_queries = false);
+                     MergeDone done);
 
  private:
   class Entered {
@@ -448,10 +455,9 @@ class Store::Merge final {
   Entered _entered;
   std::shared_ptr<Store> _store;
   Counted _counted;
-  std::optional<metrics::Scoped> _active;
   irs::MergeProgress _progress;
   irs::Workers _workers;
-  std::chrono::steady_clock::time_point _begin;
+  duckdb::TimePoint _begin;
   std::shared_ptr<const StoreVersion> _cold;
   CompactionClaims::Claim _claim;
   LayoutPtr _layout;
@@ -459,11 +465,13 @@ class Store::Merge final {
   std::vector<irs::SegmentView> _views;
   std::optional<irs::MergeWriter> _merger;
   uint64_t _id = 0;
+  MergeOrigin _origin;
   absl::Status _error;
   MergeDone _done;
   std::optional<duckdb::DiskTurns::Watch> _watch;
   std::optional<MergeContexts::Lease> _lease;
   std::unique_ptr<irs::RunningMerge> _running;
+  std::optional<MergeRegistry::Entry> _entry;
 };
 
 struct TableSnapshot {

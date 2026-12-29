@@ -219,10 +219,13 @@ def _runner_failure(log):
     return (last if what is None else what)[:300]
 
 
+def runner_labels(label):
+    return ["--label", label, "--label", sys.platform]
+
+
 def _runner_args(ctx, args, rel, engine, server, env, part=None, label="serenedb"):
     argv = [runner_binary(ctx), rel, "--host", server.host, "--port", str(server.port),
-            "--engine", engine, "--jobs", "1", "--label", label, "--label", sys.platform,
-            "--shutdown-timeout", "60",
+            "--engine", engine, "--jobs", "1", *runner_labels(label), "--shutdown-timeout", "60",
             "--retry-scale", f"{ctx.config.slowdown:g}"]
     if server.ssl_port:
         argv += ["--ssl-port", str(server.ssl_port)]
@@ -390,8 +393,8 @@ def duck_units(ctx, args, skips):
 
 def _duck_run(ctx, args, rel):
     def run(r):
-        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", "--label", "duckdb",
-                "--label", sys.platform, "--shutdown-timeout", "60", "--retry-scale", f"{ctx.config.slowdown:g}"]
+        argv = [runner_binary(ctx), rel, "--engine", DUCK_ENGINE, "--jobs", "1", *runner_labels("duckdb"),
+                "--shutdown-timeout", "60", "--retry-scale", f"{ctx.config.slowdown:g}"]
         if args.override:
             argv += ["--override"]
         out = r.outcome(r.exec(argv, env=THREADS, cwd=sqllogic_dir(ctx)))

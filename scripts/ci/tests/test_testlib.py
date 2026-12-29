@@ -461,15 +461,27 @@ def test_a_test_waits_as_many_times_longer_as_its_build_runs_slower(monkeypatch,
 def test_a_record_can_ask_for_the_platform_it_needs(monkeypatch, tmp_path, platform):
     monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
     monkeypatch.setattr(sqllogic.sys, "platform", platform)
-    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=1.0))
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=1.0),
+                          timing=SimpleNamespace(expect=lambda unit: 1.0))
     args = SimpleNamespace(override=False)
-    server = SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None)
+    server = SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None, pid=lambda: 1, alive=lambda: True,
+                             stop=lambda: None)
     argvs = [sqllogic._runner_args(ctx, args, "sdb/a.test", "pg-wire-simple", server, {})]
+
+    def spawn(argv, **kwargs):
+        argvs.append(argv)
+        raise InterruptedError
+
+    monkeypatch.setattr(fuzz, "Server", lambda *args, **kwargs: SimpleNamespace(start=lambda: server))
+    monkeypatch.setattr(fuzz.proc, "spawn", spawn)
     r = SimpleNamespace(env={}, exec=lambda argv, **kwargs: argvs.append(argv), log=tmp_path / "log.txt",
-                        outcome=lambda res: Outcome(PASSED, ""))
+                        outcome=lambda res: Outcome(PASSED, ""), dir=tmp_path, profile_dir=tmp_path,
+                        deadline=math.inf, cancelled=lambda: False)
     sqllogic._duck_run(ctx, args, "duck/a.test")(r)
+    with pytest.raises(InterruptedError):
+        fuzz._cancellation_run(ctx, ["sdb/a.test"], "pg-wire-simple", 60)(r)
     labels = [[argv[i + 1] for i, arg in enumerate(argv) if arg == "--label"] for argv in argvs]
-    assert labels == [["serenedb", platform], ["duckdb", platform]]
+    assert labels == [["serenedb", platform], ["duckdb", platform], ["serenedb", platform]]
 
 
 @pytest.mark.parametrize("cores, threads", [(3, 8), (8, 0), (64, 0)])

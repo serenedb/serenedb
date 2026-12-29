@@ -37,7 +37,7 @@ id
 
 
 query
-SELECT id FROM between_nested WHERE t BETWEEN SYMMETRIC '{b}' AND '{a}' ORDER BY id;
+SELECT id FROM between_nested WHERE t BETWEEN '{a}'::text[] AND '{b}'::text[] ORDER BY id;
 ----
 id
 1

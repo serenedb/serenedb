@@ -61,14 +61,6 @@ std::vector<OpenFileInfo> GlobMultiFileList::GetDisplayFileList(
   return result;
 }
 
-double GlobMultiFileList::ListedShare() const {
-  auto listed = static_cast<double>(current_glob);
-  if (current_glob < file_lists.size() && file_lists[current_glob]) {
-    listed += file_lists[current_glob]->GetFileCount().listed_share;
-  }
-  return listed / static_cast<double>(globs.size());
-}
-
 bool GlobMultiFileList::ExpandNextPath() const {
   if (current_glob >= globs.size()) {
     return false;

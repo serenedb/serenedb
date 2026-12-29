@@ -169,11 +169,9 @@ MultiFileCount LazyMultiFileList::GetFileCount(idx_t min_exact_count) const {
   while (!all_files_expanded && expanded_files.size() < min_exact_count &&
          ExpandNextPathInternal()) {
   }
-  if (all_files_expanded) {
-    return MultiFileCount(expanded_files.size());
-  }
-  return MultiFileCount(expanded_files.size(),
-                        FileExpansionType::NOT_ALL_FILES_KNOWN, ListedShare());
+  auto type = all_files_expanded ? FileExpansionType::ALL_FILES_EXPANDED
+                                 : FileExpansionType::NOT_ALL_FILES_KNOWN;
+  return MultiFileCount(expanded_files.size(), type);
 }
 
 FileExpandResult LazyMultiFileList::GetExpandResult() const {

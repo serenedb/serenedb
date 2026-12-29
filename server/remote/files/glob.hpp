@@ -55,7 +55,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
 
  protected:
   bool ExpandNextPath() const final;
-  double ListedShare() const final;
 
  private:
   struct Result {
@@ -70,7 +69,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   struct Entry {
     duckdb::OpenFileInfo file;
     std::unique_ptr<Prefix> prefix;
-    double weight = 0;
   };
   enum class Mode : uint8_t {
     Unknown,
@@ -86,7 +84,7 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   void ScanPrefix() const;
   void Prefetch(uint64_t limit) const;
   void Adapt(std::span<const Result> results) const;
-  void Append(ListPage& page, double weight) const;
+  void Append(ListPage& page) const;
   bool Dense(const ListPage& page) const;
   void Emit(std::span<duckdb::OpenFileInfo> files) const;
 
@@ -102,8 +100,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   mutable std::vector<Entry> _entries;
   mutable uint64_t _prefetched = 0;
   mutable uint64_t _window = 0;
-  mutable double _listed = 0;
-  mutable double _pending = 0;
 };
 
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,

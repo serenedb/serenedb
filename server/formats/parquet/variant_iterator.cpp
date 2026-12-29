@@ -30,6 +30,7 @@
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/formats/parquet/variant_types.hpp"
 
 namespace duckdb {
 namespace {
@@ -42,56 +43,47 @@ T LoadChecked(const_data_ptr_t ptr, const_data_ptr_t end) {
 }
 
 //! The VariantLogicalType of a (valid) shredded leaf at logical position
-//! 'index'. Mirrors the writer's type mapping; note BINARY is kept as a BLOB so
-//! the type is preserved (the base64 conversion happens only when serializing
-//! the VARIANT to JSON).
+//! 'index'. Note BINARY is kept as a BLOB so the type is preserved (the base64
+//! conversion happens only when serializing the VARIANT to JSON).
 VariantLogicalType ShreddedLeafTypeId(const ShreddedGroupView& view,
                                       idx_t index) {
-  switch (view.typed_type.id()) {
-    case LogicalTypeId::BOOLEAN: {
-      auto leaf_index = view.leaf_format.sel->get_index(index);
-      return UnifiedVectorFormat::GetData<bool>(view.leaf_format)[leaf_index]
-               ? VariantLogicalType::BOOL_TRUE
-               : VariantLogicalType::BOOL_FALSE;
-    }
-    case LogicalTypeId::TINYINT:
-      return VariantLogicalType::INT8;
-    case LogicalTypeId::SMALLINT:
-      return VariantLogicalType::INT16;
-    case LogicalTypeId::INTEGER:
-      return VariantLogicalType::INT32;
-    case LogicalTypeId::BIGINT:
-      return VariantLogicalType::INT64;
-    case LogicalTypeId::FLOAT:
-      return VariantLogicalType::FLOAT;
-    case LogicalTypeId::DOUBLE:
-      return VariantLogicalType::DOUBLE;
-    case LogicalTypeId::DECIMAL:
-      return VariantLogicalType::DECIMAL;
-    case LogicalTypeId::DATE:
-      return VariantLogicalType::DATE;
-    case LogicalTypeId::TIME:
-      return VariantLogicalType::TIME_MICROS;
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return VariantLogicalType::TIMESTAMP_MICROS_TZ;
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return VariantLogicalType::TIMESTAMP_NANOS_TZ;
-    case LogicalTypeId::TIMESTAMP:
-      return VariantLogicalType::TIMESTAMP_MICROS;
-    case LogicalTypeId::TIMESTAMP_NS:
-      return VariantLogicalType::TIMESTAMP_NANOS;
-    case LogicalTypeId::BLOB:
-      return VariantLogicalType::BLOB;
-    case LogicalTypeId::VARCHAR:
-      return VariantLogicalType::VARCHAR;
-    case LogicalTypeId::UUID:
-      return VariantLogicalType::UUID;
-    default:
-      throw NotImplementedException(
-        "Variant shredding on type: '%s' is not implemented",
-        view.typed_type.ToString());
+  const auto type = view.typed_type.id();
+  if (!(VariantTypes::SetFromSQL(type) & kShreddedParquetVariantTypes)) {
+    throw NotImplementedException(
+      "Variant shredding on type: '%s' is not implemented",
+      view.typed_type.ToString());
   }
+  if (type == LogicalTypeId::BOOLEAN) {
+    auto leaf_index = view.leaf_format.sel->get_index(index);
+    return UnifiedVectorFormat::GetData<bool>(view.leaf_format)[leaf_index]
+             ? VariantLogicalType::BOOL_TRUE
+             : VariantLogicalType::BOOL_FALSE;
+  }
+  return VariantTypes::FromSQL(type);
 }
+
+constexpr auto kTypeOfPrimitive = [] {
+  using enum VariantLogicalType;
+  std::array<VariantLogicalType, 64> types;
+  types.fill(ENUM_SIZE);
+  const auto set = [&](VariantPrimitiveType primitive,
+                       VariantLogicalType type) {
+    types[static_cast<uint8_t>(primitive)] = type;
+  };
+  set(VariantPrimitiveType::NULL_TYPE, VARIANT_NULL);
+  set(VariantPrimitiveType::BOOLEAN_TRUE, BOOL_TRUE);
+  set(VariantPrimitiveType::BOOLEAN_FALSE, BOOL_FALSE);
+  set(VariantPrimitiveType::DECIMAL4, DECIMAL);
+  set(VariantPrimitiveType::DECIMAL8, DECIMAL);
+  set(VariantPrimitiveType::DECIMAL16, DECIMAL);
+  set(VariantPrimitiveType::BINARY, BLOB);
+  set(VariantPrimitiveType::STRING, VARCHAR);
+  NativeParquetVariantTypes::ForEach(
+    [&]<typename STORAGE, VariantLogicalType ID> {
+      set(STORAGE::kPrimitive, ID);
+    });
+  return types;
+}();
 
 //! The VariantLogicalType of a Spark variant-encoded value (the value starts at
 //! its header byte)
@@ -109,54 +101,13 @@ VariantLogicalType BinaryTypeId(const_data_ptr_t data) {
     default:
       throw InternalException("Unexpected VariantBasicType");
   }
-  switch (value_metadata.primitive_type) {
-    case VariantPrimitiveType::NULL_TYPE:
-      return VariantLogicalType::VARIANT_NULL;
-    case VariantPrimitiveType::BOOLEAN_TRUE:
-      return VariantLogicalType::BOOL_TRUE;
-    case VariantPrimitiveType::BOOLEAN_FALSE:
-      return VariantLogicalType::BOOL_FALSE;
-    case VariantPrimitiveType::INT8:
-      return VariantLogicalType::INT8;
-    case VariantPrimitiveType::INT16:
-      return VariantLogicalType::INT16;
-    case VariantPrimitiveType::INT32:
-      return VariantLogicalType::INT32;
-    case VariantPrimitiveType::INT64:
-      return VariantLogicalType::INT64;
-    case VariantPrimitiveType::DOUBLE:
-      return VariantLogicalType::DOUBLE;
-    case VariantPrimitiveType::FLOAT:
-      return VariantLogicalType::FLOAT;
-    case VariantPrimitiveType::DECIMAL4:
-    case VariantPrimitiveType::DECIMAL8:
-    case VariantPrimitiveType::DECIMAL16:
-      return VariantLogicalType::DECIMAL;
-    case VariantPrimitiveType::DATE:
-      return VariantLogicalType::DATE;
-    case VariantPrimitiveType::TIMESTAMP_MICROS:
-      return VariantLogicalType::TIMESTAMP_MICROS_TZ;
-    case VariantPrimitiveType::TIMESTAMP_NTZ_MICROS:
-      return VariantLogicalType::TIMESTAMP_MICROS;
-    case VariantPrimitiveType::BINARY:
-      //! Keep the raw bytes as a BLOB so the type is preserved (base64
-      //! conversion happens at JSON time)
-      return VariantLogicalType::BLOB;
-    case VariantPrimitiveType::STRING:
-      return VariantLogicalType::VARCHAR;
-    case VariantPrimitiveType::TIME_NTZ_MICROS:
-      return VariantLogicalType::TIME_MICROS;
-    case VariantPrimitiveType::TIMESTAMP_NANOS:
-      return VariantLogicalType::TIMESTAMP_NANOS_TZ;
-    case VariantPrimitiveType::TIMESTAMP_NTZ_NANOS:
-      return VariantLogicalType::TIMESTAMP_NANOS;
-    case VariantPrimitiveType::UUID:
-      return VariantLogicalType::UUID;
-    default:
-      throw NotImplementedException(
-        "Variant PrimitiveType (%d) is not supported",
-        static_cast<uint8_t>(value_metadata.primitive_type));
+  const auto primitive = static_cast<uint8_t>(value_metadata.primitive_type);
+  const auto type = kTypeOfPrimitive[primitive];
+  if (type == VariantLogicalType::ENUM_SIZE) {
+    throw NotImplementedException("Variant PrimitiveType (%d) is not supported",
+                                  primitive);
   }
+  return type;
 }
 
 //! The implied precision of a decimal value: floor(log10(val)) + 1
@@ -175,18 +126,6 @@ uint32_t ComputeDecimalWidth(T value) {
   }
   return static_cast<uint32_t>(floor(log10(static_cast<double>(abs_val))) + 1);
 }
-
-//! Whether T is a physical storage type a DECIMAL value can be re-encoded into
-template<typename T>
-struct IsDecimalStorage : std::false_type {};
-template<>
-struct IsDecimalStorage<int16_t> : std::true_type {};
-template<>
-struct IsDecimalStorage<int32_t> : std::true_type {};
-template<>
-struct IsDecimalStorage<int64_t> : std::true_type {};
-template<>
-struct IsDecimalStorage<hugeint_t> : std::true_type {};
 
 template<typename T, typename SRC>
 T CastDecimalValue(SRC value) {
@@ -214,11 +153,12 @@ T ReadBinaryUUID(const_data_ptr_t payload) {
 
 //! Read the decimal value (re-encoded as T = the physical type implied by the
 //! width). 'payload' points at the scale byte. T must be one of
-//! int16/int32/int64/hugeint (see VariantDecimalPhysicalType).
+//! int16/int32/int64/hugeint (see VariantDecimalData::PhysicalTypeOf).
 template<typename T>
 T ReadBinaryDecimalValue(VariantPrimitiveType primitive_type,
                          const_data_ptr_t payload) {
-  if constexpr (IsDecimalStorage<T>::value) {
+  if constexpr (std::is_same_v<T, hugeint_t> ||
+                (std::signed_integral<T> && sizeof(T) >= sizeof(int16_t))) {
     auto value_data = payload + sizeof(uint8_t);  // skip the scale byte
     switch (primitive_type) {
       case VariantPrimitiveType::DECIMAL4:

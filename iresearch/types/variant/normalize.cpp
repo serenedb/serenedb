@@ -218,13 +218,6 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData& variant,
   }
 }
 
-void VariantNormalizer::VisitDefault(VariantLogicalType type_id,
-                                     const_data_ptr_t,
-                                     VariantNormalizerState& state) {
-  throw InternalException("VariantLogicalType(%s) not handled",
-                          magic_enum::enum_name(type_id));
-}
-
 idx_t VariantNormalizer::MaxBlobSize(const UnifiedVariantVectorData& variant,
                                      idx_t row) {
   const auto offset_size =

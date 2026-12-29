@@ -20,6 +20,7 @@
 #include "iresearch/types/cast/variant/json_writer.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
@@ -60,29 +61,6 @@ struct FromVariantConversionData {
   VariantJSONWriter json_writer;
 };
 
-struct EmptyConversionPayloadFromVariant {};
-
-//! string data
-struct StringConversionPayload {
- public:
-  explicit StringConversionPayload(Vector& vec) : vec(vec) {}
-
- public:
-  //! The string vector that needs to own the non-inlined data
-  Vector& vec;
-};
-
-//! decimal
-struct DecimalConversionPayloadFromVariant {
- public:
-  DecimalConversionPayloadFromVariant(idx_t width, idx_t scale)
-    : width(width), scale(scale) {}
-
- public:
-  idx_t width;
-  idx_t scale;
-};
-
 struct ToVariantCastData : public BoundCastData {
  public:
   explicit ToVariantCastData(optional_ptr<ClientContext> client)
@@ -113,96 +91,11 @@ static bool FinalizeErrorMessage(FromVariantConversionData& conversion_data,
   throw ConversionException(conversion_error);
 }
 
-//! ------- Primitive Conversion Methods -------
-
-//! bool
-struct VariantBooleanConversion {
-  using type = bool;
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, bool& ret,
-                      const EmptyConversionPayloadFromVariant& payload,
-                      std::string& error) {
-    if (type_id != VariantLogicalType::BOOL_FALSE &&
-        type_id != VariantLogicalType::BOOL_TRUE) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    ret = type_id == VariantLogicalType::BOOL_TRUE;
-    return true;
-  }
-};
-
-//! any direct conversion (int8, date_t, dtime_t, timestamp, etc..)
-template<typename T, VariantLogicalType TYPE_ID>
-struct VariantDirectConversion {
-  using type = T;
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, T& ret,
-                      const EmptyConversionPayloadFromVariant& payload,
-                      std::string& error) {
-    if (type_id != TYPE_ID) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    ret = Load<T>(value + byte_offset);
-    return true;
-  }
-
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, T& ret,
-                      const StringConversionPayload& payload,
-                      std::string& error) {
-    if (type_id != TYPE_ID) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    ret = StringVector::CopyBlob(
-      payload.vec, VariantUtils::DecodeStringData(value + byte_offset));
-    return true;
-  }
-};
-
-//! decimal
-template<typename T>
-struct VariantDecimalConversion {
-  using type = T;
-  static constexpr VariantLogicalType TYPE_ID = VariantLogicalType::DECIMAL;
-  static bool Convert(const VariantLogicalType type_id, uint32_t byte_offset,
-                      const_data_ptr_t value, T& ret,
-                      const DecimalConversionPayloadFromVariant& payload,
-                      std::string& error) {
-    if (type_id != TYPE_ID) {
-      if (error.empty()) {
-        error = absl::StrCat("Can't convert from VARIANT(",
-                             magic_enum::enum_name(type_id), ")");
-      }
-      return false;
-    }
-    const auto decimal = VariantUtils::DecodeDecimalData(value + byte_offset);
-    if (decimal.width != payload.width || decimal.scale != payload.scale) {
-      error = absl::StrCat("Can't convert from VARIANT(DECIMAL(", decimal.width,
-                           ", ", decimal.scale, "))");
-      return false;
-    }
-    ret = Load<T>(decimal.value_ptr);
-    return true;
-  }
-};
-
-template<typename OP, typename T = typename OP::type, typename PAYLOAD_CLASS>
+template<typename T, typename READ>
 static bool CastVariantToPrimitive(FromVariantConversionData& conversion_data,
                                    Vector& result, const SelectionVector& sel,
                                    idx_t offset, idx_t count, optional_idx row,
-                                   PAYLOAD_CLASS payload) {
+                                   READ&& read) {
   auto& variant = conversion_data.variant;
 
   auto& target_type = result.GetType();
@@ -225,16 +118,8 @@ static bool CastVariantToPrimitive(FromVariantConversionData& conversion_data,
     auto byte_offset = variant.GetByteOffset(row_index, sel[i]);
     auto value_blob_data =
       const_data_ptr_cast(variant.GetData(row_index).GetData());
-    bool converted = false;
-    if (type_id != VariantLogicalType::OBJECT &&
-        type_id != VariantLogicalType::ARRAY) {
-      if (OP::Convert(type_id, byte_offset, value_blob_data,
-                      result_data[i + offset], payload,
-                      conversion_data.error)) {
-        converted = true;
-      }
-    }
-    if (!converted) {
+    if (!read(type_id, value_blob_data + byte_offset,
+              result_data[i + offset])) {
       auto value = VariantUtils::ConvertVariantToValue(conversion_data.variant,
                                                        row_index, sel[i]);
       auto cast_value = conversion_data.TryCastAs(value, target_type);
@@ -670,166 +555,68 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
     }
     return all_valid;
   } else {
-    EmptyConversionPayloadFromVariant empty_payload;
-    switch (target_type.id()) {
-      case LogicalTypeId::BOOLEAN:
-        return CastVariantToPrimitive<VariantBooleanConversion>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TINYINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int8_t, VariantLogicalType::INT8>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::SMALLINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int16_t, VariantLogicalType::INT16>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::INTEGER:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int32_t, VariantLogicalType::INT32>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::BIGINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<int64_t, VariantLogicalType::INT64>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::HUGEINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<hugeint_t, VariantLogicalType::INT128>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UTINYINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint8_t, VariantLogicalType::UINT8>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::USMALLINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint16_t, VariantLogicalType::UINT16>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UINTEGER:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint32_t, VariantLogicalType::UINT32>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UBIGINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uint64_t, VariantLogicalType::UINT64>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UHUGEINT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<uhugeint_t, VariantLogicalType::UINT128>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::FLOAT:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<float, VariantLogicalType::FLOAT>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::DOUBLE:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<double, VariantLogicalType::DOUBLE>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::DATE:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<date_t, VariantLogicalType::DATE>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_t, VariantLogicalType::TIMESTAMP_MICROS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_MS:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_ms_t, VariantLogicalType::TIMESTAMP_MILIS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_SEC:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_sec_t, VariantLogicalType::TIMESTAMP_SEC>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_NS:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_ns_t, VariantLogicalType::TIMESTAMP_NANOS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::BLOB: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::BLOB>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::GEOMETRY: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::GEOMETRY>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::VARCHAR: {
-        if (target_type.IsJSONType()) {
-          return CastVariantToJSON(conversion_data, result, sel, offset, count,
-                                   row);
-        }
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::VARCHAR>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::INTERVAL:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<interval_t, VariantLogicalType::INTERVAL>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::DECIMAL: {
-        auto physical_type = target_type.InternalType();
-        uint8_t width;
-        uint8_t scale;
-        target_type.GetDecimalProperties(width, scale);
-        DecimalConversionPayloadFromVariant decimal_payload(width, scale);
-
-        return irs::ResolveOr<DecimalTypes>(
-          physical_type,
-          [&]<typename T> IRS_FORCE_INLINE {
-            return CastVariantToPrimitive<VariantDecimalConversion<T>>(
-              conversion_data, result, sel, offset, count, row,
-              decimal_payload);
-          },
-          [&] {
-            throw NotImplementedException(
-              "Can't convert VARIANT to DECIMAL value of physical type: %s",
-              magic_enum::enum_name(physical_type));
-          });
-      }
-      case LogicalTypeId::TIME:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<dtime_t, VariantLogicalType::TIME_MICROS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIME_NS:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<dtime_ns_t, VariantLogicalType::TIME_NANOS>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIME_TZ:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          dtime_tz_t, VariantLogicalType::TIME_MICROS_TZ>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_TZ:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_tz_t, VariantLogicalType::TIMESTAMP_MICROS_TZ>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::TIMESTAMP_TZ_NS:
-        return CastVariantToPrimitive<VariantDirectConversion<
-          timestamp_tz_ns_t, VariantLogicalType::TIMESTAMP_NANOS_TZ>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::UUID:
-        return CastVariantToPrimitive<
-          VariantDirectConversion<hugeint_t, VariantLogicalType::UUID>>(
-          conversion_data, result, sel, offset, count, row, empty_payload);
-      case LogicalTypeId::BIT: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::BITSTRING>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      case LogicalTypeId::BIGNUM: {
-        StringConversionPayload string_payload(result);
-        return CastVariantToPrimitive<
-          VariantDirectConversion<string_t, VariantLogicalType::BIGNUM>>(
-          conversion_data, result, sel, offset, count, row, string_payload);
-      }
-      default:
-        error = "Can't convert VARIANT";
-        FlatVector::SetNulls(result, offset, offset + count);
-        return false;
+    const auto convert = [&]<typename T>(auto&& read) IRS_FORCE_INLINE {
+      return CastVariantToPrimitive<T>(conversion_data, result, sel, offset,
+                                       count, row, read);
+    };
+    if (target_type.IsJSONType()) {
+      return CastVariantToJSON(conversion_data, result, sel, offset, count,
+                               row);
     }
+    return irs::ResolveOr<FixedVariantTypes::Join<TextVariantTypes>>(
+      VariantTypes::FromSQL(target_type.id()),
+      [&]<typename T, VariantLogicalType TYPE_ID> IRS_FORCE_INLINE {
+        return convert.template operator()<T>(
+          [&](VariantLogicalType type_id, const_data_ptr_t value, T& target)
+            IRS_FORCE_INLINE {
+              if (type_id != TYPE_ID) {
+                return false;
+              }
+              if constexpr (std::is_same_v<T, string_t>) {
+                target = StringVector::CopyBlob(
+                  result, VariantUtils::DecodeStringData(value));
+              } else {
+                target = Load<T>(value);
+              }
+              return true;
+            });
+      },
+      [&] {
+        switch (target_type.id()) {
+          case LogicalTypeId::BOOLEAN:
+            return convert.template operator()<bool>(
+              [](VariantLogicalType type_id, const_data_ptr_t, bool& target)
+                IRS_FORCE_INLINE {
+                  target = type_id == VariantLogicalType::BOOL_TRUE;
+                  return target || type_id == VariantLogicalType::BOOL_FALSE;
+                });
+          case LogicalTypeId::DECIMAL: {
+            uint8_t width;
+            uint8_t scale;
+            target_type.GetDecimalProperties(width, scale);
+            return irs::Resolve<DecimalTypes>(
+              target_type.InternalType(), [&]<typename T> IRS_FORCE_INLINE {
+                return convert.template operator()<T>(
+                  [&](VariantLogicalType type_id, const_data_ptr_t value,
+                      T& target) IRS_FORCE_INLINE {
+                    if (type_id != VariantLogicalType::DECIMAL) {
+                      return false;
+                    }
+                    const auto decimal = VariantUtils::DecodeDecimalData(value);
+                    if (decimal.width != width || decimal.scale != scale) {
+                      return false;
+                    }
+                    target = Load<T>(decimal.value_ptr);
+                    return true;
+                  });
+              });
+          }
+          default:
+            error = "Can't convert VARIANT";
+            FlatVector::SetNulls(result, offset, offset + count);
+            return false;
+        }
+      });
   }
 }
 
@@ -906,53 +693,20 @@ static bool CastFromVARIANT(Vector& variant_vec, Vector& result, idx_t count,
 BoundCastInfo DefaultCasts::VariantCastSwitch(BindCastInput& input,
                                               const LogicalType& source,
                                               const LogicalType& target) {
-  auto cast_data = std::make_unique<ToVariantCastData>(input.context);
   D_ASSERT(source.id() == LogicalTypeId::VARIANT);
   switch (target.id()) {
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::BIT:
-    case LogicalTypeId::BIGNUM:
-    case LogicalTypeId::INTERVAL:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::DECIMAL:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::TIME_NS:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::MAP:
     case LogicalTypeId::UNION:
-    case LogicalTypeId::UUID:
     case LogicalTypeId::ARRAY:
-      return BoundCastInfo(CastFromVARIANT, std::move(cast_data));
-    case LogicalTypeId::GEOMETRY:
-      return BoundCastInfo(CastFromVARIANT, std::move(cast_data));
-    case LogicalTypeId::VARCHAR: {
-      return BoundCastInfo(CastFromVARIANT, std::move(cast_data));
-    }
+      break;
     default:
-      return TryVectorNullCast;
+      if (!VariantTypes::Has(target.id())) {
+        return TryVectorNullCast;
+      }
   }
+  return BoundCastInfo(CastFromVARIANT,
+                       std::make_unique<ToVariantCastData>(input.context));
 }
 
 }  // namespace duckdb

@@ -14,6 +14,7 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/statistics/variant.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -131,19 +132,19 @@ struct VariantShredding {
 
 struct VariantShreddingState {
  public:
-  explicit VariantShreddingState(const LogicalType& type, idx_t total_count);
-  virtual ~VariantShreddingState() = default;
+  VariantShreddingState(const LogicalType& type, idx_t total_count,
+                        VariantTypes::Set supported = ~VariantTypes::Set{0});
 
  public:
   bool ValueIsShredded(UnifiedVariantVectorData& variant, idx_t row,
                        uint32_t values_index);
   void SetShredded(uint32_t row, uint32_t values_index, uint32_t result_idx);
-  virtual const irs::containers::FlatHashSet<VariantLogicalType>&
-  GetVariantTypes() = 0;
 
  public:
   //! The type the field is shredded on
   const LogicalType& type;
+  //! The types of the values that are shredded on it
+  VariantTypes::Set variant_types;
   irs::containers::FlatHashSet<std::string_view> shredded_fields;
   //! row that is shredded
   SelectionVector shredded_sel;

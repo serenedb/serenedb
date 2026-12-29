@@ -226,12 +226,6 @@ struct JSONConverterBase {
       }
     });
   }
-
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           VariantJSONWriter&) {
-    throw InternalException("VariantLogicalType(%s) not handled",
-                            magic_enum::enum_name(type_id));
-  }
 };
 
 struct JSONConverter : JSONConverterBase<false> {

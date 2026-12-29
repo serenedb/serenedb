@@ -16,6 +16,7 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/variant/builder.hpp"
 #include "iresearch/types/variant/shredding.hpp"
+#include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/types/variant/value_convert.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/typedefs.hpp"
@@ -24,18 +25,6 @@
 #include "iresearch/vector/variant.hpp"
 
 namespace duckdb {
-
-PhysicalType VariantDecimalData::GetPhysicalType() const {
-  if (width > DecimalWidth<int64_t>::max) {
-    return PhysicalType::INT128;
-  } else if (width > DecimalWidth<int32_t>::max) {
-    return PhysicalType::INT64;
-  } else if (width > DecimalWidth<int16_t>::max) {
-    return PhysicalType::INT32;
-  } else {
-    return PhysicalType::INT16;
-  }
-}
 
 std::vector<std::string> VariantUtils::GetObjectKeys(
   const UnifiedVariantVectorData& variant, idx_t row,
@@ -200,44 +189,8 @@ LogicalType VariantUtils::ShreddedType(const LogicalType& logical_type) {
 }
 
 bool VariantUtils::VariantSupportsType(const LogicalType& type) {
-  if (type.IsJSONType()) {
-    return false;
-  }
-  switch (type.id()) {
-    case LogicalTypeId::BOOLEAN:
-    case LogicalTypeId::TINYINT:
-    case LogicalTypeId::SMALLINT:
-    case LogicalTypeId::INTEGER:
-    case LogicalTypeId::BIGINT:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UTINYINT:
-    case LogicalTypeId::USMALLINT:
-    case LogicalTypeId::UINTEGER:
-    case LogicalTypeId::UBIGINT:
-    case LogicalTypeId::UHUGEINT:
-    case LogicalTypeId::FLOAT:
-    case LogicalTypeId::DOUBLE:
-    case LogicalTypeId::VARCHAR:
-    case LogicalTypeId::BLOB:
-    case LogicalTypeId::UUID:
-    case LogicalTypeId::DATE:
-    case LogicalTypeId::TIME:
-    case LogicalTypeId::TIME_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_NS:
-    case LogicalTypeId::TIME_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::INTERVAL:
-    case LogicalTypeId::BIT:
-    case LogicalTypeId::GEOMETRY:
-    case LogicalTypeId::DECIMAL:
-      return true;
-    default:
-      return false;
-  }
+  return VariantTypes::Has(type.id()) && !type.IsNested() &&
+         !type.IsJSONType() && type.id() != LogicalTypeId::BIGNUM;
 }
 
 //===--------------------------------------------------------------------===//

@@ -164,108 +164,6 @@ struct VariantStatsVisitor {
                                                  depth + 1, stats, index);
     }
   }
-
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           VariantShreddingStats& stats,
-                           idx_t stats_column_index) {
-    throw InternalException("VariantLogicalType(%s) not handled",
-                            magic_enum::enum_name(type_id));
-  }
-};
-
-static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
-  const LogicalType& type) {
-  if (type.id() == LogicalTypeId::ANY) {
-    return {};
-  }
-  switch (type.id()) {
-    case LogicalTypeId::STRUCT:
-      return {VariantLogicalType::OBJECT};
-    case LogicalTypeId::LIST:
-      return {VariantLogicalType::ARRAY};
-    case LogicalTypeId::BOOLEAN:
-      return {VariantLogicalType::BOOL_TRUE, VariantLogicalType::BOOL_FALSE};
-    case LogicalTypeId::TINYINT:
-      return {VariantLogicalType::INT8};
-    case LogicalTypeId::SMALLINT:
-      return {VariantLogicalType::INT16};
-    case LogicalTypeId::INTEGER:
-      return {VariantLogicalType::INT32};
-    case LogicalTypeId::BIGINT:
-      return {VariantLogicalType::INT64};
-    case LogicalTypeId::HUGEINT:
-      return {VariantLogicalType::INT128};
-    case LogicalTypeId::UTINYINT:
-      return {VariantLogicalType::UINT8};
-    case LogicalTypeId::USMALLINT:
-      return {VariantLogicalType::UINT16};
-    case LogicalTypeId::UINTEGER:
-      return {VariantLogicalType::UINT32};
-    case LogicalTypeId::UBIGINT:
-      return {VariantLogicalType::UINT64};
-    case LogicalTypeId::UHUGEINT:
-      return {VariantLogicalType::UINT128};
-    case LogicalTypeId::FLOAT:
-      return {VariantLogicalType::FLOAT};
-    case LogicalTypeId::DOUBLE:
-      return {VariantLogicalType::DOUBLE};
-    case LogicalTypeId::DECIMAL:
-      return {VariantLogicalType::DECIMAL};
-    case LogicalTypeId::DATE:
-      return {VariantLogicalType::DATE};
-    case LogicalTypeId::TIME:
-      return {VariantLogicalType::TIME_MICROS};
-    case LogicalTypeId::TIME_TZ:
-      return {VariantLogicalType::TIME_MICROS_TZ};
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return {VariantLogicalType::TIMESTAMP_MICROS_TZ};
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return {VariantLogicalType::TIMESTAMP_NANOS_TZ};
-    case LogicalTypeId::TIMESTAMP:
-      return {VariantLogicalType::TIMESTAMP_MICROS};
-    case LogicalTypeId::TIMESTAMP_SEC:
-      return {VariantLogicalType::TIMESTAMP_SEC};
-    case LogicalTypeId::TIMESTAMP_MS:
-      return {VariantLogicalType::TIMESTAMP_MILIS};
-    case LogicalTypeId::TIMESTAMP_NS:
-      return {VariantLogicalType::TIMESTAMP_NANOS};
-    case LogicalTypeId::BLOB:
-      return {VariantLogicalType::BLOB};
-    case LogicalTypeId::VARCHAR:
-      return {VariantLogicalType::VARCHAR};
-    case LogicalTypeId::UUID:
-      return {VariantLogicalType::UUID};
-    case LogicalTypeId::BIGNUM:
-      return {VariantLogicalType::BIGNUM};
-    case LogicalTypeId::TIME_NS:
-      return {VariantLogicalType::TIME_NANOS};
-    case LogicalTypeId::INTERVAL:
-      return {VariantLogicalType::INTERVAL};
-    case LogicalTypeId::BIT:
-      return {VariantLogicalType::BITSTRING};
-    case LogicalTypeId::GEOMETRY:
-      return {VariantLogicalType::GEOMETRY};
-    default:
-      throw BinderException("Type '%s' can't be translated to a VARIANT type",
-                            type.ToString());
-  }
-}
-
-struct DuckDBVariantShreddingState : public VariantShreddingState {
- public:
-  DuckDBVariantShreddingState(const LogicalType& type, idx_t total_count)
-    : VariantShreddingState(type, total_count),
-      variant_types(GetVariantType(type)) {}
-  ~DuckDBVariantShreddingState() override = default;
-
- public:
-  const irs::containers::FlatHashSet<VariantLogicalType>& GetVariantTypes()
-    override {
-    return variant_types;
-  }
-
- private:
-  irs::containers::FlatHashSet<VariantLogicalType> variant_types;
 };
 
 struct UnshreddedValue {
@@ -301,7 +199,7 @@ struct DuckDBVariantShredding : public VariantShredding {
                             optional_ptr<const SelectionVector> sel,
                             optional_ptr<const SelectionVector> value_index_sel,
                             optional_ptr<const SelectionVector> result_sel,
-                            DuckDBVariantShreddingState& shredding_state,
+                            VariantShreddingState& shredding_state,
                             idx_t count);
 
  public:
@@ -355,81 +253,6 @@ const VariantColumnStatsData& VariantShreddingStats::GetColumnStats(
   idx_t index) const {
   D_ASSERT(columns.size() > index);
   return columns[index];
-}
-
-static LogicalType ProduceShreddedType(VariantLogicalType type_id) {
-  switch (type_id) {
-    case VariantLogicalType::BOOL_TRUE:
-    case VariantLogicalType::BOOL_FALSE:
-      return LogicalTypeId::BOOLEAN;
-    case VariantLogicalType::INT8:
-      return LogicalTypeId::TINYINT;
-    case VariantLogicalType::INT16:
-      return LogicalTypeId::SMALLINT;
-    case VariantLogicalType::INT32:
-      return LogicalTypeId::INTEGER;
-    case VariantLogicalType::INT64:
-      return LogicalTypeId::BIGINT;
-    case VariantLogicalType::INT128:
-      return LogicalTypeId::HUGEINT;
-    case VariantLogicalType::UINT8:
-      return LogicalTypeId::UTINYINT;
-    case VariantLogicalType::UINT16:
-      return LogicalTypeId::USMALLINT;
-    case VariantLogicalType::UINT32:
-      return LogicalTypeId::UINTEGER;
-    case VariantLogicalType::UINT64:
-      return LogicalTypeId::UBIGINT;
-    case VariantLogicalType::UINT128:
-      return LogicalTypeId::UHUGEINT;
-    case VariantLogicalType::FLOAT:
-      return LogicalTypeId::FLOAT;
-    case VariantLogicalType::DOUBLE:
-      return LogicalTypeId::DOUBLE;
-    case VariantLogicalType::DECIMAL:
-      throw InternalException("Can't shred on DECIMAL");
-    case VariantLogicalType::VARCHAR:
-      return LogicalTypeId::VARCHAR;
-    case VariantLogicalType::BLOB:
-      return LogicalTypeId::BLOB;
-    case VariantLogicalType::UUID:
-      return LogicalTypeId::UUID;
-    case VariantLogicalType::DATE:
-      return LogicalTypeId::DATE;
-    case VariantLogicalType::TIME_MICROS:
-      return LogicalTypeId::TIME;
-    case VariantLogicalType::TIME_NANOS:
-      return LogicalTypeId::TIME_NS;
-    case VariantLogicalType::TIMESTAMP_SEC:
-      return LogicalTypeId::TIMESTAMP_SEC;
-    case VariantLogicalType::TIMESTAMP_MILIS:
-      return LogicalTypeId::TIMESTAMP_MS;
-    case VariantLogicalType::TIMESTAMP_MICROS:
-      return LogicalTypeId::TIMESTAMP;
-    case VariantLogicalType::TIMESTAMP_NANOS:
-      return LogicalTypeId::TIMESTAMP_NS;
-    case VariantLogicalType::TIME_MICROS_TZ:
-      return LogicalTypeId::TIME_TZ;
-    case VariantLogicalType::TIMESTAMP_MICROS_TZ:
-      return LogicalTypeId::TIMESTAMP_TZ;
-    case VariantLogicalType::TIMESTAMP_NANOS_TZ:
-      return LogicalTypeId::TIMESTAMP_TZ_NS;
-    case VariantLogicalType::INTERVAL:
-      return LogicalTypeId::INTERVAL;
-    case VariantLogicalType::BIGNUM:
-      return LogicalTypeId::BIGNUM;
-    case VariantLogicalType::BITSTRING:
-      return LogicalTypeId::BIT;
-    case VariantLogicalType::GEOMETRY:
-      return LogicalTypeId::GEOMETRY;
-    case VariantLogicalType::OBJECT:
-    case VariantLogicalType::ARRAY:
-      throw InternalException("Already handled above");
-    default:
-      throw NotImplementedException(
-        "Shredding on VariantLogicalType::%s not supported yet",
-        magic_enum::enum_name(type_id));
-  }
 }
 
 static bool CanFlattenShreddedType(const LogicalType& type) {
@@ -539,10 +362,9 @@ bool VariantShreddingStats::GetShreddedTypeInternal(
     out_type = SetShreddedType(shredded_type, fully_consistent);
     return true;
   }
-  auto type_id = static_cast<VariantLogicalType>(type_index);
-
-  auto shredded_type = ProduceShreddedType(type_id);
-  out_type = SetShreddedType(shredded_type, fully_consistent);
+  out_type = SetShreddedType(
+    VariantTypes::ToSQL(static_cast<VariantLogicalType>(type_index)),
+    fully_consistent);
   return true;
 }
 
@@ -618,7 +440,7 @@ static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
 
 static std::vector<uint32_t> UnshreddedObjectChildren(
   UnifiedVariantVectorData& variant, uint32_t row, uint32_t value_index,
-  DuckDBVariantShreddingState& shredding_state) {
+  VariantShreddingState& shredding_state) {
   auto nested_data = VariantUtils::DecodeNestedData(variant, row, value_index);
 
   std::vector<uint32_t> unshredded_children;
@@ -641,7 +463,7 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
   optional_ptr<const SelectionVector> sel,
   optional_ptr<const SelectionVector> value_index_sel,
   optional_ptr<const SelectionVector> result_sel,
-  DuckDBVariantShreddingState& shredding_state, idx_t count) {
+  VariantShreddingState& shredding_state, idx_t count) {
   //
   // auto &validity = FlatVector::ValidityMutable(value);
   uint32_t* untyped_data = nullptr;
@@ -745,7 +567,7 @@ void DuckDBVariantShredding::WriteVariantValues(
   }
   auto& typed_value = typed_value_ref.get();
 
-  DuckDBVariantShreddingState shredding_state(typed_value.GetType(), count);
+  VariantShreddingState shredding_state(typed_value.GetType(), count);
   AnalyzeVariantValues(variant, untyped_value_index, sel, value_index_sel,
                        result_sel, shredding_state, count);
 
@@ -806,42 +628,9 @@ LogicalType VariantShredding::ForcedShreddingType(
       }
       return false;
     }
-    switch (type.id()) {
-      case LogicalTypeId::BOOLEAN:
-      case LogicalTypeId::TINYINT:
-      case LogicalTypeId::SMALLINT:
-      case LogicalTypeId::INTEGER:
-      case LogicalTypeId::BIGINT:
-      case LogicalTypeId::HUGEINT:
-      case LogicalTypeId::UTINYINT:
-      case LogicalTypeId::USMALLINT:
-      case LogicalTypeId::UINTEGER:
-      case LogicalTypeId::UBIGINT:
-      case LogicalTypeId::UHUGEINT:
-      case LogicalTypeId::FLOAT:
-      case LogicalTypeId::DOUBLE:
-      case LogicalTypeId::DECIMAL:
-      case LogicalTypeId::DATE:
-      case LogicalTypeId::TIME:
-      case LogicalTypeId::TIME_TZ:
-      case LogicalTypeId::TIMESTAMP_TZ:
-      case LogicalTypeId::TIMESTAMP_TZ_NS:
-      case LogicalTypeId::TIMESTAMP:
-      case LogicalTypeId::TIMESTAMP_SEC:
-      case LogicalTypeId::TIMESTAMP_MS:
-      case LogicalTypeId::TIMESTAMP_NS:
-      case LogicalTypeId::BLOB:
-      case LogicalTypeId::VARCHAR:
-      case LogicalTypeId::UUID:
-      case LogicalTypeId::BIGNUM:
-      case LogicalTypeId::TIME_NS:
-      case LogicalTypeId::INTERVAL:
-      case LogicalTypeId::BIT:
-      case LogicalTypeId::GEOMETRY:
-        break;
-      default:
-        throw InvalidInputException("Variants can not be shredded on type: %s",
-                                    type.ToString());
+    if (!VariantTypes::Has(type.id())) {
+      throw InvalidInputException("Variants can not be shredded on type: %s",
+                                  type.ToString());
     }
     return false;
   });

@@ -108,21 +108,29 @@ struct TypeAxis : Axis<Entries::kId...> {
     return ((key == Entries::kId) || ...);
   }
 
+  template<Key K>
+  static constexpr size_t kIndexOf = [] {
+    size_t at = 0;
+    while (TypeAxis::kKeys[at] != K) {
+      ++at;
+    }
+    return at;
+  }();
+  template<Key K>
+  using TypeOf = typename Entries...[kIndexOf<K>] ::Type;
+
   template<Key K, typename F>
   IRS_FORCE_INLINE static decltype(auto) Call(F&& f) {
-    constexpr auto kAt = [] {
-      size_t at = 0;
-      while (TypeAxis::kKeys[at] != K) {
-        ++at;
-      }
-      return at;
-    }();
-    using Type = typename Entries...[kAt] ::Type;
-    if constexpr (requires { f.template operator()<Type, K>(); }) {
-      return std::forward<F>(f).template operator()<Type, K>();
+    if constexpr (requires { f.template operator()<TypeOf<K>, K>(); }) {
+      return std::forward<F>(f).template operator()<TypeOf<K>, K>();
     } else {
-      return std::forward<F>(f).template operator()<Type>();
+      return std::forward<F>(f).template operator()<TypeOf<K>>();
     }
+  }
+
+  template<typename F>
+  static constexpr void ForEach(F&& f) {
+    (f.template operator()<typename Entries::Type, Entries::kId>(), ...);
   }
 
   template<size_t I = 0, typename F, typename Otherwise>

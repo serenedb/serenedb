@@ -46,13 +46,14 @@ struct OffsetData {
   }
   //! Adds len to offset, throwing if the running total would exceed what a
   //! uint32_t blob offset can represent.
-  static void AddBlobOffset(uint32_t& offset, uint32_t len) {
-    if (!TryAddOperator::Operation(offset, len, offset)) {
+  static void AddBlobOffset(uint32_t& offset, idx_t len) {
+    if (len > std::numeric_limits<uint32_t>::max() - offset) [[unlikely]] {
       throw InvalidInputException(
         "Cannot convert value to VARIANT: encoded row size exceeds the maximum "
         "supported %u bytes",
         std::numeric_limits<uint32_t>::max());
     }
+    offset += static_cast<uint32_t>(len);
   }
 };
 

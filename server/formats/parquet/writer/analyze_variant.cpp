@@ -29,6 +29,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/column_schema.hpp"
 #include "server/formats/parquet/column_writer.hpp"
+#include "server/formats/parquet/variant_types.hpp"
 #include "server/formats/parquet/writer.hpp"
 #include "server/formats/parquet/writer/variant.hpp"
 
@@ -142,25 +143,28 @@ struct ShredAnalysisState {
 
 }  // namespace
 
-template<VariantLogicalType VARIANT_TYPE, LogicalTypeId SHREDDED_TYPE>
 static void CheckPrimitive(const VariantAnalyzeData& state,
+                           VariantLogicalType type,
                            ShredAnalysisState& result) {
-  auto count = state.type_map[static_cast<uint8_t>(VARIANT_TYPE)];
+  auto count = state.type_map[static_cast<uint8_t>(type)];
   if (count <= result.highest_count) {
     return;
   }
-  if (VARIANT_TYPE == VariantLogicalType::DECIMAL) {
-    D_ASSERT(count);
+  if (type == VariantLogicalType::DECIMAL) {
     if (!state.decimal_consistent) {
       return;
     }
-    result.highest_count = count;
     result.type =
       LogicalType::DECIMAL(state.decimal_width, state.decimal_scale);
   } else {
-    result.highest_count = count;
-    result.type = SHREDDED_TYPE;
+    result.type = irs::ResolveOr<ConvertedParquetVariantTypes>(
+      type,
+      []<typename STORAGE> {
+        return PrimitiveToLogicalType<typename STORAGE::Type>();
+      },
+      [&] { return VariantTypes::ToSQL(type); });
   }
+  result.highest_count = count;
 }
 
 static bool ConstructShreddedType(const VariantAnalyzeData& state,
@@ -173,51 +177,32 @@ static bool ConstructShreddedType(const VariantAnalyzeData& state,
     return true;
   }
 
-  CheckPrimitive<VariantLogicalType::BOOL_TRUE, LogicalTypeId::BOOLEAN>(state,
-                                                                        result);
-  CheckPrimitive<VariantLogicalType::INT8, LogicalTypeId::TINYINT>(state,
-                                                                   result);
-  CheckPrimitive<VariantLogicalType::INT16, LogicalTypeId::SMALLINT>(state,
-                                                                     result);
-  CheckPrimitive<VariantLogicalType::INT32, LogicalTypeId::INTEGER>(state,
-                                                                    result);
-  CheckPrimitive<VariantLogicalType::INT64, LogicalTypeId::BIGINT>(state,
-                                                                   result);
-  CheckPrimitive<VariantLogicalType::FLOAT, LogicalTypeId::FLOAT>(state,
-                                                                  result);
-  CheckPrimitive<VariantLogicalType::DOUBLE, LogicalTypeId::DOUBLE>(state,
-                                                                    result);
-  CheckPrimitive<VariantLogicalType::DECIMAL, LogicalTypeId::DECIMAL>(state,
-                                                                      result);
-  CheckPrimitive<VariantLogicalType::DATE, LogicalTypeId::DATE>(state, result);
-  CheckPrimitive<VariantLogicalType::TIME_MICROS, LogicalTypeId::TIME>(state,
-                                                                       result);
-  CheckPrimitive<VariantLogicalType::TIMESTAMP_MICROS,
-                 LogicalTypeId::TIMESTAMP>(state, result);
-  CheckPrimitive<VariantLogicalType::TIMESTAMP_NANOS,
-                 LogicalTypeId::TIMESTAMP_NS>(state, result);
-  CheckPrimitive<VariantLogicalType::TIMESTAMP_MICROS_TZ,
-                 LogicalTypeId::TIMESTAMP_TZ>(state, result);
-  CheckPrimitive<VariantLogicalType::TIMESTAMP_NANOS_TZ,
-                 LogicalTypeId::TIMESTAMP_TZ_NS>(state, result);
-  CheckPrimitive<VariantLogicalType::BLOB, LogicalTypeId::BLOB>(state, result);
-  CheckPrimitive<VariantLogicalType::VARCHAR, LogicalTypeId::VARCHAR>(state,
-                                                                      result);
-  CheckPrimitive<VariantLogicalType::UUID, LogicalTypeId::UUID>(state, result);
-  // these types are not natively supported in Parquet - we convert them during
-  // write during analysis map them to the type we convert them into
-  CheckPrimitive<VariantLogicalType::UINT8, LogicalTypeId::SMALLINT>(state,
-                                                                     result);
-  CheckPrimitive<VariantLogicalType::UINT16, LogicalTypeId::INTEGER>(state,
-                                                                     result);
-  CheckPrimitive<VariantLogicalType::UINT32, LogicalTypeId::BIGINT>(state,
-                                                                    result);
-  CheckPrimitive<VariantLogicalType::UINT64, LogicalTypeId::BIGINT>(state,
-                                                                    result);
-  CheckPrimitive<VariantLogicalType::UINT128, LogicalTypeId::BIGINT>(state,
-                                                                     result);
-  CheckPrimitive<VariantLogicalType::INT128, LogicalTypeId::BIGINT>(state,
-                                                                    result);
+  using enum VariantLogicalType;
+  for (const auto type : {BOOL_TRUE,
+                          INT8,
+                          INT16,
+                          INT32,
+                          INT64,
+                          FLOAT,
+                          DOUBLE,
+                          DECIMAL,
+                          DATE,
+                          TIME_MICROS,
+                          TIMESTAMP_MICROS,
+                          TIMESTAMP_NANOS,
+                          TIMESTAMP_MICROS_TZ,
+                          TIMESTAMP_NANOS_TZ,
+                          BLOB,
+                          VARCHAR,
+                          UUID,
+                          UINT8,
+                          UINT16,
+                          UINT32,
+                          UINT64,
+                          UINT128,
+                          INT128}) {
+    CheckPrimitive(state, type, result);
+  }
 
   auto array_count =
     state.type_map[static_cast<uint8_t>(VariantLogicalType::ARRAY)];

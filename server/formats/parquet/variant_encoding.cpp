@@ -50,6 +50,7 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/parquet/variant_decoder.hpp"
 #include "server/formats/parquet/variant_iterator.hpp"
+#include "server/formats/parquet/variant_types.hpp"
 
 namespace duckdb {
 
@@ -143,72 +144,6 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
 
 namespace {
 
-static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
-  const LogicalType& type) {
-  if (type.id() == LogicalTypeId::ANY) {
-    return {};
-  }
-  switch (type.id()) {
-    case LogicalTypeId::STRUCT:
-      return {VariantLogicalType::OBJECT};
-    case LogicalTypeId::LIST:
-      return {VariantLogicalType::ARRAY};
-    case LogicalTypeId::BOOLEAN:
-      return {VariantLogicalType::BOOL_TRUE, VariantLogicalType::BOOL_FALSE};
-    case LogicalTypeId::TINYINT:
-      return {VariantLogicalType::INT8};
-    case LogicalTypeId::SMALLINT:
-      return {VariantLogicalType::INT16};
-    case LogicalTypeId::INTEGER:
-      return {VariantLogicalType::INT32};
-    case LogicalTypeId::BIGINT:
-      return {VariantLogicalType::INT64};
-    case LogicalTypeId::FLOAT:
-      return {VariantLogicalType::FLOAT};
-    case LogicalTypeId::DOUBLE:
-      return {VariantLogicalType::DOUBLE};
-    case LogicalTypeId::DECIMAL:
-      return {VariantLogicalType::DECIMAL};
-    case LogicalTypeId::DATE:
-      return {VariantLogicalType::DATE};
-    case LogicalTypeId::TIME:
-      return {VariantLogicalType::TIME_MICROS};
-    case LogicalTypeId::TIMESTAMP_TZ:
-      return {VariantLogicalType::TIMESTAMP_MICROS_TZ};
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-      return {VariantLogicalType::TIMESTAMP_NANOS_TZ};
-    case LogicalTypeId::TIMESTAMP:
-      return {VariantLogicalType::TIMESTAMP_MICROS};
-    case LogicalTypeId::TIMESTAMP_NS:
-      return {VariantLogicalType::TIMESTAMP_NANOS};
-    case LogicalTypeId::BLOB:
-      return {VariantLogicalType::BLOB};
-    case LogicalTypeId::VARCHAR:
-      return {VariantLogicalType::VARCHAR};
-    case LogicalTypeId::UUID:
-      return {VariantLogicalType::UUID};
-    default:
-      throw BinderException("Type '%s' can't be translated to a VARIANT type",
-                            type.ToString());
-  }
-}
-
-struct ParquetVariantShreddingState : public VariantShreddingState {
- public:
-  ParquetVariantShreddingState(const LogicalType& type, idx_t total_count)
-    : VariantShreddingState(type, total_count),
-      variant_types(GetVariantType(type)) {}
-
- public:
-  const irs::containers::FlatHashSet<VariantLogicalType>& GetVariantTypes()
-    override {
-    return variant_types;
-  }
-
- private:
-  irs::containers::FlatHashSet<VariantLogicalType> variant_types;
-};
-
 struct ParquetVariantShredding : public VariantShredding {
   ParquetVariantShredding() {
     // for parquet untyped ("value") comes before typed ("typed_value")
@@ -231,7 +166,7 @@ struct ParquetVariantShredding : public VariantShredding {
 std::vector<idx_t> GetChildIndices(
   const UnifiedVariantVectorData& variant, idx_t row,
   const VariantNestedData& nested_data,
-  optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  optional_ptr<VariantShreddingState> shredding_state) {
   std::vector<idx_t> child_indices;
   if (!shredding_state || shredding_state->type.id() != LogicalTypeId::STRUCT) {
     for (idx_t i = 0; i < nested_data.child_count; i++) {
@@ -253,10 +188,40 @@ std::vector<idx_t> GetChildIndices(
   return child_indices;
 }
 
+[[noreturn]] static void ThrowNotInParquet(VariantLogicalType type_id) {
+  throw InvalidInputException(
+    "Can't convert VARIANT of type '%s' to Parquet VARIANT",
+    magic_enum::enum_name(type_id));
+}
+
+template<typename F>
+static decltype(auto) ResolveDecimalStorage(const VariantDecimalData& decimal,
+                                            F&& f) {
+  if (decimal.width > Decimal::MAX_WIDTH_DECIMAL) {
+    throw InvalidInputException(
+      "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT", decimal.width,
+      decimal.scale);
+  }
+  using enum VariantPrimitiveType;
+  return irs::Resolve<DecimalTypes>(
+    decimal.GetPhysicalType(), [&]<typename T> IRS_FORCE_INLINE {
+      if constexpr (sizeof(T) <= sizeof(int32_t)) {
+        return f
+          .template operator()<ParquetVariantStorage<DECIMAL4, int32_t>, T>();
+      } else if constexpr (std::is_same_v<T, int64_t>) {
+        return f
+          .template operator()<ParquetVariantStorage<DECIMAL8, int64_t>, T>();
+      } else {
+        return f.template
+        operator()<ParquetVariantStorage<DECIMAL16, hugeint_t>, T>();
+      }
+    });
+}
+
 static idx_t AnalyzeValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
   std::vector<uint32_t>& offsets,
-  optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  optional_ptr<VariantShreddingState> shredding_state) {
   StackDepth::Check();
   idx_t total_size = 0;
   //! Every value has at least a value header
@@ -360,80 +325,19 @@ static idx_t AnalyzeValueData(
     case VariantLogicalType::BOOL_TRUE:
     case VariantLogicalType::BOOL_FALSE:
       break;
-    case VariantLogicalType::INT8:
+    case VariantLogicalType::DECIMAL:
       total_size += sizeof(uint8_t);
+      total_size += ResolveDecimalStorage(
+        VariantUtils::DecodeDecimalData(variant, row, values_index),
+        []<typename STORAGE, typename> {
+          return sizeof(typename STORAGE::Type);
+        });
       break;
-    case VariantLogicalType::INT16:
-      total_size += sizeof(uint16_t);
-      break;
-    case VariantLogicalType::INT32:
-      total_size += sizeof(uint32_t);
-      break;
-    case VariantLogicalType::INT64:
-      total_size += sizeof(uint64_t);
-      break;
-    case VariantLogicalType::FLOAT:
-      total_size += sizeof(float);
-      break;
-    case VariantLogicalType::DOUBLE:
-      total_size += sizeof(double);
-      break;
-    case VariantLogicalType::DECIMAL: {
-      auto decimal_data =
-        VariantUtils::DecodeDecimalData(variant, row, values_index);
-      total_size += 1;
-      if (decimal_data.width <= 9) {
-        total_size += sizeof(int32_t);
-      } else if (decimal_data.width <= 18) {
-        total_size += sizeof(int64_t);
-      } else if (decimal_data.width <= 38) {
-        total_size += sizeof(uhugeint_t);
-      } else {
-        throw InvalidInputException(
-          "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT",
-          decimal_data.width, decimal_data.scale);
-      }
-      break;
-    }
-    case VariantLogicalType::UUID:
-      total_size += sizeof(uhugeint_t);
-      break;
-    case VariantLogicalType::DATE:
-      total_size += sizeof(uint32_t);
-      break;
-    case VariantLogicalType::TIME_MICROS:
-    case VariantLogicalType::TIMESTAMP_MICROS:
-    case VariantLogicalType::TIMESTAMP_NANOS:
-    case VariantLogicalType::TIMESTAMP_MICROS_TZ:
-    case VariantLogicalType::TIMESTAMP_NANOS_TZ:
-      total_size += sizeof(uint64_t);
-      break;
-    case VariantLogicalType::UINT8:
-      // store as int16_t
-      total_size += sizeof(int16_t);
-      break;
-    case VariantLogicalType::UINT16:
-      // store as int32_t
-      total_size += sizeof(int32_t);
-      break;
-    case VariantLogicalType::UINT32:
-    case VariantLogicalType::UINT64:
-    case VariantLogicalType::UINT128:
-    case VariantLogicalType::INT128:
-      // try to store as int64_t - fail if it doesn't fit
-      total_size += sizeof(int64_t);
-      break;
-    case VariantLogicalType::INTERVAL:
-    case VariantLogicalType::BIGNUM:
-    case VariantLogicalType::BITSTRING:
-    case VariantLogicalType::TIMESTAMP_MILIS:
-    case VariantLogicalType::TIMESTAMP_SEC:
-    case VariantLogicalType::TIME_MICROS_TZ:
-    case VariantLogicalType::TIME_NANOS:
     default:
-      throw InvalidInputException(
-        "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-        magic_enum::enum_name(type_id));
+      total_size += irs::ResolveOr<ParquetVariantTypes>(
+        type_id,
+        []<typename STORAGE> { return sizeof(typename STORAGE::Type); },
+        [&]() -> size_t { ThrowNotInParquet(type_id); });
   }
 
   return total_size;
@@ -449,63 +353,10 @@ void WritePrimitiveTypeHeader(data_ptr_t& value_data) {
   value_data++;
 }
 
-struct VariantSimpleCopy {
-  template<typename T>
-  static void CopyValue(const_data_ptr_t source, data_ptr_t target) {
-    memcpy(target, source, sizeof(T));
-  }
-};
-
-template<typename SRC>
-struct VariantSimpleConversion {
-  template<typename T>
-  static void CopyValue(const_data_ptr_t source, data_ptr_t target) {
-    auto src = Load<SRC>(source);
-    Store(static_cast<T>(src), target);
-  }
-};
-
-template<typename SRC>
-struct VariantTryConvert {
-  template<typename T>
-  static void CopyValue(const_data_ptr_t source, data_ptr_t target) {
-    auto src = Load<SRC>(source);
-    Store(Cast::Operation<SRC, T>(src), target);
-  }
-};
-
-template<typename T, typename OP = VariantSimpleCopy>
-void CopySimplePrimitiveData(const UnifiedVariantVectorData& variant,
-                             data_ptr_t& value_data, idx_t row,
-                             uint32_t values_index) {
-  auto byte_offset = variant.GetByteOffset(row, values_index);
-  auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-  auto ptr = data + byte_offset;
-  OP::template CopyValue<T>(ptr, value_data);
-  value_data += sizeof(T);
-}
-
-void CopyUUIDData(const UnifiedVariantVectorData& variant,
-                  data_ptr_t& value_data, idx_t row, uint32_t values_index) {
-  auto byte_offset = variant.GetByteOffset(row, values_index);
-  auto data = const_data_ptr_cast(variant.GetData(row).GetData());
-  auto ptr = data + byte_offset;
-
-  auto uuid = Load<uhugeint_t>(ptr);
-  BaseUUID::ToBlob(uuid, value_data);
-  value_data += sizeof(uhugeint_t);
-}
-
 static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
                                     idx_t row, uint32_t values_index,
-                                    data_ptr_t& value_data,
-                                    std::span<const uint32_t> offsets,
-                                    idx_t& offset_index) {
-  VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
-  if (variant.RowIsValid(row)) {
-    type_id = variant.GetTypeId(row, values_index);
-  }
-
+                                    VariantLogicalType type_id,
+                                    data_ptr_t& value_data) {
   D_ASSERT(type_id != VariantLogicalType::OBJECT &&
            type_id != VariantLogicalType::ARRAY);
   switch (type_id) {
@@ -544,155 +395,45 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
     case VariantLogicalType::BOOL_FALSE:
       WritePrimitiveTypeHeader<VariantPrimitiveType::BOOLEAN_FALSE>(value_data);
       break;
-    case VariantLogicalType::INT8:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT8>(value_data);
-      CopySimplePrimitiveData<int8_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::INT16:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT16>(value_data);
-      CopySimplePrimitiveData<int16_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::INT32:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT32>(value_data);
-      CopySimplePrimitiveData<int32_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::INT64:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT64>(value_data);
-      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::FLOAT:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::FLOAT>(value_data);
-      CopySimplePrimitiveData<float>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::DOUBLE:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::DOUBLE>(value_data);
-      CopySimplePrimitiveData<double>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::UUID:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::UUID>(value_data);
-      CopyUUIDData(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::DATE:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::DATE>(value_data);
-      CopySimplePrimitiveData<int32_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::TIME_MICROS:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::TIME_NTZ_MICROS>(
-        value_data);
-      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::TIMESTAMP_MICROS:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::TIMESTAMP_NTZ_MICROS>(
-        value_data);
-      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::TIMESTAMP_NANOS:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::TIMESTAMP_NTZ_NANOS>(
-        value_data);
-      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::TIMESTAMP_MICROS_TZ:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::TIMESTAMP_MICROS>(
-        value_data);
-      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::TIMESTAMP_NANOS_TZ:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::TIMESTAMP_NANOS>(
-        value_data);
-      CopySimplePrimitiveData<int64_t>(variant, value_data, row, values_index);
-      break;
     case VariantLogicalType::DECIMAL: {
-      auto decimal_data =
+      const auto decimal =
         VariantUtils::DecodeDecimalData(variant, row, values_index);
-
-      if (decimal_data.width > 38) {
-        throw InvalidInputException(
-          "Can't convert VARIANT DECIMAL(%d, %d) to Parquet VARIANT",
-          decimal_data.width, decimal_data.scale);
-      } else if (decimal_data.width <= 4) {
-        // DuckDB uses INT16 to store small decimals, but parquet only supports
-        // DECIMAL4 at minimum, so here we promote to INT32.
-        WritePrimitiveTypeHeader<VariantPrimitiveType::DECIMAL4>(value_data);
-        Store<int8_t>(NumericCast<int8_t>(decimal_data.scale), value_data);
-        value_data++;
-        const int32_t promoted = Load<int16_t>(decimal_data.value_ptr);
-        Store<int32_t>(promoted, value_data);
-        value_data += sizeof(int32_t);
-      } else if (decimal_data.width <= 9) {
-        WritePrimitiveTypeHeader<VariantPrimitiveType::DECIMAL4>(value_data);
-        Store<int8_t>(NumericCast<int8_t>(decimal_data.scale), value_data);
-        value_data++;
-        memcpy(value_data, decimal_data.value_ptr, sizeof(int32_t));
-        value_data += sizeof(int32_t);
-      } else if (decimal_data.width <= 18) {
-        WritePrimitiveTypeHeader<VariantPrimitiveType::DECIMAL8>(value_data);
-        Store<int8_t>(NumericCast<int8_t>(decimal_data.scale), value_data);
-        value_data++;
-        memcpy(value_data, decimal_data.value_ptr, sizeof(int64_t));
-        value_data += sizeof(int64_t);
-      } else if (decimal_data.width <= 38) {
-        WritePrimitiveTypeHeader<VariantPrimitiveType::DECIMAL16>(value_data);
-        Store<int8_t>(NumericCast<int8_t>(decimal_data.scale), value_data);
-        value_data++;
-        memcpy(value_data, decimal_data.value_ptr, sizeof(hugeint_t));
-        value_data += sizeof(hugeint_t);
-      } else {
-        throw InternalException(
-          "Uncovered VARIANT(DECIMAL) -> Parquet VARIANT conversion for type "
-          "'DECIMAL(%d, %d)'",
-          decimal_data.width, decimal_data.scale);
-      }
+      ResolveDecimalStorage(
+        decimal, [&]<typename STORAGE, typename T> IRS_FORCE_INLINE {
+          WritePrimitiveTypeHeader<STORAGE::kPrimitive>(value_data);
+          *value_data++ = NumericCast<uint8_t>(decimal.scale);
+          Store(typename STORAGE::Type(Load<T>(decimal.value_ptr)), value_data);
+          value_data += sizeof(typename STORAGE::Type);
+        });
       break;
     }
-    case VariantLogicalType::UINT8:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT16>(value_data);
-      CopySimplePrimitiveData<int16_t, VariantSimpleConversion<uint8_t>>(
-        variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::UINT16:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT32>(value_data);
-      CopySimplePrimitiveData<int32_t, VariantSimpleConversion<uint16_t>>(
-        variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::UINT32:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT64>(value_data);
-      CopySimplePrimitiveData<int64_t, VariantSimpleConversion<uint32_t>>(
-        variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::UINT64:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT64>(value_data);
-      CopySimplePrimitiveData<int64_t, VariantTryConvert<uint64_t>>(
-        variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::UINT128:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT64>(value_data);
-      CopySimplePrimitiveData<int64_t, VariantTryConvert<uhugeint_t>>(
-        variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::INT128:
-      WritePrimitiveTypeHeader<VariantPrimitiveType::INT64>(value_data);
-      CopySimplePrimitiveData<int64_t, VariantTryConvert<hugeint_t>>(
-        variant, value_data, row, values_index);
-      break;
-    case VariantLogicalType::INTERVAL:
-    case VariantLogicalType::BIGNUM:
-    case VariantLogicalType::BITSTRING:
-    case VariantLogicalType::TIMESTAMP_MILIS:
-    case VariantLogicalType::TIMESTAMP_SEC:
-    case VariantLogicalType::TIME_MICROS_TZ:
-    case VariantLogicalType::TIME_NANOS:
     default:
-      throw InvalidInputException(
-        "Can't convert VARIANT of type '%s' to Parquet VARIANT",
-        magic_enum::enum_name(type_id));
+      irs::ResolveOr<ParquetVariantTypes>(
+        type_id,
+        [&]<typename STORAGE, VariantLogicalType ID> IRS_FORCE_INLINE {
+          using Stored = typename STORAGE::Type;
+          WritePrimitiveTypeHeader<STORAGE::kPrimitive>(value_data);
+          const auto value =
+            VariantUtils::GetValueData(variant, row, values_index);
+          if constexpr (ID == VariantLogicalType::UUID) {
+            BaseUUID::ToBlob(Load<hugeint_t>(value), value_data);
+          } else if constexpr (NativeParquetVariantTypes::Contains(ID)) {
+            memcpy(value_data, value, sizeof(Stored));
+          } else {
+            using Source = FixedVariantTypes::TypeOf<ID>;
+            Store(Cast::Operation<Source, Stored>(Load<Source>(value)),
+                  value_data);
+          }
+          value_data += sizeof(Stored);
+        },
+        [&] { ThrowNotInParquet(type_id); });
   }
 }
 
 static void WriteValueData(
   const UnifiedVariantVectorData& variant, idx_t row, uint32_t values_index,
   data_ptr_t& value_data, std::span<const uint32_t> offsets,
-  idx_t& offset_index,
-  optional_ptr<ParquetVariantShreddingState> shredding_state) {
+  idx_t& offset_index, optional_ptr<VariantShreddingState> shredding_state) {
   StackDepth::Check();
   VariantLogicalType type_id = VariantLogicalType::VARIANT_NULL;
   if (variant.RowIsValid(row)) {
@@ -847,17 +588,16 @@ static void WriteValueData(
     D_ASSERT(children_ptr - total_offset == value_data);
     value_data = children_ptr;
   } else {
-    WritePrimitiveValueData(variant, row, values_index, value_data, offsets,
-                            offset_index);
+    WritePrimitiveValueData(variant, row, values_index, type_id, value_data);
   }
 }
 
-static void CreateValues(
-  UnifiedVariantVectorData& variant, Vector& value,
-  optional_ptr<const SelectionVector> sel,
-  optional_ptr<const SelectionVector> value_index_sel,
-  optional_ptr<const SelectionVector> result_sel,
-  optional_ptr<ParquetVariantShreddingState> shredding_state, idx_t count) {
+static void CreateValues(UnifiedVariantVectorData& variant, Vector& value,
+                         optional_ptr<const SelectionVector> sel,
+                         optional_ptr<const SelectionVector> value_index_sel,
+                         optional_ptr<const SelectionVector> result_sel,
+                         optional_ptr<VariantShreddingState> shredding_state,
+                         idx_t count) {
   auto& validity = FlatVector::ValidityMutable(value);
   auto value_data = FlatVector::GetDataMutable<string_t>(value);
 
@@ -946,7 +686,8 @@ void ParquetVariantShredding::WriteVariantValues(
   }
 
   if (typed_value) {
-    ParquetVariantShreddingState shredding_state(typed_value->GetType(), count);
+    VariantShreddingState shredding_state(typed_value->GetType(), count,
+                                          kShreddedParquetVariantTypes);
     CreateValues(variant, *value, sel, value_index_sel, result_sel,
                  &shredding_state, count);
 

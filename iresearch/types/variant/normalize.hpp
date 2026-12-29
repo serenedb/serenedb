@@ -110,8 +110,6 @@ struct VariantNormalizer {
   static void VisitObject(const UnifiedVariantVectorData& variant, idx_t row,
                           const VariantNestedData& nested_data, idx_t depth,
                           VariantNormalizerState& state);
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           VariantNormalizerState& state);
 
  public:
   static idx_t MaxBlobSize(const UnifiedVariantVectorData& variant, idx_t row);

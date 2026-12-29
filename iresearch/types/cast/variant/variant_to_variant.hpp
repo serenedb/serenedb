@@ -148,12 +148,6 @@ struct VariantToVariantSizeAnalyzer {
                               idx_t depth, AnalyzeState& state) {
     return VisitArray(variant, row, nested_data, depth, state);
   }
-
-  static uint32_t VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                               AnalyzeState&) {
-    throw InternalException("Unrecognized VariantLogicalType: %s",
-                            magic_enum::enum_name(type_id));
-  }
 };
 
 struct VariantToVariantDataWriter {
@@ -260,12 +254,6 @@ struct VariantToVariantDataWriter {
                           const VariantNestedData& nested_data, idx_t depth,
                           WriteState& state) {
     return VisitArray(variant, row, nested_data, depth, state);
-  }
-
-  static void VisitDefault(VariantLogicalType type_id, const_data_ptr_t,
-                           WriteState&) {
-    throw InternalException("Unrecognized VariantLogicalType: %s",
-                            magic_enum::enum_name(type_id));
   }
 };
 

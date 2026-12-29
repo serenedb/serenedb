@@ -395,7 +395,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | -                      | Partial       | Subtracting an interval from a `TIMESTAMPTZ` applies the time before the months and days, so near the end of a month the result can differ by a day. The difference of two timestamps fails when one of them is infinite |
 | *                      | Yes           |                          |
 | /                      | Yes           |                          |
-| age                    | Yes           |                          |
+| age                    | Yes           | Also `mxid_age`. The id `0`, which `datfrozenxid` and the like hold, has the age 0 and not 2147483647: nothing has to be frozen here |
 | clock_timestamp        | Yes           |                          |
 | pg_sleep_for           | Yes           | Also `pg_sleep_until`    |
 | current_date           | Yes           |                          |

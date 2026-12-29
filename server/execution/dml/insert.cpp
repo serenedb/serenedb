@@ -111,7 +111,7 @@ SereneDBSearchInsert::SereneDBSearchInsert(
                return_chunk,
                order},
     _rules{std::move(rules)} {
-  if (_rules.IsParallelUnsafe()) {
+  if (_rules.parallel_unsafe) {
     plan.SetParallelUnsafe();
   }
 }

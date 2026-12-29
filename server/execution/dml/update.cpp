@@ -79,7 +79,7 @@ SereneDBSearchUpdate::SereneDBSearchUpdate(duckdb::PhysicalPlan& plan,
     _patch{!update.update_is_del_and_insert},
     _rules{std::move(rules)},
     _row_id{child.GetTypes().size() - 1} {
-  if (_rules.IsParallelUnsafe()) {
+  if (_rules.parallel_unsafe) {
     plan.SetParallelUnsafe();
   }
   const auto& definition = table.As<catalog::TableDefinition>();

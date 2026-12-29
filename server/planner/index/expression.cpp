@@ -221,6 +221,23 @@ std::unique_ptr<duckdb::Expression> OverColumns(
   return over_row;
 }
 
+bool IsParallelUnsafe(duckdb::ClientContext& context,
+                      const search::IndexConfig& config) {
+  const auto unsafe = [&](const std::string& expression) {
+    return !expression.empty() &&
+           DeserializeBoundExpression(expression, context)->IsParallelUnsafe();
+  };
+  return absl::c_any_of(config.keys,
+                        [&](const search::FormKey& key) {
+                          return unsafe(key.expression);
+                        }) ||
+         absl::c_any_of(config.constraint_keys,
+                        [&](const search::ConstraintKey& key) {
+                          return absl::c_any_of(key.expressions, unsafe) ||
+                                 absl::c_any_of(key.predicate, unsafe);
+                        });
+}
+
 namespace {
 
 bool DependsOnSession(const duckdb::LogicalType& type) {

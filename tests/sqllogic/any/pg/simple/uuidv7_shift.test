@@ -8,7 +8,7 @@ SET TimeZone = '${zone}';
 
 query
 SELECT bool_and(abs(extract(epoch FROM uuid_extract_timestamp(uuidv7(shift)) - (clock_timestamp() + shift))) < 600) AS as_now
-FROM (VALUES (INTERVAL '2 months'), ('4 months'), ('6 months'), ('8 months'), ('-6 months'), ('-90 days'), ('180 days 5 hours'), ('0')) shifts(shift);
+FROM (VALUES (INTERVAL '2 months'), ('60 days'), ('4 months'), ('6 months'), ('8 months'), ('-6 months'), ('-90 days'), ('180 days 5 hours'), ('0')) shifts(shift);
 ----
 as_now
 t

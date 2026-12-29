@@ -168,23 +168,37 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
       .random_engine;
   const auto& info = downCast<ICUDateFunc::BindData>(
     *downCast<BoundFunctionExpression>(state.expr).BindInfo());
-  TZCalendar calendar{*info.calendar, info.cal_setting};
+  std::optional<TZCalendar> calendar;
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
+  std::optional<interval_exact_t> added;
+  int64_t second = 0;
+  int64_t offset = 0;
   for (idx_t row = 0; row < args.size(); row++) {
-    const auto shift = shifts[row];
-    if (!shift.IsValid()) {
+    const auto entry = shifts[row];
+    if (!entry.IsValid()) {
       rows.WriteNull();
       continue;
     }
+    const interval_exact_t shift{entry.GetValue()};
     const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
-    timestamp_tz_t at;
-    if (!info.lut || !ICUScalarFast::TryAddInterval(
-                       *info.lut, now, shift.GetValue(), at.value)) {
-      at = ICUDateFunc::Add(calendar, now, shift.GetValue());
+    const auto in_second = static_cast<uint64_t>(now.value - second);
+    if (in_second >= Interval::MICROS_PER_SEC || !added || *added != shift) {
+      timestamp_tz_t at;
+      if (!info.lut ||
+          !ICUScalarFast::TryAddInterval(*info.lut, now, shift, at.value)) {
+        if (!calendar) {
+          calendar.emplace(*info.calendar, info.cal_setting);
+        }
+        at = ICUDateFunc::Add(*calendar, now, shift);
+      }
+      offset = at.value - now.value;
+      second = now.value - now.value % Interval::MICROS_PER_SEC;
+      added = shift;
     }
-    const auto millis = at.value / Interval::MICROS_PER_MSEC;
-    if (at.value < 0 || millis >= int64_t{1} << 48) {
+    const auto millis = static_cast<uint64_t>(now.value + offset) /
+                        static_cast<uint64_t>(Interval::MICROS_PER_MSEC);
+    if (millis >= uint64_t{1} << 48) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
         ERR_MSG("timestamp out of range for UUID version 7"),

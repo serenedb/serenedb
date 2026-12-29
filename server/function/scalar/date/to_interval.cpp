@@ -14,6 +14,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/date/functions.hpp"
 
 namespace duckdb {
@@ -159,8 +161,8 @@ struct ToHoursOperator {
     result.days = 0;
     if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
           input, Interval::MICROS_PER_HOUR, result.micros)) {
-      throw OutOfRangeException("Interval value %s hours out of range",
-                                NumericHelper::ToString(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", input, " hours out of range"));
     }
     return result;
   }
@@ -174,8 +176,9 @@ struct ToMinutesOperator {
     result.days = 0;
     if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
           input, Interval::MICROS_PER_MINUTE, result.micros)) {
-      throw OutOfRangeException("Interval value %s minutes out of range",
-                                NumericHelper::ToString(input));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_MSG("Interval value ", input, " minutes out of range"));
     }
     return result;
   }
@@ -189,8 +192,9 @@ struct ToMilliSecondsOperator {
     result.days = 0;
     if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
           input, Interval::MICROS_PER_MSEC, result.micros)) {
-      throw OutOfRangeException("Interval value %s milliseconds out of range",
-                                NumericHelper::ToString(input));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Interval value ", NumericHelper::ToString(input),
+                              " milliseconds out of range"));
     }
     return result;
   }

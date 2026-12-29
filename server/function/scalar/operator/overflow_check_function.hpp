@@ -27,6 +27,8 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/uhugeint.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/integer_overflow_mode.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar_function.hpp"
@@ -332,9 +334,10 @@ scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
     case PhysicalType::UINT128:
       return &OverflowCheckFunction<uhugeint_t, CHECKED_OP, MODE>;
     default:
-      throw NotImplementedException(
-        "Unimplemented type for GetOverflowCheckFunction: %s",
-        magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unimplemented type for GetOverflowCheckFunction: ",
+                magic_enum::enum_name(type)));
   }
 }
 

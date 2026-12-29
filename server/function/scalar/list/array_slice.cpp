@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <utility>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -67,7 +69,8 @@ idx_t CalculateSliceLength(idx_t begin, idx_t end, INDEX_TYPE step,
     step = std::abs(step);
   }
   if (step == 0 && svalid) {
-    throw InvalidInputException("Slice step cannot be zero");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Slice step cannot be zero"));
   }
   if (step == 1) {
     return NumericCast<idx_t>(end - begin);
@@ -96,7 +99,8 @@ struct BlobSliceOperations {
                                       string_t input, int64_t begin,
                                       int64_t end, int64_t step,
                                       idx_t& sel_idx) {
-    throw InternalException("Slicing with steps is not supported for strings");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Slicing with steps is not supported for strings"));
   }
 };
 
@@ -116,7 +120,8 @@ struct StringSliceOperations {
                                       string_t input, int64_t begin,
                                       int64_t end, int64_t step,
                                       idx_t& sel_idx) {
-    throw InternalException("Slicing with steps is not supported for strings");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Slicing with steps is not supported for strings"));
   }
 };
 
@@ -374,7 +379,8 @@ void ArraySliceFunction(DataChunk& args, ExpressionState& state,
       StringVector::AddHeapReference(result, input);
       break;
     default:
-      throw NotImplementedException("Specifier type not implemented");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Specifier type not implemented"));
   }
 }
 
@@ -398,8 +404,9 @@ bool CheckIfParamIsEmpty(std::unique_ptr<duckdb::Expression>& param) {
     }
   }
   // the user has entered a list instead of a BIGINT
-  throw BinderException(
-    "The upper and lower bounds of the slice must be a BIGINT");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("The upper and lower bounds of the slice must be a BIGINT"));
 }
 
 std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
@@ -432,11 +439,12 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
     case LogicalTypeId::VARCHAR:
       // string slice returns a string
       if (bound_function.GetArguments().size() == 4) {
-        throw NotImplementedException(
-          "Slice with steps has not been implemented for string types, you can "
-          "consider rewriting your query as "
-          "follows:\n SELECT array_to_string((str_split(string, "
-          "'')[begin:end:step], '');");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_MSG(
+            "Slice with steps has not been implemented for string types, you "
+            "can consider rewriting your query as follows:\n SELECT "
+            "array_to_string((str_split(string, '')[begin:end:step], '');"));
       }
       if (arguments[0]->GetReturnType().IsJSONType()) {
         // This is needed to avoid producing invalid JSON
@@ -457,8 +465,9 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
       bound_function.SetReturnType(LogicalType::SQLNULL);
       break;
     default:
-      throw BinderException(
-        "ARRAY_SLICE can only operate on LISTs and VARCHARs");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("ARRAY_SLICE can only operate on LISTs and VARCHARs"));
   }
 
   bool begin_is_empty = CheckIfParamIsEmpty(arguments[1]);

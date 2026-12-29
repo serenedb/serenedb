@@ -18,6 +18,8 @@
 #include <cassert>
 
 #include "iresearch/types/time_zone_names.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/collation/collator.hpp"
 #include "iresearch/utils/icu/datetime/calendar.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
@@ -60,7 +62,8 @@ static collation::CollationSettings SettingsFromTag(const std::string& tag) {
     settings.case_level = true;
     return settings;
   }
-  throw InvalidInputException("Unknown collation tag %s", tag);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Unknown collation tag ", tag));
 }
 
 struct CollationTag final : ScalarFunctionInfo {
@@ -205,7 +208,8 @@ static std::unique_ptr<FunctionData> BindLanguageCollation(
     return std::make_unique<IcuBindData>(std::move(splits[0]),
                                          std::move(splits[1]));
   }
-  throw InvalidInputException("Expected one or two splits");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Expected one or two splits"));
 }
 
 static std::unique_ptr<FunctionData> ICUCollateBind(
@@ -295,8 +299,8 @@ void CalendarSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
     StringUtil::TopNJaroWinkler(Calendar::GetAvailableTypes(), name),
     "Candidate calendars");
 
-  throw NotImplementedException("Unknown Calendar '%s'!\n%s", name,
-                                candidate_str);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG("Unknown Calendar '", name, "'!\n", candidate_str));
 }
 
 static bool IsTimeZoneName(std::string_view name) {

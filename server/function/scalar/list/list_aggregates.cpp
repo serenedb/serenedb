@@ -12,6 +12,8 @@
 #include <absl/strings/ascii.h>
 
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
@@ -316,10 +318,11 @@ std::unique_ptr<FunctionData> ListAggregatesBindFunction(
       continue;
     }
     if (!child->IsFoldable()) {
-      throw InvalidInputException(
-        "Aggregate function %s is not supported for list_aggr: extra arguments "
-        "must be constant",
-        bound_aggr_function->ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG(
+          "Aggregate function ", bound_aggr_function->ToString(),
+          " is not supported for list_aggr: extra arguments must be constant"));
     }
     child = std::make_unique<BoundConstantExpression>(
       ExpressionExecutor::EvaluateScalar(context, *child));
@@ -360,8 +363,9 @@ std::unique_ptr<FunctionData> ListAggregateBind(
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST &&
       arguments[0]->GetReturnType().id() != LogicalTypeId::MAP) {
     // Unreachable
-    throw InvalidInputException(
-      "First argument of list aggregate must be a list, map or array");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("First argument of list aggregate must be a list, map or array"));
   }
   auto child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 

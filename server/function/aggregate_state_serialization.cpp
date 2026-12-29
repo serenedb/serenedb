@@ -11,6 +11,8 @@
 
 #include "server/function/aggregate_state_serialization.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -71,9 +73,11 @@ void TemplateDispatch(PhysicalType type, ARGS&&... args) {
       OP::template Operation<interval_t>(std::forward<ARGS>(args)...);
       break;
     default:
-      throw NotImplementedException(
-        "Unsupported physical type for default aggregate state export: %s",
-        magic_enum::enum_name(type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG(
+          "Unsupported physical type for default aggregate state export: ",
+          magic_enum::enum_name(type)));
   }
 }
 
@@ -334,9 +338,9 @@ static void DeserializeField(const LogicalType& type,
           const auto elements = entry.GetValue();
           for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
             if (!elements_validity.IsValid(elements.offset + at)) {
-              throw InvalidInputException(
-                "Invalid aggregate state - the list cannot contain NULL "
-                "values");
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                              ERR_MSG("Invalid aggregate state - the list "
+                                      "cannot contain NULL values"));
             }
           }
           // NULL inputs keep an empty linked list

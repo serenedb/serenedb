@@ -11,6 +11,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/function/table/range.hpp"
@@ -42,11 +44,14 @@ static std::unique_ptr<FunctionData> RepeatBind(
   return_types.push_back(inputs[0].type());
   names.emplace_back(inputs[0].ToString());
   if (inputs[1].IsNull()) {
-    throw BinderException("Repeat second parameter cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Repeat second parameter cannot be NULL"));
   }
   auto repeat_count = inputs[1].GetValue<int64_t>();
   if (repeat_count < 0) {
-    throw BinderException("Repeat second parameter cannot be be less than 0");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Repeat second parameter cannot be be less than 0"));
   }
   return std::make_unique<RepeatFunctionData>(inputs[0],
                                               NumericCast<idx_t>(repeat_count));

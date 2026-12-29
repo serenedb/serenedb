@@ -13,7 +13,7 @@
 
 #include <bit>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "server/execution/aggregate/clustered.hpp"

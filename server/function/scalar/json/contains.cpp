@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/scalar/json/executors.hpp"
 
@@ -98,8 +100,9 @@ static void JSONContainsFunction(DataChunk& args, ExpressionState& state,
 
   if (needles.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(needles)) {
-      throw InternalException(
-        "JSON Contains called with constant NULL needles");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("JSON Contains called with constant NULL needles"));
     }
     auto& needle_str = *ConstantVector::GetData<string_t>(needles);
     auto& needle =

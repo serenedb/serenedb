@@ -20,7 +20,8 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/async_task.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -143,10 +144,12 @@ struct ReadFileLocalState final : public LocalTableFunctionState {
 
 void CheckContentSize(const std::string& path, idx_t size) {
   if (size > MAX_CONTENT_BYTES) {
-    throw InvalidInputException(absl::StrCat(
-      "File '", path, "' size (", StringUtil::BytesToHumanReadableString(size),
-      ") exceeds maximum allowed file (",
-      StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("File '", path, "' size (",
+              StringUtil::BytesToHumanReadableString(size),
+              ") exceeds maximum allowed file (",
+              StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
   }
 }
 
@@ -327,11 +330,10 @@ string_t ReadContent(ClientContext& context, const ReadFileGlobalState& state,
                          NumericCast<uint32_t>(size));
   if (state.content_type.id() == LogicalTypeId::VARCHAR &&
       !irs::utf8_utils::IsValid(content.GetData(), content.GetSize())) {
-    throw InvalidInputException(
-      "read_text: could not read content of file '%s' as valid UTF-8 encoded "
-      "text. You "
-      "may want to use read_blob instead.",
-      path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("read_text: could not read content of file '", path,
+                            "' as valid UTF-8 encoded text. You may want to "
+                            "use read_blob instead."));
   }
   return content;
 }

@@ -11,6 +11,8 @@
 
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/operator/functions.hpp"
@@ -136,8 +138,9 @@ const std::vector<LogicalType> CMUtils::StringTypes() {
 
 // LCOV_EXCL_START
 std::unique_ptr<FunctionData> CMUtils::Bind(BindScalarFunctionInput& input) {
-  throw BinderException(
-    "Compressed materialization functions are for internal use only!");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_MSG("Compressed materialization functions are for internal use only!"));
 }
 // LCOV_EXCL_STOP
 

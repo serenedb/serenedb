@@ -17,6 +17,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/execution/context.hpp"
@@ -100,8 +102,9 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask& mask,
 
 [[noreturn]] static IRS_NO_INLINE void ThrowInvalidGroupsOffset(
   const bool preceding) {
-  throw OutOfRangeException(preceding ? "Invalid GROUPS PRECEDING value"
-                                      : "Invalid GROUPS FOLLOWING value");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                  ERR_MSG(preceding ? "Invalid GROUPS PRECEDING value"
+                                    : "Invalid GROUPS FOLLOWING value"));
 }
 
 int64_t WindowBoundariesState::GroupOffset(WindowInputExpression& boundary,
@@ -165,14 +168,16 @@ static idx_t FindTypedRangeBound(WindowCursor& range_lo, WindowCursor& range_hi,
     // Preceding but value past the current value
     const auto cur_val = range_hi.GetCell<T>(0, order_end - 1);
     if (OP::template Operation<T>(cur_val, val)) {
-      throw OutOfRangeException("Invalid RANGE PRECEDING value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Invalid RANGE PRECEDING value"));
     }
   } else {
     // Following but value before the current value
     D_ASSERT(range == WindowBoundary::EXPR_FOLLOWING_RANGE);
     const auto cur_val = range_lo.GetCell<T>(0, order_begin);
     if (OP::template Operation<T>(val, cur_val)) {
-      throw OutOfRangeException("Invalid RANGE FOLLOWING value");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Invalid RANGE FOLLOWING value"));
     }
   }
 
@@ -253,7 +258,8 @@ static idx_t FindRangeBound(WindowCursor& range_lo, WindowCursor& range_hi,
         range_lo, range_hi, order_begin, order_end, range, boundary, chunk_idx,
         prev);
     default:
-      throw InternalException("Unsupported column type for RANGE");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported column type for RANGE"));
   }
 }
 
@@ -273,7 +279,8 @@ static idx_t FindOrderedRangeBound(
                                                order_end, range, boundary,
                                                chunk_idx, prev);
     default:
-      throw InternalException("Unsupported ORDER BY sense for RANGE");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ORDER BY sense for RANGE"));
   }
 }
 
@@ -736,13 +743,15 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count,
       for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
         int64_t computed_start;
         if (boundary_begin.CellIsNull(chunk_idx)) {
-          throw InvalidInputException(
-            "Window ROWS PRECEDING expression cannot be NULL");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS PRECEDING expression cannot be NULL"));
         }
         const auto offset = boundary_begin.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
-          throw InvalidInputException(
-            "Window ROWS PRECEDING expression cannot be negative");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS PRECEDING expression cannot be negative"));
         }
         if (!TrySubtractOperator::Operation(static_cast<int64_t>(row_idx),
                                             offset, computed_start)) {
@@ -758,13 +767,15 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count,
       for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
         int64_t computed_start;
         if (boundary_begin.CellIsNull(chunk_idx)) {
-          throw InvalidInputException(
-            "Window ROWS FOLLOWING expression cannot be NULL");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS FOLLOWING expression cannot be NULL"));
         }
         const auto offset = boundary_begin.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
-          throw InvalidInputException(
-            "Window ROWS FOLLOWING expression cannot be negative");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS FOLLOWING expression cannot be negative"));
         }
         if (!TryAddOperator::Operation(static_cast<int64_t>(row_idx), offset,
                                        computed_start)) {
@@ -835,7 +846,8 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count,
     }
     case WindowBoundary::UNBOUNDED_FOLLOWING:
     case WindowBoundary::INVALID:
-      throw InternalException("Unsupported window start boundary");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported window start boundary"));
   }
 
   ClampFrame(count, frame_begin_data, partition_begin_data, partition_end_data);
@@ -890,13 +902,15 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count,
       for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
         int64_t computed_start;
         if (boundary_end.CellIsNull(chunk_idx)) {
-          throw InvalidInputException(
-            "Window ROWS PRECEDING expression cannot be NULL");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS PRECEDING expression cannot be NULL"));
         }
         const auto offset = boundary_end.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
-          throw InvalidInputException(
-            "Window ROWS PRECEDING expression cannot be negative");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS PRECEDING expression cannot be negative"));
         }
         if (!TrySubtractOperator::Operation(int64_t(row_idx + 1), offset,
                                             computed_start)) {
@@ -913,13 +927,15 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count,
       for (idx_t chunk_idx = 0; chunk_idx < count; ++chunk_idx, ++row_idx) {
         int64_t computed_start;
         if (boundary_end.CellIsNull(chunk_idx)) {
-          throw InvalidInputException(
-            "Window ROWS FOLLOWING expression cannot be NULL");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS FOLLOWING expression cannot be NULL"));
         }
         const auto offset = boundary_end.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
-          throw InvalidInputException(
-            "Window ROWS FOLLOWING expression cannot be negative");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_MSG("Window ROWS FOLLOWING expression cannot be negative"));
         }
         if (!TryAddOperator::Operation(int64_t(row_idx + 1), offset,
                                        computed_start)) {
@@ -993,7 +1009,8 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count,
     }
     case WindowBoundary::UNBOUNDED_PRECEDING:
     case WindowBoundary::INVALID:
-      throw InternalException("Unsupported window end boundary");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported window end boundary"));
   }
 
   ClampFrame(count, frame_end_data, partition_begin_data, partition_end_data);

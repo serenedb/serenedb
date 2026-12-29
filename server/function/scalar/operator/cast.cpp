@@ -15,7 +15,8 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/statistics/base.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -129,9 +130,10 @@ void CastFunction(DataChunk& args, ExpressionState& state, Vector& result) {
   parameters.source_location = child.GetQueryLocation();
   if (!cast_data.bound_cast.Cast(source, result, count, parameters) &&
       !cast_data.try_cast) {
-    throw InternalException("Casting %s to %s failed without an error",
-                            cast_data.source_type.ToString(),
-                            cast_data.target_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Casting ", cast_data.source_type.ToString(), " to ",
+              cast_data.target_type.ToString(), " failed without an error"));
   }
 }
 
@@ -153,7 +155,8 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(
 
 static std::unique_ptr<FunctionData> BindCastFun(
   BindScalarFunctionInput& input) {
-  throw InvalidInputException("Cast function cannot be called directly");
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("Cast function cannot be called directly"));
 }
 
 static std::unique_ptr<BaseStatistics> CastPropagateStatistics(

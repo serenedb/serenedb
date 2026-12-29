@@ -207,7 +207,7 @@ std::string ProviderError(std::string_view body) {
                  response.status, ": ", ProviderError(response.body));
   if (const auto code = FatalErrorCode(response.status, response.body);
       code != 0) {
-    THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message));
+    THROW_SQL_ERROR(ERR_REMOTE(), ERR_CODE(code), ERR_MSG(message));
   }
   ThrowRowError(std::move(message));
 }

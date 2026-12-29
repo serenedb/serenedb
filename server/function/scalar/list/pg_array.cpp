@@ -42,6 +42,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"

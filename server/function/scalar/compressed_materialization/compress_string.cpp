@@ -13,6 +13,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -106,8 +108,9 @@ scalar_function_t GetStringCompressFunctionSwitch(
     case LogicalTypeId::UHUGEINT:
       return GetStringCompressFunction<uhugeint_t>(result_type);
     default:
-      throw InternalException(
-        "Unexpected type in GetStringCompressFunctionSwitch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected type in GetStringCompressFunctionSwitch"));
   }
 }
 
@@ -220,8 +223,9 @@ scalar_function_t GetStringDecompressFunctionSwitch(
     case LogicalTypeId::UHUGEINT:
       return GetStringDecompressFunction<uhugeint_t>(input_type);
     default:
-      throw InternalException(
-        "Unexpected type in GetStringDecompressFunctionSwitch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unexpected type in GetStringDecompressFunctionSwitch"));
   }
 }
 

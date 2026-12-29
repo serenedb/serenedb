@@ -10,14 +10,18 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/scalar/generic/functions.hpp"
 #include "server/planner/expression/cast.hpp"
 
 namespace duckdb {
 
 static void ReplaceTypeFunction(DataChunk&, ExpressionState&, Vector&) {
-  throw InternalException(
-    "ReplaceTypeFunction function cannot be executed directly");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_MSG("ReplaceTypeFunction function cannot be executed directly"));
 }
 
 static std::unique_ptr<Expression> BindReplaceTypeFunction(
@@ -30,8 +34,9 @@ static std::unique_ptr<Expression> BindReplaceTypeFunction(
     throw irs::ParameterNotResolved{};
   }
   if (to.id() == LogicalTypeId::SQLNULL) {
-    throw InvalidInputException(
-      "replace_type cannot be used to replace type with NULL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("replace_type cannot be used to replace type with NULL"));
   }
   const auto return_type = TypeVisitor::VisitReplace(
     input.children[0]->GetReturnType(),

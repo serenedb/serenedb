@@ -28,7 +28,7 @@
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/execution/expression/executor.hpp"
@@ -421,7 +421,7 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(ArgumentText(*this, _function.GetName(), index),
                             " must be a constant expression"),
-                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(argument.GetQueryLocation()));
   }
   const auto cast = CastToParameter(index);
   auto value =
@@ -430,7 +430,7 @@ Value BindFunctionInput::GetConstant(idx_t index, bool accept_null) const {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG(ArgumentText(*this, _function.GetName(), index),
                             " must not be NULL"),
-                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(argument.GetQueryLocation()));
   }
   return value;
 }

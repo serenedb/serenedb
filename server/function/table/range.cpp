@@ -13,6 +13,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -202,7 +204,8 @@ static std::unique_ptr<LocalTableFunctionState> RangeFunctionLocalInit(
 static void ReadRangeParameters(DataChunk& input,
                                 RangeFunctionLocalState& state) {
   if (input.ColumnCount() > 3) {
-    throw InternalException("Unsupported parameter count for range function");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported parameter count for range function"));
   }
   state.parameters.clear();
   state.casted_parameters.clear();
@@ -238,7 +241,8 @@ static void GenerateRangeParameters(idx_t row_id,
   GetParameters(values, result.parameters.size(), result.start, result.end,
                 result.increment);
   if (result.increment == 0) {
-    throw BinderException("interval cannot be 0!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("interval cannot be 0!"));
   }
   result.empty_range = false;
   if (result.start > result.end && result.increment > 0) {
@@ -644,12 +648,14 @@ static void GenerateRangeDateTimeParameters(DataChunk& input, idx_t row_id,
 
   // Infinities either cause errors or infinite loops, so just ban them
   if (!result.start.IsFinite() || !result.end.IsFinite()) {
-    throw BinderException("RANGE with infinite bounds is not supported");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("RANGE with infinite bounds is not supported"));
   }
 
   constexpr interval_t ZERO{0, 0, 0};
   if (result.increment == ZERO) {
-    throw BinderException("interval cannot be 0!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("interval cannot be 0!"));
   }
   if (result.increment > ZERO) {
     result.greater_than_check = true;

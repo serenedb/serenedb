@@ -20,7 +20,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/multiply.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/vector.hpp"
 #include "server/function/aggregate_state.hpp"
 #include "server/function/aggregate_state_layout.hpp"
@@ -44,8 +45,9 @@ struct RepeatedStateValue {
       T result;
       const auto count_value = Cast::Operation<idx_t, T>(count);
       if (!TryMultiplyOperator::Operation(input, count_value, result)) {
-        throw OutOfRangeException(
-          "Overflow in repeated aggregate state combine");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("Overflow in repeated aggregate state combine"));
       }
       return result;
     }
@@ -57,16 +59,18 @@ struct RepeatedStateValue {
       target += input;
     } else if constexpr (std::is_same<T, hugeint_t>()) {
       if (!Hugeint::TryAddInPlace(target, input)) {
-        throw OutOfRangeException(
-          "Overflow in repeated aggregate state combine");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("Overflow in repeated aggregate state combine"));
       }
     } else if constexpr (std::is_same<T, interval_t>()) {
       target = AddOperator::Operation<interval_t, interval_t, interval_t>(
         target, input);
     } else {
       if (!TryAddOperator::Operation(target, input, target)) {
-        throw OutOfRangeException(
-          "Overflow in repeated aggregate state combine");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("Overflow in repeated aggregate state combine"));
       }
     }
   }
@@ -282,7 +286,8 @@ struct RepeatedAverageState {
     const auto count_value = Cast::Operation<idx_t, COUNT_TYPE>(count);
     if (!TryMultiplyOperator::Operation(source_count, count_value,
                                         repeated_count)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in repeated aggregate state combine"));
     }
     return repeated_count;
   }
@@ -291,7 +296,8 @@ struct RepeatedAverageState {
   static void AddCount(COUNT_TYPE& target_count, COUNT_TYPE repeated_count) {
     if (!TryAddOperator::Operation(target_count, repeated_count,
                                    target_count)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Overflow in repeated aggregate state combine"));
     }
   }
 

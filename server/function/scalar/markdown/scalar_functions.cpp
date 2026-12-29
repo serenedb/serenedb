@@ -14,7 +14,7 @@
 #include <absl/container/btree_map.h>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/formats/markdown/document.hpp"
 #include "server/formats/markdown/types.hpp"

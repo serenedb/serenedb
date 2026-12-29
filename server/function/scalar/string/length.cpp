@@ -15,7 +15,9 @@
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/statistics/string.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -176,7 +178,8 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(
     bound_function.SetFunctionCallback(ListLengthFunction);
   } else {
     // Unreachable
-    throw BinderException("length can only be used on arrays or lists");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("length can only be used on arrays or lists"));
   }
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
   return nullptr;

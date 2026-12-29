@@ -11,7 +11,8 @@
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/decimal.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -417,7 +418,8 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
       return function;
     }
     default:
-      throw BinderException("Unsupported internal type for sum_no_overflow");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Unsupported internal type for sum_no_overflow"));
   }
 }
 
@@ -482,7 +484,8 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
       max_positive = NumericStats::GetMaxUnsafe<hugeint_t>(numeric_stats);
       break;
     default:
-      throw InternalException("Unsupported type for propagate sum stats");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for propagate sum stats"));
   }
 
   const auto max_card = Hugeint::Convert(input.node_stats->max_cardinality);
@@ -580,7 +583,8 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
       return function;
     }
     default:
-      throw InternalException("Unimplemented sum aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented sum aggregate"));
   }
 }
 

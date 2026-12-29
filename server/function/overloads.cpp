@@ -31,8 +31,8 @@
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/type_visitor.hpp"
-#include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -561,7 +561,7 @@ void ThrowUnknownParameter(const Identifier& name,
                                  absl::StrAppend(out, "    ", each.first, " ",
                                                  each.second->ToString(), "\n");
                                }))),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 NamedPlaces::NamedPlaces(const FunctionSignature& signature, idx_t positional,

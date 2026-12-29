@@ -56,7 +56,7 @@ using Constructors = void (*)(TypeConstructorSet& constructors);
 [[noreturn]] void ThrowInvalidModifier(QueryLocation location,
                                        const auto&... message) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                  ERR_MSG(message...), CURSOR_POS(location.CursorPosition()));
+                  ERR_MSG(message...), CURSOR_POS(location));
 }
 
 FunctionSignature Modifier(const char* name, const LogicalType& type) {

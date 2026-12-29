@@ -17,7 +17,8 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/execution/expression/state.hpp"
 
 namespace duckdb {
@@ -33,14 +34,17 @@ uint64_t CountRangeSteps(T value, const T end, const interval_t step,
     value = add(value, step);
     if (++length % STEPS_PER_CHECK == 0) {
       if (InRange{}(value, end) && add(value, step) == value) {
-        throw InvalidInputException(
-          "a step of %s does not advance the range from %s%s",
-          Interval::ToString(step), Timestamp::ToString(timestamp_t(value)),
-          std::is_same_v<T, timestamp_tz_t> ? "+00" : "");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("a step of ", Interval::ToString(step),
+                  " does not advance the range from ",
+                  Timestamp::ToString(timestamp_t(value)),
+                  std::is_same_v<T, timestamp_tz_t> ? "+00" : ""));
       }
       if (length > NumericLimits<uint32_t>::Maximum()) {
-        throw InvalidInputException(
-          "Lists larger than 2^32 elements are not supported");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Lists larger than 2^32 elements are not supported"));
       }
       state.InterruptCheck();
     }
@@ -58,7 +62,8 @@ uint64_t IntervalRangeLength(T start, T end, interval_t step,
     return 0;
   }
   if (!start.IsFinite() || !end.IsFinite()) {
-    throw InvalidInputException("Interval infinite bounds not supported");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Interval infinite bounds not supported"));
   }
   if (is_positive) {
     return inclusive_bound

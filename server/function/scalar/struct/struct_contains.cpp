@@ -9,6 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -208,9 +212,10 @@ static void StructSearchOp(const Vector& input_vector,
       return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members,
                                                      target, count, result);
     default:
-      throw NotImplementedException(
-        "This function has not been implemented for logical type %s",
-        magic_enum::enum_name(target_type));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("This function has not been implemented for logical type ",
+                magic_enum::enum_name(target_type)));
   }
 }
 
@@ -258,8 +263,10 @@ static std::unique_ptr<FunctionData> StructContainsBind(
     return nullptr;
   }
   if (child_type.id() != LogicalTypeId::TUPLE) {
-    throw BinderException("%s can only be used on unnamed structs",
-                          bound_function.GetName());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+              " can only be used on unnamed structs"));
   }
   bound_function.GetArguments()[0] = child_type;
 

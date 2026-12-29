@@ -11,7 +11,8 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/interval.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -46,7 +47,8 @@ struct ICUTableRange {
       calendar = Calendar::TryCreate(
         cal_setting, tz ? std::move(tz) : TimeZone::TryCreate("UTC"));
       if (!calendar) {
-        throw InternalException("Unable to create calendar.");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unable to create calendar."));
       }
       if (inputs.size() != 3) {
         return;
@@ -152,12 +154,14 @@ struct ICUTableRange {
 
     // Infinities either cause errors or infinite loops, so just ban them
     if (!result.start.IsFinite() || !result.end.IsFinite()) {
-      throw BinderException("RANGE with infinite bounds is not supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("RANGE with infinite bounds is not supported"));
     }
 
     constexpr interval_t ZERO{0, 0, 0};
     if (result.increment == ZERO) {
-      throw BinderException("interval cannot be 0!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("interval cannot be 0!"));
     }
     if (result.increment > ZERO) {
       result.greater_than_check = true;

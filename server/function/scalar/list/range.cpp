@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -49,8 +51,9 @@ struct NumericRangeInfo {
       total_values += 1;
     }
     if (total_values > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Lists larger than 2^32 elements are not supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Lists larger than 2^32 elements are not supported"));
     }
     return Hugeint::Cast<uint64_t>(total_values);
   }
@@ -64,12 +67,14 @@ struct TimestampRangeInfo {
   using INCREMENT_TYPE = interval_t;
 
   static timestamp_t DefaultStart() {
-    throw InternalException(
-      "Default start not implemented for timestamp range");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Default start not implemented for timestamp range"));
   }
   static interval_t DefaultIncrement() {
-    throw InternalException(
-      "Default increment not implemented for timestamp range");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Default increment not implemented for timestamp range"));
   }
   static uint64_t ListLength(timestamp_t start_value, timestamp_t end_value,
                              interval_t increment_value, bool inclusive_bound,
@@ -104,7 +109,8 @@ class RangeInfoStruct {
         args.data[2].ToUnifiedFormat(vdata[2]);
         break;
       default:
-        throw InternalException("Unsupported number of parameters for range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported number of parameters for range"));
     }
   }
 

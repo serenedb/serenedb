@@ -11,6 +11,7 @@
 
 #include "iresearch/utils/containers/owning_string_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"

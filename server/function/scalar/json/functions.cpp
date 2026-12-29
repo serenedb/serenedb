@@ -19,6 +19,8 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -35,7 +37,8 @@ using JSONPathType = JSONCommon::JSONPathType;
 JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
                                              std::string& path, idx_t& len) {
   if (path_val.IsNull()) {
-    throw BinderException("JSON path cannot be NULL");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("JSON path cannot be NULL"));
   }
   const auto path_str_val = path_val.DefaultCastAs(LogicalType::VARCHAR);
   auto path_str = path_str_val.GetValueUnsafe<string_t>();
@@ -149,8 +152,10 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(
     lens.push_back(0);
     if (JSONReadFunctionData::CheckPath(path_val, paths.back(), lens.back()) ==
         JSONPathType::WILDCARD) {
-      throw BinderException(
-        "Cannot have wildcards in JSON path when supplying multiple paths");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG(
+          "Cannot have wildcards in JSON path when supplying multiple paths"));
     }
   }
 
@@ -176,9 +181,9 @@ const JSONPathTree& JSONFunctionLocalState::RowTree(const string_t& path,
                                                     bool integral) {
   if (JSONCommon::ParsePath(path.GetData(), path.GetSize(), integral,
                             row_path) == JSONPathType::WILDCARD) {
-    throw InvalidInputException(
-      "JSON path cannot contain wildcards if the path is not a constant "
-      "parameter");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("JSON path cannot contain wildcards if the path is "
+                            "not a constant parameter"));
   }
   row_tree.Clear();
   row_tree.Add(row_path.steps, 0);

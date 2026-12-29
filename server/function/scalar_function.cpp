@@ -22,7 +22,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -82,7 +81,7 @@ void ThrowNonFallibleFunctionError(const Identifier& name,
     ERR_MSG("Scalar function ", name,
             " threw an execution error, but the function is not marked as "
             "fallible - the function must call SetFallible(). Error: ",
-            error.RawMessage()));
+            error.Message()));
 }
 #endif
 

@@ -34,6 +34,7 @@
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/distance/string_distance.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -135,7 +136,7 @@ optional_idx ChooseForCall(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Positional argument '", argument->ToString(),
                 "' cannot follow named arguments in function call."),
-        CURSOR_POS(argument->GetQueryLocation().CursorPosition()));
+        CURSOR_POS(argument->GetQueryLocation()));
     }
     types.push_back(ArgumentTypeOf(name, *argument));
     infer_parameters &= !HasAnUnknownValue(*argument);
@@ -272,7 +273,7 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
                             " to named parameter ",
                             SQLQuotedIdentifier::ToString(option.name),
                             " of type ", option.type.ToString(), ": ", error),
-                    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+                    CURSOR_POS(argument.GetQueryLocation()));
   }
   return *std::move(cast);
 }
@@ -299,7 +300,7 @@ Value PlaceOption(ClientContext& context, const Expression& argument,
             StringUtil::CandidatesMessage(
               StringUtil::TopNStrings(std::move(scores), 3, kSimilar),
               "Did you mean")),
-    CURSOR_POS(location.CursorPosition()));
+    CURSOR_POS(location));
 }
 
 NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
@@ -316,7 +317,7 @@ NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
                                                            : name),
                 " in function call to ",
                 SQLQuotedIdentifier::ToString(function.GetName())),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+        CURSOR_POS(argument.GetQueryLocation()));
     case NameConflict::GivenByPosition:
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -327,7 +328,7 @@ NamedPlace PlaceNamed(const SimpleFunction& function, NamedPlaces& places,
           " because it has already been provided as a positional argument "
           "in function call to ",
           SQLQuotedIdentifier::ToString(function.GetName())),
-        CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+        CURSOR_POS(argument.GetQueryLocation()));
   }
   return place;
 }
@@ -564,7 +565,7 @@ void TemplateTypes::ThrowDiffers(const Template& bound,
             _function.ToString(), "'\nType '", bound.name,
             "' was inferred to be:\n", inferred, " - '", given.ToString(),
             "', which is incompatible with previously inferred type!"),
-    CURSOR_POS(argument.GetQueryLocation().CursorPosition()));
+    CURSOR_POS(argument.GetQueryLocation()));
 }
 
 void ResolveTemplates(

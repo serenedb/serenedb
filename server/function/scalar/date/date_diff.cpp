@@ -29,7 +29,8 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "server/function/scalar/date/date_part_reader.hpp"
@@ -291,9 +292,11 @@ struct PlainCount {
     constexpr auto micros = MicrosPerPart(PART);
     if constexpr (std::is_same_v<T, dtime_t> &&
                   (micros == 0 || micros >= Interval::MICROS_PER_DAY)) {
-      throw NotImplementedException(
-        "\"time\" units \"%s\" not recognized",
-        absl::AsciiStrToLower(magic_enum::enum_name(PART)));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("\"time\" units \"",
+                absl::AsciiStrToLower(magic_enum::enum_name(PART)),
+                "\" not recognized"));
     } else {
       return Counter::template Count<PART>(start, end);
     }
@@ -356,8 +359,9 @@ auto VisitCountedPart(DatePartSpecifier part, Visitor&& visit) {
     case HOUR:
       return visit(std::integral_constant<DatePartSpecifier, HOUR>());
     default:
-      throw NotImplementedException("Specifier type not implemented for %s",
-                                    Counter::NAME);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Specifier type not implemented for ", Counter::NAME));
   }
 }
 
@@ -386,7 +390,8 @@ void CountParts(DataChunk& args, Vector& result, COUNT count) {
 
   // Common case of constant part.
   if (ConstantVector::IsNull(part_arg)) {
-    throw InternalException("%s called with constant NULL part", Counter::NAME);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG(Counter::NAME, " called with constant NULL part"));
   }
   const auto name = *ConstantVector::GetData<string_t>(part_arg);
   VisitCountedPart<Counter>(

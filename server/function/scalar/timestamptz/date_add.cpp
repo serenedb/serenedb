@@ -16,6 +16,8 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -33,9 +35,9 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
   auto& info = downCast<ICUDateFunc::BindData>(*result);
   TZCalendar calendar(*info.calendar, info.cal_setting);
   if (!calendar.SupportsIntervals()) {
-    throw NotImplementedException(
-      "INTERVALs do not work with 13 month calendars. Try using DATE_DIFF "
-      "instead.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("INTERVALs do not work with 13 month calendars. "
+                            "Try using DATE_DIFF instead."));
   }
   return result;
 }
@@ -43,14 +45,16 @@ static std::unique_ptr<FunctionData> ICUBindIntervalMonths(
 struct ICUCalendarAdd {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right, TZCalendar& calendar_p) {
-    throw InternalException("Unimplemented type for ICUCalendarAdd");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for ICUCalendarAdd"));
   }
 };
 
 struct ICUCalendarSub : public ICUDateFunc {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right, TZCalendar& calendar_p) {
-    throw InternalException("Unimplemented type for ICUCalendarSub");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for ICUCalendarSub"));
   }
 };
 
@@ -58,7 +62,8 @@ struct ICUCalendarAge : public ICUDateFunc {
   template<typename TA, typename TB, typename TR>
   static inline std::optional<TR> Operation(TA left, TB right,
                                             TZCalendar& calendar_p) {
-    throw InternalException("Unimplemented type for ICUCalendarAge");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unimplemented type for ICUCalendarAge"));
   }
 };
 

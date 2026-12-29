@@ -16,6 +16,8 @@
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/formats/json/scan.hpp"
 #include "server/formats/values/parsers.hpp"
@@ -543,8 +545,9 @@ bool JSONStructureNode::EliminateCandidateFormats(
           return TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format,
                                                           vec_count);
         default:
-          throw InternalException("No date/timestamp formats for %s",
-                                  magic_enum::enum_name(type));
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("No date/timestamp formats for ",
+                                  magic_enum::enum_name(type)));
       }
     }();
 

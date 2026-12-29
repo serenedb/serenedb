@@ -12,6 +12,8 @@
 #include <span>
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/path.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
@@ -40,9 +42,9 @@ static std::vector<JSONPathElement> ParseModifyPath(const char* ptr,
     elements = JSONCommon::ParsePathElements(ptr, len);
     for (const auto& element : elements) {
       if (IsWildcardElement(element)) {
-        throw InvalidInputException(
-          "JSON path wildcards are not supported in JSON modification "
-          "functions");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("JSON path wildcards are not supported in JSON "
+                                "modification functions"));
       }
     }
   } else {

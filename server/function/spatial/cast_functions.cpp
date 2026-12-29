@@ -14,6 +14,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/number.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/vector/executor/generic.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/spatial/geometry/columnar_geometry.hpp"

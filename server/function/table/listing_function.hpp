@@ -36,7 +36,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/insertion_order_preserving_map.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
+#include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"

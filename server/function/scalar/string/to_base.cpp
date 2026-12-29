@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/functions.hpp"
 
@@ -27,15 +29,18 @@ static void ToBaseFunction(DataChunk& args, ExpressionState& state,
     input, radix, min_length, result,
     [&](int64_t input, int32_t radix, int32_t min_length) {
       if (input < 0) {
-        throw InvalidInputException(
-          "'to_base' number must be greater than or equal to 0");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("'to_base' number must be greater than or equal to 0"));
       }
       if (radix < 2 || radix > 36) {
-        throw InvalidInputException("'to_base' radix must be between 2 and 36");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("'to_base' radix must be between 2 and 36"));
       }
       if (min_length > 64 || min_length < 0) {
-        throw InvalidInputException(
-          "'to_base' min_length must be between 0 and 64");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("'to_base' min_length must be between 0 and 64"));
       }
 
       char buf[64];

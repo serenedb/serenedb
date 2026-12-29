@@ -16,7 +16,8 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
@@ -70,24 +71,29 @@ struct ICUTimeBucket : public ICUDateFunc {
     const interval_t bucket_width) {
     if (bucket_width.months == 0 && bucket_width.days == 0) {
       if (bucket_width.micros <= 0) {
-        throw NotImplementedException("Period must be greater than 0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MICROS;
     } else if (bucket_width.months == 0 && bucket_width.micros == 0) {
       if (bucket_width.days <= 0) {
-        throw NotImplementedException("Period must be greater than 0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_DAYS;
     } else if (bucket_width.days == 0 && bucket_width.micros == 0) {
       if (bucket_width.months <= 0) {
-        throw NotImplementedException("Period must be greater than 0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MONTHS;
     } else if (bucket_width.months == 0) {
-      throw NotImplementedException("Day intervals cannot have time component");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Day intervals cannot have time component"));
     } else {
-      throw NotImplementedException(
-        "Month intervals cannot have day or time component");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Month intervals cannot have day or time component"));
     }
   }
 
@@ -95,7 +101,8 @@ struct ICUTimeBucket : public ICUDateFunc {
     int32_t bucket_width_days, const timestamp_tz_t ts,
     const timestamp_tz_t origin, TZCalendar& calendar) {
     if (!bucket_width_days) {
-      throw OutOfRangeException("Can't bucket using zero days");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Can't bucket using zero days"));
     }
     const auto sub_days = SubtractFactory(DatePartSpecifier::DAY);
 
@@ -103,7 +110,8 @@ struct ICUTimeBucket : public ICUDateFunc {
     int64_t result_days = (ts_days / bucket_width_days) * bucket_width_days;
     if (result_days < std::numeric_limits<int32_t>::min() ||
         result_days > std::numeric_limits<int32_t>::max()) {
-      throw OutOfRangeException("Timestamp out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Timestamp out of range"));
     }
     auto bucket = Add(calendar, origin,
                       interval_t{0, static_cast<int32_t>(result_days), 0});
@@ -118,7 +126,8 @@ struct ICUTimeBucket : public ICUDateFunc {
     int32_t bucket_width_months, const timestamp_tz_t ts,
     const timestamp_tz_t origin, TZCalendar& calendar_p) {
     if (!bucket_width_months) {
-      throw OutOfRangeException("Can't bucket using zero months");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Can't bucket using zero months"));
     }
     const auto trunc_months = TruncationFactory(DatePartSpecifier::MONTH);
     const auto sub_months = SubtractFactory(DatePartSpecifier::MONTH);
@@ -138,7 +147,8 @@ struct ICUTimeBucket : public ICUDateFunc {
       (ts_months / bucket_width_months) * bucket_width_months;
     if (result_months < std::numeric_limits<int32_t>::min() ||
         result_months > std::numeric_limits<int32_t>::max()) {
-      throw OutOfRangeException("Timestamp out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Timestamp out of range"));
     }
     if (ts_months < 0 && ts_months % bucket_width_months != 0) {
       result_months =
@@ -237,8 +247,9 @@ struct ICUTimeBucket : public ICUDateFunc {
           return WidthConvertibleToMonthsBinaryOperator::Operation(
             bucket_width, ts, calendar);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
   };
@@ -307,8 +318,9 @@ struct ICUTimeBucket : public ICUDateFunc {
           return OffsetWidthConvertibleToMonthsTernaryOperator::Operation(
             bucket_width, ts, offset, calendar);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
   };
@@ -370,8 +382,9 @@ struct ICUTimeBucket : public ICUDateFunc {
           return OriginWidthConvertibleToMonthsTernaryOperator::Operation(
             bucket_width, ts, origin, calendar);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
   };
@@ -406,8 +419,9 @@ struct ICUTimeBucket : public ICUDateFunc {
           return OriginWidthConvertibleToMonthsTernaryOperator::Operation(
             bucket_width, ts, origin, calendar_p);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
   };
@@ -428,8 +442,9 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(bucket_width_arg)) {
-        throw InternalException(
-          "ICUTimeBucket called with constant NULL bucket");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ICUTimeBucket called with constant NULL bucket"));
       }
       interval_t bucket_width =
         *ConstantVector::GetData<interval_t>(bucket_width_arg);
@@ -467,8 +482,9 @@ struct ICUTimeBucket : public ICUDateFunc {
             });
           break;
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     } else {
       BinaryExecutor::Execute<interval_t, timestamp_tz_t, timestamp_tz_t>(
@@ -497,8 +513,9 @@ struct ICUTimeBucket : public ICUDateFunc {
 
     if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(bucket_width_arg)) {
-        throw InternalException(
-          "ICUTimeBucketOffset called with constant NULL bucket");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("ICUTimeBucketOffset called with constant NULL bucket"));
       }
       interval_t bucket_width =
         *ConstantVector::GetData<interval_t>(bucket_width_arg);
@@ -541,8 +558,9 @@ struct ICUTimeBucket : public ICUDateFunc {
             });
           break;
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     } else {
       TernaryExecutor::Execute<interval_t, timestamp_tz_t, interval_t,
@@ -624,8 +642,9 @@ struct ICUTimeBucket : public ICUDateFunc {
               });
             break;
           default:
-            throw NotImplementedException(
-              "Bucket type not implemented for ICU TIME_BUCKET");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
         }
       }
     } else {
@@ -659,8 +678,9 @@ struct ICUTimeBucket : public ICUDateFunc {
         tz_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
       if (ConstantVector::IsNull(bucket_width_arg) ||
           ConstantVector::IsNull(tz_arg)) {
-        throw InternalException(
-          "ICUTimeBucketTimeZone called with constant NULL bucket width or tz");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("ICUTimeBucketTimeZone called with constant "
+                                "NULL bucket width or tz"));
       }
       interval_t bucket_width =
         *ConstantVector::GetData<interval_t>(bucket_width_arg);
@@ -712,8 +732,9 @@ struct ICUTimeBucket : public ICUDateFunc {
             });
           break;
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for ICU TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     } else {
       TernaryExecutor::Execute<interval_t, timestamp_tz_t, string_t,

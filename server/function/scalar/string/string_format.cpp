@@ -28,7 +28,8 @@
 #include <locale>
 
 #include "fmt/format.h"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_count.hpp"
 
 namespace duckdb {
@@ -145,7 +146,8 @@ PrintfInteger IntegerArgumentValue(const FormatArgument& arg) {
     case FormatArgumentType::UHUGEINT:
       return {UhugeintBits(arg.uhugeint), false};
     default:
-      throw InternalException("not an integer format argument");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("not an integer format argument"));
   }
 }
 
@@ -294,9 +296,10 @@ void AppendPrintfInteger(std::string& out, PrintfInteger value,
         return {prefixed ? "0" : "", octal};
       }
       default:
-        throw InvalidInputException(absl::StrCat(
-          "Invalid type specifier \"", std::string_view(&specs.type, 1),
-          "\" for formatting a value of type int"));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid type specifier \"", std::string_view(&specs.type, 1),
+                  "\" for formatting a value of type int"));
     }
   }();
   const auto prefix_size = sign.size() + base_prefix.size();
@@ -388,7 +391,8 @@ auto WithFmtErrors(FUNC&& func) -> decltype(func()) {
   try {
     return func();
   } catch (fmt::format_error& ex) {
-    throw InvalidInputException(ex.what());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(ex.what()));
   }
 }
 
@@ -400,9 +404,10 @@ void AppendPrintfDouble(std::string& out, double value,
     type = '\0';
     localized = true;
   } else if (!IsFloatPresentation(type)) {
-    throw InvalidInputException(absl::StrCat(
-      "Invalid type specifier \"", std::string_view(&specs.type, 1),
-      "\" for formatting a value of type float"));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Invalid type specifier \"", std::string_view(&specs.type, 1),
+              "\" for formatting a value of type float"));
   }
   const auto spec = absl::StrCat(
     "{:", specs.align == FormatAlign::LEFT ? "<" : "",
@@ -427,16 +432,18 @@ class FormatArgumentIds {
 
   idx_t Next() {
     if (next < 0) {
-      throw InvalidInputException(
-        "cannot switch from manual to automatic argument indexing");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("cannot switch from manual to automatic argument indexing"));
     }
     return Check(static_cast<idx_t>(next++));
   }
 
   idx_t Manual(idx_t id) {
     if (next > 0) {
-      throw InvalidInputException(
-        "cannot switch from automatic to manual argument indexing");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("cannot switch from automatic to manual argument indexing"));
     }
     next = -1;
     return Check(id);
@@ -445,8 +452,8 @@ class FormatArgumentIds {
  private:
   idx_t Check(idx_t id) const {
     if (id >= count) {
-      throw InvalidInputException(
-        absl::StrCat("Argument index \"", id, "\" out of range"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Argument index \"", id, "\" out of range"));
     }
     return id;
   }
@@ -468,14 +475,16 @@ int32_t ParseFormatInt(std::string_view format, idx_t& pos) {
     pos++;
   } while (pos < format.size() && IsFormatDigit(format[pos]));
   if (value > max_int) {
-    throw InvalidInputException("number is too big");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("number is too big"));
   }
   return static_cast<int32_t>(value);
 }
 
 int32_t PrintfWidthValue(const FormatArgument& arg, PrintfSpecs& specs) {
   if (!IsIntegerArgument(arg)) {
-    throw InvalidInputException("width is not integer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("width is not integer"));
   }
   auto value = IntegerArgumentValue(arg);
   auto negative =
@@ -483,7 +492,8 @@ int32_t PrintfWidthValue(const FormatArgument& arg, PrintfSpecs& specs) {
   auto abs_value = negative ? ~value.bits + 1 : value.bits;
   if (abs_value >
       static_cast<native_uint128_t>(std::numeric_limits<int32_t>::max())) {
-    throw InvalidInputException("number is too big");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("number is too big"));
   }
   if (negative) {
     specs.align = FormatAlign::LEFT;
@@ -493,20 +503,23 @@ int32_t PrintfWidthValue(const FormatArgument& arg, PrintfSpecs& specs) {
 
 int32_t PrintfPrecisionValue(const FormatArgument& arg) {
   if (!IsIntegerArgument(arg)) {
-    throw InvalidInputException("precision is not integer");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("precision is not integer"));
   }
   auto value = IntegerArgumentValue(arg);
   if (value.is_signed) {
     auto signed_value = static_cast<native_int128_t>(value.bits);
     if (signed_value < std::numeric_limits<int32_t>::min() ||
         signed_value > std::numeric_limits<int32_t>::max()) {
-      throw InvalidInputException("number is too big");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("number is too big"));
     }
     return signed_value < 0 ? 0 : static_cast<int32_t>(signed_value);
   }
   if (value.bits >
       static_cast<native_uint128_t>(std::numeric_limits<int32_t>::max())) {
-    throw InvalidInputException("number is too big");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("number is too big"));
   }
   return static_cast<int32_t>(value.bits);
 }
@@ -619,9 +632,10 @@ void AppendPrintfArgument(std::string& out, const FormatArgument& arg,
       return;
     }
     if (specs.type != 's') {
-      throw InvalidInputException(absl::StrCat(
-        "Invalid type specifier \"", std::string_view(&specs.type, 1),
-        "\" for formatting a value of type string"));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Invalid type specifier \"", std::string_view(&specs.type, 1),
+                "\" for formatting a value of type string"));
     }
     AppendPrintfString(out, arg.string, specs);
     return;
@@ -683,12 +697,14 @@ void StringFormat::Printf(std::string& result, std::string_view format,
     }
     result.append(format.substr(start, pos - 1 - start));
     if (pos == format.size()) {
-      throw InvalidInputException("invalid format string");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("invalid format string"));
     }
     PrintfSpecs specs;
     auto arg_index = ParsePrintfHeader(format, pos, specs, args, ids);
     if (arg_index == 0) {
-      throw InvalidInputException("argument index out of range");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("argument index out of range"));
     }
     auto empty_precision = false;
     if (pos < format.size() && format[pos] == '.') {
@@ -719,7 +735,8 @@ void StringFormat::Printf(std::string& result, std::string_view format,
     }
     auto length = ParsePrintfLength(format, pos);
     if (pos == format.size()) {
-      throw InvalidInputException("invalid format string");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("invalid format string"));
     }
     specs.type = format[pos++];
     start = pos;

@@ -13,6 +13,9 @@
 
 #include <string>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -165,15 +168,15 @@ static std::unique_ptr<FunctionData> ListZipBind(
   // maximal list
   idx_t size = arguments.size();
   if (size == 0) {
-    throw BinderException(
-      absl::StrCat("Provide at least one argument to ",
-                   bound_function.GetName().GetIdentifierName()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("Provide at least one argument to ",
+                            bound_function.GetName().GetIdentifierName()));
   }
   if (arguments[size - 1]->GetReturnType().id() == LogicalTypeId::BOOLEAN) {
     if (--size == 0) {
-      throw BinderException(
-        absl::StrCat("Provide at least one list argument to ",
-                     bound_function.GetName().GetIdentifierName()));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                      ERR_MSG("Provide at least one list argument to ",
+                              bound_function.GetName().GetIdentifierName()));
     }
   }
 
@@ -195,7 +198,8 @@ static std::unique_ptr<FunctionData> ListZipBind(
       case LogicalTypeId::UNKNOWN:
         throw irs::ParameterNotResolved{};
       default:
-        throw BinderException("Parameter type needs to be List");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                        ERR_MSG("Parameter type needs to be List"));
     }
   }
   bound_function.SetReturnType(

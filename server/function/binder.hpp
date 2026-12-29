@@ -28,7 +28,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/sort/order_type.hpp"

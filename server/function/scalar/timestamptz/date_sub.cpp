@@ -12,6 +12,8 @@
 #include "server/function/scalar/timestamptz/date_sub.hpp"
 
 #include "iresearch/types/date_part_specifier.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -112,7 +114,8 @@ ICUDateFunc::part_sub_t ICUDateFunc::SubtractFactory(DatePartSpecifier type) {
     case DatePartSpecifier::ERA:
       return ICUCalendarSub::SubtractEra;
     default:
-      throw InternalException("Unsupported ICU subtraction part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported ICU subtraction part"));
   }
 }
 

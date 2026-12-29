@@ -10,7 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/types/bit.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
 #include "server/function/aggregate/executor.hpp"
@@ -77,8 +78,9 @@ AggregateFunction GetBitfieldUnaryAggregate(const LogicalType& type) {
         AggregateFunction::UnaryAggregate<BitState<uhugeint_t>, uhugeint_t,
                                           uhugeint_t, OP>(type, type));
     default:
-      throw InternalException(
-        "Unimplemented bitfield type for unary aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Unimplemented bitfield type for unary aggregate"));
   }
 }
 

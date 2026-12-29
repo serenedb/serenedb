@@ -9,6 +9,9 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -77,9 +80,10 @@ static std::unique_ptr<FunctionData> StructValuesBind(
     throw irs::ParameterNotResolved{};
   }
   if (!StructType::IsStruct(arg_type)) {
-    throw BinderException(
-      "struct_values can only be used on a STRUCT, not on %s",
-      arg_type.ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("struct_values can only be used on a STRUCT, not on ",
+              arg_type.ToString()));
   }
 
   // Since the type of the argument we declared of in `GetFunction` doesn't

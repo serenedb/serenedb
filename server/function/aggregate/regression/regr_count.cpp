@@ -11,7 +11,6 @@
 
 #include "server/function/aggregate/regression/regr_count.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/regression/functions.hpp"
 #include "server/function/set.hpp"

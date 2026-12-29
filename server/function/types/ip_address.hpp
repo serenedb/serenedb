@@ -13,6 +13,8 @@
 
 #include <stdint.h>
 
+#include <optional>
+
 #include "iresearch/types/uhugeint_t.hpp"
 
 // Constants

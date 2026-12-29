@@ -11,6 +11,8 @@
 
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "server/function/scalar/array/functions.hpp"
@@ -84,16 +86,16 @@ static void ArrayFixedCombine(DataChunk& args, ExpressionState& state,
 
     const auto left_offset = lhs_idx * N;
     if (!lhs_child_validity.CheckAllValid(left_offset + N, left_offset)) {
-      throw InvalidInputException(
-        absl::StrCat(SQLIdentifier::ToString(func_name),
-                     ": left argument can not contain NULL values"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(SQLIdentifier::ToString(func_name),
+                              ": left argument can not contain NULL values"));
     }
 
     const auto right_offset = rhs_idx * N;
     if (!rhs_child_validity.CheckAllValid(right_offset + N, right_offset)) {
-      throw InvalidInputException(
-        absl::StrCat(SQLIdentifier::ToString(func_name),
-                     ": right argument can not contain NULL values"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(SQLIdentifier::ToString(func_name),
+                              ": right argument can not contain NULL values"));
     }
     const auto result_offset = i * N;
 

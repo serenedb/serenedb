@@ -12,6 +12,8 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
@@ -201,9 +203,9 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto arg_count = arguments.size();
   if (arg_count < 2) {
-    throw InvalidInputException(
-      "The provided amount of arguments is incorrect, please provide 2 or more "
-      "maps");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The provided amount of arguments is incorrect, "
+                            "please provide 2 or more maps"));
   }
 
   if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
@@ -231,7 +233,8 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
       continue;
     }
     if (map.id() != LogicalTypeId::MAP) {
-      throw InvalidInputException("MAP_CONCAT only takes map arguments");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("MAP_CONCAT only takes map arguments"));
     }
     is_null = false;
     if (IsEmptyMap(map)) {
@@ -242,10 +245,11 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
     if (expected.id() == LogicalTypeId::SQLNULL) {
       expected = map;
     } else if (map != expected) {
-      throw InvalidInputException(
-        "'value' type of map differs between arguments, expected '%s', found "
-        "'%s' instead",
-        expected.ToString(), map.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("'value' type of map differs between arguments, expected '",
+                expected.ToString(), "', found '", map.ToString(),
+                "' instead"));
     }
   }
 

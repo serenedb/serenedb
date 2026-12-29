@@ -13,7 +13,9 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -510,7 +512,8 @@ AggregateFunction GetVectorArgMinMaxFunctionBy(
       return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(
         by_type, type, null_handling);
     default:
-      throw InternalException("Unimplemented arg_min/arg_max aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented arg_min/arg_max aggregate"));
   }
 }
 
@@ -569,7 +572,8 @@ AggregateFunction GetArgMinMaxFunctionBy(
       return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(
         by_type, type, null_handling);
     default:
-      throw InternalException("Unimplemented arg_min/arg_max by aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented arg_min/arg_max by aggregate"));
   }
 }
 

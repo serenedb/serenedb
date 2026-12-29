@@ -34,6 +34,8 @@
 #include "iresearch/types/cast/combine_types.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
@@ -1117,7 +1119,7 @@ std::unique_ptr<duckdb::Expression> RewriteLambdaCall(
                                             std::move(children), error);
   if (!filtered) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG(name, "(): ", error.RawMessage()));
+                    ERR_MSG(name, "(): ", error->errmsg));
   }
   return filtered;
 }

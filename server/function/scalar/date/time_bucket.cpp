@@ -19,7 +19,8 @@
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -112,18 +113,21 @@ struct TimeBucket {
     if (bucket_width.months == 0) {
       int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
       if (bucket_width_micros <= 0) {
-        throw NotImplementedException("Period must be greater than 0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MICROS;
     } else if (bucket_width.months != 0 && bucket_width.days == 0 &&
                bucket_width.micros == 0) {
       if (bucket_width.months < 0) {
-        throw NotImplementedException("Period must be greater than 0");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MONTHS;
     } else {
-      throw NotImplementedException(
-        "Month intervals cannot have day or time component");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Month intervals cannot have day or time component"));
     }
   }
 
@@ -216,8 +220,9 @@ struct TimeBucket {
           return WidthConvertibleToMonthsBinaryOperator::Operation<TA, TB, TR>(
             bucket_width, ts);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
       }
     }
   };
@@ -266,8 +271,9 @@ struct TimeBucket {
           return OffsetWidthConvertibleToMonthsTernaryOperator::Operation<
             TA, TB, TC, TR>(bucket_width, ts, offset);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
       }
     }
   };
@@ -318,8 +324,9 @@ struct TimeBucket {
           return OriginWidthConvertibleToMonthsTernaryOperator::Operation<
             TA, TB, TC, TR>(bucket_width, ts, origin);
         default:
-          throw NotImplementedException(
-            "Bucket type not implemented for TIME_BUCKET");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
       }
     }
   };
@@ -335,7 +342,8 @@ void TimeBucketFunction(DataChunk& args, ExpressionState& state,
 
   if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     if (ConstantVector::IsNull(bucket_width_arg)) {
-      throw InternalException("DateSub called with constant NULL part");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("DateSub called with constant NULL part"));
     }
     const auto bucket_width =
       *ConstantVector::GetData<interval_t>(bucket_width_arg);
@@ -366,8 +374,9 @@ void TimeBucketOffsetFunction(DataChunk& args, ExpressionState& state,
   const bool constant_width =
     bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR;
   if (constant_width && ConstantVector::IsNull(bucket_width_arg)) {
-    throw InternalException(
-      "TimeBucketOffset called with constant NULL bucket width");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("TimeBucketOffset called with constant NULL bucket width"));
   }
   if (constant_width &&
       offset_arg.GetVectorType() == VectorType::CONSTANT_VECTOR &&

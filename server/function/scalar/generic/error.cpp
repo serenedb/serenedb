@@ -11,6 +11,8 @@
 
 #include <iostream>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar/generic/functions.hpp"

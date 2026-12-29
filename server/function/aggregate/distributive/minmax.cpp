@@ -14,7 +14,9 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -88,7 +90,8 @@ static AggregateFunction GetUnaryAggregate(const LogicalType& type) {
     case PhysicalType::INTERVAL:
       return GetPlainMinMax<interval_t, OP>(type);
     default:
-      throw InternalException("Unimplemented type for min/max aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented type for min/max aggregate"));
   }
 }
 

@@ -11,7 +11,8 @@
 
 #include <algorithm>
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/planner/expression/aggregate.hpp"
@@ -124,7 +125,8 @@ struct KurtosisOperation {
                ((n - 2) * (n - 3));
     }
     if (!std::isfinite(target)) {
-      throw OutOfRangeException("Kurtosis is out of range!");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("Kurtosis is out of range!"));
     }
   }
 

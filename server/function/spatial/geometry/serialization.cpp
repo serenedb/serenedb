@@ -16,7 +16,8 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "server/function/spatial/geometry/allocator.hpp"
 #include "server/function/spatial/util/binary_reader.hpp"
@@ -66,8 +67,9 @@ size_t Serde::GetRequiredSize(const sgl::geometry& geom) {
         continue;
       }
       default: {
-        throw InvalidInputException("Cannot serialize geometry of type %d",
-                                    static_cast<int>(part->get_type()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Cannot serialize geometry of type ",
+                                static_cast<int>(part->get_type())));
       }
     }
 
@@ -152,8 +154,9 @@ void Serde::Serialize(const sgl::geometry& geom, char* buffer,
         continue;
       }
       default: {
-        throw InvalidInputException("Cannot serialize geometry of type %d",
-                                    static_cast<int>(part->get_type()));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Cannot serialize geometry of type ",
+                                static_cast<int>(part->get_type())));
       }
     }
 
@@ -187,7 +190,8 @@ template<typename GEOM_TYPE = sgl::geometry>
 static void DeserializeInternal(GEOM_TYPE& result, ArenaAllocator& arena,
                                 const char* buffer, size_t buffer_size) {
   if (buffer_size == 0) {
-    throw InvalidInputException("Unexpected end of binary data at position 0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Unexpected end of binary data at position 0"));
   }
   BinaryReader reader(buffer, buffer_size);
 
@@ -198,7 +202,8 @@ static void DeserializeInternal(GEOM_TYPE& result, ArenaAllocator& arena,
   while (true) {
     const auto le = reader.Read<uint8_t>() == 1;
     if (!le) {
-      throw InvalidInputException("Only little-endian WKB is supported");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Only little-endian WKB is supported"));
     }
     const WKBTypeCode type_code(reader.Read<uint32_t>());
     const auto type = static_cast<sgl::geometry_type>(type_code.type_id);
@@ -270,8 +275,9 @@ static void DeserializeInternal(GEOM_TYPE& result, ArenaAllocator& arena,
         continue;
       }
       default: {
-        throw InvalidInputException("Cannot deserialize geometry of type %d",
-                                    static_cast<int>(type));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Cannot deserialize geometry of type ",
+                                static_cast<int>(type)));
       }
     }
 

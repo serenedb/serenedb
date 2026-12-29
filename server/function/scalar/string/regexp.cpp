@@ -11,7 +11,9 @@
 
 #include "server/function/scalar/string/regexp.hpp"
 
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -308,10 +310,12 @@ static bool RegexpGlobalReplace(ExpressionState& state, re2::StringPiece str,
       unchecked = 0;
       state.InterruptCheck();
       if (out.size() > string_t::MAX_STRING_SIZE) {
-        throw ObjectSizeException(
-          "Cannot create a string of size: '%d' in REGEXP_REPLACE, the maximum "
-          "supported string size is: '%d'",
-          out.size(), string_t::MAX_STRING_SIZE);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+          ERR_MSG(
+            "Cannot create a string of size: '", out.size(),
+            "' in REGEXP_REPLACE, the maximum supported string size is: '",
+            string_t::MAX_STRING_SIZE, "'"));
       }
     }
     if (!re.Match(str, static_cast<size_t>(p - str.data()), str.size(),
@@ -404,8 +408,10 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
     if (!rewrite_checked) {
       std::string rewrite_error;
       if (!re.CheckRewriteString(replace_piece, &rewrite_error)) {
-        throw InvalidInputException(
-          "Invalid replacement string for regexp_replace: %s", rewrite_error);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Invalid replacement string for regexp_replace: ",
+                  rewrite_error));
       }
       rewrite_checked = constant_rewrite;
       checked_piece = replace_piece;
@@ -572,8 +578,9 @@ static void RegexExtractStructFunction(DataChunk& args, ExpressionState& state,
   // state. If a non-constant pattern reaches here it indicates a binder bug.
   // Return a clean error instead of crashing.
   if (!ExecuteFunctionState::GetFunctionState(state)) {
-    throw InternalException(
-      "REGEXP_EXTRACT struct variant executed without constant pattern state");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("REGEXP_EXTRACT struct variant executed without "
+                            "constant pattern state"));
   }
   auto& lstate =
     downCast<RegexLocalState>(*ExecuteFunctionState::GetFunctionState(state));
@@ -679,9 +686,10 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
       constant_pattern =
         TryParseConstantPattern(input.GetConstant(1), constant_string);
       if (!constant_pattern) {
-        throw BinderException(
-          "%s with LIST of group names requires a constant pattern",
-          bound_function.GetName());
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+                  " with LIST of group names requires a constant pattern"));
       }
       std::vector<std::string> dummy_names;  // not reused after bind
       child_list_t<LogicalType> struct_children;
@@ -700,7 +708,8 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
     } else {
       int32_t group_idx = group_or_options.GetValue<int32_t>();
       if (group_idx < 0 || group_idx > 9) {
-        throw InvalidInputException("Group index must be between 0 and 9!");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Group index must be between 0 and 9!"));
       }
       group_index = static_cast<int8_t>(group_idx);
     }

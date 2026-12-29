@@ -16,8 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 
-#include <stdexcept>
+#include <optional>
 #include <string>
+#include <string_view>
 
 static const int32_t HEX_BITSIZE = 4;
 static const int32_t MAX_QUIBBLE_DIGITS = 4;

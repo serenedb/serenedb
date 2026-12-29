@@ -24,6 +24,8 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -350,7 +352,8 @@ AggregateFunction GetReservoirQuantileAggregateFunction(PhysicalType type) {
         ReservoirQuantileScalarOperation>(LogicalType::DOUBLE,
                                           LogicalType::DOUBLE);
     default:
-      throw InternalException("Unimplemented reservoir quantile aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented reservoir quantile aggregate"));
   }
 }
 
@@ -436,28 +439,34 @@ AggregateFunction GetReservoirQuantileListAggregateFunction(
                                                                 hugeint_t>(
             type);
         default:
-          throw NotImplementedException(
-            "Unimplemented reservoir quantile list aggregate");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Unimplemented reservoir quantile list aggregate"));
       }
     default:
       // TODO: Add quantitative temporal types
-      throw NotImplementedException(
-        "Unimplemented reservoir quantile list aggregate");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("Unimplemented reservoir quantile list aggregate"));
   }
 }
 
 double CheckReservoirQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
-    throw BinderException(
-      "RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL"));
   }
   auto quantile = quantile_val.GetValue<double>();
   if (Value::IsNan(quantile)) {
-    throw BinderException("RESERVOIR_QUANTILE parameter cannot be NaN");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("RESERVOIR_QUANTILE parameter cannot be NaN"));
   }
   if (quantile < 0 || quantile > 1) {
-    throw BinderException(
-      "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG(
+        "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]"));
   }
   return quantile;
 }
@@ -481,8 +490,9 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
   auto sample_size_val = input.GetNonNullConstant(2);
   auto sample_size = sample_size_val.GetValue<int32_t>();
   if (sample_size <= 0) {
-    throw BinderException(
-      "Size of the RESERVOIR_QUANTILE sample must be bigger than 0");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("Size of the RESERVOIR_QUANTILE sample must be bigger than 0"));
   }
 
   return std::make_unique<ReservoirQuantileBindData>(
@@ -530,8 +540,9 @@ static void SetDecimalImplementation(BoundAggregateFunction& function,
             decimal_type, decimal_type));
         break;
       default:
-        throw InternalException(
-          "Invalid physical type for decimal reservoir quantile");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Invalid physical type for decimal reservoir quantile"));
     }
   }
   for (idx_t i = function.GetArguments().size(); i < declared_arguments.size();

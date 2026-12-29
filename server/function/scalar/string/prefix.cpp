@@ -12,7 +12,6 @@
 #include <absl/base/internal/endian.h>
 
 #include "iresearch/types/string_type.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/string_common.hpp"
 

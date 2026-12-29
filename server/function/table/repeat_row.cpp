@@ -13,6 +13,8 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/function/table/range.hpp"
@@ -46,15 +48,18 @@ static std::unique_ptr<FunctionData> RepeatRowBind(
   }
   auto& num_rows = input.named_parameters.at("num_rows");
   if (inputs.empty()) {
-    throw BinderException(
-      "repeat_rows requires at least one column to be specified");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("repeat_rows requires at least one column to be specified"));
   }
   if (num_rows.IsNull()) {
-    throw BinderException("num_rows should be an integer value >= 0");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("num_rows should be an integer value >= 0"));
   }
   auto repeat_rows = num_rows.GetValue<int64_t>();
   if (repeat_rows < 0) {
-    throw BinderException("num_rows cannot be less than zero");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("num_rows cannot be less than zero"));
   }
   return std::make_unique<RepeatRowFunctionData>(
     inputs, NumericCast<idx_t>(repeat_rows));

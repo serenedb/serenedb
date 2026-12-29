@@ -15,7 +15,8 @@
 #include <bit>
 
 #include "iresearch/types/blob.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -284,8 +285,9 @@ struct FromHexOperator {
     auto size = input.GetSize();
 
     if (size > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Hexadecimal input length larger than 2^32 are not supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Hexadecimal input length larger than 2^32 are not supported"));
     }
 
     D_ASSERT(size <= std::numeric_limits<uint32_t>::max());
@@ -322,8 +324,9 @@ struct FromBinaryOperator {
     auto size = input.GetSize();
 
     if (size > std::numeric_limits<uint32_t>::max()) {
-      throw InvalidInputException(
-        "Binary input length larger than 2^32 are not supported");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Binary input length larger than 2^32 are not supported"));
     }
 
     D_ASSERT(size <= std::numeric_limits<uint32_t>::max());

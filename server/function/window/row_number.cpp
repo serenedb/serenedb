@@ -10,6 +10,8 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/window/executor.hpp"
 #include "server/function/window/functions.hpp"
@@ -333,8 +335,9 @@ void WindowNtileExecutor::GetData(ExecutionContext& context,
     } else {
       auto n_param = ntile_col.GetCell<int64_t>(i);
       if (n_param < 1) {
-        throw InvalidInputException(
-          "Argument for ntile must be greater than zero");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Argument for ntile must be greater than zero"));
       }
       const auto begin = partition_begin[i];
       const auto end = std::max(partition_end[i], begin);

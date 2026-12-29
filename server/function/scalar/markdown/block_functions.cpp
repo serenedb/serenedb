@@ -19,7 +19,8 @@
 #include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -79,8 +80,9 @@ static int ParseIntAttribute(const char* name, std::string_view value) {
   int32_t result;
   const char* end = value.data() + value.size();
   if (!FastInteger(value.data(), value.size(), end, result)) {
-    throw InvalidInputException("md_block attribute %s is not an integer: '%s'",
-                                name, value);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("md_block attribute ", name,
+                            " is not an integer: '", value, "'"));
   }
   return result;
 }
@@ -236,9 +238,10 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
     return;
   }
   if (depth > MAX_PANDOC_DEPTH) {
-    throw InvalidInputException(
-      "Pandoc inline nesting exceeds maximum supported depth (%d)",
-      MAX_PANDOC_DEPTH);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Pandoc inline nesting exceeds maximum supported depth (",
+              MAX_PANDOC_DEPTH, ")"));
   }
   if (val->type == JSONValueType::STRING) {
     out += val->GetString();

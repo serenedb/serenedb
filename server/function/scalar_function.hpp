@@ -33,6 +33,7 @@
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/statistics/propagate_result.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/executor/ternary.hpp"

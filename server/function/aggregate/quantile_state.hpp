@@ -28,6 +28,8 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/containers/ranked_multiset.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/sort/rank_selection.hpp"
@@ -701,7 +703,8 @@ inline Value QuantileNeg(const Value& v) {
         case PhysicalType::INT128:
           return Value::DECIMAL(QuantileNeg<hugeint_t>(integral), width, scale);
         default:
-          throw InternalException("Unknown DECIMAL type");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Unknown DECIMAL type"));
       }
     }
     default:

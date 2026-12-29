@@ -22,6 +22,8 @@
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/type_util.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -442,7 +444,8 @@ static std::unique_ptr<FunctionData> ListSortBind(
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-    throw BinderException("list_sort can only operate on LISTs");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("list_sort can only operate on LISTs"));
   }
   child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 
@@ -526,7 +529,8 @@ static std::unique_ptr<FunctionData> ListGradeUpBind(
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-    throw BinderException("list_grade_up can only operate on LISTs");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("list_grade_up can only operate on LISTs"));
   }
 
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
@@ -565,7 +569,8 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(
       order = OrderType::ASCENDING;
       break;
     default:
-      throw InternalException("Unexpected order type in list reverse sort");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected order type in list reverse sort"));
   }
   null_order = ResolveNullOrder(context, order, null_order);
   return ListSortBind(context, bound_function, arguments, order, null_order);

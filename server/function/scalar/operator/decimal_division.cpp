@@ -15,7 +15,8 @@
 #include "iresearch/types/hugeint_t.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/to_string.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/operator/functions.hpp"
@@ -74,7 +75,8 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
     args.data[0], args.data[1], result, args.size(),
     [&](INPUT_TYPE a, INPUT_TYPE b) -> RESULT_TYPE {
       if (b == INPUT_TYPE(0)) {
-        throw InvalidInputException("decimal_division: division by zero");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("decimal_division: division by zero"));
       }
 
       COMPUTE_TYPE numerator, divisor;
@@ -84,8 +86,10 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
           divisor = COMPUTE_TYPE(b) * scale_factor;
         } else {
           if (!Hugeint::TryMultiply(hugeint_t(b), scale_factor, divisor)) {
-            throw OutOfRangeException(
-              "decimal_division: scaled divisor overflowed DECIMAL range");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+              ERR_MSG(
+                "decimal_division: scaled divisor overflowed DECIMAL range"));
           }
         }
       } else {
@@ -132,8 +136,9 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
         if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
           q++;
         } else if (!Hugeint::TryAddInPlace(q, hugeint_t(1))) {
-          throw OutOfRangeException(
-            "decimal_division: result out of range for result type");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+            ERR_MSG("decimal_division: result out of range for result type"));
         }
       }
 
@@ -144,21 +149,24 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
         result_out_of_range = q >= Hugeint::POWERS_OF_TEN[result_width];
       }
       if (result_out_of_range) {
-        throw OutOfRangeException(
-          "decimal_division: result out of range for result type");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_MSG("decimal_division: result out of range for result type"));
       }
 
       COMPUTE_TYPE final_val = negative ? -q : q;
       RESULT_TYPE out;
       if constexpr (std::is_same_v<COMPUTE_TYPE, int64_t>) {
         if (!TryCast::Operation<int64_t, RESULT_TYPE>(final_val, out)) {
-          throw OutOfRangeException(
-            "decimal_division: result out of range for result type");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+            ERR_MSG("decimal_division: result out of range for result type"));
         }
       } else {
         if (!Hugeint::TryCast(final_val, out)) {
-          throw OutOfRangeException(
-            "decimal_division: result out of range for result type");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+            ERR_MSG("decimal_division: result out of range for result type"));
         }
       }
       return out;
@@ -196,8 +204,9 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
   uint8_t p1, s1, p2, s2;
   if (!arguments[0]->GetReturnType().GetDecimalProperties(p1, s1) ||
       !arguments[1]->GetReturnType().GetDecimalProperties(p2, s2)) {
-    throw InvalidInputException(
-      "decimal_division: both arguments must be DECIMAL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("decimal_division: both arguments must be DECIMAL"));
   }
 
   uint8_t result_scale;
@@ -205,9 +214,9 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
     auto scale_val = input.GetNonNullConstant(2);
     auto scale_i = scale_val.GetValue<int32_t>();
     if (scale_i < 0 || scale_i > Decimal::MAX_WIDTH_DECIMAL) {
-      throw InvalidInputException(
-        "decimal_division: scale must be between 0 and %d, got %d",
-        Decimal::MAX_WIDTH_DECIMAL, scale_i);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("decimal_division: scale must be between 0 and ",
+                              Decimal::MAX_WIDTH_DECIMAL, ", got ", scale_i));
     }
     result_scale = UnsafeNumericCast<uint8_t>(scale_i);
   } else {
@@ -216,30 +225,34 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
   // result_width uses signed arithmetic to catch underflow before casting.
   auto result_width_i = p1 - s1 + s2 + result_scale;
   if (result_width_i < 1) {
-    throw InvalidInputException(
-      "decimal_division: scale %d produces a zero-width result for these input "
-      "types",
-      result_scale);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("decimal_division: scale ", result_scale,
+              " produces a zero-width result for these input types"));
   }
   uint8_t result_width = UnsafeNumericCast<uint8_t>(result_width_i);
 
   if (result_scale > Decimal::MAX_WIDTH_DECIMAL) {
-    throw OutOfRangeException(
-      "Needed scale %d to accurately represent the division result, but this "
-      "is out of range of the "
-      "DECIMAL type. Max scale is %d; could not perform an accurate division. "
-      "Either add a cast to DOUBLE, "
-      "or add an explicit cast to a decimal with a lower scale.",
-      result_scale, Decimal::MAX_WIDTH_DECIMAL);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG(
+        "Needed scale ", result_scale,
+        " to accurately represent the division result, but this is out of "
+        "range of the DECIMAL type. Max scale is ",
+        Decimal::MAX_WIDTH_DECIMAL,
+        "; could not perform an accurate division. Either add a cast to "
+        "DOUBLE, or add an explicit cast to a decimal with a lower scale."));
   }
   if (result_width > Decimal::MAX_WIDTH_DECIMAL) {
-    throw OutOfRangeException(
-      "Needed width %d to accurately represent the division result, but this "
-      "is out of range of the "
-      "DECIMAL type. Max width is %d; could not perform an accurate division. "
-      "Either add a cast to DOUBLE, "
-      "or add an explicit cast to a decimal with a lower scale.",
-      result_width, Decimal::MAX_WIDTH_DECIMAL);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_MSG(
+        "Needed width ", result_width,
+        " to accurately represent the division result, but this is out of "
+        "range of the DECIMAL type. Max width is ",
+        Decimal::MAX_WIDTH_DECIMAL,
+        "; could not perform an accurate division. Either add a cast to "
+        "DOUBLE, or add an explicit cast to a decimal with a lower scale."));
   }
 
   PhysicalType result_physical;
@@ -278,7 +291,8 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
       input_max_width = Decimal::MAX_WIDTH_DECIMAL;
       break;
     default:
-      throw InternalException("decimal_division: unexpected physical type");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("decimal_division: unexpected physical type"));
   }
 
   // For same-tier inputs, preserve the original argument type so bind is

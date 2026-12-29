@@ -38,6 +38,7 @@
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/rules/optimizer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -239,6 +240,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      });
     if (!ok) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("could not index the text to highlight: ", doc.Error()));
     }
   });

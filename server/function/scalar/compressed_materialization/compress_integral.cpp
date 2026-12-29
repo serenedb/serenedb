@@ -12,6 +12,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -99,8 +101,10 @@ scalar_function_t GetIntegralCompressFunctionResultSwitch(
       return GetIntegralCompressFunction<INPUT_TYPE, uint64_t>(input_type,
                                                                result_type);
     default:
-      throw InternalException(
-        "Unexpected result type in GetIntegralCompressFunctionResultSwitch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unexpected result type in GetIntegralCompressFunctionResultSwitch"));
   }
 }
 
@@ -132,8 +136,10 @@ scalar_function_t GetIntegralCompressFunctionInputSwitch(
       return GetIntegralCompressFunctionResultSwitch<uhugeint_t>(input_type,
                                                                  result_type);
     default:
-      throw InternalException(
-        "Unexpected input type in GetIntegralCompressFunctionInputSwitch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unexpected input type in GetIntegralCompressFunctionInputSwitch"));
   }
 }
 
@@ -219,8 +225,10 @@ scalar_function_t GetIntegralDecompressFunctionResultSwitch(
       return GetIntegralDecompressFunction<INPUT_TYPE, uhugeint_t>(input_type,
                                                                    result_type);
     default:
-      throw InternalException(
-        "Unexpected input type in GetIntegralDecompressFunctionSetSwitch");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG(
+          "Unexpected input type in GetIntegralDecompressFunctionSetSwitch"));
   }
 }
 
@@ -240,8 +248,9 @@ scalar_function_t GetIntegralDecompressFunctionInputSwitch(
       return GetIntegralDecompressFunctionResultSwitch<uint64_t>(input_type,
                                                                  result_type);
     default:
-      throw InternalException(
-        "Unexpected result type in GetIntegralDecompressFunctionInputSwitch");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unexpected result type in "
+                              "GetIntegralDecompressFunctionInputSwitch"));
   }
 }
 

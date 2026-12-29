@@ -18,6 +18,7 @@
 #include "iresearch/types/statistics/struct.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -96,8 +97,9 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
-    throw InvalidInputException(
-      "Missing required arguments for struct_update function.");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("Missing required arguments for struct_update function."));
   }
   for (const auto& argument : arguments) {
     if (argument->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
@@ -105,11 +107,13 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
     }
   }
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
-    throw InvalidInputException(
-      "The first argument to struct_update must be a STRUCT");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The first argument to struct_update must be a STRUCT"));
   }
   if (arguments.size() < 2) {
-    throw InvalidInputException("Can't update nothing into a STRUCT");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Can't update nothing into a STRUCT"));
   }
 
   auto new_children = StructType::GetChildTypes(arguments[0]->GetReturnType());

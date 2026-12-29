@@ -14,7 +14,8 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/time.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -166,7 +167,8 @@ struct DiscreteAverageOperation
       hugeint_t remainder;
       if (!Hugeint::TryCast(
             Hugeint::DivMod(state.value, state.count, remainder), target)) {
-        throw OutOfRangeException("Average out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("Average out of range"));
       }
       // Round the result
       target += (remainder > (state.count / 2));
@@ -358,7 +360,8 @@ struct IntervalAverageOperation
     } else {
       if (!TryDivideInterval(state.value, static_cast<double>(state.count),
                              target)) {
-        throw OutOfRangeException("interval out of range");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("interval out of range"));
       }
     }
   }
@@ -448,7 +451,8 @@ AggregateFunction GetAverageAggregate(PhysicalType type) {
           LogicalType::INTERVAL, LogicalType::INTERVAL));
     }
     default:
-      throw InternalException("Unimplemented average aggregate");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unimplemented average aggregate"));
   }
 }
 

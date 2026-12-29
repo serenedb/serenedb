@@ -14,6 +14,8 @@
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
@@ -1413,7 +1415,8 @@ static fill_slope_t GetFillSlopeFunction(const LogicalType& type) {
     case PhysicalType::DOUBLE:
       return FillSlopeFunc<double>;
     default:
-      throw InternalException("Unsupported FILL slope type.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported FILL slope type."));
   }
 }
 
@@ -1525,7 +1528,8 @@ static fill_interpolate_t GetFillInterpolateFunction(const LogicalType& type) {
     case PhysicalType::DOUBLE:
       return FillInterpolateFunc<double>;
     default:
-      throw InternalException("Unsupported FILL interpolation type.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported FILL interpolation type."));
   }
 }
 
@@ -1579,7 +1583,8 @@ static fill_value_t GetFillValueFunction(const LogicalType& type) {
     case PhysicalType::DOUBLE:
       return FillValueFunction<double>;
     default:
-      throw InternalException("Unsupported FILL value type.");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported FILL value type."));
   }
 }
 
@@ -1597,7 +1602,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   // Check FILL arguments support subtraction
   if (!IsFillType(arguments[0]->GetReturnType())) {
-    throw BinderException("FILL argument must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("FILL argument must support subtraction"));
   }
 
   auto& order_types = input.GetOrderTypes();
@@ -1605,8 +1611,9 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   if (arg_order_types.size() > 1 ||
       (arg_order_types.empty() && order_types.size() != 1)) {
-    throw BinderException(
-      "FILL functions must have only one ORDER BY expression");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG("FILL functions must have only one ORDER BY expression"));
   }
 
   LogicalType order_type;
@@ -1617,7 +1624,8 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
     order_type = arg_order_types[0];
   }
   if (!IsFillType(order_type)) {
-    throw BinderException("FILL ordering must support subtraction");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+                    ERR_MSG("FILL ordering must support subtraction"));
   }
 
   return nullptr;

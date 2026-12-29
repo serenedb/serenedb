@@ -16,6 +16,8 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/executor/variadic.hpp"
 #include "server/function/builtin/loader.hpp"
@@ -44,7 +46,8 @@ date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
   const auto yyyy = era ? year : (-year + 1);
   date_t result;
   if (!Date::TryFromDate(yyyy, mm, dd, result)) {
-    throw ConversionException("Unable to convert TIMESTAMPTZ to DATE");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("Unable to convert TIMESTAMPTZ to DATE"));
   }
 
   return result;
@@ -97,13 +100,15 @@ bool ICUMakeDate::CastNsToDate(Vector& source, Vector& result, idx_t count,
 static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(
   BindCastInput& input) {
   if (!input.context) {
-    throw InternalException("Missing context for TIMESTAMPTZ to DATE cast.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Missing context for TIMESTAMPTZ to DATE cast."));
   }
   if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-    throw BinderException(
-      "Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time "
-      "zone "
-      "has been disabled  - use \"AT TIME ZONE ...\"");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_MSG(
+        "Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit "
+        "time zone has been disabled  - use \"AT TIME ZONE ...\""));
   }
   return std::make_unique<ICUDateFunc::CastData>(
     ICUDateFunc::BindData::Gregorian(*input.context));
@@ -165,8 +170,9 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
       input.data[0], result, [&](T micros) {
         const auto result = timestamp_t(micros);
         if (!result.IsFinite()) {
-          throw ConversionException("Timestamp microseconds out of range: %ld",
-                                    micros);
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_MSG("Timestamp microseconds out of range: ", micros));
         }
         return result;
       });
@@ -190,8 +196,9 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
       auto& tz_vec = input.data.back();
       if (tz_vec.GetVectorType() == VectorType::CONSTANT_VECTOR) {
         if (ConstantVector::IsNull(tz_vec)) {
-          throw InternalException(
-            "ICUMakeTimestamp called with constant NULL tz");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("ICUMakeTimestamp called with constant NULL tz"));
         }
         auto calendar =
           cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));

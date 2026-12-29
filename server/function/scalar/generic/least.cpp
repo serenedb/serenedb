@@ -12,6 +12,9 @@
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/create_sort_key.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -580,10 +583,11 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
     auto arg_type = ExpressionBinder::GetExpressionReturnType(*arguments[i]);
     if (!LogicalType::TryGetMaxLogicalType(context, child_type, arg_type,
                                            child_type)) {
-      throw BinderException(
-        arguments[i]->GetQueryLocation(),
-        "Cannot combine types of %s and %s - an explicit cast is required",
-        child_type.ToString(), arg_type.ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG("Cannot combine types of ", child_type.ToString(), " and ",
+                arg_type.ToString(), " - an explicit cast is required"),
+        CURSOR_POS(arguments[i]->GetQueryLocation()));
     }
   }
   switch (child_type.id()) {

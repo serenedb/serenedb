@@ -15,7 +15,9 @@
 
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/statistics/list.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/query_location.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/map.hpp"
@@ -67,7 +69,8 @@ void PopulateChildFallback(DataChunk& args, Vector& result) {
       Vector cast(child_type, row_count);
       std::string error;
       if (!VectorOperations::DefaultTryCast(column, cast, row_count, &error)) {
-        throw InvalidInputException("Failed to cast value: %s", error);
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                        ERR_MSG("Failed to cast value: ", error));
       }
       staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
     }
@@ -142,9 +145,10 @@ bool PopulateChild(DataChunk& args, Vector& result) {
       return StructFunction(args, result);
     case PhysicalType::UNKNOWN:
     case PhysicalType::INVALID:
-      throw InternalException(
-        "Cannot create a list of types %s - an explicit cast is required",
-        result.GetType().ToString());
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Cannot create a list of types ", result.GetType().ToString(),
+                " - an explicit cast is required"));
     default:
       // execute the fallback instead, which requires the parent result
       return false;
@@ -327,9 +331,10 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput& input) {
       auto error = absl::StrCat(
         "Cannot unpivot columns of types ", child_type.ToString(), " and ",
         arg_type.ToString(), " - an explicit cast is required");
-      throw BinderException(
-        arguments[i]->GetQueryLocation(),
-        MessageAt(list_arguments, error, error_index, false));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_MSG(MessageAt(list_arguments, error, error_index, 0, false)),
+        CURSOR_POS(*arguments[i]));
     }
   }
   child_type = LogicalType::NormalizeType(child_type);

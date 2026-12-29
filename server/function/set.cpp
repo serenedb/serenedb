@@ -20,7 +20,8 @@
 
 #include "server/function/set.hpp"
 
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "server/function/overloads.hpp"
 
 namespace duckdb {

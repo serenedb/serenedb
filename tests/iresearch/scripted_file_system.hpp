@@ -21,6 +21,7 @@
 #pragma once
 
 #include <sys/mman.h>
+#include <time.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -99,6 +100,8 @@ class ScriptedMapping final : public duckdb::MemoryMappedFile {
     const auto page = static_cast<uint64_t>(byte - data) / Page();
     Load(page, page + 1);
     ++faults;
+    const timespec disk{.tv_sec = 0, .tv_nsec = 50'000};
+    ::nanosleep(&disk, nullptr);
     return true;
   }
 

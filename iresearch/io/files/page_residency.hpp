@@ -42,6 +42,8 @@ struct PageResidency {
 
   //! Asks the kernel whether every page of [addr, addr + size) is in memory
   static bool IsResident(const void* addr, idx_t size) noexcept;
+  static bool AnswersAtOnce(const_data_ptr_t bytes, idx_t size,
+                            idx_t step) noexcept;
   //! Asks the kernel which pages of [addr, addr + size) are in memory, a byte
   //! per page in [pages]; returns the size of a page, or 0 when it could not
   //! ask

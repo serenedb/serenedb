@@ -69,7 +69,6 @@ using column_internal::BorrowsBlockStrings;
 using column_internal::FetchSegmentRows;
 using enum duckdb::CompressionType;
 
-constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
@@ -77,6 +76,13 @@ bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
   return file.IsPaged()
            ? duckdb::PageResidency::IsResident(file.Data() + offset, size)
            : file.IsResident(offset, size);
+}
+
+bool AnswersAtOnce(const duckdb::InputFile& file, uint64_t offset,
+                   uint64_t size) noexcept {
+  return !file.IsPaged() ||
+         duckdb::PageResidency::AnswersAtOnce(file.Data() + offset, size,
+                                              duckdb::InputFile::HINT_CHUNK);
 }
 
 struct GatherBands {
@@ -405,33 +411,10 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     return;
   }
   const auto first_bytes = AheadBytes(block, *s);
-  if (first_bytes <= kTrustedRunBytes &&
-      file->Warm(first.file_offset, first_bytes) == first_bytes) {
-    auto end = block + 1;
-    auto tail = block;
-    auto tail_bytes = first_bytes;
-    for (auto budget = kTrustedRunBytes - first_bytes; end < _segments.size();
-         ++end) {
-      const auto& next = _segments[end];
-      const auto bytes = AheadBytes(end, *s);
-      if (bytes > budget || file->Warm(next.file_offset, bytes) != bytes) {
-        break;
-      }
-      budget -= bytes;
-      if (bytes != 0) {
-        tail = end;
-        tail_bytes = bytes;
-      }
-    }
-    const auto& last = _segments[tail];
-    if (BytesInMemory(*file, first.file_offset, 1) &&
-        BytesInMemory(*file, last.file_offset + tail_bytes - 1, 1)) {
-      s->advised_end = end;
-      return;
-    }
-    if (file->IsPaged()) {
-      duckdb::PageResidency::Invalidate();
-    }
+  if (file->Warm(first.file_offset, first_bytes) == first_bytes &&
+      AnswersAtOnce(*file, first.file_offset, first_bytes)) {
+    s->advised_end = block + 1;
+    return;
   }
   if (BytesInMemory(*file, first.file_offset, first_bytes)) {
     file->MarkWarm(first.file_offset, first_bytes);

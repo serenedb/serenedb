@@ -26,6 +26,8 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/utils/system/time_point.hpp"
+
 #ifndef _WIN32
 #include <sys/mman.h>
 #include <sys/resource.h>
@@ -81,6 +83,30 @@ bool PageResidency::IsResident(const void* addr, idx_t size) noexcept {
 #else
   return false;
 #endif
+}
+
+bool PageResidency::AnswersAtOnce(const_data_ptr_t bytes, idx_t size,
+                                  idx_t step) noexcept {
+  constexpr int64_t kFastestDiskNanos = 10'000;
+  static const auto disk = TimePoint::FromNanos(kFastestDiskNanos);
+  D_ASSERT(size != 0);
+  const volatile data_t* at = bytes;
+  const auto* const last = at + size - 1;
+  const auto page = [](const volatile data_t* byte) {
+    return reinterpret_cast<uintptr_t>(byte) / kPageSize;
+  };
+  for (auto before = TimePoint::Now();;) {
+    static_cast<void>(*at);
+    const auto now = TimePoint::Now();
+    if (now - std::exchange(before, now) >= disk) {
+      PollNow();
+      return false;
+    }
+    if (page(at) == page(last)) {
+      return true;
+    }
+    at += std::min<idx_t>(step, last - at);
+  }
 }
 
 idx_t PageResidency::Query(const void* addr, idx_t size,

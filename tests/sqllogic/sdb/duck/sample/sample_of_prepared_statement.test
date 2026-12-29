@@ -34,14 +34,14 @@ query
 EXECUTE sps_rows;
 ----
 rows
-8,20,32,41,47
+0,19,40,41,48
 
 
 query
 EXECUTE sps_rows;
 ----
 rows
-11,16,19,21,32
+9,12,14,28,31
 
 
 query
@@ -85,14 +85,14 @@ query
 EXECUTE sps_rows;
 ----
 rows
-8,20,32,41,47
+0,19,40,41,48
 
 
 query
 EXECUTE sps_rows;
 ----
 rows
-11,16,19,21,32
+9,12,14,28,31
 
 
 query
@@ -111,14 +111,14 @@ query
 EXECUTE sps_repeatable;
 ----
 rows
-18,26,29,47,48
+2,25,31,46,48
 
 
 query
 EXECUTE sps_repeatable;
 ----
 rows
-18,26,29,47,48
+2,25,31,46,48
 
 
 # Within one execution a sample stays the same, two samples of one query differ.

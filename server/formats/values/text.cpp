@@ -30,7 +30,6 @@
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/civil_date.hpp"
-#include "iresearch/types/text/decimal.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -154,17 +153,6 @@ struct DecimalText {
           return NumberText::WriteDecimalWith<ARCH>(value, scale, out);
         });
       });
-  }
-};
-
-template<typename T>
-struct JsonDecimalText : Unprepared<T> {
-  static constexpr bool EXACT = false;
-  static constexpr idx_t MAX_BYTES = NumberText::SLACK;
-  template<typename FN>
-  [[gnu::always_inline]] static inline void With(const ValueTextState& state,
-                                                 FN&& fn) {
-    fn(JsonDecimalWriter<T>{state.width, state.scale});
   }
 };
 
@@ -647,16 +635,6 @@ struct ValueBinder {
       case LogicalTypeId::DECIMAL:
         state.width = DecimalType::GetWidth(type);
         state.scale = DecimalType::GetScale(type);
-        if (IS_JSON<FORM> && state.width <= kJsonDecimalWidth) {
-          switch (type.InternalType()) {
-            case PhysicalType::INT16:
-              return Bind<JsonDecimalText<int16_t>>();
-            case PhysicalType::INT32:
-              return Bind<JsonDecimalText<int32_t>>();
-            default:
-              return Bind<JsonDecimalText<int64_t>>();
-          }
-        }
         switch (type.InternalType()) {
           case PhysicalType::INT16:
             return Bind<DecimalText<int16_t>>();

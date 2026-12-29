@@ -50,6 +50,7 @@
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/sort/key_columns.hpp"
 #include "iresearch/utils/sort/keys.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
@@ -2246,15 +2247,20 @@ void ConflictArbiter::ForEachHolder(
     for (const auto& [key, row] : rows) {
       sorted.push_back(key);
     }
-    arbiter.held.ForEachSorted(
-      sorted, scratch.rest, [&](size_t i, const KeyHolder& holder) {
-        if (const auto row = rows[i].second;
-            !found[row] &&
-            !(removed && removed->Contains(holder.segment, holder.doc))) {
-          found.set(row);
-          visit(row, holder);
-        }
-      });
+    irs::Resolve(removed != nullptr, [&]<bool kRemoved> {
+      arbiter.held.ForEachSorted(
+        sorted, scratch.rest, [&](size_t i, const KeyHolder& holder) {
+          if constexpr (kRemoved) {
+            if (removed->Contains(holder.segment, holder.doc)) {
+              return;
+            }
+          }
+          if (const auto row = rows[i].second; !found[row]) {
+            found.set(row);
+            visit(row, holder);
+          }
+        });
+    });
     if (!own) {
       continue;
     }

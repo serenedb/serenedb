@@ -86,20 +86,15 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
     highest = level;
     return in_order;
   };
-  for (const auto& c : cols) {
+  return absl::c_all_of(cols, [&](const auto& c) {
     const auto& expr = *c.expr->expr;
-    const bool in_order =
-      expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND
-        ? absl::c_all_of(
-            utils::downCast<duckdb::BoundConjunctionExpression>(expr)
-              .GetChildren(),
-            [&](const auto& child) { return runs_in_order(*child); })
-        : runs_in_order(expr);
-    if (!in_order) {
-      return false;
-    }
-  }
-  return true;
+    return expr.GetExpressionType() == duckdb::ExpressionType::CONJUNCTION_AND
+             ? absl::c_all_of(
+                 utils::downCast<duckdb::BoundConjunctionExpression>(expr)
+                   .GetChildren(),
+                 [&](const auto& child) { return runs_in_order(*child); })
+             : runs_in_order(expr);
+  });
 }
 
 void ConfigureScan(ColFilterChain::Col& c) {

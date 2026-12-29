@@ -121,7 +121,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::Rewrite(
     // this operator can remove rows - barred expressions must be evaluated on
     // top of it instead of below it
     auto barrier_expressions =
-      ExtractFilters([](const Filter& f) { return f.HasBarrier(); });
+      ExtractFilters([](const Filter& f) { return f.has_barrier; });
     if (!barrier_expressions.empty()) {
       auto result = Rewrite(std::move(op));
       return AddLogicalFilter(std::move(result),
@@ -390,6 +390,7 @@ void FilterPushdown::Filter::ExtractBindings() {
 
 void FilterPushdown::Filter::ExtractBarrier() {
   barrier_level = ExpressionBarrier::Level(*filter);
+  has_barrier = barrier_level != 0;
 }
 
 }  // namespace duckdb

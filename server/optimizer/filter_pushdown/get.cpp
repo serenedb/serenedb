@@ -139,7 +139,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
   // on top of the scan would otherwise run after them
   std::vector<std::unique_ptr<Filter>> barrier_filters;
   for (idx_t i = 0; i < filters.size(); i++) {
-    if (!filters[i]->HasBarrier()) {
+    if (!filters[i]->has_barrier) {
       continue;
     }
     barrier_filters.push_back(std::move(filters[i]));

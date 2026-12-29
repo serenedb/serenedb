@@ -213,7 +213,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
     [&](const auto& filter) { return CrossesDistinct(proj, *filter->filter); });
   auto stays_on_top = [&](const Filter& f) {
     return ReferencesVolatileExpression(proj, *f.filter) ||
-           (!f.HasBarrier() && !crosses_distinct &&
+           (!f.has_barrier && !crosses_distinct &&
             BoundCastExpression::CanThrowBesidesAnnotations(*f.filter));
   };
   auto catches_value_error = [&](const Filter& f) {
@@ -222,7 +222,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownProjection(
   };
   auto splits_off = [&](const Filter& f) {
     const bool splits_throwing =
-      !f.HasBarrier() || ExpressionIterator::CapturesErrors(*f.filter);
+      !f.has_barrier || ExpressionIterator::CapturesErrors(*f.filter);
     return ReferencesExpression(
       proj, *f.filter, [&](const Expression& proj_expr) {
         return (splits_throwing && proj_expr.CanThrow()) ||

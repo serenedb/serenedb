@@ -63,6 +63,8 @@ class FilterPushdown {
   struct Filter {
     irs::containers::FlatHashSet<TableIndex> bindings;
     std::unique_ptr<Expression> filter;
+    //! Whether the filter contains a barrier - see ExpressionBarrier
+    bool has_barrier = false;
     //! The filter's level - see ExpressionBarrier
     idx_t barrier_level = 0;
 
@@ -71,10 +73,9 @@ class FilterPushdown {
       : filter(std::move(filter)) {}
 
     void ExtractBindings();
-    //! Recompute barrier_level after the filter expression has been created or
+    //! Recompute has_barrier after the filter expression has been created or
     //! rewritten
     void ExtractBarrier();
-    bool HasBarrier() const { return barrier_level != 0; }
   };
 
  private:

@@ -225,7 +225,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownRecursiveCTE(
   std::vector<std::unique_ptr<Filter>> remaining;
   for (auto& filter : filters) {
     auto& expr = *filter->filter;
-    bool can_push = !filter->bindings.empty() && !filter->HasBarrier() &&
+    bool can_push = !filter->bindings.empty() && !filter->has_barrier &&
                     !expr.CanThrow() &&
                     !ExpressionFilter::IsOptionalExpression(expr);
     ExpressionIterator::VisitExpression<BoundColumnRefExpression>(

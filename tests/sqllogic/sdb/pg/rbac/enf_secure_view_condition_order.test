@@ -189,6 +189,15 @@ CREATE SECURE VIEW esvo_range AS SELECT id, s FROM esvo_points_idx WHERE emb <->
 
 
 statement ok
+CREATE SECURE VIEW esvo_index AS SELECT * FROM esvo_points_idx WHERE s <> 'x';
+
+
+statement ok
+CREATE SECURE VIEW esvo_join_list AS
+SELECT p.id, p.s FROM (SELECT * FROM esvo_index) p JOIN esvo_ids i ON p.id = i.id WHERE a::TEXT::INT IN (1, 3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25, 27, 29, 31, 33, 35, 37, 39, 41, 43, 45, 47, 49, 51, 53, 55, 57, 59, 61, 63, 65);
+
+
+statement ok
 CREATE SECURE VIEW esvo_distance AS SELECT id, emb <-> [0, 0, 0]::FLOAT[3] AS d FROM esvo_points_idx WHERE a < 2;
 
 
@@ -229,7 +238,7 @@ reads_table	reads_view
 f	t
 
 
-foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later
+foreach view esvo_table esvo_subquery esvo_cte esvo_over_plain esvo_same_column esvo_two_columns esvo_rowid esvo_outer esvo_outer_cannot_fail esvo_outer_same_column esvo_outer_two_columns esvo_outer_volatile esvo_third esvo_outer_reads_volatile esvo_outer_catches esvo_outer_by_s esvo_outer_join esvo_outer_group esvo_near esvo_range esvo_split_later esvo_join_list
 
 connection esvo_r user=esvo_reader password=esvo_pw
 query
@@ -343,6 +352,15 @@ n
 connection esvo_r user=esvo_reader password=esvo_pw
 statement ok
 ROLLBACK;
+
+
+connection esvo_r user=esvo_reader password=esvo_pw
+query
+SELECT o.id, (SELECT count(*) FROM esvo_join_list v WHERE v.id = o.id AND v.s::INT = 7) AS n FROM esvo_near o ORDER BY id;
+----
+id	n
+1	1
+3	0
 
 
 connection esvo_r user=esvo_reader password=esvo_pw

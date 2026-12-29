@@ -21,7 +21,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownExpansion(
   std::vector<std::unique_ptr<Expression>> remaining;
   for (auto& filter : filters) {
     auto& expr = filter->filter;
-    if (filter->bindings.contains(generated) || filter->HasBarrier() ||
+    if (filter->bindings.contains(generated) || filter->has_barrier ||
         expr->IsVolatile() ||
         BoundCastExpression::CanThrowBesidesAnnotations(*expr)) {
       remaining.push_back(std::move(expr));

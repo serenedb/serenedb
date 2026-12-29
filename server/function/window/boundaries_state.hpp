@@ -128,12 +128,11 @@ class WindowBoundariesState {
   void PartitionEnd(idx_t row_idx, const idx_t count, bool is_jump);
   void PeerBegin(idx_t row_idx, const idx_t count, bool is_jump);
   void PeerEnd(idx_t row_idx, const idx_t count);
-  void ValidBegin(idx_t row_idx, const idx_t count, bool is_jump);
-  void ValidEnd(idx_t row_idx, const idx_t count, bool is_jump);
-  void FrameBegin(idx_t row_idx, const idx_t count,
-                  WindowInputExpression& boundary_begin);
-  void FrameEnd(idx_t row_idx, const idx_t count,
-                WindowInputExpression& boundary_end);
+  template<bool BEGIN>
+  void ValidBound(idx_t row_idx, const idx_t count, bool is_jump);
+  template<bool BEGIN>
+  void FrameBound(idx_t row_idx, const idx_t count,
+                  WindowInputExpression& boundary);
 
   // Frame management
   const ValidityMask& partition_mask;
@@ -150,8 +149,6 @@ class WindowBoundariesState {
   const size_t partition_count;
   const size_t order_count;
   const OrderType range_sense;
-  const bool has_preceding_range;
-  const bool has_following_range;
   const idx_t range_idx;
 
   // Carried between chunks
@@ -161,8 +158,6 @@ class WindowBoundariesState {
   idx_t peer_start = 0;
   idx_t valid_start = 0;
   idx_t valid_end = 0;
-
-  FrameBounds prev;
 
   // Extra range cursor
   optional_ptr<WindowCursor> range_lo;

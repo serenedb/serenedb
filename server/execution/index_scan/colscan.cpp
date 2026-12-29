@@ -183,7 +183,9 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       if (!reads_winners) {
         CountRows(g, l, place, output);
         l.doc_cursor += take;
-        output.Reset();
+        for (const auto& key : g.cs_projections) {
+          output.ResetColumn(key.output_slot);
+        }
         continue;
       }
       l.winner_reader->NoteKeys(output);

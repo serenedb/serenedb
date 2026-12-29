@@ -159,6 +159,8 @@ std::shared_ptr<TopGroups> TopGroups::TryCreate(
   if (keys.columns.empty()) {
     return nullptr;
   }
+  keys.are_columns = keys.columns.size() == keys.expressions.size() &&
+                     absl::c_all_of(keys.expressions, IsColumn);
   scan.top_groups = std::make_shared<TopGroups>(
     std::move(keys), data.group_limit.limit.GetIndex());
   return scan.top_groups;
@@ -225,8 +227,7 @@ bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
   const size_t judged = _judged_rows += top.rows - before.rows;
   const size_t judged_groups = _judged_groups += top.groups - before.groups;
   const size_t in_top = _judged_in_top += top.in_top - before.in_top;
-  const size_t most_in_top =
-    absl::c_all_of(_keys.expressions, IsColumn) ? judged / 2 : judged_groups;
+  const size_t most_in_top = _keys.are_columns ? judged / 2 : judged_groups;
   const auto rows_of_winners =
     rows_of_table * static_cast<double>(in_top) / static_cast<double>(judged);
   if (2 * judged < threads * kFirstJudgedRows || in_top > most_in_top ||

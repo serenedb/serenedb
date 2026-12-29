@@ -26,6 +26,7 @@
 #include <deque>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -49,6 +50,19 @@ struct GroupKeys {
   std::vector<duckdb::idx_t> columns;
   std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   std::vector<duckdb::LogicalType> types;
+  bool are_columns = false;
+};
+
+class KeyReader {
+ public:
+  KeyReader(duckdb::ClientContext& context, const GroupKeys& keys);
+
+  duckdb::DataChunk& Read(duckdb::DataChunk& rows);
+
+ private:
+  const GroupKeys& _keys;
+  std::optional<duckdb::ExpressionExecutor> _executor;
+  duckdb::DataChunk _values;
 };
 
 struct HashRunBlock {
@@ -83,8 +97,7 @@ class HashRunWriter {
 
   duckdb::ClientContext& _context;
   const std::span<HashRunWindow> _windows;
-  duckdb::ExpressionExecutor _executor;
-  duckdb::DataChunk _keys;
+  KeyReader _keys;
   duckdb::GroupRuns _runs;
   duckdb::Vector _hashes{duckdb::LogicalType::HASH};
   std::vector<duckdb::AllocatedData> _loads;
@@ -175,8 +188,7 @@ class WinnerReader {
 
   const std::span<const HashRunWindow> _windows;
   const Winners& _winners;
-  duckdb::ExpressionExecutor _executor;
-  duckdb::DataChunk _keys;
+  KeyReader _keys;
   PinnedHashRuns _runs;
   duckdb::SelectionVector _passed_rows{STANDARD_VECTOR_SIZE};
   WinnerKeys _winner_keys;

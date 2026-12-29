@@ -44,12 +44,33 @@ constexpr size_t kMostParts = size_t{1} << 14;
 
 }  // namespace
 
+KeyReader::KeyReader(duckdb::ClientContext& context, const GroupKeys& keys)
+  : _keys{keys} {
+  if (keys.are_columns) {
+    _values.InitializeEmpty(keys.types);
+  } else {
+    _executor.emplace(context, keys.expressions);
+    _values.Initialize(context, keys.types);
+  }
+}
+
+duckdb::DataChunk& KeyReader::Read(duckdb::DataChunk& rows) {
+  if (_executor) {
+    _values.Reset();
+    _executor->Execute(rows, _values);
+    return _values;
+  }
+  for (size_t key = 0; key < _keys.columns.size(); ++key) {
+    _values.data[key].Reference(rows.data[_keys.columns[key]]);
+  }
+  _values.SetCardinalityUnsafe(rows.size());
+  return _values;
+}
+
 HashRunWriter::HashRunWriter(duckdb::ClientContext& context,
                              const GroupKeys& keys,
                              std::span<HashRunWindow> windows)
-  : _context{context}, _windows{windows}, _executor{context, keys.expressions} {
-  _keys.Initialize(context, keys.types);
-}
+  : _context{context}, _windows{windows}, _keys{context, keys} {}
 
 void HashRunWriter::AddLoadsTo(std::span<uint64_t> sums,
                                size_t first_bin) const {
@@ -88,9 +109,7 @@ HashRunBlock& HashRunWriter::BlockFor(size_t words) {
 
 void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
                           const duckdb::SelectionVector* sel) {
-  _keys.Reset();
-  _executor.Execute(rows, _keys);
-  _runs.Hash(_keys, _hashes);
+  _runs.Hash(_keys.Read(rows), _hashes);
   SDB_IF_FAILURE("group_hashes_collide") {
     _hashes.Flatten();
     auto* const hashes =
@@ -248,12 +267,10 @@ WinnerReader::WinnerReader(duckdb::ClientContext& context,
                            const Winners& winners)
   : _windows{windows},
     _winners{winners},
-    _executor{context, keys.expressions},
+    _keys{context, keys},
     _runs{duckdb::BufferManager::GetBufferManager(context)},
     _winner_keys{duckdb::BufferAllocator::Get(context), keys.types,
-                 winners.Slots().size()} {
-  _keys.Initialize(context, keys.types);
-}
+                 winners.Slots().size()} {}
 
 size_t WinnerReader::Select(size_t window_index, size_t offset, size_t rows,
                             duckdb::SelectionVector& sel) {
@@ -310,11 +327,10 @@ void WinnerReader::NoteKeys(duckdb::DataChunk& rows) {
   if (_new_winners.empty()) {
     return;
   }
-  _keys.Reset();
-  _executor.Execute(rows, _keys);
+  const auto& keys = _keys.Read(rows);
   for (const auto& winner : _new_winners) {
     if (!_winner_keys.Has(winner.slot)) {
-      _winner_keys.Add(_keys, winner.row, winner.slot);
+      _winner_keys.Add(keys, winner.row, winner.slot);
     }
   }
   _new_winners.clear();

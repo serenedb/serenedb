@@ -32,6 +32,8 @@ class BetweenExpression : public ParsedExpression {
 
   bool Equals(const ParsedExpression& other) const override;
 
+  hash_t NodeHash() const override;
+
   std::unique_ptr<ParsedExpression> Copy() const override;
 
   void Serialize(Serializer& serializer) const override;

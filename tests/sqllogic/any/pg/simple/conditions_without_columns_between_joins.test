@@ -24,10 +24,10 @@ rows
 
 
 query
-SELECT nextval('cwc_seq') > 20 AS every_match_was_asked;
+SELECT CASE WHEN nextval('cwc_seq') > 20 THEN 'yes' ELSE 'no' END AS every_match_was_asked;
 ----
 every_match_was_asked
-true
+yes
 
 
 query
@@ -87,10 +87,10 @@ rows
 
 
 query
-SELECT count(*) BETWEEN 1 AND 19 AS a_share_of_the_rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') % 2 = 0) s ON x.k = s.k;
+SELECT CASE WHEN count(*) BETWEEN 1 AND 19 THEN 'yes' ELSE 'no' END AS a_share_of_the_rows FROM cwc_x x JOIN (SELECT b.k FROM cwc_b b LEFT JOIN cwc_c c ON b.k = c.k WHERE nextval('cwc_seq') % 2 = 0) s ON x.k = s.k;
 ----
 a_share_of_the_rows
-true
+yes
 
 
 statement ok

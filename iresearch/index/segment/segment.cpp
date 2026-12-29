@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 
 #include <exception>
-#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -32,6 +31,8 @@
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
+#include "iresearch/io/files/file_system.hpp"
+#include "iresearch/io/files/path.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -44,43 +45,33 @@
 namespace irs {
 namespace {
 
-struct SyncFiles {
-  duckdb::FileSystem* fs;
-  std::vector<std::string> paths;
+struct SyncRequest {
+  std::vector<std::unique_ptr<duckdb::FileHandle>> files;
   std::exception_ptr error;
 };
 
-struct FilesOfFs {
-  duckdb::FileSystem* fs;
-  std::vector<std::string> paths;
-  std::vector<SyncFiles*> owners;
-};
-
-void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
+// Starts writing all files back before it waits for any, so their blocks are
+// allocated in one journal transaction.
+void SyncBatch(GroupCommit<SyncRequest>::Batch batch) {
   SDB_PARK_ONCE_ON_FAILURE("pause_segment_sync");
-  std::vector<FilesOfFs> by_fs;
-  for (auto* files : batch) {
-    auto it = absl::c_find_if(
-      by_fs, [&](const FilesOfFs& same) { return same.fs == files->fs; });
-    if (it == by_fs.end()) {
-      it = by_fs.insert(by_fs.end(), FilesOfFs{.fs = files->fs});
+  for (const auto* request : batch) {
+    for (const auto& file : request->files) {
+      file->HintWriteback(0, 0);
     }
-    it->owners.insert(it->owners.end(), files->paths.size(), files);
-    it->paths.insert(it->paths.end(),
-                     std::make_move_iterator(files->paths.begin()),
-                     std::make_move_iterator(files->paths.end()));
   }
-  for (const auto& [fs, paths, owners] : by_fs) {
-    for (auto& [file, error] : fs->SyncFiles(paths)) {
-      if (auto& own = owners[file]->error; !own) {
-        own = std::move(error);
+  for (auto* request : batch) {
+    try {
+      for (const auto& file : request->files) {
+        file->Sync();
       }
+    } catch (...) {
+      request->error = std::current_exception();
     }
   }
 }
 
-GroupCommit<SyncFiles>& FlushSyncs() {
-  static GroupCommit<SyncFiles> syncs;
+GroupCommit<SyncRequest>& FlushSyncs() {
+  static GroupCommit<SyncRequest> syncs;
   return syncs;
 }
 
@@ -207,18 +198,23 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
     return;
   }
   const auto& directory = segments.front().segment->Directory();
-  SyncFiles files{.fs = &directory.Fs()};
-  for (const auto& written : segments) {
-    const auto names = SegmentFileNames(written.segment->Files());
-    irs::containers::ReserveMore(files.paths, names.size());
-    for (const auto& name : names) {
-      files.paths.push_back(directory.Fs().JoinPath(directory.Root(), name));
-    }
+  if (duckdb::Path::IsRemote(directory.Root())) {
+    return;
   }
   duckdb::TaskScheduler::BlockingScope blocking;
-  FlushSyncs().Submit(files, SyncBatch);
-  if (files.error) {
-    std::rethrow_exception(files.error);
+  SyncRequest request;
+  for (const auto& written : segments) {
+    const auto names = SegmentFileNames(written.segment->Files());
+    irs::containers::ReserveMore(request.files, names.size());
+    for (const auto& name : names) {
+      request.files.push_back(
+        directory.Fs().OpenFile(directory.Fs().JoinPath(directory.Root(), name),
+                                duckdb::FileFlags::FILE_FLAGS_READ));
+    }
+  }
+  FlushSyncs().Submit(request, SyncBatch);
+  if (request.error) {
+    std::rethrow_exception(request.error);
   }
 }
 

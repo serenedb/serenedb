@@ -22,8 +22,6 @@
 
 #include <absl/algorithm/container.h>
 
-#include <exception>
-
 #include "iresearch/formats/hnsw/bases.hpp"
 #include "iresearch/formats/index_writer.hpp"
 #include "iresearch/formats/segment_file.hpp"
@@ -262,13 +260,13 @@ void IndexDir::Rename(std::string_view src, std::string_view dst) const {
 }
 
 void IndexDir::Sync(std::span<const std::string_view> names) const {
-  std::vector<std::string> paths;
-  paths.reserve(names.size());
-  for (const auto name : names) {
-    paths.push_back(Fs().JoinPath(Root(), name));
+  if (Kind() != StorageKind::Local) {
+    return;
   }
-  if (const auto failed = Fs().SyncFiles(paths); !failed.empty()) {
-    std::rethrow_exception(failed.front().error);
+  for (const auto name : names) {
+    Fs()
+      .OpenFile(Fs().JoinPath(Root(), name), duckdb::FileFlags::FILE_FLAGS_READ)
+      ->Sync();
   }
 }
 

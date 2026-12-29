@@ -30,11 +30,9 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <exception>
 #include <filesystem>
 #include <future>
 #include <memory>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -427,54 +425,6 @@ TEST_F(FileSystemTest, RemoveFilesLeavesOtherPathsAlone) {
   EXPECT_TRUE(fs->FileExists(third));
   EXPECT_FALSE(fs->FileExists(fourth));
   fs->RemoveDirectory(directory);
-}
-
-class UnsyncableFileSystem final : public FileSystem {
- public:
-  std::string GetName() const final { return "UnsyncableFileSystem"; }
-
-  bool CanHandleFile(const std::string& path) final {
-    return path.starts_with("unsyncable://");
-  }
-
-  std::vector<duckdb::FailedSync> SyncFiles(
-    std::span<const std::string> paths,
-    duckdb::optional_ptr<FileOpener>) final {
-    std::vector<duckdb::FailedSync> failed;
-    for (size_t file = 0; file != paths.size(); ++file) {
-      failed.emplace_back(file, std::make_exception_ptr(
-                                  duckdb::IOException("Cannot sync a file")));
-    }
-    return failed;
-  }
-};
-
-TEST_F(FileSystemTest, SyncFilesNamesEachFileThatFails) {
-  VirtualFileSystem vfs;
-  vfs.RegisterSubSystem(std::make_unique<UnsyncableFileSystem>());
-  FileSystem& fs = vfs;
-  const auto directory = (test_dir() / "test_sync_files").string();
-  if (fs.DirectoryExists(directory)) {
-    fs.RemoveDirectory(directory);
-  }
-  fs.CreateDirectory(directory);
-  const std::vector<std::string> paths{
-    FileSystem::JoinPath(directory, "first.txt"),
-    "unsyncable://first",
-    FileSystem::JoinPath(directory, "missing.txt"),
-    FileSystem::JoinPath(directory, "second.txt"),
-    "unsyncable://second",
-  };
-  tests::CreateDummyFile(paths[0]);
-  tests::CreateDummyFile(paths[3]);
-  std::vector<size_t> files;
-  for (const auto& [file, error] : fs.SyncFiles(paths)) {
-    files.push_back(file);
-    EXPECT_THROW(std::rethrow_exception(error), duckdb::IOException);
-  }
-  absl::c_sort(files);
-  EXPECT_EQ(files, (std::vector<size_t>{1, 2, 4}));
-  fs.RemoveDirectory(directory);
 }
 
 TEST_F(FileSystemTest, ExtractOnlyRegisteredSubsystems) {

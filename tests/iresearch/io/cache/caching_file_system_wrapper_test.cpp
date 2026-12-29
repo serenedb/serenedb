@@ -425,7 +425,7 @@ TEST_F(CachingFileSystemWrapperTest, SeekAndReset) {
   seek_and_read(12, "CDE");
 }
 
-TEST_F(CachingFileSystemWrapperTest, ListAndSyncFiles) {
+TEST_F(CachingFileSystemWrapperTest, ListFilesAndSyncDirectory) {
   Cache cache{test_dir()};
   const auto directory = (test_dir() / "test_list_dir").string();
   LocalFileSystem local;
@@ -463,7 +463,6 @@ TEST_F(CachingFileSystemWrapperTest, ListAndSyncFiles) {
     nullptr, {.strict = true}));
   absl::c_sort(listed);
   EXPECT_EQ(listed, expected);
-  EXPECT_TRUE(wrapper.SyncFiles({files.front()->Path()}).empty());
   wrapper.SyncDirectory(directory);
 }
 

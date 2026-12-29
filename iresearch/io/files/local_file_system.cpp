@@ -2687,36 +2687,6 @@ FileWriteMode LocalFileSystem::GetWriteMode(FileHandle& handle) {
 
 bool LocalFileSystem::OnDiskFile(FileHandle& handle) { return true; }
 
-std::vector<FailedSync> LocalFileSystem::SyncFiles(
-  std::span<const std::string> paths, optional_ptr<FileOpener> opener) {
-  std::vector<FailedSync> failed;
-  std::vector<std::unique_ptr<FileHandle>> handles(paths.size());
-  const auto each = [&](auto&& step) {
-    for (size_t file = 0; file != paths.size(); ++file) {
-      try {
-        step(file);
-      } catch (...) {
-        failed.emplace_back(file, std::current_exception());
-      }
-    }
-  };
-  each([&](size_t file) {
-    handles[file] = OpenFile(paths[file], FileFlags::FILE_FLAGS_READ, opener);
-  });
-  TaskScheduler::BlockingScope blocking;
-  for (auto& handle : handles) {
-    if (handle) {
-      HintWriteback(*handle, 0, 0);
-    }
-  }
-  each([&](size_t file) {
-    if (handles[file]) {
-      FileSync(*handles[file]);
-    }
-  });
-  return failed;
-}
-
 std::string LocalFileSystem::CanonicalizePath(const std::string& input,
                                               optional_ptr<FileOpener> opener) {
   auto path_sep = PathSeparator(input);

@@ -11,7 +11,6 @@
 
 #include "iresearch/io/files/virtual_file_system.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -246,33 +245,6 @@ void VirtualFileSystem::HintWriteback(FileHandle& handle, idx_t location,
 void VirtualFileSystem::SyncDirectory(const std::string& directory,
                                       optional_ptr<FileOpener> opener) {
   FindFileSystem(directory).SyncDirectory(directory, opener);
-}
-
-std::vector<FailedSync> VirtualFileSystem::SyncFiles(
-  std::span<const std::string> paths, optional_ptr<FileOpener> opener) {
-  struct Batch {
-    FileSystem* fs;
-    std::vector<std::string> paths;
-    std::vector<size_t> files;
-  };
-  std::vector<Batch> batches;
-  for (size_t file = 0; file != paths.size(); ++file) {
-    auto* fs = &FindFileSystem(paths[file]);
-    auto batch = absl::c_find_if(
-      batches, [&](const Batch& entry) { return entry.fs == fs; });
-    if (batch == batches.end()) {
-      batch = batches.insert(batches.end(), Batch{.fs = fs});
-    }
-    batch->paths.push_back(paths[file]);
-    batch->files.push_back(file);
-  }
-  std::vector<FailedSync> failed;
-  for (const auto& batch : batches) {
-    for (auto& [file, error] : batch.fs->SyncFiles(batch.paths, opener)) {
-      failed.emplace_back(batch.files[file], std::move(error));
-    }
-  }
-  return failed;
 }
 
 // need to look up correct fs for this

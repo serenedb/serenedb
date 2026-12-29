@@ -424,6 +424,30 @@ IRESEARCH_SCAN (est=2) Index: mw_pos; Lookup: search; Projections: a
     Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 1); Term:fox(1, 1);"}
 
 # ----------------------------------------------------------------------
+# Phrases that differ only in their width are different filters: both stay,
+# and the rows are those within 4 positions with at most 1 word in each gap.
+# ----------------------------------------------------------------------
+
+query
+SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 5) AND b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 4) ORDER BY a;
+----
+a
+1
+2
+3
+7
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM mw_pos WHERE b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 5) AND b @@ ts_phrase('quick', [0, 1], 'brown', [0, 1], 'fox', maxwidth := 4);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: mw_pos; Lookup: search; Projections: a
+  Index Filter:
+    And
+      Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 2); Term:fox(1, 2);"; MaxWidth: 5}
+      Phrase {Field: b(string); Parts: "Term:quick(0, 0); Term:brown(1, 2); Term:fox(1, 2);"; MaxWidth: 4}
+
+# ----------------------------------------------------------------------
 # ts_explain shows the width and wraps the phrase in MAXWIDTH/W.
 # ----------------------------------------------------------------------
 

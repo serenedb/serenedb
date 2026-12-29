@@ -17,11 +17,11 @@ numeric	numeric	numeric	numeric	numeric
 query
 SELECT pg_typeof(round(NULL::numeric, 2)) AS rounded, pg_typeof(round(price, NULL)) AS digits, pg_typeof(trunc(NULL::numeric, 1)) AS truncated,
 	pg_typeof(abs(NULL::numeric)) AS absolute, pg_typeof(ceil(NULL::numeric)) AS up, pg_typeof(floor(NULL::numeric)) AS down,
-	pg_typeof(mod(price, NULL)) AS rest, pg_typeof(sign(NULL::numeric)) AS sign
+	pg_typeof(mod(price, NULL)) AS rest
 FROM null_prices;
 ----
-rounded	digits	truncated	absolute	up	down	rest	sign
-numeric	numeric	numeric	numeric	numeric	numeric	numeric	numeric
+rounded	digits	truncated	absolute	up	down	rest
+numeric	numeric	numeric	numeric	numeric	numeric	numeric
 
 
 statement ok

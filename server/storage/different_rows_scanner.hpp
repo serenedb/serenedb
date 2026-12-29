@@ -88,6 +88,8 @@ class DifferentRowsScanner {
     irs::codecs::BlockEntries entries;
     uint32_t given = 0;
     uint64_t updated = 0;
+    uint64_t deleted = 0;
+    bool updates = false;
     bool gives_null = false;
     bool has_dead = false;
   };

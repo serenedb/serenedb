@@ -34,6 +34,7 @@ sdb_unity_sources(
     cte_filter_pusher/join_filter_collector.cpp
     cte_filter_pusher/join_filter_pusher.cpp
     cte_inlining.cpp
+    distance_filters.cpp
     empty_result_pullup.cpp
     execution_rewrites.cpp
     expression_heuristics.cpp

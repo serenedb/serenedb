@@ -88,6 +88,24 @@ class GlobeMeter {
   std::array<Place<Spheroid::Position>, 2> _on_spheroid;
 };
 
+class GlobeSurroundings {
+ public:
+  GlobeSurroundings() = default;
+  GlobeSurroundings(const GlobeShape& shape, S1ChordAngle reach);
+
+  bool MayHold(const Point& degrees) const noexcept {
+    return degrees.y >= _south && degrees.y <= _north &&
+           (_west <= _east ? degrees.x >= _west && degrees.x <= _east
+                           : degrees.x >= _west || degrees.x <= _east);
+  }
+
+ private:
+  double _west = -180;
+  double _south = -90;
+  double _east = 180;
+  double _north = 90;
+};
+
 struct GlobeNearest {
   Point left;
   Point right;

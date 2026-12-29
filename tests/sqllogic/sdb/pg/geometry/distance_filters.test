@@ -1,0 +1,289 @@
+# A filter that compares a distance with a constant asks whether the shapes are
+# within it, with the same rows as the comparison itself.
+
+statement ok
+CREATE TABLE a (id INTEGER, geom GEOMETRY)
+
+
+statement ok
+INSERT INTO a SELECT i, ST_Point(i % 10, i // 10) FROM generate_series(0, 99) s(i)
+
+
+statement ok
+INSERT INTO a VALUES (100, NULL), (101, 'POINT EMPTY'), (102, 'LINESTRING(20 0, 20 9)')
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') <= 5
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────────────────╮
+│ Table: a                                    │
+│ Projections: id                             │
+│ Column Filter:                              │
+│ st_dwithin(geom, 'POINT(0 0)'::GEOMETRY, 5) │
+│ ~20 rows                                    │
+╰─────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE 5 > geom <-> 'POINT(0 0)'
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────────────────────────────────╮
+│ Table: a                                                    │
+│ Projections: id                                             │
+│ Column Filter:                                              │
+│ st_dwithin(geom, 'POINT(0 0)'::GEOMETRY, 4.999999999999999) │
+│ ~20 rows                                                    │
+╰─────────────────────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') BETWEEN 1 AND 5
+----
+QUERY PLAN
+╭─ PROJECTION ─────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections: #1                                                                                  │
+│ ~20 rows                                                                                         │
+╰─────────────────────────────────────────────────┬────────────────────────────────────────────────╯
+╭─ FILTER ────────────────────────────────────────┴────────────────────────────────────────────────╮
+│ Expression:                                                                                      │
+│ st_dwithin(geom, 'POINT(0 0)'::GEOMETRY, 5) AND (st_distance(geom, 'POINT(0 0)'::GEOMETRY) >= 1) │
+│ ~20 rows                                                                                         │
+╰─────────────────────────────────────────────────┬────────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ────────────────────────────────┴────────────────────────────────────────────────╮
+│ Table: a                                                                                         │
+│ Projections: geom, id                                                                            │
+│ ~103 rows                                                                                        │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') = 5
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections: #1                                                                                 │
+│ ~20 rows                                                                                        │
+╰────────────────────────────────────────────────┬────────────────────────────────────────────────╯
+╭─ FILTER ───────────────────────────────────────┴────────────────────────────────────────────────╮
+│ Expression:                                                                                     │
+│ st_dwithin(geom, 'POINT(0 0)'::GEOMETRY, 5) AND (st_distance(geom, 'POINT(0 0)'::GEOMETRY) = 5) │
+│ ~20 rows                                                                                        │
+╰────────────────────────────────────────────────┬────────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ───────────────────────────────┴────────────────────────────────────────────────╮
+│ Table: a                                                                                        │
+│ Projections: geom, id                                                                           │
+│ ~103 rows                                                                                       │
+╰─────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') = 0
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ────────────────────────────╮
+│ Table: a                                    │
+│ Projections: id                             │
+│ Column Filter:                              │
+│ st_dwithin(geom, 'POINT(0 0)'::GEOMETRY, 0) │
+│ ~20 rows                                    │
+╰─────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom::GEOGRAPHY, 'POINT(0 0)') < 1000
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────────╮
+│ Table: a                                                                              │
+│ Projections: id                                                                       │
+│ Column Filter:                                                                        │
+│ st_dwithin(CAST(geom AS GEOGRAPHY), 'POINT(0 0)'::GEOGRAPHY, 999.9999999949998, true) │
+│ ~20 rows                                                                              │
+╰───────────────────────────────────────────────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE geom::GEOGRAPHY <-> 'POINT(0 0)'::GEOGRAPHY <= 1000 AND ST_DistanceSphere(geom, 'POINT(1 1)') <= 1000
+----
+QUERY PLAN
+╭─ PROJECTION ──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Projections: #1                                                                                                                                                       │
+│ ~20 rows                                                                                                                                                              │
+╰───────────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────╯
+╭─ FILTER ──────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────╮
+│ Expression:                                                                                                                                                           │
+│ st_dwithin(CAST(geom AS GEOGRAPHY), 'POINT(0 0)'::GEOGRAPHY, 1000, false) AND st_dwithin(CAST(geom AS GEOGRAPHY), 'POINT(1 1)'::GEOGRAPHY, 1000.0000000049998, false) │
+│ ~20 rows                                                                                                                                                              │
+╰───────────────────────────────────────────────────────────────────────────────────┬───────────────────────────────────────────────────────────────────────────────────╯
+╭─ IRESEARCH_SCAN ──────────────────────────────────────────────────────────────────┴───────────────────────────────────────────────────────────────────────────────────╮
+│ Table: a                                                                                                                                                              │
+│ Projections: geom, id                                                                                                                                                 │
+│ ~103 rows                                                                                                                                                             │
+╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+
+# These keep the comparison: the distance is far, or nothing is within it, or a
+# distance that is NULL has to stay NULL.
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') > 5
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ──────────────────────────────╮
+│ Table: a                                      │
+│ Projections: id                               │
+│ Column Filter:                                │
+│ st_distance(geom, 'POINT(0 0)'::GEOMETRY) > 5 │
+│ ~20 rows                                      │
+╰───────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 0
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ──────────────────────────────╮
+│ Table: a                                      │
+│ Projections: id                               │
+│ Column Filter:                                │
+│ st_distance(geom, 'POINT(0 0)'::GEOMETRY) < 0 │
+│ ~20 rows                                      │
+╰───────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE NOT ST_Distance(geom, 'POINT(0 0)') < 5
+----
+QUERY PLAN
+╭─ IRESEARCH_SCAN ───────────────────────────────╮
+│ Table: a                                       │
+│ Projections: id                                │
+│ Column Filter:                                 │
+│ st_distance(geom, 'POINT(0 0)'::GEOMETRY) >= 5 │
+│ ~20 rows                                       │
+╰────────────────────────────────────────────────╯
+
+
+query
+EXPLAIN SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 5 OR id = 7
+----
+QUERY PLAN
+╭─ PROJECTION ────────────────────────────────────────────────╮
+│ Projections: #1                                             │
+│ ~20 rows                                                    │
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ FILTER ─────────────────────┴──────────────────────────────╮
+│ Expression:                                                 │
+│ (id = 7) OR (st_distance(geom, 'POINT(0 0)'::GEOMETRY) < 5) │
+│ ~20 rows                                                    │
+╰──────────────────────────────┬──────────────────────────────╯
+╭─ IRESEARCH_SCAN ─────────────┴──────────────────────────────╮
+│ Table: a                                                    │
+│ Projections: geom, id                                       │
+│ ~103 rows                                                   │
+╰─────────────────────────────────────────────────────────────╯
+
+
+# The same rows as the comparison finds in a FILTER, at the distance itself, just
+# below and just above it.
+
+query
+SELECT (SELECT count(*) FROM a WHERE ST_Distance(geom, 'POINT(0 0)') < 5) AS less, count(*) FILTER (WHERE ST_Distance(geom, 'POINT(0 0)') < 5), (SELECT count(*) FROM a WHERE ST_Distance(geom, 'POINT(0 0)') <= 5) AS up_to, count(*) FILTER (WHERE ST_Distance(geom, 'POINT(0 0)') <= 5), (SELECT count(*) FROM a WHERE ST_Distance(geom, 'POINT(0 0)') = 5) AS same, count(*) FILTER (WHERE ST_Distance(geom, 'POINT(0 0)') = 5) FROM a
+----
+less	count	up_to	count	same	count
+22	22	26	26	4	4
+
+
+query
+WITH d AS (SELECT ST_Distance('POINT(0 0)'::GEOGRAPHY, 'POINT(1 1)'::GEOGRAPHY) AS d)
+SELECT d, (SELECT count(*) FROM a WHERE ST_Distance(geom::GEOGRAPHY, 'POINT(0 0)') < 156899.56829134) AS less, (SELECT count(*) FROM a WHERE ST_Distance(geom::GEOGRAPHY, 'POINT(0 0)') <= 156899.56829134) AS up_to, (SELECT count(*) FROM a WHERE ST_Distance(geom::GEOGRAPHY, 'POINT(0 0)') <= 156899.568291339) AS below, (SELECT count(*) FROM a WHERE ST_Distance(geom::GEOGRAPHY, 'POINT(0 0)') < 156899.568291341) AS above FROM d
+----
+d	less	up_to	below	above
+156899.56829134	3	4	3	4
+
+
+query
+SELECT count(*), count(*) FILTER (WHERE id > 99) FROM a WHERE NOT ST_Distance(geom, 'POINT(0 0)') < 5
+----
+count	count
+79	1
+
+
+query
+SELECT id FROM a WHERE ST_Distance(geom, 'POINT(0 0)') BETWEEN 19 AND 20
+----
+id
+102
+
+
+query
+SELECT id FROM a WHERE ST_Distance(geom, 'POINT(3 4)') = 0
+----
+id
+43
+
+
+# Joins compare the shapes that are near each other only.
+
+statement ok
+CREATE TABLE b AS SELECT id, ST_Translate(geom, 0.3, 0.4) AS geom FROM a WHERE id % 10 = 3 OR id > 99
+
+
+query
+EXPLAIN SELECT count(*) FROM a, b WHERE ST_Distance(a.geom, b.geom) < 0.6
+----
+QUERY PLAN
+╭─ UNGROUPED_AGGREGATE ──────────────────────╮
+│ Aggregates: count_star()                   │
+│ ~1 row                                     │
+╰──────────────────────┬─────────────────────╯
+╭─ SPATIAL_JOIN ───────┴─────────────────────╮
+│ Join Type: INNER                           │
+│ Conditions:                                │
+│ st_dwithin(geom, geom, 0.5999999999999999) │
+│ ~103 rows                                  │
+╰──────────────────────┬─────────────────────╯
+                       ├──────────────────────────────────╮
+╭─ IRESEARCH_SCAN ─────┴─────────────────────╮  ╭─ IRESEARCH_SCAN ──╮
+│ Table: a                                   │  │ Table: b          │
+│ Projections: geom                          │  │ Projections: geom │
+│ ~103 rows                                  │  │ ~13 rows          │
+╰────────────────────────────────────────────╯  ╰───────────────────╯
+
+
+query
+SELECT a.id, b.id FROM a JOIN b ON ST_Distance(a.geom, b.geom) < 0.6 AND a.id < 60 ORDER BY 1, 2
+----
+id	id
+3	3
+13	13
+23	23
+33	33
+43	43
+53	53
+
+
+query
+SELECT b.id, a.id FROM b LEFT JOIN a ON ST_Distance(a.geom, b.geom) <= 0.1 ORDER BY 1, 2
+----
+id	id
+3	NULL
+13	NULL
+23	NULL
+33	NULL
+43	NULL
+53	NULL
+63	NULL
+73	NULL
+83	NULL
+93	NULL
+100	NULL
+101	NULL
+102	NULL
+
+
+statement ok
+DROP TABLE a, b

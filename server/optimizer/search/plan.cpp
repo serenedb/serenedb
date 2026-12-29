@@ -63,6 +63,7 @@
 #include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/search/filter_builder.hpp"
+#include "server/optimizer/search/geo_filter_builder.hpp"
 #include "server/optimizer/search/plan_common.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/optimizer/search/ts_dict_plan.hpp"
@@ -1372,19 +1373,30 @@ bool ClaimSearchConjuncts(
     return row;
   };
   std::vector<std::unique_ptr<duckdb::Expression>> claimed;
-  for (size_t i = 0; i < filters.size();) {
-    if (TryClaimIResearchConjunctImpl(*root_and, filters[i], getter,
-                                      expr_getter, context, &filter_scorers,
-                                      deferred_ptr)) {
-      any_claimed = true;
-      if (!filters[i]->HasParameter()) {
-        claimed.push_back(std::move(filters[i]));
+  const auto claim = [&](bool far_shapes) {
+    for (size_t i = 0; i < filters.size();) {
+      const bool is_far =
+        !connector::FindsNearShapes(*filters[i]).value_or(true);
+      if (is_far == far_shapes && TryClaimIResearchConjunctImpl(
+                                    *root_and, filters[i], getter, expr_getter,
+                                    context, &filter_scorers, deferred_ptr)) {
+        any_claimed = true;
+        if (!filters[i]->HasParameter()) {
+          claimed.push_back(std::move(filters[i]));
+        }
+        std::swap(filters[i], filters.back());
+        filters.pop_back();
+      } else {
+        ++i;
       }
-      std::swap(filters[i], filters.back());
-      filters.pop_back();
-    } else {
-      ++i;
     }
+  };
+  claim(/*far_shapes=*/false);
+  const bool finds_near = absl::c_any_of(claimed, [](const auto& filter) {
+    return connector::FindsNearShapes(*filter).value_or(false);
+  });
+  if (!finds_near || !scan.relation.OnTable()) {
+    claim(/*far_shapes=*/true);
   }
   const bool deferring = !deferred.claim.conjuncts.empty();
   if (deferred.declined_parameter || (deferring && deferred.used_expr_getter)) {

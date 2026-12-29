@@ -36,6 +36,8 @@ bool IsGeoPredicate(const duckdb::Expression& expr);
 
 bool ContainsGeoPredicate(const duckdb::Expression& expr);
 
+std::optional<bool> FindsNearShapes(const duckdb::Expression& expr);
+
 std::optional<absl::Status> TryGeoPredicate(BoolTarget filter,
                                             const FilterContext& ctx,
                                             const duckdb::Expression& expr);

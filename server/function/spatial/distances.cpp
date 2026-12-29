@@ -193,11 +193,6 @@ void PlaneEnds(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
-double Rounded(double meters) noexcept {
-  constexpr double kPerMeter = 1e8;
-  return std::round(meters * kPerMeter) / kPerMeter;
-}
-
 template<typename Measure>
 std::optional<double> GlobeDistanceOf(GlobeState& own,
                                       const GeometryRow& left_row,
@@ -227,7 +222,7 @@ void GlobeDistances(DataChunk& args, ExpressionState& state, Vector& result) {
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return Rounded(meter.Distance(from, to, use_spheroid));
+          return RoundedMeters(meter.Distance(from, to, use_spheroid));
         });
     });
 }
@@ -298,12 +293,26 @@ void AreCentroidsBetween(DataChunk& args, ExpressionState& state,
 void GlobeWithin(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
   auto& own = BeginChunk<GlobeState>(args, state);
+  const auto options = ArgumentsOf(args).last(2);
+  if (irs::geo::AreConstant(options) && !ConstantVector::IsNull(options[0]) &&
+      !ConstantVector::IsNull(options[1])) {
+    const auto limit = *ConstantVector::GetData<double>(options[0]);
+    const auto use_spheroid = *ConstantVector::GetData<bool>(options[1]);
+    if (own.EvaluatePoints(
+          args, result, globe, limit, use_spheroid,
+          [&](const GeometryRow& left, const GeometryRow& right) {
+            return own.distance.Within(globe, own.left.Of(left),
+                                       own.right.Of(right), limit,
+                                       use_spheroid);
+          })) {
+      return;
+    }
+  }
   Evaluate<bool, GeometryRow, GeometryRow, double, bool>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right, double limit,
         bool use_spheroid) {
-      return own.distance.Within(globe, own.left.Of(left), own.right.Of(right),
-                                 limit, use_spheroid);
+      return own.AreWithin(globe, left, right, limit, use_spheroid);
     });
 }
 
@@ -369,7 +378,8 @@ void RoundedDistanceSphere(DataChunk& args, ExpressionState& state,
       return GlobeDistanceOf(
         own, left, right,
         [&](const irs::geo::Point& from, const irs::geo::Point& to) {
-          return Rounded(meter.Distance(from, to, /*use_spheroid=*/false));
+          return RoundedMeters(
+            meter.Distance(from, to, /*use_spheroid=*/false));
         });
     });
 }

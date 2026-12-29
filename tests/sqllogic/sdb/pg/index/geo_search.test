@@ -997,9 +997,9 @@ EXPLAIN (FORMAT compact) SELECT id FROM geo_data_g_idx WHERE geo <-> 'POINT(37.6
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: geo_data_g_idx; Lookup: search; Projections: id
   Index Filter:
-    Geo {Field: geo(string); Predicate: ((geo <-> 'POINT(37.616 55.704)'::GEOMETRY) < 0.01); Verify: false}
+    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37.616 55.704)'::GEOMETRY, 0.009999999999999998); Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Predicate: ((geo <-> 'POINT(37.616 55.704)'::GEOMETRY) < 0.01); Verify: table filter}
+    Geo {Field: geo(string); Predicate: st_dwithin(geo, 'POINT(37.616 55.704)'::GEOMETRY, 0.009999999999999998); Verify: table filter}
 
 
 query error

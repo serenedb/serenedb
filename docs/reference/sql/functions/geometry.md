@@ -26,7 +26,7 @@ A function that takes a geometry also takes it as text or as WKB in a `BYTEA`, b
 
 A constant keeps the SRID it starts with, as in `ST_Transform('SRID=4326;POINT(13.4 52.5)', 3857)`. The shapes of a `TEXT` column have none.
 
-`ST_Intersects` and `ST_Contains` with a `JSON` argument [search an inverted index](./search/geo.md) instead.
+`ST_Intersects`, `ST_Contains` and [some other functions](./search/geo.md) also take shapes as GeoJSON in a `JSON` argument.
 
 #### NULL, empty and broken shapes {#null-empty-and-broken-shapes}
 
@@ -859,7 +859,7 @@ A number as the third argument tells which ends of lines are their boundary: tho
 
 #### `ST_DWithin(geom1, geom2, distance)` {#st_dwithin-function}
 
-Returns true if the geometries are within `distance` of one another. It is faster than comparing [`ST_Distance`](#st_distance-function).
+Returns true if the geometries are within `distance` of one another. In a `WHERE` and in the `ON` of a join, comparing [`ST_Distance`](#st_distance-function) with a constant, as in `ST_Distance(geom1, geom2) < 5`, is just as fast.
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_dwithin" />
 

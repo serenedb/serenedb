@@ -40,6 +40,38 @@
 
 namespace duckdb {
 
+bool GlobeState::MayMeet(const irs::geo::Globe& globe,
+                         const irs::geo::GeometryRow& left_row,
+                         const irs::geo::GeometryRow& right_row,
+                         double distance, bool use_spheroid) {
+  const bool on_left = left.IsConstant();
+  if (on_left == right.IsConstant() || !(distance >= 0)) {
+    return true;
+  }
+  const auto& row = on_left ? right_row : left_row;
+  if (!row.IsPoint()) {
+    return true;
+  }
+  const auto point = PointOf(row);
+  if (point.empty) {
+    return true;
+  }
+  return Around(on_left ? left_row : right_row, globe, distance, use_spheroid)
+    .MayHold({point.at[0], point.at[1]});
+}
+
+const irs::geo::GlobeSurroundings& GlobeState::Around(
+  const irs::geo::GeometryRow& row, const irs::geo::Globe& globe,
+  double farthest, bool use_spheroid) {
+  auto& constant = left.IsConstant() ? left : right;
+  const Asked asked{&constant, constant.Changes(), farthest, use_spheroid};
+  if (asked != _asked) {
+    _surroundings = {constant.Of(row), globe.ReachOf(farthest, use_spheroid)};
+    _asked = asked;
+  }
+  return _surroundings;
+}
+
 ScalarFunctionSet AsOperator(ScalarFunctionSet functions) {
   functions.ApplyToFunctions(
     [](ScalarFunction& function) { function.GetSignature().SetTypeScoped(); });
@@ -272,6 +304,45 @@ FilterPropagateResult PruneByBoxOperator(
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
   return PruneByBoxes(input, rule);
+}
+
+double RoundedMeters(double meters) noexcept {
+  constexpr double kPerMeter = 1e8;
+  return std::round(meters * kPerMeter) / kPerMeter;
+}
+
+std::optional<double> FarthestWithin(double limit, bool inclusive,
+                                     bool rounded) noexcept {
+  constexpr double kMost = 1e15;
+  if (!(limit <= kMost)) {
+    return std::nullopt;
+  }
+  if (!inclusive) {
+    limit = std::nextafter(limit, -1.0);
+  }
+  if (!(limit >= 0)) {
+    return std::nullopt;
+  }
+  if (!rounded) {
+    return limit;
+  }
+  constexpr double kMostRounded = 4e7;
+  if (limit >= kMostRounded) {
+    return kMostRounded;
+  }
+  constexpr double kStep = 1e-8;
+  auto farthest = RoundedMeters(limit) + kStep / 2;
+  while (RoundedMeters(farthest - kStep) > limit) {
+    farthest -= kStep;
+  }
+  while (RoundedMeters(farthest) > limit) {
+    farthest = std::nextafter(farthest, 0.0);
+  }
+  for (auto next = farthest; RoundedMeters(next) <= limit;
+       next = std::nextafter(next, kMostRounded)) {
+    farthest = next;
+  }
+  return farthest;
 }
 
 std::optional<double> ConstantDistance(

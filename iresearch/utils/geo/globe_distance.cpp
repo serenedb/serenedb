@@ -21,6 +21,8 @@
 #include "iresearch/utils/geo/globe_distance.hpp"
 
 #include <s2/s2edge_distances.h>
+#include <s2/s2latlng_rect.h>
+#include <s2/s2latlng_rect_bounder.h>
 
 #include <cmath>
 #include <numbers>
@@ -121,6 +123,44 @@ S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid) const {
   return farthest < std::numbers::pi
            ? S1ChordAngle(S1Angle::Radians(farthest)).Successor()
            : S1ChordAngle::Infinity();
+}
+
+GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
+                                     S1ChordAngle reach) {
+  if (shape.IsEmpty() || shape.IsEverywhere() || !(reach.length2() < 4)) {
+    return;
+  }
+  auto bounds = S2LatLngRect::Empty();
+  for (const auto& run : shape.Runs()) {
+    S2LatLngRectBounder edges;
+    for (auto at = run.first; at != run.first + run.size; ++at) {
+      if (run.role == Role::Point) {
+        bounds.AddPoint(S2LatLng{shape.At(at)});
+      } else {
+        edges.AddPoint(shape.At(at));
+      }
+    }
+    bounds = bounds.Union(edges.GetBound());
+  }
+  const S2Point north_pole{0, 0, 1};
+  const bool has_north = shape.HasAreas() && shape.Contains(north_pole);
+  const bool has_south = shape.HasAreas() && shape.Contains(-north_pole);
+  if (has_north || has_south) {
+    const auto full = S2LatLngRect::FullLat();
+    bounds = {R1Interval{has_south ? full.lo() : bounds.lat().lo(),
+                         has_north ? full.hi() : bounds.lat().hi()},
+              S1Interval::Full()};
+  }
+  bounds = bounds.ExpandedByDistance(reach.ToAngle());
+  constexpr double kSlack = 1e-9;
+  _south = bounds.lat_lo().degrees() - kSlack;
+  _north = bounds.lat_hi().degrees() + kSlack;
+  const auto west = bounds.lng_lo().degrees() - kSlack;
+  const auto east = bounds.lng_hi().degrees() + kSlack;
+  if (!bounds.lng().is_full() && west > -180 && east < 180) {
+    _west = west;
+    _east = east;
+  }
 }
 
 std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,

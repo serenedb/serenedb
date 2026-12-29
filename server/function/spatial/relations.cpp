@@ -161,31 +161,47 @@ void Hold(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
-void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& globe = GlobeData::Get(state);
-  auto& own = BeginChunk<GlobeState>(args, state);
+template<typename IsNear>
+void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
+                  const Globe& globe, IsNear&& is_near) {
+  constexpr double kFarthest = 2 * Globe::kTouching;
+  if (own.EvaluatePoints(args, result, globe, kFarthest,
+                         /*use_spheroid=*/false, is_near)) {
+    return;
+  }
   Evaluate<bool, GeometryRow, GeometryRow>(
     ArgumentsOf(args), args.size(), result,
     [&](const GeometryRow& left, const GeometryRow& right) {
-      return own.distance.Within(globe, own.left.Of(left), own.right.Of(right),
-                                 Globe::kTouching,
-                                 /*use_spheroid=*/false);
+      return own.MayMeet(globe, left, right, kFarthest,
+                         /*use_spheroid=*/false) &&
+             is_near(left, right);
     });
+}
+
+void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  EvaluateNear(args, result, own, globe,
+               [&](const GeometryRow& left, const GeometryRow& right) {
+                 return own.distance.Within(globe, own.left.Of(left),
+                                            own.right.Of(right),
+                                            Globe::kTouching,
+                                            /*use_spheroid=*/false);
+               });
 }
 
 template<bool FirstCovers>
 void GlobeCovers(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto tolerance =
-    Globe::kTouching / GlobeData::Get(state).OfSphere().Radius();
+  const auto& globe = GlobeData::Get(state);
+  const auto tolerance = Globe::kTouching / globe.OfSphere().Radius();
   auto& own = BeginChunk<GlobeState>(args, state);
-  Evaluate<bool, GeometryRow, GeometryRow>(
-    ArgumentsOf(args), args.size(), result,
-    [&](const GeometryRow& left_row, const GeometryRow& right_row) {
-      const auto& left = own.left.Of(left_row);
-      const auto& right = own.right.Of(right_row);
-      return FirstCovers ? irs::geo::Covers(left, right, tolerance)
-                         : irs::geo::Covers(right, left, tolerance);
-    });
+  EvaluateNear(args, result, own, globe,
+               [&](const GeometryRow& left_row, const GeometryRow& right_row) {
+                 const auto& left = own.left.Of(left_row);
+                 const auto& right = own.right.Of(right_row);
+                 return FirstCovers ? irs::geo::Covers(left, right, tolerance)
+                                    : irs::geo::Covers(right, left, tolerance);
+               });
 }
 
 ScalarFunction OfGeographies(scalar_function_t execute,

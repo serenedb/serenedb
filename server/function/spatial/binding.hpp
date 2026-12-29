@@ -30,10 +30,13 @@
 #include <string_view>
 
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/globe_distance.hpp"
+#include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/flat.hpp"
 #include "server/execution/expression/state.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
@@ -132,6 +135,11 @@ FilterPropagateResult PruneByBoxOperator(
 
 std::optional<double> ConstantDistance(const BoundFunctionExpression& function);
 
+double RoundedMeters(double meters) noexcept;
+
+std::optional<double> FarthestWithin(double limit, bool inclusive,
+                                     bool rounded) noexcept;
+
 FilterPropagateResult PruneByDistance(
   const FunctionStatisticsPruneInput& input);
 
@@ -147,8 +155,12 @@ class ShapeArgument {
     if (blob != _blob) {
       _blob = blob;
       _read = false;
+      ++_changes;
     }
   }
+
+  bool IsConstant() const noexcept { return _constant; }
+  uint64_t Changes() const noexcept { return _changes; }
 
   Shape& Of(const irs::geo::GeometryRow& row) {
     if (!_read || !_constant) {
@@ -161,6 +173,7 @@ class ShapeArgument {
  private:
   Shape _shape;
   std::string _blob;
+  uint64_t _changes = 0;
   bool _constant = false;
   bool _read = false;
 };
@@ -181,9 +194,73 @@ State& BeginChunk(const DataChunk& args, ExpressionState& state) {
 }
 
 struct GlobeState final : FunctionLocalState {
+  bool MayMeet(const irs::geo::Globe& globe,
+               const irs::geo::GeometryRow& left_row,
+               const irs::geo::GeometryRow& right_row, double distance,
+               bool use_spheroid);
+
+  bool AreWithin(const irs::geo::Globe& globe,
+                 const irs::geo::GeometryRow& left_row,
+                 const irs::geo::GeometryRow& right_row, double limit,
+                 bool use_spheroid) {
+    return MayMeet(globe, left_row, right_row, limit, use_spheroid) &&
+           distance.Within(globe, left.Of(left_row), right.Of(right_row), limit,
+                           use_spheroid);
+  }
+
+  template<typename IsNear>
+  bool EvaluatePoints(const DataChunk& args, Vector& result,
+                      const irs::geo::Globe& globe, double farthest,
+                      bool use_spheroid, IsNear&& is_near) {
+    const bool on_left = left.IsConstant();
+    if (on_left == right.IsConstant() || !(farthest >= 0) ||
+        ConstantVector::IsNull(args.data[on_left ? 0 : 1])) {
+      return false;
+    }
+    const irs::geo::PointColumn points{args.data[on_left ? 1 : 0]};
+    if (!points.IsReadable()) {
+      return false;
+    }
+    const irs::geo::GeometryRows left_rows{args.data[0]};
+    const irs::geo::GeometryRows right_rows{args.data[1]};
+    const auto& around = Around({on_left ? left_rows : right_rows, 0}, globe,
+                                farthest, use_spheroid);
+    result.SetVectorType(VectorType::FLAT_VECTOR);
+    auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
+    auto& valid = result.BufferMutable().GetValidityMask();
+    const auto count = args.size();
+    for (idx_t row = 0; row != count; ++row) {
+      if (!points.IsValid(row)) {
+        valid.SetInvalid(row);
+        continue;
+      }
+      out[row] = around.MayHold(points.At(row)) &&
+                 is_near({left_rows, row}, {right_rows, row});
+    }
+    FlatVector::SetSize(result, count);
+    return true;
+  }
+
   ShapeArgument<irs::geo::GlobeShape> left;
   ShapeArgument<irs::geo::GlobeShape> right;
   irs::geo::GlobeDistance distance;
+
+ private:
+  const irs::geo::GlobeSurroundings& Around(const irs::geo::GeometryRow& row,
+                                            const irs::geo::Globe& globe,
+                                            double farthest, bool use_spheroid);
+
+  struct Asked {
+    bool operator==(const Asked&) const = default;
+
+    const void* shape = nullptr;
+    uint64_t changes = 0;
+    double distance = 0;
+    bool use_spheroid = false;
+  };
+
+  Asked _asked;
+  irs::geo::GlobeSurroundings _surroundings;
 };
 
 }  // namespace duckdb

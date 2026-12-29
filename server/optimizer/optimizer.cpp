@@ -34,6 +34,7 @@
 #include "server/optimizer/cse.hpp"
 #include "server/optimizer/cte_filter_pusher.hpp"
 #include "server/optimizer/cte_inlining.hpp"
+#include "server/optimizer/distance_filters.hpp"
 #include "server/optimizer/empty_result_pullup.hpp"
 #include "server/optimizer/execution_rewrites.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
@@ -290,6 +291,7 @@ void Optimizer::RunBuiltInOptimizers() {
     rewriter.VisitOperator(*plan);
     ConstantOrNullSimplification constant_or_null_simplification(context);
     plan = constant_or_null_simplification.Optimize(std::move(plan));
+    sdb::optimizer::SimplifyDistanceFilters(context, *plan);
   });
 
   // try to inline CTEs instead of materialization

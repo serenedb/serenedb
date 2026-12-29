@@ -444,6 +444,16 @@ bool IsGeoPredicate(const Expression& expr) {
   return PredicateOf(expr).has_value();
 }
 
+std::optional<bool> FindsNearShapes(const Expression& expr) {
+  if (expr.GetExpressionType() == ExpressionType::OPERATOR_NOT) {
+    const auto near = FindsNearShapes(
+      *downCast<duckdb::BoundOperatorExpression>(expr).GetChildren()[0]);
+    return near ? std::optional{!*near} : std::nullopt;
+  }
+  const auto predicate = PredicateOf(expr);
+  return predicate ? std::optional{predicate->is_near_when_true} : std::nullopt;
+}
+
 bool ContainsGeoPredicate(const Expression& expr) {
   return IsGeoPredicate(expr) ||
          duckdb::ExpressionIterator::AnyChild(expr, ContainsGeoPredicate);

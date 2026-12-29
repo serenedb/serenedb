@@ -11,6 +11,7 @@
 
 #include "iresearch/types/value.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -19,6 +20,7 @@
 #include <absl/strings/string_view.h>
 
 #include <cmath>
+#include <cstring>
 #include <ranges>
 #include <utility>
 
@@ -2102,7 +2104,7 @@ std::optional<Value> Value::TryCastAs(CastFunctionSet& set,
     return Copy();
   }
   Vector input(*this, count_t(1));
-  Vector result(target_type);
+  Vector result(target_type, 1);
   // always pass an error string - VectorOperations::TryCast throws instead of
   // returning false without one
   std::string local_error;
@@ -2313,10 +2315,46 @@ void Value::Serialize(Serializer& serializer) const {
   SerializeInternal(serializer, true);
 }
 
+static std::vector<Value> DeserializeChildren(Deserializer& deserializer,
+                                              const LogicalType& parent_type) {
+  const auto physical_type = parent_type.InternalType();
+  const bool any_count = physical_type == PhysicalType::LIST;
+  const idx_t expected = any_count ? 0
+                         : physical_type == PhysicalType::ARRAY
+                           ? ArrayType::GetSize(parent_type)
+                           : StructType::GetChildCount(parent_type);
+  const auto require_count = [&](idx_t count, bool fits) {
+    if (!any_count && !fits) {
+      deserializer.ThrowInvalid(
+        absl::StrCat("A value of type ", parent_type.ToString(), " can't have ",
+                     count, " children"));
+    }
+  };
+  std::vector<Value> children;
+  deserializer.ReadObject(102, "value", [&](Deserializer& value) {
+    value.ReadList(100, "children", [&](Deserializer::List& list, idx_t i) {
+      require_count(i + 1, i < expected);
+      const auto& type = GetChildType(parent_type, i);
+      value.Set<const LogicalType&>(type);
+      children.push_back(list.ReadElement<Value>());
+      value.Unset<LogicalType>();
+      if (type.InternalType() != PhysicalType::INVALID &&
+          !SerializeTypeMatches(type, children.back().type())) {
+        value.ThrowInvalid(
+          absl::StrCat("A child of type ", children.back().type().ToString(),
+                       " can't be in a ", parent_type.ToString()));
+      }
+    });
+  });
+  require_count(children.size(), children.size() == expected);
+  return children;
+}
+
 Value Value::Deserialize(Deserializer& deserializer) {
   auto type = deserializer.ReadPropertyWithExplicitDefault<LogicalType>(
     100, "type", LogicalTypeId::INVALID);
   if (type.InternalType() == PhysicalType::INVALID) {
+    deserializer.RequirePart("type", deserializer.Has<const LogicalType&>());
     type = deserializer.Get<const LogicalType&>();
   }
   auto is_null = deserializer.ReadProperty<bool>(101, "is_null");
@@ -2410,43 +2448,44 @@ Value Value::Deserialize(Deserializer& deserializer) {
           std::make_shared<StringValueInfo>(std::move(str));
       }
     } break;
-    case PhysicalType::LIST: {
-      deserializer.Set<const LogicalType&>(ListType::GetChildType(type));
-      deserializer.ReadObject(102, "value", [&](Deserializer& obj) {
-        auto children = obj.ReadProperty<std::vector<Value>>(100, "children");
-        new_value.value_info_ = std::make_shared<NestedValueInfo>(children);
-      });
-      deserializer.Unset<LogicalType>();
-    } break;
-    case PhysicalType::STRUCT: {
-      deserializer.ReadObject(102, "value", [&](Deserializer& obj) {
-        std::vector<Value> children;
-        obj.ReadList(100, "children", [&](Deserializer::List& list, idx_t i) {
-          deserializer.Set<const LogicalType&>(
-            StructType::GetChildType(type, i));
-          auto child = list.ReadElement<Value>();
-          deserializer.Unset<LogicalType>();
-          children.push_back(std::move(child));
-        });
-        new_value.value_info_ = std::make_shared<NestedValueInfo>(children);
-      });
-    } break;
-    case PhysicalType::ARRAY: {
-      deserializer.Set<const LogicalType&>(ArrayType::GetChildType(type));
-      deserializer.ReadObject(102, "value", [&](Deserializer& obj) {
-        auto children = obj.ReadProperty<std::vector<Value>>(100, "children");
-        new_value.value_info_ = std::make_shared<NestedValueInfo>(children);
-      });
-      deserializer.Unset<LogicalType>();
-    } break;
+    case PhysicalType::LIST:
+    case PhysicalType::STRUCT:
+    case PhysicalType::ARRAY:
+      new_value.value_info_ = std::make_shared<NestedValueInfo>(
+        DeserializeChildren(deserializer, type));
+      break;
     default:
       throw NotImplementedException("Unimplemented type for Deserialize");
+  }
+  if (type.id() == LogicalTypeId::ENUM &&
+      new_value.GetValue<uint32_t>() >= EnumType::GetSize(type)) {
+    deserializer.ThrowInvalid(
+      absl::StrCat("An enum of ", EnumType::GetSize(type),
+                   " values has no value ", new_value.GetValue<uint32_t>()));
   }
   return new_value;
 }
 
 bool Value::NotDistinctFrom(const Value& lvalue, const Value& rvalue) {
   return ValueOperations::NotDistinctFrom(lvalue, rvalue);
+}
+
+bool Value::HasSameData(const Value& other) const {
+  if (is_null || other.is_null) {
+    return is_null == other.is_null;
+  }
+  const auto type = type_.InternalType();
+  if (TypeIsConstantSize(type)) {
+    return std::memcmp(&value_, &other.value_, GetTypeIdSize(type)) == 0;
+  }
+  if (type == PhysicalType::VARCHAR) {
+    return StringValue::Get(*this) == StringValue::Get(other);
+  }
+  return absl::c_equal(value_info_->Get<NestedValueInfo>().GetValues(),
+                       other.value_info_->Get<NestedValueInfo>().GetValues(),
+                       [](const Value& left, const Value& right) {
+                         return left.HasSameData(right);
+                       });
 }
 
 static std::string SanitizeValue(std::string input) {

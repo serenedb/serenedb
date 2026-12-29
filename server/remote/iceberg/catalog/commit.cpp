@@ -39,6 +39,7 @@
 #include <variant>
 
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
@@ -328,6 +329,7 @@ class Stage final {
 void RemoveFiles(
   duckdb::ClientContext& context, std::string_view what,
   absl::FunctionRef<void(std::vector<std::string>&)> collect) noexcept {
+  const duckdb::TaskScheduler::InterruptScope held;
   std::vector<std::string> files;
   try {
     collect(files);
@@ -335,8 +337,8 @@ void RemoveFiles(
       return;
     }
     SDB_IF_FAILURE("iceberg_cleanup_delete_fails") {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
-                      ERR_MSG("intentional debug error"));
+      duckdb::ErrorData{duckdb::ExceptionType::IO, "intentional debug error"}
+        .Throw();
     }
     duckdb::FileSystem::GetFileSystem(context).RemoveFiles(files);
     DUCKDB_LOG(context, duckdb::IcebergLogType,

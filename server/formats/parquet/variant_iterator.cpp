@@ -23,7 +23,6 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/types/variant/builder.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
@@ -45,14 +44,20 @@ void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
   }
 }
 
-//! Read a little-endian unsigned integer of 'size' bytes (without advancing),
-//! bounds-checked against 'end'
-idx_t ReadVarLE(idx_t size, const_data_ptr_t ptr, const_data_ptr_t end) {
-  D_ASSERT(size <= sizeof(idx_t));
-  CheckBinaryRead(ptr, size, end);
-  idx_t result = 0;
-  memcpy(&result, ptr, size);
-  return result;
+//! Read a little-endian unsigned integer of 1 to 4 bytes that is known to lie
+//! inside the value buffer
+idx_t LoadVarLE(uint32_t size, const_data_ptr_t ptr) {
+  switch (size) {
+    case 1:
+      return *ptr;
+    case 2:
+      return Load<uint16_t>(ptr);
+    case 3:
+      return Load<uint16_t>(ptr) | static_cast<idx_t>(ptr[2]) << 16;
+    default:
+      D_ASSERT(size == 4);
+      return Load<uint32_t>(ptr);
+  }
 }
 
 //! Read a fixed-width little-endian value, bounds-checked against 'end'
@@ -81,6 +86,8 @@ struct BinaryObjectReader {
       count = LoadChecked<uint8_t>(data, end);
       data += sizeof(uint8_t);
     }
+    CheckBinaryRead(
+      data, count * field_id_size + (count + 1) * field_offset_size, end);
     field_ids = data;
     field_offsets = data + (count * field_id_size);
     values =
@@ -88,8 +95,9 @@ struct BinaryObjectReader {
   }
 
   string_t Key(idx_t i) const {
-    auto field_id =
-      ReadVarLE(field_id_size, field_ids + (i * field_id_size), end);
+    D_ASSERT(i < count);
+    const auto field_id =
+      LoadVarLE(field_id_size, field_ids + (i * field_id_size));
     if (field_id >= metadata.strings.size()) {
       throw IOException("Corrupted VARIANT 'value' buffer");
     }
@@ -97,9 +105,9 @@ struct BinaryObjectReader {
     return string_t(key.c_str(), NumericCast<uint32_t>(key.size()));
   }
   const_data_ptr_t Child(idx_t i) const {
-    auto offset = ReadVarLE(field_offset_size,
-                            field_offsets + (i * field_offset_size), end);
-    auto child = values + offset;
+    D_ASSERT(i < count);
+    auto child = values + LoadVarLE(field_offset_size,
+                                    field_offsets + (i * field_offset_size));
     //! The child's header byte must be readable
     CheckBinaryRead(child, 1, end);
     return child;
@@ -132,6 +140,7 @@ struct BinaryArrayReader {
       count = LoadChecked<uint8_t>(data, end);
       data += sizeof(uint8_t);
     }
+    CheckBinaryRead(data, (count + 1) * field_offset_size, end);
     field_offsets = data;
     values =
       field_offsets + (NumericCast<idx_t>(count + 1) * field_offset_size);
@@ -425,13 +434,22 @@ ParquetVariantIterator::ParquetVariantIterator(Vector& metadata_vec)
 
 void ParquetVariantIterator::BeginRow(idx_t row) {
   current_row = row;
-  current_metadata.reset();
+  metadata_is_current = false;
 }
 
 const VariantMetadata& ParquetVariantIterator::GetMetadata() const {
-  if (!current_metadata) {
-    current_metadata =
-      std::make_unique<VariantMetadata>(metadata[current_row].GetValueUnsafe());
+  if (!metadata_is_current) {
+    const auto entry = metadata[current_row];
+    if (!entry.IsValid()) {
+      throw IOException("Data corruption detected, VARIANT metadata is NULL");
+    }
+    const auto& blob = entry.GetValueUnsafe();
+    if (!current_metadata ||
+        !blob.AsView().starts_with(current_metadata->metadata.AsView().substr(
+          0, current_metadata->total_size))) {
+      current_metadata.emplace(blob);
+    }
+    metadata_is_current = true;
   }
   return *current_metadata;
 }
@@ -456,28 +474,21 @@ ParquetVariantNode ParquetVariantIterator::ResolveGroup(
       if (view.kind == ParquetGroupKind::OBJECT) {
         //! (Partially) shredded object - the binary 'value', if present, holds
         //! the leftover fields
-        const_data_ptr_t overlay = nullptr;
-        const_data_ptr_t overlay_end = nullptr;
         auto value_entry = (*view.value)[index];
         if (value_entry.IsValid()) {
           auto& overlay_blob = value_entry.GetValueUnsafe();
           auto overlay_data = const_data_ptr_cast(overlay_blob.GetData());
-          overlay_end = overlay_data + overlay_blob.GetSize();
-          CheckBinaryRead(overlay_data, 1, overlay_end);
+          CheckBinaryRead(overlay_data, 1,
+                          overlay_data + overlay_blob.GetSize());
           if (VariantValueMetadata::FromHeaderByte(overlay_data[0])
                 .basic_type != VariantBasicType::OBJECT) {
             throw InvalidInputException(
               "Partially shredded objects have to encode Object Variants in "
               "the 'value'");
           }
-          overlay = overlay_data;
         }
-        return ParquetVariantNode::MakeShredded(*this, view, index, overlay,
-                                                overlay_end);
       }
-      //! LEAF or ARRAY - the binary 'value' is irrelevant (a leaf is never
-      //! partially shredded)
-      return ParquetVariantNode::MakeShredded(*this, view, index);
+      return ParquetVariantNode::MakeShredded(view, index);
     }
   }
 
@@ -509,10 +520,11 @@ ParquetVariantNode ParquetVariantIterator::Root(idx_t row) const {
 ParquetVariantNode ParquetVariantIterator::BinaryRoot() const {
   //! The metadata and the value share the same blob: the value bytes start
   //! right after the metadata
-  auto& variant_metadata = GetMetadata();
-  auto blob_start = const_data_ptr_cast(variant_metadata.metadata.GetData());
-  auto blob_end = blob_start + variant_metadata.metadata.GetSize();
-  auto value_start = blob_start + variant_metadata.total_size;
+  const auto metadata_size = GetMetadata().total_size;
+  const auto blob = metadata[current_row].GetValueUnsafe().AsView();
+  auto blob_start = const_data_ptr_cast(blob.data());
+  auto blob_end = blob_start + blob.size();
+  auto value_start = blob_start + metadata_size;
   //! The value's header byte must be readable
   CheckBinaryRead(value_start, 1, blob_end);
   return ParquetVariantNode::MakeBinary(*this, value_start, blob_end);
@@ -544,10 +556,6 @@ VariantLogicalType ParquetVariantNode::GetTypeId() const {
 
 template<typename T>
 T ParquetVariantNode::GetData() const {
-  if (kind == Kind::SHREDDED) {
-    return UnifiedVectorFormat::GetData<T>(
-      view->leaf_format)[view->leaf_format.sel->get_index(index)];
-  }
   D_ASSERT(kind == Kind::BINARY);
   auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
   auto payload = binary + 1;
@@ -581,19 +589,6 @@ T ParquetVariantNode::GetData() const {
 }
 
 string_t ParquetVariantNode::GetString() const {
-  if (kind == Kind::SHREDDED) {
-    auto str = UnifiedVectorFormat::GetData<string_t>(
-      view->leaf_format)[view->leaf_format.sel->get_index(index)];
-    if (view->typed_type.id() == LogicalTypeId::BLOB) {
-      //! Keep the raw bytes - the value is emitted as a BLOB (base64 conversion
-      //! happens at JSON time)
-      return str;
-    }
-    if (!irs::utf8_utils::IsValid(str.GetData(), str.GetSize())) {
-      throw IOException("Can't decode Variant string, it isn't valid UTF8");
-    }
-    return str;
-  }
   D_ASSERT(kind == Kind::BINARY);
   auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
   auto payload = binary + 1;
@@ -621,12 +616,6 @@ string_t ParquetVariantNode::GetString() const {
 }
 
 VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
-  if (kind == Kind::SHREDDED) {
-    uint8_t width;
-    uint8_t scale;
-    view->typed_type.GetDecimalProperties(width, scale);
-    return VariantDecimalProperties(width, scale);
-  }
   D_ASSERT(kind == Kind::BINARY);
   auto value_metadata = VariantValueMetadata::FromHeaderByte(binary[0]);
   auto payload = binary + 1;
@@ -674,18 +663,12 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
 ParquetObjectIterator ParquetVariantNode::GetObjectChildren(
   VariantIterationOrder order) const {
   (void)order;
-  if (kind == Kind::SHREDDED) {
-    return ParquetObjectIterator(*state, *view, index, binary, binary_end);
-  }
   D_ASSERT(kind == Kind::BINARY);
   return ParquetObjectIterator(*state, state->GetMetadata(), binary,
                                binary_end);
 }
 
 ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
-  if (kind == Kind::SHREDDED) {
-    return ParquetArrayIterator(*state, *view, index);
-  }
   D_ASSERT(kind == Kind::BINARY);
   return ParquetArrayIterator(*state, state->GetMetadata(), binary, binary_end);
 }
@@ -693,45 +676,6 @@ ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
 //===--------------------------------------------------------------------===//
 // ParquetObjectIterator
 //===--------------------------------------------------------------------===//
-void ParquetObjectIterator::Finalize() {
-  absl::c_sort(ordered_entries,
-               [](const ParquetObjectEntry& a, const ParquetObjectEntry& b) {
-                 return a.key < b.key;
-               });
-}
-
-ParquetObjectIterator::ParquetObjectIterator(
-  const ParquetVariantIterator& state, const ShreddedGroupView& view,
-  idx_t index, const_data_ptr_t overlay, const_data_ptr_t overlay_end) {
-  //! Typed (shredded) fields - skipping the ones that are missing for this row
-  irs::containers::FlatHashSet<std::string_view> typed_keys;
-  for (idx_t i = 0; i < view.fields.size(); i++) {
-    auto node = state.ResolveGroup(*view.fields[i], index);
-    if (node.IsMissing()) {
-      continue;
-    }
-    auto& name = view.field_names[i];
-    typed_keys.insert(name);
-    ordered_entries.push_back(ParquetObjectEntry{
-      string_t(name.c_str(), NumericCast<uint32_t>(name.size())), node});
-  }
-  //! Leftover (overlay) fields from the binary 'value' - typed fields win on
-  //! key collisions
-  if (overlay) {
-    BinaryObjectReader reader(state.GetMetadata(), overlay, overlay_end);
-    for (idx_t i = 0; i < reader.count; i++) {
-      auto key = reader.Key(i);
-      if (typed_keys.contains(key.AsView())) {
-        continue;
-      }
-      ordered_entries.push_back(ParquetObjectEntry{
-        key,
-        ParquetVariantNode::MakeBinary(state, reader.Child(i), overlay_end)});
-    }
-  }
-  Finalize();
-}
-
 ParquetObjectIterator::ParquetObjectIterator(
   const ParquetVariantIterator& state, const VariantMetadata& metadata,
   const_data_ptr_t data, const_data_ptr_t end) {
@@ -741,26 +685,20 @@ ParquetObjectIterator::ParquetObjectIterator(
       reader.Key(i),
       ParquetVariantNode::MakeBinary(state, reader.Child(i), end)});
   }
-  Finalize();
+  absl::c_sort(ordered_entries,
+               [](const ParquetObjectEntry& a, const ParquetObjectEntry& b) {
+                 return a.key < b.key;
+               });
 }
 
 //===--------------------------------------------------------------------===//
 // ParquetArrayIterator
 //===--------------------------------------------------------------------===//
 ParquetArrayIterator::ParquetArrayIterator(const ParquetVariantIterator& state,
-                                           const ShreddedGroupView& view,
-                                           idx_t index)
-  : state(state), shredded(true), element(view.element.get()) {
-  auto entry = (*view.list)[index].GetValueUnsafe();
-  base = entry.offset;
-  length = entry.length;
-}
-
-ParquetArrayIterator::ParquetArrayIterator(const ParquetVariantIterator& state,
                                            const VariantMetadata& metadata,
                                            const_data_ptr_t data,
                                            const_data_ptr_t end)
-  : state(state), shredded(false) {
+  : state(state) {
   (void)metadata;
   BinaryArrayReader reader(data, end);
   length = reader.count;
@@ -771,12 +709,8 @@ ParquetArrayIterator::ParquetArrayIterator(const ParquetVariantIterator& state,
 }
 
 ParquetVariantNode ParquetArrayIterator::operator[](idx_t i) const {
-  if (shredded) {
-    return state.get().ResolveGroup(*element, base + i);
-  }
-  auto offset = ReadVarLE(field_offset_size,
-                          field_offsets + (i * field_offset_size), binary_end);
-  auto child = values + offset;
+  auto child = values + LoadVarLE(field_offset_size,
+                                  field_offsets + (i * field_offset_size));
   //! The child's header byte must be readable
   CheckBinaryRead(child, 1, binary_end);
   return ParquetVariantNode::MakeBinary(state.get(), child, binary_end);

@@ -755,7 +755,7 @@ optional_idx TableFunctionMultiFileWrapper::MaxThreads(
 void TableFunctionMultiFileWrapper::CombineSchemas(
   ClientContext& context,
   std::span<const std::shared_ptr<BaseUnionData>> union_data,
-  bool union_by_name, std::vector<LogicalType>& return_types,
+  const MultiFileOptions& file_options, std::vector<LogicalType>& return_types,
   std::vector<Identifier>& names) {
   schema_combined = true;
   // combine the types of the files by name - the function can replace or adjust
@@ -780,7 +780,10 @@ void TableFunctionMultiFileWrapper::CombineSchemas(
       // when the function returns bind data, every file is read using it -
       // otherwise the files are bound individually and reconciled with the
       // schema below
-      TableFunctionCombineSchemaInput input(bind_data, union_by_name);
+      TableFunctionCombineSchemaInput input(
+        bind_data, file_options.union_by_name,
+        file_options.union_by_name ||
+          union_data.size() < file_options.maximum_sample_files);
       combined_bind_data =
         settings.combine_schema(context, input, return_types, names);
     }
@@ -913,20 +916,26 @@ TableFunctionMultiFileWrapper::InitializeLocalState(ClientContext& context,
   return std::make_unique<TableFunctionMultiFileLocalState>(context);
 }
 
+const FunctionData* TableFunctionMultiFileData::FileBindData(
+  const MultiFileBindData& bind_data) {
+  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
+  if (data.options.schema_bind_data) {
+    return data.options.schema_bind_data.get();
+  }
+  if (bind_data.union_readers.empty()) {
+    return nullptr;
+  }
+  return downCast<TableFunctionUnionData>(*bind_data.union_readers.front())
+    .bind_data.get();
+}
+
 bool TableFunctionMultiFileWrapper::SupportsReadAhead(
   const MultiFileBindData& bind_data) const {
   if (!settings.supports_read_ahead || !settings.schedule_io) {
     return false;
   }
-  auto& data = downCast<TableFunctionMultiFileData>(*bind_data.bind_data);
-  auto file_bind_data = data.options.schema_bind_data;
-  if (!file_bind_data && !bind_data.union_readers.empty()) {
-    // the schema was combined from the files rather than taken from one of them
-    // - ask the first of them
-    file_bind_data =
-      downCast<TableFunctionUnionData>(*bind_data.union_readers[0]).bind_data;
-  }
-  return settings.supports_read_ahead(file_bind_data.get());
+  return settings.supports_read_ahead(
+    TableFunctionMultiFileData::FileBindData(bind_data));
 }
 
 TaskSchedulerType TableFunctionMultiFileWrapper::LookupPool(

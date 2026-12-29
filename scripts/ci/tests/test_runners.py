@@ -51,7 +51,7 @@ class FakeCloud:
         self.waiting = [{"labels": frozenset(labels), "since": since} for labels, since in waiting]
         self.machines, self.alive = dict(machines or boxes()), list(vms)
         self.room, self.no_capacity = {"spot": spot, "on-demand": on_demand}, no_capacity
-        self.started, self.terminated, self.forgotten, self.relabelled = [], [], [], {}
+        self.started, self.terminated, self.forgotten, self.relabelled, self.retired = [], [], [], {}, []
         self.settled, self.looks = False, 0
 
     def calls_left(self):
@@ -61,10 +61,10 @@ class FakeCloud:
         return list(self.waiting)
 
     def runners(self):
-        self.looks += 1
         return dict(self.machines)
 
     def vms(self):
+        self.looks += 1
         return list(self.alive)
 
     def start(self, kind, count, market):
@@ -76,6 +76,10 @@ class FakeCloud:
 
     def terminate(self, ids):
         self.terminated += ids
+
+    def retire(self, vm, runner):
+        assert runner["name"] == vm["runner"]
+        self.retired.append(vm["id"])
 
     def label(self, machine, labels):
         self.relabelled[machine["name"]] = labels - machine["custom"] or machine["custom"] - labels
@@ -102,12 +106,45 @@ def test_jobs_nobody_took_get_a_vm_each_and_the_next_look_starts_no_more():
     assert runners.serve(CONFIG, again, T0 + 5) == 0 and again.started == []
 
 
+@pytest.mark.parametrize("age, state, waiting, retired", [
+    (181, {"online": True}, 0, ["i-0", "i-1"]), (181, {"online": True}, 1, ["i-0"]), (181, {"online": True}, 2, []),
+    (180, {"online": True}, 0, []), (3600, {"online": True, "busy": True}, 0, []), (181, {}, 0, [])])
+def test_a_vm_no_job_needs_is_retired_after_three_minutes(age, state, waiting, retired):
+    machines = [vm("test", f"i-{n}", since=T0 - age) for n in range(2)]
+    cloud = FakeCloud([(TEST, T0)] * waiting, boxes() | {k: v for m in machines for k, v in runner_of(m, **state).items()}, machines)
+    assert runners.serve(CONFIG, cloud, T0) == 0
+    assert cloud.retired == retired and cloud.started == [] and cloud.terminated == []
+
+
+def test_it_keeps_looking_while_a_vm_waits_for_a_job():
+    machine = vm("test", since=T0)
+    cloud = FakeCloud([], boxes() | runner_of(machine, online=True), [machine])
+    runners.serve(CONFIG, cloud, T0 + 60)
+    assert not cloud.settled and cloud.retired == []
+    runners.serve(CONFIG, cloud, T0 + 200)
+    assert cloud.settled and cloud.retired == ["i-1"]
+
+
 def test_a_job_whose_vm_took_another_job_gets_a_new_one():
     machines = [vm("test", f"i-{n}") for n in range(3)]
     states = [runner_of(machines[0], online=True, busy=True), runner_of(machines[1]), runner_of(machines[2])]
     cloud = FakeCloud([(TEST, T0)] * 3, boxes() | {k: v for state in states for k, v in state.items()}, machines)
     assert runners.serve(CONFIG, cloud, T0 + 60) == 0
     assert cloud.started == [("test", "spot")]
+
+
+def test_a_job_that_gets_its_vm_during_the_look_gets_no_second_one():
+    machine = vm("test")
+    cloud = FakeCloud([(TEST, T0)], boxes() | runner_of(machine, online=True), [machine])
+
+    def then_taken(read):
+        def look(*args):
+            found = read(*args)
+            cloud.waiting, cloud.machines = [], boxes() | runner_of(machine, online=True, busy=True)
+            return found
+        return look
+    cloud.jobs, cloud.runners = then_taken(cloud.jobs), then_taken(cloud.runners)
+    assert runners.serve(CONFIG, cloud, T0 + 60) == 0 and cloud.started == []
 
 
 @pytest.mark.parametrize("labels, kind", [(BUILD, "build-x64"), (ARM, "build-arm64"), (TEST, "test"), (ARM_TEST, "build-arm64")])
@@ -538,6 +575,26 @@ def test_vms_are_the_running_ones_and_the_ones_aws_does_not_list_yet(cloud):
     assert cloud.vms()[0]["runner"] == "aws-test-i-a"
 
 
+@pytest.mark.parametrize("answer, terminated", [(None, ["i-1"]), (422, []), (404, []), (500, None)])
+def test_a_vm_is_retired_only_when_github_lets_its_runner_go(cloud, capsys, answer, terminated):
+    send = cloud.web.urlopen
+
+    def urlopen(request, timeout):
+        if request.method == "DELETE" and answer:
+            raise urllib.error.HTTPError(request.full_url, answer, "", {}, io.BytesIO(b"Runner is currently running a job and cannot be deleted."))
+        return send(request, timeout)
+    cloud.github.urlopen = urlopen
+    machine = vm("test")
+    if terminated is None:
+        with pytest.raises(RuntimeError, match="HTTP 500"):
+            cloud.retire(machine, {"id": 5})
+    else:
+        cloud.retire(machine, {"id": 5})
+    assert cloud.ec2.terminated == (terminated or [])
+    assert ('"kept": "i-1"' in capsys.readouterr().out) == (terminated == [])
+    assert answer or cloud.web.calls[-1][:2] == ("DELETE", "orgs/serenedb/actions/runners/5")
+
+
 def test_a_registration_is_deleted_only_after_its_vm_was_gone_for_a_while(cloud):
     offline = [{"id": 5, "name": "aws-test-i-5"}, {"id": 6, "name": "aws-test-i-6"}]
     cloud.forget(offline, {"aws-test-i-6"}, T0)
@@ -627,6 +684,61 @@ def test_a_wake_up_looks_until_every_job_has_a_machine(service, monkeypatch):
     records = [{"body": json.dumps(body)} for body in ({"source": "aws.events"}, {"waits": {"id": 5, "run": "x"}}, {})]
     assert service.handle({"Records": records}, Clock(120)) == {"without a machine": 0} and seen == [120]
     assert service.cloud.told == {5: {"id": 5, "run": "x"}}
+
+
+NIGHTLY = "repos/serenedb/serenedb/actions/workflows/jobs-schedule.yml"
+NIGHTLY_CALLS = [("GET", f"{NIGHTLY}/runs?event=workflow_dispatch&branch=main&created=%3E%3D2026-12-29T03%3A00%3A00Z", None),
+                 ("POST", f"{NIGHTLY}/dispatches", {"ref": "main", "inputs": {"PUBLISH": "true"}})]
+
+
+def nightly_calls(cloud, running, *times):
+    cloud.web.answer = lambda path, full: {"id": 7, "token": "installation", "total_count": running}
+    for hour, minute in times:
+        runners.start_nightly(CONFIG, cloud.github, datetime(2026, 12, 29, hour, minute, 7, tzinfo=timezone.utc).timestamp())
+    return [call[:3] for call in cloud.web.calls if NIGHTLY in call[1]]
+
+
+@pytest.mark.parametrize("times", [[(3, 0), (3, 1), (3, 2)], [(2, 58), (2, 59), (3, 0), (3, 1)], [(5, 59), (6, 0), (6, 1)]])
+def test_the_nightly_starts_once_at_its_hour_or_as_soon_after_as_it_can(cloud, times):
+    assert nightly_calls(cloud, 0, *times) == NIGHTLY_CALLS
+
+
+@pytest.mark.parametrize("time", [(0, 0), (2, 59), (6, 1), (16, 0), (23, 59)])
+def test_the_nightly_does_not_start_at_another_time_of_the_day(cloud, time):
+    assert nightly_calls(cloud, 0, time) == []
+
+
+def test_a_nightly_another_lambda_started_is_not_started_again(cloud):
+    assert nightly_calls(cloud, 1, (3, 1), (3, 2)) == NIGHTLY_CALLS[:1]
+
+
+def test_a_nightly_that_failed_to_start_is_started_by_the_next_look(cloud):
+    post = cloud.web.urlopen
+
+    def refuse(request, timeout):
+        if request.method == "POST" and "dispatches" in request.full_url:
+            raise urllib.error.HTTPError(request.full_url, 403, "", {}, io.BytesIO(b"Resource not accessible by integration"))
+        return post(request, timeout)
+    cloud.github.urlopen = refuse
+    with pytest.raises(RuntimeError, match="HTTP 403"):
+        nightly_calls(cloud, 0, (3, 0))
+    cloud.github.urlopen = post
+    assert nightly_calls(cloud, 0, (3, 1)) == [NIGHTLY_CALLS[0], *NIGHTLY_CALLS]
+
+
+def test_a_nightly_that_cannot_start_does_not_stop_the_pass(service, monkeypatch, capsys):
+    def fail(config, github, now):
+        raise RuntimeError("HTTP 403")
+    monkeypatch.setattr(runners, "start_nightly", fail)
+    monkeypatch.setattr(runners, "keep_serving", lambda config, cloud, remaining: 0)
+    assert service.handle({"Records": [{"body": "{}"}]}, Clock(120)) == {"without a machine": 0}
+    assert "HTTP 403" in capsys.readouterr().err
+
+
+def test_the_nightly_of_the_config_is_a_workflow_with_these_inputs():
+    text = (ROOT / ".github" / "workflows" / CONFIG["nightly"]["workflow"]).read_text()
+    assert "\n  workflow_dispatch:\n" in text and "schedule:" not in text
+    assert all(f"\n      {name}:\n" in text for name in CONFIG["nightly"]["inputs"])
 
 
 def test_it_looks_again_while_a_job_waits_and_after_an_error(monkeypatch, capsys):
@@ -720,7 +832,7 @@ def test_a_vm_installs_what_the_runner_lacks_only_when_it_does_not_start(tmp_pat
 
 def test_a_vm_without_a_job_or_without_its_registration_shuts_down_too(tmp_path):
     done, log = run_vm(tmp_path / "idle", job_comes=False)
-    assert "no job came in 2 minutes" in done.stdout and log[-1] == "shutdown -h now"
+    assert "no job came in 15 minutes" in done.stdout and log[-1] == "shutdown -h now"
     done, log = run_vm(tmp_path / "unknown", NO_CONFIG="1")
     assert done.returncode != 0 and log[-1] == "shutdown -h now" and not any("run.sh" in line for line in log)
 

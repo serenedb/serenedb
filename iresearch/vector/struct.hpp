@@ -56,8 +56,8 @@ class VectorStructBuffer : public VectorBuffer {
   std::shared_ptr<VectorBuffer> ConstantSliceInternal(const LogicalType& type,
                                                       count_t count) override;
   void CopyInternal(const Vector& source, const SelectionVector& source_sel,
-                    idx_t source_count, idx_t source_offset,
-                    idx_t target_offset, idx_t copy_count) override;
+                    idx_t source_offset, idx_t target_offset,
+                    idx_t copy_count) override;
   std::shared_ptr<VectorBuffer> FlattenSliceInternal(
     const LogicalType& type, const SelectionVector& sel,
     idx_t count) const override;

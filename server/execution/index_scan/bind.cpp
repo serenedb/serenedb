@@ -473,6 +473,8 @@ void RefreshVectorKnobs(VectorScorerOptions& vs,
     Settings::Get<"sdb_hnsw_column_filter", irs::HnswColumnFilter>(context);
   vs.exact = Settings::Get<"sdb_ann_force_exact", bool>(context);
   vs.rescore_width = AnnRescoreWidth(context, vs);
+  vs.maxsim_overfetch =
+    Settings::Get<"sdb_maxsim_overfetch", uint32_t>(context);
 }
 
 TsDictRequest& TsDictSpec::For(irs::field_id field_id) {
@@ -491,7 +493,7 @@ bool ScanBindData::Equals(const duckdb::FunctionData& other) const {
   if (view.has_value() != o.view.has_value()) {
     return false;
   }
-  if (columns.ids != o.columns.ids ||
+  if (columns.ids != o.columns.ids || columns.pushed != o.columns.pushed ||
       partitions_to_scan != o.partitions_to_scan) {
     return false;
   }
@@ -756,6 +758,7 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
     o->metric = vs.metric;
     o->radius = radius;
     o->inclusive = vs.radius_inclusive;
+    o->maxsim = vs.maxsim;
     o->inner = std::move(inner);
     o->index_part = std::move(index_part);
     o->has_column_part = has_column_part;
@@ -782,6 +785,12 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
   o->rescore_width = vs.rescore_all || vs.top_k == 0 ? 0.f : vs.rescore_width;
   o->hnsw_filter_mode = vs.hnsw_filter_mode;
   o->hnsw_column_filter = vs.hnsw_column_filter;
+  o->maxsim = vs.maxsim;
+  if (vs.maxsim) {
+    o->maxsim_depth = static_cast<uint32_t>(
+      std::min<uint64_t>(uint64_t{vs.top_k} * vs.maxsim_overfetch,
+                         std::numeric_limits<uint32_t>::max()));
+  }
   return f;
 }
 

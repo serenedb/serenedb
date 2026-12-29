@@ -1,0 +1,277 @@
+control substitution on
+
+
+# A sample without REPEATABLE takes its seed when the statement runs, not when it is planned.
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE sps AS SELECT i FROM range(50) t(i);
+
+
+statement ok
+CREATE TABLE sps_wide AS SELECT i FROM range(100000) t(i);
+
+
+statement ok
+PREPARE sps_rows AS SELECT string_agg(i::TEXT, ',' ORDER BY i) AS rows FROM (SELECT * FROM sps USING SAMPLE 5) s;
+
+
+statement ok
+PREPARE sps_scan AS SELECT string_agg(i::TEXT, ',' ORDER BY i) AS rows FROM (SELECT * FROM sps_wide USING SAMPLE SYSTEM (5 ROWS)) s;
+
+
+statement ok
+PREPARE sps_filtered AS SELECT string_agg(i::TEXT, ',' ORDER BY i) AS rows FROM (SELECT * FROM (SELECT i FROM sps_wide WHERE i % 2 = 0) USING SAMPLE SYSTEM (5 ROWS)) s;
+
+
+statement ok
+SELECT setseed(0.1);
+
+
+query
+EXECUTE sps_rows;
+----
+rows
+0,19,40,41,48
+
+
+query
+EXECUTE sps_rows;
+----
+rows
+9,12,14,28,31
+
+
+query
+EXECUTE sps_scan;
+----
+rows
+16274,36274,56274,76274,96274
+
+
+query
+EXECUTE sps_scan;
+----
+rows
+1249,21249,41249,61249,81249
+
+
+query
+EXECUTE sps_filtered;
+----
+rows
+24144,64144
+
+
+query
+EXECUTE sps_filtered;
+----
+rows
+33612,73612
+
+
+# The same seed gives the same samples, also when the statement has to be planned again.
+statement ok
+CREATE TABLE sps_other (i INT);
+
+
+statement ok
+SELECT setseed(0.1);
+
+
+query
+EXECUTE sps_rows;
+----
+rows
+0,19,40,41,48
+
+
+query
+EXECUTE sps_rows;
+----
+rows
+9,12,14,28,31
+
+
+query
+EXECUTE sps_scan;
+----
+rows
+16274,36274,56274,76274,96274
+
+
+# With REPEATABLE every execution takes the same rows.
+statement ok
+PREPARE sps_repeatable AS SELECT string_agg(i::TEXT, ',' ORDER BY i) AS rows FROM (SELECT * FROM sps USING SAMPLE reservoir(5 ROWS) REPEATABLE (7)) s;
+
+
+query
+EXECUTE sps_repeatable;
+----
+rows
+2,25,31,46,48
+
+
+query
+EXECUTE sps_repeatable;
+----
+rows
+2,25,31,46,48
+
+
+# Within one execution a sample stays the same, two samples of one query differ.
+query
+WITH RECURSIVE r AS (SELECT 1 AS n, -1::BIGINT AS i UNION ALL SELECT n + 1, s.i FROM r, (SELECT i FROM sps_wide USING SAMPLE 1) s WHERE n < 6) SELECT count(DISTINCT i) AS samples FROM r WHERE n > 1;
+----
+samples
+1
+
+
+query
+SELECT a <> b AS differ FROM (SELECT (SELECT sum(i) FROM (SELECT * FROM sps_wide USING SAMPLE 3) s) AS a, (SELECT sum(i) FROM (SELECT * FROM sps_wide USING SAMPLE 3) s) AS b) q;
+----
+differ
+t
+
+
+# Every kind of sample does the same over every kind of source.
+statement ok
+CREATE INDEX sps_wide_idx ON sps_wide USING inverted(i);
+
+
+statement ok
+COPY sps_wide TO '${__TEST_DIR__}/sps.csv' (FORMAT csv, HEADER);
+
+
+statement ok
+COPY sps_wide TO '${__TEST_DIR__}/sps.parquet' (FORMAT parquet, ROW_GROUP_SIZE 20000);
+
+
+statement ok
+COPY sps_wide TO '${__TEST_DIR__}/sps.json' (FORMAT json);
+
+
+statement ok
+CREATE VIEW sps_table AS SELECT i FROM sps_wide;
+
+
+statement ok
+CREATE VIEW sps_index AS SELECT i FROM sps_wide_idx;
+
+
+statement ok
+CREATE VIEW sps_filter AS SELECT i FROM sps_wide WHERE i % 10 <> 0;
+
+
+statement ok
+CREATE VIEW sps_join AS SELECT a.i FROM sps_wide a JOIN sps_wide b USING (i);
+
+
+statement ok
+CREATE VIEW sps_groups AS SELECT max(i) AS i FROM sps_wide GROUP BY i;
+
+
+statement ok
+CREATE VIEW sps_range AS SELECT i FROM range(100000) t(i);
+
+
+statement ok
+CREATE VIEW sps_csv AS SELECT i FROM read_csv('${__TEST_DIR__}/sps.csv');
+
+
+statement ok
+CREATE VIEW sps_parquet AS SELECT i FROM read_parquet('${__TEST_DIR__}/sps.parquet');
+
+
+statement ok
+CREATE VIEW sps_json AS SELECT i FROM read_json('${__TEST_DIR__}/sps.json');
+
+
+statement ok
+CREATE TABLE sps_runs (sample TEXT, source TEXT, repeatable BOOLEAN, taken HUGEINT);
+
+
+foreach sample reservoir(20) reservoir(20%) bernoulli(20%) system(20%) system(20)
+
+foreach source table index filter join groups range csv parquet json
+
+statement ok
+PREPARE sps_run AS INSERT INTO sps_runs SELECT '${sample}', '${source}', false, coalesce(sum(hash(i)), 0) FROM (SELECT i FROM sps_${source} USING SAMPLE ${sample}) s;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+DEALLOCATE sps_run;
+
+endloop
+
+endloop
+
+
+foreach sample reservoir(20) reservoir(20%) bernoulli(20%) system(20%) system(20)
+
+foreach source table index filter join groups range csv parquet json
+
+statement ok
+PREPARE sps_run AS INSERT INTO sps_runs SELECT '${sample}', '${source}', true, coalesce(sum(hash(i)), 0) FROM (SELECT i FROM sps_${source} USING SAMPLE ${sample} REPEATABLE (7)) s;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+EXECUTE sps_run;
+
+
+statement ok
+DEALLOCATE sps_run;
+
+endloop
+
+endloop
+
+
+query
+SELECT repeatable, count(*) AS kinds, min(samples) AS fewest, max(samples) AS most FROM (SELECT repeatable, count(DISTINCT taken) AS samples FROM sps_runs GROUP BY repeatable, sample, source) s GROUP BY repeatable ORDER BY repeatable;
+----
+repeatable	kinds	fewest	most
+f	45	4	4
+t	45	1	1
+
+
+statement ok
+DEALLOCATE ALL;
+
+
+statement ok
+DROP VIEW sps_table, sps_index, sps_filter, sps_join, sps_groups, sps_range, sps_csv, sps_parquet, sps_json;
+
+
+statement ok
+DROP TABLE sps, sps_wide, sps_other, sps_runs;

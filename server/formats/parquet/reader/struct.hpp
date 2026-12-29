@@ -36,7 +36,8 @@ class StructColumnReader : public ColumnReader {
 
   void Skip(idx_t num_values) override;
   idx_t GroupRowsAvailable() override;
-  uint64_t TotalCompressedSize() override;
+  void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const override;
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override;
 };

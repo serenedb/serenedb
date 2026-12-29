@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/types/value.hpp"
 #include "server/planner/expression/expression.hpp"
 
@@ -27,6 +29,7 @@ class BoundConstantExpression : public Expression {
   const Value& GetValue() const { return value; }
   void SetValue(Value value_p);
   Value TakeValue();
+  static std::optional<int64_t> TryGetInt64(const Expression& expr);
   void SetReturnType(LogicalType type) override;
   std::string ToString() const override;
 

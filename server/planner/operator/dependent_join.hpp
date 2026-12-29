@@ -39,6 +39,7 @@ class LogicalDependentJoin : public LogicalComparisonJoin {
   bool any_join = false;
   bool reads_unkeyed_columns = false;
   bool left_per_outer_row = false;
+  bool exact_nearest = false;
   bool right_per_outer_row = false;
 
   TableIndex domain_index;

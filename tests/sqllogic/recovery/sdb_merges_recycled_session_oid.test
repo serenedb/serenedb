@@ -1,0 +1,36 @@
+control substitution on
+
+statement ok
+CREATE ROLE smro_other LOGIN PASSWORD 'smro_pw';
+
+statement ok
+CREATE DATABASE smro_db;
+
+system ok
+for p in $(pgrep -x serened); do if tr '\0' ' ' < /proc/$p/cmdline | grep -q -- "$SDB_DATADIR"; then echo $p; fi; done | head -1 > $__TEST_DIR__/serened_pid; test -s $__TEST_DIR__/serened_pid
+
+system ok
+pid=$(cat $__TEST_DIR__/serened_pid); port=$(tr '\0' '\n' < /proc/$pid/cmdline | grep -o 'postgres://[^,?/]*' | head -1 | sed 's/.*://'); PGAPPNAME=smro_first PGPASSWORD=smro_pw psql -h 127.0.0.1 -p "$port" -U smro_other -d smro_db -XAtq -v ON_ERROR_STOP=1 -c "CREATE TEMP TABLE smro_tmp (id INTEGER, body VARCHAR)" -c "INSERT INTO smro_tmp SELECT i, 'w' || (i % 13) FROM range(0, 2000) t(i)" -c "VACUUM (FLUSH_TABLE) smro_tmp" -c "SELECT 'smro_tmp'::regclass::oid::bigint - 2147483648, count(*) FROM sdb_merges_history WHERE relation_id = 'smro_tmp'::regclass" > $__TEST_DIR__/smro_first.out 2>&1; test "$(cat $__TEST_DIR__/smro_first.out)" = "1|1" || { cat $__TEST_DIR__/smro_first.out; false; }
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS sessions FROM pg_stat_activity
+WHERE application_name = 'smro_first';
+----
+sessions
+0
+
+statement ok
+CREATE TEMP TABLE smro_tmp (id INTEGER, body VARCHAR);
+
+query
+SELECT 'smro_tmp'::regclass::oid::bigint - 2147483648 AS session_oid;
+----
+session_oid
+1
+
+query
+SELECT count(*) AS merges FROM sdb_merges_history
+WHERE relation_id = 'smro_tmp'::regclass;
+----
+merges
+0

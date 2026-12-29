@@ -52,6 +52,12 @@ class ApplyFunctionalDependencies : public LogicalOperatorVisitor {
   std::vector<column_binding_set_t> result;
 };
 
+bool ReadsOrderValues(const BoundWindowExpression& wexpr) {
+  return wexpr.GetExpressionType() == ExpressionType::WINDOW_FILL ||
+         WindowBoundariesState::HasPrecedingRange(wexpr) ||
+         WindowBoundariesState::HasFollowingRange(wexpr);
+}
+
 void ApplyFunctionalDependencies::VisitLogicalGet(LogicalGet& get) {
   VisitOperatorChildren(get);
   result = GetUniqueKeys(get);
@@ -258,13 +264,11 @@ void ApplyFunctionalDependencies::VisitWindowExpression(
   // Equivalence 3: Remove a single ORDER BY if it is FD on the partitioning
   // Note that this implies that the ordering expression is constant on the
   // partition, so there is only one peer group, which is the same as having no
-  // ORDER BY clause. A RANGE offset needs the ordering expression: it is an
-  // offset from its value.
+  // ORDER BY clause.
   auto& partition_bys = wexpr.Partitions();
   auto& order_bys = wexpr.OrderByMutable();
-  const bool range_offset = WindowBoundariesState::HasPrecedingRange(wexpr) ||
-                            WindowBoundariesState::HasFollowingRange(wexpr);
-  if (!partition_bys.empty() && order_bys.size() == 1 && !range_offset) {
+  if (!partition_bys.empty() && order_bys.size() == 1 &&
+      !ReadsOrderValues(wexpr)) {
     FunctionalDependencies partition_dependencies;
     for (auto& partition : partition_bys) {
       partition_dependencies.AddKey(*partition);

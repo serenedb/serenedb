@@ -38,7 +38,6 @@
 
 #include "iresearch/utils/containers/wavelet_matrix.hpp"
 #include "server/function/aggregate/quantile_state.hpp"
-#include "server/function/window/merge_sort_tree.hpp"
 
 namespace {
 
@@ -282,31 +281,6 @@ const Partition& MakePartition(size_t count) {
   return partition;
 }
 
-struct MergeSortTreeIndex : duckdb::MergeSortTree<uint32_t, uint32_t> {
-  explicit MergeSortTreeIndex(const Partition& partition) {
-    absl::c_copy(partition.rows_by_rank,
-                 Allocate(partition.rows_by_rank.size(), 1).begin());
-    VisitRuns<true>(1, [&](duckdb::idx_t level, duckdb::idx_t begin,
-                           duckdb::idx_t end, duckdb::idx_t run_length) {
-      BuildRuns(level, begin, end, run_length);
-    });
-  }
-
-  size_t MemoryUsage() const {
-    size_t bytes = 0;
-    for (const auto& [elements, cascades] : tree) {
-      bytes += elements.capacity() * sizeof(uint32_t) +
-               cascades.capacity() * sizeof(uint32_t);
-    }
-    return bytes;
-  }
-
-  uint64_t Select(size_t begin, size_t end, size_t k) const {
-    const duckdb::SubFrames frames{{begin, end}};
-    return SelectNth(frames, k).first;
-  }
-};
-
 struct WaveletIndex {
   explicit WaveletIndex(const Partition& partition) {
     auto ranks = partition.ranks_by_row;
@@ -374,7 +348,6 @@ void BmTreeSelect(benchmark::State& state) {
     ->Name("TreeSelect/" name)            \
     ->ArgsProduct({{1 << 20, 10 << 20}, {1000, 100000, 1000000}})
 
-TREE_BENCH("merge_sort_tree", MergeSortTreeIndex);
 TREE_BENCH("wavelet_matrix", WaveletIndex);
 
 }  // namespace

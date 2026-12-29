@@ -554,6 +554,8 @@ int64_t AvroLongValue(timestamp_tz_t value) { return value.value; }
 
 int64_t AvroLongValue(timestamp_ns_t value) { return value.value; }
 
+int64_t AvroLongValue(timestamp_tz_ns_t value) { return value.value; }
+
 int64_t AvroLongValue(timestamp_ms_t value) {
   return value.IsFinite() ? Timestamp::FromEpochMs(value.value).value
                           : value.value;

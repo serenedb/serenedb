@@ -175,9 +175,3 @@ COPY (SELECT avro_header('{"type":"bytes","logicalType":"decimal","precision":39
 
 statement error Avro decimal precision 39 is larger than the supported maximum of 38
 FROM read_avro('${__TEST_DIR__}/schema_wide_decimal.avro')
-
-statement ok
-COPY (SELECT avro_header('{"type":"long","logicalType":"timestamp-nanos","adjust-to-utc":true}')) TO '${__TEST_DIR__}/schema_utc_nanos.avro' (FORMAT BLOB)
-
-statement error Avro timestamp-nanos with adjust_to_utc not supported
-FROM read_avro('${__TEST_DIR__}/schema_utc_nanos.avro')

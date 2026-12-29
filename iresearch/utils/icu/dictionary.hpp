@@ -48,42 +48,6 @@ inline bool TrieHasNext(TrieResult result) {
   return (static_cast<uint8_t>(result) & 1) != 0;
 }
 
-class BytesTrie {
- public:
-  explicit BytesTrie(const uint8_t* bytes)
-    : bytes(bytes), position(bytes), remaining_match_length(-1) {}
-
-  TrieResult First(int32_t in_byte);
-  TrieResult Next(int32_t in_byte);
-  int32_t GetValue() const;
-
- private:
-  TrieResult NextImpl(const uint8_t* pos, int32_t in_byte);
-  TrieResult BranchNext(const uint8_t* pos, int32_t length, int32_t in_byte);
-
-  const uint8_t* bytes;
-  const uint8_t* position;
-  int32_t remaining_match_length;
-};
-
-class UCharsTrie {
- public:
-  explicit UCharsTrie(const uint16_t* units)
-    : units(units), position(units), remaining_match_length(-1) {}
-
-  TrieResult First(int32_t unit);
-  TrieResult Next(int32_t unit);
-  int32_t GetValue() const;
-
- private:
-  TrieResult NextImpl(const uint16_t* pos, int32_t unit);
-  TrieResult BranchNext(const uint16_t* pos, int32_t length, int32_t unit);
-
-  const uint16_t* units;
-  const uint16_t* position;
-  int32_t remaining_match_length;
-};
-
 class EngineText {
  public:
   void Load(const uint8_t* data, size_t size, size_t start, size_t end,
@@ -119,26 +83,6 @@ class EngineText {
   size_t count = 0;
   size_t limit = 0;
   size_t index = 0;
-};
-
-class DictionaryMatcher {
- public:
-  explicit DictionaryMatcher(BreakDictionaryId id);
-
-  int32_t Matches(EngineText& text, int32_t max_length, int32_t limit,
-                  int32_t* lengths, int32_t* cp_lengths, int32_t* values,
-                  int32_t& prefix) const;
-
-  const uint16_t* GetUnits() const {
-    return reinterpret_cast<const uint16_t*>(trie);
-  }
-
- private:
-  int32_t Transform(int32_t c) const;
-
-  const uint8_t* trie;
-  uint8_t trie_type;
-  uint32_t transform;
 };
 
 class DictionaryEngines {

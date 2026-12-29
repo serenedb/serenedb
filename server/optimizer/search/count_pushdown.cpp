@@ -42,6 +42,7 @@
 #include "server/planner/expression/function.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/projection.hpp"
 
@@ -192,6 +193,11 @@ void CountInScan(duckdb::LogicalAggregate& aggregate,
 }  // namespace sdb::optimizer
 
 void duckdb::PushdownCounts(duckdb::LogicalOperator& plan) {
+  if (plan.type == LogicalOperatorType::LOGICAL_EXPLAIN &&
+      irs::utils::downCast<LogicalExplain>(plan).explain_type ==
+        ExplainType::EXPLAIN_SQL) {
+    return;
+  }
   const bool filters = plan.type == LogicalOperatorType::LOGICAL_FILTER;
   auto* below = filters ? plan.children[0].get() : &plan;
   if (filters && below->type == LogicalOperatorType::LOGICAL_PROJECTION) {

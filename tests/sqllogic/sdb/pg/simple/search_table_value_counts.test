@@ -276,6 +276,12 @@ PROJECTION (est=7) Projections: CAST(#0 AS INTEGER), count_star()
     PROJECTION (est=60000) Projections: CAST(g AS TINYINT)
       IRESEARCH_SCAN (est=60000) Table: vc; Projections: g
 
+query
+EXPLAIN (SQL) SELECT fsst, count(*) AS n FROM vc GROUP BY fsst HAVING count(*) > 5 ORDER BY n DESC LIMIT 3;
+----
+QUERY PLAN
+SELECT r2.c0 AS fsst, r2.c1 AS n FROM (SELECT r0.column2 AS c0, count(*) AS c1 FROM <slt:ignore>.public.vc AS r0(column0, column1, column2, column3, column4, column5, column6, column7, column8, column9) GROUP BY r0.column2) AS r2(c0, c1) WHERE (r2.c1 > CAST(5 AS bigint)) ORDER BY r2.c1 DESC NULLS LAST LIMIT CAST(3 AS bigint) OFFSET CAST(0 AS bigint)
+
 statement ok
 ALTER TABLE vc ADD COLUMN later TEXT;
 

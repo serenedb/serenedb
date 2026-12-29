@@ -450,7 +450,8 @@ ScalarFunction OfBox(size_t axes, const LogicalType& result,
 template<bool Max, size_t Axis>
 ScalarFunctionSet Bounds() {
   ScalarFunctionSet set;
-  set.AddFunction(OfGeometry(LogicalType::DOUBLE, GeometryBound<Max, Axis>));
+  set.AddFunction(
+    NeverFailing(OfGeometry(LogicalType::DOUBLE, GeometryBound<Max, Axis>)));
   if constexpr (Axis < 2) {
     set.AddFunction(OfBox(2, LogicalType::DOUBLE, BoxBound<Max, Axis, 2>));
   }
@@ -461,10 +462,10 @@ ScalarFunctionSet Bounds() {
 }
 
 ScalarFunction OfTwo(const LogicalType& result, scalar_function_t execute) {
-  return MakeGeoFunction(
+  return NeverFailing(MakeGeoFunction(
     std::array<GeoParameter, 2>{
       {{"geom1", LogicalType::GEOMETRY()}, {"geom2", LogicalType::GEOMETRY()}}},
-    result, execute, GeoTypes::PropagateCRS);
+    result, execute, GeoTypes::PropagateCRS));
 }
 
 ScalarFunctionSet Operator(scalar_function_t execute) {

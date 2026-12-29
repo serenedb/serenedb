@@ -45,19 +45,19 @@ void OnGlobe(DataChunk& args, ExpressionState& state, Vector& result) {
 }
 
 ScalarFunction OfGeometry(scalar_function_t execute) {
-  return MakeGeoFunction(
+  return NeverFailing(MakeGeoFunction(
     std::array<GeoParameter, 1>{{{"geom", LogicalType::GEOMETRY()}}},
-    LogicalType::DOUBLE, execute);
+    LogicalType::DOUBLE, execute));
 }
 
 template<Measure M>
 ScalarFunctionSet OfBoth() {
   ScalarFunctionSet set;
   set.AddFunction(OfGeometry(OnPlane<M>));
-  set.AddFunction(MakeGeoFunction(
+  set.AddFunction(NeverFailing(MakeGeoFunction(
     std::array<GeoParameter, 2>{
       {{"geog", LogicalType::GEOGRAPHY()}, UseSpheroid()}},
-    LogicalType::DOUBLE, OnGlobe<M>, GlobeData::Bind));
+    LogicalType::DOUBLE, OnGlobe<M>, GlobeData::Bind)));
   return set;
 }
 

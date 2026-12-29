@@ -26,8 +26,10 @@ FilterOrder OrderOf(const Expression& conjunction, FilterReorder reorder) {
   auto order = FilterOrder::AsGiven(children.size());
   order.reorder = reorder;
   order.can_throw.reserve(children.size());
+  order.costs.reserve(children.size());
   for (const auto& child : children) {
     order.can_throw.push_back(child->CanThrow());
+    order.costs.push_back(ExpressionHeuristics::Cost(*child));
     order.fixed |= ExpressionBarrier::Contains(*child);
   }
   return order;
@@ -45,6 +47,7 @@ FilterOrder OrderOf(const TableFilterSet& filters,
          .expr;
     // a filter that can throw must keep the order the optimizer put it in
     order.fixed |= filter.CanThrow() || ExpressionBarrier::Contains(filter);
+    order.costs.push_back(ExpressionHeuristics::Cost(filter));
   }
   return order;
 }

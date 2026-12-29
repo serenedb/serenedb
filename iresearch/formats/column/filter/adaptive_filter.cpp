@@ -117,6 +117,11 @@ std::vector<std::pair<std::string, std::string>> AdaptiveFilter::BuildInitInfo(
 bool AdaptiveFilter::CanSwap(idx_t idx) const {
   auto left = order.permutation[idx];
   auto right = order.permutation[idx + 1];
+  constexpr idx_t kNegligible = 20;
+  if (!order.costs.empty() &&
+      order.costs[left] * kNegligible < order.costs[right]) {
+    return false;
+  }
   switch (order.reorder) {
     case FilterReorder::SAFE:
       return !order.can_throw[left] && !order.can_throw[right];

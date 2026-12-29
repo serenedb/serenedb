@@ -18,6 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <utility>
+#include <vector>
+
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -69,4 +72,19 @@ TEST_F(AdaptiveFilterTrial, ATieIsRejectedOnlyWhenItsBudgetIsExhausted) {
   }
   _filter.AdaptRuntimeStatistics(1);
   EXPECT_EQ(0, First());
+}
+
+TEST(AdaptiveFilterCosts, AMuchCostlierFilterIsNeverTriedFirst) {
+  const auto first_after = [](std::vector<duckdb::idx_t> costs) {
+    auto order = duckdb::FilterOrder::AsGiven(2);
+    order.costs = std::move(costs);
+    duckdb::AdaptiveFilter filter{std::move(order)};
+    for (int i = 0; i < 25; ++i) {
+      filter.AdaptRuntimeStatistics(1);
+    }
+    return filter.GetPermutation()[0];
+  };
+  EXPECT_EQ(0, first_after({7, 1000}));
+  EXPECT_EQ(1, first_after({7, 100}));
+  EXPECT_EQ(1, first_after({1000, 7}));
 }

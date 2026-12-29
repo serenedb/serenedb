@@ -199,7 +199,7 @@ ScalarFunction OfGeographies(scalar_function_t execute,
     LogicalType::BOOLEAN, execute, GlobeData::Bind);
   function.SetInitStateCallback(InitGeoState<GlobeState>);
   function.SetFilterPruneCallback(prune);
-  return function;
+  return NeverFailing(std::move(function));
 }
 
 void RelateMatrix(DataChunk& args, ExpressionState& state, Vector& result) {
@@ -305,7 +305,7 @@ ScalarFunction OfRelation() {
     }();
     function.SetFilterPruneCallback(PruneByBoxes<kRule>);
   }
-  return function;
+  return NeverFailing(std::move(function));
 }
 
 void AddCrossings(const PlaneShape& line, const Point& from, const Point& to,

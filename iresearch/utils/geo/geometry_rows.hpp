@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -28,7 +30,6 @@
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::geo {
@@ -85,6 +86,26 @@ class BlobStream {
       _sink{&sink} {}
 
   void Read() {
+    if (!ReadShape()) {
+      return;
+    }
+    constexpr size_t kFewLevels = 8;
+    absl::InlinedVector<uint32_t, kFewLevels> left{_parts};
+    while (!left.empty()) {
+      if (left.back() == 0) {
+        left.pop_back();
+        _sink->End();
+        continue;
+      }
+      --left.back();
+      if (ReadShape()) {
+        left.push_back(_parts);
+      }
+    }
+  }
+
+ private:
+  bool ReadShape() {
     const auto [type, vertex] = _reader.ReadHeader();
     const duckdb::GeometryShape shape{type, vertex};
     const auto width = duckdb::GetDimensions(vertex) * sizeof(double);
@@ -114,19 +135,15 @@ class BlobStream {
       case MULTILINESTRING:
         Lines(shape, width, /*headers=*/true);
         break;
-      default: {
-        const auto parts = _reader.Read<uint32_t>();
-        _sink->Begin(shape, parts);
-        duckdb::StackDepth::Check();
-        for (uint32_t part = 0; part != parts; ++part) {
-          Read();
-        }
-      }
+      default:
+        _parts = _reader.Read<uint32_t>();
+        _sink->Begin(shape, _parts);
+        return true;
     }
     _sink->End();
+    return false;
   }
 
- private:
   void Part(duckdb::VertexType vertex, duckdb::idx_t count, size_t stride,
             size_t last) {
     const auto bytes = count == 0 ? 0 : (count - 1) * stride + last;
@@ -162,6 +179,7 @@ class BlobStream {
 
   duckdb::WKBReader _reader;
   Sink* _sink;
+  uint32_t _parts = 0;
 };
 
 struct VertexColumns {

@@ -39,6 +39,7 @@
 #include "server/function/spatial/functions.hpp"
 #include "server/function/spatial/json_shapes.hpp"
 #include "server/function/spatial/types.hpp"
+#include "server/planner/expression/constant.hpp"
 
 namespace duckdb {
 namespace {
@@ -448,6 +449,17 @@ ScalarFunction OfGlobe(LogicalType result, scalar_function_t execute,
   return function;
 }
 
+std::unique_ptr<FunctionData> BindPlaneWithin(BindScalarFunctionInput& input) {
+  const auto& distance = *input.GetArguments()[2];
+  if (distance.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
+    const auto& value = downCast<BoundConstantExpression>(distance).GetValue();
+    if (value.IsNull() || value.GetValue<double>() >= 0) {
+      input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+    }
+  }
+  return GeoTypes::PropagateCRS(input);
+}
+
 template<Ends E>
 ScalarFunctionSet NearestEnds() {
   ScalarFunctionSet set;
@@ -461,17 +473,17 @@ ScalarFunctionSet NearestEnds() {
 
 ScalarFunctionSet StDistanceFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(OfPlane(LogicalType::DOUBLE, PlaneDistances));
-  set.AddFunction(
-    OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()}));
+  set.AddFunction(NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneDistances)));
+  set.AddFunction(NeverFailing(
+    OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()})));
   AddOverJson(set, LogicalType::DOUBLE, std::array{UseSpheroid()});
   return set;
 }
 
 ScalarFunctionSet GeoDistanceFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(OfPlane(LogicalType::DOUBLE, PlaneDistances));
-  set.AddFunction(OfGlobe(LogicalType::DOUBLE, SphereDistances));
+  set.AddFunction(NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneDistances)));
+  set.AddFunction(NeverFailing(OfGlobe(LogicalType::DOUBLE, SphereDistances)));
   return AsOperator(std::move(set));
 }
 
@@ -482,8 +494,11 @@ ScalarFunctionSet StDwithinFun::GetFunctions() {
     function.SetFilterPruneCallback(PruneByDistance);
     set.AddFunction(std::move(function));
   };
-  add(OfPlane(LogicalType::BOOLEAN, PlaneWithin, {tolerance}));
-  add(OfGlobe(LogicalType::BOOLEAN, GlobeWithin, {tolerance, UseSpheroid()}));
+  auto on_plane = OfPlane(LogicalType::BOOLEAN, PlaneWithin, {tolerance});
+  on_plane.SetBindCallback(BindPlaneWithin);
+  add(std::move(on_plane));
+  add(NeverFailing(
+    OfGlobe(LogicalType::BOOLEAN, GlobeWithin, {tolerance, UseSpheroid()})));
   AddOverJson(set, LogicalType::BOOLEAN, std::array{tolerance, UseSpheroid()});
   return set;
 }
@@ -508,7 +523,7 @@ ScalarFunctionSet StDistanceBetweenFun::GetFunctions() {
 }
 
 ScalarFunction StMaxdistanceFun::GetFunction() {
-  return OfPlane(LogicalType::DOUBLE, PlaneFarthest);
+  return NeverFailing(OfPlane(LogicalType::DOUBLE, PlaneFarthest));
 }
 
 ScalarFunctionSet StClosestpointFun::GetFunctions() {
@@ -525,7 +540,8 @@ ScalarFunction StLongestlineFun::GetFunction() {
 
 ScalarFunctionSet StDistancesphereFun::GetFunctions() {
   ScalarFunctionSet set;
-  set.AddFunction(OfGlobe(LogicalType::DOUBLE, RoundedDistanceSphere));
+  set.AddFunction(
+    NeverFailing(OfGlobe(LogicalType::DOUBLE, RoundedDistanceSphere)));
   set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistanceSphere,
                           {{"radius", LogicalType::DOUBLE}}));
   return set;

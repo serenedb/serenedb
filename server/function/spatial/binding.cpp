@@ -89,6 +89,11 @@ ScalarFunction MakeGeoFunction(std::span<const GeoParameter> parameters,
   return function;
 }
 
+ScalarFunction NeverFailing(ScalarFunction function) {
+  function.SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  return function;
+}
+
 GeoParameter OriginParameter() {
   StringHeap heap;
   irs::geo::ShapeWriter writer{heap};

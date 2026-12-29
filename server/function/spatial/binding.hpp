@@ -61,6 +61,8 @@ ScalarFunction MakeGeoFunction(std::span<const GeoParameter> parameters,
                                LogicalType result, scalar_function_t execute,
                                bind_scalar_function_t bind = nullptr);
 
+ScalarFunction NeverFailing(ScalarFunction function);
+
 ScalarFunctionSet AsOperator(ScalarFunctionSet functions);
 
 template<typename MakeFunction>

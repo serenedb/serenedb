@@ -332,8 +332,11 @@ void ColFilterChain::FinishBind() {
              duckdb::ExpressionHeuristics::Cost(*rhs.filter);
     });
     if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
-      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(
-        duckdb::FilterOrder::AsGiven(_cols.size()));
+      auto order = duckdb::FilterOrder::AsGiven(_cols.size());
+      for (const auto& c : _cols) {
+        order.costs.push_back(duckdb::ExpressionHeuristics::Cost(*c.filter));
+      }
+      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(std::move(order));
     }
   } else {
     _adaptive.reset();

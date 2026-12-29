@@ -154,16 +154,33 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
            : irs::NullCheckKind::IsNotNull;
 }
 
+void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
+  const auto* data = duckdb::FlatVector::GetData<float>(distances);
+  bool missing = false;
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    missing |= std::isnan(data[i]);
+  }
+  if (!missing) {
+    return;
+  }
+  auto& validity = duckdb::FlatVector::ValidityMutable(distances);
+  validity.Initialize(count);
+  for (duckdb::idx_t i = 0; i != count; ++i) {
+    if (std::isnan(data[i])) {
+      validity.SetInvalid(i);
+    }
+  }
+}
+
 template<ScoreEmit E>
 void EmitScoreFilterExec(duckdb::DataChunk& args, duckdb::ExpressionState&,
                          duckdb::Vector& result) {
+  const auto count = args.size();
   duckdb::UnaryExecutor::Execute<float, float>(
-    args.data[0], result, args.size(), [](float score) -> std::optional<float> {
-      if (std::isnan(score)) {
-        return std::nullopt;
-      }
-      return ApplyScoreEmit(E, score);
-    });
+    args.data[0], result, count,
+    [](float score) { return ApplyScoreEmit(E, score); });
+  result.Flatten();
+  NullMissingDistances(result, count);
 }
 
 std::unique_ptr<duckdb::Expression> WrapScoreEmit(
@@ -358,22 +375,6 @@ void ApplyDeferredClaim(ScanGlobalState& state, DeferredBuild&& built) {
   }
   state.deferred_checks = std::move(built.checks);
   AddDeferredChecks(state, state.deferred_checks);
-}
-
-void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
-  const auto* data = duckdb::FlatVector::GetData<float>(distances);
-  bool owned = false;
-  for (duckdb::idx_t i = 0; i != count; ++i) {
-    if (!std::isnan(data[i])) {
-      continue;
-    }
-    auto& validity = duckdb::FlatVector::ValidityMutable(distances);
-    if (!owned) {
-      validity.Initialize(count);
-      owned = true;
-    }
-    validity.SetInvalid(i);
-  }
 }
 
 template<typename RowOf>

@@ -507,7 +507,10 @@ static const char* Prepare(const Local* local) {
       local, "postgres",
       psprintf("CREATE DATABASE %s", quote_identifier(local->database)), &code);
   }
-  return code == ERRCODE_DUPLICATE_DATABASE ? NULL : why;
+  if (!why || code == ERRCODE_DUPLICATE_DATABASE) {
+    why = RunLocal(local, "postgres", "CREATE ROLE " READER, &code);
+  }
+  return code == ERRCODE_DUPLICATE_OBJECT ? NULL : why;
 }
 
 static void Report(const char* why) {

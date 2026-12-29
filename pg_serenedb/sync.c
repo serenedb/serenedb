@@ -20,6 +20,8 @@
 
 #include "postgres.h"
 
+#include "access/genam.h"
+#include "access/table.h"
 #include "access/xact.h"
 #include "access/xlog.h"
 #include "catalog/index.h"
@@ -38,6 +40,8 @@
 #include "utils/fmgrprotos.h"
 #include "utils/lsyscache.h"
 #include "utils/memutils.h"
+#include "utils/rel.h"
+#include "utils/relcache.h"
 #include "utils/resowner.h"
 #include "utils/syscache.h"
 
@@ -171,6 +175,16 @@ static void RunThere(const char* sql, bool is_one) {
   }
 }
 
+static void CreateDictionary(const char* sql, bool reads_files) {
+  if (local && !reads_files) {
+    RunThere("SET LOCAL ROLE " READER, false);
+  }
+  RunThere(sql, true);
+  if (local && !reads_files) {
+    RunThere("RESET ROLE", false);
+  }
+}
+
 static void DropPublication(char* name) {
   ListCell* lc;
 
@@ -189,16 +203,27 @@ static void Take(char step, char* text) {
   text = pstrdup(text);
   if (step == 'e') {
     ereport(ERROR, errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
-            errmsg("%s needs a primary key for its inverted index", text));
+            errmsg("%s needs a primary key for its inverted index", text),
+            errhint("The primary key must also be the REPLICA IDENTITY of the "
+                    "table, as it is by default."));
   } else if (step == 'a') {
     added = lappend(added, text);
   } else if (step == 'd') {
     DropPublication(text);
   }
   MemoryContextSwitchTo(old);
-  if ((step == 't' || step == 'q' || step == 'd') &&
-      OidIsValid(get_foreign_server_oid(NAME, true))) {
-    RunThere(step == 'd' ? "SELECT 1" : text, step == 'q');
+  if (step == 'a' || !OidIsValid(get_foreign_server_oid(NAME, true))) {
+    return;
+  }
+  if (step == 'q' || step == 'r') {
+    CreateDictionary(text, step == 'q');
+  } else if (step == 's') {
+    RunThere("SELECT 1", false);
+    RunThere(psprintf("CREATE SCHEMA %s%s", text,
+                      local ? " AUTHORIZATION " READER : ""),
+             false);
+  } else {
+    RunThere(step == 'd' ? "SELECT 1" : text, false);
   }
 }
 
@@ -309,6 +334,22 @@ static bool IsStarting(void) {
   return starting;
 }
 
+static bool HasInvertedIndex(const RangeVar* name) {
+  const Oid method = get_index_am_oid("inverted", false);
+  Relation table = table_openrv(name, AccessShareLock);
+  bool found = false;
+  ListCell* lc;
+
+  foreach (lc, RelationGetIndexList(table)) {
+    Relation index = index_open(lfirst_oid(lc), AccessShareLock);
+
+    found |= index->rd_rel->relam == method;
+    index_close(index, AccessShareLock);
+  }
+  table_close(table, AccessShareLock);
+  return found;
+}
+
 PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_sync);
 
 Datum pg_serenedb_sync(PG_FUNCTION_ARGS) {
@@ -319,6 +360,10 @@ Datum pg_serenedb_sync(PG_FUNCTION_ARGS) {
   if (!IsBinaryUpgrade && !IsStarting()) {
     const Node* stmt = ((EventTriggerData*)fcinfo->context)->parsetree;
 
+    if (IsA(stmt, CreateStmt) &&
+        !HasInvertedIndex(((CreateStmt*)stmt)->relation)) {
+      PG_RETURN_NULL();
+    }
     Sync(IsA(stmt, AlterEnumStmt) && ((AlterEnumStmt*)stmt)->oldVal
            ? typenameTypeId(
                NULL, makeTypeNameFromNameList(((AlterEnumStmt*)stmt)->typeName))

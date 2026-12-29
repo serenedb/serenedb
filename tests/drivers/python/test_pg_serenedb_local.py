@@ -216,6 +216,28 @@ def test_a_search_right_after_the_server(postgres: Postgres) -> None:
     assert session.run("SELECT count(*) FROM customers WHERE country @@ 'de'") == [(b"100",)]
 
 
+def test_a_tokenizer_that_reads_files(postgres: Postgres, tmp_path: Path) -> None:
+    session = _database(postgres, "files")
+    session.run(SERVER)
+    (tmp_path / "words").write_text("de\n")
+    session.run("CREATE ROLE writer LOGIN; GRANT CREATE ON SCHEMA public TO writer; CREATE ROLE reader LOGIN IN ROLE pg_read_server_files")
+    session.run("GRANT CREATE ON SCHEMA public TO reader")
+    tokenizer = f"split_text(case := 'lower') | remove_stopwords(stopwords_path := '{tmp_path}/words')"
+    for user in ("writer", "reader"):
+        connection = postgres.session("files", user)
+        connection.run(f"CREATE TABLE {user}_words (id int PRIMARY KEY, w text); INSERT INTO {user}_words VALUES (1, 'DE'), (2, 'fr')")
+        connection.run(f"CREATE TEXT SEARCH DICTIONARY {user}_plain (TEMPLATE = serenedb, tokenizer = 'split_text()')")
+        connection.run(f"CREATE INDEX plain_{user} ON {user}_words USING inverted (w {user}_plain); DROP INDEX plain_{user}")
+        connection.run(f"CREATE TEXT SEARCH DICTIONARY {user}_file (TEMPLATE = serenedb, tokenizer = $${tokenizer}$$)")
+    for user in ("writer", "postgres"):
+        with pytest.raises(psycopg.Error, match='permission denied to use option "stopwords_path"'):
+            postgres.session("files", user).run("CREATE INDEX ON writer_words USING inverted (w writer_file)")
+    connection = postgres.session("files", "reader")
+    connection.run("CREATE INDEX ON reader_words USING inverted (w reader_file)")
+    assert connection.run("SELECT id FROM reader_words WHERE w @@ 'fr'") == [(b"2",)]
+    assert connection.run("SELECT id FROM reader_words WHERE w @@ 'de'") == []
+
+
 def test_several_databases_at_once(postgres: Postgres) -> None:
     sessions = [_database(postgres, name) for name in ("first", "second", "third")]
     for session in sessions:

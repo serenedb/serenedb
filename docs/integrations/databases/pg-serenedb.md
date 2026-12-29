@@ -127,7 +127,7 @@ Queries stay in PostgreSQL when the subscription has `origin = none`, or can't b
 
 SereneDB can answer a query when `inverted` indexes hold all the columns that it reads from a table. Put the columns that queries filter and search by between the first parentheses, and those that they only read into `INCLUDE`. The primary key is always copied.
 
-- The table needs a primary key.
+- The table needs a primary key, which must also be its `REPLICA IDENTITY`, as it is by default.
 - Several indexes on a table share one copy. SereneDB copies the table again when you create or drop one of them.
 - An index on a partitioned table covers its partitions, also those added later.
 - `CREATE INDEX` returns before SereneDB has copied the rows. Until it's done, queries run in PostgreSQL, and searches wait. The copy starts once the transactions that had already changed something on the PostgreSQL server have ended.
@@ -334,6 +334,7 @@ CREATE INDEX customers_name_idx ON customers USING inverted (name substrings);
 - You can't drop or rename a dictionary that an index uses.
 - An index names a dictionary without its schema, so give each of them a name of its own.
 - These dictionaries only work in `inverted` indexes, and not in PostgreSQL's own text search.
+- When PostgreSQL starts SereneDB, a tokenizer that reads files, such as `remove_stopwords` with `stopwords_path`, needs a dictionary whose owner is a superuser or a member of `pg_read_server_files`. Otherwise, the role in the user mapping needs these privileges in SereneDB.
 
 A name that PostgreSQL has no such dictionary for is that of a dictionary in the schema `public` of SereneDB.
 

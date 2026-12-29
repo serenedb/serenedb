@@ -629,6 +629,16 @@ def test_indexes_come_and_go(servers: Servers) -> None:
         with pytest.raises(psycopg.Error, match=why):
             session.run(statement)
         session.run("ROLLBACK")
+    for identity in ("FULL", "NOTHING"):
+        session.run(f"CREATE TABLE odd (id int PRIMARY KEY); ALTER TABLE odd REPLICA IDENTITY {identity}")
+        with pytest.raises(psycopg.Error, match="needs a primary key") as error:
+            session.run("CREATE INDEX ON odd USING inverted (id)")
+        assert "REPLICA IDENTITY" in (error.value.diag.message_hint or "")
+        with pytest.raises(psycopg.Error, match="public.customers needs a primary key"):
+            session.run(f"ALTER TABLE customers REPLICA IDENTITY {identity}")
+        session.run("UPDATE customers SET name = name WHERE id = 1; DROP TABLE odd")
+    session.run("ALTER TABLE customers REPLICA IDENTITY USING INDEX customers_pkey")
+    assert session.same("SELECT count(*) FROM customers") == "SereneDB"
     session.run("DROP TABLE visits; DROP INDEX customers_all")
     assert servers.on_serenedb("indexes", tables) == [(b"orders",)]
     assert session.run("SELECT count(*) FROM pg_publication") == [(b"2",)]

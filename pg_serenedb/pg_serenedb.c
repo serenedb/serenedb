@@ -2190,14 +2190,17 @@ Connection* Open(void) {
 static const char* ReadResults(Connection* connection, bool sent,
                                char** value) {
   const char* why = NULL;
+  bool empty = false;
   PGresult* result;
 
   if (!sent) {
     return pchomp(PQerrorMessage(connection->pg));
   }
   while ((result = Receive(connection->pg))) {
+    empty |= PQresultStatus(result) == PGRES_TUPLES_OK && !PQntuples(result);
     if (value) {
-      *value = PQntuples(result) ? pstrdup(PQgetvalue(result, 0, 0)) : NULL;
+      *value =
+        !empty && PQntuples(result) ? pstrdup(PQgetvalue(result, 0, 0)) : NULL;
     }
     if (!why && PQresultStatus(result) != PGRES_COMMAND_OK &&
         PQresultStatus(result) != PGRES_TUPLES_OK) {
@@ -2392,15 +2395,12 @@ static PGresult* NextResult(Rows* rows) {
 }
 
 static const char* NotFilled(Rows* rows, List* copies, TimestampTz deadline) {
-  StringInfoData question;
+  StringInfoData publications, tables;
+  const char* question;
   ListCell* lc;
 
-  initStringInfo(&question);
-  appendStringInfoString(
-    &question,
-    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "
-    "SELECT count(*) FROM pg_catalog.pg_subscription s JOIN "
-    "pg_catalog.pg_subscription_rel r ON r.srsubid = s.oid JOIN (VALUES ");
+  initStringInfo(&publications);
+  initStringInfo(&tables);
   foreach (lc, copies) {
     const Oid relid = lfirst_oid(lc);
     const char* publication = PublicationOf(relid);
@@ -2408,28 +2408,32 @@ static const char* NotFilled(Rows* rows, List* copies, TimestampTz deadline) {
     if (!publication) {
       return psprintf("table %s has no inverted index", get_rel_name(relid));
     }
+    appendStringInfo(&publications, "%s'%s'",
+                     foreach_current_index(lc) ? ", " : "", publication);
     appendStringInfo(
-      &question, "%s('%s', %s)", foreach_current_index(lc) ? ", " : "",
-      publication,
+      &tables, "%spg_catalog.to_regclass(%s)::oid",
+      foreach_current_index(lc) ? ", " : "",
       quote_literal_cstr(quote_qualified_identifier(
         get_namespace_name(get_rel_namespace(relid)), get_rel_name(relid))));
   }
-  appendStringInfoString(
-    &question,
-    ") t(publication, name) ON t.publication = ANY (s.subpublications) AND "
-    "r.srrelid = pg_catalog.to_regclass(t.name) AND r.srsubstate = 'r' "
-    "JOIN pg_catalog.pg_description d ON d.objoid = r.srrelid AND "
-    "d.objsubid = 0 AND d.description = t.publication "
-    "WHERE s.subslotname = ");
-  appendStringInfoString(&question, quote_literal_cstr(rows->slot));
+  question = psprintf(
+    "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; "
+    "SELECT 1 FROM pg_catalog.pg_subscription WHERE subslotname = %s AND "
+    "subpublications @> ARRAY[%s]; "
+    "SELECT 1 FROM pg_catalog.pg_description WHERE objsubid = 0 AND "
+    "description IN (%s) HAVING count(*) = %d; "
+    "SELECT 1 FROM pg_catalog.pg_subscription_rel WHERE srsubstate = 'r' AND "
+    "srrelid IN (%s) HAVING count(*) = %d",
+    quote_literal_cstr(rows->slot), publications.data, publications.data,
+    list_length(copies), tables.data, list_length(copies));
   for (;;) {
     char* ready = NULL;
-    const char* why = Run(rows->connection, question.data, &ready);
+    const char* why = Run(rows->connection, question, &ready);
 
     if (why) {
       return why;
     }
-    if (atoi(ready) == list_length(copies)) {
+    if (ready) {
       return NULL;
     }
     if ((why = Run(rows->connection, "ROLLBACK", NULL))) {

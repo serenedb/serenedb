@@ -31,6 +31,7 @@
 
 #define NAME "serenedb"
 #define SYNC "pg_serenedb_sync"
+#define READER "serenedb_dictionaries"
 
 enum {
   kStartSeconds = 10,

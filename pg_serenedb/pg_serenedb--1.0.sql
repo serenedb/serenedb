@@ -32,18 +32,21 @@ CREATE FUNCTION pg_serenedb_wanted() RETURNS TABLE (publication text, nspname na
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET quote_all_identifiers = off AS $$
   WITH x AS MATERIALIZED (
     SELECT i.*, pg_serenedb_definition(i.indexrelid) AS definition, d.columns, s.oid AS server, 'serenedb_' || i.indrelid || '_' AS publication, format('%I.%I', n.nspname, c.relname) AS name, n.nspname
-    FROM pg_index i JOIN pg_class o ON o.oid = i.indexrelid JOIN pg_am m ON m.oid = o.relam AND m.amname = 'inverted'
+    FROM pg_index i
     JOIN pg_foreign_server s ON s.srvname = 'serenedb'
     JOIN pg_class c ON c.oid = i.indrelid AND c.relkind = 'r' JOIN pg_namespace n ON n.oid = c.relnamespace
     CROSS JOIN LATERAL (
       SELECT array_agg(refobjsubid) AS columns FROM pg_depend
       WHERE classid = 'pg_class'::regclass AND objid = i.indexrelid
         AND refclassid = 'pg_class'::regclass AND refobjid = i.indrelid AND refobjsubid > 0) d
+    WHERE i.indexrelid IN (SELECT o.objid FROM pg_am m JOIN pg_opclass c ON c.opcmethod = m.oid
+      JOIN pg_depend o ON o.refclassid = 'pg_opclass'::regclass AND o.refobjid = c.oid AND o.classid = 'pg_class'::regclass WHERE m.amname = 'inverted')
   ), t AS (
     SELECT x.publication, x.name, x.nspname, x.indrelid, x.server, bool_and(x.definition IS NOT NULL) AS is_known, string_agg(x.definition, E';\n' ORDER BY x.indexrelid) AS indexes,
       (SELECT string_agg(quote_ident(a.attname), ', ' ORDER BY k.n) FROM pg_index p
         CROSS JOIN unnest(p.indkey) WITH ORDINALITY k(attnum, n)
         JOIN pg_attribute a ON a.attrelid = p.indrelid AND a.attnum = k.attnum
+        JOIN pg_class c ON c.oid = p.indrelid AND (c.relreplident = 'd' OR p.indisreplident)
         WHERE p.indrelid = x.indrelid AND p.indisprimary) AS key
     FROM x GROUP BY x.publication, x.name, x.nspname, x.indrelid, x.server
   )
@@ -58,7 +61,8 @@ LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET quote_all_identifi
       OR EXISTS (SELECT FROM pg_index p WHERE p.indrelid = t.indrelid AND p.indisprimary AND a.attnum = ANY (p.indkey)))
   ) c CROSS JOIN LATERAL (
     SELECT jsonb_agg(DISTINCT jsonb_build_array(d.dictname,
-      replace(replace(substring(d.dictinitoption FROM '''(.*)''$'), '''''', ''''), '\\', '\'))) AS dictionaries
+      replace(replace(substring(d.dictinitoption FROM '''(.*)''$'), '''''', ''''), '\\', '\'),
+      pg_has_role(d.dictowner, 'pg_read_server_files', 'USAGE'))) AS dictionaries
     FROM x CROSS JOIN unnest(x.indclass) k(opclass) JOIN pg_opclass o ON o.oid = k.opclass
     JOIN pg_ts_dict d ON d.dictname = o.opcname
     JOIN pg_ts_template m ON m.oid = d.dicttemplate AND m.tmplname = 'serenedb' AND m.tmplnamespace = 'pg_catalog'::regnamespace
@@ -96,7 +100,7 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
     (11, 'h', 'CREATE PUBLICATION ' || quote_ident(c.publication) || ' FOR ' || c.published),
     (12, 'h', 'COMMENT ON PUBLICATION ' || quote_ident(c.publication) || ' IS ' || quote_literal(c.script)),
     (13, 't', 'SET LOCAL search_path = ' || quote_ident(c.publication) || ', public'),
-    (14, 't', (SELECT 'CREATE SCHEMA ' || quote_ident(c.publication) FROM pg_serenedb_dictionaries(c.script) LIMIT 1)),
+    (14, 's', (SELECT quote_ident(c.publication) FROM pg_serenedb_dictionaries(c.script) LIMIT 1)),
     (16, 't', substr(c.script, strpos(c.script, E';\n') + 2)),
     (17, 't', 'COMMENT ON TABLE ' || substring(c.script FROM '^DROP TABLE IF EXISTS ([^\n]*);\n') || ' IS ' || quote_literal(c.publication)),
     (18, 'a', CASE WHEN c.script IS NOT NULL THEN c.publication END)
@@ -104,7 +108,7 @@ LANGUAGE sql VOLATILE SET search_path = pg_catalog, pg_temp AS $$
   WHERE s.argument IS NOT NULL
   UNION ALL
   SELECT s.n, s.step, s.argument, c.name FROM changed c CROSS JOIN pg_serenedb_dictionaries(c.script) d CROSS JOIN LATERAL (VALUES
-    (15, 'q'::"char", format('CREATE TEXT SEARCH DICTIONARY %I.%I AS %s', c.publication, d->>0, d->>1)),
+    (15, CASE WHEN (d->>2)::boolean THEN 'q' ELSE 'r' END::"char", format('CREATE TEXT SEARCH DICTIONARY %I.%I AS %s', c.publication, d->>0, d->>1)),
     (15, 't', format('SELECT error(%L) FROM pg_ts_dict WHERE dictname = %L AND dictnamespace = to_regnamespace(%L)',
       format('schema %s has another text search dictionary %s', c.nspname, d->>0), d->>0, quote_ident(c.nspname)))
   ) s(n, step, argument)

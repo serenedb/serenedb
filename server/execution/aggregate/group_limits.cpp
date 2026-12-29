@@ -1722,7 +1722,6 @@ void BoundedGroups::ForgetTable(duckdb::GroupedAggregateHashTable& table) {
     StartCounting(Counting::ByHash);
   }
   ReadNewGroups(table);
-  AddAllPoints();
 }
 
 std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {

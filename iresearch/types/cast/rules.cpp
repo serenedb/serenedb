@@ -492,7 +492,7 @@ static bool IsNumberOfObject(const LogicalType& from, const LogicalType& to) {
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
     case LogicalTypeId::BIGINT:
-      return !from.IsNamed() && to.GetTypeInfo().numbers_objects;
+      return !from.IsNamed() && sdb::catalog::NumbersObjects(to.BaseOid());
     default:
       return false;
   }

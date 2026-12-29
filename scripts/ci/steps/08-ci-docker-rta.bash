@@ -30,8 +30,9 @@ PREFIX="docker-rta-$$"
 COMPOSE_FILE="${CI_DIR}/docker-compose.docker-rta.yml"
 
 cleanup() {
-	docker compose -p "$PREFIX" -f "$COMPOSE_FILE" logs serenedb 2>&1 >"${WORKSPACE}/out/logs/docker-rta-serened.log" || true
+	docker compose -p "$PREFIX" -f "$COMPOSE_FILE" logs serenedb as-released 2>&1 >"${WORKSPACE}/out/logs/docker-rta-serened.log" || true
 	docker compose -p "$PREFIX" -f "$COMPOSE_FILE" down --volumes --remove-orphans 2>/dev/null || true
+	rm -rf "${WORKSPACE}/out/docker-rta"
 }
 trap cleanup EXIT INT TERM
 

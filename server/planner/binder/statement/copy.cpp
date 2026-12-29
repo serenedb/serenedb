@@ -841,6 +841,7 @@ BoundStatement Binder::BindCopyFrom(CopyStatement& statement,
       ERR_MSG("COPY FROM is not supported for FORMAT \"", info.format, "\""));
   }
   InsertQueryNode insert;
+  insert.overriding = InsertOverriding::SYSTEM_VALUE;
   insert.qualified_name = info.table;
   auto target = BindInsertTarget(insert);
   const auto columns = info.select_list.empty()

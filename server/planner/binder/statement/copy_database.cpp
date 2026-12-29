@@ -114,6 +114,7 @@ void CopyRows(ClientContext& context, std::string_view from,
     }
     rows->from_table = std::make_unique<BaseTableRef>(name_in(from));
     InsertQueryNode insert;
+    insert.overriding = InsertOverriding::SYSTEM_VALUE;
     insert.qualified_name = name_in(to);
     insert.columns = std::move(columns);
     insert.select_statement =

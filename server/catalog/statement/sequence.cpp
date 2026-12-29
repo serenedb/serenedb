@@ -121,11 +121,48 @@ SequenceDefinition NewSequence(const duckdb::SequenceOptions& options) {
   return sequence;
 }
 
+void RequireIdentityType(const duckdb::LogicalType& type) {
+  switch (type.id()) {
+    case duckdb::LogicalTypeId::SMALLINT:
+    case duckdb::LogicalTypeId::INTEGER:
+    case duckdb::LogicalTypeId::BIGINT:
+      return;
+    default:
+      ThrowInvalid("identity column type must be smallint, integer, or bigint");
+  }
+}
+
+void SetIdentityType(SequenceDefinition& sequence,
+                     const duckdb::LogicalType& type) {
+  RequireIdentityType(type);
+  const auto before = RangeOf(sequence.type);
+  const auto after = RangeOf(type);
+  if (sequence.max == before.max || sequence.max > after.max) {
+    sequence.max = after.max;
+  }
+  if (sequence.min == before.min || sequence.min < after.min) {
+    sequence.min = after.min;
+  }
+  sequence.type = type;
+}
+
 void OwnSequence(Change& change, Object& sequence,
                  const duckdb::QualifiedColumnName& owned_by) {
   auto definition =
     std::make_shared<SequenceDefinition>(sequence.As<SequenceDefinition>());
   auto& header = sequence.header;
+  if (definition->table != 0) {
+    const auto& table = change.View().Get(definition->table);
+    const auto* column =
+      ColumnOf(table.As<TableDefinition>(), definition->column);
+    if (column && column->identity != Column::Identity::None) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("cannot change ownership of identity sequence"),
+        ERR_DETAIL("Sequence \"", header.name, "\" is linked to table \"",
+                   table.header.name, "\"."));
+    }
+  }
   if (owned_by.column.empty()) {
     if (definition->table != 0) {
       header.owner = change.View().Get(definition->table).header.owner;

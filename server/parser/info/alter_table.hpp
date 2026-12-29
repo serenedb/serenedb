@@ -68,6 +68,20 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
     Path column;
     bool not_null = true;
   };
+  struct AddIdentity {
+    Path column;
+    ParsedIdentity identity;
+  };
+  struct SetIdentity {
+    Path column;
+    std::optional<ParsedIdentity::Kind> kind;
+    std::optional<int64_t> restart_with;
+    bool restart = false;
+  };
+  struct DropIdentity {
+    Path column;
+    bool if_exists = false;
+  };
   struct SetCompression {
     Identifier column;
     CompressionType compression = CompressionType::COMPRESSION_AUTO;
@@ -107,7 +121,8 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
 
   using Action =
     std::variant<AddColumn, DropColumn, RenameColumn, SetColumnType, SetDefault,
-                 SetNotNull, SetCompression, AddConstraint, ValidateConstraint,
+                 SetNotNull, AddIdentity, SetIdentity, DropIdentity,
+                 SetCompression, AddConstraint, ValidateConstraint,
                  DropConstraint, RenameConstraint, SetTriggerFiring, SetSort,
                  SetPartition, SetOptions, ResetOptions>;
 

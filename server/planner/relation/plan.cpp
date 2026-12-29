@@ -122,6 +122,7 @@ std::vector<RelationColumn> TableColumns(
       .oid = column.oid,
       .storage = column.storage,
       .in_row = stored ? in_row++ : RelationColumn::kNotInRow,
+      .identity = column.identity,
       .generated = column.IsGenerated(),
       .not_null = required.Has(column.oid),
     });

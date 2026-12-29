@@ -59,11 +59,19 @@ CreateTableConstraint <- TopLevelConstraint
 ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*
 ColumnConstraint <- NamedColumnConstraint / ColumnConstraintElement / ColumnCollation
 NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
-ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
+ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression / IdentityConstraint
 NullConstraint <- 'NULL'
 NotNullConstraint <- 'NOT' 'NULL'
 UniqueConstraint <- 'UNIQUE' ConstraintTiming?
 PrimaryKeyConstraint <- 'PRIMARY' 'KEY' ConstraintTiming?
+IdentityConstraint <- 'GENERATED' IdentityKind 'AS' 'IDENTITY' IdentityOptions?
+IdentityKind <- IdentityAlways / IdentityByDefault
+IdentityAlways <- 'ALWAYS'
+IdentityByDefault <- 'BY' 'DEFAULT'
+IdentityOptions <- Parens(IdentityOption+)
+IdentityOption <- IdentitySequenceName / IdentitySequenceOption
+IdentitySequenceName <- 'SEQUENCE' 'NAME' QualifiedName
+IdentitySequenceOption <- SequenceOption
 ConstraintTiming <- ImmediateConstraint / DeferredConstraint
 ImmediateConstraint <- 'IMMEDIATE'
 DeferredConstraint <- 'DEFERRED'

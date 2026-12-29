@@ -153,6 +153,23 @@ std::string AlterTableInfo::ToString(const Action& action) {
         return absl::StrCat("ALTER COLUMN ", path(set.column),
                             set.not_null ? " SET" : " DROP", " NOT NULL");
       },
+      [&](const AddIdentity& add) {
+        return absl::StrCat("ALTER COLUMN ", path(add.column), " ADD ",
+                            add.identity.ToString());
+      },
+      [&](const SetIdentity& set) {
+        return absl::StrCat(
+          "ALTER COLUMN ", path(set.column), set.kind ? " SET GENERATED " : "",
+          set.kind ? ParsedIdentity::ToString(*set.kind) : "",
+          set.restart ? " RESTART" : "",
+          set.restart_with ? absl::StrCat(" WITH ", *set.restart_with)
+                           : std::string{});
+      },
+      [&](const DropIdentity& drop) {
+        return absl::StrCat("ALTER COLUMN ", path(drop.column),
+                            " DROP IDENTITY",
+                            drop.if_exists ? " IF EXISTS" : "");
+      },
       [&](const SetCompression& set) {
         const bool given = set.compression != CompressionType::COMPRESSION_AUTO;
         return absl::StrCat(

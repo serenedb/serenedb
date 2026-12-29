@@ -561,6 +561,14 @@ std::vector<uint32_t> Binder::BindInsertColumns(
   return columns;
 }
 
+void Binder::Omit(const WriteTarget& target, uint32_t column,
+                  RowIndexes& indexes) {
+  for (auto next = indexes.size(); next < target.rows.size(); ++next) {
+    indexes.push_back(next);
+  }
+  indexes[PhysicalIndex{target.columns[column].in_row}] = kOmitted;
+}
+
 void Binder::OmitServerDefaults(
   const WriteTarget& target, std::span<const uint32_t> columns,
   std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
@@ -574,10 +582,7 @@ void Binder::OmitServerDefaults(
         return row[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT;
       }));
     if (defaults == rows.size()) {
-      for (auto next = indexes.size(); next < target.rows.size(); ++next) {
-        indexes.push_back(next);
-      }
-      indexes[PhysicalIndex{target.columns[columns[i]].in_row}] = kOmitted;
+      Omit(target, columns[i], indexes);
     } else if (defaults != 0 && target.HasUnknownDefault(columns[i])) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -590,6 +595,7 @@ void Binder::OmitServerDefaults(
 
 void Binder::BindValuesList(ExpressionListRef& values,
                             const WriteTarget& target,
+                            InsertOverriding overriding,
                             std::span<const uint32_t> columns,
                             RowIndexes& indexes) {
   SDB_ASSERT(!values.values.empty());
@@ -611,7 +617,9 @@ void Binder::BindValuesList(ExpressionListRef& values,
         if (target.IsGenerated(column)) {
           target.RefuseInsert(column);
         }
-        continue;
+        if (!target.KeepsOwnValue(column, overriding)) {
+          continue;
+        }
       }
       if (!default_value) {
         default_value = DefaultOf(target, column);
@@ -1127,11 +1135,14 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
   }
   auto indexes = IndexesOf(target, columns);
   if (values) {
-    BindValuesList(*values, target, columns, indexes);
+    BindValuesList(*values, target, node.overriding, columns, indexes);
   } else if (node.select_statement) {
     for (const auto column : columns) {
       if (target.IsGenerated(column)) {
         target.RefuseInsert(column);
+      }
+      if (target.KeepsOwnValue(column, node.overriding)) {
+        Omit(target, column, indexes);
       }
     }
   }

@@ -74,8 +74,9 @@ struct CompressionClause {
   uint8_t level = 0;
 };
 
-using ColumnClause = std::variant<NullClause, DefaultClause, CollationClause,
-                                  CompressionClause, ParsedConstraint>;
+using ColumnClause =
+  std::variant<NullClause, DefaultClause, CollationClause, CompressionClause,
+               ParsedConstraint, ParsedIdentity>;
 
 struct GeneratedClause {
   SharedExpression value;

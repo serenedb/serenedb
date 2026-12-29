@@ -98,7 +98,8 @@ int16_t Attnums::Of(const catalog::TableDefinition& table, Oid column) {
 }
 
 bool HasDefault(const catalog::Column& column) {
-  if (column.content != catalog::Column::Content::Default) {
+  if (column.content != catalog::Column::Content::Default ||
+      column.identity != catalog::Column::Identity::None) {
     return false;
   }
   const auto* expression = column.value.get();

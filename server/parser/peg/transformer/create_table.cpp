@@ -177,7 +177,7 @@ std::optional<LogicalType> TypeOfSerial(const ParsedExpression& type) {
 }
 
 void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
-          bool& two_defaults, bool& has_collation) {
+          bool& two_defaults, bool& two_identities, bool& has_collation) {
   auto& column = result.column;
   const bool generated = column.IsGenerated();
   std::visit(
@@ -223,6 +223,17 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
         constraint.columns = {column.name};
         result.constraints.push_back(std::move(constraint));
       },
+      [&](ParsedIdentity& identity) {
+        if (generated) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG("both identity and generation expression specified for "
+                    "column \"",
+                    column.name, "\""));
+        }
+        two_identities = two_identities || column.identity;
+        column.identity = std::move(identity);
+      },
     },
     clause);
 }
@@ -253,26 +264,32 @@ ColumnWithClauses MakeColumn(Identifier name,
   }
   bool explicit_null = false;
   bool two_defaults = false;
+  bool two_identities = false;
   bool has_collation = false;
   if (clauses) {
     for (auto& clause : *clauses) {
       Take(result, std::move(clause), explicit_null, two_defaults,
-           has_collation);
+           two_identities, has_collation);
     }
   }
   two_defaults |= column.serial && column.value;
+  const bool default_and_identity =
+    column.identity && (column.serial || column.value);
   const bool null_and_not_null =
     explicit_null &&
-    (column.serial ||
+    (column.serial || column.identity ||
      absl::c_any_of(result.constraints, [](const auto& constraint) {
        return constraint.type == ConstraintType::NotNull ||
               constraint.type == ConstraintType::Primary;
      }));
-  if (null_and_not_null || two_defaults) {
-    result.conflict =
-      absl::StrCat(null_and_not_null ? "conflicting NULL/NOT NULL declarations"
-                                     : "multiple default values specified",
-                   " for column \"", column.name.GetIdentifierName(), "\"");
+  if (null_and_not_null || two_defaults || two_identities ||
+      default_and_identity) {
+    result.conflict = absl::StrCat(
+      null_and_not_null      ? "conflicting NULL/NOT NULL declarations"
+      : two_defaults         ? "multiple default values specified"
+      : default_and_identity ? "both default and identity specified"
+                             : "multiple identity specifications",
+      " for column \"", column.name.GetIdentifierName(), "\"");
   }
   return result;
 }
@@ -567,6 +584,50 @@ ColumnClause PEGTransformerFactory::TransformColumnCollation(
   const bool in_pg_catalog = name.size() == 2 && name[0] == "pg_catalog";
   return CollationClause{.name =
                            in_pg_catalog ? name[1] : absl::StrJoin(name, ".")};
+}
+
+ColumnClause PEGTransformerFactory::TransformIdentityConstraint(
+  PEGTransformer&, const bool& always, std::optional<ParsedIdentity> options) {
+  auto identity = std::move(options).value_or(ParsedIdentity{});
+  identity.kind =
+    always ? ParsedIdentity::Kind::Always : ParsedIdentity::Kind::ByDefault;
+  return identity;
+}
+
+bool PEGTransformerFactory::TransformIdentityAlways(PEGTransformer&) {
+  return true;
+}
+
+bool PEGTransformerFactory::TransformIdentityByDefault(PEGTransformer&) {
+  return false;
+}
+
+ParsedIdentity PEGTransformerFactory::TransformIdentityOptions(
+  PEGTransformer&, std::vector<ParsedIdentity> options) {
+  ParsedIdentity identity;
+  for (auto& option : options) {
+    if (!option.sequence.name.empty()) {
+      if (!identity.sequence.name.empty()) {
+        ThrowRedundantOptions();
+      }
+      identity.sequence = std::move(option.sequence);
+    }
+    Merge(identity.options, option.options);
+  }
+  if (identity.options.type || identity.options.owned_by) {
+    ThrowRedundantOptions();
+  }
+  return identity;
+}
+
+ParsedIdentity PEGTransformerFactory::TransformIdentitySequenceName(
+  PEGTransformer&, const QualifiedName& name) {
+  return {.sequence = name};
+}
+
+ParsedIdentity PEGTransformerFactory::TransformIdentitySequenceOption(
+  PEGTransformer&, const SequenceOptions& option) {
+  return {.options = option};
 }
 
 ColumnClause PEGTransformerFactory::TransformColumnCompression(

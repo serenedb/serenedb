@@ -224,8 +224,25 @@ void TableBuilder::AddColumn(const ParsedColumn& parsed, Oid oid) {
     .compression = parsed.compression,
   });
   if (parsed.serial) {
-    AddSerial(column);
+    AddSequence(column, {}, {});
+    AddNotNull(column.oid);
+  } else if (parsed.identity) {
+    AddIdentity(column, *parsed.identity);
+    AddNotNull(column.oid);
   }
+}
+
+void TableBuilder::AddIdentity(Column& column, const ParsedIdentity& identity) {
+  sdb::catalog::RequireIdentityType(column.type);
+  const auto& name = identity.sequence;
+  if (!name.schema.empty() &&
+      name.schema != _change.Get(_table.header.parent).header.name) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+      ERR_MSG("sequence must be in same schema as table it is linked to"));
+  }
+  AddSequence(column, name.name, identity.options);
+  column.identity = identity.kind;
 }
 
 void TableBuilder::RequireNewName() const {
@@ -234,30 +251,33 @@ void TableBuilder::RequireNewName() const {
     .Require();
 }
 
-void TableBuilder::AddSerial(Column& column) {
+void TableBuilder::AddSequence(Column& column, const Identifier& name,
+                               SequenceOptions options) {
   RequireNewName();
   const auto& table = _table.header;
   const auto oid = NewOid();
+  options.type = column.type;
   auto definition = std::make_shared<sdb::catalog::SequenceDefinition>(
-    sdb::catalog::NewSequence({.type = column.type}));
+    sdb::catalog::NewSequence(options));
   definition->table = table.oid;
   definition->column = column.oid;
   definition->counter = oid;
   auto header = sdb::catalog::NewHeader(
     _change, Kind::Sequence, oid, table.parent,
-    sdb::catalog::FreeRelationName(
-      _change, table.parent,
-      absl::StrCat(table.name, "_", column.name, "_seq")),
+    name.empty() ? sdb::catalog::FreeRelationName(
+                     _change, table.parent,
+                     absl::StrCat(table.name, "_", column.name, "_seq"))
+                 : std::string{name},
     table.owner);
   header.owner = 0;
-  auto name = ConstantExpression::String(SQLIdentifier::ToString(header.name));
-  name->GetLiteralMutable().named_oid = oid;
+  auto sequence =
+    ConstantExpression::String(SQLIdentifier::ToString(header.name));
+  sequence->GetLiteralMutable().named_oid = oid;
   std::vector<std::unique_ptr<ParsedExpression>> arguments;
-  arguments.push_back(std::move(name));
+  arguments.push_back(std::move(sequence));
   column.value =
     FunctionExpression::Builtin(Identifier{"nextval"}, std::move(arguments));
   column.content = Column::Content::Default;
-  AddNotNull(column.oid);
   sequences.push_back(
     _change.PutNamed({std::move(header), std::move(definition)}));
 }

@@ -404,6 +404,29 @@ std::string LateConstraints(const Printer& printer, const Object& object,
   return text;
 }
 
+duckdb::SequenceOptions OptionsOf(const SequenceDefinition& sequence) {
+  duckdb::SequenceOptions options;
+  if (sequence.type.id() != duckdb::LogicalTypeId::BIGINT) {
+    options.type = sequence.type;
+  }
+  options.increment = sequence.increment;
+  options.min = sequence.min;
+  options.max = sequence.max;
+  options.start = sequence.start;
+  if (sequence.cache != 1) {
+    options.cache = static_cast<int64_t>(sequence.cache);
+  }
+  options.cycle = sequence.cycle;
+  return options;
+}
+
+const Column* OwnerOf(const Printer& printer,
+                      const SequenceDefinition& sequence) {
+  const auto& table = printer.View().Find(sequence.table);
+  return table ? ColumnOf(table->As<TableDefinition>(), sequence.column)
+               : nullptr;
+}
+
 std::string TableText(const Printer& printer, const Object& object,
                       Script part) {
   using enum Constraint::Type;
@@ -414,11 +437,19 @@ std::string TableText(const Printer& printer, const Object& object,
     info.columns.push_back({
       .name = column.name,
       .type = WithNames(printer, column.type),
-      .value = Current(printer, column.value),
-      .content = column.content,
       .compression_level = column.compression_level,
       .compression = column.compression,
     });
+    auto& parsed = info.columns.back();
+    if (column.identity == Column::Identity::None) {
+      parsed.value = Current(printer, column.value);
+      parsed.content = column.content;
+      continue;
+    }
+    const auto& sequence = printer.View().Get(UsesOf(*column.value).front());
+    parsed.identity.emplace(column.identity, printer.NameOf(sequence),
+                            OptionsOf(sequence.As<SequenceDefinition>()));
+    parsed.identity->options.type.reset();
   }
   irs::containers::FlatHashSet<Oid> primary;
   for (const auto& constraint : table.constraints) {
@@ -472,41 +503,31 @@ std::string ViewText(const Printer& printer, const Object& object) {
 std::string SequenceText(const Printer& printer, const Object& object,
                          Script part) {
   const auto& sequence = object.As<SequenceDefinition>();
+  const auto* column = OwnerOf(printer, sequence);
+  if (part != Script::Whole && column &&
+      column->identity != Column::Identity::None) {
+    return {};
+  }
   auto info = Named<duckdb::CreateSequenceInfo>(printer, object);
-  auto& options = info.options;
-  if (sequence.type.id() != duckdb::LogicalTypeId::BIGINT) {
-    options.type = sequence.type;
-  }
-  options.increment = sequence.increment;
-  options.min = sequence.min;
-  options.max = sequence.max;
-  options.start = sequence.start;
-  if (sequence.cache != 1) {
-    options.cache = static_cast<int64_t>(sequence.cache);
-  }
-  options.cycle = sequence.cycle;
-  if (const auto& table = printer.View().Find(sequence.table);
-      table && part == Script::Whole) {
-    if (const auto* column =
-          ColumnOf(table->As<TableDefinition>(), sequence.column)) {
-      options.owned_by.emplace(printer.NameOf(*table),
-                               Identifier{column->name});
-    }
+  info.options = OptionsOf(sequence);
+  if (part == Script::Whole && column) {
+    info.options.owned_by.emplace(
+      printer.NameOf(printer.View().Get(sequence.table)),
+      Identifier{column->name});
   }
   return TextOf(info);
 }
 
 std::string OwnerText(const Printer& printer, const Object& sequence) {
   const auto& definition = sequence.As<SequenceDefinition>();
-  const auto& table = printer.View().Find(definition.table);
-  const auto* column =
-    table ? ColumnOf(table->As<TableDefinition>(), definition.column) : nullptr;
-  if (!column) {
+  const auto* column = OwnerOf(printer, definition);
+  if (!column || column->identity != Column::Identity::None) {
     return {};
   }
   duckdb::AlterSequenceInfo info;
   info.target = TargetOf(printer, sequence);
-  info.owned_by.emplace(printer.NameOf(*table), Identifier{column->name});
+  info.owned_by.emplace(printer.NameOf(printer.View().Get(definition.table)),
+                        Identifier{column->name});
   return TextOf(info);
 }
 

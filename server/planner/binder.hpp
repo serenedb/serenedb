@@ -332,6 +332,7 @@ struct WriteTarget {
   bool HasUnknownDefault(uint32_t column) const;
   bool KeepsGivenType(uint32_t column) const;
   [[noreturn]] void RefuseInsert(uint32_t column) const;
+  bool KeepsOwnValue(uint32_t column, InsertOverriding overriding) const;
   [[noreturn]] void RefuseValues(size_t expected, size_t given) const;
   void RequireStoredColumn() const;
   std::vector<uint32_t> Writable() const;
@@ -1069,7 +1070,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const WriteTarget& target, std::span<const uint32_t> columns,
     std::span<const std::vector<std::unique_ptr<ParsedExpression>>> rows,
     RowIndexes& indexes);
+  static void Omit(const WriteTarget& target, uint32_t column,
+                   RowIndexes& indexes);
   void BindValuesList(ExpressionListRef& values, const WriteTarget& target,
+                      InsertOverriding overriding,
                       std::span<const uint32_t> columns, RowIndexes& indexes);
   std::vector<std::unique_ptr<Expression>> BindInsertedRow(
     const WriteTarget& target, const RowIndexes& indexes,

@@ -32,11 +32,23 @@
 #include "server/catalog/definition.hpp"
 #include "server/parser/constraint_check_mode.hpp"
 #include "server/parser/info/create.hpp"
+#include "server/parser/info/create_sequence.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node.hpp"
 
 namespace duckdb {
+
+struct ParsedIdentity {
+  using Kind = sdb::catalog::Column::Identity;
+
+  static std::string_view ToString(Kind kind);
+  std::string ToString() const;
+
+  Kind kind = Kind::ByDefault;
+  QualifiedName sequence;
+  SequenceOptions options;
+};
 
 struct ParsedColumn {
   bool IsGenerated() const noexcept {
@@ -49,6 +61,7 @@ struct ParsedColumn {
   Identifier name;
   LogicalType type;
   std::shared_ptr<const ParsedExpression> value;
+  std::optional<ParsedIdentity> identity;
   sdb::catalog::Column::Content content = sdb::catalog::Column::Content::Plain;
   bool serial = false;
   uint8_t compression_level = 0;

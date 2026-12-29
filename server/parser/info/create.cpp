@@ -147,6 +147,20 @@ std::string CreateInfo::Head(std::string_view noun) const {
     name.empty() ? "" : " ", name.empty() ? std::string{} : name.ToString());
 }
 
+std::string_view ParsedIdentity::ToString(Kind kind) {
+  return kind == Kind::Always ? "ALWAYS" : "BY DEFAULT";
+}
+
+std::string ParsedIdentity::ToString() const {
+  const auto written =
+    absl::StrCat(sequence.name.empty() ? "" : "SEQUENCE NAME ",
+                 sequence.name.empty() ? std::string{} : sequence.ToString(),
+                 options.ToString());
+  return absl::StrCat(
+    "GENERATED ", ToString(kind), " AS IDENTITY", written.empty() ? "" : " (",
+    absl::StripLeadingAsciiWhitespace(written), written.empty() ? "" : ")");
+}
+
 std::string ParsedColumn::ToString() const {
   using Content = sdb::catalog::Column::Content;
   auto sql = SQLIdentifier::ToString(name);
@@ -158,6 +172,9 @@ std::string ParsedColumn::ToString() const {
   } else if (content != Content::Plain) {
     absl::StrAppend(&sql, " GENERATED ALWAYS AS(", value->ToString(), ")",
                     content == Content::Stored ? " STORED" : "");
+  }
+  if (identity) {
+    absl::StrAppend(&sql, " ", identity->ToString());
   }
   if (compression != CompressionType::COMPRESSION_AUTO) {
     absl::StrAppend(&sql, " USING COMPRESSION ",

@@ -25,6 +25,7 @@
 #include <bit>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/formats/encoding/file_decoder.hpp"
 #include "simdutf.h"
@@ -284,12 +285,9 @@ std::span<EncodingFunction> EncodingFunctions() {
 }
 
 optional_ptr<EncodingFunction> FindEncodingFunction(std::string_view name) {
-  for (auto& function : EncodingFunctions()) {
-    if (absl::EqualsIgnoreCase(function.GetName(), name)) {
-      return &function;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(EncodingFunctions(), [&](const auto& function) {
+    return absl::EqualsIgnoreCase(function.GetName(), name);
+  });
 }
 
 }  // namespace duckdb

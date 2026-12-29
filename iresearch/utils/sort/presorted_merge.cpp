@@ -25,6 +25,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
@@ -85,9 +86,8 @@ PresortedMergeState::Source::Source(
 
 const KeyChunk* PresortedMergeState::Source::Held(const Cursor& cursor,
                                                   uint64_t row) {
-  const auto held = absl::c_find_if(
-    cursor.chunks, [&](const auto& chunk) { return chunk->Holds(row); });
-  return held == cursor.chunks.end() ? nullptr : held->get();
+  return irs::FindIf(cursor.chunks,
+                     [&](const auto& chunk) { return chunk->Holds(row); });
 }
 
 size_t PresortedMergeState::Source::HeldEnd(size_t input, size_t row) const {

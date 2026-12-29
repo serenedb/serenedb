@@ -28,6 +28,7 @@
 
 #include "iresearch/formats/column/patch.hpp"
 #include "iresearch/index/segment/segment.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
 
@@ -54,8 +55,7 @@ class SegmentPatches {
   }
   const ColumnReader* Column(const Segment& segment, field_id field) const {
     const auto& by_field = Get(segment).by_field;
-    const auto it = by_field.find(field);
-    return it == by_field.end() ? nullptr : it->second;
+    return irs::FindIn(by_field, field);
   }
 
  private:

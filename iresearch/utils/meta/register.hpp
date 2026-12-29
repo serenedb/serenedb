@@ -28,6 +28,7 @@
 #include <mutex>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/singleton.hpp"
@@ -139,9 +140,7 @@ class TaggedGenericRegister
 
   const tag_type* tag(const key_type& key) const {
     std::lock_guard lock(_mutex);
-    auto itr = _tag_map.find(key);
-
-    return itr == _tag_map.end() ? nullptr : &itr->second;
+    return irs::FindIn(_tag_map, key);
   }
 
  private:

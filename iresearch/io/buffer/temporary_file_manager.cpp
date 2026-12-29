@@ -21,6 +21,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -350,8 +351,7 @@ optional_ptr<TemporaryFileHandle> TemporaryFileMap::GetFile(
   const TemporaryFileIdentifier& identifier) {
   D_ASSERT(identifier.IsValid());
   auto& map = GetMapForSize(identifier.size);
-  const auto it = map.find(identifier.file_index.GetIndex());
-  return it == map.end() ? nullptr : it->second.get();
+  return irs::FindIn(map, identifier.file_index.GetIndex());
 }
 
 TemporaryFileHandle& TemporaryFileMap::CreateFile(

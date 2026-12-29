@@ -35,6 +35,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -859,8 +860,7 @@ const SourceOption* FindSourceOption(const SourceKind& kind,
     return &*it;
   }
   const auto common = CommonOptions();
-  const auto it = absl::c_find_if(common, named);
-  return it == common.end() ? nullptr : &*it;
+  return irs::FindIf(common, named);
 }
 
 void SetSourceOption(const SourceKind& kind, Options& options,

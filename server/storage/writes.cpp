@@ -41,6 +41,7 @@
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
@@ -204,10 +205,9 @@ bool HasUniqueKeys(const StoreWrites& w) noexcept {
 }
 
 const KeySpec* UniqueSpec(const StoreWrites& w, irs::field_id field) {
-  const auto it = absl::c_find_if(w.keys, [&](const KeySpec& spec) {
+  return irs::FindIf(w.keys, [&](const KeySpec& spec) {
     return spec.kind == KeyKind::Unique && spec.key.field == field;
   });
-  return it == w.keys.end() ? nullptr : &*it;
 }
 
 struct KeyColumns {
@@ -1709,8 +1709,7 @@ StoreWrites* Writes::Related(const Store& store, StoreWrites& w) {
   if (w.store.get() == &store) {
     return &w;
   }
-  const auto it = _writes.find(store.GetId());
-  return it == _writes.end() ? nullptr : &it->second;
+  return irs::FindIn(_writes, store.GetId());
 }
 
 void Writes::CheckReferences(duckdb::ClientContext& context,

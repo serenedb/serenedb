@@ -22,6 +22,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -1290,11 +1291,7 @@ FindExchangeStarvedBufferedConsumer(
     if (!sink || sink->type != PhysicalOperatorType::CTE) {
       return nullptr;
     }
-    auto entry = exchanges.find(downCast<PhysicalCTE>(*sink));
-    if (entry == exchanges.end()) {
-      return nullptr;
-    }
-    return &entry->second;
+    return irs::FindIn(exchanges, downCast<PhysicalCTE>(*sink));
   };
   auto is_own_producer_eof = [&](const PipelineScheduleStage& stage,
                                  idx_t dependency) {

@@ -25,6 +25,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/perfect_hash_budget.hpp"
 #include "server/optimizer/column_binding_replacer.hpp"
@@ -93,9 +94,8 @@ optional_ptr<const BaseStatistics> ColumnStatistics(
   if (expr.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return nullptr;
   }
-  auto it =
-    statistics_map.find(downCast<BoundColumnRefExpression>(expr).Binding());
-  return it == statistics_map.end() ? nullptr : it->second.get();
+  return irs::FindIn(statistics_map,
+                     downCast<BoundColumnRefExpression>(expr).Binding());
 }
 
 bool UsableStatistics(optional_ptr<const BaseStatistics> stats) {

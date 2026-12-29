@@ -37,6 +37,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -88,10 +89,9 @@ struct DefaultAcl {
 #include "server/catalog/system/generated/acl_defaults.gen.inc"
 
 const DefaultAcl* FindDefaultAcl(std::string_view type) {
-  const auto it = absl::c_find_if(kDefaultAcls, [&](const DefaultAcl& acl) {
+  return irs::FindIf(kDefaultAcls, [&](const DefaultAcl& acl) {
     return !type.empty() && type[0] == acl.objtype;
   });
-  return it == std::end(kDefaultAcls) ? nullptr : &*it;
 }
 
 std::unique_ptr<duckdb::FunctionData> AclDefaultBind(

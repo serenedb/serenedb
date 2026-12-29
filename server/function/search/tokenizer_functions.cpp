@@ -33,6 +33,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/combine_types.hpp"
 #include "iresearch/types/cast/function_set.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -149,12 +150,10 @@ bool TakesLambda(const pg::OptionGroup& group) {
 }
 
 const pg::OptionGroup* FindTemplate(std::string_view name) {
-  for (const auto& group : pg::tokenizer_options::kTokenizerSubgroups) {
-    if (IsUserTemplate(group) && ConstructorName(group) == name) {
-      return &group;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(
+    pg::tokenizer_options::kTokenizerSubgroups, [&](const auto& group) {
+      return IsUserTemplate(group) && ConstructorName(group) == name;
+    });
 }
 
 const pg::OptionGroup& FindConstructorGroup(std::string_view name) {

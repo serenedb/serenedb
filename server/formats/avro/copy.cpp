@@ -26,6 +26,7 @@
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -831,12 +832,8 @@ class AvroStructEncoder final : public AvroColumnEncoder {
 
  private:
   optional_ptr<const AvroColumnEncoder> RejectingChild(idx_t row) const {
-    for (auto& child : children) {
-      if (child->Rejects(row)) {
-        return child.get();
-      }
-    }
-    return nullptr;
+    return irs::FindIf(children,
+                       [&](const auto& child) { return child->Rejects(row); });
   }
 
  private:

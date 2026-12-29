@@ -32,6 +32,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -572,8 +573,7 @@ sdb::catalog::NamedType Binder::GetType(const QualifiedName& name,
 
 const Object* Binder::ViewAt(TableIndex index) const {
   const auto& views = global_binder_state->bound_views;
-  const auto it = views.find(index);
-  return it == views.end() ? nullptr : it->second;
+  return irs::FindIn(views, index);
 }
 
 void Binder::NoteText(const ConstantExpression& constant) {

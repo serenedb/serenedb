@@ -29,6 +29,7 @@
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -124,8 +125,7 @@ void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
 }
 
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
-  const auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr : it->second.get();
+  return irs::FindIn(_by_id, id);
 }
 
 uint64_t SegmentReader::DecodedBytes(field_id id) const noexcept {
@@ -252,8 +252,7 @@ const CentroidsTree* SegmentReader::Centroids(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  const auto it = _centroids.find(field);
-  return it == _centroids.end() ? nullptr : it->second.get();
+  return irs::FindIn(_centroids, field);
 #endif
 }
 

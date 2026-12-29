@@ -50,6 +50,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -258,9 +259,7 @@ class SystemTable {
   const SystemSql& Sql() const noexcept { return *_sql; }
   const SystemScanFunctions& Functions() const noexcept { return _functions; }
   const SystemFact* FactOf(uint32_t column) const {
-    const auto it = absl::c_find_if(
-      _facts, [&](const SystemFact& fact) { return fact.column == column; });
-    return it == _facts.end() ? nullptr : &*it;
+    return irs::FindBy(_facts, &SystemFact::column, column);
   }
   bool Holds(uint32_t column, int64_t value) const {
     const auto* fact = FactOf(column);

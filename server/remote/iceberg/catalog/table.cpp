@@ -31,6 +31,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/transaction.hpp"
@@ -67,10 +68,9 @@ catalog::RemoteColumn DescribeColumn(
 }
 
 const api::ViewVersion* CurrentVersion(const api::ViewMetadata& view) {
-  const auto it = absl::c_find_if(view.versions, [&](const auto& version) {
+  return irs::FindIf(view.versions, [&](const auto& version) {
     return version.version_id == view.current_version_id;
   });
-  return it == view.versions.end() ? nullptr : &*it;
 }
 
 const api::SQLViewRepresentation* OwnText(const api::ViewVersion& version) {

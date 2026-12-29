@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string_view>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
@@ -62,10 +63,7 @@ static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
 static const SpatialPredicate* FindSpatialPredicate(
   const BoundFunctionExpression& call) {
   const std::string_view name = call.Function().GetName();
-  const auto* predicate = absl::c_find_if(
-    SPATIAL_PREDICATES,
-    [&](const SpatialPredicate& each) { return each.name == name; });
-  return predicate == std::end(SPATIAL_PREDICATES) ? nullptr : predicate;
+  return irs::FindBy(SPATIAL_PREDICATES, &SpatialPredicate::name, name);
 }
 
 static std::unique_ptr<Expression> GetInversePredicate(

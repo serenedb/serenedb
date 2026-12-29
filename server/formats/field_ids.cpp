@@ -17,6 +17,7 @@
 #include <absl/strings/str_join.h>
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -38,11 +39,7 @@ ChildFieldIDs ChildFieldIDs::Copy() const {
 }
 
 optional_ptr<const FieldID> ChildFieldIDs::Find(const Identifier& name) const {
-  auto it = ids->find(name);
-  if (it == ids->end()) {
-    return nullptr;
-  }
-  return &it->second;
+  return irs::FindIn(*ids, name);
 }
 
 FieldID::FieldID() : set(false) {}

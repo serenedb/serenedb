@@ -17,6 +17,7 @@
 #include <span>
 
 #include "iresearch/io/files/file_list.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/sort/radix_sort.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -50,10 +51,8 @@ struct MultiFileReaderBindData {
   MultiFileColumnMappingMode mapping = MultiFileColumnMappingMode::BY_NAME;
 
   const HivePartitioningIndex* FindHivePartition(idx_t column) const {
-    const auto it = absl::c_find_if(
-      hive_partitioning_indexes,
-      [&](const HivePartitioningIndex& hive) { return hive.index == column; });
-    return it == hive_partitioning_indexes.end() ? nullptr : &*it;
+    return irs::FindBy(hive_partitioning_indexes, &HivePartitioningIndex::index,
+                       column);
   }
 
   //! Whether the values of a column come from the path of the file

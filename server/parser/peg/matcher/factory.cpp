@@ -11,6 +11,7 @@
 
 #include "server/parser/peg/matcher/factory.hpp"
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/matcher/list.hpp"
@@ -112,11 +113,7 @@ Matcher& MatcherFactory::CreateMatcher(
 
 optional_ptr<const CompiledGrammarRule> MatcherFactory::GetRule(
   std::string_view rule_name) const {
-  auto entry = rules.find(rule_name);
-  if (entry == rules.end()) {
-    return nullptr;
-  }
-  return *entry->second;
+  return irs::FindIn(rules, rule_name);
 }
 
 Matcher& MatcherFactory::CreateMatcher(

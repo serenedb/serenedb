@@ -26,6 +26,7 @@
 
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -85,10 +86,9 @@ TypedKwargs TypedKwargs::Merge(const TypedKwargs& other) const {
 }
 
 const TypedKwarg* TypedKwargs::Find(std::string_view name) const noexcept {
-  const auto option = absl::c_find_if(_options, [&](const TypedKwarg& each) {
+  return irs::FindIf(_options, [&](const TypedKwarg& each) {
     return each.name == name || absl::c_linear_search(each.aliases, name);
   });
-  return option == _options.end() ? nullptr : &*option;
 }
 
 std::vector<std::string_view> TypedKwargs::GetNames() const {
@@ -118,10 +118,9 @@ FunctionSignature::FunctionSignature(std::vector<LogicalType> arguments,
 
 const FunctionParameter* FunctionSignature::Find(
   FunctionParameterKind kind) const noexcept {
-  const auto parameter = absl::c_find_if(
-    _parameters,
-    [&](const FunctionParameter& each) { return each.GetKind() == kind; });
-  return parameter == _parameters.end() ? nullptr : &*parameter;
+  return irs::FindIf(_parameters, [&](const FunctionParameter& each) {
+    return each.GetKind() == kind;
+  });
 }
 
 FunctionSignature& FunctionSignature::AddTypedKwargs(Identifier name,

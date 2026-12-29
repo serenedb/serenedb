@@ -19,6 +19,7 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/statistics/geometry.hpp"
 #include "iresearch/types/statistics/variant.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
@@ -477,11 +478,7 @@ optional_ptr<BaseStatistics> CompressedMaterialization::GetVariantWrapperStats(
   if (!colref) {
     return nullptr;
   }
-  auto stats_it = statistics_map.find(colref->Binding());
-  if (stats_it == statistics_map.end()) {
-    return nullptr;
-  }
-  return stats_it->second.get();
+  return irs::FindIn(statistics_map, colref->Binding());
 }
 
 void CompressedMaterialization::UpdateBindingInfo(

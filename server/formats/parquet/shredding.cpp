@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -76,11 +77,7 @@ void ShreddingType::AddChild(const Identifier& name, ShreddingType&& child) {
 
 optional_ptr<const ShreddingType> ShreddingType::GetChild(
   const Identifier& name) const {
-  auto it = children.types->find(name.GetIdentifierName());
-  if (it == children.types->end()) {
-    return nullptr;
-  }
-  return it->second;
+  return irs::FindIn(*children.types, name.GetIdentifierName());
 }
 
 ShreddingType ShreddingType::GetShreddingTypes(const Value& val,

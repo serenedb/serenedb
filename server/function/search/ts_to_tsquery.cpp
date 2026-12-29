@@ -28,6 +28,7 @@
 #include "iresearch/analysis/tokenizers/shingle.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/parser/query_parser.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -277,10 +278,7 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
   }
 
   const SearchColumnInfo* Find(irs::field_id field) const {
-    const auto it = absl::c_find_if(_held, [&](const SearchColumnInfo& info) {
-      return info.field_id == field;
-    });
-    return it == _held.end() ? nullptr : &*it;
+    return irs::FindBy(_held, &SearchColumnInfo::field_id, field);
   }
 
  private:

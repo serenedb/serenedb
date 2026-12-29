@@ -19,6 +19,7 @@
 #include <absl/strings/str_split.h>
 #include <absl/strings/strip.h>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -65,11 +66,7 @@ bool IcebergTableMetadataSchemas::IsEmpty() const { return schemas.empty(); }
 
 optional_ptr<const IcebergSnapshot>
 IcebergTableMetadata::FindSnapshotByIdInternal(int64_t target_id) const {
-  auto it = snapshots.find(target_id);
-  if (it == snapshots.end()) {
-    return nullptr;
-  }
-  return it->second;
+  return irs::FindIn(snapshots, target_id);
 }
 
 optional_ptr<const IcebergSnapshot>
@@ -116,20 +113,12 @@ const IcebergTableSchema& IcebergTableMetadata::GetSchemaFromId(
 
 optional_ptr<const IcebergPartitionSpec>
 IcebergTableMetadata::FindPartitionSpecById(int32_t spec_id) const {
-  auto it = partition_specs.find(spec_id);
-  if (it == partition_specs.end()) {
-    return nullptr;
-  }
-  return it->second;
+  return irs::FindIn(partition_specs, spec_id);
 }
 
 optional_ptr<const IcebergSortOrder> IcebergTableMetadata::FindSortOrderById(
   int32_t sort_id) const {
-  auto it = sort_specs.find(sort_id);
-  if (it == sort_specs.end()) {
-    return nullptr;
-  }
-  return it->second;
+  return irs::FindIn(sort_specs, sort_id);
 }
 
 const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&

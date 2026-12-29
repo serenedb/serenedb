@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -206,11 +207,7 @@ bool FlattenDependentJoins::JoinOperandRequiresDomain(LogicalOperator& op,
 
 optional_ptr<const ColumnBinding> FlattenDependentJoins::GetCorrelatedBase(
   const ColumnBinding& binding) const {
-  auto entry = correlated_aliases.find(binding);
-  if (entry == correlated_aliases.end()) {
-    return nullptr;
-  }
-  return entry->second;
+  return irs::FindIn(correlated_aliases, binding);
 }
 
 optional_idx FlattenDependentJoins::GetCorrelatedIndex(

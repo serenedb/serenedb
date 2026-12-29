@@ -37,6 +37,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/writer.hpp"
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
@@ -92,9 +93,8 @@ class PieceRuns {
 };
 
 const StoreEntry* FindEntry(const StoreVersion& state, uint64_t id) noexcept {
-  const auto it = absl::c_find_if(
-    state.entries, [&](const auto& entry) { return entry->Id() == id; });
-  return it == state.entries.end() ? nullptr : it->get();
+  return irs::FindIf(state.entries,
+                     [&](const auto& entry) { return entry->Id() == id; });
 }
 
 using EntryIds = absl::InlinedVector<uint64_t, 4>;
@@ -138,8 +138,7 @@ const MovedSegment* FindMoved(const StoreVersion& state, uint64_t id) noexcept {
   if (!state.moved) {
     return nullptr;
   }
-  const auto it = state.moved->find(id);
-  return it == state.moved->end() ? nullptr : it->second.get();
+  return irs::FindIn(*state.moved, id);
 }
 
 void SetDeletes(StoreEntry& entry, irs::DocumentMask&& mask) {

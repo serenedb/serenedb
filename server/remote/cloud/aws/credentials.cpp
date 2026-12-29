@@ -33,6 +33,7 @@
 
 #include <vector>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -140,8 +141,7 @@ class Files {
   }
 
   const Section* Find(std::string_view section) const {
-    auto it = _config.find(section);
-    return it == _config.end() ? nullptr : &it->second;
+    return irs::FindIn(_config, section);
   }
 
  private:

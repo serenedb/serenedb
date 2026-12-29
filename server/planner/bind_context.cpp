@@ -31,6 +31,7 @@
 #include <tuple>
 
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -732,10 +733,9 @@ optional_ptr<Binding> BindContext::GetBinding(const QualifiedNameView& table) {
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {
-  const auto binding = absl::c_find_if(
-    bindings_list,
-    [&](const auto& candidate) { return candidate->GetIndex() == index; });
-  return binding == bindings_list.end() ? nullptr : binding->get();
+  return irs::FindIf(bindings_list, [&](const auto& candidate) {
+    return candidate->GetIndex() == index;
+  });
 }
 
 optional_ptr<Binding> BindContext::FindInScopes(
@@ -782,12 +782,10 @@ Identifier BindContext::GetColumnDisplayName(
   const auto& table = parts[parts.size() - 2];
   const auto binding =
     FindInScopes([&](BindContext& scope) -> optional_ptr<Binding> {
-      const auto found =
-        absl::c_find_if(scope.bindings_list, [&](const auto& candidate) {
-          return candidate->GetAlias() == table &&
-                 candidate->HasMatchingBinding(name);
-        });
-      return found == scope.bindings_list.end() ? nullptr : found->get();
+      return irs::FindIf(scope.bindings_list, [&](const auto& candidate) {
+        return candidate->GetAlias() == table &&
+               candidate->HasMatchingBinding(name);
+      });
     });
   SDB_ASSERT(binding);
   return Identifier{binding->NameInTree(binding->GetBindingIndex(name))};
@@ -1151,10 +1149,9 @@ optional_ptr<CTEBinding> BindContext::GetCTEBinding(const QualifiedName& name,
     return cte && EndsWithIgnoringCase(cte->GetBindingAlias(), name) ? cte
                                                                      : nullptr;
   }
-  const auto binding = absl::c_find_if(cte_bindings, [&](const auto& cte) {
+  return irs::FindIf(cte_bindings, [&](const auto& cte) {
     return cte->GetBindingAlias().EndsWith(name);
   });
-  return binding == cte_bindings.end() ? nullptr : binding->get();
 }
 
 void BindContext::AddCTEBinding(std::unique_ptr<CTEBinding> binding) {

@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -34,12 +35,9 @@ namespace duckdb {
 
 static optional_ptr<ColumnWriter> FindChildWriterByName(ColumnWriter& parent,
                                                         const char* name) {
-  for (auto& child : parent.ChildWriters()) {
-    if (child->Schema().name == name) {
-      return *child;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(parent.ChildWriters(), [&](const auto& child) {
+    return child->Schema().name == name;
+  });
 }
 
 static void MarkTypedValueShreddingGroupsRequired(ColumnWriter& typed_value);

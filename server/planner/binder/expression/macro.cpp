@@ -21,6 +21,7 @@
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -425,8 +426,7 @@ const MacroParameterUse* UseOf(const MacroBodyUse& use,
   if (position >= use.names.size()) {
     return nullptr;
   }
-  const auto found = use.parameters.find(use.names[position]);
-  return found == use.parameters.end() ? nullptr : &found->second;
+  return irs::FindIn(use.parameters, use.names[position]);
 }
 
 bool AggregatesOnlyParameters(ParsedExpression& expr, DummyBinding& parameters,

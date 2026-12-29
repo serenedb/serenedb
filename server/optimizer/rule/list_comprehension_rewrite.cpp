@@ -14,6 +14,7 @@
 #include <optional>
 
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -37,12 +38,9 @@ bool IsStructPack(const BoundFunctionExpression& expr) {
 optional_ptr<const Expression> FindStructPackChildByName(
   const BoundFunctionExpression& struct_pack, const std::string& name) {
   D_ASSERT(struct_pack.GetReturnType().id() == LogicalTypeId::STRUCT);
-  for (auto& child : struct_pack.GetChildren()) {
-    if (child->GetAlias() == name) {
-      return child.get();
-    }
-  }
-  return nullptr;
+  return irs::FindIf(struct_pack.GetChildren(), [&](const auto& child) {
+    return child->GetAlias() == name;
+  });
 }
 
 bool UsesIndexParameter(const Expression& expr) {

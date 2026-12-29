@@ -55,6 +55,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/datetime/zone_lut_cache.hpp"
@@ -572,10 +573,9 @@ const Keyword* SearchKeyword(std::string_view str, const Keyword (&keywords)[N],
 }
 
 const KeySuffix* SearchSuffix(std::string_view str, SuffixType type) {
-  const auto* it = absl::c_find_if(kDchSuffixes, [&](const KeySuffix& s) {
+  return irs::FindIf(kDchSuffixes, [&](const KeySuffix& s) {
     return s.type == type && str.starts_with(s.name);
   });
-  return it == std::end(kDchSuffixes) ? nullptr : it;
 }
 
 template<typename Keyword>

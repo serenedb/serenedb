@@ -11,6 +11,7 @@
 
 #include "server/execution/pipeline/meta_pipeline.hpp"
 
+#include "iresearch/utils/containers/find.hpp"
 #include "server/execution/pipeline/executor.hpp"
 
 namespace duckdb {
@@ -283,8 +284,7 @@ bool MetaPipeline::HasFinishEvent(Pipeline& pipeline) const {
 }
 
 optional_ptr<Pipeline> MetaPipeline::GetFinishGroup(Pipeline& pipeline) const {
-  auto it = finish_map.find(pipeline);
-  return it == finish_map.end() ? nullptr : it->second;
+  return irs::FindIn(finish_map, pipeline);
 }
 
 Pipeline& MetaPipeline::CreateUnionPipeline(Pipeline& current,

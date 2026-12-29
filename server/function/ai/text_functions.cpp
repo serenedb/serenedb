@@ -34,6 +34,7 @@
 #include <vector>
 
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
@@ -448,10 +449,9 @@ bool Unwrap(utils::JsonParser& json, std::string_view text,
 
 const std::string* MatchLabel(const TextBindData& bind,
                               std::string_view reply) {
-  const auto it = absl::c_find_if(bind.labels, [&](const std::string& label) {
+  return irs::FindIf(bind.labels, [&](const std::string& label) {
     return absl::EqualsIgnoreCase(label, reply);
   });
-  return it == bind.labels.end() ? nullptr : &*it;
 }
 
 duckdb::Value ClassifyReply(const TextBindData& bind, std::string_view text) {

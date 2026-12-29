@@ -13,6 +13,7 @@
 
 #include <ranges>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/parser/expression_map.hpp"
@@ -98,11 +99,7 @@ TableFilter& TableFilterSet::GetFilterByColumnIndexMutable(
 
 optional_ptr<TableFilter> TableFilterSet::TryGetFilterByColumnIndexMutable(
   ProjectionIndex col_idx) {
-  auto entry = filters.find(col_idx);
-  if (entry == filters.end()) {
-    return nullptr;
-  }
-  return *entry->second;
+  return irs::FindIn(filters, col_idx);
 }
 
 void TableFilterSet::RemoveFilterByColumnIndex(ProjectionIndex col_idx) {

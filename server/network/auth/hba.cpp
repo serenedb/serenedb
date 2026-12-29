@@ -43,6 +43,7 @@
 #include <ranges>
 #include <utility>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/string/parse_number.hpp"
@@ -133,9 +134,7 @@ constexpr std::string_view kDefaultRules =
 
 template<typename Entry, size_t N>
 const Entry* Find(const Entry (&table)[N], std::string_view name) {
-  const auto* found = absl::c_find_if(
-    table, [&](const Entry& entry) { return entry.name == name; });
-  return found == std::end(table) ? nullptr : found;
+  return irs::FindBy(table, &Entry::name, name);
 }
 
 ip::address PrefixMask(bool v4, uint32_t prefix) {
@@ -983,13 +982,10 @@ Decision Decide(std::span<const Rule> rules, const ClientInfo& client,
 const Rule* FirstRule(std::span<const Rule> rules, const ClientInfo& client,
                       HostLookup& host, MembershipFn is_member,
                       absl::FunctionRef<bool(const Rule& rule)> wanted) {
-  for (const auto& rule : rules) {
-    if (wanted(rule) && ConnectionMatches(rule, client, host) &&
-        DatabaseMatches(rule.databases, client, is_member)) {
-      return &rule;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(rules, [&](const auto& rule) {
+    return wanted(rule) && ConnectionMatches(rule, client, host) &&
+           DatabaseMatches(rule.databases, client, is_member);
+  });
 }
 
 Ruleset Parse(std::string_view text, std::string_view file,

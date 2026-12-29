@@ -24,6 +24,7 @@
 #include "iresearch/io/cache/caching_file_system.hpp"
 #include "iresearch/io/cache/file_buffer_handle_group.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "parquet_types.h"
 #include "server/formats/parquet/resizable_buffer.hpp"
 
@@ -226,12 +227,9 @@ struct ReadAheadBuffer {
 
   // Returns the relevant read head
   ReadHead* GetReadHead(idx_t pos) {
-    for (auto& read_head : read_heads) {
-      if (pos >= read_head->location && pos < read_head->GetEnd()) {
-        return read_head.get();
-      }
-    }
-    return nullptr;
+    return irs::FindIf(read_heads, [&](const auto& read_head) {
+      return pos >= read_head->location && pos < read_head->GetEnd();
+    });
   }
 
   // Prefetch all read heads

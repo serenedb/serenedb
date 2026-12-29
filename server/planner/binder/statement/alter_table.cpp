@@ -34,6 +34,7 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -404,11 +405,7 @@ class TableAlteration final {
   }
 
   Conversion* ConversionOf(Oid column) {
-    const auto it =
-      absl::c_find_if(_conversions, [&](const Conversion& conversion) {
-        return conversion.column == column;
-      });
-    return it == _conversions.end() ? nullptr : &*it;
+    return irs::FindBy(_conversions, &Conversion::column, column);
   }
 
   bool IsTouched(const Constraint& constraint) {

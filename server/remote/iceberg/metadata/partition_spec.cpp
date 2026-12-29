@@ -15,6 +15,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/json/document.hpp"
 
@@ -133,12 +134,8 @@ const std::string& IcebergPartitionSpecField::GetPartitionSpecFieldName()
 
 optional_ptr<const IcebergPartitionSpecField>
 IcebergPartitionSpec::TryGetFieldBySourceId(idx_t source_id) const {
-  for (auto& field : fields) {
-    if (field.source_id == source_id) {
-      return field;
-    }
-  }
-  return nullptr;
+  return irs::FindIf(
+    fields, [&](const auto& field) { return field.source_id == source_id; });
 }
 
 rest_api_objects::PartitionSpec IcebergPartitionSpec::ToRESTObject() const {

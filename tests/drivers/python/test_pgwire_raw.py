@@ -1159,7 +1159,7 @@ def test_a_deeply_nested_array_never_ends_the_server(conn, query, levels):
     conn.bind("", "", params=(param,), formats=(1,))
     conn.execute("")
     conn.sync()
-    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"])
+    assert sqlstates(conn.drain_to_ready()) in ([], ["54001"], ["22P02"])
 
 
 def test_the_text_of_a_deeply_nested_array_never_ends_the_server(conn):

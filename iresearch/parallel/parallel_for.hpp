@@ -56,11 +56,14 @@ class ParallelForTask final : public duckdb::BaseExecutorTask {
                   size_t count, Body& body)
     : BaseExecutorTask{executor}, _next{next}, _count{count}, _body{body} {}
 
-  void ExecuteTask() final try {
-    for (size_t i;
-         (i = _next.fetch_add(1, std::memory_order_relaxed)) < _count;) {
+  duckdb::TaskExecutionResult ExecuteTaskStep() final try {
+    const auto i = _next.fetch_add(1, std::memory_order_relaxed);
+    if (i < _count) {
       _body(i);
     }
+    return _next.load(std::memory_order_relaxed) < _count
+             ? duckdb::TaskExecutionResult::TASK_NOT_FINISHED
+             : duckdb::TaskExecutionResult::TASK_FINISHED;
   } catch (...) {
     _next.store(_count, std::memory_order_relaxed);
     throw;
@@ -114,6 +117,16 @@ inline void Serial(size_t count, absl::FunctionRef<void(size_t)> body) {
 inline auto On(duckdb::ClientContext& context) {
   return [&context](size_t count, absl::FunctionRef<void(size_t)> body) {
     ParallelFor(context, count, body);
+  };
+}
+
+inline auto On(duckdb::ClientContext* context) {
+  return [context](size_t count, absl::FunctionRef<void(size_t)> body) {
+    if (context) {
+      On (*context)(count, body);
+    } else {
+      Serial(count, body);
+    }
   };
 }
 

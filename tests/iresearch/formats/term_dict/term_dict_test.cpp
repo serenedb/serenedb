@@ -3531,6 +3531,68 @@ TEST_P(TermDictTest, walks_match_in_and_across_the_block_prefix) {
   }
 }
 
+TEST_P(TermDictTest, infix_walks_match_literals_that_overlap_themselves) {
+  constexpr std::string_view kLong = "abaababaabaababaababaabaababaaba";
+  constexpr std::pair<std::string_view, size_t> kHeads[]{
+    {"ababab", 5},   {"aabaabaa", 5}, {"abaababa", 6},
+    {"aaaaaaab", 4}, {kLong, 19},     {kLong, 31},
+  };
+  std::vector<irs::bstring> keys;
+  const auto add = [&](std::string_view start) {
+    for (uint64_t i = 1; i <= 400; ++i) {
+      keys.push_back(Bytes(absl::StrCat(start, i * 0x9E3779B97F4A7C15)));
+    }
+  };
+  std::vector<std::pair<std::string, std::string_view>> joins;
+  const auto join = [&](std::string_view head, std::string_view rest) {
+    auto prefix = absl::StrCat("s", keys.size(), "/", head);
+    add(absl::StrCat(prefix, rest));
+    add(absl::StrCat(prefix, "c"));
+    joins.emplace_back(std::move(prefix), rest);
+  };
+  add("");
+  for (const auto& [literal, size] : kHeads) {
+    const auto head = literal.substr(0, size);
+    for (size_t at = 1; at <= size; ++at) {
+      if (head.ends_with(literal.substr(0, at))) {
+        join(head, literal.substr(at));
+      }
+    }
+    join(literal, "b");
+  }
+  const auto entries = MakeEntries(keys);
+  const Field fields[]{
+    {.id = 1, .entries = entries, .sample = false},
+    {.id = 2, .entries = entries},
+  };
+  Write(fields);
+  for (const auto& field : fields) {
+    SCOPED_TRACE(testing::Message("field ") << field.id);
+    const auto* reader = Get(field);
+    ASSERT_NE(nullptr, reader);
+    const auto& impl = Blocks(*reader);
+    irs::term_dict::PinnedRange pinned;
+    size_t joined = 0;
+    for (uint32_t block = 0; block != impl.Blocks(); ++block) {
+      const auto view =
+        irs::term_dict::Parse(impl.Block(block, pinned), impl.Fsst());
+      const auto prefix = irs::ViewCast<char>(irs::term_dict::Prefix(view));
+      const auto first =
+        irs::ViewCast<char>(irs::term_dict::RestartKey(view, 0));
+      joined += absl::c_any_of(joins, [&](const auto& pair) {
+        return prefix.ends_with(pair.first) && first.starts_with(pair.second);
+      });
+    }
+    EXPECT_LT(joins.size() * 3 / 4, joined);
+    for (const auto& [literal, size] : kHeads) {
+      SCOPED_TRACE(testing::Message("literal ") << literal);
+      AssertWalk(*reader, field.entries,
+                 irs::RegexpAcceptor{irs::RegexpAcceptor::WildcardTag{},
+                                     Bytes(absl::StrCat("%", literal, "%"))});
+    }
+  }
+}
+
 TEST_P(TermDictTest, suffix_walks_match_coded_and_raw_blocks) {
   const auto keys = Words(4000, 17);
   auto escaped = keys;

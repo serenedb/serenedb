@@ -21,6 +21,7 @@
 #include <absl/algorithm/container.h>
 
 #include <memory>
+#include <optional>
 
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/term_dict/block_filter.hpp"
@@ -257,19 +258,30 @@ class ColdPlan final : public ColdBlocks {
 };
 
 template<typename A>
-void Readahead(Cursor& cursor, ColdPlan<A>& plan, const A& a) {
-  const auto& field = cursor.Field();
+BlockRange WalkBlocks(const TermReaderImpl& field, const A& a,
+                      BlockRange part) {
+  if (field.OneBlock()) {
+    return {.begin = 0, .end = 1};
+  }
   PaddedKey key;
-  const uint32_t begin =
-    field.Index().BlockOf(key.Assign(field.KeyPrefix(), a.LowerBound()));
-  const uint32_t end = field.Index().BlockEnd(UpperBound(a));
-  if (begin >= end) {
+  return {
+    .begin = std::max(part.begin, field.Index().BlockOf(key.Assign(
+                                    field.KeyPrefix(), a.LowerBound()))),
+    .end = std::min(part.end, field.Index().BlockEnd(UpperBound(a))),
+  };
+}
+
+template<typename A>
+void Readahead(Cursor& cursor, ColdPlan<A>& plan, BlockRange blocks) {
+  if (blocks.begin >= blocks.end) {
     cursor.ReadaheadUntil(0, false);
     return;
   }
-  const uint64_t range = field.BlockOffset(end) - field.BlockOffset(begin);
-  cursor.ReadaheadUntil(range <= kMaxWalkPrefetch ? 0 : end, false);
-  plan.Arm(end);
+  const auto& field = cursor.Field();
+  const uint64_t range =
+    field.BlockOffset(blocks.end) - field.BlockOffset(blocks.begin);
+  cursor.ReadaheadUntil(range <= kMaxWalkPrefetch ? 0 : blocks.end, false);
+  plan.Arm(blocks.end);
   cursor.WatchCold(plan);
 }
 
@@ -278,21 +290,23 @@ class AcceptorIterator : public SeekTermIterator {
  public:
   using State = typename A::State;
 
-  AcceptorIterator(const TermReaderImpl& field, const A& a)
+  AcceptorIterator(const TermReaderImpl& field, const A& a,
+                   const KeyFilter* filter = nullptr, BlockRange part = {})
     : _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
       _by_literal{MatchesByLiteral(a)},
       _cursor{field},
-      _masks{field.Index(), a},
+      _masks{field.Index(), a, part},
       _plan{field, _masks, a, _trie},
-      _filter{MakeFilter(a)},
-      _targets{a, field.KeyPrefix().size()} {
+      _filter{filter ? filter->Fork() : MakeFilter(a)},
+      _targets{a, field.KeyPrefix().size()},
+      _blocks{WalkBlocks(field, a, part)} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
     if (!field.OneBlock()) {
-      Readahead(_cursor, _plan, a);
+      Readahead(_cursor, _plan, _blocks);
     }
   }
 
@@ -335,6 +349,25 @@ class AcceptorIterator : public SeekTermIterator {
 
   bool seek(bytes_view target) final {
     return seek_ge(target) == SeekResult::Found;
+  }
+
+  void AskEvery(uint32_t loads, Splits splits) final {
+    _every = _loads = loads;
+    _splits = splits;
+  }
+
+  ptr Part(size_t part, size_t parts) const final {
+    SDB_ASSERT(part < parts);
+    const auto stop = _masks.End();
+    const auto cut = [&](size_t i) {
+      return stop + static_cast<uint32_t>(i * (_blocks.end - stop) / parts);
+    };
+    return std::make_unique<AcceptorIterator>(
+      _cursor.Field(), *_a, &_filter,
+      BlockRange{
+        .begin = cut(part),
+        .end = part + 1 == parts ? BlockRange::kLast : cut(part + 1),
+      });
   }
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
@@ -404,6 +437,27 @@ class AcceptorIterator : public SeekTermIterator {
     _term.value = {};
     _in_region = false;
     return false;
+  }
+
+  bool Load(uint32_t block) {
+    if (_loads == 0 && StopsAt(block)) [[unlikely]] {
+      return false;
+    }
+    --_loads;
+    _cursor.Load(block);
+    return true;
+  }
+
+  IRS_NO_INLINE bool StopsAt(uint32_t block) {
+    SDB_ASSERT(block >= _blocks.begin);
+    _loads = _every;
+    if (block >= _blocks.end ||
+        !(*_splits)(block - _blocks.begin + 1, _blocks.end - block)) {
+      return false;
+    }
+    _masks.StopAt(block);
+    _prunes = true;
+    return true;
   }
 
   bool Start(bytes_view term) {
@@ -514,8 +568,8 @@ class AcceptorIterator : public SeekTermIterator {
         !Below(region, _targets.Key())) {
       return false;
     }
-    if (!current) {
-      _cursor.Load(region.block);
+    if (!current && !Load(region.block)) {
+      return false;
     }
     if (!entries.LowerBound(_targets.View())) {
       _cur = Cur::kEnd;
@@ -638,8 +692,9 @@ class AcceptorIterator : public SeekTermIterator {
       _exit = Exit::kNoTarget;
       return false;
     }
-    if (_cursor.BlockIndex() != block) {
-      _cursor.Load(block);
+    if (_cursor.BlockIndex() != block && !Load(block)) {
+      _exit = Exit::kBlockEnd;
+      return false;
     }
     auto& entries = _cursor.Entries();
     if (!entries.LowerBound(_targets.View())) {
@@ -676,12 +731,12 @@ class AcceptorIterator : public SeekTermIterator {
                         _probe.Key()) ||
              StepBlocks();
     }
-    for (uint32_t block = _at + 1; block < blocks; ++block) {
-      if (!_masks.Holds(block)) {
-        continue;
+    for (uint32_t block = _masks.NextHolding(_at + 1); block < blocks;
+         block = _masks.NextHolding(block + 1)) {
+      if (!Load(block)) {
+        return false;
       }
       _at = block;
-      _cursor.Load(block);
       auto& entries = _cursor.Entries();
       if (_by_literal) {
         if (!_filter.Enter(entries)) {
@@ -1260,6 +1315,10 @@ class AcceptorIterator : public SeekTermIterator {
   bool _check = true;
   bool _in_region = false;
   bool _prunes = false;
+  BlockRange _blocks;
+  std::optional<Splits> _splits;
+  uint32_t _every = 0;
+  uint32_t _loads = std::numeric_limits<uint32_t>::max();
 };
 
 template<typename A>

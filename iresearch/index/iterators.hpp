@@ -478,6 +478,14 @@ struct SeekTermIterator : TermIterator {
   // read the block after it to have somewhere to stand. Every exact-match
   // filter goes through here for that reason.
   virtual bool seek(bytes_view value) = 0;
+
+  using Splits = absl::FunctionRef<bool(uint32_t passed, uint32_t left)>;
+
+  virtual void AskEvery(uint32_t /*loads*/, Splits /*splits*/) {}
+
+  virtual ptr Part(size_t /*part*/, size_t /*parts*/) const {
+    SDB_UNREACHABLE();
+  }
 };
 
 // Position iterator to the specified min term or to the next term

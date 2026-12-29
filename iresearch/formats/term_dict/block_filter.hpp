@@ -24,6 +24,7 @@
 #include <re2/literal_finder.h>
 
 #include <array>
+#include <bit>
 #include <cstring>
 #include <limits>
 #include <span>
@@ -373,6 +374,8 @@ class InfixFilter {
     _checked = false;
   }
 
+  void DropHits() noexcept { _hits_generation = 0; }
+
   uint32_t FirstLiveGroup(const BlockCursor& cursor) {
     if (_checks != kInfixProbe || cursor.View().fixed) {
       return 0;
@@ -544,26 +547,23 @@ class InfixFilter {
 
   void PrefixHits(const BlockView& view) {
     _prefix_hits.clear();
-    _prefix_holds = false;
     const auto prefix = Prefix(view);
-    if (prefix.empty()) {
+    _prefix_holds = prefix.find(_infix) != bytes_view::npos;
+    if (_prefix_holds) {
       return;
     }
-    if (prefix.find(_infix) != bytes_view::npos) {
-      _prefix_holds = true;
-      return;
+    const size_t most = std::min(prefix.size(), _infix.size() - 1);
+    uint64_t pieces = 0;
+    for (size_t k = 1; k <= most; ++k) {
+      pieces |= uint64_t{prefix.ends_with(_infix.substr(0, k))} << k;
     }
-    const size_t m = _infix.size();
-    const size_t keep = std::min(prefix.size(), m - 1);
-    std::array<byte_type, 2 * kMaxInfix> joint;
-    std::memcpy(joint.data(), prefix.data() + prefix.size() - keep, keep);
-    for (uint32_t group = 0; group != view.restarts; ++group) {
+    for (uint32_t group = 0; pieces != 0 && group != view.restarts; ++group) {
       const auto rest = RestartKey(view, group);
-      const size_t take = std::min(rest.size(), m - 1);
-      std::memcpy(joint.data() + keep, rest.data(), take);
-      if (bytes_view{joint.data(), keep + take}.find(_infix) !=
-          bytes_view::npos) {
-        _prefix_hits.push_back(group);
+      for (auto left = pieces; left != 0; left &= left - 1) {
+        if (rest.starts_with(_infix.substr(std::countr_zero(left)))) {
+          _prefix_hits.push_back(group);
+          break;
+        }
       }
     }
   }
@@ -897,6 +897,15 @@ class KeyFilter {
       _filter.emplace<InfixFilter>(infix);
     }
     _defers = Active();
+  }
+
+  KeyFilter Fork() const {
+    KeyFilter fork{*this};
+    fork.Restart();
+    if (auto* infix = std::get_if<InfixFilter>(&fork._filter)) {
+      infix->DropHits();
+    }
+    return fork;
   }
 
   bool Active() const noexcept {

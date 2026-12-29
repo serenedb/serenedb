@@ -25,6 +25,7 @@
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 
+#include <atomic>
 #include <functional>
 #include <limits>
 #include <span>
@@ -54,6 +55,11 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/string.hpp"
 
+namespace duckdb {
+
+class ClientContext;
+
+}  // namespace duckdb
 namespace irs {
 
 struct PreparedStateVisitor;
@@ -62,12 +68,13 @@ class QueryProfile;
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
   const AttributeProvider* ctx = nullptr;
+  const std::atomic_uint32_t* unprepared = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
   bool needs_terms = false;
   bool counts_only = false;
   QueryProfile* profile = nullptr;
-  Parallel parallel = Serial;
+  duckdb::ClientContext* client = nullptr;
 
   void Boost(score_t b) noexcept { boost *= b; }
 

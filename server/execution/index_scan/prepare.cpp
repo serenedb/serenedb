@@ -37,6 +37,9 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
                                             ScanLocalState* l,
                                             uint32_t seg_idx) {
   g.segments[seg_idx].prepare.Call([&] {
+    absl::Cleanup done = [&g] {
+      g.unprepared.fetch_sub(1, std::memory_order_relaxed);
+    };
     irs::PrepareCollector* collector = nullptr;
     if (g.collector) {
       SDB_ASSERT(l);
@@ -47,13 +50,13 @@ const irs::QueryBuilder& EnsureSegmentQuery(ScanGlobalState& g,
       collector = g.collector->Get();
     }
     const auto& segment = g.reader[seg_idx];
-    const auto parallel = irs::On(*g.client_context);
     const irs::PrepareContext ctx{
       .collector = collector,
+      .unprepared = &g.unprepared,
       .thread = collector != nullptr ? l->thread_slot : 0,
       .needs_terms = g.needs_terms,
       .profile = g.profile ? &g.profile->Query() : nullptr,
-      .parallel = parallel};
+      .client = g.client_context};
     const auto index_only = g.ClaimedIndexOnly();
     const auto& filter = !UsesColumnForms(g, segment) ? *g.filter
                          : index_only                 ? *index_only

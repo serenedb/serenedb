@@ -380,11 +380,8 @@ PhysicalPlanGenerator::ExtractPrunedJoinProjection(
   PrunedJoinProjection info;
   const auto left_width = left.GetTypes().size();
   const auto right_width = right.GetTypes().size();
-  const bool emits_left = op.join_type != JoinType::RIGHT_SEMI &&
-                          op.join_type != JoinType::RIGHT_ANTI;
-  const bool emits_right = op.join_type != JoinType::SEMI &&
-                           op.join_type != JoinType::ANTI &&
-                           op.join_type != JoinType::MARK;
+  const bool emits_left = OutputsSide(op.join_type, 0);
+  const bool emits_right = OutputsSide(op.join_type, 1);
   info.expanded_left = expand_left && emits_left &&
                        IsPruningMap(op.left_projection_map, left_width);
   info.expanded_right = expand_right && emits_right &&
@@ -454,11 +451,8 @@ PhysicalOperator& PhysicalPlanGenerator::RestorePrunedJoinProjection(
     return join;
   }
   auto& emitted_types = join.GetTypes();
-  const bool emits_left = op.join_type != JoinType::RIGHT_SEMI &&
-                          op.join_type != JoinType::RIGHT_ANTI;
-  const bool emits_right = op.join_type != JoinType::SEMI &&
-                           op.join_type != JoinType::ANTI &&
-                           op.join_type != JoinType::MARK;
+  const bool emits_left = OutputsSide(op.join_type, 0);
+  const bool emits_right = OutputsSide(op.join_type, 1);
   std::vector<std::unique_ptr<Expression>> select_list;
   select_list.reserve(info.original_types.size());
   idx_t emitted_pos = 0;

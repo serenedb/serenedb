@@ -236,24 +236,11 @@ bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(
 }
 
 bool JoinFilterPushdownUtil::JoinTypeIsSupported(JoinType join_type) {
-  switch (join_type) {
-    case JoinType::MARK:
-    case JoinType::SINGLE:
-    case JoinType::LEFT:
-    case JoinType::OUTER:
-    case JoinType::ANTI:
-    case JoinType::RIGHT_ANTI:
-      // cannot generate join filters for these join types
-      // mark/single - cannot change cardinality of probe side
-      // left/outer always need to include every row from probe side
-      // anti - the probe rows without a match are the result
-      // right_anti - join filters are generated (see CanGenerateJoinFilters),
-      // but the build side optimizer, which asks this function as well, decides
-      // about them on its own
-      return false;
-    default:
-      return true;
-  }
+  // cannot generate join filters when the join needs the probe rows without a
+  // match, right_anti - join filters are generated (see
+  // CanGenerateJoinFilters), but the build side optimizer, which asks this
+  // function as well, decides about them on its own
+  return DropsUnmatched(join_type, 0) && join_type != JoinType::RIGHT_ANTI;
 }
 
 bool JoinFilterPushdownUtil::IsRangeComparison(ExpressionType comparison) {

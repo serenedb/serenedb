@@ -58,23 +58,16 @@ static std::vector<ColumnBinding> GetExpandedColumnBindings(
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       auto& join = downCast<LogicalJoin>(op);
-      auto left_bindings = GetExpandedColumnBindings(*op.children[0]);
-      if (join.join_type == JoinType::SEMI ||
-          join.join_type == JoinType::ANTI) {
-        return left_bindings;
+      std::vector<ColumnBinding> result;
+      if (OutputsSide(join.join_type, 0)) {
+        result = GetExpandedColumnBindings(*op.children[0]);
       }
       if (join.join_type == JoinType::MARK) {
-        left_bindings.emplace_back(join.mark_index, ProjectionIndex(0));
-        return left_bindings;
+        result.emplace_back(join.mark_index, ProjectionIndex(0));
+      } else if (OutputsSide(join.join_type, 1)) {
+        result.append_range(GetExpandedColumnBindings(*op.children[1]));
       }
-      auto right_bindings = GetExpandedColumnBindings(*op.children[1]);
-      if (join.join_type == JoinType::RIGHT_SEMI ||
-          join.join_type == JoinType::RIGHT_ANTI) {
-        return right_bindings;
-      }
-      left_bindings.insert(left_bindings.end(), right_bindings.begin(),
-                           right_bindings.end());
-      return left_bindings;
+      return result;
     }
     case LogicalOperatorType::LOGICAL_CROSS_PRODUCT:
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN: {

@@ -980,15 +980,6 @@ static bool HasCorrelatedOperand(const LogicalOperator& op) {
     });
 }
 
-static bool JoinSideContributesOutput(JoinType join_type, idx_t side) {
-  if (side == 0) {
-    return join_type != JoinType::RIGHT_SEMI &&
-           join_type != JoinType::RIGHT_ANTI;
-  }
-  return join_type != JoinType::SEMI && join_type != JoinType::ANTI &&
-         join_type != JoinType::MARK;
-}
-
 static void CollectDummyScanBindings(LogicalOperator& plan,
                                      column_binding_set_t& bindings) {
   LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
@@ -1084,7 +1075,7 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
 
     // the hoisted columns are internal to the condition and must not join the
     // output
-    if (JoinSideContributesOutput(join.join_type, side)) {
+    if (OutputsSide(join.join_type, side)) {
       auto& projection_map =
         side == 0 ? join.left_projection_map : join.right_projection_map;
       if (projection_map.empty()) {

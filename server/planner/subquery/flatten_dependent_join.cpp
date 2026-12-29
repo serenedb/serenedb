@@ -391,24 +391,12 @@ FlattenDependentJoins::DecorrelateSubtreeInternal(
     auto left_output = ColumnBindingLayout(op.children[0]->GetColumnBindings());
     auto right_output =
       ColumnBindingLayout(op.children[1]->GetColumnBindings());
-    switch (op.join_type) {
-      case JoinType::SEMI:
-      case JoinType::ANTI:
-      case JoinType::MARK:
-        output.left_payload =
-          left_output.ProjectBindings(op.left_projection_map);
-        break;
-      case JoinType::RIGHT_SEMI:
-      case JoinType::RIGHT_ANTI:
-        output.right_payload =
-          right_output.ProjectBindings(op.right_projection_map);
-        break;
-      default:
-        output.left_payload =
-          left_output.ProjectBindings(op.left_projection_map);
-        output.right_payload =
-          right_output.ProjectBindings(op.right_projection_map);
-        break;
+    if (OutputsSide(op.join_type, 0)) {
+      output.left_payload = left_output.ProjectBindings(op.left_projection_map);
+    }
+    if (OutputsSide(op.join_type, 1)) {
+      output.right_payload =
+        right_output.ProjectBindings(op.right_projection_map);
     }
     RemoveDummyScanBindings(*op.children[0], output.left_payload);
     RemoveDummyScanBindings(*op.children[1], output.right_payload);

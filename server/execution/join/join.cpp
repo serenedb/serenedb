@@ -26,17 +26,8 @@ PhysicalJoin::PhysicalJoin(PhysicalPlan& physical_plan, LogicalOperator& op,
     join_type(join_type) {}
 
 bool PhysicalJoin::EmptyResultIfRHSIsEmpty() const {
-  // empty RHS with INNER, RIGHT or SEMI join means empty result set
-  switch (join_type) {
-    case JoinType::INNER:
-    case JoinType::RIGHT:
-    case JoinType::SEMI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return true;
-    default:
-      return false;
-  }
+  // then no row of the LHS has a match
+  return DropsUnmatched(join_type, 0);
 }
 
 //===--------------------------------------------------------------------===//

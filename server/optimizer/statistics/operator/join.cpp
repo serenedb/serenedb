@@ -123,34 +123,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(
 }
 
 static bool ReturnsOneSide(JoinType type) {
-  switch (type) {
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return true;
-    default:
-      return false;
-  }
-}
-
-static bool DropsRowsWithoutMatch(JoinType type, idx_t side) {
-  switch (type) {
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::RIGHT_SEMI:
-      return true;
-    case JoinType::MARK:
-    case JoinType::ANTI:
-    case JoinType::LEFT:
-    case JoinType::SINGLE:
-      return side == 1;
-    case JoinType::RIGHT_ANTI:
-    case JoinType::RIGHT:
-      return side == 0;
-    default:
-      return false;
-  }
+  return type != JoinType::MARK && OutputsSide(type, 0) != OutputsSide(type, 1);
 }
 
 static bool EqualsWithoutNulls(ClientContext& context,
@@ -312,12 +285,12 @@ void StatisticsPropagator::PropagateStatistics(
     const auto matching_left = stats_left->ToUnique();
     const auto matching_right = stats_right->ToUnique();
     UpdateFilterStatistics(*matching_left, *matching_right, comparison);
-    if (DropsRowsWithoutMatch(join.join_type, 0)) {
+    if (DropsUnmatched(join.join_type, 0)) {
       CreateFilterFromJoinStats(join.children[0], condition.LeftReference(),
                                 *stats_left, *matching_left,
                                 MAX_KEPT_SHARE_OF_RANGE);
     }
-    if (DropsRowsWithoutMatch(join.join_type, 1)) {
+    if (DropsUnmatched(join.join_type, 1)) {
       CreateFilterFromJoinStats(
         join.children[1], condition.RightReference(), *stats_right,
         *matching_right,

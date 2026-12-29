@@ -529,18 +529,7 @@ static bool IsSubqueryEvidenceSide(const LogicalOperator& op, idx_t child_idx) {
       op.type != LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     return false;
   }
-  auto& join = downCast<LogicalComparisonJoin>(op);
-  switch (join.join_type) {
-    case JoinType::MARK:
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-      return child_idx == 1;
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      return child_idx == 0;
-    default:
-      return false;
-  }
+  return !OutputsSide(downCast<LogicalComparisonJoin>(op).join_type, child_idx);
 }
 
 static void ReplaceExpressionBindings(
@@ -788,22 +777,6 @@ static bool HasDomainSelection(
   return false;
 }
 
-static bool IsEvidenceSide(LogicalOperator& op, idx_t child_idx) {
-  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    return false;
-  }
-  auto& join = downCast<LogicalComparisonJoin>(op);
-  switch (join.join_type) {
-    case JoinType::MARK:
-    case JoinType::ANTI:
-      return child_idx == 1;
-    case JoinType::RIGHT_ANTI:
-      return child_idx == 0;
-    default:
-      return false;
-  }
-}
-
 static bool HasEvidenceSide(JoinType join_type) {
   switch (join_type) {
     case JoinType::MARK:
@@ -813,6 +786,14 @@ static bool HasEvidenceSide(JoinType join_type) {
     default:
       return false;
   }
+}
+
+static bool IsEvidenceSide(LogicalOperator& op, idx_t child_idx) {
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+    return false;
+  }
+  const auto join_type = downCast<LogicalComparisonJoin>(op).join_type;
+  return HasEvidenceSide(join_type) && !OutputsSide(join_type, child_idx);
 }
 
 static bool ContainsSubqueryJoin(

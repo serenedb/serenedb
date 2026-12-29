@@ -251,20 +251,10 @@ std::unique_ptr<UsingColumnSet> Merge(JoinType type, JoinColumn column) {
   set->has_name = absl::c_all_of(columns, [&](const auto& merged) {
     return absl::EqualsIgnoreCase(merged.name, columns.front().name);
   });
-  switch (type) {
-    case JoinType::LEFT:
-    case JoinType::INNER:
-    case JoinType::SEMI:
-    case JoinType::ANTI:
-      set->primary = std::move(column.left.column);
-      break;
-    case JoinType::RIGHT:
-    case JoinType::RIGHT_SEMI:
-    case JoinType::RIGHT_ANTI:
-      set->primary = std::move(column.right.column);
-      break;
-    default:
-      break;
+  if (KeepsSide(type, 0)) {
+    set->primary = std::move(column.left.column);
+  } else if (KeepsSide(type, 1)) {
+    set->primary = std::move(column.right.column);
   }
   return set;
 }
@@ -412,17 +402,13 @@ BoundStatement Binder::Bind(JoinRef& ref) {
   }
 
   const auto hidden_tables = [&] -> std::vector<QualifiedName> {
-    switch (join.type) {
-      case JoinType::SEMI:
-      case JoinType::ANTI:
-      case JoinType::MARK:
-        return right_scope.GetBindingAliases();
-      case JoinType::RIGHT_SEMI:
-      case JoinType::RIGHT_ANTI:
-        return left_scope.GetBindingAliases();
-      default:
-        return {};
+    if (!OutputsSide(join.type, 0)) {
+      return left_scope.GetBindingAliases();
     }
+    if (!OutputsSide(join.type, 1)) {
+      return right_scope.GetBindingAliases();
+    }
+    return {};
   }();
   bind_context.AddContext(std::move(left_scope));
   bind_context.AddContext(std::move(right_scope));

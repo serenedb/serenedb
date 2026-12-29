@@ -201,7 +201,7 @@ inline void CompactCounts(KeyCandidates& candidates) {
 class TopKeys {
  public:
   TopKeys(size_t limit, size_t spare_ties, TopFloor& floor)
-    : _limit{limit},
+    : _most_ties{limit + spare_ties},
       _floor{floor},
       _candidates{floor, limit, spare_ties, true} {}
 
@@ -215,13 +215,13 @@ class TopKeys {
    public:
     void Restart(size_t runs, size_t shift);
     void Add(HashRuns runs);
-    size_t Select(HashRuns runs, uint64_t least, uint64_t* out) const;
-    uint64_t Most() const;
-    uint64_t Kth(size_t limit) const;
+    bool Reach(uint64_t least) const;
+    size_t Select(HashRuns runs, LoadRange taken, uint64_t* out) const;
+    std::span<const uint16_t> All() const { return _loads; }
 
    private:
     static constexpr size_t kMostBins = size_t{1} << 17;
-    static constexpr uint32_t kMostLoad = std::numeric_limits<uint16_t>::max();
+    static constexpr uint64_t kMostLoad = std::numeric_limits<uint16_t>::max();
 
     std::vector<uint16_t> _loads;
     size_t _shift = 0;
@@ -233,12 +233,13 @@ class TopKeys {
   uint64_t LeastKept() const {
     return static_cast<uint64_t>(_floor.LeastKept());
   }
-  void CountFrom(uint64_t least, uint64_t below, uint64_t* runs, size_t count);
+  void CountExactly(uint64_t least, uint64_t* runs, size_t count);
 
-  const size_t _limit;
+  const size_t _most_ties;
   TopFloor& _floor;
   Loads _loads;
   Loads _finer;
+  HeaviestFirst<uint16_t> _rounds;
   ScratchVector<uint64_t> _left;
   std::vector<KeyCount> _table;
   KeyCandidates _candidates;
@@ -253,24 +254,25 @@ void TopKeys::Count(const ForEachChunk& for_each_chunk) {
   }
   _loads.Restart(runs, kShifts[0]);
   for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
-  uint64_t least = LeastKept();
-  if (least == 1) {
-    least += _loads.Kth(_limit) / 2;
-  }
-  const uint64_t most = _loads.Most();
-  uint64_t below = std::numeric_limits<uint64_t>::max();
-  while (most >= least) {
+  const auto count_taken = [&] {
+    const uint64_t least = LeastKept();
+    const auto taken = _rounds.Taken(least);
+    if (!_loads.Reach(taken.low)) {
+      return;
+    }
     uint64_t* const left = RoomFor(_left, runs);
     size_t count = 0;
     for_each_chunk([&](HashRuns chunk) {
-      count += _loads.Select(chunk, least, left + count);
+      count += _loads.Select(chunk, taken, left + count);
     });
-    CountFrom(least, below, left, count);
-    if (LeastKept() >= least) {
-      break;
-    }
-    below = std::exchange(least, LeastKept());
+    CountExactly(least, left, count);
+  };
+  _rounds.TakeAll();
+  if (LeastKept() == 1 && _rounds.Start(_loads.All(), _most_ties, 0)) {
+    count_taken();
+    _rounds.TakeRest();
   }
+  count_taken();
 }
 
 }  // namespace irs

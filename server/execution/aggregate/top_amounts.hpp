@@ -28,7 +28,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional>
-#include <iterator>
 #include <limits>
 #include <span>
 #include <vector>
@@ -96,13 +95,16 @@ class HeaviestFirst {
  public:
   bool Start(std::span<const Word> loads, size_t bins, uint64_t least,
              uint64_t slack = 0) {
-    _heavy.clear();
-    absl::c_copy_if(loads, std::back_inserter(_heavy),
-                    [&](Word load) { return load > least; });
-    if (_heavy.size() < bins) {
+    _heavy.resize(loads.size());
+    size_t count = 0;
+    for (const Word load : loads) {
+      _heavy[count] = load;
+      count += load > least;
+    }
+    if (count < bins) {
       return false;
     }
-    ordering::Select(_heavy.data(), _heavy.size(), bins - 1, std::greater{});
+    ordering::Select(_heavy.data(), count, bins - 1, std::greater{});
     _heaviest = _heavy[bins - 1] - slack;
     _round = Round::Heaviest;
     return true;

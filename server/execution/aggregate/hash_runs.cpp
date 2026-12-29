@@ -163,40 +163,37 @@ void TopKeys::Loads::Add(HashRuns runs) {
   }
 }
 
-size_t TopKeys::Loads::Select(HashRuns runs, uint64_t least,
-                              uint64_t* out) const {
-  const uint16_t* const loads = _loads.data();
-  const size_t mask = _loads.size() - 1;
-  const size_t shift = _shift;
-  const uint64_t lowest = std::min<uint64_t>(least, kMostLoad);
-  size_t count = 0;
-  for (const uint64_t run : runs) {
-    out[count] = run;
-    count += loads[(run >> shift) & mask] >= lowest;
-  }
-  return count;
-}
-
-uint64_t TopKeys::Loads::Most() const {
+bool TopKeys::Loads::Reach(uint64_t least) const {
   uint16_t most = 0;
   for (const uint16_t load : _loads) {
     most = std::max(most, load);
   }
-  return most == kMostLoad ? ~uint64_t{0} : most;
+  return most >= std::min(least, kMostLoad);
 }
 
-uint64_t TopKeys::Loads::Kth(size_t limit) const {
-  std::vector<uint16_t> scratch;
-  return NthLargest(std::span{_loads}, std::min(limit, _loads.size()) - 1,
-                    scratch);
+size_t TopKeys::Loads::Select(HashRuns runs, LoadRange taken,
+                              uint64_t* out) const {
+  const uint16_t* const loads = _loads.data();
+  const size_t mask = _loads.size() - 1;
+  const size_t shift = _shift;
+  const uint64_t low = std::min(taken.low, kMostLoad);
+  const uint64_t width = taken.high > low ? taken.high - low : 0;
+  size_t count = 0;
+  for (const uint64_t run : runs) {
+    out[count] = run;
+    count += loads[(run >> shift) & mask] - low < width;
+  }
+  return count;
 }
 
-void TopKeys::CountFrom(uint64_t least, uint64_t below, uint64_t* runs,
-                        size_t count) {
-  for (size_t round = 1; round < kShifts.size() && count > kFewRuns; ++round) {
+void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count) {
+  const size_t rounds = least == 1 ? 1 : kShifts.size();
+  for (size_t round = 1; round < rounds && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
     _finer.Add({runs, count});
-    count = _finer.Select({runs, count}, least, runs);
+    count = _finer.Select(
+      {runs, count},
+      {.low = least, .high = std::numeric_limits<uint64_t>::max()}, runs);
   }
   _table.assign(std::bit_ceil(count * 3 / 2 + 1), KeyCount{});
   const size_t mask = _table.size() - 1;
@@ -211,7 +208,7 @@ void TopKeys::CountFrom(uint64_t least, uint64_t below, uint64_t* runs,
   }
   const size_t known = _candidates.Size();
   for (const KeyCount& slot : _table) {
-    if (slot.count >= least && slot.count < below) {
+    if (slot.count >= least) {
       _candidates.Add(slot);
     }
   }

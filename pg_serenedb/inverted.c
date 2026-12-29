@@ -48,7 +48,6 @@
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
 #include "utils/relcache.h"
-#include "utils/ruleutils.h"
 
 enum {
   kWords = 1,
@@ -326,16 +325,12 @@ static int KindOf(Relation index, int key) {
   if (OidIsValid(index_getprocid(index, key, 1))) {
     return kVectors;
   }
-  return index->rd_opcintype[key - 1] == TEXTOID &&
-             strcmp(generate_opclass_name(
-                      get_index_column_opclass(RelationGetRelid(index), key)),
-                    "trigrams") != 0
-           ? kWords
-           : kValues;
+  return index->rd_opcintype[key - 1] == TEXTOID ? kWords : kValues;
 }
 
 static int KindsOfKey(Oid relid, Node* expr) {
   Relation table = table_open(relid, NoLock);
+  Oid family = InvalidOid;
   int kinds = 0;
   ListCell* lc;
 
@@ -351,7 +346,15 @@ static int KindsOfKey(Oid relid, Node* expr) {
 
         if (column ? IsA(expr, Var) && ((Var*)expr)->varattno == column
                    : equal(expr, list_nth(expressions, n++))) {
-          kinds |= KindOf(index, i + 1);
+          const int kind = KindOf(index, i + 1);
+
+          kinds |= kind;
+          if (kind == kWords) {
+            if (OidIsValid(family) && family != index->rd_opfamily[i]) {
+              kinds |= kValues;
+            }
+            family = index->rd_opfamily[i];
+          }
         }
       }
     }
@@ -475,11 +478,12 @@ static bool VisitSearches(Node* node, void* context) {
       const int kinds = KindsOf(linitial(call->args), level, &name);
 
       if (!(kinds & kWords)) {
-        found->no_words = psprintf(
-          "%s has no inverted index with an operator class like english", name);
+        found->no_words =
+          psprintf("%s has no inverted index with a dictionary", name);
       } else if (kinds != kWords) {
         found->no_words = psprintf(
-          "%s is in another inverted index, which doesn't split it into words",
+          "%s is in another inverted index, which has another dictionary or "
+          "none",
           name);
       }
       found->words |= kinds & kWords;

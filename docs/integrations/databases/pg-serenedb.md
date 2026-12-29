@@ -217,10 +217,16 @@ LIMIT 10;
 
 ## Search text and vectors {#search}
 
-To search for words and for similar vectors, say in the index how to split a text column, or which vector index to build:
+To search for words, create a [dictionary](#dictionaries), which says how to split a text into words, and name it in the index after the text column. To search for similar vectors, name the vector index to build:
 
 ```sql
 -- In PostgreSQL:
+CREATE TEXT SEARCH DICTIONARY english (
+    TEMPLATE = serenedb,
+    tokenizer = $$ split_text(case := 'lower') | stem_words('en')
+                   WITH (frequency, position, norm) $$
+);
+
 CREATE INDEX articles_idx ON articles
     USING inverted (id, title english, body english, embedding hnsw (metric = 'cosine'));
 ```
@@ -232,10 +238,7 @@ The operator class after a column says what the index holds:
 | Operator class | The index holds | Queries that use it |
 | --- | --- | --- |
 | none | the values | filters such as `lang = 'en'` |
-| `english`, `german` and [other languages](#dictionaries) | the words of a `text` column, reduced to their stems | `body @@ websearch_to_tsquery('backup')` |
-| `simple` | the words of a `text` column, in lower case | the same |
-| the name of a [dictionary in SereneDB](#dictionaries) | what the dictionary makes of a `text` column | the same |
-| `trigrams` | the parts of a `text` column | `title LIKE '%backup%'` |
+| the name of a [dictionary](#dictionaries) | what the dictionary makes of a `text` column | `body @@ websearch_to_tsquery('backup')` |
 | `hnsw`, `ivf` | the vectors of a `vector(n)` or `halfvec(n)` column of the extension [pgvector](https://github.com/pgvector/pgvector) | `ORDER BY embedding <=> '[0.1, 0.2, 0.3]' LIMIT 10` |
 
 A vector index needs a `metric`: `cosine` for the operator `<=>`, `l2` for `<->`, `ip` for `<#>` or `l1` for `<+>`. It also takes the options of [SereneDB's vector indexes](../../search/vector-search.md), as in `hnsw (metric = 'cosine', m = 16)`.
@@ -255,14 +258,14 @@ ORDER BY bm25(articles.tableoid) DESC
 LIMIT 10;
 ```
 
-`websearch_to_tsquery`, `plainto_tsquery`, `phraseto_tsquery` and `to_tsquery` read their text as they do in PostgreSQL, and `body @@ 'restore backup'` stands for `plainto_tsquery`. `to_tsquery` takes no weights, and `<->` only between words. The language comes from the index, so the configuration in `websearch_to_tsquery('english', ...)` has no effect.
+`websearch_to_tsquery`, `plainto_tsquery`, `phraseto_tsquery` and `to_tsquery` read their text as they do in PostgreSQL, and `body @@ 'restore backup'` stands for `plainto_tsquery`. `to_tsquery` takes no weights, and `<->` only between words. The dictionary comes from the index, so the configuration in `websearch_to_tsquery('english', ...)` has no effect.
 
 Write the search in the `WHERE` clause of a query on the table, and not in its select list or on the result of a `LIMIT`. `bm25` belongs into the same `SELECT` and takes the `tableoid` of the searched table. It also takes the parameters `k1` and `b`, except on a partitioned table.
 
 SereneDB splits and compares the words, so a search can find other rows than PostgreSQL's own text search:
 
-- Only `english` has stop words. With `german`, a search for `das haus` needs both words.
-- A phrase leaves out stop words, so `"restore backup"` also finds `restore the backup`.
+- A dictionary has the stop words that you give it. Without any, a search for `the backup` needs both words.
+- A phrase leaves out the stop words, so with `the` among them, `"restore backup"` also finds `restore the backup`.
 - `websearch_to_tsquery('restore backup OR snapshot')` needs `restore` and one of the other two words.
 
 PostgreSQL can't search such an index itself. A search therefore runs in SereneDB whatever it costs, and waits until SereneDB has applied everything that committed before it. `statement_timeout` limits the wait. It fails when SereneDB can't be reached, in `UPDATE`, `DELETE` and `SELECT ... FOR UPDATE`, in a `REPEATABLE READ` or `SERIALIZABLE` transaction, and after the same transaction has changed the table. To change the rows that a search finds, collect their keys first:
@@ -297,26 +300,42 @@ Such a query runs in SereneDB under the same conditions as an analytical one, an
 ### What an index can hold {#search-limits}
 
 - An `inverted` index can't be unique and takes no storage parameters.
-- When several `inverted` indexes have the same `text` column, a search for words needs a language or `simple` in each of them.
-- An index can have an expression such as `(lower(title)) simple`, and a `WHERE` clause. SereneDB computes them, so they may only use what SereneDB has too.
+- When several `inverted` indexes have the same `text` column, a search for words needs the same dictionary in each of them.
+- An index can have an expression such as `(lower(title)) english`, and a `WHERE` clause. SereneDB computes them, so they may only use what SereneDB has too.
 
-### Use other dictionaries {#dictionaries}
+### Choose how to split text {#dictionaries}
 
-An operator class on a text column is the name of a [text search dictionary](../../reference/sql/statements/create-text-search-dictionary/index.md) in SereneDB. To split text in your own way, create the dictionary in the schema `public` of SereneDB and use its name in PostgreSQL:
+A dictionary with the template `serenedb` takes all of [SereneDB's tokenizers](../../reference/sql/functions/search/tokenizers/index.md). Its option `tokenizer` is what follows `AS` in SereneDB's [`CREATE TEXT SEARCH DICTIONARY`](../../reference/sql/statements/create-text-search-dictionary/index.md): one tokenizer or several joined with `|`, and the [feature flags](../../reference/sql/statements/create-text-search-dictionary/index.md#feature-flags) in `WITH`. Ranking needs `frequency` and `norm`, and phrases need `position`.
 
-```sql
--- In SereneDB:
-CREATE TEXT SEARCH DICTIONARY codes AS
-    split_text_csv('-') | normalize_tokens(case := 'lower')
-    WITH (frequency, position, norm);
-```
+The first dictionary here splits codes such as `AB-12` at the hyphen. The second one makes searches such as `name LIKE '%son%'` faster:
 
 ```sql
 -- In PostgreSQL:
+CREATE TEXT SEARCH DICTIONARY codes (
+    TEMPLATE = serenedb,
+    tokenizer = $$ split_text_csv('-') | normalize_tokens(case := 'lower')
+                   WITH (frequency, position, norm) $$
+);
+
+CREATE TEXT SEARCH DICTIONARY substrings (
+    TEMPLATE = serenedb,
+    tokenizer = 'generate_wildcard_ngrams(keyword(), 3)'
+);
+
 CREATE INDEX articles_code_idx ON articles USING inverted (code codes);
+
+CREATE INDEX customers_name_idx ON customers USING inverted (name substrings);
 ```
 
-These names work without a dictionary, because `CREATE INDEX` creates it when SereneDB has none of that name: `simple`, `trigrams`, `arabic`, `armenian`, `basque`, `catalan`, `czech`, `danish`, `dutch`, `english`, `esperanto`, `estonian`, `finnish`, `french`, `german`, `greek`, `hindi`, `hungarian`, `indonesian`, `irish`, `italian`, `lithuanian`, `nepali`, `norwegian`, `persian`, `polish`, `portuguese`, `romanian`, `russian`, `serbian`, `spanish`, `swedish`, `tamil`, `turkish`, `ukrainian` and `yiddish`.
+[Recreate the `english` configuration](../../get-started/migration/postgresql-full-text-search.md#recreate-the-english-configuration) has a tokenizer with the stop words of PostgreSQL.
+
+- `CREATE INDEX` creates the dictionary in SereneDB and reports what is wrong with the tokenizer. It fails when SereneDB has a dictionary of that name of its own in the schema of the table.
+- After `ALTER TEXT SEARCH DICTIONARY codes (tokenizer = ...)`, SereneDB copies the tables again whose indexes use the dictionary.
+- You can't drop or rename a dictionary that an index uses.
+- An index names a dictionary without its schema, so give each of them a name of its own.
+- These dictionaries only work in `inverted` indexes, and not in PostgreSQL's own text search.
+
+A name that PostgreSQL has no such dictionary for is that of a dictionary in the schema `public` of SereneDB.
 
 ## Query files, data lakes and other databases {#other-sources}
 

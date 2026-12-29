@@ -612,7 +612,7 @@ def test_a_table_that_serenedb_has_already(servers: Servers) -> None:
     session.run("CREATE PUBLICATION serenedb_1_1")
     session.run("COMMENT ON PUBLICATION serenedb_1_1 IS 'DROP TABLE IF EXISTS public.other'")
     with pytest.raises(psycopg.Error, match="SereneDB can't build the index: .*already exists"):
-        session.run("CREATE INDEX ON notes USING inverted (words simple)")
+        session.run("CREATE INDEX ON notes USING inverted (words)")
     assert servers.on_serenedb("taken", "SELECT id FROM notes") == [(b"7",)]
 
 
@@ -623,7 +623,7 @@ def test_indexes_come_and_go(servers: Servers) -> None:
     session.run("BEGIN; DROP TABLE visits; DROP INDEX customers_all; ROLLBACK")
     assert session.same(AFTER[3]) == "SereneDB"
     session.run("CREATE TABLE bare (id int, words text)")
-    for statement, why in (("CREATE INDEX ON bare USING inverted (words simple)", "public.bare needs a primary key"),
+    for statement, why in (("CREATE INDEX ON bare USING inverted (words)", "public.bare needs a primary key"),
                            ("BEGIN; SAVEPOINT a; CREATE INDEX ON secrets USING inverted (id)", "after a savepoint"),
                            ("CREATE INDEX ON secrets USING inverted (id nothing)", "does not accept data type integer")):
         with pytest.raises(psycopg.Error, match=why):
@@ -644,16 +644,17 @@ def test_indexes_at_once(servers: Servers) -> None:
     session = _database(servers, "at_once")
     names = [f"part{i}" for i in range(6)]
     for name in names:
-        session.run(f"CREATE TABLE {name} (id int PRIMARY KEY, v int); INSERT INTO {name} SELECT i, i FROM generate_series(1, 500) i")
+        session.run(f"CREATE TABLE {name} (id int PRIMARY KEY, v int, t text); INSERT INTO {name} SELECT i, i, 'a-' || i FROM generate_series(1, 500) i")
+    session.run("CREATE TEXT SEARCH DICTIONARY codes (TEMPLATE = serenedb, tokenizer = $$split_text_csv('-')$$)")
     failed = []
 
     def create(name: str) -> None:
         with contextlib.closing(servers.postgres("at_once")) as conn:
             try:
                 for _ in range(3):
-                    conn.execute(f"CREATE INDEX {name}_all ON {name} USING inverted (id, v)")
+                    conn.execute(f"CREATE INDEX {name}_all ON {name} USING inverted (id, v, t codes)")
                     conn.execute(f"DROP INDEX {name}_all")
-                conn.execute(f"CREATE INDEX {name}_all ON {name} USING inverted (id, v)")
+                conn.execute(f"CREATE INDEX {name}_all ON {name} USING inverted (id, v, t codes)")
             except psycopg.Error as error:
                 failed.append(str(error))
 
@@ -664,6 +665,7 @@ def test_indexes_at_once(servers: Servers) -> None:
         thread.join()
     assert not failed
     assert [session.same(f"SELECT count(*), sum(v) FROM {name}") for name in names] == ["SereneDB"] * 6
+    assert [session.run(f"SELECT id FROM {name} WHERE t @@ '77'") for name in names] == [[(b"77",)]] * 6
 
 
 def test_a_value_that_serenedb_cannot_store(servers: Servers) -> None:

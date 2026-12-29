@@ -44,6 +44,7 @@ extern PGresult* Receive(PGconn* pg);
 extern struct Connection* Open(void);
 extern const char* Run(struct Connection* connection, const char* sql,
                        char** value);
+extern const char* RunOne(struct Connection* connection, const char* statement);
 extern void Close(struct Connection* connection);
 extern const char* WaitForSlot(const char* name, XLogRecPtr target,
                                bool starts);

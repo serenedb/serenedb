@@ -2187,11 +2187,12 @@ Connection* Open(void) {
   return rows.connection;
 }
 
-const char* Run(Connection* connection, const char* sql, char** value) {
+static const char* ReadResults(Connection* connection, bool sent,
+                               char** value) {
   const char* why = NULL;
   PGresult* result;
 
-  if (!PQsendQuery(connection->pg, sql)) {
+  if (!sent) {
     return pchomp(PQerrorMessage(connection->pg));
   }
   while ((result = Receive(connection->pg))) {
@@ -2206,6 +2207,17 @@ const char* Run(Connection* connection, const char* sql, char** value) {
     PQclear(result);
   }
   return why;
+}
+
+const char* Run(Connection* connection, const char* sql, char** value) {
+  return ReadResults(connection, PQsendQuery(connection->pg, sql), value);
+}
+
+const char* RunOne(Connection* connection, const char* statement) {
+  return ReadResults(
+    connection,
+    PQsendQueryParams(connection->pg, statement, 0, NULL, NULL, NULL, NULL, 0),
+    NULL);
 }
 
 const char* WaitForSlot(const char* name, XLogRecPtr target, bool starts) {

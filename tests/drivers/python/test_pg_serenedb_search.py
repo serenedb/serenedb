@@ -9,9 +9,13 @@ from typing import Iterator
 
 import psycopg
 import pytest
-from pg_serenedb_harness import Servers, Session
+from pg_serenedb_harness import english, Servers, Session
 
 WORDS = ["backup", "restore", "restored", "databases", "query", "index", "vector", "failover", "snapshot", "the", "how"]
+DICTIONARIES = f"""
+    {english()};
+    CREATE TEXT SEARCH DICTIONARY simple (TEMPLATE = serenedb, tokenizer = $$split_text(case := 'lower') WITH (frequency, position, norm)$$);
+    CREATE TEXT SEARCH DICTIONARY substrings (TEMPLATE = serenedb, tokenizer = 'generate_wildcard_ngrams(keyword(), 3)');"""
 TABLES = f"""
     CREATE FUNCTION words(seed int, n int, kinds int) RETURNS text LANGUAGE sql IMMUTABLE AS $$
       SELECT string_agg((ARRAY{WORDS})[1 + (hashint4(seed * 100 + i) & 1023) % kinds], ' ' ORDER BY i)
@@ -81,7 +85,7 @@ CANNOT_RUN = (
     (f"SELECT id FROM articles WHERE {SEARCH} AND ctid IS NOT NULL", "it reads whole rows or system columns"),
     (f"SELECT id, bm25(posts.tableoid, 2, 0.5) FROM posts WHERE {SEARCH}", "partitioned table has other parameters"),
     ("SELECT bm25(articles.tableoid) FROM articles WHERE upper(body) @@ 'x'", "an expression has no inverted index"),
-    ("SELECT bm25(articles.tableoid) FROM articles WHERE lang @@ 'en'", "column lang has no inverted index with an operator class"),
+    ("SELECT bm25(articles.tableoid) FROM articles WHERE lang @@ 'en'", "column lang has no inverted index with a dictionary"),
 )
 
 INDEXES = (
@@ -103,7 +107,7 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
 
 
 def _database(servers: Servers, name: str, tables: str = TABLES, indexed: str = "") -> Session:
-    servers.create(name, tables, indexed)
+    servers.create(name, DICTIONARIES + tables, indexed)
     return servers.session(name)
 
 
@@ -118,7 +122,7 @@ def _finds_the_same(session: Session, query: str) -> None:
 
 
 def _indexes(servers: Servers, database: str, table: str) -> list[str]:
-    return [definition.decode().split(" USING ")[1] for (definition,) in servers.on_serenedb(
+    return [re.sub(r"serenedb_\w+\.", "", definition.decode().split(" USING ")[1]) for (definition,) in servers.on_serenedb(
         database, f"SELECT indexdef FROM pg_indexes WHERE tablename = '{table}' AND indexname NOT LIKE '%pkey' ORDER BY indexname")]
 
 
@@ -177,8 +181,11 @@ def test_searches_that_cannot_run(servers: Servers) -> None:
     assert [(str(len(changed)).encode(),)] == session.run(query) == session.run(
         "SELECT count(*) FROM articles WHERE title @@ 'found'")
     assert session.in_postgres(query) == session.run("SELECT count(*) FROM articles WHERE to_tsvector(body) @@ 'backup'::tsquery")
-    session.run("CREATE INDEX extra ON articles USING inverted (body trigrams)")
-    with pytest.raises(psycopg.errors.FeatureNotSupported, match="column body is in another inverted index, which doesn't"):
+    session.run("CREATE INDEX extra ON articles USING inverted (body substrings)")
+    with pytest.raises(psycopg.errors.FeatureNotSupported, match="column body is in another inverted index, which has another"):
+        session.run(query)
+    session.run("DROP INDEX extra; CREATE INDEX extra ON articles USING inverted (body simple)")
+    with pytest.raises(psycopg.errors.FeatureNotSupported, match="column body is in another inverted index, which has another"):
         session.run(query)
     session.run("DROP INDEX extra")
     assert session.where(query) == "SereneDB"
@@ -198,11 +205,11 @@ def test_definitions(servers: Servers) -> None:
             session.run(f"CREATE INDEX ON {definition}")
     session.run("ANALYZE articles")
     before = session.run("SELECT reltuples FROM pg_class WHERE relname = 'articles'")
-    session.run("CREATE INDEX CONCURRENTLY patterns ON articles USING inverted (title trigrams) WHERE id > 10")
+    session.run("CREATE INDEX CONCURRENTLY patterns ON articles USING inverted (title substrings) WHERE id > 10")
     assert session.run("SELECT reltuples FROM pg_class WHERE relname = 'articles'") == before
     session.run(catch_up)
     kept = ["inverted (id, lang, title english, body english) INCLUDE (gone)", "inverted (lower(title) simple)"]
-    assert _indexes(servers, "kept", "articles") == [*kept, "inverted (title trigrams) WHERE (id > 10)"]
+    assert _indexes(servers, "kept", "articles") == [*kept, "inverted (title substrings) WHERE (id > 10)"]
     assert _indexes(servers, "kept", "posts_1") == _indexes(servers, "kept", "posts_2") == ["inverted (id, body english)"]
     like = "SELECT id FROM articles WHERE title LIKE '%fail%'"
     assert session.same(like) == "SereneDB"
@@ -226,6 +233,50 @@ def test_definitions(servers: Servers) -> None:
                     "postgres", "restored"], input=dump.replace(b"dbname 'kept'", b"dbname 'restored'"), check=True, stdout=subprocess.DEVNULL)
     definitions = "SELECT pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid = 'articles'::regclass ORDER BY 1"
     assert servers.session("restored").run(definitions) == session.run(definitions)
+
+
+def test_dictionaries(servers: Servers) -> None:
+    session = _database(servers, "tokenized", """
+        CREATE TABLE parts (id int PRIMARY KEY, code text);
+        CREATE TABLE tools (id int PRIMARY KEY, code text);
+        INSERT INTO parts VALUES (1, 'AB-12'), (2, 'cd-12'), (3, E'e\\\\f''g');
+        INSERT INTO tools SELECT * FROM parts""")
+    kept = "SELECT dictname FROM pg_ts_dict WHERE dictname = 'codes'"
+    found = "SELECT array_agg(id ORDER BY id) FROM {} WHERE code @@ '{}'"
+    for options in ("tokenizer = 'keyword()', stopwords = english", "stopwords = english"):
+        with pytest.raises(psycopg.Error, match='takes the option "tokenizer" and no other'):
+            session.run(f"CREATE TEXT SEARCH DICTIONARY codes (TEMPLATE = serenedb, {options})")
+    session.run("CREATE TEXT SEARCH DICTIONARY codes (TEMPLATE = serenedb, tokenizer = $$split_text_csv('-') WITH (frequency)$$)")
+    with pytest.raises(psycopg.errors.FeatureNotSupported, match="only works in an inverted index"):
+        session.run("SELECT ts_lexize('codes', 'a')")
+    session.run("CREATE INDEX ON parts USING inverted (code codes); CREATE INDEX ON tools USING inverted (id, code codes)")
+    for table in ("parts", "tools"):
+        assert session.run(found.format(table, "12")) == [(b"{1,2}",)]
+        assert session.run(found.format(table, "ab")) == [(None,)]
+    session.run("""ALTER TEXT SEARCH DICTIONARY codes (tokenizer = $$
+        [split_text_csv('-') | lower(), (lambda x: replace(x, '\\', 'x')) | (lambda x: replace(x, '''', '_'))]$$)""")
+    for table in ("parts", "tools"):
+        assert session.run(found.format(table, "ab")) == [(b"{1}",)]
+        assert session.run(found.format(table, "exf_g")) == [(b"{3}",)]
+    for statement in ("DROP TEXT SEARCH DICTIONARY codes", "ALTER TEXT SEARCH DICTIONARY codes RENAME TO others",
+                      "ALTER TEXT SEARCH DICTIONARY codes (tokenizer = 'nothing()')",
+                      "ALTER TEXT SEARCH DICTIONARY codes (tokenizer = 'keyword(); CREATE TABLE stolen (id int)')"):
+        with pytest.raises(psycopg.Error, match="SereneDB can't build the index"):
+            session.run(statement)
+        assert session.run(found.format("parts", "ab")) == [(b"{1}",)]
+    assert servers.on_serenedb("tokenized", "SELECT to_regclass('stolen')") == [(None,)]
+    servers.on_serenedb("tokenized", "CREATE TEXT SEARCH DICTIONARY taken AS keyword()")
+    session.run("CREATE TEXT SEARCH DICTIONARY taken (TEMPLATE = serenedb, tokenizer = $$split_text(case := 'upper')$$)")
+    session.run("DROP INDEX tools_id_code_idx")
+    with pytest.raises(psycopg.Error, match="SereneDB can't build the index: .*schema public has another text search dictionary taken"):
+        session.run("CREATE INDEX ON tools USING inverted (code taken)")
+    servers.on_serenedb("tokenized", "DROP TEXT SEARCH DICTIONARY taken")
+    session.run("CREATE INDEX ON tools USING inverted (code taken)")
+    assert session.run(found.format("tools", "cd")) == [(b"{2}",)]
+    session.run("DROP TABLE tools")
+    assert servers.on_serenedb("tokenized", kept) == [(b"codes",)]
+    session.run("DROP TABLE parts; DROP TEXT SEARCH DICTIONARY codes")
+    assert servers.on_serenedb("tokenized", kept) == []
 
 
 def test_updates_stay_cheap(servers: Servers) -> None:

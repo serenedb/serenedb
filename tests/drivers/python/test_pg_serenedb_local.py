@@ -211,6 +211,7 @@ def test_files_right_after_the_server(postgres: Postgres, tmp_path: Path) -> Non
 def test_a_search_right_after_the_server(postgres: Postgres) -> None:
     session = _database(postgres, "searched")
     session.run(SERVER)
+    session.run("CREATE TEXT SEARCH DICTIONARY simple (TEMPLATE = serenedb, tokenizer = $$split_text(case := 'lower')$$)")
     session.run("CREATE INDEX ON customers USING inverted (id, country simple)")
     assert session.run("SELECT count(*) FROM customers WHERE country @@ 'de'") == [(b"100",)]
 

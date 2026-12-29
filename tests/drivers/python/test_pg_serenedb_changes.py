@@ -10,7 +10,7 @@ from typing import Iterator
 
 import psycopg
 import pytest
-from pg_serenedb_harness import Servers, Session
+from pg_serenedb_harness import english, Servers, Session
 
 SECONDS = 15
 VALUES = {"integer": ("0", "-5", "NULL"), "bigint": ("0", "7", "NULL"), "text": ("''", "'Ü'", "repeat('y', 3000)"),
@@ -141,8 +141,8 @@ def servers(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Servers]:
 @pytest.mark.parametrize("seed", (1, 2, 3, 4))
 def test_random_changes(servers: Servers, seed: int) -> None:
     database = f"changes_{seed}"
-    servers.create(database, """
-        CREATE SCHEMA s; CREATE SCHEMA o; CREATE TYPE mood AS ENUM ('sad', 'ok');
+    servers.create(database, f"""
+        {english()}; CREATE SCHEMA s; CREATE SCHEMA o; CREATE TYPE mood AS ENUM ('sad', 'ok');
         CREATE TABLE parts (id int PRIMARY KEY, v text) PARTITION BY RANGE (id);
         CREATE TABLE parts_1 PARTITION OF parts FOR VALUES FROM (0) TO (100);
         INSERT INTO parts SELECT i, 'first' FROM generate_series(0, 50) i""", "parts")

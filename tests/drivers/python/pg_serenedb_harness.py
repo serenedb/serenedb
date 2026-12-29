@@ -40,6 +40,13 @@ def _install(directory: Path, *variables: str) -> Path:
     return directory / installed["bindir"].relative_to("/")
 
 
+def english() -> str:
+    directory = Path(subprocess.check_output([PG_CONFIG, "--sharedir"], text=True).strip())
+    stopwords = (directory / "tsearch_data/english.stop").read_text().split()
+    return f"""CREATE TEXT SEARCH DICTIONARY english (TEMPLATE = serenedb, tokenizer = $$
+        split_text(case := 'lower') | remove_stopwords({stopwords}) | stem_words('en') WITH (frequency, position, norm)$$)"""
+
+
 def rows(conn: psycopg.Connection, sql: str) -> Rows:
     result = conn.execute(sql).pgresult
     assert result is not None

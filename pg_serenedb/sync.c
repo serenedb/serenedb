@@ -41,6 +41,28 @@
 #include "utils/resowner.h"
 #include "utils/syscache.h"
 
+PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_tokenizer);
+
+Datum pg_serenedb_tokenizer(PG_FUNCTION_ARGS) {
+  List* options = (List*)PG_GETARG_POINTER(0);
+  const DefElem* option = list_length(options) == 1 ? linitial(options) : NULL;
+
+  if (!option || strcmp(option->defname, "tokenizer") != 0) {
+    ereport(ERROR, errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+            errmsg("a text search dictionary with the template " NAME
+                   " takes the option \"tokenizer\" and no other"));
+  }
+  PG_RETURN_POINTER(option);
+}
+
+PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_lexize);
+
+Datum pg_serenedb_lexize(PG_FUNCTION_ARGS) {
+  ereport(ERROR, errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+          errmsg("a text search dictionary with the template " NAME
+                 " only works in an inverted index"));
+}
+
 static void AddDictionary(const char* name) {
   static const char* const kStatements[] = {
     "CREATE OPERATOR CLASS pg_catalog.%s FOR TYPE pg_catalog.text USING "
@@ -53,6 +75,11 @@ static void AddDictionary(const char* name) {
   Oid user;
   int context;
 
+  if (OidIsValid(get_opclass_oid(get_index_am_oid("inverted", false),
+                                 list_make1(makeString(pstrdup(name))),
+                                 true))) {
+    return;
+  }
   GetUserIdAndSecContext(&user, &context);
   SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID,
                          context | SECURITY_LOCAL_USERID_CHANGE);
@@ -62,11 +89,26 @@ static void AddDictionary(const char* name) {
   }
   SPI_finish();
   SetUserIdAndSecContext(user, context);
+  CommandCounterIncrement();
+}
+
+static bool HasOurTemplate(const DefineStmt* stmt) {
+  ListCell* lc;
+
+  foreach (lc, stmt->definition) {
+    DefElem* option = lfirst_node(DefElem, lc);
+
+    if (strcmp(option->defname, "template") == 0) {
+      return strcmp(strVal(llast(defGetQualifiedName(option))), NAME) == 0;
+    }
+  }
+  return false;
 }
 
 PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_add_dictionaries);
 
 Datum pg_serenedb_add_dictionaries(PG_FUNCTION_ARGS) {
+  const Node* node;
   const IndexStmt* stmt;
   ListCell* lc;
 
@@ -75,8 +117,13 @@ Datum pg_serenedb_add_dictionaries(PG_FUNCTION_ARGS) {
             errmsg("pg_serenedb_add_dictionaries can only be called as an "
                    "event trigger"));
   }
-  stmt = (IndexStmt*)((EventTriggerData*)fcinfo->context)->parsetree;
-  if (IsBinaryUpgrade || !IsA(stmt, IndexStmt) ||
+  node = ((EventTriggerData*)fcinfo->context)->parsetree;
+  if (!IsBinaryUpgrade && IsA(node, DefineStmt) &&
+      HasOurTemplate((DefineStmt*)node)) {
+    AddDictionary(strVal(llast(((DefineStmt*)node)->defnames)));
+  }
+  stmt = (IndexStmt*)node;
+  if (IsBinaryUpgrade || !IsA(node, IndexStmt) ||
       strcmp(stmt->accessMethod, "inverted") != 0) {
     PG_RETURN_NULL();
   }
@@ -89,11 +136,8 @@ Datum pg_serenedb_add_dictionaries(PG_FUNCTION_ARGS) {
   foreach (lc, stmt->indexParams) {
     const IndexElem* key = lfirst_node(IndexElem, lc);
 
-    if (list_length(key->opclass) == 1 &&
-        !OidIsValid(get_opclass_oid(get_index_am_oid("inverted", false),
-                                    key->opclass, true))) {
+    if (list_length(key->opclass) == 1) {
       AddDictionary(strVal(linitial(key->opclass)));
-      CommandCounterIncrement();
     }
   }
   PG_RETURN_NULL();
@@ -105,7 +149,7 @@ static List* dropped;
 static char* slot;
 static bool local;
 
-static void RunThere(const char* sql) {
+static void RunThere(const char* sql, bool is_one) {
   const char* why = NULL;
 
   if (!remote) {
@@ -117,7 +161,9 @@ static void RunThere(const char* sql) {
     remote = Open();
     why = Run(remote, "BEGIN; SET LOCAL search_path = public", NULL);
   }
-  why = why ? why : Run(remote, sql, NULL);
+  if (!why) {
+    why = is_one ? RunOne(remote, sql) : Run(remote, sql, NULL);
+  }
   if (why) {
     ereport(ERROR, errcode(ERRCODE_FDW_ERROR),
             errmsg("SereneDB can't build the index: %s", why),
@@ -150,9 +196,9 @@ static void Take(char step, char* text) {
     DropPublication(text);
   }
   MemoryContextSwitchTo(old);
-  if ((step == 't' || step == 'd') &&
+  if ((step == 't' || step == 'q' || step == 'd') &&
       OidIsValid(get_foreign_server_oid(NAME, true))) {
-    RunThere(step == 't' ? text : "SELECT 1");
+    RunThere(step == 'd' ? "SELECT 1" : text, step == 'q');
   }
 }
 
@@ -197,7 +243,7 @@ static char* Copies(void) {
   char* names = NULL;
   const char* why;
 
-  RunThere("SELECT 1");
+  RunThere("SELECT 1", false);
   why = Run(remote,
             "SELECT string_agg(description, ',') FROM "
             "pg_catalog.pg_description WHERE description LIKE 'serenedb\\_%'",

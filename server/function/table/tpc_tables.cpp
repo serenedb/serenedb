@@ -100,7 +100,40 @@ QualifiedName PlaceOf(const catalog::Lookup& lookup,
   return place;
 }
 
+void RequireColumns(std::string_view benchmark, const catalog::Object& table,
+                    std::span<const ParsedColumn> expected) {
+  const auto refuse = [&](const auto&... reason) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG(benchmark, " table \"", table.header.name,
+                            "\" has an incompatible schema: ", reason...));
+  };
+  const auto& columns = table.As<catalog::TableDefinition>().columns;
+  if (columns.size() != expected.size()) {
+    refuse("expected ", expected.size(), " columns but found ", columns.size());
+  }
+  for (size_t i = 0; i != columns.size(); ++i) {
+    const auto& column = columns[i];
+    if (column.name != expected[i].name) {
+      refuse("expected column \"", expected[i].name, "\" at position ", i,
+             " but found \"", column.name, "\"");
+    }
+    if (column.type != expected[i].type) {
+      refuse("column \"", column.name, "\" has type ", column.type.ToString(),
+             " but expected ", expected[i].type.ToString());
+    }
+    if (column.IsGenerated()) {
+      refuse("column \"", column.name, "\" is a generated column");
+    }
+  }
+}
+
 }  // namespace
+
+QualifiedName TpcOptions::TableNamed(std::string_view table) const {
+  auto name = place;
+  name.name = absl::StrCat(table, suffix);
+  return name;
+}
 
 TpcOptions BindTpcOptions(ClientContext& context,
                           const TableFunctionBindInput& input) {
@@ -150,6 +183,46 @@ TpcOptions BindTpcOptions(ClientContext& context,
     bind_place(catalog::SessionLookup(context));
   }
   return options;
+}
+
+std::unique_ptr<CreateTableInfo> NewTpcTable(
+  QualifiedName name, std::span<const char* const> columns,
+  std::span<const LogicalType> types, OnCreateConflict on_conflict) {
+  auto table = std::make_unique<CreateTableInfo>();
+  table->name = std::move(name);
+  table->on_conflict = on_conflict;
+  table->columns.reserve(columns.size());
+  for (size_t i = 0; i != columns.size(); ++i) {
+    table->columns.push_back({
+      .name = columns[i],
+      .type = types[i],
+    });
+  }
+  return table;
+}
+
+void CreateTpcTable(ClientContext& context, std::string_view benchmark,
+                    std::unique_ptr<CreateTableInfo> table) {
+  if (table->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT &&
+      catalog::SessionLookup(context).FindRelation({.name = table->name})) {
+    RequireColumns(benchmark, TpcTableNamed(context, table->name),
+                   table->columns);
+    return;
+  }
+  RunStatement(context, nullptr, CreateStatement{std::move(table)});
+}
+
+const catalog::Object& TpcTableNamed(ClientContext& context,
+                                     const QualifiedName& name) {
+  const auto relation = catalog::SessionLookup(context).GetRelation(
+    {.name = name, .use = catalog::AclMode::Insert});
+  const auto* found = std::get_if<catalog::LocalRelation>(&relation);
+  if (!found || found->part != 0 || found->directory ||
+      !found->object->If<catalog::TableDefinition>()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+                    ERR_MSG("\"", name.name, "\" is not a table"));
+  }
+  return *found->object;
 }
 
 }  // namespace duckdb

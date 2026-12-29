@@ -61,6 +61,10 @@ class ThriftCompactWriter {
     last_id = id;
   }
 
+  void BoolField(int16_t id, bool value) {
+    Field(id, value ? Type::BOOLEAN_TRUE : Type::BOOLEAN_FALSE);
+  }
+
   void List(uint8_t element_type, idx_t size) {
     if (size < 15) {
       Byte(static_cast<uint8_t>(size << 4 | element_type));

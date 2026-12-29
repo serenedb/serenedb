@@ -52,7 +52,7 @@ class ResponseSink {
 // chunked (no length up front); chunked framing reserves a fixed-width hex
 // size header in the buffer and patches it when the chunk seals, so
 // serializers write payload bytes directly into the buffer between
-// BeginChunk/EndChunk -- no intermediate chunk buffer.
+// BeginRawChunk/EndRawChunk -- no intermediate chunk buffer.
 class HttpResponseWriter {
  public:
   HttpResponseWriter(message::Buffer& send, ResponseSink& sink, bool keep_alive,
@@ -145,7 +145,8 @@ class HttpResponseWriter {
   bool _head_only;
   int _level = kNoLevel;
   std::optional<ContentEncoder> _encoder;
-  // The in-progress chunk's Writer (live between BeginChunk and EndChunk).
+  // The in-progress chunk's Writer (live between BeginRawChunk and
+  // EndRawChunk).
   std::optional<message::Writer> _chunk;
   uint8_t* _chunk_header = nullptr;
   size_t _chunk_start = 0;

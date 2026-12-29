@@ -2751,6 +2751,15 @@ static const char* BackslashCommandStart(const char* line) {
   return *line == '\\' ? line : nullptr;
 }
 
+bool ShellState::EndsWithBackslashCommand(const char* zSql) {
+  auto last_newline = strrchr(zSql, '\n');
+  if (!BackslashCommandStart(last_newline ? last_newline + 1 : zSql)) {
+    return false;
+  }
+  return !last_newline ||
+         !SQLEndsInsideLiteral(std::string(zSql, last_newline).c_str());
+}
+
 void ShellState::ShellAddHistory(const char* history) {
   if (rl_version == ReadLineVersion::LINENOISE) {
     linenoiseHistoryAdd(history);

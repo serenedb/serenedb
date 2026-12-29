@@ -410,25 +410,29 @@ class RunsReader final : public FrameReader<T> {
   static constexpr bool kHasRuns = true;
   static constexpr bool kFiltersRuns = true;
 
-  template<typename F>
-  IRS_FORCE_INLINE void VisitRuns(uint64_t row, uint64_t count, F&& visit) {
-    while (count != 0) {
-      Seek(row);
-      auto pos = static_cast<uint32_t>(row - this->_begin);
-      const auto end = static_cast<uint32_t>(
-        std::min<uint64_t>(this->_end - this->_begin, pos + count));
-      row += end - pos;
-      count -= end - pos;
-      const auto* ends = _ends.data();
-      const auto* values = _values.data();
-      auto r = RunOf(pos);
-      for (; pos < end; ++r) {
-        const auto stop = std::min(ends[r], end);
-        visit(this->Scaled(values[r]), stop - pos);
-        pos = stop;
-      }
-      _hint = r - 1;
-    }
+  struct RunSpan {
+    std::span<const uint32_t> ends;
+    uint32_t begin = 0;
+    uint32_t end = 0;
+  };
+
+  RunSpan RunsUntil(uint64_t row, uint64_t end, std::span<T> values) {
+    SDB_ASSERT(end - row <= values.size());
+    Seek(row);
+    const auto begin = static_cast<uint32_t>(row - this->_begin);
+    const auto stop =
+      static_cast<uint32_t>(std::min(this->_end, end) - this->_begin);
+    const auto first = RunOf(begin);
+    _hint = static_cast<uint32_t>(GallopIndex(
+      first, _ends.size() - 1, [&](size_t run) { return _ends[run] < stop; }));
+    const auto count = _hint + 1 - first;
+    std::memcpy(values.data(), _values.data() + first, count * sizeof(T));
+    this->Rescale(values.data(), count);
+    return {
+      .ends = std::span{_ends}.subspan(first, count),
+      .begin = begin,
+      .end = stop,
+    };
   }
 
   struct Runs {

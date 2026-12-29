@@ -1314,15 +1314,19 @@ struct DictionaryScan final : DictionaryBlock {
     }
     auto* codes = code_sel->data();
     code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
-    duckdb::sel_t max_code = 0;
+    batch_max = LargestCode(codes, count);
+    return *code_sel;
+  }
+
+  duckdb::sel_t LargestCode(const duckdb::sel_t* codes, idx_t count) const {
+    duckdb::sel_t largest = 0;
     for (idx_t i = 0; i < count; ++i) {
-      max_code = std::max(max_code, codes[i]);
+      largest = std::max(largest, codes[i]);
     }
-    if (max_code >= dict_count) [[unlikely]] {
+    if (largest >= dict_count) [[unlikely]] {
       ThrowCorrupted("text", "dictionary code is out of range");
     }
-    batch_max = max_code;
-    return *code_sel;
+    return largest;
   }
 
   void ScanFlat(const ColumnScanState& state, duckdb::Vector& result,
@@ -1494,24 +1498,20 @@ struct DictionaryScan final : DictionaryBlock {
 
   void CountRows(idx_t start, idx_t count, const duckdb::SelectionVector* rows,
                  idx_t row_count, uint32_t* counts) final {
-    const auto add = [&](uint32_t code, uint32_t length) {
-      if (code >= dict_count) [[unlikely]] {
-        ThrowCorrupted("text", "dictionary code is out of range");
-      }
-      counts[code] += length;
-    };
     if (rows && row_count * (STANDARD_VECTOR_SIZE / kSparseRows) <= count) {
       code_frames.Visit([&](auto& codes) {
         for (idx_t i = 0; i < row_count; ++i) {
           const auto next =
             i + 1 < row_count ? start + rows->get_index(i + 1) : kNoRow;
-          add(codes.Fetch(start + rows->get_index(i), next), 1);
+          const auto code = codes.Fetch(start + rows->get_index(i), next);
+          LargestCode(&code, 1);
+          ++counts[code];
         }
       });
       return;
     }
     if (auto* runs = rows ? nullptr : code_frames.Runs()) {
-      runs->VisitRuns(start, count, add);
+      CountRuns(*runs, start, start + count, counts);
       return;
     }
     const auto* codes = Codes(start, count).data();
@@ -1524,6 +1524,23 @@ struct DictionaryScan final : DictionaryBlock {
       for (idx_t i = 0; i < count; ++i) {
         ++counts[codes[i]];
       }
+    }
+  }
+
+  void CountRuns(numeric::RunsReader<uint32_t>& reader, uint64_t row,
+                 uint64_t end, uint32_t* counts) const {
+    duckdb::sel_t codes[STANDARD_VECTOR_SIZE];
+    while (row != end) {
+      const auto runs = reader.RunsUntil(row, end, codes);
+      const auto last = runs.ends.size() - 1;
+      LargestCode(codes, last + 1);
+      auto begin = runs.begin;
+      for (size_t run = 0; run != last; ++run) {
+        counts[codes[run]] += runs.ends[run] - begin;
+        begin = runs.ends[run];
+      }
+      counts[codes[last]] += runs.end - begin;
+      row += runs.end - runs.begin;
     }
   }
 

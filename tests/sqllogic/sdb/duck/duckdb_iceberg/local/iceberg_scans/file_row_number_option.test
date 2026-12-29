@@ -29,29 +29,32 @@ foreach fast_filter true false
 statement ok
 SET iceberg_equality_delete_fast_filter = ${fast_filter};
 
-query error
+query
 SELECT id, file_row_number
-FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', file_row_number := TRUE)
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths := true, file_row_number := TRUE)
 ORDER BY id;
 ----
-db error: ERROR: Cannot open file "data/persistent/equality_deletes/warehouse/mydb/mytable/metadata/snap-1916084761853986166-1-61648895-78fc-44d6-bf55-298a7614c4f8.avro": No such file or directory
-
+id	file_row_number
+4	3
+5	0
 
 # The option adds file_row_number to the scan's columns, so SELECT * returns it
-query error
+query
 SELECT *
-FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', file_row_number := TRUE)
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths := true, file_row_number := TRUE)
 ORDER BY id;
 ----
-db error: ERROR: Cannot open file "data/persistent/equality_deletes/warehouse/mydb/mytable/metadata/snap-1916084761853986166-1-61648895-78fc-44d6-bf55-298a7614c4f8.avro": No such file or directory
+id	name	bir	file_row_number
+4	d	2025-01-04	3
+5	e	2025-01-05	0
 
-
-query error
+query
 SELECT file_row_number
-FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', file_row_number := TRUE)
+FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths := true, file_row_number := TRUE)
 ORDER BY file_row_number;
 ----
-db error: ERROR: Cannot open file "data/persistent/equality_deletes/warehouse/mydb/mytable/metadata/snap-1916084761853986166-1-61648895-78fc-44d6-bf55-298a7614c4f8.avro": No such file or directory
-
+file_row_number
+0
+3
 
 endloop

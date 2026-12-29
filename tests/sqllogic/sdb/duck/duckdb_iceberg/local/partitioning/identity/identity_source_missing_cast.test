@@ -186,8 +186,8 @@ query
 SELECT id, s.u FROM ${scan}() ORDER BY id;
 ----
 id	u
-1	efcdab89-6745-2381-efcd-ab8967452381
-2	21436587-a9cb-ed8f-1032-547698badc7e
+1	01234567-89ab-cdef-8123-456789abcdef
+2	fedcba98-7654-3210-8fed-cba987654321
 3	NULL
 4	NULL
 5	01234567-89ab-cdef-8123-456789abcdef
@@ -196,6 +196,7 @@ query
 SELECT id FROM ${scan}() WHERE s.u = UUID '01234567-89ab-cdef-8123-456789abcdef' ORDER BY id;
 ----
 id
+1
 5
 
 # Multiple projections of one field must retain their independent types.

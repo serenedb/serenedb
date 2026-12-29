@@ -1444,17 +1444,23 @@ RowsOfTop RadixPartitionedHashTable::CountRowsOfTop(
   const GlobalSinkState& gstate_p, const LocalSinkState& lstate_p) const {
   const auto& gstate = downCast<RadixHTGlobalSinkState>(gstate_p);
   const auto& lstate = downCast<RadixHTLocalSinkState>(lstate_p);
-  const auto& ht = *lstate.ht;
+  auto& ht = *lstate.ht;
   D_ASSERT(gstate.pruning);
   const auto limit = op.group_limit.limit.GetIndex();
   if (ht.SkipsLookups()) {
     return {lstate.sunk_before, ht.Count(), ht.Count(),
             std::min(limit, ht.Count())};
   }
-  const auto rows = std::make_unique_for_overwrite<data_ptr_t[]>(ht.Count());
-  const auto groups = ht.GroupRows(rows.get(), ht.Count());
+  std::vector<data_ptr_t> rows;
+  if (ht.GetMaterializedCount() == ht.Count()) {
+    rows = ht.AllRows();
+  } else {
+    rows.resize(ht.Count());
+    rows.resize(ht.GroupRows(rows.data(), rows.size()));
+  }
+  const auto groups = rows.size();
   const auto counts = std::make_unique_for_overwrite<int64_t[]>(groups);
-  gstate.pruning->ReadAmounts(rows.get(), groups, counts.get(), 0);
+  gstate.pruning->ReadAmounts(rows.data(), groups, counts.get(), 0);
   const auto sum = [&](const idx_t count) {
     return UnsafeNumericCast<idx_t>(
       std::accumulate(counts.get(), counts.get() + count, int64_t(0)));

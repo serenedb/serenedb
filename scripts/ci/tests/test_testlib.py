@@ -20,6 +20,7 @@ import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
 from testlib import cli, proc, report, scheduler, servers  # noqa: E402
+from testlib.config import Build  # noqa: E402
 from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
                                Result, Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
@@ -333,23 +334,73 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
 
 
+@pytest.mark.parametrize(("build_dir", "server_of_set"), [(None, "running"), (Path("/usr"), "own")])
+def test_a_running_server_is_changed_only_without_a_build_to_start_another(monkeypatch, tmp_path, build_dir,
+                                                                           server_of_set):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    (base / "session.test").write_text("statement ok\nSET threads = 1\n")
+    (base / "set.test").write_text("statement ok\nSET GLOBAL threads = 1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sqllogic, "_private_run", lambda *args: lambda r: "own")
+    monkeypatch.setattr(sqllogic, "_shared_run", lambda *args: lambda r: "running")
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=build_dir))
+    args = SimpleNamespace(server="127.0.0.1:7890", corpus=False, fast=False, biglake=False, override=False)
+    units = sqllogic.sqllogic_units(ctx, args, [])
+    for rerun in (False, True):
+        assert {(u.id.rsplit("/", 1)[1], u.run(SimpleNamespace(alone=rerun)), u.fixtures_for(int(rerun)))
+                for u in units} == {("session.test", "running", ("servers",)),
+                                    ("set.test", server_of_set, () if server_of_set == "own" else ("servers",))}
+
+
+def test_an_installed_package_is_a_build(tmp_path):
+    with pytest.raises(SystemExit, match="neither a build directory nor an installed package"):
+        Build.load(tmp_path, tmp_path)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "serened").write_text("")
+    build = Build.load(tmp_path, tmp_path)
+    assert (build.config_name(), build.fault_injection) == ("perf", False)
+    assert build.bin("serened") == tmp_path / "bin" / "serened"
+
+
 def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic"
-    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow"):
+    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow",
+                "duck/local.test", "duck/remote_internet.test_slow", "pg/local.test", "pg/remote_internet.test_slow"):
         (base / rel).parent.mkdir(parents=True, exist_ok=True)
         (base / rel).write_text("statement ok\nSELECT 1\n")
     monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
-                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(fault_injection=True))
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None, fault_injection=True))
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False, test=None,
-                           exclude=None)
+                           exclude=None, pg_regress=False)
 
     def files(suites):
         return sorted({u.id.split(":")[-1] for u in cli.build_units(ctx, args, suites, [])})
 
     assert files(["sqllogic", "recovery"]) == ["sdb/local.test"]
     assert files(["internet"]) == ["recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
+    assert files(["postgres", "duck"]) == ["duck/local.test", "pg/local.test"]
+    assert files(["postgres", "duck", "internet"]) == [
+        "duck/local.test", "duck/remote_internet.test_slow", "pg/local.test", "pg/remote_internet.test_slow",
+        "recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
     assert "internet" in cli.DEFAULT_SUITES
+
+
+def test_a_server_of_one_file_does_not_wait_for_the_disk_either(monkeypatch, tmp_path):
+    class Started(Exception):
+        pass
+
+    def start(*args, settings, **kwargs):
+        raise Started(settings)
+
+    monkeypatch.setattr(sqllogic, "Server", start)
+    run = sqllogic._private_run(None, None, "sdb/set.test", "pg-wire-simple", None)
+    with pytest.raises(Started) as started:
+        run(SimpleNamespace(dir=tmp_path, profile_dir=tmp_path))
+    assert started.value.args == ({"fsync_mode": "none"},)
 
 
 def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
@@ -361,7 +412,7 @@ def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_pat
     monkeypatch.setattr(servers.Server, "_wait_ready", lambda self: True)
     monkeypatch.setattr(servers.Server, "_reserve_port", lambda self: 1)
     monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: issued.append(sql) or "")
-    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SHARED_SERVER_SETTINGS)
+    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SERVER_SETTINGS)
     server.start()
     assert issued == ["SET GLOBAL fsync_mode = 'none'"]
     monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: None)
@@ -601,7 +652,8 @@ def test_only_the_changed_duck_tests_run_and_a_shared_file_picks_both_of_its_run
     (base / "duck" / "any").symlink_to("../any/duck/")
     (base / "sdb" / "duck" / "any").symlink_to("../../any/duck/")
     units = [unit("duck:duckdb:duck/any/a.test"), unit("duck:duckdb:duck/any/b.test"),
-             unit("sqllogic:pg-wire-simple:sdb/duck/any/a.test"), unit("postgres:pg-wire-simple:pg/c.test")]
+             unit("sqllogic:pg-wire-simple:sdb/duck/any/a.test"), unit("postgres:pg-wire-simple:pg/c.test"),
+             Unit("duck:duckdb:duck/any/d_internet.test_slow", "internet", None)]
     picked, tests = changed(monkeypatch, tmp_path, {"tests/sqllogic/any/duck/a.test": ""}, units)
     assert tests == {"duck:duckdb:duck/any/a.test", "sqllogic:pg-wire-simple:sdb/duck/any/a.test"}
     assert cli.keep_changed(units, picked, {"duck"}) == [units[0], units[2], units[3]]

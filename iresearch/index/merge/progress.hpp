@@ -20,7 +20,10 @@
 
 #pragma once
 
+#include <algorithm>
+#include <atomic>
 #include <cstddef>
+#include <cstdint>
 #include <functional>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -28,6 +31,34 @@
 namespace irs {
 
 using MergeProgress = std::function<bool()>;
+
+struct PartCounts {
+  uint64_t done = 0;
+  uint64_t planned = 0;
+};
+
+class PartCounter {
+ public:
+  void Plan(size_t parts) noexcept {
+    _planned.fetch_add(parts, std::memory_order_relaxed);
+  }
+
+  void Finish() noexcept { _done.fetch_add(1, std::memory_order_relaxed); }
+
+  PartCounts Counts() const noexcept {
+    // Relaxed loads of two counters: the plan of a part may read stale
+    // after its finish, so clamp to keep done <= planned.
+    const auto done = _done.load(std::memory_order_relaxed);
+    return {
+      .done = done,
+      .planned = std::max(_planned.load(std::memory_order_relaxed), done),
+    };
+  }
+
+ private:
+  std::atomic<uint64_t> _done{0};
+  std::atomic<uint64_t> _planned{0};
+};
 
 class ProgressTracker {
  public:

@@ -205,7 +205,10 @@ duckdb::LogicalType PathType(PathArgs args) {
 }
 
 struct PathStep {
-  bool operator==(const PathStep&) const = default;
+  bool operator==(const PathStep& other) const {
+    return args == other.args &&
+           duckdb::Value::NotDistinctFrom(value, other.value);
+  }
 
   PathArgs args;
   duckdb::Value value;
@@ -1677,7 +1680,7 @@ void WriteJsonObject(duckdb::Vector& result, duckdb::JSONStringWriter& out,
     out.Raw("}");
     return true;
   });
-  writer.WriteValue(object);
+  writer.WriteStringRef(object);
 }
 
 void JsonObjectFromPairsFunction(duckdb::DataChunk& args,

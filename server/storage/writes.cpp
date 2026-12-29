@@ -982,7 +982,7 @@ void Writes::AddInlineRows(duckdb::ClientContext& context,
   w.changes.AppendInsertRows(std::move(rows), bytes, column_ids);
   ++w.revision;
   if (w.changes.BufferedBytes() > flush_above ||
-      w.changes.collection->Count() > irs::doc_limits::kMaxDocs) {
+      w.changes.collection->Count() > PieceDocsMax()) {
     FlushRows(context, w, *LayoutToPack(w));
   }
 }
@@ -1881,28 +1881,39 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
   }
   if (rows > w.keyed_rows) {
     const auto& collection = *w.changes.collection;
+    const auto& stored_ids = w.changes.column_ids;
     std::vector<connector::ConstraintKeyEncoder> encoders;
     encoders.reserve(w.keys.size());
+    std::vector<connector::ColumnId> column_ids;
+    std::vector<duckdb::column_t> positions;
     for (const auto& spec : w.keys) {
-      encoders.emplace_back(context, spec.key);
+      const auto& encoder = encoders.emplace_back(context, spec.key);
+      const auto columns =
+        ColumnsToRead(encoder, [&](size_t part) { return spec.types[part]; });
+      for (const auto id : columns.ids) {
+        if (!absl::c_linear_search(column_ids, id)) {
+          column_ids.push_back(id);
+          positions.push_back(absl::c_find(stored_ids, id) -
+                              stored_ids.begin());
+        }
+      }
     }
     duckdb::ColumnDataScanState scan;
-    collection.InitializeScan(scan);
+    collection.InitializeScan(scan, std::move(positions));
     duckdb::DataChunk chunk;
     collection.InitializeScanChunk(scan, chunk);
     for (bool more = collection.Seek(w.keyed_rows, scan, chunk); more;
          more = collection.Scan(scan, chunk)) {
-      const auto first = scan.current_row_index;
+      const auto first = std::max(scan.current_row_index, w.keyed_rows);
+      const auto skipped = first - scan.current_row_index;
+      chunk.Slice(skipped, chunk.size() - skipped);
       for (size_t spec = 0; spec != w.keys.size(); ++spec) {
         auto& keys = w.keys[spec].kind == KeyKind::Reference && !replica
                        ? w.statement_heap
                        : heap;
         ForEachChunkKey(
-          chunk, w.changes.column_ids, encoders[spec], first,
+          chunk, column_ids, encoders[spec], first,
           [&](std::string_view key, irs::doc_id_t doc) {
-            if (static_cast<uint32_t>(doc) < w.keyed_rows) {
-              return;
-            }
             const auto stored = keys.AddBlob(key.data(), key.size());
             fresh[spec].push_back(stored);
             keyed.push_back(

@@ -114,8 +114,6 @@ static bool LeaveBlocking(SchedulerWorker& worker) {
   return --worker.blocking_depth == 0;
 }
 
-TaskScheduler::BlockingScope::BlockingScope() : BlockingScope(true) {}
-
 TaskScheduler::BlockingScope::BlockingScope(bool wake)
   : worker(current_worker && current_worker->in_task ? current_worker
                                                      : nullptr) {
@@ -186,15 +184,6 @@ TaskScheduler::~TaskScheduler() {
   }
 }
 
-TaskScheduler& TaskScheduler::GetScheduler(ClientContext& context) {
-  return irs::Runtime::Get().Scheduler();
-}
-
-std::shared_ptr<SchedulerAccount> TaskScheduler::CreateAccount(
-  SchedulerClass scheduler_class) {
-  return std::make_shared<SchedulerAccount>(queue, scheduler_class);
-}
-
 std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer() {
   return CreateProducer(background_account);
 }
@@ -203,39 +192,6 @@ std::unique_ptr<ProducerToken> TaskScheduler::CreateProducer(
   std::shared_ptr<SchedulerAccount> account) {
   return std::make_unique<ProducerToken>(account ? std::move(account)
                                                  : background_account);
-}
-
-void TaskScheduler::ScheduleTask(ProducerToken& token,
-                                 std::shared_ptr<Task> task) {
-  ScheduleTask(token, std::move(task), TaskSchedulerType::REGULAR);
-}
-
-void TaskScheduler::ScheduleTasks(ProducerToken& producer,
-                                  std::span<std::shared_ptr<Task>> tasks) {
-  ScheduleTasks(producer, tasks, TaskSchedulerType::REGULAR);
-}
-
-void TaskScheduler::ScheduleTask(ProducerToken& token,
-                                 std::shared_ptr<Task> task,
-                                 TaskSchedulerType pool_type) {
-  Enqueue(token, &task, 1, pool_type, true);
-}
-
-void TaskScheduler::ScheduleTasks(ProducerToken& producer,
-                                  std::span<std::shared_ptr<Task>> tasks,
-                                  TaskSchedulerType pool_type) {
-  Enqueue(producer, tasks.data(), tasks.size(), pool_type, true);
-}
-
-void TaskScheduler::ScheduleConcurrentTask(ProducerToken& producer,
-                                           std::shared_ptr<Task> task) {
-  Enqueue(producer, &task, 1, TaskSchedulerType::REGULAR, false);
-}
-
-void TaskScheduler::ScheduleConcurrentTasks(
-  ProducerToken& producer, std::span<std::shared_ptr<Task>> tasks) {
-  Enqueue(producer, tasks.data(), tasks.size(), TaskSchedulerType::REGULAR,
-          false);
 }
 
 bool TaskScheduler::StartBlockingTask(std::shared_ptr<Task> task) {
@@ -313,11 +269,6 @@ bool TaskScheduler::GetTaskFromProducer(ProducerToken& token,
                                         std::shared_ptr<Task>& task) {
   const absl::MutexLock lock(token.producer_lock);
   return GetTaskFromProducerLocked(token, task);
-}
-
-bool TaskScheduler::GetTaskFromProducerLocked(ProducerToken& token,
-                                              std::shared_ptr<Task>& task) {
-  return queue.DequeueFromProducer(token, task);
 }
 
 void TaskScheduler::Wake(idx_t count, optional_ptr<SchedulerAccount> account) {
@@ -977,7 +928,7 @@ void TaskScheduler::ExecuteSpare(std::atomic<bool>* marker) {
 idx_t TaskScheduler::NumberOfThreads() { return pool->NumberOfThreads(); }
 
 idx_t TaskScheduler::QueryThreads(ClientContext& context) {
-  const auto pool = GetScheduler(context).NumberOfThreads();
+  const auto pool = irs::Runtime::Get().Scheduler().NumberOfThreads();
   const auto& cap = context.config.threads;
   return cap.IsValid() ? std::min<idx_t>(pool, cap.GetIndex()) : pool;
 }
@@ -988,13 +939,9 @@ idx_t TaskScheduler::NumberOfAsyncThreads() {
 
 idx_t TaskScheduler::QueryAsyncThreads(ClientContext& context) {
   const auto async_threads = Settings::Get<AsyncThreadsSetting>(context);
-  return async_threads < 0 ? GetScheduler(context).NumberOfAsyncThreads()
-                           : NumericCast<idx_t>(async_threads);
-}
-
-TaskSchedulerType TaskScheduler::QueryAsyncPool(ClientContext& context) {
-  return QueryAsyncThreads(context) == 0 ? TaskSchedulerType::REGULAR
-                                         : TaskSchedulerType::ASYNC;
+  return async_threads < 0
+           ? irs::Runtime::Get().Scheduler().NumberOfAsyncThreads()
+           : NumericCast<idx_t>(async_threads);
 }
 
 void TaskScheduler::SetThreads(idx_t total, idx_t external) {
@@ -1018,8 +965,6 @@ void TaskScheduler::SetThreads(idx_t total, idx_t external) {
 void TaskScheduler::SetAsyncThreads(idx_t n) {
   async_threads.store(n, std::memory_order_relaxed);
 }
-
-void TaskScheduler::YieldThread() { std::this_thread::yield(); }
 
 idx_t TaskScheduler::GetEstimatedCPUId() {
   // this code comes from jemalloc

@@ -50,6 +50,7 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -146,9 +147,6 @@ constexpr std::string_view kUtcZoneIds[] = {
 constexpr std::string_view kGmtZoneIds[] = {
   "GMT",       "Etc/GMT", "GMT0",      "Etc/GMT0",  "GMT+0",
   "Etc/GMT+0", "GMT-0",   "Etc/GMT-0", "Greenwich", "Etc/Greenwich",
-};
-constexpr std::string_view kZeroOffsetAbbreviations[] = {
-  "gmt", "uct", "ut", "utc", "z", "zulu",
 };
 constexpr std::array<int64_t, kMaxTimestampPrecision + 1> kTimestampScales = {
   1000000, 100000, 10000, 1000, 100, 10, 1,
@@ -1693,7 +1691,7 @@ struct TmFromChar {
   int32_t us = 0;
   int32_t yysz = 0;
   Clock clock = Clock::k24Hour;
-  bool has_tz = false;
+  const duckdb::TimeZoneAbbreviation* zone = nullptr;
   DateMode mode = DateMode::kNone;
   int32_t tzsign = 0;
   int32_t tzh = 0;
@@ -1863,17 +1861,19 @@ void SkipOrdinal(const char*& src, uint8_t suffix) {
   }
 }
 
-size_t ZeroOffsetAbbreviationLength(const char* str) {
-  std::string token;
-  while (token.size() < kZoneTokenMaxLength &&
-         absl::ascii_isalpha(str[token.size()])) {
-    token.push_back(absl::ascii_tolower(str[token.size()]));
+const duckdb::TimeZoneAbbreviation* ReadZoneAbbreviation(const char*& src) {
+  size_t length = 0;
+  while (length < kZoneTokenMaxLength && absl::ascii_isalpha(src[length])) {
+    ++length;
   }
-  while (!token.empty() &&
-         !absl::c_linear_search(kZeroOffsetAbbreviations, token)) {
-    token.pop_back();
+  for (; length > 0; --length) {
+    const auto* zone = duckdb::TimeZoneNames::FindAbbreviation({src, length});
+    if (zone) {
+      src += length;
+      return zone;
+    }
   }
-  return token.size();
+  return nullptr;
 }
 
 void ParseZoneSign(const char*& src, TmFromChar& out, int32_t extra_skip) {
@@ -1899,10 +1899,9 @@ void ParseZoneOffset(const char*& src, TmFromChar& out, int32_t extra_skip,
 
 bool ParseZoneAbbreviation(const char*& src, TmFromChar& out,
                            const DchNode& node) {
-  if (const auto length = ZeroOffsetAbbreviationLength(src)) {
-    out.has_tz = true;
+  if (const auto* zone = ReadZoneAbbreviation(src)) {
+    out.zone = zone;
     out.tzsign = 0;
-    src += length;
     return true;
   }
   if (absl::ascii_isalpha(*src)) {
@@ -2227,6 +2226,7 @@ struct ParsedDateTime {
   int32_t fsec = 0;
   bool has_tz = false;
   int32_t gmtoffset = 0;
+  std::string_view zone;
   int32_t fprec = 0;
 };
 
@@ -2432,8 +2432,10 @@ ParsedDateTime DoToTimestamp(std::span<const DchNode> nodes, const char* text) {
     if (tmfc.tzsign > 0) {
       result.gmtoffset = -result.gmtoffset;
     }
-  } else if (tmfc.has_tz) {
-    result.has_tz = true;
+  } else if (tmfc.zone) {
+    result.has_tz = tmfc.zone->zone.empty();
+    result.gmtoffset = -tmfc.zone->utc_offset;
+    result.zone = tmfc.zone->zone;
   }
   return result;
 }
@@ -2853,8 +2855,8 @@ class NumProcessor {
       _inout_p{inout},
       _input_length{input_length} {}
 
-  char* Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
-            int32_t sign) {
+  std::string_view Run(std::span<const NumNode> nodes, int32_t out_pre_spaces,
+                       int32_t sign) {
     if (_num.zero_start) {
       --_num.zero_start;
     }
@@ -2863,7 +2865,7 @@ class NumProcessor {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("\"EEEE\" not supported for input"));
       }
-      return std::strcpy(_inout, _number);
+      return _number;
     }
     if (_is_to_char) {
       _sign = sign;
@@ -2923,16 +2925,13 @@ class NumProcessor {
       }
     }
     if (_is_to_char) {
-      *_inout_p = '\0';
-      return _inout;
+      return {_inout, _text_end ? _text_end : _inout_p};
     }
     if (*(_number_p - 1) == '.') {
-      *(_number_p - 1) = '\0';
-    } else {
-      *_number_p = '\0';
+      --_number_p;
     }
     _num.post = _read_post;
-    return _number;
+    return {_number, _number_p};
   }
 
  private:
@@ -3008,6 +3007,9 @@ class NumProcessor {
         return ApplySign('+');
       case NumKey::kPlusMinus:
         if (_is_to_char) {
+          if (_sign == 0) {
+            EndText(_inout_p);
+          }
           *_inout_p = static_cast<char>(_sign);
           return true;
         }
@@ -3075,6 +3077,12 @@ class NumProcessor {
     _num.post = 0;
   }
 
+  void EndText(const char* end) {
+    if (!_text_end) {
+      _text_end = end;
+    }
+  }
+
   void AppendSign() { *_inout_p++ = _sign == '-' ? '-' : '+'; }
 
   void WriteNumberPart(NumKey id) {
@@ -3113,7 +3121,8 @@ class NumProcessor {
       *_inout_p++ = '0';
       _num_in = true;
     } else {
-      if (*_number_p == '.') {
+      const char digit = *_number_p;
+      if (digit == '.') {
         *_inout_p++ = '.';
       } else if (!_last_relevant || _number_p <= _last_relevant ||
                  id == NumKey::kZero) {
@@ -3124,12 +3133,14 @@ class NumProcessor {
             *_inout_p++ = '0';
           }
         } else {
-          *_inout_p++ = *_number_p;
+          *_inout_p++ = digit;
           _num_in = true;
         }
       }
-      if (*_number_p != '\0') {
+      if (digit != '\0') {
         ++_number_p;
+      } else if (_num_in) {
+        EndText(_inout_p - 1);
       }
     }
     int32_t end =
@@ -3297,6 +3308,7 @@ class NumProcessor {
   char* _number_p;
   char* _inout;
   char* _inout_p;
+  const char* _text_end = nullptr;
   const char* _last_relevant = nullptr;
   int32_t _input_length;
   int32_t _num_count = 0;
@@ -3325,6 +3337,15 @@ void SetSignedDigits(NumberText& text, std::string digits) {
     digits.erase(0, 1);
   }
   text.number = std::move(digits);
+}
+
+void SetInteger(NumberText& text, int64_t value, int32_t zeros = 0) {
+  using Text = duckdb::NumberText;
+  const auto magnitude = Text::Magnitude(value);
+  const auto digits = Text::Digits(magnitude);
+  text.sign = value < 0 ? '-' : '+';
+  text.number.resize(digits + zeros, '0');
+  Text::Portable::WriteUnsignedExact(magnitude, digits, text.number.data());
 }
 
 enum class FloatStyle : uint8_t {
@@ -3414,18 +3435,18 @@ NumberText PrepareInt32(int32_t value, NumDesc& num) {
       FormatFloat(static_cast<double>(value), num.post, FloatStyle::kExponent);
     return text;
   }
+  int64_t shifted = value;
+  int32_t zeros = 0;
   if (num.Has(kNumMulti)) {
-    constexpr std::array<int32_t, 10> kPowers = {
+    constexpr std::array<int64_t, 10> kPowers = {
       1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000,
     };
-    const auto factor = num.multi < static_cast<int32_t>(kPowers.size())
-                          ? kPowers[num.multi]
-                          : std::numeric_limits<int32_t>::min();
-    value = static_cast<int32_t>(static_cast<uint32_t>(value) *
-                                 static_cast<uint32_t>(factor));
+    const auto step = std::min<int32_t>(num.multi, kPowers.size() - 1);
+    shifted *= kPowers[step];
+    zeros = value == 0 ? 0 : num.multi - step;
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, shifted, zeros);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -3460,7 +3481,7 @@ NumberText PrepareInt64(int64_t value, NumDesc& num) {
     }
     num.pre += num.multi;
   }
-  SetSignedDigits(text, absl::StrCat(value));
+  SetInteger(text, value);
   AppendZeroFraction(text, num);
   return text;
 }
@@ -3700,6 +3721,17 @@ struct FormattingState final : duckdb::FunctionLocalState {
   std::string input;
   std::string number;
   std::optional<SessionZone> zone;
+  const duckdb::ICUDateFunc::BindData* bind_data = nullptr;
+  std::optional<duckdb::ICUDateFunc::CalendarCacheState> named_zones;
+
+  int64_t ResolveIn(std::string_view name, int64_t wall) {
+    if (!named_zones) {
+      named_zones.emplace(*bind_data);
+    }
+    return duckdb::ICUDateFunc::FromNaive(named_zones->GetCalendar(name),
+                                          duckdb::timestamp_t{wall})
+      .value;
+  }
 };
 
 FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
@@ -3717,8 +3749,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto state = std::make_unique<FormattingState>();
-  state->zone.emplace(
-    irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
+  state->bind_data =
+    &irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data);
+  state->zone.emplace(*state->bind_data);
   return state;
 }
 
@@ -3996,21 +4029,36 @@ template<typename T, typename Prepare>
 void NumberToChar(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                   duckdb::Vector& result, Prepare prepare) {
   auto& local = GetFormattingState(state);
+  const auto convert = [&](T value, std::string_view format,
+                           const ParsedFormat<NumKeyword>& parsed) {
+    if (format.empty()) {
+      return duckdb::string_t{""};
+    }
+    auto num = parsed.num;
+    auto text = prepare(value, num);
+    local.output.assign(
+      format.size() * kNumMaxItemSize + text.number.size() + 2, '\0');
+    NumProcessor processor{num, true, text.number.data(), local.output.data(),
+                           0};
+    return duckdb::StringVector::AddString(
+      result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+  };
+  auto& formats = args.data[1];
+  if (formats.GetVectorType() == duckdb::VectorType::CONSTANT_VECTOR &&
+      !duckdb::ConstantVector::IsNull(formats)) {
+    const auto format =
+      duckdb::ConstantVector::GetData<duckdb::string_t>(formats)->AsView();
+    const auto& parsed = local.number_formats.Get(format);
+    duckdb::UnaryExecutor::Execute<T, duckdb::string_t>(
+      args.data[0], result, args.size(),
+      [&](T value) { return convert(value, format, parsed); });
+    return;
+  }
   duckdb::BinaryExecutor::Execute<T, duckdb::string_t, duckdb::string_t>(
-    args.data[0], args.data[1], result, args.size(),
+    args.data[0], formats, result, args.size(),
     [&](T value, duckdb::string_t format) {
-      if (format.GetSize() == 0) {
-        return duckdb::string_t{""};
-      }
-      const auto& parsed = local.number_formats.Get(format.AsView());
-      auto num = parsed.num;
-      auto text = prepare(value, num);
-      local.output.assign(
-        format.GetSize() * kNumMaxItemSize + text.number.size() + 2, '\0');
-      NumProcessor processor{num, true, text.number.data(), local.output.data(),
-                             0};
-      return duckdb::StringVector::AddString(
-        result, processor.Run(parsed.nodes, text.out_pre_spaces, text.sign));
+      const auto text = format.AsView();
+      return convert(value, text, local.number_formats.Get(text));
     });
 }
 
@@ -4062,7 +4110,7 @@ DecimalNumber ReadNumber(FormattingState& local,
   local.number.assign(format_length * kNumMaxItemSize + 2, '\0');
   NumProcessor processor{num, false, local.number.data(), local.input.data(),
                          static_cast<int32_t>(value.size())};
-  const std::string_view digits{processor.Run(parsed.nodes, 0, 0)};
+  const auto digits = processor.Run(parsed.nodes, 0, 0);
   const int32_t scale = num.post;
   const int32_t precision = num.pre + num.multi + scale;
   auto number = NumericInput(digits);
@@ -4345,6 +4393,8 @@ void ToTimestampFunction(duckdb::DataChunk& args,
               wall, int64_t{parsed.gmtoffset} * kUsecsPerSec, &instant)) {
           ThrowTimestampOutOfRange();
         }
+      } else if (!parsed.zone.empty()) {
+        instant = local.ResolveIn(parsed.zone, wall);
       } else {
         instant = local.zone->Resolve(wall);
       }

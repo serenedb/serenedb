@@ -48,8 +48,6 @@ class JoinRef : public TableRef {
   bool left_per_outer_row = false;
   //! ASCENDING for BY DISTANCE, DESCENDING for BY SIMILARITY (NEAREST only)
   OrderType nearest_order_type = OrderType::ASCENDING;
-  //! Whether APPROX was specified (NEAREST only) - defaults to EXACT, currently
-  //! informational
   bool nearest_approx = false;
   //! The set of USING columns (if any)
   std::vector<Identifier> using_columns;

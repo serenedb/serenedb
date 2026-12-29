@@ -92,6 +92,7 @@ class Stream final {
     return _tls_lock != nullptr || (_ssl == nullptr && !_injected);
   }
   void DecryptOnIo(absl::Mutex& lock) noexcept { _tls_lock = &lock; }
+  void LimitLastRecord(size_t bytes) noexcept { _last_record = bytes; }
   SSL* Tls() const noexcept { return _ssl; }
   void Close() noexcept;
 
@@ -330,6 +331,7 @@ class Stream final {
   void Progressed() noexcept;
   void LowWater(size_t bytes) noexcept;
   bool TakeWoken();
+  void CancelWait() noexcept;
   void PostWakeCancel() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   void AwaitWakeCancels() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex);
   asio_ns::error_code Open(
@@ -356,6 +358,7 @@ class Stream final {
   bool _injected = false;
   bool _timed_out = false;
   bool _certificate_requested = false;
+  bool _wait_canceled = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   absl::Mutex _wake_mutex;
@@ -371,6 +374,7 @@ class Stream final {
   size_t _keep_low_water = 1;
   size_t _cipher_chunk = 0;
   size_t _cipher_budget = std::numeric_limits<size_t>::max();
+  size_t _last_record = std::numeric_limits<size_t>::max();
   int _io_errno = 0;
   const char* _io_what = "";
   asio_ns::error_code _code;

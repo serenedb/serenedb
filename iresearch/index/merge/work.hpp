@@ -147,7 +147,7 @@ struct StageUnit {
 
 class MergeStages {
  public:
-  MergeStages(const MergePlan& plan, size_t threads, bool shuffled = false);
+  MergeStages(MergePlan& plan, size_t threads, bool shuffled = false);
 
   std::optional<StageUnit> Pick(MergeFits fits = AlwaysFits) const;
   void Start(StageUnit unit);
@@ -163,6 +163,7 @@ class MergeStages {
 
  private:
   const MergePlan& _plan;
+  PartCounter& _parts;
   size_t _threads;
   bool _shuffled;
   bool _setup = false;

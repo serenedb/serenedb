@@ -152,11 +152,11 @@ class MergeExecutorTest : public ::testing::Test {
   tests::Reader _reader;
   std::vector<const irs::SegmentView*> _inputs;
   irs::FunctionFieldOptions _plain{PlainColumns,
-                                   irs::tests::MakeNormColumnIdProvider(),
+                                   tests::MakeNormColumnIdProvider(),
                                    DEFAULT_ROW_GROUP_SIZE,
                                    {}};
   irs::FunctionFieldOptions _vectors{VectorColumns,
-                                     irs::tests::MakeNormColumnIdProvider(),
+                                     tests::MakeNormColumnIdProvider(),
                                      DEFAULT_ROW_GROUP_SIZE, VectorAnns()};
   irs::MergeDocMap _doc_map;
   irs::SegmentWriterOptions _options;
@@ -299,7 +299,7 @@ TEST_F(MergeExecutorTest, VectorUnitsWithoutIvfLeavePostingsFree) {
     [](irs::field_id id) {
       return id == kIvfColumn ? irs::ColumnOptions{} : VectorColumns(id);
     },
-    irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
+    tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
     std::move(hnsw_anns)};
   const auto out = MemoryDir();
   const auto plan = MakePlan(out, hnsw_only);

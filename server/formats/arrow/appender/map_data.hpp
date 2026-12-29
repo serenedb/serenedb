@@ -62,10 +62,8 @@ struct ArrowMapData {
     auto& key_data = *struct_data.child_data[0];
     auto& value_data = *struct_data.child_data[1];
 
-    Vector key_vector_copy(key_vector.GetType());
-    key_vector_copy.Slice(key_vector, child_sel, list_size);
-    Vector value_vector_copy(value_vector.GetType());
-    value_vector_copy.Slice(value_vector, child_sel, list_size);
+    Vector key_vector_copy(key_vector, child_sel, list_size);
+    Vector value_vector_copy(value_vector, child_sel, list_size);
     key_data.AppendChild(key_vector_copy, 0, list_size, list_size);
     value_data.AppendChild(value_vector_copy, 0, list_size, list_size);
 

@@ -43,7 +43,8 @@ std::unique_ptr<LogicalOperator> RegexRangeFilter::Rewrite(
         continue;
       }
       auto& info = downCast<RegexpMatchesBindData>(*func.BindInfo());
-      if (!info.range_success) {
+      if (!info.range_success || func.GetChildren()[0]->GetExpressionClass() !=
+                                   ExpressionClass::BOUND_COLUMN_REF) {
         continue;
       }
       auto filter_left = BoundComparisonExpression::Create(

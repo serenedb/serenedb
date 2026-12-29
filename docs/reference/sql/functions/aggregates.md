@@ -75,7 +75,7 @@ For example:
 
 All general aggregate functions ignore `NULL`s, except for [`list`](#listarg) ([`array_agg`](#listarg)), [`first`](#firstarg) ([`arbitrary`](#firstarg)) and [`last`](#lastarg). To exclude `NULL`s from `list`, you can use a [`FILTER` clause](../select/index.md). To ignore `NULL`s from `first`, you can use the [`any_value` aggregate](#any_valuearg).
 
-All general aggregate functions except [`count`](#countarg), `approx_count_distinct`, `entropy` and `regr_count` return `NULL` on empty groups. These four return `0`. In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
+All general aggregate functions except [`count`](#countarg), [`countif`](#countifarg), `approx_count_distinct`, `entropy` and `regr_count` return `NULL` on empty groups. These five return `0`. In particular, [`list`](#listarg) does _not_ return an empty list, [`sum`](#sumarg) does _not_ return zero, and [`string_agg`](#string_aggarg-sep) does _not_ return an empty string in this case.
 
 ## General Aggregate Functions
 
@@ -174,7 +174,7 @@ Finds the row with the minimum `val` and calculates the `arg` expression at that
 
 #### `avg(arg)`
 
-Calculates the average of all non-null values in `arg`. The average of `TIME` values is an `INTERVAL`. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Alias: `mean`.
+Calculates the average of all non-null values in `arg`. The average of `TIME` values is an `INTERVAL`, and that of `DATE` values a `TIMESTAMP`. Beside an infinite date or timestamp the average is that infinity, and `NULL` when both infinities occur. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Alias: `mean`.
 
 <SqlLogicTest id="reference/sql/functions/aggregates/avg" />
 
@@ -224,7 +224,7 @@ Returns the number of rows. Alias: `count(*)`.
 
 Returns the number of rows where `arg` is not `NULL`.
 
-`count(t.*)` counts the rows that come from `t`: a row whose columns are all `NULL` counts, a row an outer join adds where `t` has no match does not.
+`count(t)` and `count(t.*)` count the rows that come from `t`: a row whose columns are all `NULL` counts, a row an outer join adds where `t` has no match does not.
 
 <SqlLogicTest id="reference/sql/functions/aggregates/count" />
 
@@ -236,7 +236,7 @@ Returns the number of rows where `arg` is `true`.
 
 #### `favg(arg)`
 
-Calculates the average using a more accurate floating point summation (Kahan Sum). This function is [affected by ordering](#order-by-clause-in-aggregate-functions).
+Calculates the average using a more accurate floating point summation (Kahan Sum). An infinite value makes the average infinite, and both infinities make it `NaN`. This function is [affected by ordering](#order-by-clause-in-aggregate-functions).
 
 <SqlLogicTest id="reference/sql/functions/aggregates/favg" />
 
@@ -248,7 +248,7 @@ Returns the first value (null or non-null) from `arg`. This function is [affecte
 
 #### `fsum(arg)`
 
-Calculates the sum using a more accurate floating point summation (Kahan Sum). This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Aliases: `sumkahan`, `kahan_sum`.
+Calculates the sum using a more accurate floating point summation (Kahan Sum). An infinite value makes the sum infinite, and both infinities make it `NaN`. This function is [affected by ordering](#order-by-clause-in-aggregate-functions). Aliases: `sumkahan`, `kahan_sum`.
 
 <SqlLogicTest id="reference/sql/functions/aggregates/fsum" />
 

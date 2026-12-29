@@ -44,6 +44,7 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/statement/table.hpp"
+#include "server/function/scalar/list/vector_function_names.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace sdb::connector {
@@ -209,7 +210,8 @@ struct Key {
 
 class VectorReader final {
  public:
-  VectorReader(Key key, uint32_t dimension) : _key{key} {
+  VectorReader(Key key, uint32_t dimension, bool multi_vector)
+    : _key{key}, _multi_vector{multi_vector} {
     _info.d = static_cast<int>(dimension);
   }
 
@@ -326,6 +328,11 @@ class VectorReader final {
       _key.RefuseValue(_key.method, " opclass requires the '", kMetric,
                        "' option (one of: ", NamesOf(kMetrics, ", "),
                        "). Example: ", _key.method, " (metric = 'l2')");
+    }
+    if (_multi_vector && _info.metric != VectorMetric::InnerProduct) {
+      _key.RefuseValue(
+        "an index over FLOAT[N][] needs metric = 'ip', which maxsim() scores "
+        "with");
     }
     if (!_has_quant && _info.metric != VectorMetric::L1) {
       _info.quant.kind = VectorQuantization::SQ8;
@@ -458,19 +465,12 @@ class VectorReader final {
   Key _key;
   irs::AnnInfo _info;
   std::string_view _bits_option = kNbBits;
+  bool _multi_vector;
   bool _has_metric = false;
   bool _has_quant = false;
   bool _has_bits = false;
   bool _compressed = true;
 };
-
-uint32_t DimensionOf(const duckdb::LogicalType& type) noexcept {
-  return type.id() == duckdb::LogicalTypeId::ARRAY &&
-             duckdb::ArrayType::GetChildType(type).id() ==
-               duckdb::LogicalTypeId::FLOAT
-           ? static_cast<uint32_t>(duckdb::ArrayType::GetSize(type))
-           : 0;
-}
 
 irs::DistinctStats ReadDistinct(duckdb::ClientContext& context, const Key& key,
                                 const duckdb::Value& value,
@@ -500,14 +500,15 @@ irs::ColumnOptions ReadVectorOptions(duckdb::ClientContext& context,
                                      std::string_view column,
                                      const duckdb::LogicalType& type,
                                      const catalog::Options& options) {
-  const auto dimension = DimensionOf(type);
+  const auto dimension = VectorDimension(type);
   if (dimension == 0) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-      ERR_MSG("Column '", column, "' must be FLOAT[N] to use the '", method,
-              "' opclass, not ", type.ToString()));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                    ERR_MSG("Column '", column,
+                            "' must be FLOAT[N] or FLOAT[N][] to use the '",
+                            method, "' opclass, not ", type.ToString()));
   }
-  VectorReader reader{{.method = method, .column = column}, dimension};
+  VectorReader reader{
+    {.method = method, .column = column}, dimension, IsMultiVector(type)};
   return method == catalog::kIvfKeyMethod
            ? std::move(reader).Ivf(context, options)
            : std::move(reader).Hnsw(options);

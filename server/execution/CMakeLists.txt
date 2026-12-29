@@ -48,6 +48,7 @@ target_sources(
         index_scan/topk.cpp
         index_scan/tsdict.cpp
         index_scan/wildcard_check.cpp
+        join/runs.cpp
         join/spatial_join.cpp
         plan/lower_equality_to_ilike.cpp
 )

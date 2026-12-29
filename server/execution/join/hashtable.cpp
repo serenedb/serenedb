@@ -16,13 +16,18 @@
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <bit>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
+#include <span>
 
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -1865,8 +1870,55 @@ bool JoinHashTable::TryInitializePerfectHashTable() {
   DUCKDB_LOG(context, PhysicalOperatorLogType, op, "PhysicalHashJoin", "Lookup",
              {{"backend", !perfect_hash_table              ? "hash"
                           : perfect_hash_table->IsBitmap() ? "bitmap"
+                          : UsesRuns()                     ? "runs"
                                                            : "direct"}});
   return bool(perfect_hash_table);
+}
+
+bool JoinHashTable::WantsRuns(const idx_t probe_rows) const {
+  static constexpr idx_t LEAST_ROWS = idx_t(1) << 16;
+  static constexpr idx_t LEAST_ROWS_PER_KEY = 2;
+  const auto rows = Count();
+  if (!perfect_hash_candidate || join_type != JoinType::INNER ||
+      !non_equality_predicates.empty() || residual_predicate ||
+      HasDictSurvivingColumns() || rows < LEAST_ROWS ||
+      rows > std::numeric_limits<uint32_t>::max() ||
+      !irs::JoinRuns::CanStore(*layout_ptr, output_columns)) {
+    return false;
+  }
+  const auto keys =
+    perfect_hash_candidate->EstimateSize(rows, PointerTableSize(rows)) /
+    sizeof(uint64_t);
+  return keys != 0 && std::min(rows, probe_rows) >= LEAST_ROWS_PER_KEY * keys;
+}
+
+idx_t JoinHashTable::GetRunsSize() const {
+  return irs::JoinRuns::Bytes(*layout_ptr, output_columns, Count());
+}
+
+void JoinHashTable::BuildRuns() {
+  static constexpr idx_t CHUNKS_PER_TASK = 64;
+  D_ASSERT(UsesRuns());
+  perfect_hash_table->StartRuns();
+  runs.emplace(buffer_manager.GetBufferAllocator(), *layout_ptr, output_columns,
+               Count());
+  const auto workers = irs::QueryWorkers(context);
+  const auto chunks = data_collection->ChunkCount();
+  irs::ParallelFor(
+    workers, irs::math::DivCeil64(chunks, CHUNKS_PER_TASK), [&](idx_t task) {
+      const auto begin = task * CHUNKS_PER_TASK;
+      TupleDataChunkIterator iterator(
+        *data_collection, TupleDataPinProperties::KEEP_EVERYTHING_PINNED, begin,
+        std::min(begin + CHUNKS_PER_TASK, chunks), false);
+      std::array<data_ptr_t, STANDARD_VECTOR_SIZE> rows;
+      std::array<uint32_t, STANDARD_VECTOR_SIZE> positions;
+      do {
+        const auto count = perfect_hash_table->PlaceRows(
+          iterator.GetChunkState().row_locations, *layout_ptr, rows, positions,
+          workers.width > 1);
+        runs->Store({rows.data(), count}, positions.data());
+      } while (iterator.Next());
+    });
 }
 
 void JoinHashTable::AllocatePointerTable(bool use_radix_layout) {
@@ -2089,6 +2141,26 @@ bool JoinHashTable::TryProbePerfectHashTable(ScanStructure& scan_structure,
         scan_structure.dictionary_selection);
       scan_structure.local_probe_matches += scan_structure.count;
       return true;
+    case PerfectHashJoinTable::Type::RUNS: {
+      if (!scan_structure.run_scan) {
+        scan_structure.run_scan =
+          std::make_unique_for_overwrite<ScanStructure::RunScan>();
+        if (!scan_structure.dictionary_selection.IsSet()) {
+          scan_structure.dictionary_selection.Initialize(STANDARD_VECTOR_SIZE);
+        }
+      }
+      auto& scan = *scan_structure.run_scan;
+      idx_t matches = 0;
+      scan.position = 0;
+      scan.count =
+        perfect_hash_table->ProbeRuns(keys.data[0], scan_structure.sel_vector,
+                                      scan.begins, scan.ends, matches);
+      scan_structure.is_null = false;
+      scan_structure.finished = false;
+      scan_structure.count = scan.count;
+      scan_structure.local_probe_matches += matches;
+      return true;
+    }
     case PerfectHashJoinTable::Type::BITMAP:
       scan_structure.is_null = false;
       scan_structure.finished = false;
@@ -2451,6 +2523,8 @@ void ScanStructure::Next(DataChunk& keys, DataChunk& probe_data,
         NextMembershipJoin(keys, probe_data, result);
       } else if (ht.UsesDictionaryLookup()) {
         NextDictionaryJoin(probe_data, result);
+      } else if (ht.UsesRuns()) {
+        NextRunJoin(probe_data, result);
       } else {
         NextInnerJoin(keys, probe_data, result);
       }
@@ -2853,6 +2927,44 @@ void ScanStructure::NextDictionaryJoin(DataChunk& probe_data,
   }
   count = 0;
   finished = true;
+}
+
+void ScanStructure::NextRunJoin(DataChunk& probe_data, DataChunk& result) {
+  static constexpr idx_t RUNS_AHEAD = 8;
+  D_ASSERT(ht.join_type == JoinType::INNER && ht.UsesRuns());
+  if (count == 0) {
+    return;
+  }
+  auto& scan = *run_scan;
+  const auto runs = scan.count;
+  const auto probe_rows = sel_vector.data();
+  const auto rows = lhs_sel_vector.data();
+  const auto positions = dictionary_selection.data();
+  idx_t run = scan.position;
+  idx_t found = 0;
+  while (run < runs && found < STANDARD_VECTOR_SIZE) {
+    if (run + RUNS_AHEAD < runs) {
+      ht.runs->Expect(scan.begins[run + RUNS_AHEAD]);
+    }
+    const auto begin = scan.begins[run];
+    const auto taken = std::min<uint32_t>(
+      scan.ends[run] - begin,
+      UnsafeNumericCast<uint32_t>(STANDARD_VECTOR_SIZE - found));
+    const auto row = probe_rows[run];
+    for (uint32_t i = 0; i < taken; i++) {
+      rows[found + i] = row;
+      positions[found + i] = begin + i;
+    }
+    found += taken;
+    scan.begins[run] = begin + taken;
+    run += begin + taken == scan.ends[run];
+  }
+  scan.position = run;
+  count = runs - run;
+  const auto lhs_columns = ht.lhs_output_in_probe.size();
+  ProjectProbeColumns(probe_data, lhs_sel_vector, found, result, false);
+  ht.runs->Load({positions, found},
+                std::span(result.data).subspan(lhs_columns));
 }
 
 void ScanStructure::NextMembershipJoin(DataChunk& keys, DataChunk& probe_data,
@@ -3683,6 +3795,7 @@ void JoinHashTable::Reset() {
   probe_filter_type = ProbeFilterType::NONE;
   probe_bloom_filter.reset();
   materialized_dictionary.reset();
+  runs.reset();
   bucket_shift = 0;
   data_collection->Reset();
   hash_map.Reset();
@@ -3750,6 +3863,7 @@ void JoinHashTable::ResetForNewIterationSinglePartition() {
   should_build_prefix_range_filter = false;
   ResetMarkJoinInfo(*this);
   materialized_dictionary.reset();
+  runs.reset();
 }
 
 bool JoinHashTable::PrepareExternalFinalize(const idx_t max_ht_size) {
@@ -4022,7 +4136,7 @@ idx_t JoinHashTable::GetDictionaryReservationSize(
   }
   // External rounds invalidate pointers; surviving dictionaries already own the
   // payload representation.
-  if (external || HasDictSurvivingColumns() ||
+  if (external || HasDictSurvivingColumns() || UsesRuns() ||
       op.rhs_output_columns.col_types.empty()) {
     return 0;
   }

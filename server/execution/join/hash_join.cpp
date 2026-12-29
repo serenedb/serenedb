@@ -15,6 +15,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <limits>
 #include <mutex>
 #include <optional>
 
@@ -1301,6 +1302,9 @@ class HashJoinFinalizeEvent : public BasePipelineEvent {
       D_ASSERT(bucket_size <= sink.total_size);
       sink.UpdateInMemoryBuildSize(sink.total_size - bucket_size);
     }
+    if (ht.UsesRuns()) {
+      ht.BuildRuns();
+    }
 
     // Both finalize paths finish writing the chains before reaching here,
     // so dictionary emission is safe on either path
@@ -1648,6 +1652,20 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
   sink.owned_local_hash_tables.clear();
   ht.Unpartition();
 
+  if (ht.WantsRuns(sink.preserve_build_for_reuse
+                     ? std::numeric_limits<idx_t>::max()
+                     : children[0].get().estimated_cardinality)) {
+    const auto size = sink.total_size + ht.GetRunsSize();
+    sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(context,
+                                                                      size);
+    if (sink.GetMaxInMemoryHTSize() >= size) {
+      ht.UseRuns();
+      sink.UpdateInMemoryBuildSize(size);
+    } else {
+      sink.temporary_memory_state->SetRemainingSizeAndUpdateReservation(
+        context, sink.total_size);
+    }
+  }
   const auto use_perfect_hash = ht.TryInitializePerfectHashTable();
 
   Value min;

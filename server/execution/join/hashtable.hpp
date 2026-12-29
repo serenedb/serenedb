@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <array>
 #include <bit>
 #include <memory>
 #include <optional>
@@ -33,6 +34,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/chain_rule.hpp"
 #include "server/execution/join/perfect_hash_join_table.hpp"
+#include "server/execution/join/runs.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/planner/operator/join_type.hpp"
@@ -269,6 +271,13 @@ class JoinHashTable {
     //! Direct columnar lookup produces dictionary positions instead of row
     //! pointers.
     SelectionVector dictionary_selection;
+    struct RunScan {
+      idx_t position;
+      idx_t count;
+      std::array<uint32_t, STANDARD_VECTOR_SIZE> begins;
+      std::array<uint32_t, STANDARD_VECTOR_SIZE> ends;
+    };
+    std::unique_ptr<RunScan> run_scan;
 
     // whether or not the given tuple has found a match
     std::unique_ptr<bool[]> found_match;
@@ -312,6 +321,7 @@ class JoinHashTable {
     void NextInnerJoin(DataChunk& keys, DataChunk& probe_data,
                        DataChunk& result);
     void NextDictionaryJoin(DataChunk& probe_data, DataChunk& result);
+    void NextRunJoin(DataChunk& probe_data, DataChunk& result);
     void NextMembershipJoin(DataChunk& keys, DataChunk& probe_data,
                             DataChunk& result);
     void NextSemiJoin(DataChunk& keys, DataChunk& probe_data,
@@ -553,6 +563,15 @@ class JoinHashTable {
   //! Choose direct lookup from the completed in-memory build.
   bool TryInitializePerfectHashTable();
 
+  bool WantsRuns(idx_t probe_rows) const;
+  idx_t GetRunsSize() const;
+  void UseRuns() { perfect_hash_candidate->UseRuns(); }
+  bool UsesRuns() const {
+    return perfect_hash_table &&
+           perfect_hash_table->GetType() == PerfectHashJoinTable::Type::RUNS;
+  }
+  void BuildRuns();
+
   //! Number of matches from completed probe chunks.
   ShardedCounter probe_matches;
 
@@ -775,6 +794,7 @@ class JoinHashTable {
   //! the build has rows, for NULL
   bool DictionaryNeedsNull(const LogicalType& type) const;
   std::unique_ptr<MaterializedDictionary> materialized_dictionary;
+  std::optional<irs::JoinRuns> runs;
 
   //! Lock for combining data_collection when merging HTs
   absl::Mutex data_lock;

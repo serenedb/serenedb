@@ -20,9 +20,12 @@
 
 #include "server/execution/join/perfect_hash_join_table.hpp"
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <bit>
 #include <new>
+#include <utility>
 
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "server/execution/aggregate/ht_entry.hpp"
@@ -85,6 +88,14 @@ void PerfectHashJoinTable::ConvertToDictionary(Allocator& allocator,
   dense_slots = dense ? position : 0;
   entries = std::move(ranks);
   type = Type::DICTIONARY;
+}
+
+void PerfectHashJoinTable::StartRuns() {
+  D_ASSERT(type == Type::RUNS);
+  uint32_t start = 0;
+  for (auto& offset : GetOffsets().subspan(1)) {
+    start += std::exchange(offset, start);
+  }
 }
 
 namespace {
@@ -154,13 +165,22 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     }
     // Reserve one additional slot for NULL, including an all-NULL build.
     const auto slots = has_bounds ? KeyDistance(max, min).lower + 2 : 1;
-    const auto bytes = IsBitmap() ? ((slots + 63) / 64) * sizeof(uint64_t)
-                                  : slots * sizeof(uint64_t);
+    const auto bytes = [&] -> idx_t {
+      switch (GetType()) {
+        case Type::BITMAP:
+          return ((slots + 63) / 64) * sizeof(uint64_t);
+        case Type::RUNS:
+          return AlignValue((slots + 2) * sizeof(uint32_t));
+        case Type::ROWS:
+        case Type::DICTIONARY:
+          return slots * sizeof(uint64_t);
+      }
+    }();
     const auto budget =
       IsBitmap() && !track_matches
-        ? std::min<idx_t>(GetMaxBytes() / sizeof(uint64_t), build_count) *
+        ? std::min<idx_t>(MAX_BYTES / sizeof(uint64_t), build_count) *
             sizeof(uint64_t)
-        : std::min<idx_t>(GetMaxBytes(), pointer_table_size);
+        : std::min<idx_t>(MAX_BYTES, pointer_table_size);
     if (bytes > budget / (track_matches ? 2 : 1)) {
       return 0;
     }
@@ -175,20 +195,55 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     }
     domain_size = has_bounds ? KeyDistance(max, min).lower + 1 : 0;
     const auto bytes = size / (track_matches ? 2 : 1);
-    entries = allocator.TryAllocateHuge(bytes);
+    entries = allocator.Allocate(bytes);
     if (track_matches) {
-      match_entries = allocator.TryAllocateHuge(bytes);
+      match_entries = allocator.Allocate(bytes);
     }
     return true;
   }
 
   bool Insert(const Vector& rows, const TupleDataLayout& layout,
               idx_t pointer_offset, bool parallel) final {
-    return irs::Resolve(IsBitmap(), [&]<bool BITMAP> IRS_FORCE_INLINE {
-      return irs::Resolve(parallel, [&]<bool PARALLEL> {
-        return InsertRows<BITMAP, PARALLEL>(rows, layout, pointer_offset);
-      });
+    std::array<data_ptr_t, STANDARD_VECTOR_SIZE> found;
+    Slots slots;
+    const auto count = FindRowSlots(rows, layout, found, slots);
+    return irs::Resolve(parallel, [&]<bool PARALLEL> {
+      switch (GetType()) {
+        case Type::BITMAP:
+          InsertBits<PARALLEL>(slots, count);
+          return false;
+        case Type::RUNS: {
+          const auto counts = GetOffsets().data() + 1;
+          VisitSlots(slots, count, counts,
+                     [&](idx_t begin, idx_t end, uint32_t& rows_of_key) {
+                       Add<PARALLEL>(rows_of_key, end - begin);
+                     });
+          return true;
+        }
+        case Type::ROWS:
+        case Type::DICTIONARY:
+          return InsertRows<PARALLEL>(found, slots, count, pointer_offset);
+      }
     });
+  }
+
+  idx_t PlaceRows(const Vector& rows, const TupleDataLayout& layout,
+                  std::span<data_ptr_t> placed, std::span<uint32_t> positions,
+                  bool parallel) final {
+    D_ASSERT(GetType() == Type::RUNS);
+    Slots slots;
+    const auto count = FindRowSlots(rows, layout, placed, slots);
+    const auto ends = GetOffsets().data() + 1;
+    irs::Resolve(parallel, [&]<bool PARALLEL> {
+      VisitSlots(slots, count, ends,
+                 [&](idx_t begin, idx_t end, uint32_t& end_of_key) {
+                   auto position = Add<PARALLEL>(end_of_key, end - begin);
+                   for (auto i = begin; i < end; i++) {
+                     positions[i] = position++;
+                   }
+                 });
+    });
+    return count;
   }
 
   void GetRowPointers(const Vector& keys,
@@ -202,14 +257,17 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     const auto result = FlatVector::GetDataMutable<data_ptr_t>(pointers);
     count = irs::Resolve(sel && sel->IsSet(), [&]<bool HAS_SEL> {
       idx_t match_count = 0;
-      for (idx_t i = 0; i < count; i++) {
-        const auto row = HAS_SEL ? sel->get_index_unsafe(i) : i;
-        const auto slot = slots[i];
-        const auto pointer =
-          directory[slot & ~MISS_BIT] & -static_cast<uint64_t>(slot < MISS_BIT);
-        result[row] = cast_uint64_to_pointer(pointer);
-        matches.AppendIf(match_count, row, pointer != 0);
-      }
+      VisitPrefetched(
+        count, entries.GetSize() > PREFETCH_MIN_BYTES,
+        [&](idx_t i) { return &directory[slots[i] & ~MISS_BIT]; },
+        [&](idx_t i) {
+          const auto row = HAS_SEL ? sel->get_index_unsafe(i) : i;
+          const auto slot = slots[i];
+          const auto pointer = directory[slot & ~MISS_BIT] &
+                               -static_cast<uint64_t>(slot < MISS_BIT);
+          result[row] = cast_uint64_to_pointer(pointer);
+          matches.AppendIf(match_count, row, pointer != 0);
+        });
       return match_count;
     });
   }
@@ -296,17 +354,52 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     return count;
   }
 
+  idx_t ProbeRuns(const Vector& keys, SelectionVector& probe_sel,
+                  std::span<uint32_t> begins, std::span<uint32_t> ends,
+                  idx_t& matches) const final {
+    D_ASSERT(GetType() == Type::RUNS);
+    const auto key_count = keys.size();
+    Slots slots;
+    FindSlots(keys.Values<T>(), nullptr, key_count, slots);
+    const auto offsets = GetOffsets().data();
+    const auto no_rows = UnsafeNumericCast<uint32_t>(domain_size + 1);
+    const auto probe = probe_sel.data();
+    idx_t count = 0;
+    idx_t total = 0;
+    VisitPrefetched(
+      key_count, entries.GetSize() > PREFETCH_MIN_BYTES,
+      [&](idx_t i) { return &offsets[std::min(slots[i], no_rows)]; },
+      [&](idx_t i) {
+        const auto slot = std::min(slots[i], no_rows);
+        const auto begin = offsets[slot];
+        const auto end = offsets[slot + 1];
+        probe[count] = UnsafeNumericCast<sel_t>(i);
+        begins[count] = begin;
+        ends[count] = end;
+        total += end - begin;
+        count += begin != end;
+      });
+    matches = total;
+    return count;
+  }
+
  private:
   using Slots = std::array<uint32_t, STANDARD_VECTOR_SIZE>;
 
-  template<bool BITMAP, bool PARALLEL>
-  bool InsertRows(const Vector& rows, const TupleDataLayout& layout,
-                  const idx_t pointer_offset) {
+  template<bool PARALLEL>
+  IRS_FORCE_INLINE static uint32_t Add(uint32_t& value, const uint32_t added) {
+    if constexpr (PARALLEL) {
+      return std::atomic_ref{value}.fetch_add(added, std::memory_order_relaxed);
+    } else {
+      return std::exchange(value, value + added);
+    }
+  }
+
+  idx_t FindRowSlots(const Vector& rows, const TupleDataLayout& layout,
+                     const std::span<data_ptr_t> found, Slots& slots) const {
     const auto key_offset = layout.GetOffsets()[0];
     const auto column_count = layout.ColumnCount();
-    const auto directory = GetEntries().data();
-    const auto atomic_directory = GetAtomicEntries().data();
-    bool has_chains = false;
+    idx_t count = 0;
     for (auto entry : rows.Values<data_ptr_t>()) {
       const auto row = entry.GetValue();
       const auto valid =
@@ -317,23 +410,76 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
       const auto slot =
         valid ? GetIndex(Load<T>(row + key_offset)) : domain_size;
       D_ASSERT(slot <= domain_size);
-      if constexpr (BITMAP) {
-        const auto mask = uint64_t{1} << (slot % 64);
-        if constexpr (PARALLEL) {
-          SetBitShared(atomic_directory[slot / 64], mask);
-        } else {
-          directory[slot / 64] |= mask;
-        }
+      found[count] = row;
+      slots[count] = UnsafeNumericCast<uint32_t>(slot);
+      count++;
+    }
+    return count;
+  }
+
+  template<typename Entry, typename Visit>
+  IRS_FORCE_INLINE void VisitSlots(const Slots& slots, const idx_t count,
+                                   Entry* const directory,
+                                   Visit&& visit) const {
+    const bool prefetch = entries.GetSize() > PREFETCH_MIN_BYTES;
+    uint32_t changes = 0;
+    for (idx_t i = 1; i < count; i++) {
+      changes += slots[i] != slots[i - 1];
+    }
+    if (changes >= count / 2) {
+      VisitPrefetched(
+        count, prefetch, [&](idx_t i) { return &directory[slots[i]]; },
+        [&](idx_t i) { visit(i, i + 1, directory[slots[i]]); });
+      return;
+    }
+    std::array<sel_t, STANDARD_VECTOR_SIZE + 1> begins;
+    begins[0] = 0;
+    idx_t visits = 1;
+    for (idx_t i = 1; i < count; i++) {
+      begins[visits] = UnsafeNumericCast<sel_t>(i);
+      visits += slots[i] != slots[i - 1];
+    }
+    begins[visits] = UnsafeNumericCast<sel_t>(count);
+    VisitPrefetched(
+      visits, prefetch, [&](idx_t i) { return &directory[slots[begins[i]]]; },
+      [&](idx_t i) {
+        visit(begins[i], begins[i + 1], directory[slots[begins[i]]]);
+      });
+  }
+
+  template<bool PARALLEL>
+  void InsertBits(const Slots& slots, const idx_t count) {
+    const auto words = GetEntries().data();
+    const auto atomic_words = GetAtomicEntries().data();
+    for (idx_t i = 0; i < count; i++) {
+      const auto slot = slots[i];
+      const auto mask = uint64_t{1} << (slot % 64);
+      if constexpr (PARALLEL) {
+        SetBitShared(atomic_words[slot / 64], mask);
       } else {
-        const auto pointer = cast_pointer_to_uint64(row);
-        const auto previous = PARALLEL
-                                ? atomic_directory[slot].exchange(
-                                    pointer, std::memory_order_relaxed)
-                                : std::exchange(directory[slot], pointer);
-        Store<uint64_t>(previous, row + pointer_offset);
-        has_chains |= previous != 0;
+        words[slot / 64] |= mask;
       }
     }
+  }
+
+  template<bool PARALLEL>
+  bool InsertRows(const std::span<const data_ptr_t> rows, const Slots& slots,
+                  const idx_t count, const idx_t pointer_offset) {
+    bool has_chains = false;
+    VisitSlots(slots, count, GetEntries().data(),
+               [&](idx_t begin, idx_t end, uint64_t& entry) {
+                 for (auto i = begin + 1; i < end; i++) {
+                   Store<uint64_t>(cast_pointer_to_uint64(rows[i - 1]),
+                                   rows[i] + pointer_offset);
+                 }
+                 const auto last = cast_pointer_to_uint64(rows[end - 1]);
+                 const auto previous = PARALLEL
+                                         ? std::atomic_ref{entry}.exchange(
+                                             last, std::memory_order_relaxed)
+                                         : std::exchange(entry, last);
+                 Store<uint64_t>(previous, rows[begin] + pointer_offset);
+                 has_chains |= previous != 0 || end - begin > 1;
+               });
     return has_chains;
   }
 
@@ -410,9 +556,8 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
   }
 
   void CheckRange() {
-    const auto max_slots = IsBitmap()
-                             ? GetMaxBytes() * 8 / (track_matches ? 2 : 1)
-                             : GetMaxBytes() / sizeof(uint64_t);
+    const auto max_slots = IsBitmap() ? MAX_BYTES * 8 / (track_matches ? 2 : 1)
+                                      : MAX_BYTES / sizeof(uint64_t);
     range_too_large =
       KeyDistance(max, min) >= static_cast<uhugeint_t>(max_slots - 1);
   }
@@ -422,16 +567,9 @@ class TypedPerfectHashJoinTable final : public PerfectHashJoinTable {
     return KeyDistance(value, min).lower;
   }
 
-  idx_t GetMaxBytes() const {
-    return IsBitmap() ? MAX_BITMAP_BYTES : MAX_BYTES;
-  }
-
-  static constexpr idx_t MAX_BITMAP_BYTES = 64ULL * 1024ULL * 1024ULL;
   static constexpr uint32_t MISS_BIT = static_cast<uint32_t>(1) << 31;
-  static_assert(MAX_BITMAP_BYTES * 8 < MISS_BIT,
-                "Bitmap slots must leave the high bit available");
-  static_assert(MAX_BYTES / sizeof(uint64_t) < MISS_BIT,
-                "Directory slots must leave the high bit available");
+  static_assert(MAX_BYTES * 8 < MISS_BIT,
+                "Slots must leave the high bit available");
   bool has_bounds = false;
   bool range_too_large = false;
   T min{};

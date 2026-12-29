@@ -1,0 +1,163 @@
+# A join over two ranges where one side turns out to have no rows, and one whose condition fails on some row.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE l AS SELECT i AS a, i + 10 AS b FROM range(5000) t(i);
+
+
+statement ok
+CREATE TABLE r AS SELECT i AS a, i + 10 AS b, CASE WHEN i = 4321 THEN 'x' ELSE i::VARCHAR END AS s FROM range(5000) t(i);
+
+
+statement ok
+CREATE VIEW no_l AS SELECT * FROM l WHERE a * a = 3;
+
+
+statement ok
+CREATE VIEW no_r AS SELECT * FROM r WHERE a * a = 3;
+
+
+statement ok
+CREATE VIEW maybe_l AS SELECT * FROM l WHERE a * a % 10 > 9;
+
+
+statement ok
+CREATE TABLE few_r AS SELECT * FROM r WHERE a < 100;
+
+
+statement ok
+SET nested_loop_join_threshold = 0;
+
+
+statement ok
+SET merge_join_threshold = 0;
+
+
+query
+SELECT count(*), count(l.a), count(r.a), sum(l.a), sum(r.a) FROM l JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count	count	count	sum	sum
+94910	94910	94910	237227545	237227545
+
+
+foreach threads 1 4
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT count(*) FROM no_l l JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM no_l l LEFT JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*), count(l.a), sum(r.a) FROM no_l l RIGHT JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count	count	sum
+5000	0	12497500
+
+
+query
+SELECT count(*), count(l.a), sum(r.a) FROM no_l l FULL JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count	count	sum
+5000	0	12497500
+
+
+query
+SELECT count(*), count(l.a), sum(r.a) FROM maybe_l l RIGHT JOIN few_r r ON l.a < r.b AND r.a < l.b;
+----
+count	count	sum
+100	0	4950
+
+
+query
+SELECT count(*), count(l.a), sum(r.a) FROM maybe_l l FULL JOIN few_r r ON l.a < r.b AND r.a < l.b;
+----
+count	count	sum
+100	0	4950
+
+
+query
+SELECT count(*) FROM maybe_l l JOIN few_r r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM no_l l SEMI JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM no_l l ANTI JOIN r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM l JOIN no_r r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*), sum(l.a), count(r.a) FROM l LEFT JOIN no_r r ON l.a < r.b AND r.a < l.b;
+----
+count	sum	count
+5000	12497500	0
+
+
+query
+SELECT count(*) FROM l RIGHT JOIN no_r r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+query
+SELECT count(*), sum(l.a), count(r.a) FROM l FULL JOIN no_r r ON l.a < r.b AND r.a < l.b;
+----
+count	sum	count
+5000	12497500	0
+
+
+query
+SELECT count(*) FROM no_l l FULL JOIN no_r r ON l.a < r.b AND r.a < l.b;
+----
+count
+0
+
+
+statement error
+SELECT count(*) FROM l LEFT JOIN r ON l.a < r.b AND r.a < l.b AND r.s::BIGINT + l.a > 0;
+----
+<REGEX>:.*Could not convert string 'x' to INT64.*
+
+
+query
+SELECT count(*) FROM l LEFT JOIN r ON l.a < r.b AND r.a < l.b AND length(r.s) > 1;
+----
+count
+94747
+
+
+endloop

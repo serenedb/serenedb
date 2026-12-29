@@ -1,0 +1,138 @@
+# Keys that only one side has: whether their rows are returned depends on the join type.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE l AS SELECT * FROM (VALUES (1, 10), (1, 30), (2, 10), (2, 5), (3, 20)) t(k, ts);
+
+
+statement ok
+CREATE TABLE r AS SELECT * FROM (VALUES (2, 1), (2, 7), (2, 50), (4, 1), (5, 2), (6, 3)) t(k, ts);
+
+
+statement ok
+CREATE TABLE big_l AS SELECT i % 3 AS k, (i * 7919) % 50021 AS ts, i AS id FROM range(30000) t(i);
+
+
+statement ok
+CREATE TABLE big_r AS SELECT i % 40 + 2 AS k, (i * 104729) % 50021 AS ts, i AS id FROM range(60000) t(i);
+
+
+foreach threads 1 3 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT l.k, l.ts, r.k, r.ts FROM l ASOF JOIN r ON l.k = r.k AND l.ts >= r.ts ORDER BY ALL;
+----
+k	ts	k	ts
+2	5	2	1
+2	10	2	7
+
+
+query
+SELECT l.k, l.ts, r.k, r.ts FROM l ASOF LEFT JOIN r ON l.k = r.k AND l.ts >= r.ts ORDER BY ALL;
+----
+k	ts	k	ts
+1	10	NULL	NULL
+1	30	NULL	NULL
+2	5	2	1
+2	10	2	7
+3	20	NULL	NULL
+
+
+query
+SELECT l.k, l.ts, r.k, r.ts FROM l ASOF RIGHT JOIN r ON l.k = r.k AND l.ts >= r.ts ORDER BY ALL;
+----
+k	ts	k	ts
+2	5	2	1
+2	10	2	7
+NULL	NULL	2	50
+NULL	NULL	4	1
+NULL	NULL	5	2
+NULL	NULL	6	3
+
+
+query
+SELECT l.k, l.ts, r.k, r.ts FROM l ASOF FULL JOIN r ON l.k = r.k AND l.ts >= r.ts ORDER BY ALL;
+----
+k	ts	k	ts
+1	10	NULL	NULL
+1	30	NULL	NULL
+2	5	2	1
+2	10	2	7
+3	20	NULL	NULL
+NULL	NULL	2	50
+NULL	NULL	4	1
+NULL	NULL	5	2
+NULL	NULL	6	3
+
+
+query
+SELECT k, ts FROM l ASOF SEMI JOIN r ON l.k = r.k AND l.ts >= r.ts ORDER BY ALL;
+----
+k	ts
+2	5
+2	10
+
+
+query
+SELECT k, ts FROM l ASOF ANTI JOIN r ON l.k = r.k AND l.ts >= r.ts ORDER BY ALL;
+----
+k	ts
+1	10
+1	30
+3	20
+
+
+query
+SELECT count(*), count(l.id), count(r.id), sum(l.id), sum(r.id)
+FROM big_l l ASOF JOIN big_r r ON l.k = r.k AND l.ts >= r.ts;
+----
+count	count	count	sum	sum
+10000	10000	10000	150005000	280313280
+
+
+query
+SELECT count(*), count(l.id), count(r.id), sum(l.id), sum(r.id)
+FROM big_l l ASOF LEFT JOIN big_r r ON l.k = r.k AND l.ts >= r.ts;
+----
+count	count	count	sum	sum
+30000	30000	10000	449985000	280313280
+
+
+query
+SELECT count(*), count(l.id), count(r.id), sum(l.id), sum(r.id)
+FROM big_l l ASOF RIGHT JOIN big_r r ON l.k = r.k AND l.ts >= r.ts;
+----
+count	count	count	sum	sum
+68585	10000	68585	150005000	2040231920
+
+
+query
+SELECT count(*), count(l.id), count(r.id), sum(l.id), sum(r.id)
+FROM big_l l ASOF FULL JOIN big_r r ON l.k = r.k AND l.ts >= r.ts;
+----
+count	count	count	sum	sum
+88585	30000	68585	449985000	2040231920
+
+
+query
+SELECT count(*), sum(id) FROM big_l l ASOF SEMI JOIN big_r r ON l.k = r.k AND l.ts >= r.ts;
+----
+count	sum
+10000	150005000
+
+
+query
+SELECT count(*), sum(id) FROM big_l l ASOF ANTI JOIN big_r r ON l.k = r.k AND l.ts >= r.ts;
+----
+count	sum
+20000	299980000
+
+
+endloop

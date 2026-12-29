@@ -1,0 +1,74 @@
+# Joins and windows that finish one group of keys after the other feed a partitioned COPY that flushes all the time.
+# The rows with the smallest keys are the expensive ones, so some threads write while the others have nothing to do.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE l AS SELECT i, i % 7 AS k, (i * 7919) % 200003 AS ts FROM range(200000) t(i);
+
+
+statement ok
+CREATE TABLE r AS SELECT i, i % 11 AS k, (i * 104729) % 200003 AS ts FROM range(200000) t(i);
+
+
+statement ok
+CREATE VIEW inner_join AS
+SELECT l.i, r.i AS ri, l.i % 3 AS part, CASE WHEN l.ts < 20000 THEN md5(repeat(l.ts::VARCHAR, 100)) END AS slow
+FROM l ASOF JOIN r ON l.k = r.k AND l.ts >= r.ts;
+
+
+statement ok
+CREATE VIEW left_join AS
+SELECT l.i, r.i AS ri, l.i % 3 AS part, CASE WHEN l.ts < 20000 THEN md5(repeat(l.ts::VARCHAR, 100)) END AS slow
+FROM l ASOF LEFT JOIN r ON l.k + 5 = r.k AND l.ts >= r.ts;
+
+
+statement ok
+CREATE VIEW full_join AS
+SELECT l.i, r.i AS ri, coalesce(l.i, r.i) % 3 AS part, CASE WHEN l.ts < 20000 THEN md5(repeat(l.ts::VARCHAR, 100)) END AS slow
+FROM l ASOF FULL JOIN r ON l.k + 5 = r.k AND l.ts >= r.ts;
+
+
+statement ok
+CREATE VIEW window_function AS
+SELECT i, row_number() OVER (PARTITION BY k ORDER BY ts) AS ri, i % 3 AS part, CASE WHEN ts < 20000 THEN md5(repeat(ts::VARCHAR, 100)) END AS slow
+FROM l;
+
+
+statement ok
+CREATE VIEW range_join AS
+SELECT l.i, r.i AS ri, coalesce(l.i, r.i) % 3 AS part, CASE WHEN l.ts < 20000 THEN md5(repeat(l.ts::VARCHAR, 100)) END AS slow
+FROM (SELECT * FROM l WHERE i < 20000) l FULL JOIN (SELECT * FROM r WHERE i < 20000) r ON l.ts < r.ts AND l.ts + 100 > r.ts;
+
+
+statement ok
+SET threads = 4;
+
+
+statement ok
+SET partitioned_write_flush_threshold = 2048;
+
+
+statement ok
+SET statement_timeout = '100s';
+
+
+foreach source inner_join left_join full_join window_function range_join
+
+
+statement ok
+COPY ${source} TO '${__TEST_DIR__}/${source}' (FORMAT parquet, PARTITION_BY (part));
+
+
+query
+SELECT count(*) > 100000 AS many,
+  (SELECT count(*) FROM (SELECT * FROM ${source} EXCEPT ALL SELECT i, ri, part, slow FROM read_parquet('${__TEST_DIR__}/${source}/**/*.parquet'))) AS missing,
+  (SELECT count(*) FROM (SELECT i, ri, part, slow FROM read_parquet('${__TEST_DIR__}/${source}/**/*.parquet') EXCEPT ALL SELECT * FROM ${source})) AS added
+FROM ${source};
+----
+many	missing	added
+t	0	0
+
+
+endloop

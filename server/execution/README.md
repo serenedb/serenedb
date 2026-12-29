@@ -1,6 +1,6 @@
 # execution
 
-Running a plan. `plan` makes physical operators of the logical ones, and `pipeline` runs them in parallel. The files outside the directories are what every operator is made of: `operator`, its states, type and progress, and the context it runs in.
+Running a plan. `plan` makes physical operators of the logical ones, and `pipeline` runs them in parallel. The files outside the directories are what every operator is made of: `operator`, its states, type and progress, and the context it runs in. `staged_source` hands out the work of the sources that take their rows through several stages: windows, ASOF joins and IE joins.
 
 The operators are grouped by what they do. An operator's file has its name and its class is `Physical<Name>`: `join/hash_join` has `PhysicalHashJoin`. What only the operators of a group need is beside them.
 

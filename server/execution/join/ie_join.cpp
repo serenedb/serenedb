@@ -11,15 +11,13 @@
 
 #include "server/execution/join/ie_join.hpp"
 
-#include <absl/algorithm/container.h>
-#include <absl/synchronization/mutex.h>
-
 #include <optional>
 #include <utility>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/temporary_memory_manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -28,6 +26,7 @@
 #include "server/execution/join/ie_join_union.hpp"
 #include "server/execution/pipeline/event.hpp"
 #include "server/execution/pipeline/meta_pipeline.hpp"
+#include "server/execution/staged_source.hpp"
 #include "server/execution/thread_context.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/reference.hpp"
@@ -274,115 +273,34 @@ OperatorResultType PhysicalIEJoin::ExecuteInternal(ExecutionContext& context,
 // Source
 //===--------------------------------------------------------------------===//
 enum class IEJoinSourceStage : uint8_t {
-  INIT = 0,
-  SINK_L1 = 1,
-  FINALIZE_L1 = 2,
-  MATERIALIZE_L1 = 3,
-  EXTRACT_LI = 4,
-  SINK_L2 = 5,
-  FINALIZE_L2 = 6,
-  MATERIALIZE_L2 = 7,
-  EXTRACT_P = 8,
-  FILL_B = 9,
-  MERGE_B = 10,
-  INNER = 11,
-  OUTER = 12,
-  ANTI = 13,
-  DONE = 14,
+  SINK_L1,
+  FINALIZE_L1,
+  MATERIALIZE_L1,
+  EXTRACT_LI,
+  SINK_L2,
+  FINALIZE_L2,
+  MATERIALIZE_L2,
+  EXTRACT_P,
+  FILL_B,
+  MERGE_B,
+  INNER,
+  OUTER,
+  ANTI,
+  DONE,
 };
 
-struct IEJoinSourceTask {
-  using ChunkRange = std::pair<idx_t, idx_t>;
-
-  IEJoinSourceTask() {}
-
-  IEJoinSourceStage stage = IEJoinSourceStage::DONE;
-  //! The thread index (for local state)
-  idx_t thread_idx = 0;
-  //! The chunk range
-  ChunkRange range;
-};
-
-class IEJoinLocalSourceState;
-
-class IEJoinGlobalSourceState : public GlobalSourceState {
+class IEJoinGlobalSourceState
+  : public StagedGlobalSourceState<IEJoinSourceStage> {
  public:
-  using Task = IEJoinSourceTask;
-  using TaskPtr = optional_ptr<Task>;
   using SortedTable = PhysicalRangeJoin::GlobalSortedTable;
 
   IEJoinGlobalSourceState(const PhysicalIEJoin& op, ClientContext& client,
                           IEJoinGlobalState& gsink);
 
-  template<typename T>
-  static T BinValue(T n, T val) {
-    return ((n + (val - 1)) / val);
-  }
-
-  idx_t GetStageCount(IEJoinSourceStage stage) const {
-    return stage_tasks[size_t(stage)];
-  }
-
-  std::atomic<idx_t>& GetStageNext(IEJoinSourceStage stage) {
-    return completed[size_t(stage)];
-  }
-
-  //! The processing stage for this group
-  IEJoinSourceStage GetStage() const { return stage; }
-
-  //! The total number of tasks we will execute
-  idx_t GetTaskCount() const {
-    return stage_begin[size_t(IEJoinSourceStage::DONE)];
-  }
-
-  static idx_t WeightOf(IEJoinSourceStage stage) {
-    static constexpr idx_t STAGES_BEFORE_INNER = 8;
-    return stage == IEJoinSourceStage::INNER ? STAGES_BEFORE_INNER : 1;
-  }
-
-  //! Are there any more tasks?
-  bool HasMoreTasks() const { return !stopped && started < total_tasks; }
-  bool HasUnfinishedTasks() const { return !stopped && finished < total_tasks; }
-
-  bool TryPrepareNextStage();
   void ReserveMemory(ClientContext& client);
-  //! Finish the current task (if any), advance the stage if that was its last
-  //! task, and try to get the next task. Runs under the lock so that a caller
-  //! can decide to block on failure without missing an unblock.
-  bool TryNextTaskLocked(TaskPtr& task, Task& task_local)
-    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
- public:
-  idx_t MaxThreads() override;
-
-  ProgressData GetProgress() const;
-
-  //! The processing stage
-  std::atomic<IEJoinSourceStage> stage;
-  //! Stop producing tasks
-  std::atomic<bool> stopped;
   const PhysicalIEJoin& op;
   IEJoinGlobalState& gsink;
-  //! The the number of tasks per stage.
-  std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1>
-    stage_tasks;
-  //! The the first task in the stage, all values are initialized to 0.
-  std::array<idx_t, static_cast<uint8_t>(IEJoinSourceStage::DONE) + 1>
-    stage_begin = {};
-  //! The next task to process
-  idx_t next_task = 0;
-  //! The total number of tasks
-  idx_t total_tasks = 0;
-  //! The number of started tasks
-  std::atomic<idx_t> started;
-  //! The number of tasks finished.
-  std::atomic<idx_t> finished;
-  //! The number of completed tasks for each stage
-  std::array<std::atomic<idx_t>,
-             static_cast<size_t>(IEJoinSourceStage::DONE) + 1>
-    completed;
-  //! The progress of the tasks
-  TaskProgress task_progress;
 
   std::unique_ptr<TemporaryMemoryState> memory;
   bool columns_fit_in_memory = false;
@@ -398,61 +316,81 @@ class IEJoinGlobalSourceState : public GlobalSourceState {
   std::vector<irs::DynamicBitset> b;
 
   // Join queue state
-  idx_t l2_blocks = 0;
-  idx_t per_thread = 0;
+  idx_t blocks_per_task = 0;
   idx_t left_blocks = 0;
   idx_t right_blocks = 0;
 
   // Outer joins
   idx_t left_outers = 0;
-  idx_t right_outers = 0;
+
+  // ANTI and MARK joins return every row with NULL comparisons
+  idx_t first_null_block = 0;
 
  protected:
-  void Initialize();
-  void FinishTask(TaskPtr task);
-  bool TryNextTask(Task& task);
+  idx_t WeightOf(IEJoinSourceStage stage) const final {
+    static constexpr idx_t STAGES_BEFORE_INNER = 8;
+    return stage == IEJoinSourceStage::INNER ? STAGES_BEFORE_INNER : 1;
+  }
 };
 
 IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin& op,
                                                  ClientContext& client,
                                                  IEJoinGlobalState& gsink)
-  : stage(IEJoinSourceStage::INIT),
-    stopped(false),
-    op(op),
-    gsink(gsink),
-    started(0),
-    finished(0) {
+  : op(op), gsink(gsink) {
   auto& left_table = *gsink.tables[0];
   auto& right_table = *gsink.tables[1];
 
-  left_blocks = left_table.BlockCount();
-  if (left_table.found_match) {
-    left_outers = left_blocks;
+  if (!left_table.count && !(right_table.count && right_table.found_match)) {
+    return;
   }
-
-  right_blocks = right_table.BlockCount();
-  if (right_table.found_match) {
-    right_outers = right_blocks;
-  }
-
   const auto join_count = left_table.count.load() + right_table.count.load();
   IEJoinUnion::InitializeTables(client, op, op.conditions, join_count, l1, l2);
 
+  left_blocks = left_table.BlockCount();
+  right_blocks = right_table.BlockCount();
+  left_outers = left_table.found_match ? left_blocks : 0;
+  const auto right_outers = right_table.found_match ? right_blocks : 0;
+  first_null_block =
+    (left_table.count - left_table.has_null) / STANDARD_VECTOR_SIZE;
+  const bool returns_nulls =
+    op.join_type == JoinType::ANTI || op.join_type == JoinType::MARK;
+
   // The number of blocks in L2 is not quite the sum of the blocks in the two
   // tables...
-  l2_blocks = BinValue<idx_t>(join_count, STANDARD_VECTOR_SIZE);
+  const auto l2_blocks = irs::math::DivCeil64(join_count, STANDARD_VECTOR_SIZE);
 
   // Schedule the largest group on as many threads as possible
-  const auto threads = TaskScheduler::QueryThreads(client);
-  per_thread = BinValue<idx_t>(l2_blocks, threads);
+  blocks_per_task =
+    irs::math::DivCeil64(l2_blocks, TaskScheduler::QueryThreads(client));
+  const auto l1_tasks =
+    irs::math::DivCeil64(left_blocks + right_blocks, blocks_per_task);
+  const auto l2_tasks = irs::math::DivCeil64(l2_blocks, blocks_per_task);
+  b.resize(l2_tasks);
 
-  Initialize();
+  Group group;
+  const auto plan = [&](IEJoinSourceStage stage, idx_t task_count) {
+    group.tasks[std::to_underlying(stage)] = task_count;
+  };
+  plan(IEJoinSourceStage::SINK_L1, l1_tasks);
+  plan(IEJoinSourceStage::FINALIZE_L1, 1);
+  plan(IEJoinSourceStage::MATERIALIZE_L1, l1_tasks);
+  plan(IEJoinSourceStage::EXTRACT_LI, l1_tasks);
+  plan(IEJoinSourceStage::SINK_L2, l2_tasks);
+  plan(IEJoinSourceStage::FINALIZE_L2, 1);
+  plan(IEJoinSourceStage::MATERIALIZE_L2, l2_tasks);
+  plan(IEJoinSourceStage::EXTRACT_P, l2_tasks);
+  plan(IEJoinSourceStage::FILL_B, l2_tasks);
+  plan(IEJoinSourceStage::MERGE_B, l2_tasks);
+  plan(IEJoinSourceStage::INNER, l2_tasks);
+  plan(IEJoinSourceStage::OUTER, left_outers + right_outers);
+  plan(IEJoinSourceStage::ANTI,
+       returns_nulls ? left_blocks - first_null_block : 0);
+  tasks = Tasks{{&group, 1}};
 }
 
 void IEJoinGlobalSourceState::ReserveMemory(ClientContext& client) {
   const auto count = l1->Count();
-  const auto bits =
-    GetStageCount(IEJoinSourceStage::INNER) * irs::math::DivCeil64(count, 8);
+  const auto bits = b.size() * irs::math::DivCeil64(count, 8);
   const auto columns = 2 * IEJoinColumn::BytesFor(count, count);
   if (columns == 0) {
     return;
@@ -469,11 +407,9 @@ void IEJoinGlobalSourceState::ReserveMemory(ClientContext& client) {
   }
 }
 
-class IEJoinLocalSourceState : public LocalSourceState {
+class IEJoinLocalSourceState
+  : public StagedLocalSourceState<IEJoinSourceStage> {
  public:
-  using Task = IEJoinSourceTask;
-  using TaskPtr = optional_ptr<Task>;
-
   IEJoinLocalSourceState(ClientContext& client,
                          IEJoinGlobalSourceState& gsource)
     : gsource(gsource),
@@ -539,48 +475,29 @@ class IEJoinLocalSourceState : public LocalSourceState {
     return outer_sel.size();
   }
 
-  // Are we executing a task?
-  bool TaskFinished() const {
-    return !joiner && !left_matches && !right_matches;
+  void StartTask();
+  bool ExecuteTask(ExecutionContext& context, DataChunk& result,
+                   InterruptState& interrupt);
+  void FinishTask() {
+    left_reader->rows.Forget();
+    right_reader->rows.Forget();
   }
 
-  //! Release the local state of the current task (if any)
-  void FinishTask();
-  //! Set up the local state for executing a task acquired through
-  //! IEJoinGlobalSourceState::TryNextTaskLocked
-  void InitializeTask();
-  //! Reports the progress of the current task
-  void UpdateProgress() {
-    if (!task) {
-      return;
-    }
-    if (TaskFinished()) {
-      task_progress.Finish(gsource.task_progress);
-    } else if (task->stage == IEJoinSourceStage::INNER && joiner) {
-      // the inner join advances over the rows of its range
-      auto done = joiner->i > inner_begin ? joiner->i - inner_begin : 0;
-      auto total = joiner->n > inner_begin ? joiner->n - inner_begin : 0;
-      task_progress.Update(gsource.task_progress, done, total);
-    }
+  IEJoinUnion::ChunkRange BlocksOf(idx_t blocks) const {
+    const auto begin = std::min(task->index * gsource.blocks_per_task, blocks);
+    return {begin, std::min(begin + gsource.blocks_per_task, blocks)};
   }
+
   // Sort L1
   void ExecuteSinkL1Task(ExecutionContext& context, InterruptState& interrupt);
   // Finalize L1 sort
-  void ExecuteFinalizeL1Task(ExecutionContext& context,
-                             InterruptState& interrupt);
-  // Materialize L1
-  void ExecuteMaterializeL1Task(ExecutionContext& context,
-                                InterruptState& interrupt);
+  void ExecuteFinalizeL1Task(ExecutionContext& context);
   // Sort L2
   void ExecuteSinkL2Task(ExecutionContext& context, InterruptState& interrupt);
   // Finalize L2 sort
-  void ExecuteFinalizeL2Task(ExecutionContext& context,
-                             InterruptState& interrupt);
-  // Materialize L2
-  void ExecuteMaterializeL2Task(ExecutionContext& context,
-                                InterruptState& interrupt);
+  void ExecuteFinalizeL2Task(ExecutionContext& context);
   // Resolve simple and complex inner joins
-  void ResolveInnerJoin(ExecutionContext& context, DataChunk& result);
+  bool ResolveInnerJoin(ExecutionContext& context, DataChunk& result);
   // Derive an SV that applies the remaining conditions
   const SelectionVector* ApplyTailConditions();
   void GatherLeft(const std::vector<idx_t>& positions, DataChunk& result) {
@@ -623,18 +540,9 @@ class IEJoinLocalSourceState : public LocalSourceState {
   void ExecuteAntiTask(ExecutionContext& context, DataChunk& result);
   // Resolve MARK join results from NULL columns.
   void ExecuteMarkTask(ExecutionContext& context, DataChunk& result);
-  // Execute the current task
-  void ExecuteTask(ExecutionContext& context, DataChunk& result,
-                   InterruptState& interrupt);
 
   IEJoinGlobalSourceState& gsource;
 
-  //! The task this thread is working on
-  TaskPtr task;
-  //! The task storage
-  Task task_local;
-  //! The progress reported for the current task
-  TaskProgressTracker task_progress;
   //! The first row of the current inner join task
   idx_t inner_begin = 0;
 
@@ -678,82 +586,47 @@ class IEJoinLocalSourceState : public LocalSourceState {
 
   //! Simple Joins
   idx_t anti_lsel = 0;
-
-  //! Whether this task has produced any rows yet.
-  //! A task that has produced rows must not block waiting for other tasks: the
-  //! sink may be waiting for it.
-  bool produced = false;
 };
 
-void IEJoinLocalSourceState::FinishTask() {
-  // Because downstream operators may be using our internal buffers,
-  // we can't "finish" a task until we are about to get the next one.
-  if (!task) {
-    return;
-  }
-  task_progress.Finish(gsource.task_progress);
-  left_matches = nullptr;
-  right_matches = nullptr;
-}
-
-void IEJoinLocalSourceState::InitializeTask() {
-  task_progress.Start(IEJoinGlobalSourceState::WeightOf(task->stage));
-
+void IEJoinLocalSourceState::StartTask() {
   auto& gsink = gsource.gsink;
   auto& left_table = *gsink.tables[0];
   auto& right_table = *gsink.tables[1];
 
-  switch (task->stage) {
-    case IEJoinSourceStage::SINK_L1:
-    case IEJoinSourceStage::FINALIZE_L1:
-    case IEJoinSourceStage::MATERIALIZE_L1:
-    case IEJoinSourceStage::EXTRACT_LI:
-    case IEJoinSourceStage::SINK_L2:
-    case IEJoinSourceStage::FINALIZE_L2:
-    case IEJoinSourceStage::MATERIALIZE_L2:
-    case IEJoinSourceStage::EXTRACT_P:
-    case IEJoinSourceStage::FILL_B:
-    case IEJoinSourceStage::MERGE_B:
-      break;
-    case IEJoinSourceStage::INNER:
-      // The join can hit any block on either side
-      left_base = 0;
-      right_base = 0;
+  if (task->stage == IEJoinSourceStage::INNER) {
+    // The join can hit any block on either side
+    left_base = 0;
+    right_base = 0;
 
-      joiner =
-        std::make_unique<IEJoinUnion>(*gsource.l2, gsource.li, gsource.p,
-                                      std::move(gsource.b[task->thread_idx]),
-                                      gsource.op.conditions, task->range);
-      inner_begin = joiner->i;
-      break;
-    case IEJoinSourceStage::OUTER:
-      if (task->thread_idx < gsource.left_outers) {
-        left_base = left_table.BlockStart(task->range.first);
-
-        left_matches = left_table.found_match.get() + left_base;
-        outer_idx = 0;
-        outer_count = left_table.BlockSize(task->range.first);
-      } else {
-        right_base = right_table.BlockStart(task->range.first);
-
-        right_matches = right_table.found_match.get() + right_base;
-        outer_idx = 0;
-        outer_count = right_table.BlockSize(task->range.first);
-      }
-      break;
-    case IEJoinSourceStage::ANTI:
-      outer_idx = 0;
-      outer_count = left_table.BlockSize(task->range.first);
-      // Skip any non-NULL entries in the block
-      left_base = left_table.BlockStart(task->range.first);
-      right_base = left_table.count - left_table.has_null;
-      if (left_base < right_base) {
-        outer_idx = right_base - left_base;
-      }
-      break;
-    case IEJoinSourceStage::INIT:
-    case IEJoinSourceStage::DONE:
-      break;
+    joiner = std::make_unique<IEJoinUnion>(
+      *gsource.l2, gsource.li, gsource.p, std::move(gsource.b[task->index]),
+      gsource.op.conditions, BlocksOf(gsource.l2->BlockCount()));
+    inner_begin = joiner->i;
+  } else if (task->stage == IEJoinSourceStage::OUTER) {
+    outer_idx = 0;
+    if (task->index < gsource.left_outers) {
+      const auto block = task->index;
+      left_base = left_table.BlockStart(block);
+      left_matches = left_table.found_match.get() + left_base;
+      right_matches = nullptr;
+      outer_count = left_table.BlockSize(block);
+    } else {
+      const auto block = task->index - gsource.left_outers;
+      right_base = right_table.BlockStart(block);
+      right_matches = right_table.found_match.get() + right_base;
+      left_matches = nullptr;
+      outer_count = right_table.BlockSize(block);
+    }
+  } else if (task->stage == IEJoinSourceStage::ANTI) {
+    const auto block = gsource.first_null_block + task->index;
+    outer_idx = 0;
+    outer_count = left_table.BlockSize(block);
+    // Skip any non-NULL entries in the block
+    left_base = left_table.BlockStart(block);
+    const auto first_null = left_table.count - left_table.has_null;
+    if (left_base < first_null) {
+      outer_idx = first_null - left_base;
+    }
   }
 }
 
@@ -768,10 +641,11 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext& context,
   const auto& order2 = op.lhs_orders[1];
 
   auto& l1 = gsource.l1;
+  const auto blocks = BlocksOf(gsource.left_blocks + gsource.right_blocks);
 
   // Process the LHS sub-range
-  if (task->range.first < gsource.left_blocks) {
-    auto range = task->range;
+  if (blocks.first < gsource.left_blocks) {
+    auto range = blocks;
     range.second = std::min(gsource.left_blocks, range.second);
 
     // LHS has positive rids
@@ -790,8 +664,8 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext& context,
   }
 
   // Process the RHS sub-range
-  if (task->range.second > gsource.left_blocks) {
-    auto range = task->range;
+  if (blocks.second > gsource.left_blocks) {
+    auto range = blocks;
     range.first =
       std::max(gsource.left_blocks, range.first) - gsource.left_blocks;
     range.second -= gsource.left_blocks;
@@ -812,18 +686,12 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext& context,
   }
 }
 
-void IEJoinLocalSourceState::ExecuteFinalizeL1Task(ExecutionContext& context,
-                                                   InterruptState& interrupt) {
+void IEJoinLocalSourceState::ExecuteFinalizeL1Task(ExecutionContext& context) {
   const auto count = gsource.l1->Count();
   gsource.ReserveMemory(context.client);
   gsource.l1->Finalize(context.client);
   gsource.li.Initialize(context.client, count, count,
                         gsource.columns_fit_in_memory);
-}
-
-void IEJoinLocalSourceState::ExecuteMaterializeL1Task(
-  ExecutionContext& context, InterruptState& interrupt) {
-  gsource.l1->sorted->Merge();
 }
 
 void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext& context,
@@ -841,7 +709,7 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext& context,
   // 6. compute the permutation array P of L2 w.r.t. L1
   IEJoinColumn::Cursor li(gsource.li);
   IEJoinUnion::AppendKey(
-    context, interrupt, l1, executor, l2, task->range,
+    context, interrupt, l1, executor, l2, BlocksOf(l1.BlockCount()),
     [&](const idx_t first, const DataChunk& rows, Vector& ids) {
       auto* const positions = FlatVector::GetDataMutable<int64_t>(ids);
       for (idx_t i = 0; i < rows.size(); ++i) {
@@ -852,8 +720,7 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext& context,
     });
 }
 
-void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext& context,
-                                                   InterruptState& interrupt) {
+void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext& context) {
   gsource.l1.reset();
   const auto count = gsource.l2->Count();
   gsource.l2->Finalize(context.client);
@@ -861,73 +728,77 @@ void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext& context,
                        gsource.columns_fit_in_memory);
 }
 
-void IEJoinLocalSourceState::ExecuteMaterializeL2Task(
-  ExecutionContext& context, InterruptState& interrupt) {
-  gsource.l2->sorted->Merge();
-}
-
-void IEJoinLocalSourceState::ExecuteTask(ExecutionContext& context,
+bool IEJoinLocalSourceState::ExecuteTask(ExecutionContext& context,
                                          DataChunk& result,
                                          InterruptState& interrupt) {
   switch (task->stage) {
-    case IEJoinSourceStage::INIT:
-    case IEJoinSourceStage::DONE:
-      break;
     case IEJoinSourceStage::SINK_L1:
       ExecuteSinkL1Task(context, interrupt);
-      break;
+      return false;
     case IEJoinSourceStage::FINALIZE_L1:
-      ExecuteFinalizeL1Task(context, interrupt);
-      break;
+      ExecuteFinalizeL1Task(context);
+      return false;
     case IEJoinSourceStage::MATERIALIZE_L1:
-      ExecuteMaterializeL1Task(context, interrupt);
-      break;
+      gsource.l1->sorted->Merge();
+      return false;
     case IEJoinSourceStage::EXTRACT_LI:
-      IEJoinUnion::ExtractColumn(*gsource.l1, 1, task->range, gsource.li);
-      break;
+      IEJoinUnion::ExtractColumn(
+        *gsource.l1, 1, BlocksOf(gsource.l1->BlockCount()), gsource.li);
+      return false;
     case IEJoinSourceStage::SINK_L2:
       ExecuteSinkL2Task(context, interrupt);
-      break;
+      return false;
     case IEJoinSourceStage::FINALIZE_L2:
-      ExecuteFinalizeL2Task(context, interrupt);
-      break;
+      ExecuteFinalizeL2Task(context);
+      return false;
     case IEJoinSourceStage::MATERIALIZE_L2:
-      ExecuteMaterializeL2Task(context, interrupt);
-      break;
+      gsource.l2->sorted->Merge();
+      return false;
     case IEJoinSourceStage::EXTRACT_P:
-      IEJoinUnion::ExtractColumn(*gsource.l2, 0, task->range, gsource.p);
-      break;
-    case IEJoinSourceStage::FILL_B:
-      gsource.b[task->thread_idx] = IEJoinUnion::MarkRange(
-        *gsource.l2, gsource.p, gsource.op.conditions, task->range);
-      break;
-    case IEJoinSourceStage::MERGE_B:
-      for (idx_t range = 1; range < gsource.b.size(); ++range) {
-        gsource.b[range].UnionWords(gsource.b[range - 1], task->range.first,
-                                    task->range.second);
+      IEJoinUnion::ExtractColumn(*gsource.l2, 0,
+                                 BlocksOf(gsource.l2->BlockCount()), gsource.p);
+      return false;
+    case IEJoinSourceStage::FILL_B: {
+      // The range before that of the INNER task
+      const auto end = BlocksOf(gsource.l2->BlockCount()).first;
+      const auto begin = end - std::min(end, gsource.blocks_per_task);
+      gsource.b[task->index] = IEJoinUnion::MarkRange(
+        *gsource.l2, gsource.p, gsource.op.conditions, {begin, end});
+      return false;
+    }
+    case IEJoinSourceStage::MERGE_B: {
+      // Every task takes its part of all the bit arrays
+      auto& b = gsource.b;
+      const auto begin = task->index * b[0].words() / b.size();
+      const auto end = (task->index + 1) * b[0].words() / b.size();
+      for (idx_t range = 1; range < b.size(); ++range) {
+        b[range].UnionWords(b[range - 1], begin, end);
       }
-      break;
+      return false;
+    }
     case IEJoinSourceStage::INNER:
-      ResolveInnerJoin(context, result);
-      break;
+      return ResolveInnerJoin(context, result);
     case IEJoinSourceStage::OUTER:
-      if (left_matches != nullptr) {
+      if (left_matches) {
         ExecuteLeftTask(context, result);
-      } else if (right_matches != nullptr) {
+      } else {
         ExecuteRightTask(context, result);
       }
-      break;
+      return outer_idx < outer_count;
     case IEJoinSourceStage::ANTI:
       if (gsource.op.join_type == JoinType::ANTI) {
         ExecuteAntiTask(context, result);
       } else {
         ExecuteMarkTask(context, result);
       }
+      return outer_idx < outer_count;
+    case IEJoinSourceStage::DONE:
       break;
   }
+  SDB_UNREACHABLE();
 }
 
-void IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext& context,
+bool IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext& context,
                                               DataChunk& result) {
   // simple joins can have max STANDARD_VECTOR_SIZE matches per chunk
   switch (gsource.op.join_type) {
@@ -953,7 +824,11 @@ void IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext& context,
   if (result.size() == 0) {
     // exhausted this pair
     joiner.reset();
+    return false;
   }
+  task_progress.Update(gsource.task_progress, joiner->i - inner_begin,
+                       joiner->n - inner_begin);
+  return true;
 }
 
 const SelectionVector* IEJoinLocalSourceState::ApplyTailConditions() {
@@ -1339,249 +1214,6 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext& context,
   } while (result.size() == 0);
 }
 
-void IEJoinGlobalSourceState::Initialize() {
-  // INIT
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::INIT)] = 0;
-
-  // SINK_L1
-  idx_t l1_tasks = 0;
-  if (per_thread) {
-    l1_tasks = BinValue<idx_t>(left_blocks + right_blocks, per_thread);
-  }
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::SINK_L1)] = l1_tasks;
-
-  // FINALIZE_L1
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L1)] = 1;
-
-  // MATERIALIZE_L1
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] =
-    std::max<idx_t>(l1_tasks, 1);
-
-  // EXTRACT_LI
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_LI)] =
-    std::max<idx_t>(l1_tasks, 1);
-
-  // SINK_L2
-  idx_t l2_tasks = 0;
-  if (per_thread) {
-    l2_tasks = BinValue<idx_t>(l2_blocks, per_thread);
-  }
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::SINK_L2)] = l2_tasks;
-
-  // FINALIZE_L2
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FINALIZE_L2)] = 1;
-
-  // MATERIALIZE_L2
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] =
-    std::max<idx_t>(l2_tasks, 1);
-
-  // EXTRACT_P
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] =
-    std::max<idx_t>(l2_tasks, 1);
-
-  // FILL_B
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::FILL_B)] = l2_tasks;
-  b.resize(l2_tasks);
-
-  // MERGE_B
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MERGE_B)] = l2_tasks;
-
-  // INNER
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::INNER)] = l2_tasks;
-
-  // OUTER
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::OUTER)] =
-    left_outers + right_outers;
-
-  // ANTI
-  idx_t anti_tasks = 0;
-  if (op.join_type == JoinType::ANTI || op.join_type == JoinType::MARK) {
-    auto& left_table = *gsink.tables[0];
-    const auto null_block =
-      (left_table.count - left_table.has_null) / STANDARD_VECTOR_SIZE;
-    anti_tasks = left_blocks - null_block;
-  }
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::ANTI)] = anti_tasks;
-
-  // DONE
-  stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::DONE)] = 0;
-
-  // Accumulate task counts so we can find boundaries reliably
-  idx_t begin = 0;
-  for (idx_t i = 0; i < stage_tasks.size(); i++) {
-    auto& stage_task = stage_tasks[i];
-    stage_begin[i] = begin;
-    begin += stage_task;
-  }
-
-  total_tasks = stage_begin.back();
-
-  // Set all the stage atomic counts to 0
-  for (auto& stage_next : completed) {
-    stage_next = 0;
-  }
-
-  // Ready for action
-  stage = IEJoinSourceStage(1);
-}
-
-bool IEJoinGlobalSourceState::TryPrepareNextStage() {
-  // Inside lock
-  const auto stage_count = GetStageCount(stage);
-  const auto stage_next = GetStageNext(stage).load();
-  if (stage_next >= stage_count) {
-    auto stage_curr = stage.load();
-    while (stage_curr < IEJoinSourceStage::DONE) {
-      stage_curr = IEJoinSourceStage(size_t(stage_curr) + 1);
-      if (GetStageCount(stage_curr)) {
-        break;
-      }
-    }
-    stage = stage_curr;
-    return true;
-  }
-
-  return false;
-}
-
-idx_t IEJoinGlobalSourceState::MaxThreads() {
-  // We can't leverage any more threads than tasks.
-  return *absl::c_max_element(stage_tasks);
-}
-
-void IEJoinGlobalSourceState::FinishTask(TaskPtr task) {
-  // Inside the lock
-  if (!task) {
-    return;
-  }
-
-  ++finished;
-  ++GetStageNext(task->stage);
-}
-
-bool IEJoinGlobalSourceState::TryNextTaskLocked(TaskPtr& task,
-                                                Task& task_local) {
-  FinishTask(task);
-  task = nullptr;
-
-  // If that was the last task of the stage, move on and wake up the tasks
-  // waiting for the next stage
-  if (TryPrepareNextStage() || stage == IEJoinSourceStage::DONE) {
-    UnblockTasks();
-  }
-
-  if (!HasMoreTasks()) {
-    return false;
-  }
-
-  if (TryNextTask(task_local)) {
-    task = task_local;
-    ++started;
-    return true;
-  }
-
-  return false;
-}
-
-bool IEJoinGlobalSourceState::TryNextTask(Task& task) {
-  // Inside lock
-  if (next_task >= GetTaskCount()) {
-    return false;
-  }
-
-  // Search for where we are in the task list
-  for (idx_t stage = idx_t(IEJoinSourceStage::INIT);
-       stage <= idx_t(IEJoinSourceStage::DONE); ++stage) {
-    if (next_task < stage_begin[stage]) {
-      task.stage = IEJoinSourceStage(stage - 1);
-      task.thread_idx = next_task - stage_begin[size_t(task.stage)];
-      break;
-    }
-  }
-
-  if (task.stage != stage) {
-    return false;
-  }
-
-  switch (stage.load()) {
-    case IEJoinSourceStage::SINK_L1:
-      task.range.first =
-        std::min(task.thread_idx * per_thread, left_blocks + right_blocks);
-      task.range.second =
-        std::min(task.range.first + per_thread, left_blocks + right_blocks);
-      break;
-    case IEJoinSourceStage::FINALIZE_L1:
-    case IEJoinSourceStage::MATERIALIZE_L1:
-    case IEJoinSourceStage::FINALIZE_L2:
-    case IEJoinSourceStage::MATERIALIZE_L2:
-      break;
-    case IEJoinSourceStage::EXTRACT_LI:
-    case IEJoinSourceStage::SINK_L2:
-      task.range.first =
-        std::min(task.thread_idx * per_thread, l1->BlockCount());
-      task.range.second =
-        std::min(task.range.first + per_thread, l1->BlockCount());
-      break;
-    case IEJoinSourceStage::EXTRACT_P:
-    case IEJoinSourceStage::INNER:
-      task.range.first =
-        std::min(task.thread_idx * per_thread, l2->BlockCount());
-      task.range.second =
-        std::min(task.range.first + per_thread, l2->BlockCount());
-      break;
-    case IEJoinSourceStage::FILL_B:
-      // The range before that of the INNER task
-      task.range.second =
-        std::min(task.thread_idx * per_thread, l2->BlockCount());
-      task.range.first =
-        task.range.second - std::min(task.range.second, per_thread);
-      break;
-    case IEJoinSourceStage::MERGE_B:
-      // Every task takes its part of all the bit arrays
-      task.range.first = task.thread_idx * b[0].words() / b.size();
-      task.range.second = (task.thread_idx + 1) * b[0].words() / b.size();
-      break;
-    case IEJoinSourceStage::OUTER:
-      if (task.thread_idx < left_outers) {
-        // Left outer blocks
-        const auto left_task = task.thread_idx;
-        task.range = {left_task, left_task + 1};
-      } else {
-        // Right outer blocks
-        const auto right_task = task.thread_idx - left_outers;
-        task.range = {right_task, right_task + 1};
-      }
-      break;
-    case IEJoinSourceStage::ANTI: {
-      // ANTI JOINs return every row with NULL comparisons.
-      const auto& left_table = *gsink.tables[0];
-      const auto null_start = (left_table.count - left_table.has_null);
-      const auto null_block = null_start / STANDARD_VECTOR_SIZE;
-      const auto anti_task = task.thread_idx;
-      task.range = {null_block + anti_task, null_block + anti_task + 1};
-      break;
-    }
-    case IEJoinSourceStage::INIT:
-    case IEJoinSourceStage::DONE:
-      break;
-  }
-
-  ++next_task;
-
-  return true;
-}
-
-ProgressData IEJoinGlobalSourceState::GetProgress() const {
-  const auto count = GetTaskCount();
-  if (!count) {
-    ProgressData res;
-    res.SetInvalid();
-    return res;
-  }
-  const auto inner_tasks = GetStageCount(IEJoinSourceStage::INNER);
-  return task_progress.GetProgress(
-    count + (WeightOf(IEJoinSourceStage::INNER) - 1) * inner_tasks);
-}
 std::unique_ptr<GlobalSourceState> PhysicalIEJoin::GetGlobalSourceState(
   ClientContext& client) const {
   auto& gsink = downCast<IEJoinGlobalState>(*sink_state);
@@ -1596,8 +1228,7 @@ std::unique_ptr<LocalSourceState> PhysicalIEJoin::GetLocalSourceState(
 
 ProgressData PhysicalIEJoin::GetProgress(ClientContext& context,
                                          GlobalSourceState& gsource_p) const {
-  auto& gsource = downCast<IEJoinGlobalSourceState>(gsource_p);
-  return gsource.GetProgress();
+  return downCast<IEJoinGlobalSourceState>(gsource_p).GetProgress();
 }
 
 SourceResultType PhysicalIEJoin::GetDataInternal(
@@ -1605,32 +1236,7 @@ SourceResultType PhysicalIEJoin::GetDataInternal(
   OperatorSourceInput& input) const {
   auto& gsource = downCast<IEJoinGlobalSourceState>(input.global_state);
   auto& lsource = downCast<IEJoinLocalSourceState>(input.local_state);
-
-  // Any call to GetData must produce tuples, otherwise the pipeline executor
-  // thinks that we're done Therefore, we loop until we've produced tuples, or
-  // until the operator is actually done
-  while (gsource.stage != IEJoinSourceStage::DONE && result.size() == 0) {
-    if (lsource.TaskFinished()) {
-      {
-        absl::MutexLock guard(gsource.lock);
-        lsource.FinishTask();
-        if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local)) {
-          return gsource.BlockOrFinishSource(
-            input.interrupt_state, gsource.stage != IEJoinSourceStage::DONE,
-            lsource.produced);
-        }
-      }
-      // Set up the task outside the lock: it allocates per-task state
-      lsource.InitializeTask();
-    }
-    lsource.ExecuteTask(context, result, input.interrupt_state);
-    lsource.UpdateProgress();
-    if (result.size() != 0) {
-      lsource.produced = true;
-    }
-  }
-  return result.size() == 0 ? SourceResultType::FINISHED
-                            : SourceResultType::HAVE_MORE_OUTPUT;
+  return gsource.GetData(context, result, lsource, input.interrupt_state);
 }
 
 void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
@@ -1642,7 +1248,6 @@ void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext& context,
 
   const idx_t count = SelectOuterRows(left_matches);
   if (!count) {
-    left_matches = nullptr;
     return;
   }
 
@@ -1671,7 +1276,6 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext& context,
 
   const idx_t count = SelectOuterRows(right_matches);
   if (!count) {
-    right_matches = nullptr;
     return;
   }
 

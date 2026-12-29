@@ -2468,8 +2468,7 @@ SourceResultType PhysicalHashJoin::GetDataInternal(
         // task to do.
         const auto more_tasks =
           sink.external || gstate.global_stage != HashJoinSourceStage::SCAN_HT;
-        return gstate.BlockOrFinishSource(input.interrupt_state, more_tasks,
-                                          false);
+        return gstate.BlockOrFinishSource(input.interrupt_state, more_tasks);
       }
     }
   }

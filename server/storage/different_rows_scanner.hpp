@@ -61,7 +61,6 @@ class DifferentRowsScanner {
     irs::ColumnReader::ScanState state;
     const irs::ColumnPatch* patch = nullptr;
     duckdb::TableFilterState* filter = nullptr;
-    irs::ColumnReader::ScanState validity;
     std::unique_ptr<irs::ColumnReader::VectorScratch> judged;
     irs::BlockWindow block;
     const duckdb::BaseStatistics* stats = nullptr;
@@ -97,8 +96,8 @@ class DifferentRowsScanner {
     double passing = 1;
   };
 
-  DifferentRowsScanner(irs::ReadContext& ctx, const irs::DocumentMask* deleted)
-    : _ctx{ctx}, _deleted{deleted} {}
+  explicit DifferentRowsScanner(const irs::DocumentMask* deleted)
+    : _deleted{deleted} {}
 
   uint64_t DeletedIn(uint64_t begin, uint64_t end) const noexcept {
     return _deleted ? _deleted->CountInRange(begin, end) : 0;
@@ -123,7 +122,6 @@ class DifferentRowsScanner {
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
 
-  irs::ReadContext& _ctx;
   const irs::DocumentMask* _deleted;
   std::vector<Column> _columns;
   std::vector<Column*> _changing;

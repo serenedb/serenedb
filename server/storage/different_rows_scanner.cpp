@@ -105,8 +105,7 @@ uint64_t RowsOfRuns(const FrameRuns& runs, uint64_t begin,
   return rows;
 }
 
-uint64_t ReadNulls(Column& column, irs::ReadContext& ctx, uint64_t begin,
-                   uint64_t rows) {
+uint64_t ReadNulls(Column& column, uint64_t begin, uint64_t rows) {
   column.valid.clear();
   if (!column.stats->CanHaveNull()) {
     return 0;
@@ -117,11 +116,7 @@ uint64_t ReadNulls(Column& column, irs::ReadContext& ctx, uint64_t begin,
     return rows;
   }
   column.valid.assign(words + 1, ~uint64_t{0});
-  const auto& validity = *column.reader->Validity();
-  if (!column.validity.ctx) {
-    column.validity = validity.InitScan(ctx);
-  }
-  validity.ValidRows(column.validity, begin, rows, column.valid.data());
+  column.reader->ValidRows(column.state, begin, rows, column.valid.data());
   return words * kBits - irs::CountBits(column.valid.data(), words);
 }
 
@@ -189,7 +184,7 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
   std::span<const irs::ColumnstoreProjection> projections,
   irs::ReadContext& ctx) {
   std::unique_ptr<DifferentRowsScanner> scanner{
-    new DifferentRowsScanner{ctx, segment.Deleted()}};
+    new DifferentRowsScanner{segment.Deleted()}};
   for (const auto& projection : projections) {
     const auto* reader =
       segment.Column(static_cast<irs::field_id>(projection.column_id));
@@ -438,7 +433,7 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
     column.judged, column.state.column.Type(column.reader->Type()));
   const auto read =
     ReadFrame(column, *runs, begin, end, STANDARD_VECTOR_SIZE - 1, values, 0);
-  const auto nulls = ReadNulls(column, _ctx, begin, read.scanned);
+  const auto nulls = ReadNulls(column, begin, read.scanned);
   auto judged = read.count;
   if (nulls != 0) {
     duckdb::FlatVector::SetNull(values, judged++, true);
@@ -472,7 +467,7 @@ bool DifferentRowsScanner::MergeRuns(uint64_t begin, uint64_t end,
   _merged.assign(irs::math::DivCeil64(rows, kBits), 0);
   for (auto* column : _changing) {
     MarkRuns(*column, begin, rows, _merged);
-    ReadNulls(*column, _ctx, begin, rows);
+    ReadNulls(*column, begin, rows);
     MarkNulls(*column, _merged);
   }
   _merged.back() |= uint64_t{1} << ((rows - 1) % kBits);

@@ -956,8 +956,10 @@ void ColumnReader::ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
                         duckdb::data_ptr_cast(valid), count};
   duckdb::FlatVector::ValidityMutable(result) =
     duckdb::ValidityMask{valid, count};
-  OpenAt(s, row);
-  ScanVector(s, result, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR, 0);
+  auto& validity = s.child_states[0];
+  _validity->OpenAt(validity, row);
+  _validity->ScanVector(validity, result, count,
+                        duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
 }
 
 duckdb::idx_t ColumnReader::ScanCount(ScanState& s, duckdb::Vector& result,

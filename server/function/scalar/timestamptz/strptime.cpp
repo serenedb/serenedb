@@ -120,9 +120,36 @@ struct ICUStrptime : public ICUDateFunc {
                         result);
   }
 
+  static bool TryFromOffset(ParseResult& parsed, timestamp_tz_t& result) {
+    timestamp_t instant;
+    if (!parsed.TryToTimestamp(instant)) {
+      return false;
+    }
+    result.value = instant.value;
+    return true;
+  }
+
+  static bool TryFromOffset(ParseResult& parsed, timestamp_tz_ns_t& result) {
+    timestamp_ns_t instant;
+    if (!parsed.TryToTimestampNS(instant)) {
+      return false;
+    }
+    result.value = instant.value;
+    return true;
+  }
+
+  template<typename T>
+  static bool TryGetWithoutCalendar(ParseResult& parsed,
+                                    const StrpTimeFormat& format,
+                                    bool gregorian, T& result) {
+    return gregorian && parsed.tz.empty() &&
+           format.HasFormatSpecifier(StrTimeSpecifier::UTC_OFFSET) &&
+           TryFromOffset(parsed, result);
+  }
+
   template<typename T>
   static T ParseOne(CalendarCacheState& cache, string_t input,
-                    std::span<const StrpTimeFormat> formats) {
+                    std::span<const StrpTimeFormat> formats, bool gregorian) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -132,6 +159,9 @@ struct ICUStrptime : public ICUDateFunc {
         return T(parsed.ToTimestamp().value);
       }
       T result;
+      if (TryGetWithoutCalendar(parsed, format, gregorian, result)) {
+        return result;
+      }
       if (!TryGetInstant(parsed.tz.empty() ? cache.GetBaseCalendar()
                                            : cache.GetCalendar(parsed.tz),
                          parsed, format, result)) {
@@ -157,14 +187,16 @@ struct ICUStrptime : public ICUDateFunc {
       *ExecuteFunctionState::GetFunctionState(state));
 
     D_ASSERT(args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR);
+    const auto gregorian = info.IsGregorian();
     UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
-      return ParseOne<T>(cache, input, info.formats);
+      return ParseOne<T>(cache, input, info.formats, gregorian);
     });
   }
 
   template<typename T>
   static std::optional<T> TryParseOne(CalendarCacheState& cache, string_t input,
-                                      std::span<const StrpTimeFormat> formats) {
+                                      std::span<const StrpTimeFormat> formats,
+                                      bool gregorian) {
     ParseResult parsed;
     for (auto& format : formats) {
       if (!format.Parse(input, parsed)) {
@@ -173,9 +205,12 @@ struct ICUStrptime : public ICUDateFunc {
       if (parsed.is_special) {
         return T(parsed.ToTimestamp().value);
       }
+      T result;
+      if (TryGetWithoutCalendar(parsed, format, gregorian, result)) {
+        return result;
+      }
       auto calendar = parsed.tz.empty() ? cache.GetBaseCalendar()
                                         : cache.TryGetCalendar(parsed.tz);
-      T result;
       if (calendar && TryGetInstant(calendar, parsed, format, result)) {
         return result;
       }
@@ -200,8 +235,9 @@ struct ICUStrptime : public ICUDateFunc {
     if (ConstantVector::IsNull(fmt_arg)) {
       ConstantVector::SetNull(result, count_t(args.size()));
     } else {
+      const auto gregorian = info.IsGregorian();
       UnaryExecutor::Execute<string_t, T>(str_arg, result, [&](string_t input) {
-        return TryParseOne<T>(cache, input, info.formats);
+        return TryParseOne<T>(cache, input, info.formats, gregorian);
       });
     }
   }

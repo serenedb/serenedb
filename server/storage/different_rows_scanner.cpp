@@ -48,17 +48,8 @@ constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
 constexpr uint64_t kMostRowsPerRun = 255;
 constexpr uint64_t kLongestPause = 1024 * STANDARD_VECTOR_SIZE;
 
-struct Instructions {
-  static constexpr double kJudgeRow = 4;
-  static constexpr double kFetchRow = 60;
-  static constexpr double kMergeRun = 21;
-};
-
 bool TooMany(uint64_t runs, uint64_t rows, double passing) {
-  const auto merging = runs * Instructions::kMergeRun;
-  const auto reading =
-    rows * (Instructions::kJudgeRow + passing * Instructions::kFetchRow);
-  return 5 * runs > 2 * rows || merging > reading;
+  return 5 * runs > 2 * passing * rows;
 }
 
 bool TooMany(const FrameRuns& runs, double passing) {
@@ -465,10 +456,6 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   const bool nulls_pass =
     nulls != 0 && kept != 0 && passed.get_index(kept - 1) == read.count;
   const auto kept_runs = kept - nulls_pass;
-  if (nulls_pass && kept_runs == 0 && stats.CanHaveNoNull()) {
-    Pause(begin, _judged_end);
-    return false;
-  }
   const auto rows =
     RowsOfRuns(runs, begin, passed, kept_runs) + (nulls_pass ? nulls : 0);
   _passing = std::min(1.0, static_cast<double>(rows) / read.scanned);

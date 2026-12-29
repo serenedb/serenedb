@@ -11,11 +11,13 @@
 
 #include "server/execution/dml/merge_into.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/vector.hpp"
+#include "server/catalog/transaction.hpp"
 #include "server/execution/dml/row_id_deduplicator.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/pipeline/broadcast_exchange.hpp"
@@ -28,6 +30,8 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/relation/plan.hpp"
+#include "server/session/connection_context.hpp"
+#include "server/storage/writes.hpp"
 
 namespace duckdb {
 
@@ -395,6 +399,14 @@ class MergeIntoGlobalState : public GlobalSinkState {
       matched_rows(
         sdb::connector::MatchedRowsOf(context, op.table, GetRowIdTypes(op))) {
     merged_count = 0;
+    if (absl::c_any_of(op.actions, [](const auto& action) {
+          return action->action_type == MergeActionType::MERGE_DELETE;
+        })) {
+      sdb::ConnectionContext::Get(context)
+        .Transaction()
+        .Writes()
+        .CheckKeysAtEnd(op.table);
+    }
     for (auto& action : op.actions) {
       std::shared_ptr<PipelineBroadcastExchange> exchange;
       if (action->source) {

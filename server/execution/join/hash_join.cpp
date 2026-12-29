@@ -39,6 +39,7 @@
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/hashtable.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -335,41 +336,48 @@ bool PhysicalHashJoin::HasMultipleSources() const {
   return state == 2;
 }
 
-//! Whether a column of the build side may arrive as a dictionary for some
-//! chunks only, e.g. when a projection computes it (CASE) or when it is a probe
-//! column of a hash join below. Its row-store slot can then not be narrowed
-static bool BuildColumnIsComputed(const PhysicalOperator& op,
-                                  idx_t column_idx) {
+namespace {
+
+bool EveryChunkHasSameDictionary(const PhysicalOperator& op, idx_t column_idx) {
   switch (op.type) {
     case PhysicalOperatorType::PROJECTION: {
       auto& select_list = downCast<PhysicalProjection>(op).select_list;
-      if (column_idx >= select_list.size()) {
-        return true;
+      if (column_idx >= select_list.size() ||
+          select_list[column_idx]->GetExpressionClass() !=
+            ExpressionClass::BOUND_REF) {
+        return false;
       }
-      auto& expr = *select_list[column_idx];
-      if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF) {
-        return true;
-      }
-      return BuildColumnIsComputed(
-        op.children[0].get(), downCast<BoundReferenceExpression>(expr).Index());
+      return EveryChunkHasSameDictionary(
+        op.children[0].get(),
+        downCast<BoundReferenceExpression>(*select_list[column_idx]).Index());
     }
     case PhysicalOperatorType::FILTER:
-      return BuildColumnIsComputed(op.children[0].get(), column_idx);
-    case PhysicalOperatorType::HASH_JOIN:
+    case PhysicalOperatorType::STREAMING_LIMIT:
+    case PhysicalOperatorType::STREAMING_SAMPLE:
+    case PhysicalOperatorType::SECURE_VIEW:
+      return EveryChunkHasSameDictionary(op.children[0].get(), column_idx);
+    case PhysicalOperatorType::NESTED_LOOP_JOIN: {
+      auto& probe_side = op.children[0].get();
+      return column_idx < probe_side.GetTypes().size() &&
+             EveryChunkHasSameDictionary(probe_side, column_idx);
+    }
+    case PhysicalOperatorType::HASH_JOIN: {
       // a probe column is forwarded as it arrives, but read back from the row
       // store when the probe side spills
-      return column_idx <
-             downCast<PhysicalHashJoin>(op).lhs_output_columns.col_idxs.size();
-    case PhysicalOperatorType::UNNEST:
-    case PhysicalOperatorType::CROSS_PRODUCT:
-    case PhysicalOperatorType::INOUT_FUNCTION:
-      // input columns are forwarded either sliced (keeping the dictionary) or
-      // as a constant of a single row
-      return true;
+      auto& join = downCast<PhysicalHashJoin>(op);
+      auto& build_columns = join.rhs_output_columns.col_idxs;
+      const auto probe_count = join.lhs_output_columns.col_idxs.size();
+      return column_idx >= probe_count &&
+             column_idx - probe_count < build_columns.size() &&
+             build_columns[column_idx - probe_count] >=
+               join.condition_types.size();
+    }
     default:
       return false;
   }
 }
+
+}  // namespace
 
 //! Synchronisation state for the first-chunk publication of the
 //! TupleDataLayout: the canonical layout shared by all per-thread JHTs, plus
@@ -744,8 +752,8 @@ void HashJoinGlobalSinkState::PublishLayoutIfFirst(
         const auto index_width =
           lstate.hash_table->GetDictSurvivingIndexWidth(col, incoming);
         if (index_width != 0 &&
-            !BuildColumnIsComputed(op.children[1].get(),
-                                   op.payload_columns.col_idxs[col])) {
+            EveryChunkHasSameDictionary(op.children[1].get(),
+                                        op.payload_columns.col_idxs[col])) {
           info.columns[col] =
             JoinHashTable::CreateDictSurvivingColumn(incoming, index_width);
         }
@@ -794,8 +802,8 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
   }
   const bool has_row_equality =
     conditions.size() > 1 ||
-    (conditions.size() == 1 &&
-     conditions[0].GetLHS().GetReturnType().id() == LogicalTypeId::TUPLE);
+    (conditions.size() == 1 && MarkJoinRowComparison::CanBeUnknown(
+                                 conditions[0].GetLHS().GetReturnType()));
   if (mark_types.empty() && join_type == JoinType::MARK && has_row_equality) {
     bool all_equal = true;
     for (auto& condition : conditions) {

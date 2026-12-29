@@ -72,6 +72,7 @@ enum class JSONWriteFlags : uint32_t {
   ALLOW_INVALID_UNICODE = 1 << 0,
   ALLOW_INF_AND_NAN = 1 << 1,
   PRETTY = 1 << 2,
+  QUOTE_INF_AND_NAN = 1 << 3,
 };
 
 constexpr JSONWriteFlags operator|(JSONWriteFlags a, JSONWriteFlags b) {
@@ -151,7 +152,19 @@ inline JSONNodeRange::Iterator& JSONNodeRange::Iterator::operator++() {
   return *this;
 }
 
+struct JSONNodePair {
+  bool Within(const JSONNode& left_root, const JSONNode& right_root) const {
+    return left >= &left_root && left < left_root.Next() &&
+           right >= &right_root && right < right_root.Next();
+  }
+
+  const JSONNode* left = nullptr;
+  const JSONNode* right = nullptr;
+};
+
 bool JSONEquals(const JSONNode& left, const JSONNode& right);
+bool JSONEquals(const JSONNode& left, const JSONNode& right,
+                JSONNodePair& unequal);
 const char* JSONTypeName(JSONValueType type);
 const char* JSONTypeDescription(const JSONNode& node);
 
@@ -517,11 +530,14 @@ class JSONStringWriter {
   static constexpr idx_t MAX_DOUBLE_LENGTH = 48;
   template<typename T>
   static char* WriteDouble(char* out, T value, JSONWriteFlags flags) {
-    if (!std::isfinite(value) &&
-        !HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
+    if (std::isfinite(value) ||
+        HasFlag(flags, JSONWriteFlags::QUOTE_INF_AND_NAN)) {
+      return NumberText::WriteFloat<NumberText::Json>(value, out);
+    }
+    if (!HasFlag(flags, JSONWriteFlags::ALLOW_INF_AND_NAN)) {
       return nullptr;
     }
-    return NumberText::WriteFloat<NumberText::Json>(value, out);
+    return NumberText::WriteFloat<NumberText::Postgres>(value, out);
   }
   static constexpr idx_t MaxStringLength(idx_t length) {
     return 6 * length + 2;

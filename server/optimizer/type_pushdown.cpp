@@ -291,21 +291,12 @@ std::unique_ptr<Expression> CastCollect::VisitReplace(
   if (!binding) {
     return nullptr;
   }
-  auto& col_to_cast = binding->analysis.col_to_expr;
-
-  // Only a top-level projection cast starts a candidate.
-  auto it = col_to_cast.end();
+  const auto [it, inserted] =
+    binding->analysis.col_to_expr.emplace(binding->column_index, &expr);
   if (top_level_casts.contains(&expr)) {
-    const auto [found, is_new] =
-      col_to_cast.try_emplace(binding->column_index, &expr);
-    if (is_new) {
-      binding->analysis.worth_pushing.insert(binding->column_index);
-    }
-    it = found;
-  } else {
-    it = col_to_cast.find(binding->column_index);
+    binding->analysis.worth_pushing.insert(binding->column_index);
   }
-  if (it != col_to_cast.end() &&
+  if (!inserted &&
       (it->second == nullptr ||
        it->second->GetReturnType() != expr.GetReturnType() ||
        BoundCastExpression::IsTryCast(downCast<BoundFunctionExpression>(

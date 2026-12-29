@@ -604,7 +604,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::INTERVAL:
       return std::make_unique<StandardColumnWriter<
-        interval_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
+        interval_exact_t, ParquetIntervalTargetType, ParquetIntervalOperator>>(
         writer, std::move(schema), path_in_schema);
     case LogicalTypeId::ENUM:
       return std::make_unique<EnumColumnWriter>(writer, std::move(schema),

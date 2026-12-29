@@ -11,6 +11,8 @@
 
 #include "server/parser/expression/lambdaref.hpp"
 
+#include "iresearch/utils/serializer/deserializer.hpp"
+
 namespace duckdb {
 
 LambdaRefExpression::LambdaRefExpression(idx_t lambda_idx,
@@ -28,6 +30,11 @@ bool LambdaRefExpression::IsScalar() const {
 }
 
 Identifier LambdaRefExpression::GetName() const { return column_name; }
+
+void LambdaRefExpression::VerifyTransient(
+  const Deserializer& deserializer) const {
+  deserializer.ThrowInvalid("A lambda reference can't be deserialized");
+}
 
 std::string LambdaRefExpression::ToString() const {
   throw InternalException(

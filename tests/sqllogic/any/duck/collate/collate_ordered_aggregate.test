@@ -12,3 +12,21 @@ query
 select list(id order by val collate nocase) from tbl;
 ----
 {0,1}
+
+statement ok
+CREATE TABLE nocase_tbl(s VARCHAR COLLATE nocase);
+
+statement ok
+INSERT INTO nocase_tbl VALUES ('b'), ('B'), ('a'), ('A');
+
+skipif duckdb
+query
+SELECT list(s ORDER BY s COLLATE "binary") FROM nocase_tbl;
+----
+{A,B,a,b}
+
+skipif duckdb
+query
+SELECT list(s COLLATE nocase ORDER BY s) FROM (VALUES ('b'), ('B'), ('a'), ('A')) t(s);
+----
+{A,B,a,b}

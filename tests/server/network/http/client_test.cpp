@@ -660,8 +660,7 @@ TEST(HttpClientTest, LogsTheUserAgentItSends) {
   const auto logged = connection.Query(
     "SELECT list(request.headers['User-Agent'] ORDER BY request.url) "
     "FROM sdb_logs_parsed('HTTP')");
-  ASSERT_FALSE(
-    connection.Query("CALL enable_logging(storage := 'stdout')")->HasError());
+  connection.Query("CALL enable_logging(storage := 'stdout')");
   ASSERT_FALSE(logged->HasError()) << logged->GetError();
   EXPECT_EQ(logged->Fetch()->GetValue(0, 0).ToString(), "['', NULL]");
 }

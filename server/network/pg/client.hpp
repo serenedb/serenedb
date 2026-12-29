@@ -35,6 +35,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/parallel/interrupt_listeners.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/sql_error.hpp"
@@ -128,7 +129,7 @@ using Deadline = std::chrono::steady_clock::time_point;
 inline constexpr Deadline kNoWait = Deadline::min();
 inline constexpr Deadline kForever = Deadline::max();
 
-class Connection {
+class Connection final : public duckdb::InterruptListener {
  public:
   Connection();
   ~Connection();
@@ -141,9 +142,13 @@ class Connection {
   void Close() noexcept;
   bool IsOpen() const noexcept;
   void Interrupt() noexcept;
+  void Interrupted() noexcept final;
   void Wake() noexcept;
   void WatchInterrupts(const duckdb::ClientContext* context) noexcept {
     _watched = context;
+  }
+  void SetDeadline(Deadline until) noexcept {
+    _stream.SetTimeouts(network::Clock::duration::max(), until);
   }
   bool Cancel();
   bool Alive();

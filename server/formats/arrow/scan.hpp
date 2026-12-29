@@ -199,6 +199,12 @@ struct ArrowToDuckDBConversion {
                               idx_t chunk_offset, idx_t size,
                               int64_t parent_offset, int64_t nested_offset);
 
+  static void ColumnArrowToDuckDBEncoded(
+    Vector& vector, ArrowArray& array, idx_t chunk_offset,
+    ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
+    int64_t nested_offset = -1, ValidityMask* parent_mask = nullptr,
+    uint64_t parent_offset = 0);
+
   static void ColumnArrowToDuckDBRunEndEncoded(
     Vector& vector, const ArrowArray& array, idx_t chunk_offset,
     ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,

@@ -258,6 +258,12 @@
         "type": "bool",
         "serialize_skip": true,
         "equals_skip": true
+      },
+      {
+        "name": "asks_presence",
+        "type": "bool",
+        "serialize_skip": true,
+        "equals_skip": true
       }
     ],
     "text": [
@@ -287,7 +293,8 @@
     "constructor": [
       "lambda_idx",
       "column_name"
-    ]
+    ],
+    "verify": "VerifyTransient"
   },
   {
     "class": "ComparisonExpression",
@@ -459,7 +466,8 @@
         "serialize_property": "IsBuiltin()",
         "setter": "SetBuiltin"
       }
-    ]
+    ],
+    "verify": "VerifyCall"
   },
   {
     "class": "LambdaExpression",

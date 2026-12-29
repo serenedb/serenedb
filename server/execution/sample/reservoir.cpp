@@ -11,6 +11,8 @@
 
 #include "server/execution/sample/reservoir.hpp"
 
+#include <absl/numeric/int128.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -222,8 +224,13 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesFast(
   auto weight_tuples_other =
     static_cast<double>(chunk_length) /
     static_cast<double>(GetTuplesSeen() + chunk_length);
-  auto num_to_pop = static_cast<uint32_t>(
-    round(weight_tuples_other * static_cast<double>(sample_count)));
+  const auto expected_to_pop =
+    weight_tuples_other * static_cast<double>(sample_count);
+  auto num_to_pop = static_cast<uint32_t>(expected_to_pop);
+  if (base_reservoir_sample->random.NextRandom() <
+      expected_to_pop - static_cast<double>(num_to_pop)) {
+    ++num_to_pop;
+  }
   D_ASSERT(num_to_pop <= sample_count);
   D_ASSERT(num_to_pop <= sel_size);
   SelectionVectorHelper ret;
@@ -283,9 +290,8 @@ SelectionVectorHelper ReservoirSample::GetReplacementIndexesSlow(
     base_reservoir_sample->ReplaceElementWithIndex(index, r2, false);
 
     sample_chunk_index += 1;
-    // shift the chunk forward
-    remaining -= offset;
-    base_offset += offset;
+    remaining -= offset + 1;
+    base_offset += offset + 1;
   }
 
   D_ASSERT(sel_size == sample_count);
@@ -381,6 +387,15 @@ void ReservoirSample::AddToReservoir(DataChunk& chunk) {
   }
 }
 
+void ReservoirSample::LimitTo(idx_t count) {
+  D_ASSERT(GetSamplingState() == SamplingState::RANDOM);
+  while (sel_size > count) {
+    const auto dropped = base_reservoir_sample->random.NextRandomInteger32(
+      0, static_cast<uint32_t>(sel_size));
+    sel.set_index(dropped, sel.get_index(--sel_size));
+  }
+}
+
 void ReservoirSample::Verify() {
 #ifdef D_ASSERT_IS_ENABLED
   DUCKDB_DEBUG_VERIFY_GUARD();
@@ -421,7 +436,9 @@ ReservoirSamplePercentage::ReservoirSamplePercentage(Allocator& allocator,
     allocator(allocator),
     sample_percentage(percentage / 100.0),
     current_count(0) {
-  reservoir_sample_size = (idx_t)(sample_percentage * RESERVOIR_THRESHOLD);
+  reservoir_sample_size = std::min(
+    static_cast<idx_t>(sample_percentage * RESERVOIR_THRESHOLD) + SPARE_ROWS,
+    RESERVOIR_THRESHOLD);
   current_sample = std::make_unique<ReservoirSample>(
     allocator, reservoir_sample_size, base_reservoir_sample->random());
   type = SampleType::RESERVOIR_PERCENTAGE_SAMPLE;
@@ -509,39 +526,24 @@ idx_t ReservoirSamplePercentage::GetActiveSampleCount() const {
 }
 
 void ReservoirSamplePercentage::Finalize() {
-  // need to finalize the current sample, if any
-  // we are finalizing, so we are starting to return chunks. Our last chunk has
-  // sample_percentage * RESERVOIR_THRESHOLD entries that hold samples.
-  // if our current count is less than the sample_percentage *
-  // RESERVOIR_THRESHOLD then we have sampled too much for the current_sample
-  // and we need to redo the sample otherwise we can just push the current
-  // sample back Imagine sampling 70% of 100 rows (so 70 rows). We allocate
-  // sample_percentage * RESERVOIR_THRESHOLD
-  // -----------------------------------------
-  auto sampled_more_than_required = static_cast<double>(current_count) >
-                                      sample_percentage * RESERVOIR_THRESHOLD ||
-                                    finished_samples.empty();
-  if (current_count > 0 && sampled_more_than_required) {
-    // create a new sample
-    auto new_sample_size = static_cast<idx_t>(
-      round(sample_percentage * static_cast<double>(current_count)));
-    auto new_sample = std::make_unique<ReservoirSample>(
-      allocator, new_sample_size, base_reservoir_sample->random());
-    while (true) {
-      auto chunk = current_sample->GetChunk();
-      if (!chunk || chunk->size() == 0) {
-        break;
-      }
-      new_sample->AddToReservoir(*chunk);
-    }
-    finished_samples.push_back(std::move(new_sample));
-  } else {
-    finished_samples.push_back(std::move(current_sample));
-  }
-  // when finalizing, current_sample is null. All samples are now in finished
-  // samples.
-  current_sample = nullptr;
   is_finalized = true;
+  finished_samples.push_back(std::move(current_sample));
+  const auto rows = base_reservoir_sample->num_entries_seen_total;
+  if (rows == 0) {
+    return;
+  }
+  const auto wanted = static_cast<idx_t>(
+    std::round(sample_percentage * static_cast<double>(rows)));
+  const auto start = base_reservoir_sample->random.NextRandomInteger64() % rows;
+  idx_t seen = 0;
+  idx_t kept = 0;
+  for (auto& sample : finished_samples) {
+    seen += sample->GetTuplesSeen();
+    const auto end =
+      static_cast<idx_t>((absl::uint128{seen} * wanted + start) / rows);
+    sample->LimitTo(end - kept);
+    kept = end;
+  }
 }
 
 }  // namespace duckdb

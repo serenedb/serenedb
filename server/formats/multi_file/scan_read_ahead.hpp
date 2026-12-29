@@ -255,7 +255,7 @@ class ScanReadAhead {
   bool TryRunPendingTask();
   //! Throw the first error recorded on the async executor, if there is one
   void ThrowIfError();
-  void Resume() { done = false; }
+  void Resume() { resumes.fetch_add(1, std::memory_order_relaxed); }
   //! Cancel the tasks that have not started yet and wait for the ones that are
   //! running. The scheduled closures reference the scan they were scheduled
   //! for, so they must not outlive it
@@ -289,8 +289,6 @@ class ScanReadAhead {
   //! Pop the oldest queued job, unless it has to wait for memory that other
   //! threads hold
   std::unique_ptr<ScanReadAheadJob> ClaimJob(bool& waits_for_memory);
-  //! Mark the scan as done, i.e., no more jobs to produce
-  void SetDone();
   //! Whether jobs are held back from admission, used to detect gaps in the
   //! batch indexes on exhaustion
   bool HasPendingJobs() const {
@@ -331,7 +329,8 @@ class ScanReadAhead {
   //! Bytes of scheduled I/O that has not completed yet, released once the
   //! claimed job's I/O finished
   std::atomic<idx_t> pending_io_bytes{0};
-  std::atomic<bool> done{false};
+  std::atomic<idx_t> resumes{0};
+  std::atomic<idx_t> done_at_resumes{DConstants::INVALID_INDEX};
   //! Threads that reserved a slot but have not pushed their job yet
   std::atomic<idx_t> active_producers{0};
   //! Async I/O executor (async pool)

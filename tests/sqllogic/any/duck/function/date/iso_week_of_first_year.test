@@ -1,0 +1,40 @@
+# The ISO week of the first dates there are, whose 1st of January is no date any more. A condition on it can be checked before a join removes these dates.
+statement ok
+CREATE TABLE iwf_kept (d DATE);
+
+statement ok
+INSERT INTO iwf_kept VALUES ('2020-06-01');
+
+statement ok
+CREATE TABLE iwf_all (d DATE);
+
+statement ok
+INSERT INTO iwf_all VALUES ('2020-06-01'), ('5877642-06-25 (BC)'), ('5881580-07-10');
+
+query
+SELECT count(*) AS n FROM (SELECT a.d FROM iwf_all a JOIN iwf_kept k ON a.d = k.d) q WHERE week(d) = 23;
+----
+n
+1
+
+query
+SELECT week(d) AS week, yearweek(d) % 100 AS of_year, strftime(d, '%U %W') AS counted FROM iwf_all ORDER BY d;
+----
+week	of_year	counted
+26	-26	25 25
+23	23	22 22
+28	28	27 27
+
+query
+SELECT DISTINCT week(d) AS week FROM iwf_all ORDER BY week;
+----
+week
+23
+26
+28
+
+statement ok
+DROP TABLE iwf_all;
+
+statement ok
+DROP TABLE iwf_kept;

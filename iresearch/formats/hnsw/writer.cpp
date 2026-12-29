@@ -596,13 +596,15 @@ struct HnswInsertJob {
   }
 
   void RunWorker(size_t worker) noexcept {
-    auto begin = _cursor.fetch_add(kHnswInsertGranule);
+    auto begin =
+      _cursor.fetch_add(kHnswInsertGranule, std::memory_order_relaxed);
     if (begin >= _nodes.size()) {
       return;
     }
     auto& slot = Slot(worker);
     for (; begin < _nodes.size();
-         begin = _cursor.fetch_add(kHnswInsertGranule)) {
+         begin =
+           _cursor.fetch_add(kHnswInsertGranule, std::memory_order_relaxed)) {
       const auto end = std::min(begin + kHnswInsertGranule, _nodes.size());
       for (auto i = begin; i < end; ++i) {
         const auto node = _nodes[i];
@@ -1184,9 +1186,11 @@ bool HnswWriter::TrainQuantizer(const ColumnReader& col, ReadContext& ctx,
   return true;
 }
 
-void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
+void HnswWriter::Compute(const ColumnReader& column, ReadContext& ctx,
                          std::span<const MergeSource> donors,
                          const Workers& workers) {
+  const bool multi = column.Type().id() == duckdb::LogicalTypeId::LIST;
+  const auto& col = multi ? *column.Child() : column;
   _d = static_cast<uint32_t>(col.ArraySize());
   _rows = col.RowCount();
   SDB_ASSERT(_d != 0);
@@ -1209,8 +1213,9 @@ void HnswWriter::Compute(const ColumnReader& col, ReadContext& ctx,
   const auto m = std::min(_info.m, usable);
   const auto ef = std::min(_info.ef_construction, usable);
   SDB_ASSERT(m != 0 && ef != 0);
-  const auto donor =
-    PickMergeDonor(donors, _info.index_id, _d, _info.metric, m, workers);
+  const auto donor = multi ? MergeDonor{}
+                           : PickMergeDonor(donors, _info.index_id, _d,
+                                            _info.metric, m, workers);
 
   if (_qw && RotatesCodes(_info, _d)) {
     auto vectors =

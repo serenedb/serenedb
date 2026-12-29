@@ -40,6 +40,8 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
+#include "server/function/scalar/generic/functions.hpp"
+#include "server/parser/expression/function.hpp"
 #include "server/parser/expression/operator.hpp"
 #include "server/parser/expression/positional_reference.hpp"
 #include "server/parser/expression/star.hpp"
@@ -282,11 +284,14 @@ std::unique_ptr<ParsedExpression> RowIdOf(const Binding& binding) {
   }
   const auto& name = known->second.name;
   column_t position = 0;
-  return binding.TryGetBindingIndex(name, position) &&
-             position == row_id.GetIndex()
-           ? std::make_unique<ColumnRefExpression>(name,
-                                                   binding.GetBindingAlias())
-           : nullptr;
+  if (!binding.TryGetBindingIndex(name, position) ||
+      position != row_id.GetIndex()) {
+    return nullptr;
+  }
+  auto reference =
+    ColumnRefExpression::Resolved(name, binding.GetBindingAlias());
+  reference->asks_presence = true;
+  return reference;
 }
 
 bool Pads(const LogicalOperator& op, idx_t side) {
@@ -949,8 +954,12 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       star.SkipsGenerated() && table.GetBindingType() == BindingType::TABLE
         ? &downCast<TableBinding>(table)
         : nullptr;
+    const auto is_generated = [&](idx_t i) {
+      return relation && i < relation->columns.size() &&
+             relation->columns[i].generated;
+    };
     for (idx_t i = 0; i < names.size(); ++i) {
-      if (!table.IsHidden(i) && !(relation && relation->columns[i].generated)) {
+      if (!table.IsHidden(i) && !is_generated(i)) {
         items.push_back({
           .table = alias,
           .known_as = NameOf(table),
@@ -1188,6 +1197,20 @@ void BindContext::AddContext(BindContext other) {
   }
   plans.append_range(other.plans);
   absl::c_move(other.row_marks, std::back_inserter(row_marks));
+}
+
+std::unique_ptr<ParsedExpression> BindContext::NullWithoutRow(
+  const Binding& table, std::unique_ptr<ParsedExpression> value) {
+  auto row = table.IsNullExtended() ? RowIdOf(table) : nullptr;
+  if (!row) {
+    return value;
+  }
+  std::vector<std::unique_ptr<ParsedExpression>> arguments;
+  arguments.reserve(2);
+  arguments.push_back(std::move(value));
+  arguments.push_back(std::move(row));
+  return FunctionExpression::Builtin(Identifier{OfRowFun::Name},
+                                     std::move(arguments));
 }
 
 std::unique_ptr<ParsedExpression> BindContext::PresenceOf(

@@ -165,6 +165,7 @@ class FunctionExpression : public ParsedExpression {
   void Serialize(Serializer& serializer) const final;
   static std::unique_ptr<ParsedExpression> Deserialize(
     Deserializer& deserializer);
+  void VerifyCall(const Deserializer& deserializer) const;
 
  private:
   FunctionExpression();

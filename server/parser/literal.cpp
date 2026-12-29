@@ -319,6 +319,15 @@ static bool IsDigitOrSeparator(char c) {
   return c == '_' || absl::ascii_isdigit(c);
 }
 
+static bool IsNumericText(std::string_view text) {
+  return absl::c_any_of(text, absl::ascii_isdigit) &&
+         absl::c_any_of(text, IsNumericMark) &&
+         absl::c_all_of(text, [](char c) {
+           return IsDigitOrSeparator(c) || IsNumericMark(c) || c == '-' ||
+                  c == '+';
+         });
+}
+
 Literal Literal::SpelledNumber(std::string_view text, idx_t pos,
                                uint64_t value) {
   if (IsNumericMark(text[pos])) {
@@ -564,12 +573,38 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
     deserializer.ReadPropertyWithExplicitDefault<sdb::catalog::Oid>(
       103, "named_oid", result.named_oid, 0);
   }
-  if (result.kind == LiteralKind::INTEGER) {
-    if (!IsIntegerText(result.text)) {
-      throw ConversionException("Could not convert string '%s' to Bignum",
-                                result.text);
-    }
-    return Number(result.text);
+  bool valid = true;
+  switch (result.kind) {
+    case LiteralKind::INTEGER:
+      if (!IsIntegerText(result.text)) {
+        throw ConversionException("Could not convert string '%s' to Bignum",
+                                  result.text);
+      }
+      return Number(result.text);
+    case LiteralKind::HEX:
+      return Hex(std::move(result.text));
+    case LiteralKind::BIT:
+      return Bit(std::move(result.text));
+    case LiteralKind::NULL_LITERAL:
+    case LiteralKind::STRING:
+      break;
+    case LiteralKind::BOOLEAN:
+      valid = result.text == "true" || result.text == "false";
+      break;
+    case LiteralKind::NUMERIC:
+      valid = IsNumericText(result.text);
+      break;
+    case LiteralKind::POINTER:
+      valid = !deserializer.IsText();
+      break;
+    case LiteralKind::INVALID:
+      valid = false;
+      break;
+  }
+  if (!valid) {
+    deserializer.ThrowInvalid(absl::StrCat("'", result.text,
+                                           "' can't be a literal of kind ",
+                                           magic_enum::enum_name(result.kind)));
   }
   return result;
 }

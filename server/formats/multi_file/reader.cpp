@@ -1228,7 +1228,7 @@ bool MultiFileOptions::AutoDetectHivePartitioningInternal(
 void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
                                                    ClientContext& context) {
   const LogicalType candidates[] = {LogicalType::DATE, LogicalType::TIMESTAMP,
-                                    LogicalType::BIGINT};
+                                    LogicalType::BIGINT, LogicalType::TIME};
 
   irs::containers::FlatHashMap<std::string, LogicalType> detected_types;
   for (const auto& file : files.Files()) {
@@ -1247,7 +1247,7 @@ void MultiFileOptions::AutoDetectHiveTypesInternal(MultiFileList& files,
         continue;  // don't update detected_types for this partition/file
       }
       LogicalType detected_type = LogicalType::VARCHAR;
-      Value value(part.second);
+      Value value(HivePartitioning::Unescape(part.second));
       for (auto& candidate : candidates) {
         const bool success =
           value.TryCastAs(context, candidate, nullptr, true).has_value();

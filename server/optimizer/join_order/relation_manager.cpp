@@ -791,8 +791,7 @@ bool RelationManager::ExtractRelations(
       auto rhs_optimizer = optimizer.CreateChildOptimizer();
       auto table_index = downCast<LogicalCTE>(*op).table_index;
 
-      auto child_1_card =
-        lhs_stats.stats_initialized ? lhs_stats.cardinality : 0;
+      const auto child_1_card = lhs_stats.cardinality;
       const auto added_stats = rhs_optimizer.AddMaterializedCTEStats(
         table_index, std::move(lhs_stats));
       const auto added_recursive =
@@ -808,8 +807,7 @@ bool RelationManager::ExtractRelations(
       }
 
       // create the stats for the CTE
-      auto child_2_card =
-        rhs_stats.stats_initialized ? rhs_stats.cardinality : 0;
+      const auto child_2_card = rhs_stats.cardinality;
       idx_t cte_cardinality;
 
       if (op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
@@ -853,11 +851,11 @@ bool RelationManager::ExtractRelations(
       auto cte_stats = optimizer.GetMaterializedCTEStats(cte_ref.cte_index);
       auto rebound_stats =
         RelationStatisticsHelper::RebindOutputStats(cte_stats, cte_ref);
+      cte_ref.SetEstimatedCardinality(cte_stats.cardinality);
       if (!rebound_stats) {
         stats_complete = false;
         return false;
       }
-      cte_ref.SetEstimatedCardinality(cte_stats.cardinality);
       if (!AddRelation(input_op, parent, *rebound_stats)) {
         return false;
       }

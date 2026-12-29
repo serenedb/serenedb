@@ -273,7 +273,8 @@
       "function",
       "column_name_alias",
       "with_ordinality"
-    ]
+    ],
+    "verify": "VerifyFunction"
   },
   {
     "class": "EmptyTableRef",
@@ -302,7 +303,8 @@
         "type": "std::vector<std::vector<ParsedExpression*>>",
         "filled": true
       }
-    ]
+    ],
+    "verify": "VerifyShape"
   },
   {
     "class": "ColumnDataRef",
@@ -323,7 +325,8 @@
     "constructor": [
       "collection",
       "expected_names"
-    ]
+    ],
+    "verify": "VerifyCollection"
   },
   {
     "class": "PivotRef",
@@ -366,7 +369,8 @@
         "name": "include_nulls",
         "type": "bool"
       }
-    ]
+    ],
+    "verify": "VerifyPivots"
   },
   {
     "class": "ShowRef",
@@ -420,7 +424,8 @@
         ],
         "optional": true
       }
-    ]
+    ],
+    "verify": "VerifyQuery"
   },
   {
     "class": "AtClause",

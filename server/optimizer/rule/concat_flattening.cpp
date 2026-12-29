@@ -72,7 +72,8 @@ std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
   const auto is_concat = [&](const auto& expr) {
     return expr && IsConcatOf(*expr, type);
   };
-  if (!IsConcatOf(concat, type) || is_concat(rewriter.CurrentParent()) ||
+  if (type.id() == LogicalTypeId::BIT || !IsConcatOf(concat, type) ||
+      is_concat(rewriter.CurrentParent()) ||
       absl::c_none_of(concat.GetChildren(), is_concat)) {
     return nullptr;
   }
@@ -87,6 +88,7 @@ std::unique_ptr<Expression> ConcatFlatteningRule::Apply(
     return BoundCastExpression::AddCastToType(rewriter.context,
                                               std::move(result), type);
   }
+  result->SetReturnType(std::move(type));
   return result;
 }
 

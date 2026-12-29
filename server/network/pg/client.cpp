@@ -21,6 +21,7 @@
 #include "server/network/pg/client.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/random/random.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
@@ -36,6 +37,7 @@
 #include <limits>
 #include <span>
 
+#include "iresearch/parallel/task_scheduler_token.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/system/posix.hpp"
@@ -281,11 +283,14 @@ bool Connection::IsOpen() const noexcept {
 
 void Connection::Interrupt() noexcept {
   _interrupted.store(true, std::memory_order_release);
+  _stream.Interrupt();
   absl::MutexLock lock{&_socket_mutex};
   if (_socket >= 0) {
     ::shutdown(_socket, SHUT_RDWR);
   }
 }
+
+void Connection::Interrupted() noexcept { Interrupt(); }
 
 void Connection::Wake() noexcept { _stream.Wake(); }
 
@@ -808,6 +813,15 @@ bool Connection::Connect(const ConnInfo& conninfo,
     ClientError(ERRCODE_CONNECTION_FAILURE, std::string{problem});
     return false;
   }
+  const auto account = _watched ? _watched->GetSchedulerAccount() : nullptr;
+  if (account) {
+    account->interrupts.Listen(*this);
+  }
+  const absl::Cleanup unlisten = [&] {
+    if (account) {
+      account->interrupts.Unlisten(*this);
+    }
+  };
   const bool connected = ConnectHosts(
     *_conninfo, absl::Uniform<uint64_t>(absl::BitGen{}),
     [&](const ConnInfo& arranged, const ConnHost& host, Encryption encryption) {

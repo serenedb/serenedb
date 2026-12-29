@@ -48,6 +48,7 @@
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression_binder/lateral.hpp"
 #include "server/planner/expression_binder/where.hpp"
+#include "server/planner/operator/dependent_join.hpp"
 #include "server/planner/table_binding.hpp"
 #include "server/planner/tableref/join.hpp"
 
@@ -315,7 +316,12 @@ BoundStatement Binder::BindNearestJoin(JoinRef& ref) {
   join.right = std::move(nearest);
   join.condition = ConstantExpression::Boolean(true);
   join.query_location = ref.query_location;
-  return Bind(join);
+  auto result = Bind(join);
+  if (result.plan->type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
+    downCast<LogicalDependentJoin>(*result.plan).exact_nearest =
+      !ref.nearest_approx;
+  }
+  return result;
 }
 
 BoundStatement Binder::Bind(JoinRef& ref) {

@@ -36,6 +36,7 @@
 #include "server/planner/operator/empty_result.hpp"
 #include "server/planner/operator/join.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
+#include "server/planner/operator/set_operation.hpp"
 
 namespace sdb::optimizer {
 namespace {
@@ -361,9 +362,11 @@ ForwardedBinding PlanIndex::Walk(duckdb::ColumnBinding binding) const {
 ScanColumn PlanIndex::Column(duckdb::ColumnBinding binding,
                              duckdb::idx_t cte_ref) {
   const auto [resolved, computed, crossed] = Walk(binding);
+  const auto set_operation = _unions.find(resolved.table_index.index);
   return {Scan(resolved.table_index), resolved,
           cte_ref == duckdb::DConstants::INVALID_INDEX ? crossed : cte_ref,
-          computed};
+          computed,
+          set_operation == _unions.end() ? nullptr : set_operation->second};
 }
 
 bool PlanIndex::NullPadded(const duckdb::LogicalOperator& op,
@@ -447,6 +450,11 @@ void PlanIndex::Register(duckdb::LogicalOperator& op, bool padded) {
       _ctes[ref.cte_index.index].refs.push_back(&ref);
       return;
     }
+    case duckdb::LogicalOperatorType::LOGICAL_UNION:
+      _unions.try_emplace(
+        irs::utils::downCast<duckdb::LogicalSetOperation>(op).table_index.index,
+        &op);
+      return;
     case duckdb::LogicalOperatorType::LOGICAL_EMPTY_RESULT:
       for (const auto& binding :
            irs::utils::downCast<duckdb::LogicalEmptyResult>(op).bindings) {

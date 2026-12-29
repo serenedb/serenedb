@@ -21,6 +21,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/execution/plan/generator.hpp"
 #include "server/execution/scan/execution_strategy.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/filter/expression_filter.hpp"
@@ -34,7 +35,7 @@ PhysicalTableScan::PhysicalTableScan(
   std::vector<ColumnIndex> column_ids_p, std::vector<idx_t> projection_ids_p,
   std::vector<std::string> names_p,
   std::unique_ptr<TableFilterSet> table_filters_p, idx_t estimated_cardinality,
-  ExtraOperatorInfo extra_info, std::vector<Value> parameters_p,
+  ExtraOperatorInfo extra_info_p, std::vector<Value> parameters_p,
   virtual_column_map_t virtual_columns_p)
   : PhysicalOperator(physical_plan, PhysicalOperatorType::TABLE_SCAN,
                      std::move(types), estimated_cardinality),
@@ -46,9 +47,13 @@ PhysicalTableScan::PhysicalTableScan(
     projection_ids(std::move(projection_ids_p)),
     names(std::move(names_p)),
     table_filters(std::move(table_filters_p)),
-    extra_info(std::move(extra_info)),
+    extra_info(std::move(extra_info_p)),
     parameters(std::move(parameters_p)),
-    virtual_columns(std::move(virtual_columns_p)) {}
+    virtual_columns(std::move(virtual_columns_p)) {
+  if (extra_info.sample_options) {
+    physical_plan.AddSample(*extra_info.sample_options);
+  }
+}
 
 class TableScanGlobalSourceState : public GlobalSourceState {
  public:

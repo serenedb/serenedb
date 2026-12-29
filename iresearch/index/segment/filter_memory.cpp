@@ -47,7 +47,7 @@ void VisitWords(uint64_t first, uint64_t last, Visit visit) {
   }
 }
 
-uint64_t UpdatedPieces(std::span<const RowFilter> filters, uint64_t word) {
+uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters, uint64_t word) {
   static_assert(ColumnPatch::kChunkRows == 64 * kPieceRows);
   uint64_t pieces = 0;
   for (const auto& filter : filters) {
@@ -64,7 +64,8 @@ uint64_t UpdatedPieces(std::span<const RowFilter> filters, uint64_t word) {
 
 }  // namespace
 
-bool FilterMemory::CameBefore(std::span<const RowFilter> filters) noexcept {
+bool FilterMemory::CameBefore(
+  std::span<const FilterOnColumn> filters) noexcept {
   static std::array<std::atomic<uint64_t>, 4096> last;
   uint64_t hash = 0;
   for (const auto& filter : filters) {
@@ -74,14 +75,15 @@ bool FilterMemory::CameBefore(std::span<const RowFilter> filters) noexcept {
          hash;
 }
 
-bool FilterMemory::Entry::FollowsFrom(std::span<const RowFilter> others) const {
-  if (absl::c_none_of(others, [&](const RowFilter& other) {
+bool FilterMemory::Entry::FollowsFrom(
+  std::span<const FilterOnColumn> others) const {
+  if (absl::c_none_of(others, [&](const FilterOnColumn& other) {
         return other.filter->hash == first_hash;
       })) {
     return false;
   }
   return absl::c_all_of(filters, [&](const Filter& known) {
-    return absl::c_any_of(others, [&](const RowFilter& other) {
+    return absl::c_any_of(others, [&](const FilterOnColumn& other) {
       return known.filter->hash == other.filter->hash &&
              known.field == other.field &&
              absl::c_equal(known.path, other.path) &&
@@ -90,8 +92,8 @@ bool FilterMemory::Entry::FollowsFrom(std::span<const RowFilter> others) const {
   });
 }
 
-FilterMemory::Pieces FilterMemory::Recall(std::span<const RowFilter> filters,
-                                          uint64_t rows) {
+FilterMemory::Pieces FilterMemory::Recall(
+  std::span<const FilterOnColumn> filters, uint64_t rows) {
   if (_empty.load(std::memory_order_relaxed)) {
     return nullptr;
   }
@@ -122,8 +124,8 @@ FilterMemory::Pieces FilterMemory::Recall(std::span<const RowFilter> filters,
   return merged;
 }
 
-bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
-                            Pieces& pieces) {
+bool FilterMemory::Remember(std::span<const FilterOnColumn> filters,
+                            uint64_t rows, Pieces& pieces) {
   const std::unique_lock lock{_mutex, std::try_to_lock};
   if (!lock) {
     return false;
@@ -141,7 +143,7 @@ bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
                        words * sizeof(uint64_t)};
   const auto limit = rows / 8;
   if (entry.bytes > limit ||
-      absl::c_any_of(filters, [](const RowFilter& filter) {
+      absl::c_any_of(filters, [](const FilterOnColumn& filter) {
         return filter.filter->Bytes() > kMostFilterBytes;
       })) {
     return true;
@@ -167,8 +169,9 @@ bool FilterMemory::Remember(std::span<const RowFilter> filters, uint64_t rows,
   return true;
 }
 
-void EmptyRows::Recall(FilterMemory& memory, std::span<const RowFilter> filters,
-                       uint64_t rows, bool records) {
+void EmptyRows::Recall(FilterMemory& memory,
+                       std::span<const FilterOnColumn> filters, uint64_t rows,
+                       bool records) {
   _records = records ? &memory : nullptr;
   _pieces = memory.Recall(filters, rows);
   _rows = _pieces ? rows : 0;

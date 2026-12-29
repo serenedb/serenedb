@@ -107,7 +107,7 @@ void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
 
 bool RecordsEmptyRows(const ScanGlobalState& g,
                       irs::ColFilterStateCache& states) {
-  std::vector<irs::RowFilter> filters;
+  std::vector<irs::FilterOnColumn> filters;
   bool fast = true;
   for (const auto& cf : g.col_filters) {
     if (cf.lasting) {

@@ -94,8 +94,9 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
-std::vector<RowFilter> LastingFilters(std::span<const ColFilterSpec> specs) {
-  std::vector<RowFilter> filters;
+std::vector<FilterOnColumn> LastingFilters(
+  std::span<const ColFilterSpec> specs) {
+  std::vector<FilterOnColumn> filters;
   for (const auto& spec : specs) {
     if (spec.lasting) {
       filters.push_back({

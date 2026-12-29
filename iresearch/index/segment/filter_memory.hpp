@@ -55,7 +55,7 @@ class LastingFilter {
   explicit LastingFilter(uint64_t hash) noexcept : hash{hash} {}
 };
 
-struct RowFilter {
+struct FilterOnColumn {
   field_id field;
   const LastingFilter* filter;
   std::span<const std::string_view> path;
@@ -69,10 +69,10 @@ class FilterMemory {
 
   using Pieces = std::shared_ptr<std::atomic<uint64_t>[]>;
 
-  static bool CameBefore(std::span<const RowFilter> filters) noexcept;
+  static bool CameBefore(std::span<const FilterOnColumn> filters) noexcept;
 
-  Pieces Recall(std::span<const RowFilter> filters, uint64_t rows);
-  bool Remember(std::span<const RowFilter> filters, uint64_t rows,
+  Pieces Recall(std::span<const FilterOnColumn> filters, uint64_t rows);
+  bool Remember(std::span<const FilterOnColumn> filters, uint64_t rows,
                 Pieces& pieces) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
  private:
@@ -83,7 +83,7 @@ class FilterMemory {
   };
 
   struct Entry {
-    bool FollowsFrom(std::span<const RowFilter> others) const;
+    bool FollowsFrom(std::span<const FilterOnColumn> others) const;
 
     uint64_t first_hash = 0;
     std::vector<Filter> filters;
@@ -104,7 +104,7 @@ class EmptyRows {
     duckdb::idx_t kept = 0;
   };
 
-  void Recall(FilterMemory& memory, std::span<const RowFilter> filters,
+  void Recall(FilterMemory& memory, std::span<const FilterOnColumn> filters,
               uint64_t rows, bool records);
 
   FilterMemory* Records() const noexcept { return _records; }
@@ -147,7 +147,7 @@ class WholePieces {
 class EmptyRun {
  public:
   EmptyRun() = default;
-  EmptyRun(FilterMemory& memory, std::span<const RowFilter> filters,
+  EmptyRun(FilterMemory& memory, std::span<const FilterOnColumn> filters,
            uint64_t rows) noexcept
     : _memory{&memory}, _filters{filters}, _rows{rows} {}
 
@@ -205,7 +205,7 @@ class EmptyRun {
   }
 
   FilterMemory* _memory = nullptr;
-  std::span<const RowFilter> _filters;
+  std::span<const FilterOnColumn> _filters;
   uint64_t _rows = 0;
   uint64_t _least = STANDARD_VECTOR_SIZE;
   uint64_t _begin = 0;

@@ -32,7 +32,6 @@ target_sources(
         scalar/json/array_length.cpp
         scalar/json/contains.cpp
         scalar/json/create.cpp
-        scalar/json/deep_merge.cpp
         scalar/json/exists.cpp
         scalar/json/extract.cpp
         scalar/json/functions.cpp

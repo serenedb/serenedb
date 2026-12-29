@@ -244,6 +244,12 @@ std::unique_ptr<RenderTree> RenderTree::CreateRenderTree(
   return CreateTree<ProfilingNode>(op);
 }
 
+std::string RenderTree::DisplayKey(const std::string& key) {
+  return key.starts_with("__") ? StringUtil::Title(absl::StrReplaceAll(
+                                   key, {{"__", ""}, {"_", " "}}))
+                               : key;
+}
+
 void RenderTree::SanitizeKeyNames() {
   for (idx_t i = 0; i < width * height; i++) {
     if (!nodes[i]) {
@@ -251,14 +257,7 @@ void RenderTree::SanitizeKeyNames() {
     }
     InsertionOrderPreservingMap<ExplainValue> new_map;
     for (auto& entry : nodes[i]->extra_text) {
-      auto key = entry.first;
-      if (absl::StartsWith(key, "__")) {
-        absl::StrReplaceAll({{"__", ""}}, &key);
-        absl::StrReplaceAll({{"_", " "}}, &key);
-        key = StringUtil::Title(key);
-      }
-      auto& value = entry.second;
-      new_map.insert(std::make_pair(key, value));
+      new_map.insert(std::make_pair(DisplayKey(entry.first), entry.second));
     }
     nodes[i]->extra_text = std::move(new_map);
   }

@@ -153,11 +153,7 @@ void CompactTreeRenderer::RenderRecursive(RenderTree& tree,
     if (entry.second.empty()) {
       continue;
     }
-    auto display_key =
-      absl::StartsWith(key, "__")
-        ? StringUtil::Title(absl::StrReplaceAll(
-            absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
-        : key;
+    auto display_key = RenderTree::DisplayKey(key);
     if (entry.second.IsStructured()) {
       structured.emplace_back(std::move(display_key), entry.second);
       continue;

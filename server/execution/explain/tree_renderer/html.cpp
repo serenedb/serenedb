@@ -90,16 +90,6 @@ static int64_t ParseCardinality(std::string_view text) {
   return result;
 }
 
-//! Prettify a leftover internal key (e.g. "__some_metric__" -> "Some Metric").
-//! Regular keys are returned unchanged.
-static std::string PrettifyKey(const std::string& key) {
-  if (!absl::StartsWith(key, "__")) {
-    return key;
-  }
-  return StringUtil::Title(
-    absl::StrReplaceAll(absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}));
-}
-
 static JSONBuildValue* BuildNodeJSON(JSONBuilder& builder, RenderTree& tree,
                                      idx_t x, idx_t y, double& total_time,
                                      bool& has_timing) {
@@ -146,7 +136,8 @@ static JSONBuildValue* BuildNodeJSON(JSONBuilder& builder, RenderTree& tree,
       continue;
     }
     auto detail = builder.Object();
-    JSONBuilder::Add(*detail, "key", builder.String(PrettifyKey(key)));
+    JSONBuilder::Add(*detail, "key",
+                     builder.String(RenderTree::DisplayKey(key)));
     auto values = builder.Array();
     std::vector<std::string_view> lines =
       absl::StrSplit(value, '\n', absl::SkipEmpty());

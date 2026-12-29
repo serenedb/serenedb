@@ -488,12 +488,7 @@ static std::unique_ptr<ExplainTreeNode> BuildExplainTree(RenderTree& tree,
       v = StringUtil::StripOuterParens(std::move(v));
     }
     ExplainDetail detail;
-    // internal keys (e.g. __projections__) are cleaned up for display:
-    // __projections__ -> "Projections"
-    detail.key = absl::StartsWith(key, "__")
-                   ? StringUtil::Title(absl::StrReplaceAll(
-                       absl::StrReplaceAll(key, {{"__", ""}}), {{"_", " "}}))
-                   : key;
+    detail.key = RenderTree::DisplayKey(key);
     detail.values = std::move(values);
     detail.timing = value.IsTiming();
     node->details.push_back(std::move(detail));

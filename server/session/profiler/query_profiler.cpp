@@ -712,14 +712,8 @@ Value QueryProfiler::JSONSanitize(const Value& input) {
   InsertionOrderPreservingMap<std::string> result;
   for (auto& child : MapValue::GetChildren(input)) {
     auto& struct_children = StructValue::GetChildren(child);
-    auto key = struct_children[0].GetValue<std::string>();
-
-    if (absl::StartsWith(key, "__")) {
-      absl::StrReplaceAll({{"__", ""}}, &key);
-      absl::StrReplaceAll({{"_", " "}}, &key);
-      key = StringUtil::Title(key);
-    }
-    result[key] = struct_children[1].GetValue<std::string>();
+    result[RenderTree::DisplayKey(struct_children[0].GetValue<std::string>())] =
+      struct_children[1].GetValue<std::string>();
   }
   return Value::MAP(result);
 }

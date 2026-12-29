@@ -327,8 +327,9 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
   if (main_changes_rows) {
     place(main);
   }
-  std::ranges::for_each(
-    std::span{parts}.first(parts.size() - 1) | std::views::reverse, place);
+  for (size_t i = parts.size() - 1; i-- != 0;) {
+    place(parts[i]);
+  }
   place(main);
 
   if (order.back() == &main) {

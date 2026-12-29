@@ -1,0 +1,328 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE TABLE rk_v AS SELECT range::BIGINT AS id FROM range(100);
+
+statement ok
+CREATE TABLE rk_e AS
+SELECT src, dst, (src % 3 + 1)::DOUBLE AS w
+FROM (
+    SELECT range AS src, range + 1 AS dst FROM range(100) WHERE range % 10 <> 9
+    UNION ALL
+    SELECT range + 1, range FROM range(100) WHERE range % 10 <> 9
+);
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT comp, count(*) FROM cc GROUP BY comp ORDER BY comp;
+----
+0	10
+10	10
+20	10
+30	10
+40	10
+50	10
+60	10
+70	10
+80	10
+90	10
+
+query
+EXPLAIN WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*RECURSIVE_KEY_JOIN.*
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT r.v, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY r.v, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+100	4500
+
+query
+EXPLAIN WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT r.v, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY r.v, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*RECURSIVE_KEY_JOIN.*
+
+query
+WITH RECURSIVE sp(v, dist) USING KEY (v) AS (
+    SELECT 0::BIGINT, 0::DOUBLE
+    UNION
+    SELECT e.dst, min(s.dist + e.w)
+    FROM sp AS s
+    JOIN rk_e AS e ON e.src = s.v
+    LEFT JOIN recurring.sp AS r ON r.v = e.dst
+    GROUP BY e.dst, r.dist
+    HAVING r.dist IS NULL OR min(s.dist + e.w) < r.dist
+)
+SELECT v, dist FROM sp ORDER BY v;
+----
+0	0.0
+1	1.0
+2	3.0
+3	6.0
+4	7.0
+5	9.0
+6	12.0
+7	13.0
+8	15.0
+9	18.0
+
+query
+EXPLAIN WITH RECURSIVE sp(v, dist) USING KEY (v) AS (
+    SELECT 0::BIGINT, 0::DOUBLE
+    UNION
+    SELECT e.dst, min(s.dist + e.w)
+    FROM sp AS s
+    JOIN rk_e AS e ON e.src = s.v
+    LEFT JOIN recurring.sp AS r ON r.v = e.dst
+    GROUP BY e.dst, r.dist
+    HAVING r.dist IS NULL OR min(s.dist + e.w) < r.dist
+)
+SELECT v, dist FROM sp ORDER BY v;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*Join Type: LEFT.*
+
+query
+WITH RECURSIVE cc(g, v, comp) USING KEY (g, v) AS (
+    SELECT g, id, id + g * 1000 FROM rk_v, (VALUES (0), (1)) AS t(g)
+    UNION
+    SELECT c.g, e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.g = c.g AND r.v = e.dst
+    GROUP BY c.g, e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT g, count(DISTINCT comp), sum(comp) FROM cc GROUP BY g ORDER BY g;
+----
+0	10	4500
+1	10	104500
+
+query
+EXPLAIN WITH RECURSIVE cc(g, v, comp) USING KEY (g, v) AS (
+    SELECT g, id, id + g * 1000 FROM rk_v, (VALUES (0), (1)) AS t(g)
+    UNION
+    SELECT c.g, e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.g = c.g AND r.v = e.dst
+    GROUP BY c.g, e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*KEY_JOIN.*
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT e.dst, min(least(c.comp, r.comp))
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+100	4500
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY e.dst, r.comp + 0
+    HAVING min(c.comp) < min(r.comp)
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+100	4500
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.src
+    GROUP BY e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+100	4950
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst AND r.comp > c.comp
+    GROUP BY e.dst, r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+100	4500
+
+query
+WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION ALL
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+100	4500
+
+query
+EXPLAIN WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
+    SELECT id, id FROM rk_v
+    UNION ALL
+    SELECT e.dst, min(c.comp)
+    FROM cc AS c
+    JOIN rk_e AS e ON e.src = c.v
+    JOIN recurring.cc AS r ON r.v = e.dst
+    GROUP BY e.dst, r.comp
+    HAVING min(c.comp) < r.comp
+)
+SELECT count(*), sum(comp) FROM cc;
+----
+physical_plan	<!REGEX>:.*GROUP_BY.*RECURSIVE_KEY_JOIN.*
+
+statement ok
+CREATE TABLE rk_ring AS
+SELECT src, dst FROM rk_e
+UNION ALL
+SELECT * FROM (VALUES (0, 4), (4, 0), (12, 19), (19, 12)) AS t(src, dst);
+
+query
+WITH RECURSIVE walks(v, step, n) USING KEY (v) AS (
+    SELECT DISTINCT src, 0, 1::HUGEINT FROM rk_ring
+    UNION ALL
+    SELECT c.v, c.step + 1, sum(n.n)
+    FROM walks AS c
+    JOIN rk_ring AS e ON e.src = c.v
+    JOIN recurring.walks AS n ON n.v = e.dst
+    WHERE c.step < 3
+    GROUP BY c.v, c.step
+)
+SELECT count(*), count(*) FILTER (WHERE walks.n = joined.n AND step = 3)
+FROM walks
+FULL JOIN (
+    SELECT a.src AS v, count(*) AS n
+    FROM rk_ring AS a
+    JOIN rk_ring AS b ON b.src = a.dst
+    JOIN rk_ring AS c ON c.src = b.dst
+    GROUP BY a.src
+) AS joined USING (v);
+----
+100	100
+
+query
+EXPLAIN WITH RECURSIVE walks(v, step, n) USING KEY (v) AS (
+    SELECT DISTINCT src, 0, 1::HUGEINT FROM rk_ring
+    UNION ALL
+    SELECT c.v, c.step + 1, sum(n.n)
+    FROM walks AS c
+    JOIN rk_ring AS e ON e.src = c.v
+    JOIN recurring.walks AS n ON n.v = e.dst
+    WHERE c.step < 3
+    GROUP BY c.v, c.step
+)
+SELECT v, n FROM walks;
+----
+physical_plan	<REGEX>:.*GROUP_BY.*RECURSIVE_KEY_JOIN.*
+
+query
+WITH RECURSIVE walks(v, step, n, open) USING KEY (v) AS (
+    SELECT DISTINCT src, 0, 1::HUGEINT, src % 5 <> 0 FROM rk_ring
+    UNION
+    SELECT c.v, c.step + 1, sum(n.n), c.open
+    FROM walks AS c
+    JOIN rk_ring AS e ON e.src = c.v
+    JOIN recurring.walks AS n ON n.v = e.dst AND n.open
+    WHERE c.step < 3
+    GROUP BY c.v, c.step, c.open
+)
+SELECT count(*), count(*) FILTER (WHERE walks.n = joined.n AND step = 3)
+FROM walks
+FULL JOIN (
+    SELECT a.src AS v, count(*) AS n
+    FROM rk_ring AS a
+    JOIN rk_ring AS b ON b.src = a.dst
+    JOIN rk_ring AS c ON c.src = b.dst
+    WHERE a.dst % 5 <> 0 AND b.dst % 5 <> 0 AND c.dst % 5 <> 0
+    GROUP BY a.src
+) AS joined USING (v);
+----
+100	100
+
+query
+EXPLAIN WITH RECURSIVE walks(v, step, n, open) USING KEY (v) AS (
+    SELECT DISTINCT src, 0, 1::HUGEINT, src % 5 <> 0 FROM rk_ring
+    UNION
+    SELECT c.v, c.step + 1, sum(n.n), c.open
+    FROM walks AS c
+    JOIN rk_ring AS e ON e.src = c.v
+    JOIN recurring.walks AS n ON n.v = e.dst AND n.open
+    WHERE c.step < 3
+    GROUP BY c.v, c.step, c.open
+)
+SELECT v, n FROM walks;
+----
+physical_plan	<REGEX>:.*GROUP_BY.*RECURSIVE_KEY_JOIN.*

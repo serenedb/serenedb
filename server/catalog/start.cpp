@@ -276,6 +276,17 @@ void MakeFirstObjects(LogContents& contents, bool default_database) {
                                std::make_shared<DatabaseDefinition>()));
 }
 
+void RequireNoTablespace(duckdb::FileSystem& fs,
+                         const ServerDirectory& layout) {
+  const auto owner = irs::TryReadWhole<std::string>(
+    duckdb::QueryContext{}, fs, fs.JoinPath(layout.directory, kOwnerFile));
+  if (owner && owner->size() == kLocationOwnerBytes) {
+    SDB_FATAL(STARTUP, "'", layout.directory,
+              "' is the location of a tablespace: refusing to create a server "
+              "in it");
+  }
+}
+
 Log::Identity CreateServer(duckdb::FileSystem& fs, const CatalogStart& start) {
   const auto& layout = start.directory;
   if (start.require_existing) {
@@ -361,6 +372,9 @@ OpenedServer OpenServer(duckdb::FileSystem& fs, const CatalogStart& start) {
                 "directory of its own, or start with --abandon_wal=",
                 wal_id, " and lose those commits");
     }
+  }
+  if (!stored) {
+    RequireNoTablespace(fs, layout);
   }
   opened.wal_id = claimed && !restore ? claimed->wal : UniqueId::New();
   if (remote) {
@@ -498,16 +512,14 @@ void RequirePresent(const StoresByPath& stores) {
 }
 
 bool RemoveOrphans(std::span<const StoreListing> listings,
-                   const StoresByPath& stores) {
+                   std::span<const std::shared_ptr<search::Store>> stores) {
+  irs::containers::FlatHashSet<std::string> keep;
+  for (const auto& store : stores) {
+    store->CollectFiles(keep);
+  }
   auto& pins = Pins::Get();
   bool removed = true;
   for (const auto& listing : listings) {
-    irs::containers::FlatHashSet<std::string> keep;
-    if (const auto it = stores.find(listing.directory); it != stores.end()) {
-      for (const auto* relation : it->second) {
-        relation->RunningAs<search::Store>().CollectFiles(keep);
-      }
-    }
     std::vector<std::string> orphans;
     for (const auto& file : listing.files) {
       uint64_t id = 0;
@@ -542,8 +554,8 @@ void ClaimLocation(const ServerDirectory& directory, const Location& location,
   }
   if (const auto kind = directory.KindOf(path); !kind.empty()) {
     SDB_FATAL(STARTUP, "the tablespace location '", path, "' is also ", kind,
-              " of this server: the server, --wal_directory, --temp_directory "
-              "and every tablespace need directories of their own");
+              " of this server: give --wal_directory and --temp_directory "
+              "directories of their own");
   }
   try {
     location.Claim();
@@ -644,8 +656,7 @@ void StartCatalog(const CatalogStart& start) {
     }
   };
   give_running(true);
-  const auto paths = PathsOf(*version);
-  RequirePresent(paths);
+  RequirePresent(PathsOf(*version));
   give_running(false);
   std::vector<std::string> directories{directory.StoreDir()};
   for (const auto& [_, object] : contents.objects) {
@@ -669,7 +680,7 @@ void StartCatalog(const CatalogStart& start) {
   context.RunFunctionInTransaction(
     [&] { tidy = search::RecoverSearchStorages(context, stores); });
   if (sweep) {
-    tidy = RemoveOrphans(listings, paths) && tidy;
+    tidy = RemoveOrphans(listings, stores) && tidy;
   }
   ReleaseDroppedLocations();
   EndStorageWork(tidy);

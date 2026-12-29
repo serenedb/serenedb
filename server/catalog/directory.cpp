@@ -224,17 +224,6 @@ std::string_view LocationOf(std::string_view store) {
   return store;
 }
 
-bool ShareStore(std::string_view left, std::string_view right) {
-  if (left == right) {
-    return true;
-  }
-  if (duckdb::Path::IsRemote(left) || duckdb::Path::IsRemote(right)) {
-    return false;
-  }
-  std::error_code ec;
-  return std::filesystem::equivalent(StoreDirOf(left), StoreDirOf(right), ec);
-}
-
 bool IsStopping() noexcept {
   return lifecycle::IsStopping() || irs::AsyncRuntime::Get().IsStopping();
 }
@@ -309,9 +298,6 @@ std::string ServerDirectory::BackupsDir() const {
 }
 
 std::string_view ServerDirectory::KindOf(std::string_view path) const {
-  if (ShareStore(path, directory)) {
-    return "the directory";
-  }
   if (duckdb::Path::IsRemote(path)) {
     return {};
   }
@@ -472,17 +458,21 @@ void Location::Create() const {
                     ERR_MSG("tablespace location \"", _path, "\" is ", kind,
                             " of this server"));
   }
+  auto& fs = StorageFileSystem();
+  if (fs.FileExists(fs.JoinPath(_path, kSnapshotFile))) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+                    ERR_MSG("tablespace location \"", _path,
+                            "\" is the directory of a server"));
+  }
   auto& owners = Owners();
   {
     absl::MutexLock lock{&owners.mutex};
     for (const auto& [tablespace, used] : owners.used) {
-      if (tablespace != _tablespace && !used.dropped &&
-          ShareStore(used.path, _path)) {
+      if (tablespace != _tablespace && !used.dropped && used.path == _path) {
         ThrowUsed(_path, tablespace);
       }
     }
   }
-  auto& fs = StorageFileSystem();
   fs.CreateDirectoryExtended(
     _path, {.mode = duckdb::Path::IsRemote(_path)
                       ? duckdb::CreateDirectoryMode::SINGLE

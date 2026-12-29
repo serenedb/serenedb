@@ -836,6 +836,43 @@ def test_a_backup_on_an_object_store_restores_in_another_prefix(
             _wal_owner(tmp_path / "b")[1]
 
 
+def test_a_server_and_a_tablespace_never_share_a_prefix(tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        home, placed = f"home-{tmp_path.name}", f"placed-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{home}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                conn.execute(
+                    "CREATE PERSISTENT SECRET store (TYPE s3, KEY_ID 'key', "
+                    f"SECRET 'secret', ENDPOINT '{fake.endpoint}', "
+                    "URL_STYLE 'path', USE_SSL false)")
+                conn.execute(
+                    f"CREATE TABLESPACE placed LOCATION 's3://bucket/{placed}'")
+                for scheme in ("s3", "s3a", "s3n"):
+                    with pytest.raises(psycopg.errors.ObjectInUse,
+                                       match="is the directory of a server"):
+                        conn.execute("CREATE TABLESPACE refused LOCATION "
+                                     f"'{scheme}://bucket/{home}'")
+                    with pytest.raises(
+                            psycopg.errors.ObjectInUse,
+                            match='is already used by tablespace "placed"'):
+                        conn.execute("CREATE TABLESPACE refused LOCATION "
+                                     f"'{scheme}://bucket/{placed}'")
+        finally:
+            assert server.stop() == 0, server.output()
+
+        refused = _Server(f"s3a://bucket/{placed}", tmp_path / "b", env)
+        try:
+            assert not refused.wait_ready()
+            assert ("is the location of a tablespace: refusing to create a "
+                    "server in it" in refused.output()), refused.output()
+        finally:
+            refused.stop()
+
+
 def test_an_object_store_server_directory_needs_local_directories(
         tmp_path: Path) -> None:
     result = subprocess.run(

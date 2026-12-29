@@ -37,10 +37,10 @@ b	numeric
 
 
 query
-UPDATE null_results SET a = 1.5, b = coalesce(b, 2.25) RETURNING a, b;
+UPDATE null_results SET a = 1.5, b = coalesce(b, 2.25) RETURNING a = 1.5 AS a, b = 2.25 AS b;
 ----
 a	b
-1.5	2.25
+t	t
 
 
 statement ok

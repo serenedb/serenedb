@@ -79,7 +79,12 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
   duckdb::idx_t highest = 0;
   const auto runs_in_order = [&](const duckdb::Expression& conjunct) {
     const auto level = duckdb::ExpressionBarrier::Level(conjunct);
-    return level == 0 || level >= highest;
+    if (level == 0) {
+      return true;
+    }
+    const bool in_order = level >= highest;
+    highest = level;
+    return in_order;
   };
   for (const auto& c : cols) {
     const auto& expr = *c.expr->expr;
@@ -93,7 +98,6 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
     if (!in_order) {
       return false;
     }
-    highest = std::max(highest, duckdb::ExpressionBarrier::Level(expr));
   }
   return true;
 }

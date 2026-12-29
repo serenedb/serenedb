@@ -94,7 +94,7 @@ changed
 
 
 statement count 1
-WITH u1 AS (UPDATE wor SET a = 1 WHERE id = 16), u2 AS (UPDATE wor SET a = 2 WHERE id = 17 RETURNING id) UPDATE wor SET a = 9 WHERE id IN (16, 17) AND EXISTS (SELECT FROM u2);
+WITH u1 AS (UPDATE wor SET a = 1 WHERE id = 16), u2 AS (UPDATE wor SET a = 2 WHERE id = 17 RETURNING id) UPDATE wor SET a = 9 WHERE id IN (16, 17) AND EXISTS (SELECT 1 FROM u2);
 
 
 statement ok

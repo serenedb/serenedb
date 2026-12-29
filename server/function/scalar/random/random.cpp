@@ -22,6 +22,8 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/function/scalar/random/functions.hpp"
+#include "server/function/scalar/timestamptz/date_func.hpp"
+#include "server/function/scalar/timestamptz/scalar_fast.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/session/connection_context.hpp"
 
@@ -164,6 +166,9 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
   auto& engine =
     downCast<RandomLocalState>(*ExecuteFunctionState::GetFunctionState(state))
       .random_engine;
+  const auto& info = downCast<ICUDateFunc::BindData>(
+    *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+  TZCalendar calendar{*info.calendar, info.cal_setting};
   const auto shifts = args.data[0].Values<interval_t>();
   auto rows = FlatVector::Writer<hugeint_t>(result, args.size());
   for (idx_t row = 0; row < args.size(); row++) {
@@ -172,10 +177,21 @@ void GenerateShiftedUUIDv7Function(DataChunk& args, ExpressionState& state,
       rows.WriteNull();
       continue;
     }
-    const auto shifted =
-      Interval::Add(Timestamp::GetCurrentTimestamp(), shift.GetValue());
-    rows.WriteValue(
-      UUIDv7::GenerateRandomUUID(engine, Timestamp::GetEpochMs(shifted)));
+    const timestamp_tz_t now{Timestamp::GetCurrentTimestamp()};
+    timestamp_tz_t at;
+    if (!info.lut || !ICUScalarFast::TryAddInterval(
+                       *info.lut, now, shift.GetValue(), at.value)) {
+      at = ICUDateFunc::Add(calendar, now, shift.GetValue());
+    }
+    const auto millis = at.value / Interval::MICROS_PER_MSEC;
+    if (at.value < 0 || millis >= int64_t{1} << 48) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG("timestamp out of range for UUID version 7"),
+        ERR_DETAIL("UUID version 7 supports timestamps from 1970-01-01 to "
+                   "approximately year 10889."));
+    }
+    rows.WriteValue(UUIDv7::GenerateRandomUUID(engine, millis));
   }
 }
 
@@ -222,6 +238,7 @@ ScalarFunctionSet UUIDv7Fun::GetFunctions() {
   auto shifted =
     VolatileFunction({}, LogicalType::UUID, GenerateShiftedUUIDv7Function);
   shifted.GetSignature().AddParameter("shift", LogicalType::INTERVAL);
+  shifted.SetBindCallback(ICUDateFunc::Bind);
   shifted.SetFallible();
   set.AddFunction(std::move(shifted));
   return set;

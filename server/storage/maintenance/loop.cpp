@@ -34,6 +34,7 @@
 #include <deque>
 #include <exception>
 #include <memory>
+#include <utility>
 #include <vector>
 #include <yaclib/async/contract.hpp>
 #include <yaclib/async/promise.hpp>
@@ -425,7 +426,7 @@ yaclib::Future<> MaintenanceLoop() {
   auto& runtime = irs::AsyncRuntime::Get();
   auto& targets = GetTargets();
   Tick settled_commit = 0;
-  Clock::time_point disk_turn;
+  auto turn_begin = Clock::now();
   try {
     while (!ShouldStop()) {
       auto [woken, wake] = yaclib::MakeContract<>();
@@ -436,9 +437,8 @@ yaclib::Future<> MaintenanceLoop() {
       auto next = Clock::time_point::max();
       if (HasMaintenanceWork(targets)) {
         co_await yaclib::On(runtime.Background());
-        if (const auto now = Clock::now(); now >= disk_turn) {
-          disk_turn = now + kPoll;
-          duckdb::DiskTurns::Next();
+        if (const auto now = Clock::now(); now >= turn_begin + kPoll) {
+          duckdb::DiskTurns::Next(now - std::exchange(turn_begin, now));
           irs::MergeAdmission::WakeParked();
         }
         next = RunMaintenanceTurn(targets, settled_commit);

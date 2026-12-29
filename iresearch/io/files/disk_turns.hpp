@@ -31,7 +31,9 @@ namespace duckdb {
 
 class DiskTurns {
  public:
-  static constexpr std::chrono::milliseconds kTurn{100};
+  using Duration = std::chrono::steady_clock::duration;
+
+  static constexpr Duration kTurn = std::chrono::milliseconds{100};
 
   class Watch {
    public:
@@ -48,7 +50,14 @@ class DiskTurns {
            1;
   }
 
-  static void Next() noexcept { _turn.fetch_add(1, std::memory_order_relaxed); }
+  static void Next(Duration last) noexcept {
+    _last.store(last, std::memory_order_relaxed);
+    _turn.fetch_add(1, std::memory_order_relaxed);
+  }
+
+  static Duration Last() noexcept {
+    return _last.load(std::memory_order_relaxed);
+  }
 
   static void Reads(const void* address, idx_t bytes) noexcept {
     if (Unmarked()) [[unlikely]] {
@@ -75,6 +84,7 @@ class DiskTurns {
   static inline std::atomic<uint32_t> _watches{0};
   static inline std::atomic<uint32_t> _turn{2};
   static inline std::atomic<uint32_t> _read{0};
+  static inline std::atomic<Duration> _last{kTurn};
 };
 
 }  // namespace duckdb

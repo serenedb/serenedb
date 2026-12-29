@@ -133,7 +133,7 @@ bool MergeRun::Rests(Clock::time_point now) const {
     return false;
   }
   SDB_IF_FAILURE("irs::MergeRun::Rests") { return true; }
-  return _works || _rests_until > now + duckdb::DiskTurns::kTurn;
+  return _works || _rests_until > now + duckdb::DiskTurns::Last();
 }
 
 duckdb::SourceResultType MergeRun::Work(

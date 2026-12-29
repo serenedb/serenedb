@@ -91,6 +91,30 @@ others
 
 
 statement ok
+CREATE VIEW mtd_view AS SELECT id, w, upper(n) AS u FROM mtd;
+
+query
+SELECT count(DISTINCT w) AS values, min(w) AS first, max(w) AS last FROM mtd_view WHERE w @@ ts_levenshtein('cat', 1);
+----
+values	first	last
+1	cat	cat
+
+
+query
+SELECT count(DISTINCT w) AS both FROM mtd_view WHERE w @@ ts_levenshtein('cat', 1) AND w @@ ts_levenshtein('cats', 1);
+----
+both
+0
+
+
+query
+SELECT DISTINCT w FROM mtd_view WHERE w @@ ts_levenshtein('cat', 1) AND id > 1;
+----
+w
+cat
+
+
+statement ok
 PREPARE mtd_values AS SELECT count(DISTINCT w) AS values FROM mtd WHERE w @@ ts_levenshtein($1, 1);
 
 query
@@ -122,6 +146,9 @@ cut
 hat
 rat
 
+
+statement ok
+DROP VIEW mtd_view;
 
 statement ok
 DROP TABLE mtd;

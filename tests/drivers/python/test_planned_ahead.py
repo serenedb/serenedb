@@ -306,6 +306,25 @@ def test_a_pipe_is_read_once(conn: WireConn, tmp_path: Path, params: list[bytes]
     writer.join(10)
 
 
+@pytest.mark.parametrize("params", [[], [b"1"]])
+def test_a_pivot_over_a_cte_reads_it_once(conn: WireConn, params: list[bytes]) -> None:
+    pivot = ("WITH sold AS MATERIALIZED (SELECT * FROM "
+             "(VALUES (1, 2022, 10), (1, 2018, 20)) v(shop, year, amount)) "
+             "SELECT * FROM (PIVOT sold ON year USING sum(amount) GROUP BY shop)")
+    msgs = _batch(conn, pivot + (" WHERE shop = $1" if params else ""), params)
+    assert [column[0] for column in described_columns(msgs)] == ["shop", "2018", "2022"]
+    assert all_fields(msgs) == [b"1", b"20", b"10"]
+
+    conn.run_ok("CREATE SEQUENCE numbered")
+    counted = ("WITH numbers AS (SELECT nextval('numbered') AS n FROM range(3)), "
+               "again AS (SELECT n FROM numbers) "
+               "SELECT count(*) FROM (UNPIVOT (PIVOT again ON n USING count(*)) "
+               "ON COLUMNS(*) INTO NAME n VALUE c)")
+    msgs = _batch(conn, counted + (" WHERE c >= $1" if params else ""), params)
+    assert first_field(msgs) == b"3"
+    conn.run_ok("DROP SEQUENCE numbered")
+
+
 def test_a_portal_is_described_after_running_what_its_columns_need(conn: WireConn,
                                                                    tmp_path: Path) -> None:
     source = tmp_path / "source.csv"

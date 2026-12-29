@@ -1,0 +1,22 @@
+# A member of a NULL struct or union, and a NULL text read by a JSON structure, have their types
+
+query
+SELECT pg_typeof((NULL::STRUCT(x INT[], y DATE)).x) AS field, pg_typeof(struct_extract(NULL::STRUCT(x INT[], y DATE), 'y')) AS by_name, pg_typeof(struct_extract_at(NULL::STRUCT(x INT[], y DATE), 1)) AS by_place, pg_typeof((NULL::UNION(a INT, b TEXT)).b) AS member, pg_typeof(union_extract(NULL::UNION(a INT, b TEXT), 'a')) AS extracted;
+----
+field	by_name	by_place	member	extracted
+integer[]	date	integer[]	text	integer
+
+
+query
+SELECT pg_typeof(json_transform(NULL::JSON, '{"a": "INTEGER"}').a) AS transformed, pg_typeof(from_json(NULL::JSON, '["DATE"]')) AS list, json_transform(NULL::JSON, '{"a": "INTEGER"}') IS NULL AS missing;
+----
+transformed	list	missing
+integer	date[]	t
+
+
+# Without a type there is nothing to go by
+query
+SELECT pg_typeof(json_transform(NULL, '{"a": "INTEGER"}')) IS NOT NULL AS known, struct_extract(NULL, 'a') IS NULL AS missing;
+----
+known	missing
+t	t

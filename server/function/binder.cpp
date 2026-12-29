@@ -205,6 +205,18 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
          value.IsNull();
 }
 
+bool HasUntypedNull(const Call& call) {
+  const auto is_untyped = [](const Expression& argument) {
+    return argument.GetReturnType().id() == LogicalTypeId::SQLNULL;
+  };
+  return absl::c_any_of(
+           call.positional,
+           [&](const auto& argument) { return is_untyped(*argument); }) ||
+         absl::c_any_of(call.named, [&](const auto& argument) {
+           return is_untyped(*argument.second);
+         });
+}
+
 std::unique_ptr<Expression> NullOf(const LogicalType& type) {
   return std::make_unique<BoundConstantExpression>(
     Value{type.IsComplete() ? type : LogicalType{LogicalTypeId::SQLNULL}});
@@ -1073,17 +1085,24 @@ std::unique_ptr<Expression> BindScalar(
 }
 
 std::unique_ptr<Expression> NullResult(
-  ClientContext& context, const std::shared_ptr<const ScalarFunction>& function,
-  Call call) {
-  if (!function->GetReturnType().IsTemplated()) {
-    return NullOf(function->GetReturnType());
+  ClientContext& context, optional_ptr<Binder> binder,
+  const std::shared_ptr<const ScalarFunction>& function, Call call) {
+  const auto& type = function->GetReturnType();
+  if (type.IsComplete()) {
+    return NullOf(type);
+  }
+  if (!type.IsTemplated()) {
+    return NullOf(HasUntypedNull(call) ? LogicalType{LogicalTypeId::SQLNULL}
+                                       : BindScalar(context, binder, function,
+                                                    std::move(call), false)
+                                           ->GetReturnType());
   }
   BoundScalarFunction bound{function};
   Prepare(context, *function, bound, call);
-  const auto& type = bound.GetReturnType();
-  return NullOf(TypeVisitor::Contains(type, LogicalTypeId::SQLNULL)
+  const auto& resolved = bound.GetReturnType();
+  return NullOf(TypeVisitor::Contains(resolved, LogicalTypeId::SQLNULL)
                   ? LogicalType{LogicalTypeId::SQLNULL}
-                  : type);
+                  : resolved);
 }
 
 std::unique_ptr<Expression> BindChosen(
@@ -1101,7 +1120,7 @@ std::unique_ptr<Expression> BindChosen(
                           absl::c_any_of(call.named, [&](const auto& argument) {
                             return FoldsToNull(context, *argument.second, keep);
                           }))) {
-    return NullResult(context, function, std::move(call));
+    return NullResult(context, binder, function, std::move(call));
   }
   std::unique_ptr<Expression> bound;
   try {

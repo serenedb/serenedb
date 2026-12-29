@@ -471,6 +471,7 @@ struct Scanned {
   bool clean = false;
   uint64_t snapshot_bytes = 0;
   uint64_t oids = 0;
+  bool next_is_prepared = false;
 };
 
 Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
@@ -526,6 +527,8 @@ Scanned ScanWal(duckdb::FileSystem& fs, const std::string& dir,
                [&](std::span<uint8_t> payload) { apply(payload, *version); });
     if (!first && parsed == 0) {
       scanned.next = number;
+      scanned.next_is_prepared = *version == irs::BuildVersions().written &&
+                                 file->FileSize() == Log::kChunkBytes;
       break;
     }
     scanned.end = begin + parsed;
@@ -695,11 +698,27 @@ void Log::SyncDirectory() const { _fs.SyncDirectory(_dir); }
 Log::Replayed Log::Replay(Closes apply) {
   absl::MutexLock files{&_files_mutex};
   bool closed = false;
+  size_t last_bytes = 0;
   const auto scanned =
     ScanLog(_fs, _dir, _snapshot_path,
             [&](std::span<uint8_t> payload, duckdb::StorageVersion version) {
               closed = apply(payload, version);
+              last_bytes = sizeof(FrameHeader) + payload.size();
             });
+  SDB_ASSERT(!closed || !scanned.chain.empty());
+  const bool named_by_snapshot =
+    scanned.chain.size() == 1 && scanned.snapshot_bytes != 0;
+  const bool names_are_flushed =
+    named_by_snapshot ||
+    (closed && scanned.chain.back().begin + last_bytes != scanned.end);
+  const bool next_record_flushes = closed && names_are_flushed;
+  const bool nothing_read = scanned.end == scanned.covered;
+  const bool begins_file =
+    scanned.chain.empty() ||
+    scanned.chain.back().version != irs::BuildVersions().written;
+  auto prepared = closed && scanned.next_is_prepared && !begins_file
+                    ? OpenChunk(scanned.next)
+                    : nullptr;
   const bool snapshot_covers_files =
     scanned.first != 0 && _fs.FileExists(ChunkPath(scanned.first - 1));
   if (snapshot_covers_files && !duckdb::Path::IsRemote(_snapshot_path)) {
@@ -710,11 +729,13 @@ Log::Replayed Log::Replay(Closes apply) {
        number != 0 && _fs.TryRemoveFile(ChunkPath(number - 1)); --number) {
     removed = true;
   }
-  RemoveFrom(_fs, _dir, scanned.next);
+  RemoveFrom(_fs, _dir, scanned.next + (prepared ? 1 : 0));
   absl::btree_map<Lsn, std::shared_ptr<Chunk>> chunks;
   for (const auto& linked : scanned.chain) {
     auto file = OpenChunk(linked.number);
-    file->Sync();
+    if (!next_record_flushes && !nothing_read) {
+      file->Sync();
+    }
     chunks.emplace(linked.begin, std::make_shared<Chunk>(Chunk{
                                    .number = linked.number,
                                    .begin = linked.begin,
@@ -731,12 +752,11 @@ Log::Replayed Log::Replay(Closes apply) {
     if (size < kChunkBytes) {
       ZeroFill(last, size, kChunkBytes);
     }
-    if (torn || size < kChunkBytes) {
+    if (!next_record_flushes && (torn || size < kChunkBytes)) {
       last.Sync();
     }
   }
-  if (chunks.empty() ||
-      scanned.chain.back().version != irs::BuildVersions().written) {
+  if (begins_file) {
     const auto begin = chunks.empty() ? scanned.first_begin : end;
     auto file = CreateChunkFile(_fs, ChunkPath(next));
     FillChunk(*file);
@@ -755,18 +775,23 @@ Log::Replayed Log::Replay(Closes apply) {
   _covered.store(scanned.covered, std::memory_order_release);
   _covered_number.store(scanned.first, std::memory_order_relaxed);
   _snapshot_bytes.store(scanned.snapshot_bytes, std::memory_order_relaxed);
-  if (removed) {
+  if (removed || !names_are_flushed) {
     SyncDirectory();
   }
   absl::MutexLock lock{&_mutex};
   _next_number = next;
+  if (prepared) {
+    _next = std::move(prepared);
+    _has_next.store(true, std::memory_order_relaxed);
+  }
   _oldest.store(chunks.begin()->first, std::memory_order_relaxed);
   _newest.store(chunks.rbegin()->first, std::memory_order_relaxed);
   _chunks = std::move(chunks);
   _replayed = end;
   _reserved = end;
   _written.store(end, std::memory_order_release);
-  _durable.store(end, std::memory_order_release);
+  _durable.store(next_record_flushes ? scanned.chain.back().begin : end,
+                 std::memory_order_release);
   return {.clean = scanned.clean, .oids = scanned.oids};
 }
 
@@ -989,6 +1014,11 @@ Lsn Log::Append(RecordBuffer record) {
   Write(range, record);
   Sync(range.end);
   return range.end;
+}
+
+void Log::Close(RecordBuffer record) {
+  Sync(End());
+  Append(std::move(record));
 }
 
 void Log::WriteSnapshot(Lsn covered, uint64_t oids,

@@ -1,0 +1,414 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "postgres.h"
+
+#include "access/xact.h"
+#include "access/xlog.h"
+#include "catalog/index.h"
+#include "catalog/pg_authid.h"
+#include "catalog/pg_foreign_server.h"
+#include "commands/defrem.h"
+#include "commands/event_trigger.h"
+#include "executor/spi.h"
+#include "miscadmin.h"
+#include "nodes/makefuncs.h"
+#include "nodes/parsenodes.h"
+#include "parser/parse_type.h"
+#include "pg_serenedb.h"
+#include "storage/lmgr.h"
+#include "utils/builtins.h"
+#include "utils/fmgrprotos.h"
+#include "utils/lsyscache.h"
+#include "utils/memutils.h"
+#include "utils/resowner.h"
+#include "utils/syscache.h"
+
+static void AddDictionary(const char* name) {
+  static const char* const kStatements[] = {
+    "CREATE OPERATOR CLASS pg_catalog.%s FOR TYPE pg_catalog.text USING "
+    "inverted AS STORAGE pg_catalog.text",
+    "ALTER EXTENSION pg_serenedb ADD OPERATOR CLASS pg_catalog.%s USING "
+    "inverted",
+    "ALTER EXTENSION pg_serenedb ADD OPERATOR FAMILY pg_catalog.%s USING "
+    "inverted",
+  };
+  Oid user;
+  int context;
+
+  GetUserIdAndSecContext(&user, &context);
+  SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID,
+                         context | SECURITY_LOCAL_USERID_CHANGE);
+  SPI_connect();
+  for (int i = 0; i != lengthof(kStatements); ++i) {
+    SPI_execute(psprintf(kStatements[i], quote_identifier(name)), false, 0);
+  }
+  SPI_finish();
+  SetUserIdAndSecContext(user, context);
+}
+
+PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_add_dictionaries);
+
+Datum pg_serenedb_add_dictionaries(PG_FUNCTION_ARGS) {
+  const IndexStmt* stmt;
+  ListCell* lc;
+
+  if (!CALLED_AS_EVENT_TRIGGER(fcinfo)) {
+    ereport(ERROR, errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED),
+            errmsg("pg_serenedb_add_dictionaries can only be called as an "
+                   "event trigger"));
+  }
+  stmt = (IndexStmt*)((EventTriggerData*)fcinfo->context)->parsetree;
+  if (IsBinaryUpgrade || !IsA(stmt, IndexStmt) ||
+      strcmp(stmt->accessMethod, "inverted") != 0) {
+    PG_RETURN_NULL();
+  }
+  if (!OidIsValid(get_foreign_server_oid(NAME, true))) {
+    ereport(ERROR, errcode(ERRCODE_UNDEFINED_OBJECT),
+            errmsg("an inverted index needs the server " NAME),
+            errhint("Create it with CREATE SERVER " NAME
+                    " FOREIGN DATA WRAPPER postgres_fdw."));
+  }
+  foreach (lc, stmt->indexParams) {
+    const IndexElem* key = lfirst_node(IndexElem, lc);
+
+    if (list_length(key->opclass) == 1 &&
+        !OidIsValid(get_opclass_oid(get_index_am_oid("inverted", false),
+                                    key->opclass, true))) {
+      AddDictionary(strVal(linitial(key->opclass)));
+      CommandCounterIncrement();
+    }
+  }
+  PG_RETURN_NULL();
+}
+
+static struct Connection* remote;
+static List* added;
+static List* dropped;
+static char* slot;
+static bool local;
+
+static void RunThere(const char* sql) {
+  const char* why = NULL;
+
+  if (!remote) {
+    const ForeignServer* server = GetForeignServerByName(NAME, false);
+
+    local = IsLocal(server);
+    slot = MemoryContextStrdup(TopTransactionContext,
+                               local ? LocalName(server) : slot_name);
+    remote = Open();
+    why = Run(remote, "BEGIN; SET LOCAL search_path = public", NULL);
+  }
+  why = why ? why : Run(remote, sql, NULL);
+  if (why) {
+    ereport(ERROR, errcode(ERRCODE_FDW_ERROR),
+            errmsg("SereneDB can't build the index: %s", why),
+            errcontext("SQL in SereneDB: %s", sql));
+  }
+}
+
+static void DropPublication(char* name) {
+  ListCell* lc;
+
+  foreach (lc, added) {
+    if (strcmp(lfirst(lc), name) == 0) {
+      added = foreach_delete_current(added, lc);
+      return;
+    }
+  }
+  dropped = lappend(dropped, name);
+}
+
+static void Take(char step, char* text) {
+  const MemoryContext old = MemoryContextSwitchTo(TopTransactionContext);
+
+  text = pstrdup(text);
+  if (step == 'e') {
+    ereport(ERROR, errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+            errmsg("%s needs a primary key for its inverted index", text));
+  } else if (step == 'a') {
+    added = lappend(added, text);
+  } else if (step == 'd') {
+    DropPublication(text);
+  }
+  MemoryContextSwitchTo(old);
+  if ((step == 't' || step == 'd') &&
+      OidIsValid(get_foreign_server_oid(NAME, true))) {
+    RunThere(step == 't' ? text : "SELECT 1");
+  }
+}
+
+static bool waits;
+
+PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_definition);
+
+Datum pg_serenedb_definition(PG_FUNCTION_ARGS) {
+  const Oid table = IndexGetRelation(PG_GETARG_OID(0), true);
+  Datum definition = 0;
+  bool exists;
+
+  if (!OidIsValid(table)) {
+    PG_RETURN_NULL();
+  }
+  if (waits) {
+    LockRelationOid(table, AccessShareLock);
+  } else if (!ConditionalLockRelationOid(table, AccessShareLock)) {
+    PG_RETURN_NULL();
+  }
+  exists = SearchSysCacheExists1(INDEXRELID, PG_GETARG_DATUM(0));
+  if (exists) {
+    definition = DirectFunctionCall1(pg_get_indexdef, PG_GETARG_DATUM(0));
+  }
+  UnlockRelationOid(table, AccessShareLock);
+  if (!exists) {
+    PG_RETURN_NULL();
+  }
+  PG_RETURN_DATUM(definition);
+}
+
+static void FindSteps(Oid renamed, const char* copies) {
+  SPI_execute(
+    psprintf(
+      "SELECT * FROM pg_catalog.pg_serenedb_steps(%u, %s)", renamed,
+      copies ? psprintf("string_to_array(%s, ',')", quote_literal_cstr(copies))
+             : "NULL"),
+    false, 0);
+}
+
+static char* Copies(void) {
+  char* names = NULL;
+  const char* why;
+
+  RunThere("SELECT 1");
+  why = Run(remote,
+            "SELECT string_agg(description, ',') FROM "
+            "pg_catalog.pg_description WHERE description LIKE 'serenedb\\_%'",
+            &names);
+  if (why) {
+    ereport(ERROR, errcode(ERRCODE_FDW_ERROR),
+            errmsg("SereneDB can't list its copies: %s", why));
+  }
+  return names;
+}
+
+void Sync(Oid renamed, bool repairs) {
+  char* copies = NULL;
+  SPITupleTable* steps;
+  uint64 count;
+  Oid user;
+  int context;
+
+  waits = repairs;
+  if (repairs) {
+    copies = Copies();
+  }
+  GetUserIdAndSecContext(&user, &context);
+  SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID,
+                         context | SECURITY_LOCAL_USERID_CHANGE);
+  SPI_connect();
+  FindSteps(renamed, copies);
+  if (SPI_processed && IsSubTransaction()) {
+    ereport(ERROR, errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("an inverted index can't change after a savepoint"));
+  }
+  steps = SPI_tuptable;
+  count = SPI_processed;
+  for (uint64 i = 0; i != count; ++i) {
+    const char step = *SPI_getvalue(steps->vals[i], steps->tupdesc, 1);
+    char* text = SPI_getvalue(steps->vals[i], steps->tupdesc, 2);
+
+    if (step == 'h') {
+      SPI_execute(text, false, 0);
+      continue;
+    }
+    SetUserIdAndSecContext(user, context);
+    Take(step, text);
+    SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID,
+                           context | SECURITY_LOCAL_USERID_CHANGE);
+  }
+  SPI_finish();
+  SetUserIdAndSecContext(user, context);
+}
+
+static bool IsStarting(void) {
+  const ForeignServer* server = GetForeignServerByName(NAME, true);
+  HeapTuple tuple;
+  bool starting;
+
+  if (!server || !IsLocal(server)) {
+    return false;
+  }
+  tuple = SearchSysCache1(FOREIGNSERVEROID, ObjectIdGetDatum(server->serverid));
+  starting =
+    TransactionIdIsCurrentTransactionId(HeapTupleHeaderGetXmin(tuple->t_data));
+  ReleaseSysCache(tuple);
+  return starting;
+}
+
+PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_sync);
+
+Datum pg_serenedb_sync(PG_FUNCTION_ARGS) {
+  if (!CALLED_AS_EVENT_TRIGGER(fcinfo)) {
+    ereport(ERROR, errcode(ERRCODE_E_R_I_E_EVENT_TRIGGER_PROTOCOL_VIOLATED),
+            errmsg("pg_serenedb_sync can only be called as an event trigger"));
+  }
+  if (!IsBinaryUpgrade && !IsStarting()) {
+    const Node* stmt = ((EventTriggerData*)fcinfo->context)->parsetree;
+
+    Sync(IsA(stmt, AlterEnumStmt) && ((AlterEnumStmt*)stmt)->oldVal
+           ? typenameTypeId(
+               NULL, makeTypeNameFromNameList(((AlterEnumStmt*)stmt)->typeName))
+           : InvalidOid,
+         false);
+  }
+  PG_RETURN_NULL();
+}
+
+static void Disconnect(void) {
+  Close(remote);
+  remote = NULL;
+  added = dropped = NIL;
+}
+
+static const char* Subscribe(const char* name, bool committed) {
+  const TimestampTz deadline =
+    TimestampTzPlusMilliseconds(GetCurrentTimestamp(), kStartSeconds * 1000);
+  const char* literal = quote_literal_cstr(name);
+  const char* why = NULL;
+  char* change;
+
+  for (;;) {
+    const char* error = Run(
+      remote,
+      psprintf("SELECT CASE WHEN has_copy THEN 'ADD' ELSE 'DROP' END FROM "
+               "(SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_description WHERE "
+               "description = %s) AS has_copy, EXISTS (SELECT 1 FROM "
+               "pg_catalog.pg_subscription WHERE subname = '" NAME
+               "' AND %s = ANY (subpublications)) AS is_read) t WHERE "
+               "has_copy <> is_read",
+               literal, literal),
+      &change);
+
+    if (error || !change || GetCurrentTimestamp() >= deadline) {
+      return error ? error : change ? why : NULL;
+    }
+    why = Run(remote,
+              psprintf("ALTER SUBSCRIPTION " NAME " %s PUBLICATION %s%s",
+                       change, quote_identifier(name),
+                       committed ? "" : " WITH (refresh = false)"),
+              NULL);
+    if (why) {
+      Pause(20);
+    }
+  }
+}
+
+static void Finish(XactEvent event, void* arg) {
+  const char* why;
+  ListCell* lc;
+
+  if (event == XACT_EVENT_ABORT || (event == XACT_EVENT_COMMIT && !remote)) {
+    added = dropped = NIL;
+  }
+  if (!remote) {
+    return;
+  }
+  if (event == XACT_EVENT_PRE_PREPARE) {
+    ereport(ERROR, errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+            errmsg("a transaction that changes an inverted index can't be "
+                   "prepared"));
+  } else if (event == XACT_EVENT_PRE_COMMIT) {
+    why = Run(remote, "COMMIT", NULL);
+    foreach (lc, dropped) {
+      why = why ? why : Subscribe(lfirst(lc), false);
+    }
+    if (why) {
+      ereport(ERROR, errcode(ERRCODE_FDW_ERROR),
+              errmsg("SereneDB can't build the index: %s", why));
+    }
+  } else if (event == XACT_EVENT_ABORT) {
+    Disconnect();
+  }
+}
+
+static const char* RefreshSubscription(void) {
+  const char* why;
+
+  for (int i = 0; i != 50; ++i) {
+    why = Run(remote, "ALTER SUBSCRIPTION " NAME " REFRESH PUBLICATION", NULL);
+    if (!why) {
+      break;
+    }
+    Pause(20);
+  }
+  return why;
+}
+
+static void FillIndexes(void) {
+  const char* why = dropped ? RefreshSubscription() : NULL;
+  ListCell* lc;
+
+  if (!why && added) {
+    why = WaitForSlot(slot, XactLastCommitEnd, local);
+  }
+  foreach (lc, added) {
+    why = why ? why : Subscribe(lfirst(lc), true);
+  }
+  if (why && added) {
+    ereport(WARNING, errmsg("SereneDB doesn't fill the index: %s", why),
+            errhint("Then drop the index and create it again."));
+  }
+}
+
+static void Refresh(ResourceReleasePhase phase, bool committed, bool top,
+                    void* arg) {
+  const MemoryContext context = CurrentMemoryContext;
+  const ResourceOwner owner = CurrentResourceOwner;
+  const uint32 holdoff = InterruptHoldoffCount;
+
+  if (!remote || !committed || !top || phase != RESOURCE_RELEASE_AFTER_LOCKS) {
+    return;
+  }
+  CurrentResourceOwner = NULL;
+  PG_TRY();
+  {
+    FillIndexes();
+  }
+  PG_CATCH();
+  {
+    ErrorData* error;
+
+    MemoryContextSwitchTo(context);
+    error = CopyErrorData();
+    FlushErrorState();
+    InterruptHoldoffCount = holdoff;
+    ereport(WARNING,
+            errmsg("SereneDB doesn't fill the index: %s", error->message));
+  }
+  PG_END_TRY();
+  CurrentResourceOwner = owner;
+  Disconnect();
+}
+
+void InitSync(void) {
+  RegisterXactCallback(Finish, NULL);
+  RegisterResourceReleaseCallback(Refresh, NULL);
+}

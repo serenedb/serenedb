@@ -58,9 +58,10 @@ The queries on this page use these five rows:
 
 <SqlLogicTest id="get-started/migration/postgresql-full-text-search/rows" />
 
-Two other ways fit a PostgreSQL database that stays in use:
+Three other ways fit a PostgreSQL database that stays in use:
 
 - **Keep both tables in sync:** [subscribe to a publication](../../integrations/databases/postgresql.md#subscribe-to-a-postgresql-publication). Publish the text columns without the `tsvector` column: `CREATE PUBLICATION articles_pub FOR TABLE articles (id, title, body)`.
+- **Keep the queries in PostgreSQL:** its [extension `pg_serenedb`](../../integrations/databases/pg-serenedb.md#search) runs them in SereneDB on such a copy.
 - **Leave the rows in PostgreSQL:** [index a view over the attached table](../../search/files-and-data-lakes.md#external-databases).
 
 ## Recreate the `english` configuration

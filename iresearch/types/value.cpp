@@ -2318,11 +2318,22 @@ void Value::Serialize(Serializer& serializer) const {
 static std::vector<Value> DeserializeChildren(Deserializer& deserializer,
                                               const LogicalType& parent_type) {
   const auto physical_type = parent_type.InternalType();
+  const bool any_count = physical_type == PhysicalType::LIST;
+  const idx_t expected = any_count ? 0
+                         : physical_type == PhysicalType::ARRAY
+                           ? ArrayType::GetSize(parent_type)
+                           : StructType::GetChildCount(parent_type);
+  const auto require_count = [&](idx_t count, bool fits) {
+    if (!any_count && !fits) {
+      deserializer.ThrowInvalid(
+        absl::StrCat("A value of type ", parent_type.ToString(),
+                     " can't have ", count, " children"));
+    }
+  };
   std::vector<Value> children;
   deserializer.ReadObject(102, "value", [&](Deserializer& value) {
     value.ReadList(100, "children", [&](Deserializer::List& list, idx_t i) {
-      value.RequirePart("type", physical_type != PhysicalType::STRUCT ||
-                                  i < StructType::GetChildCount(parent_type));
+      require_count(i + 1, i < expected);
       const auto& type = GetChildType(parent_type, i);
       value.Set<const LogicalType&>(type);
       children.push_back(list.ReadElement<Value>());
@@ -2335,12 +2346,7 @@ static std::vector<Value> DeserializeChildren(Deserializer& deserializer,
       }
     });
   });
-  const bool complete =
-    physical_type == PhysicalType::LIST ||
-    children.size() == (physical_type == PhysicalType::ARRAY
-                          ? ArrayType::GetSize(parent_type)
-                          : StructType::GetChildCount(parent_type));
-  deserializer.RequirePart("children", complete);
+  require_count(children.size(), children.size() == expected);
   return children;
 }
 

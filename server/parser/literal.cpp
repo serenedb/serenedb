@@ -598,7 +598,8 @@ Literal Literal::Deserialize(Deserializer& deserializer) {
     case LiteralKind::STRING:
       break;
     case LiteralKind::BOOLEAN:
-      return Boolean(result.text == "true");
+      valid = result.text == "true" || result.text == "false";
+      break;
     case LiteralKind::NUMERIC:
       valid = IsNumericText(result.text);
       break;

@@ -290,7 +290,6 @@ std::unique_ptr<FunctionExpression> FunctionExpression::OfOperator(
 }
 
 void FunctionExpression::VerifyCall(const Deserializer& deserializer) const {
-  deserializer.RequirePart("function_name", !qualified_name.name.empty());
   if (is_operator && (distinct || arguments.empty())) {
     deserializer.ThrowInvalid(
       absl::StrCat("Operator ", qualified_name.name.GetIdentifierName(),

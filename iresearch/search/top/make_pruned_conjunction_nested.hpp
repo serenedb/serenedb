@@ -61,10 +61,7 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
                            irs::detail::Scored, true>;
     const auto prepare = [&](auto& leaf,
                              const irs::detail::PostingClause& posting) {
-      const auto& own = *posting.state.reader;
-      SDB_ASSERT(irs::detail::DocOf(own) == doc);
-      leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own),
-                   segment, own, posting.Args(&ctx.fetcher));
+      PreparePosting(leaf, posting, doc, segment, ctx);
     };
     const auto each = [&](const NestedClause& clause) {
       return [&clause, &prepare](auto& one, size_t j) {
@@ -102,14 +99,8 @@ Root::ptr NestedPrunedConjunctionMaker<P>::Make(
           std::forward<decltype(lead)>(lead), others_args,
           std::forward<decltype(excluded)>(excluded));
       };
-      if constexpr (irs::detail::kMayExcludeNothing<P>) {
-        if (exclusion.Empty()) {
-          return shape.template operator()<utils::Empty>(
-            std::forward_as_tuple());
-        }
-      }
-      return irs::detail::BuildExclusion<Root::ptr, P>(exclusion, segment,
-                                                       shape);
+      return irs::detail::BuildAnyExclusion<Root::ptr, P>(exclusion, segment,
+                                                          shape);
     };
     const auto make = [&]<typename Lead>(auto&& lead) -> Root::ptr {
       if (plan.erased) {

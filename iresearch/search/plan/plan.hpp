@@ -129,6 +129,25 @@ bool VisitOrderedOf(std::span<const Term> terms,
   return true;
 }
 
+template<typename Node, typename TermNode, typename QueryNode>
+bool CollectNodes(std::span<const PostingClause> terms,
+                  std::span<const QueryBuilder::ptr> filters, bool ascending,
+                  std::vector<Node>& nodes, TermNode&& term_node,
+                  QueryNode&& query_node) {
+  nodes.reserve(terms.size() + filters.size());
+  const auto take = [&](auto node) {
+    if (!node) {
+      return false;
+    }
+    nodes.emplace_back(std::move(node));
+    return true;
+  };
+  return VisitOrderedOf(
+    terms, filters, ascending, 0, std::numeric_limits<size_t>::max(),
+    [&](const PostingClause& term) { return take(term_node(term)); },
+    [&](const QueryBuilder& child) { return take(query_node(child)); });
+}
+
 template<typename Term>
 bool HeadIsTerm(std::span<const Term> terms,
                 std::span<const QueryBuilder::ptr> filters) noexcept {

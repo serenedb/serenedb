@@ -170,4 +170,14 @@ struct PrunedUnionMaker {
                         const SegmentView& segment, const Context& ctx);
 };
 
+template<typename Leaf>
+void PreparePosting(Leaf& leaf, const irs::detail::PostingClause& posting,
+                    const duckdb::InputFile* doc, const SegmentView& segment,
+                    const Context& ctx) {
+  const auto& own = *posting.state.reader;
+  SDB_ASSERT(irs::detail::DocOf(own) == doc);
+  leaf.Prepare(posting.state.cookie, doc, irs::detail::LayoutOf(own), segment,
+               own, posting.Args(&ctx.fetcher));
+}
+
 }  // namespace irs::top

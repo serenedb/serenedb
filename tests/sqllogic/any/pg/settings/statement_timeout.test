@@ -80,6 +80,18 @@ db error: ERROR: invalid value for parameter "statement_timeout": "1e400"
 
 
 statement ok
+SET statement_timeout = '200ms';
+
+
+statement error canceling statement due to statement timeout
+SELECT pg_sleep('0.4');
+
+
+statement error canceling statement due to statement timeout
+SELECT pg_sleep(3000000);
+
+
+statement ok
 SET statement_timeout = '1s';
 
 

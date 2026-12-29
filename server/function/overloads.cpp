@@ -30,6 +30,7 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/cast/rules.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -322,6 +323,9 @@ bool ReadsAs(ClientContext& context, const Value& constant,
   if (constant.IsNull() || type.id() == LogicalTypeId::VARCHAR ||
       !type.IsComplete()) {
     return true;
+  }
+  if (TypeVisitor::Contains(type, LogicalTypeId::SQLNULL)) {
+    return false;
   }
   const bool any_size =
     type.id() == LogicalTypeId::ARRAY && ArrayType::IsAnySize(type);

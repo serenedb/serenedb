@@ -683,6 +683,14 @@ SELECT strlen(s) FROM '${__TEST_DIR__}/scalar-pushdown-filter.parquet' WHERE r =
 13
 
 statement ok
+COPY (SELECT 'hello' AS s) TO '${__TEST_DIR__}/virtual_scalar.parquet' (FORMAT PARQUET);
+
+query
+SELECT strlen(s), strlen(filename) > 0 FROM read_parquet('${__TEST_DIR__}/virtual_scalar.parquet');
+----
+5	t
+
+statement ok
 COPY (SELECT i % 2 AS p, CASE WHEN i % 4 = 0 THEN '' ELSE 'v' || i END AS s, i AS k, i AS x FROM range(100) t(i))
 TO '${__TEST_DIR__}/scalar_fn_late' (FORMAT PARQUET, PARTITION_BY p);
 

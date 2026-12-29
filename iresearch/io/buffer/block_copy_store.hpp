@@ -57,6 +57,7 @@ class BlockCopyStore {
   //! Finds the copies an earlier database left; the oldest go while the copies
   //! take more than [limit] bytes or than the temporary directory has room for
   void Load(idx_t limit);
+  bool Contains(const BlockCopyName& name) const;
   //! Whether the copy [name] exists; true makes the caller a block that holds
   //! it
   bool Hold(const BlockCopyName& name);

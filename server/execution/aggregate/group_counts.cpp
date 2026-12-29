@@ -31,6 +31,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 
@@ -108,7 +109,9 @@ HashRunBlock& HashRunWriter::BlockFor(size_t words) {
 
 void HashRunWriter::Write(duckdb::DataChunk& rows, size_t window, size_t offset,
                           const duckdb::SelectionVector* sel) {
-  _runs.Hash(_keys.Read(rows), _hashes);
+  auto& keys = _keys.Read(rows);
+  absl::c_for_each(keys.data, duckdb::DictionaryVector::KeepHashes);
+  _runs.Hash(keys, _hashes);
   SDB_IF_FAILURE("group_hashes_collide") {
     _hashes.Flatten();
     auto* const hashes =

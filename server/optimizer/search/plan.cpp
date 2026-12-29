@@ -82,7 +82,6 @@
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/index/expression.hpp"
 #include "server/planner/operator/aggregate.hpp"
-#include "server/planner/operator/explain.hpp"
 #include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/join.hpp"
@@ -1456,37 +1455,9 @@ bool ClaimSearchConjuncts(
   return true;
 }
 
-bool RendersSQL(const duckdb::LogicalOperator& plan) {
-  switch (plan.type) {
-    case duckdb::LogicalOperatorType::LOGICAL_PREPARE:
-    case duckdb::LogicalOperatorType::LOGICAL_EXECUTE:
-      return absl::c_any_of(
-        plan.children, [](const auto& child) { return RendersSQL(*child); });
-    case duckdb::LogicalOperatorType::LOGICAL_EXPLAIN:
-      return irs::utils::downCast<duckdb::LogicalExplain>(plan).explain_type ==
-             duckdb::ExplainType::EXPLAIN_SQL;
-    default:
-      return false;
-  }
-}
-
-void KeepConditionsInPlan(duckdb::LogicalOperator& op) {
-  if (SearchBindOf(op)) {
-    irs::utils::downCast<duckdb::LogicalGet>(op)
-      .function.pushdown_complex_filter = nullptr;
-  }
-  for (auto& child : op.children) {
-    KeepConditionsInPlan(*child);
-  }
-}
-
 void RewriteSearchCallsToColumnRefs(
   duckdb::OptimizerPassInput& input,
   std::unique_ptr<duckdb::LogicalOperator>& plan) {
-  if (RendersSQL(*plan)) {
-    KeepConditionsInPlan(*plan);
-    return;
-  }
   CallRewrite rewrite{
     .context = input.context,
     .binder = input.optimizer.binder,

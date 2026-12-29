@@ -263,6 +263,7 @@ void RecursiveCTEUnionState::PromoteDistinctState(ClientContext& context,
   groups.Initialize(Allocator::Get(context), op.distinct_types);
   DataChunk payload;
   AggregateHTScanState scan_state;
+  ht->FinishAppend();
   ht->InitializeScan(scan_state);
   while (ht->Scan(scan_state, groups, payload)) {
     context.InterruptCheck();

@@ -1,0 +1,157 @@
+# A recursion that removes duplicates can't return more rows than there are different values of its columns.
+
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+SET explain_output = 'physical_only';
+
+statement ok
+SET explain_output_format = 'CLI';
+
+statement ok
+CREATE TABLE arcs AS
+SELECT range % 1000 AS src, (range * 7 + range // 1000) % 1000 AS dst, range % 5 AS kind FROM range(5000);
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE reach(v) USING KEY (v) AS (
+    SELECT 0::BIGINT
+    UNION
+    SELECT a.dst FROM reach AS r JOIN arcs AS a ON a.src = r.v
+)
+SELECT * FROM reach;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1000\).*
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE reach(v) AS (
+    SELECT 0::BIGINT
+    UNION
+    SELECT a.dst FROM reach AS r JOIN arcs AS a ON a.src = r.v
+)
+SELECT * FROM reach;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1000\).*
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE pairs(s, v) AS (
+    SELECT src, dst FROM arcs
+    UNION
+    SELECT p.s, a.dst FROM pairs AS p JOIN arcs AS a ON a.src = p.v
+)
+SELECT * FROM pairs;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1000000\).*
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE walk(v, kind) USING KEY (v, kind) AS (
+    SELECT 0::BIGINT, 0::BIGINT
+    UNION
+    SELECT CASE WHEN a.kind = 1 THEN w.v ELSE a.dst END, coalesce(a.kind, w.kind)
+    FROM walk AS w JOIN arcs AS a ON a.src = w.v
+)
+SELECT * FROM walk;
+----
+physical_plan	<REGEX>:REC_CTE \(est=5000\).*
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE distance(v, steps) USING KEY (v) AS (
+    SELECT 0::BIGINT, 0
+    UNION
+    SELECT a.dst, min(d.steps + 1)
+    FROM distance AS d
+    JOIN arcs AS a ON a.src = d.v
+    LEFT JOIN recurring.distance AS r ON r.v = a.dst
+    WHERE r.v IS NULL
+    GROUP BY a.dst
+)
+SELECT * FROM distance;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1000\).*
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE one(v) USING KEY (v) AS (
+    SELECT 0::BIGINT
+    UNION
+    SELECT a.dst FROM one AS r JOIN arcs AS a ON a.src = r.v
+),
+two(v) USING KEY (v) AS (
+    SELECT v FROM one
+    UNION
+    SELECT a.dst FROM two AS r JOIN arcs AS a ON a.src = r.v
+),
+three(v) USING KEY (v) AS (
+    SELECT v FROM two
+    UNION
+    SELECT a.dst FROM three AS r JOIN arcs AS a ON a.src = r.v
+)
+SELECT * FROM three;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1000\).*REC_CTE \(est=1000\).*REC_CTE \(est=1000\).*
+
+# The number of steps bounds the other recursions.
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE numbers(i) USING KEY (i) AS (
+    SELECT 0
+    UNION
+    SELECT i + 1 FROM numbers WHERE i < 100
+)
+SELECT * FROM numbers;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1001\).*
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE walks(v) AS (
+    SELECT 0::BIGINT
+    UNION ALL
+    SELECT a.dst FROM walks AS w JOIN arcs AS a ON a.src = w.v WHERE a.kind = 1
+)
+SELECT * FROM walks;
+----
+physical_plan	<REGEX>:REC_CTE \(est=1000001\).*
+
+# Looking up a row of the recursion by its key doesn't add rows.
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE turns(v, direction, cost) USING KEY (v, direction) AS (
+    SELECT 0::BIGINT, 0, 0
+    UNION
+    SELECT a.dst, (t.direction + 1) % 4, t.cost + 1
+    FROM turns AS t
+    JOIN arcs AS a ON a.src = t.v
+    LEFT JOIN recurring.turns AS r ON r.v = a.dst AND r.direction = (t.direction + 1) % 4
+    WHERE r.cost IS NULL OR r.cost > t.cost + 1
+)
+SELECT * FROM turns;
+----
+physical_plan	<REGEX>:.*KEY_JOIN \(est=5000\).*
+
+# The step starts from the rows the last step changed, and looks the others up by key.
+statement ok
+CREATE TABLE line AS SELECT range AS a, range + 1 AS b FROM range(20000);
+
+query
+WITH RECURSIVE s(k, n) USING KEY (k) AS (
+    SELECT range, CASE WHEN range = 0 THEN 0 ELSE 5000 END FROM range(20000)
+    UNION
+    SELECT r.k, s.n + 1
+    FROM s JOIN line AS l ON l.a = s.k JOIN recurring.s AS r ON r.k = l.b
+    WHERE s.n < 10
+)
+SELECT count(*), sum(n) FROM s;
+----
+20000	99945055
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE s(k, n) USING KEY (k) AS (
+    SELECT range, CASE WHEN range = 0 THEN 0 ELSE 5000 END FROM range(20000)
+    UNION
+    SELECT r.k, s.n + 1
+    FROM s JOIN line AS l ON l.a = s.k JOIN recurring.s AS r ON r.k = l.b
+    WHERE s.n < 10
+)
+SELECT count(*), sum(n) FROM s;
+----
+physical_plan	<REGEX>:.*KEY_JOIN.*HASH_JOIN.*REC_CTE_SCAN.*Table: line.*

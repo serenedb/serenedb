@@ -409,6 +409,7 @@ class SqlInstance:
         self.server = server
         self.timeout = timeout
         self.setup = setup
+        self.parameters = {}
         self.applied = ()
         self.conn = None
         self.lock = None
@@ -443,10 +444,10 @@ class SqlInstance:
             self.applied = case.setup
 
     def run(self, case):
-        return Outcome(digest(self.conn.query(case.sql), case.check))
+        return Outcome(digest(self.conn.query(substitute(case.sql, self.parameters)), case.check))
 
     def explain(self, case):
-        rows = self.conn.query("EXPLAIN " + case.sql).text()
+        rows = self.conn.query("EXPLAIN " + substitute(case.sql, self.parameters)).text()
         return "\n".join("\t".join(v or "" for v in row) for row in rows)
 
     def pause(self):
@@ -512,6 +513,9 @@ class SqlBenchmark(Benchmark):
     def substitutions(self, env):
         return {}
 
+    def parameters(self, env):
+        return {}
+
     def query_text(self, side):
         path = self.dir / self.queries
         return side.upstream(path) if path.suffix == ".pin" else side.read(path)
@@ -558,7 +562,9 @@ class SqlBenchmark(Benchmark):
 
     def _loaded(self, env, side, server, record):
         try:
-            return self._load(env, side, server, record)
+            inst = self._load(env, side, server, record)
+            inst.parameters = self.parameters(env)
+            return inst
         except BaseException:
             server.stop()
             raise

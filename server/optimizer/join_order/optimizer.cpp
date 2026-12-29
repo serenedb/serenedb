@@ -71,7 +71,7 @@ JoinOrderOptimizer::JoinOrderOptimizer(ClientContext& context,
   : context(context),
     cte_scopes(std::move(cte_scopes_p)),
     query_graph_manager(context),
-    recursive_cte_indexes(cte_scopes->recursive_cte_indexes) {}
+    recurring_stats(cte_scopes->recurring_stats) {}
 
 JoinOrderOptimizer JoinOrderOptimizer::CreateChildOptimizer() {
   JoinOrderOptimizer child_optimizer(context, cte_scopes);

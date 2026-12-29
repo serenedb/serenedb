@@ -1,0 +1,194 @@
+statement ok
+CREATE TABLE lambda_rows AS SELECT i, [i, i + 1] AS l FROM range(3) AS r(i);
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(x) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: lag(x) OVER (ORDER BY i)) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: row_number() OVER (PARTITION BY x)) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: row_number() OVER (ORDER BY x)) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(i) OVER (ORDER BY i ROWS BETWEEN x PRECEDING AND CURRENT ROW)) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(i) OVER (ORDER BY i ROWS BETWEEN CURRENT ROW AND x FOLLOWING)) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: count(*) FILTER (WHERE i > x) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(i) FILTER (WHERE i > x) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: list(i ORDER BY x) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([{'a': 1}], lambda x: sum(x.a) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT [sum(x) OVER () FOR x IN [1, 2]] FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: list_transform([3], lambda y: sum(x) OVER ())) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(list_transform(l, lambda y: y + x)[1]) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT i FROM lambda_rows QUALIFY list_transform([1, 2], lambda x: row_number() OVER (ORDER BY x)) = [1, 1];
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT i FROM lambda_rows ORDER BY list_transform([1, 2], lambda x: sum(x) OVER ());
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(x) OVER w) FROM lambda_rows WINDOW w AS (ORDER BY i);
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+CREATE VIEW lambda_refused AS SELECT list_transform([1, 2], lambda x: sum(x) OVER ()) AS r FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(sum(x)) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: aggregate functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(sum(i) + x) OVER ()) FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+query
+SELECT list_transform([1, 2], lambda x: x + sum(i) OVER ()) AS r FROM lambda_rows;
+----
+r
+{4,5}
+{4,5}
+{4,5}
+
+
+query
+SELECT i, list_transform([1, 2], lambda x: x + row_number() OVER (ORDER BY i)) AS r FROM lambda_rows ORDER BY i;
+----
+i	r
+0	{2,3}
+1	{3,4}
+2	{4,5}
+
+
+query
+SELECT i, sum(list_reduce(l, lambda x, y: x + y)) OVER (ORDER BY i) AS r FROM lambda_rows ORDER BY i;
+----
+i	r
+0	1
+1	4
+2	9
+
+
+query
+SELECT list_transform([1, 2], lambda x: x + sum(sum(i)) OVER ()) AS r FROM lambda_rows;
+----
+r
+{4,5}
+
+
+statement ok
+CREATE MACRO lambda_sum(p) AS sum(p);
+
+
+statement ok
+CREATE MACRO lambda_doubled(p) AS list_sum(list_transform([1, 1], lambda y: y * p));
+
+
+statement ok
+CREATE MACRO lambda_of_sum(v) AS list_transform([v], lambda e: sum(e));
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: lambda_sum(x)) FROM lambda_rows;
+----
+db error: ERROR: aggregate functions cannot reference lambda parameters
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(lambda_doubled(x))) FROM lambda_rows;
+----
+db error: ERROR: aggregate functions cannot reference lambda parameters
+
+
+statement error
+SELECT lambda_of_sum(1) OVER () FROM lambda_rows;
+----
+db error: ERROR: window functions cannot reference lambda parameters
+
+
+query
+SELECT list_transform([1, 2], lambda x: x + lambda_sum(i)) AS r FROM lambda_rows;
+----
+r
+{4,5}
+
+
+query
+SELECT list_transform([1, 2], lambda x: x + sum(lambda_doubled(i))) AS r FROM lambda_rows;
+----
+r
+{7,8}

@@ -8,6 +8,14 @@
         "type": "scalar_function"
     },
     {
+        "name": "__internal_edge_cost",
+        "struct": "EdgeCostFun",
+        "parameters": "cost",
+        "description": "Returns the COST of an edge of a property graph, and throws an error when it is NULL, negative or not finite",
+        "example": "__internal_edge_cost(1.5)",
+        "type": "scalar_function"
+    },
+    {
         "name": "__internal_of_row",
         "struct": "OfRowFun",
         "parameters": "value,row",

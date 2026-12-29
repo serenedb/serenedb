@@ -1,0 +1,447 @@
+statement ok
+CREATE TABLE nd_p (id int PRIMARY KEY, name text, age int);
+
+
+statement ok
+CREATE TABLE nd_e (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+INSERT INTO nd_p VALUES (1, 'ann', 30), (2, 'bob', 40);
+
+
+statement ok
+INSERT INTO nd_e VALUES (1, 1, 2), (2, 2, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH nd_g
+    VERTEX TABLES (nd_p)
+    EDGE TABLES (nd_e SOURCE KEY (src) REFERENCES nd_p (id) DESTINATION KEY (dst) REFERENCES nd_p (id));
+
+
+statement ok
+CREATE VIEW nd_named (person, oldest) AS
+    SELECT p.name AS a, (SELECT max(q.i) FROM GRAPH_TABLE (nd_g MATCH (a IS nd_p) COLUMNS (a.age AS i)) q) FROM nd_p p;
+
+
+query
+SELECT pg_get_viewdef('nd_named'::regclass);
+----
+pg_get_viewdef
+SELECT p.name AS person, (SELECT max(q.i) FROM GRAPH_TABLE (nd_g MATCH (a IS nd_p) COLUMNS (a.age AS i)) AS q) AS oldest FROM nd_p AS p;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_named'::regclass)) ORDER BY person;
+----
+person	oldest
+ann	40
+bob	40
+
+
+statement ok
+CREATE TABLE nd_t (k int);
+
+
+statement ok
+INSERT INTO nd_t VALUES (1);
+
+
+statement ok
+CREATE VIEW nd_added AS
+    SELECT q1.a AS name, q2.b
+    FROM nd_t,
+         GRAPH_TABLE (nd_g MATCH (x IS nd_p) COLUMNS (x.name AS a)) q1,
+         GRAPH_TABLE (nd_g MATCH (a IS nd_p WHERE a.id > 1) WHERE a.id < 9 COLUMNS (a.id AS b)) q2;
+
+
+statement ok
+ALTER TABLE nd_t ADD COLUMN a int;
+
+
+query
+SELECT pg_get_viewdef('nd_added'::regclass);
+----
+pg_get_viewdef
+SELECT q1.a AS name, q2.b FROM nd_t , GRAPH_TABLE (nd_g MATCH (x IS nd_p) COLUMNS (x.name AS a)) AS q1 , GRAPH_TABLE (nd_g MATCH (a IS nd_p WHERE (a.id > 1)) WHERE (a.id < 9) COLUMNS (a.id AS b)) AS q2;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_added'::regclass)) ORDER BY name;
+----
+name	b
+ann	2
+bob	2
+
+
+statement ok
+CREATE TABLE nd_s (s struct(f int));
+
+
+statement ok
+INSERT INTO nd_s VALUES ({'f': 1});
+
+
+statement ok
+CREATE VIEW nd_field AS
+    SELECT q.*
+    FROM nd_s,
+         GRAPH_TABLE (nd_g
+             MATCH (a IS nd_p WHERE a.age > s.f)-[a_1 IS nd_e]->(a_2 IS nd_p)
+             WHERE a.id > s.f AND a_1.src = a.id
+             COLUMNS (a.id,
+                      a_2.name AS other,
+                      list_transform([a.id], lambda a: a + 1) AS next,
+                      list_transform([a.id], lambda a: a + s.f) AS shifted,
+                      list_transform([a.id], lambda x: x + a.age) AS total)) q;
+
+
+statement ok
+ALTER TABLE nd_s RENAME COLUMN s TO a;
+
+
+query
+SELECT pg_get_viewdef('nd_field'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_s , GRAPH_TABLE (nd_g MATCH (a_3 IS nd_p WHERE (a_3.age > (a).f))-[a_1 IS nd_e]->(a_2 IS nd_p) WHERE ((a_3.id > (a).f) AND (a_1.src = a_3.id)) COLUMNS (a_3.id, a_2.name AS other, list_transform(list_value(a_3.id), (lambda a: (a + 1))) AS next, list_transform(list_value(a_3.id), (lambda a_1: (a_1 + (a).f))) AS shifted, list_transform(list_value(a_3.id), (lambda x: (x + a_3.age))) AS total)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_field'::regclass));
+----
+id	other	next	shifted	total
+2	ann	{3}	{3}	{42}
+
+
+statement ok
+CREATE TABLE nd_c (s struct(f int));
+
+
+statement ok
+INSERT INTO nd_c VALUES ({'f': 1});
+
+
+statement ok
+CREATE VIEW nd_counted AS
+    SELECT q.*
+    FROM nd_c,
+         GRAPH_TABLE (nd_g
+             MATCH (x IS nd_p WHERE x.id > s.f)-[e IS nd_e]->{1,2}(y IS nd_p)
+             COLUMNS (x.id, y.id AS reached, count(e.*) AS hops, sum(e.id) AS total)) q;
+
+
+statement ok
+ALTER TABLE nd_c RENAME COLUMN s TO e;
+
+
+query
+SELECT pg_get_viewdef('nd_counted'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_c , GRAPH_TABLE (nd_g MATCH (x IS nd_p WHERE (x.id > (e).f))-[e_1 IS nd_e]->{1,2}(y IS nd_p) COLUMNS (x.id, y.id AS reached, count(e_1.*) AS hops, sum(e_1.id) AS total)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_counted'::regclass)) ORDER BY hops;
+----
+id	reached	hops	total
+2	1	1	2
+2	2	2	3
+
+
+query
+SELECT * FROM nd_counted ORDER BY hops;
+----
+id	reached	hops	total
+2	1	1	2
+2	2	2	3
+
+
+statement ok
+CREATE TABLE nd_z (z int);
+
+
+statement ok
+CREATE TABLE nd_y (y int);
+
+
+statement ok
+INSERT INTO nd_z VALUES (1);
+
+
+statement ok
+INSERT INTO nd_y VALUES (1);
+
+
+statement ok
+CREATE VIEW nd_alias AS
+    SELECT q.id FROM nd_z a, nd_y, GRAPH_TABLE (nd_g MATCH (a IS nd_p) WHERE a.id > z COLUMNS (a.id)) q;
+
+
+query
+SELECT pg_get_viewdef('nd_alias'::regclass);
+----
+pg_get_viewdef
+SELECT q.id FROM nd_z AS a , nd_y , GRAPH_TABLE (nd_g MATCH (a IS nd_p) WHERE (a.id > z) COLUMNS (a.id)) AS q;
+
+
+statement ok
+ALTER TABLE nd_y ADD COLUMN z int;
+
+
+query
+SELECT pg_get_viewdef('nd_alias'::regclass);
+----
+pg_get_viewdef
+SELECT q.id FROM nd_z AS a , nd_y , GRAPH_TABLE (nd_g MATCH (a_1 IS nd_p) WHERE (a_1.id > a.z) COLUMNS (a_1.id)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_alias'::regclass));
+----
+id
+2
+
+
+statement ok
+CREATE TABLE nd_r (id int);
+
+
+statement ok
+CREATE TABLE nd_log (id int);
+
+
+statement ok
+CREATE TRIGGER nd_row AFTER INSERT ON nd_r FOR EACH ROW
+    INSERT INTO nd_log SELECT q.id FROM GRAPH_TABLE (nd_g MATCH (new IS nd_p) COLUMNS (new.id)) q WHERE q.id = NEW.id;
+
+
+statement ok
+ALTER TABLE nd_r RENAME COLUMN id TO key;
+
+
+query
+SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'nd_row';
+----
+pg_get_triggerdef
+CREATE TRIGGER nd_row AFTER INSERT ON public.nd_r FOR EACH ROW INSERT INTO nd_log SELECT q.id FROM GRAPH_TABLE (nd_g MATCH (new IS nd_p) COLUMNS (new.id)) AS q WHERE (q.id = new.key)
+
+
+statement ok
+INSERT INTO nd_r VALUES (2), (3);
+
+
+query
+SELECT id FROM nd_log;
+----
+id
+2
+
+
+statement ok
+CREATE TABLE nd_first (z int);
+
+
+statement ok
+CREATE TABLE nd_next (y int);
+
+
+statement ok
+CREATE TRIGGER nd_inside AFTER INSERT ON nd_r FOR EACH ROW
+    INSERT INTO nd_log
+    SELECT q.id FROM nd_first a, nd_next, GRAPH_TABLE (nd_g MATCH (a IS nd_p) WHERE a.id > z AND a.id <> NEW.key COLUMNS (a.id)) q;
+
+
+statement ok
+ALTER TABLE nd_next ADD COLUMN z int;
+
+
+query
+SELECT pg_get_triggerdef(oid) FROM pg_trigger WHERE tgname = 'nd_inside';
+----
+pg_get_triggerdef
+CREATE TRIGGER nd_inside AFTER INSERT ON public.nd_r FOR EACH ROW INSERT INTO nd_log SELECT q.id FROM nd_first AS a , nd_next , GRAPH_TABLE (nd_g MATCH (a_1 IS nd_p) WHERE ((a_1.id > a.z) AND (a_1.id != new.key)) COLUMNS (a_1.id)) AS q
+
+
+statement ok
+CREATE TABLE nd_w (k int, s struct(f int));
+
+
+statement ok
+INSERT INTO nd_w VALUES (10, {'f': 1});
+
+
+statement ok
+CREATE VIEW nd_paths AS
+    SELECT q.*
+    FROM nd_w,
+         GRAPH_TABLE (nd_g
+             MATCH p = ANY CHEAPEST (x IS nd_p WHERE x.id > s.f)-[e IS nd_e COST e.id + k]->{1,2}(y IS nd_p), (y)<-[r]-(z)
+             WHERE path_length(p) < k AND element_id(y) IS NOT NULL
+             COLUMNS (element_id(x) AS start, path_length(p) AS hops, path_cost(p) + k AS cost, vertices(p), z.name)) q;
+
+
+query
+SELECT * FROM nd_paths ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN k TO p;
+
+
+query
+SELECT pg_get_viewdef('nd_paths'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH p_1 = ANY CHEAPEST (x IS nd_p WHERE (x.id > (s).f))-[e IS nd_e COST (e.id + p)]->{1,2}(y IS nd_p), (y)<-[r]-(z) WHERE ((path_length(p_1) < p) AND (element_id(y) IS NOT NULL)) COLUMNS (element_id(x) AS start, path_length(p_1) AS hops, (path_cost(p_1) + p) AS cost, vertices(p_1), z.name)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_paths'::regclass)) ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN p TO k;
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN s TO x;
+
+
+query
+SELECT pg_get_viewdef('nd_paths'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH p = ANY CHEAPEST (x_1 IS nd_p WHERE (x_1.id > (x).f))-[e IS nd_e COST (e.id + k)]->{1,2}(y IS nd_p), (y)<-[r]-(z) WHERE ((path_length(p) < k) AND (element_id(y) IS NOT NULL)) COLUMNS (element_id(x_1) AS start, path_length(p) AS hops, (path_cost(p) + k) AS cost, vertices(p), z.name)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_paths'::regclass)) ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN x TO y;
+
+
+query
+SELECT pg_get_viewdef('nd_paths'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH p = ANY CHEAPEST (x IS nd_p WHERE (x.id > (y).f))-[e IS nd_e COST (e.id + k)]->{1,2}(y_1 IS nd_p), (y_1)<-[r]-(z) WHERE ((path_length(p) < k) AND (element_id(y_1) IS NOT NULL)) COLUMNS (element_id(x) AS start, path_length(p) AS hops, (path_cost(p) + k) AS cost, vertices(p), z.name)) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_paths'::regclass)) ORDER BY hops;
+----
+start	hops	cost	vertices	name
+{"table":"nd_p","key":{"id":2}}	1	22	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}"}	bob
+{"table":"nd_p","key":{"id":2}}	2	33	{"{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":1}}","{\\"table\\":\\"nd_p\\",\\"key\\":{\\"id\\":2}}"}	ann
+
+
+statement ok
+CREATE VIEW nd_predicates AS
+    SELECT q.*
+    FROM nd_w,
+         GRAPH_TABLE (nd_g
+             MATCH (nd_p IS nd_p)-[e IS nd_e]-(name)
+             WHERE nd_p.id < k AND nd_p IS LABELED nd_p AND nd_p IS SOURCE OF e AND NOT SAME(name, nd_p)
+                 AND property_exists(name, name) AND PROPERTY_EXISTS(nd_p, name) AND name.id >= y.f
+             COLUMNS (nd_p.id, name.name, ALL_DIFFERENT(name, nd_p))) q;
+
+
+query
+SELECT pg_get_viewdef('nd_predicates'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH (nd_p IS nd_p)-[e IS nd_e]-(name) WHERE ((nd_p.id < k) AND (nd_p IS LABELED nd_p) AND (nd_p IS SOURCE OF e) AND (NOT same(name, nd_p)) AND property_exists(name, name) AND property_exists(nd_p, name) AND (name.id >= (y).f)) COLUMNS (nd_p.id, name.name, all_different(name, nd_p))) AS q;
+
+
+query
+SELECT * FROM nd_predicates ORDER BY id;
+----
+id	name	all_different
+1	bob	t
+2	ann	t
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN y TO name;
+
+
+query
+SELECT pg_get_viewdef('nd_predicates'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH (nd_p IS nd_p)-[e IS nd_e]-(name_1) WHERE ((nd_p.id < k) AND (nd_p IS LABELED nd_p) AND (nd_p IS SOURCE OF e) AND (NOT same(name_1, nd_p)) AND property_exists(name_1, name) AND property_exists(nd_p, name) AND (name_1.id >= (name).f)) COLUMNS (nd_p.id, name_1.name, all_different(name_1, nd_p))) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_predicates'::regclass)) ORDER BY id;
+----
+id	name	all_different
+1	bob	t
+2	ann	t
+
+
+statement ok
+ALTER TABLE nd_w RENAME COLUMN k TO nd_p;
+
+
+query
+SELECT pg_get_viewdef('nd_predicates'::regclass);
+----
+pg_get_viewdef
+SELECT q.* FROM nd_w , GRAPH_TABLE (nd_g MATCH (nd_p IS nd_p)-[e IS nd_e]-(name_1) WHERE ((nd_p.id < nd_p) AND (nd_p IS LABELED nd_p) AND (nd_p IS SOURCE OF e) AND (NOT same(name_1, nd_p)) AND property_exists(name_1, name) AND property_exists(nd_p, name) AND (name_1.id >= (name).f)) COLUMNS (nd_p.id, name_1.name, all_different(name_1, nd_p))) AS q;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_predicates'::regclass)) ORDER BY id;
+----
+id	name	all_different
+1	bob	t
+2	ann	t
+
+
+statement ok
+CREATE TABLE nd_l (id int, c text);
+
+
+statement ok
+INSERT INTO nd_l VALUES (1, 'one');
+
+
+statement ok
+CREATE VIEW nd_nested AS
+    SELECT list_transform([a.id], lambda q: list_transform([q + 1], lambda q: q * 2)) AS twice, a.c FROM nd_l a;
+
+
+statement ok
+ALTER TABLE nd_l RENAME COLUMN c TO q;
+
+
+query
+SELECT pg_get_viewdef('nd_nested'::regclass);
+----
+pg_get_viewdef
+SELECT list_transform(list_value(a.id), (lambda q: list_transform(list_value((q + 1)), (lambda q: (q * 2))))) AS twice, a.q AS c FROM nd_l AS a;
+
+
+query
+SELECT * FROM query(pg_get_viewdef('nd_nested'::regclass));
+----
+twice	c
+{{4}}	one

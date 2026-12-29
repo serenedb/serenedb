@@ -17,17 +17,19 @@ USES = (('See', 32), ('Own', 33), ('Drop', 34), ('Rename', 35),
 ROUTINES = ('OBJECT_FUNCTION', 'OBJECT_AGGREGATE', 'OBJECT_PROCEDURE',
             'OBJECT_ROUTINE')
 
+RELATION_MODES = (('SELECT',), ('INSERT', 'UPDATE', 'DELETE'), ('MAINTAIN',))
+
 PREDEFINED_ROLE_MODES = {
-    'OBJECT_TABLE': (('SELECT',), ('INSERT', 'UPDATE', 'DELETE'),
-                     ('MAINTAIN',)),
-    'OBJECT_SEQUENCE': (('SELECT',), ('INSERT', 'UPDATE', 'DELETE'),
-                        ('MAINTAIN',)),
+    'OBJECT_TABLE': RELATION_MODES,
+    'OBJECT_SEQUENCE': RELATION_MODES,
+    'OBJECT_PROPGRAPH': RELATION_MODES,
     'OBJECT_SCHEMA': (('USAGE',), ('USAGE',), ()),
 }
 
 KINDS = (
     ('OBJECT_TABLE', 'Schema', ('Table', ('View', 'OBJECT_VIEW'))),
     ('OBJECT_SEQUENCE', 'Schema', ('Sequence',)),
+    ('OBJECT_PROPGRAPH', 'Schema', ('PropertyGraph',)),
     ('OBJECT_INDEX', 'Relation', ('Index',)),
     ('OBJECT_TYPE', 'Schema', ('Type',)),
     ('OBJECT_FUNCTION', 'Schema', ('Function',)),
@@ -46,7 +48,8 @@ KINDS = (
                     ('Aggregate', 'OBJECT_AGGREGATE'),
                     ('WindowFunction', 'OBJECT_FUNCTION'),
                     ('TableFunction', 'OBJECT_FUNCTION'),
-                    ('PragmaFunction', 'OBJECT_FUNCTION'), 'CopyFormat',
+                    ('PragmaFunction', 'OBJECT_FUNCTION'),
+                    ('GraphFunction', 'OBJECT_FUNCTION'), 'CopyFormat',
                     'Collation', 'CoordinateSystem', 'SecretType',
                     'SecretProvider', 'Language', 'AccessMethod',
                     'SystemTable')),

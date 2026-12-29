@@ -1,0 +1,133 @@
+CreatePropertyGraphStmt <- 'PROPERTY' 'GRAPH' QualifiedName VertexTablesClause? EdgeTablesClause?
+VertexTablesClause <- VertexSynonym 'TABLES' Parens(List(VertexTableDefinition))
+VertexSynonym <- 'NODE' / 'VERTEX'
+EdgeTablesClause <- EdgeSynonym 'TABLES' Parens(List(EdgeTableDefinition))
+EdgeSynonym <- 'EDGE' / 'RELATIONSHIP'
+VertexTableDefinition <- QualifiedName PropertyGraphTableAlias? GraphTableKeyClause? ElementTableLabelAndProperties?
+EdgeTableDefinition <- QualifiedName PropertyGraphTableAlias? GraphTableKeyClause? SourceVertexTable DestinationVertexTable ElementTableLabelAndProperties?
+PropertyGraphTableAlias <- 'AS' ColId
+GraphTableKeyClause <- 'KEY' Parens(List(ColId))
+SourceVertexTable <- 'SOURCE' VertexTableReference
+DestinationVertexTable <- 'DESTINATION' VertexTableReference
+VertexTableReference <- VertexKeyReference / VertexAliasReference
+VertexKeyReference <- GraphTableKeyClause 'REFERENCES' ReferencedVertexKey
+ReferencedVertexKey <- ColId Parens(List(ColId))
+VertexAliasReference <- ColId
+ElementTableLabelAndProperties <- DefaultLabelProperties / LabelAndPropertiesList
+DefaultLabelProperties <- ElementTableProperties
+LabelAndPropertiesList <- LabelAndProperties+
+LabelAndProperties <- ElementTableLabelClause ElementTableProperties?
+ElementTableLabelClause <- NamedLabel / DefaultLabel
+NamedLabel <- 'LABEL' ColId
+DefaultLabel <- 'DEFAULT' 'LABEL'
+ElementTableProperties <- NoProperties / AllColumnsProperties / PropertyList
+NoProperties <- 'NO' 'PROPERTIES'
+AllColumnsProperties <- 'PROPERTIES' 'ALL' 'COLUMNS'
+PropertyList <- 'PROPERTIES' Parens(List(LabeledExpression))
+LabeledExpression <- Expression LabeledExpressionAlias?
+LabeledExpressionAlias <- 'AS' ColLabel
+
+AlterPropertyGraphStmt <- 'PROPERTY' 'GRAPH' IfExists? QualifiedName AlterPropertyGraphAction
+AlterPropertyGraphAction <- AddElementTables / DropVertexTables / DropEdgeTables / AlterElementTable
+AddElementTables <- AddVertexTables / AddEdgeTables
+AddVertexTables <- 'ADD' VertexTablesClause AddEdgeTables?
+AddEdgeTables <- 'ADD' EdgeTablesClause
+DropVertexTables <- 'DROP' VertexSynonym 'TABLES' Parens(List(ColId)) DropBehavior?
+DropEdgeTables <- 'DROP' EdgeSynonym 'TABLES' Parens(List(ColId)) DropBehavior?
+AlterElementTable <- 'ALTER' VertexOrEdge 'TABLE' ColId AlterElementTableAction
+VertexOrEdge <- VertexElementKind / EdgeElementKind
+VertexElementKind <- VertexSynonym
+EdgeElementKind <- EdgeSynonym
+AlterElementTableAction <- AddLabels / DropLabel / AlterLabelAddProperties / AlterLabelDropProperties
+AddLabels <- AddLabel+
+AddLabel <- 'ADD' 'LABEL' ColId ElementTableProperties
+DropLabel <- 'DROP' 'LABEL' ColId DropBehavior?
+AlterLabelAddProperties <- 'ALTER' 'LABEL' ColId 'ADD' PropertyList
+AlterLabelDropProperties <- 'ALTER' 'LABEL' ColId 'DROP' 'PROPERTIES' Parens(List(ColId)) DropBehavior?
+
+GraphTableRef <- 'GRAPH_TABLE' '(' GraphTableSource 'MATCH' GraphPattern GraphTableRows? GraphTableColumns ')' TableAlias?
+GraphTableSource <- GraphTableCall / GraphTableName
+GraphTableCall <- TableFunctionCall
+GraphTableName <- QualifiedName
+GraphTableRows <- 'ONE' 'ROW' 'PER' GraphTableRow
+GraphTableRow <- RowPerMatch / RowPerVertex / RowPerStep
+RowPerMatch <- 'MATCH'
+RowPerVertex <- VertexSynonym Parens(ColId) InPathsClause?
+RowPerStep <- 'STEP' '(' ColId ',' ColId ',' ColId ')' InPathsClause?
+InPathsClause <- 'IN' Parens(List(ColId))
+GraphTableColumns <- 'COLUMNS' Parens(List(LabeledExpression))
+GraphPattern <- GraphMatchMode? List(PathPattern) KeepClause? WhereClause?
+GraphMatchMode <- RepeatableElements / DifferentEdges
+RepeatableElements <- 'REPEATABLE' ElementBindings
+ElementBindings <- 'ELEMENTS' / ('ELEMENT' 'BINDINGS'?)
+DifferentEdges <- 'DIFFERENT' EdgeBindings
+EdgeBindings <- 'EDGES' / 'RELATIONSHIPS' / (EdgeSynonym 'BINDINGS'?)
+KeepClause <- 'KEEP' PathPatternPrefix
+PathPattern <- PathVariable? PathPatternPrefix? PathTerm
+PathVariable <- ColId '='
+PathPatternPrefix <- ShortestGroupPrefix / PathSearchPrefix / PathModePrefix
+ShortestGroupPrefix <- 'SHORTEST' NumberLiteral? PathMode? PathOrPaths? GroupOrGroups
+PathSearchPrefix <- PathSearch PathMode? PathOrPaths?
+PathModePrefix <- PathMode PathOrPaths?
+PathSearch <- AllPathSearch / AnyShortestPathSearch / AnyCheapestPathSearch / AnyPathSearch / ShortestPathSearch
+AllPathSearch <- 'ALL' 'SHORTEST'?
+AnyShortestPathSearch <- 'ANY' 'SHORTEST'
+AnyCheapestPathSearch <- 'ANY' 'CHEAPEST'
+AnyPathSearch <- 'ANY' NumberLiteral?
+ShortestPathSearch <- 'SHORTEST' NumberLiteral
+PathMode <- 'WALK' / 'TRAIL' / 'ACYCLIC' / 'SIMPLE'
+PathOrPaths <- 'PATH' / 'PATHS'
+GroupOrGroups <- 'GROUP' / 'GROUPS'
+PathTerm <- PathFactor+
+PathFactor <- PathPrimary GraphPatternQuantifier?
+PathPrimary <- VertexPattern / LeftEdgePattern / RightOrAnyEdgePattern / LeftEdgeAbbreviation / RightOrAnyEdgeAbbreviation / ParenthesizedPathPattern
+VertexPattern <- '(' ElementPatternFiller ')'
+LeftEdgePattern <- '<' '-' '[' EdgePatternFiller ']' AnyEdgeAbbreviation
+RightOrAnyEdgePattern <- '-' '[' EdgePatternFiller ']' RightOrAnyEdgeAbbreviation
+RightOrAnyEdgeAbbreviation <- RightEdgeAbbreviation / AnyEdgeAbbreviation
+LeftEdgeAbbreviation <- LeftEdgeStar / LeftEdge
+RightEdgeAbbreviation <- RightEdgeStar / RightEdge
+AnyEdgeAbbreviation <- AnyEdgeStar / AnyEdge
+LeftEdgeStar <- '<-*'
+LeftEdge <- '<' '-'
+RightEdgeStar <- '->*'
+RightEdge <- RightArrow
+RightArrow <- '->' / ('-' '>')
+AnyEdgeStar <- '-*'
+AnyEdge <- '-'
+ParenthesizedPathPattern <- '(' PathTerm WhereClause? ')'
+EdgePatternFiller <- OnlyEdgeCost / DescribedEdge
+OnlyEdgeCost <- EdgeCost
+DescribedEdge <- ElementPatternFiller EdgeCost?
+EdgeCost <- 'COST' Expression
+ElementPatternFiller <- ColId? IsLabelExpression? WhereClause?
+IsLabelExpression <- LabelIntroducer LabelExpression
+LabelIntroducer <- 'IS' / ':'
+LabelExpression <- LabelTerm LabelDisjunct*
+LabelDisjunct <- PlainLabelDisjunct / NegatedLabelDisjunct
+PlainLabelDisjunct <- '|' LabelTerm
+NegatedLabelDisjunct <- '|!' LabelPrimary LabelConjunct*
+LabelTerm <- LabelFactor LabelConjunct*
+LabelConjunct <- PlainLabelConjunct / NegatedLabelConjunct
+PlainLabelConjunct <- '&' LabelFactor
+NegatedLabelConjunct <- '&!' LabelPrimary
+LabelFactor <- LabelNegation / LabelPrimary
+LabelNegation <- '!' LabelPrimary
+LabelPrimary <- LabelWildcard / ParenthesizedLabelExpression / LabelName
+LabelWildcard <- '%'
+ParenthesizedLabelExpression <- '(' LabelExpression ')'
+LabelName <- ColId
+IsLabeled <- 'IS' 'NOT'? 'LABELED' LabelExpression
+IsEdgeEnd <- 'IS' 'NOT'? EdgeEnd 'OF' ColId
+EdgeEnd <- SourceEnd / DestinationEnd
+SourceEnd <- 'SOURCE'
+DestinationEnd <- 'DESTINATION'
+GraphPatternQuantifier <- GraphStarQuantifier / GraphPlusQuantifier / GraphQuestionQuantifier / GraphBoundedQuantifier
+GraphStarQuantifier <- '*'
+GraphPlusQuantifier <- '+'
+GraphQuestionQuantifier <- '?'
+GraphBoundedQuantifier <- '{' GraphQuantifierBounds '}'
+GraphQuantifierBounds <- GraphQuantifierRange / GraphQuantifierUpperBound / GraphQuantifierExactBound
+GraphQuantifierRange <- NumberLiteral ',' NumberLiteral?
+GraphQuantifierUpperBound <- ',' NumberLiteral
+GraphQuantifierExactBound <- NumberLiteral

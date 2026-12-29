@@ -18,6 +18,7 @@
 #include "server/optimizer/join_order/join_relation_set.hpp"
 #include "server/optimizer/join_order/optimizer.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
+#include "server/optimizer/relation_statistics/recursion_domain.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/comparison.hpp"
@@ -253,6 +254,19 @@ static bool ContainsRecurringCTERef(const LogicalOperator& op) {
   return false;
 }
 
+static bool IsLeftJoinWithRecurring(const LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+      downCast<LogicalComparisonJoin>(op).join_type != JoinType::LEFT) {
+    return false;
+  }
+  optional_ptr<const LogicalOperator> right = *op.children[1];
+  while (right->children.size() == 1) {
+    right = *right->children[0];
+  }
+  return right->type == LogicalOperatorType::LOGICAL_CTE_REF &&
+         downCast<LogicalCTERef>(*right).is_recurring;
+}
+
 static bool IsMarkFilterInPlace(const LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
     return false;
@@ -301,7 +315,7 @@ static bool JoinIsReorderable(LogicalOperator& op, bool in_recursive_cte) {
 
 static bool IsProjectedRecursiveCTERef(const LogicalOperator& op,
                                        const JoinOrderOptimizer& optimizer) {
-  if (optimizer.recursive_cte_indexes.empty()) {
+  if (optimizer.recurring_stats.empty()) {
     return false;
   }
   optional_ptr<const LogicalOperator> source = op;
@@ -317,8 +331,7 @@ static bool IsProjectedRecursiveCTERef(const LogicalOperator& op,
     return false;
   }
   auto& cte_ref = downCast<LogicalCTERef>(*source);
-  return optimizer.recursive_cte_indexes.find(cte_ref.cte_index) !=
-         optimizer.recursive_cte_indexes.end();
+  return optimizer.recurring_stats.contains(cte_ref.cte_index);
 }
 
 static bool RecursiveCTERefCanReorder(optional_ptr<LogicalOperator> parent) {
@@ -365,6 +378,9 @@ static std::optional<RelationStats> CombineNonReorderableStats(
   auto derived = RelationStatisticsHelper::ExtractOperatorStats(
     op, context, child_references);
   if (derived) {
+    if (IsLeftJoinWithRecurring(op)) {
+      derived->cardinality = child_stats[0].cardinality;
+    }
     return derived;
   }
 
@@ -429,6 +445,24 @@ static std::optional<RelationStats> CombineNonReorderableStats(
   return result;
 }
 
+static constexpr double RECURSION_STEPS = 1000;
+
+static idx_t ToRowCount(double rows) {
+  static constexpr double MAX_ROWS = 1e18;
+  return LossyNumericCast<idx_t>(std::min(rows, MAX_ROWS));
+}
+
+static void SetRecursionStats(RelationStats& stats,
+                              const RecursionDomain& domain, double rows) {
+  D_ASSERT(stats.columns.size() == domain.column_values.size());
+  stats.cardinality = ToRowCount(rows);
+  for (idx_t i = 0; i < stats.columns.size(); i++) {
+    stats.columns[i].distinct_count = DistinctCount(
+      ToRowCount(std::min(domain.column_values[i].value_or(rows), rows)),
+      DistinctCountSource::CARDINALITY);
+  }
+}
+
 static void OptimizeChild(JoinOrderOptimizer& optimizer, LogicalOperator& op,
                           idx_t child_idx, RelationStats& stats,
                           ChildSelections& selections) {
@@ -489,7 +523,7 @@ bool RelationManager::ExtractRelations(
   std::vector<std::reference_wrapper<LogicalOperator>>& filter_operators,
   optional_ptr<LogicalOperator> parent, ChildSelections& selections) {
   StackDepth::Check();
-  in_recursive_cte = !optimizer.recursive_cte_indexes.empty();
+  in_recursive_cte = !optimizer.recurring_stats.empty();
   optional_ptr<LogicalOperator> op = &input_op;
   std::vector<std::reference_wrapper<LogicalOperator>> datasource_filters;
   // pass through single child operators (but never past a non-reorderable op
@@ -799,54 +833,55 @@ bool RelationManager::ExtractRelations(
 
       auto child_1_card =
         lhs_stats.stats_initialized ? lhs_stats.cardinality : 0;
+      const bool is_recursive =
+        op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
+      RecursionDomain domain;
+      bool added_recurring = false;
+      if (is_recursive) {
+        domain = GetRecursionDomain(
+          context, downCast<LogicalRecursiveCTE>(*op), lhs_stats,
+          [&](TableIndex index) {
+            return rhs_optimizer.GetMaterializedCTEStats(index);
+          });
+        auto recurring = lhs_stats;
+        if (recurring.stats_initialized) {
+          const auto first_rows = static_cast<double>(child_1_card);
+          SetRecursionStats(
+            recurring, domain,
+            std::max(domain.rows.value_or(first_rows * RECURSION_STEPS),
+                     first_rows + 1));
+        }
+        added_recurring =
+          rhs_optimizer.recurring_stats.emplace(table_index, recurring).second;
+      }
       const auto added_stats = rhs_optimizer.AddMaterializedCTEStats(
         table_index, std::move(lhs_stats));
-      const auto added_recursive =
-        op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
-        rhs_optimizer.recursive_cte_indexes.insert(table_index).second;
       RelationStats rhs_stats;
       OptimizeChild(rhs_optimizer, *op, 1, rhs_stats, selections);
       if (added_stats) {
         rhs_optimizer.RemoveMaterializedCTEStats(table_index);
       }
-      if (added_recursive) {
-        rhs_optimizer.recursive_cte_indexes.erase(table_index);
+      if (added_recurring) {
+        rhs_optimizer.recurring_stats.erase(table_index);
       }
 
       // create the stats for the CTE
-      auto child_2_card =
-        rhs_stats.stats_initialized ? rhs_stats.cardinality : 0;
-      idx_t cte_cardinality;
-
-      if (op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-        // we cannot really estimate the cardinality of a recursive CTE
-        // because we don't know how many times it will be executed
-        // we just assume it will be executed 1000 times
-        cte_cardinality = child_1_card + child_2_card * 1000;
-      } else if (op->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-        // for a materialized CTE, we just take the cardinality of the right
-        // children
-        cte_cardinality = child_2_card;
-      } else {
-        throw InternalException("Unexpected CTE type in join order optimizer");
+      double rows = rhs_stats.stats_initialized
+                      ? static_cast<double>(rhs_stats.cardinality)
+                      : 0;
+      if (is_recursive) {
+        rows = static_cast<double>(child_1_card) + rows * RECURSION_STEPS;
+        rows = std::min(rows, domain.rows.value_or(rows));
       }
-      op->SetEstimatedCardinality(cte_cardinality);
+      op->SetEstimatedCardinality(ToRowCount(rows));
       auto output_stats =
         RelationStatisticsHelper::ProjectOutputStats(rhs_stats, input_op);
       if (!output_stats) {
         output_stats =
           RelationStatisticsHelper::RebindOutputStats(rhs_stats, input_op);
       }
-      if (output_stats &&
-          op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
-        output_stats->cardinality = cte_cardinality;
-        // Statistics from one recursive term do not describe the complete
-        // fixpoint. Keep the output layout, but represent each fixpoint domain
-        // using the standard cardinality-based fallback.
-        for (auto& column : output_stats->columns) {
-          column.distinct_count =
-            DistinctCount(cte_cardinality, DistinctCountSource::CARDINALITY);
-        }
+      if (output_stats && is_recursive) {
+        SetRecursionStats(*output_stats, domain, rows);
       }
       if (!output_stats || !AddRelation(input_op, parent, *output_stats)) {
         stats_complete = false;
@@ -856,7 +891,12 @@ bool RelationManager::ExtractRelations(
     }
     case LogicalOperatorType::LOGICAL_CTE_REF: {
       auto& cte_ref = downCast<LogicalCTERef>(*op);
-      auto cte_stats = optimizer.GetMaterializedCTEStats(cte_ref.cte_index);
+      const auto recursion = optimizer.recurring_stats.find(cte_ref.cte_index);
+      const bool is_recursive = recursion != optimizer.recurring_stats.end();
+      D_ASSERT(is_recursive || !cte_ref.is_recurring);
+      auto cte_stats = cte_ref.is_recurring
+                         ? recursion->second
+                         : optimizer.GetMaterializedCTEStats(cte_ref.cte_index);
       auto rebound_stats =
         RelationStatisticsHelper::RebindOutputStats(cte_stats, cte_ref);
       if (!rebound_stats) {
@@ -868,9 +908,7 @@ bool RelationManager::ExtractRelations(
         return false;
       }
 
-      auto is_recursive =
-        optimizer.recursive_cte_indexes.find(cte_ref.cte_index);
-      if (is_recursive != optimizer.recursive_cte_indexes.end()) {
+      if (is_recursive) {
         // Only let recursive CTE references participate in join reordering when
         // they sit directly under an equality comparison join. This still
         // enables the reusable recursive hash-join case, while avoiding broader

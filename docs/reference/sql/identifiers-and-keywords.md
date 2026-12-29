@@ -85,7 +85,7 @@ A name that can mean two things is an error in two cases:
 
 <SqlLogicTest id="reference/sql/identifiers-and-keywords/subquery_column" />
 
-These rules hold for all names of a query: columns, fields, tables, schemas, servers, functions, types and parameters, also the parameters of lambdas and the names of arguments, as in `f(userid => 1)`. Options that name columns, such as `PARTITION_BY`, follow them too. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
+These rules hold for all names of a query: columns, fields, tables, schemas, servers, functions, types and parameters, also the parameters of lambdas, the names of arguments, as in `f(userid => 1)`, and the variables, labels and properties in [`GRAPH_TABLE`](./select/graph-table.md). Options that name columns, such as `PARTITION_BY`, follow them too. `UNION BY NAME`, `INSERT ... BY NAME` and files read together match columns that differ only in case, and keep the first spelling.
 
 Only the exact name matches in these places:
 

@@ -11,6 +11,8 @@
 
 #include "server/optimizer/join_elimination.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <memory>
 #include <utility>
 #include <vector>
@@ -25,9 +27,12 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/join_type.hpp"
+#include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/operator.hpp"
 #include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
 #include "server/planner/operator/type.hpp"
 
 namespace duckdb {
@@ -193,6 +198,17 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
       }
       break;
     }
+    case LogicalOperatorType::LOGICAL_CTE_REF: {
+      auto& ref = downCast<LogicalCTERef>(op);
+      if (auto cte = distinct_ctes.find(ref.cte_index);
+          cte != distinct_ctes.end()) {
+        auto& group = pipe_info.distinct_groups[ref.table_index];
+        for (auto column : cte->second) {
+          group.insert(ColumnBinding(ref.table_index, column));
+        }
+      }
+      break;
+    }
     default:
       break;
   }
@@ -221,13 +237,7 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
         break;
     }
   } else {
-    children_root = op;
-    children.reserve(op.children.size());
-    for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
-      auto child_optimizer = CreateChildren(op, child_idx);
-      child_optimizer->OptimizeInternal(std::move(op.children[child_idx]));
-      children.emplace_back(std::move(child_optimizer));
-    }
+    OptimizeInputs(op);
     return;
   }
 
@@ -275,6 +285,55 @@ void JoinElimination::OptimizeChildren(LogicalOperator& op,
     default:
       D_ASSERT(op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN);
       break;
+  }
+}
+
+void JoinElimination::OptimizeInputs(LogicalOperator& op) {
+  children_root = op;
+  children.reserve(op.children.size());
+  std::vector<ColumnBinding> cte_columns;
+  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+    cte_columns = op.children[0]->GetColumnBindings();
+  }
+  for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
+    auto child_optimizer = CreateChildren(op, child_idx);
+    child_optimizer->OptimizeInternal(std::move(op.children[child_idx]));
+    if (child_idx == 0 && !cte_columns.empty()) {
+      AddDistinctCTE(downCast<LogicalMaterializedCTE>(op).table_index,
+                     cte_columns, child_optimizer->pipe_info);
+    }
+    children.emplace_back(std::move(child_optimizer));
+  }
+  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+    for (auto& group : children[1]->pipe_info.distinct_groups) {
+      pipe_info.distinct_groups.insert(group);
+    }
+  } else if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    auto& cte = downCast<LogicalRecursiveCTE>(op);
+    if (!cte.key_targets.empty()) {
+      auto& group = pipe_info.distinct_groups[cte.table_index];
+      for (auto& key : cte.key_targets) {
+        group.insert(downCast<BoundColumnRefExpression>(*key).Binding());
+      }
+    }
+  }
+}
+
+void JoinElimination::AddDistinctCTE(
+  TableIndex cte_index, const std::vector<ColumnBinding>& cte_columns,
+  const PipelineInfo& definition) {
+  for (auto& [table_index, group] : definition.distinct_groups) {
+    std::vector<ProjectionIndex> distinct_columns;
+    for (auto& binding : group) {
+      if (auto found = absl::c_find(cte_columns, binding);
+          found != cte_columns.end()) {
+        distinct_columns.emplace_back(found - cte_columns.begin());
+      }
+    }
+    if (distinct_columns.size() == group.size()) {
+      distinct_ctes[cte_index] = std::move(distinct_columns);
+      return;
+    }
   }
 }
 

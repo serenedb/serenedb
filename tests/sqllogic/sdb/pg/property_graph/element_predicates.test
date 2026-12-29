@@ -1,0 +1,499 @@
+statement ok
+CREATE TABLE ep_people (id int PRIMARY KEY, name text, salary int);
+
+
+statement ok
+CREATE TABLE ep_visitors (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE ep_firms (id int PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE ep_bots (id int PRIMARY KEY, version text);
+
+
+statement ok
+CREATE TABLE ep_knows (a int, b int, since int, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE TABLE ep_works (a int, b int, PRIMARY KEY (a, b));
+
+
+statement ok
+INSERT INTO ep_people VALUES (1, 'Ann', 10), (2, 'Bob', 20);
+
+
+statement ok
+INSERT INTO ep_visitors VALUES (3, 'Vic'), (4, 'Val');
+
+
+statement ok
+INSERT INTO ep_firms VALUES (5, 'Acme');
+
+
+statement ok
+INSERT INTO ep_bots VALUES (6, 'v1');
+
+
+statement ok
+INSERT INTO ep_knows VALUES (1, 2, 2000), (2, 1, 2001);
+
+
+statement ok
+INSERT INTO ep_works VALUES (1, 5), (2, 5);
+
+
+statement ok
+CREATE PROPERTY GRAPH ep_g
+    VERTEX TABLES (
+        ep_people LABEL person PROPERTIES (id, name) LABEL employee PROPERTIES (id, salary),
+        ep_visitors LABEL person PROPERTIES (id, name) LABEL guest NO PROPERTIES,
+        ep_firms LABEL company PROPERTIES (id, title, ('{"table":"ep_firms","key":{"id":5}}'::json) AS own),
+        ep_bots LABEL bot PROPERTIES (id, version)
+    )
+    EDGE TABLES (
+        ep_knows SOURCE KEY (a) REFERENCES ep_people (id) DESTINATION KEY (b) REFERENCES ep_people (id)
+            LABEL knows PROPERTIES (since) LABEL link NO PROPERTIES,
+        ep_works SOURCE KEY (a) REFERENCES ep_people (id) DESTINATION KEY (b) REFERENCES ep_firms (id)
+            LABEL works NO PROPERTIES LABEL link NO PROPERTIES
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)
+    COLUMNS (x.id, x IS LABELED person AS person, x IS NOT LABELED person AS other, x IS LABELED (person&!employee)|bot AS guest_or_bot, x IS LABELED % AS labeled, PROPERTY_EXISTS(x, salary), property_exists(x, Name) AS named))
+ORDER BY id;
+----
+id	person	other	guest_or_bot	labeled	property_exists	named
+1	t	f	f	t	t	t
+2	t	f	f	t	t	t
+3	t	f	t	t	f	t
+4	t	f	t	t	f	t
+5	f	t	f	t	f	f
+6	f	t	t	t	f	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x) WHERE x IS LABELED person AND NOT PROPERTY_EXISTS(x, salary) COLUMNS (x.id, x.name)) ORDER BY id;
+----
+id	name
+3	Vic
+4	Val
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x WHERE x IS LABELED company OR x.id = 1) COLUMNS (x.id)) ORDER BY id;
+----
+id
+1
+5
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]-(y)
+    COLUMNS (x.id, y.id AS other, e.since, x IS SOURCE OF e AS source, x IS DESTINATION OF e AS destination, y IS NOT SOURCE OF e AS not_source))
+ORDER BY id, other, since;
+----
+id	other	since	source	destination	not_source
+1	2	2000	t	f	t
+1	2	2001	f	t	f
+1	5	NULL	t	f	t
+2	1	2000	f	t	f
+2	1	2001	t	f	t
+2	5	NULL	t	f	t
+5	1	NULL	f	t	f
+5	2	NULL	f	t	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)<-[e]-(y) COLUMNS (x.id, y.id AS other, y IS SOURCE OF e AS source, x IS SOURCE OF e AS wrong)) ORDER BY id, other;
+----
+id	other	source	wrong
+1	2	t	f
+2	1	t	f
+5	1	t	f
+5	2	t	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]-(y) WHERE x IS SOURCE OF e COLUMNS (x.id, y.id AS other)) ORDER BY id, other;
+----
+id	other
+1	2
+1	5
+2	1
+2	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y)<-[f]-(z)
+    COLUMNS (x.id, z.id AS other, y.id AS shared, SAME(x, z), ALL_DIFFERENT(x, y, z), same(e, f) AS same_edge, same(x, e) AS vertex_and_edge, same(x, x, z) AS three))
+ORDER BY id, other, shared;
+----
+id	other	shared	same	all_different	same_edge	vertex_and_edge	three
+1	1	2	t	f	t	f	t
+1	1	5	t	f	t	f	t
+1	2	5	f	t	f	f	f
+2	1	5	f	t	f	f	f
+2	2	1	t	f	t	f	t
+2	2	5	t	f	t	f	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y)<-[f]-(z) WHERE NOT SAME(x, z) COLUMNS (x.name, z.name AS other)) ORDER BY name;
+----
+name	other
+Ann	Bob
+Bob	Ann
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x IS employee)-[e]-(y), (z IS person) WHERE z IS SOURCE OF e AND SAME(z, y) COLUMNS (x.id, y.id AS other)) ORDER BY id;
+----
+id	other
+1	2
+2	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x IS employee) ((y)-[k IS works]->(c))?
+    COLUMNS (x.id, c.title, c IS LABELED company AS labeled, c IS LABELED % AS any_label, x IS SOURCE OF k AS source, c IS DESTINATION OF k AS destination, SAME(x, y) AS same, ALL_DIFFERENT(x, c) AS different, PROPERTY_EXISTS(c, title) AS titled))
+ORDER BY id, title;
+----
+id	title	labeled	any_label	source	destination	same	different	titled
+1	Acme	t	t	t	t	t	t	t
+1	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+2	Acme	t	t	t	t	t	t	t
+2	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x IS employee) ((n)-[k IS knows]-(m) WHERE n IS SOURCE OF k AND NOT SAME(n, m)){1,3} (z)
+    COLUMNS (x.id, z.id AS reached, list(n IS SOURCE OF k) AS sources, bool_and(m IS LABELED employee) AS employees))
+ORDER BY id, reached, sources;
+----
+id	reached	sources	employees
+1	1	{t,t}	t
+1	2	{t}	t
+1	2	{t,t,t}	t
+2	1	{t}	t
+2	1	{t,t,t}	t
+2	2	{t,t}	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH ACYCLIC (x IS employee) ((n)-[k]-(m))+ (z IS company)
+    COLUMNS (x.id, list(m.id) AS passed, list(n IS SOURCE OF k) AS sources, list(m IS LABELED company) AS companies, list(property_exists(m, salary)) AS paid))
+ORDER BY id, passed, sources;
+----
+id	passed	sources	companies	paid
+1	{2,5}	{f,t}	{f,t}	{t,f}
+1	{2,5}	{t,t}	{f,t}	{t,f}
+1	{5}	{t}	{t}	{f}
+2	{1,5}	{f,t}	{f,t}	{t,f}
+2	{1,5}	{t,t}	{f,t}	{t,f}
+2	{5}	{t}	{t}	{f}
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH ANY SHORTEST (x IS employee)-[k IS knows WHERE k.since = 2000]-(m)-[w IS works]->(c)
+    COLUMNS (x.id, m.id AS through, x IS SOURCE OF k AS x_source, m IS SOURCE OF k AS m_source, m IS DESTINATION OF k AS m_destination, m IS SOURCE OF w AS works_there, c IS DESTINATION OF w AS firm, m IS LABELED employee AS employee, SAME(x, m), PROPERTY_EXISTS(m, title) AS titled))
+ORDER BY id, through;
+----
+id	through	x_source	m_source	m_destination	works_there	firm	employee	same	titled
+1	2	t	f	t	t	t	t	f	f
+2	1	f	t	f	t	t	t	f	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH ANY SHORTEST (x IS employee)-[k IS knows WHERE k.since = 2000]-(m)-[w IS works]->(c), (z IS employee)
+    WHERE z IS SOURCE OF w AND NOT SAME(x, z) COLUMNS (x.id, z.id AS other)) ORDER BY id;
+----
+id	other
+1	2
+2	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH ANY SHORTEST (x)-[k]->+(y) WHERE x IS LABELED employee AND y IS LABELED company COLUMNS (x.id, y.id AS reached, count(k.*) AS hops)) ORDER BY id;
+----
+id	reached	hops
+1	5	1
+2	5	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH ANY SHORTEST (c IS company)<-[w]-(m)-[k IS knows WHERE k.since = 2000]-(x)
+    COLUMNS (x.id, m.id AS through, c IS DESTINATION OF w AS firm, m IS SOURCE OF w AS works_there, x IS DESTINATION OF k AS x_destination))
+ORDER BY id;
+----
+id	through	firm	works_there	x_destination
+1	2	t	t	f
+2	1	t	t	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) WHERE element_id(y) = y.own AND element_id(x) <> element_id(y) AND element_id(x) = element_id(x) COLUMNS (x.id, y.title)) ORDER BY id;
+----
+id	title
+1	Acme
+2	Acme
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y)-[f]->(z) WHERE element_id(x) = element_id(z) COLUMNS (x.id, y.id AS other)) ORDER BY id;
+----
+id	other
+1	2
+2	1
+
+
+statement ok
+CREATE VIEW ep_view AS
+    SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]-(y)
+        WHERE x IS NOT LABELED PERSON&guest|bot AND x IS SOURCE OF e AND y IS NOT SOURCE OF e AND NOT ALL_DIFFERENT(x, y, y) AND PROPERTY_EXISTS(X, SALARY)
+        COLUMNS (x.id, x IS LABELED % AS labeled, SAME(x, y)));
+
+
+query
+SELECT pg_get_viewdef('ep_view'::regclass);
+----
+pg_get_viewdef
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]-(y) WHERE ((NOT (((x IS LABELED person) AND (x IS LABELED guest)) OR (x IS LABELED bot))) AND (x IS SOURCE OF e) AND (NOT (y IS SOURCE OF e)) AND (NOT all_different(x, y, y)) AND property_exists(x, salary)) COLUMNS (x.id, (x IS LABELED %) AS labeled, same(x, y)));
+
+
+query
+SELECT * FROM ep_view ORDER BY id;
+----
+id	labeled	same
+1	t	f
+1	t	f
+2	t	f
+2	t	f
+
+
+query
+SELECT * FROM query(pg_get_viewdef('ep_view'::regclass)) ORDER BY id;
+----
+id	labeled	same
+1	t	f
+1	t	f
+2	t	f
+2	t	f
+
+
+statement error
+ALTER PROPERTY GRAPH ep_g ALTER VERTEX TABLE ep_visitors DROP LABEL guest;
+----
+db error: ERROR: cannot drop label guest of property graph ep_g because other objects depend on it
+DETAIL: view ep_view depends on label guest of property graph ep_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH ep_g ALTER VERTEX TABLE ep_people DROP LABEL employee;
+----
+db error: ERROR: cannot drop property salary of property graph ep_g because other objects depend on it
+DETAIL: view ep_view depends on property salary of property graph ep_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+SELECT 1 IS LABELED person;
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT id IS LABELED person FROM ep_people;
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT 1 IS LABELED person|employee;
+----
+db error: ERROR: IS LABELED needs an element variable
+
+
+statement error
+SELECT id IS SOURCE OF id FROM ep_people;
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT id IS NOT DESTINATION OF id FROM ep_people;
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (e IS SOURCE OF x AS s));
+----
+db error: ERROR: IS SOURCE OF and IS DESTINATION OF need a vertex variable on the left and an edge variable on the right
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (x IS SOURCE OF y AS s));
+----
+db error: ERROR: IS SOURCE OF and IS DESTINATION OF need a vertex variable on the left and an edge variable on the right
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (x IS SOURCE OF z AS s));
+----
+db error: ERROR: "z" is not an element variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (x IS LABELED nosuch AS s));
+----
+db error: ERROR: label "nosuch" does not exist in property graph "ep_g"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (x IS LABELED person));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (x.id IS LABELED person AS s));
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (same(x)));
+----
+db error: ERROR: same needs at least two element variables
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (all_different(x)));
+----
+db error: ERROR: all_different needs at least two element variables
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (same(x, 1)));
+----
+db error: ERROR: "1" is not an element variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (all_different(x, x.id)));
+----
+db error: ERROR: "x.id" is not an element variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (same(1, x) AS s));
+----
+db error: ERROR: function "same" does not exist
+HINT: Did you mean "scale"?
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (public.same(x, y) AS s));
+----
+db error: ERROR: function "public.same" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (property_exists(x)));
+----
+db error: ERROR: property_exists needs an element variable and the name of a property
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (property_exists(x, nosuch)));
+----
+db error: ERROR: property "nosuch" does not exist
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (property_exists(x, y.name)));
+----
+db error: ERROR: property_exists needs an element variable and the name of a property
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (property_exists(x, name, name)));
+----
+db error: ERROR: property_exists needs an element variable and the name of a property
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH p = (x)-[e]->(y) COLUMNS (p IS LABELED person AS s));
+----
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH p = (x)-[e]->(y) COLUMNS (same(p, x)));
+----
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH p = (x)-[e]->(y) COLUMNS (same(x, p)));
+----
+db error: ERROR: "p" is not an element variable
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (a) ((x)-[e]->(y)){1,2} (b) COLUMNS (x IS LABELED person AS s));
+----
+db error: ERROR: element variable "x" is bound by a quantifier and must be used in an aggregate function
+
+
+query
+SELECT a, b, s
+FROM GRAPH_TABLE (ep_g MATCH (a) ((x)-[e]->(y)){1,2} (b)
+    COLUMNS (a.id AS a, b.id AS b, list(a IS SOURCE OF e) AS s))
+ORDER BY a, b, s;
+----
+a	b	s
+1	1	{t,f}
+1	2	{t}
+1	5	{t}
+1	5	{t,f}
+2	1	{t}
+2	2	{t,f}
+2	5	{t}
+2	5	{t,f}
+
+
+query
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e WHERE x IS SOURCE OF e]-(y) COLUMNS (x.id AS x, y.id AS y)) ORDER BY x, y;
+----
+x	y
+1	2
+1	5
+2	1
+2	5
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (__is_labeled(x, y) AS s));
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (__is_labeled(x, 'person', 'employee') AS s));
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (ep_g MATCH (x)-[e]->(y) COLUMNS (__is_source_of(x) AS s));
+----
+db error: ERROR: IS LABELED, IS SOURCE OF and IS DESTINATION OF need element variables of a GRAPH_TABLE

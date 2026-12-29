@@ -1,0 +1,96 @@
+# DOCS_TEST: generated_graph
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE vertices (id BIGINT PRIMARY KEY);
+
+statement ok
+CREATE TABLE edges (id BIGINT PRIMARY KEY, source BIGINT, target BIGINT);
+
+statement ok
+INSERT INTO vertices SELECT id FROM range(1000) AS t (id);
+
+statement ok
+INSERT INTO edges SELECT row_number() OVER (ORDER BY source, target), source, target
+FROM random_graph(vertices := 1000, edges := 5000);
+
+statement ok
+CREATE PROPERTY GRAPH generated
+    VERTEX TABLES (vertices)
+    EDGE TABLES (
+        edges
+            SOURCE KEY (source) REFERENCES vertices (id)
+            DESTINATION KEY (target) REFERENCES vertices (id)
+    );
+
+# DOCS_TEST: generated_graph_query
+
+# DOCS_TEST_BODY
+
+query
+SELECT max(degree) AS most_edges, count(*) FILTER (WHERE degree = 0) AS without_edges
+FROM GRAPH_TABLE (degree(generated) MATCH (v) COLUMNS (v.degree));
+----
+most_edges	without_edges
+21	0
+
+# DOCS_TEST: random_graph
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM random_graph(vertices := 6, edges := 5)
+ORDER BY source, target;
+----
+source	target
+0	1
+0	2
+2	4
+2	5
+3	5
+
+# DOCS_TEST: small_world_graph
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM small_world_graph(vertices := 6, degree := 2, probability := 0.2)
+ORDER BY source, target;
+----
+source	target
+0	4
+1	2
+2	3
+3	1
+4	3
+5	2
+
+# DOCS_TEST: preferential_attachment_graph
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM preferential_attachment_graph(vertices := 6, edges_per_vertex := 1)
+ORDER BY source, target;
+----
+source	target
+1	0
+2	1
+3	1
+4	3
+5	3
+
+# DOCS_TEST: kronecker_graph
+
+# DOCS_TEST_BODY
+
+query
+SELECT count(*) AS edges, count(DISTINCT source) AS sources
+FROM kronecker_graph(scale := 10);
+----
+edges	sources
+16384	802

@@ -8,7 +8,7 @@ CommentTrigger <- 'TRIGGER' ColId 'ON' QualifiedName
 CommentPlace <- CommentPlaceType PlaceName
 CommentPlaceType <- 'DATABASE' / 'ROLE' / 'SERVER' / 'TABLESPACE' / 'SUBSCRIPTION'
 CommentNamed <- CommentNamedType QualifiedName
-CommentNamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('MACRO' 'TABLE') / 'MACRO' / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'INDEX' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
+CommentNamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('PROPERTY' 'GRAPH') / ('MACRO' 'TABLE') / 'MACRO' / 'TABLE' / 'VIEW' / 'SEQUENCE' / 'INDEX' / 'SCHEMA' / 'TYPE' / 'DOMAIN' / 'JOB'
 
 CommentValue <- NullLiteral / StringLiteralValue
 StringLiteralValue <- StringLiteral

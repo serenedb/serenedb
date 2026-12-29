@@ -101,6 +101,9 @@ ObjectTags TagsOf(duckdb::ObjectType type) {
       return {"CREATE SECRET", "DROP SECRET", {}};
     case Subscription:
       return {"CREATE SUBSCRIPTION", "DROP SUBSCRIPTION", "ALTER SUBSCRIPTION"};
+    case PropertyGraph:
+      return {"CREATE PROPERTY GRAPH", "DROP PROPERTY GRAPH",
+              "ALTER PROPERTY GRAPH"};
   }
   SDB_UNREACHABLE();
 }
@@ -146,6 +149,8 @@ duckdb::ObjectType TypeOf(const duckdb::CreateInfo& info) {
       return ObjectType::Secret;
     case Kind::Subscription:
       return ObjectType::Subscription;
+    case Kind::PropertyGraph:
+      return ObjectType::PropertyGraph;
     default:
       SDB_UNREACHABLE();
   }
@@ -199,6 +204,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return "ALTER SERVER";
     case Subscription:
       return "ALTER SUBSCRIPTION";
+    case PropertyGraph:
+      return "ALTER PROPERTY GRAPH";
     case Role:
       return "ALTER ROLE";
     case Comment:

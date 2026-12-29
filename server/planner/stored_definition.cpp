@@ -359,6 +359,8 @@ class Creation final {
       }
       case StoredPlace::TableCheck:
         return RequireCondition(*BindOwnRow(RowBinder::kCheck, copy));
+      case StoredPlace::PropertyExpression:
+        return BindRow(*in.rows, RowBinder::kProperty, copy)->GetReturnType();
       default: {
         const auto bound = BindRow(*RowSource(), RowBinder::kIndex, copy);
         RequireImmutableKey(*bound);
@@ -699,6 +701,30 @@ std::vector<LogicalType> BindAgain(ClientContext& context,
     InBody(object, [&] { return binder->BindBody(object, std::move(body)); });
   CheckResult(context, function, bound.types, gives);
   return {};
+}
+
+std::vector<sdb::catalog::Oid> UsesOfText(ClientContext& context,
+                                          const Object& function) {
+  auto typed =
+    std::make_shared<FunctionDefinition>(function.As<FunctionDefinition>());
+  for (auto& parameter : typed->parameters) {
+    if (!parameter.type) {
+      parameter.type = LogicalType::SQLNULL;
+    }
+  }
+  const auto binder = Binder::CreateBinder(context);
+  DefinitionRecorder recorder;
+  binder->Record(recorder);
+  binder->Scope().unchecked = true;
+  binder->Enter(binder->ScopeOf(function));
+  try {
+    binder->BindBody({.header = function.header, .definition = typed},
+                     PlainBody(*typed, typed->body));
+  } catch (const InterruptException&) {
+    throw;
+  } catch (const std::exception&) {
+  }
+  return recorder.Used();
 }
 
 const Object* FindBuiltinCall(const FunctionExpression& call) {

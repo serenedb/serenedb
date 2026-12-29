@@ -1,0 +1,435 @@
+statement ok
+CREATE TABLE ue_person (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE ue_site (country text, number int, name text, PRIMARY KEY (country, number));
+
+
+statement ok
+CREATE TABLE ue_knows (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE TABLE ue_road (id int PRIMARY KEY, c1 text, n1 int, c2 text, n2 int);
+
+
+statement ok
+CREATE TABLE ue_likes (id int PRIMARY KEY, who int, whom text);
+
+
+statement ok
+CREATE TABLE ue_calls (id int PRIMARY KEY, caller int, callee bigint);
+
+
+statement ok
+CREATE TABLE ue_lives (id int PRIMARY KEY, person int, country text, number int);
+
+
+statement ok
+INSERT INTO ue_person VALUES (1, 'ann'), (2, 'bob'), (3, 'cid');
+
+
+statement ok
+INSERT INTO ue_site VALUES ('de', 1, 'Berlin'), ('de', 2, 'Bonn'), ('fr', 1, 'Paris');
+
+
+statement ok
+INSERT INTO ue_knows VALUES (1, 1, 2), (2, 2, 1), (3, 1, 2), (4, 3, 3), (5, 2, 3), (6, NULL, 1), (7, 1, NULL);
+
+
+statement ok
+INSERT INTO ue_road VALUES (1, 'de', 1, 'de', 2), (2, 'de', 1, 'fr', 1), (3, 'fr', 1, 'fr', 1), (4, 'fr', 1, 'de', 1), (5, 'de', 1, 'de', NULL);
+
+
+statement ok
+INSERT INTO ue_likes VALUES (1, 1, 'bob'), (2, 3, 'cid'), (3, 2, 'ann'), (4, 1, NULL);
+
+
+statement ok
+INSERT INTO ue_calls VALUES (1, 1, 2), (2, 2, 3), (3, 3, 3);
+
+
+statement ok
+INSERT INTO ue_lives VALUES (1, 1, 'de', 1), (2, 3, 'fr', 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH ue_g
+    VERTEX TABLES (ue_person, ue_site)
+    EDGE TABLES (
+        ue_knows SOURCE KEY (src) REFERENCES ue_person (id) DESTINATION KEY (dst) REFERENCES ue_person (id),
+        ue_road SOURCE KEY (c1, n1) REFERENCES ue_site (country, number) DESTINATION KEY (c2, n2) REFERENCES ue_site (country, number),
+        ue_likes SOURCE KEY (who) REFERENCES ue_person (id) DESTINATION KEY (whom) REFERENCES ue_person (name),
+        ue_calls SOURCE KEY (caller) REFERENCES ue_person (id) DESTINATION KEY (callee) REFERENCES ue_person (id),
+        ue_lives SOURCE KEY (person) REFERENCES ue_person (id) DESTINATION KEY (country, number) REFERENCES ue_site (country, number));
+
+
+statement ok
+CREATE TABLE ue_big (id double PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE ue_link (id int PRIMARY KEY, a bigint, b bigint);
+
+
+statement ok
+INSERT INTO ue_big VALUES (9007199254740992, 'big'), (1, 'one');
+
+
+statement ok
+INSERT INTO ue_link VALUES (1, 9007199254740992, 9007199254740993), (2, 1, 9007199254740993), (3, 1, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH ue_wide
+    VERTEX TABLES (ue_big PROPERTIES (name))
+    EDGE TABLES (ue_link SOURCE KEY (a) REFERENCES ue_big (id) DESTINATION KEY (b) REFERENCES ue_big (id));
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_knows]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+x	e	y
+ann	1	bob
+ann	2	bob
+ann	3	bob
+bob	1	ann
+bob	2	ann
+bob	3	ann
+bob	5	cid
+cid	4	cid
+cid	5	bob
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_road]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+x	e	y
+Berlin	1	Bonn
+Berlin	2	Paris
+Berlin	4	Paris
+Bonn	1	Berlin
+Paris	2	Berlin
+Paris	3	Paris
+Paris	4	Berlin
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_likes]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+x	e	y
+ann	1	bob
+ann	3	bob
+bob	1	ann
+bob	3	ann
+cid	2	cid
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_calls]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+x	e	y
+ann	1	bob
+bob	1	ann
+bob	2	cid
+cid	2	bob
+cid	3	cid
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_lives]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+x	e	y
+Berlin	1	ann
+Paris	2	cid
+ann	1	Berlin
+cid	2	Paris
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_knows]-(y) COLUMNS (e.id AS e)) ORDER BY ALL;
+----
+e
+1
+1
+2
+2
+3
+3
+4
+5
+5
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e]-(x) COLUMNS (x.name AS x, e.id AS e)) ORDER BY ALL;
+----
+x	e
+Paris	3
+cid	2
+cid	3
+cid	4
+
+
+query
+SELECT x, y, count(*) AS edges FROM GRAPH_TABLE (ue_g MATCH (x)-[e]-(y) COLUMNS (x.name AS x, y.name AS y)) GROUP BY x, y ORDER BY ALL;
+----
+x	y	edges
+Berlin	Bonn	1
+Berlin	Paris	2
+Berlin	ann	1
+Bonn	Berlin	1
+Paris	Berlin	2
+Paris	Paris	1
+Paris	cid	1
+ann	Berlin	1
+ann	bob	6
+bob	ann	6
+bob	cid	2
+cid	Paris	1
+cid	bob	2
+cid	cid	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_road]-(y)<-[f IS ue_lives]-(z) COLUMNS (x.name AS x, e.id AS e, y.name AS y, z.name AS z)) ORDER BY ALL;
+----
+x	e	y	z
+Berlin	2	Paris	cid
+Berlin	4	Paris	cid
+Bonn	1	Berlin	ann
+Paris	2	Berlin	ann
+Paris	3	Paris	cid
+Paris	4	Berlin	ann
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_knows]-(y)-[f IS ue_knows]-(z) WHERE e.id < f.id COLUMNS (x.name AS x, e.id AS e, y.name AS y, f.id AS f, z.name AS z)) ORDER BY ALL;
+----
+x	e	y	f	z
+ann	1	bob	2	ann
+ann	1	bob	3	ann
+ann	1	bob	5	cid
+ann	2	bob	3	ann
+ann	2	bob	5	cid
+ann	3	bob	5	cid
+bob	1	ann	2	bob
+bob	1	ann	3	bob
+bob	2	ann	3	bob
+cid	4	cid	5	bob
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH TRAIL (x WHERE x.name = 'cid')-[e IS ue_knows]-{1,3}(y) COLUMNS (list(e.id) AS edges, y.name AS y)) ORDER BY ALL;
+----
+edges	y
+{4}	cid
+{4,5}	bob
+{4,5,1}	ann
+{4,5,2}	ann
+{4,5,3}	ann
+{5}	bob
+{5,1}	ann
+{5,1,2}	bob
+{5,1,3}	bob
+{5,2}	ann
+{5,2,1}	bob
+{5,2,3}	bob
+{5,3}	ann
+{5,3,1}	bob
+{5,3,2}	bob
+
+
+query
+SELECT x, y, length FROM GRAPH_TABLE (ue_g MATCH ANY SHORTEST (x)-[e]-+(y) COLUMNS (x.name AS x, y.name AS y, count(e.*) AS length)) ORDER BY ALL;
+----
+x	y	length
+Berlin	Berlin	2
+Berlin	Bonn	1
+Berlin	Paris	1
+Berlin	ann	1
+Berlin	bob	2
+Berlin	cid	2
+Bonn	Berlin	1
+Bonn	Bonn	2
+Bonn	Paris	2
+Bonn	ann	2
+Bonn	bob	3
+Bonn	cid	3
+Paris	Berlin	1
+Paris	Bonn	2
+Paris	Paris	1
+Paris	ann	2
+Paris	bob	2
+Paris	cid	1
+ann	Berlin	1
+ann	Bonn	2
+ann	Paris	2
+ann	ann	2
+ann	bob	1
+ann	cid	2
+bob	Berlin	2
+bob	Bonn	3
+bob	Paris	2
+bob	ann	1
+bob	bob	2
+bob	cid	1
+cid	Berlin	2
+cid	Bonn	3
+cid	Paris	1
+cid	ann	2
+cid	bob	1
+cid	cid	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH ((a IS ue_site)-[e]-(b)-[f]-(c)){1} COLUMNS (list(a.name) AS a, list(e.id) AS e, list(b.name) AS b, list(f.id) AS f, list(c.name) AS c)) ORDER BY ALL;
+----
+a	e	b	f	c
+{Berlin}	{1}	{Bonn}	{1}	{Berlin}
+{Berlin}	{1}	{ann}	{1}	{Berlin}
+{Berlin}	{1}	{ann}	{1}	{bob}
+{Berlin}	{1}	{ann}	{1}	{bob}
+{Berlin}	{1}	{ann}	{1}	{bob}
+{Berlin}	{1}	{ann}	{2}	{bob}
+{Berlin}	{1}	{ann}	{3}	{bob}
+{Berlin}	{1}	{ann}	{3}	{bob}
+{Berlin}	{2}	{Paris}	{2}	{Berlin}
+{Berlin}	{2}	{Paris}	{2}	{cid}
+{Berlin}	{2}	{Paris}	{3}	{Paris}
+{Berlin}	{2}	{Paris}	{4}	{Berlin}
+{Berlin}	{4}	{Paris}	{2}	{Berlin}
+{Berlin}	{4}	{Paris}	{2}	{cid}
+{Berlin}	{4}	{Paris}	{3}	{Paris}
+{Berlin}	{4}	{Paris}	{4}	{Berlin}
+{Bonn}	{1}	{Berlin}	{1}	{Bonn}
+{Bonn}	{1}	{Berlin}	{1}	{ann}
+{Bonn}	{1}	{Berlin}	{2}	{Paris}
+{Bonn}	{1}	{Berlin}	{4}	{Paris}
+{Paris}	{2}	{Berlin}	{1}	{Bonn}
+{Paris}	{2}	{Berlin}	{1}	{ann}
+{Paris}	{2}	{Berlin}	{2}	{Paris}
+{Paris}	{2}	{Berlin}	{4}	{Paris}
+{Paris}	{2}	{cid}	{2}	{Paris}
+{Paris}	{2}	{cid}	{2}	{bob}
+{Paris}	{2}	{cid}	{2}	{cid}
+{Paris}	{2}	{cid}	{3}	{cid}
+{Paris}	{2}	{cid}	{4}	{cid}
+{Paris}	{2}	{cid}	{5}	{bob}
+{Paris}	{3}	{Paris}	{2}	{Berlin}
+{Paris}	{3}	{Paris}	{2}	{cid}
+{Paris}	{3}	{Paris}	{3}	{Paris}
+{Paris}	{3}	{Paris}	{4}	{Berlin}
+{Paris}	{4}	{Berlin}	{1}	{Bonn}
+{Paris}	{4}	{Berlin}	{1}	{ann}
+{Paris}	{4}	{Berlin}	{2}	{Paris}
+{Paris}	{4}	{Berlin}	{4}	{Paris}
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_knows|ue_road]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y, x IS SOURCE OF e AS source, x IS DESTINATION OF e AS destination, SAME(x, y) AS loop)) ORDER BY ALL;
+----
+x	e	y	source	destination	loop
+Berlin	1	Bonn	t	f	f
+Berlin	2	Paris	t	f	f
+Berlin	4	Paris	f	t	f
+Bonn	1	Berlin	f	t	f
+Paris	2	Berlin	f	t	f
+Paris	3	Paris	t	t	t
+Paris	4	Berlin	t	f	f
+ann	1	bob	t	f	f
+ann	2	bob	f	t	f
+ann	3	bob	t	f	f
+bob	1	ann	f	t	f
+bob	2	ann	t	f	f
+bob	3	ann	f	t	f
+bob	5	cid	t	f	f
+cid	4	cid	t	t	t
+cid	5	bob	f	t	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_g MATCH (x IS ue_person WHERE x.name = 'bob')-[e]-(y) WHERE y IS DESTINATION OF e COLUMNS (e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+e	y
+2	ann
+2	cid
+3	ann
+5	cid
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_wide MATCH (x)-[e]-(y) COLUMNS (x.name AS x, e.id AS e, y.name AS y)) ORDER BY ALL;
+----
+x	e	y
+big	1	big
+big	2	one
+one	2	big
+one	3	one
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_wide MATCH TRAIL (x)-[e]-{1,9}(y) COLUMNS (x.name AS x, list(e.id) AS edges, y.name AS y)) ORDER BY ALL;
+----
+x	edges	y
+big	{1}	big
+big	{1,2}	one
+big	{1,2,3}	one
+big	{2}	one
+big	{2,3}	one
+one	{2}	big
+one	{2,1}	big
+one	{3}	one
+one	{3,2}	big
+one	{3,2,1}	big
+
+
+query
+SELECT * FROM GRAPH_TABLE (ue_wide MATCH ALL SHORTEST (x)-[e]-+(y) COLUMNS (x.name AS x, list(e.id) AS edges, y.name AS y)) ORDER BY ALL;
+----
+x	edges	y
+big	{1}	big
+big	{2}	one
+one	{2}	big
+one	{3}	one
+
+
+statement ok
+SET explain_output_format = 'CLI';
+
+
+show-column-names false
+
+
+control comparemode duckdb
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_knows]-(y) COLUMNS (x.name AS x, y.name AS y));
+----
+physical_plan	<!REGEX>:.*(NL_JOIN|CROSS_PRODUCT).*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_road]-(y) COLUMNS (x.name AS x, y.name AS y));
+----
+physical_plan	<!REGEX>:.*(NL_JOIN|CROSS_PRODUCT).*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (ue_wide MATCH (x)-[e]-(y) COLUMNS (x.name AS x, y.name AS y));
+----
+physical_plan	<!REGEX>:.*(NL_JOIN|CROSS_PRODUCT).*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (ue_g MATCH (x)-[e IS ue_knows]-(y)-[f IS ue_knows]-(z) COLUMNS (x.id AS x, z.id AS z));
+----
+physical_plan	<!REGEX>:.*(NL_JOIN|CROSS_PRODUCT|ue_person).*
+
+
+query
+EXPLAIN SELECT * FROM GRAPH_TABLE (ue_g MATCH ANY (x)-[e IS ue_knows]-+(y) COLUMNS (x.id AS x, y.id AS y));
+----
+physical_plan	<!REGEX>:.*(NL_JOIN|CROSS_PRODUCT).*

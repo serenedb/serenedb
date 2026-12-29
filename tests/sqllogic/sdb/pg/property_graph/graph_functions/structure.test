@@ -1,0 +1,466 @@
+statement ok
+CREATE TABLE mixed_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE mixed_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO mixed_v VALUES (1), (2), (3), (4), (5);
+
+
+statement ok
+INSERT INTO mixed_e VALUES (1, 1, 2, 5), (2, 1, 2, 2), (3, 2, 1, 1), (4, 2, 2, 1), (5, 2, 3, 3), (6, 3, 4, 1), (7, 3, 4, 1), (8, 4, 2, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH mixed
+    VERTEX TABLES (mixed_v)
+    EDGE TABLES (mixed_e SOURCE KEY (src) REFERENCES mixed_v (id) DESTINATION KEY (dst) REFERENCES mixed_v (id));
+
+
+statement ok
+CREATE TABLE cliques_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE cliques_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO cliques_v VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9);
+
+
+statement ok
+INSERT INTO cliques_e VALUES (1, 1, 2, 3), (2, 2, 3, 2), (3, 3, 1, 4), (4, 1, 4, 5), (5, 4, 2, 2), (6, 3, 4, 3), (7, 5, 6, 2), (8, 6, 7, 4), (9, 7, 5, 3), (10, 5, 8, 2), (11, 8, 6, 5), (12, 7, 8, 3), (13, 4, 5, 1), (14, 8, 9, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH cliques
+    VERTEX TABLES (cliques_v)
+    EDGE TABLES (cliques_e SOURCE KEY (src) REFERENCES cliques_v (id) DESTINATION KEY (dst) REFERENCES cliques_v (id));
+
+
+statement ok
+CREATE TABLE plan_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE plan_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO plan_v VALUES (1), (2), (3), (4), (5), (6), (7);
+
+
+statement ok
+INSERT INTO plan_e VALUES (1, 1, 2, 3), (2, 1, 3, 2), (3, 2, 4, 4), (4, 3, 4, 1), (5, 3, 5, 7), (6, 4, 6, 2), (7, 5, 6, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH plan
+    VERTEX TABLES (plan_v)
+    EDGE TABLES (plan_e SOURCE KEY (src) REFERENCES plan_v (id) DESTINATION KEY (dst) REFERENCES plan_v (id));
+
+
+statement ok
+CREATE TABLE jobs_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE jobs_e (id int PRIMARY KEY, src int, dst int, weight double precision);
+
+
+statement ok
+INSERT INTO jobs_v VALUES (1), (2), (3), (4), (5), (6), (7);
+
+
+statement ok
+INSERT INTO jobs_e VALUES (1, 1, 5, 1), (2, 1, 6, 1), (3, 2, 5, 1), (4, 3, 6, 1), (5, 3, 7, 1), (6, 4, 7, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH jobs
+    VERTEX TABLES (jobs_v)
+    EDGE TABLES (jobs_e SOURCE KEY (src) REFERENCES jobs_v (id) DESTINATION KEY (dst) REFERENCES jobs_v (id));
+
+
+query
+SELECT round(density, 6) AS density
+FROM density(mixed);
+----
+density
+0.4
+
+
+query
+SELECT round(density, 6) AS density
+FROM density(cliques, directed := false);
+----
+density
+0.388889
+
+
+query
+SELECT round(assortativity, 6) AS assortativity
+FROM degree_assortativity(cliques);
+----
+assortativity
+0.645497
+
+
+query
+SELECT round(assortativity, 6) AS assortativity
+FROM degree_assortativity(cliques, directed := false);
+----
+assortativity
+-0.287356
+
+
+query
+SELECT has_cycle
+FROM has_cycle(mixed);
+----
+has_cycle
+t
+
+
+query
+SELECT has_cycle
+FROM has_cycle(plan);
+----
+has_cycle
+f
+
+
+query
+SELECT * FROM GRAPH_TABLE (cycles(mixed)
+    MATCH (v) COLUMNS (v.id, v.on_cycle)
+) ORDER BY id;
+----
+id	on_cycle
+1	t
+2	t
+3	t
+4	t
+5	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (cycles(plan)
+    MATCH (v) COLUMNS (v.id, v.on_cycle)
+) ORDER BY id;
+----
+id	on_cycle
+1	f
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (topological_order(plan)
+    MATCH (v) COLUMNS (v.id, v.level, v.position)
+) ORDER BY id;
+----
+id	level	position
+1	0	1
+2	1	3
+3	1	4
+4	2	5
+5	2	6
+6	3	7
+7	0	2
+
+
+query
+SELECT * FROM GRAPH_TABLE (topological_order(mixed)
+    MATCH (v) COLUMNS (v.id, v.level, v.position)
+) ORDER BY id;
+----
+id	level	position
+1	NULL	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	0	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (articulation_points(cliques)
+    MATCH (v) COLUMNS (v.id, v.is_articulation_point)
+) ORDER BY id;
+----
+id	is_articulation_point
+1	f
+2	f
+3	f
+4	t
+5	t
+6	f
+7	f
+8	t
+9	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (articulation_points(mixed)
+    MATCH (v) COLUMNS (v.id, v.is_articulation_point)
+) ORDER BY id;
+----
+id	is_articulation_point
+1	f
+2	t
+3	f
+4	f
+5	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(cliques)
+    MATCH ()-[e]->() COLUMNS (e.id, e.is_bridge)
+) ORDER BY id;
+----
+id	is_bridge
+1	f
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+8	f
+9	f
+10	f
+11	f
+12	f
+13	t
+14	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (bridges(mixed)
+    MATCH ()-[e]->() COLUMNS (e.id, e.is_bridge)
+) ORDER BY id;
+----
+id	is_bridge
+1	f
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+8	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (biconnected_components(cliques)
+    MATCH ()-[e]->() COLUMNS (e.id, e.component)
+) ORDER BY id;
+----
+id	component
+1	1
+2	1
+3	1
+4	1
+5	1
+6	1
+7	7
+8	7
+9	7
+10	7
+11	7
+12	7
+13	13
+14	14
+
+
+query
+SELECT * FROM GRAPH_TABLE (biconnected_components(mixed)
+    MATCH ()-[e]->() COLUMNS (e.id, e.component)
+) ORDER BY id;
+----
+id	component
+1	1
+2	1
+3	1
+4	4
+5	5
+6	5
+7	5
+8	5
+
+
+query
+SELECT * FROM GRAPH_TABLE (bipartite_matching(jobs)
+    MATCH ()-[e]->() COLUMNS (e.id, e.in_matching)
+) ORDER BY id;
+----
+id	in_matching
+1	t
+2	f
+3	f
+4	t
+5	f
+6	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (large_clique(cliques)
+    MATCH (v) COLUMNS (v.id, v.in_clique)
+) ORDER BY id;
+----
+id	in_clique
+1	f
+2	f
+3	f
+4	f
+5	t
+6	t
+7	t
+8	t
+9	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (maximal_independent_set(cliques)
+    MATCH (v) COLUMNS (v.id, v.in_set)
+) ORDER BY id;
+----
+id	in_set
+1	t
+2	f
+3	f
+4	f
+5	f
+6	f
+7	t
+8	f
+9	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (maximal_independent_set(plan, seed := 1)
+    MATCH (v) COLUMNS (v.id, v.in_set)
+) ORDER BY id;
+----
+id	in_set
+1	t
+2	f
+3	f
+4	t
+5	t
+6	f
+7	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (maximal_matching(cliques)
+    MATCH ()-[e]->() COLUMNS (e.id, e.in_matching)
+) ORDER BY id;
+----
+id	in_matching
+1	t
+2	f
+3	f
+4	f
+5	f
+6	f
+7	f
+8	f
+9	f
+10	f
+11	t
+12	f
+13	t
+14	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (maximal_matching(plan, seed := 1)
+    MATCH ()-[e]->() COLUMNS (e.id, e.in_matching)
+) ORDER BY id;
+----
+id	in_matching
+1	t
+2	f
+3	f
+4	t
+5	f
+6	f
+7	t
+
+
+query
+SELECT * FROM GRAPH_TABLE (vertex_cover(cliques)
+    MATCH (v) COLUMNS (v.id, v.in_cover)
+) ORDER BY id;
+----
+id	in_cover
+1	f
+2	t
+3	t
+4	t
+5	t
+6	t
+7	f
+8	t
+9	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (vertex_cover(plan, seed := 1)
+    MATCH (v) COLUMNS (v.id, v.in_cover)
+) ORDER BY id;
+----
+id	in_cover
+1	f
+2	t
+3	t
+4	f
+5	f
+6	t
+7	f
+
+
+query
+SELECT * FROM GRAPH_TABLE (vertex_coloring(cliques)
+    MATCH (v) COLUMNS (v.id, v.color)
+) ORDER BY id;
+----
+id	color
+1	1
+2	2
+3	3
+4	0
+5	1
+6	2
+7	3
+8	0
+9	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (vertex_coloring(mixed)
+    MATCH (v) COLUMNS (v.id, v.color)
+) ORDER BY id;
+----
+id	color
+1	1
+2	0
+3	1
+4	2
+5	0
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (bipartite_matching(plan)
+    MATCH ()-[e]->() COLUMNS (e.id, e.in_matching)
+) ORDER BY id;
+----
+db error: ERROR: edges must go from the left side to the right side, but a vertex has both incoming and outgoing edges

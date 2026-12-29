@@ -220,3 +220,44 @@ def test_dump_keeps_every_table_and_no_generated_value(shell):
     ).run()
     assert again.status_code == 0, again.stderr
     again.check_stdout("1,5,5")
+
+def test_dump_follows_the_text_of_a_function(shell):
+    made = (
+        _database(shell)
+        .statement("CREATE FUNCTION added(x INT) RETURNS INT LANGUAGE sql IMMUTABLE RETURN x + 1;")
+        .statement("CREATE FUNCTION by_text(x INT) RETURNS INT LANGUAGE sql IMMUTABLE AS 'SELECT added(x)';")
+        .statement("CREATE TABLE made(a INT CHECK (by_text(a) > 1), b INT DEFAULT by_text(1));")
+        .statement(".changes off")
+        .statement("INSERT INTO made (a) VALUES (1);")
+        .statement(".dump")
+    ).run()
+    assert made.status_code == 0, made.stderr
+    again = (
+        _database(shell)
+        .statement(".mode csv")
+        .statement(".changes off")
+        .statement(made.stdout)
+        .statement("SELECT a, b FROM public.made")
+    ).run()
+    assert again.status_code == 0, again.stderr
+    again.check_stdout("1,2")
+
+def test_dump_creates_the_objects_of_a_session_again(shell):
+    made = (
+        ShellTest(shell)
+        .statement("CREATE TABLE a(i INT);")
+        .statement("CREATE MACRO rows_of_a() AS (SELECT count(*) FROM a);")
+        .statement(".changes off")
+        .statement("INSERT INTO a VALUES (42);")
+        .statement(".dump")
+    ).run()
+    assert made.status_code == 0, made.stderr
+    again = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement(".changes off")
+        .statement(made.stdout)
+        .statement("SELECT rows_of_a() AS n, i FROM a")
+    ).run()
+    assert again.status_code == 0, again.stderr
+    again.check_stdout("1,42")

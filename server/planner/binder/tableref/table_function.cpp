@@ -55,6 +55,7 @@
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/empty.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/subquery.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/body_error.hpp"
@@ -739,10 +740,44 @@ BoundStatement Binder::BindScalarInFrom(TableFunctionRef& ref,
   return result;
 }
 
+bool Binder::CallsGraphFunction(const FunctionExpression& call,
+                                const FoundFunctions& found) const {
+  if (call.reference) {
+    return call.reference.builtin == sdb::catalog::Kind::GraphFunction;
+  }
+  const auto& lookup = GetLookup();
+  if (!lookup.Find(sdb::catalog::NameSet::GraphFunctions,
+                   {.name = call.GetQualifiedName()})) {
+    return false;
+  }
+  if (!found) {
+    return true;
+  }
+  const auto* name = GraphTableRef::FindGraphName(call);
+  if (!name) {
+    return false;
+  }
+  const auto relation = lookup.FindRelation(
+    {.name = QualifiedName::FromParts(name->ColumnNames())});
+  const auto* local =
+    relation ? std::get_if<sdb::catalog::LocalRelation>(&*relation) : nullptr;
+  return local &&
+         local->object->header.kind == sdb::catalog::Kind::PropertyGraph;
+}
+
 BoundStatement Binder::Bind(TableFunctionRef& ref) {
   const auto texts = TextsOfCall();
   auto& call = downCast<FunctionExpression>(*ref.function);
   const auto found = FindFunctions(call);
+  if (CallsGraphFunction(call, found)) {
+    if (ref.with_ordinality == OrdinalityType::WITH_ORDINALITY) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("WITH ORDINALITY is not supported for graph functions"),
+        CURSOR_POS(call.GetQueryLocation().CursorPosition()));
+    }
+    return Bind(*GraphTableRef::OfCall(ref));
+  }
   if (!found) {
     GetLookup().GetFunctions(
       {.name = call.GetQualifiedName(), .location = call.GetQueryLocation()},

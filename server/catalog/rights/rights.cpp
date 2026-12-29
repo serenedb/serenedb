@@ -693,6 +693,7 @@ bool RightsInVersion::SeesByGrants(const RoleAccess& role,
     case Kind::Function:
     case Kind::Table:
     case Kind::View:
+    case Kind::PropertyGraph:
       break;
     default:
       return true;

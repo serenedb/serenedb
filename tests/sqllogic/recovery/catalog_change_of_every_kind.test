@@ -163,6 +163,14 @@ COMMENT ON INDEX cwk.i IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 
 
 statement ok
+CREATE PROPERTY GRAPH cwk.g VERTEX TABLES (cwk.t KEY (a));
+
+
+statement ok
+COMMENT ON PROPERTY GRAPH cwk.g IS 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx';
+
+
+statement ok
 CREATE TRIGGER trg AFTER INSERT ON cwk.t INSERT INTO cwk.log VALUES ('xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx');
 
 
@@ -358,6 +366,14 @@ statement ok
 INSERT INTO cwk_sizes SELECT 23, 'trigger', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
 
 
+statement ok
+ALTER PROPERTY GRAPH cwk.g ALTER VERTEX TABLE t ADD LABEL extra PROPERTIES (b);
+
+
+statement ok
+INSERT INTO cwk_sizes SELECT 24, 'property graph', value FROM sdb_metrics WHERE metric = 'catalog_wal_appended_bytes';
+
+
 query
 SELECT what, bytes - lag(bytes) OVER (ORDER BY step) < 200 AS is_small FROM cwk_sizes ORDER BY step OFFSET 1;
 ----
@@ -385,6 +401,7 @@ text search dictionary	t
 job	t
 index	t
 trigger	t
+property graph	t
 
 
 statement ok
@@ -417,6 +434,8 @@ SELECT 'relation', c.relname, concat_ws('|', c.relkind, c.reloptions::text, leng
 UNION ALL
 SELECT 'column', a.attname, format_type(a.atttypid, a.atttypmod) FROM pg_attribute a WHERE a.attrelid = 'cwk.t'::regclass AND a.attnum > 0
 UNION ALL
+SELECT 'property graph', pgllabel, (SELECT string_agg(p.pgpname, ', ' ORDER BY p.pgpname) FROM pg_propgraph_element_label el JOIN pg_propgraph_label_property lp ON lp.plpellabelid = el.oid JOIN pg_propgraph_property p ON p.oid = lp.plppropid WHERE el.pgellabelid = l.oid) FROM pg_propgraph_label l WHERE l.pglpgid = 'cwk.g'::regclass
+UNION ALL
 SELECT 'sequence', d.objid::regclass::text, d.refobjsubid::text FROM pg_depend d WHERE d.objid = 'cwk.s'::regclass AND d.refobjid = 'cwk.t'::regclass
 UNION ALL
 SELECT 'type', t.typname, concat_ws('|', t.typtype, t.typdefault, (SELECT count(*) FROM pg_enum e WHERE e.enumtypid = t.oid)) FROM pg_type t JOIN pg_namespace n ON n.oid = t.typnamespace WHERE n.nspname = 'cwk' AND t.typtype IN ('e', 'd')
@@ -448,6 +467,9 @@ function	f2	true
 job	j2	EVERY INTERVAL '01:00:00'|true|true
 membership	cwk_b	true
 origin	cwk_origin	(empty)
+property graph	extra	b
+property graph	t	a, b
+relation	g	g|600
 relation	i2	i|600
 relation	log	r
 relation	s	S|600

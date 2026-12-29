@@ -54,6 +54,12 @@ SELECT count(*) AS n FROM (SELECT id FROM dv_a ORDER BY id LIMIT 3) a JOIN dv_a 
 n
 3
 
+query
+SELECT 2 BETWEEN 1 AND 3 AS inside, 2 NOT BETWEEN SYMMETRIC 3 AND 1 AS outside, true IS TRUE AS same, false IS NOT TRUE AS other;
+----
+inside	outside	same	other
+t	f	t	t
+
 statement ok
 SET sdb_faults = 'force_external';
 

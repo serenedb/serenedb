@@ -1,11 +1,23 @@
+import atexit
+import functools
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 
 from .common import REPO_ROOT
 
-ROOT = os.path.join(REPO_ROOT, 'third_party', 'postgres')
+UPSTREAM = os.path.join(REPO_ROOT, 'third_party', 'postgres')
+PATCH = 'scripts/pg_catalog/sql_pgq.patch'
+INPUTS = (
+    'meson.build',
+    'src/backend/catalog',
+    'src/backend/utils/adt/acl.c',
+    'src/bin/initdb/initdb.c',
+    'src/include',
+    'src/timezone/tznames/Default',
+)
 
 CREATE = re.compile(r'^create (\w+) (\d+)(.*)$')
 COLUMN = re.compile(r'^\s*(\w+) = (\w+)( FORCE NOT NULL| FORCE NULL)?\s*,?$')
@@ -24,8 +36,29 @@ ACL_LETTER = re.compile(r"^#define\s+ACL_(\w+)_CHR\s+'(.)'", re.M)
 ACL_RIGHTS = re.compile(r'^#define\s+ACL_ALL_RIGHTS_(\w+)\s+\(([^)]*)\)', re.M)
 
 
+@functools.cache
+def patched_tree():
+    tree = tempfile.mkdtemp()
+    atexit.register(shutil.rmtree, tree)
+    for name in INPUTS:
+        original = os.path.join(UPSTREAM, name)
+        copy = os.path.join(tree, name)
+        os.makedirs(os.path.dirname(copy), exist_ok=True)
+        if os.path.isdir(original):
+            shutil.copytree(original, copy)
+        else:
+            shutil.copyfile(original, copy)
+    env = {name: value for name, value in os.environ.items()
+           if not name.startswith('GIT_')}
+    env['GIT_CEILING_DIRECTORIES'] = os.path.dirname(tree)
+    subprocess.run(['git', 'apply', '--whitespace=nowarn',
+                    os.path.join(REPO_ROOT, PATCH)],
+                   cwd=tree, env=env, check=True)
+    return tree
+
+
 def path(*parts):
-    return os.path.join(ROOT, *parts)
+    return os.path.join(patched_tree(), *parts)
 
 
 def read(*parts):
@@ -34,7 +67,8 @@ def read(*parts):
 
 
 def available():
-    return os.path.exists(path('src', 'backend', 'catalog', 'genbki.pl'))
+    return os.path.exists(os.path.join(UPSTREAM, 'src', 'backend', 'catalog',
+                                       'genbki.pl'))
 
 
 def version():

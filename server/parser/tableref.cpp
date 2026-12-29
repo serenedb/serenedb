@@ -16,7 +16,6 @@
 
 #include <magic_enum/magic_enum.hpp>
 
-#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/keyword_helper.hpp"
@@ -63,7 +62,6 @@ bool TableRef::Equals(const TableRef& other) const {
 }
 
 void TableRef::CopyProperties(TableRef& target) const {
-  SDB_ASSERT(type == target.type);
   target.node = node;
   target.alias = alias;
   target.column_name_alias = column_name_alias;

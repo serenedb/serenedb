@@ -50,10 +50,9 @@ inline constexpr std::array<std::string_view, 3> kSequenceColumns{
 int16_t AttnumOf(const catalog::TableDefinition& table, catalog::Oid column);
 int16_t AttnumOf(const catalog::Object& relation, catalog::Oid column);
 
-inline auto AttnumsOf(const catalog::TableDefinition& table,
-                      std::span<const catalog::Oid> columns) {
-  return columns | std::views::transform([&table](catalog::Oid column) {
-           return AttnumOf(table, column);
+auto AttnumsOf(const auto& relation, std::span<const catalog::Oid> columns) {
+  return columns | std::views::transform([&relation](catalog::Oid column) {
+           return AttnumOf(relation, column);
          });
 }
 
@@ -63,6 +62,7 @@ std::vector<int16_t> AttnumsIn(const catalog::TableDefinition& table,
 class Attnums final {
  public:
   int16_t Of(const catalog::TableDefinition& table, catalog::Oid column);
+  int16_t Of(const catalog::Object& relation, catalog::Oid column);
   auto Of(const catalog::TableDefinition& table,
           std::span<const catalog::Oid> columns) {
     return columns | std::views::transform([this, &table](catalog::Oid column) {
@@ -139,8 +139,11 @@ std::optional<std::string> AttributeName(const Session& session,
                                          const Relation& relation,
                                          int32_t attnum);
 
-const catalog::Constraint* FindConstraint(const catalog::TableDefinition& table,
-                                          catalog::Oid oid);
+const duckdb::LogicalType* ColumnTypeOf(const catalog::Object& relation,
+                                        catalog::Oid column);
+
+const catalog::GraphElement& ElementOf(
+  const catalog::PropertyGraphDefinition& graph, catalog::Oid element);
 std::optional<std::string_view> DomainConstraintName(
   const catalog::TypeDefinition& type, catalog::Oid oid);
 

@@ -32,8 +32,8 @@ DropSequence <- 'SEQUENCE' IfExists? List(QualifiedSequenceName)
 DropCollation <- 'COLLATION' IfExists? List(CollationName)
 DropType <- TypeOrDomain IfExists? List(QualifiedTypeName)
 TypeOrDomain <- 'TYPE' / 'DOMAIN'
-DropNamed <- JobOrDictionary IfExists? List(QualifiedName)
-JobOrDictionary <- ('TEXT' 'SEARCH' 'DICTIONARY') / 'JOB'
+DropNamed <- DroppedNamedType IfExists? List(QualifiedName)
+DroppedNamedType <- ('TEXT' 'SEARCH' 'DICTIONARY') / ('PROPERTY' 'GRAPH') / 'JOB'
 DropSecret <- Persistence? 'SECRET' IfExists? SecretName
 DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
 DropPlace <- DroppedPlaceType IfExists? List(PlaceName)

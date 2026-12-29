@@ -205,6 +205,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     throw BinderException(aggr,
                           "aggregate functions are not allowed in FILTER");
   }
+  const auto hidden = HideLambdas(false);
   // first bind the child of the aggregate expression (if any)
   this->bound_aggregate = true;
   std::unique_ptr<Expression> bound_filter;

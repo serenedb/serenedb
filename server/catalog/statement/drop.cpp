@@ -21,6 +21,7 @@
 #include "server/catalog/statement/drop.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -93,6 +94,117 @@ Order OrderOf(const Dropped& what) {
   return {oid, 3, position(table->constraints)};
 }
 
+template<typename Each>
+void ForEachProvider(const PropertyGraphDefinition& graph, Oid part,
+                     const Each& each) {
+  if (!PartWith(graph.properties, part)) {
+    each(part);
+    return;
+  }
+  for (const auto& element : graph.elements) {
+    for (const auto& label : element.labels) {
+      for (const auto& provided : label.properties) {
+        if (provided.property == part) {
+          each(provided.oid);
+        }
+      }
+    }
+  }
+}
+
+struct GraphCut {
+  struct Detached {
+    Oid part = 0;
+    Oid on = 0;
+  };
+
+  std::shared_ptr<PropertyGraphDefinition> after;
+  std::vector<Oid> along;
+  std::vector<Detached> detached;
+};
+
+GraphCut Cut(const PropertyGraphDefinition& before,
+             const irs::containers::FlatHashSet<Oid>& gone) {
+  GraphCut cut{std::make_shared<PropertyGraphDefinition>(before)};
+  auto& graph = *cut.after;
+  const auto lose = [&](Oid part) {
+    if (!gone.contains(part)) {
+      cut.along.push_back(part);
+    }
+  };
+  const auto lose_label = [&](const GraphElementLabel& label) {
+    lose(label.oid);
+    for (const auto& property : label.properties) {
+      lose(property.oid);
+    }
+  };
+  std::erase_if(graph.elements, [&](const GraphElement& element) {
+    if (!gone.contains(element.oid)) {
+      const auto vertex = !element.edge ? 0
+                          : gone.contains(element.source.element)
+                            ? element.source.element
+                          : gone.contains(element.destination.element)
+                            ? element.destination.element
+                            : 0;
+      if (vertex == 0) {
+        return false;
+      }
+      cut.detached.emplace_back(element.oid, vertex);
+    }
+    absl::c_for_each(element.labels, lose_label);
+    return true;
+  });
+  irs::containers::FlatHashMap<std::pair<Oid, Oid>, Oid> lost;
+  for (const auto& element : graph.elements) {
+    for (const auto& label : element.labels) {
+      if (gone.contains(label.oid)) {
+        continue;
+      }
+      for (const auto& property : label.properties) {
+        if (gone.contains(property.oid)) {
+          lost.try_emplace(std::pair{label.label, property.property},
+                           property.oid);
+        }
+      }
+    }
+  }
+  irs::containers::FlatHashSet<Oid> used;
+  for (auto& element : graph.elements) {
+    std::erase_if(element.labels, [&](GraphElementLabel& label) {
+      if (gone.contains(label.oid)) {
+        lose_label(label);
+        return true;
+      }
+      std::erase_if(label.properties, [&](const GraphLabelProperty& property) {
+        if (gone.contains(property.oid)) {
+          return true;
+        }
+        const auto on = lost.find(std::pair{label.label, property.property});
+        if (on == lost.end()) {
+          return false;
+        }
+        cut.detached.emplace_back(property.oid, on->second);
+        return true;
+      });
+      used.insert(label.label);
+      for (const auto& property : label.properties) {
+        used.insert(property.property);
+      }
+      return false;
+    });
+  }
+  const auto unused = [&](const auto& part) {
+    if (used.contains(part.oid)) {
+      return false;
+    }
+    lose(part.oid);
+    return true;
+  };
+  std::erase_if(graph.labels, unused);
+  std::erase_if(graph.properties, unused);
+  return cut;
+}
+
 bool GoesAlong(const Object& referring, const Dropped& subject) {
   const auto oid = subject.object->header.oid;
   switch (referring.header.kind) {
@@ -133,9 +245,11 @@ class Closure {
     for (const auto& target : targets) {
       Follow(target);
     }
+    FollowGraphs();
     std::erase_if(cascades, [&](const Edge& edge) {
       const auto key = KeyOf(edge.what);
-      return _along.contains(key) || (key.part != 0 && IsTaken({key.object}));
+      return _along.contains(key) ||
+             (key.part != 0 && (IsTaken({key.object}) || IsInTaken(edge.what)));
     });
   }
 
@@ -149,7 +263,32 @@ class Closure {
 
   bool IsTaken(const DroppedKey& key) const { return _taken.contains(key); }
 
+  const Dropped* SoleAlongObstacle() const {
+    const auto& on = cascades.front().on;
+    const auto key = KeyOf(on);
+    const bool sole =
+      on.object->If<PropertyGraphDefinition>() && _along.contains(key) &&
+      absl::c_all_of(cascades,
+                     [&](const Edge& edge) { return KeyOf(edge.on) == key; });
+    return sole ? &on : nullptr;
+  }
+
  private:
+  bool IsInTaken(const Dropped& what) const {
+    const auto* graph = what.object->If<PropertyGraphDefinition>();
+    if (!graph) {
+      return false;
+    }
+    const auto oid = what.object->header.oid;
+    return absl::c_any_of(graph->elements, [&](const GraphElement& element) {
+      return IsTaken({oid, element.oid}) &&
+             absl::c_any_of(element.labels,
+                            [&](const GraphElementLabel& label) {
+                              return PartWith(label.properties, what.part);
+                            });
+    });
+  }
+
   bool Take(const Dropped& what) {
     const auto key = KeyOf(what);
     if (IsTaken({key.object}) ||
@@ -187,6 +326,44 @@ class Closure {
     }
   }
 
+  void FollowGraphs() {
+    for (bool grew = true; grew;) {
+      grew = false;
+      absl::btree_map<
+        Oid, std::pair<const Object*, irs::containers::FlatHashSet<Oid>>>
+        graphs;
+      for (const auto& what : taken) {
+        const auto oid = what.object->header.oid;
+        if (what.part != 0 && what.object->If<PropertyGraphDefinition>() &&
+            !IsTaken({oid})) {
+          auto& [object, gone] = graphs[oid];
+          object = what.object;
+          gone.insert(what.part);
+        }
+      }
+      for (const auto& [_, graph] : graphs) {
+        const auto& [object, gone] = graph;
+        const auto cut = Cut(object->As<PropertyGraphDefinition>(), gone);
+        for (const auto part : cut.along) {
+          const Dropped along{object, part};
+          if (Take(along)) {
+            _along.insert(KeyOf(along));
+            Follow(along);
+            grew = true;
+          }
+        }
+        for (const auto& [part, on] : cut.detached) {
+          const Dropped detached{object, part};
+          if (Take(detached)) {
+            cascades.emplace_back(detached, Dropped{object, on});
+            Follow(detached);
+            grew = true;
+          }
+        }
+      }
+    }
+  }
+
   std::vector<Dependent> DependentsOf(const Dropped& subject) const {
     std::vector<Dependent> dependents;
     const auto& header = subject.object->header;
@@ -194,11 +371,21 @@ class Closure {
       AppendOwn(dependents, subject);
     }
     const auto of = subject.part ? subject.part : header.oid;
-    _change.View().ForEachReference(of, [&](const ReferenceKey& key) {
-      const auto* referring = _change.Find(key.object);
-      if (referring && key.object != header.oid && key.object != _replaced) {
-        dependents.push_back(DependentOf(subject, *referring, key.part));
+    const auto& after = _change.After();
+    after.ForEachReference(of, [&](const ReferenceKey& key) {
+      if (key.object == header.oid || key.object == _replaced) {
+        return;
       }
+      const auto& referring = after.Get(key.object);
+      auto dependent = DependentOf(subject, referring, key.part);
+      const auto* graph = referring.If<PropertyGraphDefinition>();
+      if (!graph || dependent.goes_along || key.part == 0) {
+        dependents.push_back(std::move(dependent));
+        return;
+      }
+      ForEachProvider(*graph, key.part, [&](Oid part) {
+        dependents.push_back({{&referring, part}});
+      });
     });
     for (auto& dependent : dependents) {
       dependent.order = OrderOf(dependent.what);
@@ -211,7 +398,7 @@ class Closure {
 
   Dependent DependentOf(const Dropped& subject, const Object& referring,
                         Oid part) const {
-    const auto& view = _change.View();
+    const auto& view = _change.After();
     if (GoesAlong(referring, subject) ||
         (referring.header.kind == Kind::Index && part != 0) ||
         (!_places.empty() && _places.contains(view.PlaceOf(referring)))) {
@@ -405,13 +592,15 @@ Object Without(Object object, std::span<const Dropped> dropped) {
       domain.default_value.reset();
     }
     object.definition = std::move(type);
+  } else {
+    object.definition = Cut(object.As<PropertyGraphDefinition>(), gone).after;
   }
   std::erase_if(object.header.parts,
                 [&](const Part& part) { return gone.contains(part.oid); });
   return object;
 }
 
-void Remove(Change& change, const Closure& closure) {
+void Remove(Change& change, const Closure& closure, bool cascade) {
   irs::containers::FlatHashMap<Oid, std::vector<Dropped>> parts;
   for (const auto& dropped : closure.taken) {
     const auto oid = dropped.object->header.oid;
@@ -423,6 +612,10 @@ void Remove(Change& change, const Closure& closure) {
   }
   for (const auto& [oid, dropped] : parts) {
     const auto& before = *change.Find(oid);
+    if (before.header.kind == Kind::PropertyGraph) {
+      change.BindReadersAgain(
+        oid, DescribeDropped(change.Names(), dropped.front()), cascade);
+    }
     auto after = Without(before, dropped);
     if (after.definition != before.definition ||
         after.header.parts.size() != before.header.parts.size()) {
@@ -432,6 +625,23 @@ void Remove(Change& change, const Closure& closure) {
 }
 
 }  // namespace
+
+std::shared_ptr<const PropertyGraphDefinition> WithoutGone(
+  const CatalogView& view, const Object& graph) {
+  auto definition =
+    std::static_pointer_cast<const PropertyGraphDefinition>(graph.definition);
+  if (!IsSession(graph.header.oid)) {
+    return definition;
+  }
+  irs::containers::FlatHashSet<Oid> gone;
+  for (const auto& use : UsesOf(graph)) {
+    if (!view.Holding(use.referenced) && !view.HoldingColumn(use.referenced)) {
+      ForEachProvider(*definition, use.part,
+                      [&](Oid part) { gone.insert(part); });
+    }
+  }
+  return gone.empty() ? definition : Cut(*definition, gone).after;
+}
 
 bool Uses(const CatalogView& view, const duckdb::LogicalType& type,
           Oid object) {
@@ -447,9 +657,11 @@ void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
   if (cascade && kind != Kind::Secret) {
     NoticeCascade(change, closure);
   } else if (!closure.cascades.empty()) {
-    const bool one = targets.size() == 1;
-    const auto subject = one ? DescribeDropped(change.Names(), targets.front())
-                             : std::string{"desired object(s)"};
+    const auto* along = closure.SoleAlongObstacle();
+    const bool one = targets.size() == 1 || along;
+    const auto subject =
+      one ? DescribeDropped(change.Names(), along ? *along : targets.front())
+          : std::string{"desired object(s)"};
     const auto hint = [&] -> std::string_view {
       switch (kind) {
         case Kind::Secret:
@@ -472,7 +684,7 @@ void Drop(Change& change, std::span<const Dropped> targets, bool cascade) {
       ERR_DETAIL(DescribeObstacles(change, closure, one ? subject : "them")),
       ERR_HINT(hint));
   }
-  Remove(change, closure);
+  Remove(change, closure, cascade);
 }
 
 void DropReplaced(Change& change, const Object& replaced,
@@ -485,7 +697,7 @@ void DropReplaced(Change& change, const Object& replaced,
                             " because other objects depend on it"),
                     ERR_DETAIL(DescribeObstacles(change, closure, subject)));
   }
-  Remove(change, closure);
+  Remove(change, closure, false);
 }
 
 }  // namespace sdb::catalog

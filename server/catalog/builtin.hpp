@@ -41,6 +41,11 @@
 #include "server/function/type_constructor.hpp"
 #include "server/remote/source.hpp"
 
+namespace duckdb {
+
+struct GraphFunction;
+
+}  // namespace duckdb
 namespace sdb::catalog {
 
 struct FunctionDescription {
@@ -77,6 +82,14 @@ using BuiltinFunctionAxis =
 
 struct BuiltinMacroDefinition : FunctionDefinition {
   FunctionDescription description;
+};
+
+struct GraphFunctionDefinition : Definition {
+  static constexpr auto kKind = Kind::GraphFunction;
+
+  const duckdb::GraphFunction* function = nullptr;
+  ObjectPtr signature;
+  ObjectPtr body;
 };
 
 struct BuiltinTypeDefinition : TypeDefinition {

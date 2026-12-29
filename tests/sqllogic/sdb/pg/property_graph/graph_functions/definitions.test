@@ -1,0 +1,557 @@
+statement ok
+CREATE TABLE person (id bigint PRIMARY KEY, name text, age int, team text);
+
+
+statement ok
+CREATE TABLE firm (code text PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE knows (id bigint PRIMARY KEY, a bigint REFERENCES person, b bigint REFERENCES person, since int, strength double precision);
+
+
+statement ok
+CREATE TABLE works (person bigint REFERENCES person, firm text REFERENCES firm, pay int, PRIMARY KEY (person, firm));
+
+
+statement ok
+INSERT INTO person VALUES
+    (1, 'ann', 30, 'x'), (2, 'bob', 40, 'x'), (3, 'cid', 25, 'x'), (4, 'dan', 60, 'y'),
+    (5, 'eve', 35, 'y'), (6, 'fay', 50, 'y'), (7, 'gus', 20, 'z');
+
+
+statement ok
+INSERT INTO firm VALUES ('acme', 'Acme'), ('bolt', 'Bolt'), ('core', 'Core');
+
+
+statement ok
+INSERT INTO knows VALUES
+    (1, 1, 2, 2001, 1), (2, 2, 3, 2002, 2), (3, 3, 1, 2003, 1.5), (4, 3, 4, 2004, 5),
+    (5, 4, 5, 2005, 1), (6, 5, 6, 2006, 1), (7, 6, 4, 2007, 2), (8, 1, 2, 2008, 0.5);
+
+
+statement ok
+INSERT INTO works VALUES (1, 'acme', 10), (2, 'acme', 20), (4, 'bolt', 30), (5, 'bolt', 40), (7, 'core', 50);
+
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (person, firm)
+    EDGE TABLES (
+        knows SOURCE KEY (a) REFERENCES person (id) DESTINATION KEY (b) REFERENCES person (id),
+        works SOURCE KEY (person) REFERENCES person (id) DESTINATION KEY (firm) REFERENCES firm (code)
+    );
+
+
+statement ok
+CREATE TABLE config (d double precision, first bigint, factor double precision, name text);
+
+
+statement ok
+INSERT INTO config VALUES (0.5, 1, 2, 'ann');
+
+
+statement ok
+CREATE VIEW v_rank AS SELECT * FROM GRAPH_TABLE (pagerank(social, damping := 0.5, edge_labels := knows, weight := strength)
+    MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank));
+
+
+statement ok
+CREATE VIEW v_paths AS SELECT * FROM GRAPH_TABLE (
+    shortest_paths(social, sources := person.name = 'ann', weight := knows.strength * 2, edge_labels := [knows], result := [far, before, via])
+    MATCH (p IS person WHERE p.far < 100) COLUMNS (p.name, p.far, p.before));
+
+
+statement ok
+CREATE VIEW v_two AS SELECT density.density, other.density AS other FROM density(social, vertex_labels := person), density(social) AS other;
+
+
+statement ok
+CREATE VIEW v_nested AS SELECT m.modularity
+FROM modularity(louvain(social, edge_labels := knows, result := [grp, steps]), community := grp, edge_labels := knows) AS m;
+
+
+statement ok
+CREATE VIEW v_rows AS SELECT path, position, distance
+FROM k_shortest_paths(social, source := name = 'ann', target := name = 'fay', k := 1 + 1, edge_labels := knows, directed := false);
+
+
+statement ok
+CREATE VIEW v_lateral AS SELECT g.name, g.distance FROM config, GRAPH_TABLE (
+    shortest_paths(social, sources := id = config.first, weight := strength * factor, edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.distance)) AS g;
+
+
+statement ok
+CREATE VIEW v_subquery AS SELECT count(*) AS members FROM GRAPH_TABLE (vote_rank(social, vertices := (SELECT count(*) FROM config), edge_labels := knows)
+    MATCH (p IS person WHERE p.rank = 1) COLUMNS (p.name));
+
+
+statement ok
+CREATE VIEW v_functions AS SELECT n, density FROM range(2) AS r(n), density(social);
+
+
+statement ok
+CREATE VIEW v_star AS SELECT * FROM GRAPH_TABLE (core_number(social, edge_labels := knows) MATCH (p IS person) COLUMNS (p.*));
+
+
+statement ok
+CREATE VIEW v_embedding AS SELECT * FROM GRAPH_TABLE (
+    fast_random_projection(social, dimensions := 2, iteration_weights := [1.0, 0.5], edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, len(p.embedding) AS size));
+
+
+statement ok
+CREATE VIEW v_lambda AS SELECT * FROM GRAPH_TABLE (
+    degree(social, weight := list_sum(list_transform([strength, 1], lambda x: x * 2)), edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.weighted_degree));
+
+
+statement ok
+CREATE VIEW v_own_lambda AS SELECT * FROM GRAPH_TABLE (
+    degree(social, weight := list_sum(list_transform([1, 2], lambda strength: strength * 2)), edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, p.weighted_degree));
+
+
+statement ok
+CREATE VIEW v_second AS SELECT * FROM GRAPH_TABLE (
+    personalized_pagerank(hubs_and_authorities(social, edge_labels := knows), sources := authority > 0.2, edge_labels := knows)
+    MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank));
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname LIKE 'v\_%' ORDER BY viewname;
+----
+viewname	definition
+v_embedding	SELECT * FROM GRAPH_TABLE (fast_random_projection(social, dimensions := 2, iteration_weights := list_value(1.0, 0.5), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, len(p.embedding) AS size));
+v_functions	SELECT n, density FROM range(2) AS r(n) , density(social);
+v_lambda	SELECT * FROM GRAPH_TABLE (degree(social, weight := list_sum(list_transform(list_value(strength, 1), (lambda x: (x * 2)))), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.weighted_degree));
+v_lateral	SELECT g.name, g.distance FROM config , GRAPH_TABLE (shortest_paths(social, sources := (id = config.first), weight := (strength * factor), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance)) AS g;
+v_nested	SELECT m.modularity FROM modularity(louvain(social, edge_labels := knows, result := list_value(grp, steps)), community := grp, edge_labels := knows) AS m;
+v_own_lambda	SELECT * FROM GRAPH_TABLE (degree(social, weight := list_sum(list_transform(list_value(1, 2), (lambda strength: (strength * 2)))), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.weighted_degree));
+v_paths	SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := (person.name = 'ann'), weight := (knows.strength * 2), edge_labels := list_value(knows), result := list_value(far, before, via)) MATCH (p IS person WHERE (p.far < 100)) COLUMNS (p.name, p.far, p.before));
+v_rank	SELECT * FROM GRAPH_TABLE (pagerank(social, damping := 0.5, edge_labels := knows, weight := strength) MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank));
+v_rows	SELECT path, "position", distance FROM k_shortest_paths(social, source := (name = 'ann'), target := (name = 'fay'), k := (1 + 1), edge_labels := knows, directed := false);
+v_second	SELECT * FROM GRAPH_TABLE (personalized_pagerank(hubs_and_authorities(social, edge_labels := knows), sources := (authority > 0.2), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank));
+v_star	SELECT * FROM GRAPH_TABLE (core_number(social, edge_labels := knows) MATCH (p IS person) COLUMNS (p.id, p.name, p.age, p.team, p.core));
+v_subquery	SELECT count(*) AS members FROM GRAPH_TABLE (vote_rank(social, vertices := (SELECT count(*) FROM config), edge_labels := knows) MATCH (p IS person WHERE (p.rank = 1)) COLUMNS (p.name));
+v_two	SELECT density.density, other.density AS other FROM density(social, vertex_labels := person) , density(social) AS other;
+
+
+query
+SELECT * FROM v_rank ORDER BY name;
+----
+name	rank
+ann	0.092917
+bob	0.123382
+cid	0.138614
+dan	0.214775
+eve	0.184311
+fay	0.169078
+gus	0.076923
+
+
+query
+SELECT * FROM v_paths ORDER BY name;
+----
+name	far	before
+ann	0	NULL
+bob	1	{"table":"person","key":{"id":1}}
+cid	5	{"table":"person","key":{"id":2}}
+dan	15	{"table":"person","key":{"id":3}}
+eve	17	{"table":"person","key":{"id":4}}
+fay	19	{"table":"person","key":{"id":5}}
+
+
+query
+SELECT * FROM v_two;
+----
+density	other
+0.19047619047619047	0.14444444444444443
+
+
+query
+SELECT round(modularity, 6) AS modularity FROM v_nested;
+----
+modularity
+0.375
+
+
+query
+SELECT path, max(position) AS steps, max(distance) AS distance FROM v_rows GROUP BY path ORDER BY path;
+----
+path	steps	distance
+1	3	3
+2	4	4
+
+
+query
+SELECT * FROM v_lateral ORDER BY name;
+----
+name	distance
+ann	0
+bob	1
+cid	5
+dan	15
+eve	17
+fay	19
+gus	NULL
+
+
+query
+SELECT * FROM v_subquery;
+----
+members
+1
+
+
+query
+SELECT * FROM v_functions ORDER BY n;
+----
+n	density
+0	0.14444444444444443
+1	0.14444444444444443
+
+
+query
+SELECT * FROM v_star ORDER BY id LIMIT 2;
+----
+id	name	age	team	core
+1	ann	30	x	2
+2	bob	40	x	2
+
+
+query
+SELECT DISTINCT size FROM v_embedding;
+----
+size
+2
+
+
+query
+SELECT l.name, l.weighted_degree AS lambda, o.weighted_degree AS own_lambda, s.rank
+FROM v_lambda AS l JOIN v_own_lambda AS o USING (name) JOIN v_second AS s USING (name) ORDER BY name;
+----
+name	lambda	own_lambda	rank
+ann	12	18	0.0782
+bob	13	18	0.21647
+cid	23	18	0.183999
+dan	22	18	0.202655
+eve	8	12	0.172257
+fay	10	12	0.146418
+gus	0	0	0
+
+
+statement ok
+CREATE FUNCTION f_rank(d double precision) RETURNS TABLE (person text, rank double precision) LANGUAGE sql
+BEGIN ATOMIC
+    SELECT * FROM GRAPH_TABLE (pagerank(social, damping := d) MATCH (p IS person) COLUMNS (p.name, round(p.rank, 6) AS rank));
+END;
+
+
+query
+SELECT * FROM f_rank(0.5) ORDER BY person;
+----
+person	rank
+ann	0.089178
+bob	0.096256
+cid	0.090594
+dan	0.134977
+eve	0.100274
+fay	0.091598
+gus	0.06653
+
+
+statement ok
+CREATE FUNCTION f_from(first_id bigint, name text) RETURNS TABLE (person text, distance double precision) LANGUAGE sql
+BEGIN ATOMIC
+    SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := id = first_id, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance));
+END;
+
+
+query
+SELECT * FROM f_from(4, 'x') ORDER BY person;
+----
+person	distance
+ann	NULL
+bob	NULL
+cid	NULL
+dan	0
+eve	1
+fay	2
+gus	NULL
+
+
+query
+SELECT pg_get_functiondef('f_from'::regproc);
+----
+pg_get_functiondef
+CREATE OR REPLACE FUNCTION public.f_from(first_id bigint, name text)\n RETURNS TABLE(person text, distance double precision)\n LANGUAGE sql\nBEGIN ATOMIC\n SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := (id = first_id), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance));\nEND\n
+
+
+statement ok
+CREATE FUNCTION f_density() RETURNS double precision LANGUAGE sql RETURN (SELECT density FROM density(social));
+
+
+query
+SELECT f_density();
+----
+f_density
+0.14444444444444443
+
+
+query
+SELECT pg_get_functiondef('f_density'::regproc);
+----
+pg_get_functiondef
+CREATE OR REPLACE FUNCTION public.f_density()\n RETURNS double precision\n LANGUAGE sql\nRETURN (SELECT density FROM density(social))\n
+
+
+statement ok
+CREATE MACRO m_from(first_id) AS TABLE
+    SELECT * FROM GRAPH_TABLE (shortest_paths(social, sources := id = first_id, edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance));
+
+
+query
+SELECT * FROM m_from(4) WHERE distance > 0 ORDER BY name;
+----
+name	distance
+eve	1
+fay	2
+
+
+query
+SELECT object_name, referenced_object_name, referenced_part_name FROM sdb_dependencies()
+WHERE object_name = 'v_paths' ORDER BY ALL;
+----
+object_name	referenced_object_name	referenced_part_name
+v_paths	public	NULL
+v_paths	social	NULL
+v_paths	social	NULL
+v_paths	social	NULL
+v_paths	social	NULL
+v_paths	social	NULL
+
+
+statement error
+ALTER PROPERTY GRAPH social ALTER EDGE TABLE knows ALTER LABEL knows DROP PROPERTIES (strength);
+----
+db error: ERROR: cannot drop property strength of property graph social because other objects depend on it
+DETAIL: view v_rank depends on property strength of property graph social
+view v_paths depends on property strength of property graph social
+view v_lateral depends on property strength of property graph social
+view v_lambda depends on property strength of property graph social
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH social DROP EDGE TABLES (knows);
+----
+db error: ERROR: cannot drop label knows of property graph social because other objects depend on it
+DETAIL: view v_rank depends on label knows of property graph social
+view v_paths depends on label knows of property graph social
+view v_nested depends on label knows of property graph social
+view v_rows depends on label knows of property graph social
+view v_lateral depends on label knows of property graph social
+view v_subquery depends on label knows of property graph social
+view v_star depends on label knows of property graph social
+view v_embedding depends on label knows of property graph social
+view v_lambda depends on label knows of property graph social
+view v_own_lambda depends on label knows of property graph social
+view v_second depends on label knows of property graph social
+function f_from(bigint,text) depends on label knows of property graph social
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP PROPERTY GRAPH social;
+----
+db error: ERROR: cannot drop property graph social because other objects depend on it
+DETAIL: view v_rank depends on property graph social
+view v_paths depends on property graph social
+view v_two depends on property graph social
+view v_nested depends on property graph social
+view v_rows depends on property graph social
+view v_lateral depends on property graph social
+view v_subquery depends on property graph social
+view v_functions depends on property graph social
+view v_star depends on property graph social
+view v_embedding depends on property graph social
+view v_lambda depends on property graph social
+view v_own_lambda depends on property graph social
+view v_second depends on property graph social
+function f_rank(double precision) depends on property graph social
+function f_from(bigint,text) depends on property graph social
+function f_density() depends on property graph social
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP TABLE config;
+----
+db error: ERROR: cannot drop table config because other objects depend on it
+DETAIL: view v_lateral depends on table config
+view v_subquery depends on table config
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER TABLE config RENAME COLUMN first TO age;
+
+
+statement ok
+ALTER TABLE config RENAME COLUMN factor TO since;
+
+
+query
+SELECT pg_get_viewdef('v_lateral');
+----
+pg_get_viewdef
+SELECT g.name, g.distance FROM config , GRAPH_TABLE (shortest_paths(social, sources := (id = config.age), weight := (strength * config.since), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance)) AS g;
+
+
+query
+SELECT * FROM v_lateral ORDER BY name;
+----
+name	distance
+ann	0
+bob	1
+cid	5
+dan	15
+eve	17
+fay	19
+gus	NULL
+
+
+statement ok
+ALTER TABLE person RENAME COLUMN name TO full_name;
+
+
+statement ok
+ALTER TABLE knows RENAME COLUMN strength TO power;
+
+
+statement ok
+ALTER TABLE knows RENAME TO acquaintances;
+
+
+query
+SELECT * FROM v_paths ORDER BY name LIMIT 2;
+----
+name	far	before
+ann	0	NULL
+bob	1	{"table":"person","key":{"id":1}}
+
+
+statement ok
+ALTER PROPERTY GRAPH social RENAME TO people;
+
+
+statement ok
+CREATE SCHEMA apart;
+
+
+statement ok
+ALTER PROPERTY GRAPH people SET SCHEMA apart;
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname IN ('v_paths', 'v_two', 'v_nested') ORDER BY viewname;
+----
+viewname	definition
+v_nested	SELECT m.modularity FROM modularity(louvain(apart.people, edge_labels := knows, result := list_value(grp, steps)), community := grp, edge_labels := knows) AS m;
+v_paths	SELECT * FROM GRAPH_TABLE (shortest_paths(apart.people, sources := (person.name = 'ann'), weight := (knows.strength * 2), edge_labels := list_value(knows), result := list_value(far, before, via)) MATCH (p IS person WHERE (p.far < 100)) COLUMNS (p.name, p.far, p.before));
+v_two	SELECT density.density, other.density AS other FROM density(apart.people, vertex_labels := person) , density(apart.people) AS other;
+
+
+query
+SELECT * FROM v_two;
+----
+density	other
+0.19047619047619047	0.14444444444444443
+
+
+query
+SELECT pg_get_functiondef('f_from'::regproc);
+----
+pg_get_functiondef
+CREATE OR REPLACE FUNCTION public.f_from(first_id bigint, name text)\n RETURNS TABLE(person text, distance double precision)\n LANGUAGE sql\nBEGIN ATOMIC\n SELECT * FROM GRAPH_TABLE (shortest_paths(apart.people, sources := (id = first_id), edge_labels := knows) MATCH (p IS person) COLUMNS (p.name, p.distance));\nEND\n
+
+
+query
+SELECT * FROM f_from(4, 'x') WHERE distance > 0 ORDER BY person;
+----
+person	distance
+eve	1
+fay	2
+
+
+statement ok
+ALTER PROPERTY GRAPH apart.people ADD VERTEX TABLES (config KEY (age) LABEL config PROPERTIES (d));
+
+
+query
+SELECT * FROM v_two;
+----
+density	other
+0.19047619047619047	0.11818181818181818
+
+
+query
+SELECT * FROM v_rank ORDER BY name LIMIT 1;
+----
+name	rank
+ann	0.092917
+
+
+statement ok
+CREATE OR REPLACE VIEW v_two AS SELECT d.density, d.density + 1 AS other FROM density(apart.people, edge_labels := knows) AS d;
+
+
+query
+SELECT * FROM v_two;
+----
+density	other
+0.19047619047619047	1.1904761904761905
+
+
+statement ok
+ALTER PROPERTY GRAPH apart.people ALTER EDGE TABLE knows ALTER LABEL knows DROP PROPERTIES (strength) CASCADE;
+
+
+query
+SELECT viewname FROM pg_views WHERE viewname LIKE 'v\_%' ORDER BY viewname;
+----
+viewname
+v_embedding
+v_functions
+v_nested
+v_own_lambda
+v_rows
+v_second
+v_star
+v_subquery
+v_two
+
+
+statement ok
+DROP PROPERTY GRAPH apart.people CASCADE;
+
+
+query
+SELECT viewname FROM pg_views WHERE viewname LIKE 'v\_%' ORDER BY viewname;
+----
+viewname
+
+
+query
+SELECT proname FROM pg_proc WHERE proname IN ('f_rank', 'f_from', 'f_density') ORDER BY proname;
+----
+proname
+
+
+statement error
+SELECT * FROM m_from(4);
+----
+db error: ERROR: relation "social" does not exist
+HINT: Did you mean "pg_statio_all_tables"?

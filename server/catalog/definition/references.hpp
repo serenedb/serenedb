@@ -32,6 +32,7 @@
 #include "server/catalog/oid.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/query_node.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 
 namespace sdb::catalog {
 
@@ -56,6 +57,10 @@ std::vector<Oid> UsesOf(const duckdb::LogicalType& type);
 bool Reads(const duckdb::ParsedExpression& expression, Oid column);
 std::vector<Oid> ColumnsIn(const TableDefinition& table,
                            const duckdb::ParsedExpression& expression);
+
+void ForEachGraphTable(
+  const Object& object,
+  absl::FunctionRef<void(const duckdb::GraphTableRef&)> each);
 
 ObjectPtr Renumbered(const Object& object, absl::FunctionRef<Oid(Oid)> number);
 

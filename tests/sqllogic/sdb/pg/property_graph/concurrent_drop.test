@@ -1,0 +1,374 @@
+statement ok
+CREATE TABLE race_v (id int PRIMARY KEY);
+
+
+statement ok
+CREATE PROPERTY GRAPH race_g VERTEX TABLES (race_v);
+
+
+connection race_one user=postgres
+statement ok
+BEGIN;
+
+
+connection race_one user=postgres
+query
+SELECT count(*) AS graphs FROM pg_class WHERE relname = 'race_g';
+----
+graphs
+1
+
+
+connection race_two user=postgres
+statement ok
+DROP PROPERTY GRAPH race_g;
+
+
+connection race_one user=postgres
+statement error
+DROP PROPERTY GRAPH race_g;
+----
+db error: ERROR: could not serialize access due to concurrent update of "race_g"
+
+
+connection race_one user=postgres
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) AS graphs FROM pg_class WHERE relname = 'race_g';
+----
+graphs
+0
+
+
+statement ok
+CREATE TABLE race_gone (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE race_kept (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE race_to_gone (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+CREATE TABLE race_to_kept (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+INSERT INTO race_kept VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+INSERT INTO race_to_kept VALUES (10, 1, 2);
+
+
+connection race_one user=postgres
+statement ok
+CREATE TEMP PROPERTY GRAPH race_temp
+    VERTEX TABLES (race_gone, race_kept)
+    EDGE TABLES (
+        race_to_gone SOURCE KEY (src) REFERENCES race_kept (id) DESTINATION KEY (dst) REFERENCES race_gone (id),
+        race_to_kept SOURCE KEY (src) REFERENCES race_kept (id) DESTINATION KEY (dst) REFERENCES race_kept (id)
+    );
+
+
+connection race_two user=postgres
+statement ok
+DROP TABLE race_gone;
+
+
+connection race_one user=postgres
+query
+SELECT pg_get_propgraphdef('race_temp'::regclass) AS definition;
+----
+definition
+CREATE TEMPORARY PROPERTY GRAPH pg_temp.race_temp\n    VERTEX TABLES (\n        race_kept KEY (id) PROPERTIES (id, name)\n    )\n    EDGE TABLES (\n        race_to_kept KEY (id) SOURCE KEY (src) REFERENCES race_kept (id) DESTINATION KEY (dst) REFERENCES race_kept (id) PROPERTIES (id, src, dst)\n    )
+
+
+connection race_one user=postgres
+query
+SELECT * FROM GRAPH_TABLE (race_temp MATCH (a IS race_kept)-[e IS race_to_kept]->(b IS race_kept) COLUMNS (a.name AS source, b.name AS destination));
+----
+source	destination
+a	b
+
+
+connection race_one user=postgres
+statement ok
+DROP PROPERTY GRAPH race_temp;
+
+
+statement ok
+DROP TABLE race_kept, race_to_gone, race_to_kept;
+
+
+statement ok
+DROP TABLE race_v;
+
+
+statement ok
+CREATE TABLE gone_a (id int PRIMARY KEY, name text, note text);
+
+
+statement ok
+CREATE TABLE gone_b (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE gone_c (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE gone_e (id int PRIMARY KEY, a int, b int);
+
+
+statement ok
+INSERT INTO gone_a VALUES (1, 'one', 'x'), (2, 'two', 'y');
+
+
+statement ok
+INSERT INTO gone_b VALUES (2, 'second');
+
+
+statement ok
+INSERT INTO gone_c VALUES (3, 'three');
+
+
+statement ok
+INSERT INTO gone_e VALUES (10, 1, 2);
+
+
+connection gone_one user=postgres
+statement ok
+CREATE TEMPORARY PROPERTY GRAPH gone_g
+    VERTEX TABLES (gone_a, gone_b, gone_c)
+    EDGE TABLES (
+        gone_e AS gone_aa SOURCE KEY (a) REFERENCES gone_a (id) DESTINATION KEY (b) REFERENCES gone_a (id),
+        gone_e AS gone_cb SOURCE KEY (a) REFERENCES gone_c (id) DESTINATION KEY (b) REFERENCES gone_b (id)
+    );
+
+
+connection gone_two user=postgres
+statement ok
+DROP TABLE gone_b;
+
+
+connection gone_two user=postgres
+statement ok
+ALTER TABLE gone_a DROP COLUMN note;
+
+
+connection gone_one user=postgres
+query
+SELECT * FROM GRAPH_TABLE (gone_g MATCH (v) COLUMNS (v.id, v.name)) ORDER BY id;
+----
+id	name
+1	one
+2	two
+3	three
+
+
+connection gone_one user=postgres
+query
+SELECT * FROM GRAPH_TABLE (gone_g MATCH (v)-[e]->(w) COLUMNS (v.id AS v, e.id AS e, w.id AS w));
+----
+v	e	w
+1	10	2
+
+
+connection gone_one user=postgres
+statement error
+SELECT * FROM GRAPH_TABLE (gone_g MATCH (v IS gone_b) COLUMNS (v.id));
+----
+db error: ERROR: label "gone_b" does not exist in property graph "gone_g"
+
+
+connection gone_one user=postgres
+statement error
+SELECT * FROM GRAPH_TABLE (gone_g MATCH (v IS gone_a) COLUMNS (v.note));
+----
+db error: ERROR: property "note" does not exist
+
+
+connection gone_one user=postgres
+query
+SELECT pg_get_propgraphdef('gone_g'::regclass) AS definition;
+----
+definition
+CREATE TEMPORARY PROPERTY GRAPH pg_temp.gone_g\n    VERTEX TABLES (\n        gone_a KEY (id) PROPERTIES (id, name),\n        gone_c KEY (id) PROPERTIES (id, name)\n    )\n    EDGE TABLES (\n        gone_e AS gone_aa KEY (id) SOURCE KEY (a) REFERENCES gone_a (id) DESTINATION KEY (b) REFERENCES gone_a (id) PROPERTIES (id, a, b)\n    )
+
+
+connection gone_one user=postgres
+statement error
+ALTER PROPERTY GRAPH gone_g DROP VERTEX TABLES (gone_b) CASCADE;
+----
+db error: ERROR: property graph "gone_g" has no element with alias "gone_b"
+
+
+connection gone_one user=postgres
+statement ok
+ALTER PROPERTY GRAPH gone_g DROP VERTEX TABLES (gone_c);
+
+
+connection gone_one user=postgres
+query
+SELECT pgealias FROM pg_propgraph_element WHERE pgepgid = 'gone_g'::regclass ORDER BY pgealias;
+----
+pgealias
+gone_a
+gone_aa
+
+
+connection gone_one user=postgres
+query
+SELECT * FROM GRAPH_TABLE (gone_g MATCH (v) COLUMNS (v.id, v.name)) ORDER BY id;
+----
+id	name
+1	one
+2	two
+
+
+statement ok
+CREATE TABLE away_v (id int PRIMARY KEY, code int);
+
+
+statement ok
+CREATE TABLE away_w (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE away_e (id int PRIMARY KEY, src int, dst int);
+
+
+connection gone_one user=postgres
+statement ok
+CREATE TEMPORARY PROPERTY GRAPH away_g
+    VERTEX TABLES (away_v KEY (code), away_w)
+    EDGE TABLES (away_e SOURCE KEY (src) REFERENCES away_v (code) DESTINATION KEY (dst) REFERENCES away_w (id));
+
+
+connection gone_one user=postgres
+query
+SELECT pgealias, pgekey, pgesrckey, pgesrcref, pgesrceqop, pgedestkey, pgedestref, pgedesteqop
+FROM pg_propgraph_element WHERE pgepgid = 'away_g'::regclass ORDER BY pgealias;
+----
+pgealias	pgekey	pgesrckey	pgesrcref	pgesrceqop	pgedestkey	pgedestref	pgedesteqop
+away_e	{1}	{2}	{2}	{96}	{3}	{1}	{96}
+away_v	{2}	NULL	NULL	NULL	NULL	NULL	NULL
+away_w	{1}	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+connection gone_one user=postgres
+query
+SELECT e.pgealias, d.refclassid::regclass AS referenced, d.refobjsubid AS part, d.deptype
+FROM pg_depend AS d JOIN pg_propgraph_element AS e ON d.objid = e.oid
+WHERE d.classid = 'pg_propgraph_element'::regclass AND e.pgepgid = 'away_g'::regclass ORDER BY ALL;
+----
+pgealias	referenced	part	deptype
+away_e	pg_class	0	a
+away_e	pg_class	1	n
+away_e	pg_class	1	n
+away_e	pg_class	2	n
+away_e	pg_class	2	n
+away_e	pg_class	3	n
+away_e	pg_propgraph_element	0	n
+away_e	pg_propgraph_element	0	n
+away_v	pg_class	0	a
+away_v	pg_class	2	n
+away_w	pg_class	0	a
+away_w	pg_class	1	n
+
+
+connection gone_two user=postgres
+statement ok
+DROP TABLE away_w;
+
+
+connection gone_two user=postgres
+statement ok
+ALTER TABLE away_v DROP COLUMN code;
+
+
+connection gone_two user=postgres
+statement ok
+ALTER TABLE away_e DROP COLUMN dst;
+
+
+connection gone_one user=postgres
+query
+SELECT pgealias, pgekey, pgesrckey, pgesrcref, pgesrceqop, pgedestkey, pgedestref, pgedesteqop
+FROM pg_propgraph_element WHERE pgepgid = 'away_g'::regclass ORDER BY pgealias;
+----
+pgealias	pgekey	pgesrckey	pgesrcref	pgesrceqop	pgedestkey	pgedestref	pgedesteqop
+away_e	{1}	{2}	{0}	{0}	{0}	{}	{}
+away_v	{0}	NULL	NULL	NULL	NULL	NULL	NULL
+away_w	{}	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+connection gone_one user=postgres
+query
+SELECT e.pgealias, d.refclassid::regclass AS referenced, d.refobjsubid AS part, d.deptype
+FROM pg_depend AS d JOIN pg_propgraph_element AS e ON d.objid = e.oid
+WHERE d.classid = 'pg_propgraph_element'::regclass AND e.pgepgid = 'away_g'::regclass ORDER BY ALL;
+----
+pgealias	referenced	part	deptype
+away_e	pg_class	0	a
+away_e	pg_class	0	n
+away_e	pg_class	1	n
+away_e	pg_class	2	n
+away_e	pg_propgraph_element	0	n
+away_e	pg_propgraph_element	0	n
+away_v	pg_class	0	a
+away_v	pg_class	0	n
+away_w	pg_class	0	a
+
+
+connection gone_two user=postgres
+statement ok
+ALTER TABLE away_e DROP COLUMN src;
+
+
+connection gone_one user=postgres
+query
+SELECT pgealias, pgekey, pgesrckey, pgesrcref, pgesrceqop, pgedestkey, pgedestref, pgedesteqop
+FROM pg_propgraph_element WHERE pgepgid = 'away_g'::regclass AND pgealias = 'away_e';
+----
+pgealias	pgekey	pgesrckey	pgesrcref	pgesrceqop	pgedestkey	pgedestref	pgedesteqop
+away_e	{1}	{0}	{0}	{0}	{0}	{}	{}
+
+
+connection gone_two user=postgres
+statement ok
+DROP TABLE away_e;
+
+
+connection gone_one user=postgres
+query
+SELECT pgealias, pgekey, pgesrckey, pgesrcref, pgesrceqop, pgedestkey, pgedestref, pgedesteqop
+FROM pg_propgraph_element WHERE pgepgid = 'away_g'::regclass ORDER BY pgealias;
+----
+pgealias	pgekey	pgesrckey	pgesrcref	pgesrceqop	pgedestkey	pgedestref	pgedesteqop
+away_e	{}	{}	{0}	{}	{}	{}	{}
+away_v	{0}	NULL	NULL	NULL	NULL	NULL	NULL
+away_w	{}	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+connection gone_one user=postgres
+query
+SELECT e.pgealias, d.refclassid::regclass AS referenced, d.refobjsubid AS part, d.deptype
+FROM pg_depend AS d JOIN pg_propgraph_element AS e ON d.objid = e.oid
+WHERE d.classid = 'pg_propgraph_element'::regclass AND e.pgepgid = 'away_g'::regclass ORDER BY ALL;
+----
+pgealias	referenced	part	deptype
+away_e	pg_class	0	a
+away_e	pg_class	0	n
+away_e	pg_propgraph_element	0	n
+away_e	pg_propgraph_element	0	n
+away_v	pg_class	0	a
+away_v	pg_class	0	n
+away_w	pg_class	0	a

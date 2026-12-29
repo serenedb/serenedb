@@ -1,0 +1,1267 @@
+diff --git a/src/backend/catalog/aclchk.c b/src/backend/catalog/aclchk.c
+index 17816481760..705ff98a733 100644
+--- a/src/backend/catalog/aclchk.c
++++ b/src/backend/catalog/aclchk.c
+@@ -2732,6 +2776,9 @@ aclcheck_error(AclResult aclerr, ObjectType objtype,
+ 					case OBJECT_PROCEDURE:
+ 						msg = gettext_noop("permission denied for procedure %s");
+ 						break;
++					case OBJECT_PROPGRAPH:
++						msg = gettext_noop("permission denied for property graph %s");
++						break;
+ 					case OBJECT_PUBLICATION:
+ 						msg = gettext_noop("permission denied for publication %s");
+ 						break;
+@@ -2858,6 +2905,9 @@ aclcheck_error(AclResult aclerr, ObjectType objtype,
+ 					case OBJECT_PROCEDURE:
+ 						msg = gettext_noop("must be owner of procedure %s");
+ 						break;
++					case OBJECT_PROPGRAPH:
++						msg = gettext_noop("must be owner of property graph %s");
++						break;
+ 					case OBJECT_PUBLICATION:
+ 						msg = gettext_noop("must be owner of publication %s");
+ 						break;
+diff --git a/src/backend/catalog/information_schema.sql b/src/backend/catalog/information_schema.sql
+index a7bffca93d1..10d681882b8 100644
+--- a/src/backend/catalog/information_schema.sql
++++ b/src/backend/catalog/information_schema.sql
+@@ -3009,3 +3009,369 @@ CREATE VIEW user_mappings AS
+     FROM _pg_user_mappings;
+
+ GRANT SELECT ON user_mappings TO PUBLIC;
++
++
++-- SQL/PGQ views; these use section numbers from part 16 of the standard.
++
++/*
++ * 15.2
++ * PG_DEFINED_LABEL_SETS view
++ */
++
++-- TODO
++
++
++/*
++ * 15.3
++ * PG_DEFINED_LABEL_SET_LABELS view
++ */
++
++-- TODO
++
++
++/*
++ * 15.4
++ * PG_EDGE_DEFINED_LABEL_SETS view
++ */
++
++-- TODO
++
++
++/*
++ * 15.5
++ * PG_EDGE_TABLE_COMPONENTS view
++ */
++
++CREATE VIEW pg_edge_table_components AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(eg.pgealias AS sql_identifier) AS edge_table_alias,
++           CAST(v.pgealias AS sql_identifier) AS vertex_table_alias,
++           CAST(CASE eg.end WHEN 'src' THEN 'SOURCE' WHEN 'dest' THEN 'DESTINATION' END AS character_data) AS edge_end,
++           CAST(ae.attname AS sql_identifier) AS edge_table_column_name,
++           CAST(av.attname AS sql_identifier) AS vertex_table_column_name,
++           CAST((eg.egkey).n AS cardinal_number) AS ordinal_position
++    FROM pg_namespace npg
++         JOIN
++         (SELECT * FROM pg_class WHERE relkind = 'g') AS pg
++           ON npg.oid = pg.relnamespace
++         JOIN
++         (SELECT pgepgid, pgealias, pgerelid, 'src' AS end, pgesrcvertexid AS vertexid, _pg_expandarray(pgesrckey) AS egkey, _pg_expandarray(pgesrcref) AS egref FROM pg_propgraph_element WHERE pgekind = 'e'
++          UNION ALL
++          SELECT pgepgid, pgealias, pgerelid, 'dest' AS end, pgedestvertexid AS vertexid, _pg_expandarray(pgedestkey) AS egkey, _pg_expandarray(pgedestref) AS egref FROM pg_propgraph_element WHERE pgekind = 'e'
++         ) AS eg
++           ON pg.oid = eg.pgepgid
++         JOIN
++         (SELECT * FROM pg_propgraph_element WHERE pgekind = 'v') AS v
++           ON eg.vertexid = v.oid
++         JOIN
++         (SELECT * FROM pg_attribute WHERE NOT attisdropped) AS ae
++           ON eg.pgerelid = ae.attrelid AND (eg.egkey).x = ae.attnum
++         JOIN
++         (SELECT * FROM pg_attribute WHERE NOT attisdropped) AS av
++           ON v.pgerelid = av.attrelid AND (eg.egref).x = av.attnum
++    WHERE NOT pg_is_other_temp_schema(npg.oid)
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_edge_table_components TO PUBLIC;
++
++
++/*
++ * 15.6
++ * PG_EDGE_TRIPLETS view
++ */
++
++-- TODO
++
++
++/*
++ * 15.7
++ * PG_ELEMENT_TABLE_KEY_COLUMNS view
++ */
++
++CREATE VIEW pg_element_table_key_columns AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(pgealias AS sql_identifier) AS element_table_alias,
++           CAST(a.attname AS sql_identifier) AS column_name,
++           CAST((el.ekey).n AS cardinal_number) AS ordinal_position
++    FROM pg_namespace npg
++         JOIN
++         (SELECT * FROM pg_class WHERE relkind = 'g') AS pg
++           ON npg.oid = pg.relnamespace
++         JOIN
++         (SELECT pgepgid, pgealias, pgerelid, _pg_expandarray(pgekey) AS ekey FROM pg_propgraph_element) AS el
++           ON pg.oid = el.pgepgid
++         JOIN
++         (SELECT * FROM pg_attribute WHERE NOT attisdropped) AS a
++           ON el.pgerelid = a.attrelid AND (el.ekey).x = a.attnum
++    WHERE NOT pg_is_other_temp_schema(npg.oid)
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_element_table_key_columns TO PUBLIC;
++
++
++/*
++ * 15.8
++ * PG_ELEMENT_TABLE_LABELS view
++ */
++
++CREATE VIEW pg_element_table_labels AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(e.pgealias AS sql_identifier) AS element_table_alias,
++           CAST(l.pgllabel AS sql_identifier) AS label_name
++    FROM pg_namespace npg, pg_class pg, pg_propgraph_element e, pg_propgraph_element_label el, pg_propgraph_label l
++    WHERE pg.relnamespace = npg.oid
++          AND e.pgepgid = pg.oid
++          AND el.pgelelid = e.oid
++          AND el.pgellabelid = l.oid
++          AND pg.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(npg.oid))
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_element_table_labels TO PUBLIC;
++
++
++/*
++ * 15.9
++ * PG_ELEMENT_TABLE_PROPERTIES view
++ */
++
++CREATE VIEW pg_element_table_properties AS
++    SELECT DISTINCT
++           CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(e.pgealias AS sql_identifier) AS element_table_alias,
++           CAST(pr.pgpname AS sql_identifier) AS property_name,
++           CAST(pg_get_expr(plp.plpexpr, e.pgerelid) AS character_data) AS property_expression
++    FROM pg_namespace npg, pg_class pg, pg_propgraph_element e, pg_propgraph_element_label el, pg_propgraph_label_property plp, pg_propgraph_property pr
++    WHERE pg.relnamespace = npg.oid
++          AND e.pgepgid = pg.oid
++          AND el.pgelelid = e.oid
++          AND plp.plpellabelid = el.oid
++          AND pr.oid = plp.plppropid
++          AND pg.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(npg.oid))
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_element_table_properties TO PUBLIC;
++
++
++/*
++ * 15.10
++ * PG_ELEMENT_TABLES view
++ */
++
++CREATE VIEW pg_element_tables AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(e.pgealias AS sql_identifier) AS element_table_alias,
++           CAST(CASE e.pgekind WHEN 'e' THEN 'EDGE' WHEN 'v' THEN 'VERTEX' END AS character_data) AS element_table_kind,
++           CAST(current_database() AS sql_identifier) AS table_catalog,
++           CAST(nt.nspname AS sql_identifier) AS table_schema,
++           CAST(t.relname AS sql_identifier) AS table_name,
++           CAST(NULL AS character_data) AS element_table_definition
++    FROM pg_namespace npg, pg_class pg, pg_propgraph_element e, pg_class t, pg_namespace nt
++    WHERE pg.relnamespace = npg.oid
++          AND e.pgepgid = pg.oid
++          AND e.pgerelid = t.oid
++          AND t.relnamespace = nt.oid
++          AND pg.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(npg.oid))
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_element_tables TO PUBLIC;
++
++
++/*
++ * 15.11
++ * PG_LABEL_PROPERTIES view
++ */
++
++CREATE VIEW pg_label_properties AS
++    SELECT DISTINCT
++           CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(l.pgllabel AS sql_identifier) AS label_name,
++           CAST(pr.pgpname AS sql_identifier) AS property_name
++    FROM pg_namespace npg, pg_class pg, pg_propgraph_element e, pg_propgraph_label l, pg_propgraph_element_label el, pg_propgraph_label_property plp, pg_propgraph_property pr
++    WHERE pg.relnamespace = npg.oid
++          AND e.pgepgid = pg.oid
++          AND el.pgelelid = e.oid
++          AND plp.plpellabelid = el.oid
++          AND pr.oid = plp.plppropid
++          AND el.pgellabelid = l.oid
++          AND pg.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(npg.oid))
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_label_properties TO PUBLIC;
++
++
++/*
++ * 15.12
++ * PG_LABELS view
++ */
++
++CREATE VIEW pg_labels AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(l.pgllabel AS sql_identifier) AS label_name
++    FROM pg_namespace npg, pg_class pg, pg_propgraph_label l
++    WHERE pg.relnamespace = npg.oid
++          AND l.pglpgid = pg.oid
++          AND pg.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(npg.oid))
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_labels TO PUBLIC;
++
++
++/*
++ * 15.13
++ * PG_PROPERTY_DATA_TYPES view
++ */
++
++CREATE VIEW pg_property_data_types AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(npg.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(pg.relname AS sql_identifier) AS property_graph_name,
++           CAST(pgp.pgpname AS sql_identifier) AS property_name,
++
++           CAST(
++             CASE WHEN t.typtype = 'd' THEN
++               CASE WHEN bt.typelem <> 0 AND bt.typlen = -1 THEN 'ARRAY'
++                    WHEN nbt.nspname = 'pg_catalog' THEN format_type(t.typbasetype, null)
++                    ELSE 'USER-DEFINED' END
++             ELSE
++               CASE WHEN t.typelem <> 0 AND t.typlen = -1 THEN 'ARRAY'
++                    WHEN nt.nspname = 'pg_catalog' THEN format_type(pgp.pgptypid, null)
++                    ELSE 'USER-DEFINED' END
++             END
++             AS character_data)
++             AS data_type,
++
++           CAST(null AS cardinal_number) AS character_maximum_length,
++           CAST(null AS cardinal_number) AS character_octet_length,
++           CAST(null AS sql_identifier) AS character_set_catalog,
++           CAST(null AS sql_identifier) AS character_set_schema,
++           CAST(null AS sql_identifier) AS character_set_name,
++           CAST(current_database() AS sql_identifier) AS collation_catalog,
++           CAST(nc.nspname AS sql_identifier) AS collation_schema,
++           CAST(c.collname AS sql_identifier) AS collation_name,
++           CAST(null AS cardinal_number) AS numeric_precision,
++           CAST(null AS cardinal_number) AS numeric_precision_radix,
++           CAST(null AS cardinal_number) AS numeric_scale,
++           CAST(null AS cardinal_number) AS datetime_precision,
++           CAST(null AS character_data) AS interval_type,
++           CAST(null AS cardinal_number) AS interval_precision,
++
++           CAST(current_database() AS sql_identifier) AS user_defined_type_catalog,
++           CAST(coalesce(nbt.nspname, nt.nspname) AS sql_identifier) AS user_defined_type_schema,
++           CAST(coalesce(bt.typname, t.typname) AS sql_identifier) AS user_defined_type_name,
++
++           CAST(null AS sql_identifier) AS scope_catalog,
++           CAST(null AS sql_identifier) AS scope_schema,
++           CAST(null AS sql_identifier) AS scope_name,
++
++           CAST(null AS cardinal_number) AS maximum_cardinality,
++           CAST(pgp.pgpname AS sql_identifier) AS dtd_identifier
++
++    FROM pg_propgraph_property pgp
++         JOIN (pg_class pg JOIN pg_namespace npg ON (pg.relnamespace = npg.oid)) ON pgp.pgppgid = pg.oid
++         JOIN (pg_type t JOIN pg_namespace nt ON (t.typnamespace = nt.oid)) ON pgp.pgptypid = t.oid
++         LEFT JOIN (pg_type bt JOIN pg_namespace nbt ON (bt.typnamespace = nbt.oid))
++           ON (t.typtype = 'd' AND t.typbasetype = bt.oid)
++         LEFT JOIN (pg_collation c JOIN pg_namespace nc ON (c.collnamespace = nc.oid))
++           ON pgp.pgpcollation = c.oid AND (nc.nspname, c.collname) <> ('pg_catalog', 'default')
++
++    WHERE pg.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(npg.oid))
++          AND (pg_has_role(pg.relowner, 'USAGE')
++               OR has_table_privilege(pg.oid, 'SELECT'));
++
++GRANT SELECT ON pg_property_data_types TO PUBLIC;
++
++
++/*
++ * 15.14
++ * PG_PROPERTY_GRAPH_PRIVILEGES view
++ */
++
++CREATE VIEW pg_property_graph_privileges AS
++    SELECT CAST(u_grantor.rolname AS sql_identifier) AS grantor,
++           CAST(grantee.rolname AS sql_identifier) AS grantee,
++           CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(nc.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(c.relname AS sql_identifier) AS property_graph_name,
++           CAST(c.prtype AS character_data) AS privilege_type,
++           CAST(
++             CASE WHEN
++                  -- object owner always has grant options
++                  pg_has_role(grantee.oid, c.relowner, 'USAGE')
++                  OR c.grantable
++                  THEN 'YES' ELSE 'NO' END AS yes_or_no) AS is_grantable
++
++    FROM (
++            SELECT oid, relname, relnamespace, relkind, relowner, (aclexplode(coalesce(relacl, acldefault('g', relowner)))).* FROM pg_class
++         ) AS c (oid, relname, relnamespace, relkind, relowner, grantor, grantee, prtype, grantable),
++         pg_namespace nc,
++         pg_authid u_grantor,
++         (
++           SELECT oid, rolname FROM pg_authid
++           UNION ALL
++           SELECT 0::oid, 'PUBLIC'
++         ) AS grantee (oid, rolname)
++
++    WHERE c.relnamespace = nc.oid
++          AND c.relkind IN ('g')
++          AND c.grantee = grantee.oid
++          AND c.grantor = u_grantor.oid
++          AND c.prtype IN ('SELECT')
++          AND (pg_has_role(u_grantor.oid, 'USAGE')
++               OR pg_has_role(grantee.oid, 'USAGE')
++               OR grantee.rolname = 'PUBLIC');
++
++GRANT SELECT ON pg_property_graph_privileges TO PUBLIC;
++
++
++/*
++ * 15.15
++ * PG_VERTEX_DEFINED_LABEL_SETS view
++ */
++
++-- TODO
++
++
++/*
++ * 15.16
++ * PROPERTY_GRAPHS view
++ */
++
++CREATE VIEW property_graphs AS
++    SELECT CAST(current_database() AS sql_identifier) AS property_graph_catalog,
++           CAST(nc.nspname AS sql_identifier) AS property_graph_schema,
++           CAST(c.relname AS sql_identifier) AS property_graph_name
++    FROM pg_namespace nc, pg_class c
++    WHERE c.relnamespace = nc.oid
++          AND c.relkind = 'g'
++          AND (NOT pg_is_other_temp_schema(nc.oid))
++          AND (pg_has_role(c.relowner, 'USAGE')
++               OR has_table_privilege(c.oid, 'SELECT'));
++
++GRANT SELECT ON property_graphs TO PUBLIC;
+diff --git a/src/backend/catalog/objectaddress.c b/src/backend/catalog/objectaddress.c
+index 76d5955e5ed..9431d370264 100644
+--- a/src/backend/catalog/objectaddress.c
++++ b/src/backend/catalog/objectaddress.c
+@@ -370,6 +375,76 @@ static const ObjectPropertyType ObjectProperty[] =
+ 		OBJECT_OPFAMILY,
+ 		true
+ 	},
++	{
++		"property graph element",
++		PropgraphElementRelationId,
++		PropgraphElementObjectIndexId,
++		PROPGRAPHELOID,
++		PROPGRAPHELALIAS,
++		Anum_pg_propgraph_element_oid,
++		Anum_pg_propgraph_element_pgealias,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		-1,
++		false
++	},
++	{
++		"property graph element label",
++		PropgraphElementLabelRelationId,
++		PropgraphElementLabelObjectIndexId,
++		-1,
++		-1,
++		Anum_pg_propgraph_element_label_oid,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		-1,
++		false
++	},
++	{
++		"property graph label",
++		PropgraphLabelRelationId,
++		PropgraphLabelObjectIndexId,
++		PROPGRAPHLABELOID,
++		PROPGRAPHLABELNAME,
++		Anum_pg_propgraph_label_oid,
++		Anum_pg_propgraph_label_pgllabel,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		-1,
++		false
++	},
++	{
++		"property graph label property",
++		PropgraphLabelPropertyRelationId,
++		PropgraphLabelPropertyObjectIndexId,
++		-1,
++		-1,
++		Anum_pg_propgraph_label_property_oid,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		-1,
++		false
++	},
++	{
++		"property graph property",
++		PropgraphPropertyRelationId,
++		PropgraphPropertyObjectIndexId,
++		-1,
++		PROPGRAPHPROPNAME,
++		Anum_pg_propgraph_property_oid,
++		Anum_pg_propgraph_property_pgpname,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		InvalidAttrNumber,
++		-1,
++		false
++	},
+ 	{
+ 		"role",
+ 		AuthIdRelationId,
+@@ -3976,6 +4079,153 @@ getObjectDescription(const ObjectAddress *object, bool missing_ok)
+ 				break;
+ 			}
+
++		case PropgraphElementRelationId:
++			{
++				HeapTuple	tup;
++				Form_pg_propgraph_element pgeform;
++				StringInfoData rel;
++
++				tup = SearchSysCache1(PROPGRAPHELOID, ObjectIdGetDatum(object->objectId));
++				if (!HeapTupleIsValid(tup))
++				{
++					if (!missing_ok)
++						elog(ERROR, "cache lookup failed for property graph element %u",
++							 object->objectId);
++					break;
++				}
++
++				pgeform = (Form_pg_propgraph_element) GETSTRUCT(tup);
++
++				initStringInfo(&rel);
++				getRelationDescription(&rel, pgeform->pgepgid, false);
++
++				if (pgeform->pgekind == PGEKIND_VERTEX)
++					appendStringInfo(&buffer, _("vertex %s of %s"), NameStr(pgeform->pgealias), rel.data);
++				else if (pgeform->pgekind == PGEKIND_EDGE)
++					appendStringInfo(&buffer, _("edge %s of %s"), NameStr(pgeform->pgealias), rel.data);
++				else
++					appendStringInfo(&buffer, "??? element %s of %s", NameStr(pgeform->pgealias), rel.data);
++
++				pfree(rel.data);
++				ReleaseSysCache(tup);
++				break;
++			}
++
++		case PropgraphElementLabelRelationId:
++			{
++				Relation	rel;
++				HeapTuple	tuple;
++				Form_pg_propgraph_element_label pgelform;
++				ObjectAddress oa;
++
++				rel = table_open(PropgraphElementLabelRelationId, AccessShareLock);
++				tuple = get_catalog_object_by_oid(rel,
++												  Anum_pg_propgraph_element_label_oid,
++												  object->objectId);
++				if (!HeapTupleIsValid(tuple))
++				{
++					if (!missing_ok)
++						elog(ERROR, "could not find tuple for element label %u", object->objectId);
++
++					table_close(rel, AccessShareLock);
++					break;
++				}
++
++				pgelform = (Form_pg_propgraph_element_label) GETSTRUCT(tuple);
++
++				ObjectAddressSet(oa, PropgraphElementRelationId, pgelform->pgelelid);
++				appendStringInfo(&buffer, _("label %s of %s"),
++								 get_propgraph_label_name(pgelform->pgellabelid),
++								 getObjectDescription(&oa, false));
++
++				table_close(rel, AccessShareLock);
++				break;
++			}
++
++		case PropgraphLabelRelationId:
++			{
++				HeapTuple	tuple;
++				Form_pg_propgraph_label pglform;
++				StringInfoData rel;
++
++				tuple = SearchSysCache1(PROPGRAPHLABELOID, ObjectIdGetDatum(object->objectId));
++				if (!HeapTupleIsValid(tuple))
++				{
++					if (!missing_ok)
++						elog(ERROR, "could not find tuple for label %u", object->objectId);
++					break;
++				}
++
++				pglform = (Form_pg_propgraph_label) GETSTRUCT(tuple);
++
++				initStringInfo(&rel);
++				getRelationDescription(&rel, pglform->pglpgid, false);
++
++				appendStringInfo(&buffer, _("label %s of %s"), NameStr(pglform->pgllabel), rel.data);
++
++				pfree(rel.data);
++				ReleaseSysCache(tuple);
++				break;
++			}
++
++		case PropgraphLabelPropertyRelationId:
++			{
++				Relation	rel;
++				HeapTuple	tuple;
++				Form_pg_propgraph_label_property plpform;
++				ObjectAddress oa;
++
++				rel = table_open(PropgraphLabelPropertyRelationId, AccessShareLock);
++				tuple = get_catalog_object_by_oid(rel,
++												  Anum_pg_propgraph_label_property_oid,
++												  object->objectId);
++				if (!HeapTupleIsValid(tuple))
++				{
++					if (!missing_ok)
++						elog(ERROR, "could not find tuple for label property %u", object->objectId);
++
++					table_close(rel, AccessShareLock);
++					break;
++				}
++
++				plpform = (Form_pg_propgraph_label_property) GETSTRUCT(tuple);
++
++				ObjectAddressSet(oa, PropgraphElementLabelRelationId, plpform->plpellabelid);
++
++				appendStringInfo(&buffer, _("property %s of %s"),
++								 get_propgraph_property_name(plpform->plppropid),
++								 getObjectDescription(&oa, false));
++
++				table_close(rel, AccessShareLock);
++				break;
++			}
++
++		case PropgraphPropertyRelationId:
++			{
++				HeapTuple	tuple;
++				Form_pg_propgraph_property pgpform;
++				StringInfoData rel;
++
++				tuple = SearchSysCache1(PROPGRAPHPROPOID, ObjectIdGetDatum(object->objectId));
++				if (!HeapTupleIsValid(tuple))
++				{
++					if (!missing_ok)
++						elog(ERROR, "could not find tuple for property %u", object->objectId);
++					break;
++				}
++
++				pgpform = (Form_pg_propgraph_property) GETSTRUCT(tuple);
++
++				initStringInfo(&rel);
++				getRelationDescription(&rel, pgpform->pgppgid, false);
++
++				appendStringInfo(&buffer, _("property %s of %s"), NameStr(pgpform->pgpname), rel.data);
++
++				pfree(rel.data);
++				ReleaseSysCache(tuple);
++				break;
++			}
++
+ 		case PublicationRelationId:
+ 			{
+ 				char	   *pubname = get_publication_name(object->objectId,
+@@ -6201,6 +6620,8 @@ get_relkind_objtype(char relkind)
+ 			return OBJECT_MATVIEW;
+ 		case RELKIND_FOREIGN_TABLE:
+ 			return OBJECT_FOREIGN_TABLE;
++		case RELKIND_PROPGRAPH:
++			return OBJECT_PROPGRAPH;
+ 		case RELKIND_TOASTVALUE:
+ 			return OBJECT_TABLE;
+ 		default:
+diff --git a/src/backend/catalog/sql_features.txt b/src/backend/catalog/sql_features.txt
+index ebe8533..0a1189e 100644
+--- a/src/backend/catalog/sql_features.txt
++++ b/src/backend/catalog/sql_features.txt
+@@ -348,6 +348,106 @@ F866	FETCH FIRST clause: PERCENT option			NO
+ F867	FETCH FIRST clause: WITH TIES option			YES	
+ F868	ORDER BY in grouped table			YES	
+ F869	SQL implementation info population			YES	
++G000	Graph pattern			YES	SQL/PGQ required
++G001	Repeatable-elements match mode			YES	SQL/PGQ required
++G002	Different-edges match mode			YES	
++G003	Explicit REPEATABLE ELEMENTS keyword			YES	
++G004	Path variables			YES	
++G005	Path search prefix in a path pattern			YES	
++G006	Graph pattern KEEP clause: path mode prefix			YES	
++G007	Graph pattern KEEP clause: path search prefix			YES	
++G008	Graph pattern WHERE clause			YES	SQL/PGQ required
++G010	Explicit WALK keyword			YES	
++G011	Advanced path modes: TRAIL			YES	
++G012	Advanced path modes: SIMPLE			YES	
++G013	Advanced path modes: ACYCLIC			YES	
++G014	Explicit PATH/PATHS keywords			YES	
++G015	All path search: explicit ALL keyword			YES	
++G016	Any path search			YES	
++G017	All shortest path search			YES	
++G018	Any shortest path search			YES	
++G019	Counted shortest path search			YES	
++G020	Counted shortest group search			YES	
++G030	Path multiset alternation			NO	
++G031	Path multiset alternation: variable length path operands			NO	
++G032	Path pattern union			NO	
++G033	Path pattern union: variable length path operands			NO	
++G034	Path concatenation			YES	SQL/PGQ required
++G035	Quantified paths			YES	
++G036	Quantified edges			YES	
++G037	Questioned paths			YES	
++G038	Parenthesized path pattern expression			YES	
++G039	Simplified path pattern expression: full defaulting			NO	
++G040	Vertex pattern			YES	SQL/PGQ required
++G041	Non-local element pattern predicates			YES	
++G042	Basic full edge patterns			YES	SQL/PGQ required
++G043	Complete full edge patterns			NO	
++G044	Basic abbreviated edge patterns			YES	
++G045	Complete abbreviated edge patterns			NO	
++G046	Relaxed topological consistency: adjacent vertex patterns			YES	
++G047	Relaxed topological consistency: concise edge patterns			YES	
++G048	Parenthesized path pattern: subpath variable declaration			NO	
++G049	Parenthesized path pattern: path mode prefix			NO	
++G050	Parenthesized path pattern: WHERE clause			YES	
++G051	Parenthesized path pattern: non-local predicates			YES	
++G060	Bounded graph pattern quantifiers			YES	
++G061	Unbounded graph pattern quantifiers			YES	
++G070	Label expression: label disjunction			YES	SQL/PGQ required
++G071	Label expression: label conjunction			YES	
++G072	Label expression: label negation			YES	
++G073	Label expression: individual label name			YES	SQL/PGQ required
++G074	Label expression: wildcard label			YES	
++G075	Parenthesized label expression			YES	
++G080	Simplified path pattern expression: basic defaulting			NO	
++G081	Simplified path pattern expression: full overrides			NO	
++G082	Simplified path pattern expression: basic overrides			NO	
++G090	Property reference			YES	SQL/PGQ required
++G100	ELEMENT_ID function			YES	
++G110	IS DIRECTED predicate			NO	
++G111	IS LABELED predicate			YES	
++G112	IS SOURCE and IS DESTINATION predicate			YES	
++G113	ALL_DIFFERENT predicate			YES	
++G114	SAME predicate			YES	
++G115	PROPERTY_EXISTS predicate			YES	
++G120	Within-match aggregates			YES	
++G800	PATH_NAME function			YES	
++G801	ELEMENT_NUMBER function			YES	
++G802	PATH_LENGTH function			YES	
++G803	MATCHNUM function			YES	
++G810	IS BOUND predicate			NO	
++G811	IS BOUND predicate: AS option			NO	
++G820	BINDING_COUNT			NO	
++G830	Colon in 'is label' expression			YES	
++G840	Path-ordered aggregates			NO	
++G850	SQL/PGQ Information Schema views			YES	
++G860	GET DIAGNOSTICS enhancements for SQL-property graphs			NO	
++G900	GRAPH_TABLE			YES	SQL/PGQ required
++G901	GRAPH_TABLE: ONE ROW PER VERTEX			YES	
++G902	GRAPH_TABLE: ONE ROW PER STEP			YES	
++G903	GRAPH_TABLE: explicit ONE ROW PER MATCH keywords			YES	
++G904	All properties reference			YES	
++G905	GRAPH_TABLE: optional COLUMNS clause			NO	
++G906	GRAPH_TABLE: explicit EXPORT ALL			NO	
++G907	GRAPH_TABLE: EXPORT ALL EXCEPT			NO	
++G908	GRAPH_TABLE: EXPORT SINGLETONS list			NO	
++G909	GRAPH_TABLE: explicit EXPORT NO SINGLETONS			NO	
++G910	GRAPH_TABLE: 'in paths clause'			YES	
++G920	DDL-based SQL-property graphs			YES	SQL/PGQ required
++G921	Empty SQL-property graph			YES	
++G922	Views as element tables			YES	
++G923	In-line views as element tables			NO	
++G924	Explicit key clause for element tables			YES	SQL/PGQ required
++G925	Explicit label and properties clause for element tables			YES	SQL/PGQ required
++G926	More than one label for vertex tables			YES	
++G927	More than one label for edge tables			YES	
++G928	Value expressions as properties and renaming of properties			YES	
++G929	Labels and properties: EXCEPT list			NO	
++G940	Multi-sourced/destined edges			YES	
++G941	Implicit removal of incomplete edges			NO	
++G950	Alter property graph statement: ADD/DROP element table			YES	
++G960	Alter element table definition: ADD/DROP LABEL			YES	
++G970	Alter element table definition: ALTER LABEL			YES	
++G980	DROP PROPERTY GRAPH: CASCADE drop behavior			YES	
+ R010	Row pattern recognition: FROM clause			NO	
+ R020	Row pattern recognition: WINDOW clause			NO	
+ R030	Row pattern recognition: full aggregate support			NO	
+diff --git a/src/backend/utils/adt/acl.c b/src/backend/utils/adt/acl.c
+index 0ec8c19d64b..14cb0c04499 100644
+--- a/src/backend/utils/adt/acl.c
++++ b/src/backend/utils/adt/acl.c
+@@ -868,6 +868,10 @@ acldefault(ObjectType objtype, Oid ownerId)
+ 			world_default = ACL_NO_RIGHTS;
+ 			owner_default = ACL_ALL_RIGHTS_PARAMETER_ACL;
+ 			break;
++		case OBJECT_PROPGRAPH:
++			world_default = ACL_NO_RIGHTS;
++			owner_default = ACL_ALL_RIGHTS_PROPGRAPH;
++			break;
+ 		default:
+ 			elog(ERROR, "unrecognized object type: %d", (int) objtype);
+ 			world_default = ACL_NO_RIGHTS;	/* keep compiler quiet */
+@@ -929,6 +933,9 @@ acldefault_sql(PG_FUNCTION_ARGS)
+ 		case 'c':
+ 			objtype = OBJECT_COLUMN;
+ 			break;
++		case 'g':
++			objtype = OBJECT_PROPGRAPH;
++			break;
+ 		case 'r':
+ 			objtype = OBJECT_TABLE;
+ 			break;
+diff --git a/src/include/catalog/meson.build b/src/include/catalog/meson.build
+index ec1cf467f6f..07b267ef00c 100644
+--- a/src/include/catalog/meson.build
++++ b/src/include/catalog/meson.build
+@@ -69,6 +69,11 @@ catalog_headers = [
+   'pg_publication_rel.h',
+   'pg_subscription.h',
+   'pg_subscription_rel.h',
++  'pg_propgraph_element.h',
++  'pg_propgraph_element_label.h',
++  'pg_propgraph_label.h',
++  'pg_propgraph_label_property.h',
++  'pg_propgraph_property.h',
+ ]
+
+ # The .dat files we need can just be listed alphabetically.
+diff --git a/src/include/catalog/pg_proc.dat b/src/include/catalog/pg_proc.dat
+index fb4f7f50350..0147b8651a5 100644
+--- a/src/include/catalog/pg_proc.dat
++++ b/src/include/catalog/pg_proc.dat
+@@ -3940,6 +3940,9 @@
+   proargtypes => 'oid oid', prosrc => 'oidge' },
+
+ # System-view support functions
++{ oid => '6469', descr => 'source text of a property graph',
++  proname => 'pg_get_propgraphdef', provolatile => 's', prorettype => 'text',
++  proargtypes => 'oid', prosrc => 'pg_get_propgraphdef' },
+ { oid => '1573', descr => 'source text of a rule',
+   proname => 'pg_get_ruledef', provolatile => 's', prorettype => 'text',
+   proargtypes => 'oid', prosrc => 'pg_get_ruledef' },
+diff --git a/src/include/catalog/pg_propgraph_element.h b/src/include/catalog/pg_propgraph_element.h
+new file mode 100644
+index 00000000000..27e724ad27d
+--- /dev/null
++++ b/src/include/catalog/pg_propgraph_element.h
+@@ -0,0 +1,118 @@
++/*-------------------------------------------------------------------------
++ *
++ * pg_propgraph_element.h
++ *	  definition of the "property graph elements" system catalog (pg_propgraph_element)
++ *
++ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
++ * Portions Copyright (c) 1994, Regents of the University of California
++ *
++ * src/include/catalog/pg_propgraph_element.h
++ *
++ * NOTES
++ *	  The Catalog.pm module reads this file and derives schema
++ *	  information.
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef PG_PROPGRAPH_ELEMENT_H
++#define PG_PROPGRAPH_ELEMENT_H
++
++#include "catalog/genbki.h"
++#include "catalog/pg_propgraph_element_d.h"
++
++/* ----------------
++ *		pg_propgraph_element definition.  cpp turns this into
++ *		typedef struct FormData_pg_propgraph_element
++ * ----------------
++ */
++BEGIN_CATALOG_STRUCT
++
++CATALOG(pg_propgraph_element,6466,PropgraphElementRelationId)
++{
++	Oid			oid;
++
++	/* OID of the property graph relation */
++	Oid			pgepgid BKI_LOOKUP(pg_class);
++
++	/* OID of the element table */
++	Oid			pgerelid BKI_LOOKUP(pg_class);
++
++	/* element alias */
++	NameData	pgealias;
++
++	/* vertex or edge? -- see PGEKIND_* below */
++	char		pgekind;
++
++	/* for edges: source vertex */
++	Oid			pgesrcvertexid BKI_LOOKUP_OPT(pg_propgraph_element);
++
++	/* for edges: destination vertex */
++	Oid			pgedestvertexid BKI_LOOKUP_OPT(pg_propgraph_element);
++
++#ifdef CATALOG_VARLEN			/* variable-length fields start here */
++	/* element key (column numbers in pgerelid relation) */
++	int16		pgekey[1] BKI_FORCE_NOT_NULL;
++
++	/*
++	 * for edges: source vertex key (column numbers in pgerelid relation)
++	 */
++	int16		pgesrckey[1];
++
++	/*
++	 * for edges: source vertex table referenced columns (column numbers in
++	 * relation reached via pgesrcvertexid)
++	 */
++	int16		pgesrcref[1];
++
++	/*
++	 * for edges: Oids of the equality operators for comparing source keys
++	 */
++	Oid			pgesrceqop[1];
++
++	/*
++	 * for edges: destination vertex key (column numbers in pgerelid relation)
++	 */
++	int16		pgedestkey[1];
++
++	/*
++	 * for edges: destination vertex table referenced columns (column numbers
++	 * in relation reached via pgedestvertexid)
++	 */
++	int16		pgedestref[1];
++
++	/*
++	 * for edges: Oids of the equality operators for comparing destination
++	 * keys
++	 */
++	Oid			pgedesteqop[1];
++#endif
++} FormData_pg_propgraph_element;
++
++END_CATALOG_STRUCT
++
++/* ----------------
++ *		Form_pg_propgraph_element corresponds to a pointer to a tuple with
++ *		the format of pg_propgraph_element relation.
++ * ----------------
++ */
++typedef FormData_pg_propgraph_element *Form_pg_propgraph_element;
++
++DECLARE_TOAST(pg_propgraph_element, 6479, 6480);
++
++DECLARE_UNIQUE_INDEX_PKEY(pg_propgraph_element_oid_index, 6467, PropgraphElementObjectIndexId, pg_propgraph_element, btree(oid oid_ops));
++DECLARE_UNIQUE_INDEX(pg_propgraph_element_alias_index, 6468, PropgraphElementAliasIndexId, pg_propgraph_element, btree(pgepgid oid_ops, pgealias name_ops));
++
++MAKE_SYSCACHE(PROPGRAPHELOID, pg_propgraph_element_oid_index, 128);
++MAKE_SYSCACHE(PROPGRAPHELALIAS, pg_propgraph_element_alias_index, 128);
++
++#ifdef EXPOSE_TO_CLIENT_CODE
++
++/*
++ * Symbolic values for pgekind column
++ */
++#define PGEKIND_VERTEX 'v'
++#define PGEKIND_EDGE 'e'
++
++#endif							/* EXPOSE_TO_CLIENT_CODE */
++
++#endif							/* PG_PROPGRAPH_ELEMENT_H */
+diff --git a/src/include/catalog/pg_propgraph_element_label.h b/src/include/catalog/pg_propgraph_element_label.h
+new file mode 100644
+index 00000000000..d7021c53252
+--- /dev/null
++++ b/src/include/catalog/pg_propgraph_element_label.h
+@@ -0,0 +1,55 @@
++/*-------------------------------------------------------------------------
++ *
++ * pg_propgraph_element_label.h
++ *
++ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
++ * Portions Copyright (c) 1994, Regents of the University of California
++ *
++ * src/include/catalog/pg_propgraph_element_label.h
++ *
++ * NOTES
++ *	  The Catalog.pm module reads this file and derives schema
++ *	  information.
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef PG_PROPGRAPH_ELEMENT_LABEL_H
++#define PG_PROPGRAPH_ELEMENT_LABEL_H
++
++#include "catalog/genbki.h"
++#include "catalog/pg_propgraph_element_label_d.h"
++
++/* ----------------
++ *		pg_propgraph_element_label definition.  cpp turns this into
++ *		typedef struct FormData_pg_propgraph_element_label
++ * ----------------
++ */
++BEGIN_CATALOG_STRUCT
++
++CATALOG(pg_propgraph_element_label,6472,PropgraphElementLabelRelationId)
++{
++	Oid			oid;
++
++	/* OID of the label */
++	Oid			pgellabelid BKI_LOOKUP(pg_propgraph_label);
++
++	/* OID of the property graph element */
++	Oid			pgelelid BKI_LOOKUP(pg_propgraph_element);
++} FormData_pg_propgraph_element_label;
++
++END_CATALOG_STRUCT
++
++/* ----------------
++ *		Form_pg_propgraph_element_label corresponds to a pointer to a tuple with
++ *		the format of pg_propgraph_element_label relation.
++ * ----------------
++ */
++typedef FormData_pg_propgraph_element_label *Form_pg_propgraph_element_label;
++
++DECLARE_UNIQUE_INDEX_PKEY(pg_propgraph_element_label_oid_index, 6476, PropgraphElementLabelObjectIndexId, pg_propgraph_element_label, btree(oid oid_ops));
++DECLARE_UNIQUE_INDEX(pg_propgraph_element_label_element_label_index, 6477, PropgraphElementLabelElementLabelIndexId, pg_propgraph_element_label, btree(pgelelid oid_ops, pgellabelid oid_ops));
++DECLARE_INDEX(pg_propgraph_element_label_label_index, 6481, PropgraphElementLabelLabelIndexId, pg_propgraph_element_label, btree(pgellabelid oid_ops));
++
++MAKE_SYSCACHE(PROPGRAPHELEMENTLABELELEMENTLABEL, pg_propgraph_element_label_element_label_index, 128);
++
++#endif							/* PG_PROPGRAPH_ELEMENT_LABEL_H */
+diff --git a/src/include/catalog/pg_propgraph_label.h b/src/include/catalog/pg_propgraph_label.h
+new file mode 100644
+index 00000000000..29eb0cedf18
+--- /dev/null
++++ b/src/include/catalog/pg_propgraph_label.h
+@@ -0,0 +1,55 @@
++/*-------------------------------------------------------------------------
++ *
++ * pg_propgraph_label.h
++ *
++ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
++ * Portions Copyright (c) 1994, Regents of the University of California
++ *
++ * src/include/catalog/pg_propgraph_label.h
++ *
++ * NOTES
++ *	  The Catalog.pm module reads this file and derives schema
++ *	  information.
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef PG_PROPGRAPH_LABEL_H
++#define PG_PROPGRAPH_LABEL_H
++
++#include "catalog/genbki.h"
++#include "catalog/pg_propgraph_label_d.h"
++
++/* ----------------
++ *		pg_propgraph_label definition.  cpp turns this into
++ *		typedef struct FormData_pg_propgraph_label
++ * ----------------
++ */
++BEGIN_CATALOG_STRUCT
++
++CATALOG(pg_propgraph_label,6470,PropgraphLabelRelationId)
++{
++	Oid			oid;
++
++	/* OID of the property graph relation */
++	Oid			pglpgid BKI_LOOKUP(pg_class);
++
++	/* label name */
++	NameData	pgllabel;
++} FormData_pg_propgraph_label;
++
++END_CATALOG_STRUCT
++
++/* ----------------
++ *		Form_pg_propgraph_label corresponds to a pointer to a tuple with
++ *		the format of pg_propgraph_label relation.
++ * ----------------
++ */
++typedef FormData_pg_propgraph_label *Form_pg_propgraph_label;
++
++DECLARE_UNIQUE_INDEX_PKEY(pg_propgraph_label_oid_index, 6471, PropgraphLabelObjectIndexId, pg_propgraph_label, btree(oid oid_ops));
++DECLARE_UNIQUE_INDEX(pg_propgraph_label_graph_name_index, 6478, PropgraphLabelGraphNameIndexId, pg_propgraph_label, btree(pglpgid oid_ops, pgllabel name_ops));
++
++MAKE_SYSCACHE(PROPGRAPHLABELOID, pg_propgraph_label_oid_index, 128);
++MAKE_SYSCACHE(PROPGRAPHLABELNAME, pg_propgraph_label_graph_name_index, 128);
++
++#endif							/* PG_PROPGRAPH_LABEL_H */
+diff --git a/src/include/catalog/pg_propgraph_label_property.h b/src/include/catalog/pg_propgraph_label_property.h
+new file mode 100644
+index 00000000000..f2210022407
+--- /dev/null
++++ b/src/include/catalog/pg_propgraph_label_property.h
+@@ -0,0 +1,63 @@
++/*-------------------------------------------------------------------------
++ *
++ * pg_propgraph_label_property.h
++ *
++ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
++ * Portions Copyright (c) 1994, Regents of the University of California
++ *
++ * src/include/catalog/pg_propgraph_label_property.h
++ *
++ * NOTES
++ *	  The Catalog.pm module reads this file and derives schema
++ *	  information.
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef PG_PROPGRAPH_LABEL_PROPERTY_H
++#define PG_PROPGRAPH_LABEL_PROPERTY_H
++
++#include "catalog/genbki.h"
++#include "catalog/pg_propgraph_label_property_d.h"
++
++/* ----------------
++ *		pg_propgraph_label_property definition.  cpp turns this into
++ *		typedef struct FormData_pg_propgraph_label_property
++ * ----------------
++ */
++BEGIN_CATALOG_STRUCT
++
++CATALOG(pg_propgraph_label_property,6482,PropgraphLabelPropertyRelationId)
++{
++	Oid			oid;
++
++	/* OID of the property */
++	Oid			plppropid BKI_LOOKUP(pg_propgraph_property);
++
++	/* OID of the element label */
++	Oid			plpellabelid BKI_LOOKUP(pg_propgraph_element_label);
++
++#ifdef CATALOG_VARLEN			/* variable-length fields start here */
++
++	/* property expression */
++	pg_node_tree plpexpr BKI_FORCE_NOT_NULL;
++
++#endif
++} FormData_pg_propgraph_label_property;
++
++END_CATALOG_STRUCT
++
++/* ----------------
++ *		Form_pg_propgraph_label_property corresponds to a pointer to a tuple with
++ *		the format of pg_propgraph_label_property relation.
++ * ----------------
++ */
++typedef FormData_pg_propgraph_label_property *Form_pg_propgraph_label_property;
++
++DECLARE_TOAST(pg_propgraph_label_property, 6483, 6484);
++
++DECLARE_UNIQUE_INDEX_PKEY(pg_propgraph_label_property_oid_index, 6492, PropgraphLabelPropertyObjectIndexId, pg_propgraph_label_property, btree(oid oid_ops));
++DECLARE_UNIQUE_INDEX(pg_propgraph_label_property_label_prop_index, 6493, PropgraphLabelPropertyLabelPropIndexId, pg_propgraph_label_property, btree(plpellabelid oid_ops, plppropid oid_ops));
++
++MAKE_SYSCACHE(PROPGRAPHLABELPROP, pg_propgraph_label_property_label_prop_index, 128);
++
++#endif							/* PG_PROPGRAPH_LABEL_PROPERTY_H */
+diff --git a/src/include/catalog/pg_propgraph_property.h b/src/include/catalog/pg_propgraph_property.h
+new file mode 100644
+index 00000000000..ec6ae68edb3
+--- /dev/null
++++ b/src/include/catalog/pg_propgraph_property.h
+@@ -0,0 +1,64 @@
++/*-------------------------------------------------------------------------
++ *
++ * pg_propgraph_property.h
++ *
++ * Portions Copyright (c) 1996-2026, PostgreSQL Global Development Group
++ * Portions Copyright (c) 1994, Regents of the University of California
++ *
++ * src/include/catalog/pg_propgraph_property.h
++ *
++ * NOTES
++ *	  The Catalog.pm module reads this file and derives schema
++ *	  information.
++ *
++ *-------------------------------------------------------------------------
++ */
++#ifndef PG_PROPGRAPH_PROPERTY_H
++#define PG_PROPGRAPH_PROPERTY_H
++
++#include "catalog/genbki.h"
++#include "catalog/pg_propgraph_property_d.h"
++
++/* ----------------
++ *		pg_propgraph_property definition.  cpp turns this into
++ *		typedef struct FormData_pg_propgraph_property
++ * ----------------
++ */
++BEGIN_CATALOG_STRUCT
++
++CATALOG(pg_propgraph_property,6473,PropgraphPropertyRelationId)
++{
++	Oid			oid;
++
++	/* OID of the property graph relation */
++	Oid			pgppgid BKI_LOOKUP(pg_class);
++
++	/* property name */
++	NameData	pgpname;
++
++	/* data type of the property */
++	Oid			pgptypid BKI_LOOKUP_OPT(pg_type);
++
++	/* typemod of the property */
++	int32		pgptypmod;
++
++	/* collation of the property */
++	Oid			pgpcollation BKI_LOOKUP_OPT(pg_collation);
++} FormData_pg_propgraph_property;
++
++END_CATALOG_STRUCT
++
++/* ----------------
++ *		Form_pg_propgraph_property corresponds to a pointer to a tuple with
++ *		the format of pg_propgraph_property relation.
++ * ----------------
++ */
++typedef FormData_pg_propgraph_property *Form_pg_propgraph_property;
++
++DECLARE_UNIQUE_INDEX_PKEY(pg_propgraph_property_oid_index, 6474, PropgraphPropertyObjectIndexId, pg_propgraph_property, btree(oid oid_ops));
++DECLARE_UNIQUE_INDEX(pg_propgraph_property_name_index, 6475, PropgraphPropertyNameIndexId, pg_propgraph_property, btree(pgppgid oid_ops, pgpname name_ops));
++
++MAKE_SYSCACHE(PROPGRAPHPROPOID, pg_propgraph_property_oid_index, 128);
++MAKE_SYSCACHE(PROPGRAPHPROPNAME, pg_propgraph_property_name_index, 128);
++
++#endif							/* PG_PROPGRAPH_PROPERTY_H */
+diff --git a/src/include/parser/kwlist.h b/src/include/parser/kwlist.h
+index a4af3f717a1..8f6e80efe9d 100644
+--- a/src/include/parser/kwlist.h
++++ b/src/include/parser/kwlist.h
+@@ -136,6 +136,7 @@ PG_KEYWORD("delimiters", DELIMITERS, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("depends", DEPENDS, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("depth", DEPTH, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("desc", DESC, RESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("destination", DESTINATION, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("detach", DETACH, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("dictionary", DICTIONARY, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("disable", DISABLE_P, UNRESERVED_KEYWORD, BARE_LABEL)
+@@ -147,6 +148,7 @@ PG_KEYWORD("domain", DOMAIN_P, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("double", DOUBLE_P, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("drop", DROP, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("each", EACH, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("edge", EDGE, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("else", ELSE, RESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("empty", EMPTY_P, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("enable", ENABLE_P, UNRESERVED_KEYWORD, BARE_LABEL)
+@@ -191,6 +193,8 @@ PG_KEYWORD("generated", GENERATED, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("global", GLOBAL, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("grant", GRANT, RESERVED_KEYWORD, AS_LABEL)
+ PG_KEYWORD("granted", GRANTED, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("graph", GRAPH, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("graph_table", GRAPH_TABLE, COL_NAME_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("greatest", GREATEST, COL_NAME_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("group", GROUP_P, RESERVED_KEYWORD, AS_LABEL)
+ PG_KEYWORD("grouping", GROUPING, COL_NAME_KEYWORD, BARE_LABEL)
+@@ -295,6 +299,7 @@ PG_KEYWORD("nfd", NFD, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("nfkc", NFKC, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("nfkd", NFKD, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("no", NO, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("node", NODE, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("none", NONE, COL_NAME_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("normalize", NORMALIZE, COL_NAME_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("normalized", NORMALIZED, UNRESERVED_KEYWORD, BARE_LABEL)
+@@ -358,6 +363,8 @@ PG_KEYWORD("procedural", PROCEDURAL, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("procedure", PROCEDURE, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("procedures", PROCEDURES, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("program", PROGRAM, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("properties", PROPERTIES, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("property", PROPERTY, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("publication", PUBLICATION, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("quote", QUOTE, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("quotes", QUOTES, UNRESERVED_KEYWORD, BARE_LABEL)
+@@ -371,6 +378,7 @@ PG_KEYWORD("references", REFERENCES, RESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("referencing", REFERENCING, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("refresh", REFRESH, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("reindex", REINDEX, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("relationship", RELATIONSHIP, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("relative", RELATIVE_P, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("release", RELEASE, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("rename", RENAME, UNRESERVED_KEYWORD, BARE_LABEL)
+@@ -490,6 +498,7 @@ PG_KEYWORD("variadic", VARIADIC, RESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("varying", VARYING, UNRESERVED_KEYWORD, AS_LABEL)
+ PG_KEYWORD("verbose", VERBOSE, TYPE_FUNC_NAME_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("version", VERSION_P, UNRESERVED_KEYWORD, BARE_LABEL)
++PG_KEYWORD("vertex", VERTEX, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("view", VIEW, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("views", VIEWS, UNRESERVED_KEYWORD, BARE_LABEL)
+ PG_KEYWORD("virtual", VIRTUAL, UNRESERVED_KEYWORD, BARE_LABEL)
+diff --git a/src/include/utils/acl.h b/src/include/utils/acl.h
+index 13bb8128747..a75a71005cf 100644
+--- a/src/include/utils/acl.h
++++ b/src/include/utils/acl.h
+@@ -166,6 +166,7 @@ typedef struct ArrayType Acl;
+ #define ACL_ALL_RIGHTS_LANGUAGE		(ACL_USAGE)
+ #define ACL_ALL_RIGHTS_LARGEOBJECT	(ACL_SELECT|ACL_UPDATE)
+ #define ACL_ALL_RIGHTS_PARAMETER_ACL (ACL_SET|ACL_ALTER_SYSTEM)
++#define ACL_ALL_RIGHTS_PROPGRAPH	(ACL_SELECT)
+ #define ACL_ALL_RIGHTS_SCHEMA		(ACL_USAGE|ACL_CREATE)
+ #define ACL_ALL_RIGHTS_TABLESPACE	(ACL_CREATE)
+ #define ACL_ALL_RIGHTS_TYPE			(ACL_USAGE)

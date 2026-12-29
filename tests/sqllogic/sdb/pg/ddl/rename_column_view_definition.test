@@ -363,3 +363,47 @@ SELECT (SELECT x FROM rcv_corr) AS corr, (SELECT x FROM rcv_corr_fn) AS corr_fn;
 ----
 corr	corr_fn
 3	3
+
+
+statement ok
+CREATE TABLE rcv_n (a INTEGER, b INTEGER);
+
+
+statement ok
+INSERT INTO rcv_n VALUES (1, 10), (2, 20);
+
+
+statement ok
+CREATE VIEW rcv_counted AS SELECT rcv_n.tableoid::regclass AS origin, rcv_n.*, count(rcv_n.*) AS n FROM rcv_n GROUP BY ALL;
+
+
+statement ok
+CREATE VIEW rcv_windowed AS SELECT rcv_n.tableoid::regclass AS origin, rcv_n.*, count(rcv_n.*) OVER () AS n FROM rcv_n;
+
+
+statement ok
+ALTER TABLE rcv_n ADD COLUMN c INTEGER;
+
+
+query
+SELECT viewname, definition FROM pg_views WHERE viewname IN ('rcv_counted', 'rcv_windowed') ORDER BY viewname;
+----
+viewname	definition
+rcv_counted	SELECT CAST(rcv_n.tableoid AS regclass) AS origin, rcv_n.* EXCLUDE (tableoid), count(rcv_n.*) AS n FROM (SELECT a, b, tableoid FROM rcv_n) AS rcv_n GROUP BY ALL;
+rcv_windowed	SELECT CAST(rcv_n.tableoid AS regclass) AS origin, rcv_n.* EXCLUDE (tableoid), count(rcv_n.*) OVER () AS n FROM (SELECT a, b, tableoid FROM rcv_n) AS rcv_n;
+
+
+query
+SELECT origin, a, b, n FROM rcv_counted ORDER BY a;
+----
+origin	a	b	n
+rcv_n	1	10	1
+rcv_n	2	20	1
+
+
+query
+SELECT origin, a, b, n FROM rcv_windowed ORDER BY a;
+----
+origin	a	b	n
+rcv_n	1	10	2
+rcv_n	2	20	2

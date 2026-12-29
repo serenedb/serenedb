@@ -32,11 +32,12 @@ namespace sdb::pg {
 namespace {
 
 constexpr Kind kCommented[] = {
-  Kind::Schema, Kind::Table,    Kind::View,       Kind::Index,   Kind::Sequence,
-  Kind::Type,   Kind::Function, Kind::Dictionary, Kind::Trigger,
+  Kind::Schema,   Kind::Table,         Kind::View,     Kind::Index,
+  Kind::Sequence, Kind::Type,          Kind::Function, Kind::Dictionary,
+  Kind::Trigger,  Kind::PropertyGraph,
 };
 constexpr Kind kInPgClass[] = {Kind::Table, Kind::View, Kind::Index,
-                               Kind::Sequence};
+                               Kind::Sequence, Kind::PropertyGraph};
 constexpr Kind kConstrained[] = {Kind::Table, Kind::Type};
 constexpr Kind kTriggers[] = {Kind::Trigger};
 constexpr Kind kServers[] = {Kind::Server};

@@ -1,0 +1,5 @@
+duckdb==2.0.1
+kuzu==0.11.3
+ladybug==0.23.1
+neo4j==6.4.1
+python-arango==8.3.8

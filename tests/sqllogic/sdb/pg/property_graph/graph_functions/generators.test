@@ -1,0 +1,334 @@
+query
+SELECT * FROM random_graph(6, edges := 5) ORDER BY source, target;
+----
+source	target
+0	1
+0	2
+2	4
+2	5
+3	5
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (source, target)) AS pairs, bool_and(0 <= source AND source < target AND target < 100) AS fits FROM random_graph(100, edges := 300);
+----
+edges	pairs	fits
+300	300	t
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (source, target)) AS pairs, bool_and(0 <= least(source, target) AND greatest(source, target) < 100 AND source <> target) AS fits, bool_or(source > target) AS both_ways
+FROM random_graph(100, edges := 300, directed := true);
+----
+edges	pairs	fits	both_ways
+300	300	t	t
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (source, target)) AS pairs FROM random_graph(100, probability := 1);
+----
+edges	pairs
+4950	4950
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (source, target)) AS pairs FROM random_graph(100, probability := 1.0, directed := true);
+----
+edges	pairs
+9900	9900
+
+
+query
+SELECT count(*) AS edges FROM random_graph(100, probability := 0);
+----
+edges
+0
+
+
+query
+SELECT count(*) BETWEEN 49000 AND 51000 AS near, count(*) = count(DISTINCT (source, target)) AS once FROM random_graph(1001, probability := 0.1);
+----
+near	once
+t	t
+
+
+query
+SELECT count(*) AS edges FROM random_graph(0, edges := 0);
+----
+edges
+0
+
+
+query
+SELECT count(*) AS edges FROM random_graph(1, probability := 0.5);
+----
+edges
+0
+
+
+query
+SELECT (SELECT list(g ORDER BY g) FROM random_graph(50, edges := 100) AS g) = (SELECT list(g ORDER BY g) FROM random_graph(50, edges := 100, seed := 0) AS g) AS same_seed,
+    (SELECT list(g ORDER BY g) FROM random_graph(50, edges := 100) AS g) = (SELECT list(g ORDER BY g) FROM random_graph(50, edges := 100, seed := 1) AS g) AS other_seed;
+----
+same_seed	other_seed
+t	f
+
+
+query
+SELECT * FROM small_world_graph(6, 2, 0) ORDER BY source, target;
+----
+source	target
+0	1
+1	2
+2	3
+3	4
+4	5
+5	0
+
+
+query
+SELECT * FROM small_world_graph(5, degree := 4, probability := 0) ORDER BY source, target;
+----
+source	target
+0	1
+0	2
+1	2
+1	3
+2	3
+2	4
+3	0
+3	4
+4	0
+4	1
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (least(source, target), greatest(source, target))) AS pairs, bool_and(source <> target AND least(source, target) >= 0 AND greatest(source, target) < 100) AS fits,
+    count(*) FILTER (WHERE (target - source + 100) % 100 > 3) BETWEEN 60 AND 120 AS moved
+FROM small_world_graph(100, 6, 0.3);
+----
+edges	pairs	fits	moved
+300	300	t	t
+
+
+query
+SELECT count(*) AS edges FROM small_world_graph(10, 0, 0.5);
+----
+edges
+0
+
+
+query
+SELECT (SELECT list(g ORDER BY g) FROM small_world_graph(50, 4, 0.5) AS g) = (SELECT list(g ORDER BY g) FROM small_world_graph(50, 4, 0.5, 0) AS g) AS same_seed,
+    (SELECT list(g ORDER BY g) FROM small_world_graph(50, 4, 0.5) AS g) = (SELECT list(g ORDER BY g) FROM small_world_graph(50, 4, 0.5, seed := 1) AS g) AS other_seed;
+----
+same_seed	other_seed
+t	f
+
+
+query
+SELECT * FROM preferential_attachment_graph(6, 1) ORDER BY source, target;
+----
+source	target
+1	0
+2	1
+3	1
+4	3
+5	3
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (source, target)) AS pairs, count(DISTINCT source) AS newcomers, bool_and(source > target AND target >= 0 AND source < 100) AS fits
+FROM preferential_attachment_graph(100, 3);
+----
+edges	pairs	newcomers	fits
+291	291	99	t
+
+
+query
+SELECT (SELECT list(g ORDER BY g) FROM preferential_attachment_graph(50, 2) AS g) = (SELECT list(g ORDER BY g) FROM preferential_attachment_graph(50, 2, seed := 0) AS g) AS same_seed,
+    (SELECT list(g ORDER BY g) FROM preferential_attachment_graph(50, 2) AS g) = (SELECT list(g ORDER BY g) FROM preferential_attachment_graph(50, 2, seed := 1) AS g) AS other_seed;
+----
+same_seed	other_seed
+t	f
+
+
+query
+SELECT count(*) AS edges, bool_and(least(source, target) >= 0 AND greatest(source, target) < 1024) AS fits FROM kronecker_graph(10);
+----
+edges	fits
+16384	t
+
+
+query
+SELECT count(*) AS edges, count(DISTINCT (source, target)) AS pairs, bool_and(source = target) AS loops FROM kronecker_graph(4, edges_per_vertex := 2, a := 1, b := 0, c := 0);
+----
+edges	pairs	loops
+32	1	t
+
+
+query
+SELECT count(*) AS edges, bool_and(source = 0 AND target = 0) AS alone FROM kronecker_graph(0, 3);
+----
+edges	alone
+3	t
+
+
+query
+SELECT (SELECT list(g ORDER BY g) FROM kronecker_graph(5) AS g) = (SELECT list(g ORDER BY g) FROM kronecker_graph(5, seed := 0) AS g) AS same_seed,
+    (SELECT list(g ORDER BY g) FROM kronecker_graph(5) AS g) = (SELECT list(g ORDER BY g) FROM kronecker_graph(5, seed := 1) AS g) AS other_seed;
+----
+same_seed	other_seed
+t	f
+
+
+statement ok
+CREATE TABLE town (id bigint PRIMARY KEY);
+
+
+statement ok
+INSERT INTO town SELECT * FROM range(20);
+
+
+statement ok
+CREATE TABLE road AS SELECT row_number() OVER (ORDER BY source, target) AS id, source, target FROM random_graph(20, edges := 40);
+
+
+statement ok
+CREATE PROPERTY GRAPH towns VERTEX TABLES (town) EDGE TABLES (road KEY (id) SOURCE KEY (source) REFERENCES town (id) DESTINATION KEY (target) REFERENCES town (id));
+
+
+query
+SELECT * FROM density(towns, directed := false);
+----
+density
+0.21052631578947367
+
+
+query
+SELECT v.n, count(*) AS edges FROM (VALUES (4), (5)) AS v (n), random_graph(v.n, probability := 1) GROUP BY v.n ORDER BY v.n;
+----
+n	edges
+4	6
+5	10
+
+
+statement ok
+CREATE VIEW drawn AS SELECT * FROM random_graph(4, probability := 1);
+
+
+query
+SELECT * FROM drawn ORDER BY source, target;
+----
+source	target
+0	1
+0	2
+0	3
+1	2
+1	3
+2	3
+
+
+statement error
+SELECT * FROM random_graph(10);
+----
+db error: ERROR: either edges or probability must be given
+
+
+statement error
+SELECT * FROM random_graph(10, edges := 5, probability := 0.5);
+----
+db error: ERROR: either edges or probability must be given
+
+
+statement error
+SELECT * FROM random_graph(-1, edges := 0);
+----
+db error: ERROR: vertices must be 0 or more
+
+
+statement error
+SELECT * FROM random_graph(10, edges := 46);
+----
+db error: ERROR: edges must be between 0 and the number of pairs of vertices
+
+
+statement error
+SELECT * FROM random_graph(10, edges := -1);
+----
+db error: ERROR: edges must be between 0 and the number of pairs of vertices
+
+
+statement error
+SELECT * FROM random_graph(10, probability := 1.5);
+----
+db error: ERROR: probability must be between 0 and 1
+
+
+statement error
+SELECT * FROM random_graph(10, 5, 0.5, true, 0, 1);
+----
+db error: ERROR: Function random_graph() does not support the supplied arguments. You might need to add explicit type casts.
+Candidate functions:
+	random_graph(vertices BIGINT, edges BIGINT := NULL, probability DOUBLE := NULL, directed BOOLEAN := false, seed BIGINT := 0)
+
+
+statement error
+SELECT * FROM small_world_graph(-1, 2, 0);
+----
+db error: ERROR: vertices must be 0 or more
+
+
+statement error
+SELECT * FROM small_world_graph(10, 3, 0);
+----
+db error: ERROR: degree must be an even number, 0 or more
+
+
+statement error
+SELECT * FROM small_world_graph(10, 10, 0);
+----
+db error: ERROR: degree must be less than vertices
+
+
+statement error
+SELECT * FROM small_world_graph(10, 2, -0.5);
+----
+db error: ERROR: probability must be between 0 and 1
+
+
+statement error
+SELECT * FROM preferential_attachment_graph(10, 0);
+----
+db error: ERROR: edges_per_vertex must be 1 or more
+
+
+statement error
+SELECT * FROM preferential_attachment_graph(3, 3);
+----
+db error: ERROR: vertices must be more than edges_per_vertex
+
+
+statement error
+SELECT * FROM kronecker_graph(32);
+----
+db error: ERROR: scale must be between 0 and 31
+
+
+statement error
+SELECT * FROM kronecker_graph(3, edges_per_vertex := -1);
+----
+db error: ERROR: edges_per_vertex must be 0 or more
+
+
+statement error
+SELECT * FROM kronecker_graph(3, a := 0.9);
+----
+db error: ERROR: a, b and c must be 0 or more and add up to at most 1
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (random_graph(towns) MATCH (t) COLUMNS (t.id));
+----
+db error: ERROR: graph function "random_graph" does not exist
+HINT: Did you mean "random_walks"?

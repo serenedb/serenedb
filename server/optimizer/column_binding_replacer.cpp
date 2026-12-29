@@ -637,6 +637,16 @@ class ReplacedBindingVerifier : public LogicalOperatorVisitor {
 }  // namespace
 #endif
 
+void ColumnBindingReplacer::VerifyReplaced(
+  [[maybe_unused]] LogicalOperator& root,
+  [[maybe_unused]] LogicalOperator& replaced_subtree) const {
+#ifdef D_ASSERT_IS_ENABLED
+  DUCKDB_DEBUG_VERIFY_GUARD();
+  ReplacedBindingVerifier verifier(replacement_bindings, replaced_subtree);
+  verifier.VisitOperator(root);
+#endif
+}
+
 AncestorBindingReplacer::AncestorBindingReplacer(
   ColumnBindingReplacer& replacer_p)
   : replacer(replacer_p) {
@@ -653,17 +663,6 @@ bool AncestorBindingReplacer::Replace(LogicalOperator& ancestor) {
     }
   }
   return false;
-}
-
-void AncestorBindingReplacer::Verify(
-  [[maybe_unused]] LogicalOperator& root,
-  [[maybe_unused]] LogicalOperator& replaced_subtree) const {
-#ifdef D_ASSERT_IS_ENABLED
-  DUCKDB_DEBUG_VERIFY_GUARD();
-  ReplacedBindingVerifier verifier(replacer.replacement_bindings,
-                                   replaced_subtree);
-  verifier.VisitOperator(root);
-#endif
 }
 
 }  // namespace duckdb

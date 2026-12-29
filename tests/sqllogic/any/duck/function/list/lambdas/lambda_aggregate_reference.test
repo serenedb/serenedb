@@ -1,0 +1,79 @@
+show-column-names false
+
+statement ok
+CREATE TABLE t AS SELECT range i, [range, range + 1] l FROM range(3);
+
+statement error
+SELECT [fruit for fruit in ['apple', 'banana'] if string_agg(fruit, 'a')];
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+statement error
+SELECT list_filter(['apple', 'banana'], lambda x: count(x) > 0);
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+statement error
+SELECT list_transform([1, 2, 3], lambda x: sum(x));
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: sum(i) FILTER (WHERE i > x)) FROM t;
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: list(i ORDER BY i * x)) FROM t;
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+statement error
+SELECT list_transform([1, 2], lambda x: list_transform([3], lambda y: sum(x * y))) FROM t;
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+query
+SELECT list_transform([1, 2], lambda x: x + sum(i)) FROM t;
+----
+{4,5}
+
+query
+SELECT list_transform([1, 2], lambda x: list_transform([10], lambda y: x + y + sum(i))) FROM t;
+----
+{{14},{15}}
+
+query
+SELECT i, list_transform([1, 2], lambda x: x * count(*)) FROM t GROUP BY i ORDER BY i;
+----
+0	{1,2}
+1	{1,2}
+2	{1,2}
+
+query
+SELECT i FROM t GROUP BY i HAVING len(list_filter([1, 2, 3], lambda x: x > sum(i))) > 1 ORDER BY i;
+----
+0
+1
+
+query
+SELECT sum(list_reduce(l, lambda x, y: x + y)) FROM t;
+----
+9
+
+statement error
+SELECT list_transform([1, 2], lambda i: sum(i)) FROM t;
+----
+<REGEX>:.*aggregate functions cannot reference lambda parameters.*
+
+
+query
+SELECT list_transform([1, 2], lambda i: sum(t.i) + i) FROM t;
+----
+{4,5}

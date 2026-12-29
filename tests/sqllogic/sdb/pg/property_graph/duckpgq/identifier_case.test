@@ -1,0 +1,57 @@
+statement ok
+CREATE TABLE Person (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE Knows (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO Person VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+statement ok
+INSERT INTO Knows VALUES (1, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (Person)
+EDGE TABLES (Knows KEY ("src") SOURCE KEY (src) REFERENCES Person (id) DESTINATION KEY (dst) REFERENCES Person (id) LABEL friend);
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->(q:Person) COLUMNS (P))
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+statement error
+FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->(q:Person) COLUMNS (P.name, Q.ROWID AS r))
+----
+db error: ERROR: property "rowid" does not exist
+
+
+query rowsort
+FROM GRAPH_TABLE (g MATCH (p:Person)-[k:friend]->?(q:Person) COLUMNS (P.name AS pn, Q.name AS qn))
+----
+pn	qn
+a	a
+a	b
+b	b
+c	c
+
+
+statement error
+FROM GRAPH_TABLE (pagerank(g, vertex_labels := Person, edge_labels := Knows) MATCH (p) COLUMNS (p.rank));
+----
+db error: ERROR: no edge of property graph "g" has label "knows"
+
+
+query
+SELECT * FROM GRAPH_TABLE (PageRank(G, Vertex_Labels := Person, EDGE_LABELS := Friend, Result := Score) MATCH (p:Person) COLUMNS (P.ID, round(P.score, 6) AS score)) ORDER BY id;
+----
+id	score
+1	0.25974
+2	0.480519
+3	0.25974

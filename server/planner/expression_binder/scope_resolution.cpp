@@ -171,7 +171,8 @@ static bool CombineMissingColumns(ErrorData& current, ErrorData new_error) {
   }
   // generate a new (combined) error
   current = BinderException::ColumnNotFound(
-    Identifier(column_name), StringsToIdentifiers(top_candidates), location);
+    Identifier(column_name), StringsToIdentifiers(top_candidates), true,
+    location);
   return true;
 }
 

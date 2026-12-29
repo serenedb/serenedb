@@ -130,7 +130,6 @@ StarExpressionType Binder::FindStarExpression(
       for (auto& column : columns) {
         values.emplace_back(NameOfColumn(column));
       }
-      D_ASSERT(!values.empty());
       expr = ConstantExpression::FromValue(
         Value::LIST(LogicalType::VARCHAR, values));
       return StarExpressionType::STAR;
@@ -536,7 +535,9 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(
   auto found = bind_context.FindColumn({.name = star.RelationName()},
                                        star.GetQueryLocation());
   if (!found.table) {
-    bind_context.NotFound(relation).Throw();
+    auto error = bind_context.NotFound(relation);
+    error.AddQueryLocation(star);
+    error.Throw();
   }
   if (!found.table->IsNullExtended()) {
     return nullptr;

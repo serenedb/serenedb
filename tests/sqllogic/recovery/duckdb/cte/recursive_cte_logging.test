@@ -575,7 +575,7 @@ CALL enable_logging('PhysicalOperator');
 statement ok
 CALL truncate_sdb_logs();
 
-# A filter on recurring state rejects the direct probe and retains full-scan work accounting.
+# A join on an expression over the key rejects the direct probe and retains full-scan work accounting.
 query
 WITH RECURSIVE t(k, v) USING KEY (k) AS (
 	SELECT i, 0
@@ -583,7 +583,7 @@ WITH RECURSIVE t(k, v) USING KEY (k) AS (
 	UNION ALL
 	SELECT r.k, r.v + 1
 	FROM range(current_setting('standard_vector_size')::BIGINT * 4) n(i)
-	JOIN (SELECT * FROM recurring.t WHERE v < 2) r ON r.k = n.i
+	JOIN (SELECT * FROM recurring.t WHERE v < 2) r ON r.k % 1000000 = n.i
 )
 SELECT count(*) = current_setting('standard_vector_size')::BIGINT * 4, max(v) FROM t;
 ----

@@ -1,0 +1,346 @@
+statement ok
+CREATE TABLE ot_person (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE ot_city (name text PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE ot_firm (country text, number int, PRIMARY KEY (country, number));
+
+
+statement ok
+CREATE TABLE ot_tag (id int PRIMARY KEY);
+
+
+statement ok
+CREATE TABLE ot_knows (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+CREATE TABLE ot_lives (id int PRIMARY KEY, person int, city text);
+
+
+statement ok
+CREATE TABLE ot_road (id int PRIMARY KEY, src text, dst text, w int);
+
+
+statement ok
+CREATE TABLE ot_works (id int PRIMARY KEY, person int, country text, number int);
+
+
+statement ok
+CREATE TABLE ot_seat (id int PRIMARY KEY, country text, number int, city text);
+
+
+statement ok
+CREATE TABLE ot_likes (id int PRIMARY KEY, person int, tag int);
+
+
+statement ok
+INSERT INTO ot_person VALUES (1, 'ann'), (2, 'bob'), (3, 'cid');
+
+
+statement ok
+INSERT INTO ot_city VALUES ('A'), ('B'), ('C');
+
+
+statement ok
+INSERT INTO ot_firm VALUES ('de', 1), ('fr', 2);
+
+
+statement ok
+INSERT INTO ot_tag VALUES (1), (2);
+
+
+statement ok
+INSERT INTO ot_knows VALUES (1, 1, 2, 5), (2, 2, 3, 1);
+
+
+statement ok
+INSERT INTO ot_lives VALUES (1, 1, 'A'), (2, 3, 'B');
+
+
+statement ok
+INSERT INTO ot_road VALUES (1, 'A', 'B', 7), (2, 'B', 'C', 2), (3, 'C', 'A', 1);
+
+
+statement ok
+INSERT INTO ot_works VALUES (1, 2, 'de', 1);
+
+
+statement ok
+INSERT INTO ot_seat VALUES (1, 'de', 1, 'C'), (2, 'fr', 2, 'A');
+
+
+statement ok
+INSERT INTO ot_likes VALUES (1, 3, 1), (2, 1, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH ot_g
+    VERTEX TABLES (
+        ot_person PROPERTIES (name),
+        ot_city PROPERTIES (name),
+        ot_firm PROPERTIES (country || number AS name),
+        ot_tag PROPERTIES ('t' || id AS name)
+    )
+    EDGE TABLES (
+        ot_knows SOURCE KEY (src) REFERENCES ot_person (id) DESTINATION KEY (dst) REFERENCES ot_person (id) PROPERTIES (w),
+        ot_lives SOURCE KEY (person) REFERENCES ot_person (id) DESTINATION KEY (city) REFERENCES ot_city (name)
+            PROPERTIES (3 AS w),
+        ot_road SOURCE KEY (src) REFERENCES ot_city (name) DESTINATION KEY (dst) REFERENCES ot_city (name) PROPERTIES (w),
+        ot_works SOURCE KEY (person) REFERENCES ot_person (id)
+            DESTINATION KEY (country, number) REFERENCES ot_firm (country, number) PROPERTIES (1 AS w),
+        ot_seat SOURCE KEY (country, number) REFERENCES ot_firm (country, number)
+            DESTINATION KEY (city) REFERENCES ot_city (name) PROPERTIES (2 AS w),
+        ot_likes SOURCE KEY (person) REFERENCES ot_person (id) DESTINATION KEY (tag) REFERENCES ot_tag (id)
+            PROPERTIES (4 AS w)
+    );
+
+
+query
+SELECT a, listagg(b || hops, ' ' ORDER BY hops, b) AS reached
+FROM GRAPH_TABLE (ot_g MATCH ANY SHORTEST (a)-[e]->+(b) COLUMNS (a.name AS a, b.name AS b, ':' || count(e.*) AS hops))
+GROUP BY a ORDER BY a;
+----
+a	reached
+A	B:1 C:2 A:3
+B	C:1 A:2 B:3
+C	A:1 B:2 C:3
+ann	A:1 bob:1 t2:1 B:2 cid:2 de1:2 C:3 t1:3
+bob	cid:1 de1:1 B:2 C:2 t1:2 A:3
+cid	B:1 t1:1 C:2 A:3
+de1	C:1 A:2 B:3
+fr2	A:1 B:2 C:3
+
+
+query
+SELECT a, hops
+FROM GRAPH_TABLE (ot_g MATCH ANY SHORTEST (a)-[e]->*(b IS ot_city WHERE b.name = 'C') COLUMNS (a.name AS a, count(e.*) AS hops))
+ORDER BY hops, a;
+----
+a	hops
+C	0
+B	1
+de1	1
+A	2
+bob	2
+cid	2
+ann	3
+fr2	3
+
+
+query
+SELECT a, hops
+FROM GRAPH_TABLE (ot_g MATCH ANY SHORTEST (b IS ot_city WHERE b.name = 'C')<-[e]-*(a) COLUMNS (a.name AS a, count(e.*) AS hops))
+ORDER BY hops, a;
+----
+a	hops
+C	0
+B	1
+de1	1
+A	2
+bob	2
+cid	2
+ann	3
+fr2	3
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (ot_g MATCH ANY SHORTEST (a IS ot_tag)-[e]-*(b IS ot_firm) COLUMNS (a.name AS a, b.name AS b, count(e.*) AS hops))
+ORDER BY a, b;
+----
+a	b	hops
+t1	de1	3
+t1	fr2	4
+t2	de1	3
+t2	fr2	3
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (ot_g MATCH SIMPLE (a)-[e IS ot_road | ot_seat]->+(b) COLUMNS (a.name AS a, b.name AS b, count(e.*) AS hops))
+ORDER BY a, hops;
+----
+a	b	hops
+A	B	1
+A	C	2
+A	A	3
+B	C	1
+B	A	2
+B	B	3
+C	A	1
+C	B	2
+C	C	3
+de1	C	1
+de1	A	2
+de1	B	3
+fr2	A	1
+fr2	B	2
+fr2	C	3
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (ot_g MATCH ACYCLIC (a)-[e IS ot_road | ot_seat]->+(b) COLUMNS (a.name AS a, b.name AS b, count(e.*) AS hops))
+ORDER BY a, hops;
+----
+a	b	hops
+A	B	1
+A	C	2
+B	C	1
+B	A	2
+C	A	1
+C	B	2
+de1	C	1
+de1	A	2
+de1	B	3
+fr2	A	1
+fr2	B	2
+fr2	C	3
+
+
+query
+SELECT a, b, hops, cost
+FROM GRAPH_TABLE (ot_g MATCH p = ANY CHEAPEST (a WHERE a.name IN ('ann', 'fr2'))-[e COST e.w]->+(b IS ot_city | ot_firm)
+    COLUMNS (a.name AS a, b.name AS b, path_length(p) AS hops, path_cost(p) AS cost))
+ORDER BY a, b;
+----
+a	b	hops	cost
+ann	A	1	3
+ann	B	3	9
+ann	C	3	8
+ann	de1	2	6
+fr2	A	1	2
+fr2	B	2	9
+fr2	C	3	11
+
+
+query
+SELECT a, b, c, hops
+FROM GRAPH_TABLE (ot_g MATCH ANY SHORTEST (a IS ot_person WHERE a.name = 'bob')-[e]->*(b)-[f]->(c)
+    COLUMNS (a.name AS a, b.name AS b, c.name AS c, count(e.*) AS hops))
+ORDER BY hops, b, c;
+----
+a	b	c	hops
+bob	bob	cid	0
+bob	bob	de1	0
+bob	cid	B	1
+bob	cid	t1	1
+bob	de1	C	1
+bob	C	A	2
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (ot_g MATCH SHORTEST 2 (a WHERE a.name IN ('ann', 'de1'))-[e]->*(b)<-[f IS ot_seat]-(c)
+    COLUMNS (a.name AS a, c.name AS b, count(e.*) AS hops))
+ORDER BY a, b, hops;
+----
+a	b	hops
+ann	de1	3
+ann	de1	3
+ann	fr2	1
+ann	fr2	4
+de1	de1	1
+de1	de1	4
+de1	fr2	2
+de1	fr2	5
+
+
+query
+SELECT a, b, hops
+FROM GRAPH_TABLE (ot_g MATCH ALL SHORTEST (a WHERE a.name IN ('ann', 'fr2'))-[e]->{1,3}(b IS ot_city)
+    COLUMNS (a.name AS a, b.name AS b, count(e.*) AS hops))
+ORDER BY a, b, hops;
+----
+a	b	hops
+ann	A	1
+ann	B	2
+ann	C	3
+ann	C	3
+fr2	A	1
+fr2	B	2
+fr2	C	3
+
+
+query
+SELECT a, b, count(*) AS walks
+FROM GRAPH_TABLE (ot_g MATCH (a)-[e]->{2,3}(b IS ot_city) COLUMNS (a.name AS a, b.name AS b))
+GROUP BY ALL ORDER BY a, b;
+----
+a	b	walks
+A	A	1
+A	C	1
+B	A	1
+B	B	1
+C	B	1
+C	C	1
+ann	B	2
+ann	C	2
+bob	A	1
+bob	B	1
+bob	C	2
+cid	A	1
+cid	C	1
+de1	A	1
+de1	B	1
+fr2	B	1
+fr2	C	1
+
+
+query
+SELECT b, c, hops
+FROM GRAPH_TABLE (ot_g MATCH ANY SHORTEST (a IS ot_person WHERE a.name = 'ann')-[e]->*(b), ANY SHORTEST (b)-[f]->+(c IS ot_firm | ot_tag)
+    COLUMNS (b.name AS b, c.name AS c, count(e.*) + count(f.*) AS hops))
+ORDER BY b, c;
+----
+b	c	hops
+ann	de1	2
+ann	t1	3
+ann	t2	1
+bob	de1	2
+bob	t1	3
+cid	t1	3
+
+
+query
+SELECT a, listagg(b || walks, ' ' ORDER BY b) AS walks
+FROM (SELECT a, b, ':' || count(*) AS walks
+      FROM GRAPH_TABLE (ot_g MATCH (a)-[e]->{1,8}(b) COLUMNS (a.name AS a, b.name AS b)) GROUP BY a, b)
+GROUP BY a ORDER BY a;
+----
+a	walks
+A	A:2 B:3 C:3
+B	A:3 B:2 C:3
+C	A:3 B:3 C:2
+ann	A:7 B:7 C:6 bob:1 cid:1 de1:1 t1:1 t2:1
+bob	A:4 B:5 C:5 cid:1 de1:1 t1:1
+cid	A:2 B:3 C:3 t1:1
+de1	A:3 B:2 C:3
+fr2	A:3 B:3 C:2
+
+
+query
+SELECT b, c, count(*) AS walks, max(first) AS first, max(second) AS second
+FROM GRAPH_TABLE (ot_g MATCH (a WHERE a.name = 'ann')-[e IS ot_knows | ot_lives]->{1,2}(b)-[f]->{1,8}(c)
+    COLUMNS (b.name AS b, c.name AS c, count(e.*) AS first, count(f.*) AS second))
+GROUP BY b, c ORDER BY b, c;
+----
+b	c	walks	first	second
+A	A	2	1	6
+A	B	3	1	7
+A	C	3	1	8
+bob	A	4	1	7
+bob	B	5	1	8
+bob	C	5	1	8
+bob	cid	1	1	1
+bob	de1	1	1	1
+bob	t1	1	1	2
+cid	A	2	2	6
+cid	B	3	2	7
+cid	C	3	2	8
+cid	t1	1	2	1

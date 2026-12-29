@@ -1,0 +1,614 @@
+statement ok
+CREATE TABLE st_person (id int PRIMARY KEY, name text, age int, home struct(city text, zip int), secret text);
+
+
+statement ok
+CREATE TABLE st_company (id int PRIMARY KEY, name text, vat int);
+
+
+statement ok
+CREATE TABLE st_knows (id int PRIMARY KEY, a int REFERENCES st_person, b int REFERENCES st_person, since int);
+
+
+statement ok
+CREATE TABLE st_works (id int PRIMARY KEY, a int REFERENCES st_person, b int REFERENCES st_company, pay int);
+
+
+statement ok
+CREATE TABLE st_outer (x int, r struct(vat int, "Odd Name" text));
+
+
+statement ok
+INSERT INTO st_person VALUES (1, 'Ann', 30, {'city': 'Rome', 'zip': 11}, 's1'), (2, 'Bob', 40, NULL, 's2'), (3, 'Cid', NULL, {'city': 'Oslo', 'zip': 33}, 's3');
+
+
+statement ok
+INSERT INTO st_company VALUES (1, 'Acme', 77);
+
+
+statement ok
+INSERT INTO st_knows VALUES (10, 1, 2, 2001), (20, 2, 3, 2002);
+
+
+statement ok
+INSERT INTO st_works VALUES (10, 3, 1, 500);
+
+
+statement ok
+INSERT INTO st_outer VALUES (77, {'vat': 5, 'Odd Name': 'odd'});
+
+
+statement ok
+CREATE PROPERTY GRAPH st_g
+    VERTEX TABLES (
+        st_person LABEL person PROPERTIES (name, id, age, home) LABEL named PROPERTIES (name, upper(name) AS big),
+        st_company LABEL company PROPERTIES (vat, id, name) LABEL named PROPERTIES (name, upper(name) AS big))
+    EDGE TABLES (
+        st_knows SOURCE KEY (a) REFERENCES st_person (id) DESTINATION KEY (b) REFERENCES st_person (id) LABEL knows PROPERTIES (id, since),
+        st_works SOURCE KEY (a) REFERENCES st_person (id) DESTINATION KEY (b) REFERENCES st_company (id) LABEL works PROPERTIES (id, pay));
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (a.*)) ORDER BY id;
+----
+name	id	age	home
+Ann	1	30	(Rome,11)
+Bob	2	40	NULL
+Cid	3	NULL	(Oslo,33)
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (A.*, a.id AS again)) ORDER BY id;
+----
+name	id	age	home	again
+Ann	1	30	(Rome,11)	1
+Bob	2	40	NULL	2
+Cid	3	NULL	(Oslo,33)	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a) COLUMNS (a.*)) ORDER BY ALL;
+----
+name	id	age	home	big	vat
+Acme	1	NULL	NULL	ACME	77
+Ann	1	30	(Rome,11)	ANN	NULL
+Bob	2	40	NULL	BOB	NULL
+Cid	3	NULL	(Oslo,33)	CID	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS named) COLUMNS (a.*)) ORDER BY ALL;
+----
+name	big
+Acme	ACME
+Ann	ANN
+Bob	BOB
+Cid	CID
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS named | company) COLUMNS (a.*)) ORDER BY ALL;
+----
+name	big	vat	id
+Acme	ACME	77	1
+Ann	ANN	NULL	1
+Bob	BOB	NULL	2
+Cid	CID	NULL	3
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS !person) COLUMNS (a.*)) ORDER BY ALL;
+----
+vat	id	name	big
+77	1	Acme	ACME
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS named)-[e IS works]->(), (a IS person) COLUMNS (a.*)) ORDER BY ALL;
+----
+name	id	age	home	big
+Cid	3	NULL	(Oslo,33)	CID
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a)-[e]->(b) COLUMNS (e.*, b.* EXCLUDE (home))) ORDER BY ALL;
+----
+id	since	pay	name	id	age	big	vat
+10	2001	NULL	Bob	2	40	BOB	NULL
+10	NULL	500	Acme	1	NULL	ACME	77
+20	2002	NULL	Cid	3	NULL	CID	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS works]->(b IS company) COLUMNS (*));
+----
+name	id	age	home	id	pay	vat	id	name
+Cid	3	NULL	(Oslo,33)	10	500	77	1	Acme
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (b IS company)<-[IS works]-(a IS person)<-[IS knows]-(), (a) COLUMNS (*));
+----
+vat	id	name	name	id	age	home
+77	1	Acme	Cid	3	NULL	(Oslo,33)
+
+
+query
+SELECT id, name, id AS id2 FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS works]->(b IS company) COLUMNS (b.*));
+----
+id	name	id2
+1	Acme	1
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS works]->(b IS company) COLUMNS (b.*, e.*)) AS t (p, q, r, s, u);
+----
+p	q	r	s	u
+77	1	Acme	10	500
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (a.* EXCLUDE (home) REPLACE (a.age + 1 AS age) RENAME (name AS who))) ORDER BY id;
+----
+who	id	age
+Ann	1	31
+Bob	2	41
+Cid	3	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->(b IS person) COLUMNS (* EXCLUDE (a.home, b.home, b.id, since))) ORDER BY ALL;
+----
+name	id	age	id	name	age
+Ann	1	30	10	Bob	40
+Bob	2	40	20	Cid	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (a.* LIKE '%a%')) ORDER BY ALL;
+----
+name	age
+Ann	30
+Bob	40
+Cid	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->(b IS person) COLUMNS (COLUMNS('^(id|since)$') + 1)) ORDER BY ALL;
+----
+id	id	since	id
+2	11	2002	3
+3	21	2003	4
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->(b IS person) COLUMNS (COLUMNS(e.*) AS "e_\0", COLUMNS(lambda c: c LIKE '%m%') AS "\0_x")) ORDER BY ALL;
+----
+e_id	e_since	name_x	home_x	name_x	home_x
+10	2001	Ann	(Rome,11)	Bob	NULL
+20	2002	Bob	NULL	Cid	(Oslo,33)
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->{0,2}(b IS person) COLUMNS (a.id AS a, b.id AS b, sum(COLUMNS(e.*)) AS "sum_\0", count(e.*) AS n)) ORDER BY a, b;
+----
+a	b	sum_id	sum_since	n
+1	1	NULL	NULL	0
+1	2	10	2001	1
+1	3	30	4003	2
+2	2	NULL	NULL	0
+2	3	20	2002	1
+3	3	NULL	NULL	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->{1,2}(b IS person) COLUMNS (a.id AS a, string_agg(COLUMNS(e.*)::text, '-' ORDER BY e.id) AS "\0_list")) ORDER BY ALL;
+----
+a	id_list	since_list
+1	10	2001
+1	10-20	2001-2002
+2	20	2002
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->(b IS person) COLUMNS (COLUMNS([c for c in (a.*) if c <> 'home']), greatest(*COLUMNS(e.*)) AS largest)) ORDER BY ALL;
+----
+name	id	age	largest
+Ann	1	30	2001
+Bob	2	40	2002
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company)<-[e IS works]-(c)<-[f IS knows]-{1,2}(b) COLUMNS (*)) ORDER BY ALL;
+----
+vat	id	name	id	pay	name	id	age	home	big	vat	name	id	age	home	big	vat
+77	1	Acme	10	500	Cid	3	NULL	(Oslo,33)	CID	NULL	Ann	1	30	(Rome,11)	ANN	NULL
+77	1	Acme	10	500	Cid	3	NULL	(Oslo,33)	CID	NULL	Bob	2	40	NULL	BOB	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company)<-[e IS works]-(c IS named)<-[f IS knows]-?(b IS named) COLUMNS (*)) ORDER BY ALL;
+----
+vat	id	name	id	pay	name	big	id	since	name	big
+77	1	Acme	10	500	Cid	CID	20	2002	Bob	BOB
+77	1	Acme	10	500	Cid	CID	NULL	NULL	Cid	CID
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e]->(b) ONE ROW PER VERTEX (v) COLUMNS (element_number(v) AS n, v.* EXCLUDE (home))) ORDER BY ALL;
+----
+n	name	id	age	big	vat
+1	Ann	1	30	ANN	NULL
+1	Bob	2	40	BOB	NULL
+1	Cid	3	NULL	CID	NULL
+3	Acme	1	NULL	ACME	77
+3	Bob	2	40	BOB	NULL
+3	Cid	3	NULL	CID	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e]->(b IS company) ONE ROW PER STEP (v, x, y) COLUMNS (x.*, y.name)) ORDER BY ALL;
+----
+id	since	pay	name
+10	NULL	500	Acme
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (IS person)-[IS works]->() ONE ROW PER VERTEX (v) COLUMNS (* EXCLUDE (home))) ORDER BY ALL;
+----
+name	id	age	big	vat
+Acme	1	NULL	ACME	77
+Cid	3	NULL	CID	NULL
+
+
+query
+SELECT * FROM st_outer, GRAPH_TABLE (st_g MATCH (a IS company WHERE a.vat = x) COLUMNS (st_outer.*, a.*));
+----
+x	r	x	r	vat	id	name
+77	(5,odd)	77	(5,odd)	77	1	Acme
+
+
+query
+SELECT * FROM st_outer, GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (r.*, a.name));
+----
+x	r	vat	Odd Name	name
+77	(5,odd)	5	odd	Acme
+
+
+query
+SELECT g.* FROM st_outer, GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (st_outer.* RENAME (x AS "X of outer"), COLUMNS(r.*) AS "\0_r")) AS g;
+----
+X of outer	r	vat_r	Odd Name_r
+77	(5,odd)	5	odd
+
+
+query
+SELECT * FROM st_outer, GRAPH_TABLE (st_g MATCH (st_outer IS company) COLUMNS (st_outer.*));
+----
+x	r	vat	id	name
+77	(5,odd)	77	1	Acme
+
+
+query
+SELECT x, (SELECT sum(id) FROM GRAPH_TABLE (st_g MATCH (a IS company WHERE a.vat = x) COLUMNS (a.*, st_outer.*))) AS s FROM st_outer;
+----
+x	s
+77	1
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->{1,2}(b IS person) COLUMNS (a.id, e.*));
+----
+db error: ERROR: element variable "e" is bound by a quantifier and must be used in an aggregate function
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH p = (a IS person)-[e IS knows]->(b IS person) COLUMNS (p.*));
+----
+db error: ERROR: path variable "p" cannot be used outside of a function of paths
+HINT: The functions of paths are path_length, path_cost, vertices and edges.
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (IS person)-[IS knows]->() COLUMNS (*));
+----
+db error: ERROR: "*" needs an element variable that is not bound by a quantifier
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (IS person)-[e IS knows]->{1,2}() COLUMNS (*));
+----
+db error: ERROR: "*" needs an element variable that is not bound by a quantifier
+
+
+query error
+SELECT * FROM st_outer, GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (a.id, concat(*COLUMNS(st_outer.*))));
+----
+db error: ERROR: complex graph table column must specify an explicit column name
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a) COLUMNS (nobody.*));
+----
+db error: ERROR: Referenced table "nobody" not found!
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (home.*));
+----
+db error: ERROR: Referenced table "home" not found!
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS ((a.home).*));
+----
+db error: ERROR: "*" is not supported here
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (upper(a.*)));
+----
+db error: ERROR: STAR expression is only allowed as the root element of an expression. Use COLUMNS(*) instead.
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (a.* EXCLUDE (secret)));
+----
+db error: ERROR: Column "secret" in EXCLUDE list not found in a
+Candidate bindings: "age"
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (a.* EXCLUDE (vat, id, name)));
+----
+db error: ERROR: COLUMNS has no columns: its "*" stands for no property
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) WHERE a.* IS NULL COLUMNS (a.id));
+----
+db error: ERROR: "*" not allowed here
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (count(a.*) AS n));
+----
+db error: ERROR: "*" is not supported here
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person) COLUMNS (a.*)) WHERE secret IS NULL;
+----
+db error: ERROR: Referenced column "secret" not found in FROM clause!
+Candidate bindings: "age"
+
+
+statement ok
+CREATE PROPERTY GRAPH st_bare
+    VERTEX TABLES (st_person LABEL person NO PROPERTIES)
+    EDGE TABLES (st_knows SOURCE KEY (a) REFERENCES st_person (id) DESTINATION KEY (b) REFERENCES st_person (id) LABEL knows PROPERTIES (since));
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_bare MATCH (a)-[e]->(b) COLUMNS (*)) ORDER BY since;
+----
+since
+2001
+2002
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_bare MATCH (a)-[e]->(b) COLUMNS (a.*, e.since AS s)) ORDER BY s;
+----
+s
+2001
+2002
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_bare MATCH (a) COLUMNS (a.*));
+----
+db error: ERROR: COLUMNS has no columns: its "*" stands for no property
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_bare MATCH (a) COLUMNS (*));
+----
+db error: ERROR: COLUMNS has no columns: its "*" stands for no property
+
+
+query error
+SELECT * FROM GRAPH_TABLE (st_bare MATCH (a) COLUMNS (COLUMNS(lambda c: c <> 'id')));
+----
+db error: ERROR: Star expression "COLUMNS(list_filter(CAST(list_value() AS varchar[]), (lambda c: (c != 'id'))))" resulted in an empty set of columns
+
+
+statement ok
+CREATE VIEW st_v1 AS SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (*));
+
+
+statement ok
+CREATE VIEW st_v2 AS SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->(b IS person)
+    COLUMNS (a.* EXCLUDE (home), e.* RENAME (id AS edge), b.* EXCLUDE (home) REPLACE (b.age + 1 AS age)));
+
+
+statement ok
+CREATE VIEW st_v3 AS SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->{1,2}(b IS person)
+    COLUMNS (a.id, sum(COLUMNS(e.*)) AS "sum_\0", count(e.*) AS n));
+
+
+statement ok
+CREATE VIEW st_v4 AS SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e]->(b IS company)
+    ONE ROW PER VERTEX (v) COLUMNS (v.*, element_number(v) + 1 AS next));
+
+
+statement ok
+CREATE VIEW st_v5 AS SELECT q.* FROM st_outer, GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (st_outer.x AS x, r.*, a.* LIKE 'v%')) AS q;
+
+
+statement ok
+CREATE VIEW st_v6 AS SELECT id FROM (SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company)<-[e IS works]-(b) COLUMNS (COLUMNS('^(id|pay)$') AS "\0_"))) AS t (id, x, y);
+
+
+statement ok
+CREATE FUNCTION st_f1() RETURNS TABLE (vat int, id int, name text) LANGUAGE sql
+    BEGIN ATOMIC SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (a.*)); END;
+
+
+statement ok
+CREATE FUNCTION st_f2(v int) RETURNS bigint LANGUAGE sql
+    RETURN (SELECT sum(id) FROM GRAPH_TABLE (st_g MATCH (a IS company WHERE a.vat = v) COLUMNS (a.*, a.id + 1 AS next)));
+
+
+statement ok
+CREATE MACRO st_m1() AS TABLE SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (a.*));
+
+
+query
+SELECT name, pg_get_viewdef(name::regclass) AS definition FROM (VALUES ('st_v1'), ('st_v2'), ('st_v3'), ('st_v4'), ('st_v5'), ('st_v6')) AS t (name) ORDER BY name;
+----
+name	definition
+st_v1	SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (a.vat, a.id, a.name));
+st_v2	SELECT * FROM (SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->(b IS person) COLUMNS (a.name, a.id, a.age, e.id AS edge, e.since, b.name, b.id, (b.age + 1) AS age))) AS st_v2(name, id, age, edge, since, name_1, id_1, age_1);
+st_v3	SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e IS knows]->{1,2}(b IS person) COLUMNS (a.id, sum(e.id) AS sum_id, sum(e.since) AS sum_since, count(e.*) AS n));
+st_v4	SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS person)-[e]->(b IS company) ONE ROW PER VERTEX (v) COLUMNS (v.name, v.id, v.age, v.home, v.big, v.vat, (element_number(v) + 1) AS next));
+st_v5	SELECT * FROM (SELECT q.* FROM st_outer , GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (st_outer.x AS x, (st_outer.r).vat AS vat, (st_outer.r)."Odd Name" AS "Odd Name", a.vat AS vat)) AS q) AS st_v5(x, vat, "Odd Name", vat_1);
+st_v6	SELECT id FROM (SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company)<-[e IS works]-(b) COLUMNS (a.id AS id_, e.id AS id_, e.pay AS pay_, b.id AS id_))) AS t(id, x, y);
+
+
+query
+SELECT pg_get_functiondef('st_f1()'::regprocedure);
+----
+pg_get_functiondef
+CREATE OR REPLACE FUNCTION public.st_f1()\n RETURNS TABLE(vat integer, id integer, name text)\n LANGUAGE sql\nBEGIN ATOMIC\n SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (a.vat, a.id, a.name));\nEND\n
+
+
+query
+SELECT pg_get_functiondef('st_f2(int)'::regprocedure);
+----
+pg_get_functiondef
+CREATE OR REPLACE FUNCTION public.st_f2(v integer)\n RETURNS bigint\n LANGUAGE sql\nRETURN (SELECT sum(id) FROM GRAPH_TABLE (st_g MATCH (a IS company WHERE (a.vat = v)) COLUMNS (a.vat, a.id, a.name, (a.id + 1) AS next)))\n
+
+
+query
+SELECT st_f2(77) AS found, st_f2(78) AS none;
+----
+found	none
+1	NULL
+
+
+query
+SELECT * FROM st_v2 ORDER BY id;
+----
+name	id	age	edge	since	name_1	id_1	age_1
+Ann	1	30	10	2001	Bob	2	41
+Bob	2	40	20	2002	Cid	3	NULL
+
+
+query
+SELECT * FROM st_v3 ORDER BY id, n;
+----
+id	sum_id	sum_since	n
+1	10	2001	1
+1	30	4003	2
+2	20	2002	1
+
+
+query
+SELECT * FROM st_v4 ORDER BY next;
+----
+name	id	age	home	big	vat	next
+Cid	3	NULL	(Oslo,33)	CID	NULL	2
+Acme	1	NULL	NULL	ACME	77	4
+
+
+query
+SELECT * FROM st_v5;
+----
+x	vat	Odd Name	vat_1
+77	5	odd	77
+
+
+query
+SELECT * FROM st_v6;
+----
+id
+1
+
+
+statement ok
+ALTER PROPERTY GRAPH st_g ALTER VERTEX TABLE st_company ALTER LABEL company ADD PROPERTIES (vat + 1 AS more);
+
+
+query
+SELECT * FROM st_v1;
+----
+vat	id	name
+77	1	Acme
+
+
+query
+SELECT * FROM st_f1();
+----
+vat	id	name
+77	1	Acme
+
+
+query
+SELECT * FROM st_m1();
+----
+vat	id	name	more
+77	1	Acme	78
+
+
+query
+SELECT * FROM GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (*));
+----
+vat	id	name	more
+77	1	Acme	78
+
+
+query error
+ALTER PROPERTY GRAPH st_g ALTER VERTEX TABLE st_company ALTER LABEL company DROP PROPERTIES (vat);
+----
+db error: ERROR: cannot drop property vat of property graph st_g because other objects depend on it
+DETAIL: view st_v1 depends on property vat of property graph st_g
+view st_v4 depends on property vat of property graph st_g
+view st_v5 depends on property vat of property graph st_g
+function st_f1() depends on property vat of property graph st_g
+function st_f2(integer) depends on property vat of property graph st_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER PROPERTY GRAPH st_g ALTER VERTEX TABLE st_company ALTER LABEL company DROP PROPERTIES (more);
+
+
+statement ok
+ALTER TABLE st_outer RENAME COLUMN x TO "New X";
+
+
+query
+SELECT pg_get_viewdef('st_v5'::regclass) AS definition;
+----
+definition
+SELECT * FROM (SELECT q.* FROM st_outer , GRAPH_TABLE (st_g MATCH (a IS company) COLUMNS (st_outer."New X" AS x, (st_outer.r).vat AS vat, (st_outer.r)."Odd Name" AS "Odd Name", a.vat AS vat)) AS q) AS st_v5(x, vat, "Odd Name", vat_1);
+
+
+query
+SELECT * FROM st_v5;
+----
+x	vat	Odd Name	vat_1
+77	5	odd	77
+
+
+statement ok
+DROP PROPERTY GRAPH st_g CASCADE;
+
+
+statement ok
+DROP PROPERTY GRAPH st_bare;
+
+
+statement ok
+DROP TABLE st_works, st_knows, st_company, st_person, st_outer CASCADE;

@@ -1,0 +1,547 @@
+# DOCS_TEST: example_001
+
+statement ok
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, city TEXT);
+
+statement ok
+CREATE TABLE follows (
+    follower INTEGER REFERENCES people (id),
+    followee INTEGER REFERENCES people (id),
+    since DATE,
+    PRIMARY KEY (follower, followee)
+);
+
+statement ok
+INSERT INTO people VALUES (1, 'Ann', 'Berlin'), (2, 'Bob', 'Paris'), (3, 'Cid', 'Berlin'), (4, 'Dee', 'Rome');
+
+statement ok
+INSERT INTO follows VALUES
+    (1, 2, DATE '2024-01-10'),
+    (2, 1, DATE '2024-02-01'),
+    (2, 3, DATE '2024-03-15'),
+    (3, 4, DATE '2024-04-20'),
+    (4, 1, DATE '2024-05-05');
+
+statement ok
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people)
+    EDGE TABLES (
+        follows
+            SOURCE KEY (follower) REFERENCES people (id)
+            DESTINATION KEY (followee) REFERENCES people (id)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a IS people WHERE a.name = 'Ann')-[f IS follows]->(b IS people)
+    COLUMNS (b.name AS followee, f.since)
+)
+ORDER BY followee;
+----
+followee	since
+Bob	2024-01-10
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[]->(b)-[]->(c)
+    WHERE a.name = 'Ann' AND c.id <> a.id
+    COLUMNS (b.name AS via, c.name AS reached)
+)
+ORDER BY via, reached;
+----
+via	reached
+Bob	Cid
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[]->(b)-[]->(a)
+    WHERE a.id < b.id
+    COLUMNS (a.name AS first, b.name AS second)
+)
+ORDER BY first, second;
+----
+first	second
+Ann	Bob
+
+# DOCS_TEST: example_004
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.name = 'Bob')-[f]-(b)
+    COLUMNS (b.name AS neighbor, f.since)
+)
+ORDER BY neighbor, since;
+----
+neighbor	since
+Ann	2024-01-10
+Ann	2024-02-01
+Cid	2024-03-15
+
+# DOCS_TEST: example_005
+
+statement ok
+CREATE TABLE watchlist (name TEXT);
+
+statement ok
+INSERT INTO watchlist VALUES ('Bob'), ('Dee');
+
+# DOCS_TEST_BODY
+
+query
+SELECT w.name, g.follower
+FROM watchlist w,
+     GRAPH_TABLE (social
+         MATCH (a)-[]->(b WHERE b.name = w.name)
+         COLUMNS (a.name AS follower)
+     ) g
+ORDER BY w.name, g.follower;
+----
+name	follower
+Bob	Ann
+Dee	Cid
+
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE VIEW berlin_follows AS
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.city = 'Berlin')-[f]->(b)
+    COLUMNS (a.name AS follower, b.name AS followee, f.since)
+);
+
+query
+SELECT *
+FROM berlin_follows
+ORDER BY follower, followee;
+----
+follower	followee	since
+Ann	Bob	2024-01-10
+Cid	Dee	2024-04-20
+
+# DOCS_TEST: example_007
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.name = 'Ann')-[f]->{1,3}(b)
+    COLUMNS (b.name AS reached, count(f.*) AS hops)
+)
+ORDER BY hops, reached;
+----
+reached	hops
+Bob	1
+Ann	2
+Cid	2
+Bob	3
+Dee	3
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ANY SHORTEST (a WHERE a.name = 'Ann')-[f]->*(b)
+    COLUMNS (b.name AS reached, count(f.*) AS hops)
+)
+ORDER BY hops, reached;
+----
+reached	hops
+Ann	0
+Bob	1
+Cid	2
+Dee	3
+
+# DOCS_TEST: example_009
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ANY SHORTEST (a WHERE a.name = 'Ann')-[f]->+(b WHERE b.name = 'Dee')
+    COLUMNS (count(f.*) AS hops, min(f.since) AS oldest, max(f.since) AS newest)
+);
+----
+hops	oldest	newest
+3	2024-01-10	2024-04-20
+
+# DOCS_TEST: example_010
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ACYCLIC (a WHERE a.name = 'Ann')-[f]->+(b)
+    COLUMNS (b.name AS reached, count(f.*) AS hops)
+)
+ORDER BY hops;
+----
+reached	hops
+Bob	1
+Cid	2
+Dee	3
+
+# DOCS_TEST: example_011
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.name = 'Bob') ((x)-[f]->(y) WHERE y.city <> 'Paris'){1,3} (b)
+    COLUMNS (b.name AS reached, count(f.*) AS hops)
+)
+ORDER BY hops, reached;
+----
+reached	hops
+Ann	1
+Cid	1
+Dee	2
+Ann	3
+
+# DOCS_TEST: example_012
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[]->(c), (b)-[]->(c)
+    WHERE a.id < b.id
+    COLUMNS (a.name AS first, b.name AS second, c.name AS followee)
+)
+ORDER BY first, second;
+----
+first	second	followee
+Bob	Dee	Ann
+
+# DOCS_TEST: example_013
+
+# DOCS_TEST_BODY
+
+query
+SELECT position, vertex
+FROM GRAPH_TABLE (social
+        MATCH p = ANY SHORTEST (a WHERE a.name = 'Ann')-[]->+(b WHERE b.name = 'Dee')
+        COLUMNS (vertices(p))
+    ) AS path,
+    unnest(path.vertices) WITH ORDINALITY AS v(vertex, position)
+ORDER BY position;
+----
+position	vertex
+1	{"table":"people","key":{"id":1}}
+2	{"table":"people","key":{"id":2}}
+3	{"table":"people","key":{"id":3}}
+4	{"table":"people","key":{"id":4}}
+
+# DOCS_TEST: example_014
+
+statement ok
+CREATE TABLE cities (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE roads (
+    id INTEGER PRIMARY KEY,
+    start_city TEXT REFERENCES cities (name),
+    end_city TEXT REFERENCES cities (name),
+    km INTEGER
+);
+
+statement ok
+INSERT INTO cities VALUES ('Berlin'), ('Hamburg'), ('Leipzig'), ('Munich'), ('Nuremberg');
+
+statement ok
+INSERT INTO roads VALUES
+    (1, 'Berlin', 'Hamburg', 290),
+    (2, 'Hamburg', 'Munich', 790),
+    (3, 'Berlin', 'Leipzig', 190),
+    (4, 'Leipzig', 'Nuremberg', 280),
+    (5, 'Nuremberg', 'Munich', 170);
+
+statement ok
+CREATE PROPERTY GRAPH road_map
+    VERTEX TABLES (cities)
+    EDGE TABLES (
+        roads
+            SOURCE KEY (start_city) REFERENCES cities (name)
+            DESTINATION KEY (end_city) REFERENCES cities (name)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH p = ANY CHEAPEST (a WHERE a.name = 'Berlin')-[r COST r.km]-*(b)
+    COLUMNS (b.name AS city, path_cost(p) AS km, path_length(p) AS roads)
+)
+ORDER BY km;
+----
+city	km	roads
+Berlin	0	0
+Leipzig	190	1
+Hamburg	290	1
+Nuremberg	470	2
+Munich	640	3
+
+# DOCS_TEST: example_015
+
+statement ok
+CREATE TABLE employees (id INTEGER PRIMARY KEY, name TEXT);
+
+statement ok
+CREATE TABLE contractors (id INTEGER PRIMARY KEY, name TEXT, agency TEXT);
+
+statement ok
+CREATE TABLE offices (id INTEGER PRIMARY KEY, city TEXT);
+
+statement ok
+INSERT INTO employees VALUES (1, 'Ann'), (2, 'Bob');
+
+statement ok
+INSERT INTO contractors VALUES (1, 'Eve', 'Northside');
+
+statement ok
+INSERT INTO offices VALUES (1, 'Berlin');
+
+statement ok
+CREATE PROPERTY GRAPH staff
+    VERTEX TABLES (
+        employees LABEL person PROPERTIES (name) LABEL employee NO PROPERTIES,
+        contractors LABEL person PROPERTIES (name) LABEL contractor PROPERTIES (agency),
+        offices LABEL office PROPERTIES (city)
+    );
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (staff
+    MATCH (p IS person & !employee)
+    COLUMNS (p.name)
+)
+ORDER BY name;
+----
+name
+Eve
+
+# DOCS_TEST: example_016
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (bob WHERE bob.name = 'Bob')-[f]-(other)
+    COLUMNS (other.name, bob IS SOURCE OF f AS bob_follows)
+)
+ORDER BY name, bob_follows;
+----
+name	bob_follows
+Ann	f
+Ann	t
+Cid	t
+
+# DOCS_TEST: example_017
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH p = (a WHERE a.name = 'Leipzig')-[r COST r.km]-+(b WHERE b.name = 'Hamburg'),
+          q = (b)-[s COST s.km]-+(c WHERE c.name = 'Nuremberg')
+    KEEP ANY CHEAPEST
+    COLUMNS (path_cost(p) AS km_to_hamburg, path_cost(q) AS km_from_hamburg)
+);
+----
+km_to_hamburg	km_from_hamburg
+480	760
+
+# DOCS_TEST: example_018
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH DIFFERENT EDGES (a WHERE a.name = 'Berlin')-[r]-+(b WHERE b.name = 'Munich'), (b)-[s]-+(a)
+    COLUMNS (sum(r.km) AS km_there, sum(s.km) AS km_back)
+)
+ORDER BY km_there;
+----
+km_there	km_back
+640	1080
+1080	640
+
+# DOCS_TEST: example_019
+
+# DOCS_TEST_BODY
+
+query
+SELECT name, count(*) AS followers
+FROM GRAPH_TABLE (social
+    MATCH ->(p)
+    COLUMNS (p.name)
+)
+GROUP BY name
+ORDER BY name;
+----
+name	followers
+Ann	2
+Bob	1
+Cid	1
+Dee	1
+
+# DOCS_TEST: example_020
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a)-[f]->(b)-[g WHERE g.since > f.since]->(c)
+    COLUMNS (a.name AS first, b.name AS second, c.name AS third)
+)
+ORDER BY first, second, third;
+----
+first	second	third
+Ann	Bob	Ann
+Ann	Bob	Cid
+Bob	Cid	Dee
+Cid	Dee	Ann
+
+# DOCS_TEST: example_021
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ANY SHORTEST (a WHERE a.name = 'Bob') ((x)-[f]->(y) WHERE y.city <> a.city)+ (b)
+    COLUMNS (b.name AS reached, count(f.*) AS hops)
+)
+ORDER BY hops, reached;
+----
+reached	hops
+Ann	1
+Cid	1
+Dee	2
+
+# DOCS_TEST: example_022
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH ANY SHORTEST (a WHERE a.name = 'Ann') ((x)-[f]->(y))+ (b)
+    COLUMNS (
+        b.name AS reached,
+        string_agg(y.name, ', ') AS way,
+        count(y.*) FILTER (WHERE y.city = a.city) AS in_her_city
+    )
+)
+ORDER BY reached;
+----
+reached	way	in_her_city
+Ann	Bob, Ann	1
+Bob	Bob	0
+Cid	Bob, Cid	1
+Dee	Bob, Cid, Dee	1
+
+# DOCS_TEST: example_023
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (road_map
+    MATCH ANY CHEAPEST (a WHERE a.name = 'Berlin')-[r COST r.km]->+(b WHERE b.name = 'Munich')
+    ONE ROW PER STEP (x, road, y)
+    COLUMNS (
+        element_number(road) AS position,
+        x.name AS start_city,
+        y.name AS end_city,
+        road.km,
+        sum(r.km) AS total_km
+    )
+)
+ORDER BY position;
+----
+position	start_city	end_city	km	total_km
+2	Berlin	Leipzig	190	640
+4	Leipzig	Nuremberg	280	640
+6	Nuremberg	Munich	170	640
+
+# DOCS_TEST: example_024
+
+# DOCS_TEST_BODY
+
+query
+SELECT string_agg(name, ' - ' ORDER BY position) AS way
+FROM GRAPH_TABLE (road_map
+    MATCH TRAIL (a WHERE a.name = 'Berlin')-[]->+(b WHERE b.name = 'Munich')
+    ONE ROW PER VERTEX (city)
+    COLUMNS (matchnum() AS route, element_number(city) AS position, city.name)
+)
+GROUP BY route
+ORDER BY way;
+----
+way
+Berlin - Hamburg - Munich
+Berlin - Leipzig - Nuremberg - Munich
+
+# DOCS_TEST: example_025
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (social
+    MATCH (a WHERE a.name = 'Ann')-[f]->(b)
+    COLUMNS (b.* EXCLUDE (id), f.since)
+);
+----
+name	city	since
+Bob	Paris	2024-01-10
+
+# DOCS_TEST: example_026
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (pagerank(social)
+    MATCH (a WHERE a.name = 'Bob')-[f]->(b)
+    COLUMNS (b.name, round(b.rank, 3) AS rank)
+)
+ORDER BY rank DESC;
+----
+name	rank
+Ann	0.328
+Cid	0.172

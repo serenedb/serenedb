@@ -23,6 +23,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/containers/sort_unique.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/system/array_table.hpp"
@@ -39,8 +40,9 @@ namespace sdb::pg {
 namespace {
 
 constexpr Kind kDependents[] = {
-  Kind::Table, Kind::View,     Kind::Index,      Kind::Sequence,
-  Kind::Type,  Kind::Function, Kind::Dictionary, Kind::Trigger,
+  Kind::Table,      Kind::View,    Kind::Index,
+  Kind::Sequence,   Kind::Type,    Kind::Function,
+  Kind::Dictionary, Kind::Trigger, Kind::PropertyGraph,
 };
 
 constexpr SystemIndex kIndexes[] = {
@@ -207,6 +209,22 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     References(self, catalog::UsesOf(*trigger.body), 'n');
   }
 
+  void Row(const Object& object,
+           const catalog::PropertyGraphDefinition& graph) {
+    const auto self = Namespace(object);
+    for (const auto& label : graph.labels) {
+      Depend({kPgPropgraphLabelTable, label.oid}, self, 'a');
+    }
+    for (const auto& property : graph.properties) {
+      const Address place{kPgPropgraphPropertyTable, property.oid};
+      Depend(place, self, 'a');
+      ColumnType(place, property.type);
+    }
+    for (const auto& element : graph.elements) {
+      Element(self, graph, element);
+    }
+  }
+
  private:
   static Address AddressOf(const Object& object) {
     return {catalog::RightsOf(object.header.kind).pg_class, object.header.oid};
@@ -283,6 +301,9 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
         case Kind::View:
           Relation(dependent, *object, uses, deptype);
           break;
+        case Kind::PropertyGraph:
+          Graph(dependent, *object, uses, deptype);
+          break;
         case Kind::Role:
         case Kind::Database:
         case Kind::Schema:
@@ -312,6 +333,21 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       referenced.objsubid = 0;
       Depend(dependent, referenced, deptype);
     }
+  }
+
+  void Graph(Address dependent, const Object& object, std::span<const Oid> uses,
+             char deptype) {
+    Depend(dependent, AddressOf(object), deptype);
+    const auto depend_on_used = [&](duckdb::idx_t classid, const auto& parts) {
+      for (const auto& part : parts) {
+        if (absl::c_binary_search(uses, part.oid)) {
+          Depend(dependent, {classid, part.oid}, deptype);
+        }
+      }
+    };
+    const auto& graph = object.As<catalog::PropertyGraphDefinition>();
+    depend_on_used(kPgPropgraphLabelTable, graph.labels);
+    depend_on_used(kPgPropgraphPropertyTable, graph.properties);
   }
 
   void Constrain(Address table, const catalog::TableDefinition& definition,
@@ -350,12 +386,71 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
         }
         const auto& other = target.As<catalog::TableDefinition>();
         if (const auto* key =
-              FindConstraint(other, constraint.referenced_key)) {
+              catalog::PartWith(other.constraints, constraint.referenced_key)) {
           Depend(self, {kPgClassTable, key->index}, 'n');
         }
         on(AddressOf(target), AttnumsOf(other, constraint.referenced_columns),
            'n');
         break;
+      }
+    }
+  }
+
+  const Object* Shown(Oid relation) {
+    const auto& object = View().Find(relation);
+    return object && Sees(*object) ? object.get() : nullptr;
+  }
+
+  void Columns(Address dependent, const Object* relation,
+               std::span<const Oid> columns) {
+    if (!relation) {
+      return;
+    }
+    for (const auto column : columns) {
+      if (const auto attnum = _attnums.Of(*relation, column)) {
+        Depend(dependent, {kPgClassTable, relation->header.oid, attnum}, 'n');
+      }
+    }
+  }
+
+  void Element(Address graph, const catalog::PropertyGraphDefinition& owner,
+               const catalog::GraphElement& element) {
+    const Address self{kPgPropgraphElementTable, element.oid};
+    Depend(self, graph, 'a');
+    auto columns = element.key;
+    std::vector<Oid> relations{element.table};
+    std::vector<Oid> vertices;
+    if (element.edge) {
+      for (const auto* endpoint : {&element.source, &element.destination}) {
+        columns.append_range(endpoint->key);
+        columns.append_range(endpoint->references);
+        relations.push_back(ElementOf(owner, endpoint->element).table);
+        vertices.push_back(endpoint->element);
+      }
+    }
+    absl::c_sort(columns);
+    irs::containers::SortUnique(relations);
+    irs::containers::SortUnique(vertices);
+    for (const auto oid : relations) {
+      if (const auto* relation = Shown(oid)) {
+        Relation(self, *relation, columns, 'n');
+      }
+    }
+    for (const auto vertex : vertices) {
+      Depend(self, {kPgPropgraphElementTable, vertex}, 'n');
+    }
+    const auto* table = Shown(element.table);
+    for (const auto& label : element.labels) {
+      const Address place{kPgPropgraphElementLabelTable, label.oid};
+      Depend(place, {kPgPropgraphLabelTable, label.label}, 'a');
+      Depend(place, self, 'a');
+      for (const auto& property : label.properties) {
+        const Address used{kPgPropgraphLabelPropertyTable, property.oid};
+        Depend(used, {kPgPropgraphPropertyTable, property.property}, 'a');
+        Depend(used, place, 'a');
+        const auto uses = catalog::UsesOf(*property.expression);
+        Columns(used, table, uses);
+        References(used, uses, 'n');
       }
     }
   }

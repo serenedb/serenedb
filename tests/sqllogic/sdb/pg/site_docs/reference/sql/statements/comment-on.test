@@ -57,6 +57,16 @@ COMMENT ON INDEX test_index IS 'very nice index';
 statement ok
 COMMENT ON SEQUENCE test_sequence IS 'very nice sequence';
 
+# DOCS_TEST: example_021
+
+statement ok
+CREATE PROPERTY GRAPH test_graph VERTEX TABLES (test_table KEY (id));
+
+# DOCS_TEST_BODY
+
+statement ok
+COMMENT ON PROPERTY GRAPH test_graph IS 'very nice graph';
+
 # DOCS_TEST: example_006
 
 # DOCS_TEST_BODY

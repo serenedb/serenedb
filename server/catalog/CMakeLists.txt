@@ -74,6 +74,11 @@ target_sources(
         pg_catalog/tables/pg_namespace.cpp
         pg_catalog/tables/pg_opclass.cpp
         pg_catalog/tables/pg_proc.cpp
+        pg_catalog/tables/pg_propgraph_element.cpp
+        pg_catalog/tables/pg_propgraph_element_label.cpp
+        pg_catalog/tables/pg_propgraph_label.cpp
+        pg_catalog/tables/pg_propgraph_label_property.cpp
+        pg_catalog/tables/pg_propgraph_property.cpp
         pg_catalog/tables/pg_range.cpp
         pg_catalog/tables/pg_replication_origin.cpp
         pg_catalog/tables/pg_rewrite.cpp

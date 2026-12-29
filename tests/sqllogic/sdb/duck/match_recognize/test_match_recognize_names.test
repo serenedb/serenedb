@@ -348,3 +348,31 @@ SELECT count(*) FROM mr_passthrough MATCH_RECOGNIZE (
  DEFINE A AS true)
 ----
 2
+
+statement ok
+CREATE TABLE same_names AS SELECT * FROM (VALUES (1, 10, {'f': 10}, 1), (2, 20, {'f': 20}, 2), (3, 30, {'f': 30}, 3)) t(rn, v, s, f)
+
+query
+SELECT n FROM same_names MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES count(*) AS n PATTERN (A+) DEFINE A AS list_transform([1], lambda v: v + A.v)[1] > 20)
+----
+2
+
+query
+SELECT read_last, total, bare, other_case, nested FROM same_names MATCH_RECOGNIZE (
+    ORDER BY rn
+    MEASURES LAST(list_transform([1], lambda v: v + A.v)) AS read_last,
+             sum(list_transform([1], lambda v: v + A.v)[1]) AS total,
+             list_transform([1, 2], lambda v: v + A.v) AS bare,
+             list_transform([1, 2], lambda V: V + A.v) AS other_case,
+             list_transform([1], lambda v: list_transform([2], lambda v: v + A.v)) AS nested
+    PATTERN (A+) DEFINE A AS true)
+----
+{31}	63	{31,32}	{31,32}	{{32}}
+
+query
+SELECT n FROM same_names MATCH_RECOGNIZE (
+    ORDER BY rn MEASURES count(*) AS n PATTERN (a s+)
+    DEFINE s AS a.s.f = 10 AND FIRST(a.s.f) = 10 AND sum(a.s.f) = 10 AND PREV(s.s.f) >= 10)
+----
+3

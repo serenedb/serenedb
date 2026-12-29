@@ -1,0 +1,282 @@
+statement ok
+CREATE TABLE le_people (id int PRIMARY KEY, name text, salary int);
+
+
+statement ok
+CREATE TABLE le_visitors (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE le_firms (id int PRIMARY KEY, title text);
+
+
+statement ok
+CREATE TABLE le_bots (id int PRIMARY KEY, version text);
+
+
+statement ok
+CREATE TABLE le_knows (a int, b int, since int, PRIMARY KEY (a, b));
+
+
+statement ok
+CREATE TABLE le_works (a int, b int, PRIMARY KEY (a, b));
+
+
+statement ok
+INSERT INTO le_people VALUES (1, 'Ann', 10), (2, 'Bob', 20);
+
+
+statement ok
+INSERT INTO le_visitors VALUES (3, 'Vic'), (4, 'Val');
+
+
+statement ok
+INSERT INTO le_firms VALUES (5, 'Acme');
+
+
+statement ok
+INSERT INTO le_bots VALUES (6, 'v1');
+
+
+statement ok
+INSERT INTO le_knows VALUES (1, 2, 2000), (2, 1, 2001);
+
+
+statement ok
+INSERT INTO le_works VALUES (1, 5), (2, 5);
+
+
+statement ok
+CREATE PROPERTY GRAPH le_g
+    VERTEX TABLES (
+        le_people LABEL person PROPERTIES (id, name) LABEL employee PROPERTIES (id, salary),
+        le_visitors LABEL person PROPERTIES (id, name) LABEL guest NO PROPERTIES,
+        le_firms LABEL company PROPERTIES (id, title),
+        le_bots LABEL bot PROPERTIES (id, version)
+    )
+    EDGE TABLES (
+        le_knows SOURCE KEY (a) REFERENCES le_people (id) DESTINATION KEY (b) REFERENCES le_people (id)
+            LABEL knows PROPERTIES (since) LABEL link NO PROPERTIES,
+        le_works SOURCE KEY (a) REFERENCES le_people (id) DESTINATION KEY (b) REFERENCES le_firms (id)
+            LABEL works NO PROPERTIES LABEL link NO PROPERTIES
+    );
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person & employee) COLUMNS (x.name, x.salary)) ORDER BY name;
+----
+name	salary
+Ann	10
+Bob	20
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person&!employee) COLUMNS (x.name)) ORDER BY name;
+----
+name
+Val
+Vic
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x:!person) COLUMNS (x.id, x.title, x.version)) ORDER BY id;
+----
+id	title	version
+5	Acme	NULL
+6	NULL	v1
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x:%) COLUMNS (x.id, x.name)) ORDER BY id;
+----
+id	name
+1	Ann
+2	Bob
+3	Vic
+4	Val
+5	NULL
+6	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS company|!employee) COLUMNS (x.id, x.name)) ORDER BY id;
+----
+id	name
+3	Vic
+4	Val
+5	NULL
+6	NULL
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS (company|bot|guest)&!guest) COLUMNS (x.id)) ORDER BY id;
+----
+id
+5
+6
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS company|person&!guest|bot) COLUMNS (x.id)) ORDER BY id;
+----
+id
+1
+2
+5
+6
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS !(person|bot)) COLUMNS (x.id)) ORDER BY id;
+----
+id
+5
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (le_g MATCH (x IS person & company) COLUMNS (x.id, x.name));
+----
+count
+0
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (le_g MATCH (x IS ! %) COLUMNS (x.id));
+----
+count
+0
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x)-[k IS link & !knows]->(y) COLUMNS (x.name, y.title)) ORDER BY name;
+----
+name	title
+Ann	Acme
+Bob	Acme
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH ANY SHORTEST (x IS person&employee)-[k IS link&!works]->*(y IS !company) COLUMNS (x.name, y.name AS reached, count(k.*) AS hops)) ORDER BY name, reached;
+----
+name	reached	hops
+Ann	Ann	0
+Ann	Bob	1
+Bob	Ann	1
+Bob	Bob	0
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS %)-[k IS link&!works]->{0,1}(y IS !company) COLUMNS (x.id, y.id AS reached)) ORDER BY id, reached;
+----
+id	reached
+1	1
+1	2
+2	1
+2	2
+3	3
+4	4
+6	6
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person)-[IS knows]->(y), (x IS !guest) COLUMNS (x.name, x.salary)) ORDER BY name;
+----
+db error: ERROR: property "salary" for element variable "x" not found
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person)-[IS knows]->(y), (x IS !guest) COLUMNS (x.name)) ORDER BY name;
+----
+name
+Ann
+Bob
+
+
+query
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person)-[IS knows]->(y), (x IS employee) COLUMNS (x.name, x.salary)) ORDER BY name;
+----
+name	salary
+Ann	10
+Bob	20
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (le_g MATCH (x IS person)-[IS knows]->(y), (x IS company) COLUMNS (x.name, x.title));
+----
+count
+0
+
+
+query
+SELECT count(*) FROM GRAPH_TABLE (le_g MATCH (x IS !(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(!(employee))))))))))))))))))))))))))))))))))))))))) COLUMNS (x.id));
+----
+count
+2
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person) COLUMNS (x.salary));
+----
+db error: ERROR: property "salary" for element variable "x" not found
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS !knows) COLUMNS (x.id));
+----
+db error: ERROR: no property graph element of type "vertex" has label "knows" associated with it in property graph "le_g"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person|!nosuch) COLUMNS (x.id));
+----
+db error: ERROR: label "nosuch" does not exist in property graph "le_g"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS !%) COLUMNS (x.id));
+----
+db error: ERROR: syntax error at or near "!%"
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS person&) COLUMNS (x.id));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+statement ok
+CREATE VIEW le_view AS
+    SELECT * FROM GRAPH_TABLE (le_g
+        MATCH (x IS PERSON&(!guest| %)&!(company|bot)|!(!employee))-[k IS link|!(knows&link)& %]->(y IS %), (y IS ((employee)))
+        COLUMNS (x.id, y.salary));
+
+
+query
+SELECT pg_get_viewdef('le_view'::regclass);
+----
+pg_get_viewdef
+SELECT * FROM GRAPH_TABLE (le_g MATCH (x IS (person&(!guest|(%))&!(company|bot))|!(!employee))-[k IS link|(!(knows&link)&(%))]->(y IS %), (y IS employee) COLUMNS (x.id, y.salary));
+
+
+query
+SELECT * FROM le_view ORDER BY id;
+----
+id	salary
+1	20
+2	10
+
+
+query
+SELECT * FROM query(pg_get_viewdef('le_view'::regclass)) ORDER BY id;
+----
+id	salary
+1	20
+2	10
+
+
+statement error
+ALTER PROPERTY GRAPH le_g ALTER VERTEX TABLE le_visitors DROP LABEL guest;
+----
+db error: ERROR: cannot drop label guest of property graph le_g because other objects depend on it
+DETAIL: view le_view depends on label guest of property graph le_g
+HINT: Use DROP ... CASCADE to drop the dependent objects too.

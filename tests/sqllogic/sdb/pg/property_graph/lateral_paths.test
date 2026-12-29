@@ -1,0 +1,373 @@
+statement ok
+CREATE TABLE lp_v (id int PRIMARY KEY, k int);
+
+
+statement ok
+CREATE TABLE lp_e (id int PRIMARY KEY, src int, dst int, w int);
+
+
+statement ok
+CREATE TABLE lp_s (x int, k int);
+
+
+statement ok
+INSERT INTO lp_v VALUES (1, 5), (2, 1), (3, 4), (4, 2), (5, 9), (6, 3);
+
+
+statement ok
+INSERT INTO lp_e VALUES (10, 1, 2, 1), (11, 2, 3, 2), (12, 3, 4, 4), (13, 1, 3, 8), (14, 4, 4, 3), (15, 4, 1, 5), (16, 5, 6, 1), (17, 6, 3, 7);
+
+
+statement ok
+INSERT INTO lp_s VALUES (1, 2), (3, 4), (5, 1), (7, 9);
+
+
+statement ok
+CREATE PROPERTY GRAPH lp_g
+    VERTEX TABLES (lp_v)
+    EDGE TABLES (lp_e SOURCE KEY (src) REFERENCES lp_v (id) DESTINATION KEY (dst) REFERENCES lp_v (id));
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = s.x)-[e]->*(b) COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	2	1
+1	3	1
+1	4	2
+3	1	2
+3	2	3
+3	3	0
+3	4	1
+5	1	4
+5	2	5
+5	3	2
+5	4	3
+5	5	0
+5	6	1
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b WHERE b.k >= s.k) COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	3	1
+1	4	2
+3	1	0
+3	3	1
+5	1	0
+5	2	1
+5	3	1
+5	4	2
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b) WHERE b.k >= s.k AND a.k > 0 COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	3	1
+1	4	2
+3	1	0
+3	3	1
+5	1	0
+5	2	1
+5	3	1
+5	4	2
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b) COLUMNS (b.id AS b, count(e.*) + s.k AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	2
+1	2	3
+1	3	3
+1	4	4
+3	1	4
+3	2	5
+3	3	5
+3	4	6
+5	1	1
+5	2	2
+5	3	2
+5	4	3
+7	1	9
+7	2	10
+7	3	10
+7	4	11
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 5)-[e]->*(b)-[f]->(c WHERE c.k < s.k) COLUMNS (b.id AS b, c.id AS c, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	c	n
+1	1	2	4
+3	1	2	4
+3	3	4	2
+3	5	6	0
+7	1	2	4
+7	3	4	2
+7	4	1	3
+7	5	6	0
+7	6	3	1
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e WHERE e.w >= s.k]->*(b) COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	3	1
+1	4	2
+3	1	0
+3	3	1
+3	4	2
+5	1	0
+5	2	1
+5	3	1
+5	4	2
+7	1	0
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a)-[e]->*(b) WHERE a.id = 1 AND b.id = s.x COLUMNS (count(e.*) AS n, list(e.id) AS edges)) AS t ORDER BY ALL;
+----
+x	n	edges
+1	0	NULL
+3	1	{13}
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]-*(b WHERE b.k >= s.k) COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	3	1
+1	4	1
+1	5	3
+1	6	2
+3	1	0
+3	3	1
+3	5	3
+5	1	0
+5	2	1
+5	3	1
+5	4	1
+5	5	3
+5	6	2
+7	5	3
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH p = ANY CHEAPEST (a WHERE a.id = 1)-[e COST e.w * s.k]->*(b) COLUMNS (b.id AS b, path_cost(p)::int AS cost)) AS t ORDER BY ALL;
+----
+x	b	cost
+1	1	0
+1	2	2
+1	3	6
+1	4	14
+3	1	0
+3	2	4
+3	3	12
+3	4	28
+5	1	0
+5	2	1
+5	3	3
+5	4	7
+7	1	0
+7	2	9
+7	3	27
+7	4	63
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH p = ANY CHEAPEST (a WHERE a.id = 1)-[e COST e.w]->*(b WHERE b.k >= s.k) COLUMNS (b.id AS b, path_cost(p)::int AS cost)) AS t ORDER BY ALL;
+----
+x	b	cost
+1	1	0
+1	3	3
+1	4	7
+3	1	0
+3	3	3
+5	1	0
+5	2	1
+5	3	3
+5	4	7
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH TRAIL (a WHERE a.id = 1)-[e]->*(b WHERE b.k >= s.k) COLUMNS (b.id AS b, list(e.id) AS edges)) AS t ORDER BY ALL;
+----
+x	b	edges
+1	1	{10,11,12,14,15}
+1	1	{10,11,12,15}
+1	1	{13,12,14,15}
+1	1	{13,12,15}
+1	1	NULL
+1	3	{10,11}
+1	3	{10,11,12,14,15,13}
+1	3	{10,11,12,15,13}
+1	3	{13}
+1	3	{13,12,14,15,10,11}
+1	3	{13,12,15,10,11}
+1	4	{10,11,12}
+1	4	{10,11,12,14}
+1	4	{13,12}
+1	4	{13,12,14}
+3	1	{10,11,12,14,15}
+3	1	{10,11,12,15}
+3	1	{13,12,14,15}
+3	1	{13,12,15}
+3	1	NULL
+3	3	{10,11}
+3	3	{10,11,12,14,15,13}
+3	3	{10,11,12,15,13}
+3	3	{13}
+3	3	{13,12,14,15,10,11}
+3	3	{13,12,15,10,11}
+5	1	{10,11,12,14,15}
+5	1	{10,11,12,15}
+5	1	{13,12,14,15}
+5	1	{13,12,15}
+5	1	NULL
+5	2	{10}
+5	2	{13,12,14,15,10}
+5	2	{13,12,15,10}
+5	3	{10,11}
+5	3	{10,11,12,14,15,13}
+5	3	{10,11,12,15,13}
+5	3	{13}
+5	3	{13,12,14,15,10,11}
+5	3	{13,12,15,10,11}
+5	4	{10,11,12}
+5	4	{10,11,12,14}
+5	4	{13,12}
+5	4	{13,12,14}
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH SHORTEST 2 (a WHERE a.id = 1)-[e]->*(b WHERE b.k >= s.k) COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	1	3
+1	3	1
+1	3	2
+1	4	2
+1	4	3
+3	1	0
+3	1	3
+3	3	1
+3	3	2
+5	1	0
+5	1	3
+5	2	1
+5	2	4
+5	3	1
+5	3	2
+5	4	2
+5	4	3
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ALL SHORTEST (a WHERE a.id = 1)-[e]->*(b WHERE b.k >= s.k) COLUMNS (b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	n
+1	1	0
+1	3	1
+1	4	2
+3	1	0
+3	3	1
+5	1	0
+5	2	1
+5	3	1
+5	4	2
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b), (b)-[f]->(c WHERE c.k >= s.k) COLUMNS (b.id AS b, c.id AS c, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	b	c	n
+1	1	3	0
+1	2	3	1
+1	3	4	1
+1	4	1	2
+1	4	4	2
+3	1	3	0
+3	2	3	1
+3	4	1	2
+5	1	2	0
+5	1	3	0
+5	2	3	1
+5	3	4	1
+5	4	1	2
+5	4	4	2
+
+
+query
+SELECT s.x, t.* FROM lp_s AS s LEFT JOIN LATERAL (SELECT * FROM GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 5)-[e]->+(b WHERE b.k > s.k) COLUMNS (b.id AS b, count(e.*) AS n))) AS t ON true ORDER BY ALL;
+----
+x	b	n
+1	1	4
+1	3	2
+1	6	1
+3	1	4
+5	1	4
+5	3	2
+5	4	3
+5	6	1
+7	NULL	NULL
+
+
+query
+SELECT s.x, (SELECT sum(n) FROM GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 1)-[e]->*(b WHERE b.k >= s.k) COLUMNS (count(e.*) AS n))) AS total FROM lp_s AS s ORDER BY ALL;
+----
+x	total
+1	3
+3	1
+5	4
+7	NULL
+
+
+query
+SELECT s.x FROM lp_s AS s WHERE EXISTS (SELECT 1 FROM GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 5)-[e]->+(b WHERE b.k = s.k) COLUMNS (b.id AS b))) ORDER BY ALL;
+----
+x
+1
+3
+5
+
+
+query
+SELECT s.x FROM lp_s AS s WHERE s.x NOT IN (SELECT b FROM GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.id = 2)-[e]->*(b WHERE b.k >= s.k) COLUMNS (b.id AS b))) ORDER BY ALL;
+----
+x
+5
+7
+
+
+query
+SELECT s.x, r.x AS y, t.* FROM lp_s AS s, LATERAL (SELECT x, k FROM lp_s WHERE x > s.x) AS r, GRAPH_TABLE (lp_g MATCH ANY SHORTEST (a WHERE a.k > r.k)-[e]->+(b WHERE b.k < s.k) COLUMNS (a.id AS a, b.id AS b, count(e.*) AS n)) AS t ORDER BY ALL;
+----
+x	y	a	b	n
+1	3	1	2	1
+1	3	5	2	5
+1	5	1	2	1
+1	5	3	2	3
+1	5	4	2	2
+1	5	5	2	5
+1	5	6	2	4
+3	5	1	2	1
+3	5	1	4	2
+3	5	3	2	3
+3	5	3	4	1
+3	5	4	2	2
+3	5	4	4	1
+3	5	5	2	5
+3	5	5	4	3
+3	5	5	6	1
+3	5	6	2	4
+3	5	6	4	2

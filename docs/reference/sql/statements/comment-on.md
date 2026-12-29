@@ -46,6 +46,11 @@ Commenting on a `SEQUENCE`:
 <SqlLogicTest id="reference/sql/statements/comment-on/example_005" />
 
 
+Commenting on a [`PROPERTY GRAPH`](./create-property-graph.md):
+
+<SqlLogicTest id="reference/sql/statements/comment-on/example_021" />
+
+
 Commenting on a `TYPE`:
 
 <SqlLogicTest id="reference/sql/statements/comment-on/example_006" />

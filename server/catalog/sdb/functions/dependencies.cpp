@@ -96,7 +96,7 @@ std::optional<std::string> PartName(const Session& session, const Side& side) {
   if (const auto* column = catalog::ColumnOf(*table, side.part)) {
     return column->name;
   }
-  const auto* constraint = FindConstraint(*table, side.part);
+  const auto* constraint = catalog::PartWith(table->constraints, side.part);
   if (!constraint) {
     constraint = KeyOfIndex(object, side.part);
   }

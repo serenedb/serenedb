@@ -50,6 +50,18 @@ SELECT suggestion, suggestion_start FROM sql_auto_complete('CALL glo') LIMIT 1;
 "glob"	5
 
 query
-SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 1;
+SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 3;
 ----
+random_graph	5
+random_walks	5
 range	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM modular') LIMIT 1;
+----
+modularity	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM GRAPH_TABLE (pager') LIMIT 1;
+----
+pagerank	18

@@ -559,7 +559,8 @@ ColumnQualifier::Resolved ColumnQualifier::Resolve(
   if (!resolved && report_errors) {
     const auto& name = column.GetColumnName();
     error = ErrorData(BinderException::ColumnNotFound(
-      name, _binder.bind_context.GetSimilarBindings(name)));
+      name, _binder.bind_context.GetSimilarBindings(name),
+      !_binder.bind_context.GetBindingsList().empty()));
   }
   return resolved;
 }

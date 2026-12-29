@@ -1,0 +1,288 @@
+# Integer and date keys get a slot each in a PERFECT_HASH_GROUP_BY as long as there are enough rows for the range of the keys, however
+# large the range is. Every result here is known in advance or compared with grouping by text, which hashes.
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE visits AS
+SELECT i, (i * 7919 % 400000)::INTEGER - 150000 AS page, CASE WHEN i % 1000 <> 7 THEN i % 300000 END AS visitor,
+       DATE '1900-01-01' + (i % 200000)::INTEGER AS day, (i // 200000 % 2)::SMALLINT AS kind,
+       9223372036854775807 - i % 250000 AS high, i % 11 AS n, 'visit number ' || i % 5000 AS name
+FROM range(1200000) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) SELECT page, count(*), sum(n) FROM visits GROUP BY page;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=380085) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=1200000) Table: visits; Projections: page, n
+
+
+query
+SELECT count(*), min(c), max(c), min(page), max(page), sum(page), sum(s) FROM (SELECT page, count(*) AS c, sum(n) AS s FROM visits GROUP BY page) q;
+----
+count	min	max	min	max	sum	sum
+400000	3	3	-150000	249999	19999800000	5999995
+
+
+query
+SELECT page, count(*), sum(i) FROM visits GROUP BY page ORDER BY page LIMIT 3;
+----
+page	count	sum
+-150000	3	1200000
+-149999	3	1253037
+-149998	3	1306074
+
+
+query
+SELECT page, count(*), sum(i) FROM visits GROUP BY page ORDER BY page DESC LIMIT 3;
+----
+page	count	sum
+249999	3	2346963
+249998	3	2293926
+249997	3	2240889
+
+
+# NULL is a group of its own
+
+
+query
+SELECT count(*), count(visitor), sum(c), sum(c) FILTER (WHERE visitor IS NULL) FROM (SELECT visitor, count(*) AS c FROM visits GROUP BY visitor) q;
+----
+count	count	sum	sum
+299701	299700	1200000	1200
+
+
+# Keys at the end of their type
+
+
+query
+SELECT high, count(*) FROM visits GROUP BY high ORDER BY high DESC LIMIT 2;
+----
+high	count
+9223372036854775807	5
+9223372036854775806	5
+
+
+query
+SELECT count(*), min(high), max(high), min(c), max(c) FROM (SELECT high, count(*) AS c FROM visits GROUP BY high) q;
+----
+count	min	max	min	max
+250000	9223372036854525808	9223372036854775807	4	5
+
+
+# Dates and several keys
+
+
+query
+SELECT count(*), min(day), max(day), min(c), max(c) FROM (SELECT day, count(*) AS c FROM visits GROUP BY day) q;
+----
+count	min	max	min	max
+200000	1900-01-01	2447-07-31	6	6
+
+
+query
+EXPLAIN (FORMAT compact) SELECT day, kind, count(*) FROM visits GROUP BY day, kind;
+----
+QUERY PLAN
+PROJECTION (est=363844) Projections: day, CAST(#1 AS SMALLINT), count_star()
+  PERFECT_HASH_GROUP_BY (est=363844) Groups: #0, #1; Aggregates: count_star()
+    PROJECTION (est=1200000) Projections: day, CAST(kind AS TINYINT)
+      IRESEARCH_SCAN (est=1200000) Table: visits; Projections: day, kind
+
+
+query
+SELECT count(*), count(DISTINCT day), count(DISTINCT kind), min(c), max(c) FROM (SELECT day, kind, count(*) AS c FROM visits GROUP BY day, kind) q;
+----
+count	count	count	min	max
+400000	200000	2	3	3
+
+
+# Aggregates that keep strings and lists, filters and no aggregate at all
+
+
+query
+SELECT count(*) FROM (
+    SELECT page::TEXT, min(name), max(name) FILTER (WHERE n > 5), count(DISTINCT n), string_agg(name, ',' ORDER BY i) FROM visits GROUP BY page
+    EXCEPT ALL
+    SELECT page::TEXT, min(name), max(name) FILTER (WHERE n > 5), count(DISTINCT n), string_agg(name, ',' ORDER BY i) FROM visits GROUP BY page::TEXT
+) q;
+----
+count
+0
+
+
+query
+SELECT count(*) FROM (
+    SELECT page::TEXT, min(name), max(name) FILTER (WHERE n > 5), avg(n) FROM visits GROUP BY page
+    EXCEPT ALL
+    SELECT page::TEXT, min(name), max(name) FILTER (WHERE n > 5), avg(n) FROM visits GROUP BY page::TEXT
+) q;
+----
+count
+0
+
+
+query
+SELECT count(*), sum(page) FROM (SELECT DISTINCT page FROM visits) q;
+----
+count	sum
+400000	19999800000
+
+
+query
+SELECT count(*), count(DISTINCT page) FROM (SELECT page FROM visits WHERE n = 3 GROUP BY page LIMIT 20000) q;
+----
+count	count
+20000	20000
+
+
+# With fewer rows than slots or the setting that turns direct slots off, the keys are hashed
+
+
+query
+EXPLAIN (FORMAT compact) SELECT page, count(*) FROM (SELECT * FROM visits LIMIT 300000) q GROUP BY page;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=211053) Groups: #0; Aggregates: count_star()
+  STREAMING_LIMIT (est=300000) Limit: 300000
+    IRESEARCH_SCAN (est=1200000) Table: visits; Projections: page
+
+
+statement ok
+SET perfect_ht_threshold = 0;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT page, count(*) FROM visits GROUP BY page;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=380085) Groups: #0; Aggregates: count_star()
+  IRESEARCH_SCAN (est=1200000) Table: visits; Projections: page
+
+
+statement ok
+RESET perfect_ht_threshold;
+
+
+# Several threads fill slots of their own, so there must be more rows
+
+
+statement ok
+SET threads = 4;
+
+
+query
+EXPLAIN (FORMAT compact) SELECT page, count(*), sum(n) FROM visits GROUP BY page;
+----
+QUERY PLAN
+HASH_GROUP_BY (est=380085) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+  IRESEARCH_SCAN (est=1200000) Table: visits; Projections: page, n
+
+
+query
+EXPLAIN (FORMAT compact) SELECT page, count(*), sum(n) FROM (FROM visits UNION ALL FROM visits) q GROUP BY page;
+----
+QUERY PLAN
+PERFECT_HASH_GROUP_BY (est=399008) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1)
+  UNION
+    IRESEARCH_SCAN (est=1200000) Table: visits; Projections: page, n
+    IRESEARCH_SCAN (est=1200000) Table: visits; Projections: page, n
+
+
+query
+SELECT count(*), min(c), max(c), min(page), max(page), sum(page), sum(s)
+FROM (SELECT page, count(*) AS c, sum(n) AS s FROM (FROM visits UNION ALL FROM visits) q GROUP BY page) q;
+----
+count	min	max	min	max	sum	sum
+400000	6	6	-150000	249999	19999800000	11999990
+
+
+query
+SELECT count(*) FROM (
+    SELECT page::TEXT, min(name), max(name) FILTER (WHERE n > 5), sum(i) FROM (FROM visits UNION ALL FROM visits) q GROUP BY page
+    EXCEPT ALL
+    SELECT page::TEXT, min(name), max(name) FILTER (WHERE n > 5), sum(i) FROM (FROM visits UNION ALL FROM visits) q GROUP BY page::TEXT
+) q;
+----
+count
+0
+
+
+query
+SELECT count(*), sum(page) FROM (SELECT DISTINCT page FROM (FROM visits UNION ALL FROM visits) q) q;
+----
+count	sum
+400000	19999800000
+
+
+# In a recursive CTE every step groups again and uses the slots of the step before. Every page has 4 links, so there are 4 times as many
+# paths after every step.
+
+
+statement ok
+CREATE TABLE links AS SELECT i % 100000 AS page, (i * 7919 + i // 100000) % 100000 AS target FROM range(400000) t(i);
+
+
+query
+EXPLAIN (FORMAT compact) WITH RECURSIVE walk(page, paths, step) AS (
+    SELECT 0::BIGINT, 1::BIGINT, 0
+    UNION ALL
+    SELECT l.target, sum(w.paths)::BIGINT, min(w.step) + 1
+    FROM walk AS w JOIN links AS l ON l.page = w.page
+    WHERE w.step < 9
+    GROUP BY l.target
+)
+SELECT step, count(*), sum(paths) FROM walk GROUP BY step ORDER BY step;
+----
+QUERY PLAN
+ORDER_BY (est=62054011) Order By: step ASC
+  HASH_GROUP_BY (est=62054011) Groups: #0; Aggregates: count_star(), sum(#1)
+    PROJECTION (est=98168001) Projections: step, paths
+      PROJECTION (est=98168001) Projections: #1, #2
+        REC_CTE (est=98168001) CTE Name: walk; Table Index: 1
+          PROJECTION (est=1) Projections: 0, 1, 0
+            DUMMY_SCAN
+          PROJECTION (est=98168) Projections: CAST(#0 AS BIGINT), CAST(sum(paths) AS BIGINT), (min(step) + 1)
+            PERFECT_HASH_GROUP_BY (est=98168) Groups: #0; Aggregates: sum(#1), min(#2)
+              PROJECTION (est=400000) Projections: target, paths, step
+                HASH_JOIN (est=400000) Join Type: INNER; Conditions: page = page
+                  FILTER (est=1) Expression: (step < 9)
+                    REC_CTE_SCAN (est=1) CTE Index: 1
+                  PROJECTION (est=400000) Projections: #0, CAST(#1 AS INTEGER)
+                    IRESEARCH_SCAN (est=400000) Table: links; Projections: page, target
+
+
+query
+WITH RECURSIVE walk(page, paths, step) AS (
+    SELECT 0::BIGINT, 1::BIGINT, 0
+    UNION ALL
+    SELECT l.target, sum(w.paths)::BIGINT, min(w.step) + 1
+    FROM walk AS w JOIN links AS l ON l.page = w.page
+    WHERE w.step < 9
+    GROUP BY l.target
+)
+SELECT step, count(*), sum(paths) FROM walk GROUP BY step ORDER BY step;
+----
+step	count	sum
+0	1	1
+1	4	4
+2	16	16
+3	64	64
+4	256	256
+5	1024	1024
+6	3880	4096
+7	10742	16384
+8	17270	65536
+9	22556	262144
+
+
+statement ok
+DROP TABLE links;
+
+
+statement ok
+DROP TABLE visits;

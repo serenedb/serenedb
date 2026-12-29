@@ -1,0 +1,200 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A direct lookup keeps the output columns of rows with equal keys next to each other
+
+# Keep the operator logs across statements.
+statement ok
+SET disabled_optimizers='join_order,build_side_probe_side,compressed_materialization';
+
+statement ok
+SET threads=4;
+
+# 100 rows a key, one key with 30000 more, and a key in 100 without a value
+statement ok
+CREATE TABLE base AS
+SELECT i, CASE WHEN i < 100000 THEN i * 7 % 1000 ELSE 77 END AS k,
+       CASE WHEN i % 5 <> 0 THEN i END AS maybe, 'value ' || i AS name,
+       CASE WHEN i % 3 <> 0 THEN 'a value too long to be stored in a row ' || i END AS long_name
+FROM range(130000) t(i);
+
+statement ok
+CREATE TABLE probe_base AS SELECT i AS id, i * 13 % 1100 - 50 AS k, i % 7 AS w FROM range(5000) t(i);
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+foreach type SMALLINT INTEGER BIGINT HUGEINT USMALLINT UINTEGER UBIGINT UHUGEINT
+
+statement ok
+CREATE OR REPLACE TABLE b AS SELECT (k + 100)::${type} AS k, i, maybe, name, long_name FROM base;
+
+statement ok
+CREATE OR REPLACE TABLE p AS SELECT (k + 100)::${type} AS k, id, w FROM probe_base;
+
+query
+SELECT count(*), count(DISTINCT p.id), count(DISTINCT b.i), sum(b.i), sum(p.id), count(b.maybe), sum(b.maybe), sum(length(b.name)), sum(length(b.long_name))
+FROM p JOIN b USING (k);
+----
+604100	4541	130000	39954653500	1491126500	483400	31969965500	6744650	17785909
+
+query
+SELECT count(*), sum(b.i), sum(p.w) FROM p JOIN b ON p.k::VARCHAR = b.k::VARCHAR;
+----
+604100	39954653500	1842200
+
+endloop
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT info['backend'], count(*) FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup' GROUP BY ALL ORDER BY ALL;
+----
+hash	8
+runs	8
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+# NULL keys match only with IS NOT DISTINCT FROM
+statement ok
+CREATE TABLE nullable AS SELECT CASE WHEN k % 100 <> 3 THEN k END AS k, i FROM base;
+
+statement ok
+CREATE TABLE nullable_probe AS SELECT CASE WHEN id % 10 <> 1 THEN k END AS k, id FROM probe_base;
+
+query
+SELECT count(*), count(b.k), sum(b.i), sum(p.id) FROM nullable_probe p JOIN nullable b ON p.k = b.k;
+----
+558900	558900	37694480700	1378307300
+
+query
+SELECT count(*), count(b.k), sum(b.i), sum(p.id) FROM nullable_probe p JOIN nullable b ON p.k IS NOT DISTINCT FROM b.k;
+----
+1058900	558900	62683980700	2626307300
+
+query
+SELECT count(*), count(b.k), sum(b.i), sum(p.id) FROM (SELECT * FROM nullable_probe WHERE id < 20) p JOIN (SELECT i, NULL::BIGINT AS k FROM base) b ON p.k IS NOT DISTINCT FROM b.k;
+----
+260000	0	16899870000	1560000
+
+# The probe keeps the shared dictionary of an earlier join, also when one key fills a whole chunk
+statement ok
+CREATE TABLE names AS SELECT i AS id, 'name ' || i % 40 AS name FROM range(5000) t(i);
+
+query
+SELECT count(*), count(DISTINCT n.name), min(n.name), max(n.name), sum(b.i) FROM probe_base p JOIN names n USING (id) JOIN base b USING (k);
+----
+604100	40	name 0	name 9	39954653500
+
+query
+SELECT q.name, count(*), sum(b.i) FROM (SELECT n.name, p.k FROM probe_base p JOIN names n USING (id)) q JOIN base b USING (k) GROUP BY q.name ORDER BY q.name LIMIT 3;
+----
+name 0	11400	570010000
+name 1	11300	565009700
+name 10	11300	564942000
+
+# Keys only, all rows of one key, a constant probe key and a probe without matches
+query
+SELECT count(*) FROM probe_base p JOIN base b USING (k);
+----
+604100
+
+query
+SELECT count(*), sum(b.i), min(p.id), max(p.id) FROM (SELECT id, 77::BIGINT AS k FROM range(300) t(id)) p JOIN base b ON p.k = b.k;
+----
+9030000	1036480830000	0	299
+
+query
+SELECT count(*), sum(b.i) FROM (SELECT * FROM probe_base WHERE k < 0) p JOIN base b USING (k);
+----
+0	NULL
+
+query
+SELECT sum(c), sum(s) FROM (SELECT p.id, count(*) AS c, sum(b.i) AS s FROM probe_base p JOIN base b USING (k) GROUP BY p.id) q;
+----
+604100	39954653500
+
+# Build rows with equal keys next to each other
+statement ok
+CREATE TABLE sorted AS SELECT * FROM base ORDER BY k, i;
+
+query
+SELECT count(*), sum(b.i), sum(length(b.name)), count(b.maybe) FROM probe_base p JOIN sorted b USING (k);
+----
+604100	39954653500	6744650	483400
+
+# A recursion keeps the rows for all its steps, however few rows a step has
+query
+WITH RECURSIVE reached(k) AS (
+    SELECT 5::BIGINT
+    UNION
+    SELECT b.i * 13 % 900 FROM reached r JOIN base b ON b.k = r.k WHERE b.i < 90000
+) SELECT count(*), sum(k), min(k), max(k) FROM reached;
+----
+18	8100	5	895
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT info['backend'], count(*) FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup' GROUP BY ALL ORDER BY ALL;
+----
+direct	3
+runs	9
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Other conditions, nested columns, fewer than two rows a key and too little memory for the copy keep the chains
+statement ok
+CREATE TABLE lists AS SELECT k, [i, i + 1] AS l FROM base;
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+query
+SELECT count(*), sum(b.i) FROM probe_base p JOIN base b ON p.k = b.k AND p.id < b.i;
+----
+592749	39935741532
+
+query
+SELECT count(*), sum(list_sum(b.l)) FROM probe_base p JOIN lists b USING (k);
+----
+604100	79909911100
+
+query
+SELECT count(*), sum(b.i) FROM probe_base p JOIN (SELECT i, i // 2 AS k FROM range(100000) t(i)) b USING (k);
+----
+9538	10005093
+
+statement ok
+SET threads=1;
+
+statement ok
+SET memory_limit='13MB';
+
+query
+SELECT count(*), sum(b.i), sum(length(b.name)) FROM probe_base p JOIN base b USING (k);
+----
+604100	39954653500	6744650
+
+statement ok
+RESET memory_limit;
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT info['backend'], count(*) FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class='PhysicalHashJoin' AND event='Lookup' GROUP BY ALL ORDER BY ALL;
+----
+direct	4

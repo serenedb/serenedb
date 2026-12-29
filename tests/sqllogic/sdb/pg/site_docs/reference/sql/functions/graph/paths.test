@@ -1,0 +1,295 @@
+# DOCS_TEST: road_map
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE cities (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE roads (
+    id INTEGER PRIMARY KEY,
+    start_city TEXT REFERENCES cities (name),
+    end_city TEXT REFERENCES cities (name),
+    km INTEGER,
+    lanes INTEGER
+);
+
+statement ok
+INSERT INTO cities VALUES ('Berlin'), ('Hamburg'), ('Leipzig'), ('Munich'), ('Nuremberg'), ('Stuttgart');
+
+statement ok
+INSERT INTO roads VALUES
+    (1, 'Berlin', 'Hamburg', 289, 4),
+    (2, 'Berlin', 'Leipzig', 190, 3),
+    (3, 'Hamburg', 'Stuttgart', 655, 2),
+    (4, 'Hamburg', 'Munich', 791, 1),
+    (5, 'Leipzig', 'Nuremberg', 278, 2),
+    (6, 'Nuremberg', 'Munich', 170, 3),
+    (7, 'Nuremberg', 'Stuttgart', 207, 2),
+    (8, 'Stuttgart', 'Munich', 233, 2);
+
+statement ok
+CREATE PROPERTY GRAPH road_map
+    VERTEX TABLES (cities)
+    EDGE TABLES (
+        roads
+            SOURCE KEY (start_city) REFERENCES cities (name)
+            DESTINATION KEY (end_city) REFERENCES cities (name)
+    );
+
+# DOCS_TEST: shortest_paths
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (shortest_paths(road_map, sources := name = 'Berlin', weight := km)
+    MATCH (c)
+    COLUMNS (c.name, c.distance, c.previous_vertex -> 'key' ->> 'name' AS via)
+)
+ORDER BY distance;
+----
+name	distance	via
+Berlin	0	NULL
+Leipzig	190	Berlin
+Hamburg	289	Berlin
+Nuremberg	468	Leipzig
+Munich	638	Nuremberg
+Stuttgart	675	Nuremberg
+
+# DOCS_TEST: all_pairs_shortest_paths
+
+# DOCS_TEST_BODY
+
+query
+SELECT source -> 'key' ->> 'name' AS start_city, target -> 'key' ->> 'name' AS end_city, distance
+FROM all_pairs_shortest_paths(road_map, weight := km, max_distance := 400)
+WHERE distance > 0
+ORDER BY distance;
+----
+start_city	end_city	distance
+Nuremberg	Munich	170
+Berlin	Leipzig	190
+Nuremberg	Stuttgart	207
+Stuttgart	Munich	233
+Leipzig	Nuremberg	278
+Berlin	Hamburg	289
+
+# DOCS_TEST: distance_measures
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM distance_measures(road_map, directed := false);
+----
+diameter	radius	average_distance	connected
+2	2	1.4666666666666666	t
+
+# DOCS_TEST: k_shortest_paths
+
+# DOCS_TEST_BODY
+
+query
+SELECT path, string_agg(vertex -> 'key' ->> 'name', ' - ' ORDER BY position) AS way, max(distance) AS km
+FROM k_shortest_paths(road_map, source := name = 'Berlin', target := name = 'Munich', k := 3, weight := km)
+GROUP BY path
+ORDER BY path;
+----
+path	way	km
+1	Berlin - Leipzig - Nuremberg - Munich	638
+2	Berlin - Leipzig - Nuremberg - Stuttgart - Munich	908
+3	Berlin - Hamburg - Munich	1080
+
+# DOCS_TEST: maximum_flow
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (maximum_flow(road_map, source := name = 'Berlin', target := name = 'Munich', weight := lanes)
+    MATCH (a)-[r]->(b)
+    COLUMNS (a.name AS start_city, b.name AS end_city, r.lanes, r.flow)
+)
+ORDER BY start_city, end_city;
+----
+start_city	end_city	lanes	flow
+Berlin	Hamburg	4	3
+Berlin	Leipzig	3	2
+Hamburg	Munich	1	1
+Hamburg	Stuttgart	2	2
+Leipzig	Nuremberg	2	2
+Nuremberg	Munich	3	2
+Nuremberg	Stuttgart	2	0
+Stuttgart	Munich	2	2
+
+# DOCS_TEST: minimum_cut
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (minimum_cut(road_map, source := name = 'Berlin', target := name = 'Munich', weight := lanes)
+    MATCH (a WHERE a.source_side)-[r]->(b WHERE NOT b.source_side)
+    COLUMNS (a.name AS start_city, b.name AS end_city, r.lanes)
+)
+ORDER BY start_city, end_city;
+----
+start_city	end_city	lanes
+Hamburg	Munich	1
+Leipzig	Nuremberg	2
+Stuttgart	Munich	2
+
+# DOCS_TEST: minimum_spanning_forest
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (minimum_spanning_forest(road_map, weight := km)
+    MATCH (a)-[r WHERE r.in_forest]->(b)
+    COLUMNS (a.name AS start_city, b.name AS end_city, r.km)
+)
+ORDER BY km;
+----
+start_city	end_city	km
+Nuremberg	Munich	170
+Berlin	Leipzig	190
+Nuremberg	Stuttgart	207
+Leipzig	Nuremberg	278
+Berlin	Hamburg	289
+
+# DOCS_TEST: traveling_salesman
+
+# DOCS_TEST_BODY
+
+query
+SELECT position, vertex -> 'key' ->> 'name' AS city, distance
+FROM traveling_salesman(road_map, weight := km)
+ORDER BY position;
+----
+position	city	distance
+0	Berlin	0
+1	Leipzig	190
+2	Nuremberg	468
+3	Munich	638
+4	Stuttgart	871
+5	Hamburg	1526
+6	Berlin	1815
+
+# DOCS_TEST: longest_path_data
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE milestones (name TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE tasks (
+    title TEXT PRIMARY KEY,
+    after TEXT REFERENCES milestones (name),
+    before TEXT REFERENCES milestones (name),
+    days INTEGER
+);
+
+statement ok
+INSERT INTO milestones VALUES ('start'), ('design ready'), ('site ready'), ('house ready');
+
+statement ok
+INSERT INTO tasks VALUES
+    ('draw', 'start', 'design ready', 20),
+    ('clear the site', 'start', 'site ready', 10),
+    ('order material', 'design ready', 'site ready', 15),
+    ('build', 'site ready', 'house ready', 60),
+    ('get permits', 'design ready', 'house ready', 30);
+
+statement ok
+CREATE PROPERTY GRAPH project
+    VERTEX TABLES (milestones)
+    EDGE TABLES (
+        tasks
+            SOURCE KEY (after) REFERENCES milestones (name)
+            DESTINATION KEY (before) REFERENCES milestones (name)
+    );
+
+# DOCS_TEST: longest_path
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (longest_path(project, weight := days)
+    MATCH (m)
+    COLUMNS (m.name AS milestone, m.distance AS day, m.previous_edge -> 'key' ->> 'title' AS waits_for)
+)
+ORDER BY day;
+----
+milestone	day	waits_for
+start	0	NULL
+design ready	20	draw
+site ready	35	order material
+house ready	95	build
+
+# DOCS_TEST: negative_cycle_data
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE currencies (code TEXT PRIMARY KEY);
+
+statement ok
+CREATE TABLE rates (
+    sold TEXT REFERENCES currencies (code),
+    bought TEXT REFERENCES currencies (code),
+    rate DOUBLE,
+    PRIMARY KEY (sold, bought)
+);
+
+statement ok
+INSERT INTO currencies VALUES ('EUR'), ('GBP'), ('USD');
+
+statement ok
+INSERT INTO rates VALUES
+    ('EUR', 'USD', 1.10), ('USD', 'EUR', 0.90), ('USD', 'GBP', 0.80),
+    ('GBP', 'USD', 1.24), ('GBP', 'EUR', 1.15), ('EUR', 'GBP', 0.86);
+
+statement ok
+CREATE PROPERTY GRAPH market
+    VERTEX TABLES (currencies)
+    EDGE TABLES (
+        rates
+            SOURCE KEY (sold) REFERENCES currencies (code)
+            DESTINATION KEY (bought) REFERENCES currencies (code)
+    );
+
+# DOCS_TEST: negative_cycle
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM GRAPH_TABLE (negative_cycle(market, weight := -ln(rate))
+    MATCH ()-[r WHERE r.position IS NOT NULL]->()
+    COLUMNS (r.position, r.sold, r.bought, r.rate)
+)
+ORDER BY position;
+----
+position	sold	bought	rate
+1	GBP	EUR	1.15
+2	EUR	USD	1.1
+3	USD	GBP	0.8
+
+# DOCS_TEST: random_walks
+
+# DOCS_TEST_BODY
+
+query
+SELECT walk, string_agg(vertex -> 'key' ->> 'name', ' - ' ORDER BY position) AS way
+FROM random_walks(road_map, sources := name = 'Berlin', walks_per_vertex := 3, steps := 4, directed := false)
+GROUP BY walk
+ORDER BY walk;
+----
+walk	way
+1	Berlin - Leipzig - Berlin - Leipzig - Berlin
+2	Berlin - Hamburg - Munich - Hamburg - Berlin
+3	Berlin - Leipzig - Berlin - Hamburg - Stuttgart

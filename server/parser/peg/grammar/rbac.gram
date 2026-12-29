@@ -72,7 +72,7 @@ GrantRoutines <- RoutineKind List(RoutineSignature)
 GrantPlaces <- GrantPlaceType List(PlaceName)
 GrantPlaceType <- ('FOREIGN' 'SERVER') / ('FOREIGN' 'DATA' 'WRAPPER') / 'DATABASE' / 'TABLESPACE'
 GrantNamed <- GrantNamedType? List(QualifiedName)
-GrantNamedType <- 'TABLE' / 'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
+GrantNamedType <- ('PROPERTY' 'GRAPH') / 'TABLE' /'SEQUENCE' / 'SCHEMA' / 'TYPE' / 'DOMAIN'
 
 MemberOptionList <- 'WITH' List(MemberOption)
 MemberOption <- MemberOptionName OptionBool? 'OPTION'?

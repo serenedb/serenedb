@@ -1,0 +1,261 @@
+statement ok
+CREATE SCHEMA s;
+
+
+statement ok
+CREATE TABLE s.person (id BIGINT PRIMARY KEY, name VARCHAR, age INTEGER);
+
+
+statement ok
+CREATE TABLE org (id BIGINT, kind INTEGER, title VARCHAR);
+
+
+statement ok
+CREATE TABLE knows (src BIGINT, dst BIGINT, since DATE);
+
+
+statement ok
+CREATE TABLE works_at (person_id BIGINT, org_id BIGINT);
+
+
+statement error
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (
+    s.person LABEL Person PROPERTIES (id, name AS full_name),
+    org KEY ("id") LABEL Org IN kind (company, university)
+)
+EDGE TABLES (
+    knows KEY ("src") SOURCE KEY (src) REFERENCES person (id)
+          DESTINATION KEY (dst) REFERENCES person (id)
+          LABEL Knows
+          PROPERTIES ARE ALL COLUMNS EXCEPT (src, dst),
+    works_at KEY ("person_id") SOURCE KEY (person_id) REFERENCES person (id)
+             DESTINATION KEY (org_id) REFERENCES org (id)
+             LABEL WorksAt
+             NO PROPERTIES
+);
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement ok
+CREATE VIEW company AS SELECT * FROM org WHERE kind = 1;
+
+
+statement ok
+CREATE VIEW university AS SELECT * FROM org WHERE kind = 2;
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (
+    s.person LABEL Person PROPERTIES (id, name AS full_name),
+    company KEY (id) LABEL Org LABEL company,
+    university KEY (id) LABEL Org LABEL university
+)
+EDGE TABLES (
+    knows KEY (src, dst) SOURCE KEY (src) REFERENCES person (id)
+          DESTINATION KEY (dst) REFERENCES person (id)
+          LABEL Knows
+          PROPERTIES (since),
+    works_at AS works_at_company KEY (person_id, org_id) SOURCE KEY (person_id) REFERENCES person (id)
+             DESTINATION KEY (org_id) REFERENCES company (id)
+             LABEL WorksAt
+             NO PROPERTIES,
+    works_at AS works_at_university KEY (person_id, org_id) SOURCE KEY (person_id) REFERENCES person (id)
+             DESTINATION KEY (org_id) REFERENCES university (id)
+             LABEL WorksAt
+             NO PROPERTIES
+);
+
+
+query
+SELECT element_table_alias, element_table_kind, table_schema, table_name FROM information_schema.pg_element_tables
+WHERE property_graph_name = 'g' ORDER BY ALL;
+----
+element_table_alias	element_table_kind	table_schema	table_name
+company	VERTEX	public	company
+knows	EDGE	public	knows
+person	VERTEX	s	person
+university	VERTEX	public	university
+works_at_company	EDGE	public	works_at
+works_at_university	EDGE	public	works_at
+
+
+query
+SELECT element_table_alias, label_name FROM information_schema.pg_element_table_labels
+WHERE property_graph_name = 'g' ORDER BY ALL;
+----
+element_table_alias	label_name
+company	company
+company	org
+knows	knows
+person	person
+university	org
+university	university
+works_at_company	worksat
+works_at_university	worksat
+
+
+query
+SELECT edge_table_alias, vertex_table_alias, edge_end, edge_table_column_name, vertex_table_column_name
+FROM information_schema.pg_edge_table_components WHERE property_graph_name = 'g' ORDER BY ALL;
+----
+edge_table_alias	vertex_table_alias	edge_end	edge_table_column_name	vertex_table_column_name
+knows	person	DESTINATION	dst	id
+knows	person	SOURCE	src	id
+works_at_company	company	DESTINATION	org_id	id
+works_at_company	person	SOURCE	person_id	id
+works_at_university	person	SOURCE	person_id	id
+works_at_university	university	DESTINATION	org_id	id
+
+
+query
+SELECT element_table_alias, property_name, property_expression FROM information_schema.pg_element_table_properties
+WHERE property_graph_name = 'g' ORDER BY ALL;
+----
+element_table_alias	property_name	property_expression
+company	id	id
+company	kind	kind
+company	title	title
+knows	since	since
+person	full_name	name
+person	id	id
+university	id	id
+university	kind	kind
+university	title	title
+
+
+statement error
+SELECT property_graph, property_graph_catalog, property_graph_schema, is_vertex_table, table_catalog, table_schema,
+       table_name, label, discriminator, sub_labels
+FROM describe_property_graph('g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+SELECT property_graph, property_graph_catalog, property_graph_schema, is_vertex_table, table_catalog, table_schema,
+       table_name, label, discriminator, sub_labels
+FROM (DESCRIBE PROPERTY GRAPH g);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT table_name, source_table_catalog, source_table_schema, source_table, source_label, source_pk, source_fk,
+       destination_table_catalog, destination_table_schema, destination_table, destination_label, destination_pk,
+       destination_fk
+FROM describe_property_graph('g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+SELECT table_name, properties FROM describe_property_graph('g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+SELECT count(*) FROM describe_property_graph('main.g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+FROM describe_property_graph('s.g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+FROM describe_property_graph('nope');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+FROM describe_property_graph(NULL);
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+FROM describe_property_graph();
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement error
+SELECT property_graph, table_schema, table_name, source_fk, properties FROM describe_property_graph('g')
+WHERE NOT is_vertex_table;
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+DROP PROPERTY GRAPH g;
+
+
+query
+SELECT count(*) FROM information_schema.pg_element_tables WHERE property_graph_name = 'g';
+----
+count
+0
+
+
+statement error
+FROM describe_property_graph('g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+statement ok
+ROLLBACK;
+
+
+statement error
+SELECT count(*) FROM describe_property_graph('g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+query
+SELECT count(*) FROM information_schema.pg_element_tables WHERE property_graph_name = 'g';
+----
+count
+6
+
+
+statement ok
+DROP PROPERTY GRAPH g;
+
+
+statement error
+FROM describe_property_graph('g');
+----
+db error: ERROR: function "describe_property_graph" does not exist
+HINT: Did you mean "density"?
+
+
+query
+SELECT count(*) FROM information_schema.pg_element_tables WHERE property_graph_name = 'g';
+----
+count
+0

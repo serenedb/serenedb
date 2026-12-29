@@ -118,17 +118,18 @@ class Exporter final {
     const auto& directory = _written.file_path;
     const auto place = _place.header.oid;
     const auto& caller = _binder->GetLookup();
-    const auto script =
-      sdb::catalog::ScriptOf({caller, place}, *caller.Scope().path, place,
-                             [](const Object&) { return true; });
+    const auto script = sdb::catalog::ScriptOf(
+      {caller, place}, *caller.Scope().path, place,
+      [](const Object&) { return true; },
+      [&](const Object& function) { return UsesOfText(_context, function); });
     for (const auto* table : script.tables) {
       RequireKept(*table);
     }
     if (!_files.DirectoryExists(directory)) {
       _files.CreateDirectory(directory);
     }
-    Write(kSchemaFile, absl::StrCat(script.head, script.before_rows));
-    _load = script.head;
+    _load = absl::StrCat(script.set_path, script.settings);
+    Write(kSchemaFile, absl::StrCat(_load, script.before_rows));
     for (const auto* table : script.tables) {
       Add(*table);
     }

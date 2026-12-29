@@ -22,9 +22,13 @@
 
 #include <absl/numeric/bits.h>
 
+#include <algorithm>
 #include <limits>
 #include <span>
 
+#include "iresearch/io/buffer/block_size.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_state.hpp"
@@ -37,6 +41,7 @@ struct PerfectHashBudget {
   static constexpr idx_t BYTES_PER_THREAD = idx_t(1) << 20;
   static constexpr idx_t MAX_BITS = 18;
   static constexpr idx_t DEFAULT_THRESHOLD_BITS = 12;
+  static constexpr idx_t MAX_MEMORY_FRACTION = 16;
 
   static idx_t RequiredBits(uint32_t n) { return absl::bit_width(n); }
 
@@ -71,6 +76,26 @@ struct PerfectHashBudget {
       bits++;
     }
     return bits;
+  }
+
+  static bool PaysOff(ClientContext& context,
+                      std::span<const std::unique_ptr<Expression>> aggregates,
+                      const idx_t groups, const idx_t rows,
+                      const bool is_repeated) {
+    if (Settings::Get<PerfectHtThresholdSetting>(context) <
+        DEFAULT_THRESHOLD_BITS) {
+      return false;
+    }
+    const auto state_bytes = aggregates.empty() ? 0 : StateBytes(aggregates);
+    if (state_bytes == std::numeric_limits<idx_t>::max()) {
+      return false;
+    }
+    const auto threads = std::min<idx_t>(TaskScheduler::QueryThreads(context),
+                                         1 + rows / DEFAULT_ROW_GROUP_SIZE);
+    const auto states = groups * threads;
+    const auto memory = BufferManager::GetBufferManager(context).GetMaxMemory();
+    return rows >= (is_repeated ? groups : states) &&
+           states <= memory / MAX_MEMORY_FRACTION / (state_bytes + 1);
   }
 };
 

@@ -834,5 +834,163 @@
         "default": "optional_idx()"
       }
     ]
+  },
+  {
+    "class": "GraphLabelExpression",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "GraphLabelExpressionKind"
+      },
+      {
+        "id": 101,
+        "name": "name",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "children",
+        "type": "std::vector<GraphLabelExpression>"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "GraphElementPattern",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "GraphElementPatternKind"
+      },
+      {
+        "id": 101,
+        "name": "variable",
+        "type": "Identifier"
+      },
+      {
+        "id": 102,
+        "name": "labels",
+        "type": "std::optional<GraphLabelExpression>"
+      },
+      {
+        "id": 103,
+        "name": "where_clause",
+        "type": "ParsedExpression*",
+        "nullable": true
+      },
+      {
+        "id": 104,
+        "name": "min_count",
+        "type": "optional_idx"
+      },
+      {
+        "id": 105,
+        "name": "max_count",
+        "type": "optional_idx"
+      },
+      {
+        "id": 106,
+        "name": "path",
+        "type": "std::vector<GraphElementPattern>"
+      },
+      {
+        "id": 107,
+        "name": "questioned",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 108,
+        "name": "cost",
+        "type": "ParsedExpression*",
+        "nullable": true
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "GraphPathPrefix",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "search",
+        "type": "GraphPathSearch",
+        "default": "GraphPathSearch::ALL"
+      },
+      {
+        "id": 101,
+        "name": "mode",
+        "type": "GraphPathMode",
+        "default": "GraphPathMode::WALK"
+      },
+      {
+        "id": 102,
+        "name": "count",
+        "type": "idx_t",
+        "default": "1"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "GraphPathPattern",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "elements",
+        "type": "std::vector<GraphElementPattern>"
+      },
+      {
+        "id": 101,
+        "name": "prefix",
+        "type": "GraphPathPrefix",
+        "default": "GraphPathPrefix()"
+      },
+      {
+        "id": 102,
+        "name": "variable",
+        "type": "Identifier"
+      }
+    ],
+    "pointer_type": "none"
+  },
+  {
+    "class": "GraphTableRows",
+    "includes": [
+      "server/parser/tableref/graph_table_ref.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "kind",
+        "type": "GraphRowKind",
+        "default": "GraphRowKind::MATCH"
+      },
+      {
+        "id": 101,
+        "name": "variables",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 102,
+        "name": "paths",
+        "type": "std::vector<Identifier>"
+      }
+    ],
+    "pointer_type": "none"
   }
 ]

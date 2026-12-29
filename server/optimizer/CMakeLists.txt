@@ -1,6 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
+        relation_statistics/recursion_domain.cpp
         search/ann_join_plan.cpp
         search/filter_builder.cpp
         search/filter_printer.cpp

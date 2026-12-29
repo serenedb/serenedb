@@ -27,6 +27,9 @@
 
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/definition/references.hpp"
 #include "server/planner/routine.hpp"
@@ -91,6 +94,29 @@ void AppendFunction(std::vector<Broken>& broken, Oid function,
   }
 }
 
+std::vector<const Object*> ExpandedIn(const CatalogVersion& version,
+                                      const Object& from) {
+  std::vector<const Object*> expanded;
+  if (!IsExpanded(from.header.kind)) {
+    return expanded;
+  }
+  irs::containers::FlatHashSet<Oid> seen;
+  const auto add = [&](const Object& object) {
+    for (const auto& use : UsesOf(object)) {
+      const auto& used = version.Holding(use.referenced);
+      if (used && IsExpanded(used->header.kind) &&
+          seen.insert(used->header.oid).second) {
+        expanded.push_back(used.get());
+      }
+    }
+  };
+  add(from);
+  for (size_t next = 0; next != expanded.size(); ++next) {
+    add(*expanded[next]);
+  }
+  return expanded;
+}
+
 }  // namespace
 
 std::vector<Broken> BrokenBy(const Object& before, const Object& after) {
@@ -113,6 +139,11 @@ std::vector<Broken> BrokenBy(const Object& before, const Object& after) {
     case Kind::Function:
       AppendFunction(broken, before.header.oid, before.As<FunctionDefinition>(),
                      after.As<FunctionDefinition>());
+      break;
+    case Kind::PropertyGraph:
+      if (!gone.empty()) {
+        broken.emplace_back(before.header.oid, How::Gone);
+      }
       break;
     case Kind::Type: {
       const auto& was = before.As<TypeDefinition>().type;
@@ -137,6 +168,29 @@ bool Breaks(const Broken& broken, Kind user) noexcept {
     default:
       return true;
   }
+}
+
+bool LeadsToItself(const CatalogVersion& version, const Object& from) {
+  return absl::c_any_of(ExpandedIn(version, from), [&](const Object* object) {
+    return object->header.oid == from.header.oid;
+  });
+}
+
+const Object* GraphLeadingToItself(const CatalogVersion& version,
+                                   const Object& from) {
+  const auto expanded = ExpandedIn(version, from);
+  const auto it = absl::c_find_if(expanded, [&](const Object* object) {
+    return object->header.kind == Kind::PropertyGraph &&
+           LeadsToItself(version, *object);
+  });
+  return it == expanded.end() ? nullptr : *it;
+}
+
+void ThrowLeadsToItself(const Object& relation) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+    ERR_MSG("infinite recursion detected in rules for relation \"",
+            relation.header.name, "\""));
 }
 
 }  // namespace sdb::catalog

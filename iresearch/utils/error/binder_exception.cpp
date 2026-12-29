@@ -29,13 +29,15 @@ BinderException::BinderException(
 
 BinderException BinderException::ColumnNotFound(
   const Identifier& name, std::span<const Identifier> similar_bindings,
-  QueryLocation location) {
+  bool from_clause, QueryLocation location) {
   auto extra_info =
     Exception::InitializeExtraInfo("COLUMN_NOT_FOUND", location);
   extra_info["name"] = name.GetIdentifierName();
   if (!similar_bindings.empty()) {
     extra_info["candidates"] =
       absl::StrJoin(similar_bindings, ",", IdentifierNameFormatter());
+  }
+  if (from_clause) {
     return BinderException(
       extra_info, absl::StrCat("Referenced column \"", name.GetIdentifierName(),
                                "\" not found in FROM clause!",

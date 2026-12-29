@@ -251,7 +251,7 @@ void RenameCaught(
 [[noreturn]] void ThrowNotOfBody(Binder& binder,
                                  std::span<const Identifier> column) {
   if (column.size() == 1) {
-    throw BinderException::ColumnNotFound(column.front(), {});
+    throw BinderException::ColumnNotFound(column.front(), {}, false);
   }
   const auto table =
     column.first(std::min<size_t>(column.size() - 1, kTableNameParts));
@@ -449,6 +449,14 @@ const MacroParameterUse* UseOf(const MacroBodyUse& use,
   return found == use.parameters.end() ? nullptr : &found->second;
 }
 
+bool Accepts(const MacroBodyUse& use, const FunctionExpression& function) {
+  const auto& arguments = function.GetArguments();
+  return arguments.size() <= use.parameters.size() &&
+         absl::c_all_of(arguments, [&](const FunctionArgument& argument) {
+           return !argument.HasName() || UseOf(use, argument, 0);
+         });
+}
+
 bool AggregatesOnlyParameters(ParsedExpression& expr, DummyBinding& parameters,
                               std::vector<identifier_set_t>& lambda_params) {
   bool names_parameter = false;
@@ -570,14 +578,11 @@ void ExpressionBinder::AnalyzeMacroBody(
             use.lambda_body &= overload_use.lambda_body;
             use.level_independent &= overload_use.level_independent;
             use.subquery |= overload_use.subquery;
-            const bool takes_named = absl::c_all_of(
-              function.GetArguments(), [&](const FunctionArgument& argument) {
-                return !argument.HasName() || UseOf(overload_use, argument, 0);
-              });
-            if (function.GetArguments().size() <=
-                  overload_use.parameters.size() &&
-                takes_named) {
+            if (Accepts(overload_use, function)) {
               overloads.push_back(overload);
+              use.aggregates |= !in_subquery && overload_use.aggregates;
+              use.has_window |= !in_subquery && overload_use.has_window;
+              use.returns_set |= !in_subquery && overload_use.returns_set;
             }
           }
           if (overloads.empty()) {
@@ -587,11 +592,14 @@ void ExpressionBinder::AnalyzeMacroBody(
         case MacroFunctionKind::AGGREGATE:
           aggregated = aggregated || AggregatesOnlyParameters(expr, parameters,
                                                               lambda_params);
+          use.aggregates |= !in_subquery;
           use.lambda_body = false;
           use.level_independent = false;
           shareable = false;
           break;
         case MacroFunctionKind::SET_RETURNING:
+          use.returns_set |= !in_subquery;
+          [[fallthrough]];
         case MacroFunctionKind::OTHER:
           use.lambda_body = false;
           use.level_independent = false;
@@ -652,6 +660,8 @@ void ExpressionBinder::AnalyzeMacroBody(
       return;
     }
     case ExpressionClass::WINDOW:
+      use.has_window |= !in_subquery;
+      [[fallthrough]];
     case ExpressionClass::STAR:
       use.lambda_body = false;
       use.level_independent = false;
@@ -1187,20 +1197,41 @@ bool ExpressionBinder::IsSetReturningFunction(
          });
 }
 
+bool ExpressionBinder::BodyHas(const FunctionExpression& function,
+                               bool MacroBodyUse::* what) {
+  return absl::c_any_of(LookupMacroFunction(function).overloads,
+                        [&](const Object* overload) {
+                          const auto& use = GetMacroBodyUse(*overload);
+                          return use.*what && Accepts(use, function);
+                        });
+}
+
 bool ExpressionBinder::IsAggregate(const FunctionExpression& function) {
   return LookupMacroFunction(function).kind == MacroFunctionKind::AGGREGATE;
 }
 
+bool ExpressionBinder::Aggregates(const FunctionExpression& function) {
+  return IsAggregate(function) || BodyHas(function, &MacroBodyUse::aggregates);
+}
+
 bool ExpressionBinder::HasSetReturningFunction(const ParsedExpression& expr) {
   return HasCall(expr, [&](const FunctionExpression& function) {
-    return IsSetReturningFunction(function);
+    return IsSetReturningFunction(function) ||
+           BodyHas(function, &MacroBodyUse::returns_set);
   });
 }
 
 bool ExpressionBinder::HasAggregate(const ParsedExpression& expr) {
   return HasCall(expr, [&](const FunctionExpression& function) {
-    return IsAggregate(function);
+    return Aggregates(function);
   });
+}
+
+bool ExpressionBinder::HasWindowFunction(const ParsedExpression& expr) {
+  return expr.IsWindow() ||
+         HasCall(expr, [&](const FunctionExpression& function) {
+           return BodyHas(function, &MacroBodyUse::has_window);
+         });
 }
 
 bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
@@ -1222,15 +1253,14 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
       node.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
     return false;
   }
-  bool blocked = false;
-  bool has_aggregate = false;
-  for (auto& item : node.select_list) {
-    ParsedExpressionIterator::VisitExpressionClass(
-      *item, ExpressionClass::WINDOW,
-      [&](const ParsedExpression&) { blocked = true; });
-    has_aggregate = has_aggregate || HasAggregate(*item);
-  }
-  return has_aggregate && !blocked;
+  return absl::c_any_of(node.select_list,
+                        [&](const std::unique_ptr<ParsedExpression>& item) {
+                          return HasAggregate(*item);
+                        }) &&
+         absl::c_none_of(node.select_list,
+                         [&](const std::unique_ptr<ParsedExpression>& item) {
+                           return HasWindowFunction(*item);
+                         });
 }
 
 std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(

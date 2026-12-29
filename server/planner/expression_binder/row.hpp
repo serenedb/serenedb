@@ -58,6 +58,11 @@ class RowBinder final : public ExpressionBinder {
     .all = "index expressions",
     .stored = true,
   };
+  static constexpr Clause kProperty{
+    .one = "property definition expression",
+    .all = "property definition expressions",
+    .stored = true,
+  };
   static constexpr Clause kTransform{
     .one = "transform expression",
     .all = "transform expressions",

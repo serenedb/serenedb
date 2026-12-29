@@ -44,14 +44,13 @@ class ProjectionPullup : public LogicalOperatorVisitor {
   std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>>& path;
   optional_ptr<LogicalOperator> known_output_of;
   optional_ptr<const std::vector<ColumnBinding>> known_output;
-  optional_ptr<LogicalOperator> FindParent(LogicalOperator& target,
-                                           LogicalOperator& current);
   void PopParents(const LogicalOperator& op);
   void VisitPathOperator(std::unique_ptr<LogicalOperator>& op);
   void OptimizeBelow(
     std::unique_ptr<LogicalOperator>& projection,
     optional_ptr<const std::vector<ColumnBinding>> child_bindings);
-  void ReplaceAbove(ColumnBindingReplacer& replacer, LogicalOperator& replaced);
+  void ReplaceAbove(ColumnBindingReplacer& replacer, LogicalOperator& replaced,
+                    idx_t path_size);
   void InsertProjectionBelowOp(std::unique_ptr<LogicalOperator>& op,
                                std::unique_ptr<LogicalOperator>& child,
                                bool reads_by_position);

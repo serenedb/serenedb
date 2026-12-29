@@ -15,6 +15,7 @@
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/tuple_data_segment.hpp"
@@ -142,6 +143,7 @@ idx_t TupleDataAllocator::CommitCursor(TupleDataSegment& segment,
   const auto count = cursor.rows.Uncommitted() / row_width;
   const auto heap_size = cursor.heap.Uncommitted();
   D_ASSERT(count != 0);
+  SDB_PARK_ONCE_ON_FAILURE("pause_tuple_data_commit");
   auto& chunks = segment.chunks;
   if (chunks.empty() || chunks.back()->count == STANDARD_VECTOR_SIZE) {
     chunks.push_back(stl_allocator->MakePtr<TupleDataChunk>(

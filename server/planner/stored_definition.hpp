@@ -53,6 +53,7 @@ enum class StoredPlace : uint8_t {
   IndexPredicate,
   DomainDefault,
   DomainCheck,
+  PropertyExpression,
 };
 
 struct StoredIn {
@@ -61,6 +62,7 @@ struct StoredIn {
   LogicalType target = LogicalType::ANY;
   std::string_view name = {};
   const sdb::catalog::CatalogView* view = nullptr;
+  const sdb::catalog::Object* rows = nullptr;
 };
 
 struct StoredResult {
@@ -88,6 +90,8 @@ void CheckBody(Binder& binder, const sdb::catalog::CatalogView& view,
                const sdb::catalog::Object& function);
 std::vector<LogicalType> BindAgain(ClientContext& context,
                                    const sdb::catalog::Object& object);
+std::vector<sdb::catalog::Oid> UsesOfText(ClientContext& context,
+                                          const sdb::catalog::Object& function);
 
 const sdb::catalog::Object* FindBuiltinCall(const FunctionExpression& call);
 void ReferToTypes(Binder& binder, ParsedExpression& tree);

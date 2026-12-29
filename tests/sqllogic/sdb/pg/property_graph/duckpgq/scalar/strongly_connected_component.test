@@ -1,0 +1,247 @@
+statement ok
+CREATE TABLE Person (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO Person VALUES (0, 'a'), (1, 'b'), (2, 'c'), (3, 'd'), (4, 'e'), (5, 'f'), (6, 'g');
+
+
+statement ok
+CREATE TABLE follows (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO follows VALUES (0, 1), (1, 2), (2, 0), (2, 3), (3, 4), (4, 3), (6, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (Person)
+EDGE TABLES (
+   follows KEY (src, dst) SOURCE KEY (src) REFERENCES Person (id)
+           DESTINATION KEY (dst) REFERENCES Person (id)
+);
+
+
+query
+SELECT id, component FROM GRAPH_TABLE (strongly_connected_components(pg, vertex_labels := person, edge_labels := follows) MATCH (p) COLUMNS (p.id, p.component)) ORDER BY id;
+----
+id	component
+0	1
+1	1
+2	1
+3	4
+4	4
+5	6
+6	7
+
+
+query
+SELECT count(DISTINCT component) FROM GRAPH_TABLE (connected_components(pg, vertex_labels := person, edge_labels := follows) MATCH (p) COLUMNS (p.component));
+----
+count
+3
+
+
+statement ok
+CREATE TABLE follows_path (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO follows_path VALUES (0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg_path
+VERTEX TABLES (Person)
+EDGE TABLES (
+   follows_path KEY (src, dst) SOURCE KEY (src) REFERENCES Person (id)
+                DESTINATION KEY (dst) REFERENCES Person (id)
+);
+
+
+query
+SELECT id, component FROM GRAPH_TABLE (strongly_connected_components(pg_path, vertex_labels := person, edge_labels := follows_path) MATCH (p) COLUMNS (p.id, p.component)) ORDER BY id;
+----
+id	component
+0	1
+1	2
+2	3
+3	4
+4	5
+5	6
+6	7
+
+
+statement ok
+CREATE TABLE City (name VARCHAR PRIMARY KEY);
+
+
+statement ok
+INSERT INTO City VALUES ('Utrecht'), ('Delft'), ('Amsterdam'), ('Leiden');
+
+
+statement ok
+CREATE TABLE road (from_city VARCHAR, to_city VARCHAR);
+
+
+statement ok
+INSERT INTO road VALUES ('Utrecht', 'Delft'), ('Delft', 'Leiden'), ('Leiden', 'Delft'), ('Amsterdam', 'Utrecht');
+
+
+statement ok
+CREATE PROPERTY GRAPH roads
+VERTEX TABLES (City)
+EDGE TABLES (
+   road KEY (from_city, to_city) SOURCE KEY (from_city) REFERENCES City (name)
+        DESTINATION KEY (to_city) REFERENCES City (name)
+);
+
+
+query
+SELECT name, min(name) OVER (PARTITION BY component) AS first
+FROM GRAPH_TABLE (strongly_connected_components(roads, vertex_labels := city, edge_labels := road) MATCH (c) COLUMNS (c.name, c.component))
+ORDER BY name;
+----
+name	first
+Amsterdam	Amsterdam
+Delft	Delft
+Leiden	Delft
+Utrecht	Utrecht
+
+
+statement ok
+CREATE TABLE no_follows (src BIGINT, dst BIGINT);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg_empty
+VERTEX TABLES (Person)
+EDGE TABLES (
+   no_follows KEY (src, dst) SOURCE KEY (src) REFERENCES Person (id)
+              DESTINATION KEY (dst) REFERENCES Person (id)
+);
+
+
+query
+SELECT count(*) AS vertices, count(DISTINCT component) AS components FROM GRAPH_TABLE (strongly_connected_components(pg_empty, vertex_labels := person, edge_labels := no_follows) MATCH (p) COLUMNS (p.component));
+----
+vertices	components
+7	7
+
+
+statement ok
+CREATE TABLE Node (id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO Node SELECT * FROM range(2000);
+
+
+statement ok
+CREATE TABLE ring AS SELECT id AS src, (id + 1) % 2000 AS dst FROM Node;
+
+
+statement ok
+CREATE TABLE line AS SELECT id AS src, id + 1 AS dst FROM Node WHERE id < 1999;
+
+
+statement ok
+CREATE PROPERTY GRAPH big
+VERTEX TABLES (Node)
+EDGE TABLES (
+   ring KEY (src, dst) SOURCE KEY (src) REFERENCES Node (id) DESTINATION KEY (dst) REFERENCES Node (id),
+   line KEY (src, dst) SOURCE KEY (src) REFERENCES Node (id) DESTINATION KEY (dst) REFERENCES Node (id)
+);
+
+
+query
+SELECT count(*) AS vertices, count(DISTINCT component) AS components, max(component) AS last FROM GRAPH_TABLE (strongly_connected_components(big, vertex_labels := node, edge_labels := ring) MATCH (n) COLUMNS (n.component));
+----
+vertices	components	last
+2000	1	1
+
+
+query
+SELECT count(*) AS vertices, count(DISTINCT component) AS components FROM GRAPH_TABLE (strongly_connected_components(big, vertex_labels := node, edge_labels := line) MATCH (n) COLUMNS (n.component));
+----
+vertices	components
+2000	2000
+
+
+statement ok
+CREATE TABLE planted AS
+  SELECT id AS src, (id // 50) * 50 + (id % 50 + 1) % 50 AS dst FROM Node
+  UNION
+  SELECT least(a, b) * 50 + (hash(4 * i + 2) % 50)::BIGINT, greatest(a, b) * 50 + (hash(4 * i + 3) % 50)::BIGINT
+  FROM (SELECT range AS i, (hash(4 * range) % 40)::BIGINT AS a, (hash(4 * range + 1) % 40)::BIGINT AS b
+        FROM range(4000))
+  WHERE a <> b;
+
+
+statement ok
+CREATE PROPERTY GRAPH pg_planted
+VERTEX TABLES (Node)
+EDGE TABLES (
+   planted KEY (src, dst) SOURCE KEY (src) REFERENCES Node (id) DESTINATION KEY (dst) REFERENCES Node (id)
+);
+
+
+query
+SELECT count(*) AS vertices, count(DISTINCT component) AS components, count(*) FILTER (WHERE component <> (id // 50) * 50 + 1) AS wrong
+FROM GRAPH_TABLE (strongly_connected_components(pg_planted, vertex_labels := node, edge_labels := planted) MATCH (n) COLUMNS (n.id, n.component));
+----
+vertices	components	wrong
+2000	40	0
+
+
+statement ok
+CREATE TABLE Company (id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO Company VALUES (0), (1);
+
+
+statement ok
+CREATE TABLE works_at (person_id BIGINT, company_id BIGINT);
+
+
+statement ok
+INSERT INTO works_at VALUES (0, 0), (1, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg_bipartite
+VERTEX TABLES (Person, Company)
+EDGE TABLES (
+   works_at KEY (person_id, company_id) SOURCE KEY (person_id) REFERENCES Person (id)
+            DESTINATION KEY (company_id) REFERENCES Company (id)
+);
+
+
+query
+SELECT count(*) AS vertices, count(DISTINCT component) AS components FROM GRAPH_TABLE (strongly_connected_components(pg_bipartite) MATCH (v) COLUMNS (v.component));
+----
+vertices	components
+9	9
+
+
+query
+SELECT count(*) AS vertices, count(DISTINCT component) AS components FROM GRAPH_TABLE (connected_components(pg_bipartite) MATCH (v) COLUMNS (v.component));
+----
+vertices	components
+9	7
+
+
+query
+SELECT count(component) AS vertices, count(DISTINCT component) AS components FROM GRAPH_TABLE (strongly_connected_components(pg_bipartite, vertex_labels := company, edge_labels := works_at) MATCH (v) COLUMNS (v.component));
+----
+vertices	components
+2	2
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (strongly_connected_components(pg_bipartite, vertex_labels := works_at, edge_labels := works_at) MATCH (v) COLUMNS (v.component));
+----
+db error: ERROR: no vertex of property graph "pg_bipartite" has label "works_at"

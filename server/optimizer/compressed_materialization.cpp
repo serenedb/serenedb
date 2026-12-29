@@ -434,7 +434,7 @@ void CompressedMaterialization::ReplaceAbove(
        path_idx--) {
     passes_through = ancestors.Replace(*path[path_idx - 1].get());
   }
-  ancestors.Verify(*root, replaced_subtree);
+  replacer.VerifyReplaced(*root, replaced_subtree);
 }
 
 void CompressedMaterialization::GetReferencedBindings(

@@ -138,6 +138,16 @@ enum class RecursiveCTEKeyedSourcePhase : uint8_t {
   FINISHED,
 };
 
+struct RecursiveCTEStateColumn {
+  idx_t output_idx;
+  idx_t source_idx;
+};
+
+struct RecursiveCTEStateColumns {
+  std::vector<RecursiveCTEStateColumn> keys;
+  std::vector<RecursiveCTEStateColumn> aggregates;
+};
+
 //! USING KEY recursion. Every key owns one aggregate state in a shared hash
 //! table. Within an iteration the state is read by recurring scans and direct
 //! probes, member rows are collected as update candidates, and the commit at
@@ -186,6 +196,11 @@ class RecursiveCTEKeyedState : public RecursiveCTEState {
                          DataChunk& keys, DataChunk& aggregates,
                          DataChunk& result);
   bool UsesFinalizedValues() const { return finalized.Enabled(); }
+  RecursiveCTEStateColumns FindStateColumns(
+    std::span<const idx_t> columns) const;
+  void GatherAggregates(RowOperationsState& row_state, Vector& addresses,
+                        std::span<const RecursiveCTEStateColumn> columns,
+                        idx_t count, DataChunk& aggregates);
   //! Gathers the finalized values at the addresses and assembles result rows;
   //! no aggregate callbacks run
   void ReadStateRows(const Vector& addresses, DataChunk& keys,

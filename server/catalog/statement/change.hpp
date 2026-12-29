@@ -88,6 +88,8 @@ class Change final {
               std::string_view hint = {});
   void Warn(int code, std::string_view message);
   void BindUsersAgain(const Object& changed, std::string refusal);
+  void BindReadersAgain(Oid graph, std::string lost, bool cascade);
+  void CheckReaders(const Object& graph) const;
 
   void Apply() &&;
 
@@ -97,15 +99,29 @@ class Change final {
     size_t place = 0;
   };
 
+  struct User {
+    bool operator==(const User&) const = default;
+
+    Oid object = 0;
+    Oid part = 0;
+  };
+
+  struct Readers {
+    Oid graph = 0;
+    std::string lost;
+    bool cascade = false;
+  };
+
   void Set(Oid oid, Operation operation);
   const Object& Add(Object object);
-  void AddUser(Oid user);
+  void AddUser(User user);
   void Follow(const Object& before, const Object& after);
   void FollowRow(const Object& after, bool is_retyped);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;
   void Write();
+  void FollowReaders();
   void FollowUsers();
 
   duckdb::ClientContext& _context;
@@ -117,12 +133,13 @@ class Change final {
   mutable Operations _unseen;
   std::vector<Oid> _emptied;
   std::vector<irs::pg::SqlErrorData> _notices;
-  std::vector<Oid> _users;
+  std::vector<User> _users;
+  std::vector<Readers> _readers;
   std::string _refusal;
 };
 
 void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
-              absl::FunctionRef<void()> bind);
+              absl::FunctionRef<void()> bind, Oid part = 0);
 [[noreturn]] void ThrowMemberOfItself(const Lookup& names,
                                       const Object& object);
 

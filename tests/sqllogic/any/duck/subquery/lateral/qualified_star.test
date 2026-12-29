@@ -294,7 +294,7 @@ statement error because it is not a struct
 SELECT x.* FROM (VALUES (42)) t(x);
 
 # A CTE cannot capture a sibling FROM binding.
-statement error \* expression without FROM clause
+statement error Referenced table "o" not found
 WITH c AS (SELECT o.*) SELECT * FROM outer_rows o, c;
 
 statement error Ambiguous reference to column name

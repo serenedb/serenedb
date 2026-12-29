@@ -1,0 +1,258 @@
+statement ok
+CREATE TABLE IsolatedStudent (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO IsolatedStudent VALUES (0, 'Alice'), (1, 'Bob'), (2, 'Charlie');
+
+
+statement ok
+CREATE TABLE NoEdgeKnow (src BIGINT, dst BIGINT);
+
+
+statement ok
+CREATE PROPERTY GRAPH no_edge_pg
+VERTEX TABLES (
+    IsolatedStudent
+    )
+EDGE TABLES (
+    NoEdgeKnow KEY (src, dst) SOURCE KEY ( src ) REFERENCES IsolatedStudent ( id )
+            DESTINATION KEY ( dst ) REFERENCES IsolatedStudent ( id )
+    );
+
+
+query
+SELECT id, coefficient FROM GRAPH_TABLE (local_clustering_coefficient(no_edge_pg, vertex_labels := isolatedstudent, edge_labels := noedgeknow, directed := false) MATCH (s) COLUMNS (s.id, s.coefficient)) ORDER BY id;
+----
+id	coefficient
+0	0
+1	0
+2	0
+
+
+statement ok
+CREATE TABLE EmptyStudent (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+CREATE TABLE EmptyKnow (src BIGINT, dst BIGINT);
+
+
+statement ok
+CREATE PROPERTY GRAPH empty_pg
+VERTEX TABLES (
+    EmptyStudent
+    )
+EDGE TABLES (
+    EmptyKnow KEY (src, dst) SOURCE KEY ( src ) REFERENCES EmptyStudent ( id )
+            DESTINATION KEY ( dst ) REFERENCES EmptyStudent ( id )
+    );
+
+
+query
+SELECT id, coefficient FROM GRAPH_TABLE (local_clustering_coefficient(empty_pg, vertex_labels := emptystudent, edge_labels := emptyknow, directed := false) MATCH (s) COLUMNS (s.id, s.coefficient)) ORDER BY id;
+----
+id	coefficient
+
+
+statement ok
+CREATE TABLE Student (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+statement ok
+CREATE TABLE know (src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+statement ok
+CREATE TABLE Foo (id BIGINT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO Foo VALUES (0), (1), (2), (3), (4);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student,
+    Foo
+    )
+EDGE TABLES (
+    know KEY (src, dst) SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id )
+    );
+
+
+query
+SELECT id, coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pg, vertex_labels := student, edge_labels := know, directed := false) MATCH (s IS student) COLUMNS (s.id, s.coefficient)) ORDER BY id;
+----
+id	coefficient
+0	1
+1	1
+2	1
+3	0.5
+4	0
+
+
+query
+SELECT a.id, a.name, coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pg, vertex_labels := student, edge_labels := know, directed := false) MATCH (s IS student) COLUMNS (s.id, s.coefficient)) AS lcc, student AS a
+WHERE a.id = lcc.id ORDER BY a.id;
+----
+id	name	coefficient
+0	Daniel	1
+1	Tavneet	1
+2	Gabor	1
+3	Peter	0.5
+4	David	0
+
+
+statement error
+SELECT coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pgdoesnotexist, vertex_labels := student, edge_labels := know) MATCH (s) COLUMNS (s.coefficient));
+----
+db error: ERROR: relation "pgdoesnotexist" does not exist
+HINT: Did you mean "pg_extension"?
+
+
+statement error
+SELECT coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pg, vertex_labels := a, edge_labels := know) MATCH (s) COLUMNS (s.coefficient));
+----
+db error: ERROR: no vertex of property graph "pg" has label "a"
+
+
+statement error
+SELECT coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pg, vertex_labels := student, edge_labels := b) MATCH (s) COLUMNS (s.coefficient));
+----
+db error: ERROR: no edge of property graph "pg" has label "b"
+
+
+statement error
+SELECT coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pg, vertex_labels := foo, edge_labels := student) MATCH (s) COLUMNS (s.coefficient));
+----
+db error: ERROR: no edge of property graph "pg" has label "student"
+
+
+statement error
+SELECT coefficient FROM GRAPH_TABLE (local_clustering_coefficient(pg, vertex_labels := student, edge_labels := foo) MATCH (s) COLUMNS (s.coefficient));
+----
+db error: ERROR: no edge of property graph "pg" has label "foo"
+
+
+statement ok
+CREATE TABLE SelfLoopStudent (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO SelfLoopStudent VALUES (0, 'Alice'), (1, 'Bob'), (2, 'Charlie');
+
+
+statement ok
+CREATE TABLE SelfLoopKnow (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO SelfLoopKnow VALUES (0,0), (1,1), (2,2);
+
+
+statement ok
+CREATE PROPERTY GRAPH self_loop_pg
+VERTEX TABLES (
+    SelfLoopStudent
+    )
+EDGE TABLES (
+    SelfLoopKnow KEY (src, dst) SOURCE KEY ( src ) REFERENCES SelfLoopStudent ( id )
+            DESTINATION KEY ( dst ) REFERENCES SelfLoopStudent ( id )
+    );
+
+
+query
+SELECT id, coefficient FROM GRAPH_TABLE (local_clustering_coefficient(self_loop_pg, vertex_labels := selfloopstudent, edge_labels := selfloopknow, directed := false) MATCH (s) COLUMNS (s.id, s.coefficient)) ORDER BY id;
+----
+id	coefficient
+0	0
+1	0
+2	0
+
+
+statement ok
+CREATE TABLE DisconnectedStudent (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO DisconnectedStudent VALUES (0, 'Alice'), (1, 'Bob'), (2, 'Charlie'), (3, 'Dave'), (4, 'Eve');
+
+
+statement ok
+CREATE TABLE DisconnectedKnow (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO DisconnectedKnow VALUES (0,1), (2,3);
+
+
+statement ok
+CREATE PROPERTY GRAPH disconnected_pg
+VERTEX TABLES (
+    DisconnectedStudent
+    )
+EDGE TABLES (
+    DisconnectedKnow KEY (src, dst) SOURCE KEY ( src ) REFERENCES DisconnectedStudent ( id )
+            DESTINATION KEY ( dst ) REFERENCES DisconnectedStudent ( id )
+    );
+
+
+query
+SELECT id, coefficient FROM GRAPH_TABLE (local_clustering_coefficient(disconnected_pg, vertex_labels := disconnectedstudent, edge_labels := disconnectedknow, directed := false) MATCH (s) COLUMNS (s.id, s.coefficient)) ORDER BY id;
+----
+id	coefficient
+0	0
+1	0
+2	0
+3	0
+4	0
+
+
+statement ok
+CREATE TABLE VariedStudent (id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO VariedStudent VALUES (0, 'Alice'), (1, 'Bob'), (2, 'Charlie'), (3, 'Dave'), (4, 'Eve'), (5, 'Frank');
+
+
+statement ok
+CREATE TABLE VariedKnow (src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO VariedKnow VALUES (0,1), (0,2), (0,3), (1,2), (2,3), (3,4), (4,5);
+
+
+statement ok
+CREATE PROPERTY GRAPH varied_pg
+VERTEX TABLES (
+    VariedStudent
+    )
+EDGE TABLES (
+    VariedKnow KEY (src, dst) SOURCE KEY ( src ) REFERENCES VariedStudent ( id )
+            DESTINATION KEY ( dst ) REFERENCES VariedStudent ( id )
+    );
+
+
+query
+SELECT id, round(coefficient, 7) AS coefficient FROM GRAPH_TABLE (local_clustering_coefficient(varied_pg, vertex_labels := variedstudent, edge_labels := variedknow, directed := false) MATCH (s) COLUMNS (s.id, s.coefficient)) ORDER BY id;
+----
+id	coefficient
+0	0.6666667
+1	1
+2	0.6666667
+3	0.3333333
+4	0
+5	0

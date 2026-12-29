@@ -47,6 +47,7 @@ enum class Kind : uint8_t {
   Job = 19,
   Index = 20,
   Trigger = 21,
+  PropertyGraph = 22,
 
   ScalarFunction = 64,
   Aggregate = 65,
@@ -62,6 +63,7 @@ enum class Kind : uint8_t {
   Language = 75,
   AccessMethod = 76,
   SystemTable = 77,
+  GraphFunction = 78,
 };
 
 constexpr bool IsLogged(Kind kind) noexcept {
@@ -70,7 +72,8 @@ constexpr bool IsLogged(Kind kind) noexcept {
 
 constexpr bool IsRelation(Kind kind) noexcept {
   return kind == Kind::Table || kind == Kind::View || kind == Kind::Sequence ||
-         kind == Kind::Index || kind == Kind::SystemTable;
+         kind == Kind::Index || kind == Kind::SystemTable ||
+         kind == Kind::PropertyGraph;
 }
 
 constexpr bool IsPlace(Kind kind) noexcept {
@@ -107,6 +110,7 @@ enum class NameSet : uint8_t {
   Wrappers = 23,
   Languages = 24,
   AccessMethods = 25,
+  GraphFunctions = 26,
 };
 
 NameSet SetOf(Kind kind) noexcept;

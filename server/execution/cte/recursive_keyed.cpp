@@ -644,6 +644,7 @@ RecursiveCTEKeyedState::RecursiveCTEKeyedState(ClientContext& context,
   }
 
   ht = CreateUsingKeyHashTable(finalized.RegionWidth());
+  ht->EnableKeyDirectory();
   if (finalized.Enabled()) {
     finalized.BindLayout(ht->GetLayout());
   }
@@ -792,6 +793,48 @@ void RecursiveCTEKeyedState::ReadStateRows(const Vector& addresses,
   finalized.Gather(addresses, *FlatVector::IncrementalSelectionVector(),
                    keys.size(), aggregates);
   AssembleStateRows(keys, aggregates, result);
+}
+
+RecursiveCTEStateColumns RecursiveCTEKeyedState::FindStateColumns(
+  std::span<const idx_t> columns) const {
+  RecursiveCTEStateColumns result;
+  for (const auto column : columns) {
+    const auto payload = absl::c_find(op.payload_idx, column);
+    if (payload != op.payload_idx.end()) {
+      const auto agg_idx = static_cast<idx_t>(payload - op.payload_idx.begin());
+      result.aggregates.push_back({column, agg_idx});
+      continue;
+    }
+    const auto key = absl::c_find(op.distinct_idx, column);
+    D_ASSERT(key != op.distinct_idx.end());
+    const auto key_idx = static_cast<idx_t>(key - op.distinct_idx.begin());
+    const auto representative_idx = op.key_representative_indices[key_idx];
+    if (representative_idx == DConstants::INVALID_INDEX) {
+      result.keys.push_back({column, key_idx});
+    } else {
+      result.aggregates.push_back({column, representative_idx});
+    }
+  }
+  return result;
+}
+
+void RecursiveCTEKeyedState::GatherAggregates(
+  RowOperationsState& row_state, Vector& addresses,
+  std::span<const RecursiveCTEStateColumn> columns, idx_t count,
+  DataChunk& aggregates) {
+  if (columns.empty()) {
+    return;
+  }
+  if (!finalized.Enabled()) {
+    FinalizeAggregateRows(row_state, addresses, aggregates, count);
+    return;
+  }
+  aggregates.Reset();
+  for (const auto& column : columns) {
+    finalized.GatherColumn(addresses, *FlatVector::IncrementalSelectionVector(),
+                           count, column.source_idx,
+                           aggregates.data[column.source_idx]);
+  }
 }
 
 void RecursiveCTEKeyedState::FinalizeAggregateRows(
@@ -1261,6 +1304,7 @@ template<bool COLLECT_METRICS>
 void RecursiveCTEKeyedState::ApplyPreaggregatedUsingKeyUpdates(
   GroupedAggregateHashTable& epoch_ht, idx_t& delta_work_ns) {
   AggregateHTScanState epoch_scan_state;
+  epoch_ht.FinishAppend();
   epoch_ht.InitializeScan(epoch_scan_state);
   while (epoch_ht.ScanGroups(epoch_scan_state, distinct_rows)) {
     if (distinct_rows.size() == 0) {
@@ -1430,6 +1474,7 @@ void RecursiveCTEKeyedState::CommitUsingKeyUpdates() {
   } else {
     CommitUsingKeyUpdatesInternal<false>();
   }
+  ht->FinishAppend();
   // No readers exist between the commit and the next iteration, so replaced
   // strings can be reclaimed here.
   finalized.MaybeCompact(*ht);

@@ -11,6 +11,26 @@ db error: ERROR: * expression without FROM clause!
 
 
 query error
+SELECT vedernikoff.*;
+----
+db error: ERROR: Referenced table "vedernikoff" not found!
+
+
+query error
+SELECT vedernikoff.* FROM (VALUES (1)) AS kostya(babsky);
+----
+db error: ERROR: Referenced table "vedernikoff" not found!
+Candidate tables: "kostya"
+
+
+query error
+SELECT count(vedernikoff.*) FROM (VALUES (1)) AS kostya(babsky);
+----
+db error: ERROR: Referenced table "vedernikoff" not found!
+Candidate tables: "kostya"
+
+
+query error
 SELECT babsky
 FROM
 (

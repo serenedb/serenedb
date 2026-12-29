@@ -132,6 +132,7 @@ class DynamicBitset {
 
   size_t words() const noexcept { return _words; }
 
+  word_t* data() noexcept { return _data.get(); }
   const word_t* data() const noexcept { return _data.get(); }
 
   const word_t* begin() const noexcept { return data(); }

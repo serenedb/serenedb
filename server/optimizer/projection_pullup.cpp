@@ -35,25 +35,6 @@ void ProjectionPullup::PopParents(const LogicalOperator& op) {
   }
 }
 
-optional_ptr<LogicalOperator> ProjectionPullup::FindParent(
-  LogicalOperator& target, LogicalOperator& current) {
-  if (&current == &target) {
-    return nullptr;
-  }
-  for (auto& child : current.children) {
-    if (child.get() == &target) {
-      return &current;
-    }
-    if (child) {
-      auto result = FindParent(target, *child);
-      if (result) {
-        return result;
-      }
-    }
-  }
-  return nullptr;
-}
-
 void ProjectionPullup::OptimizeBelow(
   std::unique_ptr<LogicalOperator>& projection,
   optional_ptr<const std::vector<ColumnBinding>> child_bindings) {
@@ -75,22 +56,31 @@ static bool IsChildOf(const LogicalOperator& child,
 }
 
 void ProjectionPullup::ReplaceAbove(ColumnBindingReplacer& replacer,
-                                    LogicalOperator& replaced) {
-  AncestorBindingReplacer ancestors(replacer);
-  std::reference_wrapper<LogicalOperator> below(replaced);
-  for (idx_t path_idx = path.size(); path_idx > 0; path_idx--) {
-    auto& above = *path[path_idx - 1].get();
-    if (above.type == LogicalOperatorType::LOGICAL_SECURE_VIEW ||
-        !IsChildOf(below, above)) {
-      replacer.VisitOperator(*root);
-      return;
+                                    LogicalOperator& replaced,
+                                    idx_t path_size) {
+  auto* below = &replaced;
+  for (idx_t path_idx = path_size; path_idx > 0; path_idx--) {
+    auto* above = path[path_idx - 1].get().get();
+    if (above == below) {
+      continue;
     }
-    if (!ancestors.Replace(above)) {
+    LogicalOperator* pulled_up = nullptr;
+    while (!IsChildOf(*below, *above)) {
+      D_ASSERT(above->type == LogicalOperatorType::LOGICAL_PROJECTION);
+      pulled_up = above;
+      above = above->children[0].get();
+    }
+    replacer.VisitOperatorBindings(*above);
+    if (pulled_up) {
+      replacer.VisitOperatorBindings(*pulled_up);
+      break;
+    }
+    if (above->type == LogicalOperatorType::LOGICAL_PROJECTION) {
       break;
     }
     below = above;
   }
-  ancestors.Verify(*root, replaced);
+  replacer.VerifyReplaced(*root, replaced);
 }
 
 void ProjectionPullup::InsertProjectionBelowOp(
@@ -136,9 +126,8 @@ void ProjectionPullup::InsertProjectionBelowOp(
           child_bindings[col_idx],
           ColumnBinding(proj_index, ProjectionIndex(col_idx)));
       }
-      replacer.stop_operator = child.get();
       D_ASSERT(&path.back().get() == &op);
-      ReplaceAbove(replacer, *child);
+      ReplaceAbove(replacer, *child, path.size());
     }
     OptimizeBelow(child, child_bindings);
     return;
@@ -182,16 +171,16 @@ void ProjectionPullup::PullUpColrefProjection(
                                                colref.Binding());
   }
 
-  replacer.stop_operator = proj.children[0];
-  replacer.VisitOperator(*root);
-
   ClearProjectionMapsAbove();
+
+  auto child = std::move(op->children[0]);
+  op = std::move(child);
+  D_ASSERT(&path.back().get() == &op);
+  ReplaceAbove(replacer, *op, path.size());
 
   // Re-run optimization after removing this projection.
   // Binding rewrites can make parent projections redundant, and without
   // another pass they would not be eliminated.
-  auto child = std::move(op->children[0]);
-  op = std::move(child);
   Optimize(op);
 
   return;
@@ -226,9 +215,13 @@ void ProjectionPullup::PullUpNonColrefProjection(
 
   LogicalOperator& insert_at_node =
     parents[parents.size() - pull_up_to_here].get();
-
-  // FIXME: this can be done faster/better
-  auto parent_of_insert = FindParent(insert_at_node, *root);
+  const auto insert_at_path = path.size() - 1 - pull_up_to_here;
+  std::reference_wrapper<std::unique_ptr<LogicalOperator>> insert_at =
+    path[insert_at_path];
+  while (insert_at.get().get() != &insert_at_node) {
+    D_ASSERT(insert_at.get()->type == LogicalOperatorType::LOGICAL_PROJECTION);
+    insert_at = insert_at.get()->children[0];
+  }
 
   // Prepare the column binding replacer once
   ColumnBindingReplacer replacer;
@@ -241,7 +234,7 @@ void ProjectionPullup::PullUpNonColrefProjection(
     }
   }
   for (idx_t i = 0; i < pull_up_to_here; i++) {
-    replacer.VisitOperator(parents[i].get());
+    replacer.VisitOperatorBindings(parents[i].get());
   }
   replacer.replacement_bindings.clear();
 
@@ -272,22 +265,10 @@ void ProjectionPullup::PullUpNonColrefProjection(
       next_col++;
     }
   }
-  replacer.stop_operator = &insert_at_node;
-  replacer.VisitOperator(*root);
+  ReplaceAbove(replacer, insert_at_node, insert_at_path + 1);
 
-  // Find where to rewire the plan
-  if (!parent_of_insert) {
-    projection_to_move->children[0] = std::move(root);
-    root = std::move(projection_to_move);
-  } else {
-    for (auto& child_ptr : parent_of_insert->children) {
-      if (child_ptr.get() == &insert_at_node) {
-        projection_to_move->children[0] = std::move(child_ptr);
-        child_ptr = std::move(projection_to_move);
-        break;
-      }
-    }
-  }
+  projection_to_move->children[0] = std::move(insert_at.get());
+  insert_at.get() = std::move(projection_to_move);
 }
 
 static bool HasJoinBelow(const LogicalOperator& op) {

@@ -185,7 +185,7 @@ When a remote does not answer the commit, the error is `server "..." did not con
 
 ## Read-only SereneDB databases
 
-`serenedb_fdw` attaches a database from the server directory of another SereneDB server — the directory of a stopped server, a copy of it, or a disk snapshot — and serves it read-only. Its tables, views and inverted indexes are queried as usual:
+`serenedb_fdw` attaches a database from the server directory of another SereneDB server — the directory of a stopped server, a copy of it, or a disk snapshot — and serves it read-only. Its tables, views, property graphs and inverted indexes are queried as usual:
 
 ```sql
 CREATE SERVER archive FOREIGN DATA WRAPPER serenedb_fdw

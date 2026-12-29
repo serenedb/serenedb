@@ -186,6 +186,7 @@ NameSet SetOf(Kind kind) noexcept {
     case Kind::Sequence:
     case Kind::Index:
     case Kind::SystemTable:
+    case Kind::PropertyGraph:
       return NameSet::Relations;
     case Kind::Type:
       return NameSet::Types;
@@ -230,6 +231,8 @@ NameSet SetOf(Kind kind) noexcept {
       return NameSet::CopyFormats;
     case Kind::PragmaFunction:
       return NameSet::Pragmas;
+    case Kind::GraphFunction:
+      return NameSet::GraphFunctions;
     case Kind::CoordinateSystem:
       return NameSet::CoordinateSystems;
     case Kind::SecretType:
@@ -284,6 +287,8 @@ std::string_view NounOf(Kind kind) noexcept {
       return "trigger";
     case Kind::PragmaFunction:
       return "pragma";
+    case Kind::GraphFunction:
+      return "graph function";
     case Kind::CopyFormat:
       return "COPY format";
     case Kind::Collation:
@@ -334,6 +339,8 @@ std::string NotSupportedFor(Kind relation) {
         return "views";
       case Kind::Sequence:
         return "sequences";
+      case Kind::PropertyGraph:
+        return "property graphs";
       case Kind::Type:
         return "composite types";
       default:

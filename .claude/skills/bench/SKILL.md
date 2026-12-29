@@ -1,6 +1,6 @@
 ---
 name: bench
-description: Benchmark a SereneDB change end to end against main (clickbench, searchbench, search-benchmark-game, vectorbench) - compare two builds, profile a slow case, or read a CI Benchmarks report. Use when asked whether a change makes something faster or slower, to profile a query on a real workload, or to look into a benchmark regression.
+description: Benchmark a SereneDB change end to end against main (clickbench, searchbench, search-benchmark-game, vectorbench, graphbench, graphalytics, gap, ldbc-snb) - compare two builds, profile a slow case, or read a CI Benchmarks report. Use when asked whether a change makes something faster or slower, to profile a query on a real workload, or to look into a benchmark regression.
 ---
 
 # Benchmarking a change

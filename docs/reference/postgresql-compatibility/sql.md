@@ -61,13 +61,13 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | COLUMN TYPE        | Yes           | Not on a generated column, a column that a generated column reads or a column of `SORTED BY` |
 | RENAME COLUMN      | Yes           |  |
 | RENAME TO          | Yes           |  |
-| SET SCHEMA         | Yes           | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, type, function or dictionary; what uses the entry follows it |
+| SET SCHEMA         | Yes           | Moves a table with its indexes and owned sequences, and with `ALTER VIEW`, `ALTER SEQUENCE`, `ALTER PROPERTY GRAPH`, `ALTER TYPE`, `ALTER FUNCTION` and `ALTER TEXT SEARCH DICTIONARY` a view, sequence, property graph, type, function or dictionary; what uses the entry follows it |
 
 ### Privileges
 | Feature               | Support State | Details                                                      |
 |-----------------------|---------------|--------------------------------------------------------------|
 | CREATE ROLE           | Yes           | See [Database Roles](../../operate/security/roles.md) |
-| OWNER TO              | Yes           | Tables, views, sequences, schemas, types, functions and procedures, databases, text search dictionaries, subscriptions, jobs, foreign servers; see [Ownership](../../operate/security/privileges.md#ownership) |
+| OWNER TO              | Yes           | Tables, views, sequences, property graphs, schemas, types, functions and procedures, databases, text search dictionaries, subscriptions, jobs, foreign servers; see [Ownership](../../operate/security/privileges.md#ownership) |
 | ALTER ROLE            | Yes           | Attributes, passwords, `VALID UNTIL`, `RENAME TO` |
 | GRANT                 | Partial       | Privileges and role membership, incl. column grants; no grants on settings, languages or large objects; see [Privileges](../../operate/security/privileges.md) |
 | REVOKE                | Partial       | Incl. `GRANT OPTION FOR`; for the objects `GRANT` takes |
@@ -815,6 +815,7 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 |------------------------------------|---------------|---------|
 | pg_get_constraintdef               | Yes           | `CHECK` expressions are printed in SereneDB's form (for example `!=` and no casts) |
 | pg_get_indexdef                    | Yes           | The access method is `inverted`. An inverted index shows its column dictionaries and options, `INCLUDE` columns and settings; ordering (`DESC`, `NULLS FIRST`) is not stored, so it is not shown |
+| pg_get_propgraphdef                | Yes           | Element tables, labels and properties are printed in the order in which they were added, and property expressions in SereneDB's form |
 | pg_get_viewdef                     | Yes           | The view's query in SereneDB's one-line form, each name without its schema where the `search_path` leads to it |
 | pg_get_ruledef                     | Yes           | The `_RETURN` rule of a view, around the same query text |
 | pg_get_triggerdef                  | Yes           | A trigger runs a statement, which takes the place of `EXECUTE FUNCTION` |

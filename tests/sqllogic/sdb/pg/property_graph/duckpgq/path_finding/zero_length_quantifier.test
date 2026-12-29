@@ -1,0 +1,487 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE student(id INT); INSERT INTO student(id) VALUES (10), (20), (30), (40);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE student(id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO student(id) VALUES (10), (20), (30), (40);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src INT, dst INT); INSERT INTO know(src, dst) VALUES (40, 20), (10,30), (10,10), (20,10), (30,10);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know(src, dst) VALUES (40, 20), (10,30), (10,10), (20,10), (30,10);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE school(id INT); INSERT INTO school(id) VALUES (10), (20);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE school(id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO school(id) VALUES (10), (20);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE studies(student_id INT, school_id INT); INSERT INTO studies VALUES (10, 10), (20, 20);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE studies(student_id INT, school_id INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO studies VALUES (10, 10), (20, 20);
+
+
+statement ok
+CREATE PROPERTY GRAPH g
+VERTEX TABLES (student KEY ("id"), school KEY ("id"))
+EDGE TABLES (
+    know KEY ("src") SOURCE KEY (src) REFERENCES student (id) DESTINATION KEY (dst) REFERENCES student (id),
+    studies KEY ("student_id") SOURCE KEY (student_id) REFERENCES student (id) DESTINATION KEY (school_id) REFERENCES school (id)
+    );
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH ANY SHORTEST (a:student)-[k:know]->{0,0}(b:student)
+    WHERE a.id = 10
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH ANY SHORTEST (a:student)-[k:know]->{1,1}(b:student)
+    WHERE a.id = 10
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+10	30
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)<-[k:know]-{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]-{0,0}(b:student WHERE b.id >= 30)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+30	30
+40	40
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[s:studies]->{0,0}(b:school)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student WHERE a.id = 10)-[k:know]->{0,0}(b:student)-[k2:know]->(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id)
+    );
+----
+a_id	b_id	c_id
+10	10	10
+10	10	30
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 20)-[k:know]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, path_length(p) AS len, vertices(p) AS v, edges(p) AS e)
+    );
+----
+a_id	b_id	len	v	e
+20	20	0	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}"}	{}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 20)-[k:know]->{0,0}(b:student)
+    COLUMNS (path_length(p), vertices(p), edges(p))
+    );
+----
+path_length	vertices	edges
+0	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}"}	{}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 20)-[k:know]->{1,1}(b:student)
+    COLUMNS (path_length(p), vertices(p), edges(p))
+    );
+----
+path_length	vertices	edges
+1	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":10}}"}	{"{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":20}}"}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know WHERE k.src > 25]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+10	10
+20	20
+30	30
+40	40
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student)-[k:know]->{0,0}(b:student)
+    COLUMNS (*)
+    );
+----
+id	id
+10	10
+20	20
+30	30
+40	40
+
+
+query rowsort
+SELECT a_id + b_id AS sum FROM GRAPH_TABLE (g
+    MATCH (a:student WHERE a.id = 40)-[k:know]->{1,3}(b:student)
+    COLUMNS (*)
+    ) AS t (a_id, b_id);
+----
+sum
+50
+50
+60
+70
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->(b:student)-[k2:know]->{0,0}(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, vertices(p), edges(p))
+    );
+----
+a_id	b_id	c_id	len	vertices	edges
+40	20	20	1	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":40}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}"}	{"{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":40}}"}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->{0,0}(b:student)-[k2:know]->(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, vertices(p), edges(p))
+    );
+----
+a_id	b_id	c_id	len	vertices	edges
+40	40	20	1	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":40}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}"}	{"{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":40}}"}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->{1,3}(b:student WHERE b.id = 30)-[k2:know]->{0,0}(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, vertices(p), edges(p))
+    );
+----
+a_id	b_id	c_id	len	vertices	edges
+40	30	30	3	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":40}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":10}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":30}}"}	{"{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":40}}","{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":20}}","{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":10}}"}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student WHERE a.id = 40)-[k:know]->{0,0}(b:student)-[k2:know]->{1,3}(c:student WHERE c.id = 30)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id, path_length(p) AS len, vertices(p), edges(p))
+    );
+----
+a_id	b_id	c_id	len	vertices	edges
+40	40	30	3	{"{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":40}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":20}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":10}}","{\\"table\\":\\"student\\",\\"key\\":{\\"id\\":30}}"}	{"{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":40}}","{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":20}}","{\\"table\\":\\"know\\",\\"key\\":{\\"src\\":10}}"}
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH (a:student WHERE a.id = 10)-[k:know]->(b:student), (b:student)-[k2:know]->{0,0}(c:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id, c.id AS c_id)
+    );
+----
+a_id	b_id	c_id
+10	10	10
+10	30	30
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH ANY SHORTEST (a:student)-[s:studies]->{0,0}(b:school)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+
+
+query rowsort
+FROM GRAPH_TABLE (g
+    MATCH p = ANY SHORTEST (a:student)-[s:studies]->{0,0}(b:school)
+    COLUMNS (a.id AS a_id, b.id AS b_id, path_length(p) AS len)
+    );
+----
+a_id	b_id	len
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE person(id BIGINT PRIMARY KEY, name VARCHAR); INSERT INTO person VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE person(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO person VALUES (1, 'a'), (2, 'b'), (3, 'c');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE knows(src BIGINT REFERENCES person(id), dst BIGINT REFERENCES person(id)); INSERT INTO knows VALUES (1, 2), (2, 3), (3, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE knows(src BIGINT REFERENCES person(id), dst BIGINT REFERENCES person(id));
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO knows VALUES (1, 2), (2, 3), (3, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (person)
+EDGE TABLES (knows KEY ("src") SOURCE KEY (src) REFERENCES person (id) DESTINATION KEY (dst) REFERENCES person (id));
+
+
+query rowsort
+FROM GRAPH_TABLE (pg
+    MATCH (a:person)-[k:knows]->{0,0}(b:person)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+1	1
+2	2
+3	3
+
+
+query rowsort
+FROM GRAPH_TABLE (pg
+    MATCH (a:person)-[k:knows]->{0,0}(b:person)-[k2:knows]->(c:person)
+    COLUMNS (k2.src, k2.dst)
+    );
+----
+src	dst
+1	2
+2	3
+3	1
+
+
+query rowsort
+FROM GRAPH_TABLE (pg
+    MATCH (a:person)-[k2:knows]->(b:person)-[k:knows]->{0,0}(c:person)
+    COLUMNS (k2.src, k2.dst)
+    );
+----
+src	dst
+1	2
+2	3
+3	1
+
+
+query rowsort
+FROM GRAPH_TABLE (pg
+    MATCH p = ANY SHORTEST (a:person WHERE a.id = 2)-[k:knows]->{0,0}(b:person)
+    COLUMNS (path_length(p), vertices(p), edges(p))
+    );
+----
+path_length	vertices	edges
+0	{"{\\"table\\":\\"person\\",\\"key\\":{\\"id\\":2}}"}	{}
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE member(id INT, kind INT); INSERT INTO member VALUES (1, 1), (2, 2), (3, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE member(id INT, kind INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO member VALUES (1, 1), (2, 2), (3, 1);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE friend(src INT, dst INT); INSERT INTO friend VALUES (1, 2), (2, 3);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE friend(src INT, dst INT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO friend VALUES (1, 2), (2, 3);
+
+
+statement error
+CREATE PROPERTY GRAPH gs
+VERTEX TABLES (member KEY ("id") LABEL person IN kind(student, teacher))
+EDGE TABLES (friend KEY ("src") SOURCE KEY (src) REFERENCES member (id) DESTINATION KEY (dst) REFERENCES member (id) LABEL friend);
+----
+db error: ERROR: syntax error at or near "IN"
+
+
+statement ok
+CREATE VIEW student_member AS SELECT * FROM member WHERE kind = 1;
+
+
+statement ok
+CREATE VIEW teacher_member AS SELECT * FROM member WHERE kind = 2;
+
+
+statement ok
+CREATE VIEW student_teacher AS SELECT * FROM friend WHERE src IN (SELECT id FROM student_member) AND dst IN (SELECT id FROM teacher_member);
+
+
+statement ok
+CREATE VIEW teacher_student AS SELECT * FROM friend WHERE src IN (SELECT id FROM teacher_member) AND dst IN (SELECT id FROM student_member);
+
+
+statement ok
+CREATE PROPERTY GRAPH gs
+VERTEX TABLES (student_member KEY (id) LABEL student LABEL person, teacher_member KEY (id) LABEL teacher LABEL person)
+EDGE TABLES (
+    student_teacher KEY (src, dst) SOURCE KEY (src) REFERENCES student_member (id) DESTINATION KEY (dst) REFERENCES teacher_member (id) LABEL friend,
+    teacher_student KEY (src, dst) SOURCE KEY (src) REFERENCES teacher_member (id) DESTINATION KEY (dst) REFERENCES student_member (id) LABEL friend
+);
+
+
+query
+FROM GRAPH_TABLE (gs
+    MATCH (a:student)-[f:friend]->{0,0}(b:teacher)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+
+
+query rowsort
+FROM GRAPH_TABLE (gs
+    MATCH (a:student)-[f:friend]->{0,0}(b:person)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+1	1
+3	3
+
+
+query rowsort
+FROM GRAPH_TABLE (gs
+    MATCH (a:student)-[f:friend]->{0,0}(b:student)
+    COLUMNS (a.id AS a_id, b.id AS b_id)
+    );
+----
+a_id	b_id
+1	1
+3	3

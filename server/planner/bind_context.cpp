@@ -639,7 +639,9 @@ ErrorData BindContext::NotFound(const QualifiedNameView& table) const {
   std::vector<std::string> candidates;
   candidates.reserve(bindings_list.size());
   for (const auto& binding : bindings_list) {
-    candidates.push_back(NameLike(table, NameOf(*binding)));
+    if (!binding->IsHidden()) {
+      candidates.push_back(NameLike(table, NameOf(*binding)));
+    }
   }
   const auto name = NameLike(table, table);
   return ErrorData(ExceptionType::BINDER,
@@ -986,15 +988,12 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     });
   };
 
-  const auto require_from = [&] {
+  if (star.RelationName().empty()) {
     if (bindings_list.empty()) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("* expression without FROM clause!"),
                       CURSOR_POS(star.GetQueryLocation().CursorPosition()));
     }
-  };
-  if (star.RelationName().empty()) {
-    require_from();
     for (const auto& item : output) {
       if (item.merged) {
         add_merged(*item.merged);
@@ -1020,8 +1019,9 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
     });
   }
   if (!binding) {
-    require_from();
-    NotFound(relation).Throw();
+    auto error = NotFound(relation);
+    error.AddQueryLocation(star);
+    error.Throw();
   }
   if (!column.table) {
     add_table(*binding, false);

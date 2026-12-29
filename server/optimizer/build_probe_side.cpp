@@ -522,6 +522,20 @@ void BuildProbeSideOptimizer::VisitOperator(LogicalOperator& op) {
     active_recursive_cte_indexes.pop_back();
     return;
   }
+  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+    VisitOperator(*op.children[0]);
+    const bool depends_on_recursive_cte =
+      ContainsActiveRecursiveReference(*op.children[0]);
+    if (depends_on_recursive_cte) {
+      active_recursive_cte_indexes.push_back(
+        downCast<LogicalCTE>(op).table_index);
+    }
+    VisitOperator(*op.children[1]);
+    if (depends_on_recursive_cte) {
+      active_recursive_cte_indexes.pop_back();
+    }
+    return;
+  }
 
   VisitOperatorChildren(op);
 

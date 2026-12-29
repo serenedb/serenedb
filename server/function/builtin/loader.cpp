@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_split.h>
 
 #include <type_traits>
 
@@ -30,8 +31,11 @@
 #include "server/catalog/types/oids.hpp"
 #include "server/function/builtin/list.hpp"
 #include "server/function/builtin/types.hpp"
+#include "server/function/graph/graph_function.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/parser/expression/constant.hpp"
+#include "server/parser/expression/function.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 
 namespace duckdb {
 namespace {
@@ -58,7 +62,19 @@ LogicalType TypeNamed(std::string_view name) {
   return definition->type;
 }
 
-std::unique_ptr<ConstantExpression> LiteralOf(std::string_view text) {
+std::unique_ptr<ParsedExpression> LiteralOf(std::string_view text) {
+  if (text == "NULL") {
+    return ConstantExpression::Null();
+  }
+  if (text.starts_with('[')) {
+    std::vector<std::unique_ptr<ParsedExpression>> items;
+    for (const std::string_view item :
+         absl::StrSplit(text.substr(1, text.size() - 2), ", ")) {
+      items.push_back(LiteralOf(item));
+    }
+    return FunctionExpression::Builtin(Identifier{"list_value"},
+                                       std::move(items));
+  }
   if (text.starts_with('\'')) {
     return ConstantExpression::String(
       std::string{text.substr(1, text.size() - 2)});
@@ -193,21 +209,98 @@ catalog::BuiltinMacroDefinition& BuiltinFunctions::AddMacro(
   definition->body = std::string{is_scalar ? macro.expression : macro.query};
   definition->parameters.reserve(macro.parameters.size());
   for (const auto& parameter : macro.parameters) {
-    auto& added = definition->parameters.emplace_back();
-    added.name = parameter.name;
-    if (const auto* own = FindEntry(Kind::Type, parameter.type)) {
-      added.type =
-        static_cast<const catalog::BuiltinTypeDefinition&>(**own).type;
-    } else if (!parameter.type.empty()) {
-      added.type = TypeNamed(parameter.type);
-    }
-    if (!parameter.default_value.empty()) {
-      added.default_value = LiteralOf(parameter.default_value);
-    }
+    definition->parameters.push_back(ParameterOf(parameter));
   }
+  definition->description.description = macro.description;
   auto& added = *definition;
   Add(Kind::Function, macro.name, std::move(definition));
   return added;
+}
+
+LogicalType BuiltinFunctions::TypeOf(std::string_view name) const {
+  const auto* own = FindEntry(Kind::Type, name);
+  return own ? static_cast<const catalog::BuiltinTypeDefinition&>(**own).type
+             : TypeNamed(name);
+}
+
+catalog::Parameter BuiltinFunctions::ParameterOf(
+  const MacroParameter& parameter) const {
+  catalog::Parameter result{.name = std::string{parameter.name}};
+  if (!parameter.type.empty()) {
+    result.type = TypeOf(parameter.type);
+  }
+  if (!parameter.default_value.empty()) {
+    result.default_value = LiteralOf(parameter.default_value);
+  }
+  return result;
+}
+
+catalog::ObjectPtr BuiltinFunctions::MacroNamed(
+  std::string_view name,
+  std::shared_ptr<catalog::FunctionDefinition> definition) {
+  definition->type = catalog::FunctionDefinition::Type::TableMacro;
+  return std::make_shared<const catalog::Object>(catalog::Object{
+    .header =
+      {
+        .oid = _state->builtins.NewOid(),
+        .parent = _schema,
+        .kind = Kind::Function,
+        .name = std::string{name},
+      },
+    .definition = std::move(definition),
+  });
+}
+
+void BuiltinFunctions::AddGraphFunction(const GraphFunction& function) {
+  auto signature = std::make_shared<catalog::BuiltinMacroDefinition>();
+  signature->description.description = function.description;
+  signature->description.categories = {"graph"};
+  const auto take = [&](const MacroParameter& parameter) {
+    signature->parameters.push_back(ParameterOf(parameter));
+  };
+  const auto take_optional = [&](std::string_view name,
+                                 std::string_view type = {}) {
+    take({.name = name, .type = type, .default_value = "NULL"});
+  };
+  take({.name = kGraphArgument});
+  for (const auto& input : function.inputs) {
+    if (input.kind == GraphInputKind::REQUIRED_CONDITION) {
+      take({.name = input.name, .type = "boolean"});
+    } else {
+      take_optional(input.name, input.kind == GraphInputKind::PROPERTY
+                                  ? input.type
+                                  : "boolean");
+    }
+  }
+  auto body = std::make_shared<catalog::FunctionDefinition>();
+  body->body = std::string{function.query};
+  for (const auto& parameter : function.parameters) {
+    take(parameter);
+    body->parameters.push_back(signature->parameters.back());
+  }
+  if (function.asks_if_weighted) {
+    body->parameters.push_back(
+      ParameterOf({.name = "weighted", .type = "boolean"}));
+  }
+  take_optional(kVertexLabelsArgument);
+  take_optional(kEdgeLabelsArgument);
+  if (function.weighted) {
+    take_optional(kWeightArgument, "double");
+  }
+  if (function.GivesProperties()) {
+    take_optional(kResultArgument);
+  }
+  for (const auto& result : function.results) {
+    signature->result.push_back({
+      .name = std::string{result.name},
+      .type = result.IsElement() ? LogicalType::JSON() : TypeOf(result.type),
+    });
+  }
+  auto definition = std::make_shared<catalog::GraphFunctionDefinition>();
+  definition->function = &function;
+  definition->signature = MacroNamed(function.name, std::move(signature));
+  definition->body = MacroNamed(function.name, std::move(body));
+  Add(Kind::GraphFunction, function.name, std::move(definition));
 }
 
 void BuiltinFunctions::AddView(std::string_view name, std::string_view query,
@@ -313,6 +406,12 @@ void RegisterDefaultFunctions(BuiltinFunctions& builtins) {
   RegisterPragmaFunctions(builtins);
   RegisterSystemFunctions(builtins);
   RegisterDefaultMacros(builtins);
+  RegisterCentrality(builtins);
+  RegisterCommunities(builtins);
+  RegisterGraphPaths(builtins);
+  RegisterGraphStructure(builtins);
+  RegisterVertexSimilarity(builtins);
+  RegisterGenerators(builtins);
   RegisterCoordinateSystems(builtins);
   builtins.AddCollation("nocase", LowerFun::GetFunction(), true);
   builtins.AddCollation("noaccent", StripAccentsFun::GetFunction(), true);

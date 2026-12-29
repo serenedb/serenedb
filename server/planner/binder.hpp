@@ -106,6 +106,7 @@ class CopyFunction;
 class CopyQueryNode;
 class DefinitionRecorder;
 class ExpressionBinder;
+class GraphTableRef;
 class LimitModifier;
 class LogicalGet;
 class LogicalInsert;
@@ -228,6 +229,9 @@ struct MacroBodyUse {
   bool is_volatile = false;
   bool lambda_body = true;
   bool level_independent = true;
+  bool aggregates = false;
+  bool has_window = false;
+  bool returns_set = false;
   bool subquery = false;
   bool query_body = false;
   const ParsedExpression* body = nullptr;
@@ -697,6 +701,10 @@ class Binder : public std::enable_shared_from_this<Binder> {
   irs::containers::FlatHashMap<std::string, CopyOption> GetFullCopyOptionsList(
     const CopyFunction& function, CopyOptionMode mode);
 
+  void ExpandStarExpression(
+    std::unique_ptr<ParsedExpression> expr,
+    std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
+    optional_ptr<std::vector<ColumnSource>> sources = nullptr);
   //! The tbl of COUNT(tbl.*), or nullptr for any other expression
   static const Identifier* CountedRelation(const ParsedExpression& expr);
   void CountRowOfOuterTable(ParsedExpression& expr);
@@ -730,6 +738,11 @@ class Binder : public std::enable_shared_from_this<Binder> {
     const {
     return std::span{active_binders}.subspan(outside_body);
   }
+  UnfoldedQuery PlaceInBody(
+    const sdb::catalog::Object& function, std::unique_ptr<QueryNode> body,
+    std::vector<std::unique_ptr<ParsedExpression>> arguments, bool takes_names,
+    bool values_apart);
+
   bool KnowsFurtherOut(const Identifier& name) const;
   bool KnowsFurtherOut(const ColumnRefExpression& column) const;
   bool KnowsTableFurtherOut(const QualifiedNameView& table) const;
@@ -927,6 +940,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
   BoundStatement Bind(BoundRefWrapper& ref);
   BoundStatement Bind(JoinRef& ref);
   BoundStatement Bind(MatchRecognizeRef& ref);
+  BoundStatement Bind(GraphTableRef& ref);
   BoundStatement BindNearestJoin(JoinRef& ref);
   BoundStatement Bind(SubqueryRef& ref);
   BoundStatement Bind(TableFunctionRef& ref);
@@ -958,6 +972,8 @@ class Binder : public std::enable_shared_from_this<Binder> {
   UnfoldedQuery UnfoldRoutine(
     TableFunctionRef& ref,
     std::span<const sdb::catalog::Object* const> overloads);
+  bool CallsGraphFunction(const FunctionExpression& call,
+                          const FoundFunctions& found) const;
   BoundStatement BindRoutine(
     TableFunctionRef& ref,
     std::span<const sdb::catalog::Object* const> overloads);
@@ -1000,10 +1016,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
 
   void ExpandStarExpressions(
     std::vector<std::unique_ptr<ParsedExpression>>& select_list,
-    std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
-    optional_ptr<std::vector<ColumnSource>> sources = nullptr);
-  void ExpandStarExpression(
-    std::unique_ptr<ParsedExpression> expr,
     std::vector<std::unique_ptr<ParsedExpression>>& new_select_list,
     optional_ptr<std::vector<ColumnSource>> sources = nullptr);
   StarExpressionType FindStarExpression(std::unique_ptr<ParsedExpression>& expr,

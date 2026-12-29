@@ -54,6 +54,7 @@
 #include "server/parser/statement/select.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/file_ref.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
 #include "server/parser/tableref/subquery.hpp"
@@ -351,6 +352,11 @@ void DefinitionRecorder::JoinColumns(uint32_t node,
   _answers[node].join_columns = std::move(columns);
 }
 
+void DefinitionRecorder::Parts(uint32_t node,
+                               std::vector<sdb::catalog::Oid> parts) {
+  _answers[node].parts = std::move(parts);
+}
+
 void DefinitionRecorder::InsertColumns(uint32_t node,
                                        std::vector<Identifier> columns) {
   _answers[node].insert_columns = std::move(columns);
@@ -375,16 +381,31 @@ void DefinitionRecorder::NameInList(uint32_t node,
   }
 }
 
+void DefinitionRecorder::WriteName(uint32_t node, Identifier& name) const {
+  const auto& listed = _answers[node].listed;
+  const auto known = absl::c_find_if(listed, [&](const SpelledColumn& other) {
+    return other.written.column == name;
+  });
+  if (known != listed.end()) {
+    name = known->found.column;
+  }
+}
+
 void DefinitionRecorder::WriteNames(uint32_t node,
                                     std::vector<Identifier>& columns) const {
-  const auto& listed = _answers[node].listed;
   for (auto& column : columns) {
-    const auto known = absl::c_find_if(listed, [&](const SpelledColumn& other) {
-      return other.written.column == column;
-    });
-    if (known != listed.end()) {
-      column = known->found.column;
+    WriteName(node, column);
+  }
+}
+
+void DefinitionRecorder::WriteLabels(
+  uint32_t node, std::vector<GraphElementPattern>& elements) const {
+  for (auto& element : elements) {
+    if (element.labels) {
+      element.labels->VisitNames(
+        [&](Identifier& label) { WriteName(node, label); });
     }
+    WriteLabels(node, element.path);
   }
 }
 
@@ -747,6 +768,22 @@ void DefinitionRecorder::WriteNode(std::unique_ptr<TableRef>& node) {
       break;
     case TableReferenceType::FILE:
       ThrowUnknown(downCast<FileRef>(*node).path);
+    case TableReferenceType::GRAPH_TABLE: {
+      auto& graph = downCast<GraphTableRef>(*node);
+      SDB_ASSERT(answer.reference);
+      graph.graph_name = {Identifier{answer.seen.place},
+                          Identifier{answer.seen.schema},
+                          Identifier{answer.seen.name}};
+      graph.reference = std::move(answer.reference);
+      graph.parts = std::move(answer.parts);
+      for (auto& pattern : graph.path_patterns) {
+        WriteLabels(number, pattern.elements);
+      }
+      for (auto& part : answer.names) {
+        graph.rows.paths[part.parts_after] = std::move(part.name);
+      }
+      break;
+    }
     case TableReferenceType::JOIN: {
       if (!answer.join_columns) {
         break;
@@ -853,10 +890,25 @@ void DefinitionRecorder::WriteInto(Tree& tree) {
     WriteNode(node);
   };
   const auto query = [&](QueryNode& node) { WriteNode(node); };
+  const auto enter = [&](std::unique_ptr<TableRef>& node) {
+    if (node->type == TableReferenceType::TABLE_FUNCTION) {
+      const auto& call = downCast<TableFunctionRef>(*node);
+      if (_answers[call.function->node].reference.builtin ==
+          sdb::catalog::Kind::GraphFunction) {
+        node = GraphTableRef::OfCall(call);
+      }
+    } else if (node->type == TableReferenceType::GRAPH_TABLE) {
+      auto& columns = _answers[node->node].arguments;
+      if (!columns.empty()) {
+        downCast<GraphTableRef>(*node).columns = std::move(columns);
+      }
+    }
+  };
   const auto fields = [&](std::unique_ptr<ParsedExpression>& node) {
     WriteFields(node);
   };
-  VisitTree(tree, ReplacingTreeVisitor{{expression, relation, query}, fields});
+  VisitTree(tree,
+            ReplacingTreeVisitor{{expression, relation, query}, enter, fields});
 }
 
 void DefinitionRecorder::Write(ParsedExpression& tree) {

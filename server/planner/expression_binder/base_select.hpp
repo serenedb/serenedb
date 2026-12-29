@@ -11,9 +11,12 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/parser/expression_map.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/planner/table_binding.hpp"
 
 namespace duckdb {
 
@@ -65,6 +68,9 @@ class BaseSelectBinder : public ExpressionBinder {
     const std::unique_ptr<Expression>& expr,
     const std::vector<std::reference_wrapper<Expression>>& deps);
 
+  [[noreturn]] static void ThrowLambdaParameter(
+    const ParsedExpression& parameter, bool in_window);
+
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,
                             idx_t depth, bool root_expression = false) override;
@@ -90,11 +96,28 @@ class BaseSelectBinder : public ExpressionBinder {
   BindResult BindGroup(ParsedExpression& expr, idx_t depth,
                        ProjectionIndex group_index);
 
+  [[nodiscard]] auto HideLambdas(bool in_window) {
+    const auto outer = hidden_lambdas;
+    hidden_lambdas = {
+      .bindings = lambda_bindings,
+      .count = lambda_bindings ? lambda_bindings->size() : 0,
+      .in_window = in_window,
+    };
+    return absl::Cleanup{[this, outer] { hidden_lambdas = outer; }};
+  }
+
  protected:
+  struct HiddenLambdas {
+    optional_ptr<std::vector<DummyBinding>> bindings;
+    size_t count = 0;
+    bool in_window = false;
+  };
+
   bool inside_window = false;
   bool inside_aggregate = false;
   bool bound_aggregate = false;
   bool inside_aggregate_filter = false;
+  HiddenLambdas hidden_lambdas;
 
   BoundSelectNode& node;
 };

@@ -33,8 +33,12 @@ void ExpressionDepthCheck::Verify(const ParsedExpression& expression,
                                   idx_t depth) {
   deepest = std::max(deepest, depth);
   ParsedExpressionIterator::EnumerateChildren(
-    expression,
-    [&](const ParsedExpression& child) { Verify(child, depth + 1); });
+    const_cast<ParsedExpression&>(expression),
+    [&](std::unique_ptr<ParsedExpression>& child) {
+      if (child) {
+        Verify(*child, depth + 1);
+      }
+    });
   if (expression.GetExpressionClass() == ExpressionClass::SUBQUERY) {
     Verify(*downCast<SubqueryExpression>(expression).Subquery()->node,
            depth + 1);

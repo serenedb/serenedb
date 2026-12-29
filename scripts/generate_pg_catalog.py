@@ -49,11 +49,15 @@ docs/reference/postgresql-compatibility/data-types.md must list every PostgreSQL
 type. --check verifies every output is current without writing anything; without
 the third_party/postgres submodule it checks only which commit they come from.
 
-third_party/postgres-cmake/generated_from names the PostgreSQL commit the
-outputs come from, and --check fails while the submodule points elsewhere, with
-or without its checkout. The submodule is upstream PostgreSQL and is not
-checked out by default: `git submodule update --init --checkout
-third_party/postgres` fetches it.
+scripts/pg_catalog/sql_pgq.patch adds what PostgreSQL 19 had of SQL/PGQ before
+its revert (postgres/postgres 6168c65ddcac), hunks taken as they are, as far as
+the outputs depend on them. It is applied to a copy of the files listed above.
+
+third_party/postgres-cmake/generated_from names the PostgreSQL commit and the
+patch the outputs come from, and --check fails while the submodule points
+elsewhere or the patch differs, with or without the submodule's checkout. The
+submodule is upstream PostgreSQL and is not checked out by default:
+`git submodule update --init --checkout third_party/postgres` fetches it.
 """
 
 import argparse
@@ -103,11 +107,12 @@ def main():
             print(f'{os.path.relpath(path, REPO_ROOT)} is stale; rerun '
                   f'scripts/generate_pg_catalog.py', file=sys.stderr)
         moved = generated_from.check(STAMP, SUBMODULE,
-                                     'scripts/generate_pg_catalog.py')
+                                     'scripts/generate_pg_catalog.py',
+                                     [source.PATCH])
         return 1 if stale or moved else 0
     for path, text in texts.items():
         write(path, text)
-    generated_from.write(STAMP, SUBMODULE)
+    generated_from.write(STAMP, SUBMODULE, [source.PATCH])
     return 0
 
 

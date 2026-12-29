@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -35,6 +36,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -44,6 +46,7 @@
 #include "server/catalog/definition.hpp"
 #include "server/catalog/definition/tree.hpp"
 #include "server/catalog/kind.hpp"
+#include "server/catalog/lookup.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/static_strings.hpp"
 #include "server/parser/common_table_expression_info.hpp"
@@ -56,6 +59,7 @@
 #include "server/parser/expression/star.hpp"
 #include "server/parser/expression/type.hpp"
 #include "server/parser/expression/window.hpp"
+#include "server/parser/parsed_expression_iterator.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/query_node/delete.hpp"
 #include "server/parser/query_node/insert.hpp"
@@ -72,6 +76,7 @@
 #include "server/parser/statement/update.hpp"
 #include "server/parser/tableref/at_clause.hpp"
 #include "server/parser/tableref/base_table.hpp"
+#include "server/parser/tableref/graph_table_ref.hpp"
 #include "server/parser/tableref/join.hpp"
 #include "server/parser/tableref/match_recognize.hpp"
 #include "server/parser/tableref/pivot.hpp"
@@ -143,10 +148,11 @@ struct Use {
   const Scope* home = nullptr;
   Item* item = nullptr;
   const Item* hidden = nullptr;
+  Item* graph = nullptr;
+  const void* parameter_of = nullptr;
   std::string_view output;
   size_t time = 0;
   size_t part = 0;
-  bool is_parameter = false;
   bool is_order = false;
   bool is_inside = false;
   bool is_qualified = false;
@@ -268,8 +274,9 @@ std::string FreeName(std::string_view name, IsTaken is_taken) {
   }
 }
 
+template<typename Tree>
 void ForEachReference(
-  const duckdb::ParsedExpression& tree,
+  const Tree& tree,
   absl::FunctionRef<void(const duckdb::ColumnRefExpression&)> each) {
   const auto expression = [&](const duckdb::ParsedExpression& node) {
     if (node.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
@@ -280,23 +287,97 @@ void ForEachReference(
                              [](const duckdb::QueryNode&) {}});
 }
 
-void RenameParameter(duckdb::ParsedExpression& node, const Identifier& before,
-                     const Identifier& now) {
-  if (node.GetExpressionClass() == duckdb::ExpressionClass::LAMBDA &&
-      irs::utils::downCast<duckdb::LambdaExpression>(node)
-        .ParameterNames()
-        .contains(before)) {
-    return;
+template<typename Graph>
+void ForEachElement(Graph& graph, const auto& each) {
+  const auto walk = [&](this const auto& self, auto& elements) -> void {
+    for (auto& element : elements) {
+      each(element);
+      self(element.path);
+    }
+  };
+  for (auto& path : graph.path_patterns) {
+    walk(path.elements);
   }
-  if (node.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
-    auto& reference = irs::utils::downCast<duckdb::ColumnRefExpression>(node);
-    if (auto& name = reference.ColumnNamesMutable().front();
-        reference.column == 0 && name == before) {
-      name = now;
+}
+
+struct GraphVariables {
+  explicit GraphVariables(const duckdb::GraphTableRef& graph) {
+    ForEachElement(
+      graph, [&](const auto& element) { elements.insert(element.variable); });
+    elements.insert(graph.rows.variables.begin(), graph.rows.variables.end());
+    for (const auto& path : graph.path_patterns) {
+      paths.insert(path.variable);
+    }
+    for (const auto& call : graph.functions) {
+      ForEachReference(*call,
+                       [&](const auto& reference) { free.insert(&reference); });
     }
   }
+
+  bool Catch(const duckdb::ColumnRefExpression& reference) const {
+    const auto& names = reference.ColumnNames();
+    return names.size() <= 2 && !free.contains(&reference) &&
+           (names.size() == 2 ? elements : paths).contains(names.front());
+  }
+
+  duckdb::identifier_set_t All() const {
+    auto all = elements;
+    all.insert(paths.begin(), paths.end());
+    return all;
+  }
+
+  duckdb::identifier_set_t elements;
+  duckdb::identifier_set_t paths;
+  irs::containers::FlatHashSet<const duckdb::ColumnRefExpression*> free;
+};
+
+const FunctionDefinition& SignatureOf(const duckdb::ParsedExpression& call) {
+  const auto& name =
+    irs::utils::downCast<duckdb::FunctionExpression>(call).FunctionName();
+  return Builtins::Get()
+    .Find(Kind::GraphFunction, name)
+    ->As<GraphFunctionDefinition>()
+    .signature->As<FunctionDefinition>();
+}
+
+void ForEachNameArgument(const duckdb::ParsedExpression& node,
+                         const auto& each) {
+  if (node.GetExpressionType() != duckdb::ExpressionType::FUNCTION) {
+    return;
+  }
+  const auto& call = irs::utils::downCast<duckdb::FunctionExpression>(node);
+  if (call.reference) {
+    return;
+  }
+  bool names_property = false;
+  for (const auto& argument : call.GetArguments()) {
+    if (argument.GetExpression().GetExpressionType() ==
+        duckdb::ExpressionType::COLUMN_REF) {
+      each(irs::utils::downCast<duckdb::ColumnRefExpression>(
+             argument.GetExpression()),
+           names_property);
+    }
+    names_property =
+      absl::EqualsIgnoreCase(call.FunctionName(), duckdb::kPropertyExists);
+  }
+}
+
+void Rename(Identifier& name,
+            const duckdb::identifier_map_t<Identifier>& names) {
+  if (const auto it = names.find(name); it != names.end()) {
+    name = it->second;
+  }
+}
+
+void RenameStars(duckdb::ParsedExpression& node,
+                 const duckdb::identifier_map_t<Identifier>& names) {
+  if (node.GetExpressionClass() == duckdb::ExpressionClass::STAR) {
+    Rename(
+      irs::utils::downCast<duckdb::StarExpression>(node).RelationNameMutable(),
+      names);
+  }
   for (auto& child : node.ChildrenMutable()) {
-    RenameParameter(*child, before, now);
+    RenameStars(*child, names);
   }
 }
 
@@ -365,11 +446,15 @@ class CurrentNames final {
   void Read(const duckdb::ColumnRefExpression& reference);
   void Read(const duckdb::StarExpression& star);
   void Read(const duckdb::TableRef& node);
+  void ReadCalls(const duckdb::GraphTableRef& graph);
   void Read(const duckdb::BaseTableRef& table);
   void Read(const duckdb::JoinRef& join);
   void Close(const duckdb::TableRef& source);
   void HideFrom(const duckdb::MergeQueryNode& merge);
+  void Declare(const auto& tree, const duckdb::identifier_set_t& names,
+               const auto& means);
 
+  Use& AddUse(const duckdb::ColumnRefExpression& reference);
   Item& AddItem(const duckdb::TableRef* node, std::string_view name);
   void Describe(Item& item, const Object& relation, const SeenRelation& seen,
                 std::span<const Identifier> aliases);
@@ -409,7 +494,14 @@ class CurrentNames final {
   void Write(duckdb::TableFunctionRef& ref) const;
   void Write(duckdb::QueryNode& node);
   void Write(duckdb::ColumnRefExpression& reference);
+  duckdb::identifier_map_t<Identifier> NewNames(
+    const auto& tree, const duckdb::identifier_set_t& names,
+    const auto& catches) const;
+  void RenameParameters(
+    duckdb::ParsedExpression& node, const void* parameter_of,
+    const duckdb::identifier_map_t<Identifier>& names) const;
   void Write(duckdb::LambdaExpression& lambda);
+  void Write(duckdb::GraphTableRef& graph) const;
   void HideVirtual(duckdb::StarExpression& star, const StarList& list) const;
   void Write(duckdb::StarExpression& star);
   void Write(duckdb::ConstantExpression& constant);
@@ -445,6 +537,10 @@ class CurrentNames final {
   const Item* ItemOf(const duckdb::TableRef& node) const {
     const auto it = _item_of.find(&node);
     return it == _item_of.end() ? nullptr : it->second;
+  }
+  const Use* UseOf(const duckdb::ColumnRefExpression& reference) const {
+    const auto it = _use_of.find(&reference);
+    return it == _use_of.end() ? nullptr : &_uses[it->second];
   }
   const std::string_view* NameOf(Oid column) const noexcept {
     const auto it = _columns.find(column);
@@ -493,6 +589,7 @@ class CurrentNames final {
   std::deque<std::string> _texts;
   std::vector<Use> _uses;
   std::vector<StarList> _stars;
+  irs::containers::FlatHashSet<const duckdb::ParsedExpression*> _counted;
   std::vector<ListedName> _listed;
   std::vector<std::string> _outputs;
   std::vector<Moved> _moved;
@@ -581,6 +678,14 @@ bool CurrentNames::NameOutputs(const duckdb::QueryNode& tree,
     }
   }
   return true;
+}
+
+Use& CurrentNames::AddUse(const duckdb::ColumnRefExpression& reference) {
+  const auto [it, is_new] = _use_of.try_emplace(&reference, _uses.size());
+  if (is_new) {
+    _uses.push_back({.reference = &reference, .scope = _scope, .time = _clock});
+  }
+  return _uses[it->second];
 }
 
 Item& CurrentNames::AddItem(const duckdb::TableRef* node,
@@ -838,6 +943,19 @@ void CurrentNames::HideFrom(const duckdb::MergeQueryNode& merge) {
   }
 }
 
+void CurrentNames::Declare(const auto& tree,
+                           const duckdb::identifier_set_t& names,
+                           const auto& means) {
+  ForEachReference(tree, [&](const duckdb::ColumnRefExpression& reference) {
+    if (!means(reference) || !names.contains(reference.ColumnNames().front())) {
+      return;
+    }
+    if (auto& use = AddUse(reference); !use.parameter_of) {
+      use.parameter_of = &tree;
+    }
+  });
+}
+
 void CurrentNames::Read(const duckdb::ParsedExpression& node) {
   switch (node.GetExpressionClass()) {
     case duckdb::ExpressionClass::COLUMN_REF:
@@ -847,17 +965,17 @@ void CurrentNames::Read(const duckdb::ParsedExpression& node) {
       Read(irs::utils::downCast<duckdb::StarExpression>(node));
       break;
     case duckdb::ExpressionClass::LAMBDA: {
-      const auto names =
-        irs::utils::downCast<duckdb::LambdaExpression>(node).ParameterNames();
-      ForEachReference(node, [&](const auto& reference) {
-        const auto it = _use_of.find(&reference);
-        if (it != _use_of.end() && reference.column == 0 &&
-            names.contains(reference.ColumnNames().front())) {
-          _uses[it->second].is_parameter = true;
-        }
-      });
+      const auto& lambda = irs::utils::downCast<duckdb::LambdaExpression>(node);
+      Declare(lambda, lambda.ParameterNames(),
+              [](const auto& reference) { return reference.column == 0; });
       break;
     }
+    case duckdb::ExpressionClass::FUNCTION:
+    case duckdb::ExpressionClass::WINDOW:
+      if (duckdb::Binder::CountedRelation(node)) {
+        _counted.insert(&*node.Children().begin());
+      }
+      break;
     default:
       break;
   }
@@ -892,8 +1010,7 @@ void CurrentNames::Read(const duckdb::ColumnRefExpression& reference) {
   for (size_t i = 0; i != std::max<size_t>(part, !is_marked); ++i) {
     _qualifiers.emplace(names[i]);
   }
-  _use_of.emplace(&reference, _uses.size());
-  _uses.push_back({.reference = &reference, .scope = _scope, .time = _clock});
+  AddUse(reference);
 }
 
 void CurrentNames::Read(const duckdb::StarExpression& star) {
@@ -947,11 +1064,101 @@ void CurrentNames::Read(const duckdb::TableRef& node) {
     case MATCH_RECOGNIZE:
       Close(*irs::utils::downCast<duckdb::MatchRecognizeRef>(node).input);
       break;
+    case GRAPH_TABLE: {
+      const auto& graph = irs::utils::downCast<duckdb::GraphTableRef>(node);
+      ReadCalls(graph);
+      const GraphVariables variables{graph};
+      const auto read = [&](const duckdb::ParsedExpression& expression) {
+        ForEachNameArgument(expression,
+                            [&](const auto& argument, bool names_property) {
+                              if (names_property) {
+                                AddUse(argument).parameter_of = &expression;
+                              } else if (variables.elements.contains(
+                                           argument.ColumnNames().front())) {
+                                AddUse(argument).parameter_of = &graph;
+                              }
+                            });
+      };
+      VisitTree(graph, TreeReader{read, [](const duckdb::TableRef&) {},
+                                  [](const duckdb::QueryNode&) {}});
+      Declare(graph, variables.All(), [&](const auto& reference) {
+        return variables.Catch(reference);
+      });
+      Shown shown;
+      if (graph.IsCall()) {
+        for (const auto& result : SignatureOf(*graph.functions.back()).result) {
+          shown.names.push_back(result.name);
+        }
+      }
+      for (const auto& column : graph.columns) {
+        shown.names.push_back(Keep(column->GetColumnName()));
+      }
+      Show(AddItem(&node, graph.AliasOrDefault()), shown,
+           node.column_name_alias);
+      return;
+    }
     default:
       break;
   }
   Show(AddItem(&node, node.alias), Shown{.is_open = true},
        node.column_name_alias);
+}
+
+void CurrentNames::ReadCalls(const duckdb::GraphTableRef& graph) {
+  if (graph.functions.empty()) {
+    return;
+  }
+  auto& known = _items.emplace_back();
+  for (const auto& property : _view.Find(graph.reference.oid)
+                                ->As<PropertyGraphDefinition>()
+                                .properties) {
+    known.names.insert(property.name);
+  }
+  irs::containers::FlatHashSet<std::string_view> results;
+  for (const auto& function : graph.functions) {
+    const auto& arguments =
+      irs::utils::downCast<duckdb::FunctionExpression>(*function)
+        .GetArguments();
+    const auto& signature = SignatureOf(*function);
+    const auto places =
+      PlacesOf(signature, duckdb::WrittenArguments{arguments, 1});
+    std::vector<std::string_view> given;
+    for (size_t i = 1; i != signature.parameters.size(); ++i) {
+      const auto place = (*places)[i];
+      if (place == kOmittedArgument) {
+        continue;
+      }
+      const std::string_view parameter = signature.parameters[i].name;
+      const bool is_result = parameter == duckdb::kResultArgument;
+      const bool is_name = is_result ||
+                           parameter == duckdb::kVertexLabelsArgument ||
+                           parameter == duckdb::kEdgeLabelsArgument;
+      ForEachReference(
+        arguments[place - 1].GetExpression(), [&](const auto& reference) {
+          auto& use = AddUse(reference);
+          const std::string_view name =
+            reference.GetColumnName().GetIdentifierName();
+          if (is_result) {
+            given.push_back(name);
+          }
+          if (is_name ||
+              (reference.column != 0
+                 ? absl::c_linear_search(graph.parts, reference.column)
+                 : results.contains(name))) {
+            use.parameter_of = function.get();
+          } else {
+            use.graph = &known;
+          }
+        });
+    }
+    if (given.empty()) {
+      for (const auto& result : signature.result) {
+        given.push_back(result.name);
+      }
+    }
+    results.insert(given.begin(), given.end());
+    known.names.insert(given.begin(), given.end());
+  }
 }
 
 void CurrentNames::Read(const duckdb::BaseTableRef& table) {
@@ -1017,7 +1224,7 @@ void CurrentNames::Close(const duckdb::TableRef& source) {
 bool CurrentNames::Decide() {
   NameItems();
   for (auto& use : _uses) {
-    if (!use.is_parameter) {
+    if (!use.parameter_of) {
       Resolve(use);
     }
   }
@@ -1034,7 +1241,7 @@ bool CurrentNames::Decide() {
     is_changed = false;
     _is_caught = false;
     for (auto& use : _uses) {
-      is_changed |= !use.is_parameter && Protect(use);
+      is_changed |= !use.parameter_of && Protect(use);
     }
     for (const auto& scope : _scopes) {
       is_changed |= Protect(scope);
@@ -1321,6 +1528,9 @@ std::string_view CurrentNames::NameOf(const Use& use) const {
 
 Item* CurrentNames::CatcherOf(const Use& use, std::string_view name,
                               bool is_new) const {
+  if (use.graph && use.graph->names.contains(name)) {
+    return use.graph;
+  }
   const bool has_fields = use.reference->ColumnNames().size() > 1;
   auto time = use.time;
   for (const auto* scope = use.scope; scope;
@@ -1664,6 +1874,10 @@ void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
                        .config->order_by_expressions);
     return;
   }
+  if (node->type == duckdb::TableReferenceType::GRAPH_TABLE) {
+    Write(irs::utils::downCast<duckdb::GraphTableRef>(*node));
+    return;
+  }
   if (node->type != duckdb::TableReferenceType::BASE_TABLE) {
     return;
   }
@@ -1681,9 +1895,8 @@ void CurrentNames::Write(std::unique_ptr<duckdb::TableRef>& node) {
 
 void CurrentNames::Write(duckdb::ColumnRefExpression& reference) {
   auto& names = reference.ColumnNamesMutable();
-  const auto found = _use_of.find(&reference);
-  const auto* use = found == _use_of.end() ? nullptr : &_uses[found->second];
-  if (use && use->is_parameter) {
+  const auto* use = UseOf(reference);
+  if (use && use->parameter_of) {
     return;
   }
   if (use && use->home) {
@@ -1743,27 +1956,74 @@ void CurrentNames::Write(duckdb::ColumnRefExpression& reference) {
   }
 }
 
-void CurrentNames::Write(duckdb::LambdaExpression& lambda) {
-  irs::containers::FlatHashSet<std::string> used;
-  irs::containers::FlatHashSet<std::string> caught;
-  ForEachReference(lambda, [&](const auto& reference) {
-    const auto& name = reference.ColumnNames().front().GetIdentifierName();
+duckdb::identifier_map_t<Identifier> CurrentNames::NewNames(
+  const auto& tree, const duckdb::identifier_set_t& names,
+  const auto& catches) const {
+  auto used = names;
+  duckdb::identifier_map_t<Identifier> renamed;
+  ForEachReference(tree, [&](const duckdb::ColumnRefExpression& reference) {
+    const auto& name = reference.ColumnNames().front();
     used.insert(name);
-    const auto it = _use_of.find(&reference);
-    if (it == _use_of.end() || !_uses[it->second].is_parameter) {
-      caught.insert(name);
+    if (names.contains(name) && catches(reference) &&
+        !UseOf(reference)->parameter_of) {
+      renamed.try_emplace(name);
     }
   });
-  for (const auto& name : lambda.ParameterNames()) {
-    if (!caught.contains(name.GetIdentifierName())) {
-      continue;
-    }
-    const Identifier now{FreeName(name, [&](const std::string& other) {
+  for (auto& [name, now] : renamed) {
+    now = FreeName(name, [&](const std::string& other) {
       return !used.insert(other).second;
-    })};
-    RenameParameter(*lambda.LeftMutable(), name, now);
-    RenameParameter(*lambda.RightMutable(), name, now);
+    });
   }
+  return renamed;
+}
+
+void CurrentNames::RenameParameters(
+  duckdb::ParsedExpression& node, const void* parameter_of,
+  const duckdb::identifier_map_t<Identifier>& names) const {
+  if (node.GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF) {
+    auto& reference = irs::utils::downCast<duckdb::ColumnRefExpression>(node);
+    if (const auto* use = UseOf(reference);
+        use && use->parameter_of == parameter_of) {
+      Rename(reference.ColumnNamesMutable().front(), names);
+    }
+  }
+  for (auto& child : node.ChildrenMutable()) {
+    RenameParameters(*child, parameter_of, names);
+  }
+}
+
+void CurrentNames::Write(duckdb::LambdaExpression& lambda) {
+  const auto names =
+    NewNames(lambda, lambda.ParameterNames(), [](const auto&) { return true; });
+  if (!names.empty()) {
+    RenameParameters(lambda, &lambda, names);
+  }
+}
+
+void CurrentNames::Write(duckdb::GraphTableRef& graph) const {
+  graph.graph_name = NameOf(_printer, graph.reference, graph.graph_name);
+  const GraphVariables variables{graph};
+  const auto names =
+    NewNames(graph, variables.All(),
+             [&](const auto& reference) { return variables.Catch(reference); });
+  if (names.empty()) {
+    return;
+  }
+  ForEachElement(graph,
+                 [&](auto& element) { Rename(element.variable, names); });
+  for (auto& path : graph.path_patterns) {
+    Rename(path.variable, names);
+  }
+  for (auto* listed : {&graph.rows.variables, &graph.rows.paths}) {
+    for (auto& name : *listed) {
+      Rename(name, names);
+    }
+  }
+  duckdb::ParsedExpressionIterator::EnumerateTableRefChildren(
+    graph, [&](std::unique_ptr<duckdb::ParsedExpression>& expression) {
+      RenameParameters(*expression, &graph, names);
+      RenameStars(*expression, names);
+    });
 }
 
 void CurrentNames::HideVirtual(duckdb::StarExpression& star,
@@ -1791,7 +2051,7 @@ void CurrentNames::HideVirtual(duckdb::StarExpression& star,
 void CurrentNames::Write(duckdb::StarExpression& star) {
   const auto& read = _stars[_next_star++];
   SDB_ASSERT(read.star == &star);
-  if (!star.Expression()) {
+  if (!star.Expression() && !_counted.contains(&star)) {
     HideVirtual(star, read);
   }
   irs::containers::FlatHashMap<std::string_view, std::string_view> names;

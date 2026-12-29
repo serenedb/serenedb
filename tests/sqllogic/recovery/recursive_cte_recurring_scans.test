@@ -1,0 +1,61 @@
+control substitution on
+
+statement ok
+RESET sdb_faults;
+
+
+statement ok
+SET sdb_faults = 'pause_tuple_data_commit';
+
+
+connection recursive
+statement ok
+SET threads = 8;
+
+
+connection recursive
+query async
+WITH RECURSIVE s(k, v) USING KEY (k) AS (
+  SELECT i, 0 FROM generate_series(1, 300) AS t(i)
+  UNION
+  SELECT k + 300,
+    (SELECT count(*) FROM recurring.s) + (SELECT count(*) FROM recurring.s)
+      + (SELECT count(*) FROM recurring.s) + (SELECT count(*) FROM recurring.s)
+  FROM s
+  WHERE k <= 900
+)
+SELECT v, count(*) AS n, min(k) AS first, max(k) AS last FROM s GROUP BY v ORDER BY v;
+----
+v	n	first	last
+0	300	1	300
+1200	300	301	600
+2400	300	601	900
+3600	300	901	1200
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_tuple_data_commit:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_tuple_data_commit';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_tuple_data_commit:release';
+
+
+connection default
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_tuple_data_commit:parked';
+
+
+connection default
+statement ok
+SET sdb_faults = 'pause_tuple_data_commit:release';
+
+
+wait

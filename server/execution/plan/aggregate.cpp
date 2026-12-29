@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -140,14 +142,26 @@ bool PhysicalPlanGenerator::HasSingleValuePartitions(
   return true;
 }
 
-static bool CanUsePerfectHashAggregate(ClientContext& context,
-                                       LogicalAggregate& op,
-                                       std::vector<idx_t>& bits_per_group) {
+namespace {
+
+idx_t LargestInput(const PhysicalOperator& op) {
+  auto rows = op.estimated_cardinality;
+  for (const PhysicalOperator& child : op.children) {
+    rows = std::max(rows, LargestInput(child));
+  }
+  return rows;
+}
+
+bool CanUsePerfectHashAggregate(ClientContext& context, LogicalAggregate& op,
+                                const PhysicalOperator& input,
+                                const bool is_repeated,
+                                std::vector<idx_t>& bits_per_group,
+                                idx_t& slots) {
+  static constexpr idx_t MOST_BITS = 32;
   if (op.grouping_sets.size() > 1 || !op.grouping_functions.empty()) {
     return false;
   }
   idx_t perfect_hash_bits = 0;
-  const auto max_bits = PerfectHashBudget::MaxBits(context, op.expressions);
   for (idx_t group_idx = 0; group_idx < op.groups.size(); group_idx++) {
     auto& group = op.groups[group_idx];
     auto& stats = op.group_stats[group_idx];
@@ -238,10 +252,11 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
     bits_per_group.push_back(required_bits);
     perfect_hash_bits += required_bits;
     // check if we have exceeded the bits for the hash
-    if (perfect_hash_bits > max_bits) {
+    if (perfect_hash_bits > MOST_BITS) {
       // too many bits for perfect hash
       return false;
     }
+    slots = group_idx == 0 ? range : slots << required_bits;
   }
   for (auto& expression : op.expressions) {
     auto& aggregate = downCast<BoundAggregateExpression>(*expression);
@@ -267,8 +282,15 @@ static bool CanUsePerfectHashAggregate(ClientContext& context,
       return false;
     }
   }
-  return true;
+  return perfect_hash_bits <=
+           PerfectHashBudget::MaxBits(context, op.expressions) ||
+         PerfectHashBudget::PaysOff(
+           context, op.expressions, slots,
+           is_repeated ? LargestInput(input) : input.estimated_cardinality,
+           is_repeated);
 }
+
+}  // namespace
 
 PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
   D_ASSERT(op.children.size() == 1);
@@ -323,10 +345,13 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     return group_by;
   }
 
-  if (CanUsePerfectHashAggregate(context, op, required_bits)) {
+  const auto is_repeated = planning_recursive_cte_depth != 0;
+  idx_t slots = 0;
+  if (CanUsePerfectHashAggregate(context, op, plan, is_repeated, required_bits,
+                                 slots)) {
     auto& group_by = Make<PhysicalPerfectHashAggregate>(
       context, op.types, std::move(op.expressions), std::move(op.groups),
-      std::move(op.group_stats), std::move(required_bits),
+      std::move(op.group_stats), std::move(required_bits), slots, is_repeated,
       std::move(op.group_limit), op.estimated_cardinality);
     group_by.children.push_back(plan);
     return group_by;

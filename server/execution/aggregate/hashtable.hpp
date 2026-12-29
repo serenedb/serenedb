@@ -31,6 +31,7 @@ namespace duckdb {
 
 class BlockHandle;
 class GroupedAggregateHashTable;
+class PerfectHashJoinTable;
 class RowBins;
 
 struct FlushMoveState;
@@ -57,6 +58,7 @@ struct AggregateHTProbeState {
 
   Vector hashes;
   Vector ht_offsets;
+  bool has_ht_offsets = true;
   Vector hash_salts;
   Vector addresses;
   SelectionVector group_compare_vector;
@@ -230,7 +232,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   bool MayRepeatNewRows() const { return skip_lookups || new_rows_repeat; }
   template<typename VISIT>
   void VisitRows(VISIT&& visit) {
-    partitioned_data->FlushAppendState(partitioned_append);
+    FinishAppend();
     for (auto& rows : partitioned_data->GetPartitions()) {
       if (rows->Count() == 0) {
         continue;
@@ -279,9 +281,11 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   void FetchAggregates(DataChunk& groups, DataChunk& result);
 
   static std::vector<column_t> GroupColumns(const TupleDataLayout& layout);
-  void InitializeScan(AggregateHTScanState& scan_state);
+  void FinishAppend();
+  void InitializeScan(AggregateHTScanState& scan_state) const;
   //! Scans group columns without reading or finalizing aggregate states.
-  bool ScanGroups(AggregateHTScanState& scan_state, DataChunk& distinct_rows);
+  bool ScanGroups(AggregateHTScanState& scan_state,
+                  DataChunk& distinct_rows) const;
   bool Scan(AggregateHTScanState& scan_state, DataChunk& distinct_rows,
             DataChunk& payload_rows);
 
@@ -307,11 +311,9 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! addresses are stored at their input-row indexes in state.addresses.
   idx_t LookupGroups(DataChunk& groups, AggregateHTLookupState& state,
                      SelectionVector& found_groups_out) const;
-  //! Gathers matched group values from state.addresses in the order specified
-  //! by found_groups.
-  void GatherGroups(AggregateHTLookupState& state,
-                    const SelectionVector& found_groups, idx_t found_count,
-                    DataChunk& result) const;
+  void GatherGroup(AggregateHTLookupState& state, Vector& addresses,
+                   idx_t group_idx, const SelectionVector& groups,
+                   idx_t group_count, Vector& result) const;
   //! Gathers group values from arbitrary row-start addresses.
   void GatherGroups(AggregateHTLookupState& state, Vector& addresses,
                     const SelectionVector& groups, idx_t group_count,
@@ -328,6 +330,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
 
   //! Resize the HT to the specified size. Must be larger than the current size.
   void Resize(idx_t size);
+  void EnableKeyDirectory();
   //! Resets the pointer table of the HT to all 0's
   void ClearPointerTable();
   std::vector<data_ptr_t> AllRows();
@@ -463,6 +466,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
   //! The associated HLL
   HyperLogLog hll;
   std::vector<data_ptr_t> new_rows;
+  std::unique_ptr<PerfectHashJoinTable> key_directory;
+  bool key_directory_complete = false;
 
   //! The active arena allocator used by the aggregates for their internal state
   std::shared_ptr<ArenaAllocator> aggregate_allocator;

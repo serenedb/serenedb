@@ -132,6 +132,94 @@ l	nth
 30	20
 
 
+skipif postgres
+statement ok
+CREATE MACRO sfre_both(x) AS unnest([x, x + 1]);
+
+
+skipif postgres
+statement ok
+CREATE MACRO sfre_tens(x) AS sfre_both(x * 10) + 1;
+
+
+skipif postgres
+statement ok
+CREATE MACRO sfre_added(x) AS (SELECT sum(u) FROM (SELECT sfre_both(x) AS u) AS t);
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION sfre_macro(x INT) RETURNS INT LANGUAGE sql RETURN sfre_both(x);
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION sfre_macro_query(x INT) RETURNS INT LANGUAGE sql AS 'SELECT sfre_tens(x)';
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION sfre_macro_sum(x INT) RETURNS BIGINT LANGUAGE sql RETURN sfre_added(x);
+
+
+skipif postgres
+query
+SELECT v, sfre_macro(v::INT) AS m, sfre_macro_query(v::INT) AS q, sfre_macro_sum(v::INT) AS s FROM sfre_t ORDER BY v;
+----
+v	m	q	s
+10	10	101	21
+20	20	201	41
+30	30	301	61
+
+
+skipif postgres
+query
+SELECT m, q, s FROM sfre_macro(8) AS m, sfre_macro_query(8) AS q, sfre_macro_sum(8) AS s;
+----
+m	q	s
+8	81	17
+
+
+skipif postgres
+statement ok
+CREATE MACRO sfre_total(x) AS sum(x);
+
+
+skipif postgres
+statement ok
+CREATE MACRO sfre_place(x) AS row_number() OVER (ORDER BY x);
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION sfre_above(low BIGINT) RETURNS BIGINT LANGUAGE sql AS 'SELECT sfre_total(v) FROM sfre_t WHERE v > low';
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION sfre_above_and_place(low BIGINT) RETURNS BIGINT LANGUAGE sql AS 'SELECT sfre_total(v) + sfre_place(1) FROM sfre_t WHERE v > low';
+
+
+skipif postgres
+query
+SELECT v, sfre_above(v) AS above, sfre_above_and_place(v) AS plus_one FROM sfre_t ORDER BY v;
+----
+v	above	plus_one
+10	50	51
+20	30	31
+30	NULL	NULL
+
+
+skipif postgres
+statement ok
+DROP FUNCTION sfre_macro, sfre_macro_query, sfre_macro_sum, sfre_above, sfre_above_and_place;
+
+
+skipif postgres
+statement ok
+DROP MACRO sfre_added, sfre_tens, sfre_both, sfre_total, sfre_place;
+
+
 # The result type can't be left out.
 
 statement error

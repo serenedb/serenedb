@@ -27,6 +27,7 @@
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
 #include "server/catalog/oid.hpp"
+#include "server/catalog/version.hpp"
 
 namespace sdb::catalog {
 
@@ -48,5 +49,15 @@ struct Broken {
 
 std::vector<Broken> BrokenBy(const Object& before, const Object& after);
 bool Breaks(const Broken& broken, Kind user) noexcept;
+
+constexpr bool IsExpanded(Kind kind) noexcept {
+  return kind == Kind::View || kind == Kind::Function ||
+         kind == Kind::PropertyGraph;
+}
+
+bool LeadsToItself(const CatalogVersion& version, const Object& from);
+const Object* GraphLeadingToItself(const CatalogVersion& version,
+                                   const Object& from);
+[[noreturn]] void ThrowLeadsToItself(const Object& relation);
 
 }  // namespace sdb::catalog

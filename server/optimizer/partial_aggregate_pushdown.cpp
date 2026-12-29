@@ -13,6 +13,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
+
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
@@ -23,6 +25,7 @@
 #include "server/function/scalar/generic/common.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/optimizer/relation_statistics/extractor.hpp"
+#include "server/optimizer/relation_statistics/helper.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -33,7 +36,9 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/recursive_cte.hpp"
 
 namespace duckdb {
 
@@ -155,14 +160,23 @@ static bool IsPushdownJoinType(JoinType join_type) {
 }
 
 static bool GetPushdownOperators(LogicalOperator& op, LogicalAggregate*& aggr,
-                                 LogicalComparisonJoin*& join) {
+                                 LogicalComparisonJoin*& join,
+                                 bool grouped = true) {
   if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
       op.children.size() != 1) {
     return false;
   }
   aggr = &downCast<LogicalAggregate>(op);
-  if (!aggr->grouping_functions.empty() || aggr->groups.empty() ||
+  if (!aggr->grouping_functions.empty() || (grouped && aggr->groups.empty()) ||
       aggr->expressions.empty()) {
+    return false;
+  }
+  if (aggr->groups.empty() &&
+      !absl::c_all_of(aggr->expressions, [](const auto& expression) {
+        return downCast<BoundAggregateExpression>(*expression)
+          .GetChildren()
+          .empty();
+      })) {
     return false;
   }
   auto& child = *op.children[0];
@@ -226,7 +240,19 @@ static idx_t CollectLowerSideGroups(
   return join_key_count;
 }
 
+static optional_idx FindCountSide(const LogicalAggregate& aggr,
+                                  const LogicalComparisonJoin& join) {
+  if (!aggr.groups.empty() || !join.has_estimated_cardinality) {
+    return {};
+  }
+  return join.children[0]->estimated_cardinality >=
+             join.children[1]->estimated_cardinality
+           ? 0
+           : 1;
+}
+
 static bool FindAggregateSide(const LogicalAggregate& aggr,
+                              const LogicalComparisonJoin& join,
                               PartialAggregatePushdownInfo& info) {
   optional_idx aggregate_side;
   for (auto& expr : aggr.expressions) {
@@ -250,6 +276,9 @@ static bool FindAggregateSide(const LogicalAggregate& aggr,
     } else if (aggregate_side.GetIndex() != side) {
       return false;
     }
+  }
+  if (!aggregate_side.IsValid()) {
+    aggregate_side = FindCountSide(aggr, join);
   }
   if (!aggregate_side.IsValid()) {
     return false;
@@ -347,7 +376,7 @@ static bool HasDimensionGroup(const LogicalAggregate& aggr,
       dimension_group_count++;
     }
   }
-  return dimension_group_count > 0;
+  return dimension_group_count > 0 || aggr.groups.empty();
 }
 
 static bool JoinPreservesAggregateSide(
@@ -368,7 +397,7 @@ static bool AnalyzePushdown(LogicalAggregate& aggr, LogicalComparisonJoin& join,
                             PartialAggregatePushdownInfo& info) {
   LogicalJoin::GetTableReferences(*join.children[0], info.side_bindings[0]);
   LogicalJoin::GetTableReferences(*join.children[1], info.side_bindings[1]);
-  if (!FindAggregateSide(aggr, info)) {
+  if (!FindAggregateSide(aggr, join, info)) {
     return false;
   }
   if (!JoinPreservesAggregateSide(join, info)) {
@@ -411,7 +440,8 @@ static void BuildLowerGroupMap(LogicalAggregate& aggr,
 
 static bool PassesLowerGroupHeuristic(
   const LogicalAggregate& aggr, const PartialAggregatePushdownInfo& info) {
-  return info.lower_groups.size() < aggr.groups.size() &&
+  return (aggr.groups.empty() ||
+          info.lower_groups.size() < aggr.groups.size()) &&
          info.lower_groups.size() <=
            info.join_key_count +
              PartialAggregatePushdownHeuristics::MAX_EXTRA_LOWER_GROUPS;
@@ -647,7 +677,64 @@ struct DoubleEagerHeuristics {
     2 * static_cast<idx_t>(STANDARD_VECTOR_SIZE);
   static constexpr idx_t MIN_SMALL_COLLAPSE = 2;
   static constexpr idx_t MIN_LARGE_COLLAPSE = 8;
+
+  static idx_t MinCollapse(idx_t ndv) {
+    return ndv <= MAX_SMALL_GROUP_COUNT ? MIN_SMALL_COLLAPSE
+                                        : MIN_LARGE_COLLAPSE;
+  }
 };
+
+struct KeyEstimate {
+  idx_t rows;
+  idx_t min_keys;
+  idx_t max_keys;
+};
+
+static std::optional<KeyEstimate> EstimateKeys(
+  ClientContext& context, LogicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& keys) {
+  RelationStatsExtractor extractor(context);
+  const auto stats = extractor.Extract(input);
+  if (!stats) {
+    return {};
+  }
+  idx_t min_keys = 0;
+  std::vector<DistinctCount> counts;
+  counts.reserve(keys.size());
+  for (const auto& key : keys) {
+    const auto& count =
+      stats->GetColumnStats(downCast<BoundColumnRefExpression>(*key).Binding())
+        ->distinct_count;
+    if (count.source == DistinctCountSource::CARDINALITY) {
+      return {};
+    }
+    min_keys = std::max(min_keys, count.distinct_count);
+    counts.push_back(count);
+  }
+  return KeyEstimate{
+    .rows = stats->cardinality,
+    .min_keys = min_keys,
+    .max_keys = RelationStatisticsHelper::EstimateDistinctCardinality(
+      counts, stats->cardinality)};
+}
+
+static bool CollapsesByKeys(
+  ClientContext& context, LogicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& keys) {
+  const auto estimate = EstimateKeys(context, input, keys);
+  return estimate && estimate->rows / DoubleEagerHeuristics::MinCollapse(
+                                        estimate->max_keys) >=
+                       estimate->max_keys;
+}
+
+static bool HardlyCollapsesByKeys(
+  ClientContext& context, LogicalOperator& input,
+  const std::vector<std::unique_ptr<Expression>>& keys) {
+  const auto estimate = EstimateKeys(context, input, keys);
+  return estimate &&
+         estimate->rows / DoubleEagerHeuristics::MIN_SMALL_COLLAPSE <
+           estimate->min_keys;
+}
 
 static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
                                idx_t& effective_ndv) {
@@ -666,11 +753,8 @@ static bool DEEstimateCollapse(const LogicalComparisonJoin& join,
   ndv = std::min<double>(std::min<double>(c1, c0), ndv);
   effective_ndv = std::max<idx_t>(static_cast<idx_t>(ndv), 1);
   const auto min_collapse =
-    effective_ndv <= DoubleEagerHeuristics::MAX_SMALL_GROUP_COUNT
-      ? DoubleEagerHeuristics::MIN_SMALL_COLLAPSE
-      : DoubleEagerHeuristics::MIN_LARGE_COLLAPSE;
-  return c0 >= static_cast<double>(min_collapse) * ndv &&
-         c1 >= static_cast<double>(min_collapse) * ndv;
+    static_cast<double>(DoubleEagerHeuristics::MinCollapse(effective_ndv));
+  return c0 >= min_collapse * ndv && c1 >= min_collapse * ndv;
 }
 
 static bool DECanRepeatAggregateState(const BoundAggregateExpression& aggr) {
@@ -915,7 +999,7 @@ bool PartialAggregatePushdown::TryDoubleEagerPushdown(
   std::unique_ptr<LogicalOperator>& op) {
   LogicalAggregate* aggr_ptr;
   LogicalComparisonJoin* join_ptr;
-  if (!GetPushdownOperators(*op, aggr_ptr, join_ptr)) {
+  if (!GetPushdownOperators(*op, aggr_ptr, join_ptr, false)) {
     return false;
   }
   auto& aggr = *aggr_ptr;
@@ -951,6 +1035,13 @@ bool PartialAggregatePushdown::TryDoubleEagerPushdown(
   DoubleEagerSide sides[2];
   if (!DEBuildLowerSides(optimizer, aggr, aggregates, side_bindings, join_keys,
                          join_key_types, sides)) {
+    return false;
+  }
+  if (aggr.groups.empty() &&
+      (!CollapsesByKeys(optimizer.context, *join.children[0],
+                        sides[0].groups) ||
+       !CollapsesByKeys(optimizer.context, *join.children[1],
+                        sides[1].groups))) {
     return false;
   }
 
@@ -1185,6 +1276,337 @@ static void DEInlineProjection(std::unique_ptr<Expression>& expr,
     });
 }
 
+enum class KeyedSide : uint8_t {
+  None,
+  Left,
+  Right,
+  Other,
+};
+
+struct KeyCondition {
+  LogicalComparisonJoin* join;
+  idx_t index;
+  bool keyed_left;
+};
+
+static optional_ptr<const LogicalCTERef> GetRecurringRef(
+  const LogicalOperator& op) {
+  if (op.type != LogicalOperatorType::LOGICAL_CTE_REF) {
+    return nullptr;
+  }
+  auto& ref = downCast<LogicalCTERef>(op);
+  return ref.is_recurring ? &ref : nullptr;
+}
+
+static bool AreGroupsSingleRows(
+  const LogicalOperator& input,
+  const irs::containers::FlatHashMap<TableIndex, std::vector<idx_t>>&
+    recurring_keys,
+  const column_binding_map_t<ColumnBinding>& groups) {
+  optional_ptr<const LogicalOperator> source = input;
+  while (source->type == LogicalOperatorType::LOGICAL_FILTER) {
+    source = *source->children[0];
+  }
+  const auto ref = GetRecurringRef(*source);
+  if (!ref) {
+    return false;
+  }
+  const auto keys = recurring_keys.find(ref->cte_index);
+  return keys != recurring_keys.end() &&
+         absl::c_all_of(keys->second, [&](idx_t key) {
+           return groups.contains(
+             ColumnBinding(ref->table_index, ProjectionIndex(key)));
+         });
+}
+
+static bool Refers(const Expression& expr, TableIndex table) {
+  return GetExpressionBindings(expr).contains(table);
+}
+
+static KeyedSide GetKeyedSide(const JoinCondition& condition,
+                              TableIndex table) {
+  if (!condition.IsComparison()) {
+    return Refers(condition.GetJoinExpression(), table) ? KeyedSide::Other
+                                                        : KeyedSide::None;
+  }
+  const auto left = Refers(condition.GetLHS(), table);
+  const auto right = Refers(condition.GetRHS(), table);
+  if (!left && !right) {
+    return KeyedSide::None;
+  }
+  if (left == right || !condition.IsEquality()) {
+    return KeyedSide::Other;
+  }
+  const auto& keyed = left ? condition.GetLHS() : condition.GetRHS();
+  const auto& other = left ? condition.GetRHS() : condition.GetLHS();
+  if (keyed.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+      other.IsVolatile()) {
+    return KeyedSide::Other;
+  }
+  return left ? KeyedSide::Left : KeyedSide::Right;
+}
+
+static std::unique_ptr<Expression>& KeyedExpression(const KeyCondition& key) {
+  auto& condition = key.join->conditions[key.index];
+  return key.keyed_left ? condition.LeftReference()
+                        : condition.RightReference();
+}
+
+static std::unique_ptr<Expression>& ProbeExpression(const KeyCondition& key) {
+  auto& condition = key.join->conditions[key.index];
+  return key.keyed_left ? condition.RightReference()
+                        : condition.LeftReference();
+}
+
+bool PartialAggregatePushdown::TryPullUpKeyJoin(
+  std::unique_ptr<LogicalOperator>& op) {
+  if (recurring_keys.empty() ||
+      op->type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
+      op->children.size() != 1) {
+    return false;
+  }
+  auto& aggr = downCast<LogicalAggregate>(*op);
+  if (aggr.groups.empty() || aggr.grouping_sets.size() > 1 ||
+      !aggr.grouping_functions.empty()) {
+    return false;
+  }
+
+  std::vector<LogicalComparisonJoin*> path;
+  std::unique_ptr<LogicalOperator>* slot = nullptr;
+  idx_t keyed_side = 0;
+  optional_ptr<const LogicalCTERef> ref;
+  optional_ptr<const std::vector<idx_t>> keys;
+  const auto find = [&](this const auto& self,
+                        std::unique_ptr<LogicalOperator>& node) -> bool {
+    if (node->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+      return false;
+    }
+    auto& join = downCast<LogicalComparisonJoin>(*node);
+    if (join.HasProjectionMap() || join.children.size() != 2) {
+      return false;
+    }
+    for (idx_t side = 0; side < 2; side++) {
+      if (join.join_type != JoinType::INNER &&
+          (join.join_type != JoinType::LEFT || side == 0)) {
+        continue;
+      }
+      ref = GetRecurringRef(*join.children[side]);
+      if (!ref) {
+        continue;
+      }
+      const auto entry = recurring_keys.find(ref->cte_index);
+      if (entry != recurring_keys.end()) {
+        slot = &node;
+        keyed_side = side;
+        keys = &entry->second;
+        return true;
+      }
+    }
+    if (join.join_type != JoinType::INNER) {
+      return false;
+    }
+    path.push_back(&join);
+    if (self(join.children[0]) || self(join.children[1])) {
+      return true;
+    }
+    path.pop_back();
+    return false;
+  };
+  if (!find(aggr.children[0])) {
+    return false;
+  }
+
+  const auto keyed_table = ref->table_index;
+  auto& join = downCast<LogicalComparisonJoin>(**slot);
+  std::vector<KeyCondition> key_conditions;
+  key_conditions.reserve(keys->size());
+  const auto expected = keyed_side == 0 ? KeyedSide::Left : KeyedSide::Right;
+  for (idx_t i = 0; i < join.conditions.size(); i++) {
+    if (GetKeyedSide(join.conditions[i], keyed_table) != expected) {
+      return false;
+    }
+    key_conditions.push_back(
+      {.join = &join, .index = i, .keyed_left = keyed_side == 0});
+  }
+  for (auto* path_join : path) {
+    idx_t kept = 0;
+    for (idx_t i = 0; i < path_join->conditions.size(); i++) {
+      switch (GetKeyedSide(path_join->conditions[i], keyed_table)) {
+        case KeyedSide::None:
+          kept++;
+          break;
+        case KeyedSide::Left:
+          key_conditions.push_back(
+            {.join = path_join, .index = i, .keyed_left = true});
+          break;
+        case KeyedSide::Right:
+          key_conditions.push_back(
+            {.join = path_join, .index = i, .keyed_left = false});
+          break;
+        case KeyedSide::Other:
+          return false;
+      }
+    }
+    if (kept == 0) {
+      return false;
+    }
+  }
+  if (key_conditions.size() != keys->size() ||
+      (join.join_type != JoinType::INNER &&
+       key_conditions.size() != join.conditions.size())) {
+    return false;
+  }
+  std::vector<idx_t> covered;
+  covered.reserve(keys->size());
+  for (auto& key : key_conditions) {
+    const auto column =
+      downCast<BoundColumnRefExpression>(*KeyedExpression(key))
+        .Binding()
+        .column_index.GetIndex();
+    if (!absl::c_linear_search(*keys, column) ||
+        absl::c_linear_search(covered, column)) {
+      return false;
+    }
+    covered.push_back(column);
+  }
+
+  const auto refers = [&](const Expression& expr) {
+    return Refers(expr, keyed_table);
+  };
+  if (absl::c_any_of(aggr.expressions,
+                     [&](const std::unique_ptr<Expression>& expr) {
+                       return refers(*expr);
+                     })) {
+    return false;
+  }
+
+  std::vector<std::optional<idx_t>> lower_positions;
+  lower_positions.reserve(aggr.groups.size());
+  idx_t lower_count = 0;
+  for (auto& group : aggr.groups) {
+    if (!refers(*group)) {
+      lower_positions.push_back(lower_count++);
+      continue;
+    }
+    if (group->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+      return false;
+    }
+    lower_positions.emplace_back();
+  }
+  std::vector<idx_t> key_positions;
+  key_positions.reserve(key_conditions.size());
+  idx_t appended = lower_count;
+  for (auto& key : key_conditions) {
+    auto& other = *ProbeExpression(key);
+    auto& keyed = *KeyedExpression(key);
+    const auto group = absl::c_find_if(
+      aggr.groups, [&](const std::unique_ptr<Expression>& expr) {
+        return !refers(*expr) && expr->Equals(other);
+      });
+    if (group != aggr.groups.end()) {
+      key_positions.push_back(*lower_positions[group - aggr.groups.begin()]);
+      continue;
+    }
+    if (!absl::c_any_of(aggr.groups,
+                        [&](const std::unique_ptr<Expression>& expr) {
+                          return expr->Equals(keyed);
+                        })) {
+      return false;
+    }
+    key_positions.push_back(appended++);
+  }
+
+  std::vector<JoinCondition> conditions;
+  conditions.reserve(key_conditions.size());
+  for (auto& key : key_conditions) {
+    conditions.emplace_back(
+      std::move(ProbeExpression(key)), std::move(KeyedExpression(key)),
+      key.join->conditions[key.index].GetComparisonType());
+  }
+  for (auto key = key_conditions.rbegin(); key != key_conditions.rend();
+       ++key) {
+    if (key->join != &join) {
+      key->join->conditions.erase(key->join->conditions.begin() + key->index);
+    }
+  }
+  auto keyed_child = std::move(join.children[keyed_side]);
+  const auto join_type = join.join_type;
+  *slot = std::move(join.children[1 - keyed_side]);
+
+  const auto group_index = optimizer.binder.GenerateTableIndex();
+  const auto aggregate_index = optimizer.binder.GenerateTableIndex();
+  auto lower = std::make_unique<LogicalAggregate>(group_index, aggregate_index,
+                                                  std::move(aggr.expressions));
+  lower->groups.reserve(appended);
+  for (idx_t i = 0; i < aggr.groups.size(); i++) {
+    if (lower_positions[i]) {
+      lower->groups.push_back(std::move(aggr.groups[i]));
+    }
+  }
+  for (idx_t k = 0; k < conditions.size(); k++) {
+    if (key_positions[k] >= lower_count) {
+      lower->groups.push_back(std::move(conditions[k].LeftReference()));
+    }
+  }
+  if (!aggr.grouping_sets.empty()) {
+    auto& set = lower->grouping_sets.emplace_back();
+    for (idx_t i = 0; i < appended; i++) {
+      set.insert(ProjectionIndex(i));
+    }
+  }
+  lower->children.push_back(std::move(aggr.children[0]));
+  lower->ResolveOperatorTypes();
+  CopyCardinality(*lower, aggr);
+
+  auto upper_join = std::make_unique<LogicalComparisonJoin>(join_type);
+  for (idx_t k = 0; k < conditions.size(); k++) {
+    const auto position = key_positions[k];
+    upper_join->conditions.emplace_back(
+      std::make_unique<BoundColumnRefExpression>(
+        lower->types[position],
+        ColumnBinding(group_index, ProjectionIndex(position))),
+      std::move(conditions[k].RightReference()),
+      conditions[k].GetComparisonType());
+  }
+  const auto aggregate_count = lower->expressions.size();
+  upper_join->children.push_back(std::move(lower));
+  upper_join->children.push_back(std::move(keyed_child));
+  upper_join->ResolveOperatorTypes();
+  CopyCardinality(*upper_join, aggr);
+
+  const auto projection_index = optimizer.binder.GenerateTableIndex();
+  const auto& lower_types = upper_join->children[0]->types;
+  std::vector<std::unique_ptr<Expression>> expressions;
+  expressions.reserve(aggr.groups.size() + aggregate_count);
+  for (idx_t i = 0; i < aggr.groups.size(); i++) {
+    AddReplacement(replacement_map,
+                   ColumnBinding(aggr.group_index, ProjectionIndex(i)),
+                   ColumnBinding(projection_index, ProjectionIndex(i)));
+    if (const auto position = lower_positions[i]) {
+      expressions.push_back(std::make_unique<BoundColumnRefExpression>(
+        lower_types[*position],
+        ColumnBinding(group_index, ProjectionIndex(*position))));
+    } else {
+      expressions.push_back(std::move(aggr.groups[i]));
+    }
+  }
+  for (idx_t j = 0; j < aggregate_count; j++) {
+    AddReplacement(
+      replacement_map, ColumnBinding(aggr.aggregate_index, ProjectionIndex(j)),
+      ColumnBinding(projection_index, ProjectionIndex(aggr.groups.size() + j)));
+    expressions.push_back(std::make_unique<BoundColumnRefExpression>(
+      lower_types[appended + j],
+      ColumnBinding(aggregate_index, ProjectionIndex(j))));
+  }
+  auto projection = std::make_unique<LogicalProjection>(projection_index,
+                                                        std::move(expressions));
+  projection->children.push_back(std::move(upper_join));
+  projection->ResolveOperatorTypes();
+  CopyCardinality(*projection, aggr);
+  op = std::move(projection);
+  return true;
+}
+
 bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY ||
       op.children.size() != 1) {
@@ -1244,12 +1666,32 @@ bool PartialAggregatePushdown::FuseInterveningProjections(LogicalOperator& op) {
   return true;
 }
 
+void PartialAggregatePushdown::CollectRecurringKeys(
+  const LogicalRecursiveCTE& cte) {
+  std::vector<idx_t> keys;
+  keys.reserve(cte.key_targets.size());
+  for (auto& target : cte.key_targets) {
+    ColumnBinding binding;
+    if (!GetColumnBinding(*target, binding) ||
+        binding.table_index != cte.table_index) {
+      return;
+    }
+    keys.push_back(binding.column_index.GetIndex());
+  }
+  if (!keys.empty()) {
+    recurring_keys[cte.table_index] = std::move(keys);
+  }
+}
+
 void PartialAggregatePushdown::VisitOperator(
   std::unique_ptr<LogicalOperator>& op) {
+  if (op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    CollectRecurringKeys(downCast<LogicalRecursiveCTE>(*op));
+  }
   LogicalOperatorVisitor::VisitOperator(op);
   FuseInterveningProjections(*op);
-  if (TryDoubleEagerPushdown(op) || TryOwnerOuterCountPushdown(op) ||
-      TryPushdownAggregate(op)) {
+  if (TryPullUpKeyJoin(op) || TryDoubleEagerPushdown(op) ||
+      TryOwnerOuterCountPushdown(op) || TryPushdownAggregate(op)) {
     // Revisit rewritten subtrees so nested aggregate-over-join shapes can be
     // pushed too.
     LogicalOperatorVisitor::VisitOperator(op);
@@ -1272,7 +1714,7 @@ bool PartialAggregatePushdown::TryPushdownAggregate(
   std::unique_ptr<LogicalOperator>& op) {
   LogicalAggregate* aggr;
   LogicalComparisonJoin* join;
-  if (!GetPushdownOperators(*op, aggr, join)) {
+  if (!GetPushdownOperators(*op, aggr, join, false)) {
     return false;
   }
 
@@ -1286,6 +1728,14 @@ bool PartialAggregatePushdown::TryPushdownAggregate(
   info.upper_aggregate_index = optimizer.binder.GenerateTableIndex();
   BuildLowerGroupMap(*aggr, *join, info);
   if (!PassesLowerGroupHeuristic(*aggr, info)) {
+    return false;
+  }
+  auto& input = *join->children[info.aggregate_side];
+  if (aggr->groups.empty()
+        ? !CollapsesByKeys(optimizer.context, input, info.lower_groups)
+        : AreGroupsSingleRows(input, recurring_keys, info.lower_group_map) ||
+            HardlyCollapsesByKeys(optimizer.context, input,
+                                  info.lower_groups)) {
     return false;
   }
 

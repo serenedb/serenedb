@@ -169,6 +169,7 @@ CreateInfo:
     - CreateTriggerStmt
     - CreateTypeStmt
     - CreateViewStmt
+    - CreatePropertyGraphStmt
     - CreateType
     - CreateTypeComposite
     - CreateTypeFromType
@@ -219,6 +220,7 @@ AlterInfo:
     - AlterSubscriptionStmt
     - AlterTableStmt
     - AlterViewStmt
+    - AlterPropertyGraphStmt
     - AlterRoleAttributes
     - AlterRoleRename
     - AlterRoleSettings
@@ -465,6 +467,8 @@ Expression:
     - IsTest
     - IsLiteral
     - IsDocument
+    - IsLabeled
+    - IsEdgeEnd
     - NotNull
     - NotNullKeyword
     - NotNullOperator
@@ -569,6 +573,7 @@ Expression:
     - GroupingExpression
     - AndExpression
     - WhereClause
+    - EdgeCost
     - AliasedExpression
     - ExpressionAsCollabel
     - ColIdExpression
@@ -707,6 +712,7 @@ TableRef:
     - CTEDMLBody
     - TableMatchRecognizeClause
     - MatchRecognizeBody
+    - GraphTableRef
 
 BaseTableRef:
   type: "std::unique_ptr<BaseTableRef>"
@@ -758,6 +764,7 @@ ExpressionList:
     - UsingKey
     - MeasuresClause
     - DefineClause
+    - GraphTableColumns
 
 FunctionArgumentList:
   type: "std::vector<FunctionArgument>"
@@ -800,6 +807,8 @@ IdentifierVector:
     - IdentifierList
     - PrivilegeColumns
     - ColumnAliases
+    - GraphTableKeyClause
+    - InPathsClause
 
 RoleSpecList:
   type: "std::vector<RoleSpec>"
@@ -1079,7 +1088,7 @@ ObjectType:
     - GrantNamedType
     - GrantObjTypePlural
     - GrantPlaceType
-    - JobOrDictionary
+    - DroppedNamedType
     - MovedType
     - OwnedPlaceType
     - OwnedType
@@ -1267,6 +1276,7 @@ String:
   type: "std::string"
   rules:
     - StringLiteral
+    - LabeledExpressionAlias
     - BigintType
     - BooleanType
     - CharacterType
@@ -1413,6 +1423,9 @@ Bool:
     - BetweenSymmetry
     - BetweenSymmetric
     - BetweenAsymmetric
+    - EdgeEnd
+    - SourceEnd
+    - DestinationEnd
     - SampleUnit
     - DropBehavior
     - CascadeDropBehavior
@@ -1766,6 +1779,11 @@ IdentifierType:
   type: "Identifier"
   rules:
     - AnalyzeKeyword
+    - PropertyGraphTableAlias
+    - PathVariable
+    - ElementTableLabelClause
+    - NamedLabel
+    - DefaultLabel
     - ColId
     - ColIdOrString
     - TriggerTarget
@@ -1885,6 +1903,179 @@ OtherOperatorTail:
     - AnyAllSubquery
     - AnyAllList
     - OtherOperatorExpressionTail
+
+PropertyGraphElementList:
+  type: "std::vector<PropertyGraphElement>"
+  rules:
+    - VertexTablesClause
+    - EdgeTablesClause
+
+PropertyGraphElement:
+  type: "PropertyGraphElement"
+  rules:
+    - VertexTableDefinition
+    - EdgeTableDefinition
+
+PropertyGraphEndpoint:
+  type: "PropertyGraphEndpoint"
+  rules:
+    - SourceVertexTable
+    - DestinationVertexTable
+    - VertexTableReference
+    - VertexKeyReference
+    - ReferencedVertexKey
+    - VertexAliasReference
+
+PropertyGraphLabelList:
+  type: "std::vector<PropertyGraphLabel>"
+  rules:
+    - ElementTableLabelAndProperties
+    - DefaultLabelProperties
+    - LabelAndPropertiesList
+
+PropertyGraphLabel:
+  type: "PropertyGraphLabel"
+  rules:
+    - LabelAndProperties
+    - ElementTableProperties
+    - NoProperties
+    - AllColumnsProperties
+    - PropertyList
+    - AddLabel
+
+PropertyGraphProperty:
+  type: "PropertyGraphProperty"
+  rules:
+    - LabeledExpression
+
+PropertyGraphElementKind:
+  type: "PropertyGraphElementKind"
+  rules:
+    - VertexOrEdge
+    - VertexElementKind
+    - EdgeElementKind
+
+AlterPropertyGraphInfo:
+  type: "std::unique_ptr<AlterPropertyGraphInfo>"
+  rules:
+    - AlterPropertyGraphAction
+    - AddElementTables
+    - AddVertexTables
+    - AddEdgeTables
+    - DropVertexTables
+    - DropEdgeTables
+    - AlterElementTable
+    - AlterElementTableAction
+    - AddLabels
+    - DropLabel
+    - AlterLabelAddProperties
+    - AlterLabelDropProperties
+
+GraphTableRef:
+  type: "std::unique_ptr<GraphTableRef>"
+  rules:
+    - GraphTableSource
+    - GraphTableCall
+    - GraphTableName
+    - GraphPattern
+
+GraphTableRows:
+  type: "GraphTableRows"
+  rules:
+    - GraphTableRows
+    - GraphTableRow
+    - RowPerMatch
+    - RowPerVertex
+    - RowPerStep
+
+GraphMatchMode:
+  type: "GraphMatchMode"
+  rules:
+    - GraphMatchMode
+    - RepeatableElements
+    - DifferentEdges
+
+GraphPathPattern:
+  type: "GraphPathPattern"
+  rules:
+    - PathPattern
+    - PathTerm
+
+GraphPathPrefix:
+  type: "GraphPathPrefix"
+  rules:
+    - KeepClause
+    - PathPatternPrefix
+    - ShortestGroupPrefix
+    - PathSearchPrefix
+    - PathModePrefix
+    - PathSearch
+    - AllPathSearch
+    - AnyShortestPathSearch
+    - AnyCheapestPathSearch
+    - AnyPathSearch
+    - ShortestPathSearch
+
+GraphPathMode:
+  type: "GraphPathMode"
+  rules:
+    - PathMode
+
+GraphLabelExpression:
+  type: "GraphLabelExpression"
+  rules:
+    - IsLabelExpression
+    - LabelExpression
+    - LabelDisjunct
+    - PlainLabelDisjunct
+    - NegatedLabelDisjunct
+    - LabelTerm
+    - LabelConjunct
+    - PlainLabelConjunct
+    - NegatedLabelConjunct
+    - LabelFactor
+    - LabelNegation
+    - LabelPrimary
+    - LabelWildcard
+    - ParenthesizedLabelExpression
+    - LabelName
+
+GraphElementPattern:
+  type: "GraphElementPattern"
+  rules:
+    - PathFactor
+    - PathPrimary
+    - VertexPattern
+    - LeftEdgePattern
+    - RightOrAnyEdgePattern
+    - RightOrAnyEdgeAbbreviation
+    - LeftEdgeAbbreviation
+    - RightEdgeAbbreviation
+    - AnyEdgeAbbreviation
+    - LeftEdgeStar
+    - LeftEdge
+    - RightEdgeStar
+    - RightEdge
+    - AnyEdgeStar
+    - AnyEdge
+    - ParenthesizedPathPattern
+    - EdgePatternFiller
+    - OnlyEdgeCost
+    - DescribedEdge
+    - ElementPatternFiller
+
+GraphPatternQuantifier:
+  type: "GraphPatternQuantifier"
+  rules:
+    - GraphPatternQuantifier
+    - GraphStarQuantifier
+    - GraphPlusQuantifier
+    - GraphQuestionQuantifier
+    - GraphBoundedQuantifier
+    - GraphQuantifierBounds
+    - GraphQuantifierRange
+    - GraphQuantifierUpperBound
+    - GraphQuantifierExactBound
 
 overrides:
   DeleteUsingClause: "std::vector<std::unique_ptr<TableRef>>"

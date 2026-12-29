@@ -1,0 +1,119 @@
+# The keys of a recursion with USING KEY cover the whole range of their type, in any order and with any gaps.
+
+show-column-names false
+control comparemode duckdb
+control substitution on
+
+statement ok
+CREATE TABLE heap AS
+SELECT parent, child
+FROM (SELECT range AS parent FROM range(20000)), (VALUES (1), (2)) AS side(s), LATERAL (SELECT 2 * parent + s AS child)
+WHERE child < 20000;
+
+statement ok
+CREATE TABLE key_ranges(type VARCHAR, first HUGEINT, step INTEGER, rows INTEGER);
+
+statement ok
+INSERT INTO key_ranges VALUES
+    ('TINYINT', -128, 1, 256),
+    ('TINYINT', 127, -1, 256),
+    ('SMALLINT', -32768, 1, 20000),
+    ('SMALLINT', 32767, -1, 20000),
+    ('INTEGER', -2147483648, 1, 20000),
+    ('INTEGER', 2147483647, -1, 20000),
+    ('BIGINT', -9223372036854775808, 1, 20000),
+    ('BIGINT', 9223372036854775807, -1, 20000),
+    ('HUGEINT', -170141183460469231731687303715884105728, 1, 20000),
+    ('HUGEINT', 170141183460469231731687303715884105727, -1, 20000),
+    ('UTINYINT', 0, 1, 256),
+    ('UTINYINT', 255, -1, 256),
+    ('USMALLINT', 0, 1, 20000),
+    ('USMALLINT', 65535, -1, 20000),
+    ('UINTEGER', 0, 1, 20000),
+    ('UINTEGER', 4294967295, -1, 20000),
+    ('UBIGINT', 0, 1, 20000),
+    ('UBIGINT', 18446744073709551615, -1, 20000);
+
+foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT
+
+foreach step 1 -1
+
+query
+WITH RECURSIVE numbers AS MATERIALIZED (
+    SELECT n, (first + step * n)::${type} AS k
+    FROM key_ranges, LATERAL (SELECT range AS n FROM range(rows))
+    WHERE type = '${type}' AND step = ${step}
+),
+links AS MATERIALIZED (
+    SELECT p.k AS src, c.k AS dst
+    FROM heap
+    JOIN numbers AS p ON p.n = heap.parent
+    JOIN numbers AS c ON c.n = heap.child
+),
+tree(k, depth) USING KEY (k) AS (
+    SELECT k, 0 FROM numbers WHERE n = 0
+    UNION
+    SELECT l.dst, t.depth + 1
+    FROM tree AS t
+    JOIN (SELECT src, dst FROM links UNION ALL SELECT dst, src FROM links) AS l ON l.src = t.k
+    LEFT JOIN recurring.tree AS r ON r.k = l.dst
+    WHERE r.k IS NULL
+)
+SELECT count(*) = count(n), count(*) FILTER (WHERE depth <> floor(log2(n + 1)))
+FROM tree
+FULL JOIN numbers USING (k);
+----
+true	0
+
+endloop
+
+endloop
+
+statement ok
+CREATE TABLE key_orders AS
+SELECT 'around_zero' AS name, n, CASE WHEN n % 2 = 0 THEN n // 2 ELSE -(n // 2) - 1 END AS k
+FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'shuffled', n, n * 7919 % 20000 FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'sparse', n, n * 1000003 FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'gaps_filled_later', n, CASE WHEN n < 5000 THEN n * 4 ELSE (n - 5000) + (n - 5000) // 3 + 1 END
+FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'far_key_first', n, CASE WHEN n = 0 THEN -1000000000000 ELSE n END FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'far_key_later', n, CASE WHEN n = 9000 THEN 1000000000000 ELSE n END FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'null_first', n, CASE WHEN n > 0 THEN n END FROM range(20000) AS r(n)
+UNION ALL
+SELECT 'null_later', n, CASE WHEN n <> 9000 THEN n END FROM range(20000) AS r(n);
+
+foreach name around_zero shuffled sparse gaps_filled_later far_key_first far_key_later null_first null_later
+
+query
+WITH RECURSIVE numbers AS MATERIALIZED (
+    SELECT n, k FROM key_orders WHERE name = '${name}'
+),
+links AS MATERIALIZED (
+    SELECT p.k AS src, c.k AS dst
+    FROM heap
+    JOIN numbers AS p ON p.n = heap.parent
+    JOIN numbers AS c ON c.n = heap.child
+),
+tree(k, depth) USING KEY (k) AS (
+    SELECT k, 0 FROM numbers WHERE n = 0
+    UNION
+    SELECT l.dst, t.depth + 1
+    FROM tree AS t
+    JOIN (SELECT src, dst FROM links UNION ALL SELECT dst, src FROM links) AS l ON l.src IS NOT DISTINCT FROM t.k
+    LEFT JOIN recurring.tree AS r ON r.k IS NOT DISTINCT FROM l.dst
+    WHERE r.depth IS NULL
+)
+SELECT count(depth), count(n), count(*) FILTER (WHERE depth <> floor(log2(n + 1)))
+FROM tree
+FULL JOIN numbers ON numbers.k IS NOT DISTINCT FROM tree.k;
+----
+20000	20000	0
+
+endloop

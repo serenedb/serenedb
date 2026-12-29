@@ -48,11 +48,14 @@ struct MacroParameter {
   std::string_view default_value;
 };
 
+struct GraphFunction;
+
 struct BuiltinMacro {
   std::string_view name;
   std::initializer_list<MacroParameter> parameters;
   std::string_view expression;
   std::string_view query;
+  std::string_view description;
 };
 
 class BuiltinFunctions final {
@@ -86,6 +89,7 @@ class BuiltinFunctions final {
   void AddFunction(CopyFunction function);
 
   sdb::catalog::BuiltinMacroDefinition& AddMacro(const BuiltinMacro& macro);
+  void AddGraphFunction(const GraphFunction& function);
   void AddView(std::string_view name, std::string_view query,
                bool superuser_only);
   void AddAlias(std::string_view alias, std::string_view name);
@@ -133,6 +137,12 @@ class BuiltinFunctions final {
   void Close();
 
  private:
+  LogicalType TypeOf(std::string_view name) const;
+  sdb::catalog::Parameter ParameterOf(const MacroParameter& parameter) const;
+  sdb::catalog::ObjectPtr MacroNamed(
+    std::string_view name,
+    std::shared_ptr<sdb::catalog::FunctionDefinition> definition);
+
   struct Entry {
     sdb::catalog::Oid schema = 0;
     sdb::catalog::Kind kind = sdb::catalog::Kind::None;

@@ -106,23 +106,18 @@ bool FilterPushdown::PushdownBarrierFilter(LogicalGet& get,
       })) {
     return false;
   }
-  // the scan runs all filters of a column together, and columns of the same
-  // level in their order
+  // the scan runs all filters of a column together: once two columns have a
+  // barrier, neither may hold a second filter, which would run at a wrong time
   const auto column = bindings[0].column_index;
   const bool shares_column = get.table_filters.HasFilter(column);
   for (const auto& entry : get.table_filters) {
     const auto& other = *ExpressionFilter::GetExpressionFilter(
                            entry.Filter(), "PushdownBarrierFilter")
                            .expr;
-    const auto level = ExpressionBarrier::Level(other);
-    if (level == 0) {
-      continue;
-    }
-    const bool runs_later =
-      level > filter.barrier_level ||
-      (level == filter.barrier_level && entry.GetIndex() > column &&
-       other.GetExpressionType() == ExpressionType::CONJUNCTION_AND);
-    if (runs_later || (shares_column && entry.GetIndex() != column)) {
+    const bool has_several =
+      other.GetExpressionType() == ExpressionType::CONJUNCTION_AND;
+    if (entry.GetIndex() != column && ExpressionBarrier::Contains(other) &&
+        (shares_column || has_several)) {
       return false;
     }
   }

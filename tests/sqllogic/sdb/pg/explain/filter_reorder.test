@@ -250,4 +250,22 @@ count
 
 
 statement ok
+PREPARE by_pattern AS SELECT a FROM filter_reorder_t WHERE s || b::TEXT ~ $1 AND s || b::TEXT LIKE $2;
+
+
+query
+EXPLAIN (FORMAT compact) EXECUTE by_pattern('1[0-9]*2', '%12%');
+----
+QUERY PLAN
+EXECUTE
+  PROJECTION (est=200) Projections: #2
+    FILTER (est=200) Expression: (contains((s || CAST(b AS VARCHAR)), '12') AND ((s || CAST(b AS VARCHAR)) ~ '1[0-9]*2'))
+      IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: s, b, a
+
+
+statement ok
+DEALLOCATE by_pattern;
+
+
+statement ok
 DROP TABLE filter_reorder_t;

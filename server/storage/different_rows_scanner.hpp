@@ -84,6 +84,7 @@ class DifferentRowsScanner {
   explicit DifferentRowsScanner(irs::ReadContext& ctx) : _ctx{ctx} {}
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
+  bool CanListColumn(uint64_t begin, uint64_t end);
   std::optional<DifferentRows> ScanColumn(uint64_t begin, uint64_t end,
                                           const MostDifferentRows& most,
                                           duckdb::DataChunk& output);
@@ -102,7 +103,7 @@ class DifferentRowsScanner {
   Column* _filtered = nullptr;
   uint64_t _resume_at = 0;
 
-  uint64_t _block = kNone;
+  uint64_t _listed_block = kNone;
   irs::codecs::BlockEntries _entries;
   uint32_t _next_entry = 0;
 

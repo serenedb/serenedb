@@ -231,11 +231,19 @@ std::optional<DifferentRows> DifferentRowsScanner::Scan(
   if (_columns.empty()) {
     return DifferentRows{.scanned = end - begin, .count = 1};
   }
-  if (_columns.size() == 1) {
+  if (_columns.size() == 1 && CanListColumn(begin, end)) {
     return ScanColumn(begin, end, most, output);
   }
   return ScanColumns(begin, std::min(end, begin + most.scanned), most.count,
                      output, read_ahead);
+}
+
+bool DifferentRowsScanner::CanListColumn(uint64_t begin, uint64_t end) {
+  auto& column = _columns.front();
+  const auto block = column.reader->Locate(begin, column.state.window);
+  column.stats = &column.reader->DataBlocks()[block.block].statistics;
+  const bool whole = begin == block.begin && block.end <= end;
+  return whole || _listed_block == block.begin || !column.stats->CanHaveNull();
 }
 
 std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
@@ -244,22 +252,18 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   auto& column = _columns.front();
   const auto& reader = *column.reader;
   const auto block = reader.Locate(begin, column.state.window);
-  const auto& stats = reader.DataBlocks()[block.block].statistics;
+  const auto& stats = *column.stats;
   auto& out = output.data[column.slot];
   bool null_row = false;
-  if (_block != block.block) {
-    if (begin == block.begin && block.end <= end) {
-      _block = block.block;
-      _next_entry = 0;
-      _entries = reader.Entries(column.state, begin,
-                                _filter ? _filter->column_state : nullptr);
-      null_row = stats.CanHaveNull() && !_entries.complete;
-    } else if (stats.CanHaveNull()) {
-      _resume_at = block.end;
-      return std::nullopt;
-    }
+  if (_listed_block != block.begin && begin == block.begin &&
+      block.end <= end) {
+    _listed_block = block.begin;
+    _next_entry = 0;
+    _entries = reader.Entries(column.state, begin,
+                              _filter ? _filter->column_state : nullptr);
+    null_row = stats.CanHaveNull() && !_entries.complete;
   }
-  const bool has_entries = _block == block.block && _entries.total != 0;
+  const bool has_entries = _listed_block == block.begin && _entries.total != 0;
   const auto room =
     std::min<duckdb::idx_t>(most.count, STANDARD_VECTOR_SIZE - null_row);
   DifferentRows rows;

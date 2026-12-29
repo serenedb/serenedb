@@ -16,6 +16,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/optimizer/optimizer.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/expression/barrier.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -63,10 +64,11 @@ std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(
     case LogicalOperatorType::LOGICAL_FILTER: {
       current_op = op.get();
       root = std::move(op->children[0]);
-      conditions_before = 0;
       for (auto& expression : op->expressions) {
-        VisitExpression(&expression);
-        ++conditions_before;
+        if (expression) {
+          current_condition = &expression;
+          VisitExpression(&expression);
+        }
       }
       std::erase(op->expressions, nullptr);
       op->children[0] = std::move(root);
@@ -94,17 +96,18 @@ void InClauseRewriter::VisitExpressionChildren(Expression& expression) {
   guarded = outer_guarded;
 }
 
-void InClauseRewriter::PlaceConditionsBefore() {
-  auto before = std::make_unique<LogicalFilter>();
-  for (auto& condition :
-       std::span{current_op->expressions}.first(conditions_before)) {
-    if (condition) {
-      before->expressions.push_back(std::move(condition));
+void InClauseRewriter::PlaceOtherConditionsBelow() {
+  auto below = std::make_unique<LogicalFilter>();
+  for (auto& condition : current_op->expressions) {
+    if (condition && &condition != current_condition.get() &&
+        !condition->IsObservable() &&
+        !ExpressionBarrier::Contains(*condition)) {
+      below->expressions.push_back(std::move(condition));
     }
   }
-  if (!before->expressions.empty()) {
-    before->AddChild(std::move(root));
-    root = std::move(before);
+  if (!below->expressions.empty()) {
+    below->AddChild(std::move(root));
+    root = std::move(below);
   }
 }
 
@@ -219,8 +222,9 @@ std::unique_ptr<Expression> InClauseRewriter::VisitReplace(
   auto chunk_scan = std::make_unique<LogicalColumnDataGet>(
     chunk_index, types, std::move(collection));
 
-  if (is_observable && current_op->type == LogicalOperatorType::LOGICAL_FILTER) {
-    PlaceConditionsBefore();
+  if (is_observable &&
+      current_op->type == LogicalOperatorType::LOGICAL_FILTER) {
+    PlaceOtherConditionsBelow();
   }
   // then we generate the MARK join with the chunk scan on the RHS
   auto mark_index = optimizer.binder.GenerateTableIndex();

@@ -63,6 +63,7 @@ struct TuningSetting {
   double step = 0;
   std::span<const SettingUnit> units = {};
   std::span<const std::string_view> values = {};
+  std::string_view on = {};
   bool superuser = false;
 };
 
@@ -126,12 +127,14 @@ constexpr TuningSetting Delay(std::string_view name, double initial, double min,
 }
 
 constexpr TuningSetting Choice(std::string_view name, std::string_view initial,
-                               std::span<const std::string_view> values) {
+                               std::span<const std::string_view> values,
+                               std::string_view on = "on") {
   return {.name = name,
           .kind = Kind::Choice,
           .type = LogicalTypeId::VARCHAR,
           .text = initial,
-          .values = values};
+          .values = values,
+          .on = on};
 }
 
 constexpr TuningSetting Locale(std::string_view name,
@@ -249,7 +252,7 @@ constexpr TuningSetting kTuningSettings[] = {
   Count("vacuum_multixact_freeze_min_age", 5000000, 0, 1000000000),
   Count("vacuum_multixact_freeze_table_age", 150000000, 0, 2000000000),
   Switch("vacuum_truncate", true),
-  Superuser(Choice("wal_compression", "off", kWalCompression)),
+  Superuser(Choice("wal_compression", "off", kWalCompression, "pglz")),
   Superuser(Switch("wal_init_zero", true)),
   Superuser(Switch("wal_recycle", true)),
   Size("wal_skip_threshold", 2048, 0, kIntMax),
@@ -288,10 +291,12 @@ void TakeQuantity(const TuningSetting& setting, duckdb::Value& value) {
 }
 
 void TakeChoice(const TuningSetting& setting, duckdb::Value& value) {
-  bool on = false;
+  const auto text = value.ToString();
+  bool on = absl::EqualsIgnoreCase(text, "yes");
   if (absl::c_linear_search(setting.values, "on") &&
-      duckdb::ParsePostgresBool(value.ToString(), on)) {
-    value = duckdb::Value{on ? "on" : "off"};
+      (on || absl::EqualsIgnoreCase(text, "no") ||
+       duckdb::ParsePostgresBool(text, on))) {
+    value = duckdb::Value{on ? setting.on : "off"};
     return;
   }
   RequireOneOf(setting.name, setting.values, value);

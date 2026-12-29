@@ -59,3 +59,16 @@ query
 SELECT * FROM group_totals(8000000)
 ----
 250	true
+
+statement ok
+RESET operator_memory_limit
+
+statement ok
+SET memory_limit = '16MB'
+
+query
+SELECT count(*), sum(len(xs)) FROM (
+    SELECT (i % 16)::UTINYINT AS g, list(hash(i)) AS xs FROM range(1500000) t(i) GROUP BY g
+)
+----
+16	1500000

@@ -70,7 +70,7 @@ void ICUDateFunc::BindData::InitCalendar() {
   if (!calendar) {
     throw InternalException("Unable to create calendar.");
   }
-  if (strcmp(calendar->GetType(), "gregorian") == 0) {
+  if (calendar->IsGregorian()) {
     lut = ZoneLUT::Get(calendar->GetTimeZone());
   }
   zone = TimestampTzZone::ForCalendar(*calendar);

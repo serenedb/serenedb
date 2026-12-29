@@ -12,6 +12,7 @@
 #pragma once
 
 #include <array>
+#include <string_view>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
@@ -147,6 +148,9 @@ class Calendar {
   virtual std::unique_ptr<Calendar> Copy() const = 0;
   //! The name of the calendar system, e.g. "gregorian"
   virtual const char* GetType() const = 0;
+  bool IsGregorian() const {
+    return std::string_view{GetType()} == "gregorian";
+  }
 
   virtual const TimeZone& GetTimeZone() const = 0;
   virtual void SetTimeZone(std::unique_ptr<TimeZone> zone) = 0;

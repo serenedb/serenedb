@@ -1023,8 +1023,7 @@ void FillDeserializeContext(duckdb::ClientContext& client,
       context.today = duckdb::ICUDateFunc::LocalToday(
         context.session_calendar->GetTimeZone(), now);
     }
-    if (context.session_calendar &&
-        std::strcmp(context.session_calendar->GetType(), "gregorian") == 0) {
+    if (context.session_calendar && context.session_calendar->IsGregorian()) {
       context.session_lut =
         duckdb::ZoneLUT::Get(context.session_calendar->GetTimeZone());
     }

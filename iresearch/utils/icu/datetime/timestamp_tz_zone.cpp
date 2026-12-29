@@ -21,7 +21,6 @@
 #include "iresearch/utils/icu/datetime/timestamp_tz_zone.hpp"
 
 #include <atomic>
-#include <cstring>
 #include <utility>
 
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -57,7 +56,7 @@ std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForTimeZone(
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(
   const Calendar& calendar) {
   const auto& time_zone = calendar.GetTimeZone();
-  if (strcmp(calendar.GetType(), "gregorian") == 0) {
+  if (calendar.IsGregorian()) {
     return ForTimeZone(time_zone);
   }
   return std::make_shared<TimestampTzZone>(
@@ -67,7 +66,7 @@ std::shared_ptr<const TimestampTzZone> TimestampTzZone::ForCalendar(
 
 std::shared_ptr<const TimestampTzZone> TimestampTzZone::WithoutTable(
   const Calendar& calendar) {
-  const bool gregorian = strcmp(calendar.GetType(), "gregorian") == 0;
+  const bool gregorian = calendar.IsGregorian();
   return std::make_shared<TimestampTzZone>(
     nullptr, std::shared_ptr<const TimeZone>(calendar.GetTimeZone().Copy()),
     gregorian ? nullptr : std::shared_ptr<const Calendar>(calendar.Copy()));

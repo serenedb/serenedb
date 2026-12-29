@@ -1,0 +1,52 @@
+# what depends on a type that only a parameter's value decides is checked at EXECUTE
+statement ok
+CREATE TABLE ptk_prices (id INT, price NUMERIC(10,3));
+
+statement ok
+INSERT INTO ptk_prices VALUES (1, 2.555);
+
+statement ok
+PREPARE ptk_field AS SELECT x.a, (x).b, x['a'] AS c FROM (SELECT from_json('{"a": 1, "b": "two"}', $1) AS x) t;
+
+query
+EXECUTE ptk_field('{"a": "INTEGER", "b": "VARCHAR"}');
+----
+a	b	c
+1	two	1
+
+statement ok
+PREPARE ptk_day AS SELECT strptime('2024-01-02', $1) - INTERVAL '1 day' AS before, strftime(strptime('2024-01-02', $1), $2) || '!' AS text;
+
+query
+EXECUTE ptk_day('%Y-%m-%d', '%d.%m.%Y');
+----
+before	text
+2024-01-01 00:00:00	02.01.2024!
+
+statement ok
+PREPARE ptk_product AS SELECT round(price, $1) * round(price, $1) * round(price, $1) * round(price, $1) AS product FROM ptk_prices;
+
+query
+EXECUTE ptk_product(0);
+----
+product
+81
+
+statement ok
+PREPARE ptk_list AS SELECT list_transform(from_json('[1, 2]', $1), lambda x: x + 1) AS l, unnest(from_json('[7]', $1)) AS u;
+
+query
+EXECUTE ptk_list('["INTEGER"]');
+----
+l	u
+{2,3}	7
+
+statement ok
+PREPARE ptk_union AS SELECT id FROM ptk_prices UNION ALL SELECT from_json('5', $1);
+
+query
+EXECUTE ptk_union('"INTEGER"');
+----
+id
+1
+5

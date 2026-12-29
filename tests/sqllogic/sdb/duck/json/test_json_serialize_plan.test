@@ -126,3 +126,12 @@ query
 SELECT json_serialize_plan('SELECT m FROM blank_moods', skip_empty := true) LIKE '%"values":["","ok"]%';
 ----
 t
+
+statement ok
+CREATE TABLE prices (id INTEGER, price INTEGER);
+
+query
+SELECT json_serialize_plan('SELECT * FROM prices MATCH_RECOGNIZE (ORDER BY id MEASURES FIRST(low.id) AS low PATTERN (low up+) DEFINE up AS price > PREV(price))')
+  LIKE '%"arguments":[{"id":"ANY","type_info":null}],"name":"match_recognize",%"symbols":["\_\_mr\_define\_up","\_\_mr\_define\_low"]%';
+----
+t

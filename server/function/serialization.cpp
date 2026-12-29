@@ -50,9 +50,9 @@ catalog::Oid SchemaOf(const Function& function) {
 
 template<typename Function, typename Callback>
 void Write(Serializer& serializer, catalog::Oid schema,
-           const Function& function, optional_ptr<FunctionData> bind_data,
-           Callback* write) {
-  serializer.WriteProperty(501, "arguments", function.GetArguments());
+           const Function& function, const std::vector<LogicalType>& arguments,
+           optional_ptr<FunctionData> bind_data, Callback* write) {
+  serializer.WriteProperty(501, "arguments", arguments);
   serializer.WriteProperty(502, "name", function.GetName());
   serializer.WritePropertyWithDefault(503, "schema", schema, kDefaultSchema);
   serializer.WritePropertyWithDefault(504, "named_arguments",
@@ -135,6 +135,7 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
       resolved.bind_data = read(data, function);
     });
   if (!has_bind_data) {
+    arguments.resize(std::min(arguments.size(), types.size()));
     resolved =
       FunctionBinder{context}.ResolveFunction(definition, arguments, names);
   }
@@ -148,27 +149,28 @@ ResolvedFunction<Function> Read(Deserializer& deserializer,
 
 void WriteFunction(Serializer& serializer, const BoundScalarFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, SchemaOf(function), function, bind_data,
-        function.GetSerializeCallback());
+  Write(serializer, SchemaOf(function), function, function.GetArguments(),
+        bind_data, function.GetSerializeCallback());
 }
 
 void WriteFunction(Serializer& serializer,
                    const BoundAggregateFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, kDefaultSchema, function, bind_data,
+  Write(serializer, kDefaultSchema, function,
+        ArgumentsWithoutBindKeys(function), bind_data,
         function.GetSerializeCallback());
 }
 
 void WriteFunction(Serializer& serializer, const BoundWindowFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, kDefaultSchema, function, bind_data,
-        function.GetSerializeCallback());
+  Write(serializer, kDefaultSchema, function, function.GetArguments(),
+        bind_data, function.GetSerializeCallback());
 }
 
 void WriteFunction(Serializer& serializer, const BoundTableFunction& function,
                    optional_ptr<FunctionData> bind_data) {
-  Write(serializer, SchemaOf(function), function, bind_data,
-        function.serialize);
+  Write(serializer, SchemaOf(function), function, function.GetArguments(),
+        bind_data, function.serialize);
 }
 
 ResolvedFunction<BoundScalarFunction> ReadScalarFunction(

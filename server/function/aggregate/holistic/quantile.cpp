@@ -71,9 +71,7 @@ std::unique_ptr<FunctionData> QuantileBindData::Copy() const {
 }
 
 bool QuantileBindData::Equals(const FunctionData& other_p) const {
-  auto& other = downCast<QuantileBindData>(other_p);
-  return desc == other.desc && quantiles == other.quantiles &&
-         order == other.order;
+  return quantiles == downCast<QuantileBindData>(other_p).quantiles;
 }
 
 void QuantileBindData::Serialize(Serializer& serializer,
@@ -383,8 +381,6 @@ AggregateFunction GetDiscreteQuantileTemplated(const LogicalType& type) {
       return OP::template GetFunction<float>(type);
     case PhysicalType::DOUBLE:
       return OP::template GetFunction<double>(type);
-    case PhysicalType::INTERVAL:
-      return OP::template GetFunction<interval_t>(type);
     case PhysicalType::VARCHAR:
       return OP::template GetFunction<string_t>(type);
     default:
@@ -611,11 +607,10 @@ struct ListContinuousQuantile {
 };
 
 AggregateFunction GetContinuousQuantile(const LogicalType& type) {
-  auto fun =
-    type.id() == LogicalTypeId::INTERVAL
-      ? ScalarContinuousQuantile::GetFunction<interval_t, interval_t>(type,
-                                                                      type)
-      : GetContinuousQuantileTemplated<ScalarContinuousQuantile>(type);
+  auto fun = type.id() == LogicalTypeId::INTERVAL
+               ? ScalarContinuousQuantile::GetFunction<interval_t, interval_t>(
+                   type, type)
+               : GetContinuousQuantileTemplated<ScalarContinuousQuantile>(type);
   fun.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
   return fun;
 }
@@ -711,7 +706,40 @@ static bool CanInterpolate(const LogicalType& type) {
   }
 }
 
-struct MedianFunction {
+template<typename Function>
+struct KeyedQuantile {
+  static void Choose(BoundAggregateFunction& function, const LogicalType& type,
+                     optional_ptr<const Expression> key) {
+    function.ReplaceImplementation(
+      key ? Function::GetCollatedAggregate(type, key->GetReturnType())
+          : Function::GetAggregate(type));
+  }
+
+  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
+    auto& arguments = input.GetArguments();
+    auto bind_data = BindQuantile(input);
+    auto key = CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
+    Choose(input.GetBoundFunction(), arguments[0]->GetReturnType(), key.get());
+    if (key) {
+      arguments.push_back(std::move(key));
+    }
+    return bind_data;
+  }
+
+  static std::unique_ptr<FunctionData> Deserialize(
+    Deserializer& deserializer, BoundAggregateFunction& function) {
+    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
+    const auto& children =
+      deserializer.Get<const std::vector<std::unique_ptr<Expression>>&>();
+    const auto& arguments = function.GetArguments();
+    Choose(
+      function, arguments[0],
+      children.size() > arguments.size() ? children.back().get() : nullptr);
+    return bind_data;
+  }
+};
+
+struct MedianFunction : KeyedQuantile<MedianFunction> {
   static AggregateFunction GetAggregate(const LogicalType& type) {
     return Describe(CanInterpolate(type) ? GetContinuousQuantile(type)
                                          : GetDiscreteQuantile(type));
@@ -731,56 +759,24 @@ struct MedianFunction {
     return fun;
   }
 
-  static std::unique_ptr<FunctionData> Deserialize(
-    Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-
-    auto& input_type = function.GetArguments()[0];
-    function.ReplaceImplementation(GetAggregate(input_type));
-    return bind_data;
-  }
-
   static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    auto& function = input.GetBoundFunction();
     auto& arguments = input.GetArguments();
     FunctionBinder::DropDomain(input.GetClientContext(), arguments[0]);
     const auto type = arguments[0]->GetReturnType();
     auto key = CanInterpolate(type)
                  ? nullptr
                  : CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
+    Choose(input.GetBoundFunction(), type, key.get());
     if (key) {
-      function.ReplaceImplementation(
-        GetCollatedAggregate(type, key->GetReturnType()));
       arguments.push_back(std::move(key));
-    } else {
-      function.ReplaceImplementation(GetAggregate(type));
     }
     return std::make_unique<QuantileBindData>(input.GetClientContext(),
                                               std::array{0.5});
   }
 };
 
-static std::unique_ptr<FunctionData> BindDiscreteQuantile(
-  BindAggregateFunctionInput& input,
-  AggregateFunction (*get_aggregate)(const LogicalType&),
-  AggregateFunction (*get_collated_aggregate)(const LogicalType&,
-                                              const LogicalType&)) {
-  auto& function = input.GetBoundFunction();
-  auto& arguments = input.GetArguments();
-  auto bind_data = BindQuantile(input);
-  const auto type = arguments[0]->GetReturnType();
-  auto key = CollatedQuantileKey(input.GetClientContext(), *arguments[0]);
-  if (key) {
-    function.ReplaceImplementation(
-      get_collated_aggregate(type, key->GetReturnType()));
-    arguments.push_back(std::move(key));
-  } else {
-    function.ReplaceImplementation(get_aggregate(type));
-  }
-  return bind_data;
-}
-
-struct DiscreteQuantileListFunction {
+struct DiscreteQuantileListFunction
+  : KeyedQuantile<DiscreteQuantileListFunction> {
   static AggregateFunction GetAggregate(const LogicalType& type) {
     return Describe(GetDiscreteQuantileList(type));
   }
@@ -804,22 +800,9 @@ struct DiscreteQuantileListFunction {
     fun.SetIsHolistic(true);
     return fun;
   }
-
-  static std::unique_ptr<FunctionData> Deserialize(
-    Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-
-    auto& input_type = function.GetArguments()[0];
-    function.ReplaceImplementation(GetAggregate(input_type));
-    return bind_data;
-  }
-
-  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    return BindDiscreteQuantile(input, GetAggregate, GetCollatedAggregate);
-  }
 };
 
-struct DiscreteQuantileFunction {
+struct DiscreteQuantileFunction : KeyedQuantile<DiscreteQuantileFunction> {
   static AggregateFunction GetAggregate(const LogicalType& type) {
     return Describe(GetDiscreteQuantile(type));
   }
@@ -841,25 +824,6 @@ struct DiscreteQuantileFunction {
     fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
     fun.SetIsHolistic(true);
     return fun;
-  }
-
-  static std::unique_ptr<FunctionData> Deserialize(
-    Deserializer& deserializer, BoundAggregateFunction& function) {
-    auto bind_data = QuantileBindData::Deserialize(deserializer, function);
-    auto& quantile_data = downCast<QuantileBindData>(*bind_data);
-
-    auto& input_type = function.GetArguments()[0];
-    if (quantile_data.quantiles.size() == 1) {
-      function.ReplaceImplementation(GetAggregate(input_type));
-    } else {
-      function.ReplaceImplementation(
-        DiscreteQuantileListFunction::GetAggregate(input_type));
-    }
-    return bind_data;
-  }
-
-  static std::unique_ptr<FunctionData> Bind(BindAggregateFunctionInput& input) {
-    return BindDiscreteQuantile(input, GetAggregate, GetCollatedAggregate);
   }
 };
 
@@ -965,7 +929,6 @@ AggregateFunctionSet QuantileDiscFun::GetFunctions() {
   set.AddFunction(EmptyQuantileFunction<DiscreteQuantileListFunction>(
     LogicalType::ANY, LogicalType::ANY,
     LogicalType::LIST(LogicalType::DOUBLE)));
-  // this function is here for deserialization - it cannot be called by users
   set.AddFunction(EmptyQuantileFunction<DiscreteQuantileFunction>(
     LogicalType::ANY, LogicalType::ANY, LogicalType::INVALID));
   return set;

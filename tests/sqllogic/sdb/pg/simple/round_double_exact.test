@@ -99,6 +99,13 @@ numbers	round	round_even	trunc
 
 endloop
 
+query
+SELECT round(15::REAL, -1) AS away, round_even(25::REAL, -1) AS even, trunc(19::REAL, -1) AS cut,
+       round(0.25::REAL, 1) AS away_after, round_even(0.25::REAL, 1) AS even_after, trunc(0.29::REAL, 1) AS cut_after;
+----
+away	even	cut	away_after	even_after	cut_after
+20	20	10	0.3	0.2	0.2
+
 # As many digits as the number has.
 query
 SELECT x, round(x, -300) AS away, round_even(x, -300) AS even, trunc(x, -300) AS cut, round(x, -301) AS tens, round(x, -302) AS nothing

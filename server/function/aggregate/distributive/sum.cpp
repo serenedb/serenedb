@@ -361,11 +361,10 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
   }
   const auto type = arguments[0]->GetReturnType().InternalType();
   auto logical = BindLogicalSum(context, arguments);
-  SDB_ENSURE(
-    HasNoOverflowVariant(type) && !logical.bind_data &&
-      (return_type.IsAggregateState() ||
-       logical.function.GetReturnType() == return_type),
-    "the logical signature of sum can't be read back");
+  SDB_ENSURE(HasNoOverflowVariant(type) && !logical.bind_data &&
+               (return_type.IsAggregateState() ||
+                logical.function.GetReturnType() == return_type),
+             "the logical signature of sum can't be read back");
   UseSumNoOverflow(logical.function, type);
   function = std::move(logical.function);
   function.SetReturnType(return_type);

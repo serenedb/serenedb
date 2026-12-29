@@ -290,9 +290,8 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
       const MAD mad{
         SelectQuantile<INPUT_TYPE, MEDIAN_TYPE>(interp, select, result)};
 
-      if (n <= most_scanned ||
-          (std::is_floating_point_v<MEDIAN_TYPE> &&
-           !Value::IsFinite(mad.median))) {
+      if (n <= most_scanned || (std::is_floating_point_v<MEDIAN_TYPE> &&
+                                !Value::IsFinite(mad.median))) {
         deviations.clear();
         deviations.reserve(n);
 

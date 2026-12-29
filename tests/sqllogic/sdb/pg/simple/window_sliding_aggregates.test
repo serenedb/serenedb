@@ -491,6 +491,17 @@ i	n	before	after
 11	2	9	3
 
 
+# A filter that drops every row of a long stretch.
+query
+SELECT count(*) FILTER (WHERE seen IS DISTINCT FROM expected) AS mismatches, count(seen) AS found, count(*) AS total
+FROM (SELECT list(i) FILTER (WHERE i % 700 >= 300) OVER (ORDER BY i ROWS BETWEEN 250 PRECEDING AND 1 PRECEDING) AS seen,
+             (SELECT list(j ORDER BY j) FROM range(2100) b(j) WHERE j % 700 >= 300 AND j BETWEEN i - 250 AND i - 1) AS expected
+      FROM range(2100) a(i));
+----
+mismatches	found	total
+0	1697	2100
+
+
 statement error Invalid GROUPS PRECEDING value
 SELECT sum(i) OVER (ORDER BY i GROUPS BETWEEN i - 3 PRECEDING AND CURRENT ROW) FROM range(12) t(i);
 

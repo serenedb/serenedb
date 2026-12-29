@@ -848,6 +848,9 @@ class BoundAggregateFunction : public BaseAggregateFunction,
   std::shared_ptr<const AggregateFunction> _definition;
 };
 
+std::vector<LogicalType> ArgumentsWithoutBindKeys(
+  const BoundAggregateFunction& function);
+
 template<typename State>
 void AggregateFunction::WireStructStateType(AggregateFunction& result) {
   if constexpr (HasStructStateType<State>::value) {

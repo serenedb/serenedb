@@ -51,6 +51,8 @@ TEMPORAL = {
     "timestamp_s": "(TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMP_S",
     "timestamp_ms": "(TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMP_MS",
     "timestamp_ns": "(TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMP_NS",
+    "timestamptz_ns": "(TIMESTAMPTZ '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMPTZ_NS",
+    "time_ns": "(TIME '01:02:03' + i * INTERVAL 1 MINUTE)::TIME_NS",
     "interval": "(i - 4) * INTERVAL 1 DAY",
 }
 TYPED = {**NUMERIC, **TEMPORAL, "boolean": "i % 2 = 0", "text": "'text number ' || i", "short": "chr(65 + i)",
@@ -59,7 +61,7 @@ TIMES = ("NULL", 0, 1, 2, 3, 4, 7, 17)
 PIECES = 1000
 GROUPS = 30
 
-SUMMED = [*NUMERIC, "boolean"]
+SUMMED = [*NUMERIC, "boolean", "interval", "time"]
 AVERAGED = [*NUMERIC, *TEMPORAL]
 MULTIPLIED = [f"sum(t_{name})" for name in SUMMED] + [f"avg(t_{name})" for name in AVERAGED]
 MULTIPLIED += [f"decimal_average(t_{name})" for name in DECIMAL]
@@ -75,6 +77,8 @@ REPEATED = ["first(t_integer)", "last(t_text)", "any_value(t_text)", "min(t_inte
             "list(t_text)", "list(t_list)", "median(t_dec9)", "mad(t_double)", "quantile_disc(t_text, 0.3)",
             "quantile_cont(t_integer, [0.2, 0.7])", "list(t_text ORDER BY t_integer, id)",
             "string_agg(t_short, '' ORDER BY t_integer DESC, id)", "first(t_short ORDER BY id DESC)"]
+REPEATED += [f"arg_{name}(t_{value}, t_{key})" for name in ("min", "max") for value in DECIMAL
+             for key in ("integer", "bigint", "hugeint", "double", "text")]
 
 t = Test("Merging the partial results of two halves gives what one pass over all rows gives, for every aggregate whose "
          "state can be exported: rows with equal keys, NULL keys and NULL values in either half, and an empty half. "
@@ -168,4 +172,9 @@ for call in MULTIPLIED + REPEATED:
 for call in ROUNDED:
     check_times(call, "round({}, 6)")
 check_times("approx_top_k(t_text, 10)", "list_sort({})")
+t.section("A list without elements stays empty, however many times it is counted.")
+for call in ("'list', ['INTEGER']", "'median', ['INTEGER']", "'quantile_disc', ['INTEGER', 'DOUBLE'], [NULL, 0.5]"):
+    t.expect(f"SELECT count(merged) AS found, count(*) AS total FROM (SELECT n, "
+             f"finalize(combine_aggr(to_aggregate_state([]::INTEGER[], {call}), n)) AS merged "
+             "FROM (VALUES (0), (1), (4611686018427387904)) v(n) GROUP BY n) q", ["found", "total"], [[0, 3]])
 t.write()

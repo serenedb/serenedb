@@ -253,18 +253,6 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   }
 }
 
-std::vector<LogicalType> ArgumentsWithoutBindKeys(
-  const BoundAggregateFunction& function) {
-  auto arguments = function.GetArguments();
-  const auto call_size = function.GetLogicalArguments().size();
-  const auto replaced_by_bind =
-    function.GetName() != function.GetDefinition()->GetName();
-  if (!replaced_by_bind && arguments.size() > call_size) {
-    arguments.resize(call_size);
-  }
-  return arguments;
-}
-
 // looks up the aggregate function with the given name in the catalog and binds
 // it with the given argument types constant_parameters holds the values of
 // arguments that must be re-bound with a specific constant (e.g. string_agg's

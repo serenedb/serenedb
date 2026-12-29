@@ -20,6 +20,7 @@ import ci  # noqa: E402
 import generated  # noqa: E402
 import services  # noqa: E402
 from testlib import cli, proc, report, scheduler, servers  # noqa: E402
+from testlib.config import Build  # noqa: E402
 from testlib.scheduler import (CRASHED, FAILED, INTERRUPTED, PASSED, SKIPPED, Outcome,  # noqa: E402
                                Result, Unit)
 from testlib.suites import Skip, drivers, fuzz, gtest, plan, sqllogic  # noqa: E402
@@ -331,6 +332,36 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
     units = sqllogic.sqllogic_units(ctx, args, [])
     assert {u.id.rsplit("/", 1)[1] for u in units if u.shared} == {"session.test", "bootstrap.test"}
     assert {u.mem_gb for u in units if not u.shared} == {sqllogic.OWN_SERVER_MEM_GB}
+
+
+@pytest.mark.parametrize(("build_dir", "server_of_set"), [(None, "running"), (Path("/usr"), "own")])
+def test_a_running_server_is_changed_only_without_a_build_to_start_another(monkeypatch, tmp_path, build_dir,
+                                                                           server_of_set):
+    base = tmp_path / "tests" / "sqllogic" / "sdb"
+    base.mkdir(parents=True)
+    (base / "session.test").write_text("statement ok\nSET threads = 1\n")
+    (base / "set.test").write_text("statement ok\nSET GLOBAL threads = 1\n")
+    monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setattr(sqllogic, "_private_run", lambda *args: lambda r: "own")
+    monkeypatch.setattr(sqllogic, "_shared_run", lambda *args: lambda r: "running")
+    ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=build_dir))
+    args = SimpleNamespace(server="127.0.0.1:7890", corpus=False, fast=False, biglake=False, override=False)
+    units = sqllogic.sqllogic_units(ctx, args, [])
+    for rerun in (False, True):
+        assert {(u.id.rsplit("/", 1)[1], u.run(SimpleNamespace(alone=rerun)), u.fixtures_for(int(rerun)))
+                for u in units} == {("session.test", "running", ("servers",)),
+                                    ("set.test", server_of_set, () if server_of_set == "own" else ("servers",))}
+
+
+def test_an_installed_package_is_a_build(tmp_path):
+    with pytest.raises(SystemExit, match="neither a build directory nor an installed package"):
+        Build.load(tmp_path, tmp_path)
+    (tmp_path / "bin").mkdir()
+    (tmp_path / "bin" / "serened").write_text("")
+    build = Build.load(tmp_path, tmp_path)
+    assert (build.config_name(), build.fault_injection) == ("perf", False)
+    assert build.bin("serened") == tmp_path / "bin" / "serened"
 
 
 def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):

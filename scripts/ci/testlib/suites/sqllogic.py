@@ -279,6 +279,7 @@ def sqllogic_units(ctx, args, skips):
     units = []
     pool = ("servers",) if args.server else ()
     shared = () if args.server else ("servers",)
+    starts_servers = not args.server or ctx.build.dir
     for path in find_tests(base / "sdb", args.fast):
         rel = str(path.relative_to(base))
         if CORPUS in rel and not args.corpus:
@@ -292,7 +293,7 @@ def sqllogic_units(ctx, args, skips):
         if args.biglake and "svc:biglake" not in fixtures:
             continue
         own = file_skip(path)
-        alone = not args.server and changes_the_server(path)
+        alone = starts_servers and changes_the_server(path)
         for engine in engines(args):
             uid = f"sqllogic:{engine}:{rel}"
             skip = own or skipped(skips, uid)
@@ -309,7 +310,8 @@ def sqllogic_units(ctx, args, skips):
                 units.append(Unit(uid, suite_of(path, "sqllogic"),
                                   _sqllogic_run(ctx, args, rel, engine, alone=alone),
                                   cpus=cpus, mem_gb=OWN_SERVER_MEM_GB if alone else 0.3,
-                                  fixtures=pool + fixtures, shared=() if alone else shared, cost=cost,
+                                  fixtures=fixtures if alone else pool + fixtures,
+                                  shared=() if alone else shared, cost=cost,
                                   timeout=timeout, group=f"sqllogic:{rel}"))
                 continue
             parts = corpus_parts(ctx, args, cost)
@@ -438,7 +440,7 @@ def _sqllogic_run(ctx, args, rel, engine, part=None, alone=False):
     shared = _shared_run(ctx, args, rel, engine, "servers", "serenedb", part)
 
     def run(r):
-        if (alone or r.alone) and not args.server:
+        if alone or (r.alone and not args.server):
             return private(r)
         return shared(r)
 

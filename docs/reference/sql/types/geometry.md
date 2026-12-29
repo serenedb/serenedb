@@ -137,6 +137,10 @@ The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coor
 
 <SqlLogicTest id="reference/sql/types/geometry/example_006" />
 
+### Coordinate Reference Systems in Files
+
+Parquet files and Iceberg tables name the CRS of each `GEOMETRY` column. A column whose file names none has the type `GEOMETRY('OGC:CRS84')`, because the formats define it so. A column without a CRS is written as one whose CRS is unknown (`"crs": null` in GeoParquet, `srid:0` in Parquet's own type and in Iceberg) and has none when it is read again.
+
 ### Handling Unknown Coordinate Reference Systems
 
 A `GEOMETRY` type can name a known CRS or one by its `EPSG` or `ESRI` number. Another identifier fails with an error, whether you write the type yourself or it comes with a geospatial dataset you import:

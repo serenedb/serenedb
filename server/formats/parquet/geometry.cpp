@@ -230,6 +230,8 @@ void GeoParquetFileMetadata::AddGeoParquetStats(const std::string& column_name,
     // Attempt to convert the CRS to PROJJSON
     if (const auto* crs = GeoType::GetCRS(type)) {
       ConvertCRS(column, column_name, *crs, version);
+    } else {
+      column.has_unknown_crs = true;
     }
 
     // Merge the stats
@@ -342,8 +344,10 @@ bool GeoParquetFileMetadata::MetadataEntry(ParquetWriter& parquet_writer,
       writer.EndArray();
     }
 
-    // If the CRS is present, add it
-    if (!column.second.projjson.empty()) {
+    if (column.second.has_unknown_crs) {
+      writer.Key("crs");
+      writer.Null();
+    } else if (!column.second.projjson.empty()) {
       const auto crs_root =
         crs_parser.Parse(column.second.projjson.c_str(),
                          column.second.projjson.size(), crs_error);

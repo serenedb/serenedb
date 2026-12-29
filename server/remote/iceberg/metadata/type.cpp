@@ -94,9 +94,9 @@ std::string IcebergTypeHelper::LogicalTypeToIcebergType(
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY: {
       const auto* crs = GeoType::GetCRS(type);
-      const auto name =
-        crs ? crs->GetIdentifier()
-            : absl::AsciiStrToLower(IcebergConstants::DefaultGeometryCRS);
+      const std::string_view name =
+        crs ? std::string_view{crs->GetIdentifier()}
+            : CoordinateReferenceSystem::kUnknownInFiles;
       return type.id() == LogicalTypeId::GEOGRAPHY
                ? absl::StrCat("geography(", name, ", spherical)")
                : absl::StrCat("geometry(", name, ")");

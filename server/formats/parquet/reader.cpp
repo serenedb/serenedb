@@ -15,6 +15,7 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <string.h>
 
 #include <bit>
@@ -1013,55 +1014,48 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(
   }
 }
 
-static LogicalTypeId GeoTypeOf(const SchemaElement& s_ele,
-                               const ParquetFileMetadataCache& metadata,
-                               idx_t depth, std::string& crs) {
-  const auto is_blob = s_ele.__isset.type && s_ele.type == Type::BYTE_ARRAY;
-  if (!is_blob) {
-    return LogicalTypeId::INVALID;
+static LogicalType GeoTypeOf(const SchemaElement& s_ele,
+                             const FileMetaData& file,
+                             const ParquetFileMetadataCache& metadata,
+                             idx_t depth) {
+  if (!s_ele.__isset.type || s_ele.type != Type::BYTE_ARRAY) {
+    return LogicalType::INVALID;
   }
-
-  // TODO: Handle CRS in the future
-  const auto is_native_geom =
-    s_ele.__isset.logicalType && s_ele.logicalType.__isset.GEOMETRY;
-  if (is_native_geom) {
-    if (s_ele.logicalType.GEOMETRY.__isset.crs) {
-      crs = s_ele.logicalType.GEOMETRY.crs;
+  const bool is_at_root = depth == 1;
+  const auto described = is_at_root && metadata.geo_metadata
+                           ? metadata.geo_metadata->GetColumnMeta(s_ele.name)
+                           : nullptr;
+  auto id = LogicalTypeId::INVALID;
+  std::string_view crs = CoordinateReferenceSystem::kDefaultInFiles;
+  if (described) {
+    id = described->model == GeometryModel::SPHERE ? LogicalTypeId::GEOGRAPHY
+                                                   : LogicalTypeId::GEOMETRY;
+    crs = described->projjson;
+  }
+  const auto take = [&](LogicalTypeId native, const auto& type) {
+    id = native;
+    if (type.__isset.crs) {
+      crs = type.crs;
     }
-    return LogicalTypeId::GEOMETRY;
+  };
+  if (s_ele.__isset.logicalType && s_ele.logicalType.__isset.GEOMETRY) {
+    take(LogicalTypeId::GEOMETRY, s_ele.logicalType.GEOMETRY);
+  } else if (s_ele.__isset.logicalType && s_ele.logicalType.__isset.GEOGRAPHY) {
+    take(LogicalTypeId::GEOGRAPHY, s_ele.logicalType.GEOGRAPHY);
   }
-
-  const auto is_native_geog =
-    s_ele.__isset.logicalType && s_ele.logicalType.__isset.GEOGRAPHY;
-  if (is_native_geog) {
-    if (s_ele.logicalType.GEOGRAPHY.__isset.crs) {
-      crs = s_ele.logicalType.GEOGRAPHY.crs;
+  if (id == LogicalTypeId::INVALID) {
+    return id;
+  }
+  if (std::string_view key = crs; absl::ConsumePrefix(&key, "projjson:")) {
+    const auto entry = absl::c_find_if(
+      file.key_value_metadata,
+      [&](const auto& candidate) { return candidate.key == key; });
+    if (entry != file.key_value_metadata.end()) {
+      crs = entry->value;
     }
-    return LogicalTypeId::GEOGRAPHY;
   }
-
-  // geoparquet types have to be at the root of the schema, and have to be
-  // present in the kv metadata.
-  const auto is_at_root = depth == 1;
-  const auto is_in_gpq_metadata =
-    metadata.geo_metadata &&
-    metadata.geo_metadata->IsGeometryColumn(s_ele.name);
-  // A leaf node has a type set (as per Parquet spec)
-  const auto is_leaf = s_ele.__isset.type;
-  const auto is_geoparquet_geom = is_at_root && is_in_gpq_metadata && is_leaf;
-
-  if (is_geoparquet_geom) {
-    auto meta_ptr = metadata.geo_metadata->GetColumnMeta(s_ele.name);
-    if (meta_ptr) {
-      crs = meta_ptr->projjson;
-      if (meta_ptr->model == GeometryModel::SPHERE) {
-        return LogicalTypeId::GEOGRAPHY;
-      }
-    }
-    return LogicalTypeId::GEOMETRY;
-  }
-
-  return LogicalTypeId::INVALID;
+  const auto system = CoordinateReferenceSystem::Identify(crs);
+  return system ? GeoType::WithCRS(id, *system) : LogicalType{id};
 }
 
 static bool IsVariantBinaryColumn(const ParquetColumnSchema& schema) {
@@ -1137,8 +1131,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
   }
 
   // Check for geometry type
-  std::string crs;
-  const LogicalType geo_type = GeoTypeOf(s_ele, *metadata, depth, crs);
+  const auto geo_type = GeoTypeOf(s_ele, *file_meta_data, *metadata, depth);
   if (GeoType::IsGeo(geo_type)) {
     // Geometries in both GeoParquet and native parquet are stored as a
     // WKB-encoded BLOB. Because we don't just want to validate that the WKB
@@ -1152,11 +1145,6 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
     // support other geometry encodings (such as GeoArrow geometries) easier in
     // the future.
 
-    // Try to parse the CRS
-    const auto lookup = CoordinateReferenceSystem::Identify(crs);
-    const auto target_type =
-      lookup ? GeoType::WithCRS(geo_type, *lookup) : geo_type;
-
     // Inner BLOB schema
     std::vector<ParquetColumnSchema> geometry_child;
     geometry_child.emplace_back(ParseColumnSchema(s_ele, max_define, max_repeat,
@@ -1164,9 +1152,8 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
 
     // Wrap in geometry schema
     auto geo_schema = ParquetColumnSchema::FromChildSchemas(
-      s_ele.name, target_type, max_define, max_repeat, this_idx,
-      next_file_idx++, std::move(geometry_child),
-      ParquetColumnSchemaType::GEOMETRY);
+      s_ele.name, geo_type, max_define, max_repeat, this_idx, next_file_idx++,
+      std::move(geometry_child), ParquetColumnSchemaType::GEOMETRY);
     const std::string_view writer = file_meta_data->created_by;
     geo_schema.boxes_cover_arcs =
       writer.starts_with("SereneDB ") || writer.starts_with("DuckDB ");

@@ -9,7 +9,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-COPY (SELECT 'POINT(1 2)'::GEOMETRY as geometry)
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84') as geometry)
 TO '${__TEST_DIR__}/test_default.parquet' (FORMAT PARQUET);
 
 query
@@ -26,7 +26,7 @@ NULL
 # V1
 
 statement ok
-COPY (SELECT 'POINT(1 2)'::GEOMETRY as geometry)
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84') as geometry)
 TO '${__TEST_DIR__}/test_v1.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'V1');
 
 query
@@ -43,7 +43,7 @@ NULL
 # NONE
 
 statement ok
-COPY (SELECT 'POINT(1 2)'::GEOMETRY as geometry)
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84') as geometry)
 TO '${__TEST_DIR__}/test_none.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'NONE');
 
 query
@@ -59,7 +59,7 @@ SELECT geo_types from parquet_metadata('${__TEST_DIR__}/test_none.parquet');
 # BOTH
 
 statement ok
-COPY (SELECT 'POINT(1 2)'::GEOMETRY as geometry)
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84') as geometry)
 TO '${__TEST_DIR__}/test_both.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'BOTH');
 
 query
@@ -75,7 +75,7 @@ SELECT geo_types from parquet_metadata('${__TEST_DIR__}/test_both.parquet');
 
 # V2
 statement ok
-COPY (SELECT 'POINT(1 2)'::GEOMETRY as geometry)
+COPY (SELECT 'POINT(1 2)'::GEOMETRY('OGC:CRS84') as geometry)
 TO '${__TEST_DIR__}/test_v2.parquet' (FORMAT PARQUET, GEOPARQUET_VERSION 'V2');
 
 query

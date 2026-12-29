@@ -48,7 +48,7 @@ SET enable_geoparquet_conversion = true;
 
 # Create a table containing geometries
 statement ok
-CREATE TABLE t1 AS SELECT col, geometry::GEOMETRY as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv';
+CREATE TABLE t1 AS SELECT col, geometry::GEOMETRY('OGC:CRS84') as geometry FROM '${TEST_RESOURCES}/duckdb/data/geoparquet/data-point-wkt.csv';
 
 # Restart
 statement ok

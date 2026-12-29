@@ -73,6 +73,8 @@ class CoordinateReferenceSystem {
   }
 
   static constexpr uint32_t kWgs84 = 4326;
+  static constexpr std::string_view kDefaultInFiles = "OGC:CRS84";
+  static constexpr std::string_view kUnknownInFiles = "srid:0";
 
   static const CoordinateReferenceSystem& Wgs84();
 

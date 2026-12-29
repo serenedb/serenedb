@@ -193,6 +193,9 @@ static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
     throw InvalidConfigurationException("Invalid %s type format: %s",
                                         magic_enum::enum_name(id), type_str);
   }
+  if (absl::EqualsIgnoreCase(crs, CoordinateReferenceSystem::kUnknownInFiles)) {
+    return id;
+  }
   const auto known = CoordinateReferenceSystem::Identify(crs);
   return known ? GeoType::WithCRS(id, *known) : GeoType::WithCRS(id, crs);
 }

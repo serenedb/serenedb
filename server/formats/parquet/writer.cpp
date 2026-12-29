@@ -368,13 +368,18 @@ void ParquetWriter::SetSchemaProperties(
         break;
       }
       const auto set_crs = [&](auto& geo_type) {
+        if (duckdb_type.id() == LogicalTypeId::GEOGRAPHY &&
+            !GeoType::NamesCRS(duckdb_type)) {
+          return;
+        }
+        geo_type.__isset.crs = true;
         if (!GeoType::NamesCRS(duckdb_type)) {
+          geo_type.crs = CoordinateReferenceSystem::kUnknownInFiles;
           return;
         }
         const auto& crs = *GeoType::GetCRS(duckdb_type);
         const auto projjson =
           crs.ConvertTo(CoordinateReferenceSystemType::PROJJSON);
-        geo_type.__isset.crs = true;
         geo_type.crs = KeepString(projjson ? projjson->GetDefinition()
                                            : crs.GetDefinition());
       };

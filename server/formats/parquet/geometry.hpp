@@ -98,6 +98,7 @@ struct GeoParquetColumnMetadata {
 
   // The crs of the geometry column (if any) in PROJJSON format
   std::string projjson;
+  bool has_unknown_crs = false;
 
   // Used to track the "primary" geometry column (if any)
   idx_t insertion_index = 0;

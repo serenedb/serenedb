@@ -21,7 +21,8 @@ COPY (
                        {"id": 4, "name": "sphere", "required": false, "type": "geography"},
                        {"id": 5, "name": "named", "required": false, "type": "geography( ogc:crs84 , spherical )"},
                        {"id": 6, "name": "ellipsoid", "required": false, "type": "geography(srid:4326, KaRnEy)"},
-                       {"id": 7, "name": "crs_only", "required": false, "type": "geography(OGC:CRS83)"}', '')
+                       {"id": 7, "name": "crs_only", "required": false, "type": "geography(OGC:CRS83)"},
+                       {"id": 8, "name": "unknown", "required": false, "type": "geometry(SRID:0)"}', '')
 ) TO '${__TEST_DIR__}/isc_types.metadata.json' (FORMAT blob);
 
 
@@ -36,6 +37,7 @@ sphere	GEOGRAPHY
 named	GEOGRAPHY
 ellipsoid	GEOGRAPHY
 crs_only	GEOGRAPHY('OGC:CRS83')
+unknown	GEOMETRY
 
 
 statement ok

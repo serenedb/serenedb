@@ -1204,6 +1204,11 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
       return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
+      if (schema.parquet_type != duckdb_parquet::Type::FLOAT &&
+          schema.parquet_type != duckdb_parquet::Type::DOUBLE) {
+        return std::nullopt;
+      }
+      return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::VARCHAR:
     case LogicalTypeId::BLOB:
     case LogicalTypeId::DATE:

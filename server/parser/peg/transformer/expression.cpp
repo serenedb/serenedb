@@ -1464,27 +1464,9 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformBetweenClause(
   PEGTransformer& transformer, const std::optional<bool>& between_symmetry,
   std::unique_ptr<ParsedExpression> other_operator_expression,
   std::unique_ptr<ParsedExpression> other_operator_expression_1) {
-  if (between_symmetry && *between_symmetry) {
-    std::vector<std::unique_ptr<ParsedExpression>> least_args;
-    least_args.push_back(other_operator_expression->Copy());
-    least_args.push_back(other_operator_expression_1->Copy());
-    auto least_expr =
-      std::make_unique<FunctionExpression>("least", std::move(least_args));
-
-    std::vector<std::unique_ptr<ParsedExpression>> greatest_args;
-    greatest_args.push_back(std::move(other_operator_expression));
-    greatest_args.push_back(std::move(other_operator_expression_1));
-    auto greatest_expr = std::make_unique<FunctionExpression>(
-      "greatest", std::move(greatest_args));
-
-    transformer.AddDepth(1);
-    return std::make_unique<BetweenExpression>(nullptr, std::move(least_expr),
-                                               std::move(greatest_expr));
-  }
-  auto result = std::make_unique<BetweenExpression>(
+  return std::make_unique<BetweenExpression>(
     nullptr, std::move(other_operator_expression),
-    std::move(other_operator_expression_1));
-  return std::move(result);
+    std::move(other_operator_expression_1), between_symmetry.value_or(false));
 }
 
 bool PEGTransformerFactory::TransformBetweenSymmetric(

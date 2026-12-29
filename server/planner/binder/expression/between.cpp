@@ -19,18 +19,58 @@
 #include "server/parser/expression/function.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/between.hpp"
+#include "server/planner/expression/case.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
+#include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/parameter.hpp"
 #include "server/planner/expression_binder.hpp"
 
 namespace duckdb {
 
+static std::unique_ptr<Expression> PickOrdered(const Expression& lower,
+                                               const Expression& upper,
+                                               const Expression& in_order,
+                                               const Expression& reversed) {
+  auto result = std::make_unique<BoundCaseExpression>(lower.GetReturnType());
+  auto& checks = result->CaseChecksMutable();
+  checks.push_back(
+    {BoundComparisonExpression::Create(
+       ExpressionType::COMPARE_LESSTHANOREQUALTO, lower.Copy(), upper.Copy()),
+     in_order.Copy()});
+  checks.push_back(
+    {BoundComparisonExpression::Create(
+       ExpressionType::COMPARE_LESSTHANOREQUALTO, upper.Copy(), lower.Copy()),
+     reversed.Copy()});
+  result->ElseMutable() =
+    std::make_unique<BoundConstantExpression>(Value{lower.GetReturnType()});
+  return result;
+}
+
 BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
                                             idx_t depth) {
-  if (expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
-      downCast<FunctionExpression>(expr.Input()).FunctionName() == "row") {
+  const bool is_row =
+    expr.Input().GetExpressionClass() == ExpressionClass::FUNCTION &&
+    downCast<FunctionExpression>(expr.Input()).FunctionName() == "row";
+  if (expr.Symmetric() && (is_row || !expr.LowerBound().IsScalar() ||
+                           !expr.UpperBound().IsScalar())) {
+    const auto between = [&](const ParsedExpression& lower,
+                             const ParsedExpression& upper) {
+      auto range = std::make_unique<BetweenExpression>(
+        expr.Input().Copy(), lower.Copy(), upper.Copy());
+      range->SetQueryLocation(expr.GetQueryLocation());
+      range->scope = expr.scope;
+      return range;
+    };
+    std::unique_ptr<ParsedExpression> ranges =
+      std::make_unique<ConjunctionExpression>(
+        ExpressionType::CONJUNCTION_OR,
+        between(expr.LowerBound(), expr.UpperBound()),
+        between(expr.UpperBound(), expr.LowerBound()));
+    return Bind(ranges, depth);
+  }
+  if (is_row) {
     const auto compare = [&](ExpressionType type,
                              const ParsedExpression& bound) {
       auto comparison = std::make_unique<ComparisonExpression>(
@@ -58,6 +98,11 @@ BindResult ExpressionBinder::BindExpression(BetweenExpression& expr,
   }
   CompareAsOneType(expr, sides, "BETWEEN");
   auto& [input, lower, upper] = sides;
+  if (expr.Symmetric()) {
+    auto smaller = PickOrdered(*lower, *upper, *lower, *upper);
+    upper = PickOrdered(*lower, *upper, *upper, *lower);
+    lower = std::move(smaller);
+  }
 
   if (!input->IsVolatile() && !input->HasParameter() && !input->HasSubquery()) {
     // the expression does not have side effects and can be copied: create two

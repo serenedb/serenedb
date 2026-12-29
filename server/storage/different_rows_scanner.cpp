@@ -360,7 +360,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
       .block = begin,
       .entries = column.reader->Entries(column.state, begin, filter),
     };
-    null_row = stats.CanHaveNull() && !_whole.entries.with_null;
+    null_row = stats.CanHaveNull() && !_whole.entries.complete;
   }
   const auto& entries = _whole.entries;
   const bool lists = _whole.block == block.begin && entries.total != 0;
@@ -383,7 +383,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   if (null_row) {
     duckdb::FlatVector::SetNull(out, rows.count++, true);
   }
-  if (filter && !(lists && entries.filtered)) {
+  if (filter && !(lists && entries.complete)) {
     rows.count = KeepPassing(rows.count, output);
   }
   return rows;

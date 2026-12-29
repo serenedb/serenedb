@@ -345,7 +345,6 @@ class FilterVerdicts {
   }
 
   void ListAccepted(uint32_t first, std::vector<uint32_t>& entries) const {
-    entries.clear();
     if (_ranged) {
       first = std::max(first, _range.lo);
       entries.resize(_range.hi - std::min(first, _range.hi));
@@ -1278,24 +1277,21 @@ struct DictionaryScan final : SegmentScanState {
     auto& strings = dictionary.Strings();
     state.rows_read = strings.entries.header.row_count;
     first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
-    BlockEntries found{
-      .total = dict_count - first_entry,
-      .with_null = true,
-      .filtered = true,
-    };
+    const auto total = dict_count - first_entry;
+    accepted.clear();
     if (!filter_state) {
-      accepted.clear();
-      dictionary.Whole();
-      found.count = found.total;
-      return found;
+      return {.total = total, .count = total, .complete = true};
     }
     auto& filter = *filter_state->executor;
     if (!strings.Resolve(filter, verdicts)) {
       FilterEveryEntry(filter);
     }
     verdicts.ListAccepted(first_entry, accepted);
-    found.count = static_cast<uint32_t>(accepted.size());
-    return found;
+    return {
+      .total = total,
+      .count = static_cast<uint32_t>(accepted.size()),
+      .complete = true,
+    };
   }
 
   void WriteEntries(uint32_t first, idx_t count, duckdb::Vector& result) {

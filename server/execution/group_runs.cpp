@@ -27,6 +27,7 @@
 #include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -47,43 +48,25 @@ IRS_NO_INLINE bool MarkRunStarts(const UnifiedVectorFormat& format, idx_t count,
     MarkRunStarts(data, format.validity, count, starts);
     return true;
   }
+  const bool nullable = format.validity.CanHaveNull();
+  T values[BITS + 1];
+  validity_t valid[2];
   idx_t changes = 0;
-  const auto too_many = [&](idx_t begin) {
+  for (idx_t begin = 0; begin + 1 < count; begin += BITS) {
+    const auto rows = std::min(BITS + 1, count - begin);
+    std::ranges::fill(valid, validity_t(0));
+    for (idx_t row = 0; row < rows; row++) {
+      const auto index = format.sel->get_index(begin + row);
+      const auto is_valid = format.validity.RowIsValid(index);
+      values[row] = is_valid ? data[index] : T();
+      valid[row / BITS] |= validity_t(is_valid) << row % BITS;
+    }
+    MarkRunStarts(values,
+                  nullable ? ValidityMask{valid, BITS + 1} : ValidityMask{},
+                  rows, starts + begin / BITS);
     changes += UnsafeNumericCast<idx_t>(std::popcount(starts[begin / BITS])) -
                idx_t{begin == 0};
-    return changes * count > most * std::min(begin + BITS, count);
-  };
-  if (format.validity.CannotHaveNull()) {
-    T values[BITS + 1];
-    for (idx_t begin = 0; begin + 1 < count; begin += BITS) {
-      const auto rows = std::min(BITS + 1, count - begin);
-      for (idx_t row = 0; row < rows; row++) {
-        values[row] = data[format.sel->get_index(begin + row)];
-      }
-      MarkRunStarts(values, ValidityMask{}, rows, starts + begin / BITS);
-      if (too_many(begin)) {
-        return false;
-      }
-    }
-    return true;
-  }
-  auto previous = format.sel->get_index(0);
-  auto previous_valid = format.validity.RowIsValid(previous);
-  for (idx_t begin = 0; begin < count; begin += BITS) {
-    const auto end = std::min(begin + BITS, count);
-    validity_t bits = 0;
-    for (idx_t row = std::max<idx_t>(begin, 1); row < end; row++) {
-      const auto current = format.sel->get_index(row);
-      const auto current_valid = format.validity.RowIsValid(current);
-      const auto differs =
-        current_valid != previous_valid ||
-        (current_valid && !Equals::Operation(data[current], data[previous]));
-      bits |= validity_t(differs) << (row - begin);
-      previous = current;
-      previous_valid = current_valid;
-    }
-    starts[begin / BITS] |= bits;
-    if (too_many(begin)) {
+    if (changes * count > most * std::min(begin + BITS, count)) {
       return false;
     }
   }
@@ -183,7 +166,6 @@ void GroupRuns::Hash(DataChunk& chunk, Vector& hashes) {
 }
 
 bool GroupRuns::Mark(DataChunk& chunk, idx_t rows, idx_t most) {
-  static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
   if (rows < 2 || !absl::c_all_of(chunk.data, CanMarkRunStarts)) {
     return false;
   }
@@ -194,23 +176,13 @@ bool GroupRuns::Mark(DataChunk& chunk, idx_t rows, idx_t most) {
     if (!MarkRunStarts(column, rows, most, bits)) {
       return false;
     }
-    count = 0;
-    for (idx_t word = 0; word < words; word++) {
-      count += UnsafeNumericCast<idx_t>(std::popcount(bits[word]));
-    }
+    count = irs::CountBits(bits, words);
     if (count > most || count == rows) {
       return false;
     }
   }
-  const auto out = starts.data();
-  idx_t run = 0;
-  for (idx_t word = 0; word < words; word++) {
-    for (auto rest = bits[word]; rest != 0; rest &= rest - 1) {
-      out[run++] = UnsafeNumericCast<sel_t>(
-        word * BITS + UnsafeNumericCast<idx_t>(std::countr_zero(rest)));
-    }
-  }
-  out[count] = UnsafeNumericCast<sel_t>(rows);
+  starts.SelectMask(bits, rows);
+  starts.set_index(count, rows);
   return true;
 }
 

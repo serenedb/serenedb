@@ -72,7 +72,7 @@ using enum duckdb::CompressionType;
 
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
-constexpr double kUnsureCodes = 8;
+constexpr double kGuessMargin = 1.0 / 8;
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {
@@ -521,8 +521,8 @@ void ColumnReader::ReadaheadEntries(size_t block, const duckdb::InputFile& file,
   }
   codes.newest_part = b;
   const auto share = codes.end - codes.begin;
-  const auto begin = codes.begin + std::min(codes.begin, share) / kUnsureCodes;
-  const auto end = codes.end - std::min(1 - codes.end, share) / kUnsureCodes;
+  const auto begin = codes.begin + std::min(codes.begin, share) * kGuessMargin;
+  const auto end = codes.end - std::min(1 - codes.end, share) * kGuessMargin;
   containers::SmallVector<duckdb::FileRange, kBlocksAhead> ahead;
   const auto read = [&](uint64_t from, uint64_t to) {
     if (!ahead.empty()) {

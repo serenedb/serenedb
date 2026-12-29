@@ -2326,8 +2326,8 @@ static std::vector<Value> DeserializeChildren(Deserializer& deserializer,
   const auto require_count = [&](idx_t count, bool fits) {
     if (!any_count && !fits) {
       deserializer.ThrowInvalid(
-        absl::StrCat("A value of type ", parent_type.ToString(),
-                     " can't have ", count, " children"));
+        absl::StrCat("A value of type ", parent_type.ToString(), " can't have ",
+                     count, " children"));
     }
   };
   std::vector<Value> children;

@@ -640,6 +640,31 @@ void InitScanState(ScanGlobalState& state, duckdb::ClientContext* context,
   state.remote = bind_data.relation.store->Remote();
 }
 
+void EnsureLookupable(const ScanGlobalState& state, const ScanBindData& ss) {
+  if (!state.needs_lookup) {
+    return;
+  }
+  const auto pk_kind = ss.relation.config->pk;
+  if (pk_kind == search::PkColumnKind::None) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("inverted index \"", ss.relation.name,
+              "\" was created WITH (store_pk = 'none'), so it does not store "
+              "row PKs and hits cannot be mapped back to source rows; select "
+              "only INCLUDE'd columns, counts or scores through this index"));
+  }
+  if (pk_kind == search::PkColumnKind::Unable) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("materialising real columns from this view-backed inverted "
+              "index is not yet supported -- view body must be a simple "
+              "`SELECT * FROM <reader>(literal_args)` over a recognised "
+              "fast-path source (read_parquet/csv/json/...)"),
+      ERR_HINT("A table on another server needs a primary key, or the index "
+               "WITH (key_columns = '...')."));
+  }
+}
+
 void ClassifyColumnstoreProjections(ScanGlobalState& state,
                                     const ScanBindData& bind_data) {
   if (state.generated_pk_output_idx != duckdb::DConstants::INVALID_INDEX) {

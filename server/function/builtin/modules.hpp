@@ -62,6 +62,8 @@ void RegisterTpch(BuiltinFunctions& loader);
 void SetupAzure();
 void SetupHttpfs();
 
+void PlanSearchJoin(ClientContext& context,
+                    std::unique_ptr<LogicalOperator>& plan);
 void FoldSearchConstants(OptimizerPassInput& input,
                          std::unique_ptr<LogicalOperator>& plan);
 void RewriteSearchCalls(OptimizerPassInput& input,

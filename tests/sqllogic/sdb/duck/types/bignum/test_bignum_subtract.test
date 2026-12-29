@@ -3,37 +3,31 @@ control comparemode duckdb
 
 # description: Test bignum implicit cast
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 SELECT (-(1::BIGNUM))::TEXT
 ----
 -1
 
-# as above
 query
 SELECT (-(0::BIGNUM))::TEXT
 ----
 0
 
-# as above
 query
 SELECT (-(-0::BIGNUM))::TEXT
 ----
 0
 
-# as above
 query
 SELECT (-(NULL::BIGNUM))::TEXT
 ----
 NULL
 
-# as above
 query
 SELECT (-('99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999'::BIGNUM))::TEXT
 ----
 -99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999
 
-# as above
 query
 SELECT (10::bignum - 7::bignum)::TEXT
 ----
@@ -45,7 +39,6 @@ create table T (a bignum, b bignum);
 statement ok
 insert into T values (0,0), (NULL, 10), (10, NULL), (100, -10), (-10, 100), (888, 271);
 
-# as above
 query rowsort
 SELECT (a-b)::TEXT,a::TEXT,b::TEXT FROM T
 ----
@@ -56,7 +49,6 @@ SELECT (a-b)::TEXT,a::TEXT,b::TEXT FROM T
 NULL	10	NULL
 NULL	NULL	10
 
-# as above
 query
 SELECT (('99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999'::BIGNUM) - ('1'::BIGNUM))::TEXT
 ----

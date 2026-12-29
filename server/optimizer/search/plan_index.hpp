@@ -102,12 +102,14 @@ struct ScanColumn {
   duckdb::ColumnBinding binding;
   duckdb::idx_t cte_ref = duckdb::DConstants::INVALID_INDEX;
   const duckdb::Expression* computed = nullptr;
+  const duckdb::LogicalOperator* set_operation = nullptr;
 
   explicit operator bool() const noexcept { return scan; }
 };
 
 inline bool SameSource(const ScanColumn& lhs, const ScanColumn& rhs) noexcept {
-  return lhs.scan == rhs.scan && lhs.cte_ref == rhs.cte_ref;
+  return lhs.scan == rhs.scan && lhs.set_operation == rhs.set_operation &&
+         lhs.cte_ref == rhs.cte_ref;
 }
 
 struct ForwardedBinding {
@@ -166,6 +168,8 @@ class PlanIndex {
   irs::containers::FlatHashMap<duckdb::idx_t, Producer> _producers;
   irs::containers::FlatHashMap<duckdb::idx_t, Cte> _ctes;
   irs::containers::FlatHashMap<duckdb::idx_t, duckdb::idx_t> _cte_refs;
+  irs::containers::FlatHashMap<duckdb::idx_t, const duckdb::LogicalOperator*>
+    _unions;
   irs::containers::FlatHashSet<duckdb::idx_t> _emptied;
   std::deque<PlannedScan> _scans;
   bool _stores_expressions = false;

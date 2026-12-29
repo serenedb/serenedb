@@ -795,8 +795,13 @@ child_list_t<Value> StringStats::ToStruct(const BaseStatistics& stats) {
   child_list_t<Value> result;
   auto& string_data = GetDataUnsafe(stats);
   if (HasMinMax(stats)) {
-    result.emplace_back("min", Blob::ToString(string_data.min));
-    result.emplace_back("max", Blob::ToString(string_data.max));
+    const auto value_of = [&](const string_t& bound) {
+      return stats.GetType().id() == LogicalTypeId::BLOB
+               ? Value::BLOB_RAW(bound.AsView())
+               : Value(Blob::ToString(bound));
+    };
+    result.emplace_back("min", value_of(string_data.min));
+    result.emplace_back("max", value_of(string_data.max));
   }
   result.emplace_back("has_unicode", Value::BOOLEAN(string_data.has_unicode));
   if (string_data.HasMinStringLength()) {

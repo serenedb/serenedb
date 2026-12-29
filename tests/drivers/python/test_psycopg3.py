@@ -870,6 +870,23 @@ def test_array_csv_roundtrip():
         c.close()
 
 
+def test_array_parameter_into_declared_size():
+    table = f"rfq_sized_{os.getpid()}"
+    values = [["'a'", "b"], ["it's", "b"], ["", None], ["a, b", "{}"]]
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            cur.execute(f'CREATE TABLE "{table}" (id int, v text[2])')
+            for i, value in enumerate(values):
+                cur.execute(f'INSERT INTO "{table}" VALUES (%s, %s)', (i, value))
+            cur.execute(f'SELECT v FROM "{table}" ORDER BY id')
+            assert [row[0] for row in cur.fetchall()] == values
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f'DROP TABLE IF EXISTS "{table}"')
+        c.close()
+
+
 class _RawBinaryLoader(Loader):
     format = Format.BINARY
 
@@ -1900,6 +1917,53 @@ def test_prepared_multi_statement_command_runs_every_execute():
         finally:
             c.execute(f'DROP TABLE IF EXISTS "{a}"')
             c.execute(f'DROP TABLE IF EXISTS "{b}"')
+
+
+@pytest.mark.parametrize("binary", [False, True])
+def test_a_bignum_is_received_as_a_numeric(binary):
+    values = [0, -1, 9999, 10000, 100010000, 2**127, -(10**60) + 7, int("9" * 1000)]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor(binary=binary) as cur:
+        for value in values:
+            cur.execute(f"SELECT '{value}'::BIGNUM, ARRAY['{value}'::BIGNUM, NULL]")
+            assert [column.type_code for column in cur.description] == [1700, 1231]
+            assert cur.fetchone() == (Decimal(value), [Decimal(value), None]), value
+        if binary:
+            with pytest.raises(psycopg.errors.NumericValueOutOfRange):
+                cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+        else:
+            cur.execute("SELECT repeat('9', 131069)::BIGNUM")
+            assert cur.fetchone() == (Decimal("9" * 131069),)
+
+
+@pytest.mark.parametrize("fmt", ["%s", "%t", "%b"])
+def test_a_numeric_of_any_length_is_sent_to_a_bignum(fmt):
+    values = [
+        Decimal(value)
+        for value in (12, -1, 10**60 + 7, -(10**45), int("9" * 1000), "1.2E+100", "-7E+40")
+    ]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE numerics (id INT, v BIGNUM)")
+        for i, value in enumerate(values):
+            cur.execute(f"INSERT INTO numerics VALUES ({i}, {fmt})", [value])
+            cur.execute(f"SELECT id, v FROM numerics WHERE v = {fmt}", [value])
+            assert cur.fetchall() == [(i, value)]
+        cur.execute(f"SELECT count(*) FROM numerics WHERE v = ANY({fmt}::BIGNUM[])", [values])
+        assert cur.fetchone() == (len(values),)
+
+
+def test_a_bignum_is_copied_in_binary():
+    rows = [(1, Decimal(10**60 + 7)), (2, None), (3, Decimal(-5)), (4, Decimal(0))]
+    with psycopg.connect(**conn_kwargs(), autocommit=True) as c, c.cursor() as cur:
+        cur.execute("CREATE TEMP TABLE copied (id INT, v BIGNUM)")
+        with cur.copy("COPY copied FROM STDIN (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            for row in rows:
+                copy.write_row(row)
+        cur.execute("SELECT id, v FROM copied ORDER BY id")
+        assert cur.fetchall() == rows
+        with cur.copy("COPY (SELECT * FROM copied ORDER BY id) TO STDOUT (FORMAT binary)") as copy:
+            copy.set_types(["int4", "numeric"])
+            assert list(copy.rows()) == rows
 
 
 @pytest.mark.parametrize("fmt", ["%s", "%b"])

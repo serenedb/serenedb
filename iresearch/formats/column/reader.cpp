@@ -53,6 +53,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/dictionary.hpp"
@@ -1370,16 +1371,7 @@ class ListColumnReader final : public ColumnReader {
       if (target > pos) {
         ColumnReader::Skip(s, static_cast<duckdb::idx_t>(target - pos));
       }
-      ScanVector(s, codes_vec, run, duckdb::ScanVectorType::SCAN_FLAT_VECTOR,
-                 i);
-      if (!_parts.empty()) {
-        AddBases(&ListPart::row, &ListPart::code, target,
-                 duckdb::FlatVector::GetDataMutable<uint64_t>(codes_vec) + i,
-                 run);
-      }
-      if (_validity) {
-        _validity->ColumnReader::ScanCount(s.child_states[0], out, run, at + i);
-      }
+      ScanRowCodes(s, codes_vec, out, run, at + i, i);
       pos = target + run;
       i += run;
     }
@@ -1388,6 +1380,38 @@ class ListColumnReader final : public ColumnReader {
   }
 
   IRS_COLUMN_READER_GATHER_DENSE
+
+  const ColumnReader& Ends() const noexcept { return *_children[1]; }
+
+  duckdb::idx_t ScanRowCodes(ScanState& s, duckdb::Vector& codes,
+                             duckdb::Vector& result, duckdb::idx_t count,
+                             duckdb::idx_t result_offset,
+                             duckdb::idx_t code_offset = 0) const {
+    const auto first = GatherCursor(s);
+    const auto got = ScanVector(
+      s, codes, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR, code_offset);
+    if (!_parts.empty()) {
+      AddBases(
+        &ListPart::row, &ListPart::code, first,
+        duckdb::FlatVector::GetDataMutable<uint64_t>(codes) + code_offset, got);
+    }
+    if (_validity) {
+      _validity->ColumnReader::ScanCount(s.child_states[0], result, got,
+                                         result_offset);
+    }
+    return got;
+  }
+
+  duckdb::idx_t ScanEnds(ScanState& s, duckdb::Vector& ends,
+                         duckdb::idx_t count) const {
+    const auto first = Ends().GatherCursor(s);
+    const auto got = Ends().ScanCount(s, ends, count, 0);
+    if (!_parts.empty()) {
+      AddBases(&ListPart::code, &ListPart::elem, first,
+               duckdb::FlatVector::GetDataMutable<uint64_t>(ends), got);
+    }
+    return got;
+  }
 
  private:
   static constexpr duckdb::idx_t kPointRows = 16;
@@ -1498,12 +1522,8 @@ class ListColumnReader final : public ColumnReader {
     const uint64_t end_count = first + count - from;
     auto& ends_vec =
       ResetScratch(list.ends, duckdb::LogicalType::UBIGINT, end_count);
-    _children[1]->ScanCount(s.child_states[2], ends_vec,
-                            static_cast<duckdb::idx_t>(end_count), 0);
-    auto* ends = duckdb::FlatVector::GetDataMutable<uint64_t>(ends_vec);
-    if (!_parts.empty()) {
-      AddBases(&ListPart::code, &ListPart::elem, from, ends, end_count);
-    }
+    ScanEnds(s.child_states[2], ends_vec, end_count);
+    const auto* ends = duckdb::FlatVector::GetData<uint64_t>(ends_vec);
     const auto* list_ends = ends + (end_count - count);
     const uint64_t first_elem =
       first == 0 ? 0 : (chained ? s.st.last_offset : ends[0]);
@@ -1527,14 +1547,9 @@ class ListColumnReader final : public ColumnReader {
       const auto take =
         std::min<uint64_t>(d.ends.size() - pos, STANDARD_VECTOR_SIZE);
       auto& chunk = ResetScratch(scratch, duckdb::LogicalType::UBIGINT);
-      _children[1]->ScanCount(s.child_states[2], chunk,
-                              static_cast<duckdb::idx_t>(take), 0);
+      ScanEnds(s.child_states[2], chunk, take);
       std::copy_n(duckdb::FlatVector::GetData<uint64_t>(chunk), take,
                   d.ends.data() + pos);
-      if (!_parts.empty()) {
-        AddBases(&ListPart::code, &ListPart::elem, base + pos,
-                 d.ends.data() + pos, take);
-      }
       pos += take;
     }
     if (!absl::c_is_sorted(d.ends)) [[unlikely]] {
@@ -1744,19 +1759,9 @@ class ListColumnReader final : public ColumnReader {
     }
     auto& codes_vec =
       ResetScratch(List(s).codes, duckdb::LogicalType::UBIGINT, count);
-    const uint64_t row = GatherCursor(s);
     const auto scan_count =
-      ScanVector(s, codes_vec, count, duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
+      ScanRowCodes(s, codes_vec, result, count, result_offset);
     SDB_ASSERT(scan_count > 0);
-    if (!_parts.empty()) {
-      AddBases(&ListPart::row, &ListPart::code, row,
-               duckdb::FlatVector::GetDataMutable<uint64_t>(codes_vec),
-               scan_count);
-    }
-    if (_validity) {
-      _validity->ColumnReader::ScanCount(s.child_states[0], result, count,
-                                         result_offset);
-    }
     ResolveCodes<kDictionary>(
       s, result, {duckdb::FlatVector::GetData<uint64_t>(codes_vec), scan_count},
       result_offset);
@@ -2103,6 +2108,22 @@ class ArrayColumnReader final : public ColumnReader {
   IRS_COLUMN_READER_GATHER_SCATTER
   IRS_COLUMN_READER_GATHER_DENSE
 };
+
+const ColumnReader& ListEndsColumn(const ColumnReader& list) {
+  return utils::downCast<ListColumnReader>(list).Ends();
+}
+
+duckdb::idx_t ScanListEnds(const ColumnReader& list, ColumnReader::ScanState& s,
+                           duckdb::Vector& ends, duckdb::idx_t count) {
+  return utils::downCast<ListColumnReader>(list).ScanEnds(s, ends, count);
+}
+
+duckdb::idx_t ScanListCodes(const ColumnReader& list,
+                            ColumnReader::ScanState& s, duckdb::Vector& codes,
+                            duckdb::idx_t count) {
+  return utils::downCast<ListColumnReader>(list).ScanRowCodes(s, codes, codes,
+                                                              count, 0);
+}
 
 std::unique_ptr<ColumnReader> ColumnReader::Make(const ColumnMeta& meta,
                                                  uint64_t cache_id) {

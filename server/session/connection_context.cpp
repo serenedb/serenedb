@@ -572,8 +572,17 @@ ConnectionContext::GetCopyOutputGate(std::string_view file_path) {
   return _send_gate;
 }
 
+void ConnectionContext::NameTimeout(duckdb::ErrorData& error) const {
+  if (error.Type() == duckdb::ExceptionType::INTERRUPT &&
+      TimeLeft() <= absl::ZeroDuration()) {
+    error = duckdb::ErrorData{duckdb::ExceptionType::INTERRUPT,
+                              duckdb::InterruptException::TIMEOUT_MESSAGE};
+  }
+}
+
 void ConnectionContext::ProcessError(duckdb::ErrorData& error,
                                      std::string_view query) const {
+  NameTimeout(error);
   error.FinalizeError();
   if (duckdb::Settings::Get<duckdb::ErrorsAsJSONSetting>(*this)) {
     error.ConvertErrorToJSON();

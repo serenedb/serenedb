@@ -345,7 +345,8 @@ def postgres_units(ctx, args, skips):
                 continue
             cost, timeout = plan(ctx, uid, default_seconds(path, rel))
             timeout = unit_timeout(ctx, args, timeout, path)
-            units.append(Unit(uid, "postgres", _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
+            units.append(Unit(uid, suite_of(path, "postgres"),
+                              _shared_run(ctx, args, rel, engine, "pgref", "postgres"),
                               cpus=1, mem_gb=0.3, fixtures=("pgref",) + fixtures, cost=cost,
                               timeout=timeout, group=f"postgres:{rel}"))
     return units
@@ -371,8 +372,8 @@ def duck_units(ctx, args, skips):
             fixtures = service_fixture_names(path, False)
         except ValueError as e:
             raise SystemExit(str(e))
-        units.append(Unit(uid, "duck", _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0, cost=cost,
-                          timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
+        units.append(Unit(uid, suite_of(path, "duck"), _duck_run(ctx, args, rel), cpus=1, mem_gb=1.0,
+                          cost=cost, timeout=unit_timeout(ctx, args, timeout, path), group=f"duck:{rel}",
                           fixtures=fixtures))
     return units
 

@@ -1,0 +1,70 @@
+# An aggregate of a column of the outer query, taken in a subquery of a subquery.
+statement ok
+CREATE TABLE coc (v INT);
+
+
+statement ok
+INSERT INTO coc VALUES (7), (7), (8), (NULL);
+
+
+statement ok
+CREATE TABLE coc_other (w INT);
+
+
+statement ok
+INSERT INTO coc_other VALUES (7), (7), (9);
+
+
+query
+SELECT v, (SELECT r.n FROM (SELECT (SELECT count(p)) AS n FROM (SELECT coc.v AS p) AS s) AS r) AS n FROM coc ORDER BY v;
+----
+v	n
+7	1
+7	1
+8	1
+NULL	0
+
+
+query
+SELECT v, (SELECT (SELECT count(p)) FROM (SELECT w AS p FROM coc_other WHERE w = coc.v) AS s) AS n FROM coc ORDER BY v;
+----
+v	n
+7	2
+7	2
+8	0
+NULL	0
+
+
+query
+SELECT v, (SELECT (SELECT count(p) + count(p + 1)) FROM (SELECT w AS p FROM coc_other WHERE w = coc.v) AS s) AS twice, (SELECT (SELECT sum(p)) FROM (SELECT w AS p FROM coc_other WHERE w = coc.v) AS s) AS sum FROM coc ORDER BY v;
+----
+v	twice	sum
+7	4	14
+7	4	14
+8	0	NULL
+NULL	0	NULL
+
+
+query
+SELECT v, n FROM coc, LATERAL (SELECT (SELECT count(p)) AS n FROM (SELECT coc.v AS p) AS s) AS l ORDER BY v;
+----
+v	n
+7	1
+7	1
+8	1
+NULL	0
+
+
+statement ok
+CREATE TABLE coc_counted AS SELECT v, (SELECT (SELECT count(p)) FROM (SELECT coc.v AS p) AS s) AS n FROM coc;
+
+
+query
+SELECT sum(n) AS n FROM coc_counted;
+----
+n
+3
+
+
+statement ok
+DROP TABLE coc, coc_other, coc_counted;

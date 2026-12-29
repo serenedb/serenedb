@@ -550,6 +550,15 @@ class ColumnReader {
   TextBlocks _text_blocks;
 };
 
+const ColumnReader& ListEndsColumn(const ColumnReader& list);
+
+duckdb::idx_t ScanListEnds(const ColumnReader& list, ColumnReader::ScanState& s,
+                           duckdb::Vector& ends, duckdb::idx_t count);
+
+duckdb::idx_t ScanListCodes(const ColumnReader& list,
+                            ColumnReader::ScanState& s, duckdb::Vector& codes,
+                            duckdb::idx_t count);
+
 inline duckdb::Vector& ResetScratch(
   std::unique_ptr<ColumnReader::VectorScratch>& slot, const auto& type,
   duckdb::idx_t capacity = STANDARD_VECTOR_SIZE) {

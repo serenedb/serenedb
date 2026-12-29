@@ -31,6 +31,7 @@
 #include "iresearch/formats/ivf/reader.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/vector_options.hpp"
 #include "iresearch/search/queries/vector_state.hpp"
@@ -87,7 +88,7 @@ inline bool PrepareVectorState(const CentroidsTree& ivf,
   std::span<const float> query = opts.query;
   if (opts.metric == VectorMetric::Cosine) {
     normalized_query.resize(query.size());
-    duckdb::L2NormalizeOp::Operation(query.data(), normalized_query.data(), d);
+    ann::NormalizeQuery(query.first(d), normalized_query);
     query = normalized_query;
   }
 

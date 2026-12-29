@@ -117,8 +117,8 @@ struct ColFilterSpec {
   const ColumnPatch* updates = nullptr;
 };
 
-std::vector<FilterOnColumn> LastingFilters(
-  std::span<const ColFilterSpec> specs);
+void CollectLastingFilters(std::span<const ColFilterSpec> specs,
+                           std::vector<FilterOnColumn>& filters);
 
 // Per-worker cache of duckdb filter-evaluation state, keyed by the pushed
 // TableFilter (pointer identity -- the pushed filters and their IS NOT NULL

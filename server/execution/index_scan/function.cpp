@@ -22,6 +22,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 #include <cmath>
@@ -107,17 +108,17 @@ void OpenSegmentFiles(const ScanGlobalState& g, bool terms) {
 
 bool RecordsEmptyRows(const ScanGlobalState& g,
                       irs::ColFilterStateCache& states) {
-  std::vector<irs::FilterOnColumn> filters;
+  uint64_t filters = 0;
   bool fast = true;
   for (const auto& cf : g.col_filters) {
     if (cf.lasting) {
-      filters.push_back({.field = cf.field, .filter = cf.lasting.get()});
+      filters += absl::HashOf(cf.field, cf.lasting->hash);
       fast =
         fast && (cf.split || duckdb::ExpressionFilterState::IsFast(
                                states.State(*g.client_context, *cf.filter)));
     }
   }
-  return !filters.empty() && (irs::FilterMemory::CameBefore(filters) || !fast);
+  return irs::FilterMemory::CameBefore(filters) || !fast;
 }
 
 void ClassifySegments(ScanGlobalState& g) {
@@ -138,17 +139,24 @@ void ClassifySegments(ScanGlobalState& g) {
   }
   irs::ColFilterStateCache init_states;
   irs::ColFilterClassification cls;
-  const bool records = RecordsEmptyRows(g, init_states);
-  g.known_empty.resize(g.total_segments);
+  const bool lasts = absl::c_any_of(
+    g.col_filters, [](const auto& cf) { return cf.lasting != nullptr; });
+  const bool records = lasts && RecordsEmptyRows(g, init_states);
+  std::vector<irs::FilterOnColumn> lasting;
+  if (lasts) {
+    g.known_empty.resize(g.total_segments);
+  }
   for (uint32_t si = 0; si < g.total_segments; ++si) {
     const auto& segment = g.reader[si];
     ClassifySegmentColFilters(segment, g, g.col_filters, init_states, cls);
     SDB_IF_FAILURE("classify_segments_keep_dead") { cls.segment_dead = false; }
     if (!cls.segment_dead) {
       g.segment_order.push_back(si);
-      g.known_empty[si].Recall(segment.Base().Reader().Filters(),
-                               irs::LastingFilters(cls.active), segment.Docs(),
-                               records);
+      auto& memory = segment.Base().Reader().Filters();
+      if (records || (lasts && !memory.Empty())) {
+        irs::CollectLastingFilters(cls.active, lasting);
+        g.known_empty[si].Recall(memory, lasting, segment.Docs(), records);
+      }
     }
   }
 }

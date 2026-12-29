@@ -1256,40 +1256,19 @@ struct DictionaryScan final : SegmentScanState {
               idx_t vector_count, duckdb::SelectionVector& sel,
               idx_t& sel_count, duckdb::TableFilterState& filter_state) {
     SDB_ASSERT(!streams);
-    auto& filter = *filter_state.executor;
+    const bool dense = sel_count * 4 >= vector_count;
     auto& strings = dictionary.Strings();
-    uint64_t offered = state.rows_offered;
-    uint64_t to_come = state.rows_to_come;
-    if (offered == 0) {
-      offered = vector_count;
-      to_come = strings.entries.header.row_count - state.GetPositionInSegment();
-    }
-    const bool dense = sel_count * 4 >= offered;
-    const bool small = dict_count < kLazyFilterEntries;
-    const bool every_entry = !filter_state.can_throw;
-    const auto pays_whole = [&] {
-      return FilterPaysWhole(filter, sel_count * to_come / offered);
-    };
-    if (verdicts.Empty() || strings.BoundMoved()) {
-      if (!strings.Resolve(filter, verdicts)) {
-        if (every_entry && (small || dense || dictionary.FiltersAtOnce()) &&
-            pays_whole()) {
-          FilterEveryEntry(filter);
-        } else {
-          verdicts.Defer(dict_count, strings.nullable);
-        }
-      }
-    } else if (every_entry && verdicts.Lazy() && dense && pays_whole()) {
-      FilterEveryEntry(filter);
+    const bool unknown = verdicts.Empty() || strings.BoundMoved();
+    if (unknown || verdicts.Lazy()) {
+      FilterEntries(state, vector_count, sel_count, filter_state, unknown);
+      state.every_entry_filtered = !verdicts.Lazy();
     }
     const bool lazy = verdicts.Lazy();
-    state.every_entry_filtered = !lazy;
     if (!lazy && verdicts.Matches() == 0) {
       sel_count = 0;
       return;
     }
-    const bool singly = lazy && every_entry && (dense || small);
-    if ((state.strings_follow || singly) && strings.WillBeCached()) {
+    if (state.strings_follow && strings.WillBeCached()) {
       strings.EnsureDictionary();
     }
     const bool every_row = !lazy && verdicts.Matches() == dict_count;
@@ -1357,6 +1336,38 @@ struct DictionaryScan final : SegmentScanState {
     count = verdicts.KeepAccepted(codes, rows, count, span);
     if (!filter_state.can_throw && verdicts.MostlyFiltered(dict_count)) {
       FilterEveryEntry(*filter_state.executor);
+    }
+  }
+
+  void FilterEntries(const ColumnScanState& state, idx_t vector_count,
+                     idx_t sel_count, duckdb::TableFilterState& filter_state,
+                     bool unknown) {
+    auto& filter = *filter_state.executor;
+    auto& strings = dictionary.Strings();
+    if (unknown && strings.Resolve(filter, verdicts)) {
+      return;
+    }
+    if (!filter_state.can_throw) {
+      uint64_t offered = state.rows_offered;
+      uint64_t to_come = state.rows_to_come;
+      if (offered == 0) {
+        offered = vector_count;
+        to_come =
+          strings.entries.header.row_count - state.GetPositionInSegment();
+      }
+      const bool dense = sel_count * 4 >= offered;
+      const bool small = dict_count < kLazyFilterEntries;
+      if ((dense || (unknown && (small || dictionary.FiltersAtOnce()))) &&
+          FilterPaysWhole(filter, sel_count * to_come / offered)) {
+        FilterEveryEntry(filter);
+        return;
+      }
+      if ((dense || small) && strings.WillBeCached()) {
+        strings.EnsureDictionary();
+      }
+    }
+    if (unknown) {
+      verdicts.Defer(dict_count, strings.nullable);
     }
   }
 

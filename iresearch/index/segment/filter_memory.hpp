@@ -69,8 +69,9 @@ class FilterMemory {
 
   using Pieces = std::shared_ptr<std::atomic<uint64_t>[]>;
 
-  static bool CameBefore(std::span<const FilterOnColumn> filters) noexcept;
+  static bool CameBefore(uint64_t filters_hash) noexcept;
 
+  bool Empty() const noexcept { return _empty.load(std::memory_order_relaxed); }
   Pieces Recall(std::span<const FilterOnColumn> filters, uint64_t rows);
   bool Remember(std::span<const FilterOnColumn> filters, uint64_t rows,
                 Pieces& pieces) ABSL_NO_THREAD_SAFETY_ANALYSIS;

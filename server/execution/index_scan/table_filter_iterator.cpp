@@ -94,9 +94,9 @@ const ColumnReader* FilteredColumn(const ColumnReader& column,
   return DirectExtractLeaf(column, spec.extract_path, *spec.extract_type);
 }
 
-std::vector<FilterOnColumn> LastingFilters(
-  std::span<const ColFilterSpec> specs) {
-  std::vector<FilterOnColumn> filters;
+void CollectLastingFilters(std::span<const ColFilterSpec> specs,
+                           std::vector<FilterOnColumn>& filters) {
+  filters.clear();
   for (const auto& spec : specs) {
     if (spec.lasting) {
       filters.push_back({
@@ -107,7 +107,6 @@ std::vector<FilterOnColumn> LastingFilters(
       });
     }
   }
-  return filters;
 }
 
 void ColFilterLeaf::Prepare() {
@@ -283,7 +282,7 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   if (!memory) {
     return;
   }
-  _lasting = LastingFilters(specs);
+  CollectLastingFilters(specs, _lasting);
   if (_lasting.empty()) {
     return;
   }
@@ -481,7 +480,8 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       empty.Note(anchor, span, sel, survivors);
     }
   };
-  bool lasting = _empty.Records();
+  const bool records = _empty.Records();
+  bool lasting = records;
   bool leaves_out = _known != nullptr;
   auto rows_offered = span;
   Col* last = nullptr;
@@ -517,8 +517,10 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     if (survivors == 0) {
       break;
     }
-    last = &f;
-    offered = survivors;
+    if (records) {
+      last = &f;
+      offered = survivors;
+    }
     f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound

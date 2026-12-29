@@ -21,7 +21,6 @@
 #include "iresearch/index/segment/filter_memory.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <array>
@@ -64,15 +63,10 @@ uint64_t UpdatedPieces(std::span<const FilterOnColumn> filters, uint64_t word) {
 
 }  // namespace
 
-bool FilterMemory::CameBefore(
-  std::span<const FilterOnColumn> filters) noexcept {
+bool FilterMemory::CameBefore(uint64_t filters_hash) noexcept {
   static std::array<std::atomic<uint64_t>, 4096> last;
-  uint64_t hash = 0;
-  for (const auto& filter : filters) {
-    hash += absl::HashOf(filter.field, filter.filter->hash);
-  }
-  return last[hash % last.size()].exchange(hash, std::memory_order_relaxed) ==
-         hash;
+  return last[filters_hash % last.size()].exchange(
+           filters_hash, std::memory_order_relaxed) == filters_hash;
 }
 
 bool FilterMemory::Entry::FollowsFrom(
@@ -94,7 +88,7 @@ bool FilterMemory::Entry::FollowsFrom(
 
 FilterMemory::Pieces FilterMemory::Recall(
   std::span<const FilterOnColumn> filters, uint64_t rows) {
-  if (_empty.load(std::memory_order_relaxed)) {
+  if (Empty()) {
     return nullptr;
   }
   const absl::MutexLock lock{&_mutex};

@@ -49,7 +49,7 @@ using irs::analysis::TokenizerPool;
 std::shared_ptr<TokenizerPool> GetPool(std::string_view key, const Spec& spec,
                                        duckdb::ClientContext& ctx) {
   return TokenizerPool::Get(key, [&] {
-    return ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
+    return tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   });
 }
 
@@ -126,8 +126,8 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
   const auto pool = std::make_shared<TokenizerPool>(
-    ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
-                   *conn.context),
+    tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
+                 *conn.context),
     2);
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 5; ++i) {
@@ -142,8 +142,8 @@ TEST(TokenizerLifecycle, AnInstanceThePoolCannotChargeIsDropped) {
   auto& root = duckdb::BufferPool::Get().Root();
   for (const auto* spec : SelectedSpecs()) {
     const auto pool = std::make_shared<TokenizerPool>(
-      ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
-                     *conn.context),
+      tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
+                   *conn.context),
       1);
     auto lease = TokenizerPool::Acquire(pool, *conn.context);
     if (!lease->MemoryUsage()) {

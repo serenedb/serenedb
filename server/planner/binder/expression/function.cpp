@@ -19,6 +19,8 @@
 #include <span>
 
 #include "iresearch/runtime/config.hpp"
+#include "iresearch/types/decimal.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -98,37 +100,18 @@ IRS_NO_INLINE void NoteOrder(const ClientContext& context,
   recorder.Arguments(function.node, std::move(rest));
 }
 
-static bool TypeContainsDecimal(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::DECIMAL:
-      return true;
-    case LogicalTypeId::LIST:
-      return TypeContainsDecimal(ListType::GetChildType(type));
-    case LogicalTypeId::ARRAY:
-      return TypeContainsDecimal(ArrayType::GetChildType(type));
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      for (const auto& child : StructType::GetChildTypes(type)) {
-        if (TypeContainsDecimal(child.second)) {
-          return true;
-        }
-      }
-      return false;
+LogicalType WithRoomForManySteps(const LogicalType& type) {
+  constexpr uint8_t kDigitsOfSteps = 8;
+  constexpr uint8_t kSumIsInt64 = Decimal::MAX_WIDTH_INT64 - 1;
+  return TypeVisitor::VisitReplace(type, [](const LogicalType& child) {
+    if (child.id() != LogicalTypeId::DECIMAL) {
+      return child;
     }
-    case LogicalTypeId::MAP:
-      return TypeContainsDecimal(MapType::KeyType(type)) ||
-             TypeContainsDecimal(MapType::ValueType(type));
-    case LogicalTypeId::UNION: {
-      for (const auto& child : UnionType::CopyMemberTypes(type)) {
-        if (TypeContainsDecimal(child.second)) {
-          return true;
-        }
-      }
-      return false;
-    }
-    default:
-      return false;
-  }
+    const auto needed = DecimalType::GetWidth(child) + kDigitsOfSteps;
+    return LogicalType::DECIMAL(
+      needed <= kSumIsInt64 ? kSumIsInt64 : Decimal::MAX_WIDTH_DECIMAL,
+      DecimalType::GetScale(child));
+  });
 }
 
 class ListReduceBindLambdaContext final : public BindLambdaContext {
@@ -182,7 +165,6 @@ struct ListReduceRebindResult {
   std::vector<LogicalType> capture_child_types;
   bind_lambda_function_t override_bind_lambda = nullptr;
   std::unique_ptr<BindLambdaContext> override_bind_lambda_context;
-  LogicalType override_accumulator_type_storage;
 };
 
 ListReduceRebindResult MaybeRebindListReduceLambda(
@@ -233,6 +215,12 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     }
   }
 
+  const auto& first_type =
+    has_initial ? function_child_types[2] : list_child_type;
+  if (accumulator_type != first_type) {
+    accumulator_type = WithRoomForManySteps(accumulator_type);
+  }
+
   if (has_initial) {
     D_ASSERT(lambda_expr_copy);
     auto rebind_child_types = function_child_types;
@@ -248,27 +236,6 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       }
     }
 
-    auto& rebound_lambda_expr =
-      downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
-    // Avoid repeated rebinds for DECIMAL type widening by forcing the lambda
-    // return type to the chosen accumulator type when decimals are involved.
-    if (TypeContainsDecimal(accumulator_type) ||
-        TypeContainsDecimal(
-          rebound_lambda_expr.LambdaExpr()->GetReturnType())) {
-      if (rebound_lambda_expr.LambdaExpr()->GetReturnType() !=
-          accumulator_type) {
-        const auto old_return_type =
-          rebound_lambda_expr.LambdaExpr()->GetReturnType();
-        auto cast_expr = BoundCastExpression::AddCastToType(
-          context, rebound_lambda_expr.LambdaExpr()->Copy(), accumulator_type);
-        if (!cast_expr) {
-          throw BinderException(
-            "Could not cast lambda return type %s to accumulator type %s",
-            old_return_type.ToString(), accumulator_type.ToString());
-        }
-        rebound_lambda_expr.SetLambdaExpr(std::move(cast_expr));
-      }
-    }
     result.did_rebind = true;
     result.capture_child_types = std::move(rebind_child_types);
   } else if (accumulator_type != list_child_type) {
@@ -286,10 +253,14 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       bind_lambda_result.error.Throw();
     }
     result.did_rebind = true;
-    result.override_accumulator_type_storage = accumulator_type;
-    result.override_has_accumulator_type = true;
   }
 
+  auto& bound_lambda =
+    downCast<BoundLambdaExpression>(*bind_lambda_result.expression);
+  if (bound_lambda.LambdaExpr()->GetReturnType() != accumulator_type) {
+    bound_lambda.SetLambdaExpr(BoundCastExpression::AddCastToType(
+      context, bound_lambda.LambdaExpr()->Copy(), accumulator_type));
+  }
   return result;
 }
 
@@ -741,12 +712,12 @@ BindResult ExpressionBinder::BindExpression(
       // arguments resolves a column of that level, so that the level collecting
       // it is the one the arguments refer to
       if (!binder.GetEnclosingScopes().empty()) {
-        binder.CountRowOfOuterTable(function);
         auto owner = ResolveAggregateOwner(function, 0);
         if (owner.IsValid() && owner.GetIndex() != 0) {
           return BindAggregateInEnclosingScope(function, owner.GetIndex(),
                                                depth, expr_ptr);
         }
+        binder.CountRowOfOuterTable(function);
       }
       // PostgreSQL forbids a set-returning function in an aggregate argument,
       // so generate_series stays the scalar LIST overload there
@@ -912,12 +883,14 @@ BindResult ExpressionBinder::BindLambdaFunction(
   LambdaExpression& lambda_expr, idx_t lambda_expr_idx,
   std::vector<std::unique_ptr<Expression>> bound_children,
   std::vector<LogicalType> function_child_types, idx_t depth) {
-  auto bind_lambda_function =
-    ScalarsOf(func).functions.front()->GetBindLambdaCallback();
+  const auto& overload = *ScalarsOf(func).functions.front();
+  auto bind_lambda_function = overload.GetBindLambdaCallback();
   ErrorData error;
 
   std::unique_ptr<ParsedExpression> lambda_expr_copy;
-  const bool is_list_reduce = func.header.name == "list_reduce";
+  constexpr std::string_view kListReduce = "list_reduce";
+  const bool is_list_reduce =
+    func.header.name == kListReduce || overload.alias_of == kListReduce;
   if (is_list_reduce) {
     // We have to make this copy before binding in case we have to double-bind
     lambda_expr_copy = lambda_expr.Copy();

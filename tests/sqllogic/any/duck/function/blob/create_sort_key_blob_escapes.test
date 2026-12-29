@@ -1,5 +1,7 @@
 show-column-names false
 
+control substitution on
+
 # description: Test create_sort_key blob escaping around the word/block boundaries of the encoder
 
 # blobs are copied verbatim, except for \x00 and \x01 which are escaped with \x01
@@ -99,3 +101,36 @@ SELECT count(*) FROM (
 ) WHERE by_string <> by_key;
 ----
 0
+
+statement ok
+CREATE TABLE blobs AS
+SELECT b FROM sweep UNION ALL SELECT b FROM sweep_pairs
+UNION ALL SELECT repeat(from_hex('0001')::BLOB, len) FROM range(0, 81) l(len);
+
+statement ok
+CREATE TABLE texts AS
+SELECT left(repeat('0123456789ä', 10), len) AS s FROM range(0, 81) l(len);
+
+foreach direction ASC DESC
+
+query
+SELECT count(*),
+       count(*) FILTER (WHERE alone IS DISTINCT FROM {'b': b}),
+       count(*) FILTER (WHERE followed IS DISTINCT FROM {'b': b, 'n': octet_length(b)}),
+       count(*) FILTER (WHERE list IS DISTINCT FROM [b, b])
+FROM (SELECT b, {'b': b} AS alone, {'b': b, 'n': octet_length(b)} AS followed, [b, b] AS list
+      FROM blobs ORDER BY alone ${direction}, followed ${direction}, list ${direction} OFFSET 1);
+----
+13203	0	0	0
+
+query
+SELECT count(*),
+       count(*) FILTER (WHERE alone IS DISTINCT FROM {'s': s}),
+       count(*) FILTER (WHERE followed IS DISTINCT FROM {'s': s, 'n': length(s)}),
+       count(*) FILTER (WHERE list IS DISTINCT FROM [s, s])
+FROM (SELECT s, {'s': s} AS alone, {'s': s, 'n': length(s)} AS followed, [s, s] AS list
+      FROM texts ORDER BY alone ${direction}, followed ${direction}, list ${direction} OFFSET 1);
+----
+80	0	0	0
+
+endloop

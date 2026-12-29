@@ -326,6 +326,11 @@ set(CMAKE_C_VISIBILITY_PRESET hidden)
 set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 set(CMAKE_VISIBILITY_INLINES_HIDDEN ON)
 
+set(CMAKE_PCH_PROLOGUE "")
+if(SDB_COVERAGE)
+    set(CMAKE_DISABLE_PRECOMPILE_HEADERS ON)
+endif()
+
 ################################################################################
 ## DEFINITIONS
 ################################################################################

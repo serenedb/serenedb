@@ -365,3 +365,36 @@ SELECT pg_replication_origin_oid('rorg_a') IS NULL AS missing, count(*) AS n FRO
 ----
 missing	n
 t	0
+
+
+statement ok
+BEGIN;
+
+
+query
+SELECT count(pg_replication_origin_create('rorg_many_' || i)) AS made FROM range(2000000) t(i) WHERE i % 2000 = 0;
+----
+made
+1000
+
+
+query
+SELECT count(*) AS stored, count(DISTINCT roident) AS ids FROM pg_replication_origin WHERE roname LIKE 'rorg_many_%';
+----
+stored	ids
+1000	1000
+
+
+statement ok
+SELECT count(pg_replication_origin_advance('rorg_many_' || i % 100 * 2000, '0/' || to_hex(i + 1))) FROM range(200000) t(i);
+
+
+query
+SELECT pg_replication_origin_progress('rorg_many_0', false) AS first, pg_replication_origin_progress('rorg_many_198000', false) AS last;
+----
+first	last
+0/30CDD	0/30D40
+
+
+statement ok
+ROLLBACK;

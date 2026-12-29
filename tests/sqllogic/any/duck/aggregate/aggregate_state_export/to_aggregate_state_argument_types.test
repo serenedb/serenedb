@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: to_aggregate_state with a name or signature that is not a VARCHAR / LIST
+
+query
+SELECT finalize(to_aggregate_state(1::BIGINT, 'sum'::VARIANT, ['BIGINT']));
+----
+1
+
+statement error
+SELECT finalize(to_aggregate_state({'count': NULL, 'value': NULL::HUGEINT}, 1::VARIANT, ['BIGINT']));
+----
+<REGEX>:.*1.*
+
+
+statement error
+SELECT finalize(to_aggregate_state(1::BIGINT, 'sum', ['BIGINT']::VARIANT));
+----
+<REGEX>:(?s).*the signature must be a list of types.*
+
+
+statement error
+SELECT finalize(to_aggregate_state(1::BIGINT, 'sum', 42));
+----
+<REGEX>:.*No function matches.*
+
+
+query
+SELECT finalize(to_aggregate_state(1::BIGINT, 'sum', ['BIGINT']));
+----
+1

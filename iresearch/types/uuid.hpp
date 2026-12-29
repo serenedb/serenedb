@@ -77,6 +77,8 @@ class UUID : public BaseUUID {
   //! Generate a random UUID v4 value.
   static hugeint_t GenerateRandomUUID(RandomEngine& engine);
   static hugeint_t GenerateRandomUUID();
+  static void GenerateRandomUUIDs(RandomEngine& engine, hugeint_t* uuids,
+                                  idx_t count);
 };
 
 using UUIDv4 = UUID;

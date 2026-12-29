@@ -23,7 +23,7 @@ SET explain_output_format = 'CLI';
 query
 EXPLAIN (SQL) SELECT x FROM exported WHERE id > 1;
 ----
-<REGEX>:.*SELECT r0\.column1 AS x FROM .*\.public\.exported AS r0\(column0, column1, column2, column3\) WHERE \(r0\.column0 > CAST\(1 AS integer\)\).*
+<REGEX>:(?s).*SELECT r0\.column1 AS x FROM .*\.public\.exported AS r0\(column0, column1, column2, column3\) WHERE \(r0\.column0 > CAST\(1 AS integer\)\).*
 
 
 foreach mode explain_sql_strict reset

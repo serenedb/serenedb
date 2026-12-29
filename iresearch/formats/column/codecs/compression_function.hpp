@@ -336,12 +336,15 @@ struct DecompressionFunction {
                duckdb::idx_t skip_count) = nullptr;
   FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
                     duckdb::TableFilterState* filter_state) = nullptr;
+  void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
+                     uint32_t first, std::span<const uint64_t> ended,
+                     duckdb::idx_t count, duckdb::Vector& result,
+                     duckdb::idx_t at) = nullptr;
   BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
                           duckdb::TableFilterState* filter_state) = nullptr;
-  void (*values)(const ColumnSegment& segment, ColumnScanState& state,
-                 uint32_t first, std::span<const uint64_t> ended,
-                 duckdb::idx_t count, duckdb::Vector& result,
-                 duckdb::idx_t at) = nullptr;
+  void (*entry_values)(const ColumnSegment& segment, ColumnScanState& state,
+                       uint32_t first, duckdb::idx_t count,
+                       duckdb::Vector& result) = nullptr;
   duckdb::InsertionOrderPreservingMap<std::string> (*get_segment_info)(
     const ColumnSegment& segment) = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,

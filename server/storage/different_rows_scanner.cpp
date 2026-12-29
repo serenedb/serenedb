@@ -68,7 +68,7 @@ DifferentRows ReadFrame(Column& column, const FrameRuns& runs, uint64_t begin,
     std::partition_point(ends.begin(), ends.end() - 1,
                          [&](uint32_t run_end) { return run_end < stop; });
   const auto count = static_cast<duckdb::idx_t>(last - ends.begin()) + 1;
-  column.reader->Values(column.state, runs.first, {}, count, out, at);
+  column.reader->RunValues(column.state, runs.first, {}, count, out, at);
   return {
     .scanned = runs.begin + std::min<uint64_t>(*last, stop) - begin,
     .count = count,
@@ -339,7 +339,7 @@ void DifferentRowsScanner::WriteConstants(uint64_t begin, duckdb::idx_t count,
       continue;
     }
     column->reader->Runs(column->state, begin);
-    column->reader->Values(column->state, 0, {}, 1, out, 0);
+    column->reader->RunValues(column->state, 0, {}, 1, out, 0);
     out.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
   }
 }
@@ -366,7 +366,7 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
   DifferentRows rows;
   if (lists) {
     rows.count = std::min<duckdb::idx_t>(room, entries.count - _whole.given);
-    column.reader->Values(column.state, _whole.given, {}, rows.count, out, 0);
+    column.reader->EntryValues(column.state, _whole.given, rows.count, out);
     _whole.given += rows.count;
     rows.scanned = _whole.given == entries.count ? block.end - begin : 0;
   } else if (!stats.CanHaveNoNull()) {
@@ -556,10 +556,10 @@ bool DifferentRowsScanner::WriteMerged(duckdb::DataChunk& output,
     const auto changes = ended.count - ended[count - 1];
     const bool one_value =
       changes == 0 && column->valid.empty() && rows.count == 0 && !all;
-    column->reader->Values(column->state, column->runs.first,
-                           changes + 1 == count ? std::span<const uint64_t>{}
-                                                : std::span{ended.words},
-                           one_value ? 1 : count, out, rows.count);
+    column->reader->RunValues(column->state, column->runs.first,
+                              changes + 1 == count ? std::span<const uint64_t>{}
+                                                   : std::span{ended.words},
+                              one_value ? 1 : count, out, rows.count);
     column->changes = column->ended + changes;
     column->ended += ended.count;
     if (!column->valid.empty()) {

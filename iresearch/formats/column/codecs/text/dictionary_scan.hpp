@@ -1446,7 +1446,7 @@ inline constexpr DecompressionFunction kDictionaryOutput = [] consteval {
   f.scan = ScanVector<Scan>;
   f.select = Select<Scan>;
   f.entries = Entries<Scan>;
-  f.values = ReadValues<Scan>;
+  f.entry_values = EntryValues<Scan>;
   if constexpr (Scan::kFilters) {
     f.filter = Filter<Scan>;
   }

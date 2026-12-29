@@ -910,15 +910,25 @@ codecs::BlockEntries ColumnReader::Entries(
   }
   OpenAt(s, row);
   const auto entries = entries_of(*s.segments.back(), s.st, filter_state);
-  NoteDifferentRows(block, entries.total);
+  if (entries.total != 0) {
+    NoteDifferentRows(block, entries.total);
+  }
   return entries;
 }
 
-void ColumnReader::Values(ScanState& s, uint32_t first,
-                          std::span<const uint64_t> ended, duckdb::idx_t count,
-                          duckdb::Vector& result, duckdb::idx_t at) const {
+void ColumnReader::EntryValues(ScanState& s, uint32_t first,
+                               duckdb::idx_t count,
+                               duckdb::Vector& result) const {
   const auto& segment = *s.segments.back();
-  segment.function.values(segment, s.st, first, ended, count, result, at);
+  segment.function.entry_values(segment, s.st, first, count, result);
+}
+
+void ColumnReader::RunValues(ScanState& s, uint32_t first,
+                             std::span<const uint64_t> ended,
+                             duckdb::idx_t count, duckdb::Vector& result,
+                             duckdb::idx_t at) const {
+  const auto& segment = *s.segments.back();
+  segment.function.run_values(segment, s.st, first, ended, count, result, at);
 }
 
 void ColumnReader::NoteDifferentRows(size_t block,

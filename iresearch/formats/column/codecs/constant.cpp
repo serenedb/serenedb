@@ -248,9 +248,9 @@ FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state,
 }
 
 template<typename T>
-void ReadValues(const ColumnSegment& segment, ColumnScanState& state, uint32_t,
-                std::span<const uint64_t>, idx_t count, duckdb::Vector& result,
-                idx_t at) {
+void RunValues(const ColumnSegment& segment, ColumnScanState& state, uint32_t,
+               std::span<const uint64_t>, idx_t count, duckdb::Vector& result,
+               idx_t at) {
   Scan<T>(segment, state, count, result, at,
           duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
 }
@@ -263,7 +263,7 @@ constexpr DecompressionFunction kDecompression{
   .filter = Filter<T>,
   .fetch_rows = FetchRows<T>,
   .runs = RunsAt,
-  .values = ReadValues<T>,
+  .run_values = RunValues<T>,
   .validity = kStored<T> ? CompressionValidity::NoValidityRequired
                          : CompressionValidity::RequiresValidity,
   .filters_only_selected = true,

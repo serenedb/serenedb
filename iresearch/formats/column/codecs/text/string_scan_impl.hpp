@@ -758,10 +758,8 @@ BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
 }
 
 template<typename Scan>
-void ReadValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                std::span<const uint64_t>, idx_t count, duckdb::Vector& result,
-                [[maybe_unused]] idx_t at) {
-  SDB_ASSERT(at == 0);
+void EntryValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+                 idx_t count, duckdb::Vector& result) {
   utils::downCast<Scan>(*state.scan_state).WriteEntries(first, count, result);
 }
 
@@ -781,7 +779,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   }
   if constexpr (Scan::kShape == Shape::Dictionary) {
     f.entries = Entries<Scan>;
-    f.values = ReadValues<Scan>;
+    f.entry_values = EntryValues<Scan>;
     f.codes_range = CodesRange;
   }
   return f;

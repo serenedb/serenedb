@@ -58,6 +58,18 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
                  idx_t result_size,
                  std::span<const RemapColumnInfo> remap_info);
 
+static void SetNullRows(Vector& vector, const ValidityMask& rows, idx_t count) {
+  if (!vector.GetType().IsNested()) {
+    FlatVector::SetValidity(vector, rows);
+    return;
+  }
+  for (idx_t row = 0; row < count; row++) {
+    if (!rows.RowIsValid(row)) {
+      FlatVector::SetNull(vector, row, true);
+    }
+  }
+}
+
 void RemapChildVectors(
   const Vector& result,
   std::span<const std::reference_wrapper<Vector>> input_vectors,
@@ -67,16 +79,24 @@ void RemapChildVectors(
   // set up the correct vector references
   for (idx_t i = 0; i < remap_info.size(); i++) {
     auto& remap = remap_info[i];
-    if (remap.index.IsValid() && remap.is_nested) {
+    if (remap.is_nested) {
       // nested remap - recurse
-      auto& input_vector = input_vectors[remap.index.GetIndex()];
+      const bool has_source = remap.index.IsValid();
       std::reference_wrapper<Vector> child_default = default_vector;
       if (remap.default_index.IsValid()) {
         auto& defaults = StructVector::GetEntries(default_vector);
         child_default = defaults[remap.default_index.GetIndex()];
       }
-      RemapNested(input_vector, child_default.get(), result_vectors[i], count,
-                  remap.child_remap_info);
+      auto& target = result_vectors[i].get();
+      RemapNested(
+        has_source ? input_vectors[remap.index.GetIndex()] : child_default,
+        child_default, target, count, remap.child_remap_info);
+      if (!has_source) {
+        target.Flatten();
+        if (has_top_level_null) {
+          SetNullRows(target, FlatVector::Validity(result), count);
+        }
+      }
       continue;
     }
     // primitive type remap
@@ -94,8 +114,7 @@ void RemapChildVectors(
       if (has_top_level_null && !default_is_null) {
         // if we have any top-level NULL values and the default value is not
         // NULL, we need to propagate the NULL values to the default value
-        FlatVector::SetValidity(result_vectors[i],
-                                FlatVector::Validity(result));
+        SetNullRows(result_vectors[i], FlatVector::Validity(result), count);
       }
     } else {
       result_vectors[i].get().Reference(input_vectors[remap.index.GetIndex()]);
@@ -433,6 +452,12 @@ struct RemapEntry {
       // add to the map at this level only if it does not yet exist
       auto result_entry = result.find(default_target);
       if (result_entry == result.end()) {
+        if (target_type.id() != LogicalTypeId::STRUCT) {
+          throw BinderException(
+            "Default value %s fills in fields of the elements of a %s - the "
+            "target value needs a source for these elements",
+            default_target, target_type.ToString());
+        }
         result.emplace(default_target, std::move(remap));
         result_entry = result.find(default_target);
         result_entry->second.child_remaps =

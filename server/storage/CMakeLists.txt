@@ -24,6 +24,7 @@ target_sources(
         maintenance/compaction_claims.cpp
         maintenance/loop.cpp
         maintenance/merge_executor.cpp
+        merge_registry.cpp
         row_batches.cpp
         row_position_deduplicator.cpp
         segment_info.cpp

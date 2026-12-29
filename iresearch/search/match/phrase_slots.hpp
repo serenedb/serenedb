@@ -222,6 +222,7 @@ class PhraseSlots {
 
   static constexpr bool kHasFreqBound =
     requires(Matcher& m) { m.DocFreqBound(); };
+  static constexpr bool kHasLeaves = true;
 
   uint32_t FreqBound()
     requires(kHasFreqBound)

@@ -82,9 +82,11 @@ struct Families {
   std::vector<irs::doc_id_t> docs;
   std::vector<irs::doc_id_t> fill;
   std::vector<irs::doc_id_t> probe;
+  std::vector<irs::doc_id_t> lead;
   std::map<irs::doc_id_t, irs::score_t> hits;
   std::map<irs::doc_id_t, irs::score_t> fill_scores;
   std::map<irs::doc_id_t, irs::score_t> probe_scores;
+  std::map<irs::doc_id_t, irs::score_t> lead_scores;
   std::vector<irs::score_t> top;
   uint64_t top_total = 0;
 };
@@ -103,6 +105,7 @@ inline void ExpectFamilies(const Families& expected, const Families& actual) {
   EXPECT_EQ(expected.docs, actual.docs);
   EXPECT_EQ(expected.docs, actual.fill);
   EXPECT_EQ(expected.docs, actual.probe);
+  EXPECT_EQ(expected.docs, actual.lead);
   {
     SCOPED_TRACE("hits");
     ExpectScores(expected.hits, actual.hits);
@@ -115,6 +118,10 @@ inline void ExpectFamilies(const Families& expected, const Families& actual) {
     SCOPED_TRACE("probe");
     ExpectScores(expected.hits, actual.probe_scores);
   }
+  {
+    SCOPED_TRACE("lead");
+    ExpectScores(expected.hits, actual.lead_scores);
+  }
   EXPECT_EQ(expected.top_total, actual.top_total);
   ASSERT_EQ(expected.top.size(), actual.top.size());
   for (size_t i = 0; i != expected.top.size(); ++i) {
@@ -124,6 +131,8 @@ inline void ExpectFamilies(const Families& expected, const Families& actual) {
 
 class FamilyIndex {
  public:
+  using Collect = PreparedFilter::CollectMode;
+
   explicit FamilyIndex(
     std::shared_ptr<IndexDir> files = MemoryDirectory(nullptr))
     : _files{std::move(files)} {}
@@ -143,8 +152,9 @@ class FamilyIndex {
   }
 
   std::map<irs::doc_id_t, irs::score_t> ScoresBy(
-    const irs::Scorer& scorer, const irs::Filter& filter) const {
-    PreparedFilter prepared{filter, _reader, &scorer};
+    const irs::Scorer& scorer, const irs::Filter& filter,
+    Collect collect = Collect::Single) const {
+    PreparedFilter prepared{filter, _reader, &scorer, nullptr, collect};
     std::map<irs::doc_id_t, irs::score_t> out;
     for (size_t i = 0; i != prepared.size(); ++i) {
       irs::ColumnArgsFetcher fetcher;
@@ -166,8 +176,10 @@ class FamilyIndex {
   }
 
   Families Run(const irs::Filter& filter,
-               const irs::Scorer& scorer = irs::BM25{}) const {
-    Families out;
+               const irs::Scorer& scorer = irs::BM25{},
+               Collect collect = Collect::Single) const {
+    Families out{.lead = Docs(filter),
+                 .lead_scores = ScoresBy(scorer, filter, collect)};
     {
       PreparedFilter prepared{filter, _reader};
       for (size_t i = 0; i != prepared.size(); ++i) {
@@ -206,7 +218,7 @@ class FamilyIndex {
       }
     }
 
-    PreparedFilter prepared{filter, _reader, &scorer};
+    PreparedFilter prepared{filter, _reader, &scorer, nullptr, collect};
     for (size_t i = 0; i != prepared.size(); ++i) {
       const auto* query = prepared.Query(i);
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {

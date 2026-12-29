@@ -60,7 +60,7 @@ auto ResolveMatcher(const Query& query, F&& f) {
 
 template<PhraseMatch M, bool HasFreq = false, bool Offs = false,
          bool Boosts = HasFreq, typename F>
-auto BuildPhrase(const FixedPhraseQuery& query, uint64_t, F&& f) {
+auto BuildPhrase(const FixedPhraseQuery& query, F&& f, uint64_t = 0) {
   const auto& state = query.state;
   const auto& h = state.handles;
   const std::span<const TermInterval> intervals{query.positions};
@@ -89,8 +89,8 @@ auto BuildPhrase(const FixedPhraseQuery& query, uint64_t, F&& f) {
 
 template<PhraseMatch M, bool HasFreq = false, bool Offs = false,
          bool Boosts = HasFreq, typename F>
-auto BuildPhrase(const VariadicPhraseQuery& query, uint64_t interrogations,
-                 F&& f) {
+auto BuildPhrase(const VariadicPhraseQuery& query, F&& f,
+                 uint64_t interrogations = 0) {
   const auto& state = query.state;
   const auto& h = state.handles;
   const std::span<const PostingMeta> metas{state.metas.data(),
@@ -133,7 +133,7 @@ template<typename Result, bool Scored, PhraseMatch M, typename Query,
          typename F>
 Result Build(PhraseKind<M>, const Query& query, uint64_t interrogations,
              F&& f) {
-  return BuildPhrase<M, Scored>(query, interrogations, std::forward<F>(f));
+  return BuildPhrase<M, Scored>(query, std::forward<F>(f), interrogations);
 }
 
 template<PhraseMatch M, typename Query>

@@ -62,6 +62,7 @@ class PhraseQuery : public QueryBuilder {
       has_open{absl::c_any_of(this->positions, [](const auto& pos) {
         return pos_limits::IsOpenGap(pos.offs_max);
       })} {
+    SDB_ASSERT(this->state.Slots() != 0);
     uint64_t least = std::numeric_limits<uint64_t>::max();
     const double docs_count =
       static_cast<double>(std::max<uint64_t>(segment.Docs(), 1));
@@ -90,9 +91,7 @@ class PhraseQuery : public QueryBuilder {
       leaves += this->state.offsets[i + 1] - this->state.offsets[i];
     }
     _kind = QueryKind::Phrase;
-    _estimate_max = least == std::numeric_limits<uint64_t>::max()
-                      ? 0
-                      : ClampEstimate(least, segment);
+    _estimate_max = ClampEstimate(least, segment);
     _estimate_matches = static_cast<uint32_t>(std::ceil(
       std::sqrt(static_cast<double>(_estimate_max) * docs_count) * density));
     _postings = postings;

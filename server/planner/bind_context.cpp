@@ -954,8 +954,12 @@ std::vector<StarColumn> BindContext::ColumnsOfStar(const StarExpression& star) {
       star.SkipsGenerated() && table.GetBindingType() == BindingType::TABLE
         ? &downCast<TableBinding>(table)
         : nullptr;
+    const auto is_generated = [&](idx_t i) {
+      return relation && i < relation->columns.size() &&
+             relation->columns[i].generated;
+    };
     for (idx_t i = 0; i < names.size(); ++i) {
-      if (!table.IsHidden(i) && !(relation && relation->columns[i].generated)) {
+      if (!table.IsHidden(i) && !is_generated(i)) {
         items.push_back({
           .table = alias,
           .known_as = NameOf(table),

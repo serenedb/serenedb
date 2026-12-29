@@ -27,10 +27,11 @@ BoundStatement Binder::Bind(ColumnDataRef& ref) {
     names.bound.emplace_back(absl::StrCat("column", i + 1));
   }
   const auto index = GenerateTableIndex();
-  auto binding = std::make_unique<Binding>(
-    BindingType::BASE, ref.alias, types,
-    AliasColumnNames(ref.alias, std::move(names), ref.column_name_alias),
-    index);
+  auto alias = AliasOrUnnamed(ref);
+  auto columns =
+    AliasColumnNames(alias, std::move(names), ref.column_name_alias);
+  auto binding = std::make_unique<Binding>(BindingType::BASE, std::move(alias),
+                                           types, std::move(columns), index);
   BoundStatement result{.types = types,
                         .names = binding->GetColumnDisplayNames()};
   bind_context.AddBinding(std::move(binding));

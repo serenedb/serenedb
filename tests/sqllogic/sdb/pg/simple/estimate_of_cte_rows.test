@@ -1,0 +1,67 @@
+# A CTE without column statistics keeps the number of its rows, so a join builds its hash table on the smaller side.
+
+statement ok
+CREATE TABLE ecr_rows AS SELECT i::BIGINT AS id, (hash(i) % 200)::INT AS cust FROM range(20000) t(i);
+
+statement ok
+CREATE TABLE ecr_cust AS SELECT i::INT AS id, i % 7 AS grp FROM range(200) t(i);
+
+statement ok
+CREATE TABLE ecr_new (id BIGINT, cust INT);
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization';
+
+query
+EXPLAIN (FORMAT compact) WITH ins AS (INSERT INTO ecr_new SELECT * FROM ecr_rows RETURNING cust) SELECT count(*) FROM ins JOIN ecr_cust c ON c.id = ins.cust;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: ins; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT; Run To Completion: true
+  PROJECTION (est=20000) Projections: cust
+    INSERT
+      IRESEARCH_SCAN (est=20000) Table: ecr_rows; Projections: id, cust
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=200) Join Type: INNER; Conditions: cust = id
+      CTE_SCAN (est=20000) CTE Index: 0
+      IRESEARCH_SCAN (est=200) Table: ecr_cust; Projections: id
+
+query
+EXPLAIN (FORMAT compact) WITH del AS (DELETE FROM ecr_rows RETURNING cust) SELECT count(*) FROM ecr_cust c JOIN del ON c.id = del.cust;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: del; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT; Run To Completion: true
+  PROJECTION (est=20000) Projections: cust
+    DELETE Table: ecr_rows; Row Ids: ASSUME_UNIQUE
+      IRESEARCH_SCAN (est=20000) Table: ecr_rows
+  UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+    HASH_JOIN (est=200) Join Type: INNER; Conditions: cust = id
+      CTE_SCAN (est=20000) CTE Index: 0
+      IRESEARCH_SCAN (est=200) Table: ecr_cust; Projections: id
+
+query
+EXPLAIN (FORMAT compact) WITH half AS MATERIALIZED (SELECT id, cust FROM ecr_rows USING SAMPLE 50 PERCENT (bernoulli, 42)) SELECT count(*), (SELECT count(*) FROM half) AS all_rows FROM half JOIN ecr_cust c ON c.id = half.cust;
+----
+QUERY PLAN
+CTE (est=1) CTE Name: half; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT
+  STREAMING_SAMPLE (est=0) Sample Method: Bernoulli: 50.000000%
+    IRESEARCH_SCAN (est=0) Table: ecr_rows; Projections: cust
+  PROJECTION (est=1) Projections: count_star(), all_rows
+    CROSS_PRODUCT
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+        CTE_SCAN (est=10000) CTE Index: 0
+      UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
+        HASH_JOIN (est=200) Join Type: INNER; Conditions: cust = id
+          CTE_SCAN (est=10000) CTE Index: 0
+          IRESEARCH_SCAN (est=200) Table: ecr_cust; Projections: id
+
+query
+WITH ins AS (INSERT INTO ecr_new SELECT * FROM ecr_rows RETURNING cust) SELECT count(*) AS n, count(DISTINCT c.grp) AS groups FROM ins JOIN ecr_cust c ON c.id = ins.cust;
+----
+n	groups
+20000	7
+
+statement ok
+RESET disabled_optimizers;
+
+statement ok
+DROP TABLE ecr_rows, ecr_cust, ecr_new;

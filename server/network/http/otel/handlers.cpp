@@ -229,11 +229,18 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   const auto schema = ctx.Schema();
   const auto table = Signal::kTargets[target];
   const auto sql = InsertSql(schema, table, Signal::kSources[target]);
+  auto& connection = ConnectionContext::Get(*ctx.Connection().context);
+  const auto denied_or = [&](InsertOutcome outcome) -> InsertOutcome {
+    if (IsHidden(connection.Session(), schema, table)) {
+      return {HttpStatus::Forbidden, kCodePermissionDenied,
+              absl::StrCat("permission denied for table ", table)};
+    }
+    return outcome;
+  };
   auto prepared = network::PrepareCached(ctx, Signal::kSlots[target], sql);
   if (prepared.error) {
-    co_return NotPrepared(*prepared.error);
+    co_return denied_or(NotPrepared(*prepared.error));
   }
-  auto& connection = ConnectionContext::Get(*ctx.Connection().context);
   connection.SetSideChannel(&request);
   const absl::Cleanup clear = [&] {
     connection.SetSideChannel<Request>(nullptr);
@@ -242,7 +249,7 @@ yaclib::Task<InsertOutcome> RunSourceInsert(
   if (!result->HasError()) {
     co_return InsertOutcome{};
   }
-  co_return Failed(result->GetErrorObject());
+  co_return denied_or(Failed(result->GetErrorObject()));
 }
 
 struct LogsSignal {

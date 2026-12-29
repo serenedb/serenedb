@@ -36,7 +36,6 @@
 #include "server/formats/parquet/reader/string.hpp"
 #include "server/formats/parquet/writer.hpp"
 #include "server/function/scalar_function.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/spatial/functions.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/expression.hpp"
@@ -171,12 +170,10 @@ std::unique_ptr<GeoParquetFileMetadata> GeoParquetFileMetadata::TryRead(
           // If CRS is null, do nothing
         } else {
           // Otherwise, if no CRS, default to OGC:CRS84
-          auto crs =
-            TryConvertCoordinateSystem(CoordinateReferenceSystem("OGC:CRS84"),
-                                       CoordinateReferenceSystemType::PROJJSON);
-          if (crs) {
-            column.projjson = crs->GetDefinition();
-          }
+          column.projjson =
+            CoordinateReferenceSystem::Wgs84()
+              .ConvertTo(CoordinateReferenceSystemType::PROJJSON)
+              ->GetDefinition();
         }
 
         // TODO: Parse the bounding box, other metadata that might be useful.
@@ -200,18 +197,9 @@ static void ConvertCRS(GeoParquetColumnMetadata& column,
     return;
   }
 
-  if (crs.GetType() == CoordinateReferenceSystemType::PROJJSON) {
-    // If already PROJJSON, just write it directly
-    column.projjson = crs.GetDefinition();
-    return;
-  }
-
-  const auto lookup =
-    TryConvertCoordinateSystem(crs, CoordinateReferenceSystemType::PROJJSON);
-
-  if (lookup) {
-    // Successfully converted to PROJJSON
-    column.projjson = lookup->GetDefinition();
+  if (const auto projjson =
+        crs.ConvertTo(CoordinateReferenceSystemType::PROJJSON)) {
+    column.projjson = projjson->GetDefinition();
     return;
   }
 

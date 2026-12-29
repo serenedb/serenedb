@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <string_view>
 
+#include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/projection.hpp"
 
@@ -30,18 +31,8 @@ namespace duckdb {
 
 irs::geo::ProjectionSpec ProjectionOf(uint32_t srid, std::string_view function);
 
-class Reprojection {
- public:
-  Reprojection(const irs::geo::ProjectionSpec& from,
-               const irs::geo::ProjectionSpec& to)
-    : _from{from}, _to{to} {}
-
-  void Apply(const irs::geo::Vertices& vertices, double* xs, double* ys,
-             std::string_view function) const;
-
- private:
-  irs::geo::Projection _from;
-  irs::geo::Projection _to;
-};
+void Reproject(const irs::geo::Reprojection& reprojection,
+               const irs::geo::Vertices& vertices, irs::geo::Columns& into,
+               std::string_view function);
 
 }  // namespace duckdb

@@ -314,7 +314,6 @@ void RegisterDefaultFunctions(BuiltinFunctions& builtins) {
   RegisterPragmaFunctions(builtins);
   RegisterSystemFunctions(builtins);
   RegisterDefaultMacros(builtins);
-  RegisterCoordinateSystems(builtins);
   builtins.AddCollation("nocase", LowerFun::GetFunction(), true);
   builtins.AddCollation("noaccent", StripAccentsFun::GetFunction(), true);
   builtins.AddCollation("nfc", NFCNormalizeFun::GetFunction());

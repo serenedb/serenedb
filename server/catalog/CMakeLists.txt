@@ -104,6 +104,7 @@ target_sources(
         sdb/views/geography_columns.cpp
         sdb/views/geometry_columns.cpp
         sdb/views/pg_stat_progress_create_table_as.cpp
+        sdb/views/spatial_ref_sys.cpp
         search_path.cpp
         secret/secret.cpp
         sequence.cpp
@@ -164,6 +165,7 @@ sdb_unity_sources(
     sereneserver
     catalog_sdb_functions
     sdb/functions/columns.cpp
+    sdb/functions/coordinate_systems.cpp
     sdb/functions/databases.cpp
     sdb/functions/instance.cpp
     sdb/functions/logs.cpp

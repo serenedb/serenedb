@@ -98,13 +98,12 @@ metadata_demo	CHECK
 # DOCS_TEST_BODY
 
 query
-SELECT crs_name, auth_name
+SELECT crs_name, description, kind, west, east, proj
 FROM sdb_coordinate_systems()
-WHERE crs_name = 'OGC:CRS84'
-  AND database_name = current_database();
+WHERE srid = 32633;
 ----
-crs_name	auth_name
-OGC:CRS84	OGC
+crs_name	description	kind	west	east	proj
+EPSG:32633	WGS 84 / UTM zone 33N	projected	12	18	+proj=utm +zone=33 +datum=WGS84 +units=m +no_defs
 
 # DOCS_TEST: example_008
 

@@ -76,7 +76,6 @@
 #include "server/formats/parquet/thrift/tools.hpp"
 #include "server/function/partition_stats.hpp"
 #include "server/function/scalar/struct/utils.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/comparison.hpp"
 #include "server/planner/expression/conjunction.hpp"
@@ -1102,7 +1101,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(
     // the future.
 
     // Try to parse the CRS
-    const auto lookup = TryIdentifyCoordinateSystem(crs);
+    const auto lookup = CoordinateReferenceSystem::Identify(crs);
     const auto target_type =
       lookup ? GeoType::WithCRS(geo_type, *lookup) : geo_type;
 

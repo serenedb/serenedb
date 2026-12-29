@@ -64,7 +64,6 @@
 #include "server/formats/parquet/statistics.hpp"
 #include "server/formats/parquet/timestamp.hpp"
 #include "server/formats/parquet/writer/variant.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/parser/keyword_helper.hpp"
 #include "server/planner/expression/reference.hpp"
 
@@ -374,10 +373,7 @@ void ParquetWriter::SetSchemaProperties(
         }
         const auto& crs = *GeoType::GetCRS(duckdb_type);
         const auto projjson =
-          crs.GetType() == CoordinateReferenceSystemType::PROJJSON
-            ? nullptr
-            : TryConvertCoordinateSystem(
-                crs, CoordinateReferenceSystemType::PROJJSON);
+          crs.ConvertTo(CoordinateReferenceSystemType::PROJJSON);
         geo_type.__isset.crs = true;
         geo_type.crs = KeepString(projjson ? projjson->GetDefinition()
                                            : crs.GetDefinition());

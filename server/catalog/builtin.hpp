@@ -97,15 +97,6 @@ struct CollationDefinition : Definition {
   bool not_required_for_equality = false;
 };
 
-struct CoordinateSystemDefinition : Definition {
-  static constexpr auto kKind = Kind::CoordinateSystem;
-
-  std::string authority;
-  std::string code;
-  std::string projjson;
-  std::string wkt2_2019;
-};
-
 struct WrapperDefinition : Definition {
   static constexpr auto kKind = Kind::Wrapper;
 

@@ -6,6 +6,7 @@ target_include_directories(
         ${CMAKE_BINARY_DIR}
         ${CMAKE_SOURCE_DIR}/third_party/icu-cmake
         ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
+        ${CMAKE_SOURCE_DIR}/third_party/proj-cmake
 )
 target_include_directories(
     iresearch

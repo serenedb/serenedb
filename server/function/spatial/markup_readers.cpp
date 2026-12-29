@@ -643,16 +643,17 @@ class GmlReader final : public ShapeReader {
     if (system.srid == _srid) {
       return;
     }
+    constexpr std::string_view kName = "ST_GeomFromGML";
     if (!_reprojection || _from != system.srid || _to != _srid) {
-      constexpr std::string_view kName = "ST_GeomFromGML";
       _from = system.srid;
       _to = _srid;
       _reprojection.emplace(ProjectionOf(_from, kName),
                             ProjectionOf(_to, kName));
     }
-    _placed.Clear();
-    _placed.Add(Slice(vertices.View(), first, count));
-    _reprojection->Apply(_placed.View(), xs, ys, "ST_GeomFromGML");
+    Reproject(*_reprojection, Slice(vertices.View(), first, count), _placed,
+              kName);
+    std::copy_n(_placed.Axis(0), count, xs);
+    std::copy_n(_placed.Axis(1), count, ys);
   }
 
   const xmlNode& Follow(const xmlNode& node) {
@@ -687,7 +688,7 @@ class GmlReader final : public ShapeReader {
 
   irs::containers::FlatHashMap<std::string_view, const xmlNode*> _ids;
   std::string _system_name;
-  std::optional<Reprojection> _reprojection;
+  std::optional<irs::geo::Reprojection> _reprojection;
   Columns _placed;
   const xmlNode* _root = nullptr;
   size_t _size = 0;

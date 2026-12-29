@@ -128,12 +128,25 @@ class GeodesicLine {
     Direction azimuth;
   };
 
+  struct Spread {
+    double reduced_length;
+    double scale;
+  };
+
   GeodesicLine(const Spheroid& spheroid, const Spheroid::Position& from,
                Direction azimuth) noexcept;
 
   Stop At(double distance) const noexcept;
+  Spread SpreadAt(double distance) const noexcept;
 
  private:
+  struct Reached {
+    double arc;
+    Direction to;
+  };
+
+  Reached Reach(double distance) const noexcept;
+
   double _b;
   double _f;
   double _f1;

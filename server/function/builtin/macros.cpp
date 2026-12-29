@@ -225,6 +225,45 @@ FROM (
   bar(count, 0, max(count) over ()) AS bar
 FROM histogram_values(source, col_name, bin_count := bin_count,
                       technique := technique))"},
+  {.name = "postgis_srs_all",
+   .query = "SELECT auth_name, auth_code AS auth_srid, description AS srname, "
+            "wkt1 AS srtext, proj AS proj4text, "
+            "ST_SetSRID(ST_MakePoint(west, south), 4326) AS point_sw, "
+            "ST_SetSRID(ST_MakePoint(east, north), 4326) AS point_ne "
+            "FROM sdb_coordinate_systems() "
+            "WHERE auth_name <> 'OGC' AND kind <> 'geocentric' "
+            "AND NOT deprecated"},
+  {.name = "postgis_srs",
+   .parameters = {{"authority"}, {"code"}},
+   .query = "SELECT s.auth_name, s.auth_code AS auth_srid, "
+            "s.description AS srname, s.wkt1 AS srtext, s.proj AS proj4text, "
+            "ST_SetSRID(ST_MakePoint(s.west, s.south), 4326) AS point_sw, "
+            "ST_SetSRID(ST_MakePoint(s.east, s.north), 4326) AS point_ne "
+            "FROM (SELECT 1) one LEFT JOIN sdb_coordinate_systems() s "
+            "ON s.srid = try_cast(code AS integer) "
+            "AND s.auth_name = upper(authority) AND s.auth_code = code"},
+  {.name = "postgis_srs_codes",
+   .parameters = {{"authority"}},
+   .expression = "unnest((SELECT list(s.auth_code ORDER BY s.srid) "
+                 "FROM sdb_coordinate_systems() s "
+                 "WHERE s.auth_name = upper(authority) "
+                 "AND s.kind <> 'geocentric' AND NOT s.deprecated))"},
+  {.name = "postgis_srs_search",
+   .parameters = {{"bounds"}, {.name = "authname", .default_value = "'EPSG'"}},
+   .query = "SELECT s.auth_name, s.auth_code AS auth_srid, "
+            "s.description AS srname, s.wkt1 AS srtext, s.proj AS proj4text, "
+            "ST_SetSRID(ST_MakePoint(s.west, s.south), 4326) AS point_sw, "
+            "ST_SetSRID(ST_MakePoint(s.east, s.north), 4326) AS point_ne "
+            "FROM sdb_coordinate_systems() s "
+            "WHERE s.kind = 'projected' AND s.body = 'Earth' "
+            "AND NOT s.deprecated "
+            "AND s.auth_name = upper(authname) "
+            "AND s.south <= ST_YMin(bounds) AND s.north >= ST_YMax(bounds) "
+            "AND CASE WHEN s.west <= s.east "
+            "THEN s.west <= ST_XMin(bounds) AND s.east >= ST_XMax(bounds) "
+            "ELSE s.west <= ST_XMin(bounds) OR s.east >= ST_XMax(bounds) END "
+            "ORDER BY (s.east - s.west + CASE WHEN s.west > s.east THEN 360 "
+            "ELSE 0 END) * (s.north - s.south), s.srid"},
   {.name = "sdb_logs_parsed",
    .parameters = {{"log_type"}},
    .query = "SELECT * EXCLUDE (message), "

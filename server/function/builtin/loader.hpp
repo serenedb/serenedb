@@ -159,7 +159,6 @@ class BuiltinFunctions final {
 void RegisterDefaultFunctions(BuiltinFunctions& builtins);
 
 void RegisterArrowFunctions(BuiltinFunctions& builtins);
-void RegisterCoordinateSystems(BuiltinFunctions& builtins);
 void RegisterCopyFunctions(BuiltinFunctions& builtins);
 void RegisterDefaultMacros(BuiltinFunctions& builtins);
 void RegisterPragmaFunctions(BuiltinFunctions& builtins);

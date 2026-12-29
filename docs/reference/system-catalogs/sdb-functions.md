@@ -164,22 +164,25 @@ The [`information_schema.referential_constraints`](./information-schema.md#refer
 
 ## `sdb_coordinate_systems`
 
-The `sdb_coordinate_systems()` function lists the available [coordinate reference systems](../sql/types/geometry.md#how-are-coordinate-reference-systems-stored-in-serenedb) (CRS) for use with the [`GEOMETRY`](../sql/types/geometry.md) data type.
+The `sdb_coordinate_systems()` function lists the [coordinate reference systems](../sql/types/geometry.md#how-are-coordinate-reference-systems-stored-in-serenedb) (CRS) that SereneDB knows for the [`GEOMETRY`](../sql/types/geometry.md) data type and `ST_Transform`: those of the EPSG and ESRI registries, and the ones of OGC with longitude and latitude. The view `spatial_ref_sys` has the same systems without OGC's, with the columns it has in PostGIS, and so do the functions `postgis_srs`, `postgis_srs_all`, `postgis_srs_codes` and `postgis_srs_search`.
 
 <SqlLogicTest id="reference/system-catalogs/sdb-functions/example_007" />
 
-| Column          | Description                                                                                                                          | Type      |
-| :-------------- | :----------------------------------------------------------------------------------------------------------------------------------- | :-------- |
-| `database_name` | The name of the database that stores the CRS definition.                                                                             | `VARCHAR` |
-| `database_oid`  | Internal identifier of the database that stores the CRS definition.                                                                  | `BIGINT`  |
-| `schema_name`   | The SQL name of the schema that stores the CRS definition.                                                                           | `VARCHAR` |
-| `schema_oid`    | Internal identifier of the schema that stores the CRS definition.                                                                    | `BIGINT`  |
-| `crs_oid`       | Unique internal identifier for the CRS.                                                                                              | `BIGINT`  |
-| `crs_name`      | A unique name that identifies the CRS. (Typically, this value is identical to the `auth_name` and `auth_code`, separated by a colon) | `VARCHAR` |
-| `auth_name`     | The name of the authorithy that defined the CRS.                                                                                     | `VARCHAR` |
-| `auth_code`     | The code that defined the CRS within its authority.                                                                                  | `VARCHAR` |
-| `projjson`      | The projjson encoding of the CRS.                                                                                                    | `VARCHAR` |
-| `wkt2_2019`     | The Well-Known Text (WKT) representation of the CRS.                                                                                 | `VARCHAR` |
+| Column                           | Description                                                                                                       | Type      |
+| :------------------------------- | :---------------------------------------------------------------------------------------------------------------- | :-------- |
+| `crs_name`                       | The identifier of the CRS: `auth_name` and `auth_code`, separated by a colon.                                     | `VARCHAR` |
+| `srid`                           | The number of the CRS, which `ST_SRID` returns and `ST_Transform` takes.                                          | `INTEGER` |
+| `auth_name`                      | The registry that defines the CRS: `EPSG`, `ESRI` or `OGC`.                                                       | `VARCHAR` |
+| `auth_code`                      | The code of the CRS in its registry.                                                                              | `VARCHAR` |
+| `description`                    | The name of the CRS.                                                                                              | `VARCHAR` |
+| `kind`                           | `geographic`, `geographic 3D`, `geocentric`, `projected` or `compound`, a horizontal CRS with heights of its own. | `VARCHAR` |
+| `body`                           | The planet or moon the CRS is for, such as `Earth`.                                                               | `VARCHAR` |
+| `deprecated`                     | Whether the registry advises against the CRS, because another one replaces it.                                    | `BOOLEAN` |
+| `west`, `south`, `east`, `north` | The area the CRS is for, in degrees. An area over the 180th meridian has a `west` above its `east`.               | `DOUBLE`  |
+| `proj`                           | The CRS as a PROJ string, or `NULL` when it can't be one.                                                         | `VARCHAR` |
+| `wkt1`                           | The CRS in Well-Known Text (WKT) 1, as `spatial_ref_sys` has it.                                                  | `VARCHAR` |
+| `wkt2_2019`                      | The CRS in WKT 2.                                                                                                 | `VARCHAR` |
+| `projjson`                       | The CRS in PROJJSON.                                                                                              | `VARCHAR` |
 
 ## `sdb_databases`
 

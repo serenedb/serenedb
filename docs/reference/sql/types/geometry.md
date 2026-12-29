@@ -103,19 +103,19 @@ Keep track of the CRS of each dataset you work with. A spatial operation on geom
 
 To prevent such mistakes, a `GEOMETRY` column can carry a CRS. It is a parameter of the type, given as a CRS "identifier": a column of type `GEOMETRY('OGC:CRS84')` holds geometries in the "OGC CRS84" coordinate reference system.
 
-A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic CRS that covers the whole globe, with the longitude in `X` and the latitude in `Y`. SereneDB knows that only because `OGC:CRS84` is registered in the system catalog as a _known_ CRS.
+A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic CRS that covers the whole globe, with the longitude in `X` and the latitude in `Y`.
 
-The identifiers `EPSG:<number>` and `ESRI:<number>` name the systems of these two registries, such as `EPSG:4326` and `EPSG:3857`. SereneDB keeps the number, the SRID, but has no definition for it. The catalog holds the definitions of `OGC:CRS84` and `OGC:CRS83`.
+The identifiers `EPSG:<number>` and `ESRI:<number>` name the systems of these two registries, such as `EPSG:4326` and `EPSG:3857`. The number is the SRID. SereneDB knows the more than 10,000 systems of both registries with their definitions, and those of OGC with longitude and latitude: `OGC:CRS84`, `OGC:CRS83` and `OGC:CRS27`. A geographic system keeps the longitude in `X` and the latitude in `Y`, whatever order the registry gives its axes. A number that neither registry has is kept as it is.
 
 An SRID stands for the same identifier: `'SRID=3857;POINT(1 2)'`, [`ST_SetSRID(geom, 3857)`](../functions/geometry.md#coordinate-reference-systems) and `GEOMETRY('EPSG:3857')` give the same type, and `ST_SRID` returns the number. The SRID of a query parameter counts too, whether it is a parameter of its own or stands in the text of one. In the rows of a column of text or WKB, which can't all name one type, an SRID is dropped: set it with `ST_SetSRID`.
 
-The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every CRS with a definition:
+The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every known CRS with its definition, and so does the view `spatial_ref_sys` with the columns it has in PostGIS:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_006" />
 
 ### Handling Unknown Coordinate Reference Systems
 
-A `GEOMETRY` type can name a CRS of the system catalog or one by its `EPSG` or `ESRI` number. Another identifier fails with an error, whether you write the type yourself or it comes with a geospatial dataset you import:
+A `GEOMETRY` type can name a known CRS or one by its `EPSG` or `ESRI` number. Another identifier fails with an error, whether you write the type yourself or it comes with a geospatial dataset you import:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_007" />
 
@@ -123,7 +123,11 @@ With the setting `ignore_unknown_crs` set to `true`, SereneDB drops an unknown C
 
 <SqlLogicTest id="reference/sql/types/geometry/example_008" />
 
-A `GEOMETRY` type you write yourself can also take a full CRS definition, in WKT or PROJJSON, as its parameter in place of an identifier. Full definitions are long, though, which makes them awkward to type in an interactive session.
+A `GEOMETRY` type you write yourself can also take a full CRS definition, in WKT or PROJJSON, as its parameter in place of an identifier. When it describes a known CRS, the type gets the identifier of that one, also when the definition spells it as ESRI's software does:
+
+<SqlLogicTest id="reference/sql/types/geometry/definition" />
+
+A definition of a CRS of your own stays in the type as a whole. It has to be WKT 2 or PROJJSON.
 
 SQL has no statement that defines a custom CRS, and a database can't store a custom definition for SereneDB to resolve the identifiers of geometry columns from.
 
@@ -131,7 +135,15 @@ SQL has no statement that defines a custom CRS, and a database can't store a cus
 
 With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. The `&&` operator compares bounding boxes without this check. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
 
-SereneDB records and checks the CRS, but it doesn't convert coordinates from one CRS to another, so there is no `ST_Transform`. Load geometries in the CRS you want to work in.
+`ST_Transform` converts the coordinates to another CRS, given by its SRID or as text: an identifier, a name, a PROJ string or a definition in WKT or PROJJSON. The result has the CRS of the SRID:
+
+<SqlLogicTest id="reference/sql/types/geometry/transform" />
+
+The SRID can come from a column, for example to give every point the UTM zone it lies in. The result then has no CRS, because the values of one column share a type. `ST_Transform(geom, from, srid)` takes the CRS of the input as text:
+
+<SqlLogicTest id="reference/sql/types/geometry/transform_rows" />
+
+Systems on different datums, such as WGS 84 and the older national ones, lie up to a few hundred metres apart. `ST_Transform` applies the shift that is the most accurate one at the place of each point. It has no grid files, which describe the difference of two datums point by point, so for some countries its answers are up to a few metres off those of software that has them.
 
 `ST_SetCRS(geom, crs)` gives a geometry without a CRS one, or replaces its CRS and keeps the coordinates as they are. That fits data that is in the right CRS already but carries a wrong CRS or none:
 

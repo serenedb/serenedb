@@ -241,9 +241,29 @@ write("berlin.prj", b'GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_198
       b'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]')
 t.expect(read("berlin", "n, ST_SRID(geom) AS srid, typeof(geom) AS type"), ["n", "srid", "type"],
          [[1, 4326, "GEOMETRY('EPSG:4326')"]])
-write_shapefile("zone", POINT, [point(390000, 5820000)], [N], [[b"1"]])
-write("zone.prj", b'PROJCS["ETRS_1989_UTM_Zone_33N",GEOGCS["GCS_ETRS_1989"]]\n')
-t.expect(read("zone", "n, ST_SRID(geom) AS srid"), ["n", "srid"], [[1, 25833]])
+ETRS89 = ('GEOGCS["GCS_ETRS_1989",DATUM["D_ETRS_1989",SPHEROID["GRS_1980",6378137.0,298.257222101]],'
+          'PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]]')
+
+
+def projected(name, projection, **parameters):
+    values = "".join(f'PARAMETER["{key}",{value}],' for key, value in parameters.items())
+    return f'PROJCS["{name}",{ETRS89},PROJECTION["{projection}"],{values}UNIT["Meter",1.0]]'
+
+
+for name, text, srid in (
+    ("zone", projected("ETRS_1989_UTM_Zone_33N", "Transverse_Mercator", False_Easting=500000.0, False_Northing=0.0,
+                       Central_Meridian=15.0, Scale_Factor=0.9996, Latitude_Of_Origin=0.0) + "\n", 25833),
+    ("lambert", projected("any name", "Lambert_Azimuthal_Equal_Area", False_Easting=4321000.0,
+                          False_Northing=3210000.0, Central_Meridian=10.0, Latitude_Of_Origin=52.0), 3035),
+    ("levels", ETRS89 + ',VERTCS["EVRF_2007",VDATUM["European_Vertical_Reference_Frame_2007"],'
+                        'PARAMETER["Vertical_Shift",0.0],PARAMETER["Direction",1.0],UNIT["Meter",1.0]]', 4258),
+    ("own", projected("mine", "Transverse_Mercator", Central_Meridian=15.5), 0),
+    ("cut", ETRS89[:-10], 0),
+    ("local", 'LOCAL_CS["a quarry",UNIT["Meter",1.0]]', 0),
+):
+    write_shapefile(name, POINT, [point(390000, 5820000)], [N], [[b"1"]])
+    write(f"{name}.prj", text.encode())
+    t.expect(read(name, "n, ST_SRID(geom) AS srid"), ["n", "srid"], [[1, srid]])
 
 t.section("Many files as one table, with filters on the attributes, the shapes and the files.")
 for part in (1, 2, 3):

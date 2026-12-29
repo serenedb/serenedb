@@ -47,6 +47,7 @@
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/coordinate_system_reader.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -58,7 +59,6 @@
 #include "server/formats/pushed_filters.hpp"
 #include "server/formats/shapefile/converter.hpp"
 #include "server/formats/shapefile/files.hpp"
-#include "server/formats/shapefile/projection.hpp"
 #include "server/function/types/geometric.hpp"
 
 namespace duckdb {
@@ -109,10 +109,21 @@ AttributeEncoding EncodingOf(FileSystem& fs, const std::string& path,
                        : FindEncoding(named).value_or(AttributeEncoding::Bytes);
 }
 
+std::optional<CoordinateReferenceSystem> SystemOf(FileSystem& fs,
+                                                  const std::string& path) {
+  const auto projection = shp::ReadSibling(fs, path, ".prj");
+  const auto written = irs::geo::ReadCoordinateSystem(projection);
+  const auto known = written ? written->Identify() : std::nullopt;
+  if (!known) {
+    return std::nullopt;
+  }
+  return CoordinateReferenceSystem{CoordinateReferenceSystem::NameOf(
+    known->Srid(), CoordinateReferenceSystem::NameForm::Short)};
+}
+
 LogicalType GeometryOf(FileSystem& fs, const std::string& path) {
-  const auto srid = shp::SridOfProjection(shp::ReadSibling(fs, path, ".prj"));
-  return srid ? LogicalType::GEOMETRY(absl::StrCat("EPSG:", *srid))
-              : LogicalType::GEOMETRY();
+  const auto system = SystemOf(fs, path);
+  return system ? LogicalType::GEOMETRY(*system) : LogicalType::GEOMETRY();
 }
 
 LogicalType TypeOf(const shp::Field& field, AttributeEncoding encoding) {
@@ -705,10 +716,9 @@ void ReadMetadata(ClientContext& context, TableFunctionInput& input,
       FlatVector::GetDataMutable<double>(bounds[axis + 2])[row] =
         shapes.Max()[axis];
     }
-    if (const auto srid =
-          shp::SridOfProjection(shp::ReadSibling(fs, path, ".prj"))) {
+    if (const auto system = SystemOf(fs, path)) {
       FlatVector::GetDataMutable<int32_t>(output.data[4])[row] =
-        static_cast<int32_t>(*srid);
+        static_cast<int32_t>(system->GetSrid());
     } else {
       FlatVector::SetNull(output.data[4], row, true);
     }

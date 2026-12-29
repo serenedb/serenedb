@@ -33,7 +33,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "server/formats/shapefile/files.hpp"
-#include "server/formats/shapefile/projection.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -576,30 +575,6 @@ TEST_F(ShapefileTest, HeightsAndMeasures) {
   ShpReader short_point{Fs(), write("cut", 11, cut)};
   ExpectError([&] { short_point.Read(0, 1, 1 << 20); }, ERRCODE_IO_ERROR,
               "shape 1 is 20 bytes long");
-}
-
-TEST(ShapefileProjectionTest, NamesOfCoordinateSystems) {
-  for (
-    const auto& [wkt, srid] :
-    std::initializer_list<std::pair<const char*, uint32_t>>{
-      {R"(GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984",SPHEROID["WGS_1984",6378137.0,298.257223563]],PRIMEM["Greenwich",0.0],UNIT["Degree",0.0174532925199433]])",
-       4326},
-      {R"(PROJCS["WGS_1984_UTM_Zone_33N",GEOGCS["GCS_WGS_1984"]])", 32633},
-      {R"(PROJCS["WGS_1984_UTM_Zone_7S",GEOGCS["GCS_WGS_1984"]])", 32707},
-      {R"(PROJCS["ETRS_1989_UTM_Zone_32N",GEOGCS["GCS_ETRS_1989"]])", 25832},
-      {R"(PROJCS["WGS_1984_Web_Mercator_Auxiliary_Sphere",GEOGCS["GCS_WGS_1984"]])",
-       3857},
-      {"PROJCS[\"anything\",GEOGCS[\"WGS 84\",AUTHORITY[\"EPSG\",\"4326\"]],"
-       "AUTHORITY[\"EPSG\",\"31467\"]]\n",
-       31467},
-    }) {
-    EXPECT_EQ(shp::SridOfProjection(wkt), srid) << wkt;
-  }
-  for (const auto* wkt :
-       {"", "GEOGCS", R"(PROJCS["WGS_1984_UTM_Zone_61N",GEOGCS["x"]])",
-        R"(PROJCS["mine",GEOGCS["WGS 84",AUTHORITY["EPSG","4326"]]])"}) {
-    EXPECT_FALSE(shp::SridOfProjection(wkt)) << wkt;
-  }
 }
 
 TEST_F(ShapefileTest, BasePath) {

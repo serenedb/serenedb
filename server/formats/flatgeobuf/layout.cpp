@@ -31,8 +31,8 @@
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/coordinate_system_reader.hpp"
 #include "server/formats/arrow/flatbuffer.hpp"
-#include "server/formats/shapefile/projection.hpp"
 
 namespace irs::flatgeobuf {
 
@@ -82,7 +82,9 @@ Header ReadHeader(std::span<const std::byte> bytes) {
           .GetSrid();
     }
     if (header.srid == 0) {
-      header.srid = shapefile::SridOfProjection(header.wkt).value_or(0);
+      const auto written = geo::ReadCoordinateSystem(header.wkt);
+      const auto known = written ? written->Identify() : std::nullopt;
+      header.srid = known ? known->Srid() : 0;
     }
   }
   return header;

@@ -85,7 +85,7 @@ The type of `geom` carries the coordinate system of the `.prj` file, so that it 
 
 <SqlLogicTest id="data/formats/shapefile/coordinate_system" />
 
-SereneDB recognizes an EPSG code in the file and the names that ESRI software writes for WGS 84, Web Mercator, the UTM zones of WGS 84, ETRS89 and NAD83, and the most common national grids. For another file, `geom` has no coordinate system: set it with [`ST_SetSRID`](../../reference/sql/functions/geometry.md#coordinate-reference-systems).
+SereneDB compares the definition in the file with the systems of the [EPSG and ESRI registries](../../reference/sql/types/geometry.md#how-are-coordinate-reference-systems-stored-in-serenedb): the projection, its parameters, the datum and the units decide, so the name doesn't have to match. When none of them is the same, `geom` has no coordinate system: set it with [`ST_SetSRID`](../../reference/sql/functions/geometry.md#coordinate-reference-systems).
 
 ### Row Numbers
 

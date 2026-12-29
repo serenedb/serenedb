@@ -20,96 +20,56 @@
 
 #pragma once
 
-#include <array>
 #include <cstddef>
-#include <cstdint>
-#include <optional>
-#include <string_view>
+#include <memory>
+#include <vector>
+
+#include "iresearch/utils/geo/projection_spec.hpp"
 
 namespace irs::geo {
 
-struct ProjectionSpec {
-  enum class Kind : uint8_t {
-    LonLat,
-    Mercator,
-    TransverseMercator,
-    LambertConic,
-    AlbersConic,
-    LambertAzimuthal,
-    PolarStereographic,
-    CylindricalEqualArea,
-    Equirectangular,
-  };
-
-  static std::optional<ProjectionSpec> OfSrid(uint32_t srid);
-
-  static std::optional<ProjectionSpec> Parse(std::string_view text);
-
-  Kind kind = Kind::LonLat;
-  double radius = 6378137;
-  double flattening = 1 / 298.257223563;
-  double longitude = 0;
-  double latitude = 0;
-  double first_parallel = 0;
-  double second_parallel = 0;
-  std::optional<double> true_scale = std::nullopt;
-  double scale = 1;
-  double easting = 0;
-  double northing = 0;
-  double unit = 1;
-};
-
 class Projection {
  public:
-  explicit Projection(const ProjectionSpec& spec);
+  static std::shared_ptr<const Projection> Make(const ProjectionSpec& spec);
 
-  bool IsLonLat() const noexcept {
-    return _spec.kind == ProjectionSpec::Kind::LonLat;
-  }
+  virtual ~Projection() = default;
 
-  void FromLonLat(double* xs, double* ys, size_t count) const;
-  void ToLonLat(double* xs, double* ys, size_t count) const;
+  virtual void FromLonLat(double* xs, double* ys, double* zs,
+                          size_t count) const noexcept = 0;
+  virtual void ToLonLat(double* xs, double* ys, double* zs,
+                        size_t count) const noexcept = 0;
+};
+
+class Reprojection {
+ public:
+  Reprojection(const ProjectionSpec& from, const ProjectionSpec& to);
+
+  void Apply(double* xs, double* ys, double* zs, size_t count) const noexcept;
 
  private:
-  using Series = std::array<double, 6>;
+  struct Side {
+    Side(const Datum& datum, const Area& area);
 
-  struct Place {
-    double x;
-    double y;
+    const DatumShift* ShiftAt(double longitude, double latitude,
+                              bool is_served) const noexcept;
+
+    double radius;
+    double e2;
+    std::vector<DatumShift> shifts;
+    bool holds_everywhere = false;
   };
 
-  template<ProjectionSpec::Kind Kind>
-  Place Forward(double turn, double latitude) const noexcept;
-  template<ProjectionSpec::Kind Kind>
-  Place Inverse(double x, double y) const noexcept;
+  void ChangeDatum(double* xs, double* ys, double* zs,
+                   size_t count) const noexcept;
 
-  double Isometric(double sin, double tan) const noexcept;
-  double LatitudeOfIsometric(double isometric) const noexcept;
-  double ParallelRadius(double latitude) const noexcept;
-  double Authalic(double sin) const noexcept;
-  double LatitudeOfAuthalic(double authalic) const noexcept;
-
-  void PrepareTransverse();
-  void PrepareConic();
-  void PrepareAlbers();
-  void PrepareAzimuthal();
-  void PreparePolar();
-  void PrepareEquirectangular();
-
-  ProjectionSpec _spec;
-  double _e2;
-  double _e;
-  double _scale = 1;
-  double _polar = 0;
-  double _cone = 1;
-  double _constant = 0;
-  double _origin = 0;
-  double _side = 1;
-  double _sin_origin = 0;
-  double _cos_origin = 1;
-  double _stretch = 1;
-  Series _forward{};
-  Series _inverse{};
+  std::shared_ptr<const Projection> _from;
+  std::shared_ptr<const Projection> _to;
+  Area _from_area;
+  Area _to_area;
+  Side _before;
+  Side _after;
+  bool _changes_datum;
+  bool _changes_height;
 };
 
 }  // namespace irs::geo

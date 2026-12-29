@@ -3904,7 +3904,7 @@ uint64_t JSONValue::GetUnsignedInteger() const {
 
 int64_t JSONValue::GetSignedInteger() const { return node->signed_integer; }
 
-double JSONValue::GetDouble() const { return node->real; }
+double JSONValue::GetDouble() const { return node ? node->GetNumber() : 0; }
 
 JSONValue JSONValue::GetMember(std::string_view key) const {
   return JSONValue(node ? node->Get(key) : nullptr);

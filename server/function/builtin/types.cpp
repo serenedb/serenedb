@@ -40,7 +40,6 @@
 #include "server/catalog/types/logical.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/function/builtin/loader.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/function/type_constructor.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -311,7 +310,7 @@ LogicalType BindGeo(BindLogicalTypeInput& input) {
   if (absl::c_all_of(text, absl::ascii_isalpha)) {
     ThrowInvalidShape(input, text);
   }
-  if (const auto crs = TryIdentifyCoordinateSystem(text)) {
+  if (const auto crs = CoordinateReferenceSystem::Identify(text)) {
     return GeoType::WithCRS(ID, crs->GetDefinition());
   }
   if (input.context && Settings::Get<IgnoreUnknownCrsSetting>(*input.context)) {

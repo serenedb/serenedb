@@ -30,7 +30,6 @@
 #include "server/formats/arrow/to_arrow_schema.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "server/formats/parquet/variant_iterator.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/session/connection_context.hpp"
 
 namespace duckdb {
@@ -402,7 +401,7 @@ struct ArrowGeometry {
     const auto extension_metadata =
       schema_metadata.GetOption(ArrowSchemaMetadata::ARROW_METADATA_KEY);
 
-    std::unique_ptr<CoordinateReferenceSystem> duckdb_crs;
+    std::optional<CoordinateReferenceSystem> duckdb_crs;
     auto geo_type = LogicalType::GEOMETRY();
 
     if (!extension_metadata.empty()) {
@@ -427,11 +426,11 @@ struct ArrowGeometry {
       // Pick out the CRS if present
       auto crs = val.GetMember("crs");
       if (crs.IsString()) {
-        duckdb_crs = TryIdentifyCoordinateSystem(crs.GetString());
+        duckdb_crs = CoordinateReferenceSystem::Identify(crs.GetString());
       } else if (crs.IsObject()) {
         // Stringify the object
-        duckdb_crs =
-          TryIdentifyCoordinateSystem(crs.ToString(JSONWriteFlags::NONE));
+        duckdb_crs = CoordinateReferenceSystem::Identify(
+          crs.ToString(JSONWriteFlags::NONE));
       }
     }
 
@@ -462,7 +461,7 @@ struct ArrowGeometry {
   static void WriteCRS(JSONStringWriter& writer,
                        const CoordinateReferenceSystem& crs) {
     const auto converted =
-      TryConvertCoordinateSystem(crs, CoordinateReferenceSystemType::PROJJSON);
+      crs.ConvertTo(CoordinateReferenceSystemType::PROJJSON);
     const auto& crs_def =
       converted ? converted->GetDefinition() : crs.GetDefinition();
     const auto& crs_type = converted ? converted->GetType() : crs.GetType();

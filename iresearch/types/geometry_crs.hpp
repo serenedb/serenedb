@@ -13,6 +13,9 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -39,8 +42,6 @@ enum class CoordinateReferenceSystemType : uint8_t {
 };
 
 class CoordinateReferenceSystem {
-  friend class CoordinateReferenceSystemProvider;
-
  public:
   CoordinateReferenceSystem() = default;
 
@@ -93,6 +94,11 @@ class CoordinateReferenceSystem {
   };
 
   static std::string NameOf(uint32_t srid, NameForm form);
+
+  static std::optional<CoordinateReferenceSystem> Identify(
+    std::string_view text);
+  std::optional<CoordinateReferenceSystem> ConvertTo(
+    CoordinateReferenceSystemType type) const;
 
   uint32_t GetSrid() const { return srid; }
   Ellipsoid GetEllipsoid() const;

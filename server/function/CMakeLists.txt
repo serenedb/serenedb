@@ -171,7 +171,6 @@ sdb_unity_sources(
     scalar_function.cpp
     serialization.cpp
     set.cpp
-    spatial/coordinate_systems.cpp
     spatial/geometry_type.cpp
     table_function.cpp
     type_constructor.cpp

@@ -60,7 +60,7 @@ In a file with a spatial index, a filter that compares `geom` with a constant sh
 | DateTime | `TIMESTAMP`, in UTC when the value has a time zone |
 | Binary | `BLOB` |
 
-A feature without a shape has a `NULL` in `geom`, and an attribute that a feature leaves out is `NULL`. The type of `geom` carries the coordinate system of the file. Shapes with Z or M coordinates keep them. Curves, triangulated surfaces and polyhedral surfaces are not supported: the query fails.
+A feature without a shape has a `NULL` in `geom`, and an attribute that a feature leaves out is `NULL`. The type of `geom` carries the coordinate system of the file, which its header gives by number or as a definition. Shapes with Z or M coordinates keep them. Curves, triangulated surfaces and polyhedral surfaces are not supported: the query fails.
 
 ### Row Numbers
 

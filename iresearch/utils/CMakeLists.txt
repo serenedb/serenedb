@@ -198,6 +198,9 @@ target_sources(
         geo/circles.cpp
         geo/clusters.cpp
         geo/concave_hull.cpp
+        geo/coordinate_system.cpp
+        geo/coordinate_system_reader.cpp
+        geo/coordinate_system_text.cpp
         geo/coverage.cpp
         geo/coverage_checker.cpp
         geo/coverage_cleaner.cpp
@@ -229,7 +232,10 @@ target_sources(
         geo/polygon_hull.cpp
         geo/polygon_triangles.cpp
         geo/polygonizer.cpp
+        geo/proj_string.cpp
         geo/projection.cpp
+        geo/projection_methods.cpp
+        geo/projections/latitudes.cpp
         geo/reach.cpp
         geo/relate.cpp
         geo/ring_clipper.cpp
@@ -248,6 +254,7 @@ target_sources(
         geo/triangulation.cpp
         geo/validity.cpp
         geo/voronoi.cpp
+        geo/wkt_tree.cpp
 )
 
 if(IRESEARCH_BENCH)

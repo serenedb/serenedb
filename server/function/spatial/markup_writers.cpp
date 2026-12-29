@@ -490,7 +490,7 @@ ScalarFunction GmlOf(const LogicalType& type) {
 }
 
 struct KmlData final : FunctionData {
-  explicit KmlData(std::optional<Reprojection> reprojection)
+  explicit KmlData(std::optional<irs::geo::Reprojection> reprojection)
     : reprojection{std::move(reprojection)} {}
 
   std::unique_ptr<FunctionData> Copy() const final {
@@ -499,23 +499,21 @@ struct KmlData final : FunctionData {
 
   bool Equals(const FunctionData&) const final { return true; }
 
-  std::optional<Reprojection> reprojection;
+  std::optional<irs::geo::Reprojection> reprojection;
 };
 
 constexpr std::string_view kAsKml = "ST_AsKML";
 
 class ReprojectedSink {
  public:
-  ReprojectedSink(MarkupSink& sink, const Reprojection& reprojection,
+  ReprojectedSink(MarkupSink& sink, const irs::geo::Reprojection& reprojection,
                   Columns& columns) noexcept
     : _sink{sink}, _reprojection{reprojection}, _columns{columns} {}
 
   void Begin(GeometryShape shape, uint32_t parts) { _sink.Begin(shape, parts); }
 
   void Part(const Vertices& vertices) {
-    _columns.Clear();
-    _columns.Add(vertices);
-    _reprojection.Apply(vertices, _columns.Axis(0), _columns.Axis(1), kAsKml);
+    Reproject(_reprojection, vertices, _columns, kAsKml);
     _sink.Part(_columns.View());
   }
 
@@ -523,7 +521,7 @@ class ReprojectedSink {
 
  private:
   MarkupSink& _sink;
-  const Reprojection& _reprojection;
+  const irs::geo::Reprojection& _reprojection;
   Columns& _columns;
 };
 
@@ -563,10 +561,10 @@ std::unique_ptr<FunctionData> BindKml(BindScalarFunctionInput& input) {
   GeoTypes::PropagateCRS(input);
   const auto srid = GeoType::GetSrid(input.GetArguments()[0]->GetReturnType());
   const auto from = ProjectionOf(srid, kAsKml);
-  return std::make_unique<KmlData>(from.kind ==
-                                       irs::geo::ProjectionSpec::Kind::LonLat
-                                     ? std::nullopt
-                                     : std::optional{Reprojection{from, {}}});
+  return std::make_unique<KmlData>(
+    from.kind == irs::geo::ProjectionSpec::Kind::LonLat
+      ? std::nullopt
+      : std::optional{irs::geo::Reprojection{from, {}}});
 }
 
 class X3dWriter {

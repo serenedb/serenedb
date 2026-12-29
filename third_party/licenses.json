@@ -129,6 +129,18 @@
       "files": ["resources/licenses/duckdb-spatial/LICENSE"]
     },
     {
+      "name": "EPSG Geodetic Parameter Dataset",
+      "url": "https://epsg.org",
+      "license": "LicenseRef-EPSG-Terms-of-Use",
+      "files": ["resources/licenses/epsg/TERMS"]
+    },
+    {
+      "name": "Esri projection engine definitions",
+      "url": "https://github.com/Esri/projection-engine-db-doc",
+      "license": "Apache-2.0",
+      "files": ["resources/licenses/esri/LICENSE"]
+    },
+    {
       "name": "fast_float",
       "url": "https://github.com/fastfloat/fast_float",
       "license": "Apache-2.0 OR BSL-1.0 OR MIT",
@@ -276,6 +288,13 @@
       "license": "PostgreSQL",
       "files": ["resources/licenses/postgresql/COPYRIGHT"],
       "paths": ["third_party/postgres-cmake"]
+    },
+    {
+      "name": "PROJ",
+      "url": "https://proj.org",
+      "license": "MIT",
+      "files": ["resources/licenses/proj/LICENSE"],
+      "paths": ["third_party/proj-cmake"]
     },
     {
       "name": "RE2",

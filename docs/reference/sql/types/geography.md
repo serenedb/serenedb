@@ -50,7 +50,7 @@ A `GEOGRAPHY` is in WGS 84, the system of GPS, whose identifier is `OGC:CRS84`. 
 
 <SqlLogicTest id="reference/sql/types/geography/crs" />
 
-A cast to a type that names no system keeps the one of its source. A cast between systems is an error, because it wouldn't convert the coordinates. [`ST_SetCRS`](../functions/geometry.md#coordinate-reference-systems) replaces the system and keeps the coordinates as they are.
+A cast to a type that names no system keeps the one of its source. A cast between systems is an error, because it wouldn't convert the coordinates: [`ST_Transform`](./geometry.md#working-with-geometries-in-different-coordinate-reference-systems) does. [`ST_SetCRS`](../functions/geometry.md#coordinate-reference-systems) replaces the system and keeps the coordinates as they are.
 
 ## Bounding Boxes and Statistics
 

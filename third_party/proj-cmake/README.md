@@ -1,0 +1,11 @@
+# Coordinate reference systems
+
+The table behind `iresearch/utils/geo/coordinate_system.hpp`: every system of the EPSG and ESRI registries, and the shifts between their datums and WGS 84. It is generated from the database of [PROJ](https://proj.org), which is released under the MIT License. The definitions themselves are the EPSG Geodetic Parameter Dataset of the International Association of Oil & Gas Producers, used under its [terms](../../resources/licenses/epsg/TERMS), and those of Esri's projection engine, under the [Apache License](../../resources/licenses/esri/LICENSE).
+
+EPSG publishes a new version a few times a year, and every release of PROJ takes the newest one. To update, take `proj.db` and `projinfo` from the newest PROJ (the packages `proj-data` and `proj-bin` of Debian, or a build of it), then:
+
+```sh
+python3 scripts/generate_coordinate_systems.py --proj-db <proj.db>
+```
+
+It prints how many systems there are and how far off the shifts that stand for several steps are at most, and records a stamp that `--check` compares. Then run `serenedb iresearch-test --gtest_filter='CoordinateSystem*'`, which reads every system back from the texts it is written as, and the tests in `tests/sqllogic/any/pg/geometry/`.

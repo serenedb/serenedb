@@ -58,6 +58,8 @@ inline constexpr duckdb::idx_t kGeographyColumnsView =
   irs::pg::kMinSystem + 409;
 inline constexpr duckdb::idx_t kGeographyColumnsRule =
   irs::pg::kMinSystem + 410;
+inline constexpr duckdb::idx_t kSpatialRefSysView = irs::pg::kMinSystem + 411;
+inline constexpr duckdb::idx_t kSpatialRefSysRule = irs::pg::kMinSystem + 412;
 
 inline constexpr std::array kForeignDataWrappers{
   irs::pg::SystemObject{irs::pg::kMinSystem + 500, "clickhouse_fdw"},

@@ -627,7 +627,7 @@ GeodesicLine::GeodesicLine(const Spheroid& spheroid,
   _b3 = SeriesAt<true, Spheroid::kOrder - 1>(_from, _c3);
 }
 
-GeodesicLine::Stop GeodesicLine::At(double distance) const noexcept {
+GeodesicLine::Reached GeodesicLine::Reach(double distance) const noexcept {
   const auto tau = distance / (_b * _a1);
   const auto reverted =
     SeriesAt<true, Spheroid::kOrder>(Sum(_tau, OfRadians(tau)), _c1p);
@@ -639,6 +639,34 @@ GeodesicLine::Stop GeodesicLine::At(double distance) const noexcept {
     arc -= error / std::sqrt(1 + _k2 * Square(to.sin));
     to = Sum(_from, OfRadians(arc));
   }
+  return {arc, to};
+}
+
+GeodesicLine::Spread GeodesicLine::SpreadAt(double distance) const noexcept {
+  const auto [arc, to] = Reach(distance);
+  const auto expansion = ExpansionOf(_k2);
+  const auto a2 = ReducedScale(expansion);
+  Spheroid::Series series;
+  Fourier(kC2, expansion, series);
+  for (int l = 1; l <= Spheroid::kOrder; ++l) {
+    series[l] = _a1 * _c1[l] - a2 * series[l];
+  }
+  const auto j12 =
+    (_a1 - a2) * arc + SeriesBetween<true, Spheroid::kOrder>(_from, to, series);
+  const auto stretch1 = std::sqrt(1 + _k2 * Square(_from.sin));
+  const auto stretch2 = std::sqrt(1 + _k2 * Square(to.sin));
+  const auto t =
+    _k2 * (to.sin - _from.sin) * (to.sin + _from.sin) / (stretch1 + stretch2);
+  return {
+    .reduced_length =
+      _b * (stretch2 * (_from.cos * to.sin) - stretch1 * (_from.sin * to.cos) -
+            _from.cos * to.cos * j12),
+    .scale = std::cos(arc) + (t * to.sin - to.cos * j12) * _from.sin / stretch1,
+  };
+}
+
+GeodesicLine::Stop GeodesicLine::At(double distance) const noexcept {
+  auto [arc, to] = Reach(distance);
   auto cos_latitude = std::hypot(_equator.sin, _equator.cos * to.cos);
   if (cos_latitude == 0) {
     cos_latitude = to.cos = kTiny;

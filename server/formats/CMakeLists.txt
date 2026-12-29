@@ -134,7 +134,6 @@ sdb_unity_sources(
     formats_shapefile
     shapefile/converter.cpp
     shapefile/files.cpp
-    shapefile/projection.cpp
     shapefile/read_shapefile.cpp
     shapefile/register.cpp
 )

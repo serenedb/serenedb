@@ -32,7 +32,6 @@
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "server/formats/multi_file/data.hpp"
-#include "server/function/spatial/coordinate_systems.hpp"
 #include "server/remote/iceberg/metadata/type.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -196,7 +195,7 @@ static LogicalType ParseGeoType(LogicalTypeId id, std::string_view type_str,
     throw InvalidConfigurationException("Invalid %s type format: %s",
                                         magic_enum::enum_name(id), type_str);
   }
-  const auto known = TryIdentifyCoordinateSystem(crs);
+  const auto known = CoordinateReferenceSystem::Identify(crs);
   return known ? GeoType::WithCRS(id, *known) : GeoType::WithCRS(id, crs);
 }
 

@@ -18,13 +18,21 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma once
+#include "server/catalog/system/views.hpp"
 
-#include <optional>
-#include <string_view>
+namespace sdb::pg {
 
-namespace irs::shapefile {
+extern constexpr SystemView kSdbSpatialRefSys{.schema = "pg_catalog",
+                                              .name = "spatial_ref_sys",
+                                              .oid = kSpatialRefSysView,
+                                              .rule = kSpatialRefSysRule,
+                                              .sql = R"sql(SELECT
+    srid,
+    auth_name,
+    srid AS auth_srid,
+    wkt1 AS srtext,
+    proj AS proj4text
+FROM sdb_coordinate_systems()
+WHERE auth_name <> 'OGC')sql"};
 
-std::optional<uint32_t> SridOfProjection(std::string_view wkt);
-
-}  // namespace irs::shapefile
+}  // namespace sdb::pg

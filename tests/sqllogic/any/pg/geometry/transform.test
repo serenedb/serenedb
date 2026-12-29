@@ -141,7 +141,8 @@ skipif postgres
 statement error
 SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, '+proj=nonsense');
 ----
-db error: ERROR: ST_Transform doesn't know the coordinate system "+proj=nonsense"
+db error: ERROR: ST_Transform can't use the coordinate system "+proj=nonsense": the projection "nonsense" is not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.
 
 
 
@@ -157,4 +158,5 @@ skipif postgres
 statement error
 SELECT ST_Transform('SRID=4326;POINT(0 1)'::geometry, 'nonsense');
 ----
-db error: ERROR: ST_Transform doesn't know the coordinate system "nonsense"
+db error: ERROR: ST_Transform can't use the coordinate system "nonsense": a system of the kind nonsense is not supported
+HINT: It takes a name such as 'EPSG:32633', a PROJ string, WKT and PROJJSON.

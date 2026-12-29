@@ -25,15 +25,21 @@
 #include <cmath>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/columns.hpp"
+#include "iresearch/utils/geo/coordinate_system.hpp"
+#include "iresearch/utils/geo/coordinate_system_reader.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/expression/state.hpp"
@@ -47,31 +53,41 @@ namespace {
 
 using irs::geo::Columns;
 using irs::geo::ProjectionSpec;
+using irs::geo::Reprojection;
 
 constexpr std::string_view kName = "ST_Transform";
 
-struct TransformData final : FunctionData {
-  TransformData(const Reprojection& reprojection, std::string key)
-    : reprojection{reprojection}, key{std::move(key)} {}
+Reprojection Between(const ProjectionSpec& from, const ProjectionSpec& to) {
+  constexpr double kSameBody = 0.02;
+  if (std::abs(from.datum.radius / to.datum.radius - 1) > kSameBody) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(kName, " can't change between the systems of two planets"));
+  }
+  return {from, to};
+}
 
+struct TransformData final : FunctionData {
   std::unique_ptr<FunctionData> Copy() const final {
     return std::make_unique<TransformData>(*this);
   }
 
   bool Equals(const FunctionData& other) const final {
-    return key == downCast<TransformData>(other).key;
+    const auto& data = downCast<TransformData>(other);
+    return from_key == data.from_key && to_key == data.to_key;
   }
 
-  Reprojection reprojection;
-  std::string key;
+  std::optional<ProjectionSpec> from;
+  std::optional<ProjectionSpec> to;
+  std::optional<Reprojection> reprojection;
+  std::string from_key;
+  std::string to_key;
 };
 
 struct Transformed : Editing {
   irs::geo::Vertices Vertices(GeometryShape, uint32_t,
                               const irs::geo::Vertices& vertices) {
-    columns.Clear();
-    columns.Add(vertices);
-    reprojection.Apply(vertices, columns.Axis(0), columns.Axis(1), kName);
+    Reproject(reprojection, vertices, columns, kName);
     return columns.View();
   }
 
@@ -79,30 +95,121 @@ struct Transformed : Editing {
   const Reprojection& reprojection;
 };
 
-void Transform(DataChunk& args, ExpressionState& state, Vector& result) {
-  const auto& data = downCast<TransformData>(
+const TransformData& DataOf(const ExpressionState& state) {
+  return downCast<TransformData>(
     *downCast<BoundFunctionExpression>(state.expr).BindInfo());
+}
+
+void Transform(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& reprojection = *DataOf(state).reprojection;
   Columns columns;
   EditShapes<>(args, result, [&](irs::geo::ShapeWriter&) {
-    return Transformed{.columns = columns, .reprojection = data.reprojection};
+    return Transformed{.columns = columns, .reprojection = reprojection};
   });
 }
 
-ProjectionSpec SpecOf(const std::string& text) {
-  if (const auto spec = ProjectionSpec::Parse(text)) {
-    return *spec;
+ProjectionSpec SpecOf(std::string_view text) {
+  if (const auto reference = CoordinateReferenceSystem::ParseReference(text);
+      reference.srid != 0) {
+    return ProjectionOf(reference.srid, kName);
   }
-  const CoordinateReferenceSystem system{text};
-  if (system.GetSrid() == 0) {
+  if (const auto named = irs::geo::CoordinateSystem::Named(text)) {
+    return ProjectionOf(named->Srid(), kName);
+  }
+  const auto system = irs::geo::ReadCoordinateSystem(text);
+  if (!system || !system->spec) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(kName, " doesn't know the coordinate system \"", text, "\""));
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(kName, " can't use the coordinate system \"", text,
+              "\": ", system ? system->spec.error() : system.error()),
+      ERR_HINT("It takes a name such as 'EPSG:32633', a PROJ string, WKT and "
+               "PROJJSON."));
   }
-  return ProjectionOf(system.GetSrid(), kName);
+  return *system->spec;
 }
 
-std::string ConstantText(BindScalarFunctionInput& input, idx_t argument) {
-  return StringValue::Get(input.GetNonNullConstant(argument));
+ProjectionSpec SpecOf(int32_t srid) {
+  if (srid <= 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(kName, " takes an SRID above 0, not ", srid));
+  }
+  return ProjectionOf(static_cast<uint32_t>(srid), kName);
+}
+
+ProjectionSpec SpecOf(const string_t& text) { return SpecOf(text.AsView()); }
+
+struct RowSystems final : FunctionLocalState {
+  struct Constant {};
+
+  static uint32_t IdOf(Constant) noexcept { return 0; }
+  static uint32_t IdOf(int32_t srid) noexcept {
+    return static_cast<uint32_t>(srid);
+  }
+  uint32_t IdOf(const string_t& text) {
+    constexpr uint32_t kText = uint32_t{1} << 31;
+    const auto next = static_cast<uint32_t>(texts.size());
+    return kText | texts.try_emplace(text.AsView(), next).first->second;
+  }
+
+  static ProjectionSpec SpecOfRow(const std::optional<ProjectionSpec>& known,
+                                  const auto& row) {
+    if constexpr (std::is_same_v<decltype(row), const Constant&>) {
+      return *known;
+    } else {
+      return known ? *known : SpecOf(row);
+    }
+  }
+
+  const Reprojection& Find(const TransformData& data, const auto& from,
+                           const auto& to) {
+    constexpr size_t kMost = 4096;
+    if (known.size() == kMost) {
+      known.clear();
+      texts.clear();
+    }
+    const auto key = uint64_t{IdOf(from)} << 32 | IdOf(to);
+    if (const auto at = known.find(key); at != known.end()) {
+      return at->second;
+    }
+    return known
+      .try_emplace(key,
+                   Between(SpecOfRow(data.from, from), SpecOfRow(data.to, to)))
+      .first->second;
+  }
+
+  irs::containers::NodeHashMap<uint64_t, Reprojection> known;
+  irs::containers::FlatHashMap<std::string, uint32_t> texts;
+};
+
+template<bool FromText, typename To>
+void TransformRows(DataChunk& args, ExpressionState& state, Vector& result) {
+  const auto& data = DataOf(state);
+  auto& systems =
+    downCast<RowSystems>(*ExecuteFunctionState::GetFunctionState(state));
+  Columns columns;
+  const auto edit = [&](const auto& from, const To& to) {
+    return Transformed{.columns = columns,
+                       .reprojection = systems.Find(data, from, to)};
+  };
+  if constexpr (FromText) {
+    EditShapes<string_t, To>(args, result,
+                             [&](irs::geo::ShapeWriter&, const string_t& from,
+                                 const To& to) { return edit(from, to); });
+  } else {
+    EditShapes<To>(args, result, [&](irs::geo::ShapeWriter&, const To& to) {
+      return edit(RowSystems::Constant{}, to);
+    });
+  }
+}
+
+std::optional<Value> ConstantSystem(BindScalarFunctionInput& input,
+                                    idx_t argument) {
+  const auto& expression = *input.GetArguments()[argument];
+  if (!expression.IsFoldable() && !expression.HasParameter()) {
+    return std::nullopt;
+  }
+  auto value = input.GetConstant(argument);
+  return value.IsNull() ? std::nullopt : std::optional{std::move(value)};
 }
 
 template<bool FromText, bool ToText>
@@ -112,36 +219,40 @@ std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput& input) {
   if (GeoType::IsGeo(type)) {
     function.GetArguments()[0] = type;
   }
-  const idx_t last = FromText ? 2 : 1;
-  std::string key;
-  const auto from = [&] {
-    if constexpr (FromText) {
-      key = ConstantText(input, 1);
-      return SpecOf(key);
-    } else {
-      const auto srid = GeoType::GetSrid(type);
-      key = absl::StrCat(srid);
-      return ProjectionOf(srid, kName);
+  auto data = std::make_unique<TransformData>();
+  if constexpr (FromText) {
+    if (const auto text = ConstantSystem(input, 1)) {
+      data->from_key = StringValue::Get(*text);
+      data->from = SpecOf(std::string_view{data->from_key});
     }
-  }();
-  const auto to = [&] {
+  } else if (const auto* crs = GeoType::GetCRS(type);
+             crs && crs->IsComplete()) {
+    data->from_key = crs->GetDefinition();
+    data->from = SpecOf(std::string_view{data->from_key});
+  } else {
+    const auto srid = GeoType::GetSrid(type);
+    data->from_key = absl::StrCat(srid);
+    data->from = ProjectionOf(srid, kName);
+  }
+  if (const auto to = ConstantSystem(input, FromText ? 2 : 1)) {
     if constexpr (ToText) {
-      const auto text = ConstantText(input, last);
-      absl::StrAppend(&key, "|", text);
-      return SpecOf(text);
+      data->to_key = StringValue::Get(*to);
+      data->to = SpecOf(std::string_view{data->to_key});
     } else {
-      const auto srid = input.GetNonNullConstant(last).GetValue<int32_t>();
-      absl::StrAppend(&key, "|", srid);
-      if (srid <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG(kName, " takes an SRID above 0, not ", srid));
-      }
+      const auto srid = to->GetValue<int32_t>();
+      data->to_key = absl::StrCat(srid);
+      data->to = SpecOf(srid);
       function.SetReturnType(GeometryOfSrid(srid));
-      return ProjectionOf(static_cast<uint32_t>(srid), kName);
     }
-  }();
-  return std::make_unique<TransformData>(Reprojection{from, to},
-                                         std::move(key));
+  }
+  if (data->from && data->to) {
+    data->reprojection = Between(*data->from, *data->to);
+  } else {
+    function.SetFunctionCallback(
+      TransformRows<FromText, std::conditional_t<ToText, string_t, int32_t>>);
+    function.SetInitStateCallback(InitGeoState<RowSystems>);
+  }
+  return data;
 }
 
 template<bool FromText, bool ToText>
@@ -165,7 +276,8 @@ ProjectionSpec ProjectionOf(uint32_t srid, std::string_view function) {
       ERR_MSG(function, " needs to know the coordinate system of its input"),
       ERR_HINT("ST_SetSRID sets it."));
   }
-  const auto spec = ProjectionSpec::OfSrid(srid);
+  const auto system = irs::geo::CoordinateSystem::Find(srid);
+  const auto spec = system ? system->Spec() : std::nullopt;
   if (!spec) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -176,11 +288,16 @@ ProjectionSpec ProjectionOf(uint32_t srid, std::string_view function) {
   return *spec;
 }
 
-void Reprojection::Apply(const irs::geo::Vertices& vertices, double* xs,
-                         double* ys, std::string_view function) const {
+void Reproject(const Reprojection& reprojection,
+               const irs::geo::Vertices& vertices, Columns& into,
+               std::string_view function) {
+  constexpr size_t kZ = 2;
+  into.Clear();
+  into.Add(vertices);
   const auto count = vertices.size();
-  _from.ToLonLat(xs, ys, count);
-  _to.FromLonLat(xs, ys, count);
+  auto* xs = into.Axis(0);
+  auto* ys = into.Axis(1);
+  reprojection.Apply(xs, ys, vertices.Has(kZ) ? into.Axis(kZ) : nullptr, count);
   for (idx_t at = 0; at != count; ++at) {
     if (std::isfinite(xs[at] + ys[at])) {
       continue;

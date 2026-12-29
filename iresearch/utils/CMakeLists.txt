@@ -13,6 +13,7 @@ target_sources(
         automaton/regexp_ngram.cpp
         automaton/regexp_pattern.cpp
         automaton/wildcard_pattern.cpp
+        error/sql_exception.cpp
         system/cgroup.cpp
         compression/frames.cpp
         compression/fsst.cpp
@@ -25,7 +26,6 @@ target_sources(
         distance/string/jaro.cpp
         distance/string/weighted_distance.cpp
         distance/vector_kernels.cpp
-        error/mapping.cpp
         hash/crypto.cpp
         icu/break_iterator.cpp
         icu/casing.cpp
@@ -104,14 +104,8 @@ sdb_unity_sources(
 sdb_unity_sources(
     iresearch
     utils_error
-    error/binder_exception.cpp
-    error/conversion_exception.cpp
-    error/data.cpp
-    error/error_manager.cpp
-    error/exception.cpp
-    error/exception_format_value.cpp
-    error/parser_exception.cpp
     error/query_location.cpp
+    error/sql_error.cpp
 )
 
 sdb_unity_sources(

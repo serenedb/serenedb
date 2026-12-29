@@ -391,15 +391,9 @@ class Builder {
   }
 
   LeafPart MakeLeaf(const QueryBuilder& query) {
-    const auto record = query.Stats(Scoring());
-    const detail::ScoreArgs args{
-      .scorer = record.scorer,
-      .stats = record.stats,
-      .fetcher = &_fetcher,
-      .boost = query.Boost(),
-    };
-    const auto* stats = StatsOf(_stats, record.stats);
-    const bool scored = record.stats != nullptr;
+    const auto args = detail::ArgsOf(query, Scoring());
+    const auto* stats = StatsOf(_stats, args.stats);
+    const bool scored = args.stats != nullptr;
     const TermReader* reader = nullptr;
     score_t scale = 1;
     Subject subject;

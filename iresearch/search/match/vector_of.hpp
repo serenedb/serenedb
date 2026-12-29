@@ -152,11 +152,7 @@ typename Family::Result MakeVectorScored(
     return {};
   }
   const auto& scoring = Family::Scoring(ctx);
-  const auto record = query.Stats(scoring);
-  const ScoreArgs score{.scorer = record.scorer,
-                        .stats = record.stats,
-                        .fetcher = scoring.fetcher,
-                        .boost = query.Boost()};
+  const auto score = ArgsOf(query, scoring);
   return ResolveRescore<Gate>(query, [&]<bool Rescore>() {
     return ResolveVector<Gate, Rescore>(
       query, edge, std::move(inner),

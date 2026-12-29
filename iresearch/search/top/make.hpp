@@ -35,6 +35,7 @@
 #include "iresearch/search/fill/leaves.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/match/phrase_match.hpp"
+#include "iresearch/search/plan/make_shape.hpp"
 #include "iresearch/search/plan/plan.hpp"
 #include "iresearch/search/scorers/score_args.hpp"
 #include "iresearch/search/top/posting_pruned_disj.hpp"
@@ -49,15 +50,6 @@
 #include "iresearch/utils/meta/empty.hpp"
 
 namespace irs::top {
-
-template<template<typename...> typename Shape, typename... Parts,
-         typename... Args>
-Root::ptr MakeShape(const Context& ctx, Args&&... args) {
-  return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
-    return std::make_unique<Shape<Parts..., decltype(table)>>(
-      table, std::forward<Args>(args)...);
-  });
-}
 
 inline uint64_t PrunedCandidates(uint64_t docs, const Context& ctx) noexcept {
   if (docs <= ctx.k || ctx.k == 0) {

@@ -19,19 +19,33 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <memory>
+#include <utility>
 
+#include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
-#include "iresearch/search/lead/all_docs.hpp"
-#include "iresearch/search/lead/constant_scored.hpp"
-#include "iresearch/search/lead/impl.hpp"
-#include "iresearch/search/lead/plan.hpp"
-#include "iresearch/search/lead/recipe_scored.hpp"
+#include "iresearch/search/bitset/with_mask.hpp"
+#include "iresearch/search/probe/all_docs.hpp"
+#include "iresearch/search/probe/constant_scored.hpp"
+#include "iresearch/search/probe/impl.hpp"
+#include "iresearch/search/probe/make.hpp"
 
-namespace irs::lead {
+namespace irs::probe {
+
+Node::ptr MakeAllDocs(const SegmentView& segment) {
+  return std::make_unique<Impl<AllDocs>>(segment);
+}
+
+Node::ptr MakeLiveDocs(const SegmentView& segment) {
+  return ResolveDocsMask(
+    segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
+      return std::make_unique<Impl<detail::LiveDocs<Mask>>>(
+        std::move(docs_mask), static_cast<doc_id_t>(segment.Docs()));
+    });
+}
 
 Node::ptr MakeAllScored(const SegmentView& segment, score_t score) {
   using Node = ConstantScored<AllDocs>;
   return std::make_unique<Impl<Node>>(score, segment);
 }
 
-}  // namespace irs::lead
+}  // namespace irs::probe

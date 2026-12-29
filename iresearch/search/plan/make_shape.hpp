@@ -18,20 +18,27 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#pragma once
+
 #include <memory>
 #include <utility>
 
-#include "iresearch/index/segment/view.hpp"
-#include "iresearch/search/probe/all_docs.hpp"
-#include "iresearch/search/probe/constant_scored.hpp"
-#include "iresearch/search/probe/impl.hpp"
-#include "iresearch/search/probe/make.hpp"
+#include "iresearch/search/plan/table_filter.hpp"
 
-namespace irs::probe {
+namespace irs {
 
-Node::ptr MakeAllScored(const SegmentView& segment, score_t score) {
-  using Node = ConstantScored<AllDocs>;
-  return std::make_unique<Impl<Node>>(score, segment);
+template<template<typename...> typename Shape, typename... Parts,
+         typename Context, typename... Args>
+typename Context::Root::ptr MakeShape(const Context& ctx, Args&&... args) {
+  using Result = typename Context::Root::ptr;
+  if constexpr (requires { ctx.table; }) {
+    return detail::WithTable(ctx.table, [&](auto table) -> Result {
+      return std::make_unique<Shape<Parts..., decltype(table)>>(
+        table, std::forward<Args>(args)...);
+    });
+  } else {
+    return std::make_unique<Shape<Parts...>>(std::forward<Args>(args)...);
+  }
 }
 
-}  // namespace irs::probe
+}  // namespace irs

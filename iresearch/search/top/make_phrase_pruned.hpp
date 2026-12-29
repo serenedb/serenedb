@@ -44,14 +44,10 @@ Result BuildPrunedPhrase(irs::detail::PhraseKind<M>, const Query& query,
     if (!query.state.boosts.empty() || !query.state.reader) {
       return {};
     }
-    const auto record = query.Stats(ScoredOf(ctx));
-    if (!record.stats) {
+    const auto args = irs::detail::ArgsOf(query, ScoredOf(ctx));
+    if (!args.stats) {
       return {};
     }
-    const irs::detail::ScoreArgs args{.scorer = record.scorer,
-                                      .stats = record.stats,
-                                      .fetcher = &ctx.fetcher,
-                                      .boost = query.Boost()};
     return irs::detail::BuildPhrase<M, true, false, false>(
       query, [&]<typename Slots>(auto&&... rest) -> Result {
         return make.template operator()<Slots>(

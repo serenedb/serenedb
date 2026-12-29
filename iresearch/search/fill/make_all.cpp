@@ -25,6 +25,7 @@
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/with_mask.hpp"
 #include "iresearch/search/fill/all_docs.hpp"
+#include "iresearch/search/fill/constant_scored.hpp"
 #include "iresearch/search/fill/family.hpp"
 #include "iresearch/search/fill/impl.hpp"
 #include "iresearch/search/fill/make.hpp"
@@ -41,6 +42,11 @@ Node::ptr Family::MakeLiveDocs(const SegmentView& segment) {
       return std::make_unique<Impl<LiveDocs<Mask>>>(
         std::move(docs_mask), static_cast<doc_id_t>(segment.Docs()));
     });
+}
+
+Node::ptr MakeAllScored(const SegmentView& segment, ScoreMergeType merge,
+                        score_t score) {
+  return std::make_unique<Impl<ConstantScored<AllDocs>>>(merge, score, segment);
 }
 
 }  // namespace irs::fill

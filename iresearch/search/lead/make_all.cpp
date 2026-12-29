@@ -24,17 +24,19 @@
 #include "iresearch/index/docs_mask/docs_mask.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/bitset/with_mask.hpp"
-#include "iresearch/search/probe/all_docs.hpp"
-#include "iresearch/search/probe/impl.hpp"
-#include "iresearch/search/probe/make.hpp"
+#include "iresearch/search/lead/all_docs.hpp"
+#include "iresearch/search/lead/constant_scored.hpp"
+#include "iresearch/search/lead/family.hpp"
+#include "iresearch/search/lead/impl.hpp"
+#include "iresearch/search/lead/plan.hpp"
 
-namespace irs::probe {
+namespace irs::lead {
 
 Node::ptr MakeAllDocs(const SegmentView& segment) {
   return std::make_unique<Impl<AllDocs>>(segment);
 }
 
-Node::ptr MakeLiveDocs(const SegmentView& segment) {
+Node::ptr Family::MakeLiveDocs(const SegmentView& segment) {
   return ResolveDocsMask(
     segment, [&]<DocsMaskType Mask>(Mask docs_mask) -> Node::ptr {
       return std::make_unique<Impl<detail::LiveDocs<Mask>>>(
@@ -42,4 +44,9 @@ Node::ptr MakeLiveDocs(const SegmentView& segment) {
     });
 }
 
-}  // namespace irs::probe
+Node::ptr MakeAllScored(const SegmentView& segment, score_t score) {
+  using Node = ConstantScored<AllDocs>;
+  return std::make_unique<Impl<Node>>(score, segment);
+}
+
+}  // namespace irs::lead

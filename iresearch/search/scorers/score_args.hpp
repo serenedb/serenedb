@@ -54,17 +54,22 @@ struct StatsRecord {
   const Scorer* scorer = nullptr;
 };
 
+inline ScoreArgs ArgsOf(const StatsRecord& record, ColumnArgsFetcher* fetcher,
+                        score_t boost) noexcept {
+  return {
+    .scorer = record.scorer,
+    .stats = record.stats,
+    .fetcher = fetcher,
+    .boost = boost,
+  };
+}
+
 struct ScoreRecipe {
   const SegmentView* segment = nullptr;
   ColumnArgsFetcher* fetcher = nullptr;
 
   ScoreArgs Args(const StatsRecord& record, score_t boost) const noexcept {
-    return {
-      .scorer = record.scorer,
-      .stats = record.stats,
-      .fetcher = fetcher,
-      .boost = boost,
-    };
+    return ArgsOf(record, fetcher, boost);
   }
 };
 

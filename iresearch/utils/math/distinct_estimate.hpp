@@ -107,7 +107,6 @@ class DifferentKeys {
     return std::bit_ceil(2 * std::max(most, kBucket));
   }
 
-  DifferentKeys() = default;
   explicit DifferentKeys(std::span<uint64_t> slots) : _slots{slots} {
     SDB_ASSERT(std::has_single_bit(slots.size()) && slots.size() >= kBucket);
     absl::c_fill(_slots, kFree);

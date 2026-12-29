@@ -842,12 +842,15 @@ TEST(DuckDBScheduler, WhatATaskWaitsForAtItsEndHearsItsInterrupt) {
       bool interrupted = false;
       std::atomic<bool> ended{false};
       scheduler.ScheduleTask(
-        *producer, std::make_shared<EndingTask>(result, [&] {
-          const auto current = duckdb::TaskScheduler::CurrentAccount();
-          interrupted =
-            current && !current->interrupts.Sleep(absl::Seconds(10));
-          ended = true;
-        }),
+        *producer,
+        std::make_shared<EndingTask>(
+          result,
+          [&] {
+            const auto current = duckdb::TaskScheduler::CurrentAccount();
+            interrupted =
+              current && !current->interrupts.Sleep(absl::Seconds(10));
+            ended = true;
+          }),
         pool);
       ASSERT_TRUE(WaitFor([&] { return ended.load(); }));
       EXPECT_TRUE(interrupted);

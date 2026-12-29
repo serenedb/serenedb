@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 
 #include <cstdint>
 #include <limits>
@@ -84,9 +85,12 @@ idx_t OverloadCost(const FunctionSignature& signature,
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
                           std::span<const ArgumentType> arguments,
                           bool infer_parameters);
-optional_idx ChooseForConstants(
-  ClientContext& context, std::span<const SimpleFunction* const> functions,
-  std::span<const ArgumentType> arguments);
+using SignatureAt = absl::FunctionRef<const FunctionSignature&(uint32_t)>;
+
+optional_idx ChooseForConstants(ClientContext& context, uint32_t count,
+                                SignatureAt signature_at,
+                                std::span<const ArgumentType> arguments,
+                                std::span<const uint32_t> cheapest);
 
 ErrorData OverloadError(const Identifier& name,
                         std::span<const SimpleFunction* const> functions,
@@ -176,12 +180,14 @@ optional_idx ChooseOverload(ClientContext& context, const Identifier& name,
                             std::span<const ArgumentType> arguments,
                             ErrorData& error, bool infer_parameters = false) {
   const auto cheapest = ChooseOverloads(set, arguments, infer_parameters);
-  if (set.functions.size() > 1 && HasUntypedBesideTyped(arguments) &&
-      (cheapest.size() != 1 ||
-       !ReadsConstants(context, set.functions[cheapest.front()]->GetSignature(),
-                       arguments))) {
-    const auto chosen =
-      ChooseForConstants(context, FunctionsOf(set), arguments);
+  if (set.functions.size() > 1 &&
+      (cheapest.size() > 1 || HasUntypedBesideTyped(arguments))) {
+    const auto chosen = ChooseForConstants(
+      context, static_cast<uint32_t>(set.functions.size()),
+      [&](uint32_t version) -> const FunctionSignature& {
+        return set.functions[version]->GetSignature();
+      },
+      arguments, cheapest);
     if (chosen.IsValid()) {
       return chosen;
     }

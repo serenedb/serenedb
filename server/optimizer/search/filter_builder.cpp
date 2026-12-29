@@ -2028,11 +2028,7 @@ bool HasScorableLeaf(const irs::Filter& filter) {
   return false;
 }
 
-void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
-                        const irs::Scorer* scorer) {
-  if (ctx.negated) {
-    return;
-  }
+void ApplyScoreOverride(irs::BooleanFilter& scope, const irs::Scorer* scorer) {
   const auto scored_clauses =
     scope.Size(irs::Occur::Must) + scope.Size(irs::Occur::Should);
   if (auto* leaf = ClaimOf(scope).leaf;
@@ -2054,17 +2050,19 @@ void ApplyScoreOverride(const FilterContext& ctx, irs::BooleanFilter& scope,
 
 // A modifier claims exactly the clauses the inner build produced, and a
 // bucket gives no way to name them afterwards -- the term side is sorted
-// rather than appended -- so the build gets a node of its own.
-std::unique_ptr<irs::BooleanFilter> OpenScope() {
-  return std::make_unique<irs::BooleanFilter>();
+// rather than appended -- so the build gets a node of its own. A match under
+// NOT adds no score, so its modifiers claim nothing.
+std::unique_ptr<irs::BooleanFilter> OpenScope(const FilterContext& ctx) {
+  return ctx.negated ? nullptr : std::make_unique<irs::BooleanFilter>();
 }
 
-BoolTarget ScopeTarget(const std::unique_ptr<irs::BooleanFilter>& scope) {
-  return {scope.get(), irs::Occur::Must};
+BoolTarget ScopeTarget(BoolTarget parent,
+                       const std::unique_ptr<irs::BooleanFilter>& scope) {
+  return scope ? BoolTarget{scope.get(), irs::Occur::Must} : parent;
 }
 
 void CloseScope(BoolTarget parent, std::unique_ptr<irs::BooleanFilter> scope) {
-  if (!scope->Empty()) {
+  if (scope && !scope->Empty()) {
     parent.Add(std::move(scope));
   }
 }
@@ -2146,10 +2144,12 @@ bool TryDispatchScoreCast(BoolTarget parent, const FilterContext& ctx,
     return false;
   }
   const auto* scorer = ResolveScoreOverride(ctx, *expr);
-  auto scope = OpenScope();
-  BuildTSQuery(ScopeTarget(scope), ctx, column_info,
+  auto scope = OpenScope(ctx);
+  BuildTSQuery(ScopeTarget(parent, scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
-  ApplyScoreOverride(ctx, *scope, scorer);
+  if (scope) {
+    ApplyScoreOverride(*scope, scorer);
+  }
   CloseScope(parent, std::move(scope));
   return true;
 }
@@ -2166,10 +2166,12 @@ bool TryDispatchMergeCast(BoolTarget parent, const FilterContext& ctx,
   if (!merge) {
     return false;
   }
-  auto scope = OpenScope();
-  BuildTSQuery(ScopeTarget(scope), ctx, column_info,
+  auto scope = OpenScope(ctx);
+  BuildTSQuery(ScopeTarget(parent, scope), ctx, column_info,
                duckdb::BoundCastExpression::Child(cast_expr));
-  ApplyMerge(*scope, *merge);
+  if (scope) {
+    ApplyMerge(*scope, *merge);
+  }
   CloseScope(parent, std::move(scope));
   return true;
 }
@@ -2213,10 +2215,11 @@ bool TryDispatchMinMatchCast(BoolTarget parent, const FilterContext& ctx,
 }
 
 std::unique_ptr<irs::BooleanFilter> BuildSqlModifierScope(
-  const FilterContext& ctx, const duckdb::Expression& child,
+  BoolTarget parent, const FilterContext& ctx, const duckdb::Expression& child,
   std::string_view modifier, std::string_view hint) {
-  auto scope = OpenScope();
-  if (auto s = FromExpression(ScopeTarget(scope), ctx, child); !s.ok()) {
+  auto scope = OpenScope(ctx);
+  if (auto s = FromExpression(ScopeTarget(parent, scope), ctx, child);
+      !s.ok()) {
     ThrowUnclaimedModifier(modifier, s, hint);
   }
   return scope;
@@ -2235,10 +2238,12 @@ bool TryDispatchSqlScoreCast(BoolTarget filter, const FilterContext& ctx,
   }
   const auto* scorer = ResolveScoreOverride(ctx, *expr);
   auto scope = BuildSqlModifierScope(
-    ctx, duckdb::BoundCastExpression::Child(cast_expr), "::score(...)",
+    filter, ctx, duckdb::BoundCastExpression::Child(cast_expr), "::score(...)",
     "score is only meaningful inside an inverted-index match. Move it into an "
     "`@@` match or remove it.");
-  ApplyScoreOverride(ctx, *scope, scorer);
+  if (scope) {
+    ApplyScoreOverride(*scope, scorer);
+  }
   CloseScope(filter, std::move(scope));
   return true;
 }
@@ -2256,9 +2261,10 @@ bool TryDispatchSqlMergeCast(BoolTarget filter, const FilterContext& ctx,
   }
   const auto& child = duckdb::BoundCastExpression::Child(cast_expr);
   auto scope = BuildSqlModifierScope(
-    ctx, child, "::merge",
+    filter, ctx, child, "::merge",
     "merge is only meaningful on an inverted-index boolean group.");
-  if (child.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+  if (scope &&
+      child.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     ApplyMerge(*scope, *merge);
   }
   CloseScope(filter, std::move(scope));
@@ -2312,8 +2318,8 @@ bool TryDispatchSqlMinMatchCast(BoolTarget filter, const FilterContext& ctx,
   const auto& operand = duckdb::BoundCastExpression::Child(cast_expr);
   const auto branches = CountMinMatchBranches(operand);
   CheckMinMatchGroup(cast_expr, *min_match, branches);
-  auto scope =
-    BuildSqlModifierScope(ctx, operand, "::min_match", kMinMatchUnclaimedHint);
+  auto scope = BuildSqlModifierScope(filter, ctx, operand, "::min_match",
+                                     kMinMatchUnclaimedHint);
   auto* group = ClaimOf(*scope).group;
   SDB_ASSERT(group && group->Size(irs::Occur::Should) == branches);
   SetMinMatch(*group, *min_match);
@@ -3347,8 +3353,8 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
   // pays for the node that names them.
   const bool scoped =
     !parts->scorer.empty() || parts->merge != TSQueryMerge::Default;
-  auto scope = scoped ? OpenScope() : nullptr;
-  const auto into = scoped ? ScopeTarget(scope) : parent;
+  auto scope = scoped ? OpenScope(ctx) : nullptr;
+  const auto into = ScopeTarget(parent, scope);
   const auto emit = [&](const FilterContext& sub_ctx) {
     if (structured) {
       BuildTSQuery(into, sub_ctx, column_info, *structured);
@@ -3384,11 +3390,11 @@ void BuildTSQueryValue(BoolTarget parent, const FilterContext& ctx,
   } else {
     build(boosted);
   }
-  if (!scoped) {
+  if (!scope) {
     return;
   }
   if (scorer) {
-    ApplyScoreOverride(ctx, *scope, scorer);
+    ApplyScoreOverride(*scope, scorer);
   }
   ApplyMerge(*scope, parts->merge);
   CloseScope(parent, std::move(scope));
@@ -3608,11 +3614,12 @@ absl::Status FromConjunct(BoolTarget filter, const FilterContext& ctx,
   if (conjunct.GetRewriteGuard() != duckdb::RewriteGuard::DERIVED) {
     return FromExpression(filter, ctx, conjunct);
   }
-  auto scope = OpenScope();
-  if (auto s = FromExpression(ScopeTarget(scope), ctx, conjunct); !s.ok()) {
+  auto scope = OpenScope(ctx);
+  if (auto s = FromExpression(ScopeTarget(filter, scope), ctx, conjunct);
+      !s.ok()) {
     return s;
   }
-  ApplyScoreOverride(ctx, *scope, &irs::Unscored::Instance());
+  ApplyScoreOverride(*scope, &irs::Unscored::Instance());
   CloseScope(filter, std::move(scope));
   return absl::OkStatus();
 }

@@ -99,6 +99,8 @@ target_sources(
         sdb/tables/contributors.cpp
         sdb/tables/flags.cpp
         sdb/tables/licenses.cpp
+        sdb/tables/merges.cpp
+        sdb/tables/merges_history.cpp
         sdb/tables/metrics.cpp
         sdb/tables/progress.cpp
         sdb/views/geography_columns.cpp

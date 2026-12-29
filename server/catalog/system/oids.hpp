@@ -52,14 +52,17 @@ inline constexpr duckdb::idx_t kSdbContributorsTable =
   irs::pg::kMinSystem + 405;
 inline constexpr duckdb::idx_t kPgStatProgressCreateTableAsRule =
   irs::pg::kMinSystem + 406;
-inline constexpr duckdb::idx_t kGeometryColumnsView = irs::pg::kMinSystem + 407;
-inline constexpr duckdb::idx_t kGeometryColumnsRule = irs::pg::kMinSystem + 408;
+inline constexpr duckdb::idx_t kSdbMergesTable = irs::pg::kMinSystem + 407;
+inline constexpr duckdb::idx_t kSdbMergesHistoryTable =
+  irs::pg::kMinSystem + 408;
+inline constexpr duckdb::idx_t kGeometryColumnsView = irs::pg::kMinSystem + 409;
+inline constexpr duckdb::idx_t kGeometryColumnsRule = irs::pg::kMinSystem + 410;
 inline constexpr duckdb::idx_t kGeographyColumnsView =
-  irs::pg::kMinSystem + 409;
+  irs::pg::kMinSystem + 411;
 inline constexpr duckdb::idx_t kGeographyColumnsRule =
-  irs::pg::kMinSystem + 410;
-inline constexpr duckdb::idx_t kSpatialRefSysView = irs::pg::kMinSystem + 411;
-inline constexpr duckdb::idx_t kSpatialRefSysRule = irs::pg::kMinSystem + 412;
+  irs::pg::kMinSystem + 412;
+inline constexpr duckdb::idx_t kSpatialRefSysView = irs::pg::kMinSystem + 413;
+inline constexpr duckdb::idx_t kSpatialRefSysRule = irs::pg::kMinSystem + 414;
 
 inline constexpr std::array kForeignDataWrappers{
   irs::pg::SystemObject{irs::pg::kMinSystem + 500, "clickhouse_fdw"},

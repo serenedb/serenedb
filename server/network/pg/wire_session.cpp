@@ -504,9 +504,9 @@ bool PgWireSession::SetupConnection() {
       SDB_IF_FAILURE("pause_copy_from_mid_stream") {
         static constinit std::atomic_bool gPausing{false};
         if (command == sdb::pg::ProgressCommand::CopyFrom &&
-            !gPausing.exchange(true)) {
+            !gPausing.exchange(true, std::memory_order_relaxed)) {
           SDB_WAIT_ON_FAILURE("pause_copy_from_mid_stream");
-          gPausing.store(false);
+          gPausing.store(false, std::memory_order_relaxed);
         }
       }
       SDB_IF_FAILURE("pause_copy_to_mid_stream") {
@@ -517,9 +517,9 @@ bool PgWireSession::SetupConnection() {
       SDB_IF_FAILURE("pause_ctas_mid_ingest") {
         static constinit std::atomic_bool gPausing{false};
         if (command == sdb::pg::ProgressCommand::CreateTableAs &&
-            !gPausing.exchange(true)) {
+            !gPausing.exchange(true, std::memory_order_relaxed)) {
           SDB_WAIT_ON_FAILURE("pause_ctas_mid_ingest");
-          gPausing.store(false);
+          gPausing.store(false, std::memory_order_relaxed);
         }
       }
     };
@@ -1306,7 +1306,7 @@ yaclib::Task<> PgWireSession::RunCopyFromStdin(
       ERR_MSG("COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow "
               "file format requires a regular file; use FORMAT arrows"));
   }
-  _connection_ctx->copy_stdin_open_count = 0;
+  _connection_ctx->copy_stdin_open_count.store(0, std::memory_order_relaxed);
   // CopyInResponse's column count: the explicit COPY column list, else the
   // target table's column count (PG sends natts + one per-column format code).
   const auto& copy_info =

@@ -1127,7 +1127,7 @@ LogicalType JSONStructure::StructureToType(
     case LogicalTypeId::UBIGINT:
       return LogicalTypeId::HUGEINT;
     case LogicalTypeId::SQLNULL:
-      return LogicalType::SQLNULL;
+      return null_type;
     case LogicalTypeId::GEOMETRY:
       return LogicalType::GEOMETRY();
     default:

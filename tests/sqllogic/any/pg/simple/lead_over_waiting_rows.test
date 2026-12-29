@@ -1,0 +1,50 @@
+statement ok
+CREATE VIEW waiting AS SELECT id, CASE WHEN id % 3 <> 0 THEN id END AS x, 'text ' || id AS s FROM generate_series(0, 6143) AS t(id);
+
+
+query
+SELECT count(*) AS rows, sum(v) AS total FROM (SELECT lead(id * 2 + 1, 2047) OVER () AS v FROM waiting WHERE id NOT IN (1, 2)) AS q;
+----
+rows	total
+6142	33550335
+
+
+query
+SELECT count(*) AS rows, sum(v) AS total FROM (SELECT lead(CASE WHEN id IN (1, 5, 9) THEN 1 ELSE 2 END, 2047) OVER () AS v FROM waiting WHERE id NOT IN (1, 2)) AS q;
+----
+rows	total
+6142	8190
+
+
+query
+SELECT count(*) AS rows, sum(v) AS total, count(v) AS leads FROM (SELECT lead(coalesce(x, 0) + 1, 2047) OVER () AS v FROM waiting) AS q;
+----
+rows	total	leads
+6144	11191637	4097
+
+
+query
+SELECT count(*) AS rows, max(v) AS last, count(v) AS leads FROM (SELECT lead(s || '!', 2000) OVER () AS v FROM waiting WHERE id % 1000 <> 7) AS q;
+----
+rows	last	leads
+6137	text 6143!	4137
+
+
+query
+SELECT id, v, w FROM (SELECT id, lead(id + 1, 1500, -1) OVER () AS v, lead(x IS NULL, 700) OVER () AS w FROM waiting WHERE id NOT IN (1, 2)) AS q WHERE id % 641 = 0 ORDER BY id;
+----
+id	v	w
+0	1503	t
+641	2142	t
+1282	2783	f
+1923	3424	f
+2564	4065	t
+3205	4706	f
+3846	5347	f
+4487	5988	t
+5128	-1	f
+5769	-1	NULL
+
+
+statement ok
+DROP VIEW waiting;

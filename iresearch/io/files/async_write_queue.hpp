@@ -107,7 +107,7 @@ class AsyncWriteQueue {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! Submit writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return executor != nullptr; }
   //! Return whether the async task executor has captured an error.
   bool HasError();
   //! Submit one owned positional request to the configured sync/async write
@@ -265,9 +265,9 @@ class ManagedAsyncWriteQueue : private AsyncWriteTarget {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! RegisterWrite writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return write_queue->IsAsync(); }
   //! Return whether the async task executor has captured an error.
-  bool HasError();
+  bool HasError() { return write_queue->HasError(); }
   //! Schedule as many drain requests as the pending queue allows.
   void SchedulePendingWrites(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
   //! Help drain async writes when pending bytes exceed the current memory
@@ -426,9 +426,15 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
  public:
   //! Return whether writes are drained by async scheduler tasks. If false,
   //! RegisterWrite writes synchronously.
-  bool IsAsync() const;
+  bool IsAsync() const { return write_queue->IsAsync(); }
   //! Return whether the async task executor has captured an error.
-  bool HasError();
+  bool HasError() {
+    if (write_queue->HasError()) {
+      return true;
+    }
+    const absl::MutexLock guard(lock);
+    return static_cast<bool>(local_error);
+  }
   //! Add an owned payload at the next contiguous logical offset to the
   //! configured sync/async write path.
   void RegisterWrite(std::unique_ptr<AsyncWritePayload> payload, idx_t offset,
@@ -437,9 +443,23 @@ class ManagedAsyncWriteStreamQueue : private AsyncWriteTarget {
   //! left.
   void BeginBatch();
   //! Leave a registration batch without scheduling, blocking, or throwing.
-  void LeaveBatch() noexcept;
+  void LeaveBatch() noexcept {
+    if (!write_queue->IsAsync()) {
+      return;
+    }
+    const absl::MutexLock guard(lock);
+    if (batch_depth != 0) {
+      --batch_depth;
+    }
+  }
   //! Return whether a registration batch is currently open.
-  bool HasOpenBatch();
+  bool HasOpenBatch() {
+    if (!write_queue->IsAsync()) {
+      return false;
+    }
+    const absl::MutexLock guard(lock);
+    return batch_depth > 0;
+  }
   //! Schedule as many drain requests as the pending queue allows.
   void SchedulePendingWrites(SchedulePolicy policy = SchedulePolicy::THRESHOLD);
   //! Help drain async writes when pending bytes exceed the current memory

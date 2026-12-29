@@ -20,6 +20,7 @@
 #include "server/formats/multi_file/file_columns.hpp"
 #include "server/function/builtin/lookup.hpp"
 #include "server/function/scalar/nested_functions.hpp"
+#include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/struct/functions.hpp"
 #include "server/function/scalar/struct/utils.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -70,6 +71,7 @@ struct MultiFileIndexMapping {
 enum class FilterConversionType {
   COPY_DIRECTLY,
   CAST_FILTER,
+  CAST_NULL_CHECK,
   CANNOT_CONVERT,
 };
 
@@ -918,16 +920,26 @@ ResultColumnMapping MultiFileColumnMapper::CreateColumnMappingByMapper(
     auto local_index = std::move(column_map.column_index);
     auto local_id = local_index->GetPrimaryIndex();
     auto& local_type = local_columns[local_id].type;
+    const bool measures =
+      global_column.length_of && !local_columns[local_id].length_of;
     auto global_column_type =
       global_id.HasType() ? global_id.GetScanType() : global_column.type;
     auto local_column_type =
       local_index->HasType() ? local_index->GetScanType() : local_type;
-    auto expr =
-      ConstructMapExpression(context, local_idx, column_map, global_column_type,
-                             local_column_type, trivial_map);
+    auto expr = ConstructMapExpression(
+      context, local_idx, column_map,
+      measures ? *global_column.length_of : global_column_type,
+      local_column_type, trivial_map);
+    if (measures) {
+      std::vector<std::unique_ptr<Expression>> value;
+      value.push_back(std::move(expr));
+      expr = BindBuiltinScalarFunction(context, OctetLengthFun::Name,
+                                       std::move(value));
+    }
     reader_data.expressions.push_back(std::move(expr));
-    auto filter_conversion = trivial_map ? FilterConversionType::COPY_DIRECTLY
-                                         : FilterConversionType::CAST_FILTER;
+    auto filter_conversion = measures ? FilterConversionType::CAST_NULL_CHECK
+                             : trivial_map ? FilterConversionType::COPY_DIRECTLY
+                                           : FilterConversionType::CAST_FILTER;
 
     MultiFileColumnMap index_mapping(std::move(*column_map.mapping),
                                      local_column_type, global_column_type,
@@ -1269,6 +1281,11 @@ static std::unique_ptr<TableFilter> TryCastTableFilter(
   return std::make_unique<ExpressionFilter>(std::move(rewritten_expr));
 }
 
+static bool IsNullCheck(const Expression& expr) {
+  return expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NULL ||
+         expr.GetExpressionType() == ExpressionType::OPERATOR_IS_NOT_NULL;
+}
+
 static idx_t StartIndexAtZero(std::unique_ptr<Expression>& root_expr) {
   std::map<idx_t, std::vector<std::reference_wrapper<BoundReferenceExpression>>>
     reference_map;
@@ -1326,6 +1343,12 @@ std::unique_ptr<TableFilterSet> MultiFileColumnMapper::CreateFilters(
         // types are different - try to convert
         local_filter =
           TryCastTableFilter(global_filter, map_entry.mapping, local_type);
+        break;
+      case FilterConversionType::CAST_NULL_CHECK:
+        if (IsNullCheck(*global_filter.expr)) {
+          local_filter =
+            TryCastTableFilter(global_filter, map_entry.mapping, local_type);
+        }
         break;
       default:
         // we need to execute the filter globally

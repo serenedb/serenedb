@@ -126,7 +126,7 @@ class WildcardIndex : public tests::FamilyIndex {
       field.value = value;
       auto doc = ctx.Insert();
       EXPECT_TRUE(tests::InsertField(doc, field));
-      irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(), field);
+      tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(), field);
     }
     _dir.Commit(writer);
     Open();
@@ -420,7 +420,7 @@ TEST(WildcardNGramFilterTest, query) {
       ASSERT_TRUE(tests::InsertField(doc, field));
       auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
-      irs::tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
+      tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
     }
     dir.Commit(writer);
   }
@@ -549,7 +549,7 @@ TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
       ASSERT_TRUE(tests::InsertField(doc, field));
       auto* cs = doc.Columns();
       ASSERT_NE(nullptr, cs);
-      irs::tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
+      tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
     }
     dir.Commit(writer);
   }
@@ -867,7 +867,7 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
           ASSERT_TRUE(tests::InsertField(doc, field));
           auto* cs = doc.Columns();
           ASSERT_NE(nullptr, cs);
-          irs::tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
+          tests::StoreFieldAt(*cs, kStoreId, doc.DocId(), field);
         }
         dir.Commit(writer);
       };

@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -276,6 +277,89 @@ TEST_F(StreamTlsTest, AWriteHoldsOneChunkOfCiphertextWhileThePeerStalls) {
   std::move(join).Invoke();
   EXPECT_EQ(received.size(), body.size());
   EXPECT_TRUE(received == body);
+}
+
+TEST_F(StreamTlsTest, OnlyTheLastRecordOfAWriteIsLimited) {
+  struct Case {
+    std::vector<size_t> pieces;
+    std::vector<size_t> records;
+  };
+  const std::vector<Case> cases{
+    {{100}, {100}},
+    {{8192}, {8192}},
+    {{8193}, {1, 8192}},
+    {{16384}, {8192, 8192}},
+    {{20000}, {11808, 8192}},
+    {{100000}, {16384, 16384, 16384, 16384, 16384, 9888, 8192}},
+    {{70000}, {16384, 16384, 16384, 16384, 4464}},
+    {{200, 30000}, {200, 16384, 5424, 8192}},
+    {{9000, 5}, {9000, 5}},
+    {{9000, 0, 0}, {808, 8192}},
+  };
+  uint16_t port = 0;
+  const int listener = Listen(port);
+  std::vector<std::vector<size_t>> received;
+  std::thread peer{[&] {
+    const int fd = ::accept(listener, nullptr, nullptr);
+    auto* context = SSL_CTX_new(TLS_server_method());
+    SSL_CTX_use_certificate(context, _leaf.cert);
+    SSL_CTX_use_PrivateKey(context, _leaf.key);
+    auto* ssl = SSL_new(context);
+    SSL_set_fd(ssl, fd);
+    std::vector<size_t> records;
+    SSL_set_msg_callback(
+      ssl, [](int, int, int type, const void* data, size_t, SSL*, void* arg) {
+        if (type == SSL3_RT_HEADER) {
+          constexpr size_t kTypeAndTag = 17;
+          const auto* header = static_cast<const uint8_t*>(data);
+          static_cast<std::vector<size_t>*>(arg)->push_back(
+            header[3] * 256 + header[4] - kTypeAndTag);
+        }
+      });
+    SSL_set_msg_callback_arg(ssl, &records);
+    if (SSL_accept(ssl) == 1) {
+      records.clear();
+      std::vector<char> chunk(64 * 1024);
+      for (const auto& expected : cases) {
+        size_t left = absl::c_accumulate(expected.pieces, size_t{0});
+        while (left != 0) {
+          const int got =
+            SSL_read(ssl, chunk.data(), static_cast<int>(chunk.size()));
+          if (got <= 0) {
+            break;
+          }
+          left -= static_cast<size_t>(got);
+        }
+        received.push_back(std::exchange(records, {}));
+      }
+    }
+    SSL_free(ssl);
+    SSL_CTX_free(context);
+    ::close(fd);
+  }};
+  absl::Cleanup stop = [&] {
+    ::shutdown(listener, SHUT_RDWR);
+    peer.join();
+    ::close(listener);
+  };
+
+  Stream stream{_pool.Next()};
+  ASSERT_TRUE(stream.Connect("127.0.0.1", port)) << stream.Error();
+  ASSERT_TRUE(stream.StartTls("127.0.0.1", port, {.ca_file = _ca}))
+    << stream.Error();
+  stream.LimitLastRecord(8192);
+  const std::string body(100000, 'x');
+  for (const auto& expected : cases) {
+    for (const size_t size : expected.pieces) {
+      stream.Outgoing().emplace_back(body.data(), size);
+    }
+    ASSERT_TRUE(stream.Write()) << stream.Error();
+  }
+  std::move(stop).Invoke();
+  ASSERT_EQ(received.size(), cases.size());
+  for (size_t i = 0; i < cases.size(); ++i) {
+    EXPECT_EQ(received[i], cases[i].records) << i;
+  }
 }
 
 TEST_F(StreamTlsTest, EachConnectionResumesWithASessionOfItsOwn) {

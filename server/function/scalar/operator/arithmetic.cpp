@@ -32,6 +32,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
@@ -2010,6 +2011,13 @@ template<>
 timestamp_t InterpolateOperator::Operation(const timestamp_t& lo,
                                            const double d,
                                            const timestamp_t& hi) {
+  if (!lo.IsFinite() || !hi.IsFinite()) [[unlikely]] {
+    if (lo != hi && !lo.IsFinite() && !hi.IsFinite()) {
+      throw ConversionException(
+        "Cannot interpolate between -infinity and infinity");
+    }
+    return lo.IsFinite() ? hi : lo;
+  }
   return timestamp_t(InterpolateInstants(lo.value, d, hi.value));
 }
 

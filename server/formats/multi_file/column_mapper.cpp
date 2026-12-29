@@ -938,6 +938,10 @@ static ColumnIndex PathWithoutExtract(const ColumnIndex& index) {
 static std::unique_ptr<Expression> Extract(ClientContext& context,
                                            std::unique_ptr<Expression> column,
                                            const ColumnIndex& index) {
+  if (IsNullConstant(*column)) {
+    return std::make_unique<BoundConstantExpression>(
+      Value(index.GetScanType()));
+  }
   auto field = BoundCastExpression::AddCastToType(
     context, ExtractFields(context, std::move(column), index),
     index.GetScanType());

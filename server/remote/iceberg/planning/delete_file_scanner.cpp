@@ -12,6 +12,7 @@
 #include "server/remote/iceberg/planning/delete_file_scanner.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -206,16 +207,15 @@ class EqualityDeleteKeys {
         places.push_back(
           IcebergEqualityDeleteColumns::Extract(context, columns, path));
       }
-      auto key = std::move(places.front());
-      types.push_back(key->GetReturnType());
-      if (places.size() > 1) {
-        places.front() = std::move(key);
-        key = std::make_unique<BoundOperatorExpression>(
-          ExpressionType::OPERATOR_COALESCE, types.back());
-        downCast<BoundOperatorExpression>(*key).GetChildrenMutable() =
-          std::move(places);
+      types.push_back(places.front()->GetReturnType());
+      if (places.size() == 1) {
+        _expressions.push_back(std::move(places.front()));
+        continue;
       }
-      _expressions.push_back(std::move(key));
+      auto any = std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_COALESCE, types.back());
+      any->GetChildrenMutable() = std::move(places);
+      _expressions.push_back(std::move(any));
     }
     _executor = std::make_unique<ExpressionExecutor>(context, _expressions);
     _keys.Initialize(context, types);
@@ -391,10 +391,10 @@ static void ScanParquetDeleteFiles(
 
   std::vector<std::reference_wrapper<IcebergEqualityDeleteFile>>
     equality_delete_files;
-  std::vector<std::unique_ptr<EqualityDeleteKeys>> keys;
+  absl::btree_map<std::vector<int32_t>, std::unique_ptr<EqualityDeleteKeys>>
+    keys;
   if (content == IcebergManifestEntryContentType::EQUALITY_DELETES) {
     equality_delete_files.reserve(scan_entries.size());
-    keys.reserve(scan_entries.size());
     irs::containers::ReserveMore(scan_result.equality_delete_data,
                                  scan_entries.size());
     for (auto& scan_entry_ref : scan_entries) {
@@ -405,9 +405,11 @@ static void ScanParquetDeleteFiles(
       equality_delete_files.emplace_back(*equality_delete);
       scan_result.equality_delete_data.push_back(
         {scan_entry.load, std::move(equality_delete)});
-      keys.push_back(std::make_unique<EqualityDeleteKeys>(
-        context.context, multi_file_bind_data.reader_bind.schema,
-        data_file.equality_ids));
+      if (auto& reader = keys[data_file.equality_ids]; !reader) {
+        reader = std::make_unique<EqualityDeleteKeys>(
+          context.context, multi_file_bind_data.reader_bind.schema,
+          data_file.equality_ids);
+      }
     }
   }
 
@@ -433,7 +435,7 @@ static void ScanParquetDeleteFiles(
     } else {
       ScanEqualityDeleteFile(context, scan_entry,
                              equality_delete_files[file_idx].get(), result,
-                             *keys[file_idx]);
+                             *keys.at(scan_entry.file.equality_ids));
     }
   }
 }

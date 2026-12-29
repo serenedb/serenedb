@@ -112,9 +112,10 @@ bool RecordsEmptyRows(const ScanGlobalState& g,
   for (const auto& cf : g.col_filters) {
     if (cf.lasting) {
       filters.push_back({.field = cf.field, .filter = cf.lasting.get()});
-      fast = fast && irs::utils::downCast<duckdb::ExpressionFilterState>(
-                       states.State(*g.client_context, *cf.filter))
-                       .HasFastExecutor();
+      fast = fast && (cf.split ||
+                      irs::utils::downCast<duckdb::ExpressionFilterState>(
+                        states.State(*g.client_context, *cf.filter))
+                        .HasFastExecutor());
     }
   }
   return !filters.empty() && (irs::FilterMemory::CameBefore(filters) || !fast);
@@ -787,6 +788,17 @@ void ScanSerialize(duckdb::Serializer& serializer,
       "iresearch_scan serialization of this scan not implemented");
   }
   serializer.WriteProperty(100, "oid", bind.relation.scanned);
+  serializer.WriteList(
+    101, "pushed", bind.columns.pushed.size(),
+    [&](auto& list, duckdb::idx_t i) {
+      const auto& output = bind.columns.pushed[i].output;
+      list.WriteObject([&](auto& object) {
+        object.WriteProperty(
+          100, "output", std::string{magic_enum::enum_name(output.Output())});
+        object.WriteProperty(101, "skip", output.Args().skip);
+        object.WriteProperty(102, "take", output.Args().take);
+      });
+    });
 }
 
 }  // namespace
@@ -844,6 +856,9 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_lookup_source = &IResearchGetLookupSource;
   func.pushdown_complex_filter = &optimizer::IResearchPushdownComplexFilter;
   func.pushdown_expression = &IResearchPushdownExpression;
+  func.projection_expression_pushdown = &IResearchPushdownProjectionExpression;
+  func.projection_cast_pushdown = false;
+  func.projection_pushdown_keeps_filters = true;
   func.pushdown_remaining_filter = &optimizer::IResearchPushdownRemainingFilter;
   func.set_scan_order = &IResearchSetScanOrder;
   func.set_partitions_to_scan = &IResearchSetPartitionsToScan;

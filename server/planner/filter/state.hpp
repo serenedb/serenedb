@@ -12,6 +12,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 
 #include "iresearch/formats/column/filter/executor.hpp"
 #include "iresearch/formats/column/filter/state.hpp"
@@ -22,6 +23,8 @@
 #include "server/planner/filter/table_filter.hpp"
 
 namespace duckdb {
+
+class RawContains;
 
 std::unique_ptr<FilterExecutor> TryCreateFilterExecutor(
   const Expression& expression, FilterReorder reorder);
@@ -34,10 +37,13 @@ class ExpressionFilterExecutor final : public FilterExecutor {
 
   idx_t FilterSelection(SelectionVector& sel, Vector& vector, idx_t scan_count,
                         idx_t& approved_tuple_count) final;
+  std::optional<TextNeedle> Needle() final;
 
   ExpressionExecutor expression;
 
  private:
+  std::optional<std::shared_ptr<RawContains>> contains;
+  bool contains_negated = false;
   //! Scratch selections reused across FilterSelection calls: the result is
   //! repointed into the caller's selection, which is always consumed before
   //! this filter runs again.

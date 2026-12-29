@@ -299,8 +299,7 @@ class Index : public tests::FamilyIndex {
       EXPECT_TRUE(tests::InsertField(doc, shingle_field));
       EXPECT_TRUE(tests::InsertField(doc, plain_field));
       EXPECT_TRUE(tests::InsertField(doc, positional_field));
-      irs::tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(),
-                               plain_field);
+      tests::StoreFieldAt(*doc.Columns(), kStoreId, doc.DocId(), plain_field);
     }
     _dir.Commit(writer);
     Open();

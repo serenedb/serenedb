@@ -124,13 +124,11 @@ class EmptyRun {
  public:
   EmptyRun() = default;
   EmptyRun(FilterMemory& memory, std::span<const RowFilter> filters,
-           uint64_t rows, bool slow) noexcept
-    : _memory{&memory},
-      _filters{filters},
-      _rows{rows},
-      _least{slow ? FilterMemory::kPieceRows : STANDARD_VECTOR_SIZE} {}
+           uint64_t rows) noexcept
+    : _memory{&memory}, _filters{filters}, _rows{rows} {}
 
   bool Records() const noexcept { return _memory != nullptr; }
+  void NoteShortRuns() noexcept { _least = FilterMemory::kPieceRows; }
 
   IRS_FORCE_INLINE void Note(uint64_t anchor, duckdb::idx_t span,
                              const duckdb::SelectionVector& sel,
@@ -168,7 +166,7 @@ class EmptyRun {
   FilterMemory* _memory = nullptr;
   std::span<const RowFilter> _filters;
   uint64_t _rows = 0;
-  uint64_t _least = 0;
+  uint64_t _least = STANDARD_VECTOR_SIZE;
   uint64_t _begin = 0;
   uint64_t _end = 0;
   FilterMemory::Pieces _pieces;

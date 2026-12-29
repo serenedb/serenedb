@@ -13,6 +13,7 @@
 
 #include <absl/base/attributes.h>
 
+#include <optional>
 #include <span>
 
 #include "iresearch/types/expression_type.hpp"
@@ -88,6 +89,14 @@ struct StringStats {
   static uint32_t MaxStringLength(const BaseStatistics& stats);
   //! Returns the minimum string length if it is known
   static optional_idx MinStringLength(const BaseStatistics& stats);
+  struct LengthRange {
+    idx_t min;
+    idx_t max;
+  };
+  static std::optional<LengthRange> TryGetLengthRange(
+    const BaseStatistics& stats);
+  static std::optional<LengthRange> TryGetCodePointRange(
+    const BaseStatistics& stats);
   //! Whether or not the strings can contain unicode
   static bool CanContainUnicode(const BaseStatistics& stats);
   //! Returns the min value

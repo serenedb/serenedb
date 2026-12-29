@@ -107,8 +107,6 @@ class ParquetScanFunction {
   //! The multi-file parquet reader, built by wrapping the single-file reader
   //! above
   static TableFunction GetMultiFileFunction(Identifier name);
-  //! Push strlen/octet_length on a column into the multi-file parquet reader of
-  //! a single file
   static bool ProjectionExpressionPushdown(
     ClientContext& context,
     const TableFunctionProjectionExpressionInput& input);

@@ -230,7 +230,7 @@ TEST(GeoTokenizerTests, geojson_point_terms_match_indexer_oracle) {
 
   S2RegionTermIndexer oracle{geo->options()};
   const auto point = S2LatLng::FromDegrees(1.0, 2.0).Normalized().ToPoint();
-  EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
+  EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
             analysis->terms);
 
   Encoder encoder;
@@ -315,8 +315,7 @@ TEST(GeoTokenizerTests, geojson_polygon_terms_match_region_oracle) {
   }
   S2Polygon polygon{std::make_unique<S2Loop>(vertices)};
   S2RegionTermIndexer oracle{geo->options()};
-  const auto expected =
-    irs::tests::BinaryTerms(oracle.GetIndexTerms(polygon, {}));
+  const auto expected = tests::BinaryTerms(oracle.GetIndexTerms(polygon, {}));
   EXPECT_EQ(expected, analysis->terms);
 
   auto wkb_stream = MakeGeoJson(GeoJsonTokenizer::Type::Shape,
@@ -446,7 +445,7 @@ TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
 
   S2RegionTermIndexer oracle{geo->options()};
   const auto point = S2LatLng::FromDegrees(1.0, 2.0).Normalized().ToPoint();
-  EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
+  EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
             via_array->terms);
 
   auto object_stream = GeoPointTokenizer::Make(
@@ -562,7 +561,7 @@ TEST(GeoTokenizerTests, json_point_sample_matches_oracle) {
       const auto analysis = AnalyzeGeo(*stream, json);
       ASSERT_TRUE(analysis.has_value());
       const auto point = OraclePoint(cases[i]);
-      EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
+      EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
                 analysis->terms);
       if (coding == GeoJsonTokenizer::Coding::S2Point) {
         EXPECT_EQ(PointStoreBytes(point), analysis->store);
@@ -599,7 +598,7 @@ TEST(GeoPointTokenizerTests, json_array_sample_matches_oracle) {
     const auto analysis = AnalyzeGeo(*stream, json);
     ASSERT_TRUE(analysis.has_value());
     EXPECT_EQ(
-      irs::tests::BinaryTerms(oracle.GetIndexTerms(OraclePoint(cases[i]), {})),
+      tests::BinaryTerms(oracle.GetIndexTerms(OraclePoint(cases[i]), {})),
       analysis->terms);
   }
 }
@@ -654,14 +653,14 @@ TEST(GeoTokenizerTests, query_terms_match_s2_oracle) {
       const auto ring_union = coverer.GetCovering(polygon).Difference(
         coverer.GetInteriorCovering(polygon));
 
-      EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetQueryTerms(point, {})),
+      EXPECT_EQ(tests::BinaryTerms(oracle.GetQueryTerms(point, {})),
                 irs::geo_terms::QueryTerms(options, point, {}));
-      EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetQueryTerms(polygon, {})),
+      EXPECT_EQ(tests::BinaryTerms(oracle.GetQueryTerms(polygon, {})),
                 irs::geo_terms::QueryTerms(options, polygon, {}));
-      EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetQueryTerms(ring_union, {})),
+      EXPECT_EQ(tests::BinaryTerms(oracle.GetQueryTerms(ring_union, {})),
                 irs::geo_terms::QueryTerms(options, ring_union, {}));
       EXPECT_EQ(
-        irs::tests::BinaryTerms(oracle.GetQueryTerms(point, "p:"), '$', "p:"),
+        tests::BinaryTerms(oracle.GetQueryTerms(point, "p:"), '$', "p:"),
         irs::geo_terms::QueryTerms(options, point, "p:"));
     }
   }
@@ -679,7 +678,7 @@ TEST(GeoTokenizerTests, wkb_point_sample_matches_oracle) {
     const auto analysis = AnalyzeGeo(*stream, PointWkb(c.lng, c.lat));
     ASSERT_TRUE(analysis.has_value());
     const auto point = OraclePoint(c);
-    EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
+    EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
               analysis->terms);
     EXPECT_EQ(PointStoreBytes(point), analysis->store);
   }
@@ -726,7 +725,7 @@ TEST(GeoTokenizerTests, covering_terms_match_region_oracle_across_options) {
     ASSERT_TRUE(analysis.has_value());
     ASSERT_FALSE(analysis->terms.empty());
     S2RegionTermIndexer oracle{geo->options()};
-    EXPECT_EQ(irs::tests::BinaryTerms(oracle.GetIndexTerms(region, {})),
+    EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(region, {})),
               analysis->terms);
   }
 }

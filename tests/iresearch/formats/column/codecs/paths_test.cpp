@@ -439,7 +439,7 @@ class ColCodecPathsTest : public TestBase {
     const auto rows = ExpectedRows(c);
     tests::IndexDir dir{TestEnv::MemoryRoot()};
     ASSERT_NO_FATAL_FAILURE(WriteCase(dir, c, rows));
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
     const auto* col = r.Column(kField);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), c.rows);

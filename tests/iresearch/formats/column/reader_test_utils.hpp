@@ -125,7 +125,7 @@ inline void OpenWithCorruptedFooter(tests::IndexDir& dir, const char* error,
   corrupt(metas.front());
   dir.Seal("fseg", irs::SegmentMeta{.columns = std::move(metas)});
   try {
-    irs::tests::OpenColReader(dir, "fseg");
+    tests::OpenColReader(dir, "fseg");
     ADD_FAILURE() << "a footer with " << error << " was accepted";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);

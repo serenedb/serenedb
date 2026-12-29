@@ -37,18 +37,23 @@ GroupingSetTable::GroupingSetTable(GroupingSet& grouping_set_p,
     group_types.push_back(op.group_types[entry]);
   }
   SetGroupingValues();
-  InitializeLayout();
+  InitializeLayout(group_types, group_validity);
 }
 
-void GroupingSetTable::InitializeLayout() {
-  auto types = StoredGroupTypes();
+void GroupingSetTable::InitializeLayout(std::vector<LogicalType> types,
+                                        TupleDataValidityType validity) {
   types.emplace_back(LogicalType::HASH);
 
   auto layout = std::make_shared<TupleDataLayout>();
   auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
-  layout->Initialize(std::move(types), std::move(aggregate_objects),
-                     StoredValidity());
+  layout->Initialize(std::move(types), std::move(aggregate_objects), validity);
   layout_ptr = std::move(layout);
+}
+
+void GroupingSetTable::DropKey() {
+  if (HashHoldsKey()) {
+    InitializeLayout({}, TupleDataValidityType::CANNOT_HAVE_NULL_VALUES);
+  }
 }
 
 void GroupingSetTable::SetGroupingValues() {
@@ -95,7 +100,7 @@ bool GroupingSetTable::ReadsValues() const {
          op.group_reads[*grouping_set.begin()] == GroupRead::VALUES;
 }
 
-bool GroupingSetTable::StoresHashOnly() const {
+bool GroupingSetTable::HashHoldsKey() const {
   if (grouping_set.size() != 1 || !op.aggregates.empty() ||
       op.group_limit.limit.IsValid()) {
     return false;
@@ -106,7 +111,7 @@ bool GroupingSetTable::StoresHashOnly() const {
 }
 
 bool GroupingSetTable::CountsGroups() const {
-  return StoresHashOnly() && !ReadsValues();
+  return HashHoldsKey() && !ReadsValues();
 }
 
 std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
@@ -130,7 +135,7 @@ std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
 
 std::unique_ptr<GroupedAggregateHashTable> GroupingSetTable::CreateHT(
   ClientContext& context, const idx_t capacity, const idx_t radix_bits) const {
-  D_ASSERT(layout_ptr->ColumnCount() == StoredGroupTypes().size() + 1);
+  D_ASSERT(StoresHashOnly() == HashHoldsKey());
   return std::make_unique<GroupedAggregateHashTable>(
     context, BufferAllocator::Get(context), StoredGroupTypes(),
     op.payload_types, op.bindings, capacity, radix_bits, StoredValidity());

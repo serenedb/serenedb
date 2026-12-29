@@ -93,7 +93,6 @@ static bool TryLimitGroups(ClientContext& context, PhysicalOperator& plan,
     group_limit.filter_column = group_limit.columns[0];
   }
   data.group_limit = std::move(group_limit);
-  aggregate->InitializeLayouts();
   const auto orders_all_groups =
     data.group_limit.columns.size() == data.groups.size();
   if (data.group_limit.RanksByAggregate(data.groups.size()) ||

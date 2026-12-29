@@ -49,6 +49,14 @@ static void AddReads(std::vector<GroupRead>& reads,
 }
 
 static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
+  auto& source = PhysicalProjection::InputOf(input);
+  if (source.type != PhysicalOperatorType::HASH_GROUP_BY) {
+    return;
+  }
+  auto& data = downCast<PhysicalHashAggregate>(source).grouped_aggregate_data;
+  if (data.group_limit.limit.IsValid()) {
+    return;
+  }
   std::vector<GroupRead> reads(input.GetTypes().size());
   for (const auto& group : op.groups) {
     AddReads(reads, *group, GroupRead::VALUES);
@@ -60,12 +68,12 @@ static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
     AddReads(reads, aggregate,
              counts ? GroupRead::VALIDITY : GroupRead::VALUES);
   }
-  std::reference_wrapper<PhysicalOperator> source = input;
-  while (source.get().type == PhysicalOperatorType::PROJECTION) {
+  for (std::reference_wrapper<PhysicalOperator> node = input;
+       node.get().type == PhysicalOperatorType::PROJECTION;) {
     const auto& select_list =
-      downCast<PhysicalProjection>(source.get()).select_list;
-    source = source.get().children[0];
-    std::vector<GroupRead> child_reads(source.get().GetTypes().size());
+      downCast<PhysicalProjection>(node.get()).select_list;
+    node = node.get().children[0];
+    std::vector<GroupRead> child_reads(node.get().GetTypes().size());
     for (idx_t i = 0; i < select_list.size(); i++) {
       const auto& expression = *select_list[i];
       const auto compressed = CMUtils::GetWrappedInput(expression);
@@ -76,17 +84,8 @@ static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
     }
     reads = std::move(child_reads);
   }
-  if (source.get().type != PhysicalOperatorType::HASH_GROUP_BY) {
-    return;
-  }
-  auto& aggregate = downCast<PhysicalHashAggregate>(source.get());
-  auto& data = aggregate.grouped_aggregate_data;
-  if (data.group_limit.limit.IsValid()) {
-    return;
-  }
   reads.resize(data.GroupCount());
   data.group_reads = std::move(reads);
-  aggregate.InitializeLayouts();
 }
 
 static bool CanUsePartitionedAggregate(
@@ -389,11 +388,9 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
     op.estimated_cardinality, group_validity, op.distinct_validity);
-  auto& aggregate = downCast<PhysicalHashAggregate>(group_by);
-  auto& data = aggregate.grouped_aggregate_data;
+  auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
   data.group_limit = std::move(op.group_limit);
   data.group_stats = std::move(op.group_stats);
-  aggregate.InitializeLayouts();
   group_by.children.push_back(plan);
   return group_by;
 }

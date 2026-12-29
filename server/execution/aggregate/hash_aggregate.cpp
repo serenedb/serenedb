@@ -403,9 +403,9 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   }
 };
 
-void PhysicalHashAggregate::InitializeLayouts() {
+void PhysicalHashAggregate::DropKeys() {
   for (auto& grouping : groupings) {
-    std::visit([](GroupingSetTable& table) { table.InitializeLayout(); },
+    std::visit([](GroupingSetTable& table) { table.DropKey(); },
                grouping.table_data);
   }
 }

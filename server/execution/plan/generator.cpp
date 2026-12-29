@@ -168,8 +168,9 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
       needs = NeedsOf(downCast<PhysicalPartitionedAggregate>(op).aggregates);
       break;
     case PhysicalOperatorType::HASH_GROUP_BY: {
-      const auto& data =
-        downCast<PhysicalHashAggregate>(op).grouped_aggregate_data;
+      auto& aggregate = downCast<PhysicalHashAggregate>(op);
+      aggregate.DropKeys();
+      const auto& data = aggregate.grouped_aggregate_data;
       needs = NeedsOf(data.aggregates, data.group_limit);
       break;
     }

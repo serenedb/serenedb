@@ -40,7 +40,10 @@ class AsyncRuntime final : public Runtime {
   explicit AsyncRuntime(std::vector<duckdb::ConfigurationOption> settings =
                           duckdb::LibrarySettings(),
                         void (*configure)(duckdb::RuntimeConfig&) = nullptr);
-  ~AsyncRuntime();
+  ~AsyncRuntime() final;
+
+  std::shared_ptr<void> CallAt(int64_t ticks,
+                               absl::AnyInvocable<void()> call) final;
 
   network::IoThreadPool& IoPool() noexcept { return _io; }
   DuckExecutor& Background() noexcept { return _background; }

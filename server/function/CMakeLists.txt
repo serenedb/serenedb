@@ -3,6 +3,7 @@ target_sources(
     PRIVATE
         aggregate/algebraic/decimal_avg.cpp
         aggregate/algebraic/kurtosis.cpp
+        aggregate/algebraic/pair_moments.cpp
         aggregate/algebraic/skew.cpp
         aggregate/distributive/approx_count.cpp
         aggregate/distributive/arg_min_max.cpp
@@ -27,6 +28,7 @@ target_sources(
         builtin/register.cpp
         scalar/generic/encode_key.cpp
         scalar/generic/hash_city64.cpp
+        scalar/generic/of_row.cpp
         scalar/json/array_length.cpp
         scalar/json/contains.cpp
         scalar/json/create.cpp
@@ -52,6 +54,8 @@ target_sources(
         scalar/json/type.cpp
         scalar/json/valid.cpp
         scalar/json/value.cpp
+        scalar/list/list_concat.cpp
+        scalar/list/list_distinct.cpp
         scalar/list/pg_array.cpp
         scalar/markdown/block_functions.cpp
         scalar/markdown/extraction_functions.cpp
@@ -143,6 +147,7 @@ target_sources(
         types/time_zone.cpp
         types/vector.cpp
         types/xml.cpp
+        window/order_index.cpp
 )
 
 sdb_unity_sources(
@@ -299,7 +304,6 @@ sdb_unity_sources(
     scalar/list/contains_or_position.cpp
     scalar/list/flatten.cpp
     scalar/list/list_aggregates.cpp
-    scalar/list/list_distinct_strings.cpp
     scalar/list/list_extract.cpp
     scalar/list/list_filter.cpp
     scalar/list/list_has_any_or_all.cpp
@@ -465,14 +469,12 @@ sdb_unity_sources(
     window/collection.cpp
     window/executor.cpp
     window/index_sort.cpp
-    window/index_tree.cpp
     window/match_recognize.cpp
     window/match_recognize_matcher.cpp
     window/rank.cpp
     window/row_number.cpp
     window/scalar.cpp
     window/shared_expressions.cpp
-    window/token_tree.cpp
     window/value.cpp
 )
 

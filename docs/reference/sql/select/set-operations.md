@@ -15,7 +15,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 Set operations allow queries to be combined according to [set operation semantics](https://en.wikipedia.org/wiki/Set_%28mathematics%29#Basic_operations). Set operations refer to the [`UNION [ALL]`](#union), [`INTERSECT [ALL]`](#intersect) and [`EXCEPT [ALL]`](#except) clauses. The vanilla variants use set semantics, i.e., they eliminate duplicates, while the variants with `ALL` use bag semantics.
 
-Traditional set operations unify queries **by column position**, and require the to-be-combined queries to have the same number of input columns. If the columns are not of the same type, casts may be added. The result will use the column names from the first query.
+Traditional set operations unify queries **by column position**, and require the to-be-combined queries to have the same number of input columns. If the columns are not of the same type, casts may be added. A [string constant](../expressions/casting.md#string-constants) takes the type of the column it is combined with when its text is a value of that type, so a date column stays one next to `'2024-03-15'`. Otherwise the result is `TEXT`. The result will use the column names from the first query.
 
 SereneDB also supports [`UNION [ALL] BY NAME`](#union-all-by-name), which joins columns by name instead of by position. `UNION BY NAME` does not require the inputs to have the same number of columns. `NULL` values will be added in case of missing columns.
 

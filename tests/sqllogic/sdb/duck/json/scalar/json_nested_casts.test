@@ -32,6 +32,8 @@ SELECT '42'::UNION(u VARCHAR)::JSON
 ----
 {"u":"42"}
 
-# map keys cannot be NULL
-statement error
+# map keys cannot be NULL, so the whole map is NULL
+query
 SELECT TRY_CAST('{"duck":42}'::JSON AS MAP(INTEGER, INTEGER))
+----
+NULL

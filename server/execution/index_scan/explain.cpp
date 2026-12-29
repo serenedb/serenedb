@@ -243,6 +243,9 @@ std::string ProjectionDisplayName(const ScanBindData& bind,
                                   std::span<const std::string> names) {
   const auto col_id = column_index.GetPrimaryIndex();
   if (col_id < names.size()) {
+    if (bind.columns.Output(col_id).Derived()) {
+      return bind.columns.pushed[col_id].name;
+    }
     if (column_index.IsPushdownExtract() && column_index.HasChildren() &&
         col_id < bind.columns.types.size()) {
       std::vector<std::string_view> path{names[col_id]};
@@ -484,10 +487,12 @@ void ScanBindData::AppendSummary(
     if (ctype.id() == duckdb::LogicalTypeId::INVALID) {
       ctype = relation.config->ExpressionType(vector->field_id);
     }
-    out.insert("Score",
-               absl::StrCat(VectorMetricFunctionName(vector->metric), "(",
-                            name_of(col_id, irs::StringLayout::kStrings), ", ",
-                            ctype.ToString(), ")"));
+    out.insert(
+      "Score",
+      absl::StrCat(
+        vector->maxsim ? kMaxSim : VectorMetricFunctionName(vector->metric),
+        "(", name_of(col_id, irs::StringLayout::kStrings), ", ",
+        ctype.ToString(), ")"));
     if (vector->exact || !score.HasTopK()) {
       out.insert("Exact", "brute force over the stored vectors");
     }

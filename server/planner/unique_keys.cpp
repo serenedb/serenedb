@@ -50,7 +50,7 @@ namespace duckdb {
 std::vector<column_binding_set_t> GetUniqueKeys(LogicalGet& get) {
   std::vector<column_binding_set_t> result;
   const auto* table = get.GetTable();
-  if (!table || !get.projected_input.empty() || get.GetColumnIds().empty()) {
+  if (!table || !get.children.empty() || get.GetColumnIds().empty()) {
     return result;
   }
   irs::containers::FlatHashMap<idx_t, ColumnBinding> column_bindings;

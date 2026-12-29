@@ -1,0 +1,54 @@
+# A seed gives the same random numbers, UUIDs and sample, one at a time or a batch at once
+statement ok
+SET threads = 1;
+
+
+statement ok
+SELECT setseed(0.42);
+
+
+query
+SELECT l[1] AS r1, l[2] AS r2, l[15] AS r15, l[16] AS r16, l[2048] AS r2048, l[2049] AS r2049, l[5000] AS r5000, len(list_filter(l, lambda r: r < 0 OR r >= 1)) AS outside
+FROM (SELECT list(r) AS l FROM (SELECT random() AS r FROM range(5000)) t) s;
+----
+r1	r2	r15	r16	r2048	r2049	r5000	outside
+0.747204143391125	0.6736244023239688	0.2425850528647814	0.2582785112698148	0.7759157597671995	0.5726404382373844	0.8005059469319588	0
+
+
+statement ok
+SELECT setseed(0.42);
+
+
+query
+SELECT random() AS a, gen_random_uuid() AS b, random() AS c FROM range(3);
+----
+a	b	c
+0.747204143391125	10bf1771-ee9a-4f10-8270-6754b2b9d1e7	0.18256470778688086
+0.6736244023239688	410ab57c-9f50-4522-bff5-01f1a7fba067	0.3200448409976482
+0.6039073183711521	d495d533-8586-4f4c-9416-5131f8745b11	0.48850937048497267
+
+
+statement ok
+SELECT setseed(0.42);
+
+
+query
+SELECT l[1] AS u1, l[4] AS u4, l[5] AS u5, l[2048] AS u2048, l[2049] AS u2049, l[5000] AS u5000, len(list_filter(l, lambda u: uuid_extract_version(u) <> 4)) AS other_versions
+FROM (SELECT list(u) AS l FROM (SELECT gen_random_uuid() AS u FROM range(5000)) t) s;
+----
+u1	u4	u5	u2048	u2049	u5000	other_versions
+cfc548bf-df8e-424c-99a6-72ac95b2dcc4	2e0dffc2-a7b4-4083-be0a-0836db9563eb	37ed3fbe-d077-4d02-8f2e-6262ad2a1ff9	185408ee-0a65-4986-b1f8-f83e7d7e6f15	31ba9158-69b7-43c9-a751-90e3a2662d83	7b5bfcdf-5828-4000-93c7-dd36a1999595	0
+
+
+query
+SELECT count(*) AS rows, sum(i) AS total, min(i) AS first, max(i) AS last FROM (SELECT * FROM range(20000) t(i) TABLESAMPLE BERNOULLI (10 PERCENT) REPEATABLE (42)) s;
+----
+rows	total	first	last
+2058	20511041	6	19985
+
+
+query
+SELECT count(*) AS rows, sum(i) AS total, min(i) AS first, max(i) AS last FROM (SELECT * FROM range(1000) t(i) TABLESAMPLE BERNOULLI (50 PERCENT) REPEATABLE (7)) s;
+----
+rows	total	first	last
+510	256276	0	999

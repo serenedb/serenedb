@@ -1,0 +1,32 @@
+# The metadata of a column whose values have no order, or of one without values, has no smallest and largest value.
+control substitution on
+
+
+statement ok
+COPY (SELECT from_base64('UEFSMRUAFVQVMCwVBhUAFQYVBgAAKhgCAAAABgEAOgEALhEAHAIAAAAAAAAAFQIZLDUAGA1kdWNrZGJfc2NoZW1hFQIAFQ4VGBUCGAJpdiUqABYGGRwZHCYAHBUOGRUAGRgCaXYVAhYGFnYWUiYIPFgMAAAAAAEAAAAAAAAAGAwAAAAAAQAAAAAAAAAAGRwVABUAFQIAAAAWdhYGJggWUgAZHBgcZHVja2RiLmludGVydmFsX2Jsb29tX2ZpbHRlchgNbm9ybWFsaXplZC12MQAYMUR1Y2tEQiB2ZXJzaW9uIHYyLjEuMC1kZXY5NDI3MCAoYnVpbGQgYmNhYzZmYjllMykZHBwAAADdAAAAUEFSMQ==')) TO '${__TEST_DIR__}/pmo_interval.parquet' (FORMAT blob);
+
+
+query
+SELECT type, stats_min, stats_max, stats_min_value, stats_max_value FROM parquet_metadata('${__TEST_DIR__}/pmo_interval.parquet');
+----
+type	stats_min	stats_max	stats_min_value	stats_max_value
+FIXED_LEN_BYTE_ARRAY	NULL	NULL	NULL	NULL
+
+
+query
+SELECT iv FROM read_parquet('${__TEST_DIR__}/pmo_interval.parquet') WHERE iv > INTERVAL '1 day';
+----
+iv
+2 days
+
+
+statement ok
+COPY (SELECT from_base64('UEFSMRUCGSxIBWRhdGVzFQIAFQIlAhgPZAAYD2BgYGRg4AVSgqwMJTBMbAAAABZIGSwZHCbiARwVAhlFAAAQBhkIFQAWGBbaARb2BCYIJgIcWAT9CQAAGAQAAAAAAAAAFtoBFhgAGRwmhgYAFq4BFv7//////////wEAKBgBAAAAAAAACHJzIHZlcnNpb24gNC4xLjAAkgAAAFBBUjE=')) TO '${__TEST_DIR__}/pmo_null.parquet' (FORMAT blob);
+
+
+query
+SELECT row_group_id, type, stats_min, stats_max, stats_min_value FROM parquet_metadata('${__TEST_DIR__}/pmo_null.parquet') ORDER BY 1;
+----
+row_group_id	type	stats_min	stats_max	stats_min_value
+0	INT32	NULL	NULL	NULL
+1	BOOLEAN	NULL	NULL	NULL

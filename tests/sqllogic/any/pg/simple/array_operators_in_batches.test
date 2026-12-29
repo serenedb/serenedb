@@ -1,0 +1,53 @@
+# The operators &&, @> and <@ over arrays of numbers and texts: constants, columns, NULLs and arrays of many lengths
+
+
+statement ok
+CREATE TABLE tagged AS SELECT id, CASE WHEN id % 19 <> 7 THEN ARRAY(SELECT (id * 13 + k * k * 7) % 100 FROM generate_series(1, id % 12) AS k) END AS n, CASE WHEN id % 23 <> 2 THEN ARRAY(SELECT CASE WHEN (id + k) % 9 <> 0 THEN 'category-' || (id * 13 + k * k * 7) % 100 END FROM generate_series(1, id % 9) AS k) END AS t FROM generate_series(0, 4999) AS s(id);
+
+
+query
+SELECT count(*) AS rows, count(n && ARRAY[1, 2]) AS known, count(*) FILTER (WHERE n && ARRAY[1, 2]) AS two, count(*) FILTER (WHERE n && ARRAY[1, NULL, 1000]) AS one, count(*) FILTER (WHERE n && '{}') AS none, count(*) FILTER (WHERE n && (SELECT array_agg(i) FROM generate_series(50, 80) AS i)) AS thirty FROM tagged;
+----
+rows	known	two	one	none	thirty
+5000	4737	571	235	0	3723
+
+
+query
+SELECT count(*) FILTER (WHERE n @> ARRAY[7, 14]) AS two, count(*) FILTER (WHERE n @> ARRAY[7, 7]) AS repeated, count(*) FILTER (WHERE n @> '{}') AS everything, count(*) FILTER (WHERE n <@ ARRAY[20, 27, 48, 83, 32]) AS within, count(*) FILTER (WHERE n <@ (SELECT array_agg(i) FROM generate_series(0, 79) AS i)) AS eighty FROM tagged;
+----
+two	repeated	everything	within	eighty
+15	235	4737	460	1601
+
+
+query
+SELECT count(*) FILTER (WHERE t && ARRAY['category-1', 'category-2']) AS two, count(*) FILTER (WHERE t @> ARRAY['category-20']) AS one, count(*) FILTER (WHERE t @> ARRAY['category-20', 'category-41']) AS both, count(*) FILTER (WHERE t && ARRAY['a much longer text that no row has', 'category-7']) AS long FROM tagged;
+----
+two	one	both	long
+346	170	27	169
+
+
+query
+SELECT count(*) FILTER (WHERE a.n && b.n) AS overlap, count(*) FILTER (WHERE a.n @> b.n) AS cover, count(*) FILTER (WHERE a.n <@ b.n) AS covered, count(*) FILTER (WHERE a.t && b.t) AS texts FROM tagged AS a JOIN tagged AS b ON b.id = a.id * 7 % 5000;
+----
+overlap	cover	covered	texts
+805	423	424	462
+
+
+query
+SELECT id, n FROM tagged WHERE n @> ARRAY[20, 41] AND id < 600 ORDER BY id;
+----
+id	n
+101	{20,41,76,25,88}
+201	{20,41,76,25,88,65,56,61,80}
+401	{20,41,76,25,88}
+
+
+query
+SELECT count(*) AS rows FROM tagged WHERE n IS NOT NULL AND (n && ARRAY[3]) IS DISTINCT FROM (3 = ANY(n));
+----
+rows
+0
+
+
+statement ok
+DROP TABLE tagged;

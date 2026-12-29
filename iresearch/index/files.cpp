@@ -30,6 +30,7 @@
 #include "iresearch/index/file_names.hpp"
 #include "iresearch/io/files/open_file_info.hpp"
 #include "iresearch/io/files/path.hpp"
+#include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/files.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/bits/words.hpp"
@@ -222,6 +223,7 @@ bool RemoveIndexFiles(duckdb::FileSystem& fs, std::string_view root,
   if (names.empty()) {
     return true;
   }
+  const duckdb::TaskScheduler::InterruptScope held;
   try {
     std::vector<std::string> paths;
     paths.reserve(names.size());

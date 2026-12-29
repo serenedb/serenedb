@@ -43,7 +43,7 @@ bool Excludes(AdvisoryMode one, AdvisoryMode other) noexcept {
 
 }  // namespace
 
-struct AdvisoryLocks::Waiter {
+struct AdvisoryWaiter {
   AdvisoryHolder& holder;
   const AdvisoryRequest& request;
   const absl::Time since = absl::Now();
@@ -67,6 +67,12 @@ AdvisoryHolder::~AdvisoryHolder() {
   }
 }
 
+void AdvisoryHolder::EndTransaction() noexcept {
+  if (!_until_end.empty()) {
+    AdvisoryLocks::Get().ReleaseAll(*this, AdvisoryUntil::TransactionEnd);
+  }
+}
+
 bool AdvisoryLocks::IsHeldAgainst(const Lock& lock,
                                   const AdvisoryHolder& holder,
                                   AdvisoryMode mode) {
@@ -85,9 +91,10 @@ size_t AdvisoryLocks::PlaceFor(const Lock& lock, const AdvisoryHolder& holder,
   const auto own = held->second.Has(AdvisoryMode::Exclusive)
                      ? AdvisoryMode::Exclusive
                      : AdvisoryMode::Share;
-  const auto blocked = absl::c_find_if(lock.waiting, [&](const Waiter* waiter) {
-    return &waiter->holder != &holder && Excludes(own, waiter->request.mode);
-  });
+  const auto blocked =
+    absl::c_find_if(lock.waiting, [&](const AdvisoryWaiter* waiter) {
+      return &waiter->holder != &holder && Excludes(own, waiter->request.mode);
+    });
   return static_cast<size_t>(blocked - lock.waiting.begin());
 }
 
@@ -96,7 +103,7 @@ bool AdvisoryLocks::MustWait(const Lock& lock, const AdvisoryHolder& holder,
   const auto ahead = lock.waiting.begin();
   return IsHeldAgainst(lock, holder, mode) ||
          std::any_of(ahead, ahead + static_cast<ptrdiff_t>(place),
-                     [&](const Waiter* waiter) {
+                     [&](const AdvisoryWaiter* waiter) {
                        return &waiter->holder != &holder &&
                               Excludes(mode, waiter->request.mode);
                      });
@@ -114,13 +121,13 @@ void AdvisoryLocks::Grant(Lock& lock, AdvisoryHolder& holder,
   ++held.Count(request.mode, request.until);
 }
 
-AdvisoryLocks::Lock& AdvisoryLocks::LockOf(const Waiter& waiter) {
+AdvisoryLocks::Lock& AdvisoryLocks::LockOf(const AdvisoryWaiter& waiter) {
   const auto lock = _locks.find(waiter.request.key);
   SDB_ASSERT(lock != _locks.end());
   return lock->second;
 }
 
-void AdvisoryLocks::EndWait(Waiter& waiter) {
+void AdvisoryLocks::EndWait(AdvisoryWaiter& waiter) {
   auto& waits = waiter.holder._waits;
   std::erase(waits, &waiter);
   if (waits.empty()) {
@@ -128,7 +135,7 @@ void AdvisoryLocks::EndWait(Waiter& waiter) {
   }
 }
 
-void AdvisoryLocks::LetGo(Lock& lock, Waiter& waiter) {
+void AdvisoryLocks::LetGo(Lock& lock, AdvisoryWaiter& waiter) {
   Grant(lock, waiter.holder, waiter.request);
   EndWait(waiter);
   waiter.granted.store(true, std::memory_order_release);
@@ -146,12 +153,12 @@ bool AdvisoryLocks::LetGoFirst(Lock& lock) {
   return any;
 }
 
-bool AdvisoryLocks::Settle(const AdvisoryKey& key, AdvisoryHolder& holder) {
-  const auto held = holder._held.find(key);
+bool AdvisoryLocks::Settle(AdvisoryHolder& holder,
+                           AdvisoryHolder::HeldLocks::iterator held) {
   if (held->second.Has(AdvisoryMode::Exclusive)) {
     return false;
   }
-  const auto found = _locks.find(key);
+  const auto found = _locks.find(held->first);
   auto& lock = found->second;
   if (held->second.IsFree()) {
     holder._held.erase(held);
@@ -182,7 +189,7 @@ void AdvisoryLocks::Acquire(duckdb::ClientContext& context,
                             AdvisoryHolder& holder,
                             const AdvisoryRequest& request,
                             absl::Duration limit) {
-  Waiter waiter{.holder = holder, .request = request};
+  AdvisoryWaiter waiter{.holder = holder, .request = request};
   {
     absl::MutexLock guard{&_mutex};
     auto& lock = _locks[request.key];
@@ -211,15 +218,15 @@ void AdvisoryLocks::Acquire(duckdb::ClientContext& context,
   std::move(give_up).Cancel();
 }
 
-void AdvisoryLocks::GiveUp(Waiter& waiter) noexcept {
+void AdvisoryLocks::GiveUp(AdvisoryWaiter& waiter) noexcept {
   bool any = false;
   {
     absl::MutexLock guard{&_mutex};
     const auto& request = waiter.request;
     if (waiter.granted.load(std::memory_order_relaxed)) {
-      --waiter.holder._held.find(request.key)
-          ->second.Count(request.mode, request.until);
-      any = Settle(request.key, waiter.holder);
+      const auto held = waiter.holder._held.find(request.key);
+      --held->second.Count(request.mode, request.until);
+      any = Settle(waiter.holder, held);
     } else {
       auto& lock = LockOf(waiter);
       std::erase(lock.waiting, &waiter);
@@ -246,7 +253,7 @@ bool AdvisoryLocks::Release(AdvisoryHolder& holder, const AdvisoryKey& key,
       return false;
     }
     --count;
-    any = Settle(key, holder);
+    any = Settle(holder, held);
   }
   if (any) {
     duckdb::ClientContext::Notify();
@@ -259,23 +266,21 @@ void AdvisoryLocks::ReleaseAll(AdvisoryHolder& holder,
   bool any = false;
   {
     absl::MutexLock guard{&_mutex};
-    std::vector<AdvisoryKey> keys;
     if (until == AdvisoryUntil::TransactionEnd) {
-      keys.swap(holder._until_end);
+      for (const auto& key : holder._until_end) {
+        if (const auto held = holder._held.find(key);
+            held != holder._held.end()) {
+          held->second.Clear(until);
+          any |= Settle(holder, held);
+        }
+      }
+      holder._until_end.clear();
     } else {
-      keys.reserve(holder._held.size());
-      for (const auto& [key, held] : holder._held) {
-        keys.push_back(key);
+      for (auto next = holder._held.begin(); next != holder._held.end();) {
+        const auto held = next++;
+        held->second.Clear(until);
+        any |= Settle(holder, held);
       }
-    }
-    for (const auto& key : keys) {
-      const auto held = holder._held.find(key);
-      if (held == holder._held.end()) {
-        continue;
-      }
-      held->second.Count(AdvisoryMode::Share, until) = 0;
-      held->second.Count(AdvisoryMode::Exclusive, until) = 0;
-      any |= Settle(key, holder);
     }
   }
   if (any) {
@@ -284,7 +289,8 @@ void AdvisoryLocks::ReleaseAll(AdvisoryHolder& holder,
 }
 
 template<typename Visit>
-void AdvisoryLocks::VisitBlockers(const Waiter& waiter, Visit&& visit) const {
+void AdvisoryLocks::VisitBlockers(const AdvisoryWaiter& waiter,
+                                  Visit&& visit) const {
   const auto& lock = _locks.find(waiter.request.key)->second;
   const auto goes_on = [&](const AdvisoryHolder& holder, AdvisoryMode mode) {
     return &holder == &waiter.holder || !Excludes(mode, waiter.request.mode) ||
@@ -305,10 +311,10 @@ void AdvisoryLocks::VisitBlockers(const Waiter& waiter, Visit&& visit) const {
   }
 }
 
-std::vector<AdvisoryLocks::Waiter*> AdvisoryLocks::FindCycle(
-  Waiter& waiter) const {
+std::vector<AdvisoryWaiter*> AdvisoryLocks::FindCycle(
+  AdvisoryWaiter& waiter) const {
   struct Step {
-    Waiter* waiter;
+    AdvisoryWaiter* waiter;
     size_t from;
   };
   std::vector<Step> steps{{&waiter, 0}};
@@ -326,7 +332,7 @@ std::vector<AdvisoryLocks::Waiter*> AdvisoryLocks::FindCycle(
                     return mode != AdvisoryMode::Exclusive;
                   });
     if (closed) {
-      std::vector<Waiter*> cycle{steps[at].waiter};
+      std::vector<AdvisoryWaiter*> cycle{steps[at].waiter};
       while (at != 0) {
         at = steps[at].from;
         cycle.push_back(steps[at].waiter);
@@ -338,7 +344,7 @@ std::vector<AdvisoryLocks::Waiter*> AdvisoryLocks::FindCycle(
   return {};
 }
 
-std::string AdvisoryLocks::BreakCycles(Waiter& waiter) {
+std::string AdvisoryLocks::BreakCycles(AdvisoryWaiter& waiter) {
   bool any = false;
   absl::Cleanup wake = [&] {
     if (any) {
@@ -352,7 +358,7 @@ std::string AdvisoryLocks::BreakCycles(Waiter& waiter) {
     if (cycle.empty()) {
       break;
     }
-    Waiter* free = nullptr;
+    AdvisoryWaiter* free = nullptr;
     for (auto* each : cycle) {
       if (!IsHeldAgainst(LockOf(*each), each->holder, each->request.mode)) {
         free = each;
@@ -370,7 +376,7 @@ std::string AdvisoryLocks::BreakCycles(Waiter& waiter) {
   return {};
 }
 
-std::string AdvisoryLocks::Describe(std::span<Waiter* const> cycle) {
+std::string AdvisoryLocks::Describe(std::span<AdvisoryWaiter* const> cycle) {
   std::string detail;
   for (size_t i = 0; i < cycle.size(); ++i) {
     const auto& waiter = *cycle[i];

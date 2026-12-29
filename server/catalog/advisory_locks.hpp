@@ -83,7 +83,51 @@ struct AdvisoryLockInfo {
 
 std::string_view NameOf(AdvisoryMode mode) noexcept;
 
-class AdvisoryHolder;
+struct AdvisoryWaiter;
+
+class AdvisoryHolder final {
+ public:
+  explicit AdvisoryHolder(int32_t process) noexcept : _process{process} {}
+  ~AdvisoryHolder();
+
+  AdvisoryHolder(const AdvisoryHolder&) = delete;
+  AdvisoryHolder& operator=(const AdvisoryHolder&) = delete;
+
+  void EndTransaction() noexcept;
+
+ private:
+  friend class AdvisoryLocks;
+
+  struct Held {
+    std::array<std::array<uint32_t, 2>, 2> counts{};
+
+    uint32_t& Count(AdvisoryMode mode, AdvisoryUntil until) noexcept {
+      return counts[std::to_underlying(mode)][std::to_underlying(until)];
+    }
+    bool Has(AdvisoryMode mode) const noexcept {
+      const auto& of_mode = counts[std::to_underlying(mode)];
+      return of_mode[0] != 0 || of_mode[1] != 0;
+    }
+    bool Has(AdvisoryUntil until) const noexcept {
+      const auto i = std::to_underlying(until);
+      return counts[0][i] != 0 || counts[1][i] != 0;
+    }
+    void Clear(AdvisoryUntil until) noexcept {
+      Count(AdvisoryMode::Share, until) = 0;
+      Count(AdvisoryMode::Exclusive, until) = 0;
+    }
+    bool IsFree() const noexcept {
+      return !Has(AdvisoryMode::Share) && !Has(AdvisoryMode::Exclusive);
+    }
+  };
+
+  using HeldLocks = irs::containers::FlatHashMap<AdvisoryKey, Held>;
+
+  const int32_t _process;
+  HeldLocks _held;
+  std::vector<AdvisoryKey> _until_end;
+  std::vector<AdvisoryWaiter*> _waits;
+};
 
 class AdvisoryLocks final {
  public:
@@ -104,13 +148,9 @@ class AdvisoryLocks final {
     ABSL_LOCKS_EXCLUDED(_mutex);
 
  private:
-  friend class AdvisoryHolder;
-
-  struct Waiter;
-
   struct Lock {
     irs::containers::FlatHashSet<AdvisoryHolder*> holders;
-    std::vector<Waiter*> waiting;
+    std::vector<AdvisoryWaiter*> waiting;
     bool exclusive = false;
   };
 
@@ -123,69 +163,29 @@ class AdvisoryLocks final {
   static void Grant(Lock& lock, AdvisoryHolder& holder,
                     const AdvisoryRequest& request);
 
-  Lock& LockOf(const Waiter& waiter) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void EndWait(Waiter& waiter) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void LetGo(Lock& lock, Waiter& waiter) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool LetGoFirst(Lock& lock) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  bool Settle(const AdvisoryKey& key, AdvisoryHolder& holder)
+  Lock& LockOf(const AdvisoryWaiter& waiter)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  void GiveUp(Waiter& waiter) noexcept ABSL_LOCKS_EXCLUDED(_mutex);
+  void EndWait(AdvisoryWaiter& waiter) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void LetGo(Lock& lock, AdvisoryWaiter& waiter)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  bool LetGoFirst(Lock& lock) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  bool Settle(AdvisoryHolder& holder, AdvisoryHolder::HeldLocks::iterator held)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void GiveUp(AdvisoryWaiter& waiter) noexcept ABSL_LOCKS_EXCLUDED(_mutex);
 
   template<typename Visit>
-  void VisitBlockers(const Waiter& waiter, Visit&& visit) const
+  void VisitBlockers(const AdvisoryWaiter& waiter, Visit&& visit) const
     ABSL_SHARED_LOCKS_REQUIRED(_mutex);
-  std::vector<Waiter*> FindCycle(Waiter& waiter) const
+  std::vector<AdvisoryWaiter*> FindCycle(AdvisoryWaiter& waiter) const
     ABSL_SHARED_LOCKS_REQUIRED(_mutex);
-  std::string BreakCycles(Waiter& waiter) ABSL_LOCKS_EXCLUDED(_mutex);
-  static std::string Describe(std::span<Waiter* const> cycle);
+  std::string BreakCycles(AdvisoryWaiter& waiter) ABSL_LOCKS_EXCLUDED(_mutex);
+  static std::string Describe(std::span<AdvisoryWaiter* const> cycle);
 
   mutable absl::Mutex _mutex;
   irs::containers::FlatHashMap<AdvisoryKey, Lock> _locks
     ABSL_GUARDED_BY(_mutex);
   irs::containers::FlatHashSet<const AdvisoryHolder*> _waiting
     ABSL_GUARDED_BY(_mutex);
-};
-
-class AdvisoryHolder final {
- public:
-  explicit AdvisoryHolder(int32_t process) noexcept : _process{process} {}
-  ~AdvisoryHolder();
-
-  AdvisoryHolder(const AdvisoryHolder&) = delete;
-  AdvisoryHolder& operator=(const AdvisoryHolder&) = delete;
-
-  void EndTransaction() noexcept {
-    if (!_until_end.empty()) {
-      AdvisoryLocks::Get().ReleaseAll(*this, AdvisoryUntil::TransactionEnd);
-    }
-  }
-
- private:
-  friend class AdvisoryLocks;
-
-  struct Held {
-    std::array<std::array<uint32_t, 2>, 2> counts{};
-
-    uint32_t& Count(AdvisoryMode mode, AdvisoryUntil until) noexcept {
-      return counts[std::to_underlying(mode)][std::to_underlying(until)];
-    }
-    bool Has(AdvisoryMode mode) const noexcept {
-      const auto& of_mode = counts[std::to_underlying(mode)];
-      return of_mode[0] != 0 || of_mode[1] != 0;
-    }
-    bool Has(AdvisoryUntil until) const noexcept {
-      const auto i = std::to_underlying(until);
-      return counts[0][i] != 0 || counts[1][i] != 0;
-    }
-    bool IsFree() const noexcept {
-      return !Has(AdvisoryMode::Share) && !Has(AdvisoryMode::Exclusive);
-    }
-  };
-
-  const int32_t _process;
-  irs::containers::FlatHashMap<AdvisoryKey, Held> _held;
-  std::vector<AdvisoryKey> _until_end;
-  std::vector<AdvisoryLocks::Waiter*> _waits;
 };
 
 }  // namespace sdb::catalog

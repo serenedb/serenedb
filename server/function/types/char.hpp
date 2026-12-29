@@ -25,10 +25,9 @@
 #include <string_view>
 
 #include "iresearch/types/cast/function_set.hpp"
+#include "server/function/types/function.hpp"
 
 namespace irs::pg {
-
-struct Functions;
 
 inline constexpr size_t kCharText = sizeof("\\377") - 1;
 

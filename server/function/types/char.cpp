@@ -30,7 +30,6 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/types/cast.hpp"
-#include "server/function/types/function.hpp"
 
 namespace irs::pg {
 namespace {

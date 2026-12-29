@@ -28,9 +28,12 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "server/function/scalar/nested_functions.hpp"
 #include "server/parser/info/write.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/planner/binder.hpp"
+#include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/default.hpp"
 #include "server/planner/expression_binder/update.hpp"
 #include "server/planner/expression_binder/where.hpp"
@@ -43,6 +46,20 @@
 #include "server/planner/tableref/join.hpp"
 
 namespace duckdb {
+namespace {
+
+std::unique_ptr<Expression> FieldOf(std::unique_ptr<Expression> row,
+                                    size_t field, size_t fields) {
+  const auto known = StructType::GetChildCount(row->GetReturnType());
+  if (known != fields && known != 1) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("number of columns does not match number of values"));
+  }
+  return ExtractField(std::move(row), known == 1 ? 0 : field);
+}
+
+}  // namespace
 
 void Binder::BindAssignments(
   UpdateSetInfo& set, const WriteTarget& target, const LogicalGet& get,
@@ -52,7 +69,16 @@ void Binder::BindAssignments(
   std::vector<uint32_t> columns;
   columns.reserve(set.columns.size());
   std::vector<bool> is_assigned(target.columns.size());
+  std::unique_ptr<ParsedExpression> source;
+  std::unique_ptr<Expression> row;
+  size_t first = 0;
+  size_t fields = 0;
   for (size_t i = 0; i < set.columns.size(); ++i) {
+    if (i >= first + fields) {
+      first = i;
+      fields = set.FieldsOfRow(i);
+      row.reset();
+    }
     const std::string_view name = set.columns[i];
     const auto column = target.Get(name);
     if (is_assigned[column]) {
@@ -87,12 +113,37 @@ void Binder::BindAssignments(
       continue;
     }
     UpdateBinder binder{*this, context};
-    if (!target.KeepsGivenType(column)) {
-      binder.target_type = type;
-    }
-    auto value = binder.Bind(expression);
-    if (root) {
-      PlanSubqueries(value, *root);
+    const bool keeps_type = target.KeepsGivenType(column);
+    std::unique_ptr<Expression> value;
+    if (fields == 0) {
+      if (!keeps_type) {
+        binder.target_type = type;
+      }
+      value = binder.Bind(expression);
+      if (root) {
+        PlanSubqueries(value, *root);
+      }
+    } else {
+      if (!row) {
+        source = GetRecorder() ? expression->Copy() : nullptr;
+        row = binder.Bind(expression);
+        if (root) {
+          PlanSubqueries(row, *root);
+        } else {
+          const auto row_type = row->GetReturnType();
+          const auto position =
+            ColumnBinding::PushExpression(assigned.projected, std::move(row));
+          row = std::make_unique<BoundColumnRefExpression>(
+            row_type, ColumnBinding{assigned.projection, position});
+        }
+      } else if (auto recorder = GetRecorder()) {
+        recorder->SameAs(*expression, *source);
+      }
+      value = FieldOf(row->Copy(), i - first, fields);
+      if (!keeps_type) {
+        value =
+          BoundCastExpression::AddCastToType(*this, std::move(value), type);
+      }
     }
     assigned.Add(target, column, BindValue(target, column, std::move(value)));
   }

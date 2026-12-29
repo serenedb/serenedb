@@ -113,6 +113,16 @@ int64_t PeriodsUpTo(int64_t number) {
   return static_cast<uint32_t>(number + shift) / static_cast<uint32_t>(PERIOD);
 }
 
+template<int64_t MICROS>
+int64_t WholeUnits(int64_t start, int64_t end, int64_t shift = 0) {
+  int64_t elapsed;
+  if (!TrySubtractOperator::Operation(end, start, elapsed) ||
+      !TryAddOperator::Operation(elapsed, shift, elapsed)) [[unlikely]] {
+    return static_cast<int64_t>((__int128(end) - start + shift) / MICROS);
+  }
+  return elapsed / MICROS;
+}
+
 int64_t MonthNumber(date_t date) {
   int32_t year, month, day;
   Date::Convert(date, year, month, day);
@@ -186,16 +196,9 @@ struct DateDiff {
   static int64_t Count(const ZonedTimestamp& start, const ZonedTimestamp& end) {
     if constexpr (IsShorterThanDay(PART)) {
       constexpr auto micros = MicrosPerPart(PART);
-      const auto shift =
-        start.PastUnitStart(micros) - end.PastUnitStart(micros);
-      int64_t elapsed;
-      if (!TrySubtractOperator::Operation(end.instant.value,
-                                          start.instant.value, elapsed) ||
-          !TryAddOperator::Operation(elapsed, shift, elapsed)) [[unlikely]] {
-        return static_cast<int64_t>(
-          (__int128(end.instant.value) - start.instant.value + shift) / micros);
-      }
-      return elapsed / micros;
+      return WholeUnits<micros>(
+        start.instant.value, end.instant.value,
+        start.PastUnitStart(micros) - end.PastUnitStart(micros));
     } else {
       return Count<PART>(start.date, end.date);
     }
@@ -293,8 +296,10 @@ struct DateSub {
     if constexpr (MonthsPerPart(PART) > 0) {
       return Count<PART>(LocalTimestamp(start.value, 0),
                          LocalTimestamp(end.value, 0));
+    } else if constexpr (PART == DatePartSpecifier::MICROSECONDS) {
+      return Subtract(end.value, start.value);
     } else {
-      return Subtract(end.value, start.value) / MicrosPerPart(PART);
+      return WholeUnits<MicrosPerPart(PART)>(start.value, end.value);
     }
   }
 

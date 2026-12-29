@@ -1,0 +1,52 @@
+# The norms take a fixed-size array of any number type, and normalizing one keeps its size and type, also for a NULL.
+
+query
+SELECT l2_norm([3, 4]::INTEGER[2]) AS l2, l1_norm([3, -4]::INTEGER[2]) AS l1, l2_norm([1, 2, 2]::SMALLINT[3]) AS small, l2_norm([0.6, 0.8]::DECIMAL(3, 1)[2]) AS dec;
+----
+l2	l1	small	dec
+5	7	3	1
+
+query
+SELECT l2_normalize([3, 4]::INTEGER[2])::FLOAT[2] AS l2, l1_normalize([3, 1]::BIGINT[2]) AS l1, typeof(l2_normalize([3, 4]::INTEGER[2])) AS of_integers, typeof(l2_normalize([3, 4]::FLOAT[2])) AS of_floats;
+----
+l2	l1	of_integers	of_floats
+{0.6,0.8}	{0.75,0.25}	DOUBLE[2]	FLOAT[2]
+
+statement ok
+CREATE TABLE norms_int (id INTEGER, a INTEGER[2]);
+
+statement ok
+INSERT INTO norms_int VALUES (1, [3, 4]), (2, NULL), (3, [6, 8]);
+
+query
+SELECT id, l2_norm(a) AS norm, l2_normalize(a)::FLOAT[2] AS normalized FROM norms_int ORDER BY id;
+----
+id	norm	normalized
+1	5	{0.6,0.8}
+2	NULL	NULL
+3	10	{0.6,0.8}
+
+statement error
+SELECT l2_norm([1, NULL]::INTEGER[2]);
+----
+<REGEX>:.*l2_norm: argument can not contain NULL values.*
+
+
+query
+SELECT l2_norm(l2_normalize(NULL::FLOAT[3])) AS norm, l2_normalize(NULL::FLOAT[3]) IS NULL AS is_null, typeof(l2_normalize(NULL::FLOAT[3])) AS type, pg_typeof(l1_normalize(NULL::DOUBLE[3])) AS pg_type;
+----
+norm	is_null	type	pg_type
+NULL	t	FLOAT[3]	double precision[]
+
+statement ok
+CREATE TABLE norms_null AS SELECT l2_normalize(NULL::FLOAT[3]) AS v;
+
+statement ok
+INSERT INTO norms_null VALUES ([0, 3, 4]::FLOAT[3]);
+
+query
+SELECT l2_norm(v) AS norm, l2_normalize(v) AS normalized FROM norms_null ORDER BY 1;
+----
+norm	normalized
+5	{0,0.6,0.8}
+NULL	NULL

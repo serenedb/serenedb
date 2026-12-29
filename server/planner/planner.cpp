@@ -32,6 +32,7 @@
 #include "server/planner/operator/trigger.hpp"
 #include "server/planner/pass.hpp"
 #include "server/planner/plan_verifier.hpp"
+#include "server/planner/routine.hpp"
 #include "server/planner/subquery/flatten_dependent_join.hpp"
 #include "server/planner/subquery/recursive_dependent_join_planner.hpp"
 #include "server/session/connection_context.hpp"
@@ -217,6 +218,9 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
 }
 
 void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
+  for (auto& [name, type] : parameter_type_hints) {
+    type = CurrentType(*binder, type);
+  }
   BoundParameterMap parameters{parameter_data, &parameter_type_hints};
   binder->SetParameters(parameters);
   bool resolved = true;
@@ -274,6 +278,7 @@ std::shared_ptr<PreparedStatementData> Planner::PrepareSQLStatement(
   prepared->names = names;
   prepared->types = types;
   prepared->value_map = std::move(value_map);
+  prepared->parameter_type_hints = std::move(parameter_type_hints);
   prepared->properties = properties;
   return prepared;
 }

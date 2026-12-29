@@ -1,0 +1,26 @@
+control substitution on
+
+# COPY reads an integer with a 0x, 0o or 0b prefix into a numeric column as a cast does.
+statement ok
+CREATE TABLE nfp_t (n NUMERIC(6,1), i INT);
+
+
+statement ok
+COPY (SELECT v AS n, v AS i FROM (VALUES ('0x10'), ('-0b11'), ('7')) t(v)) TO '${__TEST_DIR__}/prefixed.csv' (FORMAT csv);
+
+
+statement ok
+COPY nfp_t FROM '${__TEST_DIR__}/prefixed.csv' (FORMAT csv);
+
+
+query rowsort
+SELECT n, i FROM nfp_t;
+----
+n	i
+-3.0	-3
+16.0	16
+7.0	7
+
+
+statement ok
+DROP TABLE nfp_t;

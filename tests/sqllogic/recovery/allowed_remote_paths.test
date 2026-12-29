@@ -1,0 +1,74 @@
+control substitution on
+
+# with external access off, a remote path doesn't leave an allowed folder through its parent
+
+
+statement ok
+SET allowed_directories = ['http://127.0.0.1:1/allowed/', 'https://127.0.0.1:1/allowed/', 's3://bucket.name/allowed/', 'az://container/allowed/', '${__TEST_DIR__}/'];
+
+
+statement ok
+SET allowed_paths = ['http://127.0.0.1:1/explicit/file.csv'];
+
+
+statement ok
+SET s3_endpoint = '127.0.0.1:1';
+
+
+statement ok
+SET http_retries = 0;
+
+
+statement ok
+COPY (SELECT 42 AS i) TO '${__TEST_DIR__}/%2e%2e' (FORMAT csv, HEADER);
+
+
+statement ok
+SET enable_external_access = false;
+
+
+# names of local files aren't decoded, and dots inside a name are no parent
+query
+SELECT i FROM read_csv('${__TEST_DIR__}/./%2e%2e');
+----
+i
+42
+
+
+foreach path file.csv backup..csv ... ./file.csv ..file;v=1 %2e file%2ecsv %252e%252e/file one%2ftwo.csv file.csv?next=/../other file.csv#/../other
+
+statement error
+SELECT content FROM read_text('http://127.0.0.1:1/allowed/${path}');
+----
+<REGEX>:.*Failed to connect to 127.0.0.1 port 1.*
+
+
+endloop
+
+
+foreach path .. ../private .%2e/private %2e./private %2E%2e/private sub%2f..%2F..%2fprivate sub%5c..%5C..%5cprivate sub\..\..\private %FF/%2e%2e/private ..;/private sub/%2e%2e;v=1/../private ..?x=?y %2e%2e#fragment?x=1
+
+statement error
+SELECT content FROM read_text('http://127.0.0.1:1/allowed/${path}');
+----
+<REGEX>:.*Cannot access file .* - file system operations are disabled by configuration.*
+
+
+endloop
+
+
+foreach prefix https://127.0.0.1:1 s3://bucket.name az://container
+
+statement error
+SELECT content FROM read_text('${prefix}/allowed/.%2e/private');
+----
+<REGEX>:.*Cannot access file .* - file system operations are disabled by configuration.*
+
+
+endloop
+
+
+statement error
+SELECT content FROM read_text('http://127.0.0.1:1/explicit/file.csv');
+----
+<REGEX>:.*Failed to connect to 127.0.0.1 port 1.*

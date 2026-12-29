@@ -14,6 +14,7 @@
 #include "iresearch/types/cast/rules.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/operator/coarsen_timestamp.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
@@ -464,8 +465,14 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
               return std::nullopt;
             }
           }
-          HandleCastError::AssignError(
-            "Could not convert Timestamp to higher precision.", parameters);
+          if constexpr (DST::PRECISION < SRC::PRECISION) {
+            HandleCastError::AssignError(
+              CoarsenTimestamp::kOutOfRange, parameters,
+              HandleCastError::DATETIME_VALUE_OUT_OF_RANGE);
+          } else {
+            HandleCastError::AssignError(
+              "Could not convert Timestamp to higher precision.", parameters);
+          }
           all_converted = false;
           return std::nullopt;
         }
@@ -996,6 +1003,11 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 
 timestamp_tz_t ICUDateFunc::FromNaive(Calendar* calendar, timestamp_t naive) {
   return ICUFromNaiveTimestamp::Operation(calendar, naive);
+}
+
+bool ICUDateFunc::TryFromNaive(Calendar* calendar, timestamp_t naive,
+                               timestamp_tz_t& result, std::string& error) {
+  return ICUFromNaiveTimestamp::TryOperation(calendar, naive, result, error);
 }
 
 void RegisterICUTimeZoneFunctions(BuiltinFunctions& loader) {

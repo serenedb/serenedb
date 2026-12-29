@@ -722,7 +722,7 @@ void ChangePublications(SubscriptionDefinition& definition,
   }
   if (current.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
       ERR_MSG("cannot drop all the publications from a subscription"));
   }
 }
@@ -745,7 +745,7 @@ void Skip(ClientContext& context, const Object& subscription, uint64_t lsn) {
 void Enable(ClientContext& context, const Object& subscription, bool enable) {
   if (enable && subscription.As<SubscriptionDefinition>().slot.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("cannot enable subscription that does not have a slot name"));
   }
   sdb::ConnectionContext::Get(context).Transaction().Advance(
@@ -815,7 +815,7 @@ void AlterSubscription(ClientContext& context, Oid oid,
       }
       if (!enabled) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
           ERR_MSG("ALTER SUBSCRIPTION with refresh is not allowed for disabled "
                   "subscriptions"),
           ERR_HINT("Use ALTER SUBSCRIPTION ... SET PUBLICATION ... WITH "
@@ -826,7 +826,7 @@ void AlterSubscription(ClientContext& context, Oid oid,
       break;
     case RefreshPublication:
       if (!enabled) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                         ERR_MSG("ALTER SUBSCRIPTION ... REFRESH is not allowed "
                                 "for disabled subscriptions"));
       }

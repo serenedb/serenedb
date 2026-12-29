@@ -25,7 +25,7 @@ BindResult UpdateBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::WINDOW:
-      return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      return BIND_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                         ERR_MSG("window functions are not allowed in UPDATE"),
                         CURSOR_POS(expr));
     default:

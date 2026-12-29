@@ -75,7 +75,7 @@ class ByteBuffer {  // on to the 10 thousandth impl
 
   void available(const uint64_t req_len) const {
     if (!check_available(req_len)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Out of buffer"));
     }
   }

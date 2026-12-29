@@ -67,7 +67,7 @@ static ShreddingType ConvertShreddingTypeRecursive(const LogicalType& type) {
       break;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG(
       "VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type, not ",
       type.ToString()));
@@ -89,7 +89,7 @@ optional_ptr<const ShreddingType> ShreddingType::GetChild(
 ShreddingType ShreddingType::GetShreddingTypes(const Value& val,
                                                ClientContext& context) {
   if (val.type().id() != LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("SHREDDING value should be of type VARCHAR, a "
                             "stringified type to use for the column"));
   }

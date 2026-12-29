@@ -41,7 +41,7 @@ std::unique_ptr<PartitionedColumnData> PartitionedColumnData::CreateShared() {
         downCast<RadixPartitionedColumnData>(*this));
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("CreateShared for this type of PartitionedColumnData"));
   }
 }

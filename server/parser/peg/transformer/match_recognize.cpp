@@ -426,7 +426,7 @@ PEGTransformerFactory::TransformRowPatternPermute(
   static constexpr idx_t MAX_PERMUTE_PARTS = 6;
   if (row_pattern.size() > MAX_PERMUTE_PARTS) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("PERMUTE takes at most ", MAX_PERMUTE_PARTS,
               " parts, because it stands for every order of them"));
   }

@@ -46,7 +46,7 @@ class CopyStreamHandle : public duckdb::FileHandle {
 ShellState& CopyShell() {
   auto state = ShellState::GetReference();
   if (!state) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("COPY STDIN and STDOUT need a running shell"));
   }
   return *state;
@@ -76,7 +76,7 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
     const std::string& path, duckdb::FileOpenFlags flags,
     optional_ptr<duckdb::FileOpener> opener) override {
     if (!CanHandleFile(path)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Cannot open \"", path, "\""));
     }
     return std::make_unique<CopyStreamHandle>(*this, path, flags);
@@ -85,7 +85,7 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
   int64_t Read(duckdb::FileHandle& handle, void* buffer,
                int64_t nr_bytes) override {
     if (!irs::utils::downCast<CopyStreamHandle>(handle).input) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Cannot read from \"", handle.path, "\""));
     }
     auto read = CopyShell().ReadCopyData(static_cast<char*>(buffer),
@@ -95,14 +95,14 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
 
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             idx_t location) override {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot read \"", handle.path, "\" at a position"));
   }
 
   int64_t Write(duckdb::FileHandle& handle, void* buffer,
                 int64_t nr_bytes) override {
     if (irs::utils::downCast<CopyStreamHandle>(handle).input) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Cannot write to \"", handle.path, "\""));
     }
     CopyShell().WriteCopyData(static_cast<const char*>(buffer),
@@ -113,7 +113,7 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
   void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
              idx_t location) override {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Cannot write \"", handle.path, "\" at a position"));
   }
 
@@ -155,12 +155,12 @@ class ShellCopyFileSystem : public duckdb::FileSystem {
   void FileSync(duckdb::FileHandle& handle) override {}
 
   void Seek(duckdb::FileHandle& handle, idx_t location) override {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot seek in \"", handle.path, "\""));
   }
 
   void Reset(duckdb::FileHandle& handle) override {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot reset \"", handle.path, "\""));
   }
 

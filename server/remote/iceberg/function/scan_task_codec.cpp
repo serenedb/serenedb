@@ -82,14 +82,14 @@ child_list_t<LogicalType> IcebergScanTaskCodec::Columns(
 IcebergDeleteFile IcebergScanTaskCodec::ReadDeleteFile(
   const Value& descriptor) {
   if (descriptor.IsNull() || descriptor.type() != DeleteFileType()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("iceberg_scan_tasks requires non-NULL delete "
                             "descriptors of the scan-plan type"));
   }
   auto& values = StructValue::GetChildren(descriptor);
   for (idx_t i = 0; i < 6; i++) {
     if (values[i].IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("iceberg_scan_tasks delete descriptor ",
                               SQLQuotedIdentifier::ToString(
                                 StructType::GetChildName(descriptor.type(), i)),
@@ -170,7 +170,7 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
   for (idx_t i = 0; i < fields.size(); i++) {
     if (!indexes.emplace(fields[i].first.GetIdentifierName(), i).second) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("iceberg_scan_tasks input contains duplicate column ",
                 SQLQuotedIdentifier::ToString(fields[i].first)));
     }
@@ -194,7 +194,7 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
                    : type == expected[i].second;
     if (!valid) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("iceberg_scan_tasks input column '",
                 expected[i].first.GetIdentifierName(), "' has unexpected type ",
                 type.ToString(), " (expected ", expected[i].second.ToString(),
@@ -213,7 +213,7 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
   }
   if (types.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("iceberg_scan_tasks schema must contain at least one column"));
   }
   auto& partition_type = fields[result.columns[PARTITION_CONSTANTS]].second;
@@ -224,7 +224,7 @@ IcebergScanTaskCodec::InputLayout IcebergScanTaskCodec::BindInput(
     auto id = Value(field.first).DefaultTryCastAs(LogicalType::INTEGER);
     if (!id || IntegerValue::Get(*id) <= 0 ||
         !field_ids.insert(IntegerValue::Get(*id)).second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("iceberg_scan_tasks partition constant names "
                               "must be distinct positive field IDs"));
     }
@@ -242,7 +242,7 @@ Value IcebergScanTaskCodec::ReadValue(const Value& input,
   auto value = StructValue::GetChildren(input)[bind.columns[column]];
   if (!nullable && value.IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("iceberg_scan_tasks input column '",
               Columns(LogicalType::STRUCT({}), LogicalType::STRUCT({}))[column]
                 .first.GetIdentifierName(),

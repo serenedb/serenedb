@@ -168,7 +168,7 @@ std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(
   const std::optional<std::vector<Identifier>>& dot_identifier) {
   if (dot_identifier) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Qualified column names in UPDATE .. SET not supported"));
   }
   return column_name.GetIdentifierName();

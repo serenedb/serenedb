@@ -239,7 +239,7 @@ struct JSONSchemaGenerator {
       return;
     }
     if (it->second.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("FIELD_IDS can not be provided without a value"));
     }
     field_ids = FieldID::Parse(it->second[0], names, types, "list");
@@ -251,13 +251,13 @@ struct JSONSchemaGenerator {
       return;
     }
     if (it->second.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("ROOT_NAME can not be provided without a value"));
     }
     auto& value = it->second[0];
     if (value.type().id() != LogicalTypeId::VARCHAR) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("'ROOT_NAME' is expected to be provided as VARCHAR, this is "
                 "used for the name of the top level 'record'"));
     }
@@ -295,7 +295,7 @@ struct JSONSchemaGenerator {
   void VerifyAvroName(const std::string& name) {
     if (!IsAvroIdentifier(name)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_NAME),
         ERR_MSG("'", name,
                 "' is not a valid Avro identifier\nThe identifier has to match "
                 "the regex: [A-Za-z_][A-Za-z0-9_]*"));
@@ -305,7 +305,7 @@ struct JSONSchemaGenerator {
   void VerifyNamedSchemaUniqueness(const std::string& name) {
     auto res = named_schemas.insert(name);
     if (!res.second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
                       ERR_MSG("Avro schema by the name of '", name,
                               "' already exists, names of 'record', 'enum' and "
                               "'fixed' types have to be distinct"));
@@ -326,7 +326,7 @@ struct JSONSchemaGenerator {
       return name;
     }
     if (name.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
                       ERR_MSG("Cannot sanitize an empty Avro field name"));
     }
     std::string result;
@@ -346,7 +346,7 @@ struct JSONSchemaGenerator {
     }
     auto entry = field_names.emplace(result, name);
     if (!entry.second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
                       ERR_MSG("SANITIZE_FIELD_NAMES maps both '",
                               entry.first->second, "' and '", name, "' to '",
                               result, "' in the same Avro record"));
@@ -492,7 +492,7 @@ void VerifyFieldNames(const AvroWriteSchema& schema) {
     if (schema.type.id() == LogicalTypeId::STRUCT &&
         !IsAvroIdentifier(child.field)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_NAME),
         ERR_MSG("Invalid Avro identifier \"", child.field,
                 "\": field names have to match the regex "
                 "[A-Za-z_][A-Za-z0-9_]*, or set SANITIZE_FIELD_NAMES"));
@@ -508,7 +508,7 @@ std::vector<std::pair<std::string, std::string>> ParseMetadata(
     return {};
   }
   if (it->second.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("METADATA can not be provided without a value"));
   }
   return CopyOptionKeyValues(it->second[0], "METADATA", false);
@@ -998,7 +998,7 @@ std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
     case PhysicalType::INT128:
       return CreateAvroDecimalEncoder<hugeint_t>(schema);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported decimal physical type"));
   }
 }
@@ -1195,7 +1195,7 @@ class AvroCopyEncoder final : public CopyRowsEncoder {
     }
     if (column) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
         ERR_MSG("Cannot insert NULL to non-nullable field of type ",
                 magic_enum::enum_name(column->RejectedType(row).id())));
     }

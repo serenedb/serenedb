@@ -305,7 +305,7 @@ Value Value::MinimumValue(const LogicalType& type) {
         "4230458323690322294816580855933212334827479782620414472316873817718091"
         "9299881250404026184124858368"));
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", type.ToString(),
                               "]: MinimumValue requires numeric type"));
   }
@@ -418,7 +418,7 @@ Value Value::MaximumValue(const LogicalType& type) {
         "2304583236903222948165808559332123348274797826204144723168738177180919"
         "299881250404026184124858368"));
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", type.ToString(),
                               "]: MaximumValue requires numeric type"));
   }
@@ -445,7 +445,7 @@ Value Value::Infinity(const LogicalType& type) {
     case LogicalTypeId::DOUBLE:
       return Value::DOUBLE(std::numeric_limits<double>::infinity());
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", type.ToString(),
                               "]: Infinity requires numeric type"));
   }
@@ -472,7 +472,7 @@ Value Value::NegativeInfinity(const LogicalType& type) {
     case LogicalTypeId::DOUBLE:
       return Value::DOUBLE(-std::numeric_limits<double>::infinity());
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", type.ToString(),
                               "]: NegativeInfinity requires numeric type"));
   }
@@ -1269,7 +1269,7 @@ T Value::GetValueInternal() const {
       }
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type \"", type_.ToString(),
                               "\" for GetValue()"));
   }
@@ -1494,7 +1494,7 @@ Value Value::Numeric(const LogicalType& type, int64_t value) {
     case LogicalTypeId::ENUM:
       return Value::ENUM(NumericCast<uint64_t>(value), type);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", type.ToString(),
                               "]: Numeric requires numeric type"));
   }

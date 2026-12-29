@@ -99,7 +99,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(
 void StandardBufferManager::SetTemporaryDirectory(const std::string& new_dir) {
   absl::MutexLock guard(temporary_directory.lock);
   if (temporary_directory.handle) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
                     ERR_MSG("Cannot switch temporary directory after the "
                             "current one has been used"));
   }
@@ -711,7 +711,7 @@ void StandardBufferManager::RequireTemporaryDirectory() {
   absl::MutexLock guard(temporary_directory.lock);
   if (temporary_directory.path.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
       ERR_MSG(
         "Out-of-memory: cannot write buffer because no temporary directory is "
         "specified!\nTo enable temporary buffer eviction set a temporary "
@@ -879,20 +879,20 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(
   if (block_header_size >= memory_usage ||
       block_size != memory_usage - block_header_size) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
       ERR_MSG("Corrupt temporary file \"", path, "\": header size (",
               block_header_size, ") and block size (", block_size,
               ") do not match the block's ", memory_usage, " bytes"));
   }
   if (stored_size < block_header_size || stored_size > memory_usage) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
       ERR_MSG("Corrupt temporary file \"", path, "\": it stores ", stored_size,
               " bytes of a ", memory_usage, "-byte block"));
   }
   if (offset + stored_size != file_size) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
       ERR_MSG("Corrupt temporary file \"", path, "\": header describes ",
               offset + stored_size, " bytes but file is ", file_size));
   }

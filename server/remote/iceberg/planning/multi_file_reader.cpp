@@ -258,7 +258,7 @@ IcebergEqualityDeleteReadColumn IcebergMultiFileReader::AddEqualityDeleteColumn(
   if (field_entry == field_id_to_scan_column.end()) {
     auto column = schemas.FindColumnByFieldId(field_id);
     if (!column) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Column ", field_id,
                               " must be read to apply equality deletes, but no "
                               "schema contains that field id"));
@@ -548,7 +548,7 @@ IcebergMultiFileReader::CreateEqualityDeleteExpression(
     auto& equality_ids = delete_file.equality_ids;
     if (equality_values.ColumnCount() != equality_ids.size()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(
           "Equality delete file contains an unexpected number of columns"));
     }

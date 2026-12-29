@@ -36,7 +36,7 @@ BindResult ExpressionBinder::BindExpression(CollateExpression& expr,
                                                LogicalType::VARCHAR);
   }
   if (child->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("collations are only supported for type varchar"),
                     CURSOR_POS(*child));
   }

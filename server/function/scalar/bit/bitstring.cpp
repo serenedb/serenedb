@@ -110,7 +110,7 @@ struct GetBitOperator {
   static inline TR Operation(TA input, TB n) {
     if (n < 0 || (idx_t)n >= Bit::BitLength(input)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
         ERR_MSG("bit index ", n, " out of valid range (0..",
                 static_cast<int64_t>(Bit::BitLength(input)) - 1, ")"));
     }
@@ -145,7 +145,7 @@ static void SetBitOperation(DataChunk& args, ExpressionState& state,
       }
       if (n < 0 || (idx_t)n >= Bit::BitLength(input)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+          ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
           ERR_MSG("bit index ", n, " out of valid range (0..",
                   static_cast<int64_t>(Bit::BitLength(input)) - 1, ")"));
       }

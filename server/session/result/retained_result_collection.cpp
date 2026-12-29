@@ -54,7 +54,7 @@ ChunkRetainedCollection::ChunkRetainedCollection(
       }
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("ChunkRetainedCollection for ",
                               magic_enum::enum_name(memory_type)));
   }

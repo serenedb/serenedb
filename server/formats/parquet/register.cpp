@@ -221,7 +221,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
     if (option_values.size() != 1) {
       // All parquet write options require exactly one argument
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG(absl::AsciiStrToUpper(option_name.GetIdentifierName()),
                 " requires exactly one argument"));
     }
@@ -247,7 +247,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
         auto& shredding_types_value = option_values[0];
         if (shredding_types_value.type().id() != LogicalTypeId::STRUCT) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG("SHREDDING value should be a STRUCT of column names to "
                     "types, i.e: {col1: 'INTEGER[]', col2: 'BOOLEAN'}"));
         }
@@ -301,7 +301,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       auto val = option_values[0].GetValue<int64_t>();
       if (val < 0) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG(
             "dictionary_size_limit must be greater than 0 or 0 to disable"));
       }
@@ -311,7 +311,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       if (val > PrimitiveColumnWriter::MAX_UNCOMPRESSED_DICT_PAGE_SIZE ||
           val == 0) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("string_dictionary_page_size_limit cannot be 0 and must be "
                   "less than or equal to ",
                   PrimitiveColumnWriter::MAX_UNCOMPRESSED_DICT_PAGE_SIZE));
@@ -321,7 +321,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
       auto val = option_values[0].GetValue<uint64_t>();
       if (val > PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE || val == 0) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("data_page_size_limit cannot be 0 and must be less than or "
                   "equal to ",
                   PrimitiveColumnWriter::MAX_UNCOMPRESSED_PAGE_SIZE));
@@ -333,7 +333,7 @@ static std::unique_ptr<FunctionData> ParquetWriteBind(
     } else if (option_name == "bloom_filter_false_positive_ratio") {
       auto val = option_values[0].GetValue<double>();
       if (!(val > 0 && val <= 1)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("bloom_filter_false_positive_ratio must be "
                                 "greater than 0 and at most 1"));
       }

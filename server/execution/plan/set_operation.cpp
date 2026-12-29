@@ -88,7 +88,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSetOperation& op) {
   auto& first_types = children[0].get().GetTypes();
   for (auto& child : children) {
     if (child.get().GetTypes() != first_types) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Type mismatch for SET OPERATION"));
     }
   }

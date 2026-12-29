@@ -53,13 +53,13 @@ static std::unique_ptr<FunctionData> JsonSerializeBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("json_serialize_sql takes at least one argument"));
   }
 
   if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("json_serialize_sql first argument must be a VARCHAR"));
   }
 
@@ -76,7 +76,7 @@ static std::unique_ptr<FunctionData> JsonSerializeBind(
     if (alias == "skip_null") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_sql: 'skip_null' argument must be a boolean"));
       }
@@ -84,7 +84,7 @@ static std::unique_ptr<FunctionData> JsonSerializeBind(
     } else if (alias == "skip_empty") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_sql: 'skip_empty' argument must be a boolean"));
       }
@@ -92,20 +92,20 @@ static std::unique_ptr<FunctionData> JsonSerializeBind(
     } else if (alias == "format") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("json_serialize_sql: 'format' argument must be a boolean"));
       }
       format = BooleanValue::Get(input.GetConstant(i));
     } else if (alias == "skip_default") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_sql: 'skip_default' argument must be a boolean"));
       }
       skip_if_default = BooleanValue::Get(input.GetConstant(i));
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("json_serialize_sql: Unknown argument ",
                               SQLQuotedIdentifier::ToString(alias)));
     }
@@ -263,7 +263,7 @@ static std::string ExecuteJsonSerializedSqlPragmaFunction(
 
   if (parameters.values[0].IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
   }
 
@@ -271,7 +271,7 @@ static std::string ExecuteJsonSerializedSqlPragmaFunction(
   auto stmts = DeserializeSelectStatement(input, parser);
   if (stmts.size() != 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(
         "json_execute_serialized_sql pragma expects exactly one statement"));
   }
@@ -294,14 +294,14 @@ static std::unique_ptr<TableRef> ExecuteJsonSerializedSqlBindReplace(
 
   if (input.inputs[0].IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("json_execute_serialized_sql cannot execute NULL plan"));
   }
   auto serialized = input.inputs[0].GetValueUnsafe<std::string>();
   auto stmts = DeserializeSelectStatement(serialized, parser);
   if (stmts.size() != 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("json_execute_serialized_sql expects exactly one statement"));
   }
   return std::make_unique<SubqueryRef>(std::move(stmts[0]));

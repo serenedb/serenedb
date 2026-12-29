@@ -102,14 +102,14 @@ idx_t IPCStreamReader::DecodeMetadata() {
     const auto size = static_cast<int32_t>(message_prefix.continuation_token);
     if (size < 0) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ",
                 message_prefix.continuation_token));
     }
     return sizeof(uint32_t) + static_cast<idx_t>(size);
   }
   if (message_prefix.metadata_size < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Arrow IPC message metadata size ",
                             message_prefix.metadata_size, " is negative"));
   }
@@ -158,7 +158,7 @@ ArrowIpcMessageType IPCStreamReader::ReadNextMessage(
                          ? "end of stream"
                          : MessageTypeString(actual_type);
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_IO_ERROR),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Expected ", expected, " Arrow IPC message but got ", actual));
 }
 

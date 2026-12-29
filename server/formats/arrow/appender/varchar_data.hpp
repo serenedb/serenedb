@@ -105,7 +105,7 @@ struct ArrowVarcharData {
       D_ASSERT(append_data.options.arrow_offset_size ==
                ArrowOffsetSize::REGULAR);
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Arrow Appender: The maximum total string size for regular "
                 "string buffers is ",
                 std::numeric_limits<int32_t>::max(), " but the offset of ",

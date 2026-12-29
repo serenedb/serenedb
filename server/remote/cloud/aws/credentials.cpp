@@ -61,7 +61,7 @@ constexpr uint32_t kMaxRoleDepth = 10;
 
 [[noreturn]] void Fail(std::string_view message,
                        int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(message));
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(message));
 }
 
 std::string Trim(std::string_view text) {

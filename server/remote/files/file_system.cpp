@@ -152,7 +152,7 @@ class Targets {
   void Commit(size_t size) {
     if (_index == _targets.size()) {
       if (size != 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_ERROR),
                         ERR_MSG("Server sent back more data than expected, "
                                 "`SET force_download=true` might help in this "
                                 "case"));
@@ -707,7 +707,7 @@ void RemoteFileSystem::LoadMeta(RemoteHandle& handle) {
   if (failure.status == 404 && flags.OpenForWriting()) {
     if (!flags.CreateFileIfNotExists() && !flags.OverwriteExistingFile()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
         ERR_MSG(
           "Unable to open URL \"", handle.path,
           "\" for writing: file does not exist and CREATE flag is not set"));
@@ -797,7 +797,7 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
     if (actual.IsSet() && (actual.kind != VersionKind::GcsGeneration ||
                            actual.value != *expected)) {
       ForgetChanged(handle);
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
                       ERR_MSG("GCS generation on reading file \"", handle.path,
                               "\" was initially ", *expected,
                               " and now it returned ", actual.value));
@@ -831,7 +831,7 @@ void RemoteFileSystem::Check(RemoteHandle& handle, const http::Head& head) {
   }
   ForgetChanged(handle);
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
     ERR_MSG("ETag on reading file \"", handle.path, "\" was initially ",
             read.etag, " and now it returned ", *etag,
             ", this likely means the remote file has changed.\nFor parquet or "
@@ -858,7 +858,7 @@ void RemoteFileSystem::CheckCached(RemoteHandle& handle,
   if (!version || !etag) {
     ForgetChanged(handle);
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
       ERR_MSG("Cached contents of file \"", handle.path,
               "\" do not match the version captured when it was opened"));
   }
@@ -868,7 +868,7 @@ void RemoteFileSystem::ConditionFailed(RemoteHandle& handle) {
   ForgetChanged(handle);
   const auto& read = handle.read;
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
     ERR_MSG(read.condition == Condition::ETag ? "ETag" : "Object version",
             " on reading file \"", handle.path,
             "\" changed after it was opened: the server rejected ",
@@ -1075,7 +1075,7 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
       return false;
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      ERR_CODE(ERRCODE_FDW_ERROR),
       ERR_MSG("Content-Length from server mismatches requested range, server "
               "may not support range requests. You can try to resolve this by "
               "enabling `SET force_download=true`"));
@@ -1094,7 +1094,7 @@ bool RemoteFileSystem::TryRange(RemoteHandle& handle,
   }
   if (!sink.targets.Full()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("Short read for HTTP GET to '", handle.store->Display(handle.key),
               "': requested range bytes=", location, "-",
               location + capacity - 1, " (", capacity, " bytes), but received ",
@@ -1126,14 +1126,14 @@ void RemoteFileSystem::ReadAt(RemoteHandle& handle,
   }
   if (size > std::numeric_limits<uint64_t>::max() - location) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("HTTP read range overflow for file \"", handle.path, "\""));
   }
   auto from_cache = [&](const Download::Data& data) {
     CheckCached(handle, data);
     if (data.meta.size < location + size) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
         ERR_MSG("Cached file length can't satisfy the requested Read. You can "
                 "try to resolve this by enabling `SET force_download=true`"));
     }
@@ -1158,7 +1158,7 @@ void RemoteFileSystem::ReadAt(RemoteHandle& handle,
       handle.state->download.Invalidate();
       handle.query->Forget(handle.path);
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+        ERR_CODE(ERRCODE_FDW_ERROR),
         ERR_MSG("The size reported by HEAD for '", handle.path, "' was ",
                 reported, " bytes, but the full GET downloaded ",
                 data->meta.size,

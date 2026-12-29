@@ -44,12 +44,12 @@ BindResult ConstantBinder::BindExpression(
         expr_ptr = std::move(keyword);
         return BindExpression(expr_ptr, depth, root_expression);
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(column_errcode),
                       ERR_MSG(clause, " cannot contain column names"),
                       CURSOR_POS(expr));
     }
     case ExpressionClass::SUBQUERY:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(subquery_errcode),
                       ERR_MSG(clause, " cannot contain subqueries"),
                       CURSOR_POS(expr));
     case ExpressionClass::DEFAULT:

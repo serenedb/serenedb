@@ -27,7 +27,7 @@ VariantExtractBindData::VariantExtractBindData(const std::string& str)
 VariantExtractBindData::VariantExtractBindData(uint32_t index)
   : FunctionData() {
   if (index == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
                     ERR_MSG("Extracting index 0 from VARIANT(ARRAY) is "
                             "invalid, indexes are 1-based"));
   }
@@ -79,7 +79,7 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
   auto& arguments = input.GetArguments();
 
   if (arguments.size() != 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("'variant_extract' expects two arguments, VARIANT "
                             "column and VARCHAR path"));
   }
@@ -89,7 +89,7 @@ static std::unique_ptr<FunctionData> VariantExtractBind(
   }
   if (path.GetReturnType().id() != LogicalTypeId::VARCHAR &&
       !path.GetReturnType().IsIntegral()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("'variant_extract' expects the second argument to "
                             "be of type VARCHAR or any integer type, not ",
                             path.GetReturnType().ToString()));

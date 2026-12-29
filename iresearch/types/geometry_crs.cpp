@@ -155,12 +155,12 @@ class WKTParser {
     if (!TryMatch(c)) {
       if (pos == end) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
           ERR_MSG("Expected '", std::string_view(&c, 1),
                   "' but got end of input at position ", pos - beg));
       }
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("Expected '", std::string_view(&c, 1), "' but got '",
                 std::string_view(pos, 1), "' at position ", pos - beg));
     }
@@ -210,7 +210,7 @@ class WKTParser {
     }
     if (pos == end) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("Unterminated string starting at position ", start - beg));
     }
     // Append any remaining content before the closing quote
@@ -277,7 +277,7 @@ class WKTParser {
   std::unique_ptr<WKTValue> ParseNode() {
     // Increment depth to avoid stack overflow on malicious input
     if (depth++ > 1000) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("WKT input is too deeply nested to parse"));
     }
 

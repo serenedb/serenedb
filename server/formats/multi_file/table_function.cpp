@@ -75,7 +75,7 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(
     return *file_input.file;
   }
   if (input.inputs[0].IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG(input.table_function.GetName().GetIdentifierName(),
                             " requires a non-NULL file name"));
   }
@@ -703,7 +703,7 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(
   }
   if (values.size() > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key),
               " expects a single argument"));
   }
@@ -712,7 +712,7 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(
     // can be given like that
     if (type.id() != LogicalTypeId::BOOLEAN) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key),
                 " expects a single argument"));
     }

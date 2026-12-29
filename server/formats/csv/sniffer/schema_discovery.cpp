@@ -121,7 +121,7 @@ CSVSchema CSVSchemaDiscovery::SchemaDiscovery(
   }
   if (names.empty() && return_types.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("No columns found in CSV files. Provide the columns option or "
               "ensure at least one file contains a header or data row."));
   }

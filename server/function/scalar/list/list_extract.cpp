@@ -180,7 +180,7 @@ static void ListExtractFunction(DataChunk& args, ExpressionState& state,
       ConstantVector::SetNull(result, count_t(count));
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Specifier type not implemented"));
   }
 }

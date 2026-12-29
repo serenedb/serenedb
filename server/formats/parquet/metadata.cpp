@@ -467,12 +467,12 @@ static Value ConvertParquetGeoStatsTypes(
     const auto vert_type = (type / 1000);
     if (geom_type < 1 || geom_type > 7) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Unsupported geometry type in Parquet geo metadata"));
     }
     if (vert_type < 0 || vert_type > 3) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Unsupported geometry vertex type in Parquet geo metadata"));
     }
     type_set.Add(static_cast<GeometryType>(geom_type),
@@ -517,7 +517,7 @@ void ParquetRowGroupMetadataProcessor::ReadRow(
 
   auto& row_group = meta_data->row_groups[row_group_idx];
   if (row_group.columns.size() != column_schemas.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Failed to read file \"", reader.file.path,
                             "\": metadata is corrupt. Row group ",
                             row_group_idx, " has ", row_group.columns.size(),
@@ -985,7 +985,7 @@ void ParquetBloomProbeProcessor::InitializeInternal(ClientContext& context,
   }
 
   if (!probe_column_idx.IsValid()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                     ERR_MSG("Column ", probe_column_name, " not found in ",
                             reader.file.path));
   }
@@ -1185,7 +1185,7 @@ std::unique_ptr<FunctionData> ParquetMetaDataOperator::Bind(
     D_ASSERT(input.inputs.size() == 3);
     if (input.inputs[1].IsNull() || input.inputs[2].IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("Can't have NULL parameters for parquet_bloom_probe"));
     }
     probe_bind_data->probe_column_name =

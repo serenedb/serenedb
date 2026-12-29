@@ -44,7 +44,7 @@ struct OrderModifiers {
       order_type = OrderType::DESCENDING;
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("create_sort_key modifier must start with either ASC or DESC"));
     }
     OrderByNullType null_type;
@@ -53,7 +53,7 @@ struct OrderModifiers {
     } else if (absl::EndsWith(lcase, "nulls last")) {
       null_type = OrderByNullType::NULLS_LAST;
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("create_sort_key modifier must end with either "
                               "NULLS FIRST or NULLS LAST"));
     }

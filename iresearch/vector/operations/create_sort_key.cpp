@@ -372,7 +372,7 @@ void GetSortKeyLengthRecursive(SortKeyVectorData& vector_data,
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unsupported physical type ",
                 magic_enum::enum_name(physical_type), " in GetSortKeyLength"));
   }
@@ -678,7 +678,7 @@ void ConstructSortKeyRecursive(SortKeyVectorData& vector_data,
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unsupported type ", vector_data.vec.GetType().ToString(),
                 " in ConstructSortKey"));
   }
@@ -1288,7 +1288,7 @@ void DecodeSortKeyArray(DecodeSortKeyData decode_data_arr[],
       array_size * result_idx, array_size, list_delimiter);
     if (decode_data.ReadByte("consuming array delimiter") != list_delimiter ||
         found_elements != array_size) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Failed to decode array - found ", found_elements,
                               " elements but expected ", array_size));
     }

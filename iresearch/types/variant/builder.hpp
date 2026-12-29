@@ -717,7 +717,7 @@ void BuildVariant(SOURCE& source, idx_t count, Vector& result) {
     bool is_null = source.Emit(row, builder);
     size_t temp = builder.blob.size();
     if (temp > std::numeric_limits<uint32_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Cannot convert value to VARIANT: encoded row "
                               "size exceeds the maximum supported ",
                               std::numeric_limits<uint32_t>::max(), " bytes"));

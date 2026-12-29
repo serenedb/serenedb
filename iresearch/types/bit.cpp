@@ -526,7 +526,7 @@ void Bit::LeftShift(const bitstring_t& bit_string, idx_t shift,
 void Bit::BitwiseAnd(const bitstring_t& rhs, const bitstring_t& lhs,
                      bitstring_t& result) {
   if (Bit::BitLength(lhs) != Bit::BitLength(rhs)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
                     ERR_MSG("Cannot AND bit strings of different sizes"));
   }
 
@@ -544,7 +544,7 @@ void Bit::BitwiseAnd(const bitstring_t& rhs, const bitstring_t& lhs,
 void Bit::BitwiseOr(const bitstring_t& rhs, const bitstring_t& lhs,
                     bitstring_t& result) {
   if (Bit::BitLength(lhs) != Bit::BitLength(rhs)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
                     ERR_MSG("Cannot OR bit strings of different sizes"));
   }
 
@@ -562,7 +562,7 @@ void Bit::BitwiseOr(const bitstring_t& rhs, const bitstring_t& lhs,
 void Bit::BitwiseXor(const bitstring_t& rhs, const bitstring_t& lhs,
                      bitstring_t& result) {
   if (Bit::BitLength(lhs) != Bit::BitLength(rhs)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_STRING_DATA_LENGTH_MISMATCH),
                     ERR_MSG("Cannot XOR bit strings of different sizes"));
   }
 

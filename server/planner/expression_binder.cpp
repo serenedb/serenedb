@@ -121,7 +121,7 @@ BindResult ExpressionBinder::BindExpression(
         // RUNNING and FINAL say how much of a match the call below them reads,
         // and only the MEASURES binder knows what a match is
         return BIND_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("RUNNING and FINAL are only meaningful in the MEASURES of a "
                   "MATCH_RECOGNIZE"),
           CURSOR_POS(function));
@@ -137,7 +137,7 @@ BindResult ExpressionBinder::BindExpression(
     case ExpressionClass::PATTERN:
       // a row pattern is matched by MATCH_RECOGNIZE rather than evaluated, so
       // it is not an expression anywhere an expression is expected
-      return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("A row pattern is only meaningful in the "
                                 "PATTERN clause of MATCH_RECOGNIZE"),
                         CURSOR_POS(expr_ref));
@@ -161,7 +161,7 @@ BindResult ExpressionBinder::BindExpression(
                                        UnsupportedWindowMessage());
     default:
       return BIND_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented expression class in "
                 "ExpressionBinder::BindExpression: ",
                 magic_enum::enum_name(expr_ref.GetExpressionClass())));
@@ -361,7 +361,7 @@ BindResult ExpressionBinder::BindUnsupportedExpression(
   if (error) {
     return BindResult(std::move(error));
   }
-  return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(message), CURSOR_POS(expr));
+  return BIND_ERROR(ERR_CODE(errcode), ERR_MSG(message), CURSOR_POS(expr));
 }
 
 bool ExpressionBinder::IsUnnestFunction(const Identifier& function_name) {

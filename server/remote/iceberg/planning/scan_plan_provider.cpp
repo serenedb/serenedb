@@ -173,7 +173,7 @@ std::unique_ptr<IcebergScanPlanProvider> IcebergScanPlanProvider::Create(
   }
   if (mode == ScanPlanningMode::SERVER_SIDE_ONLY) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Unable to plan scan for table ",
               absl::StrJoin(scan_info.table->path, "."),
               ", but table's config disabled non-server-side scan planning"));

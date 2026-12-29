@@ -148,7 +148,7 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
   auto& type = value.type();
   if (type.id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(function,
               " \"columns\" requires a struct of column names and type names"));
   }
@@ -158,7 +158,7 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
     auto column_type = TypeOfOption(context, children[i]);
     if (!column_type) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(function,
                 " requires a type specification as string for column \"",
                 name.GetIdentifierName(), "\""));
@@ -168,7 +168,7 @@ void ParseColumnsParameter(ClientContext& context, const Value& value,
   }
   if (names.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(function, " \"columns\" needs at least one column"));
   }
 }
@@ -177,7 +177,7 @@ std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
                                        std::span<const Identifier> names,
                                        const Identifier& option_name) {
   if (set.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
                             " expects a column list or * as parameter"));
   }
@@ -196,7 +196,7 @@ std::vector<idx_t> ParseColumnsOrdered(std::span<const Value> set,
     }
     if (is_listed[column.position]) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
                 " does now allow duplicate columns (found: ", written, ")"));
     }
@@ -220,7 +220,7 @@ std::vector<idx_t> ParseColumnsOrdered(const Value& value,
       absl::c_iota(result, 0);
       return result;
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(SQLQuotedIdentifier::ToString(option_name),
                             " expects a column list or * as parameter"));
   }

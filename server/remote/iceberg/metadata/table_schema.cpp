@@ -100,7 +100,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
 
   auto index = selected_index.GetPrimaryIndex();
   if (index >= columns.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("ColumnIndex out of bounds for columns (index ",
                             index, ", 'columns' size: ", columns.size(), ")"));
   }
@@ -110,7 +110,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetFromColumnIndex(
   }
   if (!column->GetChildCount()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Expected column to have children, ColumnIndex has a depth of ",
               column_index.ChildIndexCount(), ", we reached only ", depth));
   }
@@ -150,7 +150,7 @@ const IcebergColumnDefinition& IcebergTableSchema::GetColumnByFieldId(
   idx_t field_id) const {
   auto column = TryGetColumnByFieldId(field_id);
   if (!column) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Field id ", field_id,
                             " does not exist in schema with id ", schema_id));
   }
@@ -182,7 +182,7 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableSchema::GetFromPath(
         return column;
       }
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Column path ",
                 absl::StrJoin(path, ".", IdentifierNameFormatter()),
                 " points to child of variant column ", res.get().name,

@@ -114,7 +114,7 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
     for (auto& arg : function_children) {
       if (arg.HasName()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("Named arguments are not supported in ", context));
       }
     }
@@ -195,7 +195,7 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(
   if (lowercase_name == "date") {
     if (function_children.size() != 1) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
         ERR_MSG("Wrong number of arguments provided to DATE function"));
     }
     return std::make_unique<CastExpression>(
@@ -222,7 +222,7 @@ PEGTransformerFactory::TransformExpressionStatement(
 
   if (any_column_ref && expressions.size() > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Mix of table names and expressions is not supported. Use SELECT "
               "to explicitly specify what you want to query."));
   }
@@ -297,12 +297,12 @@ PEGTransformerFactory::TransformBaseExpression(
         // rather than drop them silently.
         auto upper_name = absl::AsciiStrToUpper(name);
         if (distinct) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                           ERR_MSG("DISTINCT is not supported in ", upper_name,
                                   " expressions"));
         }
         if (has_order_by) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                           ERR_MSG("ORDER BY is not supported in ", upper_name,
                                   " expressions"));
         }
@@ -328,7 +328,7 @@ PEGTransformerFactory::TransformBaseExpression(
       prev_indirection_was_cast = false;
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unhandled case for Base Expression with indirection"));
     }
   }
@@ -450,7 +450,7 @@ PEGTransformerFactory::TransformFunctionExpression(
     order_modifier->orders = std::move(*within_group_clause);
     if (order_modifier->orders.size() != 1) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
         ERR_MSG("Cannot use multiple ORDER BY clauses with WITHIN GROUP"));
     }
   }
@@ -464,7 +464,7 @@ PEGTransformerFactory::TransformFunctionExpression(
   if (over_clause) {
     if (transformer.in_window_definition) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
         ERR_MSG("window functions are not allowed in window definitions"));
     }
     // We map first/last OVER() to first_value/last_value.
@@ -475,7 +475,7 @@ PEGTransformerFactory::TransformFunctionExpression(
 
     if (export_clause) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("EXPORT_STATE is not supported for window functions!"));
     }
 
@@ -525,7 +525,7 @@ PEGTransformerFactory::TransformFunctionExpression(
   }
   if (function_expression_arguments.has_ignore_nulls) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(
         "RESPECT/IGNORE NULLS is not supported for non-window functions"));
   }
@@ -533,20 +533,20 @@ PEGTransformerFactory::TransformFunctionExpression(
     if (builtin && name == "percentile_cont") {
       if (function_children.size() != 1) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
           ERR_MSG("Wrong number of arguments for PERCENTILE_CONT"));
       }
       name = Identifier{"quantile_cont"};
     } else if (builtin && name == "percentile_disc") {
       if (function_children.size() != 1) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
           ERR_MSG("Wrong number of arguments for PERCENTILE_DISC"));
       }
       name = Identifier{"quantile_disc"};
     } else if (builtin && name == "mode") {
       if (!function_children.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                         ERR_MSG("Wrong number of arguments for MODE"));
       }
     } else {
@@ -764,7 +764,7 @@ PEGTransformerFactory::TransformArrayParensSelect(
     sub_select = downCast<SelectNode>(*subquery_expr->Subquery()->node);
     if (sub_select->select_list.size() != 1) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Subquery returns ", sub_select->select_list.size(),
                 " columns - expected 1"),
         CURSOR_POS(*subquery_expr));
@@ -2117,7 +2117,7 @@ static int64_t TransformParameterNumber(const PEGTransformer& transformer,
       CURSOR_POS(transformer.GetLocation(parse_result)));
   }
   if (param_number <= 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
                     ERR_MSG("Parameter numbers must be greater than 0"));
   }
   return param_number;
@@ -2208,7 +2208,7 @@ PEGTransformerFactory::TransformPositionalExpression(
   auto& const_expr = downCast<ConstantExpression>(*number_literal);
   int64_t index;
   if (!const_expr.GetLiteral().TryGetInt64(index) || index <= 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("Positional reference node needs to be >= 1"));
   }
   return std::make_unique<PositionalReferenceExpression>(
@@ -2526,7 +2526,7 @@ qualified_column_set_t PEGTransformerFactory::TransformExcludeNameList(
     if (result.find(exclude_column) != result.end()) {
       auto parts = exclude_column.table.Parts();
       parts.push_back(exclude_column.column);
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
                       ERR_MSG("Duplicate entry \"", absl::StrJoin(parts, "."),
                               "\" in EXCLUDE list"));
     }
@@ -2558,7 +2558,7 @@ std::unique_ptr<WindowExpression> PEGTransformerFactory::TransformOverClause(
   PEGTransformer& transformer, ParseResult& parse_result) {
   if (transformer.in_window_definition) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("window functions are not allowed in window definitions"));
   }
   transformer.in_window_definition = true;
@@ -2582,7 +2582,7 @@ PEGTransformerFactory::TransformParensIdentifier(PEGTransformer& transformer,
   if (window_clause->StartExpr() || window_clause->EndExpr() ||
       !transformer.IsWindowFrameDefault(window_clause->WindowStart(),
                                         window_clause->WindowEnd())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                     ERR_MSG("cannot copy window \"", window_name,
                             "\" because it has a frame clause"));
   }
@@ -2621,7 +2621,7 @@ PEGTransformerFactory::TransformWindowFrameNameContents(
   if (copied_window->StartExpr() || copied_window->EndExpr() ||
       !transformer.IsWindowFrameDefault(copied_window->WindowStart(),
                                         copied_window->WindowEnd())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                     ERR_MSG("cannot copy window \"", window_name,
                             "\" because it has a frame clause"));
   }
@@ -2636,7 +2636,7 @@ PEGTransformerFactory::TransformWindowFrameNameContents(
 
   if (!copied_window->OrderBy().empty() &&
       !window_frame_contents->OrderBy().empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                     ERR_MSG("Cannot override ORDER BY clause of window \"",
                             window_name, "\""));
   }
@@ -2646,7 +2646,7 @@ PEGTransformerFactory::TransformWindowFrameNameContents(
   }
   if (!copied_window->Partitions().empty() &&
       !window_frame_contents->Partitions().empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                     ERR_MSG("Cannot override PARTITION BY clause of window \"",
                             window_name, "\""));
   }
@@ -2708,14 +2708,14 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(
   if (frame_extent[0].boundary == WindowBoundary::CURRENT_ROW_RANGE &&
       frame_extent[1].boundary == WindowBoundary::EXPR_PRECEDING_RANGE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("Frame starting from current row cannot have preceding rows"));
   }
   if (frame_extent[0].boundary == WindowBoundary::EXPR_FOLLOWING_RANGE &&
       (frame_extent[1].boundary == WindowBoundary::CURRENT_ROW_RANGE ||
        frame_extent[1].boundary == WindowBoundary::EXPR_PRECEDING_RANGE)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("Frame starting from following row cannot have preceding rows"));
   }
   for (auto& frame : frame_extent) {
@@ -2744,12 +2744,12 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(
         frame.boundary = WindowBoundary::CURRENT_ROW_RANGE;
       }
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid result from frame: ", framing));
     }
   }
   if (frame_extent[0].boundary == WindowBoundary::UNBOUNDED_FOLLOWING) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                     ERR_MSG("Frame start cannot be UNBOUNDED FOLLOWING"));
   }
   result.start = frame_extent[0].boundary;
@@ -2758,7 +2758,7 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(
   }
   if (frame_extent.size() == 2) {
     if (frame_extent[1].boundary == WindowBoundary::UNBOUNDED_PRECEDING) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                       ERR_MSG("Frame end cannot be UNBOUNDED PRECEDING"));
     }
     result.end = frame_extent[1].boundary;
@@ -2787,7 +2787,7 @@ PEGTransformerFactory::TransformSingleFrameExtent(
   PEGTransformer& transformer, WindowBoundaryExpression frame_bound) {
   if (frame_bound.boundary == WindowBoundary::EXPR_FOLLOWING_RANGE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("Frame starting from following row cannot end with current row"));
   }
   std::vector<WindowBoundaryExpression> result;

@@ -155,7 +155,7 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(
 
 static std::unique_ptr<FunctionData> BindCastFun(
   BindScalarFunctionInput& input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Cast function cannot be called directly"));
 }
 

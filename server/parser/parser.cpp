@@ -79,7 +79,7 @@ void Parser::VerifyUTF8(std::string_view query) {
       ? "byte sequence mismatch"
       : "invalid unicode";
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
     ERR_MSG("Invalid UTF-8 in query (", reason_str, ")"),
     CURSOR_POS(QueryLocation(NumericCast<idx_t>(invalid_pos), 0)));
 }

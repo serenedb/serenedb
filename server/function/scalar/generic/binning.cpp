@@ -542,7 +542,7 @@ void EquiWidthBinFunction(DataChunk& args, ExpressionState& state,
       }
       if (bins_p.val > MAX_BIN_COUNT) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG("Invalid input for bin function - max bin count of ",
                   MAX_BIN_COUNT, " exceeded"),
           CURSOR_POS(state.expr));
@@ -568,7 +568,7 @@ void EquiWidthBinFunction(DataChunk& args, ExpressionState& state,
 
 void UnsupportedEquiWidth(DataChunk& args, ExpressionState& state, Vector&) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
     ERR_MSG("Unsupported type \"", args.data[0].GetType().ToString(),
             "\" for equi_width_bins"),
     CURSOR_POS(state.expr));

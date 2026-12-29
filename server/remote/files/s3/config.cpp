@@ -182,7 +182,7 @@ Route RoutedUrl(std::string_view url) {
       prefixes.push_back(prefix);
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("URL needs to start with ", absl::StrJoin(prefixes, ", "),
               " (or a scheme listed in the 's3_url_scheme_aliases' setting)"));
   }
@@ -304,7 +304,7 @@ containers::FlatHashMap<std::string, std::string> QueryParameters(
                    : duckdb::StringUtil::URLDecode(
                        std::string{parameter.substr(equals + 1)}, true);
     if (!result.try_emplace(key, std::move(value)).second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Duplicate S3 URL query parameter '", key, "'"));
     }
   }
@@ -318,7 +318,7 @@ bool Flag(std::string_view value, std::string_view name) {
   if (value == "false") {
     return false;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG("Incorrect setting found for ", name,
                           ", allowed values are: 'true' or 'false'"));
 }
@@ -334,7 +334,7 @@ Version TakeVersion(Kind kind,
       continue;
     }
     if (version == VersionKind::GcsGeneration && kind != Kind::Gcs) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(name, " is only supported for GCS URLs"));
     }
     if (result.IsSet()) {
@@ -412,7 +412,7 @@ void ApplyUrl(std::string_view path, Raw& raw) {
       config.sse = SseKey::Create(value);
     } catch (const DataException&) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Incorrect setting found for s3_sse_c_key, expected a "
                 "base64-encoded 256-bit key (percent-encode '+' as %2B, '/' as "
                 "%2F and '=' as %3D)"));
@@ -432,7 +432,7 @@ void ApplyUrl(std::string_view path, Raw& raw) {
       supported += ", 'gcs_user_project', 'gcs_generation'";
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid query parameters found. Supported parameters are:\n",
               supported));
   }
@@ -477,12 +477,12 @@ Config Finish(Raw raw, std::string_view path) {
   const bool unresolved = absl::StripAsciiWhitespace(raw.endpoint).empty();
   if ((raw.route.alias || raw.route.kind == Kind::R2) && unresolved) {
     if (raw.route.kind == Kind::R2) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("R2 requires an endpoint; set ACCOUNT_ID or "
                               "ENDPOINT in the R2 secret",
                               LegacyUrlHint(config, path)));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("An aliased URL scheme requires an endpoint; "
                             "provide ENDPOINT in the secret, set s3_endpoint",
                             LegacyUrlHint(config, path)));
@@ -522,7 +522,7 @@ Config Finish(Raw raw, std::string_view path) {
     }
     if (config.profile != Kind::S3) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("SSE_C_KEY is only supported for S3-compatible endpoints"));
     }
     if (!config.endpoint.https) {
@@ -600,7 +600,7 @@ duckdb::Value NormalizeAliases(const duckdb::Value& aliases) {
     for (const auto& element : duckdb::ListValue::GetChildren(aliases)) {
       if (element.IsNull()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
           ERR_MSG("s3_url_scheme_aliases does not accept NULL elements"));
       }
       auto alias = std::string{
@@ -877,13 +877,13 @@ Object ParseObject(std::string_view url, const Config& config) {
   const auto prefix_end = url.find("//") + 2;
   const auto slash = url.find('/', prefix_end);
   if (slash == std::string_view::npos) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("URL needs to contain a '/' after the host"));
   }
   Object result;
   result.bucket = url.substr(prefix_end, slash - prefix_end);
   if (result.bucket.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("URL needs to contain a bucket name"));
   }
   auto key = url.substr(slash);
@@ -895,7 +895,7 @@ Object ParseObject(std::string_view url, const Config& config) {
     }
   }
   if (key.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("URL needs to contain key"));
   }
   result.key = key.substr(1);

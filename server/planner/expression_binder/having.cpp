@@ -58,7 +58,7 @@ BindResult HavingBinder::BindColumnRef(
     *this, expr_ptr, depth, root_expression, alias_result);
   if (found_alias) {
     if (depth > 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Having clause cannot reference alias ",
                               SQLQuotedIdentifier::ToString(column_name),
                               " in correlated subquery"),
@@ -85,7 +85,7 @@ BindResult HavingBinder::BindColumnRef(
   }
 
   if (depth > 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Having clause cannot reference column ",
                             SQLQuotedIdentifier::ToString(column_name),
                             " in correlated subquery and group by all"),
@@ -110,7 +110,7 @@ BindResult HavingBinder::BindColumnRef(
 
 BindResult HavingBinder::BindWindowExpression(WindowExpression& expr,
                                               idx_t depth) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
                   ERR_MSG("HAVING clause cannot contain window functions!"),
                   CURSOR_POS(expr));
 }

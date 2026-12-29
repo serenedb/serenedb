@@ -241,7 +241,7 @@ static void GenerateRangeParameters(idx_t row_id,
   GetParameters(values, result.parameters.size(), result.start, result.end,
                 result.increment);
   if (result.increment == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("interval cannot be 0!"));
   }
   result.empty_range = false;
@@ -648,13 +648,13 @@ static void GenerateRangeDateTimeParameters(DataChunk& input, idx_t row_id,
 
   // Infinities either cause errors or infinite loops, so just ban them
   if (!result.start.IsFinite() || !result.end.IsFinite()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("RANGE with infinite bounds is not supported"));
   }
 
   constexpr interval_t ZERO{0, 0, 0};
   if (result.increment == ZERO) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("interval cannot be 0!"));
   }
   if (result.increment > ZERO) {

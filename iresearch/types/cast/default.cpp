@@ -112,7 +112,7 @@ void HandleCastError::AssignError(std::string_view error_message,
     column = source_name->GetIdentifierName();
   }
   if (!error_message_ptr) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(errcode),
                     ERR_MSG(error_message, column_prefix, column),
                     CURSOR_POS(error_location));
   }

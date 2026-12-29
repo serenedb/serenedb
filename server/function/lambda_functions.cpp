@@ -420,7 +420,7 @@ LogicalType LambdaFunctions::BindBinaryChildren(
       return LogicalType::BIGINT;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "This lambda function only supports up to two lambda parameters!"));
   }
@@ -701,7 +701,7 @@ void LambdaFunctions::RequireLambda(const Expression& argument) {
     throw irs::ParameterNotResolved{};
   }
   if (argument.GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("Invalid lambda expression!"),
                     CURSOR_POS(argument));
   }

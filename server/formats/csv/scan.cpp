@@ -1567,7 +1567,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow& row,
         }
         break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("CSV Error not allowed when inserting row"));
     }
     const bool force =
@@ -1582,7 +1582,7 @@ void CsvScan::Report(idx_t row, CSVError& error, bool force) {
     source.error_handler->Error(error, force);
     return;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("Could not read the CSV row at byte ",
                           lookup_offsets[lookup_rows[row]], " of \"",
                           source.path, "\": ", error.error_message));

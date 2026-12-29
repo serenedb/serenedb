@@ -320,7 +320,7 @@ std::shared_ptr<VectorBuffer> VectorBuffer::SliceInternal(
 idx_t VectorBuffer::GetReserveSize(idx_t required_capacity) {
   if (required_capacity > DConstants::MAX_VECTOR_SIZE) {
     // overflow: throw an exception
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("Cannot resize vector to ", required_capacity,
                             " rows: maximum allowed vector size is ",
                             StringUtil::BytesToHumanReadableString(

@@ -168,7 +168,7 @@ class MultiFileFunction : public TableFunction {
         MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER);
       if (entry == virtual_columns.end()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG(
             "The file_row_number option is not supported by this reader"));
       }
@@ -197,7 +197,7 @@ class MultiFileFunction : public TableFunction {
                           });
         }
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG(
             "Failed to read file(s) \"", file_string,
             "\" - column count mismatch: expected ", return_types.size(),
@@ -300,7 +300,7 @@ class MultiFileFunction : public TableFunction {
       if (interface->ParseCopyOption(option_name, option_values, *options)) {
         continue;
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Unsupported option for COPY FROM: ",
                               SQLQuotedIdentifier::ToString(option_name)));
     }
@@ -1130,7 +1130,7 @@ class MultiFileFunction : public TableFunction {
       if (!file.listed) {
         if (PinsPartitions(bind_data)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
             ERR_MSG("The row groups of \"",
                     gstate.readers[file_idx]->reader->GetFileName(),
                     "\" are no longer known - the files of the scan changed "
@@ -1174,7 +1174,7 @@ class MultiFileFunction : public TableFunction {
       for (auto partition : to_scan) {
         if (partition >= partitions.size()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
             ERR_MSG(
               "The files of the scan changed after the query was planned"));
         }
@@ -2684,7 +2684,7 @@ std::unique_ptr<FunctionData> TableFunctionMultiFileWrapper::MultiFileBind(
     // the wrapped function is reached through the function info, which a caller
     // binding the function itself has to pass along
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Multi-file table function ",
               SQLQuotedIdentifier::ToString(input.table_function.GetName()),
               " was bound without its function info"));

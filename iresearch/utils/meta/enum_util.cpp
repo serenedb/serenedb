@@ -34,7 +34,7 @@ void ThrowUnrecognizedEnumValue(std::string_view value,
   candidates.insert(candidates.end(), names.begin(), names.end());
   candidates.insert(candidates.end(), aliases.begin(), aliases.end());
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("Enum value: unrecognized value \"", value, "\" for enum \"",
             enum_name, "\"\n",
             StringUtil::CandidatesMessage(

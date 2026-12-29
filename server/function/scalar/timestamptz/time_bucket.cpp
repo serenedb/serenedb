@@ -71,19 +71,19 @@ struct ICUTimeBucket : public ICUDateFunc {
     const interval_t bucket_width) {
     if (bucket_width.months == 0 && bucket_width.days == 0) {
       if (bucket_width.micros <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MICROS;
     } else if (bucket_width.months == 0 && bucket_width.micros == 0) {
       if (bucket_width.days <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_DAYS;
     } else if (bucket_width.days == 0 && bucket_width.micros == 0) {
       if (bucket_width.months <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MONTHS;
@@ -101,7 +101,7 @@ struct ICUTimeBucket : public ICUDateFunc {
     int32_t bucket_width_days, const timestamp_tz_t ts,
     const timestamp_tz_t origin, TZCalendar& calendar) {
     if (!bucket_width_days) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Can't bucket using zero days"));
     }
     const auto sub_days = SubtractFactory(DatePartSpecifier::DAY);
@@ -110,7 +110,7 @@ struct ICUTimeBucket : public ICUDateFunc {
     int64_t result_days = (ts_days / bucket_width_days) * bucket_width_days;
     if (result_days < std::numeric_limits<int32_t>::min() ||
         result_days > std::numeric_limits<int32_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Timestamp out of range"));
     }
     auto bucket = Add(calendar, origin,
@@ -126,7 +126,7 @@ struct ICUTimeBucket : public ICUDateFunc {
     int32_t bucket_width_months, const timestamp_tz_t ts,
     const timestamp_tz_t origin, TZCalendar& calendar_p) {
     if (!bucket_width_months) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Can't bucket using zero months"));
     }
     const auto trunc_months = TruncationFactory(DatePartSpecifier::MONTH);
@@ -147,7 +147,7 @@ struct ICUTimeBucket : public ICUDateFunc {
       (ts_months / bucket_width_months) * bucket_width_months;
     if (result_months < std::numeric_limits<int32_t>::min() ||
         result_months > std::numeric_limits<int32_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Timestamp out of range"));
     }
     if (ts_months < 0 && ts_months % bucket_width_months != 0) {
@@ -248,7 +248,7 @@ struct ICUTimeBucket : public ICUDateFunc {
             bucket_width, ts, calendar);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
@@ -319,7 +319,7 @@ struct ICUTimeBucket : public ICUDateFunc {
             bucket_width, ts, offset, calendar);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
@@ -383,7 +383,7 @@ struct ICUTimeBucket : public ICUDateFunc {
             bucket_width, ts, origin, calendar);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
@@ -420,7 +420,7 @@ struct ICUTimeBucket : public ICUDateFunc {
             bucket_width, ts, origin, calendar_p);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     }
@@ -483,7 +483,7 @@ struct ICUTimeBucket : public ICUDateFunc {
           break;
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     } else {
@@ -559,7 +559,7 @@ struct ICUTimeBucket : public ICUDateFunc {
           break;
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     } else {
@@ -643,7 +643,7 @@ struct ICUTimeBucket : public ICUDateFunc {
             break;
           default:
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
               ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
         }
       }
@@ -733,7 +733,7 @@ struct ICUTimeBucket : public ICUDateFunc {
           break;
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for ICU TIME_BUCKET"));
       }
     } else {

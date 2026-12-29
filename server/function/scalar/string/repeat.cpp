@@ -85,7 +85,7 @@ static void RepeatListFunction(DataChunk& args, ExpressionState& state,
     if (!TryMultiplyOperator::Operation(list_input.length, copy_count,
                                         result_length)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Cannot create a list of size: '", list_input.length, "' * '",
                 copy_count, "', the result is too large"));
     }

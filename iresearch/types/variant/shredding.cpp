@@ -177,7 +177,7 @@ void VariantShredding::WriteTypedPrimitiveValues(
           break;
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG("Can't shred on column of type '", type.ToString(), "'"));
       }
       break;
@@ -196,7 +196,7 @@ void VariantShredding::WriteTypedPrimitiveValues(
                            count);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Can't shred on type: ", type.ToString()));
   }
 }

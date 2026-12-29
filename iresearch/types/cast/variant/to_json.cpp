@@ -72,7 +72,7 @@ struct JSONConverterBase {
     if constexpr (TEXT) {
       if (!simdutf::validate_utf8(text.data(), text.size())) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
           ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
       }
       json.Writer().Raw(text);

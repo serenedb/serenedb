@@ -213,7 +213,7 @@ static void StructSearchOp(const Vector& input_vector,
                                                      target, count, result);
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("This function has not been implemented for logical type ",
                 magic_enum::enum_name(target_type)));
   }
@@ -264,7 +264,7 @@ static std::unique_ptr<FunctionData> StructContainsBind(
   }
   if (child_type.id() != LogicalTypeId::TUPLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
               " can only be used on unnamed structs"));
   }

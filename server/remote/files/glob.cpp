@@ -330,7 +330,7 @@ bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
   auto child = [&](std::string_view key) {
     if (!absl::StartsWith(key, prefix)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
         ERR_MSG("Malformed list response for \"", store.Display(prefix),
                 "\": \"", key, "\" is not below it"));
     }

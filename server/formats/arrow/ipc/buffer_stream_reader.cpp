@@ -48,7 +48,7 @@ data_ptr_t IPCBufferStreamReader::ReadData(data_ptr_t ptr, idx_t size) {
   if (cur_buffer.pos > static_cast<idx_t>(cur_buffer.size) ||
       size > static_cast<idx_t>(cur_buffer.size) - cur_buffer.pos) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Arrow IPC buffer is truncated, it ends inside a message"));
   }
   data_ptr_t cur_ptr = cur_buffer.ptr + cur_buffer.pos;

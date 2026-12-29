@@ -80,7 +80,7 @@ void CSVErrorHandler::ThrowOverRejectLimit() {
       absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
                    ") rows due to data type incompatibility"));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                   ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
                           ") rows due to data type incompatibility\n",
                           errors.back().error_message));
@@ -163,7 +163,7 @@ void CSVErrorHandler::ThrowError(const CSVError& csv_error) {
     error_to_throw.full_error_message.empty()
       ? error_to_throw.error_message
       : error_to_throw.full_error_message);
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
+  THROW_SQL_ERROR(ERR_CODE(ErrcodeOf(error_to_throw.type)), ERR_MSG(error));
 }
 
 idx_t CSVErrorHandler::EarliestError() const { return EarliestOf(errors); }

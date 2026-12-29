@@ -62,7 +62,7 @@ void ExpressionState::InterruptCheck() {
 ClientContext& ExpressionState::GetContext() {
   if (!HasContext()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Cannot use ",
               SQLQuotedIdentifier::ToString(
                 downCast<BoundFunctionExpression>(expr).Function().GetName()),

@@ -251,7 +251,7 @@ static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
     case LogicalTypeId::GEOMETRY:
       return {VariantLogicalType::GEOMETRY};
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
                       ERR_MSG("Type '", type.ToString(),
                               "' can't be translated to a VARIANT type"));
   }
@@ -700,7 +700,7 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
         //! Deal with partially shredded objects
         if (!untyped_data) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Failed to shred variant value - untyped_value was not set "
                     "but inconsistent values were found"));
         }
@@ -721,7 +721,7 @@ void DuckDBVariantShredding::AnalyzeVariantValues(
     } else {
       if (!untyped_data) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("Failed to shred variant value - untyped_value was not set "
                   "but inconsistent values were found"));
       }

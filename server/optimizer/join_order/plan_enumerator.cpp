@@ -612,7 +612,7 @@ bool PlanEnumerator::SolveJoinOrder() {
   auto final_plan = plans.find(query_graph_manager.GetTotalRelation());
   if (!solved) {
     if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Query requires a cross-product, but "
                               "'force_no_cross_product' is armed"));
     }
@@ -620,14 +620,14 @@ bool PlanEnumerator::SolveJoinOrder() {
   }
   if (final_plan == plans.end()) {
     if (force_no_cross_product) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Query requires a cross-product, but "
                               "'force_no_cross_product' is armed"));
     }
     return false;
   }
   if (force_no_cross_product && PlanUsesCrossProduct(*final_plan->second)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Query requires a cross-product, but "
                             "'force_no_cross_product' is armed"));
   }

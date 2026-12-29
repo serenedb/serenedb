@@ -239,7 +239,7 @@ bool Date::TryFromDateSlow(int32_t year, int32_t month, int32_t day,
 date_t Date::FromDate(int32_t year, int32_t month, int32_t day) {
   date_t result;
   if (!Date::TryFromDate(year, month, day, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                     ERR_MSG("Date out of range: ", year, "-", month, "-", day));
   }
   return result;
@@ -481,10 +481,10 @@ date_t Date::FromCString(const char* buf, idx_t len, bool strict) {
   bool special = false;
   switch (TryConvertDate(buf, len, pos, result, special, strict)) {
     case DateCastResult::ERROR_INCORRECT_FORMAT:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG(FormatError(std::string_view(buf, len))));
     case DateCastResult::ERROR_RANGE:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                       ERR_MSG(RangeError(std::string_view(buf, len))));
     case DateCastResult::SUCCESS:
       break;
@@ -558,7 +558,7 @@ int64_t Date::EpochMicroseconds(date_t date) {
   int64_t result;
   if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
         date.days, Interval::MICROS_PER_DAY, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert DATE (", Date::ToString(date),
                             ") to microseconds"));
   }
@@ -571,7 +571,7 @@ int64_t Date::EpochMilliseconds(date_t date) {
     Interval::MICROS_PER_DAY / Interval::MICROS_PER_MSEC;
   if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
         date.days, MILLIS_PER_DAY, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert DATE (", Date::ToString(date),
                             ") to milliseconds"));
   }

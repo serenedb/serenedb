@@ -85,7 +85,7 @@ void VectorOperations::WriteToStorage(const Vector& source, data_ptr_t target) {
       CopyToStorageLoop<interval_t>(source, target);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for WriteToStorage"));
   }
 }

@@ -53,7 +53,7 @@ static void ErrorFunction(DataChunk& args, ExpressionState& state,
       return bind_info ? downCast<ErrorBindData>(*bind_info).errcode
                        : ERRCODE_INVALID_PARAMETER_VALUE;
     }();
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(entry.GetValue().AsView()));
+    THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG(entry.GetValue().AsView()));
   }
 }
 

@@ -326,7 +326,7 @@ idx_t ListSearchOp(const Vector& list_v, const Vector& source_v,
         list_v, source_v, target_v, result_v, target_count);
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("This function has not been implemented for logical type ",
                 magic_enum::enum_name(type)));
   }

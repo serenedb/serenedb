@@ -585,7 +585,9 @@ ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
   const auto binding = Base64Decode(*binding_text);
   if (!binding || *binding != _binding) {
     _error =
-      SQL_ERROR_DATA(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+      SQL_ERROR_DATA(ERR_CODE(_binding.starts_with('p')
+                                ? ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION
+                                : ERRCODE_PROTOCOL_VIOLATION),
                      ERR_MSG("SCRAM channel binding check failed"));
     return Proof::Malformed;
   }

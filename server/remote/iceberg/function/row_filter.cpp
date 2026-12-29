@@ -34,7 +34,7 @@ static void ValidateRowFilter(const ParsedExpression& expression) {
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Iceberg row_filter supports comparisons, Boolean operators, "
                 "IN and null checks; subqueries, parameters and function calls "
                 "are not supported"));
@@ -50,7 +50,7 @@ std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext& context,
   auto expressions = Parser::GetBuiltinParser().ParseExpressionList(sql);
   if (expressions.size() != 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Iceberg row_filter requires exactly one Boolean expression"));
   }
   ValidateRowFilter(*expressions[0]);
@@ -68,7 +68,7 @@ std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext& context,
   WhereBinder expression_binder(*binder, context);
   auto result = expression_binder.Bind(expressions[0]);
   if (!result->IsConsistent()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                     ERR_MSG("Iceberg row_filter must be deterministic"));
   }
   return result;

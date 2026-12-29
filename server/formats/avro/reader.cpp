@@ -56,7 +56,7 @@ constexpr idx_t MAX_BLOCK_OFFSET = idx_t(1) << (63 - RECORD_INDEX_BITS);
 constexpr int64_t MAX_EMPTY_ITEMS = int64_t(1) << 32;
 
 [[noreturn]] void ThrowData(const char* detail) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(detail));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(detail));
 }
 
 //! A number that could not be read: longer than ten bytes, or running past the
@@ -870,11 +870,11 @@ AvroSource::AvroSource(ClientContext& context, OpenFileInfo file_p)
     }
     if (got < want) {
       if (got < AVRO_MAGIC_SIZE) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect Avro container file magic number"));
       }
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Avro file \"", file.path, "\" ends inside its header"));
     }
     want *= 2;
@@ -1297,7 +1297,7 @@ bool AvroReader::NextBlock() {
 }
 
 void AvroReader::ThrowCorrupt(const std::string& detail) const {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("Avro file \"", global.source->Path(),
                           "\" is corrupt at the block at offset ", block_offset,
                           ": ", detail));
@@ -1382,7 +1382,7 @@ idx_t AvroReader::Fill(DataChunk& output) {
       if (block_offset >= MAX_BLOCK_OFFSET ||
           record_index + take > (idx_t(1) << RECORD_INDEX_BITS)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG(
             "Avro file \"", global.source->Path(), "\" has a block at offset ",
             block_offset,

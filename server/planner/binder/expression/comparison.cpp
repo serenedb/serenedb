@@ -141,7 +141,7 @@ bool BoundComparisonExpression::TryBindComparison(
         if (!left_collation.empty() && !right_collation.empty() &&
             left_collation != right_collation) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_COLLATION_MISMATCH),
             ERR_MSG("Cannot combine types with different collation!"));
         }
         if (res.IsNamed() &&
@@ -164,7 +164,7 @@ LogicalType BoundComparisonExpression::BindComparison(
   if (!BoundComparisonExpression::TryBindComparison(
         context, left_type, right_type, result_type, comparison_type)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("Cannot mix values of type ", left_type.ToString(), " and ",
               right_type.ToString(), " - an explicit cast is required"));
   }
@@ -202,7 +202,7 @@ void ExpressionBinder::CompareAsOneType(
       common = type;
     } else if (!BoundComparisonExpression::TryBindComparison(
                  context, common, type, common, expr.GetExpressionType())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("Cannot mix values of type ", common.ToString(),
                               " and ", type.ToString(), " in ", clause,
                               " clause - an explicit cast is required"),

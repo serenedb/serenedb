@@ -189,7 +189,7 @@ void ArrowStreamWriter::InitOutputFile(FileSystem& fs,
     std::string(), std::nullopt, true);
   if (size_metadata && !file->OverwritesInPlace()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(
         "SIZE_METADATA requires a seekable local output to update the schema"));
   }

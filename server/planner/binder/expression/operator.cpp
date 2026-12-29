@@ -68,7 +68,7 @@ LogicalType ExpressionBinder::ResolveNotType(
 LogicalType ExpressionBinder::ResolveCoalesceType(
   OperatorExpression& op, std::vector<std::unique_ptr<Expression>>& children) {
   if (children.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("COALESCE needs at least one child"),
                     CURSOR_POS(op));
   }
@@ -80,7 +80,7 @@ LogicalType ExpressionBinder::ResolveCoalesceType(
     if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return,
                                            max_type)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Cannot mix values of type ", max_type.ToString(), " and ",
                 child_return.ToString(),
                 " in COALESCE operator - an explicit cast is required"),
@@ -324,13 +324,13 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression& op,
       auto& expr = *children[0];
       if (expr.HasSubquery()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("TRY can not be used in combination with a scalar subquery"),
           CURSOR_POS(op));
       }
       if (expr.IsVolatile()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG(
             "TRY can not be used in combination with a volatile function"),
           CURSOR_POS(op));

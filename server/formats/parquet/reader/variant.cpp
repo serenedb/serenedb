@@ -195,7 +195,7 @@ idx_t VariantColumnReader::Read(ColumnReaderInput& input, Vector& result) {
   D_ASSERT(child_readers[value_reader_idx]->Schema().name == "value");
 
   if (metadata_values != value_values) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("The Variant column did not contain the same "
                             "amount of values for 'metadata' and 'value'"));
   }
@@ -205,7 +205,7 @@ idx_t VariantColumnReader::Read(ColumnReaderInput& input, Vector& result) {
     auto typed_values = typed_value_reader->Read(child_input, group_entries[1]);
     if (typed_values != value_values) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("The shredded Variant column did not contain the same amount "
                 "of values for 'typed_value' and 'value'"));
     }
@@ -334,7 +334,7 @@ bool VariantColumnReader::TypedValueLayoutToType(const LogicalType& typed_value,
     return true;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("VARIANT typed value has to be a primitive/struct/list, not ",
             typed_value.ToString()));
 }

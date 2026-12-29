@@ -83,7 +83,7 @@ static int32_t GetRequiredMetadataInt(
   auto value = TryGetMetadataInt(metadata, key);
   if (!value) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(ManifestMetadataErrorPrefix(path),
               " is missing required Avro key-value metadata field '", key,
               "'"));
@@ -97,7 +97,7 @@ static std::string GetRequiredMetadataString(
   auto value = TryGetMetadataString(metadata, key);
   if (!value) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(ManifestMetadataErrorPrefix(path),
               " is missing required Avro key-value metadata field '", key,
               "'"));
@@ -135,7 +135,7 @@ static IcebergManifestMetadata ParseManifestMetadata(
     schema_id = TryParseSchemaIdFromSchemaJson(schema_json);
     if (!schema_id) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(ManifestMetadataErrorPrefix(path),
                 " is missing required Avro key-value metadata field "
                 "'schema-id' and its 'schema' JSON does not contain one"));
@@ -155,14 +155,14 @@ static IcebergManifestMetadata ParseManifestMetadata(
     } else if (*content_str == "deletes") {
       content = IcebergManifestContentType::DELETE;
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG(ManifestMetadataErrorPrefix(path),
                               " has invalid Avro key-value metadata content '",
                               *content_str, "'"));
     }
   } else if (format_version > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(ManifestMetadataErrorPrefix(path),
               " has invalid Avro key-value metadata, content is missing"));
   }
@@ -810,7 +810,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
       auto partition_spec_p = metadata.FindPartitionSpecById(spec_id);
       if (!partition_spec_p) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG(
             "Manifest file '", manifest_file.file.manifest_path,
             "' key-value metadata references partition-spec-id: ", spec_id,
@@ -839,7 +839,7 @@ void IcebergAvroMultiFileReader::FinalizeChunk(
         if (decoded_entries.size() >
             manifest_entries.capacity() - manifest_entries.size()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
             ERR_MSG("Manifest '", manifest_file.file.manifest_path,
                     "' contains more entries than its manifest-list counts"));
         }
@@ -919,7 +919,7 @@ std::shared_ptr<MultiFileList> IcebergAvroMultiFileReader::CreateFileList(
       file_info.extended_info->options["partition_spec_id"] =
         Value::INTEGER(manifest.file.partition_spec_id);
       if (!manifest.file.sequence_number) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("manifest_file.sequence_number is not set"));
       }
       file_info.extended_info->options["sequence_number"] =

@@ -182,12 +182,12 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
     // Validate required columns for document mode
     if (result->level_col_idx == DConstants::INVALID_INDEX) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                       ERR_MSG("Document mode requires a '",
                               result->level_column, "' column"));
     }
     if (result->title_col_idx == DConstants::INVALID_INDEX) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                       ERR_MSG("Document mode requires a '",
                               result->title_column, "' column"));
     }
@@ -205,12 +205,12 @@ std::unique_ptr<FunctionData> MarkdownCopyFunction::Bind(
 
     // Validate required columns for blocks mode
     if (result->element_type_col_idx == DConstants::INVALID_INDEX) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                       ERR_MSG("Blocks mode requires a '",
                               result->element_type_column, "' column"));
     }
     if (result->content_col_idx == DConstants::INVALID_INDEX) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                       ERR_MSG("Blocks mode requires a '",
                               result->content_column, "' column"));
     }

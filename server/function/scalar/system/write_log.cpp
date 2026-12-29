@@ -57,12 +57,12 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
 
   if (arguments.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("write_log takes at least one argument"));
   }
 
   if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("write_log first argument must be a VARCHAR"));
   }
 
@@ -81,21 +81,21 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
     if (name == "disable_logging") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("write_log: 'disable_logging' argument must be a boolean"));
       }
       result->disable_logging = BooleanValue::Get(input.GetConstant(i));
     } else if (name == "scope") {
       if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("write_log: 'scope' argument must be a string"));
       }
       result->scope = StringValue::Get(input.GetConstant(i));
     } else if (name == "level") {
       if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("write_log: 'level' argument must be a string"));
       }
       result->level =
@@ -103,7 +103,7 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
     } else if (name == "log_type") {
       if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("write_log: 'log_type' argument must be a string"));
       }
       result->type = StringValue::Get(input.GetConstant(i));
@@ -112,7 +112,7 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput& input) {
       result->output_col = i;
       bound_function.SetReturnType(result->return_type);
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("write_log: Unknown argument ",
                               SQLQuotedIdentifier::ToString(name)));
     }

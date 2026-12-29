@@ -309,7 +309,7 @@ ReadSingleParquetFileInitGlobal(ClientContext& context,
     for (auto row_group : *file_input.partitions) {
       if (row_group >= reader.NumRowGroups()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
           ERR_MSG("\"", parquet_data.file.path,
                   "\" has fewer row groups than when the query was planned"));
       }

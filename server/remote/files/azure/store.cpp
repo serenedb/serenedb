@@ -372,7 +372,7 @@ std::string AzureStore::Must(Call& call) {
 void AzureStore::Exclusive(const Call& call, const Failure& failure) const {
   if (failure.status == 409 || failure.status == 412) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
       ERR_MSG("Cannot create file \"", Display(call.key), "\": File exists"));
   }
   Throw(call, failure);
@@ -456,7 +456,7 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
           object.key = std::move(name);
           if (properties) {
             if (!absl::SimpleAtoi(length, &object.size)) {
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                               ERR_MSG("Malformed Azure list response for \"",
                                       Display(object.key), "\""));
             }
@@ -479,7 +479,7 @@ void AzureStore::ListBlobs(std::string_view prefix, bool delimited,
     });
   if (!parsed || !results) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   page = std::move(result);
@@ -531,7 +531,7 @@ void AzureStore::ListPaths(std::string_view prefix, bool delimited,
     json ? cloud::Json::Member(json->Root(), "paths") : nullptr;
   if (!paths || paths->type != duckdb::JSONValueType::ARRAY) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("Malformed Azure list response for \"", Display(prefix), "\""));
   }
   for (const auto& entry : paths->Elements()) {

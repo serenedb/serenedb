@@ -261,7 +261,7 @@ static bool DecimalDecimalCastSwitch(Vector& source, Vector& result,
                                        Hugeint>(source, result, count,
                                                 parameters);
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unimplemented internal type for decimal"));
     }
   } else {
@@ -280,7 +280,7 @@ static bool DecimalDecimalCastSwitch(Vector& source, Vector& result,
         return TemplatedDecimalScaleDown<SOURCE, hugeint_t, POWERS_SOURCE>(
           source, result, count, parameters);
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unimplemented internal type for decimal"));
     }
   }
@@ -361,7 +361,7 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput& input,
         case PhysicalType::INT128:
           return DecimalDecimalCastSwitch<hugeint_t, Hugeint>;
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Unimplemented internal type for decimal in "
                                   "decimal_decimal cast"));
       }

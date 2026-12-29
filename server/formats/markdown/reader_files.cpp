@@ -107,12 +107,12 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
     } else if (markdown_path.find("://") != std::string::npos &&
                markdown_path.find("file://") != 0) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
         ERR_MSG("Remote file does not exist or is not accessible: ",
                 markdown_path));
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
         ERR_MSG("File or directory does not exist: ", markdown_path));
     }
   };
@@ -146,7 +146,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext& context,
           .value_or(true)) {
       markdown_files.push_back(std::move(file));
     } else if (!ignore_errors) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
                       ERR_MSG("File does not exist: ", file.path));
     } else {
       context.WarnUser(

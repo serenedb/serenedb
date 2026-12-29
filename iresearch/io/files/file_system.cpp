@@ -201,7 +201,7 @@ std::string FileSystem::GetWorkingDirectory() {
   auto buffer = std::make_unique_for_overwrite<char[]>(PATH_MAX);
   char* ret = getcwd(buffer.get(), PATH_MAX);
   if (!ret) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(errno)),
                     ERR_MSG("Could not get working directory!"));
   }
   return std::string(buffer.get());
@@ -1041,7 +1041,7 @@ std::unique_ptr<MultiFileList> FileSystem::GlobFileList(
     }
     if (!input.AllowsEmpty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_UNDEFINED_FILE),
         ERR_MSG("No files found that match the pattern \"", pattern, "\""));
     }
   }

@@ -26,7 +26,7 @@ class ParquetDecimalUtils {
                                         const ParquetColumnSchema&) {
     PHYSICAL_TYPE res;
     if (!Decimal::TryDecodeBigEndian(pointer, size, res)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Invalid decimal encoding in Parquet file"));
     }
     return res;

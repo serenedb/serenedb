@@ -1602,7 +1602,7 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
 
   // Check FILL arguments support subtraction
   if (!IsFillType(arguments[0]->GetReturnType())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("FILL argument must support subtraction"));
   }
 
@@ -1612,7 +1612,7 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
   if (arg_order_types.size() > 1 ||
       (arg_order_types.empty() && order_types.size() != 1)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("FILL functions must have only one ORDER BY expression"));
   }
 
@@ -1624,7 +1624,7 @@ std::unique_ptr<FunctionData> WindowFillExecutor::Bind(
     order_type = arg_order_types[0];
   }
   if (!IsFillType(order_type)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("FILL ordering must support subtraction"));
   }
 

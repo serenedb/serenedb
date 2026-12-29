@@ -71,7 +71,7 @@ TokenizerOptions PipelineConfig::Bind(Options def,
   out.children.reserve(def.children.size());
   for (auto& child : def.children) {
     if (!child) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("pipeline: null child analyzer config"));
     }
     auto bound = BindConfig(std::move(*child), stage_input, ctx);
@@ -105,7 +105,7 @@ TokenizerOptions UnionConfig::Bind(Options def,
   auto term_type = duckdb::LogicalTypeId::VARCHAR;
   for (auto& child : def.children) {
     if (!child) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("union: null child analyzer config"));
     }
     BindChild(child, input, ctx);

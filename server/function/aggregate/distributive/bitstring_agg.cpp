@@ -91,7 +91,7 @@ struct BitStringAggOperation {
     if (!state.is_set) {
       if (bind_agg_data.min.IsNull() || bind_agg_data.max.IsNull()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("Could not retrieve required statistics. Alternatively, try "
                   "by providing the statistics explicitly: BITSTRING_AGG(col, "
                   "min, max) "));
@@ -108,7 +108,7 @@ struct BitStringAggOperation {
       idx_t bit_range = GetRange(bind_agg_data.min.GetValue<INPUT_TYPE>(),
                                  bind_agg_data.max.GetValue<INPUT_TYPE>());
       if (bit_range > MAX_BIT_RANGE) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                         ERR_MSG("The range between min and max value (",
                                 NumericHelper::ToString(state.min), " <-> ",
                                 NumericHelper::ToString(state.max),
@@ -194,7 +194,7 @@ void BitStringAggOperation::Execute(BitAggState<hugeint_t>& state,
   if (Hugeint::TryCast(input - min, val)) {
     Bit::SetBit(state.value, val, 1);
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("Range too large for bitstring aggregation"));
   }
 }
@@ -220,7 +220,7 @@ void BitStringAggOperation::Execute(BitAggState<uhugeint_t>& state,
   if (Uhugeint::TryCast(input - min, val)) {
     Bit::SetBit(state.value, val, 1);
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("Range too large for bitstring aggregation"));
   }
 }

@@ -141,7 +141,7 @@ std::unique_ptr<FunctionData> DateTruncBind(BindScalarFunctionInput& input) {
         DateTruncFast::Callback<date_t, timestamp_t>(part_code));
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Temporal argument type for DATETRUNC"));
   }
 

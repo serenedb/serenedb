@@ -61,7 +61,7 @@ struct ReadHead {
   void CheckBounds(CachingFileHandle& file_handle) const {
     if (GetEnd() > file_handle.GetFileSize()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Prefetch registered requested for bytes outside file"));
     }
   }
@@ -220,7 +220,7 @@ struct ReadAheadBuffer {
     }
 
     if (read_head.GetEnd() > file_handle.GetFileSize()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Prefetch registered for bytes outside file: ",
                               file_handle.GetPath(), ", attempted range: [",
                               pos, ", ", read_head.GetEnd(),

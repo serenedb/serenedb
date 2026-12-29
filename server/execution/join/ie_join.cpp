@@ -71,7 +71,7 @@ PhysicalIEJoin::PhysicalIEJoin(
         sense = i ? OrderType::DESCENDING : OrderType::ASCENDING;
         break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unimplemented join type for IEJoin"));
     }
     lhs_orders.emplace_back(sense, OrderByNullType::NULLS_LAST,
@@ -950,7 +950,7 @@ void IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext& context,
       ResolveComplexJoin(context, result);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented join type for IEJoin!"));
   }
 

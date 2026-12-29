@@ -152,7 +152,7 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext& context, OsmBlob& blob,
   if (blob_uncompressed_size <= 0 ||
       static_cast<idx_t>(blob_uncompressed_size) >
         MaxUncompressedLength(BlockCodec::ZLIB, view.size())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid uncompressed size ",
                             blob_uncompressed_size, " in Blob"));
   }
@@ -163,7 +163,7 @@ std::unique_ptr<FileBlock> DecompressBlob(ClientContext& context, OsmBlob& blob,
   if (!decompressor.TryDecompress(
         BlockCodec::ZLIB, const_data_ptr_cast(view.data()), view.size(),
         uncompressed_handle.get(), blob_uncompressed_size, error)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Failed to inflate zlib: ", error));
   }
 
@@ -236,7 +236,7 @@ class GlobalState final : public GlobalTableFunctionState {
     } else if (type_str == "OSMData") {
       type = FileBlockType::Data;
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Unexpected fileblock type in Blob"));
     }
     // 3 - size of the next blob
@@ -257,7 +257,7 @@ class GlobalState final : public GlobalTableFunctionState {
                          const char* part) {
     const auto size = static_cast<idx_t>(length);
     if (length <= 0 || size > file_size - offset) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Unexpected end of file when reading ", part));
     }
     auto data =
@@ -288,7 +288,7 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
   // Read the first blob to get the header
   auto blob = global_state->GetNextBlob(context);
   if (!blob || blob->type != FileBlockType::Header) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("First blob in file is not a header"));
   }
 
@@ -421,7 +421,7 @@ struct LocalState final : LocalTableFunctionState {
 
   const std::string& String(uint32_t index) const {
     if (index >= string_table.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("An OSM block uses string ", index,
                               " of a table of ", string_table.size()));
     }
@@ -460,7 +460,7 @@ struct LocalState final : LocalTableFunctionState {
   static void WriteId(DataChunk& output, idx_t row, ElementType type,
                       std::optional<int64_t> id) {
     if (!id) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("An OSM element has no id"));
     }
     FlatVector::GetDataMutable<uint8_t>(output.data[0])[row] =
@@ -483,7 +483,7 @@ struct LocalState final : LocalTableFunctionState {
                  const ProtobufReader::PackedUint32& values) const {
     const auto count = keys.size();
     if (count != values.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("An OSM element has ", count, " tag keys and ",
                               values.size(), " tag values"));
     }
@@ -542,7 +542,7 @@ struct LocalState final : LocalTableFunctionState {
       }
     }
     if (!lat || !lon) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("An OSM node has no coordinates"));
     }
 
@@ -590,7 +590,7 @@ struct LocalState final : LocalTableFunctionState {
               auto len = dense_node_tags.size() - entry_offset;
               if (len % 2 != 0) {
                 THROW_SQL_ERROR(
-                  ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                  ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("An OSM node has a tag without a value"));
               }
               dense_node_tag_entries.push_back(list_entry_t{entry_offset, len});
@@ -607,14 +607,14 @@ struct LocalState final : LocalTableFunctionState {
 
     const auto nodes = dense_node_ids.size();
     if (dense_node_lats.size() != nodes || dense_node_lons.size() != nodes) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("An OSM block has ", nodes, " dense nodes, ",
                               dense_node_lats.size(), " latitudes and ",
                               dense_node_lons.size(), " longitudes"));
     }
     if (!dense_node_tags.empty() && dense_node_tag_entries.size() != nodes) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("An OSM block has ", nodes, " dense nodes and the tags of ",
                 dense_node_tag_entries.size()));
     }
@@ -725,7 +725,7 @@ struct LocalState final : LocalTableFunctionState {
       for (const auto type : type_iter) {
         if (type < 0 || type > static_cast<int32_t>(ElementType::RELATION)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
             ERR_MSG("An OSM relation has a member of the unknown type ", type));
         }
         type_data[position++] = static_cast<uint8_t>(type);

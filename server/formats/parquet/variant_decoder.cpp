@@ -47,12 +47,12 @@ static idx_t ReadVariableLengthLittleEndian(idx_t length_in_bytes,
                                             const idx_t capacity) {
   if (length_in_bytes > sizeof(idx_t)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Can't read little-endian value of ", length_in_bytes, " bytes"));
   }
   if (offset + length_in_bytes > capacity) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Data corruption detected, read of length_in_bytes (",
               length_in_bytes, ") would exceed buffer capacity"));
   }
@@ -87,7 +87,7 @@ VariantMetadata::VariantMetadata(const string_t& metadata)
   const auto metadata_buffer_capacity = metadata.GetSize();
   if (!metadata_data || metadata.GetSize() < 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Corrupted VARIANT 'metadata' buffer, empty or nullptr"));
   }
 
@@ -111,13 +111,13 @@ VariantMetadata::VariantMetadata(const string_t& metadata)
                                      metadata_offset, metadata_buffer_capacity);
     if (next_offset < last_offset) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Corrupted VARIANT 'metadata' buffer, the next dictionary "
                 "offset is smaller than the last offset"));
     }
     const idx_t string_size = next_offset - last_offset;
     if (data_start + last_offset + string_size > metadata_buffer_capacity) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Corrupted VARIANT 'metadata' buffer"));
     }
     strings.emplace_back(

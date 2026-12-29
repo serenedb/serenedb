@@ -125,7 +125,7 @@ BindResult ExpressionBinder::BindExpression(SubqueryExpression& expr,
                                             idx_t depth) {
   if (inside_try) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("TRY can not be used in combination with a scalar subquery"),
       CURSOR_POS(expr));
   }
@@ -209,7 +209,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       }
     }
     if (node.types.size() != expected_columns) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Subquery returns ", node.types.size(),
                               " columns - expected ", expected_columns),
                       CURSOR_POS(expr));
@@ -238,7 +238,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
       if (!LogicalType::TryGetMaxLogicalType(context, child_type, subquery_type,
                                              compare_type)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
           ERR_MSG("Cannot compare values of type ", child_type.ToString(),
                   " and ", subquery_type.ToString(),
                   " in IN/ANY/ALL clause - an explicit cast is required"),
@@ -265,7 +265,7 @@ IRS_NO_INLINE BindResult ExpressionBinder::FinishSubquery(
         if (!LogicalType::TryGetMaxLogicalType(context, child_type,
                                                subquery_type, compare_type)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
             ERR_MSG("Cannot compare values of type ", child_type.ToString(),
                     " and ", subquery_type.ToString(),
                     " in IN/ANY/ALL clause - an explicit cast is required"),

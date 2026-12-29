@@ -161,7 +161,7 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(
         break;
       }
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unimplemented modifier type!"));
     }
   }

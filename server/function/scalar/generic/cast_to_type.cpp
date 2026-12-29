@@ -32,7 +32,7 @@ std::unique_ptr<Expression> BindCastToTypeFunction(
     throw irs::ParameterNotResolved{};
   }
   if (return_type.id() == LogicalTypeId::SQLNULL) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("cast_to_type cannot be used to cast to NULL"));
   }
   auto result = BoundCastExpression::AddCastToType(

@@ -384,7 +384,7 @@ std::unique_ptr<FunctionData> BindListConcat(
       if (absl::c_all_of(
             roles, [](auto role) { return role == ListConcatRole::List; })) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
           ERR_MSG("Cannot concatenate lists of types ", child_type.ToString(),
                   "[] and ", next_type.ToString(),
                   "[] - an explicit cast is required"),
@@ -399,7 +399,7 @@ std::unique_ptr<FunctionData> BindListConcat(
                                                         : ", ",
                       arguments[arg_idx]->GetReturnType().ToString());
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("Cannot concatenate types ", type_list,
                             " - an explicit cast is required"),
                     CURSOR_POS(*arg));

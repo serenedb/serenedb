@@ -1605,7 +1605,7 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("A function whose body modifies data cannot be "
                             "called for each row of a query"));
   }
@@ -1650,13 +1650,13 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
   if (condition) {
     if (condition->HasSubquery()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Subqueries are not supported in LATERAL join conditions"),
         CURSOR_POS(*condition));
     }
   }
   if (ModifiesData(*right)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("A function whose body modifies data cannot be "
                             "called for each row of a query"));
   }

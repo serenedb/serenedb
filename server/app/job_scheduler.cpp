@@ -442,7 +442,7 @@ catalog::Login JobState::LoginOf(const Work& work) const {
   const auto& definition = *work.definition;
   const auto& stored = work.stored;
   if (!stored->Roles().Find(work.owner)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
                     ERR_MSG("role with OID ", work.owner, " does not exist"));
   }
   catalog::Login login{

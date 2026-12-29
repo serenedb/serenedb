@@ -1896,7 +1896,7 @@ void JoinHashTable::AllocateHashMap(bool use_radix_layout) {
   constexpr uint64_t MAX_HASHTABLE_CAPACITY = (1ULL << 48) - 1;
   if (capacity >= MAX_HASHTABLE_CAPACITY) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Hashtable capacity exceeds 48-bit limit (2^48 - 1)"));
   }
 
@@ -3365,7 +3365,7 @@ void ScanStructure::NextSingleJoin(DataChunk& keys, DataChunk& probe_data,
         ResolvePredicates(keys, probe_data, chain_match_sel_vector, nullptr);
       if (match_count > 0) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
           ERR_MSG("More than one row returned by a subquery used as an "
                   "expression - scalar subqueries can only return a single "
                   "row."));

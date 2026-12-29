@@ -67,7 +67,7 @@ bool LogicalComparisonJoin::HasEquality(idx_t& range_count) const {
         case ExpressionType::COMPARE_DISTINCT_FROM:
           break;
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Unimplemented comparison join"));
       }
     }

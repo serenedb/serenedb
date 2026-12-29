@@ -141,7 +141,7 @@ struct TryCastToDecimal {
     } else if constexpr (std::is_floating_point_v<SRC>) {
       return DoubleToDecimalCast(input, result, parameters, width, scale);
     } else if constexpr (!TypeIsNumber<SRC>()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for TryCastToDecimal!"));
     } else if constexpr (!std::is_integral_v<SRC>) {
       return WideNumericToDecimalCast(input, result, parameters, width, scale);
@@ -172,7 +172,7 @@ struct TryCastToDecimalCommaSeparated {
   static inline bool Operation(SRC input, DST& result,
                                CastParameters& parameters, uint8_t width,
                                uint8_t scale) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Unimplemented type for TryCastToDecimal!"));
   }
 };
@@ -239,7 +239,7 @@ struct TryCastFromDecimal {
     } else if constexpr (std::is_floating_point_v<DST>) {
       return TryCastDecimalToFloatingPoint(input, result, width, scale);
     } else if constexpr (!TypeIsNumber<DST>()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for TryCastFromDecimal!"));
     } else {
       return TryCastDecimalToNumeric(input, result, parameters, scale);
@@ -303,7 +303,7 @@ struct StringCastFromDecimal {
   template<typename SRC>
   static inline string_t Operation(SRC input, uint8_t width, uint8_t scale,
                                    StringHeap& heap) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Unimplemented type for string cast!"));
   }
 };

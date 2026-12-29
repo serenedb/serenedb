@@ -203,7 +203,7 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   auto arg_count = arguments.size();
   if (arg_count < 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("The provided amount of arguments is incorrect, "
                             "please provide 2 or more maps"));
   }
@@ -233,7 +233,7 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
       continue;
     }
     if (map.id() != LogicalTypeId::MAP) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("MAP_CONCAT only takes map arguments"));
     }
     is_null = false;
@@ -246,7 +246,7 @@ std::unique_ptr<FunctionData> MapConcatBind(BindScalarFunctionInput& input) {
       expected = map;
     } else if (map != expected) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("'value' type of map differs between arguments, expected '",
                 expected.ToString(), "', found '", map.ToString(),
                 "' instead"));

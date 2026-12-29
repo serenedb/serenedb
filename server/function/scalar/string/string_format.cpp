@@ -475,7 +475,7 @@ int32_t ParseFormatInt(std::string_view format, idx_t& pos) {
     pos++;
   } while (pos < format.size() && IsFormatDigit(format[pos]));
   if (value > max_int) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("number is too big"));
   }
   return static_cast<int32_t>(value);
@@ -492,7 +492,7 @@ int32_t PrintfWidthValue(const FormatArgument& arg, PrintfSpecs& specs) {
   auto abs_value = negative ? ~value.bits + 1 : value.bits;
   if (abs_value >
       static_cast<native_uint128_t>(std::numeric_limits<int32_t>::max())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("number is too big"));
   }
   if (negative) {
@@ -511,14 +511,14 @@ int32_t PrintfPrecisionValue(const FormatArgument& arg) {
     auto signed_value = static_cast<native_int128_t>(value.bits);
     if (signed_value < std::numeric_limits<int32_t>::min() ||
         signed_value > std::numeric_limits<int32_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                       ERR_MSG("number is too big"));
     }
     return signed_value < 0 ? 0 : static_cast<int32_t>(signed_value);
   }
   if (value.bits >
       static_cast<native_uint128_t>(std::numeric_limits<int32_t>::max())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("number is too big"));
   }
   return static_cast<int32_t>(value.bits);

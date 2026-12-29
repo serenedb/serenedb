@@ -27,12 +27,12 @@ BindResult ReturningBinder::BindExpression(
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::SUBQUERY:
       return BIND_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("SUBQUERY is not supported in returning statements"),
         CURSOR_POS(expr));
     case ExpressionClass::BOUND_SUBQUERY:
       return BIND_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("BOUND SUBQUERY is not supported in returning statements"),
         CURSOR_POS(expr));
     case ExpressionClass::COLUMN_REF:

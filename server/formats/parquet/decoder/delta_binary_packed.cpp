@@ -53,7 +53,7 @@ void DeltaBinaryPackedDecoder::Read(uint8_t* defines, idx_t read_count,
 
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("DELTA_BINARY_PACKED should only be INT32 or INT64"));
   }
   // Plain() will put NULLs in the right place
@@ -72,7 +72,7 @@ void DeltaBinaryPackedDecoder::Skip(uint8_t* defines, idx_t skip_count) {
 
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("DELTA_BINARY_PACKED should only be INT32 or INT64"));
   }
 }

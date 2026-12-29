@@ -54,7 +54,7 @@ JoinType InverseJoinType(JoinType type) {
       return JoinType::ANTI;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("InverseJoinType for JoinType::", magic_enum::enum_name(type)));
   }
 }

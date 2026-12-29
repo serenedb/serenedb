@@ -419,7 +419,7 @@ class WKBReader {
  private:
   [[noreturn]] IRS_NO_INLINE void ThrowEnd(const char* action) const {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
       ERR_MSG(action, " end of binary data at position ", pos - beg));
   }
 
@@ -427,15 +427,15 @@ class WKBReader {
     uint8_t byte_order, WKBTypeCode type_code) {
     if (byte_order != 1) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("Unsupported byte order ", byte_order, " in WKB"));
     }
     if (!type_code.HasValidType()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("Unsupported geometry type ", type_code.type_id, " in WKB"));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("Unsupported geometry flag ",
                             type_code.vertex_type_id, " in WKB"));
   }

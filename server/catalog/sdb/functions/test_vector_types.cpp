@@ -317,7 +317,7 @@ static std::unique_ptr<FunctionData> TestVectorTypesBind(
   for (auto& entry : input.named_parameters) {
     if (entry.first == "all_flat") {
       if (entry.second.IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("Cannot use NULL as argument for all_flat"));
       }
       result->all_flat = BooleanValue::Get(entry.second);

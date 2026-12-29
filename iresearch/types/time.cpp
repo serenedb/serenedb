@@ -410,7 +410,7 @@ dtime_t Time::FromCString(const char* buf, idx_t len, bool strict,
   idx_t pos;
   if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
     const std::string_view text(buf, len);
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ConversionErrcode(text)),
                     ERR_MSG(ConversionError(text)));
   }
   return result;
@@ -471,7 +471,7 @@ int64_t Time::ToNanoTime(int32_t hour, int32_t minute, int32_t second,
 }
 
 void Time::ThrowOutsideDay(const char* source, int64_t value) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                   ERR_MSG(source, " time ", value, " is outside of a day"));
 }
 
@@ -510,7 +510,7 @@ dtime_t Time::FromTimeMs(int64_t time_ms) {
   int64_t result;
   if (!TryMultiplyOperator::Operation(time_ms, Interval::MICROS_PER_MSEC,
                                       result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert Time(MS) to Time(US)"));
   }
   return dtime_t(result);

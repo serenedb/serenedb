@@ -41,7 +41,7 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
   auto is_unnamed = target_is_unnamed || source_is_unnamed;
   if (is_unnamed && source_children.size() != target_children.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
       ERR_MSG("Type ", source.ToString(), " does not match with ",
               target.ToString(), ". Cannot cast STRUCTs of different size"),
       CURSOR_POS(input.query_location));
@@ -68,7 +68,7 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
 
   if (!is_unnamed && source_indexes.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
       ERR_MSG("STRUCT to STRUCT cast must have at least one matching member, "
               "inputs are (",
               source.ToString(), ") and (", target.ToString(), ")"));
@@ -245,7 +245,7 @@ std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(
   BindCastInput& input, const LogicalType& source, const LogicalType& target) {
   if (StructType::IsUnnamed(source)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
       ERR_MSG("Type ", source.ToString(), " does not match with ",
               target.ToString(), ". Cannot cast unnamed STRUCTs to MAP"),
       CURSOR_POS(input.query_location));

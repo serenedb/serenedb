@@ -503,7 +503,7 @@ class MergeIntoGlobalState : public GlobalSinkState {
           // if there are any user-provided error messages: add the first error
           // message encountered
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INTEGRITY_CONSTRAINT_VIOLATION),
+            ERR_CODE(ERRCODE_RAISE_EXCEPTION),
             ERR_MSG(
               "Merge error condition ",
               MergeQueryNode::ActionConditionToString(range.condition),

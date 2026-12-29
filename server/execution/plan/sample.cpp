@@ -57,7 +57,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalSample& op) {
     case SampleMethod::BERNOULLI_SAMPLE: {
       if (!op.sample_options->is_percentage) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_INVALID_TABLESAMPLE_ARGUMENT),
           ERR_MSG("Sample method ",
                   magic_enum::enum_name(op.sample_options->method),
                   " cannot be used with a discrete sample count, either switch "

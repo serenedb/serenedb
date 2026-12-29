@@ -54,7 +54,7 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
   const IcebergTableMetadata& metadata, const IcebergTableSchema& schema) {
   auto spec = metadata.partition_specs.find(spec_id);
   if (spec == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("'partition_spec_id' ", spec_id,
                             " doesn't exist in the metadata"));
   }

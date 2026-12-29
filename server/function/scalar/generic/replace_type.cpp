@@ -35,7 +35,7 @@ static std::unique_ptr<Expression> BindReplaceTypeFunction(
   }
   if (to.id() == LogicalTypeId::SQLNULL) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("replace_type cannot be used to replace type with NULL"));
   }
   const auto return_type = TypeVisitor::VisitReplace(

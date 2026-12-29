@@ -40,7 +40,7 @@ Utf8Validation ParseUtf8Validation(const std::string& value) {
   if (absl::EqualsIgnoreCase(value, "ignore")) {
     return Utf8Validation::IGNORE_UTF8;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG("utf8_validation option \"", value,
                           "\" not recognized, must be one of 'strict', "
                           "'replace', 'ignore'"));

@@ -336,7 +336,7 @@ void WindowNtileExecutor::GetData(ExecutionContext& context,
       auto n_param = ntile_col.GetCell<int64_t>(i);
       if (n_param < 1) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_NTILE),
           ERR_MSG("Argument for ntile must be greater than zero"));
       }
       const auto begin = partition_begin[i];

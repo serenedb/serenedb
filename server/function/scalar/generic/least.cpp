@@ -584,7 +584,7 @@ std::unique_ptr<FunctionData> BindLeastGreatest(
     if (!LogicalType::TryGetMaxLogicalType(context, child_type, arg_type,
                                            child_type)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Cannot combine types of ", child_type.ToString(), " and ",
                 arg_type.ToString(), " - an explicit cast is required"),
         CURSOR_POS(arguments[i]->GetQueryLocation()));

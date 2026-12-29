@@ -112,7 +112,7 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
   const auto& struct_type = field_ids_value.type();
   if (struct_type.id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Expected FIELD_IDS to be a STRUCT, e.g., {col1: 42, col2: {",
               FieldID::DUCKDB_FIELD_ID, ": 43, nested_col: 44}, col3: 44}"));
   }
@@ -144,7 +144,7 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
     }
     const auto& [col_name, col_type] = columns[found.position];
     if (field_ids.ids->contains(col_name)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
                       ERR_MSG("Column \"", col_name.GetIdentifierName(),
                               "\" specified more than once in FIELD_IDS"));
     }
@@ -179,7 +179,7 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
         field_id_value->DefaultCastAs(LogicalType::INTEGER);
       const uint32_t field_id_int = IntegerValue::Get(integer_value);
       if (!unique_field_ids.insert(field_id_int).second) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Duplicate field_id ", integer_value.ToString(),
                                 " found in FIELD_IDS"));
       }
@@ -195,7 +195,7 @@ void ParseFieldIDs(const Value& field_ids_value, ChildFieldIDs& field_ids,
     if (child_field_ids_value) {
       if (!HasNamedChildren(col_type)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Column \"", col_name.GetIdentifierName(), "\" with type \"",
                   magic_enum::enum_name(col_type.id()),
                   "\" cannot have a nested FIELD_IDS specification"));

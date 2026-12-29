@@ -49,7 +49,7 @@ struct OffsetData {
   //! uint32_t blob offset can represent.
   static void AddBlobOffset(uint32_t& offset, uint32_t len) {
     if (!TryAddOperator::Operation(offset, len, offset)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Cannot convert value to VARIANT: encoded row "
                               "size exceeds the maximum supported ",
                               std::numeric_limits<uint32_t>::max(), " bytes"));

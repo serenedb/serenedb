@@ -79,7 +79,7 @@ BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,
         // cast is okay (crs's are equivalent)
 
         if (!source_crs.Equals(target_crs)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
                           ERR_MSG("Cannot cast GEOMETRY with CRS '",
                                   source_crs.GetIdentifier(),
                                   "' to GEOMETRY with different CRS '",

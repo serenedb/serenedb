@@ -65,7 +65,7 @@ namespace {
 
 [[noreturn]] void ThrowIpc(std::string_view message,
                            int errcode = ERRCODE_BAD_COPY_FILE_FORMAT) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("Arrow IPC: ", message));
+  THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG("Arrow IPC: ", message));
 }
 
 enum MessageField : idx_t {

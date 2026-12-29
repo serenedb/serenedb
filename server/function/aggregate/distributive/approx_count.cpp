@@ -142,7 +142,7 @@ void ApproxCountDistinctImportState(AggregateImportInputData& input) {
     const auto precision_entry = entry.template GetChildValue<0>();
     const auto register_list = entry.template GetChildValue<1>();
     if (!precision_entry.IsValid() || !register_list.IsValid()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Invalid approx_count_distinct state - the state "
                               "fields cannot be NULL"));
     }
@@ -162,7 +162,7 @@ void ApproxCountDistinctImportState(AggregateImportInputData& input) {
     idx_t register_idx = 0;
     for (const auto register_entry : register_list.GetChildValues()) {
       if (!register_entry.IsValid()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("Invalid approx_count_distinct state - the "
                                 "registers cannot be NULL"));
       }

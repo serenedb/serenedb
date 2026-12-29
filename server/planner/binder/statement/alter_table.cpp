@@ -192,7 +192,7 @@ void DropDefault(Change& change, const Object& table,
   const auto& column = sdb::catalog::RequireColumn(
     table, TopLevel(set.column, "Setting a default value on a nested field"));
   if (column.IsGenerated()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("cannot set a default for generated column \"",
                             column.name, "\""));
   }
@@ -630,7 +630,7 @@ class TableAlteration final {
     auto& column = ColumnToChange(
       TopLevel(set.column, "Setting a default value on a nested field"));
     if (column.IsGenerated()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("cannot set a default for generated column \"",
                               column.name, "\""));
     }

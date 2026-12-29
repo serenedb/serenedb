@@ -72,7 +72,7 @@ struct ICUStrptime : public ICUDateFunc {
     const auto error =
       StrTimeFormat::ParseFormatSpecifier(format.format_specifier, format);
     if (!error.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG("Failed to parse format specifier ",
                               format.format_specifier, ": ", error));
     }
@@ -139,7 +139,7 @@ struct ICUStrptime : public ICUDateFunc {
                                            : cache.GetCalendar(parsed.tz),
                          parsed, format, result)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG(
             "ICU date overflows ",
             std::is_same_v<T, timestamp_tz_t> ? "timestamp" : "timestamp_ns",
@@ -149,7 +149,7 @@ struct ICUStrptime : public ICUDateFunc {
     }
 
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
       ERR_MSG(parsed.FormatError(input, formats[0].format_specifier)));
   }
 
@@ -236,7 +236,7 @@ struct ICUStrptime : public ICUDateFunc {
       std::string error =
         StrTimeFormat::ParseFormatSpecifier(format_string, format);
       if (!error.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                         ERR_MSG("Failed to parse format specifier ",
                                 format_string, ": ", error));
       }
@@ -271,7 +271,7 @@ struct ICUStrptime : public ICUDateFunc {
         std::string error =
           StrTimeFormat::ParseFormatSpecifier(format_string, format);
         if (!error.empty()) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                           ERR_MSG("Failed to parse format specifier ",
                                   format_string, ": ", error));
         }
@@ -532,7 +532,7 @@ struct ICUStrftime : public ICUDateFunc {
     const auto error =
       StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
     if (!error.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG("Failed to parse format specifier ",
                               format_specifier, ": ", error));
     }

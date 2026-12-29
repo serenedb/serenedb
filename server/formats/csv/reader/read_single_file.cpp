@@ -261,7 +261,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
   } else {
     if (!options.columns_set) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("read_csv requires columns to be specified through the "
                 "'columns' option. Use read_csv_auto or set read_csv(..., "
                 "AUTO_DETECT=TRUE) to automatically guess columns."));
@@ -271,7 +271,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
   }
   if (return_types.size() != names.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("read_csv: mismatch between the number of column names (",
               names.size(), ") and column types (", return_types.size(), ")"));
   }
@@ -281,7 +281,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(
     if (dialect.quote.GetValue() != '\0' || dialect.escape.GetValue() != '\\' ||
         dialect.delimiter.GetValue().size() != 1 ||
         options.null_str.size() > 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("read_csv: escape_sequences reads PostgreSQL "
                               "text and needs quote := '', escape := '\\', a "
                               "single-byte delimiter and at most one nullstr"));
@@ -375,7 +375,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(
   }
   if (best_schema.Empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("No columns found in CSV files. Provide the columns option or "
               "ensure at least one file contains a header or data row."));
   }

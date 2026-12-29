@@ -1257,7 +1257,7 @@ enum class InlineText : uint8_t {
 std::string GetInlineText(cmark_node* node, InlineText form, int depth = 0) {
   if (depth > MAX_INLINE_DEPTH) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Markdown inline nesting exceeds maximum supported depth (",
               MAX_INLINE_DEPTH, ")"));
   }
@@ -1773,7 +1773,7 @@ static void WalkInlines(cmark_node* container, int level, int32_t& order,
                         std::vector<MarkdownBlock>& out, int depth = 0) {
   if (depth > MAX_INLINE_DEPTH) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Markdown inline nesting exceeds maximum supported depth (",
               MAX_INLINE_DEPTH, ")"));
   }
@@ -1934,7 +1934,7 @@ static void EmitListStructural(cmark_node* list_node, int level, int32_t& order,
                                SectionIdCounts& id_counts, int depth) {
   if (depth > MAX_LIST_NESTING) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Markdown list nesting exceeds maximum supported depth (",
               MAX_LIST_NESTING, ")"));
   }
@@ -2219,7 +2219,7 @@ static void EmitBlockChildren(cmark_node* container, int level, int32_t& order,
                               bool tight_runs) {
   if (depth > MAX_LIST_NESTING) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Markdown block nesting exceeds maximum supported depth (",
               MAX_LIST_NESTING, ")"));
   }

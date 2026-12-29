@@ -60,7 +60,7 @@ constexpr std::string_view kAssertionType =
 [[noreturn]] void Unavailable(
   std::string_view source, std::string_view why,
   int code = ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(source, " is unavailable: ", why));
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(source, " is unavailable: ", why));
 }
 
 http::Options Defaults() { return cloud::TokenOptions(http::Options{}); }
@@ -147,7 +147,7 @@ class Certificate final : public cloud::TokenSource {
       _proxy{std::move(proxy)} {
     auto content = ReadFile(path);
     if (!content) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
                       ERR_MSG("Could not read the client certificate '", path,
                               "': ", strerror(errno)));
     }
@@ -429,7 +429,7 @@ class Chained final : public cloud::TokenSource {
       }
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
       ERR_MSG("No Azure credential of the chain '", _name,
               "' provided a token: ", absl::StrJoin(errors, "; ")));
   }

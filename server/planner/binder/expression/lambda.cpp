@@ -187,7 +187,7 @@ std::unique_ptr<Expression> ExpressionBinder::CaptureLambdaColumns(
   const std::vector<LogicalType>& function_child_types) {
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("subqueries in lambda expressions are not supported"),
       CURSOR_POS(expr));
   }

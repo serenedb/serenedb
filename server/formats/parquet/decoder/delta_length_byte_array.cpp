@@ -37,7 +37,7 @@ DeltaLengthByteArrayDecoder::DeltaLengthByteArrayDecoder(ColumnReader& reader)
 void DeltaLengthByteArrayDecoder::InitializePage() {
   reads_lengths = reader.ReadsByteLengths();
   if (reader.Type().InternalType() != PhysicalType::VARCHAR && !reads_lengths) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Delta Length Byte Array encoding is only "
                             "supported for string/blob data"));
   }
@@ -95,7 +95,7 @@ void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
   auto result_data =
     FlatVector::Writer<int64_t>(result, read_count, result_offset);
   if (!HAS_DEFINES && length_idx + read_count > byte_array_count) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between "
                             "values and byte array lengths (attempted read of ",
                             length_idx + read_count, " from ", byte_array_count,
@@ -110,7 +110,7 @@ void DeltaLengthByteArrayDecoder::ReadLengthsInternal(
       }
       if (length_idx >= byte_array_count) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values "
                   "and byte array lengths (attempted read of ",
                   length_idx, " from ", byte_array_count,
@@ -135,7 +135,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
     // Fast path: take this out of the loop below
     if (length_idx + read_count > byte_array_count) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and "
                 "byte array lengths (attempted read of ",
                 length_idx + read_count, " from ", byte_array_count,
@@ -167,7 +167,7 @@ void DeltaLengthByteArrayDecoder::ReadInternal(
       }
       if (length_idx >= byte_array_count) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values "
                   "and byte array lengths (attempted read of ",
                   length_idx, " from ", byte_array_count,
@@ -214,7 +214,7 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
     // Fast path: take this out of the loop below
     if (length_idx + skip_count > byte_array_count) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values and "
                 "byte array lengths (attempted read of ",
                 length_idx + skip_count, " from ", byte_array_count,
@@ -230,7 +230,7 @@ void DeltaLengthByteArrayDecoder::SkipInternal(uint8_t* defines,
       }
       if (length_idx >= byte_array_count) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("DELTA_LENGTH_BYTE_ARRAY - length mismatch between values "
                   "and byte array lengths (attempted read of ",
                   length_idx, " from ", byte_array_count,

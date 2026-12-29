@@ -85,7 +85,7 @@ static LogicalType StructureStringToType(const JSONNode& val,
 static LogicalType StructureStringToTypeArray(const JSONNode& arr,
                                               BindScalarFunctionInput& input) {
   if (arr.size != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Too many values in array of JSON structure"));
   }
   return LogicalType::LIST(StructureStringToType(*arr.First(), input));
@@ -101,7 +101,7 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
     auto& val = *(&key + 1);
     const auto key_str = key.GetString();
     if (key_str.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Empty key in object in JSON structure"));
     }
     if (!names.insert(key_str).second) {
@@ -112,7 +112,7 @@ static LogicalType StructureToTypeObject(const JSONNode& obj,
   }
   D_ASSERT(obj.size == names.size());
   if (child_types.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Empty object in JSON structure"));
   }
   return LogicalType::STRUCT(std::move(child_types));
@@ -129,7 +129,7 @@ static LogicalType StructureStringToType(const JSONNode& val,
     case JSONValueType::STRING:
       return input.GetNamedType(val.GetString());
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("invalid JSON structure"));
   }
 }
@@ -147,7 +147,7 @@ static std::unique_ptr<FunctionData> JSONTransformBind(
     auto json_structure_val =
       structure_val.DefaultTryCastAs(LogicalType::JSON());
     if (!json_structure_val) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Cannot cast JSON structure to string"));
     }
     auto structure_string = json_structure_val->GetValueUnsafe<string_t>();
@@ -546,7 +546,7 @@ static void TransformFunction(DataChunk& args, ExpressionState& state,
   options.parameters.context = &state.GetContext();
   if (!TransformFunctionInternal(args.data[0], args.size(), result, lstate,
                                  options)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG(options.error_message));
   }
 }

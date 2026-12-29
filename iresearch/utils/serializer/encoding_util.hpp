@@ -78,7 +78,7 @@ struct EncodingUtil {
       TryDecodeUnsignedLEB128(source, MaxLEB128Size<T>(), result);
     if (size == 0) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
         ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
     }
     return size;
@@ -144,7 +144,7 @@ struct EncodingUtil {
       byte = source[offset++];
       if (shift >= max_shift) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_DATA_CORRUPTED),
           ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
       }
       result |= static_cast<unsigned_type>(byte & 0x7F) << shift;

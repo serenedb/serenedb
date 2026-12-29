@@ -34,7 +34,7 @@
 namespace duckdb {
 
 [[noreturn]] inline void ThrowFlatBufferError(const char* what) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("Invalid FlatBuffer: ", what));
 }
 

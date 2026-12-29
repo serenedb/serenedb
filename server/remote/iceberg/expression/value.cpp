@@ -31,7 +31,7 @@ static Value TransformPartitionValueFromBlob(const string_t& blob,
                                              const LogicalType& type) {
   auto result = IcebergValue::DeserializeValue(blob, type);
   if (result.HasError()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG(result.GetError()));
   }
   return result.GetValue();
@@ -505,7 +505,7 @@ SerializeResult IcebergValue::SerializeValue(
       date_t val = input_value.GetValue<date_t>();
       if (val == date_t::infinity() || val == date_t::ninfinity()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Cannot write infinity/-infinity for date type"));
       }
       int32_t epoch_days = Date::EpochDays(val);
@@ -521,7 +521,7 @@ SerializeResult IcebergValue::SerializeValue(
       timestamp_t val = input_value.GetValue<timestamp_t>();
       if (val == timestamp_t::infinity() || val == timestamp_t::ninfinity()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Cannot write infinity/-infinity for timestamp type"));
       }
       int64_t micros_since_epoch = val.value;
@@ -538,7 +538,7 @@ SerializeResult IcebergValue::SerializeValue(
       if (val == timestamp_tz_t::infinity() ||
           val == timestamp_tz_t::ninfinity()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Cannot write infinity/-infinity for date type"));
       }
       // Get the timestamp component (microseconds since epoch in UTC)
@@ -555,7 +555,7 @@ SerializeResult IcebergValue::SerializeValue(
       timestamp_ns_t val = input_value.GetValue<timestamp_ns_t>();
       if (!Value::IsFinite(val)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Cannot write infinity/-infinity for timestamp_ns type"));
       }
       int64_t nanos_since_epoch = val.value;
@@ -569,7 +569,7 @@ SerializeResult IcebergValue::SerializeValue(
       timestamp_tz_ns_t val = input_value.GetValue<timestamp_tz_ns_t>();
       if (!Value::IsFinite(val)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Cannot write infinity/-infinity for timestamptz_ns type"));
       }
       int64_t nanos_since_epoch = val.value;

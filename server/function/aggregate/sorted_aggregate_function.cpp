@@ -698,7 +698,7 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
   if (argument_count != inner_arguments.size() ||
       argument_count > buffer_columns.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Aggregate state for ",
               SQLQuotedIdentifier::ToString(inner_function.GetName()), " has ",
               buffer_columns.size(), " state columns, expected at least ",
@@ -708,7 +708,7 @@ ResolvedFunction<AggregateFunction> FunctionBinder::BindSortedAggregateState(
     if (inner_arguments[i].IsComplete() &&
         buffer_columns[i].second != inner_arguments[i]) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Aggregate state for ",
                 SQLQuotedIdentifier::ToString(inner_function.GetName()),
                 " has state column ", i, " of type ",

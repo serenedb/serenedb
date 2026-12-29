@@ -411,7 +411,7 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(
     return entry->second;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
 }
 

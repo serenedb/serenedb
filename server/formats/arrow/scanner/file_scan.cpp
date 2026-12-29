@@ -122,7 +122,7 @@ ArrowFile::ArrowFile(ClientContext& context, const OpenFileInfo& file)
   types = arrow_table.GetTypes();
   if (types.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Provided table/dataframe must have at least one column"));
   }
 
@@ -224,7 +224,7 @@ void ArrowFile::ReadBatchPart(ArrowFileLocalState& lstate, ArrowArray& out) {
       auto decoded = std::make_shared<ArrowArrayWrapper>();
       if (!lstate.block_reader->GetNextBatch(&decoded->arrow_array)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Arrow IPC file \"", GetFileName(),
                   "\" ended before a record batch its footer names"));
       }
@@ -588,7 +588,7 @@ const std::vector<idx_t>& ArrowFile::BatchStarts() {
   }
   if (starts.size() != blocks.size() + 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Arrow IPC file \"", GetFileName(), "\" has ", starts.size() - 1,
               " record batches, its footer names ", blocks.size()));
   }
@@ -744,7 +744,7 @@ void ArrowFile::Lookup(ClientContext& context, ArrowFileLocalState& lstate,
       auto batch = std::make_shared<ArrowArrayWrapper>();
       if (!lstate.block_reader->GetNextBatch(&batch->arrow_array)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Arrow IPC file \"", GetFileName(),
                   "\" ended before a record batch its footer names"));
       }

@@ -50,7 +50,7 @@ SinkResultType PhysicalSetVariable::Sink(ExecutionContext& context,
   auto& gstate = downCast<SetVariableGlobalState>(input.global_state);
   if (chunk.size() != 1 || gstate.is_set) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
       ERR_MSG("PhysicalSetVariable can only handle a single value"));
   }
   context.client.config.user_variables.insert_or_assign(name.AsView(),

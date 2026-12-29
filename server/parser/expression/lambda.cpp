@@ -34,7 +34,7 @@ const ColumnRefExpression& LambdaParameter(const ParsedExpression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::COLUMN_REF ||
       downCast<ColumnRefExpression>(expr).IsQualified()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Invalid lambda parameters! Parameters must be unqualified "
               "comma-separated names like x or x, y."));
   }

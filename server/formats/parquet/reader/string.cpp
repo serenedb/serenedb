@@ -73,7 +73,7 @@ string_t StringColumnReader::VerifyString(const char* str_data,
     case Utf8Checked::INVALID:
       break;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                   ERR_MSG("Invalid string encoding found in Parquet file \"",
                           reader.GetFileName(), "\": value \"",
                           Blob::ToString(string_t(str_data, str_len)),
@@ -88,7 +88,7 @@ string_t StringColumnReader::VerifyString(const char* str_data,
     case StringColumnType::JSON: {
       const auto error = StringUtil::ValidateJSON(str_data, str_len);
       if (!error.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                         ERR_MSG("Invalid JSON found in Parquet file: ", error));
       }
       return string_t(str_data, str_len);

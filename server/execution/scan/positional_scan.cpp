@@ -101,7 +101,7 @@ class PositionalTableScanner {
           source_result = table.GetData(context, source, source_input);
           source_count = source.size();
           if (source_result == SourceResultType::BLOCKED) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                             ERR_MSG("Unexpected interrupt from table Source in "
                                     "PositionalTableScanner refill"));
           }

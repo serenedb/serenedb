@@ -57,7 +57,7 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
   auto result = std::make_unique<CSVSniffFunctionData>();
   if (input.inputs[0].IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("sniff_csv cannot take NULL as a file path parameter"));
   }
   result->path = input.inputs[0].ToString();
@@ -67,7 +67,7 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG(SQLQuotedIdentifier::ToString(it->first),
                 " expects a non-null boolean value (e.g. TRUE or 1)"));
     }
@@ -85,7 +85,7 @@ static std::unique_ptr<FunctionData> CSVSniffBind(
   if (it != input.named_parameters.end()) {
     if (it->second.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG(SQLQuotedIdentifier::ToString(it->first),
                 " expects a non-null boolean value (e.g. TRUE or 1)"));
     }

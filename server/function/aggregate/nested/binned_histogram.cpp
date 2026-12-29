@@ -62,7 +62,7 @@ struct HistogramBinState {
     auto bin_counts = bin_vector.Values<list_entry_t>();
     auto bin_entry = bin_counts[pos];
     if (!bin_entry.IsValid()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Histogram bin list cannot be NULL"));
     }
     auto bin_list = bin_entry.GetValue();
@@ -76,7 +76,7 @@ struct HistogramBinState {
     for (idx_t i = 0; i < bin_list.length; i++) {
       auto bin_child_idx = bin_child_data.sel->get_index(bin_list.offset + i);
       if (!bin_child_data.validity.RowIsValid(bin_child_idx)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("Histogram bin entry cannot be NULL"));
       }
       bin_boundaries->push_back(OP::template ExtractValue<T>(

@@ -168,13 +168,13 @@ static std::unique_ptr<FunctionData> ListZipBind(
   // maximal list
   idx_t size = arguments.size();
   if (size == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("Provide at least one argument to ",
                             bound_function.GetName().GetIdentifierName()));
   }
   if (arguments[size - 1]->GetReturnType().id() == LogicalTypeId::BOOLEAN) {
     if (--size == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("Provide at least one list argument to ",
                               bound_function.GetName().GetIdentifierName()));
     }
@@ -198,7 +198,7 @@ static std::unique_ptr<FunctionData> ListZipBind(
       case LogicalTypeId::UNKNOWN:
         throw irs::ParameterNotResolved{};
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                         ERR_MSG("Parameter type needs to be List"));
     }
   }

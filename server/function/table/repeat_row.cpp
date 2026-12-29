@@ -49,16 +49,16 @@ static std::unique_ptr<FunctionData> RepeatRowBind(
   auto& num_rows = input.named_parameters.at("num_rows");
   if (inputs.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("repeat_rows requires at least one column to be specified"));
   }
   if (num_rows.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("num_rows should be an integer value >= 0"));
   }
   auto repeat_rows = num_rows.GetValue<int64_t>();
   if (repeat_rows < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("num_rows cannot be less than zero"));
   }
   return std::make_unique<RepeatRowFunctionData>(

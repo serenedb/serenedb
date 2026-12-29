@@ -167,7 +167,7 @@ static std::unique_ptr<FunctionData> BindConcatWSFunction(
       is_list[i - 1] = true;
       auto child_type = ListType::GetChildType(arg_type);
       if (joins_elements(child_type)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("concat_ws() does not support nested lists"));
       }
       if (child_type.id() != LogicalTypeId::VARCHAR) {

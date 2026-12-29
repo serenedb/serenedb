@@ -54,7 +54,7 @@ std::shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::GetBuffer(
       if (pos == 0 && done && cached_buffers.empty()) {
         if (is_pipe) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG(
               "Recursive CTEs are not allowed when using piped csv files"));
         }

@@ -87,7 +87,7 @@ StarExpressionType Binder::FindStarExpression(
     auto res = FindStarExpression(operator_expr.GetChildrenMutable()[0], star,
                                   is_root, in_columns);
     if (res != StarExpressionType::STAR && res != StarExpressionType::COLUMNS) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("UNPACK can only be used in combination with a "
                               "STAR (*) expression or COLUMNS expression"),
                       CURSOR_POS(operator_expr));
@@ -110,7 +110,7 @@ StarExpressionType Binder::FindStarExpression(
       if (!in_columns) {
         // '*' can only appear inside COLUMNS or at the root level
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("STAR expression is only allowed as the root element of an "
                   "expression. Use COLUMNS(*) instead."),
           CURSOR_POS(current_star));
@@ -118,14 +118,14 @@ StarExpressionType Binder::FindStarExpression(
 
       if (!current_star.ReplaceList().empty()) {
         // '*' inside COLUMNS can not have a REPLACE list
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("STAR expression with REPLACE list is only "
                                 "allowed as the root element of COLUMNS"),
                         CURSOR_POS(current_star));
       }
       if (!current_star.RenameList().empty()) {
         // '*' inside COLUMNS can not have a REPLACE list
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("STAR expression with RENAME list is only "
                                 "allowed as the root element of COLUMNS"),
                         CURSOR_POS(current_star));
@@ -145,7 +145,7 @@ StarExpressionType Binder::FindStarExpression(
       return StarExpressionType::STAR;
     }
     if (in_columns) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("COLUMNS expression is not allowed inside "
                               "another COLUMNS expression"),
                       CURSOR_POS(current_star));
@@ -170,7 +170,7 @@ StarExpressionType Binder::FindStarExpression(
     if (*star) {
       // we can have multiple
       if (!(*star)->Equals(current_star)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("Multiple different STAR/COLUMNS in the same "
                                 "expression are not supported"),
                         CURSOR_POS(*expr));
@@ -227,7 +227,7 @@ std::string Binder::ReplaceColumnsAlias(std::string_view alias,
       c++;
       if (c >= alias.size()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
           ERR_MSG("Unterminated backslash in COLUMNS(*) \"", alias,
                   "\" alias. Backslashes must either be escaped or followed by "
                   "a number"));
@@ -238,7 +238,7 @@ std::string Binder::ReplaceColumnsAlias(std::string_view alias,
       }
       if (alias[c] < '0' || alias[c] > '9') {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
           ERR_MSG("Invalid backslash code in COLUMNS(*) \"", alias,
                   "\" alias. Backslashes must either be escaped or followed by "
                   "a number"));
@@ -247,7 +247,7 @@ std::string Binder::ReplaceColumnsAlias(std::string_view alias,
         result += column_name;
       } else if (!regex) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE),
           ERR_MSG("Only the backslash escape code \\0 can be used when no "
                   "regex is supplied to COLUMNS(*)"));
       } else {
@@ -311,7 +311,7 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
                              std::string_view{function.FunctionName()})) {
     // unsupported op for * expression
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Function ",
               SQLQuotedIdentifier::ToString(function.FunctionName()),
               " cannot be applied to a star expression"),
@@ -347,19 +347,19 @@ static void TryTransformStarLike(std::unique_ptr<ParsedExpression>& root,
   }
   if (right.GetExpression().GetExpressionClass() != ExpressionClass::CONSTANT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("Pattern applied to a star expression must be a constant"),
       CURSOR_POS(*root));
   }
   if (!star.RenameList().empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Rename list cannot be combined with a filtering operation"),
       CURSOR_POS(*root));
   }
   if (!star.ReplaceList().empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Replace list cannot be combined with a filtering operation"),
       CURSOR_POS(*root));
   }
@@ -648,7 +648,7 @@ void Binder::ExpandStarExpression(
       if (star->Expression()->HasParameter()) {
         throw irs::ParameterNotResolved{};
       } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                         ERR_MSG("Unsupported expression in COLUMNS"),
                         CURSOR_POS(*star));
       }
@@ -658,7 +658,7 @@ void Binder::ExpandStarExpression(
       // regex
       if (val.IsNull()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
           ERR_MSG("COLUMNS does not support NULL as regex argument"),
           CURSOR_POS(*star));
       }
@@ -711,7 +711,7 @@ void Binder::ExpandStarExpression(
       for (auto& child : children) {
         if (child.IsNull()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
             ERR_MSG(
               "Columns expression does not support NULL input parameters"),
             CURSOR_POS(*star));
@@ -739,7 +739,7 @@ void Binder::ExpandStarExpression(
       }
       star_list = std::move(new_list);
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("COLUMNS expects either a VARCHAR argument "
                               "(regex) or a LIST of VARCHAR (list of columns)"),
                       CURSOR_POS(*star));
@@ -766,7 +766,7 @@ void Binder::ExpandStarExpression(
   if (star_type == StarExpressionType::UNPACKED) {
     if (StarExpression::IsColumnsUnpacked(*expr)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("*COLUMNS not allowed at the root level, use COLUMNS instead"),
         CURSOR_POS(*expr));
     }

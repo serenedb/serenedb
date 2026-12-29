@@ -57,7 +57,7 @@ namespace {
 LogicalType TryDefaultBindTypeExpression(const ParsedExpression& expr) {
   if (expr.GetExpressionType() != ExpressionType::TYPE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Cannot default bind unbound type with non-type expression"));
   }
   const auto& type_expr = downCast<TypeExpression>(expr);
@@ -85,7 +85,7 @@ LogicalType TryDefaultBindTypeExpression(const ParsedExpression& expr) {
           arg->GetQueryLocation());
         break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("Cannot default bind unbound type with "
                                 "non-type, non-expression parameter"));
     }

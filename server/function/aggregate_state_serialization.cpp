@@ -338,7 +338,7 @@ static void DeserializeField(const LogicalType& type,
           const auto elements = entry.GetValue();
           for (idx_t at = 0; may_have_nulls && at < elements.length; at++) {
             if (!elements_validity.IsValid(elements.offset + at)) {
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                               ERR_MSG("Invalid aggregate state - the list "
                                       "cannot contain NULL values"));
             }

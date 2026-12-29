@@ -116,7 +116,7 @@ std::unique_ptr<ParsedExpression> SelectBindState::BindAlias(idx_t index) {
 
 void SelectBindState::ReferenceAlias(idx_t index) {
   if (volatile_expressions.find(index) != volatile_expressions.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Alias ",
                             SQLQuotedIdentifier::ToString(
                               original_expressions[index]->GetAlias()),
@@ -129,7 +129,7 @@ void SelectBindState::ReferenceAlias(idx_t index) {
 void SelectBindState::SetExpressionIsVolatile(idx_t index) {
   // check if this expression has been referenced before
   if (referenced_aliases.find(index) != referenced_aliases.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Alias ",
                             SQLQuotedIdentifier::ToString(
                               original_expressions[index]->GetAlias()),

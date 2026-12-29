@@ -35,7 +35,7 @@ class ThrowAsyncTask : public AsyncTask {
   void Execute() override {
     std::this_thread::sleep_for(std::chrono::milliseconds(sleep_for));
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("ThrowAsyncTask: Test error handling when throwing mid-task"));
   }
   const idx_t sleep_for;

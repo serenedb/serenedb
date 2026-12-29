@@ -53,7 +53,7 @@ constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
 [[noreturn]] void ThrowRowTooLong(idx_t at, const std::string& path) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
     ERR_MSG("The row at byte ", at, " of \"", path, "\" is longer than ",
             ROW_LIMIT, " bytes, the longest row that can be read"));
 }

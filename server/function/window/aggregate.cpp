@@ -89,7 +89,7 @@ WindowAggregateExecutor::WindowAggregateExecutor(
   if (!Settings::Get<EnableOptimizerSetting>(client) ||
       mode == WindowAggregationMode::SEPARATE) {
     if (!WindowNaiveAggregator::CanAggregate(wexpr)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Cannot use non-aggregate window function with "
                               "naive window executor!"));
     }

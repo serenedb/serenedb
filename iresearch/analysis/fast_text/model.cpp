@@ -55,7 +55,7 @@ constexpr int32_t kMaxId = std::numeric_limits<int32_t>::max();
 constexpr size_t kMinEntrySize = 1 + sizeof(int64_t) + sizeof(int8_t);
 
 [[noreturn]] void Invalid(std::string_view reason) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                   ERR_MSG("invalid fastText model: ", reason));
 }
 
@@ -116,7 +116,7 @@ class ModelFile {
   explicit ModelFile(const std::string& location)
     : _in{location, std::ios::binary} {
     if (!_in.is_open()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                       ERR_MSG(location, " cannot be opened for loading!"));
     }
     std::error_code error;
@@ -296,7 +296,7 @@ Model::Model(const std::string& location) {
   const auto magic = in.Read<int32_t>();
   const auto version = in.Read<int32_t>();
   if (magic != kMagic || version > kVersion) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                     ERR_MSG(location, " has wrong file format!"));
   }
   _dim = in.Read<int32_t>();
@@ -625,7 +625,7 @@ void Model::SearchTree(float threshold, Scratch& scratch) const {
     }
     float f = _output.DotRow(scratch.hidden.data(), node - _nlabels);
     if (!_output.Quantized() && std::isnan(f)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                       ERR_MSG("Encountered NaN."));
     }
     f = static_cast<float>(1. / (1 + std::exp(-f)));
@@ -658,7 +658,7 @@ void Model::Predict(std::string_view text, int32_t k, float threshold,
     _output.DotRows(scratch.hidden.data(), output.data());
     if (!_output.Quantized() &&
         absl::c_any_of(output, [](float x) { return std::isnan(x); })) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
                       ERR_MSG("Encountered NaN."));
     }
     if (_loss == Loss::kSoftmax) {

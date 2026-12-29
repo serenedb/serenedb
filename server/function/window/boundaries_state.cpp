@@ -102,7 +102,7 @@ idx_t WindowBoundariesState::FindPrevStart(const ValidityMask& mask,
 
 [[noreturn]] static IRS_NO_INLINE void ThrowInvalidGroupsOffset(
   const bool preceding) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
                   ERR_MSG(preceding ? "Invalid GROUPS PRECEDING value"
                                     : "Invalid GROUPS FOLLOWING value"));
 }
@@ -168,7 +168,7 @@ static idx_t FindTypedRangeBound(WindowCursor& range_lo, WindowCursor& range_hi,
     // Preceding but value past the current value
     const auto cur_val = range_hi.GetCell<T>(0, order_end - 1);
     if (OP::template Operation<T>(cur_val, val)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
                       ERR_MSG("Invalid RANGE PRECEDING value"));
     }
   } else {
@@ -176,7 +176,7 @@ static idx_t FindTypedRangeBound(WindowCursor& range_lo, WindowCursor& range_hi,
     D_ASSERT(range == WindowBoundary::EXPR_FOLLOWING_RANGE);
     const auto cur_val = range_lo.GetCell<T>(0, order_begin);
     if (OP::template Operation<T>(val, cur_val)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
                       ERR_MSG("Invalid RANGE FOLLOWING value"));
     }
   }
@@ -744,13 +744,13 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count,
         int64_t computed_start;
         if (boundary_begin.CellIsNull(chunk_idx)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
             ERR_MSG("Window ROWS PRECEDING expression cannot be NULL"));
         }
         const auto offset = boundary_begin.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
             ERR_MSG("Window ROWS PRECEDING expression cannot be negative"));
         }
         if (!TrySubtractOperator::Operation(static_cast<int64_t>(row_idx),
@@ -768,13 +768,13 @@ void WindowBoundariesState::FrameBegin(idx_t row_idx, const idx_t count,
         int64_t computed_start;
         if (boundary_begin.CellIsNull(chunk_idx)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
             ERR_MSG("Window ROWS FOLLOWING expression cannot be NULL"));
         }
         const auto offset = boundary_begin.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
             ERR_MSG("Window ROWS FOLLOWING expression cannot be negative"));
         }
         if (!TryAddOperator::Operation(static_cast<int64_t>(row_idx), offset,
@@ -903,13 +903,13 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count,
         int64_t computed_start;
         if (boundary_end.CellIsNull(chunk_idx)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
             ERR_MSG("Window ROWS PRECEDING expression cannot be NULL"));
         }
         const auto offset = boundary_end.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
             ERR_MSG("Window ROWS PRECEDING expression cannot be negative"));
         }
         if (!TrySubtractOperator::Operation(int64_t(row_idx + 1), offset,
@@ -928,13 +928,13 @@ void WindowBoundariesState::FrameEnd(idx_t row_idx, const idx_t count,
         int64_t computed_start;
         if (boundary_end.CellIsNull(chunk_idx)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
             ERR_MSG("Window ROWS FOLLOWING expression cannot be NULL"));
         }
         const auto offset = boundary_end.GetCell<int64_t>(chunk_idx);
         if (offset < 0) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_PRECEDING_OR_FOLLOWING_SIZE),
             ERR_MSG("Window ROWS FOLLOWING expression cannot be negative"));
         }
         if (!TryAddOperator::Operation(int64_t(row_idx + 1), offset,

@@ -159,7 +159,7 @@ void ListColumnWriter::Prepare(ColumnWriterState& state_p,
       level_index += length;
     } else {
       if (!can_have_nulls) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
                         ERR_MSG("Parquet writer: a REQUIRED column (a map key, "
                                 "or a field FIELD_IDS marks as not nullable) "
                                 "is not allowed to contain NULL values"));

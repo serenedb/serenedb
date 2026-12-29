@@ -276,7 +276,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder& root_holder, ArrowSchema& child,
             break;
           default:
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
               ERR_MSG(
                 "Unsupported internal type for a DECIMAL converted to Arrow"));
         }

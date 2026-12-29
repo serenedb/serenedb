@@ -409,7 +409,7 @@ static void RegexReplaceFunction(DataChunk& args, ExpressionState& state,
       std::string rewrite_error;
       if (!re.CheckRewriteString(replace_piece, &rewrite_error)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
           ERR_MSG("Invalid replacement string for regexp_replace: ",
                   rewrite_error));
       }
@@ -687,7 +687,7 @@ static std::unique_ptr<FunctionData> RegexExtractBind(
         TryParseConstantPattern(input.GetConstant(1), constant_string);
       if (!constant_pattern) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
           ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
                   " with LIST of group names requires a constant pattern"));
       }

@@ -56,12 +56,12 @@ std::unique_ptr<FunctionData> SwitchBind(BindScalarFunctionInput& input) {
     return std::make_unique<SwitchFunctionBindData>(DConstants::INVALID_INDEX);
   }
   if (cases->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("SWITCH expected a constant map for the cases"));
   }
   auto& func = downCast<BoundFunctionExpression>(*cases);
   if (func.Function().GetName() != "map" || !cases->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("SWITCH expected a constant map for the cases"));
   }
   return std::make_unique<SwitchFunctionBindData>(map_index);
@@ -71,16 +71,16 @@ void ExtractConstantExprFromList(
   ClientContext& context, std::unique_ptr<Expression>& expr,
   std::vector<std::unique_ptr<Expression>>& result) {
   if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("Expected a function for the cases"));
   }
   auto& list_function = downCast<BoundFunctionExpression>(*expr);
   if (list_function.Function().GetName() != "list_value") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("Expected a list function"));
   }
   if (list_function.GetChildren().empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("No values provided for SWITCH expression"));
   }
   for (auto& list_child : list_function.GetChildrenMutable()) {
@@ -124,7 +124,7 @@ std::unique_ptr<Expression> SwitchBindExpression(
       downCast<BoundFunctionExpression>(*input.children[map_index]);
     if (BoundCastExpression::Child(cast_expr).GetExpressionClass() !=
         ExpressionClass::BOUND_FUNCTION) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                       ERR_MSG("SWITCH expected a map function for the cases"));
     }
     cases = std::move(BoundCastExpression::ChildMutable(cast_expr));
@@ -132,7 +132,7 @@ std::unique_ptr<Expression> SwitchBindExpression(
              ExpressionClass::BOUND_FUNCTION) {
     cases = std::move(input.children[map_index]);
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("SWITCH expected a map function for the cases"));
   }
   auto& cases_func = downCast<BoundFunctionExpression>(*cases);

@@ -72,19 +72,19 @@ void GrammarLiteralTable::AddKeywords(
         return absl::EqualsIgnoreCase(name, rule_name);
       })) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Keyword grammar rule '", keyword_rule.name,
               "' contains a recursive reference to rule '", rule_name, "'"));
   }
   auto rule = grammar.GetRule(rule_name);
   if (!rule) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("No registered data exists for keyword rule '", rule_name, "'"));
   }
   if (!rule->recipe.parameters.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Keyword grammar rule '", keyword_rule.name,
               "' references parameterized rule '", rule_name, "'"));
   }
@@ -112,7 +112,7 @@ void GrammarLiteralTable::AddKeywords(
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Keyword grammar rule '", keyword_rule.name,
                 "' contains unsupported token '", expression.text.AsView(),
                 "' in rule '", active_rules.back(), "'"));
@@ -125,7 +125,7 @@ LiteralInfo& GrammarLiteralTable::Add(std::string_view text) {
     return literals[slot - 1].info;
   }
   if (literals.size() == TokenSymbol::MAX_LITERAL_ID) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Grammar has too many distinct literals"));
   }
   slot = static_cast<uint16_t>(literals.size() + 1);

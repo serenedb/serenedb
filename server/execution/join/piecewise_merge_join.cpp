@@ -83,7 +83,7 @@ PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(
 
       default:
         // COMPARE EQUAL not supported with merge join
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unimplemented join type for merge join"));
     }
   }
@@ -516,7 +516,7 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(
       PhysicalJoin::ConstructAntiJoinResult(input, chunk, found_match);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented join type for merge join"));
   }
 }
@@ -663,7 +663,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(
       return ResolveComplexJoin(context, input, chunk, state);
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for piecewise merge loop join!"));
   }
 }

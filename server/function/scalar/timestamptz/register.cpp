@@ -62,7 +62,7 @@ static collation::CollationSettings SettingsFromTag(const std::string& tag) {
     settings.case_level = true;
     return settings;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                   ERR_MSG("Unknown collation tag ", tag));
 }
 
@@ -299,7 +299,7 @@ void CalendarSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
     StringUtil::TopNJaroWinkler(Calendar::GetAvailableTypes(), name),
     "Candidate calendars");
 
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG("Unknown Calendar '", name, "'!\n", candidate_str));
 }
 

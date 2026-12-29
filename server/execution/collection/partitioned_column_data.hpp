@@ -48,7 +48,7 @@ struct PartitionedColumnDataAppendState {
                             perfect_map_t<list_entry_t>>::type&
   GetMap() {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("PartitionedColumnDataAppendState::GetMap for boolean value"));
   }
 
@@ -134,7 +134,7 @@ class PartitionedColumnData {
   virtual void ComputePartitionIndices(PartitionedColumnDataAppendState& state,
                                        DataChunk& input) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG(
         "ComputePartitionIndices for this type of PartitionedColumnData"));
   }

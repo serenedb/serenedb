@@ -35,7 +35,7 @@ CompiledGrammar::CompiledGrammar(
 static void ValidateParsedGrammarRoot(const ParsedGrammar& grammar) {
   if (!grammar.GetRule("TopLevelStatement")) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Grammar is missing required root rule 'TopLevelStatement'"));
   }
 }
@@ -57,7 +57,7 @@ static void CheckReference(const ParsedGrammar& grammar,
     }
     if (!grammar.GetRule(expression.text.AsView())) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Grammar rule '", parsed_rule.name,
                 "' references missing rule '", expression.text.AsView(), "'"));
     }

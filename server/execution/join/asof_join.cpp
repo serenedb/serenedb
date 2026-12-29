@@ -80,7 +80,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan& physical_plan,
         rhs_partitions.emplace_back(std::move(right_cond));
         break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unsupported join condition for ASOF join"));
     }
   }
@@ -851,7 +851,7 @@ class AsOfProbeBuffer {
       case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
         return false;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Unsupported comparison type for ASOF join"));
     }
   }
@@ -1077,7 +1077,7 @@ void AsOfProbeBuffer::ResolveSimpleJoin(ExecutionContext& context,
       PhysicalJoin::ConstructAntiJoinResult(lhs_payload, chunk, found_match);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented join type for AsOf join"));
   }
 }
@@ -1160,7 +1160,7 @@ void AsOfProbeBuffer::GetData(ExecutionContext& context, DataChunk& chunk) {
       ResolveComplexJoin(context, chunk);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for as-of join!"));
   }
 }

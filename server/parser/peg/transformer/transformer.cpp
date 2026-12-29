@@ -190,7 +190,7 @@ void PEGTransformer::RegisterWindowClause(const Identifier& window_name,
   D_ASSERT(named_windows);
   if (named_windows->contains(window_name)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_WINDOWING_ERROR),
       ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
               " is already defined"));
   }
@@ -202,7 +202,7 @@ std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(
   const Identifier& window_name) {
   if (!named_windows || !named_windows->contains(window_name)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name),
               " does not exist"));
   }

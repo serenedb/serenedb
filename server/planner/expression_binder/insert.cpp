@@ -26,12 +26,12 @@ BindResult InsertBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
-      return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("DEFAULT is not allowed here!"),
                         CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
       return BIND_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
         ERR_MSG("INSERT statement cannot contain window functions!"),
         CURSOR_POS(expr));
     default:

@@ -53,7 +53,7 @@ class CopiedAsyncWriteBuffer : public AsyncWriteBuffer {
 static ClientContext& RequireClientContext(QueryContext context) {
   auto client_context = context.GetClientContext();
   if (!client_context) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("AsyncFileWriter requires a ClientContext"));
   }
   return *client_context;
@@ -157,7 +157,7 @@ void AsyncFileWriter::WriteDataInternal(const_data_ptr_t buffer,
   }
   RethrowTaskError();
   if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
   if (!write_queue->IsAsync()) {
@@ -217,7 +217,7 @@ void AsyncFileWriter::WriteDataInternal(
   }
   RethrowTaskError();
   if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
   if (!write_queue->IsAsync()) {
@@ -234,7 +234,7 @@ void AsyncFileWriter::RegisterWrite(std::unique_ptr<AsyncWriteBuffer> buffer,
                                     ScheduleMode schedule_mode) {
   RethrowTaskError();
   if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
 
@@ -249,7 +249,7 @@ void AsyncFileWriter::RegisterStagedWrite(
   ScheduleMode schedule_mode) {
   RethrowTaskError();
   if (finished) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot write to closed file \"", path, "\""));
   }
   RegisterWriteInternal(std::move(buffer), offset, schedule_mode);
@@ -365,7 +365,7 @@ void AsyncFileWriter::Write(data_ptr_t buffer, idx_t size) {
     auto written_size = NumericCast<idx_t>(written);
     if (written_size > size) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("File write exceeded the requested size for \"", path, "\""));
     }
     buffer += written_size;

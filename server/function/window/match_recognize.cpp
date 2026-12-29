@@ -186,7 +186,7 @@ std::unique_ptr<FunctionData> WindowMatchRecognizeExecutor::Bind(
   // the MATCH_RECOGNIZE binder hands its configuration over as bind data, so
   // nothing reaching here came from a MATCH_RECOGNIZE clause
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
     ERR_MSG(MatchRecognizeFun::Name,
             " is how the MATCH_RECOGNIZE clause is planned rather than a "
             "function to call, so it cannot be used directly"));
@@ -420,14 +420,14 @@ static idx_t SkipTo(const MatchRecognizeFunctionData& config,
         MatchRecognizeSymbolName(config.after_match_variable);
       if (!target.IsValid()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_DATA_EXCEPTION),
           ERR_MSG("AFTER MATCH SKIP TO ", variable,
                   " found a match with no row matched to ", variable,
                   ", so there is nowhere to resume from"));
       }
       resume = target.GetIndex();
       if (resume == match_start) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                         ERR_MSG("AFTER MATCH SKIP TO ", variable,
                                 " resumes at the row the match started on, so "
                                 "matching cannot advance"));

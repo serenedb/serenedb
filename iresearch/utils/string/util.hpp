@@ -45,7 +45,7 @@ class StringUtil {
       return UnsafeNumericCast<uint8_t>(c - '0');
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("Invalid input for binary digit: ", std::string_view(&c, 1)));
   }
 

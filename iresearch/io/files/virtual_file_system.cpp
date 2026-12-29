@@ -388,14 +388,14 @@ void VirtualFileSystem::RegisterSubSystem(std::unique_ptr<FileSystem> fs) {
   auto name = fs->GetName();
   if (FindRegistered(name)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
       ERR_MSG("Filesystem with name ", name,
               " has already been registered, cannot re-register!"));
   }
   const idx_t count = sub_system_count;
   if (count == MAX_SUB_SYSTEMS) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Filesystem ", name, " cannot be registered: at most ",
               MAX_SUB_SYSTEMS, " filesystems can be registered"));
   }
@@ -418,7 +418,7 @@ void VirtualFileSystem::RegisterCompressionFilesystem(
   const idx_t count = compression_system_count;
   if (count == MAX_COMPRESSION_SYSTEMS) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Compression filesystem ", compression,
               " cannot be registered: at most ", MAX_COMPRESSION_SYSTEMS,
               " compression filesystems can be registered"));

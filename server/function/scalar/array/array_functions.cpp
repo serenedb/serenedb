@@ -86,14 +86,14 @@ static void ArrayFixedCombine(DataChunk& args, ExpressionState& state,
 
     const auto left_offset = lhs_idx * N;
     if (!lhs_child_validity.CheckAllValid(left_offset + N, left_offset)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG(SQLIdentifier::ToString(func_name),
                               ": left argument can not contain NULL values"));
     }
 
     const auto right_offset = rhs_idx * N;
     if (!rhs_child_validity.CheckAllValid(right_offset + N, right_offset)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG(SQLIdentifier::ToString(func_name),
                               ": right argument can not contain NULL values"));
     }

@@ -27,7 +27,7 @@ namespace duckdb {
 // LCOV_EXCL_START
 std::unique_ptr<FunctionData> TableFilterFunctions::Bind(
   BindScalarFunctionInput& input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Table filter functions are for internal use only!"));
 }
 
@@ -71,7 +71,7 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type,
       n_vectors_to_check = IN_CHECK_N;
       return;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("GetThresholdAndVectorsToCheck"));
   }
 }

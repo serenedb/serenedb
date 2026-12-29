@@ -383,7 +383,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("interval out of range"));
       }
       if (stride_us <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                         ERR_MSG("stride must be greater than zero"));
       }
       int64_t diff = 0;

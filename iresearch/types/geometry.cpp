@@ -54,7 +54,7 @@ class FixedSizeBlobWriter {
   void Write(const T& value) {
     if (pos + sizeof(T) > end) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("Writing beyond end of binary data at position ", pos - beg));
     }
     absl::little_endian::Store(pos, value);
@@ -67,7 +67,7 @@ class FixedSizeBlobWriter {
     }
     if (pos + size > end) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("Writing beyond end of binary data at position ", pos - beg));
     }
     memcpy(pos, data, size);
@@ -77,7 +77,7 @@ class FixedSizeBlobWriter {
   void Skip(size_t size) {
     if (pos + size > end) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("Skipping beyond end of binary data at position ", pos - beg));
     }
     pos += size;
@@ -187,7 +187,7 @@ class GeometryTextParser {
     if (query_location.IsValid()) {
       query_location = QueryLocation(query_location.Start() + (pos - beg), 0);
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG(error_message), CURSOR_POS(query_location));
   }
 
@@ -545,7 +545,7 @@ class GeometryTextFormatter {
       vertex_type = read_type;
     } else if (vertex_type != read_type) [[unlikely]] {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG(
           "Geometry has inconsistent Z/M dimensions, starting at position ",
           reader.GetPosition()));
@@ -585,14 +585,14 @@ class GeometryTextFormatter {
       const auto [type, read_type] = reader.ReadHeader();
       if (type != GetPartType(multi_type)) [[unlikely]] {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
           ERR_MSG("Expected ", GetTypeName(GetPartType(multi_type)), " in ",
                   GetTypeName(multi_type), " but got ",
                   static_cast<int>(type)));
       }
       if (vertex_type != read_type) [[unlikely]] {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
           ERR_MSG("Geometry has inconsistent Z/M dimensions in ",
                   GetTypeName(multi_type), ", starting at position ",
                   reader.GetPosition()));
@@ -1042,7 +1042,7 @@ bool Geometry::FromBinary(const string_t& wkb, string_t& result,
     return true;
   }
   if (strict) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG(error_message));
   }
   return false;
@@ -1202,7 +1202,7 @@ static uint32_t ParseVertices(WKBReader& reader, GeometryExtent& extent,
         reader, extent, vert_count, check_nan);
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
         ERR_MSG("Unsupported vertex type ", static_cast<int>(type), " in WKB"));
   }
 }
@@ -1272,7 +1272,7 @@ static uint32_t ParseExtent(const string_t& wkb, GeometryExtent& extent,
         }
       } break;
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                         ERR_MSG("Unsupported geometry type ",
                                 static_cast<int>(geom_type), " in WKB"));
     }

@@ -301,7 +301,7 @@ idx_t ParseResultAllocator::CopyUnescaped(std::string_view body, char* target) {
 void ParseResultAllocator::VerifyUnescaped(std::string_view text) {
   if (text.find('\0') != std::string_view::npos) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
       ERR_MSG("Null character not permitted in escape string literal"));
   }
   irs::utf8_utils::UnicodeInvalidReason reason;
@@ -313,7 +313,7 @@ void ParseResultAllocator::VerifyUnescaped(std::string_view text) {
         ? "byte mismatch"
         : "invalid unicode codepoint";
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
       ERR_MSG("Invalid UTF-8 in escape string literal at byte offset ", pos,
               ": ", reason_str));
   }

@@ -231,7 +231,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 
     timestamp_ns_t result;
     if (!Timestamp::TryFromTimestampNanos(cast, nanos, result)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("ICU date overflows timestamp_ns range"));
     }
     return timestamp_tz_ns_t(result);
@@ -312,7 +312,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
     }
     if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG(
           "Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an "
           "explicit time zone has been disabled  - use \"AT TIME ZONE ...\""));
@@ -405,7 +405,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
     timestamp_t naive;
     std::string error;
     if (!TryOperation(calendar, instant, naive, error)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG(error));
     }
     return naive;
@@ -438,7 +438,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
     timestamp_ns_t result;
     std::string error;
     if (!TryOperation(calendar, instant, result, error)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG(error));
     }
     return result;
@@ -534,7 +534,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
                               magic_enum::enum_name(target.id()), " cast."));
     }
     if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
                       ERR_MSG("Casting from TIMESTAMP WITH TIME ZONE to ",
                               magic_enum::enum_name(target.id()),
                               " without an explicit time zone has been "

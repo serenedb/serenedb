@@ -329,14 +329,14 @@ std::unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput& input) {
   // the list column and the bound lambda expression
   if (arguments[0]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Invalid lambda expression passed to 'invoke' function."));
   }
 
   auto& bound_lambda_expr = downCast<BoundLambdaExpression>(*arguments[0]);
   if (bound_lambda_expr.ParameterCount() != arguments.size() - 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("The number of lambda parameters does not match the number of "
               "arguments passed to the 'invoke' function, expected ",
               bound_lambda_expr.ParameterCount(), ", got ",
@@ -358,7 +358,7 @@ LogicalType LambdaInvokeBindParameters(
   auto child_idx = parameter_idx + 1;
   if (child_idx >= function_child_types.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("The number of lambda parameters does not match the number of "
               "arguments passed to the 'invoke' function, expected at least ",
               parameter_idx + 1, ", got ", function_child_types.size() - 1,

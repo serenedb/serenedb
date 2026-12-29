@@ -39,7 +39,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExecuteStatement(
   for (idx_t i = 0; i < arguments.size(); i++) {
     auto& arg = arguments[i];
     if (!arguments[i].GetExpression().IsScalar()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Only scalar parameters, named parameters or "
                               "NULL supported for EXECUTE"));
     }

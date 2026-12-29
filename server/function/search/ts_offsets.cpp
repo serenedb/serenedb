@@ -240,7 +240,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                      });
     if (!ok) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(doc.ErrorCode()),
         ERR_MSG("could not index the text to highlight: ", doc.Error()));
     }
   });

@@ -247,7 +247,7 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
   } else if (size <= std::numeric_limits<uint32_t>::max()) {
     return PhysicalType::UINT32;
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("Enum size must be lower than ",
                             std::numeric_limits<uint32_t>::max()));
   }

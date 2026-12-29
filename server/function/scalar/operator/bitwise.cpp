@@ -44,7 +44,7 @@ static scalar_function_t GetScalarIntegerUnaryFunction(
       return &ScalarFunction::UnaryFunction<uhugeint_t, uhugeint_t, OP>;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for GetScalarIntegerUnaryFunction"));
   }
 }
@@ -77,7 +77,7 @@ static scalar_function_t GetScalarIntegerBinaryFunction(
                                              OP>;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for GetScalarIntegerBinaryFunction"));
   }
 }

@@ -209,7 +209,7 @@ static idx_t BetweenLoopTypeSwitch(const Vector& input, const Vector& lower,
       return TernaryExecutor::Select<interval_t, interval_t, interval_t, OP>(
         input, lower, upper, sel, count, true_sel, false_sel);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", input.GetType().ToString(),
                               "]: Invalid type for BETWEEN"));
   }
@@ -353,7 +353,7 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(
 }
 
 std::unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput& input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Between function cannot be called directly"));
 }
 

@@ -43,7 +43,8 @@ T JsonDeserializer::CheckUnsignedRange(uint64_t value,
 
 void JsonDeserializer::ThrowInvalid(const std::string& error) const {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_CODE(source == JsonDocumentSource::STORAGE ? ERRCODE_DATA_CORRUPTED
+                                                   : ERRCODE_SYNTAX_ERROR),
     ERR_MSG(error));
 }
 

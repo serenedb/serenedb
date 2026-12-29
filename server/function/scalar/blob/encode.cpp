@@ -43,7 +43,7 @@ DecodeErrorBehavior GetDecodeErrorBehavior(const string_t& specifier_p) {
   } else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
     return DecodeErrorBehavior::IGNORE;
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("decode error behavior specifier \"",
                             specifier_p.AsView(), "\" not recognized"));
   }
@@ -56,7 +56,7 @@ struct UnaryBlobDecodeOperator {
     auto input_length = input.GetSize();
     if (!irs::utf8_utils::IsValid(input_data, input_length)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
         ERR_MSG("Failure in decode: could not convert blob to UTF8 string, the "
                 "blob contained invalid UTF8 characters. \nUse "
                 "try(decode(BLOB)) to return NULL and continue instead of "
@@ -103,7 +103,7 @@ void BinaryDecodeFunction(DataChunk& args, ExpressionState& state,
 
         case DecodeErrorBehavior::STRICT:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
             ERR_MSG(
               "Failure in decode: could not convert blob to UTF8 string, the "
               "blob contained invalid UTF8 characters. \nUse try(decode(BLOB)) "

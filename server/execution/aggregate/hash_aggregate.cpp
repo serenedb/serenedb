@@ -204,7 +204,7 @@ PhysicalHashAggregate::PhysicalHashAggregate(
       non_distinct_filter.push_back(i);
     } else {  // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("AggregateType not implemented in PhysicalHashAggregate"));
     }  // LCOV_EXCL_STOP
   }

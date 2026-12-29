@@ -51,7 +51,7 @@ namespace duckdb {
 
 void TryCast::ThrowUnimplemented(PhysicalType source, PhysicalType target) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_CODE(ERRCODE_CANNOT_COERCE),
     ERR_MSG("Unimplemented type for cast (", magic_enum::enum_name(source),
             " -> ", magic_enum::enum_name(target), ")"));
 }
@@ -179,7 +179,7 @@ template<typename SRC, typename DST>
 static DST CastTimeBase(const SRC& input) {
   DST result;
   if (!TryCastTimeBase(input, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert time to higher precision."));
   }
   return result;
@@ -248,7 +248,7 @@ static DST CastTimestampOperation(const SRC& input,
                                   std::string_view error_message) {
   DST result;
   if (!TryCast::Operation(input, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG(error_message));
   }
   return result;
@@ -1082,10 +1082,10 @@ date_t Cast::Operation(string_t input) {
       return result;
     case TextFailure::RANGE:
     case TextFailure::MONTH:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                       ERR_MSG(Date::RangeError(input)));
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG(Date::FormatError(input)));
   }
 }
@@ -1145,7 +1145,7 @@ template<>
 dtime_ns_t Cast::Operation(string_t input) {
   dtime_ns_t result;
   if (!TryCast::Operation(input, result, false)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(Time::ConversionErrcode(input.AsView())),
                     ERR_MSG(Time::ConversionError(input)));
   }
   return result;
@@ -1177,7 +1177,7 @@ template<>
 dtime_tz_t Cast::Operation(string_t input) {
   dtime_tz_t result;
   if (!TryCast::Operation(input, result, false)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(Time::ConversionErrcode(input.AsView())),
                     ERR_MSG(Time::ConversionError(input)));
   }
   return result;
@@ -1319,7 +1319,7 @@ timestamp_tz_ns_t Cast::Operation(string_t input) {
     Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
   timestamp_ns_t ns;
   if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                     ERR_MSG(Timestamp::RangeError(input)));
   }
   return CastTimestampPrecisionOperation<timestamp_ns_t, timestamp_tz_ns_t>(ns);
@@ -1332,7 +1332,7 @@ timestamp_ns_t Cast::Operation(string_t input) {
     Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
   timestamp_ns_t result;
   if (!Timestamp::TryFromTimestampNanos(ts, nanos, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                     ERR_MSG(Timestamp::RangeError(input)));
   }
   return result;

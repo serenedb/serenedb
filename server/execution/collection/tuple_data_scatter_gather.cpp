@@ -283,7 +283,7 @@ void TupleDataCollection::ComputeHeapSizes(Vector& heap_sizes_v,
       break;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("ComputeHeapSizes for ",
                               magic_enum::enum_name(source_v.GetType().id())));
   }
@@ -321,7 +321,7 @@ void TupleDataCollection::WithinCollectionComputeHeapSizes(
                                                  append_count, list_data);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("WithinListHeapComputeSizes for ",
                               magic_enum::enum_name(source_v.GetType().id())));
   }

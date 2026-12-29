@@ -142,7 +142,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupInnerJoin(
       break;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("PullupInnerJoin for LogicalOperatorType::",
                               magic_enum::enum_name(op->type)));
   }

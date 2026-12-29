@@ -37,7 +37,7 @@ namespace {
 
 struct AvroHeaderErrors {
   [[noreturn]] static void Throw(const char*) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Avro file header has an invalid number"));
   }
 };
@@ -52,7 +52,7 @@ std::string_view ReadHeaderBytes(
   HeaderCursor& reader ABSL_ATTRIBUTE_LIFETIME_BOUND) {
   const auto length = ReadHeaderLong(reader);
   if (length < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Avro file header has a negative length"));
   }
   return reader.ReadBytes(static_cast<uint64_t>(length));
@@ -71,7 +71,7 @@ void AppendBytes(std::string& out, std::string_view value) {
 
 [[noreturn]] void ThrowCorrupt(BlockCodec codec, std::string_view detail) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Avro ", AvroCodecName(codec), " block is corrupt: ", detail));
 }
 
@@ -91,7 +91,7 @@ std::optional<BlockCodec> AvroCodecFromName(std::string_view name) {
     return BlockCodec::ZSTD;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
     ERR_MSG("Unknown codec ", name,
             ", the supported codecs are null, deflate, snappy and zstandard"));
 }
@@ -115,7 +115,7 @@ std::string_view AvroCodecName(std::optional<BlockCodec> codec) {
 
 bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
   if (memcmp(data, AVRO_MAGIC, std::min(size, AVRO_MAGIC_SIZE)) != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Incorrect Avro container file magic number"));
   }
   if (size < AVRO_MAGIC_SIZE) {
@@ -133,7 +133,7 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
       if (count < 0) {
         if (count == std::numeric_limits<int64_t>::min()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
             ERR_MSG("Avro file header has an invalid metadata count"));
         }
         count = -count;
@@ -168,7 +168,7 @@ bool AvroParseHeader(const char* data, idx_t size, AvroHeader& header) {
     }
   }
   if (!has_schema) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Avro file header has no \"avro.schema\""));
   }
   return true;

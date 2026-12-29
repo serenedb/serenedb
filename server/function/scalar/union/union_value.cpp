@@ -47,7 +47,7 @@ std::unique_ptr<FunctionData> UnionValueBind(BindScalarFunctionInput& input) {
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("union_value takes exactly one argument"));
   }
   child_list_t<LogicalType> union_members;

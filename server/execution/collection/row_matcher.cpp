@@ -186,7 +186,7 @@ static idx_t SelectComparison(const Vector&, const Vector&,
                               const SelectionVector&, idx_t, SelectionVector*,
                               SelectionVector*) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG(
       "Unsupported list comparison operand for RowMatcher::GetMatchFunction"));
 }

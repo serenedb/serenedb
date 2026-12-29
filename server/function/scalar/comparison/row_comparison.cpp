@@ -434,7 +434,7 @@ std::string RowComparisonToString(FunctionToStringInput& input) {
 
 std::unique_ptr<FunctionData> RowComparisonBind(
   BindScalarFunctionInput& input) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(RowCompareFun::Name, " is for internal use only"));
 }
 

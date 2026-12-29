@@ -116,7 +116,7 @@ static void ReplaceInOperator(std::unique_ptr<ParsedExpression>& expr,
   }
   if (!allowed) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("*COLUMNS() can not be used together with the '",
               magic_enum::enum_name(operator_expr.GetExpressionType()),
               "' operator"),
@@ -144,7 +144,7 @@ void Binder::ReplaceUnpackedStarExpression(
     }
     case ExpressionClass::OPERATOR: {
       if (StarExpression::IsColumnsUnpacked(*expr)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("*COLUMNS() can not be used in this place"),
                         CURSOR_POS(*expr));
       }

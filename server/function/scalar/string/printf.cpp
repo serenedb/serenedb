@@ -170,7 +170,7 @@ static void PrintfFunction(DataChunk& args, ExpressionState& state,
     StringFormat::Printf(formatted, format_view, row_args);
     if (!irs::utf8_utils::IsValid(formatted.c_str(), formatted.size())) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
         ERR_MSG("Invalid UTF8 produced by format string \"", format_view,
                 "\" - note that %c writes a single byte, use chr(...) to write "
                 "a Unicode code point"));

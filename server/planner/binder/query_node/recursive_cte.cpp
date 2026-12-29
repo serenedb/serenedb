@@ -150,7 +150,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
     if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
       if (expr->HasAlias()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("In USING KEY, only direct calls to an "
                                 "aggregate function can have an alias."),
                         CURSOR_POS(*expr));
@@ -160,7 +160,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       if (bound_expr->GetExpressionClass() !=
           ExpressionClass::BOUND_COLUMN_REF) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
             "'", expr->ToString(),
             "' can't be used in the USING KEY clause.\nIt has to be either a "
@@ -172,7 +172,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       auto column_index = bound_ref.Binding().column_index;
       if (payload_references.contains(column_index)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Column ",
                   SQLQuotedIdentifier::ToString(result.names[column_index]),
                   " cannot be used as both key and aggregate in USING KEY "
@@ -190,7 +190,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       if (func_expr.Filter()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG(
             "FILTER clause is not yet supported for aggregates in USING KEY"),
           CURSOR_POS(*func_expr.Filter()));
@@ -198,7 +198,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       if (!func_expr.OrderBy()->orders.empty()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG(
             "ORDER BY clause is not yet supported for aggregates in USING KEY"),
           CURSOR_POS(func_expr));
@@ -206,7 +206,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       if (func_expr.Distinct()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("DISTINCT is not yet supported for aggregates in USING KEY"),
           CURSOR_POS(func_expr));
       }
@@ -217,7 +217,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       if (!found.function ||
           found.function->header.kind != sdb::catalog::Kind::Aggregate) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
             "'", expr->ToString(),
             "' can't be used in the USING KEY clause.\nIt has to be either a "
@@ -240,7 +240,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         // after it for one that a macro expands to
         if (child.GetExpression().HasSubquery()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG(
               "Subqueries are not yet supported for aggregates in USING KEY"),
             CURSOR_POS(child.GetExpression()));
@@ -248,7 +248,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         auto bound_child = expression_binder.Bind(child.GetExpressionMutable());
         if (bound_child->HasSubquery()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG(
               "Subqueries are not yet supported for aggregates in USING KEY"),
             CURSOR_POS(*bound_child));
@@ -275,7 +275,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
         if (bound_children.empty() || bound_children[0]->GetExpressionType() !=
                                         ExpressionType::BOUND_COLUMN_REF) {
           // No alias and no way to infer target column through first argument
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                           ERR_MSG("In USING KEY, an aggregate must either have "
                                   "a column reference or an alias."),
                           CURSOR_POS(*expr));
@@ -301,7 +301,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       if (payload_references.find(aggregate_idx) != payload_references.end()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Column ",
                   SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
                   " referenced multiple times in USING KEY clause.\nTry using "
@@ -311,7 +311,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
       if (key_references.find(aggregate_idx) != key_references.end()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Column ",
                   SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
                   " cannot be used as both key and aggregate in USING KEY "
@@ -323,7 +323,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
       payload_references[aggregate_idx] = std::move(aggregate);
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG(
           "'", expr->ToString(),
           "' can't be used in the USING KEY clause.\nIt has to be either a "
@@ -334,7 +334,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
   if (key_targets.empty() && !payload_references.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("USING KEY clause requires at least one key column."));
   }
 
@@ -386,7 +386,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode& statement) {
 
   // now both sides have been bound we can resolve types
   if (left.types.size() != right.types.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Set operations can only apply to expressions with "
                             "the same number of result columns"));
   }

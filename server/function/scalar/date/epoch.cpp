@@ -27,7 +27,7 @@ struct EpochSecOperator {
     int64_t result;
     if (!TryCast::Operation(sec * Interval::MICROS_PER_SEC, result)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
         ERR_MSG("Epoch seconds out of range for TIMESTAMP WITH TIME ZONE"));
     }
     return timestamp_t(result);

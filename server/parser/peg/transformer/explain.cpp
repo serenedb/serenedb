@@ -57,7 +57,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
       const auto& option_name = option.name.GetIdentifierName();
       if (option_name == "format") {
         if (format_is_set) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                           ERR_MSG("FORMAT can not be provided more than once"));
         }
         if (option.children.empty()) {
@@ -69,7 +69,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
             format = ProfilerPrintFormat::Default();
           } else {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_CODE(ERRCODE_SYNTAX_ERROR),
               ERR_MSG(
                 "FORMAT requires a single format name, e.g. FORMAT json"));
           }
@@ -80,7 +80,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
       } else if (option_name == "sql") {
         if (sql_is_set || !option.children.empty() || option.expression) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG("SQL must be provided once without arguments"));
         }
         sql_is_set = true;
@@ -89,7 +89,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
                          ? ExplainType::EXPLAIN_ANALYZE
                          : ExplainType::EXPLAIN_STANDARD;
       } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("Unimplemented explain type: ", option_name));
       }
     }

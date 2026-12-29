@@ -169,7 +169,7 @@ static bool MatchBoundsConstant(const Value& constant,
       return true;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Transform '", transform.RawType(), "' not implemented"));
   }
 }

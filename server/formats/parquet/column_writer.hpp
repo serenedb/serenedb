@@ -108,12 +108,12 @@ class ColumnWriter {
     return false;
   }
   virtual LogicalType TransformedType() const {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Writer does not have a transformed type"));
   }
   virtual std::unique_ptr<Expression> TransformExpression(
     std::unique_ptr<BoundReferenceExpression> expr) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Writer does not have a transform expression"));
   }
 
@@ -130,13 +130,13 @@ class ColumnWriter {
 
   virtual void AnalyzeSchema(ParquetAnalyzeSchemaState& state, Vector& input,
                              idx_t count) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Writer doesn't require an AnalyzeSchema pass"));
   }
 
   virtual void AnalyzeSchemaFinalize(const ParquetAnalyzeSchemaState& state) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Writer doesn't require an AnalyzeSchemaFinalize pass"));
   }
 
@@ -162,13 +162,13 @@ class ColumnWriter {
 
   virtual void Analyze(ColumnWriterState& state, ColumnWriterState* parent,
                        Vector& vector, idx_t count) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Writer does not need analysis"));
   }
 
   //! Called after all data has been passed to Analyze
   virtual void FinalizeAnalyze(ColumnWriterState& state) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Writer does not need analysis"));
   }
 

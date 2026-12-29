@@ -59,7 +59,7 @@ std::string ParquetKeys::GetKey(const std::string& key_name) const {
   const absl::ReaderMutexLock guard(mutex);
   const auto it = keys.find(key_name);
   if (it == keys.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("No key with name \"", key_name,
                             "\" exists. Add it with PRAGMA "
                             "add_parquet_key('<key_name>','<key>');"));
@@ -112,7 +112,7 @@ void ParquetAdditionalAuthenticatedData::WritePrefix(
   const std::string& prefix) {
   if (prefix.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Prefix for Additional Authenticated Data is empty"));
   }
   additional_authenticated_data.WriteData(const_data_ptr_cast(prefix.data()),
@@ -125,19 +125,19 @@ void ParquetAdditionalAuthenticatedData::WriteSuffix(
   const CryptoMetaData& crypto_meta_data) {
   if (!additional_authenticated_data_prefix_size.IsValid()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Prefix for Parquet additional authenticated data is not set"));
   }
 
   if (crypto_meta_data.module < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Parquet Crypto Module not initialized"));
   }
   WriteData<int8_t>(crypto_meta_data.module);
 
   if (crypto_meta_data.row_group_ordinal < 0) {
     if (crypto_meta_data.module != ParquetCrypto::FOOTER) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Parquet Encryption: Row group not initialized"));
     }
     // Footer
@@ -163,7 +163,7 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
                                                  const Value& arg) {
   if (arg.type().id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Parquet encryption_config must be of type STRUCT"));
   }
   const auto& child_types = StructType::GetChildTypes(arg.type());
@@ -174,7 +174,7 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
     const bool is_key =
       struct_key == "footer_key" || struct_key == "footer_key_value";
     if (is_key && children[i].IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG(struct_key.GetIdentifierName(),
                               " in encryption_config cannot be NULL"));
     }
@@ -190,7 +190,7 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext& context,
         ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Parquet encryption_config column_keys not yet implemented"));
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Unknown key in encryption_config ",
                               SQLQuotedIdentifier::ToString(struct_key)));
     }
@@ -270,7 +270,7 @@ class AesGcm {
     int written = 0;
     if (EVP_CipherFinal_ex(context.get(), nullptr, &written) != 1) {
       if (!encrypt) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
                         ERR_MSG("Computed AES tag differs from read AES tag, "
                                 "are you using the right key?"));
       }
@@ -332,7 +332,7 @@ AllocatedData ParquetCrypto::ReadPlain(ThriftFileTransport& transport,
   const auto length = ReadModuleLength(transport);
   if (length < NONCE_BYTES + TAG_BYTES) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Encoded ciphertext length differs from actual ciphertext length"));
   }
@@ -351,7 +351,7 @@ uint32_t ParquetCrypto::ReadData(ThriftFileTransport& transport,
   const auto length = ReadModuleLength(transport);
   if (length != NONCE_BYTES + buffer_size + TAG_BYTES) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Encoded ciphertext length differs from actual ciphertext length"));
   }
@@ -396,11 +396,11 @@ std::string ParquetCrypto::UniqueFileIdentifier(
   }
   if (encryption_algorithm.__isset.AES_GCM_CTR_V1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("File is encrypted with AES_GCM_CTR_V1, which is not supported"));
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("File is encrypted but no encryption algorithm is set"));
 }
 
@@ -434,7 +434,7 @@ int8_t ParquetCrypto::GetModule(const ColumnChunk& chunk,
       }
       return COLUMN_INDEX;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Module not found"));
   }
 }
@@ -442,7 +442,7 @@ int8_t ParquetCrypto::GetModule(const ColumnChunk& chunk,
 static int16_t DataPageOrdinal(uint16_t page_ordinal) {
   constexpr auto kMax = std::numeric_limits<int16_t>::max();
   if (page_ordinal > kMax) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("An encrypted column chunk has more than ",
                             kMax + 1, " data pages"));
   }
@@ -498,7 +498,7 @@ void ParquetCrypto::AddKey(ClientContext& context,
                            const FunctionParameters& parameters) {
   if (parameters.values[0].IsNull() || parameters.values[1].IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("add_parquet_key: key name and key cannot be NULL"));
   }
   const auto& key_name = StringValue::Get(parameters.values[0]);

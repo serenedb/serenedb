@@ -64,7 +64,7 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
     auto& descriptor = tasks[next_task];
     if (descriptor.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("iceberg_scan_tasks requires non-NULL task structs"));
     }
     auto schema =
@@ -75,7 +75,7 @@ struct IcebergScanTasksGlobalState : public GlobalTableFunctionState {
       TaskCodec::ReadValue(descriptor, bind.layout, TaskCodec::METADATA, true);
     if (metadata_value.IsNull() || schema.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("iceberg_scan_tasks metadata and schema_id cannot be NULL"));
     }
     auto json = metadata_value.CastAs(context, LogicalType::JSON());
@@ -136,7 +136,7 @@ static std::unique_ptr<FunctionData> IcebergScanTasksBind(
   if (tasks.type().id() != LogicalTypeId::LIST ||
       ListType::GetChildType(tasks.type()).id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("iceberg_scan_tasks requires a list of task structs"));
   }
   auto result = std::make_unique<IcebergScanTasksBindData>();

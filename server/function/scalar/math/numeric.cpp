@@ -99,7 +99,7 @@ static scalar_function_t GetScalarIntegerUnaryFunctionFixedReturn(
       return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG(
           "Unimplemented type for GetScalarIntegerUnaryFunctionFixedReturn"));
   }
@@ -114,7 +114,7 @@ namespace {
 struct NextAfterOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA base, TB exponent) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Unimplemented type for NextAfter Function"));
   }
 
@@ -2718,7 +2718,7 @@ struct BinomOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(TA left, TB right) {
     if (left < 0 || right < 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("binom with negative input is undefined"));
     }
     if (left < right) {

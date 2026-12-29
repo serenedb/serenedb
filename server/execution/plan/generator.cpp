@@ -271,7 +271,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlanInternal(
     case LogicalOperatorType::LOGICAL_JOIN:
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_INVALID: {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented logical operator type!"));
     }
   }

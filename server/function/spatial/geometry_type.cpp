@@ -379,7 +379,7 @@ static auto VertexExtractBind(BindScalarFunctionInput& input)
     return std::make_unique<VertexExtractBindData>(static_cast<idx_t>(3));
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("vertex_extract: invalid vertex argument '", vertex_str,
             "', expected one of 'x', 'y', 'z', or 'm'"));
 }

@@ -379,7 +379,7 @@ void ArraySliceFunction(DataChunk& args, ExpressionState& state,
       StringVector::AddHeapReference(result, input);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Specifier type not implemented"));
   }
 }
@@ -405,7 +405,7 @@ bool CheckIfParamIsEmpty(std::unique_ptr<duckdb::Expression>& param) {
   }
   // the user has entered a list instead of a BIGINT
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
     ERR_MSG("The upper and lower bounds of the slice must be a BIGINT"));
 }
 
@@ -466,7 +466,7 @@ std::unique_ptr<FunctionData> ArraySliceBind(BindScalarFunctionInput& input) {
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("ARRAY_SLICE can only operate on LISTs and VARCHARs"));
   }
 

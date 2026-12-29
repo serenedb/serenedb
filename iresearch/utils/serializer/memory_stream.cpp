@@ -123,7 +123,7 @@ void MemoryStream::Underflow(QueryContext context, data_ptr_t destination,
                              idx_t read_size) {
   const auto at = GetPosition();
   if (at + read_size > capacity) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                     ERR_MSG("Failed to deserialize: not enough data in buffer "
                             "to fulfill read request"));
   }

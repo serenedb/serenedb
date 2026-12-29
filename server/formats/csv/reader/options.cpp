@@ -37,7 +37,7 @@ void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
                           std::span<const LogicalType> override_types) {
   if (columns_types.size() != override_types.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("read_csv: the 'columns' option specifies ", columns_types.size(),
               " column(s), but 'types'/'dtypes'/'column_types' specifies ",
               override_types.size(),
@@ -47,7 +47,7 @@ void VerifyTypeListsMatch(std::span<const LogicalType> columns_types,
   for (idx_t i = 0; i < override_types.size(); i++) {
     if (columns_types[i] != override_types[i]) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("read_csv: column type mismatch at position ", i + 1,
                 ": 'columns' specifies '", columns_types[i].ToString(),
                 "' but 'types'/'dtypes'/'column_types' specifies '",
@@ -70,7 +70,7 @@ idx_t CSVReaderOptions::GetSkipRows() const {
 
 void CSVReaderOptions::SetDelimiter(const std::string& input) {
   if (this->dialect_options.state_machine_options.delimiter.IsSetByUser()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("CSV Reader function option delim and sep are "
                             "aliases, only one can be supplied"));
   }
@@ -111,7 +111,7 @@ void CSVReaderOptions::SetDateFormat(LogicalTypeId type,
       write_date_format[type] = Value(format);
     }
     if (!error.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG("Could not parse DATEFORMAT: ", error));
     }
   }
@@ -377,7 +377,7 @@ static uint8_t GetCandidateSpecificity(const LogicalType& candidate_type) {
   auto id = static_cast<uint8_t>(candidate_type.id());
   auto it = auto_type_candidates_specificity.find(id);
   if (it == auto_type_candidates_specificity.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Auto Type Candidate of type ",
                             magic_enum::enum_name(candidate_type.id()),
                             " is not accepted as a valid input"));
@@ -422,13 +422,13 @@ void CSVReaderOptions::Verify(MultiFileOptions& file_options) {
   }
   if (rejects_table_name.IsSetByUser() && !store_rejects.GetValue() &&
       store_rejects.IsSetByUser()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("REJECTS_TABLE option is only supported when "
                             "store_rejects is not manually set to false"));
   }
   if (rejects_scan_name.IsSetByUser() && !store_rejects.GetValue() &&
       store_rejects.IsSetByUser()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("REJECTS_SCAN option is only supported when "
                             "store_rejects is not manually set to false"));
   }
@@ -439,14 +439,14 @@ void CSVReaderOptions::Verify(MultiFileOptions& file_options) {
   // Validate rejects_table options
   if (store_rejects.GetValue()) {
     if (!ignore_errors.GetValue() && ignore_errors.IsSetByUser()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("STORE_REJECTS option is only supported when "
                               "IGNORE_ERRORS is not manually set to false"));
     }
     // Ensure we set ignore errors to true automagically
     ignore_errors.Set(true, false);
     if (file_options.union_by_name) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("REJECTS_TABLE option is not supported when "
                               "UNION_BY_NAME is set to true"));
     }
@@ -455,7 +455,7 @@ void CSVReaderOptions::Verify(MultiFileOptions& file_options) {
   if (buffer_size_option.IsSetByUser() && maximum_line_size.IsSetByUser()) {
     if (buffer_size_option.GetValue() < maximum_line_size.GetValue()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("BUFFER_SIZE option was set to ", buffer_size_option.GetValue(),
                 ", while MAX_LINE_SIZE was set to ",
                 maximum_line_size.GetValue(),
@@ -471,7 +471,7 @@ void CSVReaderOptions::Verify(MultiFileOptions& file_options) {
           CSVBuffer::ROWS_PER_BUFFER, maximum_line_size.GetValue(),
           buffer_size)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MAX_LINE_SIZE option was set to ",
                 maximum_line_size.GetValue(), ", which is too large"));
     }
@@ -509,7 +509,7 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
   if (key == "columns") {
     if (!name_list.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("read_csv column_names/names can only be supplied once"));
     }
     columns_set = true;
@@ -540,20 +540,20 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
 
     auto& child_type = val.type();
     if (child_type.id() != LogicalTypeId::LIST) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("read_csv auto_types requires a list as input"));
     }
     auto& list_children = ListValue::GetChildren(val);
     if (list_children.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("auto_type_candidates requires at least one type"));
     }
     for (auto& child : list_children) {
       const auto candidate_type = TypeOfOption(context, child);
       if (!candidate_type) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
             "auto_type_candidates requires a type specification as string"));
       }
@@ -567,18 +567,18 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
     identifier_set_t column_names;
     if (!name_list.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("read_csv column_names/names can only be supplied once"));
     }
     if (val.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                               " cannot be NULL"));
     }
     auto& children = ListValue::GetChildren(val);
     for (auto& child : children) {
       if (child.IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                                 " parameter cannot have a NULL value"));
       }
@@ -594,13 +594,13 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
       }
       if (empty) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                   " cannot have empty (or all whitespace) value"));
       }
       if (column_names.find(name) != column_names.end()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                   " must have unique values. ",
                   SQLQuotedIdentifier::ToString(name), " is repeated."));
@@ -611,13 +611,13 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
     auto& child_type = val.type();
     if (child_type.id() != LogicalTypeId::STRUCT &&
         child_type.id() != LogicalTypeId::LIST) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                               " requires a struct or list as input"));
     }
     if (!columns_set && !sql_type_list.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG(
           "read_csv column_types/types/dtypes can only be supplied once"));
     }
@@ -633,14 +633,14 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
       auto type = TypeOfOption(context, children[i]);
       if (!type) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("read_csv ", SQLQuotedIdentifier::ToString(key),
                   by_name ? " requires a type specification as string"
                           : " requires a list of types (varchar) as input"));
       }
       if (type->id() == LogicalTypeId::UNBOUND) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
           ERR_MSG("Unrecognized type \"", children[i].ToString(),
                   "\" for read_csv ", SQLQuotedIdentifier::ToString(key),
                   " definition"));
@@ -666,7 +666,7 @@ void CSVReaderOptions::ParseOption(ClientContext& context,
   } else if (key == "files_to_sniff") {
     files_to_sniff = CopyOptionInteger(val, key);
     if (files_to_sniff < 1 && files_to_sniff != -1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Unsupported parameter for files_to_sniff: value "
                               "must be -1 for all files or higher than one."));
     }

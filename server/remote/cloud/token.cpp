@@ -78,7 +78,7 @@ int ErrcodeForRefusal(const http::Response& response) {
 Token ParseToken(const http::Response& response, std::string_view source,
                  std::string_view token_field) {
   if (response.status != 200) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ErrcodeForRefusal(response)),
                     ERR_MSG("Could not get a token from ", source, ": ",
                             response.status == 0
                               ? response.error
@@ -88,13 +88,13 @@ Token ParseToken(const http::Response& response, std::string_view source,
   auto json = Json::Parse(response.body);
   if (!json) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("Could not get a token from ", source, ": invalid JSON"));
   }
   Token token{.value = std::string{json->Text(token_field)}};
   if (token.value.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
       ERR_MSG("Could not get a token from ", source, ": no ", token_field));
   }
   const auto now = UnixNow();
@@ -157,7 +157,7 @@ std::string SignRs256(std::string_view private_key_pem,
                          key.get()) != 1 ||
       EVP_DigestSign(context.get(), nullptr, &size, data, message.size()) !=
         1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Could not sign a JWT (", OpenSslError(), ")"));
   }
   std::string signature;
@@ -165,7 +165,7 @@ std::string SignRs256(std::string_view private_key_pem,
   if (EVP_DigestSign(context.get(),
                      reinterpret_cast<unsigned char*>(signature.data()), &size,
                      data, message.size()) != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Could not sign a JWT (", OpenSslError(), ")"));
   }
   signature.resize(size);

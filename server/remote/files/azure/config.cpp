@@ -48,7 +48,7 @@ constexpr const char* kPrefixes[] = {"azure://", "az://", "abfss://",
 
 [[noreturn]] void Malformed(std::string_view url) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_IO_ERROR),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG(
       "The URL ", url,
       " does not match the expected formats: (azure|az)://<container>/[<path>] "
@@ -193,7 +193,7 @@ Url Url::Parse(std::string_view url) {
   }
   if (!known) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(
         "URL needs to start with azure:// or az:// or abfss:// or abfs://"));
   }

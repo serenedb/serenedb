@@ -169,7 +169,7 @@ class StreamingWindowState : public OperatorState {
           wexpr.WindowFunction()->GetStreamingState(client, input, wexpr);
       } else {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("GetStreamingState for ",
                   ExpressionTypeToString(expr.GetExpressionType())));
       }
@@ -396,7 +396,7 @@ void PhysicalStreamingWindow::ExecuteFunctions(
                                                fstate);
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("GetStreamingData for ",
                 ExpressionTypeToString(expr.GetExpressionType())));
     }

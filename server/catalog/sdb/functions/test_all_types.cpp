@@ -496,7 +496,7 @@ static std::unique_ptr<FunctionData> TestAllTypesBind(
   if (entry != input.named_parameters.end()) {
     if (entry->second.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("Cannot use NULL as argument for use_large_enum"));
     }
     use_large_enum = BooleanValue::Get(entry->second);
@@ -505,7 +505,7 @@ static std::unique_ptr<FunctionData> TestAllTypesBind(
   if (entry != input.named_parameters.end()) {
     if (entry->second.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("Cannot use NULL as argument for use_large_bignum"));
     }
     use_large_bignum = BooleanValue::Get(entry->second);

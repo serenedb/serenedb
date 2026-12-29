@@ -103,11 +103,11 @@ void ParseRegexOptions(const std::string& options, re2::RE2::Options& result,
 void ParseRegexOptions(const Value& options_str, RE2::Options& target,
                        bool* global_replace, bool* no_match_returns_input) {
   if (options_str.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("Regex options field must not be NULL"));
   }
   if (options_str.type().id() != LogicalTypeId::VARCHAR) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("Regex options field must be a string"));
   }
   ParseRegexOptions(StringValue::Get(options_str), target, global_replace,
@@ -120,24 +120,24 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
                         std::vector<std::string>& out_names,
                         child_list_t<LogicalType>& out_struct_children) {
   if (list_val.IsNull() || list_val.type().id() != LogicalTypeId::LIST) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Group specification must be a non-NULL LIST"));
   }
   auto& children = ListValue::GetChildren(list_val);
   if (children.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Group name list must be non-empty"));
   }
   identifier_set_t name_set;
   for (auto& child : children) {
     if (child.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("NULL group name in ", function_name));
     }
     auto name = child.ToString();
     if (name_set.find(name) != name_set.end()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("Duplicate group name '", name, "' in ", function_name));
     }
     name_set.insert(Identifier(name));
@@ -153,7 +153,7 @@ void ParseGroupNameList(const std::string& function_name, const Value& list_val,
       ThrowPatternError(constant_re);
     }
     if ((idx_t)group_cnt < out_names.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Not enough capturing groups (", group_cnt,
                               ") for provided names (", out_names.size(), ")"));
     }
@@ -177,7 +177,7 @@ idx_t AdvanceOneUTF8Basic(const re2::StringPiece& input, idx_t base) {
 
 void VerifyUTF8Result(const char* data, idx_t size) {
   if (!irs::utf8_utils::IsValid(data, size)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("Regular expression result is not valid UTF-8 - "
                             "\\C matched part of a character"));
   }

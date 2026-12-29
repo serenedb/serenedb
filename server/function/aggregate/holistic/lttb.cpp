@@ -226,7 +226,7 @@ auto LTTBFinalize(Vector& vec, AggregateFinalizeInputData& data, Vector& result,
   if (max_v > n) {
     // The selected point indices must fit in the selection vector entries
     if (max_v > std::numeric_limits<sel_t>::max()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("lttb: cannot downsample a group of more than ",
                               std::numeric_limits<sel_t>::max(), " points"));
     }
@@ -383,7 +383,7 @@ auto LTTBBind(BindAggregateFunctionInput& input)
   -> std::unique_ptr<FunctionData> {
   const auto n = input.GetNonNullConstant(2).GetValue<int64_t>();
   if (n < 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("lttb: the number of points must be at least 2"));
   }
   return std::make_unique<LTTBBindData>(NumericCast<idx_t>(n));

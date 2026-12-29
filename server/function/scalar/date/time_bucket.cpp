@@ -113,14 +113,14 @@ struct TimeBucket {
     if (bucket_width.months == 0) {
       int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
       if (bucket_width_micros <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MICROS;
     } else if (bucket_width.months != 0 && bucket_width.days == 0 &&
                bucket_width.micros == 0) {
       if (bucket_width.months < 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Period must be greater than 0"));
       }
       return BucketWidthType::CONVERTIBLE_TO_MONTHS;
@@ -221,7 +221,7 @@ struct TimeBucket {
             bucket_width, ts);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
       }
     }
@@ -272,7 +272,7 @@ struct TimeBucket {
             TA, TB, TC, TR>(bucket_width, ts, offset);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
       }
     }
@@ -325,7 +325,7 @@ struct TimeBucket {
             TA, TB, TC, TR>(bucket_width, ts, origin);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
       }
     }

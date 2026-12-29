@@ -335,7 +335,7 @@ struct StringStatsField {
     auto result = (data >> MIN_LENGTH_POSITION) & LENGTH_MASK;
     if (result > 12) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
         ERR_MSG("Invalid string stats - min length cannot be more than 12"));
     }
     return result;
@@ -354,7 +354,7 @@ struct StringStatsField {
     auto result = (data >> MAX_LENGTH_POSITION) & LENGTH_MASK;
     if (result > 12) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_DATA_CORRUPTED),
         ERR_MSG("Invalid string stats - min length cannot be more than 12"));
     }
     return result;

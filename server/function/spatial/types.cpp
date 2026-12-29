@@ -130,7 +130,7 @@ static std::unique_ptr<FunctionData> PropagateTypesInternal(
           auto& type_crs = GeoType::GetCRS(type);
           if (!crs.Equals(type_crs)) {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_UNDEFINED_COLUMN), CURSOR_POS(*arg),
+              ERR_CODE(ERRCODE_DATATYPE_MISMATCH), CURSOR_POS(*arg),
               ERR_MSG(
                 "Cannot call function ",
                 SQLQuotedIdentifier::ToString(bound_function.GetName()),

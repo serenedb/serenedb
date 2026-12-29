@@ -61,10 +61,10 @@ class CodecStreamWrapper : public StreamWrapper {
     if (!decoder->Decode(in, in_size, out, out_size, error)) {
       if (require_stream && error == "incorrect header check") {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Input is not a ", name, " stream: ", file->path));
       }
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Failed to decode ", name, " stream ", file->path,
                               ": ", error));
     }
@@ -75,12 +75,12 @@ class CodecStreamWrapper : public StreamWrapper {
   void FinalizeRead(StreamData&) override {
     if (require_stream && !started) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Input is not a ", name, " stream: ", file->path));
     }
     if (decoder->InStream()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Unexpected end of ", name, " stream: ", file->path));
     }
   }

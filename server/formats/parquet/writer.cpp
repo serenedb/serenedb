@@ -825,7 +825,7 @@ static void ValidateOffsetInFile(const std::string& filename, idx_t col_idx,
   if (offset >= file_length) {
     // LCOV_EXCL_START
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("File '", filename, "': metadata is corrupt. Column ", col_idx,
               " has invalid ", offset_name, " (offset=", offset,
               " file_size=", file_length, ")."));
@@ -852,7 +852,7 @@ static void ValidateColumnOffsets(const std::string& filename,
           col_start) {
         // LCOV_EXCL_START
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
           ERR_MSG("Parquet file '", filename,
                   "': metadata is corrupt. Dictionary page (offset=",
                   col_chunk.meta_data.dictionary_page_offset,
@@ -868,7 +868,7 @@ static void ValidateColumnOffsets(const std::string& filename,
     if (col_end <= 0 || col_end > file_length) {
       // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Column ",
                 i, " has invalid column offsets (offset=", col_start,
                 ", size=", col_len, ", file_size=", file_length, ")."));
@@ -910,7 +910,7 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup& prepared) {
       const auto row_group_ordinal = row_groups.size();
       if (row_group_ordinal > std::numeric_limits<int16_t>::max()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG("RowGroup ordinal exceeds 32767 when encryption enabled"));
       }
       row_group.ordinal = NumericCast<int16_t>(row_group_ordinal);

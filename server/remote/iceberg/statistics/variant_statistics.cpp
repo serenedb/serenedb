@@ -49,7 +49,7 @@ static std::vector<std::string> ExtractVariantFieldNames(
   for (idx_t i = variant_field_start; i + 1 < path.size(); i += 2) {
     if (path[i] != "typed_value") {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Expected typed_value at position ", i,
                 " in variant stats path ", absl::StrJoin(path, ".")));
     }
@@ -66,7 +66,7 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
                                       idx_t field_idx = 0) {
   if (variant_type.id() != LogicalTypeId::STRUCT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Expected variant shredding type to be a struct, found ",
               variant_type.ToString()));
   }
@@ -82,7 +82,7 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
     if (entry.second.id() == LogicalTypeId::LIST) {
       if (field_name != "element") {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Found a list while resolving variant field ",
                   absl::StrJoin(field_names, "."), " - expected \"element\""));
       }
@@ -90,7 +90,7 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
                                 field_names, field_idx + 1);
     }
     if (entry.second.id() != LogicalTypeId::STRUCT) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Expected struct while resolving variant field ",
                               absl::StrJoin(field_names, "."), ", found ",
                               entry.second.ToString()));
@@ -102,12 +102,12 @@ static LogicalType ExtractVariantType(const LogicalType& variant_type,
       }
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Could not find variant field ", absl::StrJoin(field_names, "."),
               " in shredding type ", variant_type.ToString()));
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Could not find typed_value in variant shredding type ",
             variant_type.ToString()));
 }

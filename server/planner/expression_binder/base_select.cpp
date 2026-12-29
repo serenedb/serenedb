@@ -69,7 +69,7 @@ BindResult BaseSelectBinder::BindExpression(
       }
       return BindColumnRef(expr_ptr, depth, root_expression);
     case ExpressionClass::DEFAULT:
-      return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("SELECT clause cannot contain DEFAULT clause"),
                         CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
@@ -143,7 +143,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
                                                   idx_t depth) {
   if (node.groups.group_expressions.empty()) {
     return BIND_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
       ERR_MSG("GROUPING statement cannot be used without groups"),
       CURSOR_POS(op));
   }
@@ -159,7 +159,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
       auto idx = TryBindGroup(*child);
       if (!idx.IsValid()) {
         return BIND_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_GROUPING_ERROR),
           ERR_MSG("GROUPING child ",
                   SQLQuotedIdentifier::ToString(child->GetName()),
                   " must be a grouping column"),
@@ -170,7 +170,7 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression& op,
   }
   if (group_indexes.size() >= 64) {
     return BIND_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_TOO_MANY_ARGUMENTS),
       ERR_MSG("GROUPING statement cannot have more than 64 groups"),
       CURSOR_POS(op));
   }

@@ -63,7 +63,7 @@ struct ArrowWriteGlobalState final : public CopyFileGlobalState {
 std::vector<ArrowFieldMetadata> ReadFieldMetadata(
   const Value& columns, std::span<const Identifier> names) {
   if (columns.IsNull() || columns.type().id() != LogicalTypeId::STRUCT) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Expected field_metadata argument to be a STRUCT"));
   }
   std::vector<ArrowFieldMetadata> result;
@@ -110,14 +110,14 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
       continue;
     }
     if (option.second.size() != 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG(absl::AsciiStrToUpper(loption),
                               " requires exactly one argument"));
     }
 
     if (loption == "chunk_size") {
       if (option.second[0].IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG(SQLQuotedIdentifier::ToString(option.first),
                                 " expects a non-null integer value"));
       }
@@ -129,12 +129,12 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
       bind_data->field_metadata = ReadFieldMetadata(option.second[0], names);
     } else if (loption == "type_metadata_namespace") {
       if (option.second[0].IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("TYPE_METADATA_NAMESPACE must not be NULL"));
       }
       bind_data->type_metadata_namespace = option.second[0].ToString();
       if (bind_data->type_metadata_namespace.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("TYPE_METADATA_NAMESPACE must not be empty"));
       }
       // The Arrow format reserves the ARROW namespace of custom_metadata keys
@@ -142,7 +142,7 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
       if (type_metadata_namespace == "ARROW" ||
           absl::StartsWith(type_metadata_namespace, "ARROW:")) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_RESERVED_NAME),
           ERR_MSG(
             "TYPE_METADATA_NAMESPACE \"", type_metadata_namespace,
             "\" is in the ARROW namespace, which the Arrow format reserves"));
@@ -155,7 +155,7 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
       for (const auto& item : field.metadata) {
         if (ArrowStreamWriter::IsTypeMetadataKey(item.first,
                                                  type_metadata_namespace)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
                           ERR_MSG("FIELD_METADATA key \"", item.first,
                                   "\" is reserved by TYPE_METADATA_NAMESPACE"));
         }
@@ -173,18 +173,18 @@ std::unique_ptr<FunctionData> ArrowWriteBind(
   if (bind_data->size_metadata) {
     if (!bind_data->file_format) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("SIZE_METADATA requires the Arrow IPC file format, use FORMAT "
                 "ARROW or the .arrow extension"));
     }
     if (FileSystem::IsRemoteFile(input.info.file_path)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("SIZE_METADATA requires a seekable local output "
                               "to update the schema"));
     }
     for (const auto& item : bind_data->kv_metadata) {
       if (ArrowStreamWriter::IsSizeMetadataKey(item.first)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
                         ERR_MSG("KV_METADATA key \"", item.first,
                                 "\" is written by SIZE_METADATA"));
       }

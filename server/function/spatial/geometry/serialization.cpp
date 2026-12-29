@@ -190,7 +190,7 @@ template<typename GEOM_TYPE = sgl::geometry>
 static void DeserializeInternal(GEOM_TYPE& result, ArenaAllocator& arena,
                                 const char* buffer, size_t buffer_size) {
   if (buffer_size == 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("Unexpected end of binary data at position 0"));
   }
   BinaryReader reader(buffer, buffer_size);
@@ -202,7 +202,7 @@ static void DeserializeInternal(GEOM_TYPE& result, ArenaAllocator& arena,
   while (true) {
     const auto le = reader.Read<uint8_t>() == 1;
     if (!le) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("Only little-endian WKB is supported"));
     }
     const WKBTypeCode type_code(reader.Read<uint32_t>());
@@ -275,7 +275,7 @@ static void DeserializeInternal(GEOM_TYPE& result, ArenaAllocator& arena,
         continue;
       }
       default: {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                         ERR_MSG("Cannot deserialize geometry of type ",
                                 static_cast<int>(type)));
       }

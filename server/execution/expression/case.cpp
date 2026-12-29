@@ -348,7 +348,7 @@ void ExpressionExecutor::FillSwitch(const Vector& vector, Vector& result,
       break;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for case expression: ",
                               result.GetType().ToString()));
   }

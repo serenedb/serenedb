@@ -90,7 +90,7 @@ optional_idx OrderBinder::TryGetProjectionReference(
             binders[0].get().context);
         if (!order_by_non_integer_literal) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG(
               query_component,
               " non-integer literal has no effect.\n* SET "
@@ -182,7 +182,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(
     }
     case ExpressionClass::PARAMETER: {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Parameter not supported in ", query_component, " clause"),
         CURSOR_POS(*expr));
     }
@@ -221,7 +221,9 @@ std::unique_ptr<Expression> OrderBinder::Bind(
   if (!extra_list) {
     // no extra list specified: we cannot push an extra ORDER BY clause
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(expr->GetExpressionClass() == ExpressionClass::COLUMN_REF
+                 ? ERRCODE_UNDEFINED_COLUMN
+                 : ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Could not ORDER BY column \"", expr->ToString(),
               "\": add the expression/function to every SELECT, or move the "
               "UNION into a FROM clause."),

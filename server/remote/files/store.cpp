@@ -154,12 +154,12 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
                     ERR_MSG(failure.error, " for HTTP ", method, " to '",
                             failure.url.empty() ? display : failure.url, "'"));
   }
   THROW_SQL_ERROR(
-    ERR_REMOTE(), ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    ERR_REMOTE(), ERR_CODE(duckdb::ErrcodeForHttpStatus(failure.status)),
     ERR_MSG("HTTP ", method, " error ", Verb(call.op), " '", display,
             "' (HTTP ", failure.status, " ",
             duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(failure.status)),

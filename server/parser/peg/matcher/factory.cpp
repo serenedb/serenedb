@@ -132,7 +132,7 @@ Matcher& MatcherFactory::CreateMatcher(
   auto matcher_entry = matchers.find(rule_name);
   if (!is_function_call) {
     if (matcher_entry == matchers.end()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Recipe references rule ", rule_name.AsView(),
                               ", which doesn't exist in the grammar"));
     }
@@ -153,19 +153,19 @@ Matcher& MatcherFactory::CreateMatcher(
   // look up the rule
   auto entry = grammar.rules.find(rule_name.AsView());
   if (entry == grammar.rules.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Failed to create matcher for rule ",
                             rule_name.AsView(), " - rule is missing"));
   }
   auto& rule = entry->second->recipe;
   if (rule.parameters.size() > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Only functions with a single parameter are supported"));
   }
   if (parameters.size() != rule.parameters.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Parameter count mismatch (rule ", rule_name.AsView(),
               " expected ", rule.parameters.size(), " parameters but got ",
               parameters.size(), ")"));
@@ -181,7 +181,7 @@ Matcher& MatcherFactory::CreateMatcher(
 
   auto rule_p = GetRule(rule_name.AsView());
   if (!rule_p) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Failed to compile rule '", rule_name.AsView(),
                             "', no registered data exists for it"));
   }
@@ -215,7 +215,7 @@ void MatcherFactory::AddRuleOverride(const char* name,
   if (grammar.GetRule(name)) {
     auto rule_p = GetRule(name);
     if (!rule_p) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("No registered data exists for rule '", name,
                               "', failed to set RuleOverride"));
     }
@@ -297,7 +297,7 @@ KeywordMatcher& MatcherFactory::Keyword(std::string_view keyword) const {
     keyword_helper.GetLiteralTable().Lookup(keyword).LiteralId();
   if (!literal_id) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Grammar literal '", keyword, "' can't be matched"));
   }
   auto entry = keyword_overrides.find(keyword);

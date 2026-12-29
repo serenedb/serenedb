@@ -174,7 +174,7 @@ sdb::ConnectionLock QueryResult::LockContext() {
     ThrowIfError(
       "Attempting to execute an unsuccessful or closed query result\nError: ");
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("Attempting to execute an unsuccessful or closed query result"));
   }
   return context->LockContext();
@@ -192,7 +192,7 @@ void QueryResult::CheckExecutableInternal(sdb::ConnectionLock& lock) {
     ThrowIfError(
       "Attempting to execute an unsuccessful or closed query result\nError: ");
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("Attempting to execute an unsuccessful or closed query result"));
   }
 }
@@ -274,7 +274,7 @@ void QueryResult::AdoptCollected(QueryResult& produced) {
 
 void QueryResult::ThrowFormatMismatch(const char* expected) const {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("This query result is in the \"", Format().Name(),
             "\" format, but it was asked for the \"", expected, "\" format"));
 }
@@ -339,7 +339,7 @@ void QueryResult::CompleteInternal(sdb::ConnectionLock& lock) {
 
 void QueryResult::ThrowNoCollection() const {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
     ERR_MSG(
       "This query result no longer holds a collection: it was taken with "
       "TakeCollection, or the result was closed before it was collected"));

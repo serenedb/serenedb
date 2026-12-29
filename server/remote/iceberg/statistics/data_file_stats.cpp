@@ -48,7 +48,7 @@ static std::string GetColumnNameBySourceId(const IcebergTableSchema& schema,
 
 static std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
   if (pos >= input.size() || input[pos] != '"') {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Failed to parse quoted value - expected a quote"));
   }
   std::string result;
@@ -64,7 +64,7 @@ static std::string ParseQuotedValue(const std::string& input, idx_t& pos) {
     }
     result += input[pos];
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("Failed to parse quoted value - unterminated quote"));
 }
 
@@ -81,7 +81,7 @@ static std::vector<std::string> ParseQuotedList(const std::string& input,
       break;
     }
     if (input[pos] != list_separator) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Failed to parse list - expected a ",
                               std::string_view(&list_separator, 1)));
     }
@@ -161,7 +161,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(
       auto serialized_value = IcebergValue::SerializeValue(
         *stats.min, column_info.type, SerializeBound::LOWER_BOUND, metrics);
       if (serialized_value.HasError()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG(serialized_value.GetError()));
       } else if (serialized_value.HasValue()) {
         data_file.lower_bounds[column_info.id] = serialized_value.GetValue();
@@ -171,7 +171,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(
       auto serialized_value = IcebergValue::SerializeValue(
         *stats.max, column_info.type, SerializeBound::UPPER_BOUND, metrics);
       if (serialized_value.HasError()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG(serialized_value.GetError()));
       } else if (serialized_value.HasValue()) {
         data_file.upper_bounds[column_info.id] = serialized_value.GetValue();

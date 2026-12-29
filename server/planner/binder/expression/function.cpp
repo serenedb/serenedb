@@ -152,7 +152,7 @@ LogicalType ListReduceBindLambdaOverride(
       return LogicalType::BIGINT;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "This lambda function only supports up to three lambda parameters!"));
   }
@@ -195,7 +195,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
       list_child_type = ListType::GetChildType(list_child_type);
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("The first argument must be a list or array type"));
     }
   }
@@ -206,7 +206,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     if (!LogicalType::TryGetMaxLogicalType(
           context, initial_type, lambda_return_type, accumulator_type)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("No common super type between initial value type ",
                 initial_type.ToString(), " and lambda return type ",
                 lambda_return_type.ToString()));
@@ -215,7 +215,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(
     if (!LogicalType::TryGetMaxLogicalType(
           context, list_child_type, lambda_return_type, accumulator_type)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("No common super type between list element type ",
                 list_child_type.ToString(), " and lambda return type ",
                 lambda_return_type.ToString()));
@@ -1108,7 +1108,7 @@ BindResult ExpressionBinder::BindSet(FunctionExpression& call, idx_t depth) {
 
 BindResult ExpressionBinder::BindStar(StarExpression& expr, idx_t depth,
                                       bool root_expression) {
-  return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("STAR expression is not supported here"),
                     CURSOR_POS(expr));
 }

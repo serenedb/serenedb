@@ -205,13 +205,13 @@ class ThriftCompactReader {
 
   [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void Throw(
     std::string_view what) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid Thrift: ", what));
   }
 
   [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowMissing(
     const char* structure, const char* field) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid Thrift: ", structure,
                             " lacks its required field ", field));
   }
@@ -219,7 +219,7 @@ class ThriftCompactReader {
   [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowEnum(
     const char* enumeration, int32_t value) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Invalid Thrift: ", value, " is not a ", enumeration));
   }
 

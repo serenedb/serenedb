@@ -444,7 +444,7 @@ static std::unique_ptr<FunctionData> ListSortBind(
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("list_sort can only operate on LISTs"));
   }
   child_type = ListType::GetChildType(arguments[0]->GetReturnType());
@@ -529,7 +529,7 @@ static std::unique_ptr<FunctionData> ListGradeUpBind(
   arguments[0] =
     BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("list_grade_up can only operate on LISTs"));
   }
 

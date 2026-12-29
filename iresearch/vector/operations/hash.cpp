@@ -410,7 +410,7 @@ void HashTypeSwitch(const Vector& input, Vector& result,
       NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel, count);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", input.GetType().ToString(),
                               "]: Invalid type for hash"));
   }
@@ -576,7 +576,7 @@ void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
       NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Invalid Type [", input.GetType().ToString(),
                               "]: Invalid type for hash"));
   }

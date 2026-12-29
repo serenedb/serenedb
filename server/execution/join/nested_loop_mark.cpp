@@ -189,7 +189,7 @@ static void MarkJoinSwitch(const Vector& left, const Vector& right,
       return TemplatedMarkJoin<string_t, OP>(left, right, lcount, rcount,
                                              found_match);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for mark join!"));
   }
 }
@@ -230,7 +230,7 @@ static void MarkJoinComparisonSwitch(const Vector& left, const Vector& right,
       return MarkJoinSwitch<DistinctFrom>(left, right, lcount, rcount,
                                           found_match);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented comparison type for join!"));
   }
 }

@@ -118,7 +118,7 @@ static Value NegatePercentileValue(const Value& v, const bool desc) {
   const auto frac = v.GetValue<double>();
   if (frac < 0 || frac > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("PERCENTILEs can only take parameters in the range [0, 1]"));
   }
 
@@ -177,7 +177,7 @@ static void NegatePercentileFractions(ClientContext& context,
       values.push_back(NegatePercentileValue(element_val, desc));
     }
     if (values.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Empty list in percentile not allowed"));
     }
     bound = std::make_unique<BoundConstantExpression>(Value::LIST(values));
@@ -197,7 +197,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   }
   if (inside_try) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
       ERR_MSG("aggregates are not allowed inside the TRY expression"),
       CURSOR_POS(aggr));
   }
@@ -206,12 +206,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   // "aggregate function calls cannot be nested", not the FILTER-specific
   // variant DuckDB introduced.
   if (inside_aggregate) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
                     ERR_MSG("aggregate function calls cannot be nested"),
                     CURSOR_POS(aggr));
   }
   if (inside_aggregate_filter) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
                     ERR_MSG("aggregate functions are not allowed in FILTER"),
                     CURSOR_POS(aggr));
   }
@@ -272,7 +272,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
             Settings::Get<OrderByNonIntegerLiteralSetting>(context);
           if (!order_by_non_integer_literal) {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+              ERR_CODE(ERRCODE_SYNTAX_ERROR),
               ERR_MSG(
                 "ORDER BY non-integer literal has no effect.\n* SET "
                 "order_by_non_integer_literal=true to allow this "
@@ -366,7 +366,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
     }
 
     if (!in_args) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                       ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions "
                               "must appear in the argument list"),
                       CURSOR_POS(aggr));
@@ -389,7 +389,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression& aggr,
   if (!aggregate->Function().CanAggregate() &&
       aggregate->Function().CanWindow()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
       ERR_MSG("Function ", SQLQuotedIdentifier::ToString(func.header.name),
               " can only be used as a window function"),
       CURSOR_POS(aggr));

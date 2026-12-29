@@ -435,7 +435,7 @@ class CopyFileLifecycleTask : public BaseExecutorTask {
     auto error = lifecycle.GetError();
     if (!error) {
       error = irs::MakeSqlError(SQL_ERROR_DATA(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_QUERY_CANCELED),
         ERR_MSG("COPY file task was cancelled before it could run")));
     }
     job->CompleteException(error);
@@ -1726,7 +1726,7 @@ static std::string EvaluatePartitionPath(ClientContext& context,
   executor.ExecuteExpression(partition_values, result);
   auto path = result.GetValue(0);
   if (path.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("PARTITION_PATH evaluated to NULL for partition ",
                             PartitionValuesToString(op, values)));
   }
@@ -1757,7 +1757,7 @@ void CheckDirectory(FileSystem& fs, const std::string& file_path,
     fs.RemoveFiles(file_list);
   } else {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_DUPLICATE_FILE),
       ERR_MSG("Directory \"", file_path,
               "\" is not empty! Enable OVERWRITE option to overwrite files"));
   }
@@ -3965,7 +3965,7 @@ void CopyToFileGlobalState::PrepareOutputDirectory() {
     if (op.overwrite_mode == CopyOverwriteMode::COPY_OVERWRITE) {
       fs.RemoveFile(op.file_path);
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FILE),
                       ERR_MSG("Cannot write to \"", op.file_path,
                               "\" - it exists and is a file, not a directory! "
                               "Enable OVERWRITE option to overwrite the file"));
@@ -4142,7 +4142,7 @@ void PartitionFileOpenRequest::Run(CopyToFileGlobalState& copy_gstate) {
         fs, directory.path, copy_gstate.op.file_extension, offset);
       if (redrawn_path == output_path) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_DUPLICATE_FILE),
           ERR_MSG("Cannot APPEND to \"", output_path,
                   "\": the file exists and drawing another {uuid} for "
                   "FILENAME_PATTERN creates the same path"));
@@ -4935,7 +4935,7 @@ SourceResultType PhysicalCopyToFile::GetDataInternal(
       break;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unknown CopyFunctionReturnType"));
   }
 

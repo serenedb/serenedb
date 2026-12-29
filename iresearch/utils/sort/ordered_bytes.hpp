@@ -33,13 +33,13 @@ struct Radix {
  public:
   template<typename T>
   static inline void EncodeData(data_ptr_t dataptr, T value) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot create data from this type"));
   }
 
   template<typename T>
   static inline T DecodeData(const_data_ptr_t input) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Cannot read data from this type"));
   }
 

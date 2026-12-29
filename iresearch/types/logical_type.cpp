@@ -632,7 +632,7 @@ LogicalType LogicalType::FromText(std::string_view text) {
   };
   auto type = absl::StripAsciiWhitespace(text);
   const auto refuse = [&] [[noreturn]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Could not parse type string '", text, "'"));
   };
   const auto number_of = [&](std::string_view digits) {
@@ -1349,7 +1349,7 @@ LogicalType LogicalType::MaxLogicalType(ClientContext& context,
   LogicalType result;
   if (!TryGetMaxLogicalType(context, left, right, result)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Cannot combine types ", left.ToString(), " and ",
               right.ToString(), " - an explicit cast is required"));
   }

@@ -52,7 +52,7 @@ using StringEntries = VectorIterator<string_t>;
 template<typename T, typename ENTRY>
 static T ReadRequiredField(const char* name, const ENTRY& entry) {
   if (!entry.IsValid()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("required field '", name, "' is NULL!"));
   }
   return entry.GetValueUnsafe();
@@ -99,7 +99,7 @@ static irs::containers::FlatHashMap<int32_t, int64_t> GetCounts(
     auto key = key_entry.GetValueUnsafe();
     if (!value_entry.IsValid()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("'", name, "' map's value for key '", key, "' is NULL"));
     }
     parsed_counts[key] = value_entry.GetValueUnsafe();
@@ -117,7 +117,7 @@ static std::vector<T> GetListTemplated(
   }
   for (const auto list_entry : entry.GetChildValues()) {
     if (!list_entry.IsValid()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("'", name, "' list contains NULL"));
     }
     result.push_back(list_entry.GetValueUnsafe());
@@ -147,7 +147,7 @@ void ManifestReader::ReadChunk(
   auto& table_format_version = input.table_format_version;
   if (manifest_format_version > table_format_version) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Manifest file has format-version ", manifest_format_version,
               ", which is newer than the table's format-version ",
               table_format_version));

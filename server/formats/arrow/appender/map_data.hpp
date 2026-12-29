@@ -113,7 +113,7 @@ struct ArrowMapData {
 
     // keys cannot have null values
     if (key_data->null_count > 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Arrow doesn't accept NULL keys on Maps"));
     }
   }

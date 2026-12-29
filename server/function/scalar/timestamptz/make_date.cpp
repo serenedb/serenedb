@@ -46,7 +46,7 @@ date_t ICUMakeDate::Operation(Calendar* calendar, timestamp_tz_t instant) {
   const auto yyyy = era ? year : (-year + 1);
   date_t result;
   if (!Date::TryFromDate(yyyy, mm, dd, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Unable to convert TIMESTAMPTZ to DATE"));
   }
 
@@ -105,7 +105,7 @@ static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(
   }
   if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_CANNOT_COERCE),
       ERR_MSG(
         "Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit "
         "time zone has been disabled  - use \"AT TIME ZONE ...\""));
@@ -171,7 +171,7 @@ struct ICUMakeTimestampTZFunc : public ICUDateFunc {
         const auto result = timestamp_t(micros);
         if (!result.IsFinite()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
             ERR_MSG("Timestamp microseconds out of range: ", micros));
         }
         return result;

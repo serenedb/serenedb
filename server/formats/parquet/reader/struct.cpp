@@ -100,7 +100,7 @@ idx_t StructColumnReader::Read(ColumnReaderInput& input, Vector& result) {
     if (!read_count.IsValid()) {
       read_count = child_num_values;
     } else if (read_count.GetIndex() != child_num_values) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Struct child row count mismatch"));
     }
   }

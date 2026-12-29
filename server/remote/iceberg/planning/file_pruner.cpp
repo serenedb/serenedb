@@ -106,7 +106,7 @@ bool IcebergFilePruner::FilePartitionMatchesFilter(
     metadata.partition_specs.find(manifest_file.partition_spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Data file ", data_file.file_path, " has partition spec ",
               manifest_file.partition_spec_id,
               " while the metadata does not have this partition spec"));
@@ -284,7 +284,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
   const IcebergManifestFile& data_manifest,
   const IcebergManifestEntry& data_manifest_entry) const {
   if (!delete_manifest.sequence_number) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
                             " does not have a sequence number"));
   }
@@ -297,7 +297,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
     metadata.partition_specs.find(delete_manifest.partition_spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
               " references partition_spec_id ",
               delete_manifest.partition_spec_id, " which doesn't exist"));
@@ -318,7 +318,7 @@ bool IcebergFilePruner::DeleteManifestMatchesDataFile(
 
   auto& field_summaries = delete_manifest.partitions.field_summary;
   if (delete_partition_spec.fields.size() != field_summaries.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Delete manifest has ", field_summaries.size(),
                             " partition summaries but partition spec ",
                             delete_manifest.partition_spec_id, " has ",
@@ -494,7 +494,7 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
       break;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Unexpected manifest entry content type: ",
                               static_cast<int>(delete_file.content)));
   }
@@ -503,7 +503,7 @@ bool IcebergFilePruner::DeleteFileMatchesDataFile(
     metadata.partition_specs.find(delete_manifest.partition_spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Delete manifest ", delete_manifest.manifest_path,
               " references partition_spec_id ",
               delete_manifest.partition_spec_id, " which doesn't exist"));
@@ -547,7 +547,7 @@ bool IcebergFilePruner::ManifestMatchesFilter(
   auto spec_id = manifest.partition_spec_id;
   auto partition_spec_it = metadata.partition_specs.find(spec_id);
   if (partition_spec_it == metadata.partition_specs.end()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Manifest ", manifest.manifest_path,
                             " references 'partition_spec_id' ", spec_id,
                             " which doesn't exist"));
@@ -560,7 +560,7 @@ bool IcebergFilePruner::ManifestMatchesFilter(
   auto& field_summaries = manifest.partitions.field_summary;
   if (partition_spec.fields.size() != field_summaries.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Manifest has ", field_summaries.size(),
               " 'field_summary' entries but the referenced partition spec has ",
               partition_spec.fields.size(), " fields"));

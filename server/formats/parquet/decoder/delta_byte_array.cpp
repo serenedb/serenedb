@@ -51,7 +51,7 @@ void DeltaByteArrayDecoder::ReadDbpData(Allocator& allocator,
   if (!TryMultiplyOperator::Operation<idx_t, idx_t, idx_t>(
         value_count, sizeof(uint32_t), result_size)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("DELTA_BYTE_ARRAY value count is too large - corrupt file?"));
   }
   result_buffer.resize(allocator, result_size);
@@ -64,7 +64,7 @@ void DeltaByteArrayDecoder::InitializePage() {
   auto& schema = reader.Schema();
   if (schema.parquet_type != duckdb_parquet::Type::BYTE_ARRAY &&
       schema.parquet_type != duckdb_parquet::Type::FIXED_LEN_BYTE_ARRAY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("DELTA_BYTE_ARRAY encoding is only supported for "
                             "BYTE_ARRAY or FIXED_LEN_BYTE_ARRAY data"));
   }
@@ -76,7 +76,7 @@ void DeltaByteArrayDecoder::InitializePage() {
   ReadDbpData(allocator, block, prefix_buffer, prefix_count);
   ReadDbpData(allocator, block, suffix_buffer, suffix_count);
   if (prefix_count != suffix_count) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("DELTA_BYTE_ARRAY - prefix and suffix counts are "
                             "different - corrupt file?"));
   }
@@ -117,19 +117,19 @@ void DeltaByteArrayDecoder::InitializePage() {
   constexpr idx_t kMaxLength = std::numeric_limits<uint32_t>::max();
   if (max_len >= kMaxLength || prefix_count > kMaxLength) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "DELTA_BYTE_ARRAY - value length is out of range - corrupt file?"));
   }
   if (is_fixed_len &&
       (max_len != fixed_len || total_size != prefix_count * fixed_len)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: "
                             "decoded length does not match type length"));
   }
   if (prefix_too_long) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("DELTA_BYTE_ARRAY - prefix is out of range - corrupt file?"));
   }
   block.available(total_suffix);

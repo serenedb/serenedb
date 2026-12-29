@@ -109,7 +109,7 @@ static std::unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(
           result->path_column_index = i;
           break;
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Column ", col_idx.GetPrimaryIndex(),
                                   " for json_each/json_tree"));
       }
@@ -127,7 +127,7 @@ static std::unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(
       } else if (col_idx.IsRowIdColumn()) {
         result->rowid_column_index = i;
       } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Virtual column ", col_idx.GetPrimaryIndex(),
                                 " for json_each/json_tree"));
       }
@@ -388,13 +388,13 @@ static void InitializeLocalState(JSONTableInOutLocalState& lstate,
   if (JSONReadFunctionData::CheckPath(path_value, lstate.path, lstate.len) ==
       JSONCommon::JSONPathType::WILDCARD) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Wildcard JSON path not supported in json_each/json_tree"));
   }
 
   if (lstate.path.c_str()[0] != '$') {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("JSON path must start with '$' for json_each/json_tree"));
   }
 

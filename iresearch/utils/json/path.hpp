@@ -238,7 +238,7 @@ struct JSONCommon {
   static void ThrowParseError(const char* data, idx_t length,
                               const JSONParseError& error,
                               std::string_view extra = {}) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG(FormatParseError(data, length, error, extra)));
   }
   static inline string_t WriteDocument(JSONTreeParser& parser,

@@ -790,7 +790,7 @@ bool JsonScanGlobal::Claim(idx_t& unit, idx_t& begin) {
 
 static void ThrowJsonError(const std::string& message, idx_t line) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
     ERR_MSG(absl::StrReplaceAll(message, {{"{line}", absl::StrCat(line)}})));
 }
 
@@ -805,7 +805,7 @@ void JsonScanGlobal::AddError(idx_t unit, idx_t record, std::string message) {
 
 void JsonScanGlobal::ThrowObjectSizeError(idx_t object_size) const {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
     ERR_MSG("\"maximum_object_size\" of ", options.maximum_object_size,
             " bytes exceeded while reading file \"", source->Path(), "\" (>",
             object_size, " bytes).\n Try increasing \"maximum_object_size\"."));
@@ -1100,7 +1100,7 @@ void JsonScan::SkipArrayStart() {
     idx_t features_offset;
     if (!FindFeatureCollectionArray(data + cursor, size - cursor,
                                     features_offset)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Expected a GeoJSON FeatureCollection in file \"",
                               global.source->Path(), "\""));
     }
@@ -1108,7 +1108,7 @@ void JsonScan::SkipArrayStart() {
   }
   if (data[cursor] != '[') {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Expected top-level JSON array with format='array', but first "
         "character is '",
@@ -1119,7 +1119,7 @@ void JsonScan::SkipArrayStart() {
   cursor++;
   SkipBlank();
   if (cursor >= size) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Missing closing brace ']' in JSON array with "
                             "format='array' in file \"",
                             global.source->Path(), "\""));
@@ -1128,7 +1128,7 @@ void JsonScan::SkipArrayStart() {
     cursor++;
     SkipBlank();
     if (cursor != size && !global.features_prefix) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Empty array with trailing data when parsing "
                               "JSON array with format='array' in file \"",
                               global.source->Path(), "\""));
@@ -2412,7 +2412,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
         continue;
       }
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("Malformed JSON in file \"", global.source->Path(),
                 "\", at byte ", error.position + 1, " in ",
                 UnitName(global.format), " at file offset ", offset, ": ",
@@ -2429,7 +2429,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
     found++;
   }
   if (failed) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("JSON transform error in file \"",
                             global.source->Path(), "\": ", failure));
   }
@@ -2462,7 +2462,7 @@ idx_t JsonScan::Lookup(std::span<const int64_t> offsets,
       }
       if (!success) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
           ERR_MSG("JSON transform error in file \"", global.source->Path(),
                   "\": ", transform_options.error_message));
       }

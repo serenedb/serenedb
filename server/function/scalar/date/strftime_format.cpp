@@ -1350,7 +1350,7 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           yearday = number;
           break;
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Unsupported specifier for strptime"));
       }
     } else {
@@ -1459,7 +1459,7 @@ bool StrpTimeFormat::Parse(const char* data, size_t size, ParseResult& result,
           break;
         }
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Unsupported specifier for strptime"));
       }
     }
@@ -1572,7 +1572,7 @@ bool StrpTimeFormat::TryParse(const std::string& format_string,
     StrTimeFormat::ParseFormatSpecifier(format_string, format);
   if (!error.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
       ERR_MSG("Failed to parse format specifier ", format_string, ": ", error));
   }
   return format.Parse(text, result);
@@ -1664,14 +1664,14 @@ timestamp_ns_t StrpTimeFormat::ParseResult::ToTimestampNS() {
     const auto time = ToTimeNS();
     if (!TryMultiplyOperator::Operation<int64_t, int64_t, int64_t>(
           date.days, Interval::NANOS_PER_DAY, result.value)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Date out of nanosecond range: ", data[0], "-",
                               data[1], "-", data[2]));
     }
     if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(
           result.value, time, result.value)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
         ERR_MSG("Overflow exception in date/time -> timestamp_ns conversion"));
     }
   }

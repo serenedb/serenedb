@@ -126,7 +126,7 @@ TZCalendar& ICUDateFunc::CalendarCacheState::GetTZCalendar(
   const string_t& tz_id) {
   auto& entry = GetEntry(tz_id);
   if (!entry.calendar) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(entry.error));
   }
   return *entry.calendar;
@@ -136,7 +136,7 @@ const TimestampTzZone* ICUDateFunc::CalendarCacheState::GetZone(
   const string_t& tz_id) {
   auto& entry = GetEntry(tz_id);
   if (!entry.zone) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(entry.error));
   }
   return entry.zone.get();
@@ -202,7 +202,7 @@ bool ICUDateFunc::TryGetTime(Calendar* calendar, uint64_t micros,
 timestamp_tz_t ICUDateFunc::GetTime(Calendar* calendar, uint64_t micros) {
   timestamp_tz_t result;
   if (!TryGetTime(calendar, micros, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("ICU date overflows timestamp range"));
   }
   return result;
@@ -228,7 +228,7 @@ bool ICUDateFunc::TryGetTimeNS(Calendar* calendar, uint64_t nanos,
 timestamp_tz_ns_t ICUDateFunc::GetTimeNS(Calendar* calendar, uint64_t nanos) {
   timestamp_tz_ns_t result;
   if (!TryGetTimeNS(calendar, nanos, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("ICU date overflows timestamp_ns range"));
   }
   return result;
@@ -287,7 +287,7 @@ timestamp_t ICUDateFunc::LocalToday(const TimeZone& zone, int64_t now) {
 int32_t ICUDateFunc::GetTimeTZOffset(Calendar* calendar) {
   int32_t offset;
   if (!TryGetTimeTZOffset(calendar, offset)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
                     ERR_MSG(TimeTZOffsetError(offset)));
   }
   return offset;
@@ -305,7 +305,7 @@ int32_t ICUDateFunc::SubtractField(Calendar* calendar, CalendarField field,
   const int64_t millis = end_date.value / Interval::MICROS_PER_MSEC;
   const auto sub = calendar->FieldDifference(millis, field);
   if (calendar->HasFailed()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Unable to subtract calendar part"));
   }
   return sub;

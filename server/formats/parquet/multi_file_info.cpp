@@ -458,7 +458,7 @@ void ParquetScanFunction::ParseOption(ClientContext& context,
                                       const Identifier& key, const Value& val,
                                       ParquetOptions& options) {
   if (val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("Cannot use NULL as argument to ",
                             SQLQuotedIdentifier::ToString(key)));
   }

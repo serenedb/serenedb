@@ -56,7 +56,7 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
     return Value(type);
   }
   if (type.IsNested() && type.id() != LogicalTypeId::STRUCT) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Can't parse default value for nested type (",
                             type.ToString(), ")"));
   }
@@ -121,7 +121,7 @@ Value IcebergColumnDefinition::ParsePrimitiveValue(
                       ERR_MSG("ParsePrimitiveValue not implemented for type: ",
                               type.ToString()));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("Invalid JSON value for field '", field_name,
                           "' of type ", type.ToString()));
 }
@@ -153,13 +153,13 @@ LogicalType IcebergColumnDefinition::ParseDecimalType(
         digits.second.data(), digits.second.data() + digits.second.size(),
         scale, syntax)
           .ec != std::errc{}) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid decimal type \"", type_str,
                             "\" - expected decimal(precision, scale)"));
   }
   if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL || scale < 0 ||
       scale > width) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid decimal type \"", type_str,
                             "\" - precision must be between 1 and ",
                             static_cast<int>(Decimal::MAX_WIDTH_DECIMAL),
@@ -242,14 +242,14 @@ LogicalType IcebergColumnDefinition::ParsePrimitiveTypeString(
       }
       return LogicalType::GEOMETRY(crs_str);
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Invalid geometry type format: ", type_str));
   }
   if (absl::StartsWith(type_str, "geography")) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Geography support"));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Unrecognized primitive type: ", type_str));
 }
 
@@ -322,7 +322,7 @@ IcebergColumnDefinition::ParseStructField(
     res->AddChild(std::move(key));
     res->AddChild(std::move(value));
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Encountered an invalid type in JSON schema"));
   }
 
@@ -513,7 +513,7 @@ void IcebergColumnDefinition::SetWriteDefault(const Value& default_value,
   if (iceberg_version < 3) {
     if (!default_value.IsNull()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
     }
     return;

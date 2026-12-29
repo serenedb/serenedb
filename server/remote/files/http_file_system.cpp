@@ -53,7 +53,7 @@ std::string Join(std::string_view base, std::string_view segment) {
 
 [[noreturn]] void HfUrlError(std::string_view url) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_IO_ERROR),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("Failed to parse '", url,
             "'. Please format url like: "
             "'hf://datasets/my-username/my-dataset/path/to/file.parquet'"));
@@ -65,7 +65,7 @@ std::string NextPage(std::string_view link) {
       absl::StrSplit(absl::StripSuffix(part, ";"), ';');
     if (pieces.size() != 2) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
         ERR_MSG("Unexpected link header for huggingface pagination: ", link));
     }
     if (absl::StripAsciiWhitespace(pieces[1]) != "rel=\"next\"") {
@@ -74,12 +74,12 @@ std::string NextPage(std::string_view link) {
     auto target = absl::StripAsciiWhitespace(pieces[0]);
     if (!absl::StartsWith(target, "<") || !absl::EndsWith(target, ">")) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
         ERR_MSG("Unexpected link header for huggingface pagination: ", link));
     }
     return std::string{target.substr(1, target.size() - 2)};
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                   ERR_MSG("Failed to parse Link header for paginated response, "
                           "pagination support"));
 }
@@ -138,7 +138,7 @@ std::vector<duckdb::OpenFileInfo> HttpFileSystem::Glob(
   if (path.find('*') != std::string::npos && opener &&
       !Setting(opener, "allow_asterisks_in_http_paths", false)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(
         "Globs (`*`) for generic HTTP file is are not supported.\nConsider "
         "`SET allow_asterisks_in_http_paths = true;` to allow this behaviour"));
@@ -168,7 +168,7 @@ HfUrl HfUrl::Parse(std::string_view url) {
   if (result.repo_type != "datasets" && result.repo_type != "spaces" &&
       !result.Bucket()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Failed to parse: '", url,
               "'. Only Hugging Face datasets, spaces, or buckets are "
               "supported, so the url should start with 'hf://datasets', "
@@ -186,7 +186,7 @@ HfUrl HfUrl::Parse(std::string_view url) {
   if (at != std::string_view::npos && at < slash) {
     if (result.Bucket()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Hugging Face buckets do not support revisions: '", url, "'"));
     }
     result.repository = url.substr(type_end + 1, at - type_end - 1);
@@ -252,7 +252,7 @@ void HfFileSystem::ParseListing(std::string_view body,
                                 std::vector<std::string>& directories) {
   auto json = cloud::Json::Parse(body, duckdb::JSONValueType::ARRAY);
   if (!json) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("Failed to parse list result"));
   }
   for (const auto& entry : json->Root()->Elements()) {
@@ -260,7 +260,7 @@ void HfFileSystem::ParseListing(std::string_view body,
     const auto* path = cloud::Json::Member(&entry, "path");
     if (!path || path->type != duckdb::JSONValueType::STRING ||
         (type != "file" && type != "directory")) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                       ERR_MSG("Failed to parse list result"));
     }
     auto& target = type == "file" ? files : directories;
@@ -292,12 +292,12 @@ std::vector<duckdb::OpenFileInfo> HfFileSystem::Glob(
     }
     auto response = http::Fetch({.url = page}, options);
     if (response.status == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
                       ERR_MSG(response.error, " for HTTP GET to '", page, "'"));
     }
     if (response.status != 200) {
       THROW_SQL_ERROR(
-        ERR_REMOTE(), ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+        ERR_REMOTE(), ERR_CODE(duckdb::ErrcodeForHttpStatus(response.status)),
         ERR_MSG(
           "HTTP GET error listing '", page, "' (HTTP ", response.status, " ",
           duckdb::HTTPStatusMessage(duckdb::ToHTTPStatusCode(response.status)),

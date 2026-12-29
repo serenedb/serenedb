@@ -47,7 +47,7 @@ const char* GeometryTypeToGeoJSONName(const GeometryType type) {
     case GeometryType::GEOMETRYCOLLECTION:
       return "GeometryCollection";
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("Unsupported geometry type in WKB"));
   }
 }
@@ -196,7 +196,7 @@ void ToGeoJSONRecursive(WKBReader& reader, JSONStringWriter& writer) {
       writer.EndArray();
     } break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("Unsupported geometry type in WKB"));
   }
   writer.EndObject();
@@ -247,7 +247,7 @@ void WritePosition(WKBWriter& writer, const JSONNode& pos, const bool has_z,
                    const char* context) {
   if (pos.type != JSONValueType::ARRAY || pos.size < 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("Invalid GeoJSON: ", context,
               " position must be an array of at least 2 numbers"));
   }
@@ -259,7 +259,7 @@ void WritePosition(WKBWriter& writer, const JSONNode& pos, const bool has_z,
       break;
     }
     if (!child.IsNumber()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                       ERR_MSG("Invalid GeoJSON: ", context,
                               " position must contain only numbers"));
     }
@@ -275,7 +275,7 @@ void WritePosition(WKBWriter& writer, const JSONNode& pos, const bool has_z,
 void WriteVertexArray(WKBWriter& writer, const JSONNode& arr, const bool has_z,
                       const char* context) {
   if (arr.type != JSONValueType::ARRAY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Invalid GeoJSON: ", context,
                             " coordinates are nested too shallowly"));
   }
@@ -289,18 +289,18 @@ void FromGeoJSONRecursive(const JSONNode& val, WKBWriter& writer,
                           const bool has_z) {
   StackDepth::Check();
   if (val.type != JSONValueType::OBJECT) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Invalid GeoJSON: geometry must be an object"));
   }
   auto type_val = val.Get("type");
   if (!type_val || type_val->type != JSONValueType::STRING) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("Invalid GeoJSON: geometry is missing a \"type\" string"));
   }
   GeometryType type;
   if (!GeoJSONNameToGeometryType(type_val->str, type_val->size, type)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Invalid GeoJSON: unknown geometry type \"",
                             type_val->GetString(), "\""));
   }
@@ -311,7 +311,7 @@ void FromGeoJSONRecursive(const JSONNode& val, WKBWriter& writer,
   if (type == GeometryType::GEOMETRYCOLLECTION) {
     auto geometries = val.Get("geometries");
     if (!geometries || geometries->type != JSONValueType::ARRAY) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                       ERR_MSG("Invalid GeoJSON: GeometryCollection requires a "
                               "\"geometries\" array"));
     }
@@ -324,7 +324,7 @@ void FromGeoJSONRecursive(const JSONNode& val, WKBWriter& writer,
 
   auto coords = val.Get("coordinates");
   if (!coords || coords->type != JSONValueType::ARRAY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Invalid GeoJSON: ", context,
                             " requires a \"coordinates\" array"));
   }
@@ -371,7 +371,7 @@ void FromGeoJSONRecursive(const JSONNode& val, WKBWriter& writer,
       for (auto& child : coords->Elements()) {
         writer.WriteHeader(GeometryType::POLYGON, vertex_type);
         if (child.type != JSONValueType::ARRAY) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                           ERR_MSG("Invalid GeoJSON: ", context,
                                   " coordinates are nested too shallowly"));
         }
@@ -382,7 +382,7 @@ void FromGeoJSONRecursive(const JSONNode& val, WKBWriter& writer,
       }
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                       ERR_MSG("Invalid GeoJSON: unsupported geometry type \"",
                               context, "\""));
   }
@@ -458,7 +458,7 @@ static void GeomFromGeoJSONFunction(DataChunk& args, ExpressionState& state,
       string_t geom;
       std::string error;
       if (!JSONGeometry::FromGeoJSON(&root, geom, result, error)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                         ERR_MSG(error));
       }
       return geom;

@@ -76,7 +76,7 @@ struct ReduceExecuteInfo {
         if (info.list_entries[list_column_format_index].length == 0 &&
             !info.has_initial) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
             ERR_MSG("Cannot perform list_reduce on an empty input list"));
         }
         left_vector.set_index(
@@ -122,7 +122,7 @@ struct ReduceExecuteInfo {
       Vector cast(finished.GetType(), count);
       std::string error;
       if (!VectorOperations::DefaultTryCast(selected, cast, count, &error)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                         ERR_MSG("Failed to cast value: ", error));
       }
       finished.Append(cast, count, VectorAppendMode::ALLOW_RESIZE);
@@ -327,7 +327,7 @@ LogicalType ResolveReduceAccumulatorType(
                                         lambda_return_type, max_logical_type)) {
     return max_logical_type;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                   ERR_MSG("No common super type between initial value type ",
                           initial_type.ToString(), " and lambda return type ",
                           lambda_return_type.ToString()));
@@ -368,7 +368,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
     if (!LogicalType::TryGetMaxLogicalType(
           context, list_child_type, lambda_return_type, accumulator_type)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("No common super type between list element type ",
                 list_child_type.ToString(), " and lambda return type ",
                 lambda_return_type.ToString()));
@@ -379,7 +379,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
   if (bound_lambda_expr.ParameterCount() < 2 ||
       bound_lambda_expr.ParameterCount() > 3) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("list_reduce expects a function with 2 or 3 arguments"));
   }
   auto has_index = bound_lambda_expr.ParameterCount() == 3;
@@ -391,7 +391,7 @@ std::unique_ptr<FunctionData> ListReduceBind(BindScalarFunctionInput& input) {
       context, bound_lambda_expr.LambdaExpr()->Copy(), accumulator_type);
     if (!cast_lambda_expr) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("Could not cast lambda return type ",
                 lambda_return_type.ToString(), " to accumulator type ",
                 accumulator_type.ToString()));
@@ -427,7 +427,7 @@ LogicalType BindReduceChildren(
       return LogicalType::BIGINT;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "This lambda function only supports up to three lambda parameters!"));
   }

@@ -146,7 +146,7 @@ struct AvroType {
         }
         if (children.empty()) {
           if (avro_type.children.empty()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                             ERR_MSG("Empty union type"));
           }
           auto res = MultiFileColumnDefinition(name, LogicalType::SQLNULL);

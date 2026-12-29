@@ -325,7 +325,7 @@ void PrimitiveColumnWriter::FlushPage(PrimitiveColumnWriterState& state) {
   // now that we have finished writing the data we know the uncompressed size
   if (temp_writer.GetPosition() > idx_t(std::numeric_limits<int32_t>::max())) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
               " uncompressed page size out of range for type integer"));
   }

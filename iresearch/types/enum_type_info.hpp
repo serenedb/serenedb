@@ -43,7 +43,7 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
       }
       if (!positions->try_emplace(data[idx], UnsafeNumericCast<T>(i)).second) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
           ERR_MSG("Attempted to create ENUM type with duplicate value ",
                   data[idx].AsView()));
       }

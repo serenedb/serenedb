@@ -59,7 +59,7 @@ void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {
     auto& unnest_node = node_pair.second;
     if (unnest_node.index == column_binding.table_index &&
         column_binding.column_index < unnest_node.expressions.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("UNNEST in lambda expressions is not supported"));
     }
   }
@@ -101,7 +101,7 @@ void GroupBinder::ReplaceSelectRef(
       break;
     }
     case ExpressionClass::PARAMETER:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Parameter not supported in GROUP BY clause"),
                       CURSOR_POS(expr));
     default:
@@ -113,7 +113,7 @@ void GroupBinder::ReplaceSelectRef(
 
   if (select_list_idx >= node.select_list.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("GROUP BY term out of range - should be between 1 and ",
               node.select_list.size()),
       CURSOR_POS(expr));

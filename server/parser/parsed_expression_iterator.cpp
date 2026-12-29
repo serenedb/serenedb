@@ -198,7 +198,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
     case TableReferenceType::INVALID:
     case TableReferenceType::CTE:
     case TableReferenceType::BOUND_TABLE_REF:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("TableRef type not implemented for traversal"));
   }
   ref_callback(ref);
@@ -370,7 +370,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
       break;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("QueryNode type not implemented for traversal"));
   }
 

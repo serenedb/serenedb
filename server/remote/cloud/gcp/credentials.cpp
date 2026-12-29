@@ -232,7 +232,7 @@ std::shared_ptr<cloud::TokenSource> FromFile(const std::string& path,
   }
   auto content = ReadFile(path);
   if (!content) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(pg::ErrcodeForFileAccess(errno)),
                     ERR_MSG("Could not read Google credentials file '", path,
                             "': ", strerror(errno)));
   }

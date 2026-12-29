@@ -65,7 +65,7 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput& input) {
     throw irs::ParameterNotResolved{};
   }
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::UNION) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("union_extract can only take a union parameter"));
   }
   idx_t union_member_count =
@@ -80,7 +80,7 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput& input) {
   D_ASSERT(key_val.type().id() == LogicalTypeId::VARCHAR);
   auto& key_str = StringValue::Get(key_val);
   if (key_str.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Key name for union_extract must not be empty"));
   }
   auto key = Identifier(key_str);

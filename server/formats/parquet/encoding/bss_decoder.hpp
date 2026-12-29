@@ -31,7 +31,7 @@ class BssDecoder {
   void GetBatch(data_ptr_t values_target_ptr, uint32_t batch_size) {
     if (buffer_.len % sizeof(T) != 0) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Data buffer size for the BYTE_STREAM_SPLIT encoding (",
                 buffer_.len, ") should be a multiple of the type size (",
                 sizeof(T), ")"));
@@ -50,7 +50,7 @@ class BssDecoder {
   void Skip(uint32_t batch_size) {
     if (buffer_.len % sizeof(T) != 0) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Data buffer size for the BYTE_STREAM_SPLIT encoding (",
                 buffer_.len, ") should be a multiple of the type size (",
                 sizeof(T), ")"));

@@ -143,7 +143,7 @@ idx_t PhysicalLimit::GetLimitValue(const Value& val, idx_t null_value) {
   if (!bigint || bigint->GetValue<int64_t>() < 0) {
     auto value = val.GetValue<idx_t>();
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("Max value ", value, " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
   }
   return std::min<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()),

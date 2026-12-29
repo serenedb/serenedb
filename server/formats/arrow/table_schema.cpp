@@ -91,7 +91,8 @@ bool ArrowType::RunEndEncoded() const { return run_end_encoded; }
 
 void ArrowType::ThrowIfInvalid() const {
   if (type.id() == LogicalTypeId::INVALID) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(not_implemented ? ERRCODE_FEATURE_NOT_SUPPORTED
+                                             : ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(error_message));
   }
 }
@@ -375,7 +376,7 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext& context,
     child_list_t<LogicalType> members;
     std::vector<std::shared_ptr<ArrowType>> children;
     if (schema.n_children == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Attempted to convert a UNION with no fields, "
                               "which is not supported"));
     }

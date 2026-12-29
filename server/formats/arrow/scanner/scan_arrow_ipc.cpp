@@ -54,7 +54,7 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
     res->all_types = return_types;
     if (return_types.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Provided table/dataframe must have at least one column"));
     }
 

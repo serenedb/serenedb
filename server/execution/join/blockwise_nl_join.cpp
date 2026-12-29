@@ -38,7 +38,7 @@ PhysicalBlockwiseNLJoin::PhysicalBlockwiseNLJoin(
   D_ASSERT(join_type != JoinType::MARK);
   if (join_type == JoinType::SINGLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Unimplemented type ", magic_enum::enum_name(join_type),
               " for blockwise nested loop join!"));
   }
@@ -171,7 +171,7 @@ std::unique_ptr<OperatorState> PhysicalBlockwiseNLJoin::GetOperatorState(
   }
   if (join_type == JoinType::RIGHT_ANTI || join_type == JoinType::RIGHT_SEMI) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG(
         "physical blockwise RIGHT_SEMI/RIGHT_ANTI join not yet implemented"));
   }

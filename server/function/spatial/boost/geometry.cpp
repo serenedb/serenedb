@@ -118,7 +118,7 @@ bool EvalPredicate(BoostPredicate pred, const BoostGeometry& lhs,
       return true;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("this predicate does not support GEOMETRYCOLLECTION "
                 "arguments"));
   }

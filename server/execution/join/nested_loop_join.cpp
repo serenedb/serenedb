@@ -490,7 +490,7 @@ OperatorResultType PhysicalNestedLoopJoin::ExecuteInternal(
       return ResolveComplexJoin(context, input, chunk, state_p);
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type ", magic_enum::enum_name(join_type),
                 " for nested loop join!"));
   }
@@ -603,7 +603,7 @@ void PhysicalNestedLoopJoin::ResolveSimpleJoin(ExecutionContext& context,
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for simple nested loop join!"));
   }
 }

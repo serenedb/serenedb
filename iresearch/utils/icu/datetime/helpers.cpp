@@ -183,7 +183,7 @@ std::unique_ptr<TimeZone> ICUHelpers::GetTimeZone(std::string& tz_str,
       absl::StrCat("Unknown TimeZone '", tz_str, "'!\n", candidate_str);
     return nullptr;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG("Unknown TimeZone '", tz_str, "'!\n", candidate_str));
 }
 
@@ -220,7 +220,7 @@ int32_t ICUHelpers::ExtractField(Calendar* calendar, CalendarField field) {
   // a date the calendar cannot represent is something the query asked for, not
   // a defect
   if (calendar->HasFailed()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Unable to extract calendar part"));
   }
   return result;

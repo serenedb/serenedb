@@ -220,7 +220,7 @@ static std::wstring NormalizePathAndConvertToUnicode(
   if (abs_path.length() > WINDOWS_MAX_LONG_PATH) {
     std::string resolved_path = WindowsUtil::UnicodeToUTF8(abs_path.c_str());
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_FILE_NAME_TOO_LONG),
       ERR_MSG(
         "Path is longer than Windows MAX_PATH, length: ", abs_path.length(),
         ", beginning: ", resolved_path.substr(0, 100), "[...]"));
@@ -477,7 +477,7 @@ bool LocalFileSystem::IsPrivateFile(const std::string& path_p,
   struct stat st;
 
   if (lstat(path.c_str(), &st) != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(errno)),
                     ERR_MSG("Failed to stat '", path_p,
                             "' when checking file permissions, file may be "
                             "missing or have incorrect permissions"));
@@ -531,7 +531,7 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
   }
   if (flags.DirectIO()) {
 #if defined(__sun) && defined(__SVR4)
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("DIRECT_IO not supported on Solaris"));
 #endif
 #if defined(__DARWIN__) || defined(__APPLE__) || defined(__OpenBSD__)
@@ -2157,7 +2157,7 @@ bool LocalFileSystem::RemoveDirectoryExtended(
   optional_ptr<FileOpener> opener) {
   if (options.mode == RemoveDirectoryMode::RECURSIVE) {
     if (FileExists(directory, opener)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
                       ERR_MSG("Attempting to delete directory \"", directory,
                               "\", but it is a file and not a directory!"));
     }
@@ -2872,7 +2872,7 @@ std::string LocalFileSystem::GetVersionTag(FileHandle& handle) {
 
 void LocalFileSystem::Seek(FileHandle& handle, idx_t location) {
   if (!CanSeek()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot seek in files of this type"));
   }
   SetFilePointer(handle, location);
@@ -2880,7 +2880,7 @@ void LocalFileSystem::Seek(FileHandle& handle, idx_t location) {
 
 idx_t LocalFileSystem::SeekPosition(FileHandle& handle) {
   if (!CanSeek()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot seek in files of this type"));
   }
   return GetFilePointer(handle);
@@ -3110,7 +3110,7 @@ LocalGlobResult::LocalGlobResult(LocalFileSystem& fs, const std::string& path_p,
   }
 
   if (HasMultipleCrawl(splits)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Cannot use multiple \'**\' in one path"));
   }
 }

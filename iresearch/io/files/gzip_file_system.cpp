@@ -94,7 +94,7 @@ std::string GZipFileSystem::UncompressGZIPString(const char* data, idx_t size) {
   if (!decompressor.TryDecompress(BlockCodec::GZIP, const_data_ptr_cast(data),
                                   size, Allocator::DefaultAllocator(), 0,
                                   decompressed, decompressed_size, error)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Failed to uncompress a GZIP stream: ", error));
   }
   return std::string(const_char_ptr_cast(decompressed.get()),

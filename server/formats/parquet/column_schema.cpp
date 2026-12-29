@@ -63,14 +63,14 @@ void ParquetColumnSchema::ValidateColumnMetadata(const ColumnChunk& column,
   if (metadata.num_values < 0) {
     if (file_name) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(
           "Failed to read file \"", file_name,
           "\": metadata is corrupt. Column has invalid number of values (",
           metadata.num_values, ")"));
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Parquet metadata is corrupt. Column has invalid number of values (",
         metadata.num_values, ")"));
@@ -79,13 +79,13 @@ void ParquetColumnSchema::ValidateColumnMetadata(const ColumnChunk& column,
       metadata.num_values != row_group_num_rows) {
     if (file_name) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Failed to read file \"", file_name,
                 "\": metadata is corrupt. Column has ", metadata.num_values,
                 " values but row group has ", row_group_num_rows, " rows"));
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Parquet metadata is corrupt. Column has ", metadata.num_values,
               " values but row group has ", row_group_num_rows, " rows"));
   }
@@ -201,7 +201,7 @@ std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(
   auto& row_group = file_meta_data.row_groups[row_group_idx_p];
   if (row_group.num_rows < 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Parquet metadata is corrupt. Row group has invalid number of rows (",
         row_group.num_rows, ")"));

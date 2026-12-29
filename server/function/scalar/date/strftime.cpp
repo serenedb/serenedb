@@ -65,7 +65,7 @@ static std::unique_ptr<FunctionData> StrfTimeBindFunction(
     std::string error =
       StrTimeFormat::ParseFormatSpecifier(format_string, format);
     if (!error.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG("Failed to parse format specifier ",
                               format_string, ": ", error),
                       CURSOR_POS(*format_arg));
@@ -186,7 +186,7 @@ struct StrpTimeFunction {
           }
         }
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
           ERR_MSG(result.FormatError(input, info.formats[0].format_specifier)));
       });
   }
@@ -233,7 +233,7 @@ struct StrpTimeFunction {
       std::string error =
         StrTimeFormat::ParseFormatSpecifier(format_string, format);
       if (!error.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                         ERR_MSG("Failed to parse format specifier ",
                                 format_string, ": ", error),
                         CURSOR_POS(*arguments[0]));
@@ -271,7 +271,7 @@ struct StrpTimeFunction {
         std::string error =
           StrTimeFormat::ParseFormatSpecifier(format_string, format);
         if (!error.empty()) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                           ERR_MSG("Failed to parse format specifier ",
                                   format_string, ": ", error),
                           CURSOR_POS(*arguments[0]));
@@ -303,7 +303,7 @@ struct StrpTimeFunction {
       }
       return std::make_unique<StrpTimeBindData>(formats, format_strings);
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("strptime format must be a string"),
                       CURSOR_POS(*arguments[0]));
     }

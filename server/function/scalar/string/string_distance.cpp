@@ -853,7 +853,7 @@ std::unique_ptr<ParsedExpression> UnbindCheck(FunctionUnbindInput& input) {
 }
 
 std::unique_ptr<FunctionData> BindCheck(BindScalarFunctionInput&) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG(DistanceCheckFun::Name, " is for internal use only"));
 }
 

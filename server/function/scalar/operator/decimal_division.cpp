@@ -75,7 +75,7 @@ static void DecimalDivExecute(DataChunk& args, ExpressionState& state,
     args.data[0], args.data[1], result, args.size(),
     [&](INPUT_TYPE a, INPUT_TYPE b) -> RESULT_TYPE {
       if (b == INPUT_TYPE(0)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO),
                         ERR_MSG("decimal_division: division by zero"));
       }
 
@@ -205,7 +205,7 @@ static std::unique_ptr<FunctionData> DecimalDivisionBind(
   if (!arguments[0]->GetReturnType().GetDecimalProperties(p1, s1) ||
       !arguments[1]->GetReturnType().GetDecimalProperties(p2, s2)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("decimal_division: both arguments must be DECIMAL"));
   }
 

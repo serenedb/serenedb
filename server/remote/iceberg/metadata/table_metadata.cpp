@@ -50,7 +50,7 @@ const IcebergTableSchema& IcebergTableMetadataSchemas::GetSchemaFromId(
   auto it = schemas.find(schema_id);
   if (it == schemas.end()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Schema id ", schema_id, " not found in Iceberg metadata"));
   }
   return *it->second;
@@ -167,7 +167,7 @@ const IcebergPartitionSpec& IcebergTableMetadata::GetLatestPartitionSpec()
   const {
   auto res = FindPartitionSpecById(default_spec_id);
   if (!res) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Partition spec id ", default_spec_id,
                             " not found in Iceberg metadata"));
   }
@@ -183,7 +183,7 @@ const IcebergSortOrder& IcebergTableMetadata::GetLatestSortOrder() const {
   auto sort_order_id = default_sort_order_id.GetIndex();
   auto res = FindSortOrderById(sort_order_id);
   if (!res) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Sort order id ", sort_order_id,
                             " not found in Iceberg metadata"));
   }
@@ -289,7 +289,7 @@ static std::string GenerateMetaDataUrl(FileSystem& fs,
     refused.errmsg.insert(0, absl::StrCat(error, "\n"));
     irs::ThrowSqlError(std::move(refused));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE), ERR_MSG(error));
 }
 
 std::string IcebergTableMetadata::GetTableVersionFromHint(
@@ -332,7 +332,7 @@ std::string IcebergTableMetadata::GuessTableVersion(
   }
 
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_UNDEFINED_FILE),
     ERR_MSG("Could not guess Iceberg table version using '",
             metadata_compression_codec, "' compression and format(s): '",
             version_format, "'"));
@@ -387,7 +387,7 @@ std::string IcebergTableMetadata::GetMetaDataPath(
       !Settings::Get<UnsafeEnableVersionGuessingSetting>(context)) {
     // Make sure we're allowed to guess versions
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_UNDEFINED_FILE),
       ERR_MSG("Failed to read iceberg table. No version was provided and no "
               "version-hint could be found, globbing the filesystem to locate "
               "the latest version is disabled by default as this is considered "
@@ -423,7 +423,7 @@ IcebergTableSchema& IcebergTableMetadataSchemas::AddSchemaOrGetExisting(
   auto new_schema_id = schema->schema_id;
   auto res = schemas.emplace(new_schema_id, std::move(schema));
   if (!res.second) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Attempted to add schema with id ", new_schema_id,
                             ", but this already exists in the table!"));
   }
@@ -476,7 +476,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   const rest_api_objects::TableMetadata& table_metadata) {
   if (table_metadata.format_version < 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "'format-version' ", table_metadata.format_version,
         " in the metadata.json file is not a valid Iceberg format version"));
@@ -493,7 +493,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   if (table_metadata.schemas) {
     for (auto& schema : *table_metadata.schemas) {
       if (!schema.object_1.schema_id) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("'schema-id' field is missing from a schema in "
                                 "the metadata.json file"));
       }
@@ -513,14 +513,14 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   res.table_uuid = table_metadata.table_uuid;
   if (!table_metadata.location) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("'location' field is missing from the metadata.json file"));
   }
   res.location = *table_metadata.location;
   res.iceberg_version = table_metadata.format_version;
   if (!table_metadata.last_updated_ms) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "'last-updated-ms' field is missing from the metadata.json file"));
   }
@@ -546,7 +546,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
   if (table_metadata.partition_specs) {
     for (auto& spec : *table_metadata.partition_specs) {
       if (!spec.spec_id) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("'spec-id' field is missing from a partition "
                                 "spec in the metadata.json file"));
       }
@@ -577,7 +577,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
         table_metadata.schema->object_1.schema_id.value_or(0);
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(
           "'current_schema_id' field is missing from the metadata.json file"));
     }
@@ -606,7 +606,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
     res.default_spec_id = 0;
   } else {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "'default-spec-id' field is missing from the metadata.json file"));
   }
@@ -768,7 +768,7 @@ JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(
     auto& snapshot = it.second;
     auto log_item = writer.CreateObject();
     if (!snapshot.snapshot_id) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("snapshot.snapshot_id is not set"));
     }
     log_item.Add("snapshot-id",

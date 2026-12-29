@@ -378,13 +378,13 @@ Literal Literal::String(std::string text) {
 Literal Literal::Hex(std::string text) {
   if (text.size() % 2 != 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("Hex string literal must have an even number of hex digits"));
   }
   for (auto c : text) {
     if (!absl::ascii_isxdigit(c)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("Hex string literal contains a non-hexadecimal character '",
                 std::string_view(&c, 1), "'"));
     }
@@ -396,7 +396,7 @@ Literal Literal::Bit(std::string text) {
   for (auto c : text) {
     if (c != '0' && c != '1') {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("Bit string literal contains a non-binary character '",
                 std::string_view(&c, 1), "'"));
     }

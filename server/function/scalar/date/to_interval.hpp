@@ -26,7 +26,7 @@ struct ToSecondsOperator {
     result.days = 0;
     if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(
           input, Interval::MICROS_PER_SEC, result.micros)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Interval value ", NumericHelper::ToString(input),
                               " seconds out of range"));
     }

@@ -80,7 +80,7 @@ static int ParseIntAttribute(const char* name, std::string_view value) {
   int32_t result;
   const char* end = value.data() + value.size();
   if (!FastInteger(value.data(), value.size(), end, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("md_block attribute ", name,
                             " is not an integer: '", value, "'"));
   }
@@ -239,7 +239,7 @@ static void AppendPandocText(std::string& out, const JSONNode* val, int depth) {
   }
   if (depth > MAX_PANDOC_DEPTH) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Pandoc inline nesting exceeds maximum supported depth (",
               MAX_PANDOC_DEPTH, ")"));
   }

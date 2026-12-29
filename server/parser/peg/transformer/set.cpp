@@ -290,7 +290,7 @@ PEGTransformerFactory::TransformStandardAssignment(
   }
   if (set_assignment.size() > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("SET ", set_variable_or_setting.name.GetIdentifierName(),
               " takes only one argument"));
   }
@@ -360,7 +360,7 @@ static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(
   interval_t offset;
   if (!Interval::FromString(literal, offset)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
       ERR_MSG("invalid input syntax for type interval: \"", literal, "\""));
   }
   if (offset.months != 0 || offset.days != 0) {

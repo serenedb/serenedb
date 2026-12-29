@@ -33,7 +33,7 @@ RLEDecoder::RLEDecoder(ColumnReader& reader)
 
 void RLEDecoder::InitializePage() {
   if (reader.Type().id() != LogicalTypeId::BOOLEAN) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("RLE encoding is only supported for boolean data"));
   }
   auto& block = reader.block;

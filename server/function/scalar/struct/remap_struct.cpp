@@ -246,7 +246,7 @@ void RemapNested(Vector& input, Vector& default_vector, Vector& result,
       return RemapMap(input, default_vector, result, result_size, remap_info);
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Can't RemapNested for type '", source_type.ToString(), "'"));
   }
 }
@@ -289,7 +289,7 @@ struct RemapIndex {
         break;
       }
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                         ERR_MSG("Can't remap type ", type.ToString()));
     }
     return result;
@@ -328,26 +328,26 @@ struct RemapEntry {
       // unnamed TUPLE
       if (remap_val.type().id() != LogicalTypeId::TUPLE) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("Remap keys for remap_struct needs to be an unnamed struct"));
       }
       auto& children = StructValue::GetChildren(remap_val);
       if (children.size() != 2) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("Remap keys for remap_struct needs to have two children"));
       }
       if (children[0].type().id() != LogicalTypeId::VARCHAR ||
           !StructType::IsStruct(children[1].type())) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("Remap keys for remap_struct need to be varchar and struct"));
       }
       remap_source = children[0].ToString();
       struct_val = children[1];
     } else {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Remap keys for remap_struct needs to be a string or struct"));
     }
 
@@ -393,7 +393,7 @@ struct RemapEntry {
     if (source_is_nested || target_is_nested || !struct_val.IsNull()) {
       if (source_type.id() != target_type.id()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_CANNOT_COERCE),
           ERR_MSG("Can't change source type (", source_type.ToString(),
                   ") to target type (", target_type.ToString(),
                   "), type conversion not allowed"));
@@ -403,7 +403,7 @@ struct RemapEntry {
         // none of them to be true)
         if (!source_is_nested || !target_is_nested || struct_val.IsNull()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
             ERR_MSG("Found a struct value (", struct_val.ToString(),
                     ") as a remap, this is only expected for a nested type, "
                     "source type is '",
@@ -442,7 +442,7 @@ struct RemapEntry {
     if (default_type.id() == LogicalTypeId::STRUCT) {
       // nested remap - recurse
       if (!HasMappedChildren(target_type)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                         ERR_MSG("Default value is a struct - target value "
                                 "should be a nested type, is '",
                                 target_type.ToString(), "'"));
@@ -459,7 +459,7 @@ struct RemapEntry {
         result_entry->second.default_index = default_idx;
       }
       if (!result_entry->second.child_remaps || !entry->second.child_map) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("No child remaps found"));
       }
       auto& child_types = StructType::GetChildTypes(default_type);
@@ -474,14 +474,14 @@ struct RemapEntry {
     // non-nested type - add it to the map
     if (default_type != target_type) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Default key ", default_target, " does not match target type ",
                 target_type.ToString(), " - add a cast"));
     }
     auto added = result.emplace(default_target, std::move(remap));
     if (!added.second) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("Duplicate value provided for target ", default_target));
     }
   }
@@ -497,7 +497,7 @@ struct RemapEntry {
       auto entry = remap_map.find(target_name);
       if (entry == remap_map.end()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Missing target value ",
                   SQLQuotedIdentifier::ToString(target_name), " for remap"));
       }
@@ -539,7 +539,7 @@ struct RemapEntry {
       }
       default:
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("Can't ConstructMap for type '", type.ToString(), "'"));
     }
   }
@@ -598,7 +598,7 @@ struct RemapEntry {
         break;
       default:
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("Can't RemapCast for type '", type.ToString(), "'"));
     }
     return LogicalType::ConstructNestedType(
@@ -621,11 +621,11 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
     }
     if (StructType::IsStruct(arg->GetReturnType()) &&
         StructType::IsUnnamed(arg->GetReturnType())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("Struct remap can only remap named structs"));
     }
     if (!HasMappedChildren(arg->GetReturnType())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("Struct remap can only remap nested types, not '",
                               arg->GetReturnType().ToString(), "'"));
     }
@@ -636,20 +636,20 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
   auto& defaults = arguments[3];
   if (defaults->GetReturnType().id() != LogicalTypeId::SQLNULL &&
       !StructType::IsStruct(defaults->GetReturnType())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("The defaults provided to 'remap_struct' should be "
                             "of type STRUCT if they're not NULL"));
   }
   if (StructType::IsStruct(defaults->GetReturnType()) &&
       StructType::IsUnnamed(defaults->GetReturnType())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("The defaults have to be either NULL or a named "
                             "STRUCT, not an unnamed struct"));
   }
 
   if ((HasMappedChildren(from_type) || HasMappedChildren(to_type)) &&
       from_type.id() != to_type.id()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
                     ERR_MSG("Can't change source type (", from_type.ToString(),
                             ") to target type (", to_type.ToString(),
                             "), type conversion not allowed"));
@@ -673,7 +673,7 @@ std::unique_ptr<FunctionData> RemapStructBind(BindScalarFunctionInput& input) {
     }
   }
   if (!arguments[3]->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("Default values must be constants"));
   }
 

@@ -455,7 +455,7 @@ int ParseBlockLevelOption(std::optional<BlockCodec> codec,
   }
   if (!codec || !BlockCompressor::TakesLevel(*codec)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("COMPRESSION_LEVEL is only supported for the deflate, gzip, "
               "zstd, lz4 and brotli compressions"));
   }
@@ -578,7 +578,7 @@ idx_t BlockCompressor::MaxCompressedSize(idx_t size) {
     case BlockCodec::LZ4:
       if (size > LZ4_MAX_INPUT_SIZE) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG("A block of ", size, " bytes is larger than LZ4 compresses"));
       }
       return NumericCast<idx_t>(LZ4_compressBound(NumericCast<int>(size)));
@@ -589,7 +589,7 @@ idx_t BlockCompressor::MaxCompressedSize(idx_t size) {
     case BlockCodec::BROTLI: {
       const auto bound = BrotliEncoderMaxCompressedSize(size);
       if (bound == 0 && size > 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                         ERR_MSG("A block of ", size,
                                 " bytes is larger than Brotli compresses"));
       }
@@ -789,7 +789,7 @@ idx_t BlockCompressor::TryCompressOne(std::span<const data_t> input,
     }
     case BlockCodec::LZ4:
       if (input.size() > LZ4_MAX_INPUT_SIZE) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                         ERR_MSG("A block of ", input.size(),
                                 " bytes is larger than LZ4 compresses"));
       }

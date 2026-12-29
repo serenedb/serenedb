@@ -171,7 +171,7 @@ struct FieldIdMapper : public ColumnMapper {
     auto& default_val = column.default_expression;
     if (!default_val) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(
           "Field ", SQLQuotedIdentifier::ToString(column.name), " (field id ",
           column.GetIdentifierFieldId(),
@@ -259,7 +259,7 @@ void MultiFileColumnMapper::ThrowColumnNotFoundError(
   }
   auto& file_name = reader.GetFileName();
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Failed to read file \"", file_name,
             "\": schema mismatch in glob: column \"", global_column_name,
             "\" was read from the original file \"",
@@ -328,7 +328,7 @@ static ColumnMapResult MapColumnList(
   const idx_t expected_list_children = 1;
   if (global_column.children.size() != expected_list_children) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Mismatch between field id children in global_column.children (",
               global_column.children.size(), ") and list child in type"));
   }
@@ -467,7 +467,7 @@ static ColumnMapResult MapColumnMap(
   const idx_t expected_map_children = 2;
   if (global_column.children.size() != expected_map_children) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Mismatch between field id children in global_column.children (",
               global_column.children.size(), ") and map children in type"));
   }
@@ -506,7 +506,7 @@ static ColumnMapResult MapColumnMap(
                                             global_component, local_key_value);
     if (name == "key" && IsInvalidMapKeyDefault(map_result)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG("'key' of MAP did not map to a value and the registered "
                 "DEFAULT is NULL, which is not allowed"));
     }
@@ -564,7 +564,7 @@ static ColumnMapResult MapColumnStruct(
   auto& struct_children = StructType::GetChildTypes(global_column.type);
   if (struct_children.size() != global_column.children.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Mismatch between field id children in global_column.children "
               "and struct children in type"));
   }
@@ -801,7 +801,7 @@ static ColumnMapResult MapColumnToLocal(
   D_ASSERT(global_column.type.IsNested());
   if (global_column.type.id() != local_column.type.id()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Failed to map file-column of type '",
               local_column.type.ToString(), "' to result-column of type '",
               global_column.type.ToString(), "'"));

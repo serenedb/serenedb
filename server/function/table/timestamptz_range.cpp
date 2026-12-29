@@ -154,13 +154,13 @@ struct ICUTableRange {
 
     // Infinities either cause errors or infinite loops, so just ban them
     if (!result.start.IsFinite() || !result.end.IsFinite()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("RANGE with infinite bounds is not supported"));
     }
 
     constexpr interval_t ZERO{0, 0, 0};
     if (result.increment == ZERO) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("interval cannot be 0!"));
     }
     if (result.increment > ZERO) {

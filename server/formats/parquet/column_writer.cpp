@@ -211,7 +211,7 @@ void ColumnWriter::CompressPage(MemoryStream& temp_writer,
 
   if (compressed_size > idx_t(std::numeric_limits<int32_t>::max())) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Parquet writer: ", temp_writer.GetPosition(),
               " compressed page size out of range for type integer"));
   }
@@ -264,7 +264,7 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
         //! Produce a null define
         if (!can_have_nulls) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_IO_ERROR),
+            ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
             ERR_MSG("Parquet writer: a REQUIRED column (a map key, or a field "
                     "FIELD_IDS marks as not nullable) is not allowed to "
                     "contain NULL values"));
@@ -297,7 +297,7 @@ void ColumnWriter::HandleDefineLevels(ColumnWriterState& state,
   }
   if (!can_have_nulls && state.null_count != 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
       ERR_MSG(
         "Parquet writer: a REQUIRED column (a map key, or a field FIELD_IDS "
         "marks as not nullable) is not allowed to contain NULL values"));
@@ -397,7 +397,7 @@ std::unique_ptr<ColumnWriter> ColumnWriter::CreateWriterRecursive(
     if (StructType::IsStruct(type.id()) &&
         StructType::GetChildTypes(type).empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "Empty STRUCT columns are not supported in the Parquet format"));
     }

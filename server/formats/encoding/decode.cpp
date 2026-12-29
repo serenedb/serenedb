@@ -235,7 +235,7 @@ void DecodeEncodedBuffer(CSVEncoderBuffer& encoded_buffer, char* target_buffer,
                          ? "incomplete character at the end of the input"
                        : UTF32 ? "invalid UTF-32 code point"
                                : "invalid UTF-16 code unit";
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                   ERR_MSG(UTF32 ? "File is not utf-32 encoded"
                                 : "File is not utf-16 encoded"),
                   ERR_DETAIL(reason));

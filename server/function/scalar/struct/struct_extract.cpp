@@ -51,7 +51,7 @@ static const child_list_t<LogicalType>& FieldsToExtract(
   }
   if (!StructType::IsStruct(type)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("struct_extract can only be used on a STRUCT, not on ",
               type.ToString()));
   }
@@ -72,7 +72,7 @@ static std::unique_ptr<FunctionData> StructExtractBind(
   auto& struct_children = FieldsToExtract(child_type);
   if (child_type.id() == LogicalTypeId::TUPLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("struct_extract with a string key cannot be used on an unnamed "
               "struct, use a numeric index instead"));
   }
@@ -82,7 +82,7 @@ static std::unique_ptr<FunctionData> StructExtractBind(
   D_ASSERT(key_val.type().id() == LogicalTypeId::VARCHAR);
   auto& key_str = StringValue::Get(key_val);
   if (key_str.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("Key name for struct_extract must not be empty"));
   }
   auto key = Identifier(key_str);
@@ -129,7 +129,7 @@ static std::unique_ptr<FunctionData> StructExtractBindInternal(
   auto& struct_children = FieldsToExtract(child_type);
   if (struct_extract && child_type.id() != LogicalTypeId::TUPLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("struct_extract with an integer key can only be used on unnamed "
               "structs, use a string key instead"));
   }

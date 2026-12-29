@@ -48,7 +48,7 @@ namespace {
 
 [[noreturn]] IRS_NO_INLINE void ThrowInputError(
   std::string_view message, int errcode = ERRCODE_INVALID_PARAMETER_VALUE) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(message));
+  THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG(message));
 }
 
 IRS_FORCE_INLINE std::optional<sgl::vertex_xy> ReadPoint(
@@ -2949,7 +2949,7 @@ struct ST_GeomFromHEXWKB {
         std::string error;
         if (!Geometry::TryFromHexBinary(hex, geom, heap, MixedDimensions::FILL,
                                         error)) [[unlikely]] {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                           ERR_MSG(error));
         }
         return geom;
@@ -3111,7 +3111,7 @@ struct ST_GeomFromWKB {
 
    private:
     [[noreturn]] IRS_NO_INLINE void ThrowError() const {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("Could not parse WKB input: ", error));
     }
 

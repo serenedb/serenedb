@@ -634,7 +634,7 @@ std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(
     case PhysicalType::UINT128:
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Prefix range filter is not implemented for type ",
                 key_type.ToString()));
   }

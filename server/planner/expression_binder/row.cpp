@@ -69,11 +69,11 @@ BindResult RowBinder::BindExpression(
   switch (expression->GetExpressionClass()) {
     case ExpressionClass::WINDOW:
       return BIND_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
         ERR_MSG("window functions are not allowed in ", _clause.all),
         CURSOR_POS(*expression));
     case ExpressionClass::SUBQUERY:
-      return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("cannot use subquery in ", _clause.one),
                         CURSOR_POS(*expression));
     default:

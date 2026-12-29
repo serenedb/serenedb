@@ -75,7 +75,7 @@ std::unique_ptr<FunctionData> ToArrowIPCFunction::Bind(
   optional_ptr<const Value> level;
   for (auto& kv : input.named_parameters) {
     if (kv.second.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Cannot use NULL as function argument"));
     }
     if (kv.first == "compression") {

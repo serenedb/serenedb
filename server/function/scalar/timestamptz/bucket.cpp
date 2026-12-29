@@ -134,7 +134,7 @@ struct ICUBucket : public ICUDateFunc {
 
   [[noreturn]] static void ThrowBucketRange() {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
       ERR_MSG("Time zone bucket outside the supported range: the statistics of "
               "the input may be corrupt (PRAGMA disable_optimizer to disable "
               "optimizations that rely on them)"));
@@ -235,7 +235,7 @@ struct ICUBucket : public ICUDateFunc {
     int64_t value = 0;
     if (!TryMultiplyOperator::Operation(bucket, spec.width, value) ||
         !TryAddOperator::Operation(value, spec.anchor, value)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Time zone bucket ", bucket, " of width ",
                               spec.width, " is out of range"));
     }

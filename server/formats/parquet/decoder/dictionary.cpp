@@ -90,7 +90,7 @@ void DictionaryDecoder::ConvertDictToSelVec(uint32_t* offsets,
     auto row_idx = rows.get_index(idx);
     auto offset = offsets[idx];
     if (offset >= dictionary_size) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Parquet file is likely corrupted, dictionary "
                               "offset out of range"));
     }
@@ -117,7 +117,7 @@ idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
                               Vector& result, idx_t result_offset) {
   if (!dictionary) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
   idx_t valid_count = GetValidValues(defines, read_count, result_offset);
@@ -133,7 +133,7 @@ idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
       max_index = std::max(max_index, dictionary_selection_vector[idx]);
     }
     if (max_index >= dictionary_size) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Parquet file is likely corrupted, dictionary "
                               "offset out of range"));
     }
@@ -166,7 +166,7 @@ idx_t DictionaryDecoder::Read(uint8_t* defines, idx_t read_count,
 void DictionaryDecoder::Skip(uint8_t* defines, idx_t skip_count) {
   if (!dictionary) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
   idx_t valid_count = reader.GetValidCount(defines, skip_count);
@@ -212,7 +212,7 @@ void DictionaryDecoder::Filter(uint8_t* defines, const idx_t read_count,
                                idx_t& approved_tuple_count) {
   if (!dictionary) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Parquet file is likely corrupted, missing dictionary"));
   }
   D_ASSERT(filter_cache);

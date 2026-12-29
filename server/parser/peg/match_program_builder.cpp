@@ -332,7 +332,7 @@ class MatchProgramBuilder {
     }
     auto& matcher = entry.matcher.get();
     if (entry.visited) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Grammar rule '", matcher.GetName(),
                               "' refers to itself before it matches a token"));
     }
@@ -371,7 +371,7 @@ class MatchProgramBuilder {
       case MatcherType::REPEAT: {
         auto& item = downCast<RepeatMatcher>(matcher).GetChildMatcher();
         if (add_child(item)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Grammar repeats '", item.GetName(),
                                   "', which can match nothing"));
         }
@@ -785,7 +785,7 @@ class MatchProgramBuilder {
                      : matcher;
     if (target.Type() == MatcherType::OPTIONAL ||
         (&target != &matcher && !is_probed)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Grammar uses the optional '", matcher.GetName(),
                               "' outside of a sequence"));
     }
@@ -830,7 +830,7 @@ class MatchProgramBuilder {
           break;
         }
         if (list.comma_list && !HasCommaListShape(list)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("Grammar rule '", matcher.GetName(),
                                   "' has to be written as D (',' D)* ','?"));
         }

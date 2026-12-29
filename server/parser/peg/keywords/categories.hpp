@@ -31,7 +31,7 @@ struct keyword_categories_t {  // NOLINT
 
   static constexpr keyword_categories_t CreateCategory(idx_t category_id) {
     if (category_id >= MAX_CATEGORY_ID) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Keyword category ID must be between 0 and ",
                               MAX_CATEGORY_ID - 1));
     }

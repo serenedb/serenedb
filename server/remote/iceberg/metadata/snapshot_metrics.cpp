@@ -87,7 +87,7 @@ static std::string_view MetricsTypeToString(IcebergSnapshotMetricType type) {
     }
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("Metrics type not implemented: ", static_cast<int>(type)));
 }
 
@@ -183,7 +183,7 @@ void IcebergSnapshotMetrics::AddSizeMetric(IcebergSnapshotMetricType type,
 void IcebergSnapshotMetrics::AddMetric(IcebergSnapshotMetricType type,
                                        int64_t value) {
   if (value < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Iceberg snapshot metric '",
                             MetricsTypeToString(type), "' cannot be negative"));
   }
@@ -191,7 +191,7 @@ void IcebergSnapshotMetrics::AddMetric(IcebergSnapshotMetricType type,
   int64_t updated;
   if (!TryAddOperator::Operation(metric, value, updated)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("Iceberg snapshot metric '", MetricsTypeToString(type),
               "' exceeds the supported BIGINT range"));
   }
@@ -202,7 +202,7 @@ void IcebergSnapshotMetrics::UpdateTotalMetric(IcebergSnapshotMetricType type,
                                                int64_t added, int64_t removed) {
   if (added < 0 || removed < 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Cannot update Iceberg snapshot metric '",
               MetricsTypeToString(type), "' with negative values"));
   }
@@ -215,7 +215,7 @@ void IcebergSnapshotMetrics::UpdateTotalMetric(IcebergSnapshotMetricType type,
   if (!TryAddOperator::Operation(total_it->second, added, with_added) ||
       !TrySubtractOperator::Operation(with_added, removed, updated)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("Iceberg snapshot metric '", MetricsTypeToString(type),
               "' exceeds the supported BIGINT range"));
   }
@@ -239,13 +239,13 @@ void IcebergSnapshotMetrics::UpdateTotalFilesSize(int64_t added,
   int64_t updated;
   if (!TryAddOperator::Operation(total_it->second, added, with_added) ||
       !TrySubtractOperator::Operation(with_added, removed, updated)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Iceberg snapshot 'total-files-size' exceeds the "
                             "supported BIGINT range"));
   }
   if (updated < 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Iceberg snapshot 'total-files-size' cannot be negative"));
   }
   total_it->second = updated;
@@ -373,7 +373,7 @@ void IcebergSnapshotMetrics::RemoveManifestEntry(
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Unsupported Iceberg manifest entry content type"));
   }
 }
@@ -385,7 +385,7 @@ bool IcebergSnapshotMetrics::HasTotalFilesSize() const {
 void IcebergSnapshotMetrics::SetTotalFilesSize(int64_t total_files_size) {
   if (total_files_size < 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Iceberg snapshot 'total-files-size' cannot be negative"));
   }
   metrics[IcebergSnapshotMetricType::TOTAL_FILES_SIZE] = total_files_size;

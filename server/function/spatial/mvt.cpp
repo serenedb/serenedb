@@ -403,7 +403,7 @@ class MVTFeatureBuilder {
 
     const auto le = reader.Read<uint8_t>();
     if (le != 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("ST_AsMVT: Unsupported geometry endian-ness"));
     }
     const WKBTypeCode type_code(reader.Read<uint32_t>());
@@ -809,7 +809,7 @@ class MVTFeatureBuilder {
   static int32_t CastDouble(double d) {
     if (d < static_cast<double>(std::numeric_limits<int32_t>::min()) ||
         d > static_cast<double>(std::numeric_limits<int32_t>::max())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                       ERR_MSG("ST_AsMVT: coordinate out of range for int32_t"));
     }
     return static_cast<int32_t>(d);
@@ -860,7 +860,7 @@ struct ST_AsMVT {
     const auto& row_type = arguments[0]->GetReturnType();
     if (row_type.id() != LogicalTypeId::STRUCT) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("ST_AsMVT: first argument must be a STRUCT (i.e. a row type)"));
     }
 
@@ -880,7 +880,7 @@ struct ST_AsMVT {
     if (arguments.size() >= 3) {
       const auto extent_val = input.GetConstant(2);
       if (extent_val.IsNull()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("ST_AsMVT: extent cannot be NULL"));
       }
       result->extent = IntegerValue::Get(extent_val);
@@ -923,7 +923,7 @@ struct ST_AsMVT {
         auto& child = StructType::GetChildType(row_type, i);
         if (child == LogicalType::GEOMETRY()) {
           if (geom_idx != optional_idx::Invalid()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                             ERR_MSG("ST_AsMVT: only one geometry column is "
                                     "allowed in the input row"));
           }
@@ -937,7 +937,7 @@ struct ST_AsMVT {
         auto& child_name = StructType::GetChildName(row_type, i);
         if (child == LogicalType::GEOMETRY() && child_name == geom_name) {
           if (geom_idx != optional_idx::Invalid()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                             ERR_MSG("ST_AsMVT: only one geometry column is "
                                     "allowed in the input row"));
           }
@@ -947,7 +947,7 @@ struct ST_AsMVT {
     }
     if (!geom_idx.IsValid()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
         ERR_MSG("ST_AsMVT: input row must contain a geometry column"));
     }
 
@@ -960,14 +960,14 @@ struct ST_AsMVT {
         auto& child_name = StructType::GetChildName(row_type, i);
         if (child_name == feature_id_name) {
           if (result->feature_id_column_idx.IsValid()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN),
                             ERR_MSG("ST_AsMVT: only one feature id column is "
                                     "allowed in the input row"));
           }
           auto& child_type = StructType::GetChildType(row_type, i);
           if (child_type != LogicalTypeId::INTEGER &&
               child_type != LogicalTypeId::BIGINT) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                             ERR_MSG("ST_AsMVT: feature id column must be of "
                                     "type INTEGER or BIGINT"));
           }
@@ -976,7 +976,7 @@ struct ST_AsMVT {
       }
       if (!result->feature_id_column_idx.IsValid()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
           ERR_MSG("ST_AsMVT: feature id column not found in input row"));
       }
     }
@@ -996,7 +996,7 @@ struct ST_AsMVT {
         if (valid_property_types.find(type.id()) ==
             valid_property_types.end()) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
             ERR_MSG("ST_AsMVT: property column \"", name.GetIdentifierName(),
                     "\" has unsupported type \"", type.ToString(),
                     "\"\nOnly the following property types are supported: "
@@ -1115,13 +1115,13 @@ struct ST_AsMVT {
               if (fid_val < std::numeric_limits<int32_t>::min() ||
                   fid_val > std::numeric_limits<int32_t>::max()) {
                 THROW_SQL_ERROR(
-                  ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                   ERR_MSG("ST_AsMVT: feature id out of range for int32"));
               }
               feature.SetId(static_cast<int32_t>(fid_val));
             } break;
             default:
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                               ERR_MSG("ST_AsMVT: feature id column must be of "
                                       "type INTEGER or BIGINT"));
           }
@@ -1172,7 +1172,7 @@ struct ST_AsMVT {
             feature.AddProperty(prop_vec_idx, prop_val);
           } break;
           default:
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                             ERR_MSG("ST_AsMVT: unsupported property type: ",
                                     prop_type.ToString()));
         }

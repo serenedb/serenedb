@@ -145,7 +145,7 @@ idx_t PatternProgram::Emit(PatternOp op) {
 void PatternProgram::Push(const PatternInstruction& instruction) {
   if (code.size() >= MAX_INSTRUCTIONS) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("The MATCH_RECOGNIZE pattern compiles to more than ",
               MAX_INSTRUCTIONS,
               " instructions, which is more than can be matched. Repetition "
@@ -176,7 +176,7 @@ PatternMatcher::PatternMatcher(ClientContext& context_p,
   const auto rows = row_count + 1;
   if (program.code.size() > std::numeric_limits<idx_t>::max() / rows) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("The MATCH_RECOGNIZE pattern needs a record per instruction per "
               "row, which does not fit in memory for ",
               program.code.size(), " instructions over ", row_count, " rows"));
@@ -246,7 +246,7 @@ bool PatternMatcher::Match(idx_t start, idx_t partition_start,
       }
       if (state_limit && ++states > state_limit) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG("MATCH_RECOGNIZE gave up on a match after exploring ",
                   state_limit,
                   " states. A DEFINE condition here reads the match itself and "

@@ -258,7 +258,7 @@ struct ArrowJson {
         LogicalType::JSON(),
         std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Arrow extension type \"", format,
                             "\" not supported for arrow.json"));
   }
@@ -300,7 +300,7 @@ struct ArrowBit {
         LogicalType::BIT,
         std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Arrow extension type \"", format,
                             "\" not supported for BIT type"));
   }
@@ -345,7 +345,7 @@ struct ArrowBignum {
         LogicalType::BIGNUM,
         std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Arrow extension type \"", format,
                             "\" not supported for Bignum"));
   }
@@ -413,14 +413,14 @@ struct ArrowGeometry {
       auto doc = JSONDocument::TryParse(extension_metadata.data(),
                                         extension_metadata.size(), error);
       if (!doc) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Invalid JSON in GeoArrow metadata"));
       }
 
       auto val = doc->GetRoot();
       if (!val.IsObject()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Invalid GeoArrow metadata: not a JSON object"));
       }
 
@@ -461,7 +461,7 @@ struct ArrowGeometry {
         std::move(geo_type),
         std::make_unique<ArrowStringInfo>(ArrowVariableSizeType::VIEW));
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Arrow extension type \"", format,
                             "\" not supported for geoarrow.wkb"));
   }

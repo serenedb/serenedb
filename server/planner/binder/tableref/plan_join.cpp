@@ -330,18 +330,18 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
         case ExpressionType::COMPARE_LESSTHANOREQUALTO:
         case ExpressionType::COMPARE_LESSTHAN:
           if (asof_idx < comparison_conditions.size()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                             ERR_MSG("Multiple ASOF JOIN inequalities"));
           }
           asof_idx = c;
           break;
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                           ERR_MSG("Invalid ASOF JOIN comparison"));
       }
     }
     if (asof_idx >= comparison_conditions.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Missing ASOF JOIN inequality"));
     }
   }

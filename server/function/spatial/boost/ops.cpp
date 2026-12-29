@@ -62,7 +62,7 @@ int DimOf(const BoostSingle& geom) {
 
 [[noreturn]] void RejectCollection() {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
     ERR_MSG("this function does not support GEOMETRYCOLLECTION arguments"));
 }
 
@@ -453,7 +453,7 @@ BoostPoint InteriorPointOfLines(std::span<const BoostLinestring> lines) {
     }
   }
   if (!closest.Found()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ST_PointOnSurface: geometry is empty"));
   }
   return closest.Closest();
@@ -461,7 +461,7 @@ BoostPoint InteriorPointOfLines(std::span<const BoostLinestring> lines) {
 
 BoostPoint InteriorPointOfPoints(std::span<const BoostPoint> points) {
   if (points.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ST_PointOnSurface: geometry is empty"));
   }
   ClosestToCentroid closest(PointCentroid(points));
@@ -538,7 +538,7 @@ InteriorSection WidestInteriorSection(const BoostPolygon& polygon) {
     AddScanLineCrossings(hole, y, crossings);
   }
   if (crossings.size() % 2 != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ST_PointOnSurface: odd number of scan-line "
                             "crossings, the polygon is invalid"));
   }
@@ -567,7 +567,7 @@ BoostPoint InteriorPointOfPolygons(std::span<const BoostPolygon> polygons) {
     }
   }
   if (max_width < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("ST_PointOnSurface: geometry is empty"));
   }
   return point;
@@ -831,7 +831,7 @@ BoostGeometry RunOverlay(const BoostOverlay op, const BoostSingle& lhs,
     case BoostOverlay::SYM_DIFFERENCE: {
       if (ldim != rdim) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("this function needs both geometries to have the same "
                   "dimension: mixing points, lines and polygons would produce "
                   "a GEOMETRYCOLLECTION, which the geometry engine cannot "

@@ -58,7 +58,7 @@ struct DateFormatMap {
       formats.back().format_specifier, formats.back());
     if (!error.empty()) {
       formats.pop_back();
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG(error));
     }
   }

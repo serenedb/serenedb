@@ -48,7 +48,7 @@ void CSVSniffer::ReplaceTypes() {
   // types supplied as list
   if (names.size() < sniffing_state_machine.options.sql_type_list.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("read_csv: ", sniffing_state_machine.options.sql_type_list.size(),
               " types were provided, but CSV file only has ", names.size(),
               " columns"));

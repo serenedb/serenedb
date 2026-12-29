@@ -101,7 +101,7 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
     }
     if (dictionary_size >= std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("The total length of the dictionary exceeds a 4 byte value "
                 "(uint32_t), failed to export VARIANT to Parquet"));
     }
@@ -196,7 +196,7 @@ static irs::containers::FlatHashSet<VariantLogicalType> GetVariantType(
     case LogicalTypeId::UUID:
       return {VariantLogicalType::UUID};
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
                       ERR_MSG("Type '", type.ToString(),
                               "' can't be translated to a VARIANT type"));
   }
@@ -399,7 +399,7 @@ static idx_t AnalyzeValueData(
         total_size += sizeof(uhugeint_t);
       } else {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_CANNOT_COERCE),
           ERR_MSG("Can't convert VARIANT DECIMAL(", decimal_data.width, ", ",
                   decimal_data.scale, ") to Parquet VARIANT"));
       }
@@ -442,7 +442,7 @@ static idx_t AnalyzeValueData(
     case VariantLogicalType::TIME_NANOS:
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("Can't convert VARIANT of type '",
                 magic_enum::enum_name(type_id), "' to Parquet VARIANT"));
   }
@@ -618,7 +618,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
 
       if (decimal_data.width > 38) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_CANNOT_COERCE),
           ERR_MSG("Can't convert VARIANT DECIMAL(", decimal_data.width, ", ",
                   decimal_data.scale, ") to Parquet VARIANT"));
       } else if (decimal_data.width <= 4) {
@@ -696,7 +696,7 @@ static void WritePrimitiveValueData(const UnifiedVariantVectorData& variant,
     case VariantLogicalType::TIME_NANOS:
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("Can't convert VARIANT of type '",
                 magic_enum::enum_name(type_id), "' to Parquet VARIANT"));
   }

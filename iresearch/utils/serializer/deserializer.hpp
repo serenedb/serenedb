@@ -106,7 +106,7 @@ class Deserializer {
 
  public:
   [[noreturn]] virtual void ThrowInvalid(const std::string& error) const {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(error));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG(error));
   }
 
   virtual bool CanDeserializeProperty(const field_id_t field_id,
@@ -707,7 +707,7 @@ class Deserializer {
   // Handle primitive types, a serializer needs to implement these.
   virtual bool ReadBool() = 0;
   virtual char ReadChar() {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("ReadChar not implemented"));
   }
   virtual int8_t ReadSignedInt8() = 0;

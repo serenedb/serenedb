@@ -95,7 +95,7 @@ int64_t Origin(int64_t bucket, int64_t width, int64_t anchor) {
   if (!TryMultiplyOperator::Operation(bucket, width, result) ||
       !TryAddOperator::Operation(result, anchor, result)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
       ERR_MSG("Bucket ", bucket, " of width ", width, " is out of range"));
   }
   return result;
@@ -121,7 +121,7 @@ dtime_t Unbucket<dtime_t>(int64_t bucket, int64_t width, int64_t anchor) {
   const auto micros = Origin(bucket, width, anchor);
   if (micros < 0 || micros >= Interval::MICROS_PER_DAY) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
       ERR_MSG("Bucket ", bucket, " of width ", width, " is not a time of day"));
   }
   return dtime_t(micros);

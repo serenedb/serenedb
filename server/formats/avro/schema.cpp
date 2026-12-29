@@ -36,7 +36,7 @@ namespace {
 constexpr int64_t MAX_DECIMAL_WIDTH = 38;
 
 [[noreturn]] void ThrowSchema(std::string_view message) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                   ERR_MSG("Invalid Avro schema: ", message));
 }
 
@@ -286,7 +286,7 @@ AvroType SchemaParser::Record(const JSONNode& object, std::string_view name,
     ThrowSchema("record type must have \"fields\"");
   }
   if (!expanding.insert(full_name).second) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Recursive Avro types not supported: ", name));
   }
   child_list_t<AvroType> children;
@@ -307,7 +307,7 @@ AvroType SchemaParser::Record(const JSONNode& object, std::string_view name,
                                " must have a \"type\""));
     }
     if (field_name->size == 0) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Empty avro field name"));
     }
     auto child = Parse(*field_type, record_space);
@@ -443,7 +443,7 @@ AvroSchema ParseAvroSchema(const std::string& json) {
   JSONParseError error;
   auto root = parser.Parse(json.data(), json.size(), error);
   if (!root) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Avro schema is not valid JSON: ", error.message));
   }
   AvroSchema result;

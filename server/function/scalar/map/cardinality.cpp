@@ -91,7 +91,7 @@ static std::unique_ptr<FunctionData> CardinalityBind(
   auto& bound_function = input.GetBoundFunction();
   auto& arguments = input.GetArguments();
   if (arguments.size() != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("Cardinality must have exactly one arguments"));
   }
 
@@ -111,7 +111,7 @@ static std::unique_ptr<FunctionData> CardinalityBind(
     }
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
         ERR_MSG("Cardinality can only operate on MAPs, LISTs and ARRAYs"));
   }
 

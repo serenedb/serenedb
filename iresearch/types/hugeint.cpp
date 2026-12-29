@@ -186,7 +186,7 @@ void Hugeint::ThrowNegateOutOfRange() {
 
 void Hugeint::ThrowOutOfRange(int errcode, std::string_view what, hugeint_t lhs,
                               std::string_view op, hugeint_t rhs) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+  THROW_SQL_ERROR(ERR_CODE(errcode),
                   ERR_MSG(what, ": ", lhs, " ", op, " ", rhs));
 }
 

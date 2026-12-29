@@ -67,7 +67,7 @@ BoundStatement Binder::Bind(SetVariableStatement& stmt) {
     select_node->from_table = std::make_unique<EmptyTableRef>();
     auto bound_select = Bind(*select_node);
     if (bound_select.types.size() > 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("SET variable expected a single input"));
     }
     op = std::move(bound_select.plan);
@@ -147,7 +147,7 @@ BoundStatement Binder::Bind(SetStatement& stmt) {
       return Bind(set_stmt);
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Type not implemented for SetType"));
   }
 }

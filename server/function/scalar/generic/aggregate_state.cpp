@@ -198,7 +198,7 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
 
   if (input.data[0].GetType().InternalType() !=
       input.data[1].GetType().InternalType()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("Aggregate state combine type mismatch, expect ",
                             input.data[0].GetType().ToString(), ", got ",
                             input.data[1].GetType().ToString()));
@@ -391,7 +391,7 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   auto& arg_return_type = arguments[0]->GetReturnType();
   if (!arg_return_type.IsAggregateState()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Can only ", SQLQuotedIdentifier::ToString(function.GetName()),
               " ", arg_return_type.ToString(), ", not AGGREGATE_STATE"));
   }
@@ -439,7 +439,7 @@ std::unique_ptr<ExportAggregateBindData> BindAggregateStateInternal(
   const idx_t argument_count = inner->aggr.GetArguments().size();
   if (argument_count > column_count) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("to_aggregate_state: argument count ", argument_count,
               " exceeds the number of state columns (", column_count, ")"));
   }
@@ -479,7 +479,7 @@ std::unique_ptr<FunctionData> BindAggregateState(
         auto left_params = left_props.find("parameters");
         auto right_params = right_props.find("parameters");
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("Cannot COMBINE aggregate states of \"",
                   StringValue::Get(left_name->second),
                   "\" that were created with different parameters: ",
@@ -493,7 +493,7 @@ std::unique_ptr<FunctionData> BindAggregateState(
       }
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("Cannot COMBINE aggregate states from different functions, ",
               left_type.ToString(), " <> ", right_type.ToString()));
   }
@@ -762,7 +762,7 @@ LogicalType ParseSignatureType(BindScalarFunctionInput& input,
                                const Value& arg) {
   if (arg.IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("to_aggregate_state: the signature cannot contain NULL values"));
   }
   if (arg.type().id() == LogicalTypeId::TYPE) {
@@ -772,7 +772,7 @@ LogicalType ParseSignatureType(BindScalarFunctionInput& input,
     return input.GetNamedType(StringValue::Get(arg));
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("to_aggregate_state: the signature must be a list of types"));
 }
 
@@ -790,7 +790,7 @@ void ParseConstantParameters(const Value& constants, idx_t argument_count,
   }
   if (constants.type().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("to_aggregate_state: the constant parameters must be a list with "
               "one entry per argument (use NULL for arguments that are not "
               "bound to a constant), e.g. [NULL, '|']"));
@@ -798,7 +798,7 @@ void ParseConstantParameters(const Value& constants, idx_t argument_count,
   auto& children = ListValue::GetChildren(constants);
   if (children.size() != argument_count) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("to_aggregate_state: the constant parameters list has ",
               children.size(), " entries but the aggregate has ",
               argument_count,
@@ -825,14 +825,14 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
   }
   if (order_value.type().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG(
         "to_aggregate_state: the ORDER BY argument must be a list of {column, "
         "order} structs, e.g. [{'column': 1, 'order': 'DESC NULLS LAST'}]"));
   }
   for (auto& entry : ListValue::GetChildren(order_value)) {
     if (entry.IsNull() || entry.type().id() != LogicalTypeId::STRUCT) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("to_aggregate_state: each ORDER BY entry must be "
                               "a {column, order} struct"));
     }
@@ -847,13 +847,13 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
       }
     }
     if (column.IsNull() || order.IsNull()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("to_aggregate_state: each ORDER BY entry must "
                               "have a non-NULL 'column' and 'order'"));
     }
     if (order.type().id() != LogicalTypeId::VARCHAR) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("to_aggregate_state: the 'order' of an ORDER BY entry must be "
                 "a string, e.g. 'DESC NULLS LAST'"));
     }
@@ -861,7 +861,7 @@ void ParseOrderBys(const Value& order_value, idx_t column_count,
     state_order.column = column.GetValue<uint32_t>();
     if (state_order.column >= column_count) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("to_aggregate_state: ORDER BY column ", state_order.column,
                 " is out of range (the state has ", column_count, " columns)"));
     }
@@ -883,7 +883,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     }
     if (!arguments[i]->IsFoldable()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
         ERR_MSG("to_aggregate_state: the aggregate name, signature and "
                 "constant parameters must be constant"));
     }
@@ -895,7 +895,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
   auto signature_val = input.GetNonNullConstant(2);
   if (signature_val.type().id() != LogicalTypeId::LIST) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("to_aggregate_state: the signature must be a list of types"));
   }
   // the signature lists all of the argument types in order
@@ -922,7 +922,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
                                          constant_parameters);
   auto& aggr = bind_data->aggr;
   if (!aggr.HasGetStateTypeCallback()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Aggregate function \"", function_name,
                             "\" does not have a state type callback defined - "
                             "cannot convert to its state"));
@@ -935,7 +935,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     if (state_type.id() != LogicalTypeId::LIST ||
         ListType::GetChildType(state_type).id() != LogicalTypeId::STRUCT) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG(
           "to_aggregate_state: an ordered aggregate state value must be a LIST "
           "of STRUCTs (the buffer of values), e.g. [{'v0': ...}, ...]"));
@@ -948,7 +948,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     auto& aggr_arguments = aggr.GetArguments();
     if (aggr_arguments.size() > column_count) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("to_aggregate_state: argument count ", aggr_arguments.size(),
                 " exceeds the number of state columns (", column_count, ")"));
     }
@@ -962,7 +962,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(
     auto order_value = input.GetConstant(4);
     ParseOrderBys(order_value, column_count, orders);
     if (orders.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("to_aggregate_state: an ordered aggregate state "
                               "must have at least one ORDER BY key"));
     }
@@ -1337,7 +1337,7 @@ std::unique_ptr<BoundAggregateExpression> ExportAggregateFunction::Bind(
   auto& bound_function = child_aggregate->Function();
   if (!bound_function.HasStateCombineCallback()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Cannot use EXPORT_STATE for non-combinable function ",
               SQLQuotedIdentifier::ToString(bound_function.GetName())));
   }

@@ -494,7 +494,7 @@ struct MinMaxNOperation {
                                             const char* function_name) {
     const auto n_idx = n_format.sel->get_index(row);
     if (!n_format.validity.RowIsValid(n_idx)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Invalid input for ", function_name,
                               ": n value cannot be NULL"));
     }

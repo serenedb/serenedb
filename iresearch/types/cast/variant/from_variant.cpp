@@ -110,7 +110,7 @@ static bool FinalizeErrorMessage(FromVariantConversionData& conversion_data,
     *parameters.error_message = std::move(conversion_error);
     return false;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG(conversion_error));
 }
 
@@ -824,7 +824,7 @@ static bool CastVariant(FromVariantConversionData& conversion_data,
               decimal_payload);
           default:
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
               ERR_MSG(
                 "Can't convert VARIANT to DECIMAL value of physical type: ",
                 magic_enum::enum_name(physical_type)));

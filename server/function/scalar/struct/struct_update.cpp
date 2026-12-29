@@ -98,7 +98,7 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("Missing required arguments for struct_update function."));
   }
   for (const auto& argument : arguments) {
@@ -108,11 +108,11 @@ static std::unique_ptr<FunctionData> StructUpdateBind(
   }
   if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("The first argument to struct_update must be a STRUCT"));
   }
   if (arguments.size() < 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("Can't update nothing into a STRUCT"));
   }
 

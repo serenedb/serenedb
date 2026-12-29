@@ -72,7 +72,7 @@ std::shared_ptr<IcebergDeleteData> IcebergDeletionVector::FromBlob(
   }
   if (!error.empty()) [[unlikely]] {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Deletion vector at offset ", *file.content_offset, " of file '",
               file.file_path, "' is corrupt: ", error));
   }

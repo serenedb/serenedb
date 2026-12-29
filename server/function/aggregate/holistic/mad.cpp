@@ -431,7 +431,7 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
             hugeint_t, hugeint_t, hugeint_t>(type, type);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG(
               "Unimplemented Median Absolute Deviation DECIMAL aggregate"));
       }
@@ -453,7 +453,7 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(
 
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
   }
 }

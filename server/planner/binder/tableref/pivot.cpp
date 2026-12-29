@@ -156,7 +156,7 @@ static void ExtractPivotExpressions(BindContext& source,
           throw irs::ParameterNotResolved{};
         }
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("PIVOT expression cannot contain qualified columns"),
           CURSOR_POS(child_colref));
       }
@@ -184,7 +184,7 @@ static void VisitPivotAggregates(Binder& binder,
     }
   }
   if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
                     ERR_MSG("Columns can only be referenced within the "
                             "aggregate of a PIVOT expression"),
                     CURSOR_POS(*expr));
@@ -658,7 +658,7 @@ static void BindPivotConstantInList(std::unique_ptr<ParsedExpression>& expr,
   ConstantBinder const_binder(binder, binder.context, "PIVOT IN list");
   auto bound_expr = const_binder.Bind(expr);
   if (!bound_expr->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("PIVOT IN list must contain constant expressions"),
                     CURSOR_POS(*expr));
   }
@@ -683,7 +683,7 @@ static bool TryExtractUnpivotList(
       Identifier name(
         downCast<ConstantExpression>(expr).GetLiteral().ToValue().ToString());
       if (name.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("UNPIVOT - empty column name not supported"),
                         CURSOR_POS(expr));
       }
@@ -715,7 +715,7 @@ static void BindPivotInList(std::unique_ptr<ParsedExpression>& expr,
       }
       if (colref.IsQualified()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
           ERR_MSG("PIVOT IN list cannot contain qualified column references"),
           CURSOR_POS(*expr));
       }
@@ -911,7 +911,7 @@ static PivotValues NamedValues(ClientContext& context, const PivotRef& ref,
       values.size() == 1 ? values.front() : Value::TUPLE(values);
     if (!seen.insert(value).second) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
         ERR_MSG("The value \"", TextOf(context, value),
                 "\" was specified multiple times in the IN clause"),
         CURSOR_POS(ref));
@@ -1004,13 +1004,13 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   // parse the aggregate, and extract the referenced columns from the aggregate
   for (auto& aggr : ref.aggregates) {
     if (aggr->HasSubquery()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Pivot expression cannot contain subqueries"),
                       CURSOR_POS(*aggr));
     }
     if (aggr->IsWindow()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
         ERR_MSG("Pivot expression cannot contain window functions"),
         CURSOR_POS(*aggr));
     }
@@ -1018,13 +1018,13 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
     ExtractPivotAggregateExpression(*this, aggr, pivot_aggregates);
     if (pivot_aggregates.size() != aggregate_count + 1) {
       if (pivot_aggregates.size() == aggregate_count) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("Pivot expression must contain exactly one "
                                 "aggregate, but no aggregates were found"),
                         CURSOR_POS(*aggr));
       }
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Pivot expression must contain exactly one aggregate, but ",
                 pivot_aggregates.size() - aggregate_count, " were found"),
         CURSOR_POS(*aggr));
@@ -1044,7 +1044,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
       if (pivot_entry.values.empty()) {
         if (!pivot_entry.expr) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
             ERR_MSG("PIVOT IN list - expected an expression or value"),
             CURSOR_POS(ref));
         }
@@ -1056,7 +1056,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
       const auto values_size = pivot_entry.values.size();
       if (values_size != expected_size) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("PIVOT IN list - inconsistent amount of rows - expected ",
                   expected_size, " but got ", values_size),
           CURSOR_POS(ref));
@@ -1141,7 +1141,7 @@ std::unique_ptr<SelectNode> Binder::BindPivot(
   auto pivot_limit = Settings::Get<PivotLimitSetting>(context);
   if (total_pivots >= pivot_limit) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_TOO_MANY_COLUMNS),
       ERR_MSG("Pivot column limit of ", pivot_limit,
               " exceeded. Use SET pivot_limit=X to increase the limit."),
       CURSOR_POS(ref));
@@ -1244,7 +1244,7 @@ static void ExtractUnpivotColumns(
     return;
   }
   if (expr.GetExpressionType() == ExpressionType::SUBQUERY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("UNPIVOT list cannot contain subqueries"),
                     CURSOR_POS(expr));
   }
@@ -1272,7 +1272,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
     ExtractUnpivotEntries(child_binder, entry, unpivot_entries);
   }
   if (unpivot_entries.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("UNPIVOT clause must unpivot on at least one "
                             "column - zero were provided"),
                     CURSOR_POS(ref));
@@ -1285,7 +1285,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
       ExtractUnpivotColumns(*unpivot_expr, columns);
       if (columns.empty()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
             "UNPIVOT clause must contain exactly one column - expression \"",
             unpivot_expr->ToString(), "\" does not contain any"),
@@ -1293,7 +1293,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
       }
       if (columns.size() > 1) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
             "UNPIVOT clause must contain exactly one column - expression \"",
             unpivot_expr->ToString(), "\" contains multiple (",
@@ -1348,7 +1348,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
   for (idx_t v_idx = 1; v_idx < unpivot_entries.size(); v_idx++) {
     if (unpivot_entries[v_idx].expressions.size() !=
         unpivot_entries[0].expressions.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("UNPIVOT value count mismatch - entry has ",
                               unpivot_entries[v_idx].expressions.size(),
                               " values, but expected all entries to have ",
@@ -1391,7 +1391,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(
   // construct the unpivot lists for the set of unpivoted columns
   if (ref.unpivot_names.size() != unpivot_expressions.size()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("UNPIVOT name count mismatch - got ", ref.unpivot_names.size(),
               " names but ", unpivot_expressions.size(), " expressions"),
       CURSOR_POS(ref));

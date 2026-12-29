@@ -74,13 +74,13 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
                            const IcebergDeleteScanEntry& scan_entry) {
   auto& data_file = scan_entry.file;
   if (context.metadata.iceberg_version < 3) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("DeletionVector not supported in Iceberg V",
                             context.metadata.iceberg_version));
   }
   if (!data_file.referenced_data_file) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Puffin delete file is missing 'referenced_data_file'"));
   }
 
@@ -88,12 +88,12 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
   flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
   auto file_handle = context.fs.OpenFile(data_file.file_path, flags);
   if (!data_file.content_offset) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Puffin delete file is missing 'content_offset'"));
   }
   if (!data_file.content_size_in_bytes) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Puffin delete file is missing 'content_size_in_bytes'"));
   }
 
@@ -102,7 +102,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
   const auto file_size = context.fs.GetFileSize(*file_handle);
   if (offset < 0 || length <= 0 || length > file_size - offset) [[unlikely]] {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Deletion vector at offset ", offset, " of file '",
               data_file.file_path, "' is corrupt: its ", length,
               " bytes are not within the ", file_size, " bytes of the file"));
@@ -116,7 +116,7 @@ static void ScanPuffinFile(const IcebergDeleteExecutionContext& context,
       VerifyPuffinDeletionVector(context.fs, *file_handle, offset, length);
     if (auto error = std::get_if<std::string>(&verification_result)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(*error,
                 ". Older versions of DuckDB wrote deletion vector files as "
                 "bare blobs. To read those files, run \"SET ",
@@ -153,7 +153,7 @@ static void ScanPositionalDeleteFile(
   if (!FlatVector::Validity(result.data[0]).CheckAllValid(result.size()) ||
       !FlatVector::Validity(result.data[1]).CheckAllValid(result.size()))
     [[unlikely]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Positional delete file '", data_file.file_path,
                             "' is corrupt: it has a NULL file_path or pos"));
   }
@@ -183,7 +183,7 @@ static void ScanPositionalDeleteFile(
     }
     if (row_ids[i] < 0) [[unlikely]] {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Positional delete file '", data_file.file_path,
                 "' is corrupt: it has a negative pos ", row_ids[i]));
     }
@@ -219,7 +219,7 @@ static void ColumnsReferencedByEqualityIds(
   for (auto id : equality_ids) {
     auto entry = id_to_column.find(id);
     if (entry == id_to_column.end()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Equality-delete field id ", id,
                               " is missing from the global delete schema"));
     }
@@ -246,14 +246,14 @@ static void ScanEqualityDeleteFile(
                                  data_file.equality_ids);
   auto& equality_values = delete_file.equality_values;
   if (data_file.record_count < 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Equality delete file '", data_file.file_path,
                             "' has a negative record count"));
   }
   auto expected_row_count = NumericCast<idx_t>(data_file.record_count);
   if (equality_values.size() > expected_row_count ||
       source.size() > expected_row_count - equality_values.size()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Equality delete file '", data_file.file_path,
                             "' contains more rows than its record count of ",
                             expected_row_count));
@@ -263,7 +263,7 @@ static void ScanEqualityDeleteFile(
                                expected_row_count);
   } else {
     if (equality_values.ColumnCount() != result.ColumnCount()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Equality delete file '", data_file.file_path,
                               "' produced chunks with differing schemas"));
     }
@@ -271,7 +271,7 @@ static void ScanEqualityDeleteFile(
          column_idx++) {
       if (equality_values.data[column_idx].GetType() !=
           result.data[column_idx].GetType()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Equality delete file '", data_file.file_path,
                                 "' produced chunks with differing schemas"));
       }
@@ -289,7 +289,7 @@ static std::vector<MultiFileColumnDefinition> BuildEqualityDeleteSchema(
   for (auto& scan_entry_ref : scan_entries) {
     auto& data_file = scan_entry_ref.get().file;
     if (data_file.equality_ids.empty()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Equality-delete file '", data_file.file_path,
                               "' has no 'equality_ids'"));
     }
@@ -299,7 +299,7 @@ static std::vector<MultiFileColumnDefinition> BuildEqualityDeleteSchema(
       }
       auto column = schemas.FindColumnByFieldId(field_id);
       if (!column) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Equality-delete file '", data_file.file_path,
                                 "' references field id ", field_id,
                                 ", but no table schema contains that field"));
@@ -448,7 +448,7 @@ IcebergDeleteScanResult IcebergDeleteFileScanner::ScanFiles(
           equality_delete_entries.emplace_back(scan_entry);
           break;
         default:
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                           ERR_MSG("Delete manifest references Parquet file '",
                                   data_file.file_path, "' with content type ",
                                   static_cast<int>(data_file.content)));
@@ -568,7 +568,7 @@ IcebergDeletePlan IcebergDeleteExecutionState::ProcessDeletes(
   for (auto& position : positions) {
     if (position->type == IcebergDeleteType::DELETION_VECTOR) {
       if (assembled) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Two deletion vectors reference the same data "
                                 "file in a scan task"));
       }

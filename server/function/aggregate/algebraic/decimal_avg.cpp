@@ -149,7 +149,7 @@ static std::unique_ptr<FunctionData> BindDecimalAverage(
   }
   if (input_type.id() != LogicalTypeId::DECIMAL) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("decimal_average requires a DECIMAL argument, got ",
               input_type.ToString(),
               "; cast the input explicitly, e.g. col::DECIMAL(18,2)"));

@@ -211,7 +211,7 @@ struct DateTrunc {
   }
 
   [[noreturn]] static void ThrowOutOfRange() {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Date and time not in timestamp range"));
   }
 

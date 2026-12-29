@@ -754,7 +754,7 @@ int64_t ShellState::StringToInt(const std::string& arg) {
   }
   const auto result = static_cast<int64_t>(value);
   if (parsed.ec == std::errc::result_out_of_range || result != value) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("The number \"", arg, "\" is out of range"));
   }
   return result;
@@ -3164,7 +3164,7 @@ idx_t ShellState::ReadCopyData(char* buffer, idx_t size) {
     if (read < size && ferror(stream)) {
       const int error = errno;
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
         ERR_MSG("Failed to read the COPY data: ", strerror(error)));
     }
     return read;
@@ -3193,7 +3193,7 @@ void ShellState::WriteCopyData(const char* data, idx_t size) {
   if (fwrite(data, 1, size, copy_out_file) != size) {
     const int error = errno;
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
       ERR_MSG("Failed to write the COPY data: ", strerror(error)));
   }
 }
@@ -3332,7 +3332,7 @@ std::string ShellState::ReadFileContents(const std::string& filename) {
   FILE* f = fopen(filename.c_str(), "rb");
   if (!f) {
     const int error = errno;
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
                     ERR_MSG("cannot open '", filename,
                             "' for reading: ", strerror(error), "\n"));
   }

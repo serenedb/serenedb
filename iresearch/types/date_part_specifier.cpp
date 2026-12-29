@@ -106,7 +106,7 @@ DatePartSpecifier GetDatePartSpecifier(std::string_view specifier) {
   DatePartSpecifier result;
   if (!TryGetDatePartSpecifier(specifier, result)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("extract specifier \"", specifier, "\" not recognized"));
   }
   return result;

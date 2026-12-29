@@ -360,7 +360,7 @@ struct IntervalAverageOperation
     } else {
       if (!TryDivideInterval(state.value, static_cast<double>(state.count),
                              target)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                         ERR_MSG("interval out of range"));
       }
     }

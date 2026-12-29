@@ -121,7 +121,7 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
     }
     if (!child->IsFoldable()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
         ERR_MSG("make_type function arguments must be constant expressions"));
     }
     auto val = ExpressionExecutor::EvaluateScalar(input.context, *child);
@@ -130,14 +130,14 @@ static std::unique_ptr<Expression> BindMakeTypeFunctionExpression(
 
   if (args.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("make_type function requires at least one argument"));
   }
 
   if (args.front().second.type() != LogicalType::VARCHAR ||
       args.front().second.IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG(
         "make_type function first argument must be the type name as VARCHAR"));
   }

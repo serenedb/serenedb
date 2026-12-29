@@ -641,7 +641,7 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
   if (read.version && read.version->IsSet()) {
     if (read.version->kind == VersionKind::GcsGeneration && kind != Kind::Gcs) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("GCS generation selection requires a GCS provider"));
     }
     call.query.emplace_back(read.version->kind == VersionKind::S3VersionId
@@ -653,7 +653,7 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
     call.headers.Set("If-Match", read.condition_value);
   } else if (read.condition == Condition::Generation) {
     if (kind != Kind::Gcs) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("GCS generation checks require a GCS provider"));
     }
     call.headers.Set("x-goog-if-generation-match", read.condition_value);
@@ -671,13 +671,13 @@ Version S3Store::VersionOf(const http::Headers& headers) const {
       uint64_t generation = 0;
       if (!absl::SimpleAtoi(header.value, &generation) || generation == 0) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
           ERR_MSG("gcs_generation must be a positive uint64 decimal"));
       }
       Version version{VersionKind::GcsGeneration, absl::StrCat(generation)};
       if (result.IsSet() && result != version) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
           ERR_MSG("Conflicting x-goog-generation response headers"));
       }
       result = std::move(version);
@@ -774,7 +774,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
           result.token = text;
         } else if (entry == Entry::Contents) {
           if (!has_key || key.empty()) {
-            THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                             ERR_MSG("Malformed S3 list response for \"",
                                     Display(prefix), "\""));
           }
@@ -783,7 +783,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
           object.etag = std::move(etag);
           if (!absl::SimpleAtoi(size, &object.size)) {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_IO_ERROR),
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
               ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
           if (!modified.empty() &&
@@ -791,7 +791,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
                 modified.data(), modified.size(), object.last_modified, true) !=
                 duckdb::TimestampCastResult::SUCCESS) {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_IO_ERROR),
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
               ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
         } else if (entry == Entry::Common && !common.empty()) {
@@ -807,7 +807,7 @@ void S3Store::List(std::string_view prefix, bool delimited,
     }
     if (parsed >= _options.retries) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
         ERR_MSG("Malformed S3 list response for \"", Display(prefix), "\""));
     }
   }
@@ -890,7 +890,7 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
       });
     if (!parsed || !deleted) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
         ERR_MSG("Malformed S3 bulk delete response for \"", Display({}), "\""));
     }
     if (!errors.empty()) {
@@ -1060,7 +1060,7 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     Throw(call, failure);
   }
   if (part.id.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
                     ERR_MSG("Unexpected response when uploading to S3"));
   }
   return part;
@@ -1094,7 +1094,7 @@ std::string S3Store::UploadComplete(std::string_view key,
   if (!completed) {
     if (exclusive && failure.status == 412) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_DUPLICATE_FILE),
         ERR_MSG("Cannot create file \"", Display(key), "\": File exists"));
     }
     Throw(call, failure);
@@ -1108,7 +1108,7 @@ std::string S3Store::UploadComplete(std::string_view key,
               "aborted"));
   }
   if (root->name == "Error") {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FDW_ERROR),
                     ERR_MSG("S3 multipart upload completion for \"",
                             Display(key), "\" failed: ",
                             root->code.empty() ? "S3 returned an embedded error"
@@ -1171,7 +1171,7 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   if (!Execute(call, sink, failure)) {
     if (exclusive && failure.status == 412) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_DUPLICATE_FILE),
         ERR_MSG("Cannot create file \"", Display(key), "\": File exists"));
     }
     Throw(call, failure);

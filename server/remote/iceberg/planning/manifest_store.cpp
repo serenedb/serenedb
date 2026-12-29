@@ -203,7 +203,7 @@ void IcebergManifestStore::LoadManifestList() {
             break;
           default:
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
               ERR_MSG("IcebergManifestContentType: ",
                       static_cast<int>(manifest_list_entry.file.content)));
         }

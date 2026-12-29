@@ -328,7 +328,7 @@ std::shared_ptr<void> GlobalObjectCache::GetOrCreatePersistent(
   absl::FunctionRef<std::shared_ptr<void>()> create) {
   auto* objects = target.cache->Persistent();
   if (!objects) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                     ERR_MSG("Cannot create objects in a closed database"));
   }
   return objects->GetOrCreate(key, create);

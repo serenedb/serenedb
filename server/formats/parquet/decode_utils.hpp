@@ -31,7 +31,7 @@ class ParquetDecodeUtils {
   static void CheckWidth(const uint8_t width) {
     if (width > BITPACK_MAX_WIDTH) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("The width (", width,
                 ") of the bitpacked data exceeds the supported max width (",
                 BITPACK_MAX_WIDTH, "), the file might be corrupted."));
@@ -43,7 +43,7 @@ class ParquetDecodeUtils {
     CheckWidth(width);
     if (width > sizeof(T) * BITPACK_DLEN) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("The width (", width,
                 ") of the bitpacked data exceeds the maximum width (",
                 sizeof(T) * BITPACK_DLEN,
@@ -105,7 +105,7 @@ class ParquetDecodeUtils {
     CheckWidthOf<T>(width);
     if (count % BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE != 0) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Aligned bitpacking count must be a multiple of ",
                 BitpackingPrimitives::BITPACKING_ALGORITHM_GROUP_SIZE));
     }
@@ -148,7 +148,7 @@ class ParquetDecodeUtils {
       EncodingUtil::TryDecodeUnsignedLEB128(buf.ptr, buf.len, result);
     if (size == 0) {
       buf.available(EncodingUtil::MaxLEB128Size<T>());
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Varint-decoding found too large number"));
     }
     buf.unsafe_inc(size);

@@ -60,7 +60,7 @@ std::unique_ptr<FunctionData> WriteBlobBind(
   const std::vector<LogicalType>& sql_types) {
   if (sql_types.size() != 1 || sql_types.back().id() != LogicalTypeId::BLOB) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("\"COPY (FORMAT BLOB)\" only supports a single BLOB column"));
   }
 
@@ -69,7 +69,7 @@ std::unique_ptr<FunctionData> WriteBlobBind(
   for (const auto* option : CopyOptionsByName(input.info.options)) {
     const auto& option_name = option->first;
     if (option_name != "compression" && option_name != "compression_level") {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Unrecognized option for COPY (FORMAT BLOB): ",
                               SQLIdentifier::ToString(option_name)));
     }

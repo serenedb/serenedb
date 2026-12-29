@@ -27,7 +27,7 @@ std::unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("Missing required arguments for union_tag function."));
   }
 
@@ -37,13 +37,13 @@ std::unique_ptr<FunctionData> UnionTagBind(BindScalarFunctionInput& input) {
 
   if (LogicalTypeId::UNION != arguments[0]->GetReturnType().id()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("First argument to union_tag function must be a union type."));
   }
 
   if (arguments.size() > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG("Too many arguments, union_tag takes at most one argument."));
   }
 

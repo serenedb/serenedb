@@ -362,7 +362,7 @@ class VariantVisitor {
 
   static void CheckDepth(idx_t depth) {
     if (depth >= MAX_RECURSION_DEPTH) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("VARIANT exceeds maximum recursion depth of ",
                               MAX_RECURSION_DEPTH));
     }

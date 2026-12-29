@@ -335,7 +335,7 @@ scalar_function_t GetOverflowCheckFunction(PhysicalType type) {
       return &OverflowCheckFunction<uhugeint_t, CHECKED_OP, MODE>;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for GetOverflowCheckFunction: ",
                 magic_enum::enum_name(type)));
   }

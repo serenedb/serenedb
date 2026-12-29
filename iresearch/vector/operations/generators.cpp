@@ -46,7 +46,7 @@ void VectorOperations::GenerateSequence(Vector& result, idx_t count,
                                         int64_t start, int64_t increment) {
   if (!result.GetType().IsNumeric()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Invalid Type [", result.GetType().ToString(),
               "]: Can only generate sequences for numeric values!"));
   }
@@ -70,7 +70,7 @@ void VectorOperations::GenerateSequence(Vector& result, idx_t count,
       TemplatedGenerateSequence<uint64_t>(result, count, sel, start, increment);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unimplemented type for generate sequence"));
   }
 }

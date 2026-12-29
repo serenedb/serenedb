@@ -3374,7 +3374,7 @@ void JSONStringWriter::BeforeValue() {
 
 void JSONStringWriter::ThrowNotFinite() {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
     ERR_MSG("Failed to write JSON: NaN and Infinity are not allowed"));
 }
 
@@ -3383,7 +3383,7 @@ char* JSONStringWriter::WriteCheckedString(char* out, std::string_view value,
   auto end = WriteString(out, value, flags);
   if (!end) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
       ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
   }
   return end;
@@ -3393,7 +3393,7 @@ char* JSONStringWriter::WriteCheckedKey(char* out, std::string_view key,
                                         JSONWriteFlags flags) {
   auto end = WriteString(out, key, flags);
   if (!end) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
                     ERR_MSG("Failed to write JSON: a key is not valid UTF-8"));
   }
   *end++ = ':';
@@ -3691,7 +3691,7 @@ idx_t JSONStringWriter::CheckedStringLength(std::string_view value,
   }
   if (!JSONStringValid(value, flags)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
       ERR_MSG("Failed to write JSON: a string is not valid UTF-8"));
   }
   return StringLength(value);
@@ -4005,7 +4005,7 @@ std::unique_ptr<JSONDocument> JSONDocument::Parse(const char* data, idx_t len,
   JSONParseError error;
   auto result = TryParse(data, len, error, flags);
   if (!result) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                     ERR_MSG("Failed to parse JSON at byte ", error.position,
                             " of input: ", error.message));
   }

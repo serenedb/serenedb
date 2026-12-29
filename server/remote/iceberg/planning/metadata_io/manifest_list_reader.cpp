@@ -40,7 +40,7 @@ template<typename T>
 static T ReadRequiredField(
   const char* name, const typename VectorIterator<T>::ValueEntry& entry) {
   if (!entry.IsValid()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("required field '", name, "' is NULL!"));
   }
   return entry.GetValueUnsafe();
@@ -64,7 +64,7 @@ static std::optional<idx_t> ReadOptionalCount(
   auto value = entry.GetValueUnsafe();
   if (value < 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("manifest_file field '", name, "' cannot be negative"));
   }
   return NumericCast<idx_t>(value);

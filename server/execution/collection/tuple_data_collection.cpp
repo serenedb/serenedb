@@ -75,7 +75,7 @@ void TupleDataCollection::Initialize() {
   D_ASSERT(!layout.GetTypes().empty());
   if (TuplesPerBlock() == 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("Too many columns: tuple width exceeds block size of ",
               allocator->GetBufferManager().GetBlockSize()));
   }

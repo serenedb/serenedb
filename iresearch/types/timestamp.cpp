@@ -307,13 +307,13 @@ timestamp_t Timestamp::FromCString(const char* str, idx_t len, bool use_offset,
       break;
     case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
         ERR_MSG(UnsupportedTimezoneError(std::string_view(str, len))));
     case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
                       ERR_MSG(FormatError(std::string_view(str, len))));
     case TimestampCastResult::ERROR_RANGE:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
                       ERR_MSG(RangeError(std::string_view(str, len))));
   }
   return result;
@@ -491,7 +491,7 @@ date_t Timestamp::GetDateNS(timestamp_ns_t timestamp) {
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowInfiniteTime(
   const char* type) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                   ERR_MSG("Can't get ", type, " of infinite TIMESTAMP"));
 }
 
@@ -509,14 +509,14 @@ bool Timestamp::TryFromDatetime(date_t date, dtime_tz_t timetz,
 }
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowDatetimeRange() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                   ERR_MSG("Date and time not in timestamp range"));
 }
 
 void Timestamp::Convert(timestamp_t timestamp, date_t& out_date,
                         dtime_t& out_time) {
   if (!timestamp.IsFinite()) [[unlikely]] {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Date out of range in timestamp conversion"));
   }
   int64_t days = 0;
@@ -543,7 +543,7 @@ timestamp_t Timestamp::GetCurrentTimestamp() {
 
 [[noreturn, gnu::noinline]] void Timestamp::ThrowEpochRange(const char* unit) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
     ERR_MSG("Could not convert Timestamp(", unit, ") to Timestamp(US)"));
 }
 

@@ -158,7 +158,7 @@ void Uhugeint::ThrowConvertOutOfRange(double value, PhysicalType source) {
 void Uhugeint::ThrowOutOfRange(int errcode, std::string_view what,
                                uhugeint_t lhs, std::string_view op,
                                uhugeint_t rhs) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+  THROW_SQL_ERROR(ERR_CODE(errcode),
                   ERR_MSG(what, ": ", lhs, " ", op, " ", rhs));
 }
 

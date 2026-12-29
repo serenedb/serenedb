@@ -83,7 +83,7 @@ std::string DirectoryPrefix(std::string_view directory) {
 
 void RequireClosed(const MemoryFile& file, const char* verb) {
   if (!file.closed.load(std::memory_order_acquire)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
                     ERR_MSG("Cannot ", verb, " file \"", file.path,
                             "\": it is still open for writing"));
   }

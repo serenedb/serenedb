@@ -195,7 +195,7 @@ static void ParseMarkdownOptions(const named_argument_map_t& named_parameters,
         }
       }
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("Unknown parameter for read_markdown: ", key));
     }
   }
@@ -853,7 +853,7 @@ static void ParseMarkdownFilename(ClientContext& context,
     ->ParseOption(it->first, it->second, file_options, context);
   if (file_options.filename_column !=
       MultiFileOptions::DEFAULT_FILENAME_COLUMN) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("The Markdown readers name the file column "
                             "\"filename\": FILENAME takes a boolean"));
   }

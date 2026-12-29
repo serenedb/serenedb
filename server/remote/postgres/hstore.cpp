@@ -70,7 +70,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
       }
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("syntax error in hstore: unexpected end of string"));
   }
 
@@ -85,7 +85,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
       ++pos;
       if (pos >= input.size()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("syntax error in hstore: unexpected end of string"));
       }
       result += input[pos];
@@ -96,7 +96,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
   }
 
   if (is_key && result.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("syntax error in hstore, near \"",
                             input.substr(pos, 1), "\" at position ", pos));
   }
@@ -109,7 +109,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t& pos,
 void ExpectArrow(std::string_view input, size_t& pos) {
   SkipWhitespace(input, pos);
   if (pos + 1 >= input.size() || input[pos] != '=' || input[pos + 1] != '>') {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("syntax error in hstore, near \"",
                             pos < input.size() ? input.substr(pos, 1) : "?",
                             "\" at position ", pos));
@@ -135,7 +135,7 @@ std::vector<HstorePair> ParseHstore(std::string_view input) {
       break;
     }
     if (input[pos] != ',') {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("syntax error in hstore, near \"",
                               input.substr(pos, 1), "\" at position ", pos));
     }

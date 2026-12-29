@@ -284,7 +284,7 @@ static void HoistMeasureNavigation(
       auto& arguments = function.GetArgumentsMutable();
       if (arguments.empty() || arguments.size() > 2) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(function_name,
                   "() takes an expression and an optional offset"),
           CURSOR_POS(function));
@@ -365,7 +365,7 @@ static void RemapToProjection(std::unique_ptr<Expression>& expr,
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     // the matcher evaluates a condition per candidate row, which a subquery
     // cannot be reduced to
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("A DEFINE condition may not contain a subquery"),
                     CURSOR_POS(*expr));
   }
@@ -435,7 +435,7 @@ static void RebindToMatcherInputs(
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
     // the matcher evaluates a condition per candidate row, which a subquery
     // cannot be reduced to
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("A DEFINE condition may not contain a subquery"),
                     CURSOR_POS(*expr));
   }
@@ -503,7 +503,7 @@ static void ValidateClauses(const MatchRecognizeConfig& config,
   if (has_exclusion &&
       config.rows_per_match ==
         MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_UNMATCHED) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Pattern exclusion syntax {- -} is not allowed "
                             "with ALL ROWS PER MATCH WITH UNMATCHED ROWS"));
   }
@@ -517,7 +517,7 @@ static void ValidateClauses(const MatchRecognizeConfig& config,
     // resuming at a variable the pattern never mentions has nowhere to resume
     // from
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("AFTER MATCH SKIP TO \"", config.after_match_variable,
               "\", which is not a pattern variable of this MATCH_RECOGNIZE"));
   }
@@ -526,7 +526,7 @@ static void ValidateClauses(const MatchRecognizeConfig& config,
   irs::containers::FlatHashSet<std::string> measure_names;
   for (auto& expr : config.measures_expression_list) {
     if (!measure_names.insert(expr->GetAlias().GetIdentifierName()).second) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
                       ERR_MSG("MEASURES names \"",
                               expr->GetAlias().GetIdentifierName(), "\" twice"),
                       CURSOR_POS(*expr));
@@ -597,7 +597,7 @@ BuildMeasureSymbols(
   irs::containers::FlatHashSet<std::string> union_names;
   for (auto& subset : subsets) {
     if (measure_symbols.find(subset.name) != measure_symbols.end()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
                       ERR_MSG("SUBSET name \"", subset.name,
                               "\" is already a pattern variable"));
     }
@@ -605,7 +605,7 @@ BuildMeasureSymbols(
     for (auto& member : subset.members) {
       if (union_names.count(member)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG("SUBSET \"", subset.name, "\" is built out of \"", member,
                   "\", which is itself a SUBSET - a union row pattern variable "
                   "is a union of pattern variables"));
@@ -613,7 +613,7 @@ BuildMeasureSymbols(
       auto entry = measure_symbols.find(member);
       if (entry == measure_symbols.end() || entry->second.size() != 1) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
           ERR_MSG("SUBSET \"", subset.name,
                   "\" refers to unknown pattern variable \"", member, "\""));
       }
@@ -999,7 +999,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(
     // partitioned by, and what was measured
     if (config.partition_expressions.empty() && measures.aliases.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("MATCH_RECOGNIZE with ONE ROW PER MATCH reports the match "
                 "rather than its rows, so without MEASURES or PARTITION BY it "
                 "has no columns to return"));
@@ -1067,7 +1067,7 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(
     if (pattern_symbols.find(define_name) != pattern_symbols.end()) {
       // a symbol stands for one condition, so a second one for the same symbol
       // has nowhere to go
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
                       ERR_MSG("MATCH_RECOGNIZE defines pattern variable \"",
                               define_name, "\" more than once"),
                       CURSOR_POS(*expr));
@@ -1075,7 +1075,7 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(
     if (!symbols.in_pattern.count(define_name)) {
       // a condition for a variable the pattern never mentions decides nothing
       // at all
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("MATCH_RECOGNIZE defines \"", define_name,
                               "\", which its PATTERN does not use"),
                       CURSOR_POS(*expr));

@@ -25,7 +25,7 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result,
   : handle(std::move(result)) {
   if (!handle) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG(
         "Attempting to open a stream on a query result that does not exist"));
   }
@@ -34,24 +34,24 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result,
   if (handle->GetStatementProperties().result_eagerness ==
       ResultEagerness::FORCED) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Attempting to open a stream on a ",
               StatementTypeToString(handle->GetStatementType()),
               " statement, which completes before its result is returned"));
   }
   if (!handle->HasBufferedData()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Attempting to open a stream on a query result "
                             "that has no streaming buffer"));
   }
   if (handle->GetBufferedData().Decide(ResultLifetime::DRAINING) !=
       ResultLifetime::DRAINING) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
                     ERR_MSG("Attempting to open a stream on a query result "
                             "that is being retained"));
   }
   if (std::string_view{handle->Format().Name()} != expected_format) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Attempting to open a \"", expected_format,
                             "\" stream on a query result in the \"",
                             handle->Format().Name(), "\" format"));

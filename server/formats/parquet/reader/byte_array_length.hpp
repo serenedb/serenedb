@@ -56,7 +56,7 @@ class ByteArrayLengthColumnReader : public ColumnReader {
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,
              idx_t result_offset, Vector& result) override {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG(
         "ByteArrayLengthColumnReader requires shared-buffer Plain overload"));
   }

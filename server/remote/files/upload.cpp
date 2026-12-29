@@ -168,7 +168,7 @@ class Upload::PartTask final : public duckdb::BaseExecutorTask {
   void Cancel() final {
     try {
       _upload.Latch(MakeSqlError(SQL_ERROR_DATA(
-                      ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_CODE(ERRCODE_QUERY_CANCELED),
                       ERR_MSG("Upload of part ", _part.number, " of \"",
                               _upload._store->Display(_upload._key),
                               "\" was dropped before it ran"))),
@@ -265,7 +265,7 @@ void Upload::BeginWrite() {
     Throw(failure);
   }
   if (message) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(message));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(message));
   }
 }
 
@@ -303,7 +303,7 @@ std::unique_ptr<Upload::Buffered> Upload::BeginFinalize(bool& done) {
     Throw(failure);
   }
   if (message) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(message));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(message));
   }
   return result;
 }
@@ -437,7 +437,7 @@ uint64_t Upload::Append(Buffered& buffered, duckdb::const_data_ptr_t data,
 void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
                      uint64_t size) {
   if (_parts.size() >= _config.max_parts) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("Upload exceeds the configured maximum of ",
                             _config.max_parts, " multipart parts"));
   }
@@ -459,7 +459,7 @@ void Upload::Reserve(std::vector<Part>& parts, duckdb::const_data_ptr_t data,
 void Upload::Reserve(std::vector<Part>& parts,
                      std::unique_ptr<Buffered> buffered) {
   if (_parts.size() >= _config.max_parts) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("Upload exceeds the configured maximum of ",
                             _config.max_parts, " multipart parts"));
   }
@@ -499,12 +499,12 @@ std::vector<Upload::Part> Upload::Prepare(
     if (_failure.primary) {
       failure = _failure;
     } else if (const auto expected = _next_offset; location != expected) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Writes must be sequential: expected offset ",
                               expected, ", got ", location));
     } else if (size > _config.max_file_size - _next_offset) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Upload exceeds the configured maximum file size of ",
                 _config.max_file_size, " bytes"));
     } else if (hold && (!_buffered || _buffered->Held())) {
@@ -653,7 +653,7 @@ std::string Upload::Complete(bool last) {
     absl::MutexLock lock{&_mutex};
     for (const auto& part : _parts) {
       if (part.id.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("The multipart upload is missing a part"));
       }
     }

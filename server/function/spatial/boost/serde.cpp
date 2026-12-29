@@ -48,7 +48,7 @@ struct Header {
 
 Header ReadHeader(BinaryReader& reader) {
   if (reader.Read<uint8_t>() != 1) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("Only little-endian WKB is supported"));
   }
   const WKBTypeCode type_code(reader.Read<uint32_t>());
@@ -164,7 +164,7 @@ void ReadSingle(BinaryReader& reader, std::vector<BoostSingle>& out) {
       ReadCollectionParts(reader, out);
     } break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("Unsupported geometry type in GEOMETRY blob"));
   }
 }

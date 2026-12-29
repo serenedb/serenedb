@@ -63,7 +63,7 @@ void PackPair(Vector inputs[], idx_t count, Vector& packed) {
   for (idx_t i = 0; i < count; i++) {
     if (!key_validity.IsValid(i)) {
       // Similar to JSON, we do not accept NULL key values.
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("variant_group_object key cannot be NULL"));
     }
   }
@@ -106,14 +106,14 @@ class VariantObjSource {
     const auto key_validity = keys.Validity();
     for (idx_t i = 0; key_validity.CanHaveNull() && i < logical_count; i++) {
       if (!key_validity.IsValid(i)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                         ERR_MSG("variant_group_object key cannot be NULL"));
       }
     }
 
     // The VARIANT type does not support duplicate keys
     if (const auto duplicate = HasDuplicateKeys(keys)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE),
                       ERR_MSG("variant_group_object contains duplicate key \"",
                               *duplicate, "\""));
     }

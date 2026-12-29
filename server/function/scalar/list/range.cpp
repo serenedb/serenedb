@@ -52,7 +52,7 @@ struct NumericRangeInfo {
     }
     if (total_values > std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Lists larger than 2^32 elements are not supported"));
     }
     return Hugeint::Cast<uint64_t>(total_values);

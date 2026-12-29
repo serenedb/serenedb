@@ -179,7 +179,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN: {
       if (stats.size() != sizeof(bool)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type BOOLEAN"));
       }
       return Value::BOOLEAN(Load<bool>(stats_data));
@@ -188,13 +188,13 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::USMALLINT:
     case LogicalTypeId::UINTEGER:
       if (stats.size() != sizeof(uint32_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type UINTEGER"));
       }
       return Value::UINTEGER(Load<uint32_t>(stats_data));
     case LogicalTypeId::UBIGINT:
       if (stats.size() != sizeof(uint64_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type UBIGINT"));
       }
       return Value::UBIGINT(Load<uint64_t>(stats_data));
@@ -202,13 +202,13 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::SMALLINT:
     case LogicalTypeId::INTEGER:
       if (stats.size() != sizeof(int32_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type INTEGER"));
       }
       return Value::INTEGER(Load<int32_t>(stats_data));
     case LogicalTypeId::BIGINT:
       if (stats.size() != sizeof(int64_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type BIGINT"));
       }
       return Value::BIGINT(Load<int64_t>(stats_data));
@@ -216,13 +216,13 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       float val;
       if (schema_ele.type_info == ParquetExtraTypeInfo::FLOAT16) {
         if (stats.size() != sizeof(uint16_t)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                           ERR_MSG("Incorrect stats size for type FLOAT16"));
         }
         val = Float16ToFloat32(Load<uint16_t>(stats_data));
       } else {
         if (stats.size() != sizeof(float)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                           ERR_MSG("Incorrect stats size for type FLOAT"));
         }
         val = Load<float>(stats_data);
@@ -239,7 +239,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
           stats_data, stats.size(), schema_ele));
       }
       if (stats.size() != sizeof(double)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type DOUBLE"));
       }
       auto val = Load<double>(stats_data);
@@ -255,14 +255,14 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
         case ParquetExtraTypeInfo::DECIMAL_INT32:
           if (stats.size() != sizeof(int32_t)) {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
               ERR_MSG("Incorrect stats size for type ", type.ToString()));
           }
           return Value::DECIMAL(Load<int32_t>(stats_data), width, scale);
         case ParquetExtraTypeInfo::DECIMAL_INT64:
           if (stats.size() != sizeof(int64_t)) {
             THROW_SQL_ERROR(
-              ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
               ERR_MSG("Incorrect stats size for type ", type.ToString()));
           }
           return Value::DECIMAL(Load<int64_t>(stats_data), width, scale);
@@ -289,7 +289,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
                   stats_data, stats.size(), schema_ele),
                 width, scale);
             default:
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                               ERR_MSG("Unsupported internal type for decimal"));
           }
         default:
@@ -306,7 +306,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       return Value(stats);
     case LogicalTypeId::DATE:
       if (stats.size() != sizeof(int32_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type DATE"));
       }
       return Value::DATE(date_t(Load<int32_t>(stats_data)));
@@ -317,7 +317,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       } else if (stats.size() == sizeof(int64_t)) {
         val = Load<int64_t>(stats_data);
       } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type TIME"));
       }
       switch (schema_ele.type_info) {
@@ -331,7 +331,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     }
     case LogicalTypeId::TIME_NS: {
       if (stats.size() != sizeof(int64_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type TIME_NS"));
       }
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
@@ -347,7 +347,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       } else if (stats.size() == sizeof(int64_t)) {
         val = Load<int64_t>(stats_data);
       } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type TIMETZ"));
       }
       switch (schema_ele.type_info) {
@@ -365,13 +365,13 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
       timestamp_t timestamp_value;
       if (schema_ele.type_info == ParquetExtraTypeInfo::IMPALA_TIMESTAMP) {
         if (stats.size() != sizeof(Int96)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                           ERR_MSG("Incorrect stats size for type TIMESTAMP"));
         }
         timestamp_value = ImpalaTimestampToTimestamp(Load<Int96>(stats_data));
       } else {
         if (stats.size() != sizeof(int64_t)) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                           ERR_MSG("Incorrect stats size for type TIMESTAMP"));
         }
         auto val = Load<int64_t>(stats_data);
@@ -393,7 +393,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     case LogicalTypeId::TIMESTAMP_TZ_NS:
     case LogicalTypeId::TIMESTAMP_NS: {
       if (stats.size() != sizeof(int64_t)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type TIMESTAMP_NS"));
       }
       if (schema_ele.type_info != ParquetExtraTypeInfo::UNIT_NS) {
@@ -408,7 +408,7 @@ Value ParquetStatisticsUtils::ConvertValueInternal(
     }
     case LogicalTypeId::UUID: {
       if (stats.size() != 16) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                         ERR_MSG("Incorrect stats size for type UUID"));
       }
       auto uuid_val =

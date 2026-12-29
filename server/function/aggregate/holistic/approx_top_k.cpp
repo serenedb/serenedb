@@ -251,7 +251,7 @@ struct ApproxTopKOperation {
       auto top_k_entry = top_k_format[offset];
       if (!top_k_entry.IsValid()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
           ERR_MSG("Invalid input for approx_top_k: k value cannot be NULL"));
       }
       auto kval = top_k_entry.GetValue();
@@ -640,7 +640,7 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
       const auto idx = value_entries[i].offset + value_idx;
       if (!values.IsValid(idx)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
           ERR_MSG(
             "Invalid approx_top_k state - the state values cannot be NULL"));
       }

@@ -270,7 +270,7 @@ bool AddColumn(const Vector& column, const Value& min, idx_t bits, idx_t count,
 
 [[noreturn]] IRS_NO_INLINE void ThrowOutside(uintptr_t group, idx_t groups) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_DATA_CORRUPTED),
     ERR_MSG("Perfect hash aggregate: aggregate group ", group,
             " exceeded total groups ", groups,
             ". This likely means that the statistics in your data source are "

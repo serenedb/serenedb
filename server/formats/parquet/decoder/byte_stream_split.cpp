@@ -59,7 +59,7 @@ void ByteStreamSplitDecoder::Read(uint8_t* defines, idx_t read_count,
       bss_decoder->GetBatch<int64_t>(decoded_data_buffer.ptr, valid_count);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("BYTE_STREAM_SPLIT encoding is only supported "
                               "for FLOAT, DOUBLE, INT32 or INT64 data"));
   }
@@ -83,7 +83,7 @@ void ByteStreamSplitDecoder::Skip(uint8_t* defines, idx_t skip_count) {
       bss_decoder->Skip<int64_t>(valid_count);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("BYTE_STREAM_SPLIT encoding is only supported "
                               "for FLOAT, DOUBLE, INT32 or INT64 data"));
   }

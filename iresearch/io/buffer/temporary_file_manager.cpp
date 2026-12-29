@@ -74,7 +74,7 @@ static const std::vector<TemporaryBufferSize> TemporaryBufferSizes() {
 }
 
 [[noreturn]] static void ThrowDamagedFile(const std::string& path) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                   ERR_MSG("Could not read temporary file \"", path,
                           "\": it was changed or damaged"));
 }
@@ -532,7 +532,7 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
   }
   if (current_size_on_disk > new_limit) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+      ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
       ERR_MSG("failed to adjust the 'max_temp_directory_size', currently used "
               "space (",
               StringUtil::BytesToHumanReadableString(current_size_on_disk),
@@ -561,7 +561,7 @@ void TemporaryFileManager::IncreaseSizeOnDisk(idx_t bytes) {
     return;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+    ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED),
     ERR_MSG(
       "failed to offload data block of size ",
       StringUtil::BytesToHumanReadableString(bytes), " (",

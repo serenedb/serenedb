@@ -139,7 +139,7 @@ BoundCastInfo DefaultCasts::TupleCastSwitch(BindCastInput& input,
       // a TUPLE is unnamed, so (unlike a named STRUCT) it cannot be cast to a
       // MAP
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATA_EXCEPTION),
+        ERR_CODE(ERRCODE_CANNOT_COERCE),
         ERR_MSG("Type ", source.ToString(), " does not match with ",
                 target.ToString(), ". Cannot cast unnamed STRUCTs to MAP"),
         CURSOR_POS(input.query_location));

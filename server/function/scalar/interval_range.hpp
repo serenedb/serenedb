@@ -43,7 +43,7 @@ uint64_t CountRangeSteps(T value, const T end, const interval_t step,
       }
       if (length > NumericLimits<uint32_t>::Maximum()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG("Lists larger than 2^32 elements are not supported"));
       }
       state.InterruptCheck();

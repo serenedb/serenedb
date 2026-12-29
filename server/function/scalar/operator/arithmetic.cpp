@@ -78,7 +78,7 @@ static scalar_function_t GetScalarIntegerFunction(PhysicalType type) {
                                              OP>;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for GetScalarBinaryFunction: ",
                 magic_enum::enum_name(type)));
   }
@@ -765,7 +765,7 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
   }
   // LCOV_EXCL_START
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("AddFunction for types ", magic_enum::enum_name(left_type.id()),
             ", ", magic_enum::enum_name(right_type.id())));
   // LCOV_EXCL_STOP
@@ -1195,7 +1195,7 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
   }
   // LCOV_EXCL_START
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("SubtractFun for types ", magic_enum::enum_name(left_type.id()),
             ", ", magic_enum::enum_name(right_type.id())));
   // LCOV_EXCL_STOP
@@ -1453,7 +1453,7 @@ template<>
 interval_t DivideOperator::Operation(interval_t left, double right) {
   interval_t result;
   if (!TryDivideInterval(left, right, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Overflow in INTERVAL division"));
   }
 
@@ -1613,7 +1613,7 @@ scalar_function_t GetBinaryFunctionZeroCheck(PhysicalType type) {
       return BinaryFloatingPointZeroCheck<double, OP>;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented type for GetBinaryFunctionZeroCheck"));
   }
 }

@@ -81,7 +81,7 @@ static std::unique_ptr<FunctionData> StructValuesBind(
   }
   if (!StructType::IsStruct(arg_type)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("struct_values can only be used on a STRUCT, not on ",
               arg_type.ToString()));
   }

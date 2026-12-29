@@ -70,7 +70,7 @@ void CheckOptionNotNull(const Identifier& name, const Value& value) {
 const Value& GetRequiredArg(const Identifier& name,
                             const std::vector<Value>& arg) {
   if (arg.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG(absl::AsciiStrToUpper(name.GetIdentifierName()),
                             " cannot be empty"));
   }
@@ -234,7 +234,7 @@ static void ProjectCopySelect(
 
 static idx_t CheckSizeArg(const Identifier& name, idx_t size) {
   if (size == DConstants::INVALID_INDEX) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG(absl::AsciiStrToUpper(name.GetIdentifierName()),
                             " value ", size, " is too large"));
   }
@@ -248,7 +248,7 @@ static idx_t ParseBytesArg(const Identifier& name, const Value& arg) {
   auto cast_arg = arg.DefaultTryCastAs(LogicalType::UBIGINT);
   if (!cast_arg) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Unable to parse bytes from \"", arg.ToString(),
               "\" for copy option \"",
               absl::AsciiStrToUpper(name.GetIdentifierName()), "\" "));
@@ -311,7 +311,7 @@ struct CopyToParsedOptions {
   void SetReturnType(CopyFunctionReturnType return_type_p) {
     if (return_type.has_value() && *return_type != return_type_p) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Can only set one of RETURN_FILES or RETURN_STATS for COPY"));
     }
     return_type = return_type_p;
@@ -414,7 +414,7 @@ static void ValidateCopyToOptionCombinations(const CopyToParsedOptions& options,
   if (options.OverwriteMode() == CopyOverwriteMode::COPY_APPEND &&
       !options.GetFilenamePattern().HasUUID()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("APPEND mode requires a {uuid} label in filename_pattern"));
   }
   if (options.UserSetUseTmpFile() && options.PerThreadOutput()) {
@@ -473,12 +473,12 @@ static void ValidateCopyToOptionCombinations(const CopyToParsedOptions& options,
   }
   if (options.partition_path) {
     if (!options.Partitioned()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("PARTITION_PATH requires PARTITION_BY"));
     }
     if (options.hive_file_pattern.has_value()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("Can't combine HIVE_FILE_PATTERN and PARTITION_PATH for COPY"));
     }
   }
@@ -523,11 +523,11 @@ class PartitionPathBinder : public ExpressionBinder {
     switch (expr.GetExpressionClass()) {
       case ExpressionClass::WINDOW:
         return BIND_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_WINDOWING_ERROR),
           ERR_MSG("window functions are not allowed in PARTITION_PATH"),
           CURSOR_POS(expr));
       case ExpressionClass::SUBQUERY:
-        return BIND_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        return BIND_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                           ERR_MSG("cannot use subquery in PARTITION_PATH"),
                           CURSOR_POS(expr));
       case ExpressionClass::COLUMN_REF:
@@ -546,7 +546,7 @@ class PartitionPathBinder : public ExpressionBinder {
                                 const sdb::catalog::Object& function,
                                 idx_t depth) override {
     return BIND_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("lambda functions are not allowed in PARTITION_PATH"),
       CURSOR_POS(expr));
   }
@@ -572,7 +572,7 @@ class PartitionPathBinder : public ExpressionBinder {
       }
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("Column \"", absl::StrJoin(col_ref.ColumnNames(), "."),
               "\" referenced in PARTITION_PATH is not a PARTITION_BY column"),
       CURSOR_POS(col_ref));
@@ -632,7 +632,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
                option_name == "overwrite" || option_name == "append") {
       if (parsed_options.overwrite_mode.has_value()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
           ERR_MSG(
             "Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND"));
       }
@@ -677,7 +677,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
     } else if (option_name == "file_size_bytes") {
       const auto& file_size_bytes = GetRequiredArg(option_name, option_values);
       if (!function.file_size_bytes) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                         ERR_MSG("FILE_SIZE_BYTES not implemented for ",
                                 SQLQuotedIdentifier::ToString(function.name)));
       }
@@ -690,7 +690,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
         GetRequiredArg(option_name, option_values).GetValue<uint64_t>());
       if (parsed_options.batches_per_file.GetIndex() == 0) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG(
             "BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be greater than 0"));
       }
@@ -842,7 +842,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement& stmt,
       properties.return_type = StatementReturnType::QUERY_RESULT;
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unknown CopyFunctionReturnType"));
   }
 
@@ -1033,7 +1033,7 @@ void Binder::BindCopyOptions(CopyInfo& info) {
     auto inputs = BindCopyOption(context, option_binder, "filename",
                                  info.file_path_expression);
     if (inputs.size() != 1 || inputs[0].type().id() != LogicalTypeId::VARCHAR) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG("Unsupported parameter type for filename: "
                               "expected e.g. TARGET 'file.parquet'"));
     }
@@ -1051,7 +1051,7 @@ void Binder::BindCopyOptions(CopyInfo& info) {
     if (option_name == "partition_path") {
       // bound later against the partition columns
       if (!option_expr) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("PARTITION_PATH expects an expression"));
       }
       partition_path = std::move(option_expr);
@@ -1063,7 +1063,7 @@ void Binder::BindCopyOptions(CopyInfo& info) {
       // format specifier: interpret this option
       if (inputs.size() != 1 ||
           inputs[0].type().id() != LogicalTypeId::VARCHAR) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Unsupported parameter type for FORMAT: "
                                 "expected e.g. FORMAT 'csv', 'parquet'"));
       }

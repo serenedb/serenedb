@@ -149,7 +149,7 @@ LogicalType VariantColumnWriter::TransformTypedValueRecursive(
     case LogicalTypeId::VARIANT:
     case LogicalTypeId::ARRAY:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("'", type.ToString(),
                 "' can't appear inside a 'typed_value' shredded type!"));
     default:
@@ -187,7 +187,7 @@ static std::unique_ptr<FunctionData> BindTransform(
     expr_return_type = LogicalType::NormalizeType(expr_return_type);
     if (expr_return_type.id() != LogicalTypeId::VARCHAR) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Optional second argument 'shredding' has to be of type "
                 "VARCHAR, i.e: 'STRUCT(my_field BOOLEAN)', found type: '",
                 expr_return_type.ToString(), "' instead"));

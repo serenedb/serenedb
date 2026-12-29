@@ -106,7 +106,7 @@ OptimizerType OptimizerTypeFromString(std::string_view str) {
   for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
     optimizer_names.emplace_back(internal_optimizer_types[i].name);
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                   ERR_MSG("Optimizer type \"", str, "\" not recognized\n",
                           StringUtil::CandidatesErrorMessage(
                             optimizer_names, str, "Candidate optimizers")));

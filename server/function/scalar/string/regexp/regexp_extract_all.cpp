@@ -297,7 +297,7 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(
   // arguments: string, pattern, LIST<VARCHAR> group_names [, options]
   if (arguments.size() < 3) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
       ERR_MSG(
         "regexp_extract_all struct variant requires at least 3 arguments"));
   }
@@ -308,7 +308,7 @@ std::unique_ptr<FunctionData> RegexpExtractAllStruct::Bind(
   bool constant_pattern =
     TryParseConstantPattern(input.GetConstant(1), constant_string);
   if (!constant_pattern) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()),
                             " with LIST requires a constant pattern"));
   }

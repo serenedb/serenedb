@@ -35,7 +35,7 @@ IcebergPartitionSpecField IcebergPartitionSpecField::ParseFromJson(
   } else {
     if (!field.field_id) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Partition field '", field.name, "' is missing 'field-id'"));
     }
     result.partition_field_id = *field.field_id;
@@ -80,7 +80,7 @@ IcebergPartitionSpec IcebergPartitionSpec::ParseFromJson(
   bool assign_field_ids = iceberg_version == 1 && missing_field_ids > 0;
   if (assign_field_ids && missing_field_ids != fields.size()) {
     // ids assigned by position could collide with the ones that are set
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Cannot parse partition spec ", result.spec_id,
                             " with missing field IDs: ", missing_field_ids,
                             " missing of ", fields.size(), " fields"));

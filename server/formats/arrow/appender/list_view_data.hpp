@@ -101,7 +101,7 @@ struct ArrowListViewData {
           (uint64_t)last_offset + list_length >
             std::numeric_limits<int32_t>::max()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
           ERR_MSG("Arrow Appender: The maximum combined list offset for "
                   "regular list buffers is ",
                   std::numeric_limits<int32_t>::max(), " but the offset of ",

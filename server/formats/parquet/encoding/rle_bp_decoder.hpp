@@ -29,7 +29,7 @@ class RleBpDecoder {
       current_value_(0),
       literal_count_(0) {
     if (bit_width >= 64) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Decode bit width too large"));
     }
     byte_encoded_len = ((bit_width_ + 7) / 8);
@@ -175,7 +175,7 @@ class RleBpDecoder {
       // sanity check
       if (repeat_count_ > 0 && current_value_ > max_val) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Payload value bigger than allowed. Corrupted file?"));
       }
     }

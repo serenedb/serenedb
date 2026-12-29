@@ -162,7 +162,7 @@ std::unique_ptr<RemoteHandle> S3FileSystem::CreateHandle(
       if (kind == VersionKind::GcsGeneration &&
           store->Settings()->route.kind != Kind::Gcs) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("gcs_generation is only supported for GCS URLs"));
       }
       if (handle->meta.version.IsSet()) {

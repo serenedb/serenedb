@@ -207,7 +207,7 @@ std::string Blob::FromBase64(string_t blob) {
                               });
   if (!success) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Could not decode string \"", blob.AsView(), "\" as base64"));
   }
   return result;
@@ -222,7 +222,7 @@ idx_t Blob::FromBase64(string_t str, data_ptr_t output, idx_t output_size) {
   size_t decoded_size = output_size;
   if (!TryFromBase64(str, char_ptr_cast(output), decoded_size)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Could not decode string \"", str.AsView(), "\" as base64"));
   }
   return decoded_size;

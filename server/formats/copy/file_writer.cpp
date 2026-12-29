@@ -165,7 +165,7 @@ CopyFileWriter::CopyFileWriter(ClientContext& context, FileSystem& fs,
     separator(std::move(separator_p)) {
   if (level && !pieced) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("COMPRESSION_LEVEL needs a gzip or zstd compressed file: ",
               path));
   }

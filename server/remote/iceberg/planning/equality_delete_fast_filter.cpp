@@ -130,7 +130,7 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       continue;
     }
     if (file.equality_values.ColumnCount() != file.equality_ids.size()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                       ERR_MSG("Equality delete file '", file.file_path,
                               "' contains an unexpected number of columns"));
     }

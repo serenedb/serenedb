@@ -52,7 +52,7 @@ constexpr idx_t kRemoteCoalesceGapBytes = 1024 * 1024;
 
 [[noreturn]] void ThrowUnexpectedToken(uint32_t token) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_IO_ERROR),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ", token));
 }
 
@@ -427,7 +427,7 @@ void IPCFileStreamReader::CheckInFile(idx_t start, idx_t size) {
   const auto file_size = file_reader.FileSize();
   if (start > file_size || size > file_size - start) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
   }
 }
@@ -612,7 +612,7 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
                                   read_offset + done);
       if (got == 0 && (host->End().IsValid() || !host->Live())) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_CODE(ERRCODE_DATA_CORRUPTED),
           ERR_MSG("not enough data in file to deserialize result"));
       }
       done += got;
@@ -635,7 +635,7 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
   const auto got = read_ahead->Read(char_ptr_cast(target), size, read_offset);
   read_offset += got;
   if (got < size) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                     ERR_MSG("not enough data in file to deserialize result"));
   }
 }
@@ -651,7 +651,7 @@ void IPCFileStreamReader::SequentialSeek(idx_t location) {
   }
   if (read_ahead) {
     if (location > file_reader.FileSize()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
                       ERR_MSG("not enough data in file to deserialize result"));
     }
     read_offset = location;
@@ -926,7 +926,7 @@ bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock& block,
   const auto header_size = DecodeMetadata();
   if (header_size > static_cast<idx_t>(block.metadata_length)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Arrow IPC message header is larger than its footer block"));
   }
   // An end of stream marker has no body, and a footer block should never name
@@ -944,7 +944,7 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(
   if (!reading_dictionaries &&
       message.type == ArrowIpcMessageType::DICTIONARY_BATCH) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG(
         "Arrow IPC footer names a dictionary batch as a record batch block"));
   }
@@ -955,7 +955,7 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(
     const auto body_size = static_cast<idx_t>(message.body_length);
     if (body_size > static_cast<idx_t>(block.body_length)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Arrow IPC message body is larger than its footer block"));
     }
     if (skip_bodies && !NeedsEndianSwap() &&
@@ -1012,7 +1012,7 @@ void IPCFileStreamReader::LoadDictionaries(
   reading_dictionaries = true;
   if (GetNextBatch(none.get())) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Arrow IPC footer names a record batch as a dictionary block"));
   }
   reading_dictionaries = false;
@@ -1122,7 +1122,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
       }
       if (missing_footer) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_IO_ERROR),
+          ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
           ERR_MSG("Arrow IPC file \"", file_reader.handle->GetPath(),
                   "\" is truncated, it has no footer"));
       }
@@ -1144,7 +1144,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
     if (SequentialOffset() > message_start ||
         message_start < file_reader.FileSize()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG(
           "Arrow IPC stream is truncated, it ends inside a message prefix"));
     }
@@ -1156,7 +1156,7 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
     return DecodeMessage();
   } catch (const irs::DataCorrupted&) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
   }
 }

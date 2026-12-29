@@ -86,7 +86,7 @@ bool SelectBinder::TryResolveAliasReference(
   }
   if (node.bind_state.AliasHasSubquery(alias_index)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(alias_name),
               " referenced in a SELECT clause - but the expression has a "
               "subquery. This is not yet supported."),

@@ -423,7 +423,7 @@ static void ArrowToDuckDBMapVerify(const Vector& vector, idx_t count) {
                               "supported by the MAP type"));
     }
     case MapInvalidReason::NULL_KEY: {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Arrow map contains NULL as map key, which isn't "
                               "supported by the MAP type"));
     }
@@ -445,7 +445,7 @@ static bool VerifyUtf8(const char* data, idx_t size, Utf8Validation mode,
       break;
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
     ERR_MSG("Invalid string encoding found in Arrow data: value \"",
             Blob::ToString(string_t(data, UnsafeNumericCast<uint32_t>(size))),
             "\" is not valid UTF8!"));
@@ -494,7 +494,7 @@ static void SetVectorString(Vector& vector, idx_t size, char* cdata, T* offsets,
     auto cptr = cdata + offsets[source_idx];
     auto str_len = offsets[source_idx + 1] - offsets[source_idx];
     if (str_len > std::numeric_limits<uint32_t>::max()) {  // LCOV_EXCL_START
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Strings over 4GB are not supported"));
     }  // LCOV_EXCL_STOP
     if (utf8 && VerifyUtf8(cptr, str_len, mode, vector, strings[row_idx])) {
@@ -658,7 +658,7 @@ static void TimestampTZConversion(Vector& vector, ArrowArray& array,
       if (!Timestamp::TryFromEpochUnits(src_ptr[rows[row]], conversion,
                                         tgt_ptr[row].value)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Could not convert TimestampTZ to Microsecond"));
       }
     }
@@ -670,7 +670,7 @@ static void TimestampTZConversion(Vector& vector, ArrowArray& array,
       if (!Timestamp::TryFromEpochUnits(src_ptr[rows[row]], conversion,
                                         tgt_ptr[row].value)) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
           ERR_MSG("Could not convert TimestampTZ to Microsecond"));
       }
     }
@@ -691,7 +691,7 @@ static void IntervalConversionUs(Vector& vector, ArrowArray& array,
     tgt_ptr[row].months = 0;
     if (!TryMultiplyOperator::Operation(src_ptr[rows[row]], conversion,
                                         tgt_ptr[row].micros)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                       ERR_MSG("Could not convert Interval to Microsecond"));
     }
   }
@@ -1053,7 +1053,7 @@ void ConvertDecimal(const SRC* src_ptr, Vector& vector, ArrowArray& array,
       break;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unsupported physical type for Decimal: ",
                 magic_enum::enum_name(vector.GetType().InternalType())));
   }
@@ -1510,7 +1510,7 @@ static void ArrowChildToDuckDB(Vector& child, ArrowArray& array,
         nested_offset, &parent_mask, parent_offset, false);
       return;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("ArrowArrayPhysicalType not recognized"));
 }
 
@@ -1589,7 +1589,7 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
         std::find_if(type_ids, type_ids + size,
                      [&](union_tag_t tag) { return tag >= member_count; });
       if (unknown != type_ids + size) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                         ERR_MSG("Arrow union tag out of range: ", *unknown));
       }
       auto& union_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
@@ -1654,7 +1654,7 @@ static void SetSelectionVectorLoopWithChecks(SelectionVector& sel,
   for (idx_t row = 0; row < size; row++) {
     if (indices[row] > std::numeric_limits<uint32_t>::max()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
         ERR_MSG("Only indices that fit on an uint32 are supported"));
     }
     sel.set_index(row, NumericCast<idx_t>(indices[row]));
@@ -1706,7 +1706,7 @@ static void SetSelectionVector(SelectionVector& sel, data_ptr_t indices_p,
           //! Its guaranteed that our indices will point to the last element, so
           //! just throw an error
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
             ERR_MSG("Only indices that fit on an uint32 are supported"));
         }
         SetMaskedSelectionVectorLoop<uint32_t>(sel, indices_p, size, *mask,
@@ -1721,7 +1721,7 @@ static void SetSelectionVector(SelectionVector& sel, data_ptr_t indices_p,
           //! Its guaranteed that our indices will point to the last element, so
           //! just throw an error
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
             ERR_MSG("Only indices that fit on an uint32 are supported"));
         }
         SetMaskedSelectionVectorLoop<uint64_t>(sel, indices_p, size, *mask,
@@ -1732,7 +1732,7 @@ static void SetSelectionVector(SelectionVector& sel, data_ptr_t indices_p,
           //! Its guaranteed that our indices will point to the last element, so
           //! just throw an error
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+            ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
             ERR_MSG("Only indices that fit on an uint32 are supported"));
         }
         SetMaskedSelectionVectorLoop<int64_t>(sel, indices_p, size, *mask,
@@ -1784,7 +1784,7 @@ static void SetSelectionVector(SelectionVector& sel, data_ptr_t indices_p,
         break;
       default:
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("(Arrow) Unsupported type for selection vectors ",
                   logical_type.ToString()));
     }
@@ -1884,7 +1884,7 @@ static void GatherDictionaryIndices(const_data_ptr_t indices_p,
       negative = index < 0;
     }
     if (negative || static_cast<uint64_t>(index) >= dictionary_length) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                       ERR_MSG("Arrow dictionary index ", index,
                               " is out of range for a dictionary of ",
                               dictionary_length, " values"));

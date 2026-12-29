@@ -78,7 +78,7 @@ IcebergTransform IcebergTransform::FromExpression(
       auto column_lookup = schema.GetFromPath(path, nullptr);
       if (!column_lookup) {
         auto column_name = absl::StrJoin(path, ".", IdentifierNameFormatter());
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
                         ERR_MSG("No column by the name '", column_name,
                                 "' exists in the current schema (id: ",
                                 schema.schema_id, ")"));
@@ -113,10 +113,10 @@ IcebergTransform IcebergTransform::FromExpression(
       auto& funcexpr = downCast<FunctionExpression>(expr);
       auto transform = funcexpr.FunctionName().GetIdentifierName();
       if (funcexpr.GetArguments().empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Unrecognized transform ('", transform, "')"));
       } else if (!IcebergTransform::TransformFunctionSupported(transform)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("Unrecognized transform ('", transform, "')"));
       }
 
@@ -126,14 +126,14 @@ IcebergTransform IcebergTransform::FromExpression(
       if (transform == "bucket" || transform == "truncate") {
         // Spark-compatible syntax: bucket(N, col) / truncate(W, col)
         if (arguments.size() < 2) {
-          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                           ERR_MSG(transform, " requires two arguments, e.g. ",
                                   transform, "(16, col)"));
         }
         auto& param_expr = arguments[0].GetExpression();
         if (param_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
             ERR_MSG(transform, " first argument must be a constant integer"));
         }
         auto& const_literal =
@@ -141,12 +141,12 @@ IcebergTransform IcebergTransform::FromExpression(
         int64_t raw_val;
         if (!const_literal.TryGetInt64(raw_val)) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
             ERR_MSG(transform, " first argument must be a constant integer"));
         }
         if (raw_val <= 0) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
             ERR_MSG(transform, " requires a positive integer argument, got ",
                     raw_val));
         }
@@ -162,7 +162,7 @@ IcebergTransform IcebergTransform::FromExpression(
         auto tmp = FromExpression(func_expr, schema, source_columns);
         if (tmp.Type() != IcebergTransformType::IDENTITY) {
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+            ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
             ERR_MSG("Encountered a non-column source for the transform (",
                     func_expr.ToString(), ")"));
         }
@@ -194,7 +194,7 @@ static int32_t TransformParameter(const std::string& transform,
                  UnsafeNumericCast<uint32_t>(end - start - 1)),
         value, true) ||
       value <= 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
                     ERR_MSG("Invalid partition transform '", transform,
                             "': its parameter must be a positive integer"));
   }
@@ -247,7 +247,7 @@ LogicalType IcebergTransform::GetBoundsType(const LogicalType& input) const {
       return input;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Can't produce a result type for transform ", raw_transform,
                 " and input type ", input.ToString()));
   }
@@ -270,7 +270,7 @@ LogicalType IcebergTransform::GetSerializedType(
       return input;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Can't produce a result type for transform ", raw_transform,
                 " and input type ", input.ToString()));
   }
@@ -319,7 +319,7 @@ void IcebergTransform::SetBucketOrTruncateValue(idx_t value) {
       return;
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Cannot set bucket or modulo value for transform '",
                 raw_transform, "'"));
   }

@@ -203,21 +203,21 @@ idx_t MatchRecognizeNavigationOffset(const std::string& function_name,
                                      const ParsedExpression& offset_expr) {
   if (offset_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG("The offset of ", function_name, "() must be a constant"),
       CURSOR_POS(offset_expr));
   }
   auto offset_value =
     downCast<ConstantExpression>(offset_expr).GetLiteral().ToValue();
   if (offset_value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("The offset of ", function_name,
                             "() must be a non-negative integer, not NULL"),
                     CURSOR_POS(offset_expr));
   }
   if (!offset_value.DefaultTryCastAs(LogicalType::UBIGINT) ||
       offset_value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("The offset of ", function_name,
                             "() must be a non-negative integer"),
                     CURSOR_POS(offset_expr));
@@ -227,7 +227,7 @@ idx_t MatchRecognizeNavigationOffset(const std::string& function_name,
   // takes it, and a match no rows can reach is still an offset the two clauses
   // have to agree on rather than wrap around
   if (offset >= NumericCast<uint64_t>(std::numeric_limits<int64_t>::max())) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("The offset of ", function_name,
                             "() is larger than any match can have rows"),
                     CURSOR_POS(offset_expr));
@@ -358,7 +358,7 @@ static void ScopeToVariable(std::unique_ptr<ParsedExpression>& expr,
         !symbols(downCast<ColumnRefExpression>(argument)
                    .GetColumnName()
                    .GetIdentifierName())) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("CLASSIFIER() takes a pattern variable, or "
                               "nothing for the match as a whole"),
                       CURSOR_POS(argument));
@@ -425,7 +425,7 @@ static void RejectUniversalReference(
   std::string spelled;
   if (FindUniversalReference(expr, universal, spelled)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(function_name, "() reads the rows of \"", variable, "\", so ",
               spelled, " cannot also read the whole match"),
       CURSOR_POS(expr));
@@ -529,7 +529,7 @@ static bool ContainsNavigation(const ParsedExpression& expr) {
 void MatchRecognizeRejectNavigationInAggregate(
   const ParsedExpression& argument, const std::string& function_name) {
   if (ContainsNavigation(argument)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG(absl::AsciiStrToUpper(function_name),
                             "() aggregates the rows of the match, so a row "
                             "pattern navigation cannot be nested inside it"),
@@ -541,7 +541,7 @@ void MatchRecognizeRejectNestedStep(const ParsedExpression& inner,
                                     const std::string& function_name) {
   if (ContainsStep(inner)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(function_name,
               "() steps from a row the match names, and a step inside it names "
               "none, so the two cannot be nested"),
@@ -680,7 +680,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(
     }
     if (function.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
         ERR_MSG("FINAL reads the whole match, which a DEFINE condition is "
                 "still assembling, so only RUNNING is available there"),
         CURSOR_POS(function));
@@ -710,7 +710,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(
     if (function_name == "PREV" || function_name == "NEXT") {
       if (scope == MatchRecognizeScope::PARTITION_BY ||
           scope == MatchRecognizeScope::ORDER_BY) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG(function_name,
                                 "() reads a neighbour in the order the matcher "
                                 "walks, so it cannot be part of ",
@@ -733,7 +733,7 @@ BindResult MatchRecognizeDefineBinder::BindExpression(
     // CLASSIFIER(X) only reaches here inside something that scoped it, and only
     // a navigation can read it off a row: an aggregate over it has no row to
     // read it off
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("CLASSIFIER() cannot be aggregated in a DEFINE "
                             "condition, which is still assembling the match"),
                     CURSOR_POS(expr));
@@ -767,7 +767,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(
     absl::AsciiStrToUpper(expr.FunctionName().GetIdentifierName());
   if (scope != MatchRecognizeScope::CANDIDATE_ROW) {
     return BIND_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_GROUPING_ERROR),
       ERR_MSG(
         "An aggregate reads the rows of the match, so it cannot be part of ",
         ScopeName(scope)),
@@ -778,7 +778,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(
   if (expr.Distinct() || expr.Filter() ||
       (expr.OrderBy() && !expr.OrderBy()->orders.empty())) {
     return BIND_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("DISTINCT, FILTER and ORDER BY are not supported on an aggregate "
               "in a DEFINE condition"),
       CURSOR_POS(expr));
@@ -786,7 +786,7 @@ BindResult MatchRecognizeDefineBinder::BindAggregate(
   auto& arguments = expr.GetArgumentsMutable();
   if (arguments.size() > 1) {
     return BIND_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("An aggregate in a DEFINE condition reads one expression of the "
               "match's rows, so ",
               function_name, "() is not supported there yet"),
@@ -867,7 +867,7 @@ void MatchRecognizeDefineBinder::OutsideMatch(const std::string& what) const {
   if (scope == MatchRecognizeScope::CANDIDATE_ROW) {
     return;
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                   ERR_MSG(what,
                           " only means something while the matcher is "
                           "assembling a match, so it cannot be part of ",
@@ -880,7 +880,7 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(
   auto& arguments = function.GetArgumentsMutable();
   if (arguments.empty() || arguments.size() > 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(function_name, "() takes an expression and an optional offset"),
       CURSOR_POS(function));
   }
@@ -904,14 +904,14 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(
   auto stepped = MatchRecognizePeelStep(inner);
   if (stepped.final_semantics) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("FINAL reads the whole match, which a DEFINE condition is still "
               "assembling, so only RUNNING is available there"),
       CURSOR_POS(function));
   }
   if (MatchRecognizeContainsClassifier(*inner)) {
     if (!IsClassifierRead(*inner)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG(function_name,
                               "() over CLASSIFIER() reads the classifier of "
                               "the row it steps to, and nothing else of it"),
@@ -964,7 +964,7 @@ BindResult MatchRecognizeDefineBinder::BindNavigation(
   auto& arguments = function.GetArgumentsMutable();
   if (arguments.empty() || arguments.size() > 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(function_name, "() takes an expression and an optional offset"),
       CURSOR_POS(function));
   }
@@ -989,7 +989,7 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
   std::unique_ptr<ParsedExpression> inner, std::string symbol, bool last,
   idx_t offset, idx_t depth, int64_t step) {
   if (scope == MatchRecognizeScope::NAVIGATED) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Nested row pattern navigation is not supported"),
                     CURSOR_POS(*inner));
   }
@@ -1270,7 +1270,7 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(
   auto& arguments = function.GetArgumentsMutable();
   if (arguments.size() > 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG(function_name, "() takes an expression and an optional offset"),
       CURSOR_POS(function));
   }
@@ -1289,7 +1289,7 @@ BindResult MatchRecognizeMeasureBinder::BindClassifierStep(
     universal, function_name);
   auto stepped = MatchRecognizePeelStep(inner);
   if (!IsClassifierRead(*inner)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG(function_name,
                             "() over CLASSIFIER() reads the classifier of the "
                             "row it steps to, and nothing else of it"),

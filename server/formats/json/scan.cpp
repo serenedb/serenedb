@@ -136,7 +136,7 @@ void JSONScan::AddAutoDetectParameters(TableFunction& table_function) {
 bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
                            const Value& value, JSONReaderOptions& options) {
   if (value.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("Cannot use NULL as argument to key ",
                             SQLQuotedIdentifier::ToString(key)));
   }
@@ -173,7 +173,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
     auto lookup = FORMAT_OPTIONS.find(arg);
     if (lookup == FORMAT_OPTIONS.end()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("format must be one of [",
                 absl::StrJoin(FORMAT_OPTIONS, ", ",
                               [](std::string* out, const auto& pair) {
@@ -220,7 +220,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
     } else {
       // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("read_json \"sample_size\" parameter must be positive, or -1 "
                 "to sample all input files entirely, up to "
                 "\"maximum_sample_files\" files."));
@@ -240,7 +240,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
   if (key == "field_appearance_threshold") {
     auto arg = DoubleValue::Get(value);
     if (arg < 0 || arg > 1) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("read_json_auto \"field_appearance_threshold\" "
                               "parameter must be between 0 and 1"));
     }
@@ -256,7 +256,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
     } else {
       // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(
           "read_json_auto \"map_inference_threshold\" parameter must be 0 or "
           "positive, or -1 to disable map inference for consistent objects."));
@@ -273,7 +273,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
         StrTimeFormat::ParseFormatSpecifier(options.date_format, format);
       if (!error.empty()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
           ERR_MSG("read_json could not parse \"dateformat\": '", error, "'."));
       }
     }
@@ -288,7 +288,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
         StrTimeFormat::ParseFormatSpecifier(options.timestamp_format, format);
       if (!error.empty()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
           ERR_MSG("read_json could not parse \"timestampformat\": '", error,
                   "'."));
       }
@@ -310,7 +310,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
     } else if (arg == "false") {
       options.record_type = JSONRecordType::VALUES;
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("read_json requires \"records\" to be one of "
                               "['auto', 'true', 'false']."));
     }
@@ -325,7 +325,7 @@ bool JSONScan::ParseOption(ClientContext& context, const Identifier& key,
     } else {
       // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("read_json \"maximum_sample_files\" parameter must be "
                 "positive, or -1 to remove the limit on the number of files "
                 "used to sample \"sample_size\" rows."));
@@ -363,7 +363,7 @@ void JSONScan::BindSchema(
     if (return_types.empty()) {
       // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("When auto_detect=false, read_json requires columns to be "
                 "specified through the \"columns\" parameter."));
       // LCOV_EXCL_STOP
@@ -373,7 +373,7 @@ void JSONScan::BindSchema(
         return_types.size() != 1) {
       // LCOV_EXCL_START
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(
           "read_json requires a single column to be specified through the "
           "\"columns\" parameter when \"records\" is set to 'false'."));

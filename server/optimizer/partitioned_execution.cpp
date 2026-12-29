@@ -132,7 +132,7 @@ PartitionedExecutionHandleColumnRemoval(
         it, columns.end());  // Have to remove from the first non-colref onward
       return columns.end();
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("PartitionedExecutionHandleColumnRemoval for ",
                               magic_enum::enum_name(type)));
   }
@@ -230,7 +230,7 @@ static bool PartitionedExecutionMinMaxEqual(const BaseStatistics& stats) {
     case StatisticsType::STRING_STATS:
       return StringStats::Min(stats) == StringStats::Max(stats);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("PartitionedExecutionMinMaxEqual for ",
                               magic_enum::enum_name(stats.GetStatsType())));
   }
@@ -289,7 +289,7 @@ static void PartitionedExecutionAddStatsNodes(
       max = StringStats::Max(stats);
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("PartitionedExecutionAddStatsNodes for ",
                               magic_enum::enum_name(stats.GetStatsType())));
   }

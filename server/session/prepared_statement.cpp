@@ -99,7 +99,7 @@ bool PreparedStatement::TryGetParameterType(std::string_view name,
 void PreparedStatement::ThrowExcess(std::vector<std::string_view> names) {
   absl::c_sort(names);
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
     ERR_MSG("Parameter argument/count mismatch, identifiers of the excess "
             "parameters: ",
             absl::StrJoin(names, ", ")));
@@ -110,7 +110,7 @@ void PreparedStatement::ThrowMissing(std::vector<Missing> parameters) {
     return lhs.position < rhs.position;
   });
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
     ERR_MSG("Values were not provided for the following parameters: ",
             absl::StrJoin(parameters, ", ",
                           [](std::string* out, const Missing& parameter) {

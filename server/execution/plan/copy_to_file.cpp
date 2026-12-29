@@ -52,7 +52,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCopyToFile& op,
       !op.order_columns.empty()) {
     if (op.preserve_order == PreserveOrderType::PRESERVE_ORDER) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("PRESERVE_ORDER is not supported with these parameters"));
     }
     // hive-partitioning/per-thread output does not care about insertion order,

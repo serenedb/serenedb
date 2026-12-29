@@ -57,14 +57,14 @@ void ValidateRecursiveCTEQueryNode(const QueryNode& query_node) {
     using enum QueryNodeType;
     case COPY_QUERY_NODE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Recursive CTEs with COPY statements are not supported"));
     case INSERT_QUERY_NODE:
     case UPDATE_QUERY_NODE:
     case DELETE_QUERY_NODE:
     case MERGE_QUERY_NODE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Recursive CTEs with DML statements are not supported"));
     default:
       break;
@@ -418,7 +418,7 @@ bool PEGTransformerFactory::TransformPivotInList(
       auto& colref = downCast<ColumnRefExpression>(*expr);
       if (colref.IsQualified()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
           ERR_MSG("PIVOT IN list cannot contain qualified column references"),
           CURSOR_POS(*expr));
       }
@@ -568,7 +568,7 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
   result->type = join_type.value_or(JoinType::INNER);
   if (result->type != JoinType::INNER && result->type != JoinType::LEFT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("NEAREST BY only supports INNER and LEFT OUTER joins, not ",
               magic_enum::enum_name(result->type)));
   }
@@ -579,7 +579,7 @@ static std::unique_ptr<TableRef> BuildNearestJoin(
     literal.TryGetInt64(count);
     if (count < 1) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("NEAREST expects a positive integer literal, got \"",
                 literal_text, "\""));
     }
@@ -771,7 +771,7 @@ PEGTransformerFactory::TransformTableFunctionLateralOpt(
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
   if (lateral.value_or(false) && sample_clause) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("TABLESAMPLE cannot be applied to a LATERAL table function"));
   }
   auto result = std::make_unique<TableFunctionRef>();
@@ -838,7 +838,7 @@ OrderByNullType PEGTransformerFactory::TransformNullsLast(
 std::unique_ptr<ResultModifier> PEGTransformerFactory::VerifyLimitOffset(
   LimitPercentResult& limit, LimitPercentResult& offset) {
   if (offset.is_percent) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Percentage for offsets are not supported."));
   }
   auto result = std::make_unique<LimitModifier>();
@@ -872,7 +872,7 @@ struct GroupingExpressionMap {
 static void CheckGroupingSetMax(idx_t count) {
   static constexpr const idx_t MAX_GROUPING_SETS = 65535;
   if (count > MAX_GROUPING_SETS) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX),
                     ERR_MSG("Maximum grouping set count of ", MAX_GROUPING_SETS,
                             " exceeded"));
   }
@@ -1077,7 +1077,7 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
       auto& query_node = info->query_node;
       if (!query_node) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
           ERR_MSG("Recursive CTEs with DML statements are not supported"));
       }
       ValidateRecursiveCTEQueryNode(*query_node);
@@ -1087,7 +1087,7 @@ CommonTableExpressionMap PEGTransformerFactory::TransformWithClause(
     }
     auto it = result.map.find(cte_name);
     if (it != result.map.end()) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
                       ERR_MSG("Duplicate CTE name ",
                               SQLQuotedIdentifier::ToString(cte_name)));
     }
@@ -1173,7 +1173,7 @@ static void SetSampleSize(SampleOptions& options, const Value& value,
     auto percent = value.GetValue<double>();
     if (percent > 100) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_INVALID_TABLESAMPLE_ARGUMENT),
         ERR_MSG("Sample sample_size ", absl::StrFormat("%f", percent),
                 " out of range, must be between 0 and 100"));
     }
@@ -1183,7 +1183,7 @@ static void SetSampleSize(SampleOptions& options, const Value& value,
     auto rows = value.GetValue<int64_t>();
     if (value.GetValue<uint64_t>() > SampleOptions::MAX_SAMPLE_ROWS) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_INVALID_TABLESAMPLE_ARGUMENT),
         ERR_MSG("Sample rows ", rows, " out of range, must be between 0 and ",
                 SampleOptions::MAX_SAMPLE_ROWS));
     }
@@ -1818,7 +1818,7 @@ std::unique_ptr<SampleOptions> PEGTransformerFactory::TransformSampleCount(
   auto result = std::make_unique<SampleOptions>();
   if (sample_value->GetExpressionClass() != ExpressionClass::CONSTANT) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Only constants are supported in sample clause currently"),
       CURSOR_POS(*sample_value));
   }

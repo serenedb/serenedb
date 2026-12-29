@@ -195,7 +195,7 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
   // We have an upper limit of 128GB for a single vector.
   if (target_byte_count > DConstants::MAX_VECTOR_SIZE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG(
         "Cannot resize vector to ",
         StringUtil::BytesToHumanReadableString(target_byte_count),
@@ -311,7 +311,7 @@ void StandardVectorBuffer::SetValue(const LogicalType& type, idx_t index,
   }
   if (index >= capacity) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("Vector::SetValue index ", index,
               " is out of range for vector with capacity ", capacity));
   }

@@ -45,7 +45,7 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(
 
   if (value.IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG(
         "NULL values can not be used as the 'unit' of a time travel clause"));
   }
@@ -56,7 +56,7 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(
     return FromTimestamp(value.DefaultCastAs(LogicalType::TIMESTAMP_MS)
                            .GetValue<timestamp_ms_t>());
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                     ERR_MSG("Unit '", unit.GetIdentifierName(),
                             "' for time travel is not valid, supported options "
                             "are 'VERSION' and 'TIMESTAMP'"));

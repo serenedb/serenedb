@@ -30,7 +30,7 @@ void IcebergFieldMapping::ParseFieldMappings(
 
     if (!names.IsValid()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
         ERR_MSG("Corrupt metadata.json file, field-mapping is missing names!"));
     }
     auto current_mapping_index = mapping_index;

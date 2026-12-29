@@ -79,7 +79,7 @@ BindResult TableFunctionBinder::BindColumnReference(
     if (!in_enclosing_scope().HasError()) {
       // it is a lateral join parameter - this is not supported in this type of
       // table function
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG("Table function \"", table_function_name,
                               "\" does not support lateral join column "
                               "parameters - cannot use column \"",
@@ -101,7 +101,7 @@ BindResult TableFunctionBinder::BindColumnReference(
       return result;
     }
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
       ERR_MSG("Failed to bind \"", result_name,
               "\" - COLUMNS expression can only contain lambda parameters"),
       CURSOR_POS(query_location));
@@ -135,7 +135,7 @@ BindResult TableFunctionBinder::BindExpression(
     case ExpressionClass::COLUMN_REF:
       return BindColumnReference(expr_ptr, depth, root_expression);
     case ExpressionClass::SUBQUERY:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                       ERR_MSG(clause, " cannot contain subqueries"),
                       CURSOR_POS(expr));
     case ExpressionClass::DEFAULT:

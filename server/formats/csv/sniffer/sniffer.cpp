@@ -215,7 +215,7 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema& file_schema) {
       if (!file_schema.SchemasMatch(error, full_sniffer, options.file_path,
                                     false) &&
           !options.ignore_errors.GetValue()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
       }
     }
     return full_sniffer;
@@ -301,7 +301,7 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
     }
   }
   if (!error.empty() && force_match) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
   }
   options.was_type_manually_set = manually_set;
   if (set_columns.IsSet()) {

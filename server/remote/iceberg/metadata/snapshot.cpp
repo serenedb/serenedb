@@ -47,7 +47,7 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject() const {
   rest_api_objects::Snapshot res;
 
   if (!snapshot_id) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("snapshot.snapshot_id is not set"));
   }
   res.snapshot_id = *snapshot_id;
@@ -93,7 +93,7 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(
     ret.manifests = *snapshot.manifests;
   } else {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Snapshot must contain either 'manifest-list' or 'manifests'"));
   }
   ret.metrics = IcebergSnapshotMetrics(snapshot.summary.additional_properties);
@@ -112,7 +112,7 @@ IcebergSnapshot IcebergSnapshot::ParseSnapshot(
   } else if (op == "delete") {
     ret.operation = IcebergSnapshotOperationType::DELETE;
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
                     ERR_MSG("Unknown snapshot operation type: '", op, "'"));
   }
 

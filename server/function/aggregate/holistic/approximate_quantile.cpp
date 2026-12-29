@@ -375,7 +375,7 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
     if (!count_entry.IsValid() || !min_entry.IsValid() ||
         !max_entry.IsValid() || !centroid_list.IsValid()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
         ERR_MSG(
           "Invalid approx_quantile state - the state fields cannot be NULL"));
     }
@@ -398,7 +398,7 @@ void ApproxQuantileImportState(AggregateImportInputData& input) {
       if (!centroid_entry.IsValid() || !mean_entry.IsValid() ||
           !weight_entry.IsValid()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
           ERR_MSG(
             "Invalid approx_quantile state - the centroids cannot be NULL"));
       }
@@ -484,17 +484,17 @@ AggregateFunction GetApproxQuantileImplementation(const LogicalType& type,
 
 float CheckApproxQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NULL"));
   }
   auto quantile = quantile_val.GetValue<float>();
   if (Value::IsNan(quantile)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("APPROXIMATE QUANTILE parameter cannot be NaN"));
   }
   if (quantile < 0 || quantile > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("APPROXIMATE QUANTILE can only take parameters in range [0, 1]"));
   }
 

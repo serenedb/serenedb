@@ -440,13 +440,13 @@ AggregateFunction GetReservoirQuantileListAggregateFunction(
             type);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Unimplemented reservoir quantile list aggregate"));
       }
     default:
       // TODO: Add quantitative temporal types
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Unimplemented reservoir quantile list aggregate"));
   }
 }
@@ -454,17 +454,17 @@ AggregateFunction GetReservoirQuantileListAggregateFunction(
 double CheckReservoirQuantile(const Value& quantile_val) {
   if (quantile_val.IsNull()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
       ERR_MSG("RESERVOIR_QUANTILE QUANTILE parameter cannot be NULL"));
   }
   auto quantile = quantile_val.GetValue<double>();
   if (Value::IsNan(quantile)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                     ERR_MSG("RESERVOIR_QUANTILE parameter cannot be NaN"));
   }
   if (quantile < 0 || quantile > 1) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG(
         "RESERVOIR_QUANTILE can only take parameters in the range [0, 1]"));
   }
@@ -491,7 +491,7 @@ std::unique_ptr<FunctionData> BindReservoirQuantile(
   auto sample_size = sample_size_val.GetValue<int32_t>();
   if (sample_size <= 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Size of the RESERVOIR_QUANTILE sample must be bigger than 0"));
   }
 

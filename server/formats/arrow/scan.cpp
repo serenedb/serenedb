@@ -83,7 +83,7 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   std::vector<LogicalType>& return_types, std::vector<Identifier>& names) {
   if (!input.ref.bind_info) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("arrow_scan requires an ArrowScanFactory bind input"));
   }
   auto factory = downCast<ArrowScanFactory>(input.ref.bind_info);
@@ -96,7 +96,7 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   res->all_types = return_types;
   if (return_types.empty()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("Provided table/dataframe must have at least one column"));
   }
   return std::move(res);

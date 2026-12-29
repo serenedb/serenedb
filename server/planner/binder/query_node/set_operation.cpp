@@ -238,7 +238,7 @@ void Binder::BuildUnionByNameInfo(BoundSetOperationNode& result) {
       auto& col_name = child_names[i];
       if (node_name_map.find(col_name) != node_name_map.end()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("UNION (ALL) BY NAME operation doesn't support duplicate "
                   "names in the SELECT list - the name \"",
                   col_name.GetIdentifierName(), "\" occurs multiple times"));
@@ -521,7 +521,7 @@ BoundStatement Binder::BindNode(SetOperationNode& statement) {
     auto result_columns = result.bound_children[0].types.size();
     for (idx_t i = 1; i < result.bound_children.size(); ++i) {
       if (result.bound_children[i].types.size() != result_columns) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                         ERR_MSG("Set operations can only apply to expressions "
                                 "with the same number of result columns"));
       }

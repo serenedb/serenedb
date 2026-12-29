@@ -99,7 +99,7 @@ void MapVector::EvalMapInvalidReason(MapInvalidReason reason) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                       ERR_MSG("Map keys must be unique."));
     case MapInvalidReason::NULL_KEY:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                       ERR_MSG("Map keys can not be NULL."));
     case MapInvalidReason::NOT_ALIGNED:
       THROW_SQL_ERROR(

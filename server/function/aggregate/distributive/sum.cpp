@@ -418,7 +418,7 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
       return function;
     }
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported internal type for sum_no_overflow"));
   }
 }

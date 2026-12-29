@@ -47,7 +47,7 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(
   auto& arguments = input.GetArguments();
 
   if (arguments.size() != 2) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("structured_log_schema: expects 1 argument"));
   }
 
@@ -55,7 +55,7 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(
 
   if (arguments[0]->GetReturnType().id() != LogicalTypeId::VARCHAR) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("structured_log_schema: 'log_type' argument must be a string"));
   }
 
@@ -64,7 +64,7 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(
   const auto* lookup = irs::Runtime::Get().Logs().LookupLogType(type);
 
   if (!lookup) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("structured_log_schema: '", type, "' not found"));
   }
 

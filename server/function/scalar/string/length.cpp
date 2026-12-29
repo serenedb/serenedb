@@ -178,7 +178,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(
     bound_function.SetFunctionCallback(ListLengthFunction);
   } else {
     // Unreachable
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                     ERR_MSG("length can only be used on arrays or lists"));
   }
   bound_function.GetArguments()[0] = arguments[0]->GetReturnType();

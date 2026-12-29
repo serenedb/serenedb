@@ -677,7 +677,7 @@ void BindContext::ThrowAmbiguous(const QualifiedNameView& table) const {
       }
       if (*tables[i] == *tables[k]) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
+          ERR_CODE(ERRCODE_DUPLICATE_ALIAS),
           ERR_MSG("Ambiguous reference to table \"", written,
                   "\" (duplicate alias \"", written,
                   "\", explicitly alias one of the tables using \"AS "

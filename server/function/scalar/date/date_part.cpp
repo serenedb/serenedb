@@ -791,7 +791,7 @@ struct DatePart {
     static TR Operation(TA interval, TB timetz) {
       auto offset = interval.micros / Interval::MICROS_PER_SEC;
       if (offset < dtime_tz_t::MIN_OFFSET || offset > dtime_tz_t::MAX_OFFSET) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
                         ERR_MSG("Timezone offset out of range: ",
                                 Interval::ToString(interval)));
       }
@@ -1411,7 +1411,7 @@ int64_t DatePart::EpochNanosecondsOperator::Operation(timestamp_t input) {
   int64_t result;
   if (!TryOperation<timestamp_t, int64_t>(input, result)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
       ERR_MSG("Could not convert Timestamp(US) to Timestamp(NS)"));
   }
   return result;
@@ -1421,7 +1421,7 @@ template<>
 int64_t DatePart::EpochNanosecondsOperator::Operation(date_t input) {
   int64_t result;
   if (!TryOperation<date_t, int64_t>(input, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert DATE (", Date::ToString(input),
                             ") to nanoseconds"));
   }
@@ -1460,7 +1460,7 @@ template<>
 int64_t DatePart::EpochMicrosecondsOperator::Operation(date_t input) {
   int64_t result;
   if (!TryOperation<date_t, int64_t>(input, result)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Could not convert DATE (", Date::ToString(input),
                             ") to microseconds"));
   }
@@ -1518,7 +1518,7 @@ int64_t DatePart::EpochMillisOperator::Operation(dtime_tz_t input) {
 template<>
 int64_t DatePart::NanosecondsOperator::Operation(timestamp_ns_t input) {
   if (!input.IsFinite()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                     ERR_MSG("Can't get nanoseconds of infinite TIMESTAMP"));
   }
   date_t date;
@@ -2352,7 +2352,7 @@ int64_t ExtractElement(DatePartSpecifier type, T element) {
       return DatePart::TimezoneMinuteOperator::template Operation<T, int64_t>(
         element);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Specifier type not implemented for DATEPART"));
   }
 }
@@ -2366,7 +2366,7 @@ double ExtractDoubleElement(DatePartSpecifier type, T element) {
       return DatePart::JulianDayOperator::template Operation<T, double>(
         element);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Specifier type not implemented for DATEPART"));
   }
 }
@@ -2420,7 +2420,7 @@ static scalar_function_t DatePartUnaryCallback(LogicalTypeId type) {
       result = DatePart::UnaryFunction<interval_t, RESULT_TYPE, OP>;
       break;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported temporal type for DATE_PART"));
   }
   return result;
@@ -2497,7 +2497,7 @@ static scalar_function_t DatePartUnaryCallback(DatePartSpecifier part_code,
     case DatePartSpecifier::EPOCH:
       return TimePartUnaryCallback<double, DatePart::EpochOperator>(type);
     case DatePartSpecifier::INVALID:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Specifier type not implemented for DATEPART"));
   }
   THROW_SQL_ERROR(
@@ -2525,7 +2525,7 @@ static function_statistics_t DatePartUnaryStatistics(LogicalTypeId type) {
       // Interval part statistics are not supported.
       return nullptr;
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Unsupported temporal type for DATE_PART"));
   }
 }
@@ -2596,7 +2596,7 @@ static function_statistics_t DatePartUnaryStatistics(
     case DatePartSpecifier::EPOCH:
       return TimePartUnaryStatistics<DatePart::EpochOperator>(type);
     case DatePartSpecifier::INVALID:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                       ERR_MSG("Specifier type not implemented for DATEPART"));
   }
   THROW_SQL_ERROR(
@@ -2961,14 +2961,14 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
     auto& list_children = ListValue::GetChildren(parts_list);
     if (list_children.empty()) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
                 " requires non-empty lists of part names"));
     }
     for (const auto& part_value : list_children) {
       if (part_value.IsNull()) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
           ERR_MSG("NULL struct entry name in ",
                   SQLQuotedIdentifier::ToString(bound_function.GetName())));
       }
@@ -2977,7 +2977,7 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
         GetDateTypePartSpecifier(part_name, arguments[1]->GetReturnType());
       if (!names.insert(part_name).second) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
           ERR_MSG("Duplicate struct entry name \"", part_name, "\" in ",
                   SQLQuotedIdentifier::ToString(bound_function.GetName())));
       }
@@ -2988,7 +2988,7 @@ std::vector<DatePartSpecifier> BindDatePartStruct(
     }
   } else {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
               " can only take constant lists of part names"));
   }

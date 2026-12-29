@@ -20,7 +20,8 @@ struct ChrOperator {
   static void GetCodepoint(int32_t input, char c[], int& utf8_bytes) {
     if (input < 0 ||
         !irs::utf8_utils::CodepointToUtf8(input, utf8_bytes, &c[0])) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(input < 0 ? ERRCODE_INVALID_PARAMETER_VALUE
+                                         : ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Invalid UTF8 Codepoint ", input));
     }
   }

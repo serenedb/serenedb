@@ -31,14 +31,14 @@ int64_t IcebergUtils::AddFileSizeChecked(int64_t total,
                                          int64_t file_size_in_bytes) {
   if (file_size_in_bytes < 0) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
       ERR_MSG("Iceberg content file has negative 'file_size_in_bytes': ",
               file_size_in_bytes));
   }
   int64_t updated;
   if (!TryAddOperator::Operation(total, file_size_in_bytes, updated)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
       ERR_MSG("Iceberg content file sizes exceed the supported BIGINT range"));
   }
   return updated;
@@ -129,7 +129,7 @@ std::string IcebergUtils::GetFullPath(std::string_view iceberg_path,
   }
 
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
     ERR_MSG("Could not create full path from Iceberg Path (", iceberg_path,
             ") and the relative path (", recorded_path, ")"));
 }

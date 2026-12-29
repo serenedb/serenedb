@@ -43,7 +43,7 @@ enum class ProtobufWireType : uint8_t {
 };
 
 [[noreturn]] inline void ThrowProtobufError(const char* what) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                   ERR_MSG("Invalid Protobuf: ", what));
 }
 

@@ -60,7 +60,7 @@ std::unique_ptr<FunctionData> CreateSortKeyBind(
   auto& function = input.GetBoundFunction();
 
   if (arguments.size() % 2 != 0) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("Arguments to create_sort_key must be [key1, "
                             "sort_specifier1, key2, sort_specifier2, ...]"));
   }

@@ -2025,11 +2025,11 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
     case LimitNodeType::CONSTANT_PERCENTAGE:
     case LimitNodeType::EXPRESSION_PERCENTAGE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Limit percent operator not supported in correlated subquery"));
     case LimitNodeType::EXPRESSION_VALUE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Non-constant limit not supported in correlated subquery"));
     default:
       break;
@@ -2037,7 +2037,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
   switch (limit.offset_val.Type()) {
     case LimitNodeType::EXPRESSION_VALUE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Non-constant offset not supported in correlated subquery"));
     case LimitNodeType::CONSTANT_PERCENTAGE:
     case LimitNodeType::EXPRESSION_PERCENTAGE:
@@ -2505,7 +2505,7 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
     }
     case LogicalOperatorType::LOGICAL_PIVOT:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("PIVOT is not supported in correlated subqueries yet"));
     case LogicalOperatorType::LOGICAL_GET: {
       return PushDownGet(plan, std::move(state));
@@ -2519,11 +2519,11 @@ FlattenDependentJoins::PushDownCorrelatedNodeInternal(
     }
     case LogicalOperatorType::LOGICAL_SAMPLE:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("Sampling in correlated subqueries is not (yet) supported"));
     case LogicalOperatorType::LOGICAL_POSITIONAL_JOIN:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "Positional join in correlated subqueries is not (yet) supported"));
     default:

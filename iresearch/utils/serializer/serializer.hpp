@@ -236,7 +236,7 @@ class Serializer {
     if (self.serialize_enum_as_string) {
       const auto name = magic_enum::enum_name(value);
       if (name.empty()) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                         ERR_MSG("Enum value: unrecognized enum value \"",
                                 static_cast<int64_t>(value), "\" for enum \"",
                                 magic_enum::enum_type_name<T>(), "\""));
@@ -390,7 +390,7 @@ class Serializer {
   // Handle primitive types, a serializer needs to implement these.
   virtual void WriteNull() = 0;
   virtual void WriteValue(char value) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                     ERR_MSG("Write char value not implemented"));
   }
   virtual void WriteValue(bool value) = 0;

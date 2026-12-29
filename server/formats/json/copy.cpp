@@ -58,7 +58,7 @@ static const char* GetJSONCopyFormatName(const JSONCopyToFormat format) {
 static void ThrowJSONCopyParameterException(const JSONCopyToFormat format,
                                             const Identifier& option_name) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
     ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
             SQLQuotedIdentifier::ToString(option_name),
             " expects a single argument."));
@@ -67,7 +67,7 @@ static void ThrowJSONCopyParameterException(const JSONCopyToFormat format,
 static void ThrowJSONCopyNullException(const JSONCopyToFormat format,
                                        const Identifier& option_name) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
     ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
             SQLQuotedIdentifier::ToString(option_name), " cannot be NULL."));
 }
@@ -77,7 +77,7 @@ static void ThrowJSONCopyTypeException(const JSONCopyToFormat format,
                                        const Value& value,
                                        const std::string& expected_type) {
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
     ERR_MSG("COPY (FORMAT ", GetJSONCopyFormatName(format), ") parameter ",
             SQLQuotedIdentifier::ToString(option_name), " expects a ",
             expected_type, " argument, but got ", value.type().ToString(),
@@ -222,7 +222,7 @@ static BoundStatement CopyToJSONPlanInternal(Binder& binder,
       // We support these base options
       csv_copy_options.insert(*option);
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
                       ERR_MSG("Unknown option for COPY ... TO ... (FORMAT ",
                               GetJSONCopyFormatName(format), "): ",
                               SQLIdentifier::ToString(option_name), "."));

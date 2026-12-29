@@ -457,7 +457,7 @@ bool ConvertPrimitiveToVariant(
             is_root);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("Can't convert DECIMAL value of physical type: ",
                     magic_enum::enum_name(physical_type)));
       };
@@ -507,7 +507,7 @@ bool ConvertPrimitiveToVariant(
             is_root);
         default:
           THROW_SQL_ERROR(
-            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
             ERR_MSG("ENUM conversion for PhysicalType (",
                     magic_enum::enum_name(physical_type), ") not supported"));
       }
@@ -527,7 +527,7 @@ bool ConvertPrimitiveToVariant(
                       ERR_MSG("Cannot convert TYPE to VARIANT"));
     default:
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
         ERR_MSG("Invalid LogicalType (", magic_enum::enum_name(logical_type),
                 ") for ConvertToVariant"));
   }

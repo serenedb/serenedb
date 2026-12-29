@@ -37,7 +37,7 @@ using JSONPathType = JSONCommon::JSONPathType;
 JSONPathType JSONReadFunctionData::CheckPath(const Value& path_val,
                                              std::string& path, idx_t& len) {
   if (path_val.IsNull()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                     ERR_MSG("JSON path cannot be NULL"));
   }
   const auto path_str_val = path_val.DefaultCastAs(LogicalType::VARCHAR);
@@ -153,7 +153,7 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(
     if (JSONReadFunctionData::CheckPath(path_val, paths.back(), lens.back()) ==
         JSONPathType::WILDCARD) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG(
           "Cannot have wildcards in JSON path when supplying multiple paths"));
     }

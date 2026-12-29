@@ -62,13 +62,13 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
   BindScalarFunctionInput& input) {
   auto& arguments = input.GetArguments();
   if (arguments.empty()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                     ERR_MSG("json_serialize_plan takes at least one argument"));
   }
 
   if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_DATA_EXCEPTION),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG("json_serialize_plan first argument must be a VARCHAR"));
   }
 
@@ -85,7 +85,7 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
     if (alias == "skip_null") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_plan: 'skip_null' argument must be a boolean"));
       }
@@ -93,7 +93,7 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
     } else if (alias == "skip_empty") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_plan: 'skip_empty' argument must be a boolean"));
       }
@@ -101,7 +101,7 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
     } else if (alias == "skip_default") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_plan: 'skip_default' argument must be a boolean"));
       }
@@ -109,20 +109,20 @@ static std::unique_ptr<FunctionData> JsonSerializePlanBind(
     } else if (alias == "format") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG("json_serialize_plan: 'format' argument must be a boolean"));
       }
       format = BooleanValue::Get(input.GetConstant(i));
     } else if (alias == "optimize") {
       if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+          ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
           ERR_MSG(
             "json_serialize_plan: 'optimize' argument must be a boolean"));
       }
       optimize = BooleanValue::Get(input.GetConstant(i));
     } else {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
                       ERR_MSG("json_serialize_plan: Unknown argument ",
                               SQLQuotedIdentifier::ToString(alias)));
     }
@@ -155,7 +155,7 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
 
   if (!state.HasContext()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("json_serialize_plan: No client context available"));
   }
   auto& context = state.GetContext();
@@ -183,7 +183,7 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
             auto plan = std::move(planner.plan);
             if (!plan) {
               THROW_SQL_ERROR(
-                ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                 ERR_MSG(
                   "Cannot serialize the plan of a statement with parameters"));
             }
@@ -201,7 +201,7 @@ static void JsonSerializePlanFunction(DataChunk& args, ExpressionState& state,
 
             std::string operator_name;
             if (!OperatorSupportsSerialization(*plan, operator_name)) {
-              THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+              THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                               ERR_MSG("Operator '", operator_name,
                                       "' does not support serialization"));
             }

@@ -56,7 +56,7 @@ BindResult ExpressionBinder::BindExpression(CaseExpression& expr, idx_t depth) {
     if (!LogicalType::TryGetMaxLogicalType(context, return_type, then_type,
                                            return_type)) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG("Cannot mix values of type ", return_type.ToString(), " and ",
                 then_type.ToString(),
                 " in CASE expression - an explicit cast is required"),

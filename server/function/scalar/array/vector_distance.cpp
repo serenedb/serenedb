@@ -36,7 +36,7 @@ static const Identifier& BoundFunctionName(ExpressionState& state) {
 
 [[noreturn]] static void ThrowNullElements(const Identifier& func_name,
                                            const char* argument) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
                   ERR_MSG(SQLIdentifier::ToString(func_name), ": ", argument,
                           " can not contain NULL values"));
 }
@@ -95,7 +95,7 @@ static void ListBinaryFold(DataChunk& args, ExpressionState& state,
         const list_entry_t& right) -> std::optional<TYPE> {
       if (left.length != right.length) {
         THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
           ERR_MSG(SQLIdentifier::ToString(func_name),
                   ": list dimensions must be equal, got left length '",
                   left.length, "' and right length '", right.length, "'"));
@@ -136,7 +136,7 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
   const auto shape = multi ? "lists of arrays" : "arrays";
   const auto invalid = [&] {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG(SQLIdentifier::ToString(function.GetName()),
               ": Arguments must be ", shape, " of FLOAT or DOUBLE"));
   };
@@ -154,7 +154,7 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
     }
     const auto dim = ArrayType::GetSize(vector);
     if (size.IsValid() && size.GetIndex() != dim) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
                       ERR_MSG(SQLIdentifier::ToString(function.GetName()),
                               ": Array arguments must be of the same size"));
     }
@@ -170,7 +170,7 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
   if (!LogicalType::TryGetMaxLogicalType(input.GetClientContext(), left, right,
                                          common)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG(SQLIdentifier::ToString(function.GetName()),
               ": Cannot infer common element type (left = '", left.ToString(),
               "', right = '", right.ToString(), "')"));
@@ -178,7 +178,7 @@ static LogicalType BindVectorPair(BindScalarFunctionInput& input, bool multi) {
   if (common.id() != LogicalTypeId::FLOAT &&
       common.id() != LogicalTypeId::DOUBLE) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+      ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
       ERR_MSG(SQLIdentifier::ToString(function.GetName()),
               ": Arguments must be ", shape, " of FLOAT or DOUBLE"));
   }

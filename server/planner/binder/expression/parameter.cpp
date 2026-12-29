@@ -62,7 +62,7 @@ BindResult ExpressionBinder::BindExpression(ParameterExpression& expr,
     }
   }
   if (!parameters) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
                     ERR_MSG("Unexpected prepared parameter. This type of "
                             "statement can't be prepared!"),
                     CURSOR_POS(expr));

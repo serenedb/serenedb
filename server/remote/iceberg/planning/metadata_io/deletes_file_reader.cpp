@@ -32,7 +32,7 @@ std::shared_ptr<MultiFileList> IcebergDeleteFileReader::CreateFileList(
   const FileGlobInput& glob_input) {
   if (!function_info) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("IcebergDeleteFileReader must be called with function info"));
   }
   auto& iceberg_delete_function_info =
@@ -56,7 +56,7 @@ bool IcebergDeleteFileReader::Bind(MultiFileOptions& options,
                                    MultiFileReaderBindData& bind_data) {
   if (!function_info) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
       ERR_MSG("IcebergDeleteFileReader must be called with function info"));
   }
   auto& scan_info = downCast<IcebergDeleteScanInfo>(*function_info);

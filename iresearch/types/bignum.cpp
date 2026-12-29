@@ -309,7 +309,7 @@ std::string Bignum::EncodeBignum(const string_t& value, idx_t start_pos,
 void Bignum::GetByteArray(std::vector<uint8_t>& byte_array, bool& is_negative,
                           const string_t& blob) {
   if (blob.GetSize() < 4) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                     ERR_MSG("Invalid blob size."));
   }
   auto blob_ptr = blob.GetData();
@@ -483,7 +483,7 @@ std::string Bignum::VarcharToBignum(const string_t& value) {
 }
 
 IRS_NO_INLINE void Bignum::ThrowInvalidSize() {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
                   ERR_MSG("Invalid blob size."));
 }
 

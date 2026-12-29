@@ -69,7 +69,7 @@ void PopulateChildFallback(DataChunk& args, Vector& result) {
       Vector cast(child_type, row_count);
       std::string error;
       if (!VectorOperations::DefaultTryCast(column, cast, row_count, &error)) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
                         ERR_MSG("Failed to cast value: ", error));
       }
       staged.Append(cast, row_count, VectorAppendMode::ALLOW_RESIZE);
@@ -332,7 +332,7 @@ std::unique_ptr<FunctionData> UnpivotBind(BindScalarFunctionInput& input) {
         "Cannot unpivot columns of types ", child_type.ToString(), " and ",
         arg_type.ToString(), " - an explicit cast is required");
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
         ERR_MSG(MessageAt(list_arguments, error, error_index, 0, false)),
         CURSOR_POS(*arguments[i]));
     }

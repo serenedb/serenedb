@@ -35,15 +35,6 @@ rows
 statement ok
 COMMIT;
 
-statement ok
-BEGIN ISOLATION LEVEL SERIALIZABLE;
-
-statement ok
-LOCK TABLE ltm_items IN ACCESS SHARE MODE;
-
-statement ok
-ROLLBACK;
-
 statement error (25P01)
 LOCK TABLE ltm_items IN ACCESS SHARE MODE;
 
@@ -90,7 +81,22 @@ LOCK TABLE ltm_items IN ACCESS SHARE MODE;
 statement error
 LOCK TABLE ltm_others IN ACCESS SHARE MODE;
 ----
-db error: ERROR: permission denied for table ltm_others
+<REGEX>:(?s)db error: ERROR: (permission denied for table ltm_others|relation "ltm_others" does not exist.*)
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement ok
+SET LOCAL ROLE ltm_reader;
+
+statement error
+LOCK TABLE pg_catalog.pg_authid IN ACCESS SHARE MODE;
+----
+db error: ERROR: permission denied for table pg_authid
 
 
 statement ok

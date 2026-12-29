@@ -29,7 +29,9 @@ using bitstring_t = duckdb::string_t;
 class Bit {
  public:
   //! Returns the number of bits in the bit string
-  static idx_t BitLength(bitstring_t bits);
+  static idx_t BitLength(const bitstring_t& bits) {
+    return (bits.GetSize() - 1) * 8 - static_cast<data_t>(*bits.GetPrefix());
+  }
   //! Returns the number of set bits in the bit string
   static idx_t BitCount(bitstring_t bits);
   static idx_t CountDifferent(bitstring_t left, bitstring_t right);
@@ -92,6 +94,8 @@ class Bit {
   static void FromLeftAligned(const uint8_t* bytes, idx_t bit_length,
                               bitstring_t& result);
 
+  static void Concat(const bitstring_t& lhs, const bitstring_t& rhs,
+                     bitstring_t& result);
   static void RightShift(const bitstring_t& bit_string, idx_t shift,
                          bitstring_t& result);
   static void LeftShift(const bitstring_t& bit_string, idx_t shift,

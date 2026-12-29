@@ -184,9 +184,9 @@ struct JSONConverterBase {
   }
 
   static void VisitBlob(const string_t& str, VariantJSONWriter& json) {
-    const auto size = Blob::GetStringSize(str);
+    const auto size = 2 + 2 * str.GetSize();
     const auto buffer = json.ScalarBuffer(size);
-    Blob::ToString(str, buffer);
+    Blob::ToHex(str.AsView(), buffer);
     WriteString(std::string_view(buffer, size), json);
   }
 

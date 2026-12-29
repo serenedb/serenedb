@@ -67,9 +67,14 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
     }
 
     std::vector<LogicalType> return_types;
-    std::vector<std::unique_ptr<Expression>> expressions;
-    bool any_cast_required = false;
-    for (idx_t proj_idx = 0; proj_idx < child_types.size(); proj_idx++) {
+    auto expressions = std::move(op.expressions);
+    expressions.reserve(expressions.size() + child_types.size());
+    return_types.reserve(expressions.size() + child_types.size());
+    for (const auto& expr : expressions) {
+      return_types.push_back(expr->GetReturnType());
+    }
+    bool needs_projection = !expressions.empty();
+    for (idx_t proj_idx = 0; proj_idx < child_types.size(); ++proj_idx) {
       auto ref = std::make_unique<BoundReferenceExpression>(
         child_types[proj_idx], proj_idx);
       auto& target_type = proj_idx < op.input_table_types.size()
@@ -77,7 +82,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
                             : child_types[proj_idx];
       if (child_types[proj_idx] != target_type) {
         // cast is required - push a cast
-        any_cast_required = true;
+        needs_projection = true;
         auto cast = BoundCastExpression::AddCastToType(context, std::move(ref),
                                                        target_type);
         expressions.push_back(std::move(cast));
@@ -87,7 +92,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
       return_types.push_back(target_type);
     }
 
-    if (any_cast_required) {
+    if (needs_projection) {
       auto& proj = Make<PhysicalProjection>(std::move(return_types),
                                             std::move(expressions),
                                             child.get().estimated_cardinality);

@@ -15,12 +15,14 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
+#include <algorithm>
 #include <cctype>
 #include <cstring>
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/civil_date.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time_zone_names.hpp"
@@ -124,9 +126,9 @@ bool Time::TryParseMeridiem(const char* buf, idx_t len, idx_t& pos,
 // microseconds and Z are optional
 // ISO 8601
 
-bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
-                              dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos) {
+bool Time::TryConvertClock(const char* buf, idx_t len, idx_t& pos,
+                           dtime_t& result, bool strict,
+                           optional_ptr<int32_t> nanos) {
   int32_t hour = -1, min = -1, sec = -1, micros = -1;
   pos = 0;
   if (nanos) {
@@ -152,14 +154,10 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Allow up to 9 digit hours to support intervals
-  hour = 0;
-  for (int32_t digits = 9; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
-    if (digits-- > 0) {
-      hour = hour * 10 + (buf[pos] - '0');
-    } else {
-      return false;
-    }
+  constexpr int32_t kTooManyHours = 99;
+  hour = buf[pos++] - '0';
+  for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+    hour = std::min(hour * 10 + (buf[pos] - '0'), kTooManyHours);
   }
 
   if (pos >= len) {
@@ -215,17 +213,14 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
   micros = 0;
   if (pos < len && buf[pos] == '.') {
     pos++;
-    // we expect some microseconds
-    int32_t mult = 100000;
-    if (nanos) {
-      // do we expect nanoseconds?
-      mult *= Interval::NANOS_PER_MICRO;
-    }
-    for (; pos < len && absl::ascii_isdigit(buf[pos]); pos++, mult /= 10) {
-      if (mult > 0) {
-        micros += (buf[pos] - '0') * mult;
+    int32_t missing = nanos ? 9 : 6;
+    for (; pos < len && absl::ascii_isdigit(buf[pos]); ++pos) {
+      if (missing > 0) {
+        micros = micros * 10 + (buf[pos] - '0');
+        --missing;
       }
     }
+    micros *= kPowersOfTen<int32_t>[missing];
     if (nanos) {
       *nanos = UnsafeNumericCast<int32_t>(micros % Interval::NANOS_PER_MICRO);
       micros /= Interval::NANOS_PER_MICRO;
@@ -240,17 +235,11 @@ bool Time::TryConvertInternal(const char* buf, idx_t len, idx_t& pos,
   return true;
 }
 
-bool Time::TryConvertInterval(const char* buf, idx_t len, idx_t& pos,
-                              dtime_t& result, bool strict,
-                              optional_ptr<int32_t> nanos) {
-  return Time::TryConvertInternal(buf, len, pos, result, strict, nanos);
-}
-
 bool Time::TryConvertTime(const char* buf, idx_t len, idx_t& pos,
                           dtime_t& result, bool strict,
                           optional_ptr<int32_t> nanos) {
-  if (!Time::TryConvertInternal(buf, strict ? len : FieldsEnd(buf, len), pos,
-                                result, strict, nanos)) {
+  if (!Time::TryConvertClock(buf, strict ? len : FieldsEnd(buf, len), pos,
+                             result, strict, nanos)) {
     if (!strict) {
       // last chance, check if we can parse as timestamp
       timestamp_t timestamp;
@@ -291,8 +280,8 @@ bool Time::TryConvertTimeTZ(const char* buf, idx_t len, idx_t& pos,
   has_offset = false;
   zone = string_t(nullptr, 0);
   local.reset();
-  if (!Time::TryConvertInternal(buf, FieldsEnd(buf, len), pos, time_part, false,
-                                nanos)) {
+  if (!Time::TryConvertClock(buf, FieldsEnd(buf, len), pos, time_part, false,
+                             nanos)) {
     if (!strict) {
       // last chance, check if we can parse as timestamp
       timestamp_t parsed;
@@ -320,7 +309,7 @@ bool Time::TryConvertTimeTZ(const char* buf, idx_t len, idx_t& pos,
     return false;
   }
 
-  // Interval parsing accepts larger hour counts, but we must limit ourselves to
+  // The clock can be past the end of the day, but we must limit ourselves to
   // <= 24:00:00
   if (time_part.value > Interval::MICROS_PER_DAY) {
     return false;

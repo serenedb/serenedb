@@ -11,5 +11,13 @@ SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/encryp
 <slt:ignore>File '<slt:ignore>/parquet-testing/encryption/encrypted_footer.parquet' is encrypted, but 'encryption_config' was not set<slt:ignore>
 
 
+onlyif duckdb
 statement error (Invalid Thrift: PageHeader lacks its required field type|File is encrypted but no file crypto metadata is set)
 SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/encryption/encrypted_column.parquet') limit 50;
+
+
+skipif duckdb
+statement error
+SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/encryption/encrypted_column.parquet') limit 50;
+----
+<REGEX>:.*Failed to read file ".*encrypted_column.parquet": the column "a" is encrypted with a key of its own, which is not supported.*

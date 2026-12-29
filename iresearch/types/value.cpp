@@ -11,6 +11,7 @@
 
 #include "iresearch/types/value.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
@@ -20,6 +21,7 @@
 #include <absl/strings/string_view.h>
 
 #include <cmath>
+#include <cstring>
 #include <ranges>
 #include <utility>
 
@@ -2389,6 +2391,24 @@ Value Value::Deserialize(Deserializer& deserializer) {
 
 bool Value::NotDistinctFrom(const Value& lvalue, const Value& rvalue) {
   return ValueOperations::NotDistinctFrom(lvalue, rvalue);
+}
+
+bool Value::HasSameData(const Value& other) const {
+  if (is_null || other.is_null) {
+    return is_null == other.is_null;
+  }
+  const auto type = type_.InternalType();
+  if (TypeIsConstantSize(type)) {
+    return std::memcmp(&value_, &other.value_, GetTypeIdSize(type)) == 0;
+  }
+  if (type == PhysicalType::VARCHAR) {
+    return StringValue::Get(*this) == StringValue::Get(other);
+  }
+  return absl::c_equal(value_info_->Get<NestedValueInfo>().GetValues(),
+                       other.value_info_->Get<NestedValueInfo>().GetValues(),
+                       [](const Value& left, const Value& right) {
+                         return left.HasSameData(right);
+                       });
 }
 
 static std::string SanitizeValue(std::string input) {

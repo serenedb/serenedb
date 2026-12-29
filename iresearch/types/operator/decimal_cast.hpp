@@ -139,6 +139,10 @@ struct TryCastToDecimal {
     return irs::casts::ScaleRows(input, count, kPowersOfTen<double>[scale],
                                  kPowersOfTen<double>[width], result);
   }
+
+  template<typename DST>
+  static bool Batch(const string_t* input, idx_t count, DST* result,
+                    uint8_t width, uint8_t scale);
 };
 
 struct TryCastToDecimalCommaSeparated {

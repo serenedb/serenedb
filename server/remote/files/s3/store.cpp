@@ -134,6 +134,30 @@ std::optional<cloud::XmlRoot> ParseError(std::string_view body) {
   return root;
 }
 
+std::string CompletionXml(std::span<const UploadPart> parts, bool checksums) {
+  std::string xml =
+    "<CompleteMultipartUpload "
+    "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
+  for (size_t i = 0; i != parts.size(); ++i) {
+    xml += "<Part>";
+    if (checksums) {
+      absl::StrAppend(&xml, "<ChecksumCRC32C>",
+                      Upload::EncodeChecksum(absl::crc32c_t{parts[i].crc}),
+                      "</ChecksumCRC32C>");
+    }
+    absl::StrAppend(&xml, "<ETag>",
+                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
+                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
+  }
+  xml += "</CompleteMultipartUpload>";
+  return xml;
+}
+
+bool WantsPartChecksums(std::string_view body) {
+  const auto error = ParseError(body);
+  return error && error->code == "InvalidPart";
+}
+
 bool AuthFailure(const Failure& failure) {
   if (failure.status == 401 || failure.status == 403) {
     return true;
@@ -725,7 +749,7 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
     call.query.emplace_back("delete", "");
     call.headers.Set("Content-Type", "application/xml");
     call.headers.Set("Content-MD5", Md5Base64(xml));
-    const auto response = PostXml(call, xml, false);
+    const auto response = PostXml(call, xml);
     bool deleted = false;
     bool in_error = false;
     std::string failed_key;
@@ -780,23 +804,31 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
   }
 }
 
-std::string S3Store::PostXml(Call& call, std::string_view xml, bool exclusive) {
+bool S3Store::TryPostXml(Call& call, std::string_view xml, std::string& body,
+                         Failure& failure) {
   const std::span<const char> piece{xml};
   call.body = {&piece, 1};
   const auto hash = aws::PayloadHash(call.body);
   call.payload_hash = std::string_view{hash};
+  if (Execute(call, body, failure)) {
+    return true;
+  }
+  if (!failure.Received() && !failure.unsent &&
+      (call.op == Op::Complete || call.op == Op::Begin)) {
+    throw AmbiguousUpload(absl::StrCat(
+      "S3 ", Verb(call.op), " \"", Display(call.key),
+      "\" has an unknown outcome because the response was not received; "
+      "the request was not retried: ",
+      failure.error));
+  }
+  return false;
+}
+
+std::string S3Store::PostXml(Call& call, std::string_view xml) {
   std::string body;
   Failure failure;
-  if (!Execute(call, body, failure)) {
-    if (!failure.Received() && !failure.unsent &&
-        (call.op == Op::Complete || call.op == Op::Begin)) {
-      throw AmbiguousUpload(absl::StrCat(
-        "S3 ", Verb(call.op), " \"", Display(call.key),
-        "\" has an unknown outcome because the response was not received; "
-        "the request was not retried: ",
-        failure.error));
-    }
-    ThrowCreate(call, failure, exclusive);
+  if (!TryPostXml(call, xml, body, failure)) {
+    Throw(call, failure);
   }
   return body;
 }
@@ -846,7 +878,7 @@ std::string S3Store::UploadBegin(std::string_view key, bool checksum,
     call.headers.Set("x-amz-checksum-algorithm", "CRC32C");
     call.headers.Set("x-amz-checksum-type", "FULL_OBJECT");
   }
-  const auto response = PostXml(call, {}, false);
+  const auto response = PostXml(call, {});
   auto root = cloud::ParseXmlRoot(response, "UploadId");
   auto upload = root && root->name == "InitiateMultipartUploadResult"
                   ? std::optional<std::string>{std::move(root->value)}
@@ -876,7 +908,7 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     hash = aws::PayloadHash(body);
     call.payload_hash = std::string_view{hash};
   }
-  UploadPart part{.id = MustReturn(call, "ETag", false)};
+  UploadPart part{.id = MustReturn(call, "ETag", false), .crc = crc};
   if (part.id.empty()) {
     throw duckdb::IOException("Unexpected response when uploading to S3");
   }
@@ -888,15 +920,6 @@ std::string S3Store::UploadComplete(std::string_view key,
                                     std::span<const UploadPart> parts,
                                     uint32_t crc, uint64_t, bool checksum,
                                     bool exclusive, bool) {
-  std::string xml =
-    "<CompleteMultipartUpload "
-    "xmlns=\"http://s3.amazonaws.com/doc/2006-03-01/\">";
-  for (size_t i = 0; i != parts.size(); ++i) {
-    absl::StrAppend(&xml, "<Part><ETag>",
-                    duckdb::EntityEscaper::Xml().Escaped(parts[i].id),
-                    "</ETag><PartNumber>", i + 1, "</PartNumber></Part>");
-  }
-  xml += "</CompleteMultipartUpload>";
   Call call{.method = http::Method::Post, .op = Op::Complete, .key = key};
   call.query.emplace_back("uploadId", upload);
   call.headers.Set("Content-Type", "application/octet-stream");
@@ -908,7 +931,18 @@ std::string S3Store::UploadComplete(std::string_view key,
   if (exclusive) {
     call.headers.Set("If-None-Match", "*");
   }
-  const auto response = PostXml(call, xml, exclusive);
+  std::string response;
+  Failure failure;
+  bool completed =
+    TryPostXml(call, CompletionXml(parts, false), response, failure);
+  if (checksum && WantsPartChecksums(completed ? response : failure.body)) {
+    response.clear();
+    failure = {};
+    completed = TryPostXml(call, CompletionXml(parts, true), response, failure);
+  }
+  if (!completed) {
+    ThrowCreate(call, failure, exclusive);
+  }
   auto root = cloud::ParseXmlRoot(response, "ETag");
   if (!root) {
     throw AmbiguousUpload(absl::StrCat(

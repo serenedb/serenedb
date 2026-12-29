@@ -189,7 +189,8 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(
       output_can_have_null = true;
     }
     if (cs.GetStatsType() != StatisticsType::NUMERIC_STATS ||
-        !NumericStats::HasMinMax(cs)) {
+        !NumericStats::HasMinMax(cs) ||
+        NumericStats::HoldsValuesBelowInfinity(cs)) {
       return nullptr;
     }
     Value lo = NumericStats::Min(cs);

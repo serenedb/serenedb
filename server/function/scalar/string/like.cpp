@@ -737,11 +737,33 @@ ScalarFunction LikeOverload(const char* name) {
   return like;
 }
 
+bool EndsEveryEscape(std::string_view pattern, std::string_view escape) {
+  if (escape.size() != 1) {
+    return escape.empty();
+  }
+  for (size_t i = 0; i < pattern.size(); i++) {
+    if (pattern[i] == escape[0] && ++i == pattern.size()) {
+      return false;
+    }
+  }
+  return true;
+}
+
+std::unique_ptr<FunctionData> LikeEscapeBind(BindScalarFunctionInput& input) {
+  const auto pattern = input.TryGetConstant(1);
+  const auto escape = input.TryGetConstant(2);
+  if (pattern && !pattern->IsNull() && escape && !escape->IsNull() &&
+      EndsEveryEscape(StringValue::Get(*pattern), StringValue::Get(*escape))) {
+    input.GetBoundFunction().SetErrorMode(FunctionErrors::CANNOT_ERROR);
+  }
+  return nullptr;
+}
+
 template<bool INVERT, bool BYTES>
 ScalarFunction LikeEscapeOverload(const char* name) {
   const auto type = BYTES ? LogicalType::BLOB : LogicalType::VARCHAR;
   ScalarFunction like_escape(name, {}, LogicalType::BOOLEAN,
-                             LikeEscapeFunction<INVERT, BYTES>, nullptr,
+                             LikeEscapeFunction<INVERT, BYTES>, LikeEscapeBind,
                              nullptr, LikeInitLocalState);
   like_escape.GetSignature()
     .AddParameter("string", type)
@@ -820,8 +842,8 @@ ScalarFunctionSet NotLikeEscapeFun::GetFunctions() {
 
 ScalarFunction IlikeEscapeFun::GetFunction() {
   ScalarFunction ilike_escape("ilike_escape", {}, LogicalType::BOOLEAN,
-                              ILikeEscapeFunction<false>, nullptr, nullptr,
-                              ILikeInitLocalState);
+                              ILikeEscapeFunction<false>, LikeEscapeBind,
+                              nullptr, ILikeInitLocalState);
   ilike_escape.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("like_specifier", LogicalType::VARCHAR)
@@ -834,8 +856,8 @@ ScalarFunction IlikeEscapeFun::GetFunction() {
 
 ScalarFunction NotIlikeEscapeFun::GetFunction() {
   ScalarFunction not_ilike_escape("not_ilike_escape", {}, LogicalType::BOOLEAN,
-                                  ILikeEscapeFunction<true>, nullptr, nullptr,
-                                  ILikeInitLocalState);
+                                  ILikeEscapeFunction<true>, LikeEscapeBind,
+                                  nullptr, ILikeInitLocalState);
   not_ilike_escape.GetSignature()
     .AddParameter("string", LogicalType::VARCHAR)
     .AddParameter("like_specifier", LogicalType::VARCHAR)

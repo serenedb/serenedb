@@ -1752,6 +1752,40 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
   return modulo;
 }
 
+struct FlooredModuloOperator {
+  template<typename TA, typename TB, typename TR>
+  static TR Operation(TA left, TB right) {
+    const TR remainder = std::fmod(left, right);
+    if (remainder == 0) {
+      return 0;
+    }
+    return std::signbit(remainder) == std::signbit(right) ? remainder
+                                                          : remainder + right;
+  }
+};
+
+template<typename T>
+static std::unique_ptr<FunctionData> BindFmod(BindScalarFunctionInput& input) {
+  input.GetBoundFunction().SetFunctionCallback(
+    Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())
+      ? ScalarFunction::BinaryFunction<T, T, T, FlooredModuloOperator>
+      : BinaryFloatingPointZeroCheck<T, FlooredModuloOperator>);
+  return nullptr;
+}
+
+ScalarFunctionSet FmodFun::GetFunctions() {
+  ScalarFunctionSet fmod{Name};
+  const auto add = [&](const LogicalType& type, bind_scalar_function_t bind) {
+    ScalarFunction function{{}, type, nullptr, bind};
+    function.GetSignature().AddParameter("x", type).AddParameter("y", type);
+    fmod.AddFunction(std::move(function));
+  };
+  add(LogicalType::FLOAT, BindFmod<float>);
+  add(LogicalType::DOUBLE, BindFmod<double>);
+  fmod.SetFallible();
+  return fmod;
+}
+
 //===--------------------------------------------------------------------===//
 // Linear Interpolation
 //===--------------------------------------------------------------------===//

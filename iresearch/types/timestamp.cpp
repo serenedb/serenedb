@@ -111,15 +111,15 @@ TimestampCastResult Timestamp::TryConvertTimestampTZ(
     time = dtime_t(0);
   } else {
     idx_t time_pos = 0;
-    // TryConvertTime may recursively call us, so we use TryConvertInterval.
+    // TryConvertTime may recursively call us, so we use TryConvertClock.
     // Note that we can't pass strict== true here because we want to process any
     // suffix.
-    if (!Time::TryConvertInterval(str + pos, time_len, time_pos, time, false,
-                                  nanos) ||
+    if (!Time::TryConvertClock(str + pos, time_len, time_pos, time, false,
+                               nanos) ||
         time_pos != time_len) {
       return TimestampCastResult::ERROR_INCORRECT_FORMAT;
     }
-    // We parsed an interval, so make sure it is in range.
+    // The clock can be past the end of the day.
     if (time.value > Interval::MICROS_PER_DAY) {
       return TimestampCastResult::ERROR_RANGE;
     }

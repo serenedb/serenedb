@@ -75,6 +75,7 @@ ScalarFunction ArrayValueFun::GetFunction() {
                      NestedValueStats<ArrayStats>);
   fun.GetSignature().AddArgs("args", LogicalType::ANY);
   fun.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  fun.SetFallible();
   return fun;
 }
 

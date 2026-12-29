@@ -93,6 +93,7 @@ sdb_unity_sources(
     math/random_engine.cpp
     memory/allocator.cpp
     memory/arena_allocator.cpp
+    memory/iterative_delete.cpp
     meta/enum_util.cpp
     optional_idx.cpp
     string/byte_escaper.cpp

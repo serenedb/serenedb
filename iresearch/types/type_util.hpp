@@ -15,6 +15,7 @@
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/double_na_equal.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/interval_exact.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
@@ -81,7 +82,8 @@ constexpr PhysicalType GetTypeId() {
   } else if (std::is_same<TYPE, const char*>() || std::is_same<TYPE, char*>() ||
              std::is_same<TYPE, string_t>() || std::is_same<TYPE, bignum_t>()) {
     return PhysicalType::VARCHAR;
-  } else if (std::is_same<TYPE, interval_t>()) {
+  } else if (std::is_same<TYPE, interval_t>() ||
+             std::is_same<TYPE, interval_exact_t>()) {
     return PhysicalType::INTERVAL;
   } else if (std::is_same<TYPE, list_entry_t>()) {
     return PhysicalType::LIST;

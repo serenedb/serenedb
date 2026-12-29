@@ -121,7 +121,7 @@ PostgreSQL fills in the columns that an `INSERT`, `MERGE` or `INSERT … ON CONF
 
 PostgreSQL also checks `ON CONFLICT`. It finds the conflict of a row whose key has a left-out column, and `excluded.c` of a left-out column is its default. That holds for clauses made of columns, constants, comparisons, `+`, `-`, `*`, `||`, `AND`, `OR`, `NOT`, `IS NULL`, `IN`, `COALESCE` and `CASE`. For a clause with any other expression, such as a function call, SereneDB looks for the conflicts. Then the `INSERT` has to give each column of the key a value, and the `excluded.c` of a left-out column with a default can be read only as `SET c = excluded.c`. When several rows of one `INSERT` have the same key, `DO UPDATE` uses the last of them.
 
-`CREATE`, `ALTER`, `DROP` and `COMMENT ON` for schemas, tables, views, indexes and types work on an attached database too, and change the objects on the PostgreSQL server. `RETURNING` is not supported there.
+`CREATE`, `ALTER`, `DROP` and `COMMENT ON` for schemas, tables, views, indexes and types work on an attached database too, and change the objects on the PostgreSQL server. PostgreSQL runs the query of such a view, the defaults and the `CHECK` conditions, so they can use only functions that PostgreSQL has. `RETURNING` is not supported there.
 
 `CREATE`, `ALTER` and `DROP` on an attached PostgreSQL database take effect within the transaction. After `ROLLBACK`, or after a `COMMIT` that PostgreSQL refuses, the next query sees the original objects and columns again.
 
@@ -156,6 +156,10 @@ A server is local when the connection goes to a loopback address or a Unix socke
 - The transaction has changed the table.
 
 The `remote` option of `ATTACH` and `CREATE SERVER` overrides the choice: `(TYPE postgres, remote true)` treats the server as remote, and `remote false` as local.
+
+## Cancel a statement that waits for PostgreSQL {#cancel}
+
+A cancel, [`statement_timeout`](../../reference/settings.md#session-and-postgresql-compatibility), [`pg_terminate_backend`](../../reference/sql/functions/utility.md#pg_cancel_backendpid) and a server stop end a statement that waits for the PostgreSQL server, also an `ATTACH` that is still connecting. The query it runs there is canceled too.
 
 ## Copy a PostgreSQL table once
 

@@ -22,6 +22,7 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
+#include <absl/strings/strip.h>
 
 #include <algorithm>
 #include <array>
@@ -34,7 +35,9 @@
 #include <utility>
 
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
+#include "iresearch/types/blob.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type_info.hpp"
 #include "iresearch/types/operator/date_trunc.hpp"
@@ -43,6 +46,7 @@
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -271,6 +275,49 @@ struct IntegerNumericBinCore {
 using UbigintBinCore = IntegerNumericBinCore<uint64_t>;
 using HugeintBinCore = IntegerNumericBinCore<duckdb::hugeint_t>;
 using UhugeintBinCore = IntegerNumericBinCore<duckdb::uhugeint_t>;
+
+std::string TypeText(const duckdb::string_t& raw) {
+  return duckdb::TypeValue::GetType(duckdb::Value::TYPE(raw)).ToString();
+}
+
+struct TypeBinCore {
+  using Value = duckdb::string_t;
+  static void Render(SerializationContext& ctx, Value raw) {
+    ctx.writer->Write(TypeText(raw));
+  }
+};
+
+struct BignumBinCore {
+  using Value = duckdb::string_t;
+  static void Render(SerializationContext& ctx, Value raw) {
+    static constexpr size_t kGroupDigits = 4;
+    const auto text = duckdb::Bignum::BignumToVarchar(duckdb::bignum_t{raw});
+    std::string_view digits{text};
+    const bool is_negative = absl::ConsumePrefix(&digits, "-");
+    if (digits == "0") {
+      digits = {};
+    }
+    const auto groups = (digits.size() + kGroupDigits - 1) / kGroupDigits;
+    if (groups > std::numeric_limits<int16_t>::max()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+                      ERR_MSG("value overflows numeric format"));
+    }
+    auto* data = ctx.writer->Alloc(kNumericHeader + groups * 2);
+    PutNumericHeader(data, static_cast<uint32_t>(digits.size()), is_negative,
+                     0);
+    data += kNumericHeader;
+    while (!digits.empty()) {
+      const auto size = (digits.size() - 1) % kGroupDigits + 1;
+      uint16_t group = 0;
+      for (const char digit : digits.substr(0, size)) {
+        group = static_cast<uint16_t>(group * 10 + (digit - '0'));
+      }
+      absl::big_endian::Store16(data, group);
+      data += 2;
+      digits.remove_prefix(size);
+    }
+  }
+};
 
 duckdb::ByteSet ByteaSpecials(char last_control, char first_high) {
   duckdb::ByteSet set;
@@ -1152,6 +1199,10 @@ auto VisitBinCore(const duckdb::LogicalType& type, Visit&& visit) {
       return visit.template operator()<HugeintBinCore, kNumeric>();
     case UHUGEINT:
       return visit.template operator()<UhugeintBinCore, kNumeric>();
+    case BIGNUM:
+      return visit.template operator()<BignumBinCore, kNumeric>();
+    case TYPE:
+      return visit.template operator()<TypeBinCore, kText>();
     case FLOAT:
       return visit.template operator()<FloatBinCore<float>, kFloat4>();
     case DOUBLE:
@@ -1752,6 +1803,21 @@ struct AppendArgs {
   GeometricText geometric{};
 };
 
+struct TypeRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    out.append(TypeText(ValueAt<duckdb::string_t>(*args.data, idx)));
+  }
+};
+
+struct BignumRender {
+  static void Append(const AppendArgs& args, duckdb::idx_t idx,
+                     std::string& out) {
+    out.append(duckdb::Bignum::BignumToVarchar(
+      duckdb::bignum_t{ValueAt<duckdb::string_t>(*args.data, idx)}));
+  }
+};
+
 struct XmlRender {
   static void Append(const AppendArgs& args, duckdb::idx_t idx,
                      std::string& out) {
@@ -2123,6 +2189,10 @@ class TextBuilder {
           });
       case BIT:
         return Exact<BitRender>(std::move(null_text));
+      case BIGNUM:
+        return Appended<BignumRender>(std::move(null_text));
+      case TYPE:
+        return Appended<TypeRender>(std::move(null_text));
       case BIGINT:
         if (const auto kind = RegKindOf(type)) {
           AttachSession();
@@ -2205,11 +2275,7 @@ void ThrowTooManyParameters(size_t parameters, size_t limit) {
 }
 
 void ByteaOutHex(char* buf, std::string_view value) {
-  *buf++ = '\\';
-  *buf++ = 'x';
-
-  absl::BytesToHexStringInternal(
-    reinterpret_cast<const unsigned char*>(value.data()), buf, value.size());
+  duckdb::Blob::ToHex(value, buf);
 }
 
 size_t ByteaOutEscapeLength(std::string_view value, ByteaEscape form) {

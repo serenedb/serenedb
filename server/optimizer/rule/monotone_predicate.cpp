@@ -25,6 +25,7 @@
 #include <cmath>
 #include <cstring>
 #include <numeric>
+#include <optional>
 
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/hugeint.hpp"
@@ -60,6 +61,7 @@ struct Domain {
   LogicalType type;
   bool valid = false;
   bool has_infinity = false;
+  bool has_key_below_infinity = false;
   bool floating = false;
   int64_t min_key = 0;
   int64_t max_key = 0;
@@ -105,6 +107,7 @@ struct Domain {
         return domain;
     }
     domain.has_infinity = type.IsTemporal() || domain.floating;
+    domain.has_key_below_infinity = type.id() == LogicalTypeId::TIMESTAMP_NS;
     domain.min_key = domain.Key(Value::MinimumValue(type));
     domain.max_key = domain.Key(Value::MaximumValue(type));
     return domain;
@@ -197,13 +200,15 @@ DatePartSpecifier ConstantPart(const Expression& expr) {
 
 bool TruncatesInOrder(const BoundFunctionExpression& func) {
   auto& children = func.GetChildren();
+  const auto part = ConstantPart(*children[0]);
+  if (part == DatePartSpecifier::INVALID || part == DatePartSpecifier::ERA) {
+    return false;
+  }
   if (children[1]->GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ) {
     return true;
   }
-  const auto part = ConstantPart(*children[0]);
   const auto& zone = downCast<ICUDateFunc::BindData>(*func.BindInfo()).zone;
-  return part != DatePartSpecifier::INVALID &&
-         !ICUDateFunc::IsCalendarUnit(zone.get(), part);
+  return !ICUDateFunc::IsCalendarUnit(zone.get(), part);
 }
 
 bool KeepsOrder(const BoundFunctionExpression& func,
@@ -654,9 +659,14 @@ struct RangeBuilder {
       Key(ExpressionType::COMPARE_LESSTHAN, domain.max_key));
   }
   std::unique_ptr<Expression> FiniteLower() const {
-    return ExcludedInfinity()
-             ? Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO, domain.min_key)
-             : nullptr;
+    if (!ExcludedInfinity()) {
+      return nullptr;
+    }
+    return domain.has_key_below_infinity
+             ? Compare(ExpressionType::COMPARE_NOTEQUAL, input,
+                       Value::NegativeInfinity(domain.type))
+             : Key(ExpressionType::COMPARE_GREATERTHANOREQUALTO,
+                   domain.min_key);
   }
   std::unique_ptr<Expression> FiniteUpper() const {
     return ExcludedInfinity()
@@ -790,13 +800,19 @@ struct Search {
   }
 
   Boundary Lower(const Value& constant, int64_t guess) {
-    return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v >= constant; }, guess);
+    return First([&](const Value& v) { return v >= constant; }, guess);
   }
 
   Boundary Upper(const Value& constant, int64_t guess) {
-    return FirstKey(
-      evaluator, domain, [&](const Value& v) { return v > constant; }, guess);
+    return First([&](const Value& v) { return v > constant; }, guess);
+  }
+
+  Boundary First(auto pred, int64_t guess) {
+    auto boundary = FirstKey(evaluator, domain, pred, guess);
+    boundary.known =
+      boundary.known && (!domain.has_key_below_infinity || boundary.none ||
+                         boundary.key != domain.min_key);
+    return boundary;
   }
 
   bool Verified(const Bounds& bounds) {
@@ -925,6 +941,9 @@ class Rewriter {
       return nullptr;
     }
     const bool positive = constant == Value::Infinity(search.ResultType());
+    if (!positive && domain.has_key_below_infinity) {
+      return nullptr;
+    }
     const auto& input = search.chain.input.get();
     const auto infinity = positive ? Value::Infinity(domain.type)
                                    : Value::NegativeInfinity(domain.type);

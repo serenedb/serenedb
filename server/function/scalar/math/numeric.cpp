@@ -329,8 +329,8 @@ ScalarFunctionSet BitCountFun::GetFunctions() {
     LogicalType::BIGINT));
   functions.AddFunction(NameXArgument(
     ScalarFunction(
-      {}, LogicalType::TINYINT,
-      ScalarFunction::UnaryFunction<hugeint_t, int8_t, HugeIntBitCntOperator>),
+      {}, LogicalType::SMALLINT,
+      ScalarFunction::UnaryFunction<hugeint_t, int16_t, HugeIntBitCntOperator>),
     LogicalType::HUGEINT));
   functions.AddFunction(NameXArgument(
     ScalarFunction({}, LogicalType::BIGINT,

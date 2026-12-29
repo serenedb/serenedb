@@ -158,6 +158,7 @@ struct UploadPolicy {
 
 struct UploadPart {
   std::string id;
+  uint32_t crc = 0;
 };
 
 class AmbiguousUpload : public duckdb::IOException {

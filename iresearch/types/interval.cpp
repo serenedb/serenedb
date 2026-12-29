@@ -17,6 +17,8 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/strip.h>
 
+#include <algorithm>
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <string_view>
@@ -29,6 +31,7 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/operator/numeric_cast.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/text/to_string.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -243,12 +246,6 @@ bool IntervalTryAddition(std::string_view input, T& target, int64_t value,
 
 namespace {
 
-bool TryConvertTime(std::string_view text, dtime_t& time) {
-  idx_t pos;
-  return Time::TryConvertInterval(text.data(), text.size(), pos, time) &&
-         pos == text.size();
-}
-
 class IntervalReader {
  public:
   IntervalReader(std::string_view input_p, interval_t& result_p,
@@ -260,6 +257,12 @@ class IntervalReader {
       error_message(error_message_p) {}
 
   bool Read() {
+    if (at != end && absl::ascii_isdigit(*at) &&
+        TakeClock(false, result.micros) && at == end) {
+      return true;
+    }
+    at = input.data();
+    result.micros = 0;
     if (Next() != 'P') {
       return ReadWords();
     }
@@ -331,6 +334,58 @@ class IntervalReader {
     return {point, at};
   }
 
+  int64_t TakeAtMost(int64_t most) {
+    int64_t value = 0;
+    for (; at != end && absl::ascii_isdigit(*at); at++) {
+      value = std::min(value * 10 + (*at - '0'), most + 1);
+    }
+    return value;
+  }
+
+  bool TakeClock(bool negative, int64_t& micros) {
+    int64_t hours = TakeAtMost(MOST_HOURS);
+    if (!At(':')) {
+      return false;
+    }
+    at++;
+    int64_t minutes = TakeAtMost(Interval::SECS_PER_MINUTE);
+    int64_t seconds = 0;
+    if (At(':')) {
+      at++;
+      seconds = TakeAtMost(Interval::SECS_PER_MINUTE);
+    } else if (At('.')) {
+      seconds = std::exchange(minutes, std::exchange(hours, 0));
+    }
+    const int64_t fraction = At('.') ? MicrosOf(TakeFraction()) : 0;
+    if (hours > MOST_HOURS || minutes >= Interval::MINS_PER_HOUR ||
+        seconds > Interval::SECS_PER_MINUTE || At(':') || At('.')) {
+      return false;
+    }
+    const auto total =
+      static_cast<uint64_t>(hours * Interval::MICROS_PER_HOUR) +
+      static_cast<uint64_t>(minutes * Interval::MICROS_PER_MINUTE +
+                            seconds * Interval::MICROS_PER_SEC + fraction);
+    if (total >
+        static_cast<uint64_t>(std::numeric_limits<int64_t>::max()) + negative) {
+      return false;
+    }
+    micros = static_cast<int64_t>(negative ? -total : total);
+    return true;
+  }
+
+  static int64_t MicrosOf(std::string_view point_and_digits) {
+    const auto digits = point_and_digits.substr(1);
+    if (digits.size() > MICROSECOND_DIGITS) {
+      return std::llrint(FractionOf(point_and_digits) *
+                         static_cast<double>(Interval::MICROS_PER_SEC));
+    }
+    int64_t value = 0;
+    for (const char digit : digits) {
+      value = value * 10 + (digit - '0');
+    }
+    return value * kPowersOfTen<int64_t>[MICROSECOND_DIGITS - digits.size()];
+  }
+
   static double FractionOf(std::string_view point_and_digits) {
     return point_and_digits.size() > 1
              ? Cast::Operation<string_t, double>(point_and_digits)
@@ -340,6 +395,8 @@ class IntervalReader {
   static bool IsNumberPart(char c) {
     return absl::ascii_isdigit(c) || c == '.' || c == ':' || c == '-';
   }
+
+  bool At(char c) const { return at != end && *at == c; }
 
   bool AtNumberPart() const { return at != end && IsNumberPart(*at); }
 
@@ -389,9 +446,11 @@ class IntervalReader {
   }
 
   bool ReadNumber() {
+    const bool after_clock = at == clock_end;
     const char sign = *at;
     const bool negative = TakeSign();
-    if (sign == '-' || sign == '+') {
+    const bool has_sign = sign == '-' || sign == '+';
+    if (has_sign) {
       TakeWhile(absl::ascii_isspace);
     }
     const char* const first = at;
@@ -403,7 +462,8 @@ class IntervalReader {
     const char after = at == end ? '\0' : *at;
     if (after == ':') {
       at = first;
-      return ReadTime(negative);
+      return !(negative && after_clock) && ReadTime(negative) &&
+             !(has_sign && At('-'));
     }
     if (after == '-' && digits != 0) {
       return ReadMonths(next.whole, negative);
@@ -429,15 +489,14 @@ class IntervalReader {
   }
 
   bool ReadTime(bool negative) {
-    dtime_t time;
-    if (!TryConvertTime(TakeWhile(IsNumberPart), time) ||
-        !FinishNumber(DatePartSpecifier::DAY)) {
+    int64_t micros;
+    if (!TakeClock(negative, micros) || !FinishNumber(DatePartSpecifier::DAY)) {
       return false;
     }
+    clock_end = at;
     has_time = true;
     last = Field::VALUE;
-    return IntervalTryAddition<int64_t>(input, result.micros,
-                                        negative ? -time.value : time.value, 1,
+    return IntervalTryAddition<int64_t>(input, result.micros, micros, 1,
                                         error_message);
   }
 
@@ -611,11 +670,8 @@ class IntervalReader {
       const auto fraction = TakeFraction();
       next.fraction_digits = fraction.size() - 1;
       next.fraction = FractionOf(fraction);
-      if (next.fraction_digits != 0 &&
-          next.fraction_digits <= MICROSECOND_DIGITS &&
-          absl::SimpleAtoi(fraction.substr(1), &next.exact_fraction)) {
-        next.exact_fraction *=
-          kPowersOfTen<int64_t>[MICROSECOND_DIGITS - next.fraction_digits];
+      if (next.fraction_digits <= MICROSECOND_DIGITS) {
+        next.exact_fraction = MicrosOf(fraction);
       }
     }
     if (next.whole_digits + next.fraction_digits == 0) {
@@ -705,6 +761,8 @@ class IntervalReader {
   }
 
   static constexpr double MAX_SCIENTIFIC = 1e15;
+  static constexpr int64_t MOST_HOURS =
+    std::numeric_limits<int64_t>::max() / Interval::MICROS_PER_HOUR;
 
   const std::string_view input;
   const char* at;
@@ -715,6 +773,7 @@ class IntervalReader {
   std::optional<Number> number_before;
   Field last = Field::NONE;
   bool has_time = false;
+  const char* clock_end = nullptr;
 };
 
 }  // namespace
@@ -725,11 +784,6 @@ bool Interval::FromCString(const char* str, idx_t len, interval_t& result,
   result.days = 0;
   result.micros = 0;
   result.months = 0;
-  dtime_t time;
-  if (len != 0 && absl::ascii_isdigit(str[0]) && TryConvertTime(input, time)) {
-    result.micros = time.value;
-    return true;
-  }
   return IntervalReader(input, result, error_message).Read();
 }
 

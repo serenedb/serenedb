@@ -56,7 +56,8 @@ class VariantColumnReader : public ColumnReader {
   void Convert(Vector& metadata, Vector& group, Vector& result, idx_t count);
   void PrepareChunk(DataChunk& chunk, idx_t& capacity,
                     std::span<const LogicalType> types, idx_t count);
-  uint64_t TotalCompressedSize() override;
+  void GatherColumnChunks(
+    irs::containers::FlatHashSet<idx_t>& column_chunks) const override;
   void RegisterPrefetch(ThriftFileTransport& transport,
                         bool allow_merge) override;
   static bool TypedValueLayoutToType(const LogicalType& typed_value,

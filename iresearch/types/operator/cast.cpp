@@ -229,8 +229,7 @@ template<typename SRC, typename DST>
 static bool TryCastTimestampBase(const SRC& input, DST& result,
                                  bool strict = true) {
   if constexpr (SRC::PRECISION > DST::PRECISION) {
-    result = CoarsenTimestamp::Operation<SRC, DST>(input);
-    return true;
+    return CoarsenTimestamp::Operation(input, result);
   }
   if (SRC::PRECISION == DST::PRECISION || !input.IsFinite()) {
     result.value = input.value;
@@ -241,10 +240,11 @@ static bool TryCastTimestampBase(const SRC& input, DST& result,
 }
 
 template<typename SRC, typename DST>
-static DST CastTimestampOperation(const SRC& input, const char* error_message) {
+static DST CastTimestampOperation(const SRC& input,
+                                  std::string_view error_message) {
   DST result;
   if (!TryCast::Operation(input, result)) {
-    throw ConversionException(error_message);
+    throw ConversionException(std::string(error_message));
   }
   return result;
 }
@@ -252,7 +252,9 @@ static DST CastTimestampOperation(const SRC& input, const char* error_message) {
 template<typename SRC, typename DST>
 static DST CastTimestampPrecisionOperation(const SRC& input) {
   return CastTimestampOperation<SRC, DST>(
-    input, "Could not convert Timestamp to higher precision.");
+    input, DST::PRECISION < SRC::PRECISION
+             ? CoarsenTimestamp::kOutOfRange
+             : "Could not convert Timestamp to higher precision.");
 }
 
 template<typename SRC>
@@ -1340,10 +1342,7 @@ template<typename T>
 static bool TryParseDecimal(string_t input, T& result,
                             CastParameters& parameters, uint8_t width,
                             uint8_t scale, char separator) {
-  if (TextParse::Decimal(input.GetData(), input.GetSize(),
-                         TextParse::Limit(input), separator, width, scale,
-                         result)
-        .Ok()) {
+  if (TextParse::Decimals(&input, 1, separator, width, scale, &result)) {
     return true;
   }
   HandleCastError::AssignStringToDecimalError(input, width, scale, separator,
@@ -1378,6 +1377,21 @@ bool TryCastToDecimal::Operation(string_t input, hugeint_t& result,
                                  uint8_t scale) {
   return TryParseDecimal(input, result, parameters, width, scale, '.');
 }
+
+template<typename DST>
+bool TryCastToDecimal::Batch(const string_t* input, idx_t count, DST* result,
+                             uint8_t width, uint8_t scale) {
+  return TextParse::Decimals(input, count, '.', width, scale, result);
+}
+
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, int16_t*, uint8_t,
+                                      uint8_t);
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, int32_t*, uint8_t,
+                                      uint8_t);
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, int64_t*, uint8_t,
+                                      uint8_t);
+template bool TryCastToDecimal::Batch(const string_t*, idx_t, hugeint_t*,
+                                      uint8_t, uint8_t);
 
 template<>
 bool TryCastToDecimalCommaSeparated::Operation(string_t input, int16_t& result,

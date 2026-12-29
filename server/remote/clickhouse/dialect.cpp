@@ -170,6 +170,7 @@ constinit const SqlDialect kClickHouseDialect{
       .set_default = " DEFAULT ",
       .drop_default = " REMOVE DEFAULT",
       .engine = " ENGINE = MergeTree",
+      .integer_division = "",
       .literal = ClickHouseLiteral,
       .constraints = false,
       .conversions = false,

@@ -108,7 +108,8 @@ const JSONNode* JSONNode::Get(idx_t index) const {
   return element;
 }
 
-bool JSONEquals(const JSONNode& left, const JSONNode& right) {
+static bool NodesEqual(const JSONNode& left, const JSONNode& right,
+                       JSONNodePair& unequal) {
   if (left.type != right.type) {
     const bool left_int = left.IsInteger();
     if (!left_int || !right.IsInteger()) {
@@ -146,7 +147,7 @@ bool JSONEquals(const JSONNode& left, const JSONNode& right) {
             break;
           }
         }
-        if (!other || !JSONEquals(*(member + 1), *other)) {
+        if (!other || !JSONEquals(*(member + 1), *other, unequal)) {
           return false;
         }
         member = (member + 1)->Next();
@@ -161,7 +162,7 @@ bool JSONEquals(const JSONNode& left, const JSONNode& right) {
       auto l = left.First();
       auto r = right.First();
       for (uint32_t i = 0; i < left.size; i++) {
-        if (!JSONEquals(*l, *r)) {
+        if (!JSONEquals(*l, *r, unequal)) {
           return false;
         }
         l = l->Next();
@@ -181,6 +182,22 @@ bool JSONEquals(const JSONNode& left, const JSONNode& right) {
     default:
       return true;
   }
+}
+
+bool JSONEquals(const JSONNode& left, const JSONNode& right,
+                JSONNodePair& unequal) {
+  if (NodesEqual(left, right, unequal)) {
+    return true;
+  }
+  if (!unequal.left) {
+    unequal = {&left, &right};
+  }
+  return false;
+}
+
+bool JSONEquals(const JSONNode& left, const JSONNode& right) {
+  JSONNodePair unequal;
+  return JSONEquals(left, right, unequal);
 }
 
 const char* JSONTypeDescription(const JSONNode& node) {
@@ -1195,6 +1212,17 @@ static bool RemoveTrailingCommas(JSONTreeParserState& st, const char* data,
 
 static bool JSONWordByte(char c) { return absl::ascii_isalpha(c); }
 
+static bool StartsJSONToken(const char* data, idx_t begin) {
+  if (begin > 0 && data[begin - 1] == '-') {
+    begin--;
+  }
+  if (begin == 0) {
+    return true;
+  }
+  const char before = data[begin - 1];
+  return before == '[' || before == ',' || before == ':' || IsJsonSpace(before);
+}
+
 static const char* StrictJSONCopy(JSONTreeParserState& st, JSONReadFlags flags,
                                   const char* data, idx_t len) {
   const bool nan = HasFlag(flags, JSONReadFlags::ALLOW_INF_AND_NAN);
@@ -1219,7 +1247,7 @@ static const char* StrictJSONCopy(JSONTreeParserState& st, JSONReadFlags flags,
   }
   if (nan) {
     for (const auto begin : st.words) {
-      if (begin > 0 && JSONWordByte(data[begin - 1])) {
+      if (!StartsJSONToken(data, begin)) {
         continue;
       }
       idx_t end = begin;
@@ -1428,6 +1456,8 @@ static optional_idx ParseCleanJSON(JSONTreeParserState& st, JSONReadFlags flags,
     if (code == simdjson::STRING_ERROR || code == simdjson::UNESCAPED_CHARS) {
       const auto fault = JSONStringFault(data, len, message);
       position = fault.IsValid() ? fault.GetIndex() : position;
+    } else if (code == simdjson::UTF8_ERROR) {
+      position = simdutf::validate_utf8_with_errors(data, len).count;
     }
     st.nodes.resize(root);
     return JSONParseFailure(error, message, position);

@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <bit>
 
 #include "iresearch/types/physical_type_axis.hpp"
@@ -56,6 +58,14 @@ LogicalType DirectKeyType(const LogicalType& type) {
 template<bool LAST, bool SKIP_NULLS>
 std::unique_ptr<Expression> RewriteOrderedFirst(AggregateRewriteInput& input) {
   if (!input.aggregate.GetOrderBys()) {
+    return nullptr;
+  }
+  const auto& value = *input.aggregate.GetChildren()[0];
+  if (value.IsVolatile() &&
+      absl::c_any_of(input.aggregate.GetOrderBys()->orders,
+                     [&](const BoundOrderByNode& order) {
+                       return order.expression->Equals(value);
+                     })) {
     return nullptr;
   }
   auto aggregate = downCast<BoundAggregateExpression>(input.aggregate.Copy());

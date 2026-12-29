@@ -238,15 +238,13 @@ void VariantColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
   }
 }
 
-uint64_t VariantColumnReader::TotalCompressedSize() {
-  uint64_t size = 0;
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
+void VariantColumnReader::GatherColumnChunks(
+  irs::containers::FlatHashSet<idx_t>& column_chunks) const {
+  for (const auto& child : child_readers) {
+    if (child) {
+      child->GatherColumnChunks(column_chunks);
     }
-    size += child->TotalCompressedSize();
   }
-  return size;
 }
 
 idx_t VariantColumnReader::GroupRowsAvailable() {

@@ -774,8 +774,10 @@ std::string IcebergTableMetadata::ToJSON() const {
   }
   root_obj.Add("last-updated-ms",
                writer.CreateSignedInteger(last_updated_ms.value));
-  root_obj.Add("last-column-id",
-               writer.CreateSignedInteger(last_column_id.GetIndex()));
+  if (last_column_id.IsValid()) {
+    root_obj.Add("last-column-id",
+                 writer.CreateSignedInteger(last_column_id.GetIndex()));
+  }
   root_obj.Add("schemas", SchemasToJSON(writer));
   root_obj.Add("current-schema-id",
                writer.CreateSignedInteger(current_schema_id));

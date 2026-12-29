@@ -12,6 +12,7 @@
 #include "iresearch/types/cast/combine_types.hpp"
 
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/optional_idx.hpp"
@@ -298,8 +299,8 @@ std::optional<bool> CombineDefaultTypes(LogicalTypeResolver& resolver,
   }
   // for everything but enums - string literals also take the other type
   if (either(LogicalTypeId::STRING_LITERAL)) {
-    result = LogicalType::NormalizeType(
-      left.id() == LogicalTypeId::STRING_LITERAL ? right : left);
+    result = TypeVisitor::NullsAsText(LogicalType::NormalizeType(
+      left.id() == LogicalTypeId::STRING_LITERAL ? right : left));
     return true;
   }
   return std::nullopt;

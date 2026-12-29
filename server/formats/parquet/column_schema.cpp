@@ -118,6 +118,10 @@ ParquetColumnSchema ParquetColumnSchema::FromSchemaElement(
   res.column_index = column_index;
   res.schema_type = schema_type;
   res.type = ParquetReader::DeriveLogicalType(element, options, res);
+  if (res.type.id() == LogicalTypeId::VARCHAR &&
+      options.utf8_validation_option != Utf8Validation::STRICT_UTF8) {
+    res.schema_type = ParquetColumnSchemaType::REPAIRED_TEXT;
+  }
   return res;
 }
 

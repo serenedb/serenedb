@@ -30,6 +30,7 @@
 
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/icu/utf8_validation.hpp"
 #include "iresearch/utils/string/url.hpp"
 
 namespace sdb::network {
@@ -40,7 +41,11 @@ std::string_view Decode(std::string_view raw, bool plus_is_space,
   if (!raw.contains('%') && !(plus_is_space && raw.contains('+'))) {
     return raw;
   }
-  return irs::url::AppendDecoded(decoded, raw, plus_is_space);
+  std::string value;
+  irs::url::AppendDecoded(value, raw, plus_is_space);
+  const auto begin = decoded.size();
+  duckdb::RepairUtf8(value.data(), value.size(), "\uFFFD", decoded);
+  return std::string_view{decoded}.substr(begin);
 }
 
 }  // namespace

@@ -69,9 +69,9 @@ uint8_t Bit::GetFirstByte(const bitstring_t& str) {
 void Bit::Finalize(bitstring_t& str) {
   // bit strings require all padding bits to be set to 1
   // this method sets all padding bits to 1
-  auto padding = GetBitPadding(str);
-  for (idx_t i = 0; i < idx_t(padding); i++) {
-    Bit::SetBitInternal(str, i, 1);
+  if (const auto padding = GetBitPadding(str); padding != 0) {
+    data_ptr_cast(str.GetDataWriteable())[1] |=
+      static_cast<data_t>(0xFF00 >> padding);
   }
   str.Finalize();
   Bit::Verify(str);
@@ -249,10 +249,6 @@ void Bit::CopyBits(const bitstring_t& source, idx_t from, idx_t count,
   Bit::Finalize(target);
 }
 
-idx_t Bit::BitLength(bitstring_t bits) {
-  return ((bits.GetSize() - 1) * 8) - GetBitPadding(bits);
-}
-
 idx_t Bit::OctetLength(bitstring_t bits) { return bits.GetSize() - 1; }
 
 idx_t Bit::BitCount(bitstring_t bits) {
@@ -350,6 +346,43 @@ void Bit::SetBitInternal(bitstring_t& bit_string, idx_t n, idx_t new_value) {
 }
 
 // **** BITWISE operators ****
+void Bit::Concat(const bitstring_t& lhs, const bitstring_t& rhs,
+                 bitstring_t& result) {
+  const auto left = const_data_ptr_cast(lhs.GetData()) + 1;
+  const auto right = const_data_ptr_cast(rhs.GetData()) + 1;
+  const auto right_bits = BitLength(rhs);
+  const auto shift = right_bits % 8;
+  auto left_size = OctetLength(lhs);
+  const auto right_size = OctetLength(rhs);
+  auto end = OctetLength(result) - right_size;
+  const auto output = data_ptr_cast(result.GetDataWriteable());
+  const auto target = output + 1;
+  output[0] = ComputePadding(BitLength(lhs) + right_bits);
+  memcpy(target + end, right, right_size);
+  if (shift == 0) {
+    memcpy(target, left, left_size);
+  } else if (left_size != 0) {
+    uint64_t carry = right[0] & ((1 << shift) - 1);
+    ++end;
+    for (; left_size >= sizeof(uint64_t); left_size -= sizeof(uint64_t)) {
+      const auto word =
+        absl::big_endian::Load64(left + left_size - sizeof(uint64_t));
+      end -= sizeof(uint64_t);
+      absl::big_endian::Store64(target + end, word << shift | carry);
+      carry = word >> (64 - shift);
+    }
+    while (left_size != 0) {
+      const uint64_t byte = left[--left_size];
+      target[--end] = static_cast<data_t>(byte << shift | carry);
+      carry = byte >> (8 - shift);
+    }
+    if (end != 0) {
+      target[0] = static_cast<data_t>(carry);
+    }
+  }
+  Finalize(result);
+}
+
 void Bit::RightShift(const bitstring_t& bit_string, idx_t shift,
                      bitstring_t& result) {
   const auto length = BitLength(bit_string);

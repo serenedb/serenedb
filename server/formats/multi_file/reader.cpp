@@ -1180,7 +1180,7 @@ void UnionByName::CombineUnionTypes(std::span<const std::string> col_names,
 bool MultiFileOptions::DetectHivePartitions(MultiFileList& files,
                                             ClientContext& context) {
   const LogicalType candidates[] = {LogicalType::DATE, LogicalType::TIMESTAMP,
-                                    LogicalType::BIGINT};
+                                    LogicalType::BIGINT, LogicalType::TIME};
 
   irs::containers::FlatHashMap<std::string, LogicalType> detected_types;
   const bool detect_types = add_generated_columns && hive_types_autocast;
@@ -1204,7 +1204,7 @@ bool MultiFileOptions::DetectHivePartitions(MultiFileList& files,
         continue;  // don't update detected_types for this partition/file
       }
       LogicalType detected_type = LogicalType::VARCHAR;
-      Value value(part.second);
+      Value value(HivePartitioning::Unescape(part.second));
       for (auto& candidate : candidates) {
         const bool success =
           value.TryCastAs(context, candidate, nullptr, true).has_value();

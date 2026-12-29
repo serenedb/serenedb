@@ -1459,7 +1459,9 @@ void ParquetWriter::InitializeSchemaFromPreparedRowGroup(
       throw InternalException("Prepared Parquet row group is missing schema");
     }
     if (HasPreparedShreddingTypes(layout.shredding_types)) {
-      options.shredding_types = layout.shredding_types.Copy();
+      for (const auto& [name, type] : *layout.shredding_types.children.types) {
+        options.shredding_types.AddChild(name, type.Copy());
+      }
       InitializeColumnWriters();
     }
     auto unique_columns = InitializeColumnWriterSchemaIndices();
@@ -1487,10 +1489,9 @@ void ParquetWriter::Finalize() {
 }
 
 void ParquetWriter::WriteFooter() {
-  // dump the bloom filters right before footer, not if stuff is encrypted
+  // dump the bloom filters right before footer
 
   for (auto& bloom_filter_entry : bloom_filters) {
-    D_ASSERT(!options.encryption_config);
     // write nonsense bloom filter header
     duckdb_parquet::BloomFilterHeader filter_header;
     auto bloom_filter_bytes = bloom_filter_entry.bloom_filter->Get();
@@ -1510,11 +1511,12 @@ void ParquetWriter::WriteFooter() {
 
     auto bloom_filter_header_size = Write(filter_header);
     // write actual data
-    WriteData(bloom_filter_bytes->ptr, bloom_filter_bytes->len);
+    const auto bitset_size =
+      WriteData(bloom_filter_bytes->ptr, bloom_filter_bytes->len);
 
     column_chunk.meta_data.__isset.bloom_filter_length = true;
     column_chunk.meta_data.bloom_filter_length =
-      NumericCast<int32_t>(bloom_filter_header_size + bloom_filter_bytes->len);
+      NumericCast<int32_t>(bloom_filter_header_size + bitset_size);
   }
 
   const auto metadata_start_offset = batch->GetTotalWritten();
@@ -1576,9 +1578,6 @@ GeoParquetFileMetadata& ParquetWriter::GetGeoParquetData() {
 
 void ParquetWriter::BufferBloomFilter(
   idx_t col_idx, std::unique_ptr<ParquetBloomFilter> bloom_filter) {
-  if (options.encryption_config) {
-    return;
-  }
   ParquetBloomFilterEntry new_entry;
   new_entry.bloom_filter = std::move(bloom_filter);
   new_entry.column_idx = col_idx;

@@ -1,0 +1,47 @@
+show-column-names false
+
+# description: Compensated sums and averages of more rows than are added at a time
+
+query
+SELECT fsum(i::DOUBLE / 10), favg(i::DOUBLE / 10), kahan_sum(i::DOUBLE / 10) FROM range(100001) t(i);
+----
+500005000	5000	500005000
+
+
+query
+SELECT fsum(x) - 1e16::DOUBLE, favg(x) = 10000000000001000::DOUBLE / 1001 FROM (SELECT CASE WHEN i = 0 THEN 1e16 ELSE 1 END::DOUBLE AS x FROM range(1001) t(i));
+----
+1000	t
+
+
+query
+SELECT fsum(CASE WHEN i = 777 THEN 'inf'::DOUBLE ELSE i END) = 'inf'::DOUBLE, favg(CASE WHEN i % 1000 = 5 THEN '-inf'::DOUBLE ELSE i END) = '-inf'::DOUBLE, isnan(fsum(CASE i WHEN 3 THEN 'inf'::DOUBLE WHEN 1004 THEN '-inf'::DOUBLE ELSE i END)), isnan(fsum(CASE WHEN i = 2047 THEN 'nan'::DOUBLE ELSE i END)) FROM range(5000) t(i);
+----
+t	t	t	t
+
+
+query
+SELECT fsum(CASE WHEN i % 3 = 0 THEN i::DOUBLE / 4 END), favg(CASE WHEN i % 3 = 0 THEN i::DOUBLE / 4 END), fsum(CASE WHEN i < 0 THEN 1::DOUBLE END) FROM range(10000) t(i);
+----
+4167083.25	1249.875	NULL
+
+
+query
+SELECT g, fsum(x), favg(x), count(*) FROM (SELECT i // 1000 AS g, i::DOUBLE / 8 AS x FROM range(4000) t(i)) GROUP BY g ORDER BY g;
+----
+0	62437.5	62.4375	1000
+1	187437.5	187.4375	1000
+2	312437.5	312.4375	1000
+3	437437.5	437.4375	1000
+
+
+query
+SELECT count(*), count(DISTINCT s), min(s), max(s) FROM (SELECT i % 5000 AS g, fsum(CASE WHEN i % 5000 = 7 THEN 'inf'::DOUBLE ELSE (i // 5000)::DOUBLE END) AS s FROM range(50000) t(i) GROUP BY g);
+----
+5000	2	45	Infinity
+
+
+query
+SELECT max(s), min(s) FROM (SELECT fsum(i::DOUBLE / 2) OVER (ORDER BY i ROWS 19 PRECEDING) AS s FROM range(3000) t(i));
+----
+29895	0

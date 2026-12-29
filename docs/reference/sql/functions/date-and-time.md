@@ -762,7 +762,7 @@ Add an interval to move a date or a timestamp, and subtract two values to get th
 | `TIMESTAMP - TIMESTAMP`, `TIMESTAMPTZ - TIMESTAMPTZ` | `INTERVAL`, the elapsed time in days of 24 hours |
 | `TIMESTAMPTZ + INTERVAL`, `TIMESTAMPTZ - INTERVAL` | `TIMESTAMPTZ`, counted in the session time zone |
 | `TIME + INTERVAL`, `TIME - INTERVAL` | `TIME`, wrapping around midnight |
-| `TIME - TIME` | `INTERVAL` |
+| `TIME - TIME` | `INTERVAL`, negative if the second one is later |
 | `TIMETZ + INTERVAL`, `TIMETZ - INTERVAL` | `TIMETZ` |
 | `INTERVAL + INTERVAL`, `INTERVAL - INTERVAL` | `INTERVAL` |
 | `INTERVAL * number`, `number * INTERVAL`, `INTERVAL / number` | `INTERVAL` |

@@ -113,6 +113,19 @@ idx_t RowOfElement(const list_entry_t* entries, const ValidityMask& validity,
   return 0;
 }
 
+void NullMapsWithNullKeys(const list_entry_t* entries, const ValidityMask& keys,
+                          idx_t key_count, ValidityMask& maps, idx_t count) {
+  if (keys.CheckAllValid(key_count)) {
+    return;
+  }
+  for (idx_t row = 0; row < count; row++) {
+    const auto& [offset, length] = entries[row];
+    if (maps.RowIsValid(row) && !keys.CheckAllValid(offset + length, offset)) {
+      maps.SetInvalid(row);
+    }
+  }
+}
+
 idx_t WrapScalarInto(std::vector<char>& buffer, const char* json, idx_t len) {
   if (buffer.size() < len + 2 + JSONTreeParser::PADDING) {
     buffer.resize(len + 2 + JSONTreeParser::PADDING);
@@ -144,17 +157,17 @@ void JsonKeyMap::Add(const std::string& name, idx_t column) {
 
 void JsonKeyMap::Classify(std::string_view key, JsonKeyHint& hint) const {
   hint.column = DConstants::INVALID_INDEX;
-  hint.strength = 3;
+  hint.strength = UNKNOWN;
   auto exact = keys.find(key);
   if (exact != keys.end()) {
     hint.column = exact->second;
-    hint.strength = 2;
+    hint.strength = EXACT;
     return;
   }
   auto folded = folded_keys.find(key);
   if (folded != folded_keys.end()) {
     hint.column = folded->second;
-    hint.strength = 1;
+    hint.strength = FOLDED;
   }
 }
 
@@ -723,6 +736,7 @@ optional_ptr<const JsonKeyHint> JsonDirectDecoder::UnescapedHint(
   return &keys.Find(key, key_scratch);
 }
 
+template<bool SPELLINGS_KNOWN>
 bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   StackDepth::Check();
   auto& node = nodes[id];
@@ -752,7 +766,10 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
   }
   state.validity->SetValid(row);
   auto found = state.found.Data();
-  memset(found, 0, state.found.Size());
+  if constexpr (!SPELLINGS_KNOWN) {
+    memset(found, 0, state.found.Size());
+  }
+  const bool failed_before = failed;
   JsonObjectError pending = JsonObjectError::NONE;
   std::string_view pending_key;
   const bool unknown_error =
@@ -765,12 +782,16 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
       auto child = std::move(field).value();
       return Accepts(child);
     },
+    [&](idx_t column) { return Forget(node.children[column], row); },
     [&](idx_t column, ondemand::field& field) {
       auto child = std::move(field).value();
       return Decode(node.children[column], child, row);
     });
   if (end != JsonFieldsEnd::DONE) {
-    return false;
+    return !SPELLINGS_KNOWN &&
+           (end == JsonFieldsEnd::TWO_SPELLINGS || conversion) &&
+           StructOfTwoSpellings(id, value.raw_json_token().data(), row,
+                                failed_before);
   }
   if (pending == JsonObjectError::NONE && options.error_missing_key) {
     for (idx_t i = 0; i < node.children.size(); i++) {
@@ -786,6 +807,37 @@ bool JsonDirectDecoder::Struct(idx_t id, ondemand::value& value, idx_t row) {
       JsonObjectErrorMessage(pending, ErrorValue(value), pending_key));
   }
   return true;
+}
+
+template bool JsonDirectDecoder::Struct<false>(idx_t, ondemand::value&, idx_t);
+
+bool JsonDirectDecoder::StructOfTwoSpellings(idx_t id, const char* json,
+                                             idx_t row, bool failed_before) {
+  auto& state = states[id];
+  const auto size =
+    JsonContainerEnd(json, NumericCast<idx_t>(document_end - json));
+  ondemand::parser object_parser;
+  ondemand::document document;
+  ondemand::object object;
+  ondemand::value value;
+  if (size == DConstants::INVALID_INDEX ||
+      ReserveJSONParser(object_parser, size) ||
+      object_parser.iterate(json, size, NumericCast<idx_t>(readable_end - json))
+        .get(document) ||
+      document.get_object().get(object) ||
+      !FindTwoSpellings(object, nodes[id].keys, state.found.Data(),
+                        state.found.Size(),
+                        [](ondemand::field&) { return false; })) {
+    return false;
+  }
+  document.rewind();
+  if (document.get_value().get(value)) {
+    return false;
+  }
+  conversion = false;
+  failed = failed_before;
+  Null(id, row);
+  return Struct<true>(id, value, row);
 }
 
 bool JsonDirectDecoder::List(idx_t id, ondemand::value& value, idx_t row) {
@@ -867,17 +919,10 @@ bool JsonDirectDecoder::Map(idx_t id, ondemand::value& value, idx_t row) {
       }
     } else {
       const auto token = TrimJSONToken(field.key_raw_json_token());
-      const bool going = keep_going;
-      keep_going = false;
       const auto status = DecodeKey(node.key, field, token, state.list_size);
-      keep_going = going;
-      if (status == JsonDecodeStatus::SYNTAX) {
+      if (status != JsonDecodeStatus::DECODED) {
+        conversion = status == JsonDecodeStatus::CONVERSION;
         return false;
-      }
-      if (status == JsonDecodeStatus::CONVERSION) {
-        throw ConversionException(absl::StrCat(
-          options.error_message,
-          ". Cannot default to NULL, because map keys cannot be NULL"));
       }
     }
     auto child = std::move(field).value();
@@ -1472,6 +1517,12 @@ void JsonDirectDecoder::Null(idx_t id, idx_t row) {
       state.validity->SetInvalid(row);
       FlatVector::ValidityMutable(*state.strings).SetInvalid(row);
       return;
+    case JsonDirectKind::ARRAY:
+      state.validity->SetInvalid(row);
+      for (idx_t i = 0; i < node.size; i++) {
+        Null(node.child, row * node.size + i);
+      }
+      return;
     default:
       state.validity->SetInvalid(row);
       return;
@@ -1584,21 +1635,26 @@ bool JsonDirectDecoder::Finish(idx_t id, idx_t count) {
       return success;
     }
     case JsonDirectKind::LIST:
-    case JsonDirectKind::MAP:
+    case JsonDirectKind::MAP: {
       ListVector::SetListSize(*state.target, state.list_size);
-      if (node.key != DConstants::INVALID_INDEX &&
-          !Finish(node.key, state.list_size)) {
-        throw ConversionException(absl::StrCat(
-          options.error_message,
-          ". Cannot default to NULL, because map keys cannot be NULL"));
+      const bool has_key = node.key != DConstants::INVALID_INDEX;
+      bool success = Finish(node.child, state.list_size);
+      if (has_key) {
+        success = Finish(node.key, state.list_size) && success;
       }
-      if (Finish(node.child, state.list_size)) {
-        return true;
+      const auto* const entries =
+        reinterpret_cast<const list_entry_t*>(state.data);
+      if (!success) {
+        options.object_index =
+          RowOfElement(entries, *state.validity, count, options.object_index);
       }
-      options.object_index =
-        RowOfElement(reinterpret_cast<const list_entry_t*>(state.data),
-                     *state.validity, count, options.object_index);
-      return false;
+      if (has_key) {
+        const auto& keys = MapVector::GetKeys(*state.target);
+        NullMapsWithNullKeys(entries, FlatVector::Validity(keys),
+                             state.list_size, *state.validity, count);
+      }
+      return success;
+    }
     case JsonDirectKind::ARRAY:
       if (Finish(node.child, count * node.size)) {
         return true;

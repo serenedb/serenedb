@@ -61,6 +61,13 @@ std::string Blob::ToString(string_t blob) {
   return result;
 }
 
+void Blob::ToHex(std::string_view blob, char* output) {
+  *output++ = '\\';
+  *output++ = 'x';
+  absl::BytesToHexStringInternal(
+    reinterpret_cast<const unsigned char*>(blob.data()), output, blob.size());
+}
+
 static std::string BlobTextError(string_t str, const TextParsed& parsed) {
   switch (parsed.failure) {
     case TextFailure::UNTERMINATED:

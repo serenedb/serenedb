@@ -1,0 +1,186 @@
+# Settings that only tune PostgreSQL's planner, memory and durability: SET stores the value, SHOW returns it.
+
+control substitution on
+
+
+query
+SHOW enable_seqscan;
+----
+enable_seqscan
+on
+
+
+statement ok
+SET enable_seqscan = off;
+
+
+query
+SHOW enable_seqscan;
+----
+enable_seqscan
+off
+
+
+statement ok
+RESET enable_seqscan;
+
+
+query
+SELECT current_setting('enable_seqscan') AS seqscan, current_setting('work_mem') AS work_mem, current_setting('random_page_cost') AS page_cost, current_setting('cpu_operator_cost') AS operator_cost, current_setting('geqo_threshold') AS geqo, current_setting('constraint_exclusion') AS exclusion;
+----
+seqscan	work_mem	page_cost	operator_cost	geqo	exclusion
+on	4MB	4	0.0025	12	partition
+
+
+query
+SELECT current_setting('effective_cache_size') AS cache, current_setting('min_parallel_table_scan_size') AS table_scan, current_setting('min_parallel_index_scan_size') AS index_scan, current_setting('io_combine_limit') AS io, current_setting('backend_flush_after') AS flush, current_setting('vacuum_cost_delay') AS delay, current_setting('wal_skip_threshold') AS wal;
+----
+cache	table_scan	index_scan	io	flush	delay	wal
+4GB	8MB	512kB	128kB	0	0	2MB
+
+
+statement ok
+SET work_mem = '1.5MB'; SET maintenance_work_mem = '2GB'; SET temp_buffers = 1000; SET effective_cache_size = '10 MB'; SET hash_mem_multiplier = 1.5;
+
+
+query
+SELECT current_setting('work_mem') AS work_mem, current_setting('maintenance_work_mem') AS maintenance, current_setting('temp_buffers') AS buffers, current_setting('effective_cache_size') AS cache, current_setting('hash_mem_multiplier') AS multiplier;
+----
+work_mem	maintenance	buffers	cache	multiplier
+1536kB	2GB	8000kB	10MB	1.5
+
+
+statement ok
+SET random_page_cost = '1.10'; SET cpu_tuple_cost = 0.00001; SET jit_above_cost = -1; SET vacuum_cost_delay = '0.5'; SET geqo_effort = 7;
+
+
+query
+SELECT current_setting('random_page_cost') AS page_cost, current_setting('cpu_tuple_cost') AS tuple_cost, current_setting('jit_above_cost') AS jit, current_setting('vacuum_cost_delay') AS delay, current_setting('geqo_effort') AS effort;
+----
+page_cost	tuple_cost	jit	delay	effort
+1.1	1e-05	-1	500us	7
+
+
+foreach value,shown off,off false,off 1,on local,local REMOTE_APPLY,remote_apply
+
+statement ok
+SET synchronous_commit = ${value};
+
+
+query
+SELECT current_setting('synchronous_commit') = '${shown}' AS same;
+----
+same
+t
+
+
+endloop
+
+
+statement ok
+BEGIN; SET LOCAL enable_nestloop = off; SET LOCAL plan_cache_mode = force_custom_plan;
+
+
+query
+SELECT current_setting('enable_nestloop') AS nestloop, current_setting('plan_cache_mode') AS mode;
+----
+nestloop	mode
+off	force_custom_plan
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT current_setting('enable_nestloop') AS nestloop, current_setting('plan_cache_mode') AS mode;
+----
+nestloop	mode
+on	auto
+
+
+foreach locale C POSIX
+
+statement ok
+SET lc_monetary = '${locale}'; SET lc_numeric = '${locale}'; SET lc_time = '${locale}'; SET lc_messages = '${locale}';
+
+
+query
+SELECT current_setting('lc_monetary') = '${locale}' AS monetary, current_setting('lc_numeric') = '${locale}' AS numbers, current_setting('lc_time') = '${locale}' AS times, current_setting('lc_messages') = '${locale}' AS messages, to_char(1234.5, 'L9G999D99') AS text;
+----
+monetary	numbers	times	messages	text
+t	t	t	t	  1,234.50
+
+
+endloop
+
+
+statement error
+SET work_mem = '1kB';
+----
+db error: ERROR: 1 kB is outside the valid range for parameter "work_mem" (64 kB .. 2147483647 kB)
+
+
+statement error
+SET work_mem = 'much';
+----
+db error: ERROR: invalid value for parameter "work_mem": "much"
+
+
+statement error
+SET maintenance_work_mem = '64 megabytes';
+----
+db error: ERROR: invalid value for parameter "maintenance_work_mem": "64 megabytes"
+HINT: Valid units for this parameter are "B", "kB", "MB", "GB", and "TB".
+
+
+statement error
+SET random_page_cost = -1;
+----
+db error: ERROR: -1 is outside the valid range for parameter "random_page_cost" (0 .. 1.79769e+308)
+
+
+statement error
+SET geqo_effort = 11;
+----
+db error: ERROR: 11 is outside the valid range for parameter "geqo_effort" (1 .. 10)
+
+
+statement error
+SET vacuum_cost_delay = '1s';
+----
+db error: ERROR: 1000 ms is outside the valid range for parameter "vacuum_cost_delay" (0 ms .. 100 ms)
+
+
+statement error
+SET plan_cache_mode = 'sometimes';
+----
+db error: ERROR: invalid value for parameter "plan_cache_mode": "sometimes"
+HINT: Available values: auto, force_generic_plan, force_custom_plan.
+
+
+statement error
+SET enable_seqscan = 'perhaps';
+----
+db error: ERROR: parameter "enable_seqscan" requires a Boolean value
+
+
+statement error
+SET lc_time = 'xx_XX.UTF-8';
+----
+db error: ERROR: invalid value for parameter "lc_time": "xx_XX.UTF-8"
+
+
+statement ok
+SET default_statistics_target = 1; SET vacuum_cost_delay = 0; SET synchronous_commit TO OFF; SET commit_delay = 100;
+
+
+statement ok
+RESET ALL;
+
+
+query
+SELECT current_setting('work_mem') AS work_mem, current_setting('synchronous_commit') AS durable, current_setting('default_statistics_target') AS target;
+----
+work_mem	durable	target
+4MB	on	100

@@ -6,6 +6,7 @@ target_sources(
         progress/striped_counters.cpp
         settings/config_variables.cpp
         settings/login.cpp
+        settings/tuning.cpp
 )
 
 sdb_unity_sources(

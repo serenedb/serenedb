@@ -15,6 +15,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/add.hpp"
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -307,7 +308,8 @@ std::string ICUDateFunc::TimeTZOffsetError(int32_t offset) {
 
 int32_t ICUDateFunc::SubtractField(Calendar* calendar, CalendarField field,
                                    timestamp_tz_t end_date) {
-  const int64_t millis = end_date.value / Interval::MICROS_PER_MSEC;
+  const auto millis =
+    DateTrunc::FloorDiv(end_date.value, Interval::MICROS_PER_MSEC);
   const auto sub = calendar->FieldDifference(millis, field);
   if (calendar->HasFailed()) {
     throw ConversionException("Unable to subtract calendar part");

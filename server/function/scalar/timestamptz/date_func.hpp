@@ -218,9 +218,8 @@ struct ICUDateFunc : ICUHelpers {
                                         ExpressionState& state);
 
   //! Subtracts the two times at the given part precision
-  typedef int64_t (*part_sub_t)(Calendar* calendar, timestamp_tz_t start_date,
-                                timestamp_tz_t end_date);
-  static part_sub_t SubtractFactory(DatePartSpecifier part);
+  static int64_t Subtract(Calendar* calendar, DatePartSpecifier part,
+                          timestamp_tz_t start_date, timestamp_tz_t end_date);
 };
 
 }  // namespace duckdb

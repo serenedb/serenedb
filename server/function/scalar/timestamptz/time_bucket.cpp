@@ -49,9 +49,8 @@ struct ICUTimeBucket : public ICUDateFunc {
   static inline timestamp_tz_t WidthConvertibleToDaysCommon(
     int32_t bucket_width_days, const timestamp_tz_t ts,
     const timestamp_tz_t origin, TZCalendar& calendar) {
-    const auto sub_days = SubtractFactory(DatePartSpecifier::DAY);
-
-    int64_t ts_days = sub_days(calendar.GetCalendar(), origin, ts);
+    int64_t ts_days =
+      Subtract(calendar.GetCalendar(), DatePartSpecifier::DAY, origin, ts);
     int64_t result_days = (ts_days / bucket_width_days) * bucket_width_days;
     if (result_days < std::numeric_limits<int32_t>::min() ||
         result_days > std::numeric_limits<int32_t>::max()) {
@@ -70,7 +69,6 @@ struct ICUTimeBucket : public ICUDateFunc {
     int32_t bucket_width_months, const timestamp_tz_t ts,
     const timestamp_tz_t origin, TZCalendar& calendar_p) {
     const auto trunc_months = TruncationFactory(DatePartSpecifier::MONTH);
-    const auto sub_months = SubtractFactory(DatePartSpecifier::MONTH);
 
     auto calendar = calendar_p.GetCalendar();
     uint64_t tmp_micros = SetTime(calendar, ts);
@@ -82,7 +80,8 @@ struct ICUTimeBucket : public ICUDateFunc {
     auto truncated_origin = GetTimeUnsafe(calendar, tmp_micros);
 
     int32_t ts_months = NumericCast<int64_t, int32_t>(
-      sub_months(calendar, truncated_origin, truncated_ts));  // NOLINT
+      Subtract(calendar, DatePartSpecifier::MONTH, truncated_origin,
+               truncated_ts));  // NOLINT
     auto result_months =
       (ts_months / bucket_width_months) * bucket_width_months;
     if (result_months < std::numeric_limits<int32_t>::min() ||

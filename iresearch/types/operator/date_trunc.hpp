@@ -320,18 +320,49 @@ struct DateTrunc {
     return FromDays(MonthIndexStartDays(months));
   }
 
-  struct MillenniumOperator {
-    static inline int64_t Days(int32_t days) {
-      return YearsStart(days, 1000, 1);
-    }
-
+  //! The start of a date's or a timestamp's part is the day that 'OP::Days'
+  //! returns, an interval keeps a multiple of 'OP::MONTHS'
+  template<typename OP>
+  struct MonthsOperator {
     template<typename TA, typename TR>
     static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.months = input.months / OP::MONTHS * OP::MONTHS;
+        input.days = 0;
+        input.micros = 0;
+        return input;
+      } else {
+        return FromDays(OP::Days(ToDays(input)));
+      }
     }
   };
 
-  struct CenturyOperator {
+  template<int64_t MICROS_PER_PART>
+  struct FixedOperator {
+    static constexpr int64_t MICROS = MICROS_PER_PART;
+
+    template<typename TA, typename TR>
+    static inline TR Operation(TA input) {
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.micros = input.micros / MICROS * MICROS;
+        return input;
+      } else {
+        return TruncFixed(input, MICROS);
+      }
+    }
+  };
+
+  struct MillenniumOperator : MonthsOperator<MillenniumOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_MILLENIUM;
+
+    static inline int64_t Days(int32_t days) {
+      return YearsStart(days, 1000, 1);
+    }
+  };
+
+  struct CenturyOperator : MonthsOperator<CenturyOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_CENTURY;
+
     static inline int64_t Days(int32_t days) {
       constexpr int32_t year_1901 = DateTruncTable::FIRST_DAY + 365;
       constexpr int32_t year_2001 = year_1901 + 36525;
@@ -346,14 +377,11 @@ struct DateTrunc {
         std::min<int64_t>((offset - cycle_start) / 36524, 3);
       return year_2001 + cycle_start + century * 36524;
     }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
-    }
   };
 
-  struct DecadeOperator {
+  struct DecadeOperator : MonthsOperator<DecadeOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_DECADE;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, Interval::MONTHS_PER_DECADE, start)) {
@@ -361,14 +389,11 @@ struct DateTrunc {
       }
       return YearsStart(days, 10, 0);
     }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
-    }
   };
 
-  struct YearOperator {
+  struct YearOperator : MonthsOperator<YearOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_YEAR;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, Interval::MONTHS_PER_YEAR, start)) {
@@ -376,14 +401,11 @@ struct DateTrunc {
       }
       return AnyCivilToDay(AnyDayToCivil(days).year, 1);
     }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
-    }
   };
 
-  struct QuarterOperator {
+  struct QuarterOperator : MonthsOperator<QuarterOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_QUARTER;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, Interval::MONTHS_PER_QUARTER, start)) {
@@ -392,25 +414,17 @@ struct DateTrunc {
       const auto date = AnyDayToCivil(days);
       return AnyCivilToDay(date.year, (date.month - 1) / 3 * 3 + 1);
     }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
-    }
   };
 
-  struct MonthOperator {
+  struct MonthOperator : MonthsOperator<MonthOperator> {
+    static constexpr auto MONTHS = 1;
+
     static inline int64_t Days(int32_t days) {
       int64_t start = 0;
       if (TryTableMonthStart(days, 1, start)) {
         return start;
       }
       return int64_t{days} + 1 - AnyDayToCivil(days).day;
-    }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
     }
   };
 
@@ -423,20 +437,24 @@ struct DateTrunc {
 
     template<typename TA, typename TR>
     static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.days =
+          input.days / Interval::DAYS_PER_WEEK * Interval::DAYS_PER_WEEK;
+        input.micros = 0;
+        return input;
+      } else {
+        return FromDays(Days(ToDays(input)));
+      }
     }
   };
 
-  struct ISOYearOperator {
+  struct ISOYearOperator : MonthsOperator<ISOYearOperator> {
+    static constexpr auto MONTHS = Interval::MONTHS_PER_YEAR;
+
     static inline int64_t Days(int32_t days) {
       const auto thursday = WeekOperator::Days(days) + 3;
       return WeekOperator::Days(
         AnyCivilToDay(AnyDayToCivil(thursday).year, 1, 4));
-    }
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return FromDays(Days(ToDays(input)));
     }
   };
 
@@ -445,54 +463,20 @@ struct DateTrunc {
 
     template<typename TA, typename TR>
     static inline TR Operation(TA input) {
-      return TruncFixed(input, Interval::MICROS_PER_DAY);
+      if constexpr (std::is_same_v<TA, interval_t>) {
+        input.micros = 0;
+        return input;
+      } else {
+        return TruncFixed(input, Interval::MICROS_PER_DAY);
+      }
     }
   };
 
-  struct HourOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_HOUR;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct MinuteOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_MINUTE;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct SecondOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_SEC;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct MillisecondOperator {
-    static constexpr int64_t MICROS = Interval::MICROS_PER_MSEC;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
-
-  struct MicrosecondOperator {
-    static constexpr int64_t MICROS = 1;
-
-    template<typename TA, typename TR>
-    static inline TR Operation(TA input) {
-      return TruncFixed(input, MICROS);
-    }
-  };
+  using HourOperator = FixedOperator<Interval::MICROS_PER_HOUR>;
+  using MinuteOperator = FixedOperator<Interval::MICROS_PER_MINUTE>;
+  using SecondOperator = FixedOperator<Interval::MICROS_PER_SEC>;
+  using MillisecondOperator = FixedOperator<Interval::MICROS_PER_MSEC>;
+  using MicrosecondOperator = FixedOperator<1>;
 
   template<typename FUNC>
   static inline auto Dispatch(DatePartSpecifier type, FUNC&& func)
@@ -538,108 +522,5 @@ struct DateTrunc {
     }
   }
 };
-
-template<>
-inline interval_t DateTrunc::MillenniumOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months = (input.months / Interval::MONTHS_PER_MILLENIUM) *
-                 Interval::MONTHS_PER_MILLENIUM;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::CenturyOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months = (input.months / Interval::MONTHS_PER_CENTURY) *
-                 Interval::MONTHS_PER_CENTURY;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::DecadeOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months =
-    (input.months / Interval::MONTHS_PER_DECADE) * Interval::MONTHS_PER_DECADE;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::YearOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months =
-    (input.months / Interval::MONTHS_PER_YEAR) * Interval::MONTHS_PER_YEAR;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::QuarterOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  input.months = (input.months / Interval::MONTHS_PER_QUARTER) *
-                 Interval::MONTHS_PER_QUARTER;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MonthOperator::Operation(interval_t input) {
-  input.days = 0;
-  input.micros = 0;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::WeekOperator::Operation(interval_t input) {
-  input.micros = 0;
-  input.days = (input.days / Interval::DAYS_PER_WEEK) * Interval::DAYS_PER_WEEK;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::ISOYearOperator::Operation(interval_t input) {
-  return YearOperator::Operation<interval_t, interval_t>(input);
-}
-
-template<>
-inline interval_t DateTrunc::DayOperator::Operation(interval_t input) {
-  input.micros = 0;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::HourOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_HOUR) * Interval::MICROS_PER_HOUR;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MinuteOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_MINUTE) * Interval::MICROS_PER_MINUTE;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::SecondOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_SEC) * Interval::MICROS_PER_SEC;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MillisecondOperator::Operation(interval_t input) {
-  input.micros =
-    (input.micros / Interval::MICROS_PER_MSEC) * Interval::MICROS_PER_MSEC;
-  return input;
-}
-
-template<>
-inline interval_t DateTrunc::MicrosecondOperator::Operation(interval_t input) {
-  return input;
-}
 
 }  // namespace duckdb

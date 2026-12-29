@@ -13,6 +13,7 @@
 
 #include <optional>
 
+#include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/types/time.hpp"
 #include "iresearch/types/timestamp.hpp"
@@ -194,7 +195,8 @@ ICUCalendarAge::Operation<timestamp_tz_t, timestamp_tz_t, interval_t>(
   }
 
   auto start_micros = ICUDateFunc::SetTime(calendar, start_date);
-  auto end_micros = (uint64_t)(end_date.value % Interval::MICROS_PER_MSEC);
+  auto end_micros =
+    uint64_t(DateTrunc::FloorMod(end_date.value, Interval::MICROS_PER_MSEC));
 
   // Borrow 1ms from end_date if we wrap. This works because start_date <=
   // end_date and if the µs are out of order, then there must be an extra ms.

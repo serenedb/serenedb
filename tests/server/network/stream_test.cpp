@@ -24,8 +24,11 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <array>
 #include <chrono>
+#include <span>
 #include <thread>
+#include <utility>
 
 #include "server/network/io/thread_pool.hpp"
 #include "server/network/stream.hpp"
@@ -167,6 +170,29 @@ TEST_F(StreamWaitTest, WakeAfterInputIsKeptForTheNextWait) {
   EXPECT_EQ(read, 1);
   EXPECT_EQ(_stream.ReadUntil({&byte, 1}, Clock::time_point::max(), read),
             Stream::Status::Again);
+}
+
+TEST_F(StreamWaitTest, WakeBetweenTwoReadsOfAWaitEndsIt) {
+  std::thread sender{[&] {
+    std::this_thread::sleep_for(20ms);
+    Send();
+  }};
+  std::array<char, 8> bytes{};
+  size_t read = 0;
+  bool woken = false;
+  const auto start = Clock::now();
+  EXPECT_EQ(_stream.ReadUntil(bytes, start + 10s, read,
+                              [&](std::span<const char>) {
+                                if (!std::exchange(woken, true)) {
+                                  Send();
+                                  _stream.Wake();
+                                }
+                                return false;
+                              }),
+            Stream::Status::Done);
+  EXPECT_LT(Clock::now() - start, 5s);
+  EXPECT_EQ(read, 2);
+  sender.join();
 }
 
 TEST_F(StreamWaitTest, InterruptEndsABlockedReadAndEveryLaterWait) {

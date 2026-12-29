@@ -44,6 +44,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/vector.hpp"
@@ -1316,13 +1317,12 @@ static LogicalType ForceMaxLogicalTypeInternal(
     return result;
   }
   // we prefer the type with the highest score
-  auto left_score = GetLogicalTypeScore(left);
-  auto right_score = GetLogicalTypeScore(right);
-  if (left_score < right_score) {
-    return right;
-  } else {
-    return left;
-  }
+  const bool takes_right =
+    GetLogicalTypeScore(left) < GetLogicalTypeScore(right);
+  const auto& taken = takes_right ? right : left;
+  const auto& other = takes_right ? left : right;
+  return other.id() == LogicalTypeId::VARCHAR ? TypeVisitor::NullsAsText(taken)
+                                              : taken;
 }
 
 LogicalType LogicalType::ForceMaxLogicalType(ClientContext& context,
@@ -1688,6 +1688,7 @@ LogicalType LogicalType::VARCHAR_COLLATION(
 // List Type
 //===--------------------------------------------------------------------===//
 const LogicalType& ListType::GetChildType(const LogicalType& type) {
+  StackDepth::Check();
   if (type.id() != LogicalTypeId::LIST && type.id() != LogicalTypeId::MAP) {
     throw InternalException(
       "ListType::GetChildType called on a non-LIST type: %s", type.ToString());
@@ -1706,6 +1707,7 @@ LogicalType LogicalType::LIST(const LogicalType& child) {
 //===--------------------------------------------------------------------===//
 const child_list_t<LogicalType>& StructType::GetChildTypes(
   const LogicalType& type) {
+  StackDepth::Check();
   if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::TUPLE &&
       type.id() != LogicalTypeId::UNION &&
       type.id() != LogicalTypeId::VARIANT) {
@@ -1988,6 +1990,7 @@ bool LogicalType::IsAggregateState() const {
 //===--------------------------------------------------------------------===//
 
 const LogicalType& ArrayType::GetChildType(const LogicalType& type) {
+  StackDepth::Check();
   D_ASSERT(type.id() == LogicalTypeId::ARRAY);
   auto& info = type.GetTypeInfo();
   return downCast<ArrayTypeInfo>(info).child_type;
@@ -2138,15 +2141,13 @@ LogicalType LogicalType::GEOMETRY() {
 }
 
 LogicalType LogicalType::GEOMETRY(std::string_view crs) {
-  if (crs.empty()) {
-    return LogicalType::GEOMETRY();
-  }
-  auto info = std::make_unique<GeoTypeInfo>();
-  info->crs = CoordinateReferenceSystem(crs);
-  return LogicalType(LogicalTypeId::GEOMETRY, std::move(info));
+  return GEOMETRY(CoordinateReferenceSystem(crs));
 }
 
 LogicalType LogicalType::GEOMETRY(const CoordinateReferenceSystem& crs) {
+  if (crs.GetType() == CoordinateReferenceSystemType::INVALID) {
+    return GEOMETRY();
+  }
   auto info = std::make_unique<GeoTypeInfo>();
   info->crs = crs;
   return LogicalType(LogicalTypeId::GEOMETRY, std::move(info));

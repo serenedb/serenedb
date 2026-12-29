@@ -264,8 +264,9 @@ struct ParserContext {
     return irs::field_limits::valid(field.id) ? field.tokenizer : tokenizer;
   }
 
-  void BeginPhrase() {
-    auto& f = Build<irs::ByPhrase>();
+  void BeginPhrase() { BeginPhrase(Build<irs::ByPhrase>()); }
+
+  void BeginPhrase(irs::ByPhrase& f) {
     *f.mutable_field_id() = FieldId();
     *f.mutable_dict() = Dict();
     phrase = &f;
@@ -371,7 +372,10 @@ struct ParserContext {
 
   void AddPhraseTerm(std::string_view word) {
     const auto text = Unescape(word);
-    const auto tokens = Tokens(text);
+    AddPhraseTokens(Tokens(text));
+  }
+
+  void AddPhraseTokens(std::span<const duckdb::string_t> tokens) {
     if (tokens.empty()) {
       return;
     }
@@ -450,8 +454,14 @@ struct ParserContext {
 
   void AddNGram(std::string_view word) {
     SDB_ASSERT(ngram != nullptr);
-    if (auto term = TermOf(word)) {
-      ngram->mutable_options()->ngrams.push_back(std::move(*term));
+    const auto text = Unescape(word);
+    const auto tokens = Tokens(text);
+    auto& ngrams = ngram->mutable_options()->ngrams;
+    for (const auto& token : tokens) {
+      ngrams.emplace_back(token.AsBytesView());
+    }
+    if (tokens.empty() && !FieldTokenizer()) {
+      ngrams.push_back(text);
     }
   }
 
@@ -621,6 +631,25 @@ struct ParserContext {
   std::vector<OpenGroup> _open;
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
+                 std::string_view word) {
+    const auto text = Unescape(word);
+    const auto tokens = Tokens(text);
+    if (tokens.size() < 2) {
+      if (!tokens.empty() || !FieldTokenizer()) {
+        AddTermTo(node, occur,
+                  tokens.empty() ? irs::bytes_view{text}
+                                 : tokens.front().AsBytesView());
+      }
+      return;
+    }
+    auto words = std::make_unique<irs::ByPhrase>();
+    BeginPhrase(*words);
+    AddPhraseTokens(tokens);
+    EndPhrase();
+    node.Add(std::move(words), occur);
+  }
+
+  void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,
                  irs::bytes_view word) {
     node.Add(
       irs::TermClause{
@@ -712,18 +741,6 @@ struct ParserContext {
                        static_cast<uint32_t>(text.size())},
       *value_tokens);
     return value_tokens->terms();
-  }
-
-  std::optional<irs::bstring> TermOf(std::string_view word) {
-    auto text = Unescape(word);
-    const auto tokens = Tokens(text);
-    if (!tokens.empty()) {
-      return irs::bstring{tokens.front().AsBytesView()};
-    }
-    if (FieldTokenizer()) {
-      return std::nullopt;
-    }
-    return text;
   }
 
   irs::bstring Normalize(std::string_view word) {
@@ -847,9 +864,7 @@ struct ParserContext {
   irs::BooleanFilter& FnTerms(irs::Occur occur) {
     auto& f = Build<irs::BooleanFilter>();
     for (const auto word : fn_terms) {
-      if (const auto term = TermOf(word)) {
-        AddTermTo(f, occur, *term);
-      }
+      AddTermTo(f, occur, word);
     }
     _built_is_blank = f.Empty();
     return f;

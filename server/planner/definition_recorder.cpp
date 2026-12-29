@@ -25,6 +25,7 @@
 
 #include <algorithm>
 #include <span>
+#include <utility>
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -453,29 +454,36 @@ SeenRelation DefinitionRecorder::SeenOf(uint32_t node) const {
 }
 
 void DefinitionRecorder::Share() {
+  bool learned = true;
   const auto take = [&](Answer& to, const Answer& from) {
-    if (!to.reference && !to.in_tree) {
+    if (!to.reference && !to.in_tree && (from.reference || from.in_tree)) {
       to.reference = from.reference;
       to.builtin_schema = from.builtin_schema;
       to.in_tree = from.in_tree;
       to.seen = from.seen;
       to.read = from.read;
       to.virtual_columns = from.virtual_columns;
+      learned = true;
     }
-    if (to.column == 0) {
+    if (to.column == 0 && from.column != 0) {
       to.column = from.column;
       to.fields = from.fields;
+      learned = true;
     }
-    if (to.row_fields.empty()) {
+    if (to.row_fields.empty() && !from.row_fields.empty()) {
       to.row_fields = from.row_fields;
+      learned = true;
     }
-    if (!to.order) {
+    if (!to.order && from.order) {
       to.order = from.order;
+      learned = true;
     }
   };
-  for (const auto& [item, used] : _same) {
-    take(_answers[item], _answers[used]);
-    take(_answers[used], _answers[item]);
+  while (std::exchange(learned, false)) {
+    for (const auto& [item, used] : _same) {
+      take(_answers[item], _answers[used]);
+      take(_answers[used], _answers[item]);
+    }
   }
 }
 

@@ -124,12 +124,21 @@ WHERE bool = false;
 ----
 {"uuid":"00000000-0000-0000-0000-000000000000"}
 
+onlyif duckdb
 query
 SELECT variant_extract_string({'blob': blob}::VARIANT, '')
 FROM test_all_types()
 WHERE bool = false;
 ----
 {"blob":"thisisalongblob\\\\x00withnullbytes"}
+
+skipif duckdb
+query
+SELECT variant_extract_string({'blob': blob}::VARIANT, '')
+FROM test_all_types()
+WHERE bool = false;
+----
+{"blob":"\\\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573"}
 
 query
 SELECT variant_extract_string({'bit': bit}::VARIANT, '')

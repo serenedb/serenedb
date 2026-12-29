@@ -846,7 +846,7 @@ FilterPushdownResult FilterCombiner::TryPushdownInFilter(
 
   const auto values = std::span(func.GetChildren()).subspan(1);
   if (!absl::c_all_of(values, [](const auto& value) {
-        return BoundConstantExpression::TryGetNotNull(*value) != nullptr;
+        return BoundConstantExpression::TryGetNotNull(*value);
       })) {
     // all children must be constants, and NULL values can't be simplified
     return FilterPushdownResult::NO_PUSHDOWN;

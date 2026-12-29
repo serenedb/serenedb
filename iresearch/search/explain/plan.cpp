@@ -360,7 +360,7 @@ class Builder {
     SDB_ASSERT(clause.state.reader);
     const auto& field = *clause.state.reader;
     const auto args = clause.Args(&_fetcher);
-    const bool scored = args.stats != nullptr;
+    const bool scored = args.stats;
     const auto* stats = StatsOf(_stats, args.stats);
     auto subject = SubjectOf(stats, &field);
     if (subject.terms.empty()) {
@@ -393,7 +393,7 @@ class Builder {
   LeafPart MakeLeaf(const QueryBuilder& query) {
     const auto args = detail::ArgsOf(query, Scoring());
     const auto* stats = StatsOf(_stats, args.stats);
-    const bool scored = args.stats != nullptr;
+    const bool scored = args.stats;
     const TermReader* reader = nullptr;
     score_t scale = 1;
     Subject subject;

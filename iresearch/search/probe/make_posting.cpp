@@ -49,7 +49,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
   const auto& meta = posting.state.cookie;
   SDB_ASSERT(meta.docs_count != 0);
   const auto args = recipe.Args(posting.stats, posting.boost);
-  const bool scores = args.stats != nullptr;
+  const bool scores = args.stats;
   if (scores || meta.docs_count == 1) {
     if (const auto constant = detail::ConstantOf(segment, posting, args)) {
       return ResolvePostingDocs<Node::ptr>(
@@ -59,7 +59,7 @@ Node::ptr MakePostingScored(const detail::PostingClause& posting,
         });
     }
   }
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& own = *posting.state.reader;
   return Resolve(detail::DocOf(own), [&]<typename Input> -> Node::ptr {
     if (!scores) {

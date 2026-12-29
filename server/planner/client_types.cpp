@@ -51,9 +51,7 @@ std::optional<duckdb::LogicalType> ShownAs(const duckdb::LogicalType& type) {
 }  // namespace
 
 bool NeedsClientCast(const duckdb::LogicalType& type) {
-  return duckdb::TypeVisitor::Contains(
-    type,
-    [](const duckdb::LogicalType& part) { return ShownAs(part).has_value(); });
+  return duckdb::TypeVisitor::Contains(type, ShownAs);
 }
 
 duckdb::LogicalType ClientCastTarget(const duckdb::LogicalType& type) {

@@ -113,8 +113,11 @@ bool ParseSegmentId(std::string_view name, uint64_t& id) noexcept {
     return false;
   }
   const auto parsed = ParseNumber<uint64_t>(name.substr(0, kDigits), 16);
-  id = parsed.value_or(id);
-  return parsed.has_value();
+  if (!parsed) {
+    return false;
+  }
+  id = *parsed;
+  return true;
 }
 
 }  // namespace irs

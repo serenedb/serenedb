@@ -603,8 +603,8 @@ bool ReachesNullableKey(const FilterContext& ctx,
 
 bool ComparesGeoDistance(const duckdb::Expression& expr) {
   return duckdb::ExpressionIterator::AnyChild(
-    expr, [](const duckdb::Expression& child) {
-      return TryGetGeoDistanceCall(child) != nullptr;
+    expr, [](const duckdb::Expression& child) -> bool {
+      return TryGetGeoDistanceCall(child);
     });
 }
 

@@ -125,7 +125,7 @@ inline score_t ConstantTermOf(const SegmentView& segment,
 inline score_t SingleDocScore(const SegmentView& segment,
                               const TermReader& field, doc_id_t doc,
                               uint32_t freq, const ScoreArgs& args) {
-  if (args.stats == nullptr) {
+  if (!args.stats) {
     return 0;
   }
   LeafProvider provider;
@@ -142,10 +142,10 @@ inline score_t SingleDocScore(const SegmentView& segment,
 inline std::optional<score_t> ConstantOf(const SegmentView& segment,
                                          const PostingClause& posting,
                                          const ScoreArgs& args) {
-  if (args.stats == nullptr) {
+  if (!args.stats) {
     return score_t{0};
   }
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   const auto& meta = posting.state.cookie;
   const auto& field = *posting.state.reader;
   return meta.docs_count == 1

@@ -141,8 +141,11 @@ bool ParseUrl(std::string_view url, Url& out) {
     return true;
   }
   const auto parsed = ParsePort(port);
-  out.port = parsed.value_or(0);
-  return parsed.has_value();
+  if (!parsed) {
+    return false;
+  }
+  out.port = *parsed;
+  return true;
 }
 
 std::string ResolveLocation(std::string_view base, const Url& url,
@@ -314,8 +317,11 @@ std::string BasicCredentials(std::string_view user, std::string_view password) {
 
 bool SecureUrl(std::string_view url) {
   const auto parsed = ada::parse<ada::url_aggregator>(url);
-  if (!parsed || parsed->get_protocol() == "https:") {
-    return parsed.has_value();
+  if (!parsed) {
+    return false;
+  }
+  if (parsed->get_protocol() == "https:") {
+    return true;
   }
   std::string_view host = parsed->get_hostname();
   if (host.starts_with('[')) {

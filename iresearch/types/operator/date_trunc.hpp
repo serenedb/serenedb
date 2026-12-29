@@ -472,12 +472,6 @@ struct DateTrunc {
     }
   };
 
-  using HourOperator = FixedOperator<Interval::MICROS_PER_HOUR>;
-  using MinuteOperator = FixedOperator<Interval::MICROS_PER_MINUTE>;
-  using SecondOperator = FixedOperator<Interval::MICROS_PER_SEC>;
-  using MillisecondOperator = FixedOperator<Interval::MICROS_PER_MSEC>;
-  using MicrosecondOperator = FixedOperator<1>;
-
   template<typename FUNC>
   static inline auto Dispatch(DatePartSpecifier type, FUNC&& func)
     -> decltype(func(DayOperator())) {
@@ -506,16 +500,16 @@ struct DateTrunc {
       case DatePartSpecifier::JULIAN_DAY:
         return func(DayOperator());
       case DatePartSpecifier::HOUR:
-        return func(HourOperator());
+        return func(FixedOperator<Interval::MICROS_PER_HOUR>());
       case DatePartSpecifier::MINUTE:
-        return func(MinuteOperator());
+        return func(FixedOperator<Interval::MICROS_PER_MINUTE>());
       case DatePartSpecifier::SECOND:
       case DatePartSpecifier::EPOCH:
-        return func(SecondOperator());
+        return func(FixedOperator<Interval::MICROS_PER_SEC>());
       case DatePartSpecifier::MILLISECONDS:
-        return func(MillisecondOperator());
+        return func(FixedOperator<Interval::MICROS_PER_MSEC>());
       case DatePartSpecifier::MICROSECONDS:
-        return func(MicrosecondOperator());
+        return func(FixedOperator<1>());
       default:
         throw NotImplementedException(
           "Specifier type not implemented for DATETRUNC");

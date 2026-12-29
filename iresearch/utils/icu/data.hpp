@@ -52,7 +52,7 @@ const Range* FindRange(const Range* ranges, uint32_t count, uint32_t c) {
 
 inline bool RangesContain(const CodePointRange* ranges, uint32_t count,
                           uint32_t c) {
-  return FindRange(ranges, count, c) != nullptr;
+  return FindRange(ranges, count, c);
 }
 
 struct BreakScriptRange {

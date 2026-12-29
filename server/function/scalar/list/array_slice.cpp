@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <utility>
 
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -120,6 +122,10 @@ void ClampSlice(int64_t& begin, int64_t& end, int64_t length) {
   end = std::max(begin, clamp(end));
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowZeroStep() {
+  throw InvalidInputException("Slice step cannot be zero");
+}
+
 list_entry_t SliceWithSteps(const list_entry_t& input, int64_t begin,
                             int64_t end, int64_t step, SelectionVector& sel,
                             idx_t& sel_idx) {
@@ -127,7 +133,7 @@ list_entry_t SliceWithSteps(const list_entry_t& input, int64_t begin,
     return {sel_idx, 0};
   }
   if (step == 0) {
-    throw InvalidInputException("Slice step cannot be zero");
+    ThrowZeroStep();
   }
   const auto stride = static_cast<idx_t>(std::abs(step));
   const list_entry_t result{
@@ -226,11 +232,9 @@ void ArraySliceFunction(DataChunk& args, ExpressionState& state,
     case LogicalTypeId::LIST:
       ListVector::GetChildMutable(result).Reference(
         ListVector::GetChild(args.data[0]));
-      if (info.from_zero) {
-        ExecuteSlice<ListSliceOperations<true>>(args, info, result);
-      } else {
-        ExecuteSlice<ListSliceOperations<false>>(args, info, result);
-      }
+      irs::Resolve(info.from_zero, [&]<bool FROM_ZERO> {
+        ExecuteSlice<ListSliceOperations<FROM_ZERO>>(args, info, result);
+      });
       break;
     case LogicalTypeId::BLOB:
       ExecuteSlice<BlobSliceOperations>(args, info, result);

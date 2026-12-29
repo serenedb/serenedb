@@ -145,9 +145,6 @@ struct MonotonePropagateStatistics {
   }
 };
 
-using AddPropagateStatistics = MonotonePropagateStatistics<false>;
-using SubtractPropagateStatistics = MonotonePropagateStatistics<true>;
-
 struct DecimalArithmeticBindData : public FunctionData {
   DecimalArithmeticBindData() : check_overflow(false) {}
 
@@ -333,11 +330,13 @@ std::unique_ptr<FunctionData> BindDecimalAddSubtract(
   }
   if (IS_SUBTRACT) {
     bound_function.SetStatisticsCallback(
-      PropagateNumericStats<TryDecimalSubtract, SubtractPropagateStatistics,
+      PropagateNumericStats<TryDecimalSubtract,
+                            MonotonePropagateStatistics</*FALLS=*/true>,
                             SubtractOperator>);
   } else {
     bound_function.SetStatisticsCallback(
-      PropagateNumericStats<TryDecimalAdd, AddPropagateStatistics,
+      PropagateNumericStats<TryDecimalAdd,
+                            MonotonePropagateStatistics</*FALLS=*/false>,
                             AddOperator>);
   }
   return std::move(bind_data);
@@ -545,7 +544,7 @@ ScalarFunctionSet OperatorAddFun::GetFunctions() {
         ? DecimalBinary<AddOperator, DecimalAddOverflowCheck>(
             type, BindDecimalAddSubtract<AddOperator, DecimalAddOverflowCheck>)
         : NumericBinary<AddOperator, AddOperatorOverflowCheck, TryAddOperator,
-                        AddPropagateStatistics>(type);
+                        MonotonePropagateStatistics</*FALLS=*/false>>(type);
     function.SetFallible();
     function.SetArgProperties({inc, inc});
     add.AddFunction(function);
@@ -788,7 +787,8 @@ ScalarFunctionSet OperatorSubtractFun::GetFunctions() {
             type, BindDecimalAddSubtract<SubtractOperator,
                                          DecimalSubtractOverflowCheck, true>)
         : NumericBinary<SubtractOperator, SubtractOperatorOverflowCheck,
-                        TrySubtractOperator, SubtractPropagateStatistics>(type);
+                        TrySubtractOperator,
+                        MonotonePropagateStatistics</*FALLS=*/true>>(type);
     function.SetFallible();
     function.SetArgProperties({inc, dec});
     subtract.AddFunction(function);

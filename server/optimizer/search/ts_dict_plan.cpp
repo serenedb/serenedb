@@ -1981,8 +1981,8 @@ bool TsDictFacetPushdown::OverProjection(
   const duckdb::Expression& conjunct) const {
   return duckdb::ExpressionIterator::AnyExpression<
     duckdb::BoundColumnRefExpression>(
-    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
-      return _plan_index.Projection(ref.Binding().table_index) != nullptr;
+    conjunct, [&](const duckdb::BoundColumnRefExpression& ref) -> bool {
+      return _plan_index.Projection(ref.Binding().table_index);
     });
 }
 

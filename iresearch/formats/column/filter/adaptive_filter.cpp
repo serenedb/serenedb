@@ -163,6 +163,13 @@ void AdaptiveFilter::Begin(Phase next, idx_t windows) {
   }
 }
 
+void AdaptiveFilter::LookAtNewData() {
+  if (phase == Phase::REST) {
+    rest_left = windows_left - std::min(windows_left, WINDOWS_PER_LOOK);
+    Begin(Phase::LOOK);
+  }
+}
+
 bool AdaptiveFilter::EndPhase() {
   if (timed && !by_cpu_time && phase != Phase::REST &&
       preemptions() != preemptions_before) {
@@ -196,7 +203,7 @@ bool AdaptiveFilter::EndLook() {
     return moved;
   }
   needed = moved ? 1 : WITHOUT_EVIDENCE;
-  if (moved || MoveNextToFront()) {
+  if (moved || (rest_left == 0 && MoveNextToFront())) {
     Begin(Phase::TRY);
   } else {
     Rest();
@@ -228,8 +235,11 @@ bool AdaptiveFilter::EndTry() {
 }
 
 void AdaptiveFilter::Rest() {
-  windows_of_rest *= 2;
-  Begin(Phase::REST, windows_of_rest);
+  if (rest_left == 0) {
+    windows_of_rest *= 2;
+    rest_left = windows_of_rest;
+  }
+  Begin(Phase::REST, std::exchange(rest_left, 0));
 }
 
 bool AdaptiveFilter::DropsCheaper(idx_t behind, idx_t before) const {

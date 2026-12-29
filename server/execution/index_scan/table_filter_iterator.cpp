@@ -192,6 +192,21 @@ ColFilterStateCache::Entry& ColFilterStateCache::Find(
   return _entries.emplace_back(Entry{.filter = &filter});
 }
 
+duckdb::AdaptiveFilter& ColFilterStateCache::Learner(
+  std::vector<const duckdb::TableFilter*> filters,
+  absl::FunctionRef<duckdb::FilterOrder()> start) {
+  for (auto& order : _orders) {
+    if (order.filters == filters) {
+      order.learner->LookAtNewData();
+      return *order.learner;
+    }
+  }
+  return *_orders
+            .emplace_back(std::move(filters),
+                          std::make_unique<duckdb::AdaptiveFilter>(start()))
+            .learner;
+}
+
 void ColFilterChain::Bind(const irs::SegmentView& segment,
                           irs::ReadContext& ctx,
                           std::span<const ColFilterSpec> specs,
@@ -327,6 +342,7 @@ void ColFilterChain::FinishBind() {
       return c.expr->expr->CanThrow();
     });
   _shared_order = nullptr;
+  _adaptive = nullptr;
   if (can_reorder) {
     absl::c_stable_sort(_cols, [](const Col& lhs, const Col& rhs) {
       return duckdb::ExpressionHeuristics::Cost(*lhs.filter) <
@@ -336,24 +352,26 @@ void ColFilterChain::FinishBind() {
     if (_shared_order) {
       _learned.Refresh(*_shared_order);
     }
-    std::vector<const duckdb::TableFilter*> filters;
-    for (const auto& c : _cols) {
-      filters.push_back(c.filter);
-    }
-    if (_states->LearnsOrder() && (!_adaptive || filters != _ordered_filters)) {
-      auto order = duckdb::FilterOrder::AsGiven(_cols.size());
-      order.permutation = LearnedOrder();
-      for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
-        order.prices[i] = duckdb::ExpressionHeuristics::Price(
-          duckdb::ExpressionHeuristics::Cost(*_cols[i].filter));
-        order.fixed |=
-          duckdb::ExpressionBarrier::Contains(*_cols[i].expr->expr);
+    if (_states->LearnsOrder()) {
+      std::vector<const duckdb::TableFilter*> filters;
+      for (const auto& c : _cols) {
+        filters.push_back(c.filter);
       }
-      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(std::move(order));
+      _adaptive = &_states->Learner(std::move(filters), [&] {
+        auto order = duckdb::FilterOrder::AsGiven(_cols.size());
+        order.permutation = LearnedOrder();
+        for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+          order.prices[i] = duckdb::ExpressionHeuristics::Price(
+            duckdb::ExpressionHeuristics::Cost(*_cols[i].filter));
+          order.fixed |=
+            duckdb::ExpressionBarrier::Contains(*_cols[i].expr->expr);
+        }
+        return order;
+      });
+      if (_shared_order && _adaptive->GetPermutation() != LearnedOrder()) {
+        PublishOrder();
+      }
     }
-    _ordered_filters = std::move(filters);
-  } else {
-    _adaptive.reset();
   }
   _order = LearnedOrder();
   _dense = nullptr;

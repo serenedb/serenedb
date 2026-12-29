@@ -97,6 +97,8 @@ class AdaptiveFilter {
            EndPhase();
   }
 
+  void LookAtNewData();
+
   const std::vector<idx_t>& GetPermutation() const { return order.permutation; }
 
   void SetLogger(std::shared_ptr<Logger> logger, std::string file_path = "",
@@ -155,6 +157,7 @@ class AdaptiveFilter {
   double needed = 1;
   idx_t windows_left = 0;
   idx_t windows_of_rest = WINDOWS_PER_LOOK;
+  idx_t rest_left = 0;
   idx_t tries = 0;
   Phase phase = Phase::LOOK;
   bool timed = false;

@@ -185,6 +185,16 @@ TEST_F(FilterOrderTest, ALearnedOrderStaysWithItsFilters) {
   EXPECT_EQ("bd", thread.Window());
 }
 
+TEST_F(FilterOrderTest, ALookGoesOnInTheNextSegment) {
+  Thread thread{*this};
+  thread.Bind({&nine_of_ten, &one_of_ten});
+  thread.Run(kLook / 2);
+  thread.Bind({&nine_of_ten, &one_of_ten});
+  thread.Run(kLook / 2 - 1);
+  EXPECT_EQ("bc", thread.Window());
+  EXPECT_EQ("cb", thread.Window());
+}
+
 TEST_F(FilterOrderTest, AllThreadsUseWhatTheFirstOneLearned) {
   irs::LearnedFilterOrder order;
   Thread first{*this, order, true};

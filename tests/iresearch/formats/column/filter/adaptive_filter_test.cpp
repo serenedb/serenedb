@@ -115,6 +115,38 @@ TEST_F(AdaptiveFilterTest, FiltersOfTheSamePriceKeepTheirOrder) {
   EXPECT_EQ(Places({0, 1}), Order());
 }
 
+TEST_F(AdaptiveFilterTest, NewDataIsLookedAtDuringThePause) {
+  Start({{.passes = 0.5}, {.passes = 0.45}});
+  Run(3 * kLook);
+  _filters[1].passes = 0.01;
+  Run(1);
+  EXPECT_EQ(Places({0, 1}), Order());
+  _filter->LookAtNewData();
+  Run(kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+  Run(kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, ManySmallSegmentsDontMeanManyTurns) {
+  Start({{.passes = 0.5}, {.passes = 0.45}});
+  idx_t in_front = 0;
+  idx_t last_turn = 0;
+  for (idx_t w = 0; w < 1000 * kLook; ++w) {
+    if (w % (kLook / 2) == 0) {
+      _filter->LookAtNewData();
+    }
+    Run(1);
+    if (Order() == Places({0, 1})) {
+      ++in_front;
+    } else {
+      last_turn = w;
+    }
+  }
+  EXPECT_LT(970 * kLook, in_front);
+  EXPECT_LT(100 * kLook, last_turn);
+}
+
 TEST_F(AdaptiveFilterTest, AnInterruptedLookIsRepeatedOnce) {
   Start({{.ticks_per_row = 10, .passes = 0.5}, {.passes = 0.5}});
   Run(kLook / 2);

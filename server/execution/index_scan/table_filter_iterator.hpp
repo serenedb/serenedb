@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <array>
 #include <limits>
 #include <memory>
@@ -133,6 +135,9 @@ class ColFilterStateCache {
   }
   LearnedFilterOrder* LearnedOrder() const noexcept { return _learned_order; }
   bool LearnsOrder() const noexcept { return _learns_order; }
+  duckdb::AdaptiveFilter& Learner(
+    std::vector<const duckdb::TableFilter*> filters,
+    absl::FunctionRef<duckdb::FilterOrder()> start);
 
   duckdb::TableFilterState& State(duckdb::ClientContext& context,
                                   const duckdb::TableFilter& filter);
@@ -154,9 +159,15 @@ class ColFilterStateCache {
     std::optional<bool> admits_null;
   };
 
+  struct OrderOf {
+    std::vector<const duckdb::TableFilter*> filters;
+    std::unique_ptr<duckdb::AdaptiveFilter> learner;
+  };
+
   Entry& Find(const duckdb::TableFilter& filter);
 
   std::vector<Entry> _entries;
+  std::vector<OrderOf> _orders;
   LearnedFilterOrder* _learned_order = nullptr;
   bool _learns_order = true;
 };
@@ -378,8 +389,7 @@ class ColFilterChain {
   // the full-capacity `_sel_data` store before refilling.
   std::shared_ptr<duckdb::SelectionData> _sel_data;
   duckdb::SelectionVector _sel;
-  std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
-  std::vector<const duckdb::TableFilter*> _ordered_filters;
+  duckdb::AdaptiveFilter* _adaptive = nullptr;
   std::vector<duckdb::idx_t> _order;
   LearnedFilterOrder* _shared_order = nullptr;
   LearnedFilterOrder::Reader _learned;

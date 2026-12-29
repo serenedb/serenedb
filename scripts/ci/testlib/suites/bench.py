@@ -154,19 +154,23 @@ def repro(ctx, args):
     return " ".join(argv)
 
 
+def named(bench, patterns):
+    uid = f"bench:{bench.name}"
+    return any(p == uid or p.startswith(f"{uid}:") for p in patterns or ())
+
+
 def selector(bench, patterns):
     uid = f"bench:{bench.name}"
-    own = [p for p in patterns or () if bench.in_all or p == uid or p.startswith(f"{uid}:")]
+    own = [p for p in patterns or () if bench.in_all or named(bench, [p])]
     if not patterns or any(fnmatch.fnmatchcase(uid, p) for p in own):
         return lambda case_id: True
     return lambda case_id: any(fnmatch.fnmatchcase(f"{uid}:{case_id}", p) for p in own)
 
 
 def wanted(bench, patterns):
-    uid = f"bench:{bench.name}"
     listed = not patterns or any(not p.startswith("bench:") or fnmatch.fnmatchcase(bench.name, p.split(":")[1])
                                  for p in patterns)
-    return listed and (bench.in_all or any(p == uid or p.startswith(f"{uid}:") for p in patterns or ()))
+    return listed and (bench.in_all or named(bench, patterns))
 
 
 def unmatched(found, patterns):
@@ -209,9 +213,9 @@ def published_units(ctx, args, skips, found):
         if not wanted(bench, args.test):
             continue
         uid = f"bench:{bench.name}"
-        if not bench.published:
+        if not bench.published and named(bench, args.test):
             raise SystemExit(f"{bench.name} has no published driver: run it without --bench-published")
-        skip = skipped(skips, uid)
+        skip = skipped(skips, uid) or ("" if bench.published else "no published driver")
         if skip:
             ctx.skips.append((uid, skip))
             continue

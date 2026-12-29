@@ -1031,7 +1031,7 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
     clickbench = {"t3a.small", "c6a.large", "c6a.xlarge", "c6a.2xlarge", "c6a.4xlarge", "c6a.metal",
                   "c7a.metal-48xl", "c8g.4xlarge", "c8g.metal-48xl"}
     assert set(registry["benchmarks"]["clickbench"]) == clickbench
-    assert {b.name for b in bench.discover(ROOT)} <= registry["benchmarks"].keys()
+    assert {b.name for b in bench.discover(ROOT) if b.published} <= registry["benchmarks"].keys()
     for name, listed in registry["benchmarks"].items():
         assert listed and set(listed) <= machines.keys() and len(set(listed)) == len(listed), name
     for name, machine in machines.items():
@@ -1299,7 +1299,8 @@ def test_published_runs_take_the_benchmarks_with_a_driver_and_a_dataset_their_dr
     found = bench.discover(ROOT)
     taken = {}
     for b in found:
-        b.published = lambda run, b=b: taken.setdefault(b.name, {"scale": run.scale})
+        if b.published:
+            b.published = lambda run, b=b: taken.setdefault(b.name, {"scale": run.scale})
     monkeypatch.setattr(bench, "discover", lambda root: found)
     runs = run_published(tmp_path, monkeypatch)
     assert sorted(runs) == ["bench:clickbench", "bench:search-benchmark-game", "bench:searchbench", "bench:vectorbench"]
@@ -1320,11 +1321,8 @@ def test_published_runs_take_the_benchmarks_with_a_driver_and_a_dataset_their_dr
     taken.clear()
     run_published(tmp_path, monkeypatch, "--test", "bench:tpch", "--test", "bench:tpcds", "--bench-scale", "tpch=10")
     assert taken == {"tpch": {"scale": "10"}, "tpcds": {"scale": "1"}}
-    for b in found:
-        if b.name == "tpch":
-            b.published = None
-    with pytest.raises(SystemExit, match="^tpch has no published driver: run it without --bench-published$"):
-        run_published(tmp_path, monkeypatch, "--test", "bench:tpch")
+    with pytest.raises(SystemExit, match="^gap has no published driver: run it without --bench-published$"):
+        run_published(tmp_path, monkeypatch, "--test", "bench:gap:kron/*")
     with pytest.raises(SystemExit, match="the --bench-\\* options apply to --suite bench"):
         cli.main(["--suite", "sqllogic", "--bench-published"])
 

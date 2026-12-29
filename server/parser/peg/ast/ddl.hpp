@@ -59,6 +59,12 @@ struct OptionClause {
   SharedExpression value;
 };
 
+enum class CreatePersistence : uint8_t {
+  Persistent,
+  Temporary,
+  Unlogged,
+};
+
 struct NullClause {};
 
 struct IgnoredClause {};

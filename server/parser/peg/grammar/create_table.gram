@@ -21,14 +21,15 @@ CreateStatementVariation <-
 	CreateStatisticsStmt /
 	CreatePolicyStmt
 OrReplace <- 'OR' 'REPLACE'
-CreatePersistence <- LocalTemporary / GlobalTemporary / Persistence
+CreatePersistence <- LocalTemporary / GlobalTemporary / UnloggedKeyword / Persistence
 GlobalTemporary <- 'GLOBAL' TemporaryKeyword
 LocalTemporary <- 'LOCAL' TemporaryKeyword
 Persistence <- PersistentKeyword / TemporaryKeyword
 PersistentKeyword <- 'PERSISTENT'
 TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
+UnloggedKeyword <- 'UNLOGGED'
 
-CreateTableStmt <- 'UNLOGGED'? 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
+CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
 
 CreateTableAs <- IdentifierList? PartitionSortedOptions? TableAccessMethod? TableOptions? TablespaceClause? 'AS' Statement WithData?

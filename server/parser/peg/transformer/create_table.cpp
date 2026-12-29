@@ -314,7 +314,8 @@ LogicalType PEGTransformerFactory::WithCollation(const LogicalType& type,
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
   PEGTransformer& transformer, const std::optional<bool>& or_replace,
-  const std::optional<bool>& persistent, std::unique_ptr<CreateInfo> info) {
+  const std::optional<CreatePersistence>& persistence,
+  std::unique_ptr<CreateInfo> info) {
   if (or_replace) {
     if (info->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
       THROW_SQL_ERROR(
@@ -329,30 +330,49 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateStatement(
     }
     info->on_conflict = OnCreateConflict::REPLACE_ON_CONFLICT;
   }
-  if (persistent && *persistent) {
-    if (info->kind != Kind::Secret) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_SYNTAX_ERROR),
-        ERR_MSG("PERSISTENT is only supported for CREATE SECRET"));
+  if (persistence) {
+    switch (*persistence) {
+      case CreatePersistence::Persistent:
+        if (info->kind != Kind::Secret) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_SYNTAX_ERROR),
+            ERR_MSG("PERSISTENT is only supported for CREATE SECRET"));
+        }
+        downCast<CreateSecretInfo>(*info).persistent = true;
+        break;
+      case CreatePersistence::Temporary:
+        if (!CanBeTemporary(info->kind)) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Temporary ", PluralOf(info->kind), " are not supported"));
+        }
+        info->temporary = true;
+        break;
+      case CreatePersistence::Unlogged:
+        if (info->kind != Kind::Table && info->kind != Kind::Sequence) {
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+            ERR_MSG("Unlogged ", PluralOf(info->kind), " are not supported"));
+        }
+        break;
     }
-    downCast<CreateSecretInfo>(*info).persistent = true;
-  } else if (persistent) {
-    if (!CanBeTemporary(info->kind)) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-        ERR_MSG("Temporary ", PluralOf(info->kind), " are not supported"));
-    }
-    info->temporary = true;
   }
   return std::make_unique<CreateStatement>(std::move(info));
 }
 
-bool PEGTransformerFactory::TransformPersistentKeyword(PEGTransformer&) {
-  return true;
+CreatePersistence PEGTransformerFactory::TransformPersistentKeyword(
+  PEGTransformer&) {
+  return CreatePersistence::Persistent;
 }
 
-bool PEGTransformerFactory::TransformTemporaryKeyword(PEGTransformer&) {
-  return false;
+CreatePersistence PEGTransformerFactory::TransformTemporaryKeyword(
+  PEGTransformer&) {
+  return CreatePersistence::Temporary;
+}
+
+CreatePersistence PEGTransformerFactory::TransformUnloggedKeyword(
+  PEGTransformer&) {
+  return CreatePersistence::Unlogged;
 }
 
 bool PEGTransformerFactory::TransformOrReplace(PEGTransformer&) { return true; }
@@ -362,9 +382,9 @@ bool PEGTransformerFactory::TransformIfNotExists(PEGTransformer&) {
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTableStmt(
-  PEGTransformer& transformer, const bool& unlogged,
-  const std::optional<bool>& if_not_exists, const QualifiedName& name,
-  TableClause definition, const std::optional<bool>& commit_action,
+  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
+  const QualifiedName& name, TableClause definition,
+  const std::optional<bool>& commit_action,
   const std::optional<Identifier>& tablespace) {
   CheckConflict(definition.conflict, name.name);
   auto info = std::move(definition.info);

@@ -1411,11 +1411,6 @@ Bool:
     - KeyAction
     - SupportedKeyAction
     - UnsupportedKeyAction
-    - CreatePersistence
-    - LocalTemporary
-    - Persistence
-    - PersistentKeyword
-    - TemporaryKeyword
     - OptionBool
     - CopyDatabaseFlag
     - SchemaOrData
@@ -1488,7 +1483,6 @@ Bool:
     - RunningSemantics
     - FinalSemantics
     - QuantifierReluctant
-    - GlobalTemporary
     - KeyInclude
     - NullsDistinct
     - TableAccessMethod
@@ -1549,6 +1543,17 @@ Value:
     - TrueLiteral
     - FalseLiteral
     - IsLiteralValue
+
+CreatePersistence:
+  type: "CreatePersistence"
+  rules:
+    - CreatePersistence
+    - LocalTemporary
+    - GlobalTemporary
+    - Persistence
+    - PersistentKeyword
+    - TemporaryKeyword
+    - UnloggedKeyword
 
 ConstraintCheckMode:
   type: "ConstraintCheckMode"

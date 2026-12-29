@@ -175,3 +175,12 @@ id	name	note
 1	a	none
 2	b	none
 3	NULL	x
+
+statement ok
+CREATE UNLOGGED SEQUENCE pho_numbers START 7;
+
+query
+SELECT nextval('pho_numbers') AS number;
+----
+number
+7

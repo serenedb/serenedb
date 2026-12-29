@@ -142,7 +142,8 @@ ListingGlob::ListingGlob(ListTarget target, std::string pattern,
   _recursive = Setting(opener, "s3_allow_recursive_globbing", true);
 }
 
-bool ListingGlob::ExpandNextPath() const {
+bool ListingGlob::ExpandNextPath(
+  std::vector<duckdb::OpenFileInfo>& files) const {
   if (_finished) {
     return false;
   }
@@ -151,15 +152,18 @@ bool ListingGlob::ExpandNextPath() const {
   } else if (_entries.back().prefix) {
     ScanPrefix();
   }
-  std::vector<duckdb::OpenFileInfo> files;
   while (!_entries.empty() && !_entries.back().prefix) {
-    files.push_back(std::move(_entries.back().file));
+    auto& file = _entries.back().file;
+    if (MatchGlob(SplitPath(file.path), _parts, false)) {
+      file.path = absl::StrCat(_target.base, file.path, _target.suffix);
+      _target.store->Annotate(file);
+      files.push_back(std::move(file));
+    }
     _entries.pop_back();
   }
   if (_token.empty() && _entries.empty()) {
     _finished = true;
   }
-  Emit(files);
   return true;
 }
 
@@ -301,6 +305,7 @@ bool ListingGlob::Dense(const ListPage& page) const {
   size_t files = 0;
   for (const auto& object : page.objects) {
     if (!object.key.empty() && object.key.back() == '/') {
+      directories.insert(object.key);
       continue;
     }
     ++files;
@@ -327,18 +332,6 @@ void ListingGlob::ScanTop() const {
   }
   _token = std::move(page.token);
   Append(page, 1);
-}
-
-void ListingGlob::Emit(std::span<duckdb::OpenFileInfo> files) const {
-  for (auto& file : files) {
-    const auto parts = SplitPath(file.path);
-    if (!MatchGlob(parts, _parts, false)) {
-      continue;
-    }
-    file.path = absl::StrCat(_target.base, file.path, _target.suffix);
-    _target.store->Annotate(file);
-    expanded_files.push_back(std::move(file));
-  }
 }
 
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,

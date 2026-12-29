@@ -54,7 +54,7 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
               duckdb::optional_ptr<duckdb::FileOpener> opener);
 
  protected:
-  bool ExpandNextPath() const final;
+  bool ExpandNextPath(std::vector<duckdb::OpenFileInfo>& files) const final;
   double ListedShare() const final;
 
  private:
@@ -88,7 +88,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
   void Adapt(std::span<const Result> results) const;
   void Append(ListPage& page, double weight) const;
   bool Dense(const ListPage& page) const;
-  void Emit(std::span<duckdb::OpenFileInfo> files) const;
 
   ListTarget _target;
   std::string _pattern;

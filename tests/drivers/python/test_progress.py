@@ -602,6 +602,8 @@ def test_expected_files_of_a_store():
     keys = [f"even/{folder}/{i}.txt" for folder in "abc" for i in range(520)]
     keys += [f"deep/{i}/x/f.txt" for i in range(660)]
     keys += [f"flat/{i}.txt" for i in range(3300)]
+    keys += ["first/a/", *(f"first/a/{i}.txt" for i in range(600))]
+    keys += [f"first/b{i}/" for i in range(100, 1099)]
     bucket = f"b{RUN}"
     with FakeS3() as fake, psycopg.connect(**conn_kwargs(),
                                            autocommit=True) as conn:
@@ -611,8 +613,9 @@ def test_expected_files_of_a_store():
             f"CREATE TEMPORARY SECRET {bucket} (TYPE s3, KEY_ID 'k', SECRET 's', "
             f"ENDPOINT '{fake.endpoint}', URL_STYLE 'path', USE_SSL false, "
             f"SCOPE 's3://{bucket}')")
-        for pattern, files in (("even/*/*.txt", 1560), ("deep/*/x/*.txt", 660),
-                               ("deep/**/*.txt", 660), ("flat/*.txt", 2000)):
+        for pattern, files in (("even/*/*.txt", 1040), ("deep/*/x/*.txt", 660),
+                               ("deep/**/*.txt", 660), ("flat/*.txt", 2000),
+                               ("first/*/*.txt", 1200)):
             plan = conn.execute(
                 "EXPLAIN (FORMAT compact) SELECT filename "
                 f"FROM read_text('s3://{bucket}/{pattern}')").fetchall()

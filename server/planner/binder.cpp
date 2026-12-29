@@ -403,7 +403,8 @@ void Binder::TakeReads(Binder& planned,
                        std::unique_ptr<LogicalOperator> replaced) {
   auto& reads = global_binder_state->reads;
   reads = std::move(planned.global_binder_state->reads);
-  reads.Restart(std::move(replaced));
+  reads.next = 0;
+  reads.Keep(std::move(replaced));
 }
 
 void Binder::MoveCorrelatedExpressions(Binder& other) {

@@ -92,7 +92,8 @@ void ConnectionContext::PlanAhead(duckdb::Planner& planner) {
   auto& prepare = irs::utils::downCast<duckdb::LogicalPrepare>(*planner.plan);
   const auto& statement = *prepare.prepared;
   const bool plans_again = statement.properties.always_require_rebind;
-  if (!plans_again && planner.binder->Reads().found.empty()) {
+  const auto& reads = planner.binder->Reads();
+  if (!plans_again && reads.found.empty() && reads.scans.empty()) {
     return;
   }
   _planned_ahead = std::make_unique<duckdb::PlannedAhead>(

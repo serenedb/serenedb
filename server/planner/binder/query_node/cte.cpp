@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/container/btree_set.h>
 
 #include <iterator>
@@ -163,6 +164,11 @@ BoundStatement Binder::BindMain(QueryNode& node) {
 IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
   std::reference_wrapper<Binder> current = *this;
   std::vector<BoundCTEData> ctes;
+  const absl::Cleanup keep_scans = [&] {
+    for (const auto& cte : ctes) {
+      Reads().Keep(std::move(cte.state->query.plan));
+    }
+  };
   idx_t writes = 0;
   for (auto& [name, cte] : node.cte_map.map) {
     const auto type = cte->query_node->type;

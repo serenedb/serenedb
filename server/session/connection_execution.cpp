@@ -925,10 +925,10 @@ ConnectionContext::DescribeExecution(
   std::shared_ptr<const duckdb::PreparedStatementData> statement) {
   auto bound = std::make_shared<duckdb::PreparedStatementData>(execute->type);
   RunFunctionInTransaction([&] {
-    const NestedQuery nested{*this, execute->query};
-    if (!_planned_ahead) {
+    if (!_planned_ahead && !_active_query) {
       counters.Reset();
     }
+    const NestedQuery nested{*this, execute->query};
     catalog::PlanUses::Numbers planned_at{*this};
     duckdb::Planner planner{*this};
     planner.CreatePlan(std::move(execute));

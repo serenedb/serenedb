@@ -161,12 +161,15 @@ bool IsSame(const Value& a, const Value& b) {
   return a.type() == b.type() && a.HasSameData(b);
 }
 
-bool IsSameCall(const LogicalGet& get, const TableFunctionBindInput& input,
+bool IsSameCall(const LogicalGet& get, TableFunctionBindInput& input,
                 const sdb::ConnectionContext::AccessScope& access) {
-  return get.function.GetDefinition() == input.table_function.GetDefinition() &&
-         get.file_scan->role == access.role &&
-         get.file_scan->secrets == access.secrets &&
-         absl::c_equal(get.parameters, input.inputs, IsSame) &&
+  if (get.function.GetDefinition() != input.table_function.GetDefinition() ||
+      get.file_scan->role != access.role ||
+      get.file_scan->secrets != access.secrets) {
+    return false;
+  }
+  BindTypeNames(input);
+  return absl::c_equal(get.parameters, input.inputs, IsSame) &&
          absl::c_equal(get.named_parameters, input.named_parameters,
                        [](const auto& a, const auto& b) {
                          return a.first == b.first && IsSame(a.second, b.second);
@@ -185,9 +188,6 @@ std::unique_ptr<FunctionData> BindScan(
   }
   auto& properties = binder.GetStatementProperties();
   auto& scans = binder.Reads().scans;
-  if (!scans.empty()) {
-    BindTypeNames(input);
-  }
   const auto known = absl::c_find_if(scans, [&](const auto& scan) {
     return IsSameCall(downCast<LogicalGet>(*scan), input, access);
   });

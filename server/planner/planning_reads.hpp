@@ -45,7 +45,7 @@ struct PlanningReads {
     return found[next++];
   }
 
-  void Restart(std::unique_ptr<LogicalOperator> replaced);
+  void Keep(std::unique_ptr<LogicalOperator> unused) noexcept;
 
   size_t next = 0;
   std::vector<PlanningRead> found;

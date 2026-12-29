@@ -38,6 +38,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/execution/expression/executor.hpp"
+#include "server/parser/statement/prepare.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/constant.hpp"
@@ -165,20 +166,6 @@ size_t CountFailingCasts(LogicalOperator& plan) {
   return count;
 }
 
-bool RunsAsPlanned(StatementType type) {
-  switch (type) {
-    case StatementType::SELECT_STATEMENT:
-    case StatementType::INSERT_STATEMENT:
-    case StatementType::UPDATE_STATEMENT:
-    case StatementType::DELETE_STATEMENT:
-    case StatementType::MERGE_INTO_STATEMENT:
-    case StatementType::COPY_STATEMENT:
-      return true;
-    default:
-      return false;
-  }
-}
-
 void Convert(Binder& binder, const Identifier& name, LogicalType type,
              bool is_declared, QueryLocation location,
              BoundParameterData& argument) {
@@ -289,7 +276,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   if (const auto ahead = sdb::ConnectionContext::Get(context).TakePlannedAhead(
         stored->unbound_statement->query)) {
     if (ahead->statement == stored && arguments.empty() &&
-        RunsAsPlanned(stored->statement_type)) {
+        IsPrepareableStatement(stored->statement_type)) {
       TakeOver(*ahead->binder);
       plan = std::move(ahead->plan);
     } else {

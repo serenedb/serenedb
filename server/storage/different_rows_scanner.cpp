@@ -185,11 +185,12 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
          type != duckdb::PhysicalType::VARCHAR)) {
       return nullptr;
     }
-    scanner->_columns.push_back({
+    auto& column = scanner->_columns.emplace_back(Column{
       .reader = reader,
       .slot = projection.output_slot,
       .state = reader->InitScan(ctx),
     });
+    column.state.column = projection.output;
   }
   return scanner;
 }
@@ -208,7 +209,7 @@ bool DifferentRowsScanner::SetFilter(uint64_t& end, std::span<Filter> filters) {
     return true;
   }
   const auto column = absl::c_find_if(_columns, [&](const Column& candidate) {
-    return candidate.reader == _filter->reader;
+    return absl::c_linear_search(_filter->output_slots, candidate.slot);
   });
   if (_filter->nested || column == _columns.end()) {
     return false;
@@ -250,8 +251,8 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
     if (begin == block.begin && block.end <= end) {
       _block = block.block;
       _next_entry = 0;
-      _entries =
-        reader.Entries(column.state, begin, _filter ? _filter->state : nullptr);
+      _entries = reader.Entries(column.state, begin,
+                                _filter ? _filter->column_state : nullptr);
       null_row = stats.CanHaveNull() && !_entries.complete;
     } else if (stats.CanHaveNull()) {
       _resume_at = block.end;
@@ -273,8 +274,8 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumn(
     end = std::min({end, begin + most.scanned, block.end});
     while (rows.count < room && begin + rows.scanned < end) {
       const auto row = begin + rows.scanned;
-      const auto runs =
-        reader.Runs(column.state, row, _filter ? _filter->state : nullptr);
+      const auto runs = reader.Runs(column.state, row,
+                                    _filter ? _filter->column_state : nullptr);
       if (runs.begin > row) {
         if (rows.count == 0 && !null_row) {
           return DifferentRows{.scanned = std::min(runs.begin, end) - begin};
@@ -353,7 +354,7 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   auto& column = *_filtered;
   const auto& stats = *column.stats;
   const auto runs = column.reader->Runs(
-    column.state, begin, stats.CanHaveNull() ? nullptr : _filter->state);
+    column.state, begin, stats.CanHaveNull() ? nullptr : _filter->column_state);
   if (runs.begin > begin) {
     _judged_end = runs.begin;
     _passing = 0;
@@ -363,11 +364,13 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
     _resume_at = runs.end;
     return false;
   }
-  if (TooMany(runs, 1) || (stats.CanHaveNull() && _filter->state->can_throw)) {
+  if (TooMany(runs, 1) ||
+      (stats.CanHaveNull() && _filter->column_state->can_throw)) {
     Pause(begin, runs.end);
     return false;
   }
-  auto& values = irs::ResetScratch(column.judged, column.reader->Type());
+  auto& values = irs::ResetScratch(
+    column.judged, column.state.column.Type(column.reader->Type()));
   const auto read =
     ReadRuns(column, runs, begin, end, STANDARD_VECTOR_SIZE - 1, values, 0);
   _judged_end = begin + read.scanned;
@@ -378,7 +381,8 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   }
   duckdb::SelectionVector passed;
   auto kept = judged;
-  _filter->state->executor->FilterSelection(passed, values, judged, kept);
+  _filter->column_state->executor->FilterSelection(passed, values, judged,
+                                                   kept);
   const bool nulls_pass =
     nulls != 0 && kept != 0 && passed.get_index(kept - 1) == read.count;
   const auto kept_runs = kept - nulls_pass;
@@ -479,7 +483,7 @@ duckdb::idx_t DifferentRowsScanner::KeepPassing(duckdb::idx_t count,
                                                 duckdb::DataChunk& output) {
   duckdb::SelectionVector passed;
   auto kept = count;
-  _filter->state->executor->FilterSelection(
+  _filter->column_state->executor->FilterSelection(
     passed, output.data[_filtered->slot], count, kept);
   if (kept != count) {
     for (const auto& column : _columns) {

@@ -74,8 +74,8 @@ idx_t StringHeapHolder::GetAllocationSize() const {
 
 void VectorStringBuffer::CopyInternal(const Vector& source,
                                       const SelectionVector& source_sel,
-                                      idx_t source_count, idx_t source_offset,
-                                      idx_t target_offset, idx_t copy_count) {
+                                      idx_t source_offset, idx_t target_offset,
+                                      idx_t copy_count) {
   const auto* input = FlatVector::GetData<string_t>(source);
   const auto* selection = source_sel.data();
   D_ASSERT(!selection || source_offset + copy_count <= source_sel.Capacity());

@@ -53,17 +53,7 @@ class TemplatedColumnReader : public ColumnReader {
                         const ParquetColumnSchema& schema)
     : ColumnReader(reader, schema) {}
 
-  std::shared_ptr<ResizeableBuffer> dict;
-
  public:
-  void AllocateDict(idx_t size) {
-    if (!dict) {
-      dict = std::make_shared<ResizeableBuffer>(GetAllocator(), size);
-    } else {
-      dict->resize(GetAllocator(), size);
-    }
-  }
-
   void Plain(ByteBuffer& plain_data, uint8_t* defines, uint64_t num_values,
              idx_t result_offset, Vector& result) override {
     PlainTemplated<VALUE_TYPE, VALUE_CONVERSION>(

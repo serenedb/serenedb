@@ -18,14 +18,20 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#pragma once
+#include <gtest/gtest.h>
 
-#include "iresearch/vector/data_chunk.hpp"
+#include "server/session/connection_context.hpp"
 
-namespace duckdb {
+namespace {
 
-struct ListDistinctStrings {
-  static bool TryExecute(DataChunk& args, Vector& result);
-};
+double MultiplyAdd(double a, double b, double c) { return a * b + c; }
 
-}  // namespace duckdb
+TEST(ConnectionContextTest, ItsHeadersLeaveMultiplyAddFused) {
+#if !defined(__FMA__) && !defined(__aarch64__)
+  GTEST_SKIP() << "no fused multiply-add in this instruction set";
+#endif
+  const volatile double x = 1 + 0x1p-52;
+  EXPECT_EQ(MultiplyAdd(x, x, -(1 + 0x1p-51)), 0x1p-104);
+}
+
+}  // namespace

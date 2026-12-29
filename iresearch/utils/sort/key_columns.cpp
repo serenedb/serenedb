@@ -400,15 +400,6 @@ void KeyColumns::Column::Clear() {
   }
 }
 
-void KeyColumns::DropRows() {
-  ShareTexts();
-  for (Column& column : _columns) {
-    column.shared_rows = 0;
-  }
-  _rows = 0;
-  _heap.Reset();
-}
-
 void KeyColumns::Clear() {
   _rows = 0;
   _heap.Reset();

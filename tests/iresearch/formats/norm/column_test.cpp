@@ -237,7 +237,7 @@ TEST_F(NormColumnTest, FlushEmpty) {
                idx.Commit({}, norms.Commit(1)).meta);
       index = dir.OpenIndex("flush_empty_typed");
     }
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "flush_empty_typed");
+    irs::SegmentReader r = tests::OpenColReader(dir, "flush_empty_typed");
     EXPECT_TRUE(r.HasColumn(1));
     const auto* norm = index->Norms().Column(3);
     ASSERT_NE(norm, nullptr);

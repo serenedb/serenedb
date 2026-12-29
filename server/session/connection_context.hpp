@@ -76,6 +76,7 @@ namespace duckdb {
 class Binder;
 class BufferedData;
 class CopyOutputGate;
+class ExecuteStatement;
 class Executor;
 class LogicalOperator;
 class PhysicalOperator;
@@ -89,6 +90,7 @@ class SQLStatement;
 struct ActiveQueryContext;
 struct BoundStatement;
 struct ParserOptions;
+struct PlannedAhead;
 
 }  // namespace duckdb
 namespace irs::httpfs {
@@ -313,8 +315,8 @@ class ConnectionContext final
   void FailBlock();
   void RunFunctionInTransaction(absl::FunctionRef<void()> function);
   std::unique_ptr<duckdb::LogicalOperator> ExtractPlan(std::string_view query);
-  std::shared_ptr<const duckdb::PreparedStatementData> BindStatement(
-    std::unique_ptr<duckdb::SQLStatement> statement);
+  std::shared_ptr<const duckdb::PreparedStatementData> DescribeExecution(
+    std::unique_ptr<duckdb::ExecuteStatement> execute);
   void Destroy();
 
   std::unique_ptr<duckdb::PreparedStatement> Prepare(
@@ -340,6 +342,11 @@ class ConnectionContext final
   static bool IsPreparedStatementHandle(std::string_view name);
   bool IsCurrent(std::string_view handle,
                  const std::shared_ptr<duckdb::PreparedStatementData>& plan);
+
+  void PlanAhead(std::unique_ptr<duckdb::PlannedAhead> planned) noexcept;
+  std::unique_ptr<duckdb::PlannedAhead> TakePlannedAhead(
+    const duckdb::PreparedStatementData& statement);
+  void ForgetPlannedAhead() noexcept;
 
   catalog::PlanUses* Uses() const noexcept {
     return OnPlannerThread() ? _uses.get() : nullptr;
@@ -532,6 +539,7 @@ class ConnectionContext final
   void StartDeadline();
   duckdb::ErrorData EndQuery(QueryEnd end);
   void FinishQuery(duckdb::ErrorData& error);
+  void ForgetRemoteFiles() noexcept;
   void CleanupInternal(ConnectionLock& lock,
                        duckdb::BaseQueryResult* result = nullptr);
   void InitialCleanup(ConnectionLock& lock);
@@ -616,6 +624,7 @@ class ConnectionContext final
   ConnectionFileSystem _files{*this};
   absl::Mutex _context_lock;
   std::unique_ptr<duckdb::ActiveQueryContext> _active_query;
+  std::unique_ptr<duckdb::PlannedAhead> _planned_ahead;
   std::shared_ptr<catalog::PlanUses> _uses;
   absl::Mutex _query_progress_lock;
   duckdb::QueryProgress _query_progress;

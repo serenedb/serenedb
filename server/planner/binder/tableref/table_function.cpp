@@ -56,6 +56,7 @@
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/empty.hpp"
 #include "server/parser/tableref/subquery.hpp"
+#include "server/planner/bind_helpers.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/body_error.hpp"
 #include "server/planner/bound_parameter_map.hpp"
@@ -69,6 +70,7 @@
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/projection.hpp"
 #include "server/planner/operator/window.hpp"
+#include "server/planner/planning_reads.hpp"
 #include "server/planner/relation/column.hpp"
 #include "server/planner/routine.hpp"
 #include "server/planner/table_binding.hpp"
@@ -153,6 +155,30 @@ bool SupportsCache(const LogicalOperator& plan) {
   }
   return absl::c_all_of(
     plan.children, [](const auto& child) { return SupportsCache(*child); });
+}
+
+bool IsSame(const Value& a, const Value& b) {
+  return a.type() == b.type() && Value::NotDistinctFrom(a, b);
+}
+
+FileScan* FindScan(PlanningReads* reads, TableFunctionBindInput& input) {
+  if (!reads) {
+    return nullptr;
+  }
+  const auto found = reads->scans.find(input.table_index);
+  if (found == reads->scans.end() || !found->second.get) {
+    return nullptr;
+  }
+  BindTypeNames(input);
+  const auto& get = downCast<LogicalGet>(*found->second.get);
+  const bool is_same =
+    get.function.GetDefinition() == input.table_function.GetDefinition() &&
+    absl::c_equal(get.parameters, input.inputs, IsSame) &&
+    absl::c_equal(get.named_parameters, input.named_parameters,
+                  [](const auto& a, const auto& b) {
+                    return a.first == b.first && IsSame(a.second, b.second);
+                  });
+  return is_same ? &found->second : nullptr;
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {
@@ -303,6 +329,43 @@ ShownColumns Binder::ColumnsOfCall(
            : ColumnsOfNow(std::move(columns));
 }
 
+std::unique_ptr<FunctionData> Binder::BindScan(TableFunctionBindInput& input,
+                                               std::vector<LogicalType>& types,
+                                               std::vector<Identifier>& names) {
+  auto& function = input.table_function;
+  auto& properties = GetStatementProperties();
+  if (auto* known = FindScan(global_binder_state->reads.get(), input)) {
+    auto& get = downCast<LogicalGet>(*known->get);
+    auto bind_data = std::move(get.bind_data);
+    function = std::move(get.function);
+    known->get.reset();
+    types = known->types;
+    names = known->names;
+    properties.hide_secrets |= known->hide_secrets;
+    properties.file_grants.append_range(known->file_grants);
+    properties.storage_locations.append_range(known->storage_locations);
+    return bind_data;
+  }
+  const auto grants = properties.file_grants.size();
+  const auto locations = properties.storage_locations.size();
+  auto bind_data = function.bind(context, input, types, names);
+  if (bind_data && !bind_data->SupportStatementCache() &&
+      GetBindingMode() == BindingMode::PREPARE) {
+    Reads().scans.insert_or_assign(
+      input.table_index,
+      FileScan{
+        .types = types,
+        .names = names,
+        .file_grants{properties.file_grants.begin() + grants,
+                     properties.file_grants.end()},
+        .storage_locations{properties.storage_locations.begin() + locations,
+                           properties.storage_locations.end()},
+        .hide_secrets = properties.hide_secrets,
+      });
+  }
+  return bind_data;
+}
+
 BoundStatement Binder::BindCall(BoundTableFunction function,
                                 const TableFunctionRef& ref,
                                 std::vector<Value> parameters,
@@ -425,7 +488,7 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
                       CURSOR_POS(ref.query_location.CursorPosition()));
     }
   }
-  auto bind_data = function.bind(context, input, result.types, own_names);
+  auto bind_data = BindScan(input, result.types, own_names);
   SDB_ASSERT(!result.types.empty());
   SDB_ASSERT(result.types.size() == own_names.size());
   if (bind_data && !bind_data->SupportStatementCache()) {

@@ -61,6 +61,7 @@
 #include "server/session/connection_context.hpp"
 #include "server/session/log_types.hpp"
 #include "server/session/parse_iterator.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
@@ -437,10 +438,16 @@ void ConnectionContext::FinishQuery(duckdb::ErrorData& error) {
   }
   logger->Flush();
   logger = _session_logger;
+  if (!_planned_ahead) {
+    ForgetRemoteFiles();
+  }
+  OnQueryEnd();
+}
+
+void ConnectionContext::ForgetRemoteFiles() noexcept {
   if (auto* http = http_state.TryGet()) {
     http->QueryEnd();
   }
-  OnQueryEnd();
 }
 
 void ConnectionContext::CleanupInternal(ConnectionLock& lock,
@@ -686,6 +693,10 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
   ConnectionLock& lock, std::unique_ptr<duckdb::SQLStatement> statement,
   const duckdb::QueryParameters& parameters) {
   const auto& executed = ExecutedBy(*statement);
+  if (_planned_ahead &&
+      _planned_ahead->statement->unbound_statement.get() != &executed) {
+    ForgetPlannedAhead();
+  }
   const auto type = executed.type;
   if (type == duckdb::StatementType::TRANSACTION_STATEMENT) {
     return SubmitTransaction(
@@ -717,7 +728,6 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
     profiler->AddParserTime(parser_timer);
     parser_timer.Reset();
     Transaction().BeginStatement();
-    Transaction().CountStatement();
     if (is_query) {
       Transaction().Queried();
     }

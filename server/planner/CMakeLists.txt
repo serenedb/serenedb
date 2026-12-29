@@ -33,6 +33,7 @@ sdb_unity_sources(
     plan_verification_result.cpp
     plan_verifier.cpp
     planner.cpp
+    planning_reads.cpp
     result_modifier.cpp
     routine.cpp
     routine_body.cpp

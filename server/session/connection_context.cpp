@@ -57,6 +57,7 @@
 #include "server/planner/operator/execute.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/session/active_query_context.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
 #include "server/session/settings/login.hpp"
@@ -465,6 +466,7 @@ void ConnectionContext::Restore(std::string_view name,
 }
 
 void ConnectionContext::OnTransactionEnd(bool committed) noexcept {
+  ForgetPlannedAhead();
   if (std::exchange(_query_in_transaction, false)) {
     (committed ? _progress->xact_commit : _progress->xact_rollback)
       .fetch_add(1, std::memory_order_relaxed);
@@ -558,6 +560,9 @@ void ConnectionContext::OnShownPlan(duckdb::Binder& binder,
   }
   if (!plan.children.empty()) {
     shown->origins = pg::OriginsOf(binder, *plan.children.front());
+  } else if (_planned_ahead && _planned_ahead->plan &&
+             _planned_ahead->statement.get() == shown) {
+    shown->origins = pg::OriginsOf(binder, *_planned_ahead->plan);
   }
   if (plan.type == duckdb::LogicalOperatorType::LOGICAL_EXECUTE) {
     prepared.origins = shown->origins;

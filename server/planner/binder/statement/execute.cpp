@@ -48,8 +48,10 @@
 #include "server/planner/operator/execute.hpp"
 #include "server/planner/operator/visitor.hpp"
 #include "server/planner/planner.hpp"
+#include "server/planner/planning_reads.hpp"
 #include "server/planner/routine.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
@@ -196,6 +198,20 @@ void Convert(Binder& binder, const Identifier& name, LogicalType type,
               std::move(type)};
 }
 
+bool RunsAsPlanned(StatementType type) {
+  switch (type) {
+    case StatementType::SELECT_STATEMENT:
+    case StatementType::INSERT_STATEMENT:
+    case StatementType::UPDATE_STATEMENT:
+    case StatementType::DELETE_STATEMENT:
+    case StatementType::MERGE_INTO_STATEMENT:
+    case StatementType::COPY_STATEMENT:
+      return true;
+    default:
+      return false;
+  }
+}
+
 }  // namespace
 
 BoundStatement Binder::Bind(ExecuteStatement& statement) {
@@ -270,13 +286,18 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   stored->PopulateMissingParameterValues(context, arguments);
 
   auto prepared = stored;
-  std::unique_ptr<LogicalOperator> plan;
-  const auto reads = stored->TakeReads(context);
+  const auto ahead =
+    sdb::ConnectionContext::Get(context).TakePlannedAhead(*stored);
+  auto plan = ahead ? std::move(ahead->plan) : nullptr;
+  auto reads = ahead ? std::move(ahead->reads) : nullptr;
   const auto plan_again = [&](const Arguments* given, bool keep) {
     Planner planner{context};
     if (reads) {
+      if (auto replaced = std::move(plan)) {
+        reads->TakeScans(replaced);
+      }
       reads->next = 0;
-      planner.binder->UseReads(reads);
+      planner.binder->UseReads(std::move(reads));
     }
     if (given) {
       planner.parameter_data = *given;
@@ -284,6 +305,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
     planner.parameter_type_hints = stored->parameter_type_hints;
     auto planned =
       planner.PrepareSQLStatement(stored->unbound_statement->Copy(), keep);
+    reads = planner.binder->TakeReads();
     if (!given && !planned->properties.bound_all_parameters) {
       return false;
     }
@@ -300,7 +322,13 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   const auto changes_result = [&] {
     return has_other_columns() && FixesResultTypes(*stored, arguments);
   };
-  bool is_custom = stored->RequireRebind(context, arguments);
+  const bool runs_as_planned =
+    plan && arguments.empty() && RunsAsPlanned(stored->statement_type);
+  if (runs_as_planned) {
+    TakeTables(*ahead->binder);
+  }
+  bool is_custom =
+    !runs_as_planned && stored->RequireRebind(context, arguments);
   bool replaces_plan = false;
   if ((!is_custom || HasNewFields(*stored, arguments)) &&
       !stored->IsCurrent(context)) {
@@ -353,6 +381,7 @@ BoundStatement Binder::Bind(ExecuteStatement& statement) {
   properties.parameter_count = statement.named_param_map.size();
   properties.executes_prepared_statement = true;
   prepared->Bind(context, arguments);
+  UseReads(std::move(reads));
 
   BoundStatement result{
     .types = prepared->types,

@@ -24,12 +24,12 @@
 #include <utility>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "server/catalog/transaction.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/operator/prepare.hpp"
 #include "server/planner/planner.hpp"
 #include "server/planner/routine.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement_data.hpp"
 
 namespace duckdb {
@@ -49,15 +49,14 @@ BoundStatement Binder::Bind(PrepareStatement& statement) {
   auto prepared =
     planner.PrepareSQLStatement(std::move(statement.statement), true);
   TakeTables(*planner.binder);
-  if (planner.properties.always_require_rebind) {
-    planner.plan.reset();
-  }
-  if (auto reads = planner.binder->TakeReads()) {
-    const auto& transaction =
-      sdb::ConnectionContext::Get(context).Transaction();
-    reads->transaction = transaction.Id();
-    reads->statement = transaction.Statements();
-    prepared->reads = std::move(reads);
+  auto reads = planner.binder->TakeReads();
+  if (reads || planner.properties.always_require_rebind) {
+    auto ahead = std::make_unique<PlannedAhead>(prepared, std::move(reads));
+    if (planner.properties.always_require_rebind) {
+      ahead->binder = shared_from_this();
+      ahead->plan = std::move(planner.plan);
+    }
+    sdb::ConnectionContext::Get(context).PlanAhead(std::move(ahead));
   }
 
   auto& properties = GetStatementProperties();

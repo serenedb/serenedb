@@ -85,6 +85,9 @@ class PlanUses final : public duckdb::PlanReads {
 
   void Finish(duckdb::ClientContext& context);
   bool Holds(duckdb::ClientContext& context);
+  bool NothingChanged(duckdb::ClientContext& context) {
+    return Holds(context) && !_renumbered;
+  }
 
  private:
   struct Numbers {
@@ -195,6 +198,7 @@ class PlanUses final : public duckdb::PlanReads {
   bool _depends_on_data = false;
   bool _points_only = false;
   bool _depends_on_segments = false;
+  bool _renumbered = false;
   std::atomic<bool> _outdated{false};
 };
 

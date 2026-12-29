@@ -124,6 +124,7 @@ struct CopyOption;
 struct MergeRows;
 struct PivotColumn;
 struct PivotColumnEntry;
+struct TableFunctionBindInput;
 struct UnpivotEntry;
 enum class CopyToType : uint8_t;
 
@@ -848,13 +849,16 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::unique_ptr<LogicalOperator> plan);
   std::unique_ptr<LogicalOperator> ReadAgain(BoundStatement& rows, bool once);
   void DependOnRows(LogicalOperator& source);
-  template<typename Read>
-  PlanningRead ReadNow(Read&& read) {
+  PlanningReads& Reads() {
     auto& reads = global_binder_state->reads;
     if (!reads) {
       reads = std::make_shared<PlanningReads>();
     }
-    return reads->Next(std::forward<Read>(read));
+    return *reads;
+  }
+  template<typename Read>
+  PlanningRead ReadNow(Read&& read) {
+    return Reads().Next(std::forward<Read>(read));
   }
 
   std::vector<const sdb::catalog::Object*> FiringTriggers(
@@ -973,6 +977,9 @@ class Binder : public std::enable_shared_from_this<Binder> {
                              std::span<const LogicalType> types,
                              std::span<const sdb::catalog::Oid> oids = {},
                              const virtual_column_map_t& virtual_columns = {});
+  std::unique_ptr<FunctionData> BindScan(TableFunctionBindInput& input,
+                                         std::vector<LogicalType>& types,
+                                         std::vector<Identifier>& names);
   BoundStatement BindCall(BoundTableFunction function,
                           const TableFunctionRef& ref,
                           std::vector<Value> parameters,

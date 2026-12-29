@@ -34,13 +34,16 @@
 #include "server/execution/plan/column_binding_resolver.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/optimizer/optimizer.hpp"
+#include "server/parser/statement/execute.hpp"
 #include "server/parser/statement/prepare.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/plan_verifier.hpp"
 #include "server/planner/planner.hpp"
+#include "server/planner/planning_reads.hpp"
 #include "server/session/active_query_context.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/parse_iterator.hpp"
+#include "server/session/planned_ahead.hpp"
 #include "server/session/prepared_statement.hpp"
 #include "server/session/prepared_statement_data.hpp"
 #include "server/session/profiler/query_profiler.hpp"
@@ -84,14 +87,20 @@ std::unique_ptr<duckdb::LogicalOperator> ConnectionContext::ExtractPlan(
 }
 
 std::shared_ptr<const duckdb::PreparedStatementData>
-ConnectionContext::BindStatement(
-  std::unique_ptr<duckdb::SQLStatement> statement) {
-  auto bound = std::make_shared<duckdb::PreparedStatementData>(statement->type);
+ConnectionContext::DescribeExecution(
+  std::unique_ptr<duckdb::ExecuteStatement> execute) {
+  auto bound = std::make_shared<duckdb::PreparedStatementData>(execute->type);
+  const auto name = execute->name;
   RunFunctionInTransaction([&] {
     duckdb::Planner planner{*this};
-    planner.CreatePlan(std::move(statement));
+    planner.CreatePlan(std::move(execute));
     if (planner.plan) {
       OnShownPlan(*planner.binder, *planner.plan, *bound);
+      if (auto reads = planner.binder->TakeReads()) {
+        reads->TakeScans(planner.plan);
+        PlanAhead(std::make_unique<duckdb::PlannedAhead>(
+          prepared_statements.at(name)->plan, std::move(reads)));
+      }
     }
     bound->names = std::move(planner.names);
     bound->types = std::move(planner.types);
@@ -239,6 +248,30 @@ ConnectionContext::RegisterPreparedStatement(
 void ConnectionContext::RemovePreparedStatement(std::string_view name) {
   auto lock = LockContext();
   prepared_statements.erase(name);
+}
+
+void ConnectionContext::PlanAhead(
+  std::unique_ptr<duckdb::PlannedAhead> planned) noexcept {
+  _planned_ahead = std::move(planned);
+}
+
+std::unique_ptr<duckdb::PlannedAhead> ConnectionContext::TakePlannedAhead(
+  const duckdb::PreparedStatementData& statement) {
+  if (!_planned_ahead || _planned_ahead->statement.get() != &statement) {
+    return nullptr;
+  }
+  if (!statement.uses->NothingChanged(*this)) {
+    ForgetPlannedAhead();
+    return nullptr;
+  }
+  return std::move(_planned_ahead);
+}
+
+void ConnectionContext::ForgetPlannedAhead() noexcept {
+  if (_planned_ahead) {
+    _planned_ahead.reset();
+    ForgetRemoteFiles();
+  }
 }
 
 bool ConnectionContext::IsCurrent(

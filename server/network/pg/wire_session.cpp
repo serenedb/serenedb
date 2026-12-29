@@ -795,6 +795,7 @@ std::optional<irs::pg::SqlErrorData> PgWireSession::CommitImplicitBlock() {
 }
 
 void PgWireSession::CommitAndReportReady() {
+  _connection_ctx->ForgetPlannedAhead();
   if (auto err = CommitImplicitBlock()) {
     WriteErrorResponse(this->_send, *err);
   }
@@ -2739,6 +2740,7 @@ yaclib::Task<bool> PgWireSession::RunCommandLoop() {
 
     if (type == PQ_MSG_FLUSH) {
       _frames.Consume(frame);
+      _connection_ctx->ForgetPlannedAhead();
       this->KickSend();
       continue;
     }

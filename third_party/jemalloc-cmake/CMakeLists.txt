@@ -26,7 +26,7 @@ set(LIBRARY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jemalloc")
 # prof:* is intentionally omitted -- serenedb compiles prof only under
 # SDB_JEMALLOC_PROF, so arming it here on a non-prof build would be rejected.
 set(JEMALLOC_CONFIG_MALLOC_CONF
-    "percpu_arena:percpu,oversize_threshold:67108864,muzzy_decay_ms:0,dirty_decay_ms:5000,background_thread:true,process_madvise_max_batch:128")
+    "percpu_arena:percpu,oversize_threshold:67108864,muzzy_decay_ms:0,dirty_decay_ms:5000,background_thread:true,process_madvise_max_batch:128,tcache_max:8388608")
 set(JEMALLOC_CONFIG_MALLOC_CONF_OVERRIDE ""
     CACHE STRING "Override jemalloc's default malloc_conf string")
 if(JEMALLOC_CONFIG_MALLOC_CONF_OVERRIDE)

@@ -197,8 +197,7 @@ std::unique_ptr<Expression> PredicateFactoringRule::Apply(
                           : lhs.column_index < rhs.column_index;
                });
 
-  auto derived_filter = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> derived;
   for (auto binding_it = sorted_bindings.rbegin();
        binding_it != sorted_bindings.rend(); ++binding_it) {
     auto& predicates = binding_map.find(*binding_it)->second;
@@ -214,7 +213,7 @@ std::unique_ptr<Expression> PredicateFactoringRule::Apply(
     if (predicates.size() == 1) {
       auto column_filter = predicates[0].get().Copy();
       column_filter->SetRewriteGuard(RewriteGuard::DERIVED);
-      derived_filter->GetChildrenMutable().push_back(std::move(column_filter));
+      derived.push_back(std::move(column_filter));
       continue;
     }
     auto column_filter = std::make_unique<BoundConjunctionExpression>(
@@ -224,23 +223,17 @@ std::unique_ptr<Expression> PredicateFactoringRule::Apply(
     for (auto& expr : predicates) {
       column_filter->GetChildrenMutable().push_back(expr.get().Copy());
     }
-    derived_filter->GetChildrenMutable().push_back(std::move(column_filter));
+    derived.push_back(std::move(column_filter));
   }
-  if (derived_filter->GetChildren().empty()) {
+  if (derived.empty()) {
     return nullptr;
   }
 
   // Now add the derived filter as an AND to the original expression
-  auto result = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
-  result->GetChildrenMutable().push_back(bindings[0].get().Copy());
-  if (derived_filter->GetChildren().size() == 1) {
-    result->GetChildrenMutable().push_back(
-      std::move(derived_filter->GetChildrenMutable()[0]));
-  } else {
-    result->GetChildrenMutable().push_back(std::move(derived_filter));
-  }
-  return std::move(result);
+  return std::make_unique<BoundConjunctionExpression>(
+    ExpressionType::CONJUNCTION_AND, bindings[0].get().Copy(),
+    BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                       std::move(derived)));
 }
 
 }  // namespace duckdb

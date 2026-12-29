@@ -745,7 +745,7 @@ struct RangeBuilder {
   }
 
   std::unique_ptr<Expression> NullCheck(ExpressionType type) const {
-    return ExpressionFilter::CreateNullCheckExpression(input.Copy(), type);
+    return std::make_unique<BoundOperatorExpression>(type, input.Copy());
   }
 
   std::unique_ptr<Expression> NullSafe(ExpressionType type,

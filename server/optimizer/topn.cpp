@@ -28,6 +28,7 @@
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/aggregate.hpp"
 #include "server/planner/operator/filter.hpp"
@@ -371,13 +372,11 @@ std::shared_ptr<DynamicFilterData> TopN::PushDynamicFilterIntoScans(
     if (nulls_first) {
       // rows whose sort key evaluates to NULL must not be dropped by the
       // filter: with NULLS FIRST they can be part of the top-N
-      auto or_filter = std::make_unique<BoundConjunctionExpression>(
-        ExpressionType::CONJUNCTION_OR);
-      auto is_null = ExpressionFilter::CreateNullCheckExpression(
-        std::move(filter_input), ExpressionType::OPERATOR_IS_NULL);
-      or_filter->GetChildrenMutable().push_back(std::move(is_null));
-      or_filter->GetChildrenMutable().push_back(std::move(pushed_expr));
-      pushed_expr = std::move(or_filter);
+      pushed_expr = std::make_unique<BoundConjunctionExpression>(
+        ExpressionType::CONJUNCTION_OR,
+        std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NULL, std::move(filter_input)),
+        std::move(pushed_expr));
     }
 
     // push the filter into the table scan

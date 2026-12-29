@@ -29,6 +29,10 @@ class BoundConjunctionExpression : public Expression {
   //! Returns a lone child as is
   static std::unique_ptr<Expression> Create(
     ExpressionType type, std::vector<std::unique_ptr<Expression>> children);
+  //! Returns the other side as is when one of them is missing
+  static std::unique_ptr<Expression> Combine(ExpressionType type,
+                                             std::unique_ptr<Expression> left,
+                                             std::unique_ptr<Expression> right);
 
  public:
   const std::vector<std::unique_ptr<Expression>>& GetChildren() const {

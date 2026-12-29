@@ -94,16 +94,6 @@ std::unique_ptr<Expression> ExpressionFilter::CreateInExpression(
   return std::move(result);
 }
 
-std::unique_ptr<Expression> ExpressionFilter::CreateNullCheckExpression(
-  std::unique_ptr<Expression> column, ExpressionType expression_type) {
-  D_ASSERT(expression_type == ExpressionType::OPERATOR_IS_NULL ||
-           expression_type == ExpressionType::OPERATOR_IS_NOT_NULL);
-  auto result = std::make_unique<BoundOperatorExpression>(expression_type,
-                                                          LogicalType::BOOLEAN);
-  result->GetChildrenMutable().push_back(std::move(column));
-  return std::move(result);
-}
-
 std::unique_ptr<ExpressionFilter> ExpressionFilter::CreateComparisonFilter(
   ExpressionType comparison_type, Value constant) {
   auto column =

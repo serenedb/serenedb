@@ -48,14 +48,6 @@ bool CanPushdownFilter(
     });
 }
 
-std::unique_ptr<Expression> MakeUnary(ExpressionType type,
-                                      const LogicalType& return_type,
-                                      std::unique_ptr<Expression> child) {
-  auto result = std::make_unique<BoundOperatorExpression>(type, return_type);
-  result->GetChildrenMutable().push_back(std::move(child));
-  return result;
-}
-
 std::unique_ptr<Filter> CreateAuxiliaryFilter(ClientContext& context,
                                               const Expression& partition,
                                               const Filter& filter) {
@@ -140,21 +132,22 @@ std::unique_ptr<Filter> CreateAuxiliaryFilter(ClientContext& context,
   }
   if (e_b->CanThrow()) {
     const auto type = e_b->GetReturnType();
-    e_b = MakeUnary(ExpressionType::OPERATOR_TRY, type, std::move(e_b));
+    auto attempt = std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_TRY, type);
+    attempt->GetChildrenMutable().push_back(std::move(e_b));
+    e_b = std::move(attempt);
   }
   std::unique_ptr<Expression> without_value;
   if (aux_type != ExpressionType::COMPARE_DISTINCT_FROM) {
-    without_value = MakeUnary(ExpressionType::OPERATOR_IS_NULL,
-                              LogicalType::BOOLEAN, e_b->Copy());
+    without_value = std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_IS_NULL, e_b->Copy());
   }
   auto aux_expr = BoundComparisonExpression::Create(
     aux_type, std::move(e_b),
     std::make_unique<BoundConstantExpression>(std::move(bound)));
-  if (without_value) {
-    aux_expr = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_OR, std::move(aux_expr),
-      std::move(without_value));
-  }
+  aux_expr = BoundConjunctionExpression::Combine(ExpressionType::CONJUNCTION_OR,
+                                                 std::move(aux_expr),
+                                                 std::move(without_value));
   auto aux_filter = std::make_unique<Filter>(std::move(aux_expr));
   aux_filter->ExtractBindings();
   aux_filter->ExtractBarrier();

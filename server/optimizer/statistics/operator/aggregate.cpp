@@ -628,9 +628,8 @@ void StatisticsPropagator::TryExecuteAggregates(
           fun_name == "min" ? "least" : "greatest", pre_val_expr->Copy(),
           std::move(agg_col_ref));
         auto coalesce = std::make_unique<BoundOperatorExpression>(
-          ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType());
-        coalesce->GetChildrenMutable().push_back(std::move(merged));
-        coalesce->GetChildrenMutable().push_back(pre_val_expr->Copy());
+          ExpressionType::OPERATOR_COALESCE, aggr_expr.GetReturnType(),
+          std::move(merged), pre_val_expr->Copy());
         coalesce->SetAlias(aggr.expressions[i]->GetAlias());
         proj_expressions.push_back(std::move(coalesce));
       }

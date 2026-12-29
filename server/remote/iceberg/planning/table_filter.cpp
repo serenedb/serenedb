@@ -132,21 +132,18 @@ static std::unique_ptr<Expression> ExtractFilterExpressionForPath(
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
       expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
     auto& conjunction = downCast<BoundConjunctionExpression>(expr);
-    auto result = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND);
+    std::vector<std::unique_ptr<Expression>> extracted;
     for (auto& child : conjunction.GetChildren()) {
       auto extracted_child = ExtractFilterExpressionForPath(*child, path);
       if (extracted_child) {
-        result->GetChildrenMutable().push_back(std::move(extracted_child));
+        extracted.push_back(std::move(extracted_child));
       }
     }
-    if (result->GetChildren().empty()) {
+    if (extracted.empty()) {
       return nullptr;
     }
-    if (result->GetChildren().size() == 1) {
-      return std::move(result->GetChildrenMutable()[0]);
-    }
-    return std::move(result);
+    return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                              std::move(extracted));
   }
   if (GetFilterPathMatch(expr, path) != FilterPathMatch::MATCH) {
     return nullptr;

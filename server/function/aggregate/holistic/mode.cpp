@@ -628,12 +628,9 @@ static FrequencyAggregateFinalizeResult FinalizeEntropyRewrite(
     BindScalar(context, "/", std::move(weighted_ref), std::move(total_ref));
   auto entropy =
     BindScalar(context, "-", std::move(log_total), std::move(normalized));
-  auto coalesce = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE);
-  coalesce->GetChildrenMutable().push_back(std::move(entropy));
-  coalesce->GetChildrenMutable().push_back(
+  result.result = std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_COALESCE, LogicalType::DOUBLE, std::move(entropy),
     std::make_unique<BoundConstantExpression>(Value::DOUBLE(0)));
-  result.result = std::move(coalesce);
   return result;
 }
 

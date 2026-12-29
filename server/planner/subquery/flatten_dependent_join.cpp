@@ -35,6 +35,7 @@
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
 #include "server/planner/expression/list.hpp"
@@ -1575,15 +1576,12 @@ FlattenDependentJoins::PushDownFullOuterJoin(
       join_types[position], binding));
   }
   for (idx_t i = 0; i < correlated_columns.size(); i++) {
-    auto coalesce = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_COALESCE, correlated_columns[i].type);
-    coalesce->GetChildrenMutable().push_back(
+    expressions.push_back(std::make_unique<BoundOperatorExpression>(
+      ExpressionType::OPERATOR_COALESCE, correlated_columns[i].type,
       std::make_unique<BoundColumnRefExpression>(correlated_columns[i].type,
-                                                 left_state.bindings[i]));
-    coalesce->GetChildrenMutable().push_back(
+                                                 left_state.bindings[i]),
       std::make_unique<BoundColumnRefExpression>(correlated_columns[i].type,
-                                                 right_state.bindings[i]));
-    expressions.push_back(std::move(coalesce));
+                                                 right_state.bindings[i])));
   }
 
   auto projection_index = binder.GenerateTableIndex();
@@ -2067,10 +2065,9 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
       std::move(lower_bound));
 
     // Stitch together with AND if both bounds exist
-    condition = condition ? std::make_unique<BoundConjunctionExpression>(
-                              ExpressionType::CONJUNCTION_AND,
-                              std::move(lower_comp), std::move(condition))
-                          : std::move(lower_comp);
+    condition = BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_AND, std::move(lower_comp),
+      std::move(condition));
   }
 
   filter->expressions.push_back(std::move(condition));

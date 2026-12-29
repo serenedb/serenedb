@@ -111,8 +111,7 @@ std::unique_ptr<Expression> RewriteCorrelatedAggregates::VisitReplace(
     // Replace this with CASE WHEN the aggregate group is missing THEN
     // EMPTY_RESULT ELSE AGGREGATE END.
     auto is_null = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
-    is_null->GetChildrenMutable().push_back(
+      ExpressionType::OPERATOR_IS_NULL,
       std::make_unique<BoundColumnRefExpression>(LogicalType::BIGINT,
                                                  entry->second.marker));
     auto check = std::move(is_null);

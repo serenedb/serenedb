@@ -266,22 +266,18 @@ DynamicTableFilterSet::GetDisjunctionFilters() const {
 std::unique_ptr<Expression> DynamicTableFilterSet::CopyColumnFilter(
   ProjectionIndex column) const {
   absl::MutexLock l(lock);
-  auto conjunction = std::make_unique<BoundConjunctionExpression>(
-    ExpressionType::CONJUNCTION_AND);
+  std::vector<std::unique_ptr<Expression>> conjuncts;
   for (auto& entry : filters) {
     auto filter = entry.second->TryGetFilterByColumnIndex(column);
     if (filter) {
-      conjunction->GetChildrenMutable().push_back(
-        downCast<ExpressionFilter>(*filter).expr->Copy());
+      conjuncts.push_back(downCast<ExpressionFilter>(*filter).expr->Copy());
     }
   }
-  if (conjunction->GetChildren().empty()) {
+  if (conjuncts.empty()) {
     return nullptr;
   }
-  if (conjunction->GetChildren().size() == 1) {
-    return std::move(conjunction->GetChildrenMutable()[0]);
-  }
-  return std::move(conjunction);
+  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                            std::move(conjuncts));
 }
 
 void DynamicTableFilterSet::ClearFilters(const PhysicalOperator& op) {

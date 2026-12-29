@@ -126,16 +126,6 @@ static ColumnBindingReplacer ReplaceByPosition(
   return replacer;
 }
 
-static std::unique_ptr<Expression> Combine(
-  ExpressionType type, std::vector<std::unique_ptr<Expression>> expressions) {
-  if (expressions.size() == 1) {
-    return std::move(expressions[0]);
-  }
-  auto result = std::make_unique<BoundConjunctionExpression>(type);
-  result->GetChildrenMutable() = std::move(expressions);
-  return result;
-}
-
 static bool IsRepeatable(const std::unique_ptr<Expression>& expr) {
   return !expr->IsVolatile() && !ExpressionBarrier::Contains(*expr);
 }
@@ -143,10 +133,10 @@ static bool IsRepeatable(const std::unique_ptr<Expression>& expr) {
 static std::unique_ptr<Expression> KeepFailingRows(
   std::unique_ptr<Expression> filter) {
   auto attempt = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_TRY, LogicalType::BOOLEAN);
-  attempt->GetChildrenMutable().push_back(BoundComparisonExpression::Create(
-    ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(filter),
-    std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))));
+    ExpressionType::OPERATOR_TRY,
+    BoundComparisonExpression::Create(
+      ExpressionType::COMPARE_NOT_DISTINCT_FROM, std::move(filter),
+      std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true))));
   return BoundComparisonExpression::Create(
     ExpressionType::COMPARE_DISTINCT_FROM, std::move(attempt),
     std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false)));
@@ -169,7 +159,8 @@ static std::unique_ptr<Expression> CopyConjuncts(
   }
   return conjuncts.empty()
            ? nullptr
-           : Combine(ExpressionType::CONJUNCTION_AND, std::move(conjuncts));
+           : BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                                std::move(conjuncts));
 }
 
 void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
@@ -216,8 +207,9 @@ void CTEFilterPusher::Restrict(LogicalMaterializedCTE& cte,
     }
     alternatives.push_back(std::move(conjuncts));
   }
-  auto cte_filter = std::make_unique<LogicalFilter>(
-    Combine(ExpressionType::CONJUNCTION_OR, std::move(alternatives)));
+  auto cte_filter =
+    std::make_unique<LogicalFilter>(BoundConjunctionExpression::Create(
+      ExpressionType::CONJUNCTION_OR, std::move(alternatives)));
   optimizer.rewriter.VisitOperator(*cte_filter);
   LogicalFilter::SplitPredicates(cte_filter->expressions);
   RemoveEnforcedConjuncts(*cte_filter, cte_bindings, consumers);

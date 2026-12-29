@@ -1424,14 +1424,6 @@ static bool CanEvaluateUnmatchedRows(const LogicalOperator& op) {
          });
 }
 
-static std::unique_ptr<Expression> CreateIsNotNull(
-  std::unique_ptr<Expression> expr) {
-  auto result = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  result->GetChildrenMutable().push_back(std::move(expr));
-  return result;
-}
-
 static bool RejectsNull(const Expression& filter, const Expression& column) {
   if (!BoundComparisonExpression::IsComparison(filter) ||
       ComparisonAcceptsNulls(filter.GetExpressionType())) {
@@ -1525,7 +1517,8 @@ struct GeneratedDomainReplacement {
           FindDomainOutput(condition.GetLHS(), domain).IsValid()
             ? condition.GetRHS()
             : condition.GetLHS();
-        filters.push_back(CreateIsNotNull(base_expression.Copy()));
+        filters.push_back(std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL, base_expression.Copy()));
       }
       return !domain.has_projection;
     }
@@ -1553,7 +1546,8 @@ struct GeneratedDomainReplacement {
                            })) {
           continue;
         }
-        comparison = CreateIsNotNull(left.Copy());
+        comparison = std::make_unique<BoundOperatorExpression>(
+          ExpressionType::OPERATOR_IS_NOT_NULL, left.Copy());
       }
       filters.push_back(std::move(comparison));
     }

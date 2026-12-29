@@ -672,12 +672,10 @@ class SpatialJoinLocalState final : public LocalSinkState {
         ->Bind(context, std::move(children));
 
     auto is_not_empty_expr = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_NOT, LogicalTypeId::BOOLEAN);
-    is_not_empty_expr->GetChildrenMutable().push_back(std::move(is_empty_expr));
+      ExpressionType::OPERATOR_NOT, std::move(is_empty_expr));
 
     auto is_not_null_expr = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NOT_NULL, LogicalTypeId::BOOLEAN);
-    is_not_null_expr->GetChildrenMutable().push_back(
+      ExpressionType::OPERATOR_IS_NOT_NULL,
       std::make_unique<BoundReferenceExpression>(geom_type, 0));
 
     if (op.pairs_empty_geometries) {

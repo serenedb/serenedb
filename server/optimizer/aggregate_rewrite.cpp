@@ -195,16 +195,10 @@ std::unique_ptr<AggregateRewritePlan> FrequencyAggregateRewrite::Create(
                     ProjectionIndex(filter_column.GetIndex())));
   }
   if (ignore_nulls) {
-    auto not_null = std::make_unique<BoundOperatorExpression>(
-      ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-    not_null->GetChildrenMutable().push_back(value->Copy());
-    if (filter) {
-      filter = std::make_unique<BoundConjunctionExpression>(
-        ExpressionType::CONJUNCTION_AND, std::move(filter),
-        std::move(not_null));
-    } else {
-      filter = std::move(not_null);
-    }
+    filter = BoundConjunctionExpression::Combine(
+      ExpressionType::CONJUNCTION_AND, std::move(filter),
+      std::make_unique<BoundOperatorExpression>(
+        ExpressionType::OPERATOR_IS_NOT_NULL, value->Copy()));
   }
 
   std::unique_ptr<Expression> order_key;

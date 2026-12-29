@@ -1099,9 +1099,7 @@ bool PartialAggregatePushdown::TryOwnerOuterCountPushdown(
   auto count_ref = std::make_unique<BoundColumnRefExpression>(
     count_type, ColumnBinding(lower_aggregate_index, ProjectionIndex(0)));
   auto count_value = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_COALESCE, count_type);
-  count_value->GetChildrenMutable().push_back(std::move(count_ref));
-  count_value->GetChildrenMutable().push_back(
+    ExpressionType::OPERATOR_COALESCE, count_type, std::move(count_ref),
     std::make_unique<BoundConstantExpression>(
       Value::BIGINT(count_star ? 1 : 0)));
   std::vector<std::unique_ptr<Expression>> sum_children;

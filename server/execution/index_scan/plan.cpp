@@ -90,9 +90,9 @@ std::optional<duckdb::LogicalType> VirtualIndexColumnType(ColumnId col_id) {
 std::unique_ptr<duckdb::TableFilter> MakeNotNullFilter(
   const duckdb::LogicalType& type) {
   return std::make_unique<duckdb::ExpressionFilter>(
-    duckdb::ExpressionFilter::CreateNullCheckExpression(
-      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL),
-      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL));
+    std::make_unique<duckdb::BoundOperatorExpression>(
+      duckdb::ExpressionType::OPERATOR_IS_NOT_NULL,
+      std::make_unique<duckdb::BoundReferenceExpression>(type, 0ULL)));
 }
 
 std::unique_ptr<duckdb::Expression> EvaluateDynamicFilters(

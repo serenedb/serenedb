@@ -620,8 +620,7 @@ IRS_NO_INLINE void ExpressionBinder::OnlyWherePresent(
   }
   ErrorData error;
   auto is_there = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-  is_there->GetChildrenMutable().push_back(BindChild(presence, depth, error));
+    ExpressionType::OPERATOR_IS_NOT_NULL, BindChild(presence, depth, error));
   if (error.HasError()) {
     row = BindResult(std::move(error));
     return;

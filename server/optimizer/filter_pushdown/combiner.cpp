@@ -987,16 +987,16 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
     if (const_val->GetValue().IsNull()) {
       switch (comparison_type) {
         case ExpressionType::COMPARE_DISTINCT_FROM: {
-          auto null_expr = ExpressionFilter::CreateNullCheckExpression(
-            CreateFilterTargetExpression(*column_ref),
-            ExpressionType::OPERATOR_IS_NOT_NULL);
+          auto null_expr = std::make_unique<BoundOperatorExpression>(
+            ExpressionType::OPERATOR_IS_NOT_NULL,
+            CreateFilterTargetExpression(*column_ref));
           conj_filter->GetChildrenMutable().push_back(std::move(null_expr));
           break;
         }
         case ExpressionType::COMPARE_NOT_DISTINCT_FROM: {
-          auto null_expr = ExpressionFilter::CreateNullCheckExpression(
-            CreateFilterTargetExpression(*column_ref),
-            ExpressionType::OPERATOR_IS_NULL);
+          auto null_expr = std::make_unique<BoundOperatorExpression>(
+            ExpressionType::OPERATOR_IS_NULL,
+            CreateFilterTargetExpression(*column_ref));
           conj_filter->GetChildrenMutable().push_back(std::move(null_expr));
           break;
         }

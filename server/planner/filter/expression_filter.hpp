@@ -69,8 +69,6 @@ class ExpressionFilter : public TableFilter {
     std::unique_ptr<Expression> column, std::vector<Value> values);
   //! Build an IS NULL/IS NOT NULL expression over a single-column filter
   //! subject.
-  static std::unique_ptr<Expression> CreateNullCheckExpression(
-    std::unique_ptr<Expression> column, ExpressionType expression_type);
   //! Build a single-column filter comparing against a constant.
   static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(
     ExpressionType comparison_type, Value constant);

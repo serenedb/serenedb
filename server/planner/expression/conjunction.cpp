@@ -40,6 +40,16 @@ std::unique_ptr<Expression> BoundConjunctionExpression::Create(
   return std::move(result);
 }
 
+std::unique_ptr<Expression> BoundConjunctionExpression::Combine(
+  ExpressionType type, std::unique_ptr<Expression> left,
+  std::unique_ptr<Expression> right) {
+  if (!left || !right) {
+    return left ? std::move(left) : std::move(right);
+  }
+  return std::make_unique<BoundConjunctionExpression>(type, std::move(left),
+                                                      std::move(right));
+}
+
 std::string BoundConjunctionExpression::ToString() const {
   return ConjunctionExpression::ToString<BoundConjunctionExpression,
                                          Expression>(*this);

@@ -240,10 +240,8 @@ static std::unique_ptr<Expression> CreateIsNanCall(ClientContext& context,
 
 static std::unique_ptr<Expression> CreateNotIsNanGuard(ClientContext& context,
                                                        const Expression& expr) {
-  auto not_isnan = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
-  not_isnan->GetChildrenMutable().push_back(CreateIsNanCall(context, expr));
-  return std::move(not_isnan);
+  return std::make_unique<BoundOperatorExpression>(
+    ExpressionType::OPERATOR_NOT, CreateIsNanCall(context, expr));
 }
 
 //! -NaN is still NaN, and DuckDB orders NaN above every other value, so [-x >

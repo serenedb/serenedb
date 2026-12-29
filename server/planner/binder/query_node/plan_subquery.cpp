@@ -182,10 +182,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   // 2. WHEN X IS NULL THEN NULL
   std::unique_ptr<Expression> x_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              LogicalType::BOOLEAN);
-  downCast<BoundOperatorExpression>(*x_is_null)
-    .GetChildrenMutable()
-    .push_back(x_expr.Copy());
+                                              x_expr.Copy());
   current_else = std::make_unique<BoundCaseExpression>(
     std::move(x_is_null), null_val->Copy(), std::move(current_else));
 
@@ -201,10 +198,7 @@ static std::unique_ptr<Expression> PlanExtremumRewrite(
   // 0. WHEN count_star IS NULL THEN FALSE (for correlated empty groups)
   std::unique_ptr<Expression> count_star_is_null =
     std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL,
-                                              LogicalType::BOOLEAN);
-  downCast<BoundOperatorExpression>(*count_star_is_null)
-    .GetChildrenMutable()
-    .push_back(count_star_ref->Copy());
+                                              count_star_ref->Copy());
   current_else = std::make_unique<BoundCaseExpression>(
     std::move(count_star_is_null), false_val->Copy(), std::move(current_else));
 

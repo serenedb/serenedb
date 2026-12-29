@@ -130,10 +130,8 @@ std::unique_ptr<Expression> LikeOptimizationRule::Apply(
   if (!negated) {
     return std::move(result);
   }
-  auto negation = std::make_unique<BoundOperatorExpression>(
-    ExpressionType::OPERATOR_NOT, LogicalType::BOOLEAN);
-  negation->GetChildrenMutable().push_back(std::move(result));
-  return std::move(negation);
+  return std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_NOT,
+                                                   std::move(result));
 }
 
 }  // namespace duckdb

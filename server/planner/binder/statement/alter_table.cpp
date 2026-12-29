@@ -1101,8 +1101,7 @@ std::unique_ptr<LogicalOperator> PlanViolations(Binder& binder,
   std::vector<std::unique_ptr<Expression>> violated;
   const auto add = [&](ExpressionType test, std::unique_ptr<Expression> of) {
     auto expression =
-      std::make_unique<BoundOperatorExpression>(test, LogicalType::BOOLEAN);
-    expression->GetChildrenMutable().push_back(std::move(of));
+      std::make_unique<BoundOperatorExpression>(test, std::move(of));
     violated.push_back(std::move(expression));
   };
   for (const auto& constraint : definition.constraints) {

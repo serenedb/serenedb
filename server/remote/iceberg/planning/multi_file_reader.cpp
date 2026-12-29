@@ -576,41 +576,21 @@ IcebergMultiFileReader::CreateEqualityDeleteExpression(
             ExpressionType::COMPARE_DISTINCT_FROM, std::move(bound_ref),
             std::make_unique<BoundConstantExpression>(constant)));
         } else {
-          auto is_not_null = std::make_unique<BoundOperatorExpression>(
-            ExpressionType::OPERATOR_IS_NOT_NULL, LogicalType::BOOLEAN);
-          is_not_null->GetChildrenMutable().push_back(std::move(bound_ref));
-          equalities.push_back(std::move(is_not_null));
+          equalities.push_back(std::make_unique<BoundOperatorExpression>(
+            ExpressionType::OPERATOR_IS_NOT_NULL, std::move(bound_ref)));
         }
       }
 
-      std::unique_ptr<Expression> filter;
-      D_ASSERT(!equalities.empty());
-      if (equalities.size() > 1) {
-        auto conjunction_or = std::make_unique<BoundConjunctionExpression>(
-          ExpressionType::CONJUNCTION_OR);
-        conjunction_or->GetChildrenMutable() = std::move(equalities);
-        filter = std::move(conjunction_or);
-      } else {
-        filter = std::move(equalities[0]);
-      }
-      rows.push_back(std::move(filter));
+      rows.push_back(BoundConjunctionExpression::Create(
+        ExpressionType::CONJUNCTION_OR, std::move(equalities)));
     }
   }
   if (rows.empty()) {
     return nullptr;
   }
 
-  std::unique_ptr<Expression> equality_delete_filter;
-  D_ASSERT(!rows.empty());
-  if (rows.size() == 1) {
-    equality_delete_filter = std::move(rows[0]);
-  } else {
-    auto conjunction_and = std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND);
-    conjunction_and->GetChildrenMutable() = std::move(rows);
-    equality_delete_filter = std::move(conjunction_and);
-  }
-  return equality_delete_filter;
+  return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                            std::move(rows));
 }
 
 void IcebergMultiFileReader::FinalizeChunk(

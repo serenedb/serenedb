@@ -364,11 +364,8 @@ std::unique_ptr<Expression> MonotonePreimageRule::Apply(
     upper = MakeColComparison(ExpressionType::COMPARE_LESSTHANOREQUALTO, col,
                               col_type, b);
   }
-  if (lower && upper) {
-    return std::make_unique<BoundConjunctionExpression>(
-      ExpressionType::CONJUNCTION_AND, std::move(lower), std::move(upper));
-  }
-  return lower ? std::move(lower) : std::move(upper);
+  return BoundConjunctionExpression::Combine(
+    ExpressionType::CONJUNCTION_AND, std::move(lower), std::move(upper));
 }
 
 }  // namespace duckdb

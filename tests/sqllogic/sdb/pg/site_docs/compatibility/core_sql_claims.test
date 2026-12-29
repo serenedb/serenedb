@@ -252,17 +252,14 @@ EXECUTE p;
 -- also: PREPARE ddl_misc_ps (int) AS SELECT $1 + 1;
 
 # ddl_misc: Advisory Locks
-statement error
+statement ok
 SELECT pg_advisory_lock(1);
+
+query
+SELECT pg_try_advisory_lock(1) AS again, pg_advisory_unlock(1) AS unlocked, pg_advisory_unlock(1) AS unlocked_again;
 ----
-db error: ERROR: function "pg_advisory_lock" does not exist<slt:ignore>
-
-
-statement error
-SELECT pg_try_advisory_lock(1);
-----
-db error: ERROR: function "pg_try_advisory_lock" does not exist<slt:ignore>
-
+again	unlocked	unlocked_again
+t	t	t
 
 # queries: Table & View References
 statement ok

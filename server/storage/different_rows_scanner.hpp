@@ -60,6 +60,7 @@ class DifferentRowsScanner {
     duckdb::idx_t slot;
     irs::ColumnReader::ScanState state;
     const irs::ColumnPatch* patch = nullptr;
+    duckdb::TableFilterState* filter = nullptr;
     irs::ColumnReader::ScanState validity;
     std::unique_ptr<irs::ColumnReader::VectorScratch> judged;
     irs::BlockWindow block;
@@ -85,6 +86,11 @@ class DifferentRowsScanner {
  private:
   static constexpr uint64_t kNone = std::numeric_limits<uint64_t>::max();
 
+  struct Judged {
+    uint64_t end = 0;
+    double passing = 1;
+  };
+
   DifferentRowsScanner(irs::ReadContext& ctx, const irs::DocumentMask* deleted)
     : _ctx{ctx}, _deleted{deleted} {}
 
@@ -106,7 +112,7 @@ class DifferentRowsScanner {
     uint64_t begin, uint64_t end, duckdb::idx_t most, duckdb::DataChunk& output,
     absl::FunctionRef<void()> read_ahead);
   bool JudgeRuns(uint64_t begin, uint64_t end);
-  bool MergeRuns(uint64_t begin, uint64_t end);
+  bool MergeRuns(uint64_t begin, uint64_t end, double passing);
   void MarkLive(uint64_t begin, uint64_t end);
   bool WriteMerged(duckdb::DataChunk& output, DifferentRows& rows);
   duckdb::idx_t KeepPassing(duckdb::idx_t count, duckdb::DataChunk& output);
@@ -116,7 +122,6 @@ class DifferentRowsScanner {
   std::vector<Column> _columns;
   std::vector<Column*> _changing;
   std::vector<Column*> _constant;
-  Filter* _filter = nullptr;
   Column* _filtered = nullptr;
   uint64_t _resume_at = 0;
 
@@ -129,8 +134,7 @@ class DifferentRowsScanner {
   irs::ScratchVector<uint64_t> _live;
   irs::ScratchVector<duckdb::sel_t> _dead_rows;
   uint64_t _rows_per_run = 0;
-  uint64_t _judged_end = 0;
-  double _passing = 1;
+  Judged _judged;
 };
 
 }  // namespace sdb::connector

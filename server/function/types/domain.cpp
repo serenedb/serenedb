@@ -31,6 +31,7 @@
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/operator/cast.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -235,6 +236,15 @@ void AddConstraints(duckdb::ClientContext& context,
             });
 }
 
+duckdb::LogicalType WithoutDomains(const duckdb::LogicalType& type) {
+  if (type.IsDomain()) {
+    return WithoutDomains(type.Base());
+  }
+  return type.ContainsDomain()
+           ? duckdb::TypeVisitor::ReplaceChildren(type, WithoutDomains)
+           : type;
+}
+
 duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
                                      const duckdb::LogicalType& source,
                                      const duckdb::LogicalType& target) {
@@ -243,7 +253,7 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
         !target.ContainsDomain()) {
       return duckdb::BoundCastInfo{nullptr};
     }
-    auto storage = target.WithBases();
+    auto storage = WithoutDomains(target);
     auto check = input.GetCastFunction(storage, target);
     return irs::pg::BindStorageCast(input, source, std::move(storage),
                                     std::move(check));

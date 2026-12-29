@@ -26,19 +26,19 @@ number	text	tag	refused
 statement error
 SELECT (-5)::UNION(a dui_pos, b TEXT);
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 SELECT 'bad'::UNION(a INT, b dui_word);
 ----
-value for domain dui_word violates check constraint "dui_word_check"
+db error: ERROR: value for domain dui_word violates check constraint "dui_word_check"
 
 
 statement error
 SELECT NULL::INT::UNION(a dui_filled, b TEXT);
 ----
-domain dui_filled does not allow null values
+db error: ERROR: domain dui_filled does not allow null values
 
 
 statement ok
@@ -60,19 +60,19 @@ INSERT INTO dui_u SELECT i, i::INT FROM range(5, 5005) t(i);
 statement error
 INSERT INTO dui_u VALUES (0, -1);
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 INSERT INTO dui_u VALUES (0, 'bad');
 ----
-value for domain dui_word violates check constraint "dui_word_check"
+db error: ERROR: value for domain dui_word violates check constraint "dui_word_check"
 
 
 statement error
 INSERT INTO dui_u SELECT i, i::INT - 4000 FROM range(5000, 0, -1) t(i);
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 query
@@ -92,37 +92,50 @@ struct_value	list	map_value	pair	nested
 statement error
 SELECT ({'a': -5}::VARIANT)::STRUCT(a dui_pos);
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 SELECT ([5, -5]::VARIANT)::dui_pos[];
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 SELECT ([[5], [-5]]::VARIANT)::dui_pos[][];
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 SELECT (map(['x'], [-5])::VARIANT)::MAP(TEXT, dui_pos);
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 SELECT ({'a': -5, 'b': 'y'}::VARIANT)::dui_pair;
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
+
+
+query
+SELECT ([{'a': 5, 'b': 'y'}, {'a': 6, 'b': NULL}]::VARIANT)::dui_pair[] AS pairs;
+----
+pairs
+{"(5,y)","(6,)"}
+
+
+statement error
+SELECT ([{'a': 5, 'b': 'y'}, {'a': -6, 'b': NULL}]::VARIANT)::dui_pair[];
+----
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement error
 SELECT ({'l': [{'a': 'bad'}]}::VARIANT)::STRUCT(l STRUCT(a dui_word)[]);
 ----
-value for domain dui_word violates check constraint "dui_word_check"
+db error: ERROR: value for domain dui_word violates check constraint "dui_word_check"
 
 
 query
@@ -146,7 +159,7 @@ rows
 statement error
 SELECT count((v::STRUCT(a dui_pos, b dui_word)).a) AS rows FROM dui_v;
 ----
-value for domain dui_pos violates check constraint "dui_pos_check"
+db error: ERROR: value for domain dui_pos violates check constraint "dui_pos_check"
 
 
 statement ok

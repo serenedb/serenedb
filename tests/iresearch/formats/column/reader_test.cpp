@@ -19,9 +19,12 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
+#include <fcntl.h>
 #include <sys/mman.h>
+#include <sys/resource.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -30,6 +33,7 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <functional>
 #include <latch>
 #include <limits>
@@ -2973,17 +2977,16 @@ TEST_F(ColumnReaderTest, ReadsPrefetchTheSharedBlockOfTheirRowGroup) {
   }
 }
 
-TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
+TEST_F(ColumnReaderTest, ScansTrustTheWarmMapWhileItsPagesAnswerAtOnce) {
   constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 640 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
   constexpr uint64_t kEverything = std::numeric_limits<uint64_t>::max();
   constexpr irs::field_id kPlain = 1;
   constexpr irs::field_id kRuns = 2;
   const auto plain = [](uint64_t row) { return static_cast<int64_t>(row * 7); };
   const auto runs = [](uint64_t row) {
     const auto group = row / kRgSize;
-    return static_cast<int64_t>(group % 2 == 0 ? row * 3 : group);
+    return static_cast<int64_t>(group % 2 == 0 ? absl::HashOf(row) : group);
   };
   tests::IndexDir mem{TestEnv::MemoryRoot()};
   {
@@ -3035,12 +3038,10 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
       }
     }
     ASSERT_GE(blocks.size(), 8);
-    std::vector<bool> asked;
     const auto scan = [&] {
       mapping.prefetched.clear();
-      asked.clear();
+      mapping.faults = 0;
       auto state = col.InitScan(r.Ctx());
-      size_t advised_end = 0;
       for (uint64_t pos = 0; pos < kRows; pos += kRgSize) {
         duckdb::Vector result{duckdb::LogicalType::BIGINT, kRgSize};
         col.Scan(state, result, kRgSize);
@@ -3049,11 +3050,6 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
         for (duckdb::idx_t k = 0; k < kRgSize; ++k) {
           ASSERT_EQ(values[k], value_of(pos + k)) << "row " << pos + k;
         }
-        const auto group = pos / kRgSize;
-        if (groups[group].byte_size != 0) {
-          asked.push_back(group >= advised_end);
-        }
-        advised_end = state.advised_end;
       }
     };
     const auto resident = [&](const PrefetchRange& b) {
@@ -3066,93 +3062,148 @@ TEST_F(ColumnReaderTest, ScansTrustTheWarmMapBetweenTwoResidentEnds) {
       });
     };
 
-    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
+    const auto scan_known = [&](const std::function<void()>& drop) {
+      ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
+      ASSERT_NO_FATAL_FAILURE(scan());
+      const auto epoch = duckdb::PageResidency::Epoch();
+      ASSERT_NO_FATAL_FAILURE(scan());
+      EXPECT_EQ(duckdb::PageResidency::Epoch(), epoch);
+      EXPECT_TRUE(mapping.prefetched.empty());
+      EXPECT_EQ(mapping.faults, 0);
+      ASSERT_NO_FATAL_FAILURE(drop());
+      ASSERT_NO_FATAL_FAILURE(scan());
+    };
+
     duckdb::PageResidency::Invalidate();
-    auto epoch = duckdb::PageResidency::Epoch();
-    ASSERT_NO_FATAL_FAILURE(scan());
-    EXPECT_EQ(duckdb::PageResidency::Epoch(), epoch);
-    EXPECT_TRUE(absl::c_none_of(blocks, prefetched));
-    EXPECT_EQ(static_cast<size_t>(absl::c_count(asked, true)), blocks.size());
-
-    ASSERT_NO_FATAL_FAILURE(scan());
-    EXPECT_EQ(duckdb::PageResidency::Epoch(), epoch);
-    EXPECT_TRUE(absl::c_none_of(blocks, prefetched));
-    ASSERT_EQ(asked.size(), blocks.size());
-    EXPECT_LT(static_cast<size_t>(absl::c_count(asked, true)),
-              blocks.size() / 2);
-    EXPECT_TRUE(asked.front());
-    uint64_t run = 0;
-    for (size_t b = 0; b != blocks.size(); ++b) {
-      run = asked[b] ? blocks[b].size : run + blocks[b].size;
-      EXPECT_LE(run, kRun);
-    }
-    size_t tail = 0;
-    for (size_t b = 1; b != blocks.size() && !asked[b]; ++b) {
-      tail = b;
-    }
-    ASSERT_GT(tail, 0);
-
     const auto half = blocks.size() / 2 + 1;
-    ASSERT_NO_FATAL_FAILURE(
-      mapping.KeepUntil(blocks[half - 1].offset + blocks[half - 1].size));
-    ASSERT_TRUE(resident(blocks[half - 1]));
-    ASSERT_FALSE(resident(blocks[half]));
-    ASSERT_NO_FATAL_FAILURE(scan());
+    const auto keep_half = [&] {
+      mapping.KeepUntil(blocks[half - 1].offset + blocks[half - 1].size);
+      ASSERT_TRUE(resident(blocks[half - 1]));
+      ASSERT_FALSE(resident(blocks[half]));
+    };
+    auto epoch = duckdb::PageResidency::Epoch();
+    ASSERT_NO_FATAL_FAILURE(scan_known(keep_half));
     EXPECT_NE(duckdb::PageResidency::Epoch(), epoch);
+    EXPECT_EQ(mapping.faults, 1);
     for (size_t b = 0; b < blocks.size(); ++b) {
       EXPECT_EQ(prefetched(blocks[b]), b >= half) << "block " << b;
     }
 
-    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
-    ASSERT_NO_FATAL_FAILURE(scan());
     epoch = duckdb::PageResidency::Epoch();
-    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
-    ASSERT_NO_FATAL_FAILURE(scan());
+    ASSERT_NO_FATAL_FAILURE(scan_known([&] { mapping.KeepUntil(0); }));
     EXPECT_NE(duckdb::PageResidency::Epoch(), epoch);
+    EXPECT_EQ(mapping.faults, 1);
     EXPECT_TRUE(absl::c_all_of(blocks, prefetched));
 
     epoch = duckdb::PageResidency::Epoch();
     ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(0));
     ASSERT_NO_FATAL_FAILURE(scan());
     EXPECT_EQ(duckdb::PageResidency::Epoch(), epoch);
+    EXPECT_EQ(mapping.faults, 0);
     EXPECT_TRUE(absl::c_all_of(blocks, prefetched));
 
-    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    epoch = duckdb::PageResidency::Epoch();
-    ASSERT_NO_FATAL_FAILURE(mapping.Drop(blocks.front().offset, 1));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    EXPECT_NE(duckdb::PageResidency::Epoch(), epoch);
-    EXPECT_TRUE(prefetched(blocks.front()));
+    const auto& block = blocks[half];
+    for (const auto at : {block.offset, block.offset + block.size - 1}) {
+      ASSERT_NO_FATAL_FAILURE(scan_known([&] { mapping.Drop(at, 1); }));
+      EXPECT_LE(mapping.faults, 1);
+      EXPECT_TRUE(mapping.prefetched.empty());
+    }
 
-    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    epoch = duckdb::PageResidency::Epoch();
-    ASSERT_NO_FATAL_FAILURE(
-      mapping.Drop(blocks[tail].offset + blocks[tail].size - 1, 1));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    EXPECT_NE(duckdb::PageResidency::Epoch(), epoch);
-    EXPECT_TRUE(prefetched(blocks[tail]));
-
-    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(kEverything));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    ASSERT_NO_FATAL_FAILURE(
-      mapping.KeepUntil(blocks[half - 1].offset + blocks[half - 1].size));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    ASSERT_TRUE(resident(blocks[half + 1]));
-    ASSERT_NO_FATAL_FAILURE(
-      mapping.Drop(blocks[half + 1].offset + blocks[half + 1].size / 2, 1));
-    ASSERT_NO_FATAL_FAILURE(scan());
-    EXPECT_TRUE(prefetched(blocks[half + 1]));
+    ASSERT_NO_FATAL_FAILURE(scan_known([&] {
+      mapping.Drop(block.offset + duckdb::PageResidency::kPageSize,
+                   block.size - duckdb::PageResidency::kPageSize);
+    }));
+    EXPECT_EQ(mapping.faults, 1);
+    EXPECT_TRUE(prefetched(block));
+    EXPECT_FALSE(prefetched(blocks[half - 1]));
   };
   ASSERT_NO_FATAL_FAILURE(check(kPlain, plain));
   ASSERT_NO_FATAL_FAILURE(check(kRuns, runs));
 }
 
-TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
+#ifdef RUSAGE_THREAD
+TEST_F(ColumnReaderTest, ScansOfSmallBlocksAskAheadOnceTheirPagesAreGone) {
+  constexpr uint32_t kRgSize = STANDARD_VECTOR_SIZE;
+  constexpr uint64_t kGroups = 64;
+  constexpr irs::field_id kWide = 1;
+  constexpr irs::field_id kSmall = 2;
+  const auto root = TestEnv::test_results_dir() / "small_blocks";
+  std::filesystem::create_directories(root);
+  const tests::IndexDir dir{root.string()};
+  {
+    irs::ColWriter w{dir.Tracker("seg"), irs::WriteTier::Merge};
+    auto& wide = w.OpenColumn(
+      kWide, duckdb::LogicalType::BIGINT,
+      {.row_group_size = kRgSize, .compression = COMPRESSION_UNCOMPRESSED});
+    auto& small = w.OpenColumn(
+      kSmall, duckdb::LogicalType::BIGINT,
+      {.row_group_size = kRgSize, .compression = COMPRESSION_BITPACKING});
+    for (uint64_t pos = 0; pos < kGroups * kRgSize; pos += kRgSize) {
+      duckdb::Vector values{duckdb::LogicalType::BIGINT, kRgSize};
+      auto* data = duckdb::FlatVector::GetDataMutable<int64_t>(values);
+      for (duckdb::idx_t k = 0; k < kRgSize; ++k) {
+        data[k] = static_cast<int64_t>(absl::HashOf(pos + k) % 2);
+      }
+      duckdb::FlatVector::SetSize(values, kRgSize);
+      wide.Append(values, kRgSize);
+      small.Append(values, kRgSize);
+    }
+    w.Commit(0);
+    dir.Seal("seg", *w.TakeReader());
+  }
+
+  const auto name = irs::FileName("seg", irs::kColFile);
+  irs::SegmentReader r{
+    irs::format_utils::OpenInput(dir.Fs(), dir.Root(), name,
+                                 dir.Written("seg").Size(irs::kColFile), {},
+                                 duckdb::MappedFileAccess::RANDOM),
+    dir.ReadMeta("seg")};
+  const auto& file = *r.File();
+  ASSERT_TRUE(file.IsPaged());
+  const auto& col = *r.Column(kSmall);
+  const auto blocks = col.DataBlocks();
+  ASSERT_EQ(blocks.size(), kGroups);
+  const auto page = [](uint64_t offset) {
+    return offset / duckdb::PageResidency::kPageSize;
+  };
+  for (const auto& block : blocks.first(2)) {
+    ASSERT_EQ(page(block.file_offset),
+              page(block.file_offset + block.byte_size - 1));
+  }
+  ASSERT_NE(page(blocks[0].file_offset), page(blocks[1].file_offset));
+  const auto scan = [&](uint64_t groups) {
+    auto state = col.InitScan(r.Ctx());
+    for (uint64_t group = 0; group < groups; ++group) {
+      duckdb::Vector result{duckdb::LogicalType::BIGINT, kRgSize};
+      col.Scan(state, result, kRgSize);
+    }
+    return state.advised_end;
+  };
+  scan(kGroups);
+  scan(kGroups);
+  ASSERT_EQ(scan(2), 2);
+
+  const auto path = dir.Root() + "/" + std::string{name};
+  const auto fd = ::open(path.c_str(), O_RDWR);
+  ASSERT_GE(fd, 0);
+  absl::Cleanup close_file = [&] { ::close(fd); };
+  ASSERT_EQ(::fsync(fd), 0);
+  auto* const mapped = const_cast<duckdb::data_t*>(file.Data());
+  ASSERT_EQ(::madvise(mapped, file.GetSize(), MADV_DONTNEED), 0);
+  ASSERT_EQ(::posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED), 0);
+  if (absl::c_any_of(blocks, [&](const auto& block) {
+        return duckdb::PageResidency::IsResident(mapped + block.file_offset, 1);
+      })) {
+    GTEST_SKIP() << "the file system keeps the pages of the file";
+  }
+  EXPECT_GT(scan(2), kGroups / 4);
+}
+#endif
+
+TEST_F(ColumnReaderTest, ScansNoticeAMissingRequestInsideALargeBlock) {
   constexpr uint32_t kRgSize = 128 * STANDARD_VECTOR_SIZE;
   constexpr uint64_t kRows = 3 * kRgSize;
-  constexpr uint64_t kRun = 256 * duckdb::PageResidency::kPageSize;
+  constexpr uint64_t kRequest = duckdb::InputFile::HINT_CHUNK;
   constexpr irs::field_id kWide = 1;
   const auto value = [](uint64_t row) {
     return static_cast<int64_t>(absl::HashOf(row));
@@ -3189,9 +3240,10 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   const auto blocks = col.DataBlocks();
   ASSERT_EQ(blocks.size(), 3);
   ASSERT_TRUE(absl::c_all_of(
-    blocks, [&](const auto& block) { return block.byte_size > kRun; }));
+    blocks, [&](const auto& block) { return block.byte_size > 4 * kRequest; }));
   const auto scan = [&] {
     mapping.prefetched.clear();
+    mapping.faults = 0;
     auto state = col.InitScan(r.Ctx());
     for (uint64_t pos = 0; pos < kRows; pos += STANDARD_VECTOR_SIZE) {
       duckdb::Vector result{duckdb::LogicalType::BIGINT, STANDARD_VECTOR_SIZE};
@@ -3214,9 +3266,10 @@ TEST_F(ColumnReaderTest, ScansAskAboutABlockLargerThanARunInFull) {
   ASSERT_NO_FATAL_FAILURE(scan());
   EXPECT_TRUE(mapping.prefetched.empty());
 
-  ASSERT_NO_FATAL_FAILURE(
-    mapping.Drop(blocks[1].file_offset + blocks[1].byte_size / 2, 1));
+  ASSERT_NO_FATAL_FAILURE(mapping.Drop(
+    blocks[1].file_offset + blocks[1].byte_size / 2, 2 * kRequest));
   ASSERT_NO_FATAL_FAILURE(scan());
+  EXPECT_EQ(mapping.faults, 1);
   EXPECT_TRUE(prefetched(blocks[1]));
   EXPECT_FALSE(prefetched(blocks[0]));
 }

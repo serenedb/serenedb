@@ -21,10 +21,13 @@
 #include "iresearch/io/files/page_residency.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <span>
 #include <utility>
+
+#include "iresearch/utils/system/time_point.hpp"
 
 #ifndef _WIN32
 #include <sys/mman.h>
@@ -81,6 +84,30 @@ bool PageResidency::IsResident(const void* addr, idx_t size) noexcept {
 #else
   return false;
 #endif
+}
+
+bool PageResidency::AnswersAtOnce(const_data_ptr_t bytes, idx_t size,
+                                  idx_t step) noexcept {
+  constexpr int64_t kFastestDiskNanos = 10'000;
+  static const auto disk = TimePoint::FromNanos(kFastestDiskNanos);
+  const volatile data_t* const pages = bytes;
+  auto before = TimePoint::Now();
+  const auto answers = [&](idx_t at) {
+    static_cast<void>(pages[at]);
+    const auto now = TimePoint::Now();
+    return now - std::exchange(before, now) < disk;
+  };
+  bool all = answers(0);
+  idx_t next = 0;
+  for (auto at = kPageSize - reinterpret_cast<uintptr_t>(bytes) % kPageSize;
+       all && at < size; at = next) {
+    next = std::min(at + step, size);
+    all = answers(at + absl::HashOf(before) % (next - at));
+  }
+  if (!all) {
+    PollNow();
+  }
+  return all;
 }
 
 idx_t PageResidency::Query(const void* addr, idx_t size,

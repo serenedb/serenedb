@@ -33,6 +33,7 @@
 
 #include "iresearch/io/files/page_residency.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
+#include "tests/iresearch/scripted_file_system.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
@@ -135,6 +136,45 @@ TEST_F(PageResidencyTest, TellsResidentPagesFromUntouchedPages) {
   EXPECT_EQ(PageResidency::Query(bytes, size, std::span{pages}.first(1)), 0);
   ASSERT_EQ(PageResidency::Query(bytes, size, pages), page);
   EXPECT_NE(pages[0] & 1, 0);
+}
+
+TEST_F(PageResidencyTest, AMissingStretchDoesNotAnswerAtOnce) {
+  const auto page = static_cast<idx_t>(sysconf(_SC_PAGESIZE));
+  const auto step = 8 * page;
+  const auto size = 16 * step + page / 2;
+  tests::ScriptedMapping mapping{irs::bstring(size, 1)};
+  const auto* bytes = mapping.GetData(0, size);
+  const auto answers = [&] {
+    mapping.faults = 0;
+    return PageResidency::AnswersAtOnce(bytes, size, step);
+  };
+  const auto answers_soon = [&] {
+    for (int tries = 0; tries != 1000; ++tries) {
+      if (answers()) {
+        return true;
+      }
+    }
+    return false;
+  };
+  EXPECT_TRUE(answers_soon());
+  EXPECT_EQ(mapping.faults, 0);
+
+  ASSERT_NO_FATAL_FAILURE(mapping.Drop(0, 1));
+  EXPECT_FALSE(answers());
+  EXPECT_LE(mapping.faults, 1);
+  for (const auto at : {idx_t{1}, 5 * step, 14 * step}) {
+    ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(size));
+    ASSERT_NO_FATAL_FAILURE(mapping.Drop(at + page - 1, 2 * step));
+    EXPECT_FALSE(answers());
+    EXPECT_LE(mapping.faults, 1);
+  }
+
+  ASSERT_NO_FATAL_FAILURE(mapping.KeepUntil(size));
+  for (idx_t at = 0; at + step < size; at += step) {
+    ASSERT_NO_FATAL_FAILURE(mapping.Drop(at + page, step - page));
+  }
+  EXPECT_FALSE(answers());
+  EXPECT_LE(mapping.faults, 1);
 }
 
 constexpr idx_t kForcePoll = idx_t{1} << 40;

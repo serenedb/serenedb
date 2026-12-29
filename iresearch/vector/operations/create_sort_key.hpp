@@ -26,7 +26,7 @@ namespace duckdb {
 
 struct OrderModifiers {
   OrderModifiers() = default;
-  OrderModifiers(OrderType order_type, OrderByNullType null_type)
+  constexpr OrderModifiers(OrderType order_type, OrderByNullType null_type)
     : order_type(order_type), null_type(null_type) {}
 
   OrderType order_type = OrderType::ASCENDING;

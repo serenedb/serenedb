@@ -20,7 +20,6 @@
 
 #include "server/optimizer/compressed_materialization/bucket_composition.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 
 #include <algorithm>
@@ -1030,18 +1029,6 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
   bool crosses_clocks;
 };
 
-struct LabelPart {
-  enum class Kind : uint8_t {
-    CONSTANT,
-    NUMERIC,
-    ALPHA,
-    MIXED,
-  };
-  Kind kind = Kind::CONSTANT;
-  std::string text;
-  optional_ptr<Expression> input;
-};
-
 Expression& StripVarcharCasts(Expression& expr) {
   std::reference_wrapper<Expression> current(expr);
   while (BoundCastExpression::IsCast(current.get()) &&
@@ -1092,8 +1079,18 @@ bool PartFunctionSpecifier(std::string_view name, DatePartSpecifier& part) {
   return TryGetDatePartSpecifier(name, part);
 }
 
-bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
-                       DateCoordinates& coordinates, LabelPart& out) {
+void AddPart(LabelText& label, DatePartSpecifier part) {
+  const bool has_one_digit = part == DatePartSpecifier::QUARTER ||
+                             part == DatePartSpecifier::DOW ||
+                             part == DatePartSpecifier::ISODOW;
+  if (!has_one_digit) {
+    label.AddFreeNumber();
+  }
+}
+
+bool AddLabelPart(const Folder& folder, Expression& part_expr,
+                  DateCoordinates& coordinates, LabelText& label,
+                  optional_ptr<Expression>& input) {
   auto& expr = StripVarcharCasts(part_expr);
   Value value;
   if (folder.IsNonNullConstant(expr) && folder.TryValue(expr, value)) {
@@ -1101,8 +1098,7 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
     if (!text) {
       return false;
     }
-    out.kind = LabelPart::Kind::CONSTANT;
-    out.text = StringValue::Get(*text);
+    label.AddConstant(StringValue::Get(*text));
     return true;
   }
   if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
@@ -1116,16 +1112,15 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
     Value format;
     if (!folder.TryValue(*children[constant_index], format) ||
         format.type().id() != LogicalTypeId::VARCHAR ||
-        !coordinates.AddFormat(StringValue::Get(format))) {
+        !coordinates.AddFormat(StringValue::Get(format), label)) {
       return false;
     }
-    out.kind = LabelPart::Kind::MIXED;
-    out.input = children[1 - constant_index].get();
+    input = children[1 - constant_index].get();
   } else if (NameIn(name, {"monthname", "dayname"}) && children.size() == 1) {
     coordinates.AddPart(name == "monthname" ? DatePartSpecifier::MONTH
                                             : DatePartSpecifier::DOW);
-    out.kind = LabelPart::Kind::ALPHA;
-    out.input = children[0].get();
+    label.AddName();
+    input = children[0].get();
   } else if (NameIn(name, {"date_part", "datepart", "extract"}) &&
              children.size() == 2) {
     Value part_name;
@@ -1135,35 +1130,18 @@ bool ClassifyLabelPart(const Folder& folder, Expression& part_expr,
         !coordinates.AddPart(part)) {
       return false;
     }
-    out.kind = LabelPart::Kind::NUMERIC;
-    out.input = children[1].get();
+    AddPart(label, part);
+    input = children[1].get();
   } else if (children.size() == 1 && PartFunctionSpecifier(name, part)) {
     if (!coordinates.AddPart(part)) {
       return false;
     }
-    out.kind = LabelPart::Kind::NUMERIC;
-    out.input = children[0].get();
+    AddPart(label, part);
+    input = children[0].get();
   } else {
     return false;
   }
-  return DateInput(*out.input);
-}
-
-bool SeparatorFits(const LabelPart& separator, const LabelPart& leaf,
-                   bool leaf_before) {
-  if (separator.text.empty()) {
-    return false;
-  }
-  const char boundary =
-    leaf_before ? separator.text.front() : separator.text.back();
-  switch (leaf.kind) {
-    case LabelPart::Kind::NUMERIC:
-      return !absl::ascii_isdigit(boundary);
-    case LabelPart::Kind::ALPHA:
-      return !absl::ascii_isalpha(boundary);
-    default:
-      return !absl::ascii_isalnum(boundary);
-  }
+  return DateInput(*input);
 }
 
 class DateLabelRewrite : public WrappedBucketRewrite {
@@ -1198,39 +1176,26 @@ std::unique_ptr<BucketRewrite> TryDateLabel(const Folder& folder,
       group.GetReturnType().id() != LogicalTypeId::VARCHAR) {
     return nullptr;
   }
-  std::vector<std::reference_wrapper<Expression>> flat;
-  FlattenConcat(group, flat);
-  std::vector<LabelPart> parts;
+  std::vector<std::reference_wrapper<Expression>> parts;
+  FlattenConcat(group, parts);
   DateCoordinates coordinates;
+  LabelText label;
   optional_ptr<Expression> input;
-  for (auto& part_expr : flat) {
-    LabelPart part;
-    if (!ClassifyLabelPart(folder, part_expr.get(), coordinates, part)) {
+  for (auto& part : parts) {
+    optional_ptr<Expression> part_input;
+    if (!AddLabelPart(folder, part.get(), coordinates, label, part_input)) {
       return nullptr;
     }
-    if (part.input) {
-      if (input && !input->Equals(*part.input)) {
-        return nullptr;
-      }
-      input = part.input;
+    if (!part_input) {
+      continue;
     }
-    parts.push_back(std::move(part));
+    if (input && !input->Equals(*part_input)) {
+      return nullptr;
+    }
+    input = part_input;
   }
-  if (!input || coordinates.two_digit_year) {
+  if (!input || coordinates.two_digit_year || !label.ReadsOneWay()) {
     return nullptr;
-  }
-  for (idx_t i = 0; i + 1 < parts.size(); i++) {
-    const bool leaf = parts[i].kind != LabelPart::Kind::CONSTANT;
-    const bool next_leaf = parts[i + 1].kind != LabelPart::Kind::CONSTANT;
-    if (leaf && next_leaf) {
-      return nullptr;
-    }
-    if (leaf && i + 2 < parts.size() &&
-        parts[i + 2].kind != LabelPart::Kind::CONSTANT &&
-        (!SeparatorFits(parts[i + 1], parts[i], true) ||
-         !SeparatorFits(parts[i + 1], parts[i + 2], false))) {
-      return nullptr;
-    }
   }
   DatePartSpecifier part;
   if (!coordinates.TryResolve(
@@ -1244,12 +1209,13 @@ bool DatePartGroup(ClientContext& context, Expression& group,
                    DateCoordinates& coordinates,
                    optional_ptr<Expression>& input) {
   Folder folder(context);
-  LabelPart part;
-  if (!ClassifyLabelPart(folder, group, coordinates, part) ||
-      part.kind == LabelPart::Kind::CONSTANT || !part.input) {
+  LabelText label;
+  optional_ptr<Expression> group_input;
+  if (!AddLabelPart(folder, group, coordinates, label, group_input) ||
+      !group_input || !label.ReadsOneWay()) {
     return false;
   }
-  input = part.input;
+  input = group_input;
   return true;
 }
 
@@ -1289,6 +1255,9 @@ std::unique_ptr<BucketRewrite> TryTimeOfDayCast(const Folder& folder,
     return nullptr;
   }
   auto& inner = *BoundCastExpression::ChildMutable(cast);
+  if (!inner.GetReturnType().IsTemporal()) {
+    return nullptr;
+  }
   auto inner_rewrite = GetHookedBucketRewrite(folder.context, inner);
   if (!inner_rewrite) {
     return nullptr;

@@ -67,6 +67,8 @@ namespace duckdb {
 namespace {
 
 constexpr std::string_view kNoProfilerOutput = "no_output";
+constexpr std::string_view kLimitOfMemory =
+  "80% of available memory, less on small machines";
 constexpr std::string_view kSwapOfDisk = "90% of available disk space";
 
 Value Size(idx_t bytes) {
@@ -560,7 +562,9 @@ Value MemoryLimitSetting::GetGlobal(const RuntimeConfig&) {
 
 void MemoryLimitSetting::SetGlobal(RuntimeConfig& config, const Value& input) {
   const auto bytes =
-    ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
+    StringValue::Get(input) == kLimitOfMemory
+      ? RuntimeConfig::DefaultMaxMemory()
+      : ParseSizeOrShare(input, &RuntimeConfig::GetSystemAvailableMemory);
   if (auto* runtime = irs::Runtime::Find()) {
     runtime->Buffers().SetMemoryLimit(bytes);
   }
@@ -717,6 +721,9 @@ void ProfilingRendererSettingsSetting::OnSet(SettingCallbackInfo& info,
     return;
   }
   const auto settings = RendererSettings(input);
+  if (info.only_checks) {
+    return;
+  }
   if (const auto renderer = QueryProfiler::Get(*info.context).GetRenderer()) {
     renderer->Configure(settings);
   }
@@ -739,6 +746,9 @@ void ProgressBarTimeSetting::OnSet(SettingCallbackInfo& info, Value& input) {
   }
   if (BigIntValue::Get(input) < 0) {
     Settings::ThrowInvalid("progress_bar_time must not be negative");
+  }
+  if (info.only_checks) {
+    return;
   }
   sdb::SessionSettings::Change(*info.context, EnableProgressBarSetting::Name,
                                info.scope, Value::BOOLEAN(true));

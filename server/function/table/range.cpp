@@ -13,7 +13,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/subtract.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/iterator.hpp"
@@ -396,9 +395,19 @@ std::unique_ptr<NodeStatistics> RangeCardinality(
 //===--------------------------------------------------------------------===//
 // Range (timestamp)
 //===--------------------------------------------------------------------===//
+optional_idx RangeTableFunction::EstimateRows(int64_t start, int64_t end,
+                                              interval_t step) {
+  int64_t step_micros;
+  if (!Interval::TryGetMicro(step, step_micros) || step_micros == 0) {
+    return optional_idx();
+  }
+  const auto steps =
+    (hugeint_t(end) - hugeint_t(start)) / hugeint_t(step_micros);
+  return static_cast<idx_t>(std::max(steps, hugeint_t(1)));
+}
+
 struct RangeDateTimeBindData : public TableFunctionData {
-  RangeDateTimeBindData(std::span<const Value> inputs, bool generate_series)
-    : cardinality(0) {
+  RangeDateTimeBindData(std::span<const Value> inputs, bool generate_series) {
     timestamp_t bounds[2];
     interval_t step;
     for (idx_t i = 0; i < inputs.size(); i++) {
@@ -411,22 +420,10 @@ struct RangeDateTimeBindData : public TableFunctionData {
         bounds[i] = inputs[i].GetValue<timestamp_t>();
       }
     }
-    if (TryCountSequence(bounds[0], bounds[1], step, generate_series)) {
-      cardinality = count;
-      return;
+    if (!TryCountSequence(bounds[0], bounds[1], step, generate_series)) {
+      estimate = RangeTableFunction::EstimateRows(bounds[0].value,
+                                                  bounds[1].value, step);
     }
-    // Estimate cardinality using micros.
-    int64_t increment = 0;
-    if (!Interval::TryGetMicro(step, increment) || !increment) {
-      return;
-    }
-    int64_t delta = 0;
-    if (!TrySubtractOperator::Operation(bounds[1].value, bounds[0].value,
-                                        delta)) {
-      return;
-    }
-
-    cardinality = idx_t(delta / increment);
   }
 
   bool TryCountSequence(timestamp_t start_p, timestamp_t end_p, interval_t step,
@@ -469,7 +466,7 @@ struct RangeDateTimeBindData : public TableFunctionData {
     return std::make_unique<RangeDateTimeBindData>(*this);
   }
 
-  idx_t cardinality;
+  optional_idx estimate;
   bool sequenced = false;
   timestamp_t start;
   int64_t step_micros = 0;
@@ -498,8 +495,12 @@ std::unique_ptr<NodeStatistics> RangeDateTimeCardinality(
     return nullptr;
   }
   auto& bind_data = downCast<RangeDateTimeBindData>(*bind_data_p);
-  return std::make_unique<NodeStatistics>(bind_data.cardinality,
-                                          bind_data.cardinality);
+  if (bind_data.sequenced) {
+    return std::make_unique<NodeStatistics>(bind_data.count, bind_data.count);
+  }
+  return bind_data.estimate.IsValid()
+           ? std::make_unique<NodeStatistics>(bind_data.estimate.GetIndex())
+           : nullptr;
 }
 
 //! Progress of a timestamp range used as a source (i.e. with a single input
@@ -838,6 +839,7 @@ void RangeTableFunction::RegisterFunction(BuiltinFunctions& set) {
     RangeDateTimeLocalInit);
   generate_series_in_out.table_scan_progress = RangeDateTimeProgress;
   generate_series_in_out.in_out_function = RangeDateTimeFunction<true>;
+  generate_series_in_out.cardinality = RangeDateTimeCardinality;
   generate_series_in_out.stability = FunctionStability::CONSISTENT;
   generate_series_in_out.get_partition_data = RangeDateTimeGetPartitionData;
   generate_series_in_out.return_type =

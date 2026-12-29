@@ -62,7 +62,7 @@ auto StoreSeq() {
     const auto* seq =
       dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kSeq));
     if (seq) {
-      irs::tests::StoreFieldAt(*doc.Columns(), kSeq, doc.DocId(), *seq);
+      tests::StoreFieldAt(*doc.Columns(), kSeq, doc.DocId(), *seq);
     }
   };
 }
@@ -72,7 +72,7 @@ auto StoreName() {
     const auto* name =
       dynamic_cast<const tests::StringField*>(src.stored.get_by_id(kName));
     if (name) {
-      irs::tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
+      tests::StoreFieldAt(*doc.Columns(), kName, doc.DocId(), *name);
     }
   };
 }
@@ -146,7 +146,7 @@ void Bm25TestCase::TestQueryNorms() {
 
   // by_range multiple
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
@@ -192,7 +192,7 @@ void Bm25TestCase::TestQueryNorms() {
 
   // by_range multiple (3 values)
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
@@ -486,7 +486,7 @@ TEST_P(Bm25TestCase, test_phrase) {
 
     const auto* column = segment.Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     while (!irs::doc_limits::eof(docs->Next())) {
       fetcher.Fetch(docs->Value());
@@ -545,7 +545,7 @@ TEST_P(Bm25TestCase, test_phrase) {
 
     const auto* column = segment.Column(kName);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     while (!irs::doc_limits::eof(docs->Next())) {
       fetcher.Fetch(docs->Value());
@@ -597,7 +597,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by_term
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByTerm filter;
     *filter.mutable_field_id() = kField;
@@ -636,7 +636,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by term multi-segment, same term (same score for all docs)
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     tests::JsonDocGenerator gen(
       resource("simple_sequential_order.json"),
@@ -710,7 +710,7 @@ TEST_P(Bm25TestCase, test_query) {
       fetcher.Clear();
       const auto* column = segment.Column(kSeq);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       auto docs = prepared_filter.ExecuteScored(i, fetcher);
       auto score = docs->PrepareScore();
 
@@ -739,7 +739,7 @@ TEST_P(Bm25TestCase, test_query) {
   // by_term disjunction multi-segment, different terms (same score for all
   // docs)
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     tests::JsonDocGenerator gen(
       resource("simple_sequential_order.json"),
@@ -826,7 +826,7 @@ TEST_P(Bm25TestCase, test_query) {
       fetcher.Clear();
       const auto* column = segment.Column(kSeq);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       auto docs = prepared_filter.ExecuteScored(i, fetcher);
       auto score = docs->PrepareScore();
 
@@ -854,7 +854,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by_prefix empty multi-segment, different terms (same score for all docs)
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     tests::JsonDocGenerator gen(
       resource("simple_sequential.json"),
@@ -932,7 +932,7 @@ TEST_P(Bm25TestCase, test_query) {
       fetcher.Clear();
       const auto* column = segment.Column(kSeq);
       ASSERT_NE(nullptr, column);
-      irs::tests::BlobPointReader values{segment, *column};
+      tests::BlobPointReader values{segment, *column};
       auto docs = prepared_filter.ExecuteScored(i, fetcher);
       auto score = docs->PrepareScore();
 
@@ -960,7 +960,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by_range single
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
@@ -1004,7 +1004,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by_range single
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
@@ -1048,7 +1048,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by_range multiple
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
@@ -1092,7 +1092,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by_range multiple (3 values)
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByRange filter;
     *filter.mutable_field_id() = kField;
@@ -1136,7 +1136,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // by phrase
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::ByPhrase filter;
     *filter.mutable_field_id() = kField;
@@ -1180,7 +1180,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // all
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::All filter;
     filter.SetBoost(1.5f);
@@ -1205,7 +1205,7 @@ TEST_P(Bm25TestCase, test_query) {
 
   // all
   {
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     irs::All filter;
     filter.SetBoost(0.f);
@@ -1317,7 +1317,7 @@ TEST_P(Bm25TestCase, test_order) {
       ASSERT_NE(nullptr, column);
 
       {
-        irs::tests::BlobPointReader values{segment, *column};
+        tests::BlobPointReader values{segment, *column};
 
         query.mutable_options()->term =
           irs::ViewCast<irs::byte_type>(std::string_view("7"));

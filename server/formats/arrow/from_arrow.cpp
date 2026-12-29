@@ -27,10 +27,12 @@
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "iresearch/vector/union.hpp"
 #include "server/formats/arrow/aux_data.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/string_view_type.hpp"
@@ -337,34 +339,26 @@ static void ArrowToDuckDBList(Vector& vector, ArrowArray& array,
   auto& child_array = *array.children[0];
   auto& child_type = list_info.GetChild();
 
-  if (list_size == 0 && start_offset == 0) {
-    D_ASSERT(!child_array.dictionary);
-    ArrowToDuckDBConversion::ColumnArrowToDuckDB(child_vector, child_array,
-                                                 chunk_offset, child_state,
-                                                 list_size, child_type, -1);
+  if (list_size != 0) {
+    ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
+      child_vector, child_array, chunk_offset, child_state, list_size,
+      child_type, NumericCast<int64_t>(start_offset));
+  }
+}
+
+static void NullElementsOfNullArrays(const ValidityMask& arrays,
+                                     idx_t array_size, idx_t count,
+                                     Vector& elements) {
+  if (arrays.CannotHaveNull()) {
     return;
   }
-
-  auto array_physical_type = child_type.GetPhysicalType();
-  switch (array_physical_type) {
-    case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
-      // TODO: add support for offsets
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
-        child_vector, child_array, chunk_offset, child_state, list_size,
-        child_type, NumericCast<int64_t>(start_offset));
-      break;
-    case ArrowArrayPhysicalType::RUN_END_ENCODED:
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
-        child_vector, child_array, chunk_offset, child_state, list_size,
-        child_type, NumericCast<int64_t>(start_offset));
-      break;
-    case ArrowArrayPhysicalType::DEFAULT:
-      ArrowToDuckDBConversion::ColumnArrowToDuckDB(
-        child_vector, child_array, chunk_offset, child_state, list_size,
-        child_type, NumericCast<int64_t>(start_offset));
-      break;
-    default:
-      throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+  auto& validity = FlatVector::ValidityMutable(elements);
+  for (idx_t i = 0; i < count; i++) {
+    if (!arrays.RowIsValid(i)) {
+      for (idx_t j = 0; j < array_size; j++) {
+        validity.SetInvalid(i * array_size + j);
+      }
+    }
   }
 }
 
@@ -403,36 +397,17 @@ static void ArrowToDuckDBArray(Vector& vector, ArrowArray& array,
     }
   }
 
-  // Broadcast the validity mask to the child vector
-  if (array_mask.CanHaveNull()) {
-    auto& child_validity_mask = FlatVector::ValidityMutable(child_vector);
-    for (idx_t i = 0; i < size; i++) {
-      if (!array_mask.RowIsValid(i)) {
-        for (idx_t j = 0; j < array_size; j++) {
-          child_validity_mask.SetInvalid(i * array_size + j);
-        }
-      }
-    }
+  if (child_count == 0) {
+    return;
   }
-
-  auto& child_state = array_state.GetChild(0);
-  auto& child_array = *array.children[0];
-  auto& child_type = array_info.GetChild();
-  if (child_count == 0 && child_offset == 0) {
-    D_ASSERT(!child_array.dictionary);
-    ArrowToDuckDBConversion::ColumnArrowToDuckDB(child_vector, child_array,
-                                                 chunk_offset, child_state,
-                                                 child_count, child_type, -1);
-  } else {
-    if (child_array.dictionary) {
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
-        child_vector, child_array, chunk_offset, child_state, child_count,
-        child_type, NumericCast<int64_t>(child_offset));
-    } else {
-      ArrowToDuckDBConversion::ColumnArrowToDuckDB(
-        child_vector, child_array, chunk_offset, child_state, child_count,
-        child_type, NumericCast<int64_t>(child_offset));
-    }
+  NullElementsOfNullArrays(array_mask, array_size, size, child_vector);
+  const auto& child_type = array_info.GetChild();
+  ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
+    child_vector, *array.children[0], chunk_offset, array_state.GetChild(0),
+    child_count, child_type, NumericCast<int64_t>(child_offset));
+  if (child_type.GetPhysicalType() != ArrowArrayPhysicalType::DEFAULT) {
+    child_vector.Flatten();
+    NullElementsOfNullArrays(array_mask, array_size, size, child_vector);
   }
 }
 
@@ -965,15 +940,13 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
       std::make_unique<Vector>(values_type.GetDuckType(), compressed_size);
 
     ArrowToDuckDBConversion::ColumnArrowToDuckDB(
-      *run_end_encoding.run_ends, run_ends_array, chunk_offset, array_state,
+      *run_end_encoding.run_ends, run_ends_array, 0, array_state,
       compressed_size, run_ends_type);
     auto& values = *run_end_encoding.values;
-    ArrowToDuckDBConversion::SetValidityMask(
-      values, values_array, chunk_offset, compressed_size,
-      NumericCast<int64_t>(parent_offset), nested_offset);
-    ArrowToDuckDBConversion::ColumnArrowToDuckDB(values, values_array,
-                                                 chunk_offset, array_state,
-                                                 compressed_size, values_type);
+    ArrowToDuckDBConversion::SetValidityMask(values, values_array, 0,
+                                             compressed_size, 0, -1);
+    ArrowToDuckDBConversion::ColumnArrowToDuckDB(
+      values, values_array, 0, array_state, compressed_size, values_type);
   }
 
   idx_t scan_offset = GetEffectiveOffset(
@@ -1481,6 +1454,50 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
   return true;
 }
 
+static void ArrowChildToDuckDB(Vector& child, ArrowArray& array,
+                               idx_t child_idx, idx_t chunk_offset,
+                               ArrowArrayScanState& array_state, idx_t size,
+                               const ArrowType& child_type,
+                               int64_t nested_offset,
+                               ValidityMask& parent_mask) {
+  auto& child_array = *array.children[child_idx];
+  auto& child_state = array_state.GetChild(child_idx);
+  const auto parent_offset = NumericCast<uint64_t>(array.offset);
+  const auto set_nulls_of_parent = [&] {
+    if (parent_mask.CannotHaveNull()) {
+      return;
+    }
+    auto& child_mask = FlatVector::ValidityMutable(child);
+    for (idx_t i = 0; i < size; ++i) {
+      if (!parent_mask.RowIsValid(i)) {
+        child_mask.SetInvalid(i);
+      }
+    }
+  };
+  ArrowToDuckDBConversion::SetValidityMask(child, child_array, chunk_offset,
+                                           size, array.offset, nested_offset);
+  switch (child_type.GetPhysicalType()) {
+    case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
+      ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
+        child, child_array, chunk_offset, child_state, size, child_type,
+        nested_offset, &parent_mask, parent_offset);
+      return;
+    case ArrowArrayPhysicalType::RUN_END_ENCODED:
+      ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
+        child, child_array, chunk_offset, child_state, size, child_type,
+        nested_offset, &parent_mask, parent_offset);
+      set_nulls_of_parent();
+      return;
+    case ArrowArrayPhysicalType::DEFAULT:
+      set_nulls_of_parent();
+      ArrowToDuckDBConversion::ColumnArrowToDuckDB(
+        child, child_array, chunk_offset, child_state, size, child_type,
+        nested_offset, &parent_mask, parent_offset, false);
+      return;
+  }
+  throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+}
+
 void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
   Vector& vector, ArrowArray& array, idx_t chunk_offset,
   ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
@@ -1539,111 +1556,55 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
       auto& struct_validity_mask = FlatVector::ValidityMutable(vector);
       for (idx_t child_idx = 0;
            child_idx < NumericCast<idx_t>(array.n_children); child_idx++) {
-        auto& child_entry = child_entries[child_idx];
-        auto& child_array = *array.children[child_idx];
-        auto& child_type = struct_info.GetChild(child_idx);
-        auto& child_state = array_state.GetChild(child_idx);
-
-        ArrowToDuckDBConversion::SetValidityMask(child_entry, child_array,
-                                                 chunk_offset, size,
-                                                 array.offset, nested_offset);
-        if (struct_validity_mask.CanHaveNull()) {
-          auto& child_validity_mark = FlatVector::ValidityMutable(child_entry);
-          for (idx_t i = 0; i < size; i++) {
-            if (!struct_validity_mask.RowIsValid(i)) {
-              child_validity_mark.SetInvalid(i);
-            }
-          }
-        }
-
-        auto array_physical_type = child_type.GetPhysicalType();
-        switch (array_physical_type) {
-          case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
-            ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
-              child_entry, child_array, chunk_offset, child_state, size,
-              child_type, nested_offset, &struct_validity_mask,
-              NumericCast<uint64_t>(array.offset));
-            break;
-          case ArrowArrayPhysicalType::RUN_END_ENCODED:
-            ColumnArrowToDuckDBRunEndEncoded(
-              child_entry, child_array, chunk_offset, child_state, size,
-              child_type, nested_offset, &struct_validity_mask,
-              NumericCast<uint64_t>(array.offset));
-            break;
-          case ArrowArrayPhysicalType::DEFAULT:
-            ColumnArrowToDuckDB(child_entry, child_array, chunk_offset,
-                                child_state, size, child_type, nested_offset,
-                                &struct_validity_mask,
-                                NumericCast<uint64_t>(array.offset), false);
-            break;
-          default:
-            throw NotImplementedException(
-              "ArrowArrayPhysicalType not recognized");
-        }
+        ArrowChildToDuckDB(child_entries[child_idx], array, child_idx,
+                           chunk_offset, array_state, size,
+                           struct_info.GetChild(child_idx), nested_offset,
+                           struct_validity_mask);
       }
       break;
     }
     case LogicalTypeId::UNION: {
-      idx_t type_ids_buffer_idx = array.n_buffers == 1 ? 0 : 1;
-      auto effective_offset =
+      const auto* const type_ids =
+        ArrowBufferData<union_tag_t>(array, array.n_buffers == 1 ? 0 : 1) +
         GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
                            chunk_offset, nested_offset);
-      auto type_ids =
-        ArrowBufferData<int8_t>(array, type_ids_buffer_idx) + effective_offset;
-      D_ASSERT(type_ids);
-      auto members = UnionType::CopyMemberTypes(vector.GetType());
-
-      auto& validity_mask = FlatVector::ValidityMutable(vector);
+      const auto member_count = NumericCast<idx_t>(array.n_children);
+      const auto* const unknown =
+        std::find_if(type_ids, type_ids + size,
+                     [&](union_tag_t tag) { return tag >= member_count; });
+      if (unknown != type_ids + size) {
+        throw InvalidInputException("Arrow union tag out of range: %d",
+                                    *unknown);
+      }
       auto& union_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
-      std::vector<Vector> children;
-      for (idx_t child_idx = 0;
-           child_idx < NumericCast<idx_t>(array.n_children); child_idx++) {
-        Vector child(members[child_idx].second, size);
-        auto& child_array = *array.children[child_idx];
-        auto& child_state = array_state.GetChild(child_idx);
-        auto& child_type = union_info.GetChild(child_idx);
-
-        ArrowToDuckDBConversion::SetValidityMask(
-          child, child_array, chunk_offset, size,
-          NumericCast<int64_t>(parent_offset), nested_offset);
-        auto array_physical_type = child_type.GetPhysicalType();
-
-        switch (array_physical_type) {
-          case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
-            ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
-              child, child_array, chunk_offset, child_state, size, child_type);
-            break;
-          case ArrowArrayPhysicalType::RUN_END_ENCODED:
-            ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
-              child, child_array, chunk_offset, child_state, size, child_type);
-            break;
-          case ArrowArrayPhysicalType::DEFAULT:
-            ArrowToDuckDBConversion::ColumnArrowToDuckDB(
-              child, child_array, chunk_offset, child_state, size, child_type,
-              nested_offset, &validity_mask, false);
-            break;
-          default:
-            throw NotImplementedException(
-              "ArrowArrayPhysicalType not recognized");
+      auto& tags = UnionVector::GetTags(vector);
+      std::copy_n(type_ids, size,
+                  FlatVector::GetDataMutable<union_tag_t>(tags));
+      auto& tag_validity = FlatVector::ValidityMutable(tags);
+      auto& union_validity = FlatVector::ValidityMutable(vector);
+      ValidityMask member_rows(size);
+      member_rows.EnsureWritable();
+      auto* const member_words = member_rows.GetData();
+      for (idx_t i = 0; i < member_count; ++i) {
+        std::fill_n(member_words, ValidityMask::EntryCount(size),
+                    validity_t{0});
+        for (idx_t row = 0; row < size; ++row) {
+          const bool of_member =
+            type_ids[row] == i && union_validity.RowIsValid(row);
+          member_words[row / ValidityMask::BITS_PER_VALUE] |=
+            validity_t{of_member} << (row % ValidityMask::BITS_PER_VALUE);
         }
-
-        children.push_back(std::move(child));
-      }
-
-      for (idx_t row_idx = 0; row_idx < size; row_idx++) {
-        auto tag = NumericCast<uint8_t>(type_ids[row_idx]);
-
-        auto out_of_range = tag >= array.n_children;
-        if (out_of_range) {
-          throw InvalidInputException("Arrow union tag out of range: %d", tag);
+        auto& member = UnionVector::GetMember(vector, i);
+        ArrowChildToDuckDB(member, array, i, chunk_offset, array_state, size,
+                           union_info.GetChild(i), nested_offset, member_rows);
+        const auto member_validity = member.Validity();
+        for (idx_t row = 0; row < size; ++row) {
+          if (type_ids[row] == i && !member_validity.IsValid(row)) {
+            union_validity.SetInvalid(row);
+            tag_validity.SetInvalid(row);
+          }
         }
-
-        const Value& value = children[tag].GetValue(row_idx);
-        vector.SetValue(row_idx, value.IsNull()
-                                   ? Value()
-                                   : Value::UNION(members, tag, value));
       }
-
       break;
     }
     default:
@@ -1808,6 +1769,26 @@ static void SetSelectionVector(SelectionVector& sel, data_ptr_t indices_p,
   }
 }
 
+void ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
+  Vector& vector, ArrowArray& array, idx_t chunk_offset,
+  ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
+  int64_t nested_offset, ValidityMask* parent_mask, uint64_t parent_offset) {
+  switch (arrow_type.GetPhysicalType()) {
+    case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
+      return ColumnArrowToDuckDBDictionary(
+        vector, array, chunk_offset, array_state, size, arrow_type,
+        nested_offset, parent_mask, parent_offset);
+    case ArrowArrayPhysicalType::RUN_END_ENCODED:
+      return ColumnArrowToDuckDBRunEndEncoded(
+        vector, array, chunk_offset, array_state, size, arrow_type,
+        nested_offset, parent_mask, parent_offset);
+    case ArrowArrayPhysicalType::DEFAULT:
+      return ColumnArrowToDuckDB(vector, array, chunk_offset, array_state, size,
+                                 arrow_type, nested_offset, parent_mask,
+                                 parent_offset);
+  }
+}
+
 void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
   Vector& vector, ArrowArray& array, idx_t chunk_offset,
   ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
@@ -1830,26 +1811,8 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
     ArrowToDuckDBConversion::SetValidityMask(*base_vector, *array.dictionary, 0,
                                              dict_length, 0, 0);
     FlatVector::ValidityMutable(*base_vector).SetInvalid(dict_length);
-    auto& dictionary_type = arrow_type.GetDictionary();
-    switch (dictionary_type.GetPhysicalType()) {
-      case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
-        ColumnArrowToDuckDBDictionary(
-          *base_vector, *array.dictionary, 0, array_state,
-          NumericCast<idx_t>(array.dictionary->length), dictionary_type);
-        break;
-      case ArrowArrayPhysicalType::RUN_END_ENCODED:
-        ColumnArrowToDuckDBRunEndEncoded(
-          *base_vector, *array.dictionary, 0, array_state,
-          NumericCast<idx_t>(array.dictionary->length), dictionary_type);
-        break;
-      case ArrowArrayPhysicalType::DEFAULT:
-        ColumnArrowToDuckDB(*base_vector, *array.dictionary, 0, array_state,
-                            NumericCast<idx_t>(array.dictionary->length),
-                            dictionary_type);
-        break;
-      default:
-        throw NotImplementedException("ArrowArrayPhysicalType not recognized");
-    };
+    ColumnArrowToDuckDBEncoded(*base_vector, *array.dictionary, 0, array_state,
+                               dict_length, arrow_type.GetDictionary());
     // the dictionary buffer holds dict_length entries plus one trailing NULL
     // sentinel slot. the inner ColumnArrowToDuckDB call may have replaced the
     // buffer via FlatVector::SetData (e.g. DirectConversion's zero-copy path),
@@ -2069,24 +2032,12 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState& scan_state,
     FlatVector::SetSize(vector, count);
     return;
   }
-  switch (array_physical_type) {
-    case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
-        vector, array, scan_state.chunk_offset, array_state, size, arrow_type);
-      break;
-    case ArrowArrayPhysicalType::RUN_END_ENCODED:
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
-        vector, array, scan_state.chunk_offset, array_state, size, arrow_type);
-      break;
-    case ArrowArrayPhysicalType::DEFAULT:
-      ArrowToDuckDBConversion::SetValidityMask(
-        vector, array, scan_state.chunk_offset, size, parent_array.offset, -1);
-      ArrowToDuckDBConversion::ColumnArrowToDuckDB(
-        vector, array, scan_state.chunk_offset, array_state, size, arrow_type);
-      break;
-    default:
-      throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+  if (array_physical_type == ArrowArrayPhysicalType::DEFAULT) {
+    ArrowToDuckDBConversion::SetValidityMask(
+      vector, array, scan_state.chunk_offset, size, parent_array.offset, -1);
   }
+  ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
+    vector, array, scan_state.chunk_offset, array_state, size, arrow_type);
   FlatVector::SetSize(vector, size);
   if (rows) {
     vector.Slice(*rows, count);

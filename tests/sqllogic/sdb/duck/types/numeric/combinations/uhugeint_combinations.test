@@ -1,0 +1,62 @@
+show-column-names false
+
+control substitution on
+
+# description: Testing resulting types of signed integer types combined with uhugeint
+
+# DuckDB takes DOUBLE, which is not exact above 2^53
+foreach type TINYINT SMALLINT INTEGER BIGINT
+
+query
+select typeof([1::UHUGEINT, 1::${type}]), typeof([1::${type}, 1::UHUGEINT]), typeof(COALESCE(1::UHUGEINT, 1::${type}));
+----
+HUGEINT[]	HUGEINT[]	HUGEINT
+
+query
+select unnest([170141183460469231731687303715884105727::UHUGEINT, (-1)::${type}]);
+----
+170141183460469231731687303715884105727
+-1
+
+query
+select 170141183460469231731687303715884105727::UHUGEINT > (-1)::${type}, (-1)::${type} = 170141183460469231731687303715884105727::UHUGEINT;
+----
+t	f
+
+query
+select 170141183460469231731687303715884105727::UHUGEINT UNION ALL select (-1)::${type} ORDER BY 1;
+----
+-1
+170141183460469231731687303715884105727
+
+endloop
+
+query
+select 9007199254740993::UHUGEINT = 9007199254740992::BIGINT, 9007199254740993::UHUGEINT > 9007199254740992::BIGINT;
+----
+f	t
+
+# unsigned types fit in UHUGEINT
+foreach type UTINYINT USMALLINT UINTEGER UBIGINT
+
+query
+select typeof([1::UHUGEINT, 1::${type}]);
+----
+UHUGEINT[]
+
+endloop
+
+# narrower signed and unsigned types are unchanged
+query
+select typeof([1::TINYINT, 1::UTINYINT]), typeof([1::SMALLINT, 1::USMALLINT]), typeof([1::INTEGER, 1::UINTEGER]), typeof([1::BIGINT, 1::UBIGINT]), typeof([1::HUGEINT, 1::UHUGEINT]);
+----
+SMALLINT[]	INTEGER[]	BIGINT[]	HUGEINT[]	DOUBLE[]
+
+# columns
+statement ok
+CREATE TABLE uhugeint_combinations AS SELECT 170141183460469231731687303715884105727::UHUGEINT u, (-1)::TINYINT t, (-1)::BIGINT b;
+
+query
+SELECT [u, t], u > t, u = b, greatest(u, b) FROM uhugeint_combinations;
+----
+{170141183460469231731687303715884105727,-1}	t	f	170141183460469231731687303715884105727

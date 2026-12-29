@@ -8,6 +8,7 @@ target_sources(
         dml/table_rewrite.cpp
         dml/table_write.cpp
         dml/update.cpp
+        group_runs.cpp
         index/build_index.cpp
         index/reindex.cpp
         index/reindex_removes.cpp
@@ -15,6 +16,7 @@ target_sources(
         index/sink_writer.cpp
         index_scan/ahead.cpp
         index_scan/ann.cpp
+        index_scan/ann_join.cpp
         index_scan/barrier.cpp
         index_scan/bind.cpp
         index_scan/claim.cpp

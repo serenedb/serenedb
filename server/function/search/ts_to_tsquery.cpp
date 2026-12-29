@@ -288,6 +288,23 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
   mutable std::vector<SearchColumnInfo> _held;
 };
 
+bool MatchesWithoutTokens(const irs::Filter& filter) {
+  if (filter.type() == irs::Type<irs::All>::id()) {
+    return true;
+  }
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return false;
+  }
+  const auto& node = irs::utils::downCast<irs::BooleanFilter>(filter);
+  const auto matching = [&](irs::Occur occur) {
+    return static_cast<size_t>(absl::c_count_if(
+      node.Filters(occur),
+      [](const auto& child) { return child && MatchesWithoutTokens(*child); }));
+  };
+  return matching(irs::Occur::Must) == node.Size(irs::Occur::Must) &&
+         matching(irs::Occur::Should) >= node.MinShouldMatch();
+}
+
 void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
                    const SearchColumnInfo& column_info,
                    const duckdb::BoundFunctionExpression& func) {
@@ -317,6 +334,10 @@ void FromToTsquery(BoolTarget parent, const FilterContext& ctx,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("to_tsquery parse error: ", parser_ctx.error_message),
       ERR_HINT(kSyntaxHint));
+  }
+  if (column_info.nullable && !column_info.index_fields &&
+      MatchesWithoutTokens(root)) {
+    AddNullMarkers({&root, irs::Occur::MustNot}, NullMarkerOf(column_info));
   }
   PlanPhrases(root, ctx.client_context, [&](irs::field_id field) {
     if (field == parser_ctx.default_field_id) {

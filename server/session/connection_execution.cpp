@@ -343,7 +343,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::EmptyResult(
 }
 
 void ConnectionContext::StartDeadline() {
-  query_deadline = caller_deadline;
+  auto deadline = caller_deadline;
   const auto max_execution_time =
     duckdb::Settings::Get<duckdb::MaxExecutionTimeSetting>(*this);
   if (max_execution_time > 0) {
@@ -351,10 +351,11 @@ void ConnectionContext::StartDeadline() {
       irs::BoundedTimeout(absl::Milliseconds(max_execution_time));
     const auto own = duckdb::NumericCast<duckdb::idx_t>(
       duckdb::TimePoint::Now() + duckdb::TimePoint::FromNanos(limit.count()));
-    if (!query_deadline.IsValid() || own < query_deadline.GetIndex()) {
-      query_deadline = own;
+    if (!deadline.IsValid() || own < deadline.GetIndex()) {
+      deadline = own;
     }
   }
+  SetDeadline(deadline);
 }
 
 void ConnectionContext::StartQuery(std::string_view query,
@@ -412,7 +413,7 @@ duckdb::ErrorData ConnectionContext::EndQuery(QueryEnd end) {
   StopReadingProgress();
   _active_query->progress_bar.reset();
   _active_query.reset();
-  query_deadline.SetInvalid();
+  SetDeadline({});
   try {
     EndTransaction(end);
   } catch (const std::exception& ex) {
@@ -616,6 +617,7 @@ std::shared_ptr<duckdb::BufferedData> ConnectionContext::StartExecutor(
   executor.SetResultBuffer(buffer);
   executor.SetCallerDrives(parameters.caller_drives);
   executor.SetDriverOnly(statement.properties.parallel_unsafe);
+  statement.physical_plan->SeedSamples(random_engine);
   executor.Initialize(std::move(collector));
   SDB_ASSERT(executor.GetTypes() == statement.types);
 
@@ -663,6 +665,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
   try {
     EnsureTransaction();
     StartQuery(statement.query);
+    SetDeadline({});
     ExecuteTransaction(info);
     result = EmptyResult(duckdb::StatementType::TRANSACTION_STATEMENT);
   } catch (const std::exception& ex) {
@@ -670,7 +673,7 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitTransaction(
     result = std::make_unique<duckdb::QueryResult>(Failed(ex, statement.query));
   }
   _active_query.reset();
-  query_deadline.SetInvalid();
+  SetDeadline({});
   duckdb::ErrorData error;
   FinishQuery(error);
   if (error.HasError() && !result->HasError()) {

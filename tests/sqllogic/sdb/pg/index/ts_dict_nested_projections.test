@@ -1,0 +1,145 @@
+statement ok
+CREATE TEXT SEARCH DICTIONARY tdnp_words AS split_text(case := 'lower') WITH (frequency, position, offset);
+
+
+statement ok
+CREATE TABLE tdnp_t (id INTEGER PRIMARY KEY, k VARCHAR NOT NULL, body VARCHAR, n INTEGER);
+
+
+statement ok
+CREATE INDEX tdnp_t_idx ON tdnp_t USING inverted(id, k, body tdnp_words, n);
+
+
+statement ok
+INSERT INTO tdnp_t VALUES (1, 'a', 'red fox', 1), (2, 'b', 'blue fox fox', 7), (3, 'a', 'red red dog', 2);
+
+
+statement ok
+CREATE VIEW tdnp_v AS SELECT id, k FROM tdnp_t;
+
+
+statement ok
+CREATE VIEW tdnp_idx_v AS SELECT k, body, n FROM tdnp_t_idx;
+
+
+query
+WITH s AS (SELECT k FROM tdnp_t) SELECT count(DISTINCT k) AS n FROM s;
+----
+n
+2
+
+
+query
+SELECT count(DISTINCT k) AS n FROM (SELECT k FROM (SELECT id, k FROM tdnp_t) a) b;
+----
+n
+2
+
+
+query
+SELECT count(DISTINCT k) AS n FROM (SELECT k FROM tdnp_v) s;
+----
+n
+2
+
+
+query
+SELECT min(k) AS lo, max(k) AS hi FROM (SELECT k FROM (SELECT id, k FROM tdnp_t) a) b;
+----
+lo	hi
+a	b
+
+
+query
+SELECT list_sort(array_agg(DISTINCT k)) AS ks FROM (SELECT k FROM (SELECT id, k FROM tdnp_t) a) b;
+----
+ks
+{a,b}
+
+
+query
+WITH s AS (SELECT k FROM tdnp_t) SELECT k, count(*) AS docs FROM s GROUP BY k ORDER BY k;
+----
+k	docs
+a	2
+b	1
+
+
+query
+SELECT k, count(*) AS docs FROM (SELECT k, n FROM (SELECT id, k, n FROM tdnp_t) a) b WHERE n < 5 GROUP BY k ORDER BY k;
+----
+k	docs
+a	2
+
+
+query
+WITH s AS (SELECT k FROM tdnp_t_idx) SELECT list_sort(ts_dict_agg(k)) AS terms FROM s;
+----
+terms
+{a,b}
+
+
+query
+SELECT list_sort(ts_dict_agg(k)) AS terms, list_sort(ts_dict_count(k)) AS docs FROM (SELECT k FROM (SELECT k, n FROM tdnp_idx_v) a) b;
+----
+terms	docs
+{a,b}	{1,2}
+
+
+query
+WITH s AS (SELECT id, body FROM tdnp_t_idx) SELECT id, ts_offsets(body) AS offs FROM s WHERE body @@ 'fox' ORDER BY id;
+----
+id	offs
+1	{4,7}
+2	{5,8,9,12}
+
+
+query
+SELECT ts_dict_agg(k) AS terms, ts_dict_count(k) AS docs FROM tdnp_idx_v WHERE n < 5;
+----
+terms	docs
+{a}	{2}
+
+
+query
+SELECT ts_dict_count(k) AS docs FROM tdnp_idx_v WHERE n < 5;
+----
+docs
+{2}
+
+
+query
+SELECT ts_dict_count(k) AS docs FROM (SELECT k, n FROM tdnp_t_idx) s WHERE n < 5;
+----
+docs
+{2}
+
+
+query
+SELECT list_sort(ts_dict_count(body)) AS docs FROM tdnp_idx_v WHERE n < 5;
+----
+docs
+{1,1,2}
+
+
+query
+SELECT ts_dict_score(k) AS scores FROM tdnp_idx_v WHERE k = 'a';
+----
+scores
+{1}
+
+
+statement ok
+DROP VIEW tdnp_v;
+
+
+statement ok
+DROP VIEW tdnp_idx_v;
+
+
+statement ok
+DROP TABLE tdnp_t;
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY tdnp_words;

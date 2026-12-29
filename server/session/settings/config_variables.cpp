@@ -231,6 +231,9 @@ struct VariableDescription {
   duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   uint64_t (*number)(std::string_view name,
                      const duckdb::Value& value) = nullptr;
+  // The callback acts on the session, or reads an object that can still be
+  // created before the value is set
+  bool only_when_set = false;
 };
 
 struct NamedVariable {
@@ -483,34 +486,19 @@ void ResetSessionAuthCallback(duckdb::ClientContext& ctx,
   SessionSettings::Reset(ctx, "role", scope);
 }
 
-void NoOverwriteClientEncoding(duckdb::ClientContext& ctx, duckdb::SetScope,
-                               duckdb::Value& value) {
-  auto canonicalize = [](std::string_view name) {
-    if (name.size() >= 2 && (name.front() == '\'' || name.front() == '"') &&
-        name.front() == name.back()) {
-      name.remove_prefix(1);
-      name.remove_suffix(1);
-    }
-    auto cleaned_str =
-      absl::StrReplaceAll(name, {{"-", ""}, {"_", ""}, {" ", ""}});
-    absl::AsciiStrToUpper(&cleaned_str);
-    return cleaned_str;
-  };
-
-  duckdb::Value current;
-  bool got_current = ConnectionContext::Get(ctx).TryGetCurrentSetting(
-                       "client_encoding", current) &&
-                     !current.IsNull();
-  std::string new_str = value.ToString();
-  std::string new_canonical = canonicalize(new_str);
-  if (got_current && canonicalize(current.ToString()) == new_canonical) {
-    return;
+void SetClientEncoding(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  const auto given = value.ToString();
+  std::string name;
+  absl::c_copy_if(given, std::back_inserter(name), absl::ascii_isalnum);
+  if (!absl::EqualsIgnoreCase(name, "utf8") &&
+      !absl::EqualsIgnoreCase(name, "unicode")) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG("parameter \"client_encoding\" cannot be changed "
+                            "from \"UTF8\" to \"",
+                            given, "\""));
   }
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
-                  ERR_MSG("parameter \"client_encoding\" cannot be changed "
-                          "from \"",
-                          got_current ? current.ToString() : std::string{},
-                          "\" to \"", new_str, "\""));
+  value = duckdb::Value{"UTF8"};
 }
 
 void CheckTimeZone(duckdb::ClientContext&, duckdb::SetScope,
@@ -969,6 +957,18 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
+    "sdb_maxsim_overfetch",
+    {
+      kUserSetting,
+      LogicalTypeId::UINTEGER,
+      "How many index entries each query vector of a maxsim() search keeps, "
+      "as a multiple of the LIMIT. Rows reached by no kept entry are not "
+      "candidates, so a larger value raises recall at the cost of latency.",
+      [] { return duckdb::Value::UINTEGER(10); },
+      RejectZero<"sdb_maxsim_overfetch">,
+    },
+  },
+  {
     "sdb_ivf_max_search_fanout",
     {
       kUserSetting,
@@ -1200,7 +1200,8 @@ constexpr NamedVariable kSettings[] = {
       "a pattern is compiled once per server rather than once per query. "
       "The least recently used patterns are dropped first; a pattern in use "
       "by a running query stays alive until it finishes. 0, the default, "
-      "keeps nothing: each query compiles its own patterns. Server-global.",
+      "keeps nothing: a pattern is compiled again once no running query uses "
+      "it. Server-global.",
       [] {
         return duckdb::Value::UBIGINT(irs::PatternCache::kDefaultCapacity);
       },
@@ -1535,7 +1536,7 @@ constexpr NamedVariable kSettings[] = {
       LogicalTypeId::VARCHAR,
       "Sets the client's character set encoding.",
       [] { return duckdb::Value{"UTF8"}; },
-      NoOverwriteClientEncoding,
+      SetClientEncoding,
     },
   },
   {
@@ -1862,6 +1863,7 @@ constexpr NamedVariable kSettings[] = {
       .description = "Sets the current role.",
       .default_value = [] { return duckdb::Value{"none"}; },
       .set_callback = SetRoleCallback,
+      .only_when_set = true,
     },
   },
   {
@@ -1874,17 +1876,21 @@ constexpr NamedVariable kSettings[] = {
         [] { return duckdb::Value{irs::StaticStrings::kDefaultUser}; },
       .set_callback = SetSessionAuthCallback,
       .reset_callback = ResetSessionAuthCallback,
+      .only_when_set = true,
     },
   },
   {
     "request.jwt.claims",
     {
-      kUserSetting,
-      LogicalTypeId::VARCHAR,
-      "The claims of the token the session logged in with, as JSON, "
-      "which such a session cannot change. Other sessions may set it.",
-      [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
-      SetJwtClaims,
+      .access = kUserSetting,
+      .type = LogicalTypeId::VARCHAR,
+      .description =
+        "The claims of the token the session logged in with, as JSON, "
+        "which such a session cannot change. Other sessions may set it.",
+      .default_value =
+        [] { return duckdb::Value{duckdb::LogicalType::VARCHAR}; },
+      .set_callback = SetJwtClaims,
+      .only_when_set = true,
     },
   },
   {
@@ -1898,6 +1904,7 @@ constexpr NamedVariable kSettings[] = {
         "tablespace).",
       .default_value = [] { return duckdb::Value{""}; },
       .set_callback = SetDefaultTablespace,
+      .only_when_set = true,
     },
   },
   {
@@ -1980,7 +1987,7 @@ void SettingCallback(duckdb::SettingCallbackInfo& info, duckdb::Value& value) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("parameter \"", name, "\" cannot be set locally"));
   }
-  if (!info.context) {
+  if (!info.context || (info.only_checks && setting.only_when_set)) {
     return;
   }
   if (info.is_reset && setting.reset_callback) {

@@ -315,6 +315,7 @@ class Creation final {
     const auto copy = tree->Copy();
     if (in.place == StoredPlace::ViewQuery) {
       binder->AddBoundView(in.holder);
+      binder->BindTypesOnly();
       TakeColumns(binder->Bind(*copy), result);
       return;
     }

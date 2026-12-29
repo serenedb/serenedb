@@ -373,28 +373,6 @@ std::unique_ptr<ParsedExpression> RowOfCall(
   return std::move(subquery);
 }
 
-bool IsExactType(const LogicalType& result) {
-  return result.IsValid() &&
-         !TypeVisitor::Contains(result, [](const LogicalType& type) {
-           switch (type.id()) {
-             case LogicalTypeId::INVALID:
-             case LogicalTypeId::SQLNULL:
-             case LogicalTypeId::UNKNOWN:
-             case LogicalTypeId::ANY:
-             case LogicalTypeId::TEMPLATE:
-             case LogicalTypeId::UNBOUND:
-             case LogicalTypeId::DECIMAL:
-             case LogicalTypeId::TIMESTAMP:
-             case LogicalTypeId::TIMESTAMP_SEC:
-             case LogicalTypeId::TIMESTAMP_MS:
-             case LogicalTypeId::TIMESTAMP_NS:
-               return true;
-             default:
-               return false;
-           }
-         });
-}
-
 bool NamesOnlyParameters(ParsedExpression& expr, DummyBinding& parameters,
                          std::vector<identifier_set_t>& lambda_params,
                          bool& names_parameter) {
@@ -1806,6 +1784,9 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
   UnfoldedRoutine result{.function = &routine, .scope = scope};
   if (binder.global_binder_state->macro_type_probing && !is_window &&
       IsExactType(ResultTypeOf(definition))) {
+    for (auto& argument : call.arguments) {
+      RecordUnused(*this, *argument, depth);
+    }
     result.probed = true;
     return result;
   }

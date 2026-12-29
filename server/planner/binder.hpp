@@ -502,6 +502,7 @@ class Binder : public std::enable_shared_from_this<Binder> {
     std::shared_ptr<const sdb::catalog::InstanceDirectory> directory);
   void AddBoundView(const sdb::catalog::Object& view);
 
+  void BindTypesOnly() { global_binder_state->macro_type_probing++; }
   optional_ptr<DefinitionRecorder> GetRecorder() const {
     return global_binder_state->recorder;
   }

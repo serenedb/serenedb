@@ -111,6 +111,10 @@ TEST_F(TemporaryMemoryManagerTest, OperatorLimitAppliesWhenTheSessionIsFull) {
   auto state = duckdb::TemporaryMemoryManager::Get(context).Register(context);
   state->SetRemainingSizeAndUpdateReservation(context, 128 * kMiB);
   EXPECT_EQ(state->GetReservation(), 8 * kMiB);
+
+  LimitServer(64 * kMiB);
+  state->SetRemainingSizeAndUpdateReservation(context, 256 * kMiB);
+  EXPECT_EQ(state->GetReservation(), 8 * kMiB);
 }
 
 TEST_F(TemporaryMemoryManagerTest, DoesNotLimitStatesWithoutTemporaryStorage) {

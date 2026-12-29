@@ -222,9 +222,11 @@ idx_t TemporaryMemoryManager::LevelReservation(
     if (lower_bound >= upper_bound) {
       new_reservation = lower_bound;
     } else {
-      new_reservation = level.remaining_size > level.memory_limit
-                          ? ComputeReservation(level, temporary_memory_state)
-                          : upper_bound;
+      new_reservation =
+        level.remaining_size > level.memory_limit
+          ? std::min(query_max_memory,
+                     ComputeReservation(level, temporary_memory_state))
+          : upper_bound;
     }
 
     return new_reservation;

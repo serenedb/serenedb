@@ -582,7 +582,7 @@ optional_idx JSONStructureDescription::FindChild(const char* key_ptr,
       return hint;
     }
   }
-  const auto it = key_map.find(JSONKey{key_ptr, key_size});
+  const auto it = key_map.find(std::string_view(key_ptr, key_size));
   if (it == key_map.end()) {
     return optional_idx();
   }
@@ -597,10 +597,7 @@ idx_t JSONStructureDescription::GetOrCreateChildIndex(const char* key_ptr,
     return found.GetIndex();
   }
   children.emplace_back(key_ptr, key_size);
-  const auto& persistent_key_string = *children.back().key;
-  key_map.emplace(
-    JSONKey{persistent_key_string.c_str(), persistent_key_string.length()},
-    children.size() - 1);
+  key_map.emplace(*children.back().key, children.size() - 1);
   return children.size() - 1;
 }
 

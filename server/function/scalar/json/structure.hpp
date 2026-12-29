@@ -11,7 +11,10 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/json/path.hpp"
 
 namespace duckdb {
@@ -107,7 +110,7 @@ struct JSONStructureDescription {
   TimestampOffsetState timestamp_offset_state = TimestampOffsetState::UNKNOWN;
 
   //! Map to children and children
-  json_key_map_t<idx_t> key_map;
+  irs::containers::FlatHashMap<std::string_view, idx_t> key_map;
   std::vector<JSONStructureNode> children;
 
   //! Candidate types (if auto-detecting and type == LogicalTypeId::VARCHAR)

@@ -180,7 +180,7 @@ class ColumnReader {
     uint64_t first_row = 0;
   };
 
-  virtual ~ColumnReader() = default;
+  virtual ~ColumnReader();
 
   static std::unique_ptr<ColumnReader> Make(const ColumnMeta& meta,
                                             uint64_t cache_id);
@@ -534,7 +534,13 @@ class ColumnReader {
                                            duckdb::Vector& result) const;
 
   field_id _id;
-  std::unique_ptr<std::atomic<bool>[]> _touched;
+  struct BlockMarks {
+    std::atomic<bool> touched;
+    std::atomic<bool> read;
+  };
+
+  std::unique_ptr<BlockMarks[]> _marks;
+  mutable std::atomic<uint64_t> _read_texts = 0;
   std::span<const ColumnBlockMeta> _segments;
   std::vector<uint64_t> _offsets;
   uint8_t _compression_level = 0;

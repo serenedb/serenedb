@@ -753,6 +753,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     if (entries.full || entries.streams) {
       return;
     }
+    NoteRead();
     if constexpr (kReadsChains<Leaf>) {
       if (asked.few || FewChains(asked)) {
         entries.EnsureRows(asked.count, entry_at);
@@ -762,6 +763,8 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.EnsureEach(asked.count, entry_at, ReadsSingles(asked));
     if (entries.Complete()) {
       Admit();
+    } else if (entries.MostlyDecoded() && ReadBeforeCounts()) {
+      EnsureDictionary();
     }
   }
 
@@ -784,9 +787,21 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     }
   }
 
+  bool NoteRead() {
+    if (!read_before) {
+      read_before = ReadBefore(cache_slot, DictionaryBytes(entries.header));
+    }
+    return *read_before;
+  }
+
+  bool ReadBeforeCounts() {
+    return NoteRead() && duckdb::GlobalObjectCache::Get().ReadTextsFit();
+  }
+
   bool SecondRead() {
     if (!second_read) {
-      second_read = SecondTouch(cache_slot);
+      const bool counts = ReadBeforeCounts();
+      second_read = SecondTouch(cache_slot) || counts;
     }
     return *second_read;
   }
@@ -893,6 +908,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
   uint32_t next_frame = 0;
   bool room;
   bool looked_up = false;
+  std::optional<bool> read_before;
   std::optional<bool> second_read;
 };
 

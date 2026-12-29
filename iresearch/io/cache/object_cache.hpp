@@ -177,6 +177,15 @@ class GlobalObjectCache final {
   idx_t GetCurrentMemory() const {
     return object_memory.load() + decoded_memory.load();
   }
+  void AddReadTexts(idx_t bytes) noexcept {
+    read_texts.fetch_add(bytes, std::memory_order_relaxed);
+  }
+  void DropReadTexts(idx_t bytes) noexcept {
+    read_texts.fetch_sub(bytes, std::memory_order_relaxed);
+  }
+  bool ReadTextsFit() const noexcept {
+    return read_texts.load(std::memory_order_relaxed) <= GetMaxMemory();
+  }
   std::optional<idx_t> ExplicitMaxMemory() const;
   void SetMaxMemory(idx_t max_memory);
   void SetMaxMemory(std::optional<idx_t> max_memory);
@@ -219,6 +228,7 @@ class GlobalObjectCache final {
   std::atomic<idx_t> object_memory{0};
   std::atomic<idx_t> decoded_memory{0};
   std::atomic<idx_t> held_memory{0};
+  std::atomic<idx_t> read_texts{0};
 };
 
 }  // namespace duckdb

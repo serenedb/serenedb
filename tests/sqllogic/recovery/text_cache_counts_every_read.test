@@ -1,0 +1,106 @@
+# description: while all texts that were read fit into the cache, a filter that looks at a few texts of a block counts as a read of it, and the next read keeps the block, also when it needs only a part of it; when they don't fit, only reads of whole blocks count
+
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+SET GLOBAL sdb_object_cache_size = 1000000
+
+foreach table read_texts_a read_texts_b read_texts_c
+
+statement ok
+CREATE TABLE ${table} (id INTEGER, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0)
+
+statement count 8192
+INSERT INTO ${table} SELECT i, 'a text with number ' || i % 5000 || repeat(' and more', 9) FROM range(8192) r(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+query
+SELECT count(*) AS n FROM ${table} WHERE id % 20 = 3 AND t LIKE '%number 7%'
+----
+n
+10
+
+endloop
+
+foreach kept false true
+
+query
+SELECT count(DISTINCT t) AS texts FROM read_texts_a
+----
+texts
+5000
+
+query
+SELECT (memory_usage_bytes > 500000) = ${kept} AS as_expected FROM sdb_memory() WHERE tag = 'OBJECT_CACHE'
+----
+as_expected
+t
+
+endloop
+
+statement ok
+DROP TABLE read_texts_a
+
+foreach size 1 1000000
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${size}
+
+endloop
+
+query
+SELECT count(*) AS n FROM read_texts_b WHERE id % 20 = 3 AND t LIKE '%number 7%'
+----
+n
+10
+
+query
+SELECT memory_usage_bytes > 500000 AS keeps_texts FROM sdb_memory() WHERE tag = 'OBJECT_CACHE'
+----
+keeps_texts
+f
+
+statement ok
+DROP TABLE read_texts_b
+
+query
+SELECT count(*) AS n FROM read_texts_c WHERE id % 20 = 3 AND t LIKE '%number 7%'
+----
+n
+10
+
+query
+SELECT memory_usage_bytes > 500000 AS keeps_texts FROM sdb_memory() WHERE tag = 'OBJECT_CACHE'
+----
+keeps_texts
+t
+
+foreach size 1 1000000
+
+statement ok
+SET GLOBAL sdb_object_cache_size = ${size}
+
+endloop
+
+query
+SELECT count(DISTINCT t) AS texts FROM read_texts_c
+----
+texts
+5000
+
+query
+SELECT memory_usage_bytes > 500000 AS keeps_texts FROM sdb_memory() WHERE tag = 'OBJECT_CACHE'
+----
+keeps_texts
+t
+
+statement ok
+RESET GLOBAL sdb_object_cache_size
+
+statement ok
+DROP TABLE read_texts_c

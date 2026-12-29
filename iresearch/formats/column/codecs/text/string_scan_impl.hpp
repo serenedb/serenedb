@@ -108,6 +108,9 @@ struct EntryFrames {
     if constexpr (kDedup) {
       dictionary = duckdb::DictionaryVector::CreateReusableDictionary(
         type, header.entry_count);
+      if (header.sorted != 0) {
+        dictionary->SetOrdered();
+      }
     } else {
       dictionary = std::make_shared<duckdb::DictionaryEntry>(
         duckdb::Vector{type, header.entry_count});

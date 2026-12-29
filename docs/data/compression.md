@@ -42,7 +42,7 @@ A column's codec is either picked automatically (`auto`, the default) or named e
 
 A row group whose values are all equal is stored as `constant` whatever the codec, and so is a text row group of only `NULL`s.
 
-Filters and expressions on a text column stored with a dictionary codec (`dict_fsst`, `dict_lz4`, `dict_zstd`) get cheaper the more its values repeat, and so do filters on a `UUID` column stored with `dict`.
+Filters, expressions, `MIN` and `MAX` on a text column stored with a dictionary codec (`dict_fsst`, `dict_lz4`, `dict_zstd`) get cheaper the more its values repeat, and so do filters on a `UUID` column stored with `dict`.
 
 Queries that use only the lengths of a text column's values (`length`, `char_length`, `character_length`, `len`, `octet_length`, `strlen`, comparisons with `''`) or their first characters (`left`, `substring` from constant positions) take less time than reading the values. On a local disk, comparisons with `''` and the length tests that mean the same (any of these length functions compared as `= 0`, `<= 0`, `< 1`, `<> 0`, `> 0` or `>= 1`) read only the sizes of the values with every text codec, and `octet_length`, `strlen` and the character lengths of ASCII-only values do so over `uncompressed`, `lz4`, `zstd`, `dict_lz4` and `dict_zstd` columns.
 

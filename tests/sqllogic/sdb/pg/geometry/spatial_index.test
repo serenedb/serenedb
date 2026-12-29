@@ -1,0 +1,425 @@
+control substitution on
+
+# An index of a column of shapes: the ways to create one, what it is asked, and
+# what happens to it when the table changes.
+
+statement ok
+CREATE TABLE places (id INTEGER PRIMARY KEY, geom GEOMETRY(Point, 4326), geog GEOGRAPHY, n INTEGER)
+
+
+statement ok
+CREATE INDEX ON places USING gist (geom)
+
+
+statement ok
+CREATE INDEX ON places USING gist (geom gist_geometry_ops_nd)
+
+
+statement ok
+CREATE INDEX ON places USING spgist (geom public.spgist_geometry_ops_2d)
+
+
+statement ok
+CREATE INDEX ON places USING gist (geog gist_geography_ops)
+
+
+statement ok
+CREATE INDEX ON places USING btree (geom btree_geometry_ops)
+
+
+statement ok
+CREATE INDEX ON places (geog)
+
+
+statement error
+CREATE INDEX ON places USING gist (n)
+----
+db error: ERROR: data type integer has no default operator class for access method "gist"
+HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
+
+
+statement error
+CREATE INDEX ON places USING gist (geom, n)
+----
+db error: ERROR: data type integer has no default operator class for access method "gist"
+HINT: GiST and SP-GiST indexes take columns of type geometry or geography.
+
+
+statement error
+CREATE INDEX ON places USING brin (geom)
+----
+db error: ERROR: access method "brin" does not exist
+
+
+statement error
+CREATE INDEX ON places USING gist (geom gist_int4_ops)
+----
+db error: ERROR: Unknown opclass 'gist_int4_ops' on column 'geom': no text dictionary by that name in schema 'public'
+
+
+statement error
+CREATE INDEX ON places (n gist_geometry_ops_2d)
+----
+db error: ERROR: Unknown opclass 'gist_geometry_ops_2d' on column 'n': no text dictionary by that name in schema 'public'
+
+
+query
+SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'places' ORDER BY indexname
+----
+indexname	indexdef
+places_geog_idx	CREATE INDEX places_geog_idx ON public.places USING inverted (geog)
+places_geog_idx1	CREATE INDEX places_geog_idx1 ON public.places USING inverted (geog)
+places_geom_idx	CREATE INDEX places_geom_idx ON public.places USING inverted (geom)
+places_geom_idx1	CREATE INDEX places_geom_idx1 ON public.places USING inverted (geom)
+places_geom_idx2	CREATE INDEX places_geom_idx2 ON public.places USING inverted (geom)
+places_geom_idx3	CREATE INDEX places_geom_idx3 ON public.places USING inverted (geom)
+places_pkey	CREATE UNIQUE INDEX places_pkey ON public.places USING inverted (id)
+
+
+statement ok
+INSERT INTO places VALUES
+  (1, 'SRID=4326;POINT(13.4 52.5)', 'POINT(13.4 52.5)', 1),
+  (2, 'SRID=4326;POINT(13.5 52.5)', 'POINT(13.5 52.5)', 2),
+  (3, 'SRID=4326;POINT EMPTY', 'POINT EMPTY', 3),
+  (4, NULL, NULL, 4),
+  (5, 'SRID=4326;POINT(-70 -33)', 'LINESTRING(-70 -33, 13.4 52.5)', 5)
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geom, 'SRID=4326;POINT(13.45 52.5)', 0.06) ORDER BY id
+----
+id
+1
+2
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geog, 'POINT(13.41 52.5)', 1000) ORDER BY id
+----
+id
+1
+5
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geom::GEOGRAPHY, 'POINT(13.41 52.5)', 1000) ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM places WHERE geom = 'SRID=4326;POINT(-70 -33)' OR geom IS NULL ORDER BY id
+----
+id
+4
+5
+
+
+query
+SELECT id FROM places WHERE NOT ST_Intersects(geom, ST_MakeEnvelope(13, 52, 14, 53, 4326)) ORDER BY id
+----
+id
+3
+5
+
+
+# --- another coordinate system is the same error with the index as without it ---
+
+statement error
+SELECT id FROM places WHERE ST_Intersects(geom, 'SRID=3857;POINT(0 0)')
+----
+db error: ERROR: Cannot call function "st_intersects" with geometries of different coordinate reference systems (CRS).
+First geometry type is in 'EPSG:4326' which is not compatible with 'EPSG:3857'.
+ * Use 'ST_SetCRS' to explicitly override the CRS of a geometry expression, without performing a transformation.
+
+
+# --- prepared statements ---
+
+statement ok
+PREPARE near (GEOGRAPHY, DOUBLE PRECISION) AS SELECT id FROM places WHERE ST_DWithin(geog, $1, $2) ORDER BY id
+
+
+query
+EXECUTE near('POINT(13.5 52.5)', 10)
+----
+id
+2
+
+
+query
+EXECUTE near('POINT(-70 -33)', 10)
+----
+id
+5
+
+
+query
+EXECUTE near('POINT(-70 -33)', 2e7)
+----
+id
+1
+2
+5
+
+
+statement ok
+DEALLOCATE near
+
+
+# --- changes of the rows ---
+
+statement ok
+UPDATE places SET geom = 'SRID=4326;POINT(20 20)', geog = 'POINT(20 20)' WHERE id = 1
+
+
+statement ok
+DELETE FROM places WHERE id = 2
+
+
+statement ok
+INSERT INTO places VALUES (6, 'SRID=4326;POINT(20.001 20)', 'POINT(20.001 20)', 6)
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geom, 'SRID=4326;POINT(20 20)', 0.01) ORDER BY id
+----
+id
+1
+6
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geog, 'POINT(20 20)', 100.5) ORDER BY id
+----
+id
+1
+
+
+query
+SELECT id FROM places WHERE ST_DWithin(geog, 'POINT(13.5 52.5)', 10) ORDER BY id
+----
+id
+
+
+# --- a changed type ---
+
+statement ok
+CREATE TABLE changing (id INTEGER, shape GEOMETRY(Point))
+
+
+statement ok
+CREATE INDEX ON changing (shape)
+
+
+statement ok
+INSERT INTO changing VALUES (1, 'POINT(1 1)'), (2, 'POINT(9 9)')
+
+
+statement ok
+ALTER TABLE changing ALTER COLUMN shape TYPE GEOMETRY USING shape::GEOMETRY
+
+
+statement ok
+INSERT INTO changing VALUES (3, 'LINESTRING(0 0, 9 9)')
+
+
+query
+SELECT id FROM changing WHERE ST_Intersects(shape, 'POINT(9 9)') ORDER BY id
+----
+id
+2
+3
+
+
+statement ok
+ALTER TABLE changing ALTER COLUMN shape TYPE GEOGRAPHY USING shape::GEOGRAPHY
+
+
+query
+SELECT id FROM changing WHERE ST_DWithin(shape, 'POINT(9 9)', 10) ORDER BY id
+----
+id
+2
+3
+
+
+statement ok
+ALTER TABLE changing DROP COLUMN shape
+
+
+statement ok
+DROP TABLE changing
+
+
+# --- an expression, some of the rows, a unique key, words beside shapes ---
+
+statement ok
+CREATE TABLE towns (id INTEGER, lon DOUBLE PRECISION, lat DOUBLE PRECISION, name TEXT, area GEOMETRY)
+
+
+statement ok
+CREATE INDEX towns_place ON towns ((ST_Point(lon, lat)::GEOGRAPHY))
+
+
+statement ok
+CREATE INDEX towns_area ON towns (area) WHERE name IS NOT NULL
+
+
+statement ok
+INSERT INTO towns VALUES
+  (1, 13.4, 52.5, 'Berlin', 'POLYGON((13 52, 14 52, 14 53, 13 53, 13 52))'),
+  (2, 13.06, 52.4, 'Potsdam', 'POLYGON((13 52.3, 13.2 52.3, 13.2 52.5, 13 52.3))'),
+  (3, 11.6, 48.1, NULL, 'POLYGON((11 48, 12 48, 12 49, 11 48))'),
+  (4, NULL, 1, 'Nowhere', NULL)
+
+
+query
+SELECT id FROM towns WHERE ST_DWithin(ST_Point(lon, lat)::GEOGRAPHY, 'POINT(13.1 52.4)', 5000)
+----
+id
+2
+
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM towns WHERE ST_DWithin(ST_Point(lon, lat)::GEOGRAPHY, 'POINT(13.1 52.4)', 5000)
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: towns; Projections: id
+  Index Filter:
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Cells: 91; Verify: false}
+  Table Filter:
+    Geo {Field: CAST(st_point(lon, lat) AS geography)(string); Predicate: st_dwithin(CAST(st_point(lon, lat) AS geography), 'POINT(13.1 52.4)'::GEOGRAPHY, 5000, true); Cells: 91; Verify: table filter}
+
+
+query
+SELECT id FROM towns WHERE ST_Contains(area, 'POINT(13.15 52.42)') AND name IS NOT NULL ORDER BY id
+----
+id
+1
+2
+
+
+query
+SELECT id FROM towns WHERE ST_Contains(area, 'POINT(11.9 48.1)')
+----
+id
+3
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY spatial_index_words AS split_text(case := 'lower')
+
+
+statement ok
+CREATE INDEX towns_all ON towns USING inverted (id, name spatial_index_words, area)
+
+
+query
+SELECT id FROM towns_all WHERE name @@ 'potsdam' OR ST_Contains(area, 'POINT(13.9 52.1)') ORDER BY id
+----
+id
+1
+2
+
+
+query
+SELECT id FROM towns_all WHERE name @@ 'berlin' AND area && 'POINT(13.5 52.5)'
+----
+id
+1
+
+
+statement ok
+CREATE TABLE marks (geom GEOMETRY)
+
+
+statement ok
+CREATE UNIQUE INDEX marks_key ON marks (geom)
+
+
+statement ok
+INSERT INTO marks VALUES ('POINT(1 1)'), ('POINT(1 2)'), (NULL), (NULL)
+
+
+statement error
+INSERT INTO marks VALUES ('POINT(1 2)')
+----
+db error: ERROR: duplicate key value violates unique constraint "marks_key"
+DETAIL: Key (geom)=(POINT(1 2)) already exists.
+
+
+query
+SELECT count(*) FROM marks WHERE geom = 'POINT(1 2)'
+----
+count
+1
+
+
+# --- arrays of shapes are not indexed ---
+
+statement ok
+CREATE TABLE lists (shapes GEOMETRY[], places GEOGRAPHY[])
+
+
+statement error
+CREATE INDEX ON lists USING inverted (shapes)
+----
+db error: ERROR: Column 'shapes' has unsupported type GEOMETRY[] and can not be indexed
+
+
+statement error
+CREATE INDEX ON lists USING inverted (places)
+----
+db error: ERROR: Column 'places' has unsupported type GEOGRAPHY[] and can not be indexed
+
+
+# --- a view over a file ---
+
+statement ok
+COPY (SELECT i AS id, ST_Point(i, i) AS geom, ST_Point(i / 10, 0)::GEOGRAPHY AS geog FROM range(100) r(i)) TO '${__TEST_DIR__}/spatial_index.parquet' (FORMAT parquet)
+
+
+statement ok
+CREATE VIEW points_of_file AS SELECT id, geom, geog FROM read_parquet('${__TEST_DIR__}/spatial_index.parquet')
+
+
+statement ok
+CREATE INDEX points_of_file_idx ON points_of_file USING inverted (id, geom, geog)
+
+
+query
+SELECT id FROM points_of_file_idx WHERE geom @ ST_MakeEnvelope(10, 10, 12, 12) ORDER BY id
+----
+id
+10
+11
+12
+
+
+query
+SELECT id FROM points_of_file_idx WHERE ST_DWithin(geog, 'POINT(5 0)', 11200) ORDER BY id
+----
+id
+50
+51
+52
+53
+54
+55
+56
+57
+58
+59
+
+
+statement ok
+DROP TABLE places, towns, marks, lists CASCADE
+
+
+statement ok
+DROP VIEW points_of_file CASCADE
+
+
+statement ok
+DROP TEXT SEARCH DICTIONARY spatial_index_words

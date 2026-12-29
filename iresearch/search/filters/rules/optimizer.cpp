@@ -91,25 +91,6 @@ void RunPass(Filter::ptr& root, const OptimizeContext& ctx) {
   });
 }
 
-#ifndef IRESEARCH_NO_GEO
-template<typename GeoType>
-void PlanOnce(Filter& filter) {
-  auto& options = *utils::downCast<GeoType>(filter).mutable_options();
-  options.plan = PlanGeo(options);
-}
-
-void PlanGeoFilters(Filter::ptr& root) {
-  TraverseFilter(root, [](Filter::ptr& slot, bool) {
-    const auto type = slot->type();
-    if (type == Type<GeoFilter>::id()) {
-      PlanOnce<GeoFilter>(*slot);
-    } else if (type == Type<GeoDistanceFilter>::id()) {
-      PlanOnce<GeoDistanceFilter>(*slot);
-    }
-  });
-}
-#endif
-
 }  // namespace
 
 void RegisterRule(RuleDesc rule) {
@@ -189,9 +170,6 @@ void Optimize(Filter::ptr& root, const OptimizeContext& ctx) {
   optimizer::ApplyDeferral(root, ctx);
   optimizer::LowerAutomatons(root, ctx);
   optimizer::FuseConjunctions(root, ctx);
-#ifndef IRESEARCH_NO_GEO
-  PlanGeoFilters(root);
-#endif
 #ifdef SDB_DEV
   AssertNoTermChild(root);
   AssertDeferredAlive(root, ctx);

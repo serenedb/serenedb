@@ -60,6 +60,7 @@ void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
     case VARCHAR:
     case BLOB:
     case GEOMETRY:
+    case GEOGRAPHY:
       name += "(string)";
       break;
     default:

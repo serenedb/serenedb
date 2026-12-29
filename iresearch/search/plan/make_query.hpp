@@ -87,9 +87,8 @@ typename Family::Result MakeQuery(const BooleanQuery& query, const Ctx& ctx) {
   return BooleanMaker<Family, Ctx>::Make(query, ctx);
 }
 
-template<typename Family, typename Parser, typename Acceptor, typename Ctx>
-typename Family::Result MakeQuery(const GeoQuery<Parser, Acceptor>& query,
-                                  const Ctx& ctx);
+template<typename Family, typename Ctx>
+typename Family::Result MakeQuery(const GeoQuery& query, const Ctx& ctx);
 
 template<typename Family, typename Ctx>
 typename Family::Result MakeQuery(const HnswQuery&, const Ctx&) {

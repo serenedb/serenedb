@@ -62,7 +62,6 @@
 #include "server/function/scalar_function.hpp"
 #include "server/function/search/list_token_sink.hpp"
 #include "server/function/set.hpp"
-#include "server/optimizer/search/geo_validate.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -323,13 +322,8 @@ duckdb::LogicalType TextValueType(std::string_view operation,
             duckdb::LogicalType::NormalizeType(value).ToString()));
 }
 
-duckdb::LogicalType GeoValueType(std::string_view operation,
-                                 const duckdb::LogicalType& value) {
-  if (value.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    ValidateGeometryCRS84(value, operation);
-    return value;
-  }
-  return duckdb::LogicalType::JSON();
+duckdb::LogicalType GeoValueType(const duckdb::LogicalType& value) {
+  return duckdb::GeoType::IsGeo(value) ? value : duckdb::LogicalType::JSON();
 }
 
 struct GivenOption {
@@ -518,7 +512,7 @@ std::unique_ptr<duckdb::FunctionData> Bind(
     const auto operation = absl::StrCat(name, "()");
     value_type = group.input == pg::TemplateInput::Text
                    ? TextValueType(operation, value)
-                   : GeoValueType(operation, value);
+                   : GeoValueType(value);
   }
   const bool wrapper = group.kind == pg::TemplateKind::Wrapper;
   auto given = GatherOptions(input, name, flat, 1);
@@ -1043,8 +1037,8 @@ std::unique_ptr<duckdb::FunctionData> BindFilterConstructor(
 
 duckdb::LogicalType ApplyValueType(const duckdb::LogicalType& value) {
   constexpr std::string_view kOperation = "ts_lexize()";
-  if (value.id() == duckdb::LogicalTypeId::GEOMETRY || value.IsJSONType()) {
-    return GeoValueType(kOperation, value);
+  if (duckdb::GeoType::IsGeo(value) || value.IsJSONType()) {
+    return GeoValueType(value);
   }
   return TextValueType(kOperation, value);
 }
@@ -1821,7 +1815,7 @@ void RegisterTokenizerFunctions(duckdb::BuiltinFunctions& loader) {
     }
     duckdb::ScalarFunctionSet set{duckdb::Identifier{group.function}};
     switch (group.input) {
-      case pg::TemplateInput::JsonOrGeometry:
+      case pg::TemplateInput::JsonOrShape:
         set.AddFunction(MakeFunction(group, duckdb::LogicalType::ANY,
                                      duckdb::LogicalType::BLOB));
         break;

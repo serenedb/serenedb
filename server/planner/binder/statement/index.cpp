@@ -31,6 +31,7 @@
 #include <ranges>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -144,29 +145,54 @@ const ColumnRefExpression* AsColumn(const ParsedExpression& tree) {
   return column.fields == 0 ? &column : nullptr;
 }
 
-bool IsPlain(const CreateIndexInfo& info) {
-  if (info.method == sdb::catalog::kInvertedIndexTypeName) {
-    return false;
+enum class AccessMethod : uint8_t {
+  Inverted,
+  Plain,
+  Spatial,
+};
+
+AccessMethod MethodOf(const CreateIndexInfo& info) {
+  using enum AccessMethod;
+  const auto& name = info.method;
+  if (name == sdb::catalog::kInvertedIndexTypeName) {
+    return Inverted;
   }
-  if (!info.method.empty() && info.method != "btree" && info.method != "art") {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
-      ERR_MSG("access method \"", info.method, "\" does not exist"));
+  if (name.empty() || name == "btree" || name == "art") {
+    return Plain;
   }
-  return true;
+  if (name == "gist" || name == "spgist") {
+    return Spatial;
+  }
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                  ERR_MSG("access method \"", name, "\" does not exist"));
+}
+
+bool IsShapeOpclass(std::string_view name) {
+  static constexpr auto kNames = std::to_array<std::string_view>({
+    "btree_geography_ops",
+    "btree_geometry_ops",
+    "gist_geography_ops",
+    "gist_geometry_ops_2d",
+    "gist_geometry_ops_nd",
+    "spgist_geography_ops_nd",
+    "spgist_geometry_ops_2d",
+    "spgist_geometry_ops_3d",
+    "spgist_geometry_ops_nd",
+  });
+  return absl::c_linear_search(kNames, name);
 }
 
 class IndexBuilder final {
  public:
   IndexBuilder(Binder& binder, const Object& relation, const Object& index,
-               IndexDefinition& definition, bool plain)
+               IndexDefinition& definition, AccessMethod method)
     : _binder{binder},
       _relation{relation},
       _index{index},
       _definition{definition},
       _columns{ColumnsOf(relation)},
       _owner{binder.ScopeAs(binder.OwnerOf(relation)).run},
-      _plain{plain} {
+      _method{method} {
     _by_name.Reserve(_columns.size());
     for (size_t i = 0; i < _columns.size(); ++i) {
       _by_name.Add(Identifier{_columns[i].name}, i);
@@ -203,6 +229,17 @@ class IndexBuilder final {
                : descending ? OrderByNullType::NULLS_FIRST
                             : OrderByNullType::NULLS_LAST,
     };
+    const bool is_shape = GeoType::IsGeo(element.type);
+    if (_method == AccessMethod::Spatial && !is_shape) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+        ERR_MSG("data type ",
+                sdb::catalog::TypeName(
+                  sdb::catalog::SessionLookup(_binder.context), element.type),
+                " has no default operator class for access method \"gist\""),
+        ERR_HINT("GiST and SP-GiST indexes take columns of type geometry or "
+                 "geography."));
+    }
     if (parsed.options) {
       const auto method = parsed.opclass->ToString();
       if (!sdb::connector::IsVectorMethod(method) &&
@@ -214,11 +251,13 @@ class IndexBuilder final {
       }
       key.method = method;
       key.options = *parsed.options;
-    } else if (parsed.opclass) {
+    } else if (parsed.opclass &&
+               !(is_shape && IsShapeOpclass(parsed.opclass->name))) {
       sdb::connector::CheckTakesDictionary(element.label, element.type,
                                            parsed.opclass->name);
       key.dictionary = FindDictionary(*parsed.opclass, element.label);
-    } else if (_plain && !sdb::connector::HasTermDictionary(element.type)) {
+    } else if (_method != AccessMethod::Inverted &&
+               !sdb::connector::HasTermDictionary(element.type)) {
       key.method = sdb::catalog::kPlainKeyMethod;
     }
     if (_definition.unique && element.is_virtual) {
@@ -442,12 +481,12 @@ class IndexBuilder final {
   NameIndex _by_name;
   std::shared_ptr<const RunScope> _owner;
   const Object* _session_object = nullptr;
-  bool _plain;
+  AccessMethod _method;
 };
 
 NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
                     const Object& relation) {
-  const bool plain = IsPlain(info);
+  const auto method = MethodOf(info);
   const bool of_view = relation.header.kind == Kind::View;
   const bool temporary = sdb::catalog::IsSession(relation.header.oid);
   if (of_view && info.unique) {
@@ -478,7 +517,7 @@ NewObject MakeIndex(Binder& binder, const CreateIndexInfo& info,
     TablespaceFor(binder, info.tablespace, binder.View().PlaceOf(relation),
                   without_tablespace);
   definition->unique = info.unique;
-  IndexBuilder builder{binder, relation, index, *definition, plain};
+  IndexBuilder builder{binder, relation, index, *definition, method};
   if (index.header.name.empty()) {
     index.header.name = sdb::catalog::FreeRelationName(
       change, relation.header.parent, builder.AutomaticName(info));

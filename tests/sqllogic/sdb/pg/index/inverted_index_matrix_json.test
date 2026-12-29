@@ -9,8 +9,8 @@ CREATE TEXT SEARCH DICTIONARY ng_dict AS
     WITH (frequency, position);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
+CREATE TEXT SEARCH DICTIONARY geo_wkb_dict AS
+    encode_geojson(coding := 'wkb');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
@@ -18,14 +18,14 @@ CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
 
 
 # ============================================================================
-# JSON scalar (GeoJSON s2point + source-coded)
+# JSON scalar (GeoJSON, wkb and source coding)
 # ============================================================================
 
 statement ok
 CREATE TABLE m_j(pk INTEGER PRIMARY KEY, j JSON);
 
 statement ok
-CREATE INDEX m_j_col_s2_st   ON m_j USING inverted(pk, j geo_s2_dict)  INCLUDE (j);
+CREATE INDEX m_j_col_s2_st   ON m_j USING inverted(pk, j geo_wkb_dict)  INCLUDE (j);
 
 statement ok
 CREATE INDEX m_j_col_src_st  ON m_j USING inverted(pk, j geo_src_dict) INCLUDE (j);
@@ -216,15 +216,15 @@ pk
 2
 
 statement error
-CREATE INDEX m_jl_geo_list ON m_jl USING inverted(pk, js geo_s2_dict);
+CREATE INDEX m_jl_geo_list ON m_jl USING inverted(pk, js geo_wkb_dict);
 ----
-db error: ERROR: Column 'js' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'js' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 statement error
 CREATE INDEX m_jl_geo_array ON m_jl USING inverted(pk, ja geo_src_dict);
 ----
-db error: ERROR: Column 'ja' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'ja' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 # INCLUDE-only path indexes rows.
@@ -252,7 +252,7 @@ statement ok
 CREATE TABLE m_jg(pk INTEGER PRIMARY KEY, j JSON);
 
 statement ok
-CREATE INDEX m_jg_expr_s2  ON m_jg USING inverted(pk, (j) geo_s2_dict);
+CREATE INDEX m_jg_expr_s2  ON m_jg USING inverted(pk, (j) geo_wkb_dict);
 
 statement ok
 CREATE INDEX m_jg_expr_src ON m_jg USING inverted(pk, (j) geo_src_dict);
@@ -308,7 +308,7 @@ statement ok
 DROP TEXT SEARCH DICTIONARY wild_dict;
 
 statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;
+DROP TEXT SEARCH DICTIONARY geo_wkb_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY geo_src_dict;

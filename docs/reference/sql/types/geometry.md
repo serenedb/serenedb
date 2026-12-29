@@ -181,6 +181,10 @@ A cast to plain `GEOMETRY` keeps the CRS of its source. To drop it, set the SRID
 
 <SqlLogicTest id="reference/sql/types/geometry/example_012" />
 
+## Indexes
+
+An index of a `GEOMETRY` column finds the shapes near a constant one, for `ST_Intersects`, `ST_DWithin`, `&&` and [more](../../../search/geospatial-search.md#spatial-predicates). `CREATE INDEX ON places USING gist (geom)` creates it, see [Geospatial Search](../../../search/geospatial-search.md#creating-a-geospatial-index).
+
 ## Functions
 
 -   See [geometry functions](../functions/geometry.md) for the list of built-in geometry functions.

@@ -70,14 +70,7 @@ std::vector<DeferredCheck> MakeChecks(irs::Deferral deferral) {
         break;
       case irs::DeferredKind::Geo:
         checks.emplace_back(MakeGeoCheck(
-          source, irs::utils::downCast<irs::GeoFilter>(source).options(),
-          deferred.column, deferred.type));
-        break;
-      case irs::DeferredKind::GeoDistance:
-        checks.emplace_back(MakeGeoCheck(
-          source,
-          irs::utils::downCast<irs::GeoDistanceFilter>(source).options(),
-          deferred.column, deferred.type));
+          irs::utils::downCast<irs::GeoFilter>(source), deferred.column));
         break;
     }
   }

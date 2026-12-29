@@ -46,7 +46,7 @@
 #include "server/catalog/tokenizer/tsdictionary.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/execution/expression/executor.hpp"
-#include "server/optimizer/search/geo_validate.hpp"
+#include "server/function/search/tokenizer_functions.hpp"
 #include "server/optimizer/search/scorer_options.hpp"
 #include "server/parser/expression/columnref.hpp"
 #include "server/planner/binder.hpp"
@@ -174,6 +174,7 @@ bool CanBeStored(const duckdb::LogicalType& type) {
     case CHAR:
     case BLOB:
     case GEOMETRY:
+    case GEOGRAPHY:
     case UUID:
     case BIT:
     case ENUM:
@@ -207,8 +208,7 @@ void RequireTermDictionary(std::string_view label,
   if (irs::pg::IsInetOrCidr(type)) {
     return;
   }
-  if (!HasTermDictionary(type) &&
-      (type.id() != duckdb::LogicalTypeId::GEOMETRY || !dictionary)) {
+  if (!HasTermDictionary(type)) {
     ThrowUnsupported(label, type, "indexed");
   }
 }
@@ -216,13 +216,11 @@ void RequireTermDictionary(std::string_view label,
 void RequireTokenizable(std::string_view label, const duckdb::LogicalType& type,
                         const irs::analysis::TokenizerOptions& options) {
   if (IsGeo(options)) {
-    if (type.id() == duckdb::LogicalTypeId::GEOMETRY) {
-      ValidateGeometryCRS84(type, absl::StrCat("Column '", label, "'"));
-    } else if (!type.IsJSONType()) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
-        ERR_MSG("Column '", label,
-                "' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY"));
+    if (!duckdb::GeoType::IsGeo(type) && !type.IsJSONType()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+                      ERR_MSG("Column '", label,
+                              "' uses a geo analyzer; must be JSON (GeoJSON), "
+                              "GEOMETRY or GEOGRAPHY"));
     }
     return;
   }
@@ -478,6 +476,14 @@ class FormBuilder final {
     field.term_dictionary = true;
     if (dictionary) {
       SetDictionary(added, *dictionary);
+    } else if (duckdb::GeoType::IsGeo(added.type)) {
+      SetTokenizer(
+        field,
+        BindOptions(
+          _context,
+          {.config = irs::analysis::GeoJsonTokenizer::OptionsFor(added.type)},
+          added.type),
+        {});
     }
   }
 
@@ -490,13 +496,16 @@ class FormBuilder final {
     } catch (const std::exception& e) {
       irs::pg::ThrowWithContext(absl::StrCat("Column '", added.label, "'"), e);
     }
-    const auto& bound = pool->Config();
+    SetTokenizer(
+      added.field, irs::analysis::Clone(pool->Config()),
+      pg::FeaturesOf(dictionary.As<catalog::DictionaryDefinition>()));
+  }
+
+  void SetTokenizer(search::FormField& field,
+                    irs::analysis::BoundTokenizerOptions bound,
+                    search::Features features) {
     const auto traits = irs::analysis::TraitsOf(bound);
-    auto& field = added.field;
-    field.tokenizer = std::make_shared<irs::analysis::BoundTokenizerOptions>(
-      irs::analysis::Clone(bound));
-    field.features =
-      pg::FeaturesOf(dictionary.As<catalog::DictionaryDefinition>());
+    field.features = features;
     field.is_keyword = traits.keyword;
     field.whole_value = IsGeo(bound);
     if ((traits.store ||
@@ -507,6 +516,8 @@ class FormBuilder final {
     if (field.whole_value && !traits.store) {
       field.store_values = true;
     }
+    field.tokenizer =
+      std::make_shared<irs::analysis::BoundTokenizerOptions>(std::move(bound));
   }
 
   void AddIncluded(const catalog::IncludedColumn& included) {
@@ -620,12 +631,10 @@ void CheckTakesDictionary(std::string_view label,
 bool HasTermDictionary(const duckdb::LogicalType& type) {
   if (type.id() == duckdb::LogicalTypeId::LIST ||
       type.id() == duckdb::LogicalTypeId::ARRAY) {
-    const auto child = irs::analysis::ElementType(type).id();
-    return child != duckdb::LogicalTypeId::GEOMETRY &&
-           term_dict::IsIndexable(child);
+    const auto child = irs::analysis::ElementType(type);
+    return !duckdb::GeoType::IsGeo(child) && term_dict::IsIndexable(child.id());
   }
-  return type.id() != duckdb::LogicalTypeId::GEOMETRY &&
-         term_dict::IsIndexable(type);
+  return term_dict::IsIndexable(type);
 }
 
 std::unique_ptr<duckdb::Expression> BindOverColumns(

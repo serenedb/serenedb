@@ -46,6 +46,7 @@ class Globe {
 
   double ShortestPerRadian(bool use_spheroid) const noexcept;
   double LongestPerRadian(bool use_spheroid) const noexcept;
+  S1ChordAngle ReachOf(double distance, bool use_spheroid) const;
 
  private:
   Spheroid _spheroid;

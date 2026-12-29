@@ -33,6 +33,7 @@
 
 #include "iresearch/analysis/numeric_term_encoding.hpp"
 #include "iresearch/analysis/token_type.hpp"
+#include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/keyword.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
 #include "iresearch/index/iterators.hpp"
@@ -405,6 +406,17 @@ duckdb::LogicalType FieldInput(const SearchColumnInfo& info) {
          : irs::analysis::ElementType(info.logical_type).id()};
 }
 
+void RequireWords(const SearchColumnInfo& info) {
+  if (info.tokenizer.analyzer &&
+      irs::analysis::GeoTokenizer::IsGeoTokenizer(*info.tokenizer.analyzer)) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("@@ searches for words, and the column is indexed by the place "
+              "of its shapes"),
+      ERR_HINT("Use a spatial function such as ST_Intersects or ST_DWithin."));
+  }
+}
+
 bool TermsAreBytes(const SearchColumnInfo& info) {
   const auto& pool = info.tokenizer.analyzer.get_deleter().pool;
   return (pool ? irs::analysis::PatternTermTypeOf(pool->Config())
@@ -616,29 +628,12 @@ bool ReachesNullableKey(const FilterContext& ctx,
   return reaches;
 }
 
-bool ComparesGeoDistance(const duckdb::Expression& expr) {
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || TryGetGeoDistanceCall(child);
-    });
-  return found;
-}
-
-bool ContainsGeoDistance(const duckdb::Expression& expr) {
-  return TryGetGeoDistanceCall(expr) ||
-         duckdb::ExpressionIterator::AnyChild(
-           expr, [](const duckdb::Expression& child) {
-             return ContainsGeoDistance(child);
-           });
-}
-
 // UNKNOWN exactly on NULL operands; false for shapes whose null behavior
 // is not provably strict.
 bool IsStrictPredicate(const duckdb::Expression& expr) {
   const auto& peeled = PeelGroupModifiers(expr);
   if (IsStrictComparisonShape(peeled)) {
-    return !ComparesGeoDistance(peeled);
+    return !IsGeoPredicate(peeled);
   }
   if (peeled.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     return IsIndexOnlyPredicateName(
@@ -774,7 +769,7 @@ absl::Status FromNullAwareMinMatchGroup(BoolTarget parent,
 }
 
 bool CanBuildTrueOrUnknown(const duckdb::Expression& expr) {
-  if (ContainsGeoDistance(expr)) {
+  if (ContainsGeoPredicate(expr)) {
     return true;
   }
   if (expr.GetExpressionType() == duckdb::ExpressionType::OPERATOR_NOT) {
@@ -885,7 +880,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
       (markers.empty() && !has_nullable_group) ||
       (!is_and && absl::c_all_of(conj.GetChildren(), [](const auto& child) {
         return IsStrictDisjunct(*child) || AsStrictMinMatchGroup(*child) ||
-               ContainsGeoDistance(*child);
+               ContainsGeoPredicate(*child);
       }));
     true_or_unknown = !whole && is_and &&
                       absl::c_all_of(conj.GetChildren(), [](const auto& child) {
@@ -927,7 +922,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         continue;
       }
     }
-    if (excludes && ContainsGeoDistance(*child)) {
+    if (excludes && ContainsGeoPredicate(*child)) {
       if (auto s = FromNotFalse(group, sub_ctx, *child); !s.ok()) {
         return s;
       }
@@ -1030,16 +1025,6 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
                           const duckdb::Expression& left_expr,
                           const duckdb::Expression& right_expr,
                           bool not_equal) {
-  // ST_Distance_Centroid(field, centroid) = / != distance  --  rewrite to
-  // range.
-  if constexpr (GenericVersion) {
-    if (const auto* geo_call = TryGetGeoDistanceCall(left_expr)) {
-      FilterContext geo_ctx = ctx;
-      geo_ctx.negated = (ctx.negated != not_equal);
-      FromGeoDistanceBinaryEq(filter, geo_ctx, *geo_call, right_expr);
-      return absl::OkStatus();
-    }
-  }
   if (const auto inet = ResolveInetOperands(ctx, left_expr, right_expr)) {
     return FromInetEquality(filter, ctx, *inet, not_equal);
   }
@@ -1109,19 +1094,6 @@ absl::Status FromComparison(BoolTarget filter, const FilterContext& ctx,
   }
   if (ctx.negated) {
     op = InvertComparisonOp(op);
-  }
-
-  // ST_Distance_Centroid(field, centroid) </<=/>/>= distance  --  rewrite to
-  // range. We've already absorbed `ctx.negated` into `op` via
-  // InvertComparisonOp above, so clear it before recursing -- otherwise the
-  // geo filter would Negate the range that is itself already inverted.
-  if constexpr (GenericVersion) {
-    if (const auto* geo_call = TryGetGeoDistanceCall(field_expr)) {
-      FilterContext geo_ctx = ctx;
-      geo_ctx.negated = false;
-      FromGeoDistanceComparison(filter, geo_ctx, *geo_call, value_expr, op);
-      return absl::OkStatus();
-    }
   }
 
   const auto* column_info = FindColumnInfoForExpr(ctx, field_expr);
@@ -1664,9 +1636,6 @@ absl::Status FromFunctionExpression(
     // at this boundary so users see the actual reason + a hint.
     SDB_ASSERT(args.size() == 2);
     FromTSQueryMatch(filter, ctx.WithCall(func), *args[0], *args[1]);
-    return absl::OkStatus();
-  }
-  if (TryDispatchGeoFunction(filter, ctx, func)) {
     return absl::OkStatus();
   }
   if (const auto inet = ResolveInetNetworkOp(ctx, func)) {
@@ -2475,6 +2444,7 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
       ERR_MSG("@@ column has no analyzer (not a text-indexed column)"),
       ERR_HINT("Reindex the VARCHAR column with a text-search analyzer."));
   }
+  RequireWords(*column_info);
   BuildTSQuery(filter, ctx.WithTokenizer(*tokenizer), *column_info, *query);
 }
 
@@ -2566,6 +2536,9 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
 
   if (TryDispatchSqlScoreCast(filter, ctx, UnwrapBoostBoolCoercion(expr))) {
     return absl::OkStatus();
+  }
+  if (auto geo = TryGeoPredicate(filter, ctx, expr)) {
+    return *std::move(geo);
   }
   if (duckdb::BoundComparisonExpression::IsComparison(expr)) {
     return FromComparisonExpression(

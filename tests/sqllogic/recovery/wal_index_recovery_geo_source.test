@@ -1,15 +1,7 @@
 control substitution on
 
-# WAL recovery for a geo-tokenized column using the `source` coding.
-#
-# Counterpart to wal_index_recovery_geo_no_include.test: same indexing and
-# data, but the dictionary uses `coding = 'source'` instead of 's2point'.
-# Under source coding the geo column is force-included into the columnstore
-# (entry.store_values=true) and re-parsed at query time -- the analyzer
-# writes NO StoreAttr aux blob. Because the column is always force-included,
-# `SELECT geo` is served from cs (NOT from a RocksDB fallback) even though
-# the index has no explicit INCLUDE clause, and the plan annotates the
-# projections `geo (i)` / `pk (l)`.
+# WAL recovery of a GeoJSON column whose index stores its text (coding source),
+# which it does without INCLUDE too.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY wal_geo_src_dict AS
@@ -21,8 +13,6 @@ CREATE TABLE wal_geo_src_t(pk INTEGER PRIMARY KEY, geo JSON);
 statement ok
 INSERT INTO wal_geo_src_t VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
 
-# Indexed (geo analyzer for distance), NO explicit INCLUDE -- source coding
-# force-includes the column anyway.
 statement ok
 CREATE INDEX wal_geo_src_idx ON wal_geo_src_t
   USING inverted(geo wal_geo_src_dict);
@@ -30,8 +20,6 @@ CREATE INDEX wal_geo_src_idx ON wal_geo_src_t
 statement ok
 VACUUM (FLUSH_TABLE) wal_geo_src_t;
 
-# Plan: filter served by inverted-index posting; the `geo` projection reads
-# the force-included cs column (`geo (i)` / `pk (l)`), no RocksDB fallback.
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM wal_geo_src_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
@@ -39,11 +27,10 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wal_geo_src_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
   Table Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
 
-# Pre-crash row: geo distance query works against on-disk segment.
 query
 SELECT pk FROM wal_geo_src_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0
@@ -52,8 +39,6 @@ ORDER BY pk;
 pk
 1
 
-# Pre-crash row: SELECT geo returns raw GeoJSON (read from the force-included
-# cs column -- source coding stores the raw source, no aux blob).
 query
 SELECT pk, geo FROM wal_geo_src_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
@@ -88,8 +73,7 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 pk
 1
 
-# Post-crash rows queryable by geo distance (inverted-index side rebuilt;
-# the filter re-parses the force-included source column).
+# The rows of the log.
 connection wal_after
 query
 SELECT pk FROM wal_geo_src_idx
@@ -106,8 +90,6 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[-74.0,40.71]}') 
 pk
 3
 
-# All three rows visible and `geo` returns the raw GeoJSON (from the
-# force-included cs column).
 connection wal_after
 query
 SELECT pk, geo FROM wal_geo_src_idx ORDER BY pk;

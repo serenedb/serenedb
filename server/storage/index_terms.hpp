@@ -101,6 +101,7 @@ constexpr bool IsIndexable(duckdb::LogicalTypeId id) noexcept {
     case VARCHAR:
     case BLOB:
     case GEOMETRY:
+    case GEOGRAPHY:
       return true;
     default:
       return IsNumeric(id);
@@ -223,7 +224,7 @@ bool DispatchNumericKind(duckdb::LogicalTypeId kind, F&& f) {
 
 // The kinds a value is inverted under its own member and term: what every
 // indexable list/array child shares, and what a whole value can be looked up
-// by. GEOMETRY and inet are indexable but absent: they yield several terms per
+// by. Shapes and inet are indexable but absent: they yield several terms per
 // value, which no single lookup rebuilds.
 template<typename F>
 bool DispatchValueKind(duckdb::LogicalTypeId kind, F&& f) {

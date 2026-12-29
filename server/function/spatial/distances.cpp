@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/measures.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
@@ -36,6 +37,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/json_shapes.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
@@ -244,6 +246,45 @@ void SphereDistances(DataChunk& args, ExpressionState& state, Vector& result) {
     });
 }
 
+std::optional<double> DistanceOfCentroids(const irs::geo::Globe& globe,
+                                          GlobeState& own,
+                                          const GeometryRow& left_row,
+                                          const GeometryRow& right_row) {
+  const auto left = irs::geo::CentroidOnGlobe(own.left.Of(left_row));
+  const auto right = irs::geo::CentroidOnGlobe(own.right.Of(right_row));
+  return left && right ? std::optional{globe.Distance(*left, *right,
+                                                      /*use_spheroid=*/false)}
+                       : std::nullopt;
+}
+
+void DistancesOfCentroids(DataChunk& args, ExpressionState& state,
+                          Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<double, GeometryRow, GeometryRow>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right) {
+      return DistanceOfCentroids(globe, own, left, right);
+    });
+}
+
+void AreCentroidsBetween(DataChunk& args, ExpressionState& state,
+                         Vector& result) {
+  const auto& globe = GlobeData::Get(state);
+  auto& own = BeginChunk<GlobeState>(args, state);
+  Evaluate<bool, GeometryRow, GeometryRow, double, double, bool, bool>(
+    ArgumentsOf(args), args.size(), result,
+    [&](const GeometryRow& left, const GeometryRow& right, double min,
+        double max, bool with_min, bool with_max) -> std::optional<bool> {
+      const auto distance = DistanceOfCentroids(globe, own, left, right);
+      if (!distance) {
+        return std::nullopt;
+      }
+      return (with_min ? *distance >= min : *distance > min) &&
+             (with_max ? *distance <= max : *distance < max);
+    });
+}
+
 void GlobeWithin(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
   auto& own = BeginChunk<GlobeState>(args, state);
@@ -407,6 +448,7 @@ ScalarFunctionSet StDistanceFun::GetFunctions() {
   set.AddFunction(OfPlane(LogicalType::DOUBLE, PlaneDistances));
   set.AddFunction(
     OfGlobe(LogicalType::DOUBLE, GlobeDistances, {UseSpheroid()}));
+  AddOverJson(set, LogicalType::DOUBLE, std::array{UseSpheroid()});
   return set;
 }
 
@@ -426,6 +468,26 @@ ScalarFunctionSet StDwithinFun::GetFunctions() {
   };
   add(OfPlane(LogicalType::BOOLEAN, PlaneWithin, {tolerance}));
   add(OfGlobe(LogicalType::BOOLEAN, GlobeWithin, {tolerance, UseSpheroid()}));
+  AddOverJson(set, LogicalType::BOOLEAN, std::array{tolerance, UseSpheroid()});
+  return set;
+}
+
+ScalarFunctionSet StDistanceCentroidFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfGlobe(LogicalType::DOUBLE, DistancesOfCentroids));
+  AddOverJson(set, LogicalType::DOUBLE);
+  return set;
+}
+
+ScalarFunctionSet StDistanceBetweenFun::GetFunctions() {
+  const MoreParameters range{
+    {"min", LogicalType::DOUBLE},
+    {"max", LogicalType::DOUBLE},
+    {"incl_min", LogicalType::BOOLEAN, Value::BOOLEAN(true)},
+    {"incl_max", LogicalType::BOOLEAN, Value::BOOLEAN(true)}};
+  ScalarFunctionSet set;
+  set.AddFunction(OfGlobe(LogicalType::BOOLEAN, AreCentroidsBetween, range));
+  AddOverJson(set, LogicalType::BOOLEAN, range);
   return set;
 }
 

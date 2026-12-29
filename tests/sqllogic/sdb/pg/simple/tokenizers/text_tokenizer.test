@@ -1828,7 +1828,7 @@ CREATE TEXT SEARCH DICTIONARY t_gj_err2 AS
     encode_geojson(coding := 'binary')
 ----
 db error: ERROR: invalid value in "coding" parameter
-HINT: Encoding format: source, s2point, s2latlngf64, s2latlngu32
+HINT: What a found row is checked against: source (the GeoJSON) or wkb (the shape, stored in the index)
 
 
 # --- Error: vpack coding is not exposed via SQL ---
@@ -1838,7 +1838,7 @@ CREATE TEXT SEARCH DICTIONARY t_gj_err_vpack AS
     encode_geojson(coding := 'vpack')
 ----
 db error: ERROR: invalid value in "coding" parameter
-HINT: Encoding format: source, s2point, s2latlngf64, s2latlngu32
+HINT: What a found row is checked against: source (the GeoJSON) or wkb (the shape, stored in the index)
 
 
 # --- Error: option not applicable to geojson ---
@@ -1866,18 +1866,18 @@ CREATE TEXT SEARCH DICTIONARY geojson_basic AS
     encode_geojson()
 
 
-# --- Valid: geojson with point type and lossless S2 coding ---
+# --- Valid: geojson with point type and stored shapes ---
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY geojson_point AS
-    encode_geojson(type := 'point', coding := 's2point')
+    encode_geojson(type := 'point', coding := 'wkb')
 
 
-# --- Valid: geojson with centroid, s2latlngf64 coding, custom S2 options ---
+# --- Valid: geojson with centroid, stored shapes, custom S2 options ---
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY geojson_centroid AS
-    encode_geojson(type := 'centroid', coding := 's2latlngf64', max_cells := 5, min_level := 2, max_level := 10, level_mod := 2, optimize_for_space := true)
+    encode_geojson(type := 'centroid', coding := 'wkb', max_cells := 5, min_level := 2, max_level := 10, level_mod := 2, optimize_for_space := true)
 
 
 # --- ts_lexize: geojson with defaults produces 20 tokens for a GeoJSON Point ---
@@ -2060,7 +2060,7 @@ encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4
 encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
   as a function: encode_geojson(value, type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
   type                GeoJson shape type: shape, centroid, point
-  coding              Encoding format: source, s2point, s2latlngf64, s2latlngu32
+  coding              What a found row is checked against: source (the GeoJSON) or wkb (the shape, stored in the index)
   max_cells           Maximum number of S2 cells
   min_level           Minimum S2 cell level (0-30)
   max_level           Maximum S2 cell level (0-30), ~1m precision at level 23

@@ -11,8 +11,8 @@ CREATE TEXT SEARCH DICTIONARY geojson_shape AS
 # DOCS_TEST_BODY
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geojson_s2 AS
-    encode_geojson(coding := 's2point');
+CREATE TEXT SEARCH DICTIONARY geojson_wkb AS
+    encode_geojson(coding := 'wkb');
 
 # DOCS_TEST: example_003
 
@@ -21,7 +21,7 @@ CREATE TEXT SEARCH DICTIONARY geojson_s2 AS
 query
 SELECT hex(cell) AS cell
 FROM unnest(ts_lexize(
-    'geojson_s2',
+    'geojson_wkb',
     '{"type":"Point","coordinates":[13.405,52.52]}'
 )) AS cell;
 ----

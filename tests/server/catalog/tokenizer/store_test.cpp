@@ -24,7 +24,8 @@
 
 #include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/analysis/tokenizers/wildcard.hpp"
-#include "iresearch/utils/geo/coding.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/shape_text_reader.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
 #include "tests/server/catalog/tokenizer/fuzz_checks.hpp"
@@ -109,10 +110,6 @@ bool IsShingleSpec(const Spec& spec) {
 
 bool IsWildcardSpec(const Spec& spec) {
   return spec.name.starts_with("wildcard");
-}
-
-bool IsGeoJsonSpec(const Spec& spec) {
-  return spec.name.starts_with("geojson");
 }
 
 bool IsGeoSpec(const Spec& spec) { return spec.name.starts_with("geo"); }
@@ -240,28 +237,22 @@ TEST(TokenizerStore, ShingleStoresNothing) {
   }
 }
 
-TEST(TokenizerStore, GeoBlobCarriesTheDeclaredCoding) {
-  using irs::analysis::GeoJsonTokenizer;
-  namespace coding = irs::geo::coding;
-
+TEST(TokenizerStore, GeoStoresTheShapeItIndexed) {
+  using irs::analysis::GeoTokenizer;
   for (const auto* spec : SelectedSpecs()) {
-    if (!IsGeoJsonSpec(*spec)) {
+    if (!IsGeoSpec(*spec)) {
       continue;
     }
     SCOPED_TRACE(spec->name);
     auto conn = Connect();
     auto tokenizer = Make(*spec, *conn.context);
     ASSERT_NE(nullptr, tokenizer);
-    const auto* geo = dynamic_cast<const GeoJsonTokenizer*>(tokenizer.get());
-    ASSERT_NE(nullptr, geo);
-    const auto declared = geo->coding();
-    ASSERT_EQ(declared != GeoJsonTokenizer::Coding::Source,
-              tokenizer->Traits().store);
-    if (!tokenizer->Traits().store) {
-      continue;
-    }
-    const auto options =
-      static_cast<coding::Options>(std::to_underlying(declared));
+    ASSERT_TRUE(GeoTokenizer::IsGeoTokenizer(*tokenizer));
+    const auto& geo = GeoTokenizer::Cast(*tokenizer);
+    ASSERT_EQ(geo.StoresShapes(), tokenizer->Traits().store);
+    ASSERT_NE(nullptr, geo.Text());
+    irs::geo::ShapeTextReader reader{*geo.Text()};
+    duckdb::StringHeap heap;
 
     const auto values = SpecCorpus(*spec, Seed(), 96);
     for (size_t i = 0; i < values.size(); ++i) {
@@ -269,25 +260,14 @@ TEST(TokenizerStore, GeoBlobCarriesTheDeclaredCoding) {
                    << "value=" << i << " " << Describe(values[i]));
       const auto res =
         AnalyzeValue(*tokenizer, values[i], irs::TokenLayout::Terms);
-      if (!res.ok) {
-        ASSERT_TRUE(res.store.empty());
-        continue;
-      }
-      if (res.tokens.empty() && res.store.empty()) {
-        continue;
-      }
-      ASSERT_FALSE(res.store.empty()) << "a parsed shape left no stored blob";
-
-      const auto shape_type = geo->shapeType();
-      if (shape_type == GeoJsonTokenizer::Type::Shape) {
-        const auto tag = static_cast<uint8_t>(res.store.front());
-        ASSERT_EQ(std::to_underlying(options), coding::ToPoint(tag))
-          << "stored tag names a different coding";
-        ASSERT_LT(coding::ToType(tag) >> 5, 5u) << "stored tag names no shape";
-      } else if (shape_type == GeoJsonTokenizer::Type::Centroid) {
-        ASSERT_EQ(coding::ToSize(options), res.store.size())
-          << "centroid blob is not one coded point";
-      }
+      ASSERT_TRUE(res.ok);
+      ASSERT_FALSE(res.tokens.empty());
+      const auto shape = reader.Read(values[i], heap);
+      ASSERT_EQ(!shape,
+                res.tokens.front().term == irs::geo::StoredCells::kNoShapeTerm);
+      EXPECT_EQ(
+        shape && geo.StoresShapes() ? shape->GetString() : std::string{},
+        res.store);
     }
   }
 }

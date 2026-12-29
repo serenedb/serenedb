@@ -40,7 +40,6 @@
 #include "server/function/search/tokenizer_functions.hpp"
 #include "server/function/search/ts_common.hpp"
 #include "server/function/set.hpp"
-#include "server/optimizer/search/geo_validate.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace sdb::connector {
@@ -196,11 +195,6 @@ using ScalarFnPtr = void (*)(duckdb::DataChunk&, duckdb::ExpressionState&,
 std::unique_ptr<duckdb::FunctionData> TsLexizeBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& fn = input.GetBoundFunction();
-  if (const auto& arg = input.GetArguments()[1]->GetReturnType();
-      arg.id() == duckdb::LogicalTypeId::GEOMETRY) {
-    ValidateGeometryCRS84(arg, "ts_lexize()");
-  }
-
   if (auto val = input.TryGetConstant(0); val && !val->IsNull()) {
     const auto& dict_name = duckdb::StringValue::Get(*val);
     const auto* dictionary = BindDictionary(input, dict_name);
@@ -242,9 +236,12 @@ void RegisterTsLexize(duckdb::BuiltinFunctions& loader) {
       MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::LIST(text)},
              text, TsLexizeArrayFunctionDynamic, TsLexizeBind));
   }
-  set.AddFunction(
-    MakeFn({duckdb::LogicalType::VARCHAR, duckdb::LogicalType::GEOMETRY()},
-           duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic, TsLexizeBind));
+  for (const auto& shape :
+       {duckdb::LogicalType::GEOMETRY(), duckdb::LogicalType::GEOGRAPHY()}) {
+    set.AddFunction(MakeFn({duckdb::LogicalType::VARCHAR, shape},
+                           duckdb::LogicalType::BLOB, TsLexizeFunctionDynamic,
+                           TsLexizeBind));
+  }
   set.AddFunction(MakeTokenizerLexize(TokenizerType()));
   set.AddFunction(
     MakeTokenizerLexize(duckdb::FunctionSignature::LambdaSourceType()));

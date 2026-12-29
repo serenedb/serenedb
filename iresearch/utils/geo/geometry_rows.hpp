@@ -164,6 +164,13 @@ struct VertexColumns {
   duckdb::idx_t size;
 };
 
+inline duckdb::GeometryShape ShapeOf(const duckdb::string_t& blob) {
+  const auto [type, vertex] =
+    duckdb::WKBReader{blob.GetData(), static_cast<uint32_t>(blob.GetSize())}
+      .ReadHeader();
+  return {type, vertex};
+}
+
 class GeometryRows {
  public:
   explicit GeometryRows(const duckdb::Vector& rows)
@@ -189,11 +196,7 @@ class GeometryRows {
     if (_rows && _rows->HasShape(row)) {
       return _rows->ShapeAt(row);
     }
-    const auto blob = _blobs[row].GetValueUnsafe();
-    const auto [type, vertex] =
-      duckdb::WKBReader{blob.GetData(), static_cast<uint32_t>(blob.GetSize())}
-        .ReadHeader();
-    return {type, vertex};
+    return ShapeOf(_blobs[row].GetValueUnsafe());
   }
 
   std::optional<uint32_t> LineVertices(duckdb::idx_t row) const {

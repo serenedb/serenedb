@@ -21,85 +21,92 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
+#include <array>
+#include <memory>
+#include <optional>
 #include <span>
-#include <type_traits>
 #include <utility>
 
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/search/filters/geo.hpp"
-#include "iresearch/search/match/geo_parsers.hpp"
+#include "iresearch/search/match/verified_batch.hpp"
 #include "iresearch/search/queries/builder_impl.hpp"
 
 namespace irs {
 
-template<typename Parser, typename Acceptor>
 class GeoVerifier {
  public:
-  GeoVerifier(const ColumnReader& stored_field, const SegmentReader& col_reader,
-              Parser& parser, Acceptor& acceptor)
-    : _cursor{col_reader, stored_field}, _acceptor{acceptor}, _parser{parser} {
-    SeedShape(_parser, _shape);
+  GeoVerifier(const ColumnReader* stored, const SegmentReader& reader,
+              const GeoCheck& check)
+    : _worker{check.Start()} {
+    if (stored) {
+      _cursor.emplace(reader, *stored);
+    }
   }
 
   bool Check(doc_id_t doc) {
-    return MatchShape(_parser, _cursor.FetchDoc(doc), _shape, _acceptor);
+    const auto shape = _cursor ? _cursor->FetchDoc(doc) : bytes_view{};
+    bool matches = false;
+    _worker->Check({&shape, 1}, &matches);
+    return matches;
   }
 
   void Check(std::span<const doc_id_t> docs, auto& matched) {
-    _cursor.FetchDocs(docs);
-    for (size_t i = 0; i < docs.size(); ++i) {
-      matched[i] = MatchShape(_parser, _cursor.Fetched(i), _shape, _acceptor);
+    _shapes.assign(docs.size(), {});
+    if (_cursor) {
+      _cursor->FetchDocs(docs);
+      for (size_t i = 0; i != docs.size(); ++i) {
+        _shapes[i] = _cursor->Fetched(i);
+      }
+    }
+    std::array<bool, kBatch> matches;
+    SDB_ASSERT(docs.size() <= kBatch);
+    _worker->Check(_shapes, matches.data());
+    for (size_t i = 0; i != docs.size(); ++i) {
+      matched[i] = matches[i];
     }
   }
 
  private:
-  irs::geo::ShapeContainer _shape;
-  ColumnReader::BlobPointReader _cursor;
-  Acceptor& _acceptor;
-  [[no_unique_address]] Parser _parser;
+  static constexpr size_t kBatch = 128;
+
+  std::optional<ColumnReader::BlobPointReader> _cursor;
+  std::unique_ptr<GeoCheck::Worker> _worker;
+  absl::InlinedVector<bytes_view, kBatch> _shapes;
 };
 
-template<typename Parser, typename Acceptor>
-class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
+class GeoQuery : public QueryBuilderImpl<GeoQuery> {
  public:
-  GeoQuery(const SegmentView& segment, QueryBuilder::ptr&& cells,
-           field_id store_field_id, Parser&& parser, Acceptor&& acceptor,
+  GeoQuery(const SegmentView& segment, QueryBuilder::ptr&& candidates,
+           field_id store_field_id, std::shared_ptr<const GeoCheck> check,
            score_t boost) noexcept
-    : QueryBuilderImpl<GeoQuery>{segment},
-      _cells{std::move(cells)},
-      _parser{std::move(parser)},
-      _acceptor{std::move(acceptor)},
+    : QueryBuilderImpl{segment},
+      _candidates{std::move(candidates)},
+      _check{std::move(check)},
       _boost{boost},
       _store_field_id{store_field_id} {
-    SDB_ASSERT(_cells);
-    SDB_ASSERT(_cells->Kind() != QueryKind::Empty);
+    SDB_ASSERT(_candidates && _candidates->Kind() != QueryKind::Empty);
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
-    this->_estimate_max = _cells->EstimateMax();
+    _estimate_max = _candidates->EstimateMax();
   }
 
-  using Verifier =
-    GeoVerifier<std::add_const_t<Parser>, std::add_const_t<Acceptor>>;
-
   struct Recipe {
-    const ColumnReader* stored_field = nullptr;
-    const SegmentReader* col_reader = nullptr;
-    const Parser* parser = nullptr;
-    const Acceptor* acceptor = nullptr;
+    const ColumnReader* stored = nullptr;
+    const SegmentReader* reader = nullptr;
+    const GeoCheck* check = nullptr;
 
-    Verifier Make() const {
-      return Verifier{*stored_field, *col_reader, *parser, *acceptor};
-    }
+    GeoVerifier Make() const { return {stored, *reader, *check}; }
   };
 
-  const QueryBuilder& Cells() const noexcept { return *_cells; }
+  const QueryBuilder& Candidates() const noexcept { return *_candidates; }
 
   Recipe MakeRecipe() const {
-    const auto* stored_field = this->_segment.Column(_store_field_id);
-    SDB_ASSERT(stored_field);
-    return {stored_field, &this->_segment.Base().Reader(), &_parser,
-            &_acceptor};
+    return {_segment.Column(_store_field_id), &_segment.Base().Reader(),
+            _check.get()};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}
@@ -107,11 +114,12 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery<Parser, Acceptor>> {
   score_t Boost() const noexcept final { return _boost; }
 
  private:
-  QueryBuilder::ptr _cells;
-  [[no_unique_address]] Parser _parser;
-  [[no_unique_address]] Acceptor _acceptor;
+  QueryBuilder::ptr _candidates;
+  std::shared_ptr<const GeoCheck> _check;
   score_t _boost;
   field_id _store_field_id;
 };
+
+extern template class QueryBuilderImpl<GeoQuery>;
 
 }  // namespace irs

@@ -70,6 +70,10 @@ SereneDB keeps the bounding boxes of a `GEOGRAPHY` column in its statistics, and
 
 A `GEOGRAPHY` column is [stored](./geometry.md#shredding) as a `GEOMETRY` column is.
 
+## Indexes
+
+An index of a `GEOGRAPHY` column finds the shapes near a constant one, for `ST_DWithin`, `ST_Intersects`, `ST_Covers` and [more](../../../search/geospatial-search.md#spatial-predicates). `CREATE INDEX ON places USING gist (geog)` creates it, see [Geospatial Search](../../../search/geospatial-search.md#creating-a-geospatial-index).
+
 ## Files
 
 [Parquet](../../../data/formats/parquet.md), [Arrow](../../../data/formats/arrow.md) and [Iceberg](../../../data/formats/iceberg.md) keep the `GEOGRAPHY` type, and write lines as "spherical" edges, the shortest ways on a sphere. The edge algorithms for an ellipsoid that Parquet and Iceberg also have, such as `karney`, read as `GEOGRAPHY` too. The bounding boxes in Iceberg tables and in Parquet files with the native geography type let a query skip data files and row groups.

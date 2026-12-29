@@ -46,7 +46,6 @@ add_library(
     analysis/tokenizers/classification_test.cpp
     analysis/tokenizers/collation_test.cpp
     analysis/tokenizers/delimited_test.cpp
-    analysis/tokenizers/geo_json_test.cpp
     analysis/tokenizers/geo_test.cpp
     analysis/tokenizers/html_strip_test.cpp
     analysis/tokenizers/multi_delimited_test.cpp
@@ -164,7 +163,6 @@ add_library(
     search/filters/all_test.cpp
     search/filters/boolean_test.cpp
     search/filters/empty_test.cpp
-    search/filters/geo_distance_test.cpp
     search/filters/geo_test.cpp
     search/filters/granular_range_test.cpp
     search/filters/levenshtein_test.cpp
@@ -264,12 +262,12 @@ add_library(
     utils/distance/string_distance_test.cpp
     utils/distance/vector_kernels_test.cpp
     utils/error/errcodes_test.cpp
+    utils/geo/cells_test.cpp
     utils/geo/coordinate_system_test.cpp
     utils/geo/globe_test.cpp
     utils/geo/plane_test.cpp
     utils/geo/s2_headers_test.cpp
     utils/geo/shredding_test.cpp
-    utils/geo/wkb_test.cpp
     utils/hash/crypto_test.cpp
     utils/icu/normalize_test.cpp
     utils/icu/segment/case_test.cpp

@@ -266,6 +266,7 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     if (!info) {
       return false;
     }
+    RequireWords(*info);
     auto* shingle = ShingleOf(*info);
     out = {
       .id = info->field_id,

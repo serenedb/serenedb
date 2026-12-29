@@ -79,8 +79,8 @@ id
 statement error
 SELECT id FROM tvt_idx WHERE g @@ ts_between(1, 2, true, true);
 ----
-db error: ERROR: ts_between: unsupported column type GEOMETRY('OGC:CRS84')
-HINT: Range comparisons are supported on VARCHAR, BLOB, BOOLEAN and numeric columns.
+db error: ERROR: @@ searches for words, and the column is indexed by the place of its shapes
+HINT: Use a spatial function such as ST_Intersects or ST_DWithin.
 
 
 statement error

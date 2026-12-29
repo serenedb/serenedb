@@ -20,27 +20,18 @@
 
 #pragma once
 
-#include <s2/s2cell_id.h>
-#include <s2/s2latlng.h>
-#include <s2/s2region_coverer.h>
-#include <s2/s2region_term_indexer.h>
-#include <s2/util/coding/coder.h>
-#include <simdjson.h>
-
-#include <span>
+#include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <tuple>
+#include <vector>
 
 #include "iresearch/analysis/tokenizer.hpp"
-#include "iresearch/utils/geo/coding.hpp"
-#include "iresearch/utils/geo/shape_container.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/shape_text_reader.hpp"
 #include "iresearch/utils/meta/noncopyable.hpp"
-
-namespace irs {
-
-struct GeoFilterOptionsBase;
-
-}
 
 namespace irs::analysis {
 
@@ -53,60 +44,31 @@ class GeoTokenizer : private util::Noncopyable {
     return Cast(const_cast<Tokenizer&>(tokens));
   }
 
-  auto PrepareBatch(BlockTraits) const { return std::tuple{_wkb_input}; }
+  const geo::CellOptions& Cells() const noexcept { return _cells.Options(); }
+  const geo::ShapeTextOptions* Text() const noexcept {
+    return _text ? &_text->Options() : nullptr;
+  }
+  bool StoresShapes() const noexcept { return _stores_shapes; }
 
-  template<TokenLayout Layout, bool Wkb>
+  auto PrepareBatch(BlockTraits) const { return std::tuple{_text.has_value()}; }
+
+  template<TokenLayout Layout, bool FromText>
   bool DoFill(duckdb::string_t value, TokenSink& sink);
 
-  virtual ~GeoTokenizer() = default;
-
-  virtual bool reset(simdjson::ondemand::value json) = 0;
-
-  virtual bool resetWKB(duckdb::string_t wkb) = 0;
-
-  virtual void prepare(GeoFilterOptionsBase& options) const = 0;
-
-#ifdef SDB_GTEST
-  const auto& options() const noexcept { return _options; }
-#endif
-
  protected:
-  GeoTokenizer(const S2RegionTermIndexer::Options& options, bool wkb);
+  GeoTokenizer(const geo::CellOptions& cells, duckdb::LogicalTypeId input,
+               geo::ShapeTextOptions text, bool stores_shapes);
+  ~GeoTokenizer() = default;
 
   size_t ScratchMemoryUsage() const noexcept {
-    return _json_cap + _covering.capacity() * sizeof(S2CellId);
+    return _heap.AllocationSize() + _cells.MemoryUsage();
   }
-
-  void ClearStaged() noexcept {
-    _covering.clear();
-    _point_id = S2CellId::None();
-  }
-  void StagePoint(const S2Point& point) noexcept {
-    _point_id = S2CellId{point};
-  }
-  void RestagePoint(const S2Point& point) noexcept {
-    ClearStaged();
-    StagePoint(point);
-  }
-  void StageCovering(const S2Region& region) {
-    _coverer.GetCovering(region, &_covering);
-  }
-
-  virtual void Store(TokenSink& /*sink*/) {}
-
-  S2RegionTermIndexer::Options _options;
 
  private:
-  template<TokenLayout Layout>
-  void EmitTerms(TokenSink& sink);
-
-  bool _wkb_input = false;
-  S2RegionCoverer _coverer;
-  std::vector<S2CellId> _covering;
-  S2CellId _point_id = S2CellId::None();
-  simdjson::ondemand::parser _json_parser;
-  std::unique_ptr<char[]> _json_buf;
-  size_t _json_cap = 0;
+  geo::StoredCells _cells;
+  std::optional<geo::ShapeTextReader> _text;
+  duckdb::StringHeap _heap;
+  bool _stores_shapes;
 };
 
 class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
@@ -129,47 +91,21 @@ class GeoPointTokenizer final : public TypedTokenizer<GeoPointTokenizer>,
     return "encode_geopoint";
   }
 
-  explicit GeoPointTokenizer(const Options& options, bool wkb = false);
+  explicit GeoPointTokenizer(const Options& options);
 
   using GeoTokenizer::PrepareBatch;
 
   size_t MemoryUsage() const noexcept final { return ScratchMemoryUsage(); }
-
-  bool reset(simdjson::ondemand::value json) final;
-  bool resetWKB(duckdb::string_t wkb) final;
-
-  void prepare(GeoFilterOptionsBase& options) const final;
-
-#ifdef SDB_GTEST
-  const auto& latitude() const noexcept { return _latitude; }
-  const auto& longitude() const noexcept { return _longitude; }
-#endif
-
- private:
-  static bool FindDouble(simdjson::ondemand::object& object,
-                         std::span<const std::string> path, double& out);
-
-  bool ParsePoint(simdjson::ondemand::value json, S2LatLng& out) const;
-
-  bool _from_array;
-  std::vector<std::string> _latitude;
-  std::vector<std::string> _longitude;
 };
 
 class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
                                public GeoTokenizer {
  public:
-  enum class Type : uint8_t {
-    Shape = 0,
-    Centroid,
-    Point,
-  };
+  using Type = geo::ShapeTextOptions::Part;
 
   enum class Coding : uint8_t {
-    S2Point = std::to_underlying(irs::geo::coding::Options::S2Point),
-    S2LatLngF64 = std::to_underlying(irs::geo::coding::Options::S2LatLngF64),
-    S2LatLngU32 = std::to_underlying(irs::geo::coding::Options::S2LatLngU32),
     Source,
+    Wkb,
   };
 
   struct Options {
@@ -184,6 +120,8 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
   static duckdb::LogicalTypeId ResolveTermType(
     const Options& options, const duckdb::LogicalType& input);
 
+  static Options OptionsFor(const duckdb::LogicalType& shapes);
+
   static TokenTraits ResolveTraits(const Options& opts) noexcept {
     return {.store = opts.coding != Coding::Source};
   }
@@ -192,42 +130,13 @@ class GeoJsonTokenizer final : public TypedTokenizer<GeoJsonTokenizer>,
     return "encode_geojson";
   }
 
-  explicit GeoJsonTokenizer(const Options& options, bool wkb = false);
+  explicit GeoJsonTokenizer(
+    const Options& options,
+    duckdb::LogicalTypeId input = duckdb::LogicalTypeId::VARCHAR);
 
   using GeoTokenizer::PrepareBatch;
 
-  size_t MemoryUsage() const noexcept final {
-    return ScratchMemoryUsage() + _cache.capacity() * sizeof(S2LatLng) +
-           _encoder.capacity();
-  }
-
-  Coding coding() const noexcept { return _coding; }
-
-  bool reset(simdjson::ondemand::value json) final;
-  bool resetWKB(duckdb::string_t wkb) final;
-
-  void prepare(GeoFilterOptionsBase& options) const final;
-
-#ifdef SDB_GTEST
-  auto shapeType() const noexcept { return _type; }
-#endif
-
- private:
-  bool SerializesShape() const noexcept {
-    return _coding != Coding::Source && _type != Type::Centroid;
-  }
-
-  void StageTerms();
-
-  void Store(TokenSink& sink) final;
-
-  irs::geo::coding::Options _s2_coding{irs::geo::coding::Options::Invalid};
-  Type _type;
-  Coding _coding;
-  irs::geo::ShapeContainer _shape;
-  S2Point _centroid;
-  std::vector<S2LatLng> _cache;
-  Encoder _encoder;
+  size_t MemoryUsage() const noexcept final { return ScratchMemoryUsage(); }
 };
 
 extern template class TypedTokenizer<GeoPointTokenizer>;

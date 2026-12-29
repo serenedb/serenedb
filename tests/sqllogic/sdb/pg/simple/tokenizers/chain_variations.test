@@ -219,7 +219,7 @@ HINT: generate_wildcard_ngrams supports frequency, position.
 
 
 statement error
-CREATE TEXT SEARCH DICTIONARY geo_then_identity_norm AS encode_geojson(coding := 's2point') | (lambda x: x) WITH (frequency, norm);
+CREATE TEXT SEARCH DICTIONARY geo_then_identity_norm AS encode_geojson(coding := 'wkb') | (lambda x: x) WITH (frequency, norm);
 ----
 db error: ERROR: Unsupported index features are specified: frequency, norm
 HINT: encode_geojson supports no index features.

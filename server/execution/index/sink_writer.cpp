@@ -852,7 +852,8 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       return;
     case duckdb::LogicalTypeId::VARCHAR:
     case duckdb::LogicalTypeId::BLOB:
-    case duckdb::LogicalTypeId::GEOMETRY: {
+    case duckdb::LogicalTypeId::GEOMETRY:
+    case duckdb::LogicalTypeId::GEOGRAPHY: {
       auto& tokenizer = ResolveTokenizer(field_id);
       _field.PrepareForStringValue(tokenizer, irs::StringLayout::kStrings);
       append_stored();

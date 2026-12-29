@@ -18,608 +18,411 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/strings/str_cat.h>
+#include <gtest/gtest.h>
 #include <s2/s2cell_union.h>
 #include <s2/s2latlng.h>
 #include <s2/s2loop.h>
 #include <s2/s2polygon.h>
 #include <s2/s2region_coverer.h>
 #include <s2/s2region_term_indexer.h>
+#include <s2/s2shape_index_region.h>
 
+#include <algorithm>
 #include <bit>
 #include <cstring>
-#include <format>
 #include <memory>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
-#include <utility>
+#include <string_view>
 #include <vector>
 
-#include "gtest/gtest.h"
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizers/geo.hpp"
 #include "iresearch/search/terms/geo.hpp"
-#include "iresearch/utils/geo/coding.hpp"
-#include "tests/iresearch/search/filters/geo_test_helpers.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/geo/cells.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/globe_shape.hpp"
 #include "tests/iresearch/test_resources.hpp"
 #include "tests/iresearch/token_sink_utils.hpp"
 
 namespace {
 
+using duckdb::LogicalTypeId;
 using irs::analysis::GeoJsonTokenizer;
 using irs::analysis::GeoPointTokenizer;
+using irs::analysis::Tokenizer;
+using irs::geo::GeoOptions;
+using irs::geo::StoredCells;
+using Coding = GeoJsonTokenizer::Coding;
+using Type = GeoJsonTokenizer::Type;
+using Terms = std::vector<std::string>;
 
-std::string PointWkb(double lng, double lat) {
-  std::string wkb;
-  const auto append = [&](const void* p, size_t n) {
-    wkb.append(reinterpret_cast<const char*>(p), n);
-  };
-  const uint8_t little_endian = 1;
-  const uint32_t point_type = 1;
-  append(&little_endian, 1);
-  append(&point_type, 4);
-  append(&lng, 8);
-  append(&lat, 8);
-  return wkb;
+constexpr GeoOptions kVariants[] = {
+  {},
+  {.max_cells = 8,
+   .min_level = 2,
+   .max_level = 20,
+   .level_mod = 2,
+   .optimize_for_space = true},
+  {.max_cells = 30, .min_level = 6, .max_level = 24, .level_mod = 3},
+};
+
+std::string Blob(std::string_view wkt) {
+  duckdb::StringHeap heap;
+  duckdb::string_t blob;
+  std::string error;
+  EXPECT_TRUE(duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(wkt),
+                                              blob, heap, error))
+    << wkt << ": " << error;
+  return blob.GetString();
 }
 
-std::string PolygonWkb(std::span<const std::pair<double, double>> lng_lat) {
-  std::string wkb;
-  const auto append = [&](const void* p, size_t n) {
-    wkb.append(reinterpret_cast<const char*>(p), n);
-  };
-  const uint8_t little_endian = 1;
-  const uint32_t polygon_type = 3;
-  const uint32_t nrings = 1;
-  const auto npoints = static_cast<uint32_t>(lng_lat.size());
-  append(&little_endian, 1);
-  append(&polygon_type, 4);
-  append(&nrings, 4);
-  append(&npoints, 4);
-  for (const auto& [lng, lat] : lng_lat) {
-    append(&lng, 8);
-    append(&lat, 8);
-  }
-  return wkb;
+Tokenizer::ptr GeoJson(const GeoJsonTokenizer::Options& options = {},
+                       LogicalTypeId input = LogicalTypeId::VARCHAR) {
+  return GeoJsonTokenizer::Make(options, tests::MakeCtx(input));
 }
 
-irs::analysis::Tokenizer::ptr MakeGeoJson(GeoJsonTokenizer::Type type,
-                                          GeoJsonTokenizer::Coding coding,
-                                          bool wkb = false) {
-  return GeoJsonTokenizer::Make(
-    {.type = type, .coding = coding},
-    tests::MakeCtx(wkb ? duckdb::LogicalTypeId::GEOMETRY
-                       : duckdb::LogicalTypeId::VARCHAR));
-}
-
-std::vector<std::string> CollectedTerms(
-  const irs::ValueTokens<irs::TokenLayout::TermsPos>& tokens) {
-  std::vector<std::string> out;
-  out.reserve(tokens.terms().size());
-  for (const auto& t : tokens.terms()) {
-    out.emplace_back(t.GetData(), t.GetSize());
-  }
-  return out;
-}
-
-struct GeoAnalysis {
-  std::vector<std::string> terms;
+struct Analysis {
+  Terms terms;
   std::string store;
 };
 
-std::optional<GeoAnalysis> AnalyzeGeo(irs::analysis::Tokenizer& tokenizer,
-                                      std::string_view value) {
-  irs::ValueAnalyzer value_analyzer;
+Analysis Analyze(Tokenizer& tokenizer, std::string_view value) {
+  irs::ValueAnalyzer analyzer;
   irs::ValueTokens<irs::TokenLayout::TermsPos> tokens{tokenizer.Traits()};
-  if (!value_analyzer.Analyze(
-        tokenizer,
-        duckdb::string_t{value.data(), static_cast<uint32_t>(value.size())},
-        tokens)) {
-    return std::nullopt;
+  EXPECT_TRUE(
+    analyzer.Analyze(tokenizer, duckdb::string_t::Unsafe(value), tokens));
+  Analysis analysis;
+  for (const auto& term : tokens.terms()) {
+    analysis.terms.push_back(term.GetString());
   }
-  GeoAnalysis out;
-  out.terms = CollectedTerms(tokens);
-  out.store.assign(reinterpret_cast<const char*>(tokens.store().data()),
-                   tokens.store().size());
-  return out;
+  analysis.store = irs::ViewCast<char>(tokens.store());
+  return analysis;
 }
 
-std::vector<std::vector<std::string>> FillGeoColumn(
-  irs::analysis::Tokenizer& tokenizer, std::span<const std::string> values,
-  irs::doc_id_t first_doc) {
-  std::vector<duckdb::string_t> vals;
-  vals.reserve(values.size());
-  for (const auto& v : values) {
-    vals.push_back(tests::ToStringT(v));
-  }
-  std::vector<std::vector<std::string>> got(values.size());
-  const auto drain = [&](irs::TokenBatch& batch, irs::DocRuns runs) {
-    uint32_t tok = 0;
-    for (size_t r = 0; r < runs.size(); ++r) {
-      const auto& run = runs[r];
-      auto& bucket = got[run.doc - first_doc];
-      for (uint32_t j = 0; j < run.ntokens; ++j, ++tok) {
-        const auto& t = batch.terms[tok];
-        bucket.emplace_back(t.GetData(), t.GetSize());
-      }
-    }
-    ASSERT_EQ(batch.count, tok);
-  };
-  tests::FnTokenSink sink{irs::TokenLayout::TermsPos, drain};
-  tests::FillColumn(tokenizer, vals, first_doc, sink.writer, sink.layout);
-  sink.writer.Finish();
-  return got;
-}
+struct RejectedDocs final : irs::RejectSink {
+  void OnReject(irs::doc_id_t doc) final { docs.push_back(doc); }
 
-void ExpectColumnFillMatchesPerValue(irs::analysis::Tokenizer& fill_stream,
-                                     irs::analysis::Tokenizer& value_stream,
-                                     std::span<const std::string> values) {
-  std::vector<std::vector<std::string>> expected(values.size());
-  size_t accepted = 0;
-  size_t rejected = 0;
-  for (size_t i = 0; i < values.size(); ++i) {
-    const auto analysis = AnalyzeGeo(value_stream, values[i]);
-    if (!analysis.has_value()) {
-      ++rejected;
-      continue;
-    }
-    expected[i] = analysis->terms;
-    ++accepted;
-  }
-  ASSERT_GT(accepted, 0);
-  ASSERT_GT(rejected, 0);
-  const auto got = FillGeoColumn(fill_stream, values, 1);
-  ASSERT_EQ(expected.size(), got.size());
-  for (size_t i = 0; i < values.size(); ++i) {
-    SCOPED_TRACE(testing::Message() << "doc=" << i + 1);
-    EXPECT_EQ(expected[i], got[i]);
-  }
-}
-
-}  // namespace
-
-TEST(GeoTokenizerTests, traits_reflect_configuration) {
-  {
-    auto a = GeoPointTokenizer::Make({}, tests::MakeCtx());
-    const auto traits = a->Traits();
-    EXPECT_FALSE(traits.explicit_pos);
-    EXPECT_FALSE(traits.store);
-    EXPECT_FALSE(traits.unique);
-    EXPECT_FALSE(traits.offsets);
-  }
-  {
-    auto a = MakeGeoJson(GeoJsonTokenizer::Type::Shape,
-                         GeoJsonTokenizer::Coding::Source);
-    const auto traits = a->Traits();
-    EXPECT_FALSE(traits.explicit_pos);
-    EXPECT_FALSE(traits.store);
-  }
-  for (const auto coding : {GeoJsonTokenizer::Coding::S2Point,
-                            GeoJsonTokenizer::Coding::S2LatLngF64,
-                            GeoJsonTokenizer::Coding::S2LatLngU32}) {
-    auto a = MakeGeoJson(GeoJsonTokenizer::Type::Shape, coding);
-    EXPECT_TRUE(a->Traits().store);
-  }
-}
-
-TEST(GeoTokenizerTests, u32_coding_keeps_the_poles) {
-  for (const double lng : {-180.0, 0.0, 180.0}) {
-    for (const double lat : {-90.0, 90.0}) {
-      auto ll = S2LatLng::FromDegrees(lat, lng);
-      irs::geo::ToLatLngU32(ll);
-      EXPECT_NEAR(lat, ll.lat().degrees(), 1e-9);
-    }
-  }
-  for (const double lng : {-180.0, 180.0}) {
-    auto ll = S2LatLng::FromDegrees(0.0, lng);
-    irs::geo::ToLatLngU32(ll);
-    EXPECT_NEAR(lng, ll.lng().degrees(), 1e-9);
-  }
-}
-
-TEST(GeoTokenizerTests, geojson_point_terms_match_indexer_oracle) {
-  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                            GeoJsonTokenizer::Coding::S2Point);
-  auto* geo = dynamic_cast<GeoJsonTokenizer*>(stream.get());
-  ASSERT_NE(nullptr, geo);
-
-  const auto analysis =
-    AnalyzeGeo(*stream, R"({"type":"Point","coordinates":[2.0,1.0]})");
-  ASSERT_TRUE(analysis.has_value());
-  ASSERT_FALSE(analysis->terms.empty());
-
-  S2RegionTermIndexer oracle{geo->options()};
-  const auto point = S2LatLng::FromDegrees(1.0, 2.0).Normalized().ToPoint();
-  EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
-            analysis->terms);
-
-  Encoder encoder;
-  encoder.Ensure(30);
-  irs::geo::EncodePoint(encoder, point);
-  EXPECT_EQ(std::string_view(encoder.base(), encoder.length()),
-            analysis->store);
-}
-
-TEST(GeoTokenizerTests, geojson_json_and_wkb_paths_agree) {
-  for (const auto type :
-       {GeoJsonTokenizer::Type::Shape, GeoJsonTokenizer::Type::Centroid,
-        GeoJsonTokenizer::Type::Point}) {
-    SCOPED_TRACE(testing::Message() << "type=" << int(type));
-    auto json_stream = MakeGeoJson(type, GeoJsonTokenizer::Coding::S2Point);
-    const auto via_json =
-      AnalyzeGeo(*json_stream, R"({"type":"Point","coordinates":[2.0,1.0]})");
-    ASSERT_TRUE(via_json.has_value());
-
-    auto wkb_stream =
-      MakeGeoJson(type, GeoJsonTokenizer::Coding::S2Point, true);
-    const auto via_wkb = AnalyzeGeo(*wkb_stream, PointWkb(2.0, 1.0));
-    ASSERT_TRUE(via_wkb.has_value());
-
-    EXPECT_EQ(via_json->terms, via_wkb->terms);
-    EXPECT_EQ(via_json->store, via_wkb->store);
-  }
-}
-
-TEST(GeoTokenizerTests, geojson_terms_independent_of_coding) {
-  constexpr std::string_view kPoint =
-    R"({"type":"Point","coordinates":[2.0,1.0]})";
-  auto source = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                            GeoJsonTokenizer::Coding::Source);
-  auto s2point = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                             GeoJsonTokenizer::Coding::S2Point);
-
-  const auto via_source = AnalyzeGeo(*source, kPoint);
-  const auto via_s2 = AnalyzeGeo(*s2point, kPoint);
-  ASSERT_TRUE(via_source.has_value());
-  ASSERT_TRUE(via_s2.has_value());
-  EXPECT_EQ(via_s2->terms, via_source->terms);
-  EXPECT_TRUE(via_source->store.empty());
-  EXPECT_FALSE(via_s2->store.empty());
-}
-
-TEST(GeoTokenizerTests, geojson_centroid_of_point_stores_point_bytes) {
-  constexpr std::string_view kPoint =
-    R"({"type":"Point","coordinates":[2.0,1.0]})";
-  auto point_stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                                  GeoJsonTokenizer::Coding::S2Point);
-  auto centroid_stream = MakeGeoJson(GeoJsonTokenizer::Type::Centroid,
-                                     GeoJsonTokenizer::Coding::S2Point);
-
-  const auto via_point = AnalyzeGeo(*point_stream, kPoint);
-  const auto via_centroid = AnalyzeGeo(*centroid_stream, kPoint);
-  ASSERT_TRUE(via_point.has_value());
-  ASSERT_TRUE(via_centroid.has_value());
-  EXPECT_EQ(via_point->store, via_centroid->store);
-  EXPECT_EQ(via_point->terms, via_centroid->terms);
-}
-
-TEST(GeoTokenizerTests, geojson_polygon_terms_match_region_oracle) {
-  const std::vector<std::pair<double, double>> ring{
-    {0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}, {0.0, 0.0}};
-
-  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Shape,
-                            GeoJsonTokenizer::Coding::Source);
-  auto* geo = dynamic_cast<GeoJsonTokenizer*>(stream.get());
-  ASSERT_NE(nullptr, geo);
-
-  const auto analysis = AnalyzeGeo(
-    *stream,
-    R"({"type":"Polygon","coordinates":[[[0.0,0.0],[2.0,0.0],[2.0,2.0],[0.0,2.0],[0.0,0.0]]]})");
-  ASSERT_TRUE(analysis.has_value());
-  ASSERT_FALSE(analysis->terms.empty());
-
-  std::vector<S2Point> vertices;
-  for (size_t i = 0; i + 1 < ring.size(); ++i) {
-    vertices.push_back(
-      S2LatLng::FromDegrees(ring[i].second, ring[i].first).ToPoint());
-  }
-  S2Polygon polygon{std::make_unique<S2Loop>(vertices)};
-  S2RegionTermIndexer oracle{geo->options()};
-  const auto expected = tests::BinaryTerms(oracle.GetIndexTerms(polygon, {}));
-  EXPECT_EQ(expected, analysis->terms);
-
-  auto wkb_stream = MakeGeoJson(GeoJsonTokenizer::Type::Shape,
-                                GeoJsonTokenizer::Coding::Source, true);
-  const auto via_wkb = AnalyzeGeo(*wkb_stream, PolygonWkb(ring));
-  ASSERT_TRUE(via_wkb.has_value());
-  EXPECT_EQ(analysis->terms, via_wkb->terms);
-}
-
-TEST(GeoTokenizerTests, geojson_point_type_rejects_non_points) {
-  constexpr std::string_view kPolygon =
-    R"({"type":"Polygon","coordinates":[[[0.0,0.0],[2.0,0.0],[2.0,2.0],[0.0,2.0],[0.0,0.0]]]})";
-  const std::vector<std::pair<double, double>> ring{
-    {0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}, {0.0, 0.0}};
-
-  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                            GeoJsonTokenizer::Coding::S2Point);
-  EXPECT_FALSE(AnalyzeGeo(*stream, kPolygon).has_value());
-
-  auto wkb_stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                                GeoJsonTokenizer::Coding::S2Point, true);
-  EXPECT_FALSE(AnalyzeGeo(*wkb_stream, PolygonWkb(ring)).has_value());
-}
-
-TEST(GeoTokenizerTests, geojson_column_fill_matches_per_value) {
-  const std::vector<std::string> values = {
-    R"({"type":"Point","coordinates":[2.0,1.0]})",
-    R"({"type":"Point","coordinates":[-73.9,40.7]})",
-    R"({"type":"Point","coordinates":[139.7,35.7]})",
-    R"({"type":"Polygon","coordinates":[[[0.0,0.0],[2.0,0.0],[2.0,2.0],[0.0,2.0],[0.0,0.0]]]})",
-    R"({"type":"Point","coordinates":[13.4,52.5]})",
-    "{oops",
-    "",
-    R"({"type":"Point","coordinates":[151.2,-33.9]})"};
-
-  for (const auto type :
-       {GeoJsonTokenizer::Type::Point, GeoJsonTokenizer::Type::Shape,
-        GeoJsonTokenizer::Type::Centroid}) {
-    for (const auto coding : {GeoJsonTokenizer::Coding::Source,
-                              GeoJsonTokenizer::Coding::S2Point}) {
-      SCOPED_TRACE(testing::Message()
-                   << "type=" << int(type) << " coding=" << int(coding));
-      auto fill_stream = MakeGeoJson(type, coding);
-      auto value_stream = MakeGeoJson(type, coding);
-      ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, values);
-    }
-  }
-}
-
-TEST(GeoTokenizerTests, geojson_wkb_column_fill_matches_per_value) {
-  std::vector<std::string> values;
-  for (const double lat : {-45.0, 0.0, 45.0}) {
-    for (const double lng : {-90.0, 90.0}) {
-      values.push_back(PointWkb(lng, lat));
-    }
-  }
-  values.emplace_back("not-wkb");
-
-  for (const auto type :
-       {GeoJsonTokenizer::Type::Point, GeoJsonTokenizer::Type::Shape,
-        GeoJsonTokenizer::Type::Centroid}) {
-    for (const auto coding : {GeoJsonTokenizer::Coding::Source,
-                              GeoJsonTokenizer::Coding::S2Point}) {
-      SCOPED_TRACE(testing::Message()
-                   << "type=" << int(type) << " coding=" << int(coding));
-      auto fill_stream = MakeGeoJson(type, coding, true);
-      auto value_stream = MakeGeoJson(type, coding, true);
-      ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, values);
-    }
-  }
-}
-
-TEST(GeoPointTokenizerTests, geopoint_column_fill_matches_per_value) {
-  const auto object_opts = [] {
-    return GeoPointTokenizer::Options{.latitude = {"location", "lat"},
-                                      .longitude = {"location", "lng"}};
-  };
-  const std::vector<std::string> wkb_values = {
-    PointWkb(2.0, 1.0), PointWkb(-73.9, 40.7), "not-wkb", PointWkb(13.4, 52.5)};
-
-  {
-    SCOPED_TRACE("array json");
-    auto fill_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-    auto value_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-    const std::vector<std::string> values = {
-      "[1.0, 2.0]", "[40.7, -73.9]", "[1.0]", "[52.5, 13.4]", "{}", ""};
-    ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, values);
-  }
-  {
-    SCOPED_TRACE("array wkb");
-    auto fill_stream = GeoPointTokenizer::Make(
-      {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-    auto value_stream = GeoPointTokenizer::Make(
-      {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-    ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, wkb_values);
-  }
-  {
-    SCOPED_TRACE("object json");
-    auto fill_stream = GeoPointTokenizer::Make(object_opts(), tests::MakeCtx());
-    auto value_stream =
-      GeoPointTokenizer::Make(object_opts(), tests::MakeCtx());
-    const std::vector<std::string> values = {
-      R"({"location":{"lat":1.0,"lng":2.0}})",
-      R"({"location":{"lat":40.7,"lng":-73.9}})", R"({"location":{"lat":1.0}})",
-      R"({"location":{"lat":52.5,"lng":13.4}})", "{oops"};
-    ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, values);
-  }
-  {
-    SCOPED_TRACE("object wkb");
-    auto fill_stream = GeoPointTokenizer::Make(
-      object_opts(), tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-    auto value_stream = GeoPointTokenizer::Make(
-      object_opts(), tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-    ExpectColumnFillMatchesPerValue(*fill_stream, *value_stream, wkb_values);
-  }
-}
-
-TEST(GeoPointTokenizerTests, array_and_object_forms_match_oracle) {
-  auto array_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-  auto* geo = dynamic_cast<GeoPointTokenizer*>(array_stream.get());
-  ASSERT_NE(nullptr, geo);
-
-  const auto via_array = AnalyzeGeo(*array_stream, "[1.0, 2.0]");
-  ASSERT_TRUE(via_array.has_value());
-  ASSERT_FALSE(via_array->terms.empty());
-  EXPECT_TRUE(via_array->store.empty());
-
-  S2RegionTermIndexer oracle{geo->options()};
-  const auto point = S2LatLng::FromDegrees(1.0, 2.0).Normalized().ToPoint();
-  EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
-            via_array->terms);
-
-  auto object_stream = GeoPointTokenizer::Make(
-    {.latitude = {"location", "lat"}, .longitude = {"location", "lng"}},
-    tests::MakeCtx());
-  const auto via_object =
-    AnalyzeGeo(*object_stream, R"({"location":{"lat":1.0,"lng":2.0}})");
-  ASSERT_TRUE(via_object.has_value());
-  EXPECT_EQ(via_array->terms, via_object->terms);
-}
-
-TEST(GeoPointTokenizerTests, wkb_point_matches_json_terms) {
-  auto json_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-  const auto via_json = AnalyzeGeo(*json_stream, "[1.0, 2.0]");
-  ASSERT_TRUE(via_json.has_value());
-
-  auto wkb_stream = GeoPointTokenizer::Make(
-    {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-  const auto via_wkb = AnalyzeGeo(*wkb_stream, PointWkb(2.0, 1.0));
-  ASSERT_TRUE(via_wkb.has_value());
-  EXPECT_EQ(via_json->terms, via_wkb->terms);
-}
-
-TEST(GeoPointTokenizerTests, rejects_invalid_input) {
-  const std::vector<std::pair<double, double>> ring{
-    {0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}, {0.0, 0.0}};
-
-  auto stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-  EXPECT_FALSE(AnalyzeGeo(*stream, "[1.0]").has_value());
-  EXPECT_FALSE(AnalyzeGeo(*stream, "[1.0, 2.0, 3.0]").has_value());
-  EXPECT_FALSE(AnalyzeGeo(*stream, "{}").has_value());
-
-  auto wkb_stream = GeoPointTokenizer::Make(
-    {}, tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
-  EXPECT_FALSE(AnalyzeGeo(*wkb_stream, PolygonWkb(ring)).has_value());
-
-  auto mismatched = [] {
-    return GeoPointTokenizer::Make({.latitude = {"lat"}, .longitude = {}},
-                                   tests::MakeCtx());
-  };
-  EXPECT_ANY_THROW(mismatched());
-}
-
-namespace {
-
-struct LatLngCase {
-  double lat;
-  double lng;
+  std::vector<irs::doc_id_t> docs;
 };
 
-std::vector<LatLngCase> SampleLatLngs(size_t n) {
-  std::mt19937_64 rng{7};
-  std::uniform_real_distribution<double> lat{-95.0, 95.0};
-  std::uniform_real_distribution<double> lng{-200.0, 200.0};
-  std::vector<LatLngCase> out;
-  out.reserve(n + 8);
-  for (size_t i = 0; i < n; ++i) {
-    out.push_back({lat(rng), lng(rng)});
+std::vector<Terms> FillColumn(Tokenizer& tokenizer,
+                              std::span<const std::string> values,
+                              irs::RejectSink* rejects = nullptr) {
+  std::vector<duckdb::string_t> column;
+  for (const auto& value : values) {
+    column.push_back(tests::ToStringT(value));
   }
-  for (const auto [a, b] :
-       {std::pair{0.0, 0.0}, std::pair{-0.0, -0.0}, std::pair{90.0, 180.0},
-        std::pair{-90.0, -180.0}, std::pair{90.0, -180.0},
-        std::pair{45.0, 179.9999999}, std::pair{0.0, 360.0},
-        std::pair{1e-300, -1e-300}}) {
-    out.push_back({a, b});
-  }
-  return out;
+  std::vector<Terms> rows(values.size());
+  tests::FnTokenSink sink{
+    irs::TokenLayout::TermsPos, [&](irs::TokenBatch& batch, irs::DocRuns runs) {
+      uint32_t token = 0;
+      for (const auto& run : runs) {
+        for (uint32_t i = 0; i != run.ntokens; ++i) {
+          rows[run.doc - 1].push_back(batch.terms[token++].GetString());
+        }
+      }
+    }};
+  sink.writer.BindRejects(rejects);
+  tests::FillColumn(tokenizer, column, 1, sink.writer, sink.layout);
+  sink.writer.Finish();
+  return rows;
 }
 
-S2Point OraclePoint(const LatLngCase& c) {
-  return S2LatLng::FromDegrees(c.lat, c.lng).Normalized().ToPoint();
+Terms InBytes(const Terms& s2_terms, std::string_view prefix = {}) {
+  Terms terms;
+  for (std::string_view term : s2_terms) {
+    term.remove_prefix(prefix.size());
+    const bool covers = term.starts_with('$');
+    if (covers) {
+      term.remove_prefix(1);
+    }
+    terms.push_back(
+      irs::geo_terms::Term(prefix, S2CellId::FromToken(term), covers, '$'));
+  }
+  return terms;
 }
 
-std::string PointStoreBytes(const S2Point& point) {
-  Encoder encoder;
-  encoder.Ensure(30);
-  irs::geo::EncodePoint(encoder, point);
-  return std::string(encoder.base(), encoder.length());
+Terms PointTerms(const GeoOptions& options, const S2Point& point) {
+  return InBytes(
+    S2RegionTermIndexer{options.Cells(true)}.GetIndexTerms(point, {}));
 }
+
+struct Place {
+  double latitude;
+  double longitude;
+};
+
+std::vector<Place> Places(size_t count) {
+  std::mt19937_64 random{42};
+  std::uniform_real_distribution<double> latitude{-90, 90};
+  std::uniform_real_distribution<double> longitude{-180, 180};
+  std::vector<Place> places{{0, 0}, {90, 0}, {-90, 12}, {1, 179.5}};
+  while (places.size() != count) {
+    places.push_back({latitude(random), longitude(random)});
+  }
+  return places;
+}
+
+S2Point PointOf(const Place& place) {
+  return S2LatLng::FromDegrees(place.latitude, place.longitude).ToPoint();
+}
+
+std::string Number(double value) { return absl::StrFormat("%.17g", value); }
+
+constexpr std::string_view kNoShapes[] = {
+  "",
+  "nothing",
+  "null",
+  "{}",
+  "[]",
+  "[1]",
+  "[1,2,3]",
+  R"(["1","2"])",
+  R"({"type":"Point"})",
+  R"({"type":"Point","coordinates":3})",
+  R"({"type":"Point","coordinates":["1","2"]})",
+  R"({"type":"Circle","coordinates":[1,2]})",
+  R"({"type":"Polygon","coordinates":[1,2]})",
+  R"({"lat":1,"lng":2})",
+};
 
 }  // namespace
 
-TEST(GeoTokenizerTests, json_point_sample_matches_oracle) {
-  const auto cases = SampleLatLngs(512);
-  for (const auto coding :
-       {GeoJsonTokenizer::Coding::Source, GeoJsonTokenizer::Coding::S2Point,
-        GeoJsonTokenizer::Coding::S2LatLngF64,
-        GeoJsonTokenizer::Coding::S2LatLngU32}) {
-    auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point, coding);
-    auto* geo = dynamic_cast<GeoJsonTokenizer*>(stream.get());
-    ASSERT_NE(nullptr, geo);
-    S2RegionTermIndexer oracle{geo->options()};
-    for (size_t i = 0; i < cases.size(); ++i) {
-      const auto x = std::format("{}", cases[i].lng);
-      const auto y = std::format("{}", cases[i].lat);
-      std::string json;
-      switch (i % 3) {
-        case 0:
-          json =
-            std::format(R"({{"type":"Point","coordinates":[{},{}]}})", x, y);
-          break;
-        case 1:
-          json = std::format(
-            "{{ \"type\" : \"point\" ,\n\t\"coordinates\" : [ {} , {} ] }}\n",
-            x, y);
-          break;
-        default:
-          json = std::format("[{},{}]", x, y);
-          break;
+TEST(GeoTokenizerTest, ChecksItsOptions) {
+  const auto refuses = [](const GeoOptions& options, std::string_view name) {
+    for (const bool points : {false, true}) {
+      try {
+        points ? GeoPointTokenizer::Make({.options = options}, tests::MakeCtx())
+               : GeoJson({.options = options});
+        ADD_FAILURE() << name;
+      } catch (const irs::SqlException& e) {
+        EXPECT_NE(std::string_view{e.what()}.find(name), std::string_view::npos)
+          << e.what();
       }
-      SCOPED_TRACE(testing::Message()
-                   << "coding=" << int(coding) << " json=" << json);
-      const auto analysis = AnalyzeGeo(*stream, json);
-      ASSERT_TRUE(analysis.has_value());
-      const auto point = OraclePoint(cases[i]);
-      EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
-                analysis->terms);
-      if (coding == GeoJsonTokenizer::Coding::S2Point) {
-        EXPECT_EQ(PointStoreBytes(point), analysis->store);
-      }
+    }
+  };
+  refuses({.max_cells = -1}, "max_cells");
+  refuses({.min_level = -1}, "min_level");
+  refuses({.min_level = 31, .max_level = 31}, "min_level");
+  refuses({.max_level = 31}, "max_level");
+  refuses({.min_level = 9, .max_level = 8}, "min_level");
+  refuses({.level_mod = 0}, "level_mod");
+  refuses({.level_mod = 4}, "level_mod");
+  for (const auto& options : kVariants) {
+    EXPECT_NO_THROW(GeoJson({.options = options}));
+  }
+  EXPECT_THROW(GeoPointTokenizer::Make({.latitude = {"lat"}}, tests::MakeCtx()),
+               irs::SqlException);
+  EXPECT_THROW(
+    GeoPointTokenizer::Make({.longitude = {"lng"}}, tests::MakeCtx()),
+    irs::SqlException);
+}
+
+TEST(GeoTokenizerTest, StoresShapesOnlyWhenAsked) {
+  for (const auto type : {Type::Shape, Type::Centroid, Type::Point}) {
+    EXPECT_FALSE(GeoJson({.type = type})->Traits().store);
+    EXPECT_TRUE(GeoJson({.type = type, .coding = Coding::Wkb})->Traits().store);
+  }
+  const auto traits = GeoPointTokenizer::Make({}, tests::MakeCtx())->Traits();
+  EXPECT_FALSE(traits.store || traits.explicit_pos || traits.unique ||
+               traits.offsets);
+}
+
+TEST(GeoTokenizerTest, PointsHaveOneCellPerLevel) {
+  for (const auto& options : kVariants) {
+    const auto geojson = GeoJson({.options = options});
+    const auto of_points = GeoJson({.options = options, .type = Type::Point});
+    const auto geography =
+      GeoJson({.options = options}, LogicalTypeId::GEOGRAPHY);
+    const auto pairs =
+      GeoPointTokenizer::Make({.options = options}, tests::MakeCtx());
+    const auto fields = GeoPointTokenizer::Make(
+      {.options = options, .latitude = {"lat"}, .longitude = {"lng"}},
+      tests::MakeCtx());
+    const auto nested = GeoPointTokenizer::Make({.options = options,
+                                                 .latitude = {"at", "lat"},
+                                                 .longitude = {"at", "lng"}},
+                                                tests::MakeCtx());
+    for (const auto& place : Places(256)) {
+      const auto lat = Number(place.latitude);
+      const auto lng = Number(place.longitude);
+      SCOPED_TRACE(absl::StrCat(lat, " ", lng));
+      const auto expected = PointTerms(options, PointOf(place));
+      const auto text =
+        absl::StrCat(R"({"type":"Point","coordinates":[)", lng, ",", lat, "]}");
+      EXPECT_EQ(expected, Analyze(*geojson, text).terms);
+      EXPECT_EQ(expected, Analyze(*of_points, text).terms);
+      EXPECT_EQ(
+        expected,
+        Analyze(*geojson, absl::StrCat(" [", lng, ", ", lat, "]")).terms);
+      EXPECT_EQ(
+        expected,
+        Analyze(*geography, Blob(absl::StrCat("POINT(", lng, " ", lat, ")")))
+          .terms);
+      EXPECT_EQ(
+        expected,
+        Analyze(*pairs, absl::StrCat(" [ ", lat, " ,\t", lng, "]\n")).terms);
+      EXPECT_EQ(expected,
+                Analyze(*fields, absl::StrCat(R"({"x":[1],"lng":)", lng,
+                                              R"(,"lat":)", lat, "}"))
+                  .terms);
+      EXPECT_EQ(expected,
+                Analyze(*nested, absl::StrCat(R"({"at":{"lat":)", lat,
+                                              R"(,"lng":)", lng, "}}"))
+                  .terms);
     }
   }
 }
 
-TEST(GeoTokenizerTests, rejects_malformed_points) {
-  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                            GeoJsonTokenizer::Coding::S2Point);
-  for (const char* bad :
-       {"[01,2]", "[1.,2]", "[.5,2]", "[+1,2]", "[1e,2]", "[NaN,2]", "[1,2",
-        "[1,2,\"3\"]", "[1]", "[1 2]", R"({"type":"Point","coordinates":[1,2])",
-        R"({"type":"Point","coordinates":[1]})",
-        R"({"type":"Point","coordinates":[1e400,2]})"}) {
-    SCOPED_TRACE(bad);
-    EXPECT_FALSE(AnalyzeGeo(*stream, bad).has_value());
+TEST(GeoTokenizerTest, TheAntimeridianIsOnePlace) {
+  const auto terms = [](std::string_view wkt) {
+    return Analyze(*GeoJson({}, LogicalTypeId::GEOGRAPHY), Blob(wkt)).terms;
+  };
+  EXPECT_EQ(terms("POINT(180 7)"), terms("POINT(-180 7)"));
+  EXPECT_EQ(terms("LINESTRING(180 7, 180 9)"),
+            terms("LINESTRING(-180 7, 180 9)"));
+  EXPECT_EQ(terms("POINT(5 90)"), terms("POINT(-70 90)"));
+}
+
+TEST(GeoTokenizerTest, ShapesHaveTheCellsOfTheirCovering) {
+  constexpr std::string_view kInside[] = {
+    "POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))",
+    "POLYGON((0 0, 0 2, 2 2, 2 0, 0 0))",
+    "MULTIPOLYGON(((0 0, 9 0, 9 9, 0 9, 0 0)), ((20 0, 21 0, 21 1, 20 0)))",
+  };
+  constexpr std::string_view kOutside[] = {
+    "LINESTRING(0 0, 0 9, 9 9, 9 0)",
+    "MULTIPOLYGON(((0 0, 9 0, 9 9, 0 0)), ((40 0, 49 0, 49 9, 40 0)))",
+    "MULTIPOINT(0 0, 10 0, 20 5)",
+    "POLYGON((0 0, 9 0, 9 9, 0 9, 0 0), (1 1, 8 1, 8 8, 1 8, 1 1))",
+  };
+  for (const auto& options : kVariants) {
+    const auto tokenizer =
+      GeoJson({.options = options}, LogicalTypeId::GEOGRAPHY);
+    const auto expect = [&](std::string_view wkt, bool holds_centroid) {
+      SCOPED_TRACE(wkt);
+      const auto blob = Blob(wkt);
+      irs::geo::GlobeShape shape;
+      shape.Read(irs::geo::GeometryRow{duckdb::string_t::Unsafe(blob)});
+      auto expected =
+        InBytes(S2RegionTermIndexer{options.Cells(false)}.GetIndexTerms(
+          MakeS2ShapeIndexRegion(&shape.Index()), {}));
+      const auto terms = Analyze(*tokenizer, blob).terms;
+      ASSERT_GE(terms.size(), expected.size());
+      const Terms covering{
+        terms.begin(),
+        terms.begin() + static_cast<std::ptrdiff_t>(expected.size())};
+      EXPECT_EQ(expected, covering);
+      const size_t levels =
+        (options.max_level - options.min_level) / options.level_mod + 1;
+      EXPECT_EQ(terms.size() - expected.size(), holds_centroid ? 0 : levels);
+    };
+    for (const auto wkt : kInside) {
+      expect(wkt, true);
+    }
+    for (const auto wkt : kOutside) {
+      expect(wkt, false);
+    }
   }
 }
 
-TEST(GeoTokenizerTests, ignores_numbers_after_the_latitude) {
-  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                            GeoJsonTokenizer::Coding::S2Point);
-  const auto flat = AnalyzeGeo(*stream, "[1,2]");
-  ASSERT_TRUE(flat.has_value());
-  for (const char* json :
-       {"[1,2,3]", "[1,2,3,4]", R"({"type":"Point","coordinates":[1,2,3]})",
-        R"({"type":"Point","coordinates":[1,2,3,4]})"}) {
-    SCOPED_TRACE(json);
-    const auto analysis = AnalyzeGeo(*stream, json);
-    ASSERT_TRUE(analysis.has_value());
-    EXPECT_EQ(flat->terms, analysis->terms);
-    EXPECT_EQ(flat->store, analysis->store);
+TEST(GeoTokenizerTest, AGeometryHasCellsOfThePlane) {
+  for (const auto& options : kVariants) {
+    const auto tokenizer =
+      GeoJson({.options = options}, LogicalTypeId::GEOMETRY);
+    for (const irs::geo::Point point :
+         {irs::geo::Point{1, 2}, irs::geo::Point{391390, 5817855},
+          irs::geo::Point{-1e300, 1e9}}) {
+      const auto blob = Blob(
+        absl::StrCat("POINT(", Number(point.x), " ", Number(point.y), ")"));
+      const auto cell = irs::geo::PlaneCells::At(
+        irs::geo::PlaneCells::ScaleOf(irs::geo::Box::Of(point, point)), point);
+      auto expected = PointTerms(options, cell.ToPoint());
+      const auto terms = Analyze(*tokenizer, blob).terms;
+      ASSERT_GE(terms.size(), expected.size());
+      EXPECT_TRUE(std::equal(expected.begin(), expected.end(), terms.begin()));
+    }
   }
 }
 
-TEST(GeoPointTokenizerTests, json_array_sample_matches_oracle) {
-  const auto cases = SampleLatLngs(512);
-  auto stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-  auto* geo = dynamic_cast<GeoPointTokenizer*>(stream.get());
-  ASSERT_NE(nullptr, geo);
-  S2RegionTermIndexer oracle{geo->options()};
-  for (size_t i = 0; i < cases.size(); ++i) {
-    const auto a = std::format("{}", cases[i].lat);
-    const auto b = std::format("{}", cases[i].lng);
-    const auto json = i % 2 == 0 ? std::format("[{},{}]", a, b)
-                                 : std::format(" [ {} ,\t{} ]\n", a, b);
-    SCOPED_TRACE(json);
-    const auto analysis = AnalyzeGeo(*stream, json);
-    ASSERT_TRUE(analysis.has_value());
-    EXPECT_EQ(
-      tests::BinaryTerms(oracle.GetIndexTerms(OraclePoint(cases[i]), {})),
-      analysis->terms);
+TEST(GeoTokenizerTest, TypeReducesAShape) {
+  constexpr std::string_view kLine =
+    R"({"type":"LineString","coordinates":[[0,0],[0,2]]})";
+  constexpr std::string_view kPoint =
+    R"({"type":"Point","coordinates":[3,4,5]})";
+  const auto of = [](Type type, std::string_view text) {
+    return Analyze(*GeoJson({.type = type, .coding = Coding::Wkb}), text);
+  };
+  EXPECT_EQ(of(Type::Shape, kLine).store, Blob("LINESTRING(0 0, 0 2)"));
+  EXPECT_EQ(of(Type::Shape, kPoint).store, Blob("POINT Z(3 4 5)"));
+  EXPECT_EQ(of(Type::Centroid, kLine).terms,
+            PointTerms({}, S2LatLng::FromDegrees(1, 0).ToPoint()));
+  EXPECT_EQ(of(Type::Centroid, kPoint).store, Blob("POINT Z(3 4 5)"));
+  EXPECT_EQ(of(Type::Point, kPoint).store, Blob("POINT Z(3 4 5)"));
+
+  const auto none = of(Type::Point, kLine);
+  EXPECT_EQ(none.terms, Terms{std::string{StoredCells::kNoShapeTerm}});
+  EXPECT_TRUE(none.store.empty());
+  EXPECT_EQ(
+    of(Type::Shape, R"({"type":"GeometryCollection","geometries":[]})").terms,
+    Terms{std::string{StoredCells::kNothingTerm}});
+}
+
+TEST(GeoTokenizerTest, ValuesWithoutAShapeAreMarkedOrRejected) {
+  const auto geojson = GeoJson();
+  const auto fields = GeoPointTokenizer::Make(
+    {.latitude = {"lat", "x"}, .longitude = {"lng"}}, tests::MakeCtx());
+  const auto pairs = GeoPointTokenizer::Make({}, tests::MakeCtx());
+  const std::vector<std::string> values{std::begin(kNoShapes),
+                                        std::end(kNoShapes)};
+  const Terms marked{std::string{StoredCells::kNoShapeTerm}};
+  for (auto* tokenizer : {geojson.get(), fields.get(), pairs.get()}) {
+    for (const auto& terms : FillColumn(*tokenizer, values)) {
+      EXPECT_EQ(terms, marked);
+    }
+    RejectedDocs rejected;
+    for (const auto& terms : FillColumn(*tokenizer, values, &rejected)) {
+      EXPECT_TRUE(terms.empty());
+    }
+    EXPECT_EQ(rejected.docs.size(), values.size());
   }
 }
 
-TEST(GeoTokenizerTests, term_encoding_is_marker_plus_big_endian_cell) {
+TEST(GeoTokenizerTest, ColumnsFillAsTheirValues) {
+  const std::vector<std::string> shapes{
+    Blob("POINT(1 2)"), Blob("POLYGON((0 0, 2 0, 2 2, 0 0))"),
+    Blob("POINT EMPTY"), Blob("LINESTRING(5 5, 6 7)"), Blob("POINT(-9 80)")};
+  std::vector<std::string> texts{
+    R"({"type":"Point","coordinates":[1,2]})", "{}",
+    R"({"type":"LineString","coordinates":[[1,2],[3,4]]})", "[3,4]"};
+  const auto expect = [](Tokenizer& tokenizer,
+                         const std::vector<std::string>& values) {
+    const auto rows = FillColumn(tokenizer, values);
+    for (size_t row = 0; row != values.size(); ++row) {
+      EXPECT_EQ(rows[row], Analyze(tokenizer, values[row]).terms) << row;
+    }
+  };
+  expect(*GeoJson(), texts);
+  expect(*GeoJson({}, LogicalTypeId::GEOMETRY), shapes);
+  expect(*GeoJson({}, LogicalTypeId::GEOGRAPHY), shapes);
+}
+
+TEST(GeoTokenizerTest, CountsItsMemory) {
+  const auto tokenizer = GeoJson();
+  const auto before = tokenizer->MemoryUsage();
+  Analyze(*tokenizer,
+          R"({"type":"Polygon","coordinates":[[[0,0],[2,0],[2,2],[0,0]]]})");
+  EXPECT_GT(tokenizer->MemoryUsage(), before);
+}
+
+TEST(GeoTermsTest, ATermIsAMarkerAndABigEndianCell) {
   const S2CellId cell{S2LatLng::FromDegrees(1.0, 2.0).ToPoint()};
   const auto plain = irs::geo_terms::Term({}, cell, false, '$');
   const auto covering = irs::geo_terms::Term({}, cell, true, '$');
@@ -627,139 +430,29 @@ TEST(GeoTokenizerTests, term_encoding_is_marker_plus_big_endian_cell) {
   ASSERT_EQ(9, covering.size());
   EXPECT_EQ('$', covering.front());
   EXPECT_EQ(plain, covering.substr(1));
-  uint64_t be = 0;
-  std::memcpy(&be, plain.data(), sizeof be);
-  EXPECT_EQ(cell.id(), std::byteswap(be));
-  EXPECT_EQ(static_cast<unsigned char>(cell.id() >> 56),
-            static_cast<unsigned char>(plain[0]));
-  const auto prefixed = irs::geo_terms::Term("ab", cell, true, '#');
-  EXPECT_EQ("ab#" + plain, prefixed);
+  uint64_t big_endian = 0;
+  std::memcpy(&big_endian, plain.data(), sizeof big_endian);
+  EXPECT_EQ(cell.id(), std::byteswap(big_endian));
+  EXPECT_EQ("ab#" + plain, irs::geo_terms::Term("ab", cell, true, '#'));
 }
 
-TEST(GeoTokenizerTests, query_terms_match_s2_oracle) {
-  const std::vector<std::pair<double, double>> ring{
-    {0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}, {0.0, 0.0}};
-  std::vector<S2Point> vertices;
-  for (size_t i = 0; i + 1 < ring.size(); ++i) {
-    vertices.push_back(
-      S2LatLng::FromDegrees(ring[i].second, ring[i].first).ToPoint());
-  }
-  const S2Polygon polygon{std::make_unique<S2Loop>(vertices)};
+TEST(GeoTermsTest, QueriesTakeTheTermsOfS2) {
+  const std::vector<S2Point> ring{S2LatLng::FromDegrees(0, 0).ToPoint(),
+                                  S2LatLng::FromDegrees(0, 2).ToPoint(),
+                                  S2LatLng::FromDegrees(2, 2).ToPoint(),
+                                  S2LatLng::FromDegrees(2, 0).ToPoint()};
+  const S2Polygon polygon{std::make_unique<S2Loop>(ring)};
   const auto point = S2LatLng::FromDegrees(1.0, 2.0).ToPoint();
-
-  for (const auto& opts : {irs::geo::GeoOptions{},
-                           irs::geo::GeoOptions{.max_cells = 8,
-                                                .min_level = 2,
-                                                .max_level = 20,
-                                                .level_mod = 2,
-                                                .optimize_for_space = true},
-                           irs::geo::GeoOptions{.max_cells = 30,
-                                                .min_level = 6,
-                                                .max_level = 24,
-                                                .level_mod = 3,
-                                                .optimize_for_space = false}}) {
+  for (const auto& variant : kVariants) {
     for (const bool points_only : {false, true}) {
-      SCOPED_TRACE(testing::Message() << "cells=" << opts.max_cells
-                                      << " mod=" << int(opts.level_mod)
-                                      << " space=" << opts.optimize_for_space
-                                      << " points_only=" << points_only);
-      const auto options = irs::geo::S2Options(opts, points_only);
+      const auto options = variant.Cells(points_only);
       S2RegionTermIndexer oracle{options};
-      S2RegionCoverer coverer{options};
-      const auto ring_union = coverer.GetCovering(polygon).Difference(
-        coverer.GetInteriorCovering(polygon));
-
-      EXPECT_EQ(tests::BinaryTerms(oracle.GetQueryTerms(point, {})),
+      EXPECT_EQ(InBytes(oracle.GetQueryTerms(point, {})),
                 irs::geo_terms::QueryTerms(options, point, {}));
-      EXPECT_EQ(tests::BinaryTerms(oracle.GetQueryTerms(polygon, {})),
+      EXPECT_EQ(InBytes(oracle.GetQueryTerms(polygon, {})),
                 irs::geo_terms::QueryTerms(options, polygon, {}));
-      EXPECT_EQ(tests::BinaryTerms(oracle.GetQueryTerms(ring_union, {})),
-                irs::geo_terms::QueryTerms(options, ring_union, {}));
-      EXPECT_EQ(
-        tests::BinaryTerms(oracle.GetQueryTerms(point, "p:"), '$', "p:"),
-        irs::geo_terms::QueryTerms(options, point, "p:"));
+      EXPECT_EQ(InBytes(oracle.GetQueryTerms(point, "p:"), "p:"),
+                irs::geo_terms::QueryTerms(options, point, "p:"));
     }
   }
-}
-
-TEST(GeoTokenizerTests, wkb_point_sample_matches_oracle) {
-  const auto cases = SampleLatLngs(2048);
-  auto stream = MakeGeoJson(GeoJsonTokenizer::Type::Point,
-                            GeoJsonTokenizer::Coding::S2Point, true);
-  auto* geo = dynamic_cast<GeoJsonTokenizer*>(stream.get());
-  ASSERT_NE(nullptr, geo);
-  S2RegionTermIndexer oracle{geo->options()};
-  for (const auto& c : cases) {
-    SCOPED_TRACE(testing::Message() << c.lat << "," << c.lng);
-    const auto analysis = AnalyzeGeo(*stream, PointWkb(c.lng, c.lat));
-    ASSERT_TRUE(analysis.has_value());
-    const auto point = OraclePoint(c);
-    EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(point, {})),
-              analysis->terms);
-    EXPECT_EQ(PointStoreBytes(point), analysis->store);
-  }
-}
-
-TEST(GeoTokenizerTests, covering_terms_match_region_oracle_across_options) {
-  constexpr std::string_view kPolygon =
-    R"({"type":"Polygon","coordinates":[[[0.0,0.0],[2.0,0.0],[2.0,2.0],[0.0,2.0],[0.0,0.0]]]})";
-  const std::vector<std::pair<double, double>> ring{
-    {0.0, 0.0}, {2.0, 0.0}, {2.0, 2.0}, {0.0, 2.0}, {0.0, 0.0}};
-  std::vector<S2Point> vertices;
-  for (size_t i = 0; i + 1 < ring.size(); ++i) {
-    vertices.push_back(
-      S2LatLng::FromDegrees(ring[i].second, ring[i].first).ToPoint());
-  }
-  const S2Polygon region{std::make_unique<S2Loop>(vertices)};
-
-  for (const auto& opts : {irs::geo::GeoOptions{.max_cells = 20,
-                                                .min_level = 4,
-                                                .max_level = 23,
-                                                .level_mod = 1,
-                                                .optimize_for_space = false},
-                           irs::geo::GeoOptions{.max_cells = 8,
-                                                .min_level = 2,
-                                                .max_level = 20,
-                                                .level_mod = 2,
-                                                .optimize_for_space = true},
-                           irs::geo::GeoOptions{.max_cells = 30,
-                                                .min_level = 6,
-                                                .max_level = 24,
-                                                .level_mod = 3,
-                                                .optimize_for_space = false}}) {
-    SCOPED_TRACE(testing::Message()
-                 << "cells=" << opts.max_cells << " mod=" << int(opts.level_mod)
-                 << " space=" << opts.optimize_for_space);
-    auto stream =
-      GeoJsonTokenizer::Make({.options = opts,
-                              .type = GeoJsonTokenizer::Type::Shape,
-                              .coding = GeoJsonTokenizer::Coding::Source},
-                             tests::MakeCtx());
-    auto* geo = dynamic_cast<GeoJsonTokenizer*>(stream.get());
-    ASSERT_NE(nullptr, geo);
-    const auto analysis = AnalyzeGeo(*stream, kPolygon);
-    ASSERT_TRUE(analysis.has_value());
-    ASSERT_FALSE(analysis->terms.empty());
-    S2RegionTermIndexer oracle{geo->options()};
-    EXPECT_EQ(tests::BinaryTerms(oracle.GetIndexTerms(region, {})),
-              analysis->terms);
-  }
-}
-
-TEST(GeoTokenizerTests, memory_usage_accounts_scratch) {
-  auto json_stream = MakeGeoJson(GeoJsonTokenizer::Type::Shape,
-                                 GeoJsonTokenizer::Coding::S2Point);
-  const auto before = json_stream->MemoryUsage();
-  const auto polygon = AnalyzeGeo(
-    *json_stream,
-    R"({"type":"Polygon","coordinates":[[[0.0,0.0],[2.0,0.0],[2.0,2.0],[0.0,2.0],[0.0,0.0]]]})");
-  ASSERT_TRUE(polygon.has_value());
-  ASSERT_FALSE(polygon->terms.empty());
-  EXPECT_GT(json_stream->MemoryUsage(), 0);
-  EXPECT_GT(json_stream->MemoryUsage(), before);
-
-  auto point_stream = GeoPointTokenizer::Make({}, tests::MakeCtx());
-  EXPECT_EQ(0, point_stream->MemoryUsage());
-  ASSERT_TRUE(AnalyzeGeo(*point_stream, "[1.0, 2.0]").has_value());
-  EXPECT_GT(point_stream->MemoryUsage(), 0);
 }

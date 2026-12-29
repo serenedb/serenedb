@@ -360,34 +360,37 @@ SELECT encode_geopoint(['{"lat": 1, "lng": 2}'], 'lat', 'lng');
 encode_geopoint
 NULL
 
-# encode_geojson also reads a CRS84 GEOMETRY, as it does in a GEOMETRY column.
+# encode_geojson also reads shapes, as it does in their columns: a GEOGRAPHY
+# has the cells of its GeoJSON, a GEOMETRY has cells on the plane.
 
 query
-SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) = encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}') AS same,
+SELECT encode_geojson('POINT(2.5 1.5)'::GEOGRAPHY) = encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}') AS same,
        encode_geojson({'type': 'Point', 'coordinates': [2.5, 1.5]}) = encode_geojson('{"type":"Point","coordinates":[2.5,1.5]}') AS from_struct,
        encode_geojson(NULL) IS NULL AS null_value;
 ----
 same	from_struct	null_value
 t	t	t
 
-statement error
-SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY);
+query
+SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY) = encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) AS same_on_the_plane,
+       encode_geojson('POINT(2.5 1.5)'::GEOMETRY) = encode_geojson('POINT(2.5 1.5)'::GEOGRAPHY) AS same_on_the_globe;
 ----
-db error: ERROR: encode_geojson(): GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
+same_on_the_plane	same_on_the_globe
+t	f
 
 
+
 statement error
-SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'), coding := 's2latlngf64');
+SELECT encode_geojson('POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'), coding := 'wkb');
 ----
-db error: ERROR: encode_geojson: a LatLng coding does not take GEOMETRY
-HINT: Use the S2Point or the source coding.
+db error: ERROR: encode_geojson: the options type and coding are for GeoJSON, not for GEOMETRY('OGC:CRS84')
 
 
 statement error
 SELECT ts_lexize(encode_geopoint(), 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84'));
 ----
 db error: ERROR: encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
-HINT: Use encode_geojson for GEOMETRY values.
+HINT: A column of shapes is indexed without a dictionary.
 
 
 query
@@ -401,17 +404,19 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY fn_geojson AS encode_geojson();
 
 query
-SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) = ts_lexize('fn_geojson', '{"type":"Point","coordinates":[2.5,1.5]}') AS constant_name,
-       ts_lexize(name, 'POINT(2.5 1.5)'::GEOMETRY('OGC:CRS84')) = ts_lexize('fn_geojson', '{"type":"Point","coordinates":[2.5,1.5]}') AS name_per_row
+SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOGRAPHY) = ts_lexize('fn_geojson', '{"type":"Point","coordinates":[2.5,1.5]}') AS constant_name,
+       ts_lexize(name, 'POINT(2.5 1.5)'::GEOGRAPHY) = ts_lexize('fn_geojson', '{"type":"Point","coordinates":[2.5,1.5]}') AS name_per_row
 FROM (VALUES ('fn_geojson')) t(name);
 ----
 constant_name	name_per_row
 t	t
 
-statement error
-SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOMETRY);
+query
+SELECT ts_lexize('fn_geojson', 'POINT(2.5 1.5)'::GEOMETRY) = encode_geojson('POINT(2.5 1.5)'::GEOMETRY) AS same;
 ----
-db error: ERROR: ts_lexize(): GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
+same
+t
+
 
 
 statement error

@@ -11,9 +11,8 @@ Code that many directories share and that knows nothing of indexes, segments and
 | `debug` | assertions, code that is never reached, and faults the tests switch on |
 | `distance` | how far apart two vectors of numbers or two strings are |
 | `error` | errors: the exceptions, PostgreSQL's error codes, and the place in the query |
-| `geo` | shapes in the plane and on the globe: their encodings, measuring, comparing and changing them |
+| `geo` | shapes in the plane and on the globe: their encodings, measuring, comparing and changing them, and the cells an index finds them by |
 | `geo/projections` | the projections between the globe and the plane |
-| `geo/s2` | shapes the S2 library doesn't have |
 | `hash` | hashes and checksums |
 | `icu` | Unicode text: case, normalization, boundaries, properties, UTF-8 |
 | `icu/collation` | the order of strings in a language |

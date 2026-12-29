@@ -1,8 +1,8 @@
 control substitution on
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
+CREATE TEXT SEARCH DICTIONARY geo_wkb_dict AS
+    encode_geojson(coding := 'wkb');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
@@ -12,7 +12,7 @@ CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
 # ============================================================================
 # geopoint analyzer  --  JSON-only geo class
 # ----------------------------------------------------------------------------
-# Fourth geo class alongside geo_s2_dict / geo_src_dict / geojson_shape: the
+# Fourth geo class alongside geo_wkb_dict / geo_src_dict / geojson_shape: the
 # geopoint analyzer reads coordinates from configured JSON keys (latitude /
 # longitude). Acceptance is JSON-only -- GEOMETRY columns are explicitly
 # rejected (geopoint's JSON-path config is meaningless on WKB), and any
@@ -69,7 +69,7 @@ statement error
 CREATE INDEX g4_reject_geo_g ON g4_g USING inverted(pk, g geopoint_dict);
 ----
 db error: ERROR: Column 'g': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
-HINT: Use encode_geojson for GEOMETRY values.
+HINT: A column of shapes is indexed without a dictionary.
 
 
 # Non-JSON / non-GEOMETRY scalars: generic geo-analyzer column-type rejection.
@@ -79,19 +79,19 @@ CREATE TABLE g4_reject(pk INTEGER PRIMARY KEY, v VARCHAR, b BLOB, i INTEGER);
 statement error
 CREATE INDEX g4_reject_geo_v ON g4_reject USING inverted(pk, v geopoint_dict);
 ----
-db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 statement error
 CREATE INDEX g4_reject_geo_b ON g4_reject USING inverted(pk, b geopoint_dict);
 ----
-db error: ERROR: Column 'b' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'b' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 statement error
 CREATE INDEX g4_reject_geo_i ON g4_reject USING inverted(pk, i geopoint_dict);
 ----
-db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 # ============================================================================
@@ -162,7 +162,7 @@ CREATE TABLE g12_jl(pk INTEGER PRIMARY KEY, jl JSON[]);
 statement error
 CREATE INDEX g12_reject_geo_jl ON g12_jl USING inverted(pk, jl geopoint_dict);
 ----
-db error: ERROR: Column 'jl' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'jl' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 # ---- (d) ARRAY<JSON, 2>: rejected (same reason) ---------------------------
@@ -172,7 +172,7 @@ CREATE TABLE g12_ja(pk INTEGER PRIMARY KEY, ja JSON[2]);
 statement error
 CREATE INDEX g12_reject_geo_ja ON g12_ja USING inverted(pk, ja geopoint_dict);
 ----
-db error: ERROR: Column 'ja' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'ja' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 # ---- (e) LIST<GEOMETRY>: the type cannot be indexed ----------------------
@@ -192,26 +192,26 @@ CREATE TABLE g12_reject(pk INTEGER PRIMARY KEY, v VARCHAR, b BLOB, i INTEGER, g 
 statement error
 CREATE INDEX g12_reject_geo_v ON g12_reject USING inverted(pk, v geopoint_dict);
 ----
-db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'v' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 statement error
 CREATE INDEX g12_reject_geo_b ON g12_reject USING inverted(pk, b geopoint_dict);
 ----
-db error: ERROR: Column 'b' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'b' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 statement error
 CREATE INDEX g12_reject_geo_i ON g12_reject USING inverted(pk, i geopoint_dict);
 ----
-db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 statement error
 CREATE INDEX g12_reject_geo_g ON g12_reject USING inverted(pk, g geopoint_dict);
 ----
 db error: ERROR: Column 'g': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
-HINT: Use encode_geojson for GEOMETRY values.
+HINT: A column of shapes is indexed without a dictionary.
 
 
 # ============================================================================
@@ -237,18 +237,14 @@ CREATE TABLE g18_t(pk INTEGER PRIMARY KEY,
 
 
 # (a) GEOMETRY without OGC:CRS84 + geo_src_dict -> CRS84 validator (no CRS).
-statement error
+statement ok
 CREATE INDEX g18_src_nocrs ON g18_t USING inverted(pk, g_nocrs geo_src_dict);
-----
-db error: ERROR: Column 'g_nocrs': GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
 
 
 # (b) GEOMETRY with recognized non-CRS84 (Pseudo-Mercator, DUCKDB:1337) +
 # geo_src_dict -> CRS84 validator (invalid CRS).
-statement error
+statement ok
 CREATE INDEX g18_src_badcrs ON g18_t USING inverted(pk, g_badcrs geo_src_dict);
-----
-db error: ERROR: Column 'g_badcrs': GEOMETRY type has invalid CRS 'DUCKDB:1337'; only CRS84 is supported (EPSG:4326, OGC:CRS84, 4326)
 
 
 # (c1) GEOMETRY without OGC:CRS84 + geopoint_dict -> CRS84 validator fires
@@ -257,7 +253,8 @@ db error: ERROR: Column 'g_badcrs': GEOMETRY type has invalid CRS 'DUCKDB:1337';
 statement error
 CREATE INDEX g18_gp_nocrs ON g18_t USING inverted(pk, g_nocrs geopoint_dict);
 ----
-db error: ERROR: Column 'g_nocrs': GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
+db error: ERROR: Column 'g_nocrs': encode_geopoint: takes JSON text, not GEOMETRY
+HINT: A column of shapes is indexed without a dictionary.
 
 
 # (c2) GEOMETRY with recognized non-CRS84 + geopoint_dict -> same precedence:
@@ -266,7 +263,8 @@ db error: ERROR: Column 'g_nocrs': GEOMETRY type has no CRS attached; declare it
 statement error
 CREATE INDEX g18_gp_badcrs ON g18_t USING inverted(pk, g_badcrs geopoint_dict);
 ----
-db error: ERROR: Column 'g_badcrs': GEOMETRY type has invalid CRS 'DUCKDB:1337'; only CRS84 is supported (EPSG:4326, OGC:CRS84, 4326)
+db error: ERROR: Column 'g_badcrs': encode_geopoint: takes JSON text, not GEOMETRY('GEOGCRS["WGS 84 (CRS84)",ENSEMBLE["World Geodetic System 1984 ensemble",MEMBER["World Geodetic System 1984 (Transit)"],ELLIPSOID["WGS 84",6378137,298.257223563,LENGTHUNIT["metre",1]],ENSEMBLEACCURACY[2.0]],PRIMEM["Greenwich",0,ANGLEUNIT["degree",0.0174532925199433]],CS[ellipsoidal,2],AXIS["geodetic longitude (Lon)",east,ORDER[1],ANGLEUNIT["degree",0.0174532925199433]],AXIS["geodetic latitude (Lat)",north,ORDER[2],ANGLEUNIT["degree",0.0174532925199433]],USAGE[SCOPE["Not known."],AREA["World."],BBOX[-90,-180,90,180]],ID["DUCKDB","1337"]]')
+HINT: A column of shapes is indexed without a dictionary.
 
 
 # --- teardown ---------------------------------------------------------------
@@ -299,7 +297,7 @@ statement ok
 DROP TABLE g18_t;
 
 statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;
+DROP TEXT SEARCH DICTIONARY geo_wkb_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY geo_src_dict;

@@ -27,7 +27,9 @@
 #include <s2/s2region_coverer.h>
 #include <s2/s2region_term_indexer.h>
 
+#include <array>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -43,6 +45,45 @@ inline std::string Term(std::string_view prefix, S2CellId id, bool covering,
   const uint64_t be = absl::big_endian::FromHost64(id.id());
   out.append(reinterpret_cast<const char*>(&be), sizeof be);
   return out;
+}
+
+template<typename OnTerm>
+void ForEachStoredTerm(const S2RegionTermIndexer::Options& options,
+                       std::span<const S2CellId> covering, S2CellId point,
+                       OnTerm&& on_term) {
+  std::array<char, 1 + sizeof(uint64_t)> term;
+  term[0] = options.marker_character();
+  const auto emit = [&](S2CellId id, bool covers) {
+    absl::big_endian::Store64(term.data() + 1, id.id());
+    on_term(std::string_view{term.data(), term.size()}.substr(covers ? 0 : 1));
+  };
+  auto previous = S2CellId::None();
+  const int true_max_level = options.true_max_level();
+  for (const auto id : covering) {
+    const int own_level = id.level();
+    if (own_level < true_max_level) {
+      emit(id, true);
+    }
+    if (own_level == true_max_level || !options.optimize_for_space()) {
+      emit(id, false);
+    }
+    for (int level = own_level - options.level_mod();
+         level >= options.min_level(); level -= options.level_mod()) {
+      const auto ancestor = id.parent(level);
+      if (previous != S2CellId::None() && previous.level() > level &&
+          previous.parent(level) == ancestor) {
+        break;
+      }
+      emit(ancestor, false);
+    }
+    previous = id;
+  }
+  if (point != S2CellId::None()) {
+    for (int level = options.min_level(); level <= options.max_level();
+         level += options.level_mod()) {
+      emit(point.parent(level), false);
+    }
+  }
 }
 
 inline std::vector<std::string> QueryTerms(

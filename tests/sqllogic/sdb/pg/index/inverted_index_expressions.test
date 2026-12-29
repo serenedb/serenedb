@@ -2376,7 +2376,7 @@ statement error
 CREATE INDEX geo_expr_bad_idx ON geo_expr_bad USING inverted(
     id, (LOWER(s)) geo_expr_dict);
 ----
-db error: ERROR: Column 'lower(s)' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
+db error: ERROR: Column 'lower(s)' uses a geo analyzer; must be JSON (GeoJSON), GEOMETRY or GEOGRAPHY
 
 
 # Positive case: a JSON-typed expression is accepted.

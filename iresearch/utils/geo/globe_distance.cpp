@@ -28,6 +28,8 @@
 namespace irs::geo {
 namespace {
 
+constexpr double kReachSlack = 1e-9;
+
 struct EdgeOf {
   EdgeOf(const GlobeShape& shape, const GlobeShape::Layer& layer, int edge)
     : from{layer.VertexOf(edge)},
@@ -114,6 +116,14 @@ double Globe::LongestPerRadian(bool use_spheroid) const noexcept {
   return use_spheroid
            ? _spheroid.EquatorialRadius() / (1 - _spheroid.Flattening())
            : _sphere.Radius();
+}
+
+S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid) const {
+  const auto farthest =
+    distance / ShortestPerRadian(use_spheroid) + kReachSlack;
+  return farthest < std::numbers::pi
+           ? S1ChordAngle(S1Angle::Radians(farthest)).Successor()
+           : S1ChordAngle::Infinity();
 }
 
 std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,
@@ -203,17 +213,13 @@ bool GlobeDistance::Within(const Globe& globe, const GlobeShape& left,
   if (!(distance >= 0)) {
     return false;
   }
-  constexpr double kSlack = 1e-9;
-  const auto farthest =
-    distance / globe.ShortestPerRadian(use_spheroid) + kSlack;
-  const auto limit = farthest < std::numbers::pi
-                       ? S1ChordAngle(S1Angle::Radians(farthest)).Successor()
-                       : S1ChordAngle::Infinity();
-  const auto nearest = Between(left, right, limit);
+  const auto nearest =
+    Between(left, right, globe.ReachOf(distance, use_spheroid));
   if (!nearest) {
     return false;
   }
-  const auto certain = distance / globe.LongestPerRadian(use_spheroid) - kSlack;
+  const auto certain =
+    distance / globe.LongestPerRadian(use_spheroid) - kReachSlack;
   if (S1ChordAngle(PointAt(nearest->left), PointAt(nearest->right)).radians() <
       certain) {
     return true;

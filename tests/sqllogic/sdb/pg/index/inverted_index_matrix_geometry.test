@@ -9,29 +9,25 @@ CREATE TEXT SEARCH DICTIONARY ng_dict AS
     WITH (frequency, position);
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
-
-statement ok
 CREATE TEXT SEARCH DICTIONARY geo_src_dict AS
     encode_geojson(coding := 'source');
 
 
 # ============================================================================
-# GEOMETRY scalar (s2point + source-coded)
+# GEOMETRY scalar, without a dictionary and with one
 # ============================================================================
 
 statement ok
 CREATE TABLE m_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'));
 
 statement ok
-CREATE INDEX m_g_col_s2_st   ON m_g USING inverted(pk, g geo_s2_dict)  INCLUDE (g);
+CREATE INDEX m_g_col_st      ON m_g USING inverted(pk, g)  INCLUDE (g);
 
 statement ok
 CREATE INDEX m_g_col_src_ns  ON m_g USING inverted(pk, g geo_src_dict);
 
 statement ok
-CREATE INDEX m_g_expr_s2_ns  ON m_g USING inverted(pk, (g) geo_s2_dict);
+CREATE INDEX m_g_expr_ns     ON m_g USING inverted(pk, (g));
 
 statement ok
 CREATE INDEX m_g_expr_src_ns ON m_g USING inverted(pk, (g) geo_src_dict);
@@ -43,7 +39,7 @@ INSERT INTO m_g VALUES
     (3, 'POINT(-5 47)'::GEOMETRY('OGC:CRS84'));
 
 query
-SELECT count(*) FROM m_g_col_s2_st;
+SELECT count(*) FROM m_g_col_st;
 ----
 count
 3
@@ -55,7 +51,7 @@ count
 3
 
 query
-SELECT count(*) FROM m_g_expr_s2_ns;
+SELECT count(*) FROM m_g_expr_ns;
 ----
 count
 3
@@ -101,7 +97,7 @@ db error: ERROR: Column 'ga' has unsupported type GEOMETRY('OGC:CRS84')[2] and c
 
 # Indexed GEOMETRY[] with geo analyzer: rejected (geo analyzer validator).
 statement error
-CREATE INDEX m_gl_geo_list ON m_gl USING inverted(pk, gs geo_s2_dict);
+CREATE INDEX m_gl_geo_list ON m_gl USING inverted(pk, gs geo_src_dict);
 ----
 db error: ERROR: Column 'gs' has unsupported type GEOMETRY('OGC:CRS84')[] and can not be indexed
 
@@ -136,9 +132,6 @@ DROP TEXT SEARCH DICTIONARY kw_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY ng_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY geo_src_dict;

@@ -34,6 +34,8 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/types/geometry.hpp"
+#include "iresearch/types/string_heap.hpp"
 #include "iresearch/utils/bits/bytes_io.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/column_id.hpp"
@@ -187,23 +189,28 @@ class DuckDBSearchSinkWriterTest : public ::testing::Test {
 TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
   constexpr std::string_view kPoint =
     R"({"type":"Point","coordinates":[37.6156,55.7522]})";
+  duckdb::StringHeap heap;
+  duckdb::string_t blob;
+  std::string error;
+  ASSERT_TRUE(duckdb::Geometry::TryFromString(
+    duckdb::string_t{"POINT(37.6156 55.7522)"}, blob, heap, error));
 
-  struct CountingConsumer final : irs::TokenConsumer {
-    size_t count = 0;
+  struct TermsConsumer final : irs::TokenConsumer {
+    std::vector<std::string> terms;
     void Consume(irs::TokenBatch& batch, irs::DocRuns) final {
-      count += batch.count;
+      for (uint32_t i = 0; i != batch.count; ++i) {
+        terms.push_back(batch.terms[i].GetString());
+      }
     }
   };
 
-  const auto fill = [&](irs::analysis::Tokenizer& a) {
-    CountingConsumer consumer;
+  const auto fill = [&](irs::analysis::Tokenizer& a, duckdb::string_t value) {
+    TermsConsumer consumer;
     irs::TokenSink writer;
     writer.Bind(consumer, nullptr);
-    const bool ok = a.Fill(
-      duckdb::string_t{kPoint.data(), static_cast<uint32_t>(kPoint.size())},
-      writer, {irs::TokenLayout::TermsPos});
+    a.Fill(value, writer, {irs::TokenLayout::TermsPos});
     writer.Finish();
-    return ok && consumer.count > 0;
+    return consumer.terms;
   };
 
   auto& context = test::EngineContext();
@@ -214,18 +221,23 @@ TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {
   const auto geometry = pool_of(duckdb::LogicalType::GEOMETRY());
   auto wkb = irs::analysis::TokenizerPool::Acquire(geometry, context);
   auto* wkb_instance = wkb.get();
-  ASSERT_FALSE(fill(*wkb));
+  const auto on_plane = fill(*wkb, blob);
+  ASSERT_FALSE(on_plane.empty());
   wkb.reset();
 
   auto text = irs::analysis::TokenizerPool::Acquire(
     pool_of(duckdb::LogicalType::VARCHAR), context);
   ASSERT_NE(wkb_instance, text.get());
-  ASSERT_TRUE(fill(*text));
+  const auto on_globe =
+    fill(*text,
+         duckdb::string_t{kPoint.data(), static_cast<uint32_t>(kPoint.size())});
+  ASSERT_EQ(on_plane.size(), on_globe.size());
+  ASSERT_NE(on_plane, on_globe);
   text.reset();
 
   auto again = irs::analysis::TokenizerPool::Acquire(geometry, context);
   ASSERT_EQ(wkb_instance, again.get());
-  ASSERT_FALSE(fill(*again));
+  ASSERT_EQ(on_plane, fill(*again, blob));
 }
 
 TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {

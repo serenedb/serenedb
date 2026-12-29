@@ -117,6 +117,7 @@ target_sources(
         spatial/flatgeobuf.cpp
         spatial/geobuf.cpp
         spatial/grids.cpp
+        spatial/json_shapes.cpp
         spatial/lines.cpp
         spatial/linework.cpp
         spatial/markup_readers.cpp

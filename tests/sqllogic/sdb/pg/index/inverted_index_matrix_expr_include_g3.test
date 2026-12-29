@@ -3,10 +3,6 @@ control substitution on
 statement ok
 CREATE TEXT SEARCH DICTIONARY kw_dict AS keyword() WITH (frequency);
 
-statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_dict AS
-    encode_geojson(coding := 's2point');
-
 
 # ============================================================================
 # Expression source + INCLUDE(other_col): mirror of column-with-INCLUDE for
@@ -156,7 +152,7 @@ statement ok
 CREATE TABLE g3_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'), tag VARCHAR);
 
 statement ok
-CREATE INDEX g3_g_expr_st ON g3_g USING inverted(pk, (g) geo_s2_dict) INCLUDE (tag);
+CREATE INDEX g3_g_expr_st ON g3_g USING inverted(pk, (g)) INCLUDE (tag);
 
 statement ok
 INSERT INTO g3_g VALUES
@@ -225,6 +221,3 @@ DROP TABLE g3_j;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY kw_dict;
-
-statement ok
-DROP TEXT SEARCH DICTIONARY geo_s2_dict;

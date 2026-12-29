@@ -595,7 +595,7 @@ encode_geopoint(latitude := [], longitude := [], max_cells := 20, min_level := 4
 encode_geojson(type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
   as a function: encode_geojson(value, type := 'shape', coding := 'source', max_cells := 20, min_level := 4, max_level := 23, level_mod := 1, optimize_for_space := false)
   type                GeoJson shape type: shape, centroid, point
-  coding              Encoding format: source, s2point, s2latlngf64, s2latlngu32
+  coding              What a found row is checked against: source (the GeoJSON) or wkb (the shape, stored in the index)
   max_cells           Maximum number of S2 cells
   min_level           Minimum S2 cell level (0-30)
   max_level           Maximum S2 cell level (0-30), ~1m precision at level 23

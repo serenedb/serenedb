@@ -82,16 +82,24 @@ bool HasParameterOf(const FunctionSignature& signature,
   if (!HasOwnOverloads(plain)) {
     return false;
   }
-  return absl::c_any_of(
-    signature.GetParameters(), [&](const FunctionParameter& parameter) {
-      const auto& type = parameter.GetType();
-      const bool takes_shapes = GeoType::IsGeo(type);
-      const bool may_convert =
-        takes_shapes ? plain.IsNamed() : !plain.IsNamed() && type.IsNamed();
-      return type == plain || (takes_shapes && type.id() == plain.id()) ||
-             (may_convert &&
-              CastFunctionSet::Get().ImplicitCastCost(plain, type) >= 0);
-    });
+  const auto& parameters = signature.GetParameters();
+  if (GeoType::IsGeo(plain) &&
+      absl::c_any_of(parameters, [](const FunctionParameter& parameter) {
+        return parameter.GetType().IsNamed();
+      })) {
+    return false;
+  }
+  return absl::c_any_of(parameters, [&](const FunctionParameter& parameter) {
+    const auto& type = parameter.GetType();
+    const bool takes_shapes = GeoType::IsGeo(type);
+    const bool may_convert =
+      takes_shapes
+        ? plain.IsNamed()
+        : type.IsNamed() && (!plain.IsNamed() || plain.id() == type.id());
+    return type == plain || (takes_shapes && type.id() == plain.id()) ||
+           (may_convert &&
+            CastFunctionSet::Get().ImplicitCastCost(plain, type) >= 0);
+  });
 }
 
 bool IsInScope(const FunctionSignature& signature,

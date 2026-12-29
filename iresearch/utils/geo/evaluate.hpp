@@ -37,23 +37,31 @@ class GeometryRow {
  public:
   GeometryRow(const GeometryRows& rows, duckdb::idx_t row) noexcept
     : _rows{&rows}, _row{row} {}
+  explicit GeometryRow(const duckdb::string_t& blob) noexcept : _blob{blob} {}
 
   template<typename Sink>
   void Read(Sink&& sink) const {
-    _rows->Read(_row, sink);
+    if (_rows) [[likely]] {
+      _rows->Read(_row, sink);
+    } else {
+      BlobStream{_blob, sink}.Read();
+    }
   }
 
-  duckdb::GeometryShape Shape() const { return _rows->ShapeAt(_row); }
+  duckdb::GeometryShape Shape() const {
+    return _rows ? _rows->ShapeAt(_row) : ShapeOf(_blob);
+  }
 
   bool IsPoint() const { return Shape().type == duckdb::GeometryType::POINT; }
 
   std::optional<uint32_t> LineVertices() const {
-    return _rows->LineVertices(_row);
+    return _rows ? _rows->LineVertices(_row) : std::nullopt;
   }
 
  private:
-  const GeometryRows* _rows;
-  duckdb::idx_t _row;
+  const GeometryRows* _rows = nullptr;
+  duckdb::idx_t _row = 0;
+  duckdb::string_t _blob;
 };
 
 struct Vertex {

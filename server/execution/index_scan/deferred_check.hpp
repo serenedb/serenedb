@@ -79,9 +79,6 @@ DeferredCheck MakePhraseCheck(irs::Filter::ptr source, irs::field_id column,
                               const duckdb::LogicalType& type,
                               std::span<const irs::SegmentView> reader);
 
-DeferredCheck MakeGeoCheck(const irs::Filter& source,
-                           const irs::GeoFilterOptionsBase& options,
-                           irs::field_id column,
-                           const duckdb::LogicalType& type);
+DeferredCheck MakeGeoCheck(const irs::GeoFilter& source, irs::field_id column);
 
 }  // namespace sdb::connector

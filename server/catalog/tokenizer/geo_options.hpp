@@ -62,7 +62,8 @@ inline constexpr OptionInfo kGeoJsonType{
   CheckGeoJsonType};
 inline constexpr OptionInfo kGeoJsonCoding{
   "coding", "source"sv,
-  "Encoding format: source, s2point, s2latlngf64, s2latlngu32",
+  "What a found row is checked against: source (the GeoJSON) or wkb (the "
+  "shape, stored in the index)",
   CheckGeoJsonCoding};
 
 inline constexpr OptionInfo kGeoS2Options[] = {
@@ -89,7 +90,7 @@ inline constexpr OptionGroup kGeoJsonGroup{
   kGeoJsonSubgroups,
   "encode_geojson",
   TemplateKind::Tokenizer,
-  TemplateInput::JsonOrGeometry,
+  TemplateInput::JsonOrShape,
 };
 
 }  // namespace sdb::pg::tokenizer_options

@@ -257,9 +257,9 @@ WHERE ST_Intersects(geo, '{"type":"Polygon","coordinates":[[[37.601,55.701],[37.
 QUERY PLAN
 IRESEARCH_SCAN (est=2000) Index: dcp_geo_idx; Lookup: search; Projections: id, geo
   Index Filter:
-    Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: false}
+    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.601 55.701,37.605 55.701,37.605 55.705,37.601 55.705,37.601 55.701))'::GEOGRAPHY); Cells: 134; Verify: false}
   Table Filter:
-    Geo {Field: geo(string); Op: Intersects; Shape: S2Polygon; Verify: table filter}
+    Geo {Field: geo(string); Predicate: st_intersects(sdb_shape_of_text(geo), 'POLYGON((37.601 55.701,37.605 55.701,37.605 55.705,37.601 55.705,37.601 55.701))'::GEOGRAPHY); Cells: 134; Verify: table filter}
 
 query
 SELECT count(*), count(*) FILTER (WHERE geo::VARCHAR = '{"type":"Point","coordinates":[' || (37.6 + (id % 100) * 0.0001) || ',' || (55.7 + (id // 100) * 0.0001) || ']}')

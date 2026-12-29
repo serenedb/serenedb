@@ -1,13 +1,11 @@
 control substitution on
 
-# Regression: a pooled geo analyzer leased for GEOMETRY (WKB) ingest must be
-# reset to text-input mode when returned to the pool. Before the fix the
-# instance kept wkb mode, so a later ts_lexize lease of the same dictionary
-# fed GeoJSON text through a WKB parser and produced no tokens.
+# One dictionary for GEOMETRY and for GeoJSON at the same time: each reads its
+# own input.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY geo_pool_dict AS
-    encode_geojson(coding := 's2point');
+    encode_geojson(max_cells := 8);
 
 query
 SELECT count(*) > 0 AS has_tokens

@@ -1056,8 +1056,7 @@ void AddGeo(std::vector<Spec>& out) {
   using Type = GeoJsonTokenizer::Type;
   using Coding = GeoJsonTokenizer::Coding;
   for (const auto type : {Type::Shape, Type::Centroid, Type::Point}) {
-    for (const auto coding : {Coding::Source, Coding::S2Point,
-                              Coding::S2LatLngF64, Coding::S2LatLngU32}) {
+    for (const auto coding : {Coding::Source, Coding::Wkb}) {
       Add(out, {.name = std::string{"geojson[type="} +
                         std::to_string(static_cast<int>(type)) + ",coding=" +
                         std::to_string(static_cast<int>(coding)) + "]",
@@ -1087,9 +1086,8 @@ void AddGeo(std::vector<Spec>& out) {
                ",mod=" + std::to_string(tuned.level_mod) + "]",
        .config =
          [tuned] {
-           return Cfg{GeoJsonTokenizer::Options{.options = tuned,
-                                                .type = Type::Shape,
-                                                .coding = Coding::S2LatLngF64}};
+           return Cfg{GeoJsonTokenizer::Options{
+             .options = tuned, .type = Type::Shape, .coding = Coding::Wkb}};
          },
        .dict = GeoDict(),
        .native = GeoJsonValues(),
@@ -1105,16 +1103,6 @@ void AddGeo(std::vector<Spec>& out) {
               .native = GeoJsonValues(),
               .cost = 2});
   }
-  Add(out, {.name = "geojson[wkb_shape]",
-            .config =
-              [] {
-                return Cfg{GeoJsonTokenizer::Options{.type = Type::Shape,
-                                                     .coding = Coding::Source}};
-              },
-            .input = duckdb::LogicalTypeId::GEOMETRY,
-            .dict = GeoDict(),
-            .native = GeoWkbValues(),
-            .cost = 2});
 }
 
 void AddWildcard(std::vector<Spec>& out) {

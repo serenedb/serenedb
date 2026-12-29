@@ -2,7 +2,7 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY geo_source_kw AS encode_geojson(coding := 'source') | keyword();
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY geo_s2_identity AS encode_geojson(coding := 's2point') | (lambda x: x);
+CREATE TEXT SEARCH DICTIONARY geo_wkb_identity AS encode_geojson(coding := 'wkb') | (lambda x: x);
 
 statement ok
 CREATE TABLE geo_json (pk INTEGER PRIMARY KEY, geo JSON);
@@ -16,7 +16,7 @@ statement ok
 CREATE INDEX geo_json_source_idx ON geo_json USING inverted(pk, geo geo_source_kw);
 
 statement ok
-CREATE INDEX geo_json_s2_idx ON geo_json USING inverted(pk, geo geo_s2_identity);
+CREATE INDEX geo_json_wkb_idx ON geo_json USING inverted(pk, geo geo_wkb_identity);
 
 statement ok
 VACUUM (FLUSH_TABLE) geo_json;
@@ -30,7 +30,7 @@ pk
 1
 
 query
-SELECT pk FROM geo_json_s2_idx
+SELECT pk FROM geo_json_wkb_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0
 ORDER BY pk;
 ----

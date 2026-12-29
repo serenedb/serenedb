@@ -20,21 +20,24 @@
 
 #pragma once
 
-#include <string>
-#include <string_view>
+#include <memory>
+#include <span>
 
-namespace irs::geo {
+#include "iresearch/utils/geo/shape_text_reader.hpp"
+#include "server/function/set.hpp"
+#include "server/function/spatial/binding.hpp"
+#include "server/planner/expression/expression.hpp"
 
-class ShapeContainer;
+namespace duckdb {
 
-// Parse a WKB (Well-Known Binary) byte string into a ShapeContainer.
-//
-// Supports Point, LineString, Polygon, MultiPoint, MultiLineString,
-// MultiPolygon (OGC SFA types 1-6). Handles both plain WKB and EWKB with
-// an optional SRID prefix; if SRID is present it must equal 4326 (CRS84).
-//
-// WKB coordinate order is (longitude, latitude) per OGC SFA.
-bool ParseShapeWKB(std::string_view bytes, ShapeContainer& region);
-bool ParseShapeWKBFromIndex(std::string_view bytes, ShapeContainer& region);
+std::unique_ptr<Expression> ReadShapeOf(std::unique_ptr<Expression> text,
+                                        irs::geo::ShapeTextOptions options);
 
-}  // namespace irs::geo
+std::unique_ptr<Expression> ShapeOfBytes(std::unique_ptr<Expression> bytes);
+
+const Expression* TextOfShape(const Expression& shape);
+
+void AddOverJson(ScalarFunctionSet& set, const LogicalType& result,
+                 std::span<const GeoParameter> more = {});
+
+}  // namespace duckdb

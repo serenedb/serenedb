@@ -1,16 +1,11 @@
 control substitution on
 
-# WAL recovery for a geo-tokenized column WITHOUT INCLUDE.
-#
-# Counterpart to wal_index_recovery_geo.test: same indexing, but no
-# INCLUDE clause. The analyzer-output cs column (aux slot 0) is still
-# populated because the filter needs it; the user-facing cs[user_id]
-# slot is NOT populated. `SELECT geo` falls back to RocksDB which holds
-# the original GeoJSON.
+# WAL recovery of a GeoJSON column whose index stores its shapes (coding wkb), but
+# not its text.
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY wal_geo_ni_dict AS
-    encode_geojson(coding := 's2point');
+    encode_geojson(coding := 'wkb');
 
 statement ok
 CREATE TABLE wal_geo_ni_t(pk INTEGER PRIMARY KEY, geo JSON);
@@ -18,7 +13,6 @@ CREATE TABLE wal_geo_ni_t(pk INTEGER PRIMARY KEY, geo JSON);
 statement ok
 INSERT INTO wal_geo_ni_t VALUES (1, '{"type":"Point","coordinates":[37.615895,55.703900]}');
 
-# Indexed (geo analyzer for distance), NOT INCLUDE'd.
 statement ok
 CREATE INDEX wal_geo_ni_idx ON wal_geo_ni_t
   USING inverted(geo wal_geo_ni_dict);
@@ -26,8 +20,6 @@ CREATE INDEX wal_geo_ni_idx ON wal_geo_ni_t
 statement ok
 VACUUM (FLUSH_TABLE) wal_geo_ni_t;
 
-# Plan: filter served by inverted-index posting + analyzer-output cs aux
-# column; `geo` projection falls back to RocksDB lookup (no INCLUDE).
 query
 EXPLAIN (FORMAT compact) SELECT pk, geo FROM wal_geo_ni_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
@@ -35,11 +27,10 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: wal_geo_ni_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
   Table Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
 
-# Pre-crash row: geo distance query works against on-disk segment.
 query
 SELECT pk FROM wal_geo_ni_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0
@@ -48,8 +39,6 @@ ORDER BY pk;
 pk
 1
 
-# Pre-crash row: SELECT geo returns raw GeoJSON (read from RocksDB
-# because the column is not INCLUDE'd in cs).
 query
 SELECT pk, geo FROM wal_geo_ni_idx
 WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}') < 1000.0;
@@ -84,7 +73,7 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 pk
 1
 
-# Post-crash rows queryable by geo distance (filter reads aux cs column).
+# The rows of the log.
 connection wal_after
 query
 SELECT pk FROM wal_geo_ni_idx
@@ -101,7 +90,6 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[-74.0,40.71]}') 
 pk
 3
 
-# All three rows visible and `geo` returns the raw GeoJSON (via RocksDB).
 connection wal_after
 query
 SELECT pk, geo FROM wal_geo_ni_idx ORDER BY pk;

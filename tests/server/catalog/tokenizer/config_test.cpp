@@ -522,16 +522,38 @@ TEST(TokenizerOptions, AnSqlStageBindsItsExpressionToItsInput) {
                irs::SqlException);
 }
 
-TEST(TokenizerOptions, GeoTakesJsonTextOrGeometry) {
+TEST(TokenizerOptions, GeoTakesJsonTextOrShapes) {
   const Cfg geojson{GeoJsonTokenizer::Options{}};
   EXPECT_EQ(duckdb::LogicalTypeId::VARCHAR, tests::Bound(geojson).input);
   EXPECT_EQ(duckdb::LogicalTypeId::GEOMETRY,
             tests::Bound(geojson, duckdb::LogicalType::GEOMETRY()).input);
+  EXPECT_EQ(duckdb::LogicalTypeId::GEOGRAPHY,
+            tests::Bound(geojson, duckdb::LogicalType::GEOGRAPHY()).input);
   EXPECT_THROW(tests::Bound(geojson, duckdb::LogicalType::BLOB),
                irs::SqlException);
-  const Cfg latlng{
-    GeoJsonTokenizer::Options{.coding = GeoJsonTokenizer::Coding::S2LatLngF64}};
-  EXPECT_THROW(tests::Bound(latlng, duckdb::LogicalType::GEOMETRY()),
+  for (const auto& options :
+       {GeoJsonTokenizer::Options{.coding = GeoJsonTokenizer::Coding::Wkb},
+        GeoJsonTokenizer::Options{.type = GeoJsonTokenizer::Type::Centroid}}) {
+    EXPECT_NO_THROW(tests::Bound(Cfg{options}));
+    EXPECT_THROW(tests::Bound(Cfg{options}, duckdb::LogicalType::GEOMETRY()),
+                 irs::SqlException);
+    EXPECT_THROW(tests::Bound(Cfg{options}, duckdb::LogicalType::GEOGRAPHY()),
+                 irs::SqlException);
+  }
+  const Cfg points{
+    GeoJsonTokenizer::Options{.type = GeoJsonTokenizer::Type::Point}};
+  EXPECT_THROW(tests::Bound(points, duckdb::LogicalType::GEOMETRY()),
+               irs::SqlException);
+  const auto point_column = duckdb::GeoType::WithShape(
+    duckdb::LogicalType::GEOMETRY(),
+    duckdb::GeometryShape{.type = duckdb::GeometryType::POINT});
+  EXPECT_NO_THROW(tests::Bound(points, point_column));
+  EXPECT_EQ(GeoJsonTokenizer::Type::Point,
+            GeoJsonTokenizer::OptionsFor(point_column).type);
+  EXPECT_EQ(GeoJsonTokenizer::Type::Shape,
+            GeoJsonTokenizer::OptionsFor(duckdb::LogicalType::GEOMETRY()).type);
+  const Cfg geopoint{GeoPointTokenizer::Options{}};
+  EXPECT_THROW(tests::Bound(geopoint, duckdb::LogicalType::GEOMETRY()),
                irs::SqlException);
 }
 

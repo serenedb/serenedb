@@ -1,31 +1,12 @@
-# Verifies BOTH geojson codings plus the wildcard analyzer's cs storage.
-#
-# s2point coding (aux-blob split): the analyzer emits a `StoreAttr` blob
-# that lives at a catalog-allocated aux field id, distinct from the user
-# column id. The filter consults the aux column at query time; `SELECT col`
-# returns the user's raw input, never the analyzer's internal representation.
-#
-# source coding (force-include): the source column is force-included into
-# the columnstore (entry.store_values=true) and re-parsed at query time --
-# no aux blob is written. The user column is always read from cs, so the
-# plan annotates the projections `geo (i)` / `pk (l)` even without an
-# explicit INCLUDE clause; `SELECT geo` returns the raw GeoJSON from cs.
-#
-# Cases:
-#   s2point geo + INCLUDE: SELECT geo → cs[user_id] = raw GeoJSON
-#   s2point geo no INCLUDE: SELECT geo → RocksDB lookup = raw GeoJSON
-#   source geo no INCLUDE: SELECT geo → cs[user_id] = raw GeoJSON (force-included)
-#   source geo + compression: the force-included geo column is compressed via
-#     the `included` opclass (geo listed again as `geo included
-#     (compression = 'zstd')`); plan still annotates `geo (i)` / `pk (l)` and
-#     SELECT geo round-trips. An invalid compression name is rejected.
-#   wildcard + INCLUDE: SELECT b → cs[user_id] = raw VARCHAR
-#   wildcard no INCLUDE: SELECT b → RocksDB lookup = raw VARCHAR
-# In all cases, the filter still works (s2point reads cs[aux_id]; source
-# re-parses the force-included cs[user_id]).
+# What the index stores beside the terms, and what a query of the column reads:
+#   geojson, coding wkb, with INCLUDE and without: the raw GeoJSON
+#   geojson, coding source: the raw GeoJSON, which the index always stores
+#   the same, compressed through the `included` opclass (geo listed again as
+#     `geo included (compression = 'zstd')`); an invalid name is rejected
+#   wildcard with INCLUDE and without: the raw VARCHAR
 
 statement ok
-CREATE TEXT SEARCH DICTIONARY g_dict AS encode_geojson(coding := 's2point');
+CREATE TEXT SEARCH DICTIONARY g_dict AS encode_geojson(coding := 'wkb');
 
 statement ok
 CREATE TEXT SEARCH DICTIONARY g_src_dict AS encode_geojson(coding := 'source');
@@ -53,9 +34,9 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_inc_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
   Table Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_inc_idx
@@ -82,9 +63,9 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_noi_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
   Table Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_noi_idx
@@ -114,9 +95,9 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_src_noi_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
   Table Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_src_noi_idx
@@ -149,9 +130,9 @@ WHERE ST_Distance_Centroid(geo, '{"type":"Point","coordinates":[37.616,55.704]}'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: t_geo_src_zstd_idx; Lookup: search; Projections: pk, geo
   Index Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: false}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: false}
   Table Filter:
-    Geo Distance {Field: geo(string); Range: *, <1000; Verify: table filter}
+    Geo {Field: geo(string); Predicate: (st_distance_centroid(sdb_shape_of_text(geo), 'POINT(37.616 55.704)'::GEOGRAPHY) < 1000); Cells: 117; Verify: table filter}
 
 query
 SELECT pk, geo FROM t_geo_src_zstd_idx

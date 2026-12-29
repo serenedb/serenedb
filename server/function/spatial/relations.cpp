@@ -34,6 +34,7 @@
 #include "iresearch/vector/string.hpp"
 #include "server/function/spatial/binding.hpp"
 #include "server/function/spatial/functions.hpp"
+#include "server/function/spatial/json_shapes.hpp"
 #include "server/function/spatial/types.hpp"
 
 namespace duckdb {
@@ -374,6 +375,7 @@ void ArePointsInCircles(DataChunk& args, ExpressionState&, Vector& result) {
 ScalarFunctionSet StIntersectsFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfRelation<Relation::Intersects>());
+  AddOverJson(set, LogicalType::BOOLEAN);
   set.AddFunction(OfGeographies(GlobeIntersects, PruneByBoxes<BoxRule::Meet>));
   return set;
 }
@@ -382,8 +384,11 @@ ScalarFunction StDisjointFun::GetFunction() {
   return OfRelation<Relation::Disjoint>();
 }
 
-ScalarFunction StContainsFun::GetFunction() {
-  return OfRelation<Relation::Contains>();
+ScalarFunctionSet StContainsFun::GetFunctions() {
+  ScalarFunctionSet set;
+  set.AddFunction(OfRelation<Relation::Contains>());
+  AddOverJson(set, LogicalType::BOOLEAN);
+  return set;
 }
 
 ScalarFunction StWithinFun::GetFunction() {
@@ -401,6 +406,7 @@ ScalarFunction StWithinproperlyFun::GetFunction() {
 ScalarFunctionSet StCoversFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfRelation<Relation::Covers>());
+  AddOverJson(set, LogicalType::BOOLEAN);
   set.AddFunction(
     OfGeographies(GlobeCovers<true>, PruneByBoxes<BoxRule::Meet>));
   return set;
@@ -409,6 +415,7 @@ ScalarFunctionSet StCoversFun::GetFunctions() {
 ScalarFunctionSet StCoveredbyFun::GetFunctions() {
   ScalarFunctionSet set;
   set.AddFunction(OfRelation<Relation::CoveredBy>());
+  AddOverJson(set, LogicalType::BOOLEAN);
   set.AddFunction(
     OfGeographies(GlobeCovers<false>, PruneByBoxes<BoxRule::Meet>));
   return set;

@@ -99,7 +99,7 @@ A table you may not maintain is skipped with a warning such as `permission denie
 
 ### Combining options
 
-A statement accepts at most one maintenance option, and a maintenance option cannot be mixed with standard `VACUUM` options such as `ANALYZE`:
+A statement accepts at most one maintenance option, and a maintenance option cannot be combined with `ANALYZE`:
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_010" />
 

@@ -50,6 +50,7 @@ std::string VacuumMaintenanceOption(VacuumMaintenance maintenance,
 struct VacuumOptions {
   bool vacuum = false;
   bool analyze = false;
+  bool only_database_stats = false;
   VacuumMaintenance maintenance = VacuumMaintenance::NONE;
   VacuumScope scope = VacuumScope::TABLE;
 };

@@ -191,7 +191,7 @@ SereneDB answers `503` when:
 
 - A table the export writes to is missing, or does not have the columns SereneDB expects.
 - A transient condition stops the write, such as a transaction conflict, a lack of memory or a shutdown.
-- The connection limit is reached: `--max_connections`, or `max_connections=` on the listener.
+- A connection limit is reached: `--max_connections`, `max_connections=` on the listener, or the `CONNECTION LIMIT` of the role or the database.
 
 The collector retries after 5 seconds, then waits longer between retries, up to 30 seconds. It drops the export once it has tried for 5 minutes. `retry_on_failure` sets these times. The collector also retries after a connection error, and when `timeout`, 30 seconds by default, passes without an answer.
 

@@ -27,10 +27,10 @@ statement ok
 RESET TimeZone;
 
 query
-SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+0530' AS digits, timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC-0800' AS west;
+SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+0530' AS digits, timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC-0800' AS west, timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+330' AS three_digits;
 ----
-digits	west
-2026-10-10 04:25:01	2026-10-10 17:55:01
+digits	west	three_digits
+2026-10-10 04:25:01	2026-10-10 17:55:01	2026-10-10 06:25:01
 
 statement error
 SELECT timestamptz '2026-10-10 09:55:01+00' AT TIME ZONE 'UTC+99';

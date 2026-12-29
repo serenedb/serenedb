@@ -1,5 +1,7 @@
 # VACUUM and ANALYZE as PostgreSQL's clients send them: options with and without a value, and several tables.
 
+control substitution on
+
 statement ok
 CREATE TABLE vao_a (id INTEGER, note TEXT);
 
@@ -116,6 +118,57 @@ statement error
 VACUUM (BUFFER_USAGE_LIMIT) vao_a;
 ----
 db error: ERROR: buffer_usage_limit requires a parameter
+
+
+foreach size 128 '128' '0.125MB' '131072B' '16GB' '0kB'
+
+statement ok
+VACUUM (BUFFER_USAGE_LIMIT ${size}) vao_a;
+
+
+endloop
+
+
+foreach size 127 -1 'abc' '1XB' '17GB' '0.1MB'
+
+statement error
+VACUUM (BUFFER_USAGE_LIMIT ${size}) vao_a;
+----
+db error: ERROR: BUFFER_USAGE_LIMIT option must be 0 or between 128 kB and 16777216 kB<slt:ignore>
+
+
+statement error
+ANALYZE (BUFFER_USAGE_LIMIT ${size}) vao_a;
+----
+db error: ERROR: BUFFER_USAGE_LIMIT option must be 0 or between 128 kB and 16777216 kB<slt:ignore>
+
+
+endloop
+
+
+statement ok
+VACUUM (ONLY_DATABASE_STATS, PROCESS_MAIN off, PROCESS_TOAST, PARALLEL 2, BUFFER_USAGE_LIMIT 0);
+
+
+statement ok
+VACUUM (ONLY_DATABASE_STATS off, SKIP_LOCKED) vao_a;
+
+
+statement error
+VACUUM (ONLY_DATABASE_STATS) vao_a;
+----
+db error: ERROR: ONLY_DATABASE_STATS cannot be specified with a list of tables
+
+
+foreach other ANALYZE SKIP_LOCKED SKIP_DATABASE_STATS
+
+statement error
+VACUUM (ONLY_DATABASE_STATS, ${other});
+----
+db error: ERROR: ONLY_DATABASE_STATS cannot be specified with other VACUUM options
+
+
+endloop
 
 
 query

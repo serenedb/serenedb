@@ -31,7 +31,7 @@ SERVER_WIDE = re.compile(r"^\s*(?:create\s+(?:or\s+replace\s+)?(?:persistent\s+|
                          r"|drop\s+(?:persistent\s+|temporary\s+)?secret|(?:set|reset)\s+global|show\s+all)\b",
                          re.I | re.M)
 OWN_SERVER_MEM_GB = 1.0
-SHARED_SERVER_SETTINGS = {"fsync_mode": "none"}
+SERVER_SETTINGS = {"fsync_mode": "none"}
 DURATION_UNIT_SECONDS = {"ms": 0.001, "s": 1.0, "m": 60.0, "h": 3600.0}
 _runner_lock = threading.Lock()
 _runner_path = None
@@ -405,7 +405,8 @@ def _duck_run(ctx, args, rel):
 def _private_run(ctx, args, rel, engine, part):
     def run(r):
         server = Server(ctx, r.dir / "server", threads=server_threads(), listen_ssl=True,
-                        profile_dir=r.profile_dir, extra_env={"POSTGRES_PASSWORD": "postgres"}).start()
+                        profile_dir=r.profile_dir, extra_env={"POSTGRES_PASSWORD": "postgres"},
+                        settings=SERVER_SETTINGS).start()
         r.stack_pids = lambda: (server.pid(),)
         try:
             res = r.exec(_runner_args(ctx, args, rel, engine, server, r.env, part),
@@ -517,6 +518,6 @@ def fixture_factories(ctx, args):
         return factories
     factories["servers"] = lambda c: ServerPool(c, count=args.servers or max(
         1, c.jobs // c.config.units_per_server), threads=server_threads(),
-        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SHARED_SERVER_SETTINGS)
+        extra_env={"POSTGRES_PASSWORD": "postgres"}, settings=SERVER_SETTINGS)
     factories["pgref"] = PostgresReference
     return factories

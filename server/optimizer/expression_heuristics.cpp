@@ -262,7 +262,13 @@ idx_t ExpressionHeuristics::ExpressionCost(
                       {"round", 100},
                       {"~~", 200},
                       {"!~~", 200},
-                      {"regexp_matches", 200},
+                      {"~~*", 200},
+                      {"!~~*", 200},
+                      {"contains", 200},
+                      {"prefix", 200},
+                      {"suffix", 200},
+                      {"regexp_matches", 2000},
+                      {"regexp_full_match", 2000},
                       {"||", 200}};
 
   idx_t cost_children = 0;

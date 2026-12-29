@@ -224,5 +224,30 @@ statement ok
 RESET filter_reorder;
 
 
+query
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE s || b::TEXT ~ '1[0-9]*2' AND s || b::TEXT LIKE '%12%';
+----
+QUERY PLAN
+PROJECTION (est=200) Projections: #2
+  FILTER (est=200) Expression: (contains((s || CAST(b AS VARCHAR)), '12') AND ((s || CAST(b AS VARCHAR)) ~ '1[0-9]*2'))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: s, b, a
+
+
+query
+EXPLAIN (FORMAT compact) SELECT a FROM filter_reorder_t WHERE md5(s || b::TEXT) > 'a' AND s || b::TEXT SIMILAR TO '1[0-9]*2' AND s || b::TEXT ILIKE '%12%';
+----
+QUERY PLAN
+PROJECTION (est=200) Projections: #2
+  FILTER (est=200) Expression: (((s || CAST(b AS VARCHAR)) ~~* '%12%') AND (md5((s || CAST(b AS VARCHAR))) > 'a') AND regexp_full_match((s || CAST(b AS VARCHAR)), '(?s)^(?:1[0-9]*2)$'))
+    IRESEARCH_SCAN (est=1000) Table: filter_reorder_t; Projections: s, b, a
+
+
+query
+SELECT count(*) FROM filter_reorder_t WHERE s || b::TEXT ~ '1[0-9]*2' AND s || b::TEXT LIKE '%12%';
+----
+count
+53
+
+
 statement ok
 DROP TABLE filter_reorder_t;

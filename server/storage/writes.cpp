@@ -1201,6 +1201,7 @@ static std::unique_ptr<const RowsRemovedByStatement> RemovedSincePin(
 connector::RowPositionDeduplicator& Writes::RowsOfStatement(
   duckdb::ClientContext& context, Store& store) {
   const auto segments = PinnedVersion(context, store).Segments();
+  CheckKeysAtEnd(store.GetId());
   auto& w = *FindStoreWrites(store.GetId());
   absl::MutexLock lock{&w.mutex};
   if (!w.rows_of_statement) {
@@ -1225,6 +1226,7 @@ void Writes::ResetPins(bool all) noexcept {
   absl::MutexLock lock{&_mutex};
   for (auto& [store_id, w] : _writes) {
     w.rows_of_statement.reset();
+    w.checks_keys_at_end = false;
     if (all || (w.pin && w.pin->revision != w.revision)) {
       ResetPin(w);
     }
@@ -1902,13 +1904,20 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
       return;
     }
   }
-  const LockedWrites locked{_writes, w};
-  if (w.rows_of_statement) {
+  if (w.checks_keys_at_end) {
     w.keys_to_check = std::max(w.keys_to_check.value_or(conflict), conflict);
     _statement_checks.store(true, std::memory_order_relaxed);
     return;
   }
+  const LockedWrites locked{_writes, w};
   CheckKeys(context, w, conflict, arbiter);
+}
+
+void Writes::CheckKeysAtEnd(catalog::Oid table) {
+  absl::MutexLock lock{&_mutex};
+  if (const auto it = _writes.find(table); it != _writes.end()) {
+    it->second.checks_keys_at_end = true;
+  }
 }
 
 void Writes::CheckKeys(duckdb::ClientContext& context, StoreWrites& w,
@@ -2076,10 +2085,13 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
   }
   absl::MutexLock all{&_mutex};
   for (auto& [store_id, w] : _writes) {
-    const LockedWrites locked{_writes, w};
     if (const auto conflict = std::exchange(w.keys_to_check, std::nullopt)) {
+      const LockedWrites locked{_writes, w};
       CheckKeys(context, w, *conflict, nullptr);
     }
+  }
+  for (auto& [store_id, w] : _writes) {
+    const LockedWrites locked{_writes, w};
     const auto& role = ConnectionContext::Get(context).Role();
     for (size_t spec = 0; spec != w.statement_references.size(); ++spec) {
       auto& keys = w.statement_references[spec];

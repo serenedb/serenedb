@@ -107,7 +107,6 @@ struct StoreWrites {
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
   std::unique_ptr<connector::RowPositionDeduplicator> rows_of_statement;
-  std::optional<KeyConflict> keys_to_check;
   StoreWrites* listed = nullptr;
   HeldSegment piece;
   uint64_t piece_id = 0;
@@ -138,6 +137,8 @@ struct StoreWrites {
   size_t checked_segments = 0;
   std::optional<LiveSegments> checked;
   bool merge_inserted = false;
+  bool checks_keys_at_end = false;
+  std::optional<KeyConflict> keys_to_check;
   struct VerifiedKey {
     KeySpec spec;
     std::shared_ptr<const StoreVersion> state;
@@ -393,6 +394,7 @@ class Writes {
   void CheckKeys(duckdb::ClientContext& context, const Store& store,
                  KeyConflict conflict,
                  const ConflictArbiter* arbiter = nullptr);
+  void CheckKeysAtEnd(catalog::Oid table);
 
   std::unique_ptr<ConflictArbiter> ArbitrateConflicts(
     duckdb::ClientContext& context, const std::shared_ptr<Store>& store,

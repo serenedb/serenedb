@@ -1,5 +1,8 @@
 # Of several data-modifying parts of one statement that reach the same row, one changes it.
 
+control substitution on
+
+
 statement ok
 CREATE TABLE wor (id INT PRIMARY KEY, a INT, b INT[]);
 
@@ -330,6 +333,44 @@ id	parent
 
 statement ok
 DROP TABLE wor_child;
+
+
+# References are checked against the keys that the other parts leave.
+foreach n 1 2 3
+
+statement ok
+CREATE TABLE wor_child${n} (id INT);
+
+
+statement ok
+CREATE TABLE wor_parent${n} (id INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO wor_parent${n} VALUES (1), (2), (3);
+
+
+statement ok
+ALTER TABLE wor_child${n} ADD FOREIGN KEY (id) REFERENCES wor_parent${n};
+
+
+statement count 1
+WITH u AS (UPDATE wor_parent${n} SET id = id + 100 WHERE id = 1 RETURNING id), d AS (DELETE FROM wor_parent${n} WHERE id = 2)
+INSERT INTO wor_child${n} SELECT id FROM u;
+
+
+query
+SELECT (SELECT string_agg(id::text, ',' ORDER BY id) FROM wor_parent${n}) AS parents, (SELECT string_agg(id::text, ',') FROM wor_child${n}) AS children;
+----
+parents	children
+3,101	101
+
+
+statement ok
+DROP TABLE wor_child${n}, wor_parent${n};
+
+
+endloop
 
 
 statement ok

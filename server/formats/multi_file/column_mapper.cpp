@@ -313,133 +313,6 @@ static ColumnMapResult MapColumnToLocal(
   const ColumnMapper& mapper, MultiFileLocalIndex local_idx,
   MultiFileLocalIndex top_level_index = MultiFileLocalIndex());
 
-static ColumnMapResult MapColumnList(
-  ClientContext& context, const MultiFileColumnDefinition& global_column,
-  const ColumnIndex& global_index,
-  const MultiFileColumnDefinition& local_column,
-  const MultiFileLocalIndex& local_id, const ColumnMapper& mapper,
-  std::unique_ptr<MultiFileIndexMapping> mapping, const bool is_root) {
-  const idx_t expected_list_children = 1;
-  if (global_column.children.size() != expected_list_children) {
-    throw InvalidInputException(
-      "Mismatch between field id children in global_column.children (%d) and "
-      "list child in type",
-      global_column.children.size());
-  }
-
-  auto nested_mapper =
-    mapper.Create(local_column.children, global_column.children);
-  child_list_t<Value> column_mapping;
-  std::unique_ptr<Expression> default_expression;
-  irs::containers::FlatHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
-    selected_children;
-  if (global_index.HasChildren()) {
-    //! FIXME: is this expected for lists??
-    for (auto& index : global_index.GetChildIndexes()) {
-      selected_children.emplace(index.GetPrimaryIndex(), index);
-    }
-  }
-
-  std::vector<ColumnIndex> child_indexes;
-  auto& global_child = global_column.children[0];
-
-  bool is_selected = true;
-  std::reference_wrapper<const ColumnIndex> global_child_index = global_index;
-  if (!selected_children.empty()) {
-    auto entry = selected_children.find(0);
-    if (entry != selected_children.end()) {
-      // the column is relevant - set the child index
-      global_child_index = entry->second;
-    } else {
-      // not relevant - ignore the column
-      is_selected = false;
-    }
-  }
-
-  ColumnMapResult child_map;
-  if (is_selected) {
-    child_map = MapColumnToLocal(
-      context, global_child, global_child_index.get(), local_column.children,
-      *nested_mapper, nested_mapper->FindListChild(global_child));
-  } else {
-    // column is not relevant for the query - push a NULL value
-    child_map.default_value =
-      std::make_unique<BoundConstantExpression>(Value(global_child.type));
-  }
-
-  if (child_map.column_index) {
-    child_indexes.push_back(std::move(*child_map.column_index));
-    mapping->child_mapping.emplace(0, std::move(child_map.mapping));
-  }
-  if (!child_map.column_map.IsNull()) {
-    // found a column mapping for this child - emplace it
-    column_mapping.emplace_back("list", std::move(child_map.column_map));
-  }
-
-  ColumnMapResult result;
-  result.local_column = local_column;
-  if (!column_mapping.empty() || !is_root) {
-    // we have column mappings at this level - construct the struct
-    result.column_map = Value::STRUCT(std::move(column_mapping));
-    if (!is_root) {
-      // if this is nested we need to refer to the current column at this level
-      std::vector<Value> child_list;
-      child_list.push_back(Value(local_column.name));
-      child_list.push_back(std::move(result.column_map));
-      result.column_map = Value::TUPLE(std::move(child_list));
-    }
-  }
-  if (is_selected && child_map.default_value) {
-    // we have default values at a previous level wrap it in a "list"
-    std::vector<std::unique_ptr<Expression>> default_expressions;
-    child_map.default_value->SetAlias("list");
-    default_expressions.push_back(std::move(child_map.default_value));
-
-    // auto default_type = LogicalType::STRUCT(std::move(default_type_list));
-    result.default_value = BindBuiltinScalarFunction(
-      context, StructPackFun::Name, std::move(default_expressions));
-  }
-  result.column_index = std::make_unique<ColumnIndex>(local_id.GetIndex(),
-                                                      std::move(child_indexes));
-  if (global_index.HasType()) {
-    result.column_index->SetType(local_column.type);
-  }
-  result.mapping = std::move(mapping);
-  return result;
-}
-
-static ColumnMapResult MapColumnMapComponent(
-  ClientContext& context,
-  const irs::containers::FlatHashMap<
-    idx_t, std::reference_wrapper<const ColumnIndex>>& selected_children,
-  const ColumnIndex& global_index, const ColumnMapper& nested_mapper,
-  idx_t component_idx, const MultiFileColumnDefinition& component,
-  const MultiFileColumnDefinition& local_map_column) {
-  bool is_selected = true;
-  std::reference_wrapper<const ColumnIndex> child_index = global_index;
-  if (!selected_children.empty()) {
-    auto entry = selected_children.find(component_idx);
-    if (entry != selected_children.end()) {
-      // the column is relevant - set the child index
-      child_index = entry->second;
-    } else {
-      // not relevant - ignore the column
-      is_selected = false;
-    }
-  }
-
-  ColumnMapResult child_map;
-  if (is_selected) {
-    child_map = MapColumn(context, component, child_index.get(),
-                          local_map_column.children, nested_mapper);
-  } else {
-    // column is not relevant for the query - push a NULL value
-    child_map.default_value =
-      std::make_unique<BoundConstantExpression>(Value(component.type));
-  }
-  return child_map;
-}
-
 static bool IsInvalidMapKeyDefault(const ColumnMapResult& mapping) {
   if (!mapping.default_value) {
     return false;
@@ -452,119 +325,30 @@ static bool IsInvalidMapKeyDefault(const ColumnMapResult& mapping) {
   return constant_expr.GetValue().IsNull();
 }
 
-static ColumnMapResult MapColumnMap(
+static ColumnMapResult MapNestedColumn(
   ClientContext& context, const MultiFileColumnDefinition& global_column,
   const ColumnIndex& global_index,
   const MultiFileColumnDefinition& local_column,
   const MultiFileLocalIndex& local_id, const ColumnMapper& mapper,
   std::unique_ptr<MultiFileIndexMapping> mapping, const bool is_root) {
-  const idx_t expected_map_children = 2;
-  if (global_column.children.size() != expected_map_children) {
+  const bool is_list = global_column.type.id() == LogicalTypeId::LIST;
+  const bool is_map = global_column.type.id() == LogicalTypeId::MAP;
+  const idx_t child_count =
+    is_list ? 1 : (is_map ? 2 : StructType::GetChildCount(global_column.type));
+  if (global_column.children.size() != child_count) {
     throw InvalidInputException(
       "Mismatch between field id children in global_column.children (%d) and "
-      "map children in type",
-      global_column.children.size());
+      "the children of type %s",
+      global_column.children.size(), global_column.type.ToString());
   }
 
-  D_ASSERT(local_column.children.size() == 1);
-  auto& local_key_value = local_column.children[0];
+  D_ASSERT(!is_map || local_column.children.size() == 1);
+  const auto& local_children =
+    is_map ? local_column.children[0].children : local_column.children;
+  const auto nested_mapper =
+    mapper.Create(local_children, global_column.children);
 
-  auto nested_mapper =
-    mapper.Create(local_key_value.children, global_column.children);
-  child_list_t<Value> column_mapping;
-  std::vector<std::unique_ptr<Expression>> default_expressions;
-  irs::containers::FlatHashMap<idx_t, std::reference_wrapper<const ColumnIndex>>
-    selected_children;
-  if (global_index.HasChildren()) {
-    //! FIXME: is this expected for maps??
-    for (auto& index : global_index.GetChildIndexes()) {
-      selected_children.emplace(index.GetPrimaryIndex(), index);
-    }
-  }
-
-  std::vector<ColumnIndex> child_indexes;
-  auto& global_key = global_column.children[0];
-  auto& global_value = global_column.children[1];
-
-  child_list_t<std::reference_wrapper<const MultiFileColumnDefinition>>
-    map_components;
-  map_components.emplace_back("key", global_key);
-  map_components.emplace_back("value", global_value);
-
-  for (idx_t i = 0; i < map_components.size(); i++) {
-    auto& name = map_components[i].first;
-    auto& global_component = map_components[i].second;
-
-    auto map_result = MapColumnMapComponent(context, selected_children,
-                                            global_index, *nested_mapper, i,
-                                            global_component, local_key_value);
-    if (name == "key" && IsInvalidMapKeyDefault(map_result)) {
-      throw InvalidInputException(
-        "'key' of MAP did not map to a value and the registered DEFAULT is "
-        "NULL, which is not allowed");
-    }
-
-    if (map_result.column_index) {
-      child_indexes.push_back(std::move(*map_result.column_index));
-      mapping->child_mapping.emplace(i, std::move(map_result.mapping));
-    }
-    if (!map_result.column_map.IsNull()) {
-      // found a column mapping for the component - emplace it
-      column_mapping.emplace_back(name, std::move(map_result.column_map));
-    }
-    if (map_result.default_value) {
-      map_result.default_value->SetAlias(name);
-      default_expressions.push_back(std::move(map_result.default_value));
-    }
-  }
-
-  ColumnMapResult result;
-  result.local_column = local_column;
-  if (!column_mapping.empty() || !is_root) {
-    // we have column mappings at this level - construct the struct
-    result.column_map = Value::STRUCT(std::move(column_mapping));
-    if (!is_root) {
-      // if this is nested we need to refer to the current column at this level
-      std::vector<Value> child_list;
-      child_list.push_back(Value(local_column.name));
-      child_list.push_back(std::move(result.column_map));
-      result.column_map = Value::TUPLE(std::move(child_list));
-    }
-  }
-  if (!default_expressions.empty()) {
-    // we have default values at a previous level wrap it in a "list"
-    result.default_value = BindBuiltinScalarFunction(
-      context, StructPackFun::Name, std::move(default_expressions));
-  }
-  std::vector<ColumnIndex> map_indexes;
-  map_indexes.emplace_back(0, std::move(child_indexes));
-
-  result.column_index =
-    std::make_unique<ColumnIndex>(local_id.GetIndex(), std::move(map_indexes));
-  if (global_index.HasType()) {
-    result.column_index->SetType(local_column.type);
-  }
-  result.mapping = std::move(mapping);
-  return result;
-}
-
-static ColumnMapResult MapColumnStruct(
-  ClientContext& context, const MultiFileColumnDefinition& global_column,
-  const ColumnIndex& global_index,
-  const MultiFileColumnDefinition& local_column,
-  const MultiFileLocalIndex& local_id, const ColumnMapper& mapper,
-  std::unique_ptr<MultiFileIndexMapping> mapping, const bool is_root) {
-  auto& struct_children = StructType::GetChildTypes(global_column.type);
-  if (struct_children.size() != global_column.children.size()) {
-    throw InvalidInputException(
-      "Mismatch between field id children in global_column.children and struct "
-      "children in type");
-  }
-
-  auto nested_mapper =
-    mapper.Create(local_column.children, global_column.children);
-
-  if (global_index.IsPushdownExtract()) {
+  if (!is_list && !is_map && global_index.IsPushdownExtract()) {
     auto& child_index = global_index.GetChildIndexes()[0];
     auto& child_column = global_column.children[child_index.GetPrimaryIndex()];
     auto child_mapping = MapColumn(context, child_column, child_index,
@@ -597,30 +381,35 @@ static ColumnMapResult MapColumnStruct(
     }
   }
 
+  static const Identifier kElement{"list"};
+  static const Identifier kKeyValue[]{Identifier{"key"}, Identifier{"value"}};
   std::vector<ColumnIndex> child_indexes;
   for (idx_t i = 0; i < global_column.children.size(); i++) {
-    bool is_selected = true;
-    std::reference_wrapper<const ColumnIndex> global_child_index = global_index;
+    const auto& global_child = global_column.children[i];
+    const ColumnIndex* child_index = &global_index;
     if (!selected_children.empty()) {
-      auto entry = selected_children.find(i);
-      if (entry != selected_children.end()) {
-        // the column is relevant - set the child index
-        global_child_index = entry->second;
-      } else {
-        // not relevant - ignore the column
-        is_selected = false;
-      }
+      const auto entry = selected_children.find(i);
+      child_index =
+        entry == selected_children.end() ? nullptr : &entry->second.get();
     }
-    auto& global_child = global_column.children[i];
     ColumnMapResult child_map;
-    if (is_selected) {
-      child_map = MapColumn(context, global_child, global_child_index.get(),
-                            local_column.children, *nested_mapper);
+    if (child_index) {
+      child_map = MapColumnToLocal(
+        context, global_child, *child_index, local_children, *nested_mapper,
+        is_list ? nested_mapper->FindListChild(global_child)
+                : nested_mapper->Find(global_child));
     } else {
       // column is not relevant for the query - push a NULL value
       child_map.default_value =
         std::make_unique<BoundConstantExpression>(Value(global_child.type));
     }
+    if (is_map && i == 0 && IsInvalidMapKeyDefault(child_map)) {
+      throw InvalidInputException(
+        "'key' of MAP did not map to a value and the registered DEFAULT is "
+        "NULL, which is not allowed");
+    }
+    const auto& name =
+      is_list ? kElement : (is_map ? kKeyValue[i] : global_child.name);
 
     if (child_map.column_index) {
       child_indexes.push_back(std::move(*child_map.column_index));
@@ -628,14 +417,13 @@ static ColumnMapResult MapColumnStruct(
     }
     if (!child_map.column_map.IsNull()) {
       // found a column mapping for this child - emplace it
-      column_mapping.emplace_back(global_child.name,
-                                  std::move(child_map.column_map));
+      column_mapping.emplace_back(name, std::move(child_map.column_map));
     }
     //! FIXME: the 'default_value' should only be used if the STRUCT's default
     //! value is not NULL
     if (child_map.default_value) {
       // found a default value for this child - emplace it
-      child_map.default_value->SetAlias(Identifier(global_child.name));
+      child_map.default_value->SetAlias(name);
       default_expressions.push_back(std::move(child_map.default_value));
     }
   }
@@ -658,6 +446,11 @@ static ColumnMapResult MapColumnStruct(
   if (!default_expressions.empty()) {
     result.default_value = BindBuiltinScalarFunction(
       context, StructPackFun::Name, std::move(default_expressions));
+  }
+  if (is_map) {
+    std::vector<ColumnIndex> key_value;
+    key_value.emplace_back(0, std::move(child_indexes));
+    child_indexes = std::move(key_value);
   }
   result.column_index = std::make_unique<ColumnIndex>(local_id.GetIndex(),
                                                       std::move(child_indexes));
@@ -799,14 +592,10 @@ static ColumnMapResult MapColumnToLocal(
 
   switch (global_column.type.id()) {
     case LogicalTypeId::STRUCT:
-      return MapColumnStruct(context, global_column, global_index, local_column,
-                             local_idx, mapper, std::move(mapping), is_root);
     case LogicalTypeId::LIST:
-      return MapColumnList(context, global_column, global_index, local_column,
-                           local_idx, mapper, std::move(mapping), is_root);
     case LogicalTypeId::MAP:
-      return MapColumnMap(context, global_column, global_index, local_column,
-                          local_idx, mapper, std::move(mapping), is_root);
+      return MapNestedColumn(context, global_column, global_index, local_column,
+                             local_idx, mapper, std::move(mapping), is_root);
     case LogicalTypeId::ARRAY: {
       throw NotImplementedException("Can't map an ARRAY with nested children!");
     }

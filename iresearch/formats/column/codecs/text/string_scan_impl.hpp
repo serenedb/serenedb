@@ -759,7 +759,8 @@ BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
 template<typename Scan>
 void ReadValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
                 std::span<const uint64_t>, idx_t count, duckdb::Vector& result,
-                idx_t) {
+                [[maybe_unused]] idx_t at) {
+  SDB_ASSERT(at == 0);
   utils::downCast<Scan>(*state.scan_state).WriteEntries(first, count, result);
 }
 

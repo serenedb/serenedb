@@ -344,20 +344,13 @@ class FilterVerdicts {
     return _filtered * 2 >= entries;
   }
 
-  template<typename F>
-  void ForEachAccepted(uint32_t first, F&& f) const {
-    if (_ranged) {
-      for (auto entry = std::max(first, _range.lo); entry < _range.hi;
-           ++entry) {
-        if (entry != _hole) {
-          f(entry);
-        }
-      }
-      return;
-    }
-    for (auto entry = first; entry < _verdicts.size(); ++entry) {
-      if (_verdicts[entry] == kAccepted) {
-        f(entry);
+  void ListAccepted(uint32_t first, std::vector<uint32_t>& entries) const {
+    entries.clear();
+    const auto end = _ranged ? _range.hi : _verdicts.size();
+    for (auto entry = _ranged ? std::max(first, _range.lo) : first; entry < end;
+         ++entry) {
+      if (_ranged ? entry != _hole : _verdicts[entry] == kAccepted) {
+        entries.push_back(entry);
       }
     }
   }
@@ -1277,7 +1270,6 @@ struct DictionaryScan final : SegmentScanState {
     SDB_ASSERT(!streams);
     auto& strings = dictionary.Strings();
     state.rows_read = strings.entries.header.row_count;
-    accepted.clear();
     first_entry = strings.nullable ? strings.kNullEntry : strings.kFirstEntry;
     BlockEntries found{
       .total = dict_count - first_entry,
@@ -1285,6 +1277,7 @@ struct DictionaryScan final : SegmentScanState {
       .filtered = true,
     };
     if (!filter_state) {
+      accepted.clear();
       dictionary.Whole();
       found.count = found.total;
       return found;
@@ -1293,9 +1286,7 @@ struct DictionaryScan final : SegmentScanState {
     if (!strings.Resolve(filter, verdicts)) {
       FilterEveryEntry(filter);
     }
-    verdicts.ForEachAccepted(first_entry, [&](uint32_t entry) IRS_FORCE_INLINE {
-      accepted.push_back(entry);
-    });
+    verdicts.ListAccepted(first_entry, accepted);
     found.count = static_cast<uint32_t>(accepted.size());
     return found;
   }

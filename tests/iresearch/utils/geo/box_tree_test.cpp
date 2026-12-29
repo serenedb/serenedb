@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <limits>
+#include <numbers>
 #include <random>
 #include <span>
 #include <vector>
@@ -279,6 +280,47 @@ TEST(GeoHilbertCurve, NeighboursOnTheCurveAreNeighboursInThePlane) {
   ExpectCurveWithoutJumps<uint32_t>(0, 0);
   ExpectCurveWithoutJumps<uint32_t>(64U * 50000000, 64U * 1234567);
   ExpectCurveWithoutJumps<uint32_t>(0xFFFFFFC0, 0xFFFFFFC0);
+}
+
+TEST(GeoPointsOnGlobe, AreExactToTheLastDigits) {
+  std::mt19937_64 random{180};
+  std::uniform_real_distribution<double> part{-1, 1};
+  std::vector<Point> degrees;
+  for (int at = 0; at != 10000; ++at) {
+    const auto size = std::pow(10, part(random) * 4 - 4);
+    degrees.push_back({part(random) * 180, part(random) * 90});
+    degrees.push_back({part(random) * size, part(random) * size});
+    degrees.push_back({90 * std::round(part(random) * 2) + part(random) * size,
+                       45 * std::round(part(random)) + part(random) * size});
+  }
+  std::vector<S2Point> points(degrees.size());
+  irs::geo::PointsAt(degrees, points.data());
+  long double worst = 0;
+  for (size_t at = 0; at != degrees.size(); ++at) {
+    ASSERT_EQ(irs::geo::PointAt(degrees[at]), points[at]);
+    constexpr auto kPerDegree = std::numbers::pi_v<long double> / 180;
+    const auto x = degrees[at].x * kPerDegree;
+    const auto y = degrees[at].y * kPerDegree;
+    worst =
+      std::max({worst, std::abs(std::cos(y) * std::cos(x) - points[at].x()),
+                std::abs(std::cos(y) * std::sin(x) - points[at].y()),
+                std::abs(std::sin(y) - points[at].z())});
+  }
+  EXPECT_LT(worst, 3e-16);
+}
+
+TEST(GeoPointsOnGlobe, KeepTheAxesExact) {
+  for (const auto turn : {0, 360, -360, 720}) {
+    EXPECT_EQ((S2Point{1, 0, 0}), irs::geo::PointAt({0.0 + turn, 0}));
+    EXPECT_EQ((S2Point{0, 1, 0}), irs::geo::PointAt({90.0 + turn, 0}));
+    EXPECT_EQ((S2Point{-1, 0, 0}), irs::geo::PointAt({180.0 + turn, 0}));
+    EXPECT_EQ((S2Point{-1, 0, 0}), irs::geo::PointAt({-180.0 + turn, 0}));
+    EXPECT_EQ((S2Point{0, -1, 0}), irs::geo::PointAt({-90.0 + turn, 0}));
+    EXPECT_EQ((S2Point{0, 0, 1}), irs::geo::PointAt({12.0 + turn, 90}));
+    EXPECT_EQ((S2Point{0, 0, -1}), irs::geo::PointAt({12.0 + turn, -90}));
+  }
+  const auto axis = irs::geo::PointAt({180, 0});
+  EXPECT_FALSE(std::signbit(axis.y()) || std::signbit(axis.z()));
 }
 
 TEST(GeoBoxInSpace, HoldsTheWholeShape) {

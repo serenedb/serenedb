@@ -1053,6 +1053,10 @@ std::string IntersectionMatrix::ToString() const {
 
 void RelateShape::Read(const GeometryRow& row) {
   _shape.Read(row);
+  Classify();
+}
+
+void RelateShape::Classify() noexcept {
   _has = {};
   _has_points = false;
   _has_line_ends = false;

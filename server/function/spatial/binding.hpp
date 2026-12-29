@@ -22,6 +22,8 @@
 
 #include <absl/functional/function_ref.h>
 
+#include <algorithm>
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -206,7 +208,9 @@ struct GlobeState final : FunctionLocalState {
   template<typename IsNear>
   bool EvaluatePoints(const DataChunk& args, Vector& result,
                       const irs::geo::Globe& globe, double farthest,
-                      bool use_spheroid, IsNear&& is_near) {
+                      bool use_spheroid,
+                      const std::optional<irs::geo::GlobeReach>& reach,
+                      IsNear&& is_near) {
     const bool on_left = left.IsConstant();
     if (on_left == right.IsConstant() || !(farthest >= 0) ||
         ConstantVector::IsNull(args.data[on_left ? 0 : 1])) {
@@ -218,19 +222,39 @@ struct GlobeState final : FunctionLocalState {
     }
     const irs::geo::GeometryRows left_rows{args.data[0]};
     const irs::geo::GeometryRows right_rows{args.data[1]};
-    const auto& around = Around({on_left ? left_rows : right_rows, 0}, globe,
-                                farthest, use_spheroid);
+    const irs::geo::GeometryRow constant{on_left ? left_rows : right_rows, 0};
+    const auto& around = Around(constant, globe, farthest, use_spheroid);
+    const auto& shape = (on_left ? left : right).Of(constant);
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
     auto& valid = result.BufferMutable().GetValidityMask();
     const auto count = args.size();
-    for (idx_t row = 0; row != count; ++row) {
-      if (!points.IsValid(row)) {
-        valid.SetInvalid(row);
-        continue;
+    constexpr idx_t kAtOnce = 64;
+    std::array<irs::geo::Point, kAtOnce> degrees;
+    std::array<S2Point, kAtOnce> places;
+    std::array<idx_t, kAtOnce> rows;
+    for (idx_t begin = 0; begin < count; begin += kAtOnce) {
+      size_t near = 0;
+      for (auto row = begin; row != std::min(count, begin + kAtOnce); ++row) {
+        if (!points.IsValid(row)) {
+          valid.SetInvalid(row);
+          continue;
+        }
+        out[row] = false;
+        degrees[near] = points.At(row);
+        rows[near] = row;
+        near += around.MayHold(degrees[near]);
       }
-      out[row] = around.MayHold(points.At(row)) &&
-                 is_near({left_rows, row}, {right_rows, row});
+      if (reach) {
+        irs::geo::PointsAt({degrees.data(), near}, places.data());
+      }
+      for (size_t at = 0; at != near; ++at) {
+        const auto decided =
+          reach ? distance.IsNear(shape, places[at], *reach) : std::nullopt;
+        out[rows[at]] =
+          decided ? *decided
+                  : is_near({left_rows, rows[at]}, {right_rows, rows[at]});
+      }
     }
     FlatVector::SetSize(result, count);
     return true;

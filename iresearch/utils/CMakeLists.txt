@@ -274,6 +274,7 @@ target_sources(
         geo/globe_buffer.cpp
         geo/globe_covers.cpp
         geo/globe_distance.cpp
+        geo/globe_frame.cpp
         geo/globe_overlay.cpp
         geo/globe_shape.cpp
         geo/globe_window.cpp

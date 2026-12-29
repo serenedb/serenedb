@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/geo/globe_frame.hpp"
 #include "iresearch/utils/geo/globe_shape.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
@@ -38,24 +39,6 @@ struct GlobeCap {
 
   S2Point center;
   double radius;
-};
-
-class GlobeFrame {
- public:
-  explicit GlobeFrame(const S2Point& center) noexcept;
-
-  double Up(const S2Point& point) const noexcept { return point.DotProd(_up); }
-  Point Across(const S2Point& point) const noexcept {
-    return {point.DotProd(_east), point.DotProd(_north)};
-  }
-  S2Point Back(double up, const Point& across) const noexcept {
-    return up * _up + across.x * _east + across.y * _north;
-  }
-
- private:
-  S2Point _up;
-  S2Point _east;
-  S2Point _north;
 };
 
 class GlobeWindow {
@@ -101,7 +84,6 @@ class GlobeWindow {
   }
 
   bool Sees(const S2Point& point) const noexcept;
-  Point PlaceOf(const S2Point& point) const noexcept;
 
   void DrawPart(const GlobeShape& shape, std::span<const Run> runs);
   void DrawPoints(const GlobeShape& shape, const Run& run);

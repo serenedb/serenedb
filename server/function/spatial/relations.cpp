@@ -23,10 +23,10 @@
 #include <array>
 #include <magic_enum/magic_enum.hpp>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
-#include "iresearch/utils/geo/globe_covers.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
@@ -114,10 +114,14 @@ void Hold(DataChunk& args, ExpressionState& state, Vector& result) {
 
 template<typename IsNear>
 void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
-                  const Globe& globe, IsNear&& is_near) {
+                  const Globe& globe, bool points_decide, IsNear&& is_near) {
   constexpr double kFarthest = 2 * Globe::kTouching;
+  const auto reach =
+    points_decide ? std::optional<irs::geo::GlobeReach>{std::in_place, globe,
+                                                        Globe::kTouching, false}
+                  : std::nullopt;
   if (own.EvaluatePoints(args, result, globe, kFarthest,
-                         /*use_spheroid=*/false, is_near)) {
+                         /*use_spheroid=*/false, reach, is_near)) {
     return;
   }
   Evaluate<bool, GeometryRow, GeometryRow>(
@@ -132,7 +136,7 @@ void EvaluateNear(DataChunk& args, Vector& result, GlobeState& own,
 void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
   auto& own = BeginChunk<GlobeState>(args, state);
-  EvaluateNear(args, result, own, globe,
+  EvaluateNear(args, result, own, globe, /*points_decide=*/true,
                [&](const GeometryRow& left, const GeometryRow& right) {
                  return own.distance.Within(globe, own.left.Of(left),
                                             own.right.Of(right),
@@ -144,14 +148,14 @@ void GlobeIntersects(DataChunk& args, ExpressionState& state, Vector& result) {
 template<bool FirstCovers>
 void GlobeCovers(DataChunk& args, ExpressionState& state, Vector& result) {
   const auto& globe = GlobeData::Get(state);
-  const auto tolerance = Globe::kTouching / globe.OfSphere().Radius();
   auto& own = BeginChunk<GlobeState>(args, state);
-  EvaluateNear(args, result, own, globe,
+  const auto& cover = FirstCovers ? own.left : own.right;
+  EvaluateNear(args, result, own, globe, /*points_decide=*/cover.IsConstant(),
                [&](const GeometryRow& left_row, const GeometryRow& right_row) {
                  const auto& left = own.left.Of(left_row);
                  const auto& right = own.right.Of(right_row);
-                 return FirstCovers ? irs::geo::Covers(left, right, tolerance)
-                                    : irs::geo::Covers(right, left, tolerance);
+                 return FirstCovers ? own.distance.Covers(globe, left, right)
+                                    : own.distance.Covers(globe, right, left);
                });
 }
 

@@ -41,12 +41,14 @@ struct Nearest {
 class PlaneDistance {
  public:
   Nearest Between(const PlaneShape& left, const PlaneShape& right) {
-    return Search(left, right, 0);
+    return Between(left, right, 0, std::numeric_limits<double>::infinity());
   }
+  Nearest Between(const PlaneShape& left, const PlaneShape& right,
+                  double enough, double farthest);
 
   bool Within(const PlaneShape& left, const PlaneShape& right,
               double distance) {
-    return Search(left, right, distance).distance <= distance;
+    return Between(left, right, distance, distance).distance <= distance;
   }
 
   static Nearest Farthest(const PlaneShape& left, const PlaneShape& right);
@@ -57,9 +59,6 @@ class PlaneDistance {
     EdgeTree::Node left;
     EdgeTree::Node right;
   };
-
-  Nearest Search(const PlaneShape& left, const PlaneShape& right,
-                 double enough);
 
   std::vector<Pair> _pairs;
 };

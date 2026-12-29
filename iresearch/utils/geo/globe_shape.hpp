@@ -31,17 +31,48 @@
 #include <vector>
 
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/globe_frame.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
+#include "iresearch/utils/geo/relate.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
 
 S2Point PointAt(const Point& degrees);
 
+void PointsAt(std::span<const Point> degrees, S2Point* points);
+
 Point DegreesOf(const S2Point& point) noexcept;
+
+class GlobeShape;
+
+class GlobeDrawing {
+ public:
+  static bool Shows(const GlobeFrame& frame, const S2Point& point) noexcept {
+    return frame.Up(point) > kLeastUp;
+  }
+
+  bool Draw(const GlobeShape& shape, const GlobeFrame& frame);
+
+  const RelateShape& Shape() const noexcept { return _shape; }
+  double LargestStretch() const noexcept { return _largest_stretch; }
+
+ private:
+  static constexpr double kLeastUp = 0.5;
+
+  ScratchVector<Point> _points;
+  RelateShape _shape;
+  double _largest_stretch = 1;
+};
 
 class GlobeShape {
  public:
+  struct Portrait {
+    GlobeFrame frame;
+    GlobeDrawing drawing;
+  };
+
   class Layer final : public S2Shape {
    public:
     Layer(const GlobeShape& owner, uint32_t first_run, uint32_t runs,
@@ -81,14 +112,28 @@ class GlobeShape {
 
   bool IsEmpty() const noexcept { return _runs.empty(); }
   bool IsPoint() const noexcept {
-    return _points.size() == 1 && _runs[0].role == Role::Point;
+    return _degrees.size() == 1 && _runs[0].role == Role::Point;
   }
-  bool HasAreas() const noexcept { return _has_areas; }
-  bool IsEverywhere() const noexcept { return _everywhere; }
-  std::span<const Run> Runs() const noexcept { return _runs; }
+  bool HasAreas() const {
+    Settle();
+    return _has_areas;
+  }
+  bool IsEverywhere() const {
+    Settle();
+    return _everywhere;
+  }
+  std::span<const Run> Runs() const {
+    Settle();
+    return _runs;
+  }
+  std::span<const Run> RunsToDraw() const {
+    if (_has_holes) {
+      Settle();
+    }
+    return _runs;
+  }
   template<typename OnPart>
-  void ForEachPart(OnPart&& on_part) const {
-    const auto runs = Runs();
+  static void ForEachPart(std::span<const Run> runs, OnPart&& on_part) {
     for (size_t at = 0; at != runs.size();) {
       auto end = at + 1;
       while (runs[at].role == Role::Shell && end != runs.size() &&
@@ -99,11 +144,19 @@ class GlobeShape {
       at = end;
     }
   }
-  uint32_t VertexCount() const noexcept {
-    return static_cast<uint32_t>(_points.size());
+  template<typename OnPart>
+  void ForEachPart(OnPart&& on_part) const {
+    ForEachPart(Runs(), on_part);
   }
-  uint32_t EdgeCount() const noexcept { return _edges; }
+  uint32_t VertexCount() const noexcept {
+    return static_cast<uint32_t>(_degrees.size());
+  }
+  uint32_t EdgeCount() const {
+    Settle();
+    return _edges;
+  }
 
+  std::span<const S2Point> Points() const noexcept { return _points; }
   const S2Point& At(uint32_t vertex) const noexcept { return _points[vertex]; }
   const Point& DegreesAt(uint32_t vertex) const noexcept {
     return _degrees[vertex];
@@ -113,30 +166,56 @@ class GlobeShape {
     return HasHeights() ? _heights[vertex] : 0;
   }
 
-  std::span<const Layer> Layers() const noexcept { return _layers; }
+  std::span<const Layer> Layers() const {
+    Settle();
+    return _layers;
+  }
 
   const MutableS2ShapeIndex& Index() const;
-  void PrepareToShare() const { Index().ForceBuild(); }
+  const Portrait* Drawn() const;
+  bool IsDrawn() const noexcept { return _drawn == Drawing::Done; }
+  uint32_t CountUse() const noexcept {
+    return _drawn == Drawing::None ? _uses++ : 0;
+  }
+
+  void PrepareToShare() const;
 
   bool Contains(const S2Point& point) const;
 
-  int Dimension() const noexcept;
+  int Dimension() const;
 
  private:
-  bool OrientRing(const Run& ring);
+  enum class Drawing : uint8_t {
+    None,
+    Done,
+    TooLarge,
+  };
 
-  std::vector<Run> _runs;
-  std::vector<uint32_t> _first_edges;
-  std::vector<S2Point> _points;
-  std::vector<Point> _degrees;
-  std::vector<double> _heights;
-  std::vector<Layer> _layers;
+  void Settle() const {
+    if (!_is_settled) {
+      SettleRuns();
+    }
+  }
+  void SettleRuns() const;
+  bool OrientRing(const Run& ring) const;
+
+  mutable std::vector<Run> _runs;
+  mutable std::vector<uint32_t> _first_edges;
+  mutable std::vector<S2Point> _points;
+  mutable std::vector<Point> _degrees;
+  mutable std::vector<double> _heights;
+  mutable std::vector<Layer> _layers;
   mutable MutableS2ShapeIndex _index;
+  mutable Portrait _portrait;
   mutable uint32_t _located = 0;
+  mutable uint32_t _uses = 0;
+  mutable Drawing _drawn = Drawing::None;
   mutable bool _has_index = false;
-  uint32_t _edges = 0;
-  bool _has_areas = false;
-  bool _everywhere = false;
+  mutable uint32_t _edges = 0;
+  mutable bool _is_settled = true;
+  mutable bool _has_areas = false;
+  mutable bool _everywhere = false;
+  bool _has_holes = false;
   bool _skipped = false;
   Role _role = Role::Point;
 };

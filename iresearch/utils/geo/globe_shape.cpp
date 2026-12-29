@@ -28,14 +28,81 @@
 #include <s2/s2wrapped_shape.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <complex>
+#include <limits>
 #include <numbers>
 
+#include "iresearch/utils/geo/longitudes.hpp"
+#include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
+
+#pragma clang fp contract(off)
 
 namespace irs::geo {
 namespace {
+
+constexpr size_t kAnglesAtOnce = 64;
+
+struct Angles {
+  std::array<double, kAnglesAtOnce> degrees;
+  std::array<double, kAnglesAtOnce> sines;
+  std::array<double, kAnglesAtOnce> cosines;
+};
+
+void FindSines(Angles& angles, size_t count) noexcept {
+  const auto* __restrict degrees = angles.degrees.data();
+  auto* __restrict sines = angles.sines.data();
+  auto* __restrict cosines = angles.cosines.data();
+  for (size_t at = 0; at != count; ++at) {
+    const auto quarters = std::rint(degrees[at] / 90);
+    const auto angle = (degrees[at] - quarters * 90) * kRadian;
+    const auto square = angle * angle;
+    const auto sine_series =
+      square *
+      (-1.0 / 6 +
+       square *
+         (1.0 / 120 +
+          square *
+            (-1.0 / 5040 +
+             square *
+               (1.0 / 362880 +
+                square * (-1.0 / 39916800 +
+                          square * (1.0 / 6227020800 +
+                                    square * (-1.0 / 1307674368000)))))));
+    const auto sine = angle + angle * sine_series;
+    const auto cosine_series =
+      square * square *
+      (1.0 / 24 +
+       square *
+         (-1.0 / 720 +
+          square *
+            (1.0 / 40320 +
+             square *
+               (-1.0 / 3628800 +
+                square * (1.0 / 479001600 +
+                          square * (-1.0 / 87178291200 +
+                                    square * (1.0 / 20922789888000)))))));
+    const auto half = square / 2;
+    const auto rest = 1 - half;
+    const auto cosine = rest + ((1 - rest - half) + cosine_series);
+    const auto halves = std::floor(quarters / 2);
+    const bool is_odd = quarters != 2 * halves;
+    const bool is_turned = halves != 2 * std::floor(halves / 2);
+    const auto sine_size = is_odd ? cosine : sine;
+    const auto cosine_size = is_odd ? -sine : cosine;
+    sines[at] = (is_turned ? -sine_size : sine_size) + 0.0;
+    cosines[at] = (is_turned ? -cosine_size : cosine_size) + 0.0;
+  }
+}
+
+bool AreSame(const Point& left, const Point& right) noexcept {
+  constexpr double kHalfCircle = 180;
+  return left.y == right.y &&
+         (left.x == right.x || std::abs(left.y) == kPole ||
+          (std::abs(left.x) == kHalfCircle && left.x == -right.x));
+}
 
 int DimensionOf(Role role) noexcept {
   switch (role) {
@@ -48,16 +115,96 @@ int DimensionOf(Role role) noexcept {
   }
 }
 
+struct ShownRuns {
+  void Read(PlaneShape& sink) const {
+    using enum duckdb::GeometryType;
+    const auto begin = [&](duckdb::GeometryType type, size_t parts) {
+      sink.Begin({type, duckdb::VertexType::XY}, static_cast<uint32_t>(parts));
+    };
+    GlobeShape::ForEachPart(shape.RunsToDraw(), [&](std::span<const Run> runs) {
+      switch (runs[0].role) {
+        case Role::Point:
+          begin(MULTIPOINT, runs[0].size);
+          break;
+        case Role::Line:
+          begin(LINESTRING, 1);
+          break;
+        default:
+          begin(POLYGON, runs.size());
+      }
+      for (const auto& run : runs) {
+        sink.Part(VerticesOf({points + run.first, run.size}));
+      }
+      sink.End();
+    });
+  }
+
+  const GlobeShape& shape;
+  const Point* points;
+};
+
 }  // namespace
 
-S2Point PointAt(const Point& degrees) {
-  if (!std::isfinite(degrees.x) || !std::isfinite(degrees.y)) [[unlikely]] {
-    ThrowOffGlobe();
+bool GlobeDrawing::Draw(const GlobeShape& shape, const GlobeFrame& frame) {
+  const auto points = shape.Points();
+  auto* const places = RoomFor(_points, points.size());
+  auto least_up = 1.0;
+  for (size_t at = 0; at != points.size(); ++at) {
+    least_up = std::min(least_up, frame.Up(points[at]));
+    places[at] = frame.PlaceOf(points[at]);
   }
-  const auto longitude = Direction::OfDegrees(degrees.x);
-  const auto latitude = Direction::OfDegrees(degrees.y);
-  return {latitude.cos * longitude.cos, latitude.cos * longitude.sin,
-          latitude.sin};
+  if (!(least_up > kLeastUp)) {
+    return false;
+  }
+  _shape.ReadDrawing(ShownRuns{shape, _points.data()});
+  const auto& [low, high] = _shape.Shape().Bounds();
+  const auto x = std::max(std::abs(low.x), std::abs(high.x));
+  const auto y = std::max(std::abs(low.y), std::abs(high.y));
+  _largest_stretch = 1 + x * x + y * y;
+  return true;
+}
+
+void PointsAt(std::span<const Point> degrees, S2Point* points) {
+  Angles longitudes;
+  Angles latitudes;
+  while (!degrees.empty()) {
+    const auto count = std::min(degrees.size(), kAnglesAtOnce);
+    double farthest = 0;
+    bool is_finite = true;
+    for (size_t at = 0; at != count; ++at) {
+      const auto [x, y] = degrees[at];
+      longitudes.degrees[at] = x;
+      latitudes.degrees[at] = y;
+      farthest = std::max(farthest, std::max(std::abs(x), std::abs(y)));
+      is_finite &=
+        std::abs(x) + std::abs(y) < std::numeric_limits<double>::infinity();
+    }
+    if (!is_finite) [[unlikely]] {
+      ThrowOffGlobe();
+    }
+    if (farthest > kFullCircle) [[unlikely]] {
+      for (auto* angles : {&longitudes, &latitudes}) {
+        for (auto& angle : std::span{angles->degrees}.first(count)) {
+          angle = std::remainder(angle, kFullCircle);
+        }
+      }
+    }
+    FindSines(longitudes, count);
+    FindSines(latitudes, count);
+    for (size_t at = 0; at != count; ++at) {
+      points[at] = S2Point{latitudes.cosines[at] * longitudes.cosines[at],
+                           latitudes.cosines[at] * longitudes.sines[at],
+                           latitudes.sines[at]};
+    }
+    degrees = degrees.subspan(count);
+    points += count;
+  }
+}
+
+S2Point PointAt(const Point& degrees) {
+  S2Point point;
+  PointsAt({&degrees, 1}, &point);
+  return point;
 }
 
 Point DegreesOf(const S2Point& point) noexcept {
@@ -159,10 +306,48 @@ void GlobeShape::Read(const GeometryRow& row) {
   _degrees.clear();
   _heights.clear();
   _located = 0;
-  _edges = 0;
+  _uses = 0;
+  _drawn = Drawing::None;
+  _has_holes = false;
+  _is_settled = false;
+  row.Read(*this);
+  _points.resize(_degrees.size());
+  PointsAt(_degrees, _points.data());
+}
+
+void GlobeShape::SettleRuns() const {
+  _is_settled = true;
   _has_areas = false;
   _everywhere = false;
-  row.Read(*this);
+  _edges = 0;
+  size_t kept = 0;
+  bool skips_holes = false;
+  for (auto run : _runs) {
+    if (run.role == Role::Hole && skips_holes) {
+      continue;
+    }
+    if (run.role != Role::Hole) {
+      skips_holes = false;
+    }
+    if (run.role != Role::Point) {
+      constexpr double kAntipodal = 1e-24;
+      for (auto at = run.first + 1; at != run.first + run.size; ++at) {
+        _everywhere |= (_points[at - 1] + _points[at]).Norm2() < kAntipodal;
+      }
+    }
+    if (run.IsRing()) {
+      if (OrientRing(run)) {
+        _has_areas = true;
+      } else {
+        skips_holes |= run.role == Role::Shell;
+        run.role = Role::Line;
+      }
+    }
+    _first_edges.push_back(_edges);
+    _edges += run.role == Role::Point ? run.size : run.size - 1;
+    _runs[kept++] = run;
+  }
+  _runs.resize(kept);
   for (uint32_t at = 0; at != _runs.size();) {
     const auto dimension = DimensionOf(_runs[at].role);
     auto end = at + 1;
@@ -201,15 +386,11 @@ void GlobeShape::Part(const Vertices& vertices) {
   if (vertices.size() == 0 || (role == Role::Hole && _skipped)) {
     return;
   }
-  const auto add = [&](const Point& degrees) {
-    _degrees.push_back(degrees);
-    _points.push_back(PointAt(degrees));
-  };
   constexpr size_t kHeight = 2;
   const bool has_heights = vertices.Has(kHeight);
   for (duckdb::idx_t at = 0; at != vertices.size(); ++at) {
     if (role != Role::Point || !vertices.IsEmpty(at)) {
-      add({vertices.X(at), vertices.Y(at)});
+      _degrees.push_back({vertices.X(at), vertices.Y(at)});
       if (has_heights) {
         _heights.push_back(vertices.At(kHeight, at));
       }
@@ -217,41 +398,24 @@ void GlobeShape::Part(const Vertices& vertices) {
   }
   if (role != Role::Point &&
       (vertices.size() == 1 ||
-       (role != Role::Line && _points[first] != _points.back()))) {
-    add(Point{_degrees[first]});
+       (role != Role::Line && !AreSame(_degrees[first], _degrees.back())))) {
+    _degrees.push_back(Point{_degrees[first]});
     if (has_heights) {
       _heights.push_back(_heights[first]);
     }
   }
-  Run run{.box = Box::Nothing(),
-          .first = first,
-          .size = VertexCount() - first,
-          .element = 0,
-          .polygonal = 0,
-          .role = role};
-  if (run.size == 0) {
-    return;
+  if (const auto size = VertexCount() - first; size != 0) {
+    _has_holes |= role == Role::Hole;
+    _runs.push_back({.box = Box::Nothing(),
+                     .first = first,
+                     .size = size,
+                     .element = 0,
+                     .polygonal = 0,
+                     .role = role});
   }
-  if (role != Role::Point) {
-    constexpr double kAntipodal = 1e-24;
-    for (auto at = first + 1; at != VertexCount(); ++at) {
-      _everywhere |= (_points[at - 1] + _points[at]).Norm2() < kAntipodal;
-    }
-  }
-  if (run.IsRing()) {
-    if (OrientRing(run)) {
-      _has_areas = true;
-    } else {
-      _skipped |= role == Role::Shell;
-      run.role = Role::Line;
-    }
-  }
-  _runs.push_back(run);
-  _first_edges.push_back(_edges);
-  _edges += role == Role::Point ? run.size : run.size - 1;
 }
 
-bool GlobeShape::OrientRing(const Run& ring) {
+bool GlobeShape::OrientRing(const Run& ring) const {
   constexpr double kHalfSphereSlack = 1e-9;
   constexpr double kErrorPerVertex = 1e-15;
   auto points = std::span{_points}.subspan(ring.first, ring.size);
@@ -296,7 +460,7 @@ bool GlobeShape::OrientRing(const Run& ring) {
 
 const MutableS2ShapeIndex& GlobeShape::Index() const {
   if (!_has_index) {
-    for (const auto& layer : _layers) {
+    for (const auto& layer : Layers()) {
       _index.Add(std::make_unique<S2WrappedShape>(&layer));
     }
     _has_index = true;
@@ -304,16 +468,44 @@ const MutableS2ShapeIndex& GlobeShape::Index() const {
   return _index;
 }
 
-int GlobeShape::Dimension() const noexcept {
+const GlobeShape::Portrait* GlobeShape::Drawn() const {
+  if (_drawn == Drawing::None) {
+    S2Point sum{0, 0, 0};
+    for (const auto& point : _points) {
+      sum += point;
+    }
+    _portrait.frame = GlobeFrame{sum.Normalize()};
+    _drawn = _portrait.drawing.Draw(*this, _portrait.frame) ? Drawing::Done
+                                                            : Drawing::TooLarge;
+  }
+  return _drawn == Drawing::Done ? &_portrait : nullptr;
+}
+
+void GlobeShape::PrepareToShare() const {
+  if (const auto* const portrait = Drawn()) {
+    portrait->drawing.Shape().PrepareToShare();
+    Index();
+  } else {
+    Index().ForceBuild();
+  }
+}
+
+int GlobeShape::Dimension() const {
   int dimension = 0;
-  for (const auto& run : _runs) {
+  for (const auto& run : Runs()) {
     dimension = std::max(dimension, DimensionOf(run.role));
   }
   return dimension;
 }
 
 bool GlobeShape::Contains(const S2Point& point) const {
-  if (!_has_areas) {
+  if (const auto* const portrait = Drawn()) {
+    const auto& [frame, drawing] = *portrait;
+    const auto& shape = drawing.Shape().Shape();
+    return shape.HasAreas() && GlobeDrawing::Shows(frame, point) &&
+           shape.Locate(frame.PlaceOf(point)) != Location::Exterior;
+  }
+  if (!HasAreas()) {
     return false;
   }
   constexpr uint32_t kLocatedDirectly = 4;
@@ -323,7 +515,7 @@ bool GlobeShape::Contains(const S2Point& point) const {
              &Index(), S2ContainsPointQueryOptions{S2VertexModel::CLOSED})
       .Contains(point);
   }
-  return absl::c_any_of(_layers, [&](const Layer& layer) {
+  return absl::c_any_of(Layers(), [&](const Layer& layer) {
     return layer.dimension() == 2 &&
            s2shapeutil::ContainsBruteForce(layer, point);
   });

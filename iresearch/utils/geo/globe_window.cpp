@@ -146,16 +146,6 @@ GlobeCap GlobeCap::Around(const GlobeShape& shape) {
   return {center, std::acos(std::clamp(best.cosine, -1.0, 1.0))};
 }
 
-GlobeFrame::GlobeFrame(const S2Point& center) noexcept : _up{center} {
-  _east = S2Point{-center.y(), center.x(), 0};
-  if (_east.Norm2() < 1e-20) {
-    _east = S2Point{1, 0, 0};
-  }
-  _east = _east.Normalize();
-  _north = _up.CrossProd(_east).Normalize();
-  _east = _north.CrossProd(_up).Normalize();
-}
-
 bool GlobeWindow::MixesDimensions(std::span<const Run> runs) noexcept {
   const auto is_ring = [](const Run& run) { return run.IsRing(); };
   const auto is_same = [&](const Run& run) {
@@ -167,12 +157,6 @@ bool GlobeWindow::MixesDimensions(std::span<const Run> runs) noexcept {
 bool GlobeWindow::Sees(const S2Point& point) const noexcept {
   static const double kLeast = std::cos(kReach);
   return _frame.Up(point) >= kLeast;
-}
-
-Point GlobeWindow::PlaceOf(const S2Point& point) const noexcept {
-  const auto up = _frame.Up(point);
-  const auto across = _frame.Across(point);
-  return {across.x / up, across.y / up};
 }
 
 Point GlobeWindow::DegreesAt(const Point& place) const {
@@ -211,7 +195,7 @@ void GlobeWindow::DrawPart(const GlobeShape& shape, std::span<const Run> runs) {
 void GlobeWindow::DrawPoints(const GlobeShape& shape, const Run& run) {
   for (auto at = run.first; at != run.first + run.size; ++at) {
     if (Sees(shape.At(at))) {
-      const auto place = PlaceOf(shape.At(at));
+      const auto place = _frame.PlaceOf(shape.At(at));
       _known.try_emplace(place, shape.DegreesAt(at));
       Add(place, shape.HeightAt(at));
     }
@@ -225,7 +209,7 @@ void GlobeWindow::Walk(const GlobeShape& shape, const Run& run) {
   static const double kLeast = std::cos(kReach);
   _steps.clear();
   const auto add_inside = [&](const S2Point& point, double height) {
-    _steps.push_back({PlaceOf(point), height, 0, true});
+    _steps.push_back({_frame.PlaceOf(point), height, 0, true});
   };
   const auto add_outside = [&](const S2Point& from, const S2Point& to) {
     const auto turned = TurnBetween(_frame.Across(from), _frame.Across(to));

@@ -27,6 +27,9 @@
 #include <optional>
 
 #include "iresearch/utils/geo/globe_shape.hpp"
+#include "iresearch/utils/geo/nearest_edge.hpp"
+#include "iresearch/utils/geo/plane_distance.hpp"
+#include "iresearch/utils/geo/relate.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/geo/spheroid.hpp"
 
@@ -53,7 +56,6 @@ class Globe {
   double ShortestPerRadian(bool use_spheroid) const noexcept;
   double LongestPerRadian(bool use_spheroid) const noexcept;
   S1ChordAngle ReachOf(double distance, bool use_spheroid) const;
-  S1ChordAngle CertainReachOf(double distance, bool use_spheroid) const;
 
  private:
   Spheroid _spheroid;
@@ -118,6 +120,24 @@ struct GlobeNearest {
   Point right;
 };
 
+struct GlobeReach {
+  GlobeReach(const Globe& globe, double distance, bool use_spheroid) noexcept;
+
+  std::optional<bool> Holds(const S2Point& from,
+                            const S2Point& to) const noexcept {
+    const auto gap = (from - to).Norm2();
+    if (gap > possible_gap) {
+      return false;
+    }
+    return gap <= certain_gap ? std::optional{true} : std::nullopt;
+  }
+
+  double certain;
+  double possible;
+  double certain_gap;
+  double possible_gap;
+};
+
 class GlobeDistance {
  public:
   std::optional<GlobeNearest> Between(const GlobeShape& left,
@@ -127,8 +147,39 @@ class GlobeDistance {
   bool Within(const Globe& globe, const GlobeShape& left,
               const GlobeShape& right, double distance, bool use_spheroid);
 
+  bool Covers(const Globe& globe, const GlobeShape& cover,
+              const GlobeShape& covered);
+
+  std::optional<bool> IsNear(const GlobeShape& shape, const S2Point& point,
+                             const GlobeReach& reach);
+
  private:
+  struct SeenTogether {
+    const RelateShape& left;
+    const RelateShape& right;
+    double stretch;
+  };
+
+  struct SeenPoint {
+    const PlaneShape& shape;
+    Point point;
+    double stretch;
+  };
+
+  std::optional<bool> IsNear(const SeenPoint& seen, const GlobeReach& reach);
+  std::optional<bool> AreNear(const GlobeShape& left, const GlobeShape& right,
+                              const GlobeReach& reach);
+  std::optional<bool> IsCovered(const GlobeShape& cover,
+                                const GlobeShape& covered,
+                                const GlobeReach& reach);
+  std::optional<SeenTogether> See(const GlobeShape& left,
+                                  const GlobeShape& right);
+
   S2ClosestEdgeQuery _query;
+  GlobeDrawing _drawing;
+  PlaneDistance _in_plane;
+  NearestEdge _nearest_edge;
+  Relate _relate;
 };
 
 }  // namespace irs::geo

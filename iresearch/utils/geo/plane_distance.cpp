@@ -167,8 +167,8 @@ bool FindInside(const PlaneShape& areas, const PlaneShape& other,
 
 }  // namespace
 
-Nearest PlaneDistance::Search(const PlaneShape& left, const PlaneShape& right,
-                              double enough) {
+Nearest PlaneDistance::Between(const PlaneShape& left, const PlaneShape& right,
+                               double enough, double farthest) {
   Nearest nearest;
   if (left.IsEmpty() || right.IsEmpty() || FindInside(left, right, nearest) ||
       FindInside(right, left, nearest)) {
@@ -177,8 +177,8 @@ Nearest PlaneDistance::Search(const PlaneShape& left, const PlaneShape& right,
   const auto& left_tree = left.Tree();
   const auto& right_tree = right.Tree();
   auto limit = kInfinity;
-  if (enough > 0) {
-    const auto wide = enough * (1 + 1e-12);
+  if (farthest > 0) {
+    const auto wide = farthest * (1 + 1e-12);
     limit = wide * wide;
   }
   const auto farther = [](const Pair& a, const Pair& b) {

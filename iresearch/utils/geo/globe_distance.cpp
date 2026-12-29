@@ -24,13 +24,18 @@
 #include <s2/s2latlng_rect.h>
 #include <s2/s2latlng_rect_bounder.h>
 
+#include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numbers>
+
+#include "iresearch/utils/geo/globe_covers.hpp"
 
 namespace irs::geo {
 namespace {
 
 constexpr double kReachSlack = 1e-9;
+constexpr double kDrawingSlack = 1e-13;
 
 struct EdgeOf {
   EdgeOf(const GlobeShape& shape, const GlobeShape::Layer& layer, int edge)
@@ -123,11 +128,6 @@ S1ChordAngle Globe::ReachOf(double distance, bool use_spheroid) const {
   return farthest < std::numbers::pi
            ? S1ChordAngle(S1Angle::Radians(farthest)).Successor()
            : S1ChordAngle::Infinity();
-}
-
-S1ChordAngle Globe::CertainReachOf(double distance, bool use_spheroid) const {
-  return S1ChordAngle(
-    S1Angle::Radians(distance / LongestPerRadian(use_spheroid) - kReachSlack));
 }
 
 GlobeSurroundings::GlobeSurroundings(const GlobeShape& shape,
@@ -249,23 +249,170 @@ std::optional<GlobeNearest> GlobeDistance::Between(const GlobeShape& left,
                       OnEdge(right, right_edge, right_point)};
 }
 
+GlobeReach::GlobeReach(const Globe& globe, double distance,
+                       bool use_spheroid) noexcept
+  : certain{std::max(
+      0.0, distance / globe.LongestPerRadian(use_spheroid) - kDrawingSlack)},
+    possible{distance / globe.ShortestPerRadian(use_spheroid) + kDrawingSlack} {
+  constexpr double kRounding = 1e-15;
+  const auto gap = [](double angle, double rounding) {
+    if (angle >= std::numbers::pi) {
+      return std::numeric_limits<double>::infinity();
+    }
+    const auto chord = std::max(0.0, 2 * std::sin(angle / 2) + rounding);
+    return chord * chord;
+  };
+  certain_gap = gap(certain, -kRounding);
+  possible_gap = gap(possible, kRounding);
+}
+
+std::optional<bool> GlobeDistance::IsNear(const SeenPoint& seen,
+                                          const GlobeReach& reach) {
+  if (seen.shape.HasAreas() &&
+      seen.shape.Locate(seen.point) != Location::Exterior) {
+    return true;
+  }
+  const auto certain = reach.certain * reach.certain;
+  const auto stretched = reach.possible * seen.stretch;
+  const auto possible = stretched * stretched;
+  const auto gap =
+    _nearest_edge.Find(seen.shape, seen.point, possible, certain).squared;
+  if (gap >= possible) {
+    return false;
+  }
+  return gap <= certain ? std::optional{true} : std::nullopt;
+}
+
+std::optional<bool> GlobeDistance::IsNear(const GlobeShape& shape,
+                                          const S2Point& point,
+                                          const GlobeReach& reach) {
+  if (shape.IsPoint()) {
+    return reach.Holds(shape.At(0), point);
+  }
+  const auto* const portrait = shape.Drawn();
+  if (!portrait) {
+    return std::nullopt;
+  }
+  const auto& [frame, drawing] = *portrait;
+  if (!GlobeDrawing::Shows(frame, point)) {
+    const auto radius = std::acos(1 / std::sqrt(drawing.LargestStretch()));
+    const auto away = frame.Center().Angle(point);
+    return away - radius > reach.possible ? std::optional{false} : std::nullopt;
+  }
+  const auto place = frame.PlaceOf(point);
+  return IsNear(
+    {
+      .shape = drawing.Shape().Shape(),
+      .point = place,
+      .stretch = std::max(drawing.LargestStretch(),
+                          1 + place.x * place.x + place.y * place.y),
+    },
+    reach);
+}
+
+std::optional<GlobeDistance::SeenTogether> GlobeDistance::See(
+  const GlobeShape& left, const GlobeShape& right) {
+  const bool on_left = [&] {
+    if (left.IsDrawn() != right.IsDrawn()) {
+      return left.IsDrawn();
+    }
+    const auto left_uses = left.CountUse();
+    const auto right_uses = right.CountUse();
+    return left_uses != right_uses ? left_uses > right_uses
+                                   : left.VertexCount() >= right.VertexCount();
+  }();
+  const auto* const portrait = (on_left ? left : right).Drawn();
+  if (!portrait || !_drawing.Draw(on_left ? right : left, portrait->frame)) {
+    return std::nullopt;
+  }
+  const auto& own = portrait->drawing;
+  return SeenTogether{
+    .left = (on_left ? own : _drawing).Shape(),
+    .right = (on_left ? _drawing : own).Shape(),
+    .stretch = std::max(own.LargestStretch(), _drawing.LargestStretch()),
+  };
+}
+
+std::optional<bool> GlobeDistance::AreNear(const GlobeShape& left,
+                                           const GlobeShape& right,
+                                           const GlobeReach& reach) {
+  if (right.IsPoint()) {
+    return IsNear(left, right.At(0), reach);
+  }
+  if (left.IsPoint()) {
+    return IsNear(right, left.At(0), reach);
+  }
+  const auto seen = See(left, right);
+  if (!seen) {
+    return std::nullopt;
+  }
+  const auto gap = _in_plane
+                     .Between(seen->left.Shape(), seen->right.Shape(),
+                              reach.certain, reach.possible * seen->stretch)
+                     .distance;
+  if (gap <= reach.certain) {
+    return true;
+  }
+  return std::isinf(gap) ? std::optional{false} : std::nullopt;
+}
+
+std::optional<bool> GlobeDistance::IsCovered(const GlobeShape& cover,
+                                             const GlobeShape& covered,
+                                             const GlobeReach& reach) {
+  if (covered.IsPoint()) {
+    return IsNear(cover, covered.At(0), reach);
+  }
+  const auto seen = See(cover, covered);
+  if (!seen) {
+    return std::nullopt;
+  }
+  const auto& shape = seen->right.Shape();
+  for (uint32_t at = 0; at != shape.VertexCount(); ++at) {
+    const auto near = IsNear({.shape = seen->left.Shape(),
+                              .point = shape.At(at),
+                              .stretch = seen->stretch},
+                             reach);
+    if (near == std::optional{false}) {
+      return false;
+    }
+  }
+  return _relate.Holds(Relation::Covers, seen->left, seen->right)
+           ? std::optional{true}
+           : std::nullopt;
+}
+
+bool GlobeDistance::Covers(const Globe& globe, const GlobeShape& cover,
+                           const GlobeShape& covered) {
+  if (cover.IsEmpty() || covered.IsEmpty()) {
+    return false;
+  }
+  const auto decided =
+    IsCovered(cover, covered, {globe, Globe::kTouching, false});
+  return decided ? *decided
+                 : geo::Covers(cover, covered,
+                               Globe::kTouching / globe.OfSphere().Radius());
+}
+
 bool GlobeDistance::Within(const Globe& globe, const GlobeShape& left,
                            const GlobeShape& right, double distance,
                            bool use_spheroid) {
-  if (!(distance >= 0)) {
+  if (!(distance >= 0) || left.IsEmpty() || right.IsEmpty()) {
     return false;
+  }
+  const GlobeReach reach{globe, distance, use_spheroid};
+  if (const auto decided = AreNear(left, right, reach)) {
+    return *decided;
   }
   const auto nearest =
     Between(left, right, globe.ReachOf(distance, use_spheroid));
   if (!nearest) {
     return false;
   }
-  if (S1ChordAngle(PointAt(nearest->left), PointAt(nearest->right)) <
-      globe.CertainReachOf(distance, use_spheroid)) {
-    return true;
-  }
-  return Globe::Rounded(globe.Distance(nearest->left, nearest->right,
-                                       use_spheroid)) <= distance;
+  const auto decided =
+    reach.Holds(PointAt(nearest->left), PointAt(nearest->right));
+  return decided ? *decided
+                 : Globe::Rounded(globe.Distance(nearest->left, nearest->right,
+                                                 use_spheroid)) <= distance;
 }
 
 }  // namespace irs::geo

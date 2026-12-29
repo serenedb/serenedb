@@ -141,6 +141,12 @@ class RelateShape {
   };
 
   void Read(const GeometryRow& row);
+  template<typename Drawing>
+  void ReadDrawing(const Drawing& drawing) {
+    _shape.Clear();
+    drawing.Read(_shape);
+    Classify();
+  }
   void PrepareToShare() const {
     _shape.PrepareToShare();
     UniquePoints();
@@ -169,6 +175,7 @@ class RelateShape {
   std::span<const Point> UniquePoints() const;
 
  private:
+  void Classify() noexcept;
   bool IsPolygonal() const noexcept {
     return _has[2] && !_has[0] && !_has[1] && _shape.PolygonalCount() == 1;
   }

@@ -37,7 +37,6 @@
 #include "iresearch/utils/geo/box_order.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/globe_box.hpp"
-#include "iresearch/utils/geo/globe_covers.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -411,10 +410,15 @@ class CheckerOf : public ShapeJoin::Checker {
     : _entries{entries} {}
 
   template<typename Holds>
-  static size_t KeepIf(std::span<ShapePair> pairs, bool one_per_row,
-                       Holds&& holds) {
+  size_t KeepIf(std::span<ShapePair> pairs, bool one_per_row,
+                Holds&& holds) const {
+    const bool reads_shapes = !_entries.are_points;
     size_t kept = 0;
-    for (const auto pair : pairs) {
+    for (size_t at = 0; at != pairs.size(); ++at) {
+      if (reads_shapes) {
+        PrefetchShapes(pairs.subspan(at));
+      }
+      const auto pair = pairs[at];
       if (one_per_row && kept != 0 && pairs[kept - 1].row == pair.row) {
         continue;
       }
@@ -462,6 +466,23 @@ class CheckerOf : public ShapeJoin::Checker {
   const Entries<Space, Shape>& _entries;
 
  private:
+  void PrefetchShapes(std::span<const ShapePair> pairs) const noexcept {
+    constexpr size_t kRowsAhead = 12;
+    constexpr size_t kShapesAhead = 4;
+    constexpr size_t kMostBytes = 8 * ABSL_CACHELINE_SIZE;
+    if (pairs.size() > kRowsAhead) {
+      __builtin_prefetch(_entries.rows.Data()[pairs[kRowsAhead].entry] +
+                         _entries.shape_offset);
+    }
+    if (pairs.size() > kShapesAhead) {
+      const auto shape = _entries.BlobOf(pairs[kShapesAhead].entry);
+      const auto bytes = std::min<size_t>(shape.GetSize(), kMostBytes);
+      for (size_t at = 0; at < bytes; at += ABSL_CACHELINE_SIZE) {
+        __builtin_prefetch(shape.GetData() + at);
+      }
+    }
+  }
+
   Shape _shape_of_row;
   Shape _shape_of_entry;
   uint64_t _batch = 0;
@@ -567,9 +588,9 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
   explicit GlobeChecker(const Entries<OnGlobe, GlobeShape>& entries)
     : CheckerOf{entries},
       _globe{*entries.rule.globe},
-      _use_spheroid{!entries.rule.relation && entries.rule.use_spheroid} {
-    SetLimit(entries.rule.relation ? Globe::kTouching : entries.rule.distance);
-  }
+      _limit{entries.rule.relation ? Globe::kTouching : entries.rule.distance},
+      _use_spheroid{!entries.rule.relation && entries.rule.use_spheroid},
+      _reach{_globe, _limit, _use_spheroid} {}
 
   size_t Keep(const ShapeJoin::Probed& probed, std::span<ShapePair> pairs,
               bool one_per_row) final {
@@ -582,9 +603,8 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
       if (!relation || *relation == Intersects) {
         return _distance.Within(_globe, row, entry, _limit, _use_spheroid);
       }
-      const auto tolerance = Globe::kTouching / _globe.OfSphere().Radius();
-      return *relation == Covers ? irs::geo::Covers(row, entry, tolerance)
-                                 : irs::geo::Covers(entry, row, tolerance);
+      return *relation == Covers ? _distance.Covers(_globe, row, entry)
+                                 : _distance.Covers(_globe, entry, row);
     };
     const auto* const rows = probed.on_globe;
     const auto* const entries =
@@ -596,51 +616,48 @@ class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
       if (!(_limit >= 0)) {
         return false;
       }
-      if (rows && entries) {
-        const S1ChordAngle gap{rows[pair.row], entries[pair.entry]};
-        return gap < _certain || (gap <= _reach && holds(pair));
-      }
-      if (rows && relation != Covers) {
-        return ShapeOfEntry(pair.entry).Contains(rows[pair.row]) || holds(pair);
-      }
-      if (entries && relation != CoveredBy) {
-        return ShapeOfRow(probed, pair.row).Contains(entries[pair.entry]) ||
-               holds(pair);
-      }
-      return holds(pair);
+      const auto decided = [&] -> std::optional<bool> {
+        if (rows && entries) {
+          return _reach.Holds(rows[pair.row], entries[pair.entry]);
+        }
+        if (rows && relation != Covers) {
+          return _distance.IsNear(ShapeOfEntry(pair.entry), rows[pair.row],
+                                  _reach);
+        }
+        if (entries && relation != CoveredBy) {
+          return _distance.IsNear(ShapeOfRow(probed, pair.row),
+                                  entries[pair.entry], _reach);
+        }
+        return std::nullopt;
+      }();
+      return decided ? *decided : holds(pair);
     });
   }
 
  private:
   void SetLimit(double limit) {
     _limit = limit;
-    if (!(limit >= 0)) {
-      return;
-    }
-    _reach = _globe.ReachOf(limit, _use_spheroid);
-    _certain = _globe.CertainReachOf(limit, _use_spheroid);
+    _reach = {_globe, limit, _use_spheroid};
   }
 
   Globe _globe;
   GlobeDistance _distance;
   double _limit;
-  S1ChordAngle _reach;
-  S1ChordAngle _certain;
   bool _use_spheroid;
+  GlobeReach _reach;
 };
 
 template<typename Space, typename Shape>
 class ProbeOf final : public ShapeJoin::Probe {
  public:
-  ProbeOf(const Entries<Space, Shape>& entries, std::atomic<uint64_t>& batches,
-          bool keeps_empty)
-    : _entries{entries}, _batches{batches}, _keeps_empty{keeps_empty} {}
+  ProbeOf(const Entries<Space, Shape>& entries, bool keeps_empty)
+    : _entries{entries}, _keeps_empty{keeps_empty} {}
 
   const ShapeJoin::Probed& Begin(const duckdb::Vector& shapes,
                                  duckdb::idx_t count,
                                  const double* distances) final {
     auto& probed = _probed.emplace(shapes, distances);
-    probed.batch = _batches.fetch_add(1, std::memory_order_relaxed) + 1;
+    probed.batch = ++_batches;
     if (!_entries.tree) {
       return probed;
     }
@@ -664,7 +681,7 @@ class ProbeOf final : public ShapeJoin::Probe {
 
  private:
   const Entries<Space, Shape>& _entries;
-  std::atomic<uint64_t>& _batches;
+  uint64_t _batches = 0;
   std::optional<ShapeJoin::Probed> _probed;
   BoxWalk<Space::kAxes> _walk;
   bool _keeps_empty;
@@ -756,8 +773,7 @@ class JoinOf final : public ShapeJoin {
   }
 
   std::unique_ptr<Probe> StartProbing() const final {
-    return std::make_unique<ProbeOf<Space, Shape>>(_entries, _batches,
-                                                   KeepsEmpty());
+    return std::make_unique<ProbeOf<Space, Shape>>(_entries, KeepsEmpty());
   }
 
   std::unique_ptr<Checker> StartChecking() const final {
@@ -784,7 +800,6 @@ class JoinOf final : public ShapeJoin {
   }
 
   Entries<Space, Shape> _entries;
-  mutable std::atomic<uint64_t> _batches = 0;
 };
 
 }  // namespace

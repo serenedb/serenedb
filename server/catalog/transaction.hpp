@@ -93,6 +93,7 @@ class Transaction final {
   }
   bool HadQuery() const noexcept { return _queried; }
   void Queried() noexcept { _first_query = !std::exchange(_queried, true); }
+  void TookLock() noexcept { _took_lock = true; }
   uint64_t Statements() const noexcept { return _statements; }
   void CountStatement() noexcept { ++_statements; }
   bool KeepsSnapshot() const noexcept {
@@ -222,6 +223,7 @@ class Transaction final {
   bool _deferrable = false;
   bool _queried = false;
   bool _first_query = false;
+  bool _took_lock = false;
   bool _keeps_snapshot = false;
   bool _released_versions = false;
   bool _marked = false;

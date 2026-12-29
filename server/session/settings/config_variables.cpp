@@ -1734,9 +1734,13 @@ constexpr NamedVariable kSettings[] = {
     {
       kUserSetting,
       LogicalTypeId::VARCHAR,
-      "Not used. Added for PostgreSQL compatibility only.",
+      "The longest a statement waits for an advisory lock (milliseconds "
+      "without a unit). 0 disables the timeout.",
       [] { return duckdb::Value{"0"}; },
-      NoOverwrite<"lock_timeout">,
+      SetServerDuration<"lock_timeout", 1>,
+      nullptr,
+      duckdb::SetScope::AUTOMATIC,
+      DurationNumber,
     },
   },
   {

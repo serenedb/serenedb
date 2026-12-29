@@ -107,7 +107,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Custom Types               | Yes           |                                                 |
 | Triggers                   | Partial       | The body of `CREATE TRIGGER` is one `INSERT`, `UPDATE`, `DELETE` or `MERGE` statement, which reads the row through `NEW` and `OLD` and the statement's rows through `REFERENCING NEW TABLE` and `OLD TABLE`; `EXECUTE FUNCTION`, `INSTEAD OF` and triggers on views are not supported. A table has either `FOR EACH ROW` or `FOR EACH STATEMENT` triggers for an event, not both. `FOR EACH ROW` triggers are `AFTER INSERT` or `AFTER DELETE`, on tables without generated columns. Their body can't be an `UPDATE`, and a statement that fires them can't be a `MERGE` or have `ON CONFLICT` or `RETURNING`. `INSERT ... ON CONFLICT DO UPDATE` fires the statement triggers of `INSERT` and of `UPDATE`, and `MERGE` those of its actions. Transition tables don't work with `DO UPDATE` and with a `MERGE` that has several kinds of actions, and `OLD TABLE` not with an `UPDATE` of a `MERGE`. The body of an `AFTER ... FOR EACH STATEMENT` trigger reads its table as it was before the statement, where PostgreSQL's sees the rows the statement wrote; its transition tables hold them. |
 | Prepared Statements        | Yes           |                                                 |
-| Advisory Locks             | No            |                                                 |
+| Advisory Locks             | Yes           | [All functions](../sql/functions/advisory-locks.md), waiting, `lock_timeout`, `pg_locks` and `pg_blocking_pids`. A deadlock is found at once instead of after `deadlock_timeout`, and the statement that closes the circle fails |
 
 ## Data Manipulation
 | Feature      | Support State | Details        |
@@ -866,7 +866,9 @@ The `jsonb` type is a `json` value that keeps its text as written (see [`jsonb`]
 | pg_current_logfile                 | Yes           | Always `NULL`: there is no logging collector |
 | pg_jit_available                   | Yes           | Always `false`, as is `pg_numa_available` |
 | pg_collation_actual_version        | Yes           | Also `pg_database_collation_actual_version`; always `NULL`: collations are not versioned |
-| pg_safe_snapshot_blocking_pids     | Yes           | Also `pg_blocking_pids`; always an empty array |
+| pg_blocking_pids                   | Yes           | The sessions that have an advisory lock that the session waits for: nothing else waits for another session's lock |
+| pg_safe_snapshot_blocking_pids     | Yes           | Always an empty array |
+| hashtext                           | Yes           | Also `hashtextextended`; the same numbers as in PostgreSQL |
 | pg_available_wal_summaries         | Yes           | Returns no rows |
 | pg_extension_update_paths          | Yes           | Fails for every extension name: no extension is available |
 | pg_wal_lsn_diff                    | Yes           | Also `pg_lsn(numeric)` |

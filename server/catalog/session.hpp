@@ -27,6 +27,7 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "server/catalog/advisory_locks.hpp"
 #include "server/catalog/login.hpp"
 #include "server/catalog/oid.hpp"
 #include "server/catalog/search_path.hpp"
@@ -91,6 +92,7 @@ class Session final {
   void OwnObjects();
   void Discard(duckdb::ClientContext& context);
   SequenceCache& Sequences() noexcept { return _sequences; }
+  AdvisoryHolder& Advisory() noexcept { return _advisory; }
 
   bool AutoCommit() const noexcept { return _auto_commit; }
   void SetAutoCommit(bool on) noexcept {
@@ -143,6 +145,7 @@ class Session final {
   bool _starting = false;
   std::shared_ptr<SessionObjects> _objects;
   SequenceCache _sequences;
+  AdvisoryHolder _advisory;
   std::optional<Transaction> _transaction;
   TransactionModes _ended;
 };

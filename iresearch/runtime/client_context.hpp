@@ -78,11 +78,15 @@ class ClientContext {
 
   template<typename F>
   void Await(const F& condition) {
+    AwaitFor(condition, absl::InfiniteDuration());
+  }
+  template<typename F>
+  bool AwaitFor(const F& condition, absl::Duration limit) {
     if (condition()) {
-      return;
+      return true;
     }
     auto ready = [&] { return condition() || IsInterrupted(); };
-    Block(absl::Condition{&ready});
+    return Block(absl::Condition{&ready}, limit);
   }
   static absl::Mutex& AwaitMutex();
   static void Notify();
@@ -118,7 +122,7 @@ class ClientContext {
   }
 
  private:
-  void Block(const absl::Condition& ready);
+  bool Block(const absl::Condition& ready, absl::Duration limit);
 
   std::shared_ptr<SchedulerAccount> _scheduler_account;
   PlanReads* _plan_reads = nullptr;

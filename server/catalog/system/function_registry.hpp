@@ -281,11 +281,13 @@ duckdb::OperatorResultType RowsInOut(duckdb::ExecutionContext& context,
 }
 
 void RegisterAclFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterAdvisoryLockFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterColumnSizeFunction(duckdb::BuiltinFunctions& loader);
 void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterDependencyFunction(duckdb::BuiltinFunctions& loader);
 void RegisterDescriptionFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterFormatTypeFunctions(duckdb::BuiltinFunctions& loader);
+void RegisterHashFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterInputCheckFunctions(duckdb::BuiltinFunctions& loader);
 void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader);

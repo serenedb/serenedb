@@ -1,0 +1,383 @@
+# Sessions that wait for an advisory lock.
+statement ok
+CREATE VIEW adw_waiting AS SELECT l.objid, l.mode, l.pid, l.waitstart FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database();
+
+statement ok
+SELECT pg_advisory_lock(50);
+
+connection second
+statement async ok
+SELECT pg_advisory_lock(50);
+
+query ok retry 80 backoff 250ms
+SELECT objid, mode, waitstart <= now() AS since FROM adw_waiting;
+----
+objid	mode	since
+50	ExclusiveLock	t
+
+query
+SELECT wait_event_type, wait_event, state FROM pg_stat_activity WHERE pid IN (SELECT pid FROM adw_waiting);
+----
+wait_event_type	wait_event	state
+Lock	advisory	active
+
+query
+SELECT pg_blocking_pids(pid) = ARRAY[pg_backend_pid()] AS by_me, cardinality(pg_blocking_pids(pg_backend_pid())) AS blocks_me, pg_blocking_pids(NULL) IS NULL AS of_null FROM adw_waiting;
+----
+by_me	blocks_me	of_null
+t	0	t
+
+query
+SELECT pg_advisory_unlock(50) AS unlocked;
+----
+unlocked
+t
+
+connection second
+query
+SELECT pg_advisory_unlock(50) AS mine_now;
+----
+mine_now
+t
+
+# Who comes later waits behind the ones before it, but a session that has the lock gets it again.
+statement ok
+SELECT pg_advisory_lock_shared(51);
+
+connection second
+statement async ok
+SELECT pg_advisory_lock(51);
+
+query ok retry 80 backoff 250ms
+SELECT objid, mode FROM adw_waiting;
+----
+objid	mode
+51	ExclusiveLock
+
+connection third
+query
+SELECT pg_try_advisory_lock_shared(51) AS overtakes;
+----
+overtakes
+f
+
+query
+SELECT pg_try_advisory_lock_shared(51) AS again, pg_advisory_unlock_shared(51) AS unlocked;
+----
+again	unlocked
+t	t
+
+connection third
+statement async ok
+SELECT pg_advisory_lock_shared(51);
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM adw_waiting;
+----
+waiting
+2
+
+query
+SELECT mode, cardinality(pg_blocking_pids(pid)) AS blocked_by, pg_backend_pid() = ANY (pg_blocking_pids(pid)) AS by_me FROM adw_waiting ORDER BY mode;
+----
+mode	blocked_by	by_me
+ExclusiveLock	1	t
+ShareLock	1	f
+
+query
+SELECT pg_advisory_unlock_shared(51) AS unlocked;
+----
+unlocked
+t
+
+connection second
+query
+SELECT pg_advisory_unlock(51) AS mine_now;
+----
+mine_now
+t
+
+connection third
+query
+SELECT pg_advisory_unlock_shared(51) AS mine_now;
+----
+mine_now
+t
+
+# A lock that a transaction gives back at its end.
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_advisory_xact_lock(52);
+
+connection second
+statement async ok
+SELECT pg_advisory_xact_lock(52);
+
+query ok retry 80 backoff 250ms
+SELECT objid FROM adw_waiting;
+----
+objid
+52
+
+statement ok
+COMMIT;
+
+connection second
+query
+SELECT pg_try_advisory_xact_lock(52) AS free;
+----
+free
+t
+
+# Whoever gets the lock sees what the one before it committed.
+statement ok
+CREATE TABLE adw_steps (step INTEGER PRIMARY KEY);
+
+connection first
+statement ok
+BEGIN;
+
+connection first
+statement ok
+SELECT pg_advisory_xact_lock(hashtext('steps'));
+
+connection second
+statement ok
+BEGIN;
+
+connection second
+statement async ok
+SELECT pg_advisory_xact_lock(hashtext('steps'));
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM adw_waiting;
+----
+waiting
+1
+
+connection first
+statement ok
+INSERT INTO adw_steps VALUES (1);
+
+connection first
+statement ok
+COMMIT;
+
+connection second
+query
+SELECT step FROM adw_steps;
+----
+step
+1
+
+connection second
+statement ok
+INSERT INTO adw_steps SELECT max(step) + 1 FROM adw_steps;
+
+connection second
+statement ok
+COMMIT;
+
+query
+SELECT step FROM adw_steps ORDER BY step;
+----
+step
+1
+2
+
+# A statement that reads a table fixes what a REPEATABLE READ transaction sees, also if it takes a lock.
+connection first
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+connection first
+query
+SELECT pg_try_advisory_xact_lock(count(*)) AS got FROM adw_steps;
+----
+got
+t
+
+statement ok
+INSERT INTO adw_steps VALUES (3);
+
+connection first
+query
+SELECT count(*) AS steps FROM adw_steps;
+----
+steps
+2
+
+connection first
+query
+SELECT pg_try_advisory_xact_lock(3) AS got;
+----
+got
+t
+
+connection first
+query
+SELECT count(*) AS steps FROM adw_steps;
+----
+steps
+2
+
+connection first
+statement ok
+COMMIT;
+
+# Who stops waiting doesn't get the lock.
+statement ok
+SELECT pg_advisory_lock(53);
+
+connection second
+statement async error canceling statement due to user request
+SELECT pg_advisory_lock(53);
+
+query ok retry 80 backoff 250ms
+SELECT objid FROM adw_waiting;
+----
+objid
+53
+
+query
+SELECT pg_cancel_backend(pid) AS cancelled FROM adw_waiting;
+----
+cancelled
+t
+
+connection second
+statement ok
+SET lock_timeout = '50ms';
+
+connection second
+statement error
+SELECT pg_advisory_lock(53);
+----
+db error: ERROR: canceling statement due to lock timeout
+
+
+connection second
+statement ok
+RESET lock_timeout;
+
+connection second
+statement ok
+SET statement_timeout = 50;
+
+connection second
+statement error
+SELECT pg_advisory_lock_shared(53);
+----
+db error: ERROR: canceling statement due to statement timeout
+
+
+connection second
+statement ok
+RESET statement_timeout;
+
+query
+SELECT count(*) AS waiting FROM adw_waiting;
+----
+waiting
+0
+
+query
+SELECT pg_advisory_unlock(53) AS unlocked;
+----
+unlocked
+t
+
+connection third
+query
+SELECT pg_try_advisory_xact_lock(53) AS free;
+----
+free
+t
+
+# A session that ends gives its locks back.
+statement ok
+SELECT pg_advisory_lock(54);
+
+connection second
+statement ok
+SELECT pg_advisory_lock(55);
+
+statement async ok
+SELECT pg_advisory_lock(55);
+
+query ok retry 80 backoff 250ms
+SELECT objid FROM adw_waiting;
+----
+objid
+55
+
+query
+SELECT pg_terminate_backend(l.pid) AS terminated FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE d.datname = current_database() AND l.locktype = 'advisory' AND l.granted AND l.objid = 55;
+----
+terminated
+t
+
+wait
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM adw_waiting;
+----
+waiting
+0
+
+# The first waits for the fourth, the fourth waits behind the third, and the third waits for the first. The fourth only needs to share, so it goes before the third.
+connection first
+statement ok
+SELECT pg_advisory_lock_shared(61);
+
+connection fourth
+statement ok
+SELECT pg_advisory_lock(60);
+
+connection third
+statement async ok
+SELECT pg_advisory_lock(61);
+
+query ok retry 80 backoff 250ms
+SELECT mode FROM adw_waiting;
+----
+mode
+ExclusiveLock
+
+connection fourth
+statement async ok
+SELECT pg_advisory_lock_shared(61);
+
+query ok retry 80 backoff 250ms
+SELECT mode FROM adw_waiting ORDER BY mode;
+----
+mode
+ExclusiveLock
+ShareLock
+
+connection first
+statement async ok
+SELECT pg_advisory_lock(60);
+
+connection fourth
+query
+SELECT pg_advisory_unlock_shared(61) AS shared, pg_advisory_unlock(60) AS own;
+----
+shared	own
+t	t
+
+connection first
+query
+SELECT pg_advisory_unlock_shared(61) AS shared, pg_advisory_unlock(60) AS own;
+----
+shared	own
+t	t
+
+connection third
+query
+SELECT pg_advisory_unlock(61) AS own;
+----
+own
+t

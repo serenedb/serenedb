@@ -121,7 +121,7 @@ query
 SHOW lock_timeout
 ----
 lock_timeout
-5000
+5s
 
 
 statement ok

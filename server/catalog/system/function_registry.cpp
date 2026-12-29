@@ -63,8 +63,10 @@ void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterDescriptionFunctions(loader);
   RegisterObjectAddressFunctions(loader);
   RegisterAclFunctions(loader);
+  RegisterAdvisoryLockFunctions(loader);
   RegisterDbsizeFunctions(loader);
   RegisterFormatTypeFunctions(loader);
+  RegisterHashFunctions(loader);
   RegisterRegprocFunctions(loader);
   RegisterRuleutilsFunctions(loader);
   RegisterSequenceFunctions(loader);

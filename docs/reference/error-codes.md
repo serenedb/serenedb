@@ -197,6 +197,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | Code | Name | Raised when |
 | --- | --- | --- |
 | `40001` | `serialization_failure` | Two transactions change the same row, or the same table, view, role or other object, and the one that commits second fails, at the latest at `COMMIT`: `could not serialize access due to concurrent update`. A statement that changes the columns, constraints or indexes of a table fails at once while another transaction does: `table "orders" is being changed by another transaction`. Run the transaction again |
+| `40P01` | `deadlock_detected` | Sessions would wait forever for each other's [advisory locks](./sql/functions/advisory-locks.md): `deadlock detected`. The details list who waits for whom |
 
 ### Class 42: Syntax error or access rule violation
 
@@ -254,6 +255,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | `55000` | `object_not_in_prerequisite_state` | An object is not ready for the statement: `lastval is not yet defined in this session` |
 | `55006` | `object_in_use` | The statement would change an object in use: `cannot drop the currently open database` |
 | `55P02` | `cant_change_runtime_param` | A setting cannot change: `parameter "client_encoding" cannot be changed from "UTF8" to "LATIN1"` |
+| `55P03` | `lock_not_available` | A statement waits longer than `lock_timeout` for an [advisory lock](./sql/functions/advisory-locks.md): `canceling statement due to lock timeout` |
 
 ### Class 57: Operator intervention
 

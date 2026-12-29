@@ -67,6 +67,8 @@ BoundStatement Binder::Bind(DiscardStatement& statement) {
           session.ResetPlace();
           session.Discard(context);
           session.Sequences().Clear();
+          sdb::catalog::AdvisoryLocks::Get().ReleaseAll(
+            session.Advisory(), sdb::catalog::AdvisoryUntil::Unlocked);
           break;
         case DiscardTarget::PLANS:
           break;

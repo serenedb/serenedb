@@ -194,7 +194,15 @@ class Interval {
   static int64_t GetMilli(const interval_t& val);
 
   //! Get Interval in microseconds
-  static bool TryGetMicro(const interval_t& val, int64_t& micros);
+  static bool TryGetMicro(const interval_t& val, int64_t& micros) {
+    int64_t months = 0;
+    int64_t days = 0;
+    return !__builtin_mul_overflow(int64_t{val.months}, MICROS_PER_MONTH,
+                                   &months) &&
+           !__builtin_mul_overflow(int64_t{val.days}, MICROS_PER_DAY, &days) &&
+           !__builtin_add_overflow(val.micros, months, &micros) &&
+           !__builtin_add_overflow(micros, days, &micros);
+  }
   static int64_t GetMicro(const interval_t& val);
 
   //! Get Interval in Nanoseconds

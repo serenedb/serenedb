@@ -793,11 +793,13 @@ struct ICUBucket : public ICUDateFunc {
     switch (ICUTimeBucketFast::Classify(width)) {
       case ICUTimeBucketFast::Kind::MICROS:
         spec.width = width.micros;
-        spec.anchor = ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1;
+        spec.anchor = DateTrunc::BUCKET_ORIGIN_MICROS;
         break;
       case ICUTimeBucketFast::Kind::DAYS:
-        spec.width = int64_t(width.days) * Interval::MICROS_PER_DAY;
-        spec.anchor = ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1;
+        if (!Interval::TryGetMicro(width, spec.width)) {
+          return nullptr;
+        }
+        spec.anchor = DateTrunc::BUCKET_ORIGIN_MICROS;
         break;
       case ICUTimeBucketFast::Kind::MONTHS:
         spec.calendar = true;
@@ -821,10 +823,14 @@ struct ICUBucket : public ICUDateFunc {
       switch (third.type().id()) {
         case LogicalTypeId::INTERVAL: {
           const auto offset = third.GetValue<interval_t>();
-          if (spec.calendar || offset.months != 0) {
+          int64_t shift = 0;
+          if (spec.calendar || offset.months != 0 ||
+              !Interval::TryGetMicro(offset, shift) ||
+              shift < -DateTrunc::MAX_BUCKET_SHIFT ||
+              shift > DateTrunc::MAX_BUCKET_SHIFT) {
             return nullptr;
           }
-          spec.anchor += Interval::GetMicro(offset);
+          spec.anchor += shift;
           break;
         }
         case LogicalTypeId::TIMESTAMP_TZ: {
@@ -897,11 +903,9 @@ struct ICUBucket : public ICUDateFunc {
     switch (ICUTimeBucketFast::Classify(width)) {
       case ICUTimeBucketFast::Kind::MICROS: {
         const auto anchor =
-          has_origin
-            ? origin
-            : FromNaive(
-                zoned.calendar.get(),
-                timestamp_t(ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1));
+          has_origin ? origin
+                     : FromNaive(zoned.calendar.get(),
+                                 timestamp_t(DateTrunc::BUCKET_ORIGIN_MICROS));
         DateBucketSpec fixed;
         fixed.width = width.micros;
         fixed.anchor = anchor.value;
@@ -916,7 +920,7 @@ struct ICUBucket : public ICUDateFunc {
         TryParseBucketPart(TIME_BUCKET_DAY, spec);
         spec.width = width.days;
         spec.anchor = has_origin ? origin_day
-                                 : ICUTimeBucketFast::DEFAULT_ORIGIN_MICROS_1 /
+                                 : DateTrunc::BUCKET_ORIGIN_MICROS /
                                      Interval::MICROS_PER_DAY;
         break;
       case ICUTimeBucketFast::Kind::MONTHS:

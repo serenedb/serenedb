@@ -611,7 +611,7 @@ void ClickHouseArrowWriter::Append(duckdb::DataChunk& chunk) {
   if (!_appender) {
     _appender = _serializer.NewAppender(kBatchRows);
   }
-  _appender->Append(chunk, 0, chunk.size(), chunk.size());
+  _appender->Append(chunk, 0, chunk.size());
   if (_appender->RowCount() >= kBatchRows) {
     Seal();
   }

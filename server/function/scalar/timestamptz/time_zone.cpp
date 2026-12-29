@@ -116,8 +116,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
       result = timestamp_tz_t(naive);
       return true;
     }
-    SetTimeParts(calendar, naive);
-    if (!TryGetTime(calendar, GetMicrosPart(naive), result)) {
+    if (!TryGetTime(calendar, SetTimeParts(calendar, naive), result)) {
       error = "ICU date overflows timestamp range";
       return false;
     }
@@ -148,9 +147,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
     return true;
   }
 
-  //! Shared by both forms: push the naive parts into the calendar, and recover
-  //! the sub-millisecond remainder.
-  static void SetTimeParts(Calendar* calendar, timestamp_t naive) {
+  static uint64_t SetTimeParts(Calendar* calendar, timestamp_t naive) {
     date_t local_date;
     dtime_t local_time;
     Timestamp::Convert(naive, local_date, local_time);
@@ -160,23 +157,14 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 
     int32_t hr, mn, secs, frac;
     Time::Convert(local_time, hr, mn, secs, frac);
-    const int32_t millis = frac / int32_t(Interval::MICROS_PER_MSEC);
 
-    calendar->Set(CAL_YEAR, year);
+    calendar->Set(CAL_EXTENDED_YEAR, year);
     calendar->Set(CAL_MONTH, int32_t(mm - 1));
     calendar->Set(CAL_DATE, dd);
     calendar->Set(CAL_HOUR_OF_DAY, hr);
     calendar->Set(CAL_MINUTE, mn);
     calendar->Set(CAL_SECOND, secs);
-    calendar->Set(CAL_MILLISECOND, millis);
-  }
-
-  static uint64_t GetMicrosPart(timestamp_t naive) {
-    date_t local_date;
-    dtime_t local_time;
-    Timestamp::Convert(naive, local_date, local_time);
-    int32_t hr, mn, secs, frac;
-    Time::Convert(local_time, hr, mn, secs, frac);
+    calendar->Set(CAL_MILLISECOND, frac / int32_t(Interval::MICROS_PER_MSEC));
     return uint64_t(frac % Interval::MICROS_PER_MSEC);
   }
 
@@ -185,35 +173,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
     if (!naive.IsFinite()) {
       return timestamp_tz_t(naive);
     }
-
-    // Extract the parts from the "instant"
-    date_t local_date;
-    dtime_t local_time;
-    Timestamp::Convert(naive, local_date, local_time);
-
-    int32_t year;
-    int32_t mm;
-    int32_t dd;
-    Date::Convert(local_date, year, mm, dd);
-
-    int32_t hr;
-    int32_t mn;
-    int32_t secs;
-    int32_t frac;
-    Time::Convert(local_time, hr, mn, secs, frac);
-    int32_t millis = frac / int32_t(Interval::MICROS_PER_MSEC);
-    uint64_t micros = frac % Interval::MICROS_PER_MSEC;
-
-    // Use them to set the time in the time zone
-    calendar->Set(CAL_YEAR, year);
-    calendar->Set(CAL_MONTH, int32_t(mm - 1));
-    calendar->Set(CAL_DATE, dd);
-    calendar->Set(CAL_HOUR_OF_DAY, hr);
-    calendar->Set(CAL_MINUTE, mn);
-    calendar->Set(CAL_SECOND, secs);
-    calendar->Set(CAL_MILLISECOND, millis);
-
-    return GetTime(calendar, micros);
+    return GetTime(calendar, SetTimeParts(calendar, naive));
   }
 
   static inline timestamp_tz_ns_t Operation(Calendar* calendar,

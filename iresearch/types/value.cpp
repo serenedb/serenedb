@@ -533,41 +533,6 @@ Value Value::UBIGINT(uint64_t value) {
   return result;
 }
 
-template<>
-bool Value::IsFinite(date_t input) {
-  return input.IsFinite();
-}
-
-template<>
-bool Value::IsFinite(timestamp_t input) {
-  return input.IsFinite();
-}
-
-template<>
-bool Value::IsFinite(timestamp_sec_t input) {
-  return input.IsFinite();
-}
-
-template<>
-bool Value::IsFinite(timestamp_ms_t input) {
-  return input.IsFinite();
-}
-
-template<>
-bool Value::IsFinite(timestamp_ns_t input) {
-  return input.IsFinite();
-}
-
-template<>
-bool Value::IsFinite(timestamp_tz_t input) {
-  return input.IsFinite();
-}
-
-template<>
-bool Value::IsFinite(timestamp_tz_ns_t input) {
-  return input.IsFinite();
-}
-
 bool Value::StringIsValid(const char* str, idx_t length) {
   return irs::utf8_utils::IsValid(str, length);
 }

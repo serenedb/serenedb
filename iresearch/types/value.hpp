@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/types/date.hpp"
@@ -310,7 +311,13 @@ class Value {
   }
   template<typename T>
   static bool IsFinite(T value) {
-    return true;
+    if constexpr (std::is_floating_point_v<T>) {
+      return std::isfinite(value);
+    } else if constexpr (requires { value.IsFinite(); }) {
+      return value.IsFinite();
+    } else {
+      return true;
+    }
   }
   static bool StringIsValid(const char* str, idx_t length);
   static bool StringIsValid(std::string_view str) {
@@ -680,28 +687,5 @@ template<>
 inline bool Value::IsNan(double input) {
   return std::isnan(input);
 }
-
-template<>
-inline bool Value::IsFinite(float input) {
-  return std::isfinite(input);
-}
-template<>
-inline bool Value::IsFinite(double input) {
-  return std::isfinite(input);
-}
-template<>
-bool Value::IsFinite(date_t input);
-template<>
-bool Value::IsFinite(timestamp_t input);
-template<>
-bool Value::IsFinite(timestamp_sec_t input);
-template<>
-bool Value::IsFinite(timestamp_ms_t input);
-template<>
-bool Value::IsFinite(timestamp_ns_t input);
-template<>
-bool Value::IsFinite(timestamp_tz_t input);
-template<>
-bool Value::IsFinite(timestamp_tz_ns_t input);
 
 }  // namespace duckdb

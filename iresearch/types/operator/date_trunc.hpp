@@ -215,6 +215,20 @@ struct DateTrunc {
     throw ConversionException("Date and time not in timestamp range");
   }
 
+  static inline timestamp_t BucketStart(int64_t micros, int64_t width,
+                                        int64_t anchor) {
+    auto past = FloorMod(micros, width) - anchor;
+    if (past < 0) {
+      past += width;
+    }
+    timestamp_t result;
+    if (__builtin_sub_overflow(micros, past, &result.value) ||
+        !result.IsFinite()) [[unlikely]] {
+      ThrowOutOfRange();
+    }
+    return result;
+  }
+
   static inline bool TryFromDays(int64_t days, timestamp_t& result) {
     return !__builtin_mul_overflow(days, Interval::MICROS_PER_DAY,
                                    &result.value);

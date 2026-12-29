@@ -57,6 +57,7 @@
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/basic_types.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
+#include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/sort/top_k.hpp"
 #include "iresearch/utils/sync/blocking_once.hpp"
@@ -137,6 +138,8 @@ class ScanUnits {
     };
   }
 
+  ~ScanUnits() { delete[] _marks.load(std::memory_order_relaxed); }
+
   void Reserve(size_t runs) { _runs.reserve(runs); }
   bool Add(uint32_t seg, const SegmentRowGroups& groups, UnitRows rows,
            std::span<const uint32_t> live, bool whole, uint64_t rows_before);
@@ -145,7 +148,7 @@ class ScanUnits {
   }
   void Seal(size_t segments, uint32_t workers);
   void Slice();
-  void AllowSecondRound();
+  void AllowSecondRound() noexcept { _allows_second_round = true; }
   void Order(std::vector<duckdb::RowGroupOrderKey> keys);
   template<typename KeysOf>
   void OrderFewRuns(KeysOf&& keys_of) {
@@ -215,16 +218,17 @@ class ScanUnits {
     return _slots && worker < _workers ? &_slots[worker].range : nullptr;
   }
 
-  bool Claim(Slot& own, Range& range, uint32_t& run,
+  bool Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
              uint32_t& finished) noexcept;
-  bool AllowsSecondRound() const noexcept { return _taken != nullptr; }
-  void LeaveForSecondRound() noexcept {
-    _has_second_round.store(true, std::memory_order_relaxed);
+  bool AllowsSecondRound() const noexcept { return _allows_second_round; }
+  bool Leave(uint32_t unit) { return (Mark(unit, kLeft) & kPassed) == 0; }
+  bool TakeLeft(uint32_t unit) { return Mark(unit, kPassed) == kLeft; }
+  bool StartReading() noexcept {
+    return !_is_reading.load(std::memory_order_relaxed) &&
+           !_is_reading.exchange(true, std::memory_order_relaxed);
   }
-  bool Take(uint32_t unit) noexcept {
-    const auto bit = uint64_t{1} << unit % 64;
-    return (_taken[unit / 64].fetch_or(bit, std::memory_order_relaxed) & bit) ==
-           0;
+  void StopReading() noexcept {
+    _is_reading.store(false, std::memory_order_relaxed);
   }
   bool ClaimNext(Range& range, uint32_t& run) noexcept {
     const auto unit = _next.fetch_add(1, std::memory_order_relaxed);
@@ -314,6 +318,13 @@ class ScanUnits {
   struct ABSL_CACHELINE_ALIGNED SlotCell {
     Slot range{0};
   };
+  struct SliceCell {
+    static constexpr uint32_t kNobody = std::numeric_limits<uint32_t>::max();
+    static constexpr uint32_t kInSecondRound = kNobody - 1;
+
+    uint32_t run = 0;
+    std::atomic_uint32_t worker{kNobody};
+  };
   struct Run {
     uint32_t seg = 0;
     uint32_t first = 0;
@@ -355,7 +366,14 @@ class ScanUnits {
                .end = std::min(run.rows.end, run.groups->End(rg))},
     };
   }
-  bool NextRange(Slot& own, uint32_t& run, bool second_round) noexcept;
+  static constexpr uint64_t kLeft = 1;
+  static constexpr uint64_t kPassed = 2;
+
+  uint64_t Mark(uint32_t unit, uint64_t mark);
+  std::optional<uint32_t> NextSlice(uint32_t worker) noexcept;
+  std::optional<uint32_t> NextLeftSlice(uint32_t worker) noexcept;
+  bool NextRange(uint32_t worker, Slot& own, uint32_t& run,
+                 bool second_round) noexcept;
   bool Steal(Slot& own, uint32_t& run, bool second_round) noexcept;
   bool TakeUnit(const OrderEntry& expected, OrderCursor& cursor, Range& range);
   template<typename KeysOf>
@@ -381,16 +399,16 @@ class ScanUnits {
   std::vector<uint32_t> _live;
   uint32_t _size = 0;
   std::vector<uint32_t> _slices;
-  std::vector<uint32_t> _slice_runs;
+  std::unique_ptr<SliceCell[]> _slice_cells;
   std::unique_ptr<SlotCell[]> _slots;
   std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
-  std::unique_ptr<std::atomic_uint64_t[]> _taken;
+  std::atomic<std::atomic_uint64_t*> _marks{nullptr};
+  bool _allows_second_round = false;
   uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
-  ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next_in_second_round{0};
-  std::atomic_bool _has_second_round{false};
+  std::atomic_bool _is_reading{false};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
 
@@ -718,6 +736,11 @@ struct RowGroupChecks {
   bool Empty() const noexcept { return columns.empty() && multi.empty(); }
 };
 
+struct AskedColumn {
+  const irs::ColumnReader* reader;
+  irs::BlockWindow window;
+};
+
 struct ScanLocalState : public duckdb::LocalTableFunctionState {
   duckdb::DataChunk scan_chunk;
   uint32_t worker = std::numeric_limits<uint32_t>::max();
@@ -737,7 +760,10 @@ struct ScanLocalState : public duckdb::LocalTableFunctionState {
   ScanOrderBound order_bound;
   irs::Published<duckdb::RowGroupOrderKey>::Reader last_key;
   ScanUnits::OrderCursor order_cursor;
+  uint32_t asked_seg = std::numeric_limits<uint32_t>::max();
+  irs::containers::SmallVector<AskedColumn, 4> asked_columns;
   bool one_reader = false;
+  bool is_reading = false;
   bool has_unit = false;
   bool units_exhausted = false;
   bool sample_seeded = false;
@@ -892,8 +918,6 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
-void PlanSecondRound(ScanGlobalState& g);
-bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

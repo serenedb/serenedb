@@ -34,8 +34,10 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/term.hpp"
+#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -199,25 +201,71 @@ void ScanUnits::Slice() {
     ++parts[best];
   }
   _slices.reserve(sum + 1);
-  _slice_runs.reserve(sum);
+  _slice_cells = std::make_unique<SliceCell[]>(sum);
   for (size_t r = 0; r != _runs.size(); ++r) {
     const auto& run = _runs[r];
     for (uint64_t p = 0; p != parts[r]; ++p) {
+      _slice_cells[_slices.size()].run = static_cast<uint32_t>(r);
       _slices.push_back(
         run.first + static_cast<uint32_t>(uint64_t{run.count} * p / parts[r]));
-      _slice_runs.push_back(static_cast<uint32_t>(r));
     }
   }
   _slices.push_back(_size);
   _slots = std::make_unique<SlotCell[]>(_workers);
 }
 
-void ScanUnits::AllowSecondRound() {
-  _taken =
-    std::make_unique<std::atomic_uint64_t[]>(irs::math::DivCeil64(_size, 64));
+uint64_t ScanUnits::Mark(uint32_t unit, uint64_t mark) {
+  constexpr uint32_t kBits = 2;
+  constexpr uint32_t kUnitsPerWord = irs::BitsRequired<uint64_t>() / kBits;
+  auto* marks = _marks.load(std::memory_order_acquire);
+  if (!marks) {
+    auto fresh = std::make_unique<std::atomic_uint64_t[]>(
+      irs::math::DivCeil64(_size, kUnitsPerWord));
+    if (_marks.compare_exchange_strong(marks, fresh.get(),
+                                       std::memory_order_acq_rel,
+                                       std::memory_order_acquire)) {
+      marks = fresh.release();
+    }
+  }
+  const auto shift = kBits * (unit % kUnitsPerWord);
+  const auto before = marks[unit / kUnitsPerWord].fetch_or(
+    mark << shift, std::memory_order_relaxed);
+  return (before >> shift) & (kLeft | kPassed);
 }
 
-bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
+std::optional<uint32_t> ScanUnits::NextSlice(uint32_t worker) noexcept {
+  const auto slices = static_cast<uint32_t>(_slices.size() - 1);
+  if (_next.load(std::memory_order_relaxed) >= slices) {
+    return std::nullopt;
+  }
+  const auto slice = _next.fetch_add(1, std::memory_order_relaxed);
+  if (slice >= slices) {
+    return std::nullopt;
+  }
+  if (_allows_second_round) {
+    _slice_cells[slice].worker.store(worker, std::memory_order_relaxed);
+  }
+  return slice;
+}
+
+std::optional<uint32_t> ScanUnits::NextLeftSlice(uint32_t worker) noexcept {
+  const auto slices = static_cast<uint32_t>(_slices.size() - 1);
+  for (const bool takes_all : {false, true}) {
+    for (uint32_t slice = 0; slice != slices; ++slice) {
+      auto& reader = _slice_cells[slice].worker;
+      auto before = reader.load(std::memory_order_relaxed);
+      if (before != SliceCell::kInSecondRound &&
+          (takes_all || before == worker) &&
+          reader.compare_exchange_strong(before, SliceCell::kInSecondRound,
+                                         std::memory_order_relaxed)) {
+        return slice;
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+bool ScanUnits::Claim(uint32_t worker, Slot& own, Range& range, uint32_t& run,
                       uint32_t& finished) noexcept {
   do {
     auto packed = own.load(std::memory_order_relaxed);
@@ -230,24 +278,20 @@ bool ScanUnits::Claim(Slot& own, Range& range, uint32_t& run,
       }
     }
     Finished(std::exchange(finished, 0));
-  } while (NextRange(own, run, false) ||
-           (_has_second_round.load(std::memory_order_relaxed) &&
-            NextRange(own, run, true)));
+  } while (NextRange(worker, own, run, false) ||
+           (_marks.load(std::memory_order_relaxed) &&
+            NextRange(worker, own, run, true)));
   return false;
 }
 
-bool ScanUnits::NextRange(Slot& own, uint32_t& run,
+bool ScanUnits::NextRange(uint32_t worker, Slot& own, uint32_t& run,
                           bool second_round) noexcept {
-  const auto slices = static_cast<uint32_t>(_slices.size() - 1);
-  auto& next = second_round ? _next_in_second_round : _next;
-  if (next.load(std::memory_order_relaxed) < slices) {
-    if (const auto s = next.fetch_add(1, std::memory_order_relaxed);
-        s < slices) {
-      run = _slice_runs[s];
-      own.store(Pack({_slices[s], _slices[s + 1], second_round}),
-                std::memory_order_relaxed);
-      return true;
-    }
+  if (const auto slice =
+        second_round ? NextLeftSlice(worker) : NextSlice(worker)) {
+    run = _slice_cells[*slice].run;
+    own.store(Pack({_slices[*slice], _slices[*slice + 1], second_round}),
+              std::memory_order_relaxed);
+    return true;
   }
   return Steal(own, run, second_round);
 }
@@ -679,6 +723,65 @@ std::vector<PlacedRun> RunsByPlace(const ScanGlobalState& g) {
   return placed;
 }
 
+bool ReadsColumn(const ScanGlobalState::ColFilter& filter) {
+  return !filter.is_score && (!filter.optional || filter.is_dynamic);
+}
+
+template<typename Use>
+void VisitReadFields(const ScanGlobalState& g, Use&& use) {
+  for (const auto& filter : g.col_filters) {
+    if (ReadsColumn(filter)) {
+      use(filter.field);
+    }
+  }
+  for (const auto& projection : g.cs_projections) {
+    const auto field = static_cast<irs::field_id>(projection.column_id);
+    if (absl::c_none_of(g.col_filters, [&](const auto& filter) {
+          return filter.field == field && ReadsColumn(filter);
+        })) {
+      use(field);
+    }
+  }
+}
+
+bool SomethingIsInMemory(const ScanGlobalState& g) {
+  constexpr uint32_t kMostAsked = 16;
+  const auto asked = std::min(g.units.Size(), kMostAsked);
+  std::vector<duckdb::FileRange> blocks;
+  for (uint32_t i = 0; i != asked; ++i) {
+    const auto at = static_cast<uint32_t>((2 * uint64_t{i} + 1) *
+                                          g.units.Size() / (2 * asked));
+    const auto unit = g.units.At(g.units.RunOf(at), at);
+    const auto& columns = g.reader[unit.seg].Base().Reader();
+    const auto* const file = columns.File();
+    if (!file || !file->IsPaged()) {
+      continue;
+    }
+    bool found = false;
+    VisitReadFields(g, [&](irs::field_id field) {
+      const auto* const column = columns.Column(field);
+      if (found || !column) {
+        return;
+      }
+      if (column->Type().IsNested()) {
+        blocks.clear();
+        column->CollectBlocks(unit.rows.begin, unit.rows.begin, blocks);
+        found = absl::c_any_of(blocks, [&](const auto& block) {
+          return file->IsResident(block.offset, 1);
+        });
+        return;
+      }
+      const auto& block =
+        column->DataBlocks()[column->Locate(unit.rows.begin).block];
+      found = block.byte_size != 0 && file->IsResident(block.file_offset, 1);
+    });
+    if (found) {
+      return true;
+    }
+  }
+  return false;
+}
+
 }  // namespace
 
 void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
@@ -882,8 +985,9 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     if (g.shape == ScanShape::Stream || reads_only_columns) {
       PlanReadAhead(g, context);
     }
-  } else if (reads_only_columns && !ordered && !g.in_order && g.workers > 1) {
-    PlanSecondRound(g);
+  } else if (reads_only_columns && !ordered && !g.in_order && g.workers > 1 &&
+             SomethingIsInMemory(g)) {
+    g.units.AllowSecondRound();
   }
 }
 
@@ -912,7 +1016,8 @@ bool ClaimUnit(ScanGlobalState& g, ScanLocalState& l) {
           l.slot = &l.private_slot;
         }
       }
-      more = g.units.Claim(*l.slot, claimed, l.claimed_run, l.finished);
+      more =
+        g.units.Claim(l.worker, *l.slot, claimed, l.claimed_run, l.finished);
     }
     if (!more) {
       l.units_exhausted = true;
@@ -989,16 +1094,66 @@ bool UnitLive(ScanGlobalState& g, ScanLocalState& l) {
   return false;
 }
 
-bool TakesUnit(ScanGlobalState& g, ScanLocalState& l, bool live) {
-  if (!g.units.AllowsSecondRound()) {
+void FindAskedColumns(const ScanGlobalState& g,
+                      const irs::SegmentReader& columns, ScanLocalState& l) {
+  auto& asked = l.asked_columns;
+  asked.clear();
+  VisitReadFields(g, [&](irs::field_id field) {
+    if (const auto* const reader = columns.Column(field)) {
+      asked.push_back({.reader = reader, .window = {}});
+    }
+  });
+}
+
+bool MostlyInMemory(const ScanGlobalState& g, ScanLocalState& l) {
+  const auto& columns = g.reader[l.unit.seg].Base().Reader();
+  const auto* const file = columns.File();
+  if (!file) {
     return true;
   }
-  if (live && !l.one_reader && !l.claimed.second_round &&
-      !MostlyInMemory(g, l)) {
-    g.units.LeaveForSecondRound();
+  if (l.asked_seg != l.unit.seg) {
+    l.asked_seg = l.unit.seg;
+    FindAskedColumns(g, columns, l);
+  }
+  uint64_t bytes = 0;
+  uint64_t in_memory = 0;
+  const auto ask = [&](uint64_t offset, uint64_t size) {
+    bytes += size;
+    in_memory += file->IsResident(offset, 1) ? size : 0;
+  };
+  const auto& rows = l.unit.rows;
+  for (auto& [reader, window] : l.asked_columns) {
+    if (reader->Type().IsNested()) {
+      auto& blocks = l.ahead_extents;
+      blocks.clear();
+      reader->CollectBlocks(rows.begin, rows.end - 1, blocks);
+      for (const auto& block : blocks) {
+        ask(block.offset, block.size);
+      }
+      continue;
+    }
+    for (auto row = rows.begin; row < rows.end; row = window.end) {
+      window = reader->Locate(row, window);
+      if (const auto& block = reader->DataBlocks()[window.block];
+          block.byte_size != 0) {
+        ask(block.file_offset, block.byte_size);
+      }
+    }
+  }
+  return 2 * in_memory >= bytes;
+}
+
+bool LeavesUnit(ScanGlobalState& g, ScanLocalState& l) {
+  if (!g.units.AllowsSecondRound() || l.one_reader || l.claimed.second_round ||
+      MostlyInMemory(g, l)) {
     return false;
   }
-  return g.units.Take(l.claimed.next - 1);
+  if (g.units.StartReading()) {
+    l.is_reading = true;
+    SDB_PARK_ONCE_ON_FAILURE("pause_reading_a_row_group");
+    return false;
+  }
+  return g.units.Leave(l.claimed.next - 1);
 }
 
 }  // namespace
@@ -1078,26 +1233,29 @@ bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
 }
 
 bool NextLiveUnit(ScanGlobalState& g, ScanLocalState& l) {
-  for (;;) {
-    const auto rg_units = l.rg_units;
-    if (!ClaimUnit(g, l)) {
-      return false;
-    }
-    l.Classify(g, l.unit.seg);
-    const bool live = !l.seg_cls.segment_dead && UnitLive(g, l);
-    if (!TakesUnit(g, l, live)) {
-      l.rg_units = rg_units;
+  if (std::exchange(l.is_reading, false)) {
+    g.units.StopReading();
+  }
+  while (ClaimUnit(g, l)) {
+    if (l.claimed.second_round && !g.units.TakeLeft(l.claimed.next - 1)) {
+      l.rg_units -= l.unit.live;
       continue;
     }
-    if (live) {
-      if (g.remote &&
-          (!g.ahead_fields.empty() || !g.ahead_projections.empty())) {
-        StartReadAhead(g, l);
-      }
-      return true;
+    l.Classify(g, l.unit.seg);
+    if (l.seg_cls.segment_dead || !UnitLive(g, l)) {
+      FinishUnit(g, l);
+      continue;
     }
-    FinishUnit(g, l);
+    if (LeavesUnit(g, l)) {
+      l.rg_units -= l.unit.live;
+      continue;
+    }
+    if (!g.ahead_fields.empty() || !g.ahead_projections.empty()) {
+      StartReadAhead(g, l);
+    }
+    return true;
   }
+  return false;
 }
 
 bool FinishUnit(ScanGlobalState& g, ScanLocalState& l) {

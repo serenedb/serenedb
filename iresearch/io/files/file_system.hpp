@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <exception>
 #include <functional>
 #include <optional>
 #include <span>
@@ -107,6 +108,11 @@ enum class FileType {
 enum class FileSyncParallelism : uint8_t {
   SERIAL,
   PARALLEL,
+};
+
+struct FailedSync {
+  size_t file;
+  std::exception_ptr error;
 };
 
 enum class FileExistence : uint8_t {
@@ -535,8 +541,9 @@ class FileSystem {
   //! Makes the bytes of the closed files at [paths] durable. A local file
   //! system starts writing all of them back before it waits for any, so their
   //! blocks are allocated in one journal transaction
-  virtual void SyncFiles(std::span<const std::string> paths,
-                         optional_ptr<FileOpener> opener = nullptr);
+  [[nodiscard]] virtual std::vector<FailedSync> SyncFiles(
+    std::span<const std::string> paths,
+    optional_ptr<FileOpener> opener = nullptr);
   //! Abandon an incomplete write represented by this file handle.
   virtual void AbortFileWrite(FileHandle& handle);
   //! Gets the working directory

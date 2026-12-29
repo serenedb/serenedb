@@ -262,13 +262,13 @@ void HookFileSystem::SyncDirectory(
   _inner.SyncDirectory(directory, opener);
 }
 
-void HookFileSystem::SyncFiles(
+std::vector<duckdb::FailedSync> HookFileSystem::SyncFiles(
   std::span<const std::string> paths,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   for (const auto& path : paths) {
     OnSync(Name(path));
   }
-  _inner.SyncFiles(paths, opener);
+  return _inner.SyncFiles(paths, opener);
 }
 
 }  // namespace tests

@@ -117,8 +117,9 @@ class LocalFileSystem : public FileSystem {
   void HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(std::span<const std::string> paths,
-                 optional_ptr<FileOpener> opener = nullptr) override;
+  std::vector<FailedSync> SyncFiles(
+    std::span<const std::string> paths,
+    optional_ptr<FileOpener> opener = nullptr) override;
   //! Close and remove an incomplete output file
   void AbortFileWrite(FileHandle& handle) override;
 

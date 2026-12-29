@@ -248,24 +248,31 @@ void VirtualFileSystem::SyncDirectory(const std::string& directory,
   FindFileSystem(directory).SyncDirectory(directory, opener);
 }
 
-void VirtualFileSystem::SyncFiles(std::span<const std::string> paths,
-                                  optional_ptr<FileOpener> opener) {
-  using Batch =
-    std::pair<std::reference_wrapper<FileSystem>, std::vector<std::string>>;
+std::vector<FailedSync> VirtualFileSystem::SyncFiles(
+  std::span<const std::string> paths, optional_ptr<FileOpener> opener) {
+  struct Batch {
+    FileSystem* fs;
+    std::vector<std::string> paths;
+    std::vector<size_t> files;
+  };
   std::vector<Batch> batches;
-  for (auto& path : paths) {
-    auto& fs = FindFileSystem(path);
-    auto batch = absl::c_find_if(batches, [&](const Batch& entry) {
-      return RefersToSameObject(entry.first.get(), fs);
-    });
+  for (size_t file = 0; file != paths.size(); ++file) {
+    auto* fs = &FindFileSystem(paths[file]);
+    auto batch = absl::c_find_if(
+      batches, [&](const Batch& entry) { return entry.fs == fs; });
     if (batch == batches.end()) {
-      batch = batches.emplace(batches.end(), fs, std::vector<std::string>());
+      batch = batches.insert(batches.end(), Batch{.fs = fs});
     }
-    batch->second.push_back(path);
+    batch->paths.push_back(paths[file]);
+    batch->files.push_back(file);
   }
-  for (auto& batch : batches) {
-    batch.first.get().SyncFiles(batch.second, opener);
+  std::vector<FailedSync> failed;
+  for (const auto& batch : batches) {
+    for (auto& [file, error] : batch.fs->SyncFiles(batch.paths, opener)) {
+      failed.emplace_back(batch.files[file], std::move(error));
+    }
   }
+  return failed;
 }
 
 // need to look up correct fs for this

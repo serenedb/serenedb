@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <exception>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <utility>
@@ -45,20 +47,35 @@ namespace {
 struct SyncFiles {
   duckdb::FileSystem* fs;
   std::vector<std::string> paths;
+  std::exception_ptr error;
+};
+
+struct FilesOfFs {
+  duckdb::FileSystem* fs;
+  std::vector<std::string> paths;
+  std::vector<SyncFiles*> owners;
 };
 
 void SyncBatch(GroupCommit<SyncFiles>::Batch batch) {
-  std::vector<SyncFiles> by_fs;
-  for (const auto* files : batch) {
+  SDB_PARK_ONCE_ON_FAILURE("pause_segment_sync");
+  std::vector<FilesOfFs> by_fs;
+  for (auto* files : batch) {
     auto it = absl::c_find_if(
-      by_fs, [&](const SyncFiles& same) { return same.fs == files->fs; });
+      by_fs, [&](const FilesOfFs& same) { return same.fs == files->fs; });
     if (it == by_fs.end()) {
-      it = by_fs.insert(by_fs.end(), SyncFiles{.fs = files->fs});
+      it = by_fs.insert(by_fs.end(), FilesOfFs{.fs = files->fs});
     }
-    it->paths.insert(it->paths.end(), files->paths.begin(), files->paths.end());
+    it->owners.insert(it->owners.end(), files->paths.size(), files);
+    it->paths.insert(it->paths.end(),
+                     std::make_move_iterator(files->paths.begin()),
+                     std::make_move_iterator(files->paths.end()));
   }
-  for (const auto& [fs, paths] : by_fs) {
-    fs->SyncFiles(paths);
+  for (const auto& [fs, paths, owners] : by_fs) {
+    for (auto& [file, error] : fs->SyncFiles(paths)) {
+      if (auto& own = owners[file]->error; !own) {
+        own = std::move(error);
+      }
+    }
   }
 }
 
@@ -200,6 +217,9 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   }
   duckdb::TaskScheduler::BlockingScope blocking;
   FlushSyncs().Submit(files, SyncBatch);
+  if (files.error) {
+    std::rethrow_exception(files.error);
+  }
 }
 
 Segment::Segment(const std::shared_ptr<const SegmentDirectory>& directory,

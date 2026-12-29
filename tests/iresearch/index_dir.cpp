@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <exception>
+
 #include "iresearch/formats/hnsw/bases.hpp"
 #include "iresearch/formats/index_writer.hpp"
 #include "iresearch/formats/segment_file.hpp"
@@ -265,7 +267,9 @@ void IndexDir::Sync(std::span<const std::string_view> names) const {
   for (const auto name : names) {
     paths.push_back(Fs().JoinPath(Root(), name));
   }
-  Fs().SyncFiles(paths);
+  if (const auto failed = Fs().SyncFiles(paths); !failed.empty()) {
+    std::rethrow_exception(failed.front().error);
+  }
 }
 
 void IndexDir::Compact(std::string_view name) const {

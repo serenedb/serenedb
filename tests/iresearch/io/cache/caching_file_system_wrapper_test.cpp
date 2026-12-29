@@ -463,7 +463,7 @@ TEST_F(CachingFileSystemWrapperTest, ListAndSyncFiles) {
     nullptr, {.strict = true}));
   absl::c_sort(listed);
   EXPECT_EQ(listed, expected);
-  wrapper.SyncFiles({files.front()->Path()});
+  EXPECT_TRUE(wrapper.SyncFiles({files.front()->Path()}).empty());
   wrapper.SyncDirectory(directory);
 }
 

@@ -111,7 +111,7 @@ class HookFileSystem : public duckdb::FileSystem {
   void SyncDirectory(
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
-  void SyncFiles(
+  std::vector<duckdb::FailedSync> SyncFiles(
     std::span<const std::string> paths,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) override;
 

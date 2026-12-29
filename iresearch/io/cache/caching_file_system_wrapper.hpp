@@ -100,8 +100,9 @@ class CachingFileSystemWrapper
   void FileSync(FileHandle& handle) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(std::span<const std::string> paths,
-                 optional_ptr<FileOpener> opener = nullptr) override;
+  std::vector<FailedSync> SyncFiles(
+    std::span<const std::string> paths,
+    optional_ptr<FileOpener> opener = nullptr) override;
 
   FileExistence TryDirectoryExists(
     const std::string& directory, optional_ptr<FileOpener> opener = nullptr,

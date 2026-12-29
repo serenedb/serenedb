@@ -103,13 +103,13 @@ class OpenerFileSystem : public FileSystem {
     VerifyCanAccessDirectory(directory, FileUse::Write);
     GetFileSystem().SyncDirectory(directory, GetOpener());
   }
-  void SyncFiles(std::span<const std::string> paths,
-                 optional_ptr<FileOpener> opener) override {
+  std::vector<FailedSync> SyncFiles(std::span<const std::string> paths,
+                                    optional_ptr<FileOpener> opener) override {
     VerifyNoOpener(opener);
     for (auto& path : paths) {
       VerifyCanAccessFile(path, FileUse::Write);
     }
-    GetFileSystem().SyncFiles(paths, GetOpener());
+    return GetFileSystem().SyncFiles(paths, GetOpener());
   }
 
   FileExistence TryDirectoryExists(const std::string& directory,

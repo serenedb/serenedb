@@ -22,6 +22,7 @@
 #include "server/formats/multi_file/reader.hpp"
 #include "server/planner/filter/table_filter.hpp"
 #include "server/remote/iceberg/planning/equality_delete_fast_filter.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 #include "server/session/result/batched_data_collection.hpp"
 

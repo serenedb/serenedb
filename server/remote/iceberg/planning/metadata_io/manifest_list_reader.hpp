@@ -11,14 +11,24 @@
 
 #pragma once
 
-#include <vector>
-
-#include "iresearch/vector/data_chunk.hpp"
-#include "server/remote/iceberg/metadata/manifest_list.hpp"
+#include "server/remote/iceberg/planning/metadata_io/base_manifest_reader.hpp"
 
 namespace duckdb {
+namespace manifest_list {
 
-void ReadManifestListChunk(DataChunk& chunk, int32_t table_format_version,
-                           std::vector<IcebergManifestListEntry>& result);
+//! Produces IcebergManifests read, from the 'manifest_list'
+class ManifestListReader : public BaseManifestReader {
+ public:
+  ManifestListReader(const AvroScan& scan);
+  ~ManifestListReader() override;
 
+ public:
+  void Read();
+
+ public:
+  static void ReadChunk(DataChunk& chunk, idx_t table_format_version,
+                        std::vector<IcebergManifestListEntry>& result);
+};
+
+}  // namespace manifest_list
 }  // namespace duckdb

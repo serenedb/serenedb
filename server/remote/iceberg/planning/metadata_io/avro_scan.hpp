@@ -27,6 +27,8 @@
 
 namespace duckdb {
 
+class BaseManifestReader;
+
 class AvroScan {
  public:
   AvroScan(const std::string& path, ClientContext& context,
@@ -45,7 +47,10 @@ class AvroScan {
     optional_ptr<ManifestEntryReadState> read_state = nullptr,
     std::vector<idx_t> manifest_indexes = {});
 
-  void ReadAll() const;
+ public:
+  void InitializeChunk(DataChunk& chunk) const;
+  const std::vector<column_t>& GetColumnIds() const;
+  idx_t IcebergVersion() const;
 
  public:
   ClientContext& context;
@@ -53,20 +58,6 @@ class AvroScan {
   IcebergFileScan files;
   std::unique_ptr<GlobalTableFunctionState> global_state;
   std::vector<column_t> column_ids;
-};
-
-class AvroScanReader {
- public:
-  explicit AvroScanReader(const AvroScan& scan) : _scan(scan) {}
-
-  bool Finished() const { return _finished; }
-  void Read();
-
- private:
-  const AvroScan& _scan;
-  DataChunk _chunk;
-  std::unique_ptr<LocalTableFunctionState> _local_state;
-  bool _finished = false;
 };
 
 }  // namespace duckdb

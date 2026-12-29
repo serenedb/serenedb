@@ -37,6 +37,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/remote/iceberg/options.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 #include "server/remote/iceberg/planning/snapshot_scan_info.hpp"
 
 namespace sdb::remote {
@@ -209,8 +210,12 @@ void LoadEntries(duckdb::ClientContext& context,
     }
     std::vector<IcebergManifestListEntry> scanned;
     scanned.push_back(std::move(manifest));
-    duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "", metadata, context)
-      ->ReadAll();
+    const auto scan = duckdb::AvroScan::ScanManifest(snapshot, scanned, {}, "",
+                                                     metadata, context);
+    duckdb::manifest_file::ManifestReader reader{*scan};
+    while (!reader.Finished()) {
+      reader.Read();
+    }
     manifest = std::move(scanned.front());
     manifest.file.SetCountsFromEntries(manifest.GetOrCreateManifestEntries());
   });

@@ -36,6 +36,9 @@ class IcebergAvroScanInfo : public TableFunctionInfo {
   ~IcebergAvroScanInfo() override;
 
  public:
+  idx_t IcebergVersion() const { return metadata.iceberg_version; }
+
+ public:
   AvroScanInfoType type;
   const IcebergTableMetadata& metadata;
   const IcebergSnapshotScanInfo& snapshot_info;

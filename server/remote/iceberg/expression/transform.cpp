@@ -220,12 +220,35 @@ IcebergTransform::IcebergTransform(const std::string& transform)
   }
 }
 
+LogicalType IcebergTransform::GetBoundsType(const LogicalType& input) const {
+  switch (type) {
+    case IcebergTransformType::IDENTITY: {
+      //! Appendix A: Avro Data Type Mappings
+      //! The avro reader return will return the correct identity types now
+      return input;
+    }
+    case IcebergTransformType::BUCKET:
+      return LogicalType::INTEGER;
+    case IcebergTransformType::TRUNCATE:
+      return input;
+    case IcebergTransformType::DAY:
+    case IcebergTransformType::YEAR:
+    case IcebergTransformType::MONTH:
+    case IcebergTransformType::HOUR:
+      return LogicalType::INTEGER;
+    case IcebergTransformType::VOID:
+      return input;
+    default:
+      throw InvalidConfigurationException(
+        "Can't produce a result type for transform %s and input type %s",
+        raw_transform, input.ToString());
+  }
+}
+
 LogicalType IcebergTransform::GetSerializedType(
   const LogicalType& input) const {
   switch (type) {
     case IcebergTransformType::IDENTITY:
-      //! Appendix A: Avro Data Type Mappings
-      //! The avro reader return will return the correct identity types now
       return input;
     case IcebergTransformType::TRUNCATE:
       return input;

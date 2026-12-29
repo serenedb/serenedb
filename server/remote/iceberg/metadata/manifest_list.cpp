@@ -25,13 +25,16 @@
 #include "re2/re2.h"
 #include "server/remote/iceberg/expression/transform.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
-#include "server/remote/iceberg/metadata/avro_file.hpp"
+#include "server/remote/iceberg/file_writer.hpp"
+#include "server/remote/iceberg/metadata/avro_codec.hpp"
 #include "server/remote/iceberg/metadata/manifest.hpp"
 #include "server/remote/iceberg/metadata/manifest_list.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 #include "server/remote/iceberg/metadata/partition_spec.hpp"
 #include "server/remote/iceberg/metadata/pending_manifest.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_list_reader.hpp"
+#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
 #include "server/remote/iceberg/utils.hpp"
 
 namespace duckdb {
@@ -57,6 +60,36 @@ IcebergManifestMetadata IcebergManifestMetadata::FromTableMetadata(
     partition_spec_id ? *partition_spec_id
                       : NumericCast<int32_t>(table_metadata.default_spec_id),
     NumericCast<int32_t>(table_metadata.iceberg_version), content);
+}
+
+irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
+  const IcebergTableMetadata& table_metadata,
+  const IcebergManifestMetadata& manifest_metadata) {
+  irs::containers::FlatHashMap<std::string, std::string> result;
+  result.reserve(6);
+  auto schema_id = manifest_metadata.schema_id;
+  auto partition_spec_id = manifest_metadata.partition_spec_id;
+  auto format_version = manifest_metadata.format_version;
+  auto content = manifest_metadata.content;
+
+  JSONWriter writer;
+  writer.SetRoot(
+    table_metadata.GetSchemaFromId(schema_id).ToRESTObject().ToJSON(writer));
+  result.emplace("schema", writer.ToString(JSONWriteFlags::ALLOW_INF_AND_NAN));
+  result.emplace("schema-id", absl::StrCat(schema_id));
+
+  auto partition_spec = table_metadata.FindPartitionSpecById(partition_spec_id);
+  if (!partition_spec) {
+    throw InvalidConfigurationException(
+      absl::StrCat("Cannot find partition spec with id ", partition_spec_id));
+  }
+  result.emplace("partition-spec", partition_spec->FieldsToJSONString());
+  result.emplace("partition-spec-id", absl::StrCat(partition_spec_id));
+  result.emplace("format-version", absl::StrCat(format_version));
+  result.emplace("content", content == IcebergManifestContentType::DATA
+                              ? "data"
+                              : "deletes");
+  return result;
 }
 
 IcebergManifestCounts IcebergManifestCounts::Zero() {
@@ -381,11 +414,52 @@ IcebergManifestList::GetManifestListEntries() {
   return std::move(manifest_entries);
 }
 
+LogicalType IcebergManifestList::FieldSummaryType() {
+  child_list_t<LogicalType> children;
+  children.emplace_back("contains_null", LogicalType::BOOLEAN);
+  children.emplace_back("contains_nan", LogicalType::BOOLEAN);
+  children.emplace_back("lower_bound", LogicalType::BLOB);
+  children.emplace_back("upper_bound", LogicalType::BLOB);
+  auto field_summary = LogicalType::STRUCT(children);
+
+  return LogicalType::LIST(field_summary);
+}
+
 namespace manifest_list {
 namespace {
 
+struct AvroBindSchemaMetadata {
+  child_list_t<Value> field_ids;
+  std::vector<Identifier> names;
+  std::vector<LogicalType> types;
+};
+
 using FieldSummaryListWriter = VectorWriter<
   VectorListType<VectorStructType<bool, bool, string_t, string_t>>>;
+
+static Value CreateFieldID(int32_t field_id, bool nullable) {
+  child_list_t<Value> fields;
+  fields.emplace_back("__duckdb_field_id", Value::INTEGER(field_id));
+  fields.emplace_back("__duckdb_nullable", Value::BOOLEAN(nullable));
+  return Value::STRUCT(fields);
+}
+
+static void AddSimpleColumn(AvroBindSchemaMetadata& metadata,
+                            const std::string& name, const LogicalType& type,
+                            int32_t field_id, bool nullable) {
+  metadata.names.push_back(Identifier(name));
+  metadata.types.push_back(type);
+  metadata.field_ids.emplace_back(name, CreateFieldID(field_id, nullable));
+}
+
+template<typename WRITER>
+static void WriteBlobField(WRITER& writer, const Value& value) {
+  if (value.IsNull()) {
+    writer.WriteNull();
+    return;
+  }
+  writer.WriteValue(value.GetValueUnsafe<string_t>());
+}
 
 static void WritePartitions(FieldSummaryListWriter& writer,
                             const ManifestPartitions& partitions) {
@@ -401,9 +475,13 @@ static void WritePartitions(FieldSummaryListWriter& writer,
       [&](auto& contains_null_writer, auto& contains_nan_writer,
           auto& lower_bound_writer, auto& upper_bound_writer) {
         contains_null_writer.WriteValue(summary.contains_null);
-        WriteOptional(contains_nan_writer, summary.contains_nan);
-        WriteBlob(lower_bound_writer, summary.lower_bound);
-        WriteBlob(upper_bound_writer, summary.upper_bound);
+        if (summary.contains_nan) {
+          contains_nan_writer.WriteValue(*summary.contains_nan);
+        } else {
+          contains_nan_writer.WriteNull();
+        }
+        WriteBlobField(lower_bound_writer, summary.lower_bound);
+        WriteBlobField(upper_bound_writer, summary.upper_bound);
       });
   }
 }
@@ -412,50 +490,44 @@ template<typename T>
 static void WriteManifestCount(VectorWriter<T>& writer,
                                const std::optional<idx_t>& count, bool required,
                                const char* name) {
-  if (required && !count) {
-    throw InvalidConfigurationException("manifest_file.%s is not set", name);
+  if (!count) {
+    if (required) {
+      throw InvalidConfigurationException("manifest_file.%s is not set", name);
+    }
+    writer.WriteNull();
+    return;
   }
-  WriteOptional(writer, count);
+  writer.WriteValue(static_cast<T>(*count));
 }
 
 struct ManifestListVectorWriters {
   explicit ManifestListVectorWriters(DataChunk& data, idx_t row_count,
                                      bool counts_required_p)
-    : manifest_path(data.data[ManifestListColumn::ManifestPath], row_count, 0),
-      manifest_length(data.data[ManifestListColumn::ManifestLength], row_count,
-                      0),
-      partition_spec_id(data.data[ManifestListColumn::PartitionSpecId],
-                        row_count, 0),
-      added_snapshot_id(data.data[ManifestListColumn::AddedSnapshotId],
-                        row_count, 0),
-      added_files_count(data.data[ManifestListColumn::AddedFilesCount],
-                        row_count, 0),
-      existing_files_count(data.data[ManifestListColumn::ExistingFilesCount],
-                           row_count, 0),
-      deleted_files_count(data.data[ManifestListColumn::DeletedFilesCount],
-                          row_count, 0),
-      added_rows_count(data.data[ManifestListColumn::AddedRowsCount], row_count,
-                       0),
-      existing_rows_count(data.data[ManifestListColumn::ExistingRowsCount],
-                          row_count, 0),
-      deleted_rows_count(data.data[ManifestListColumn::DeletedRowsCount],
-                         row_count, 0),
-      partitions(data.data[ManifestListColumn::Partitions], row_count, 0),
+    : manifest_path(data.data[MANIFEST_PATH_INDEX], row_count, 0),
+      manifest_length(data.data[MANIFEST_LENGTH_INDEX], row_count, 0),
+      partition_spec_id(data.data[PARTITION_SPEC_ID_INDEX], row_count, 0),
+      added_snapshot_id(data.data[ADDED_SNAPSHOT_ID_INDEX], row_count, 0),
+      added_files_count(data.data[ADDED_FILES_COUNT_INDEX], row_count, 0),
+      existing_files_count(data.data[EXISTING_FILES_COUNT_INDEX], row_count, 0),
+      deleted_files_count(data.data[DELETED_FILES_COUNT_INDEX], row_count, 0),
+      added_rows_count(data.data[ADDED_ROWS_COUNT_INDEX], row_count, 0),
+      existing_rows_count(data.data[EXISTING_ROWS_COUNT_INDEX], row_count, 0),
+      deleted_rows_count(data.data[DELETED_ROWS_COUNT_INDEX], row_count, 0),
+      partitions(data.data[PARTITIONS_INDEX], row_count, 0),
       counts_required(counts_required_p) {
-    if (data.ColumnCount() > ManifestListColumn::Content) {
-      content.emplace(data.data[ManifestListColumn::Content], row_count, 0);
-      sequence_number.emplace(data.data[ManifestListColumn::SequenceNumber],
-                              row_count, 0);
-      min_sequence_number.emplace(
-        data.data[ManifestListColumn::MinSequenceNumber], row_count, 0);
+    if (data.ColumnCount() > CONTENT_INDEX) {
+      content.emplace(data.data[CONTENT_INDEX], row_count, 0);
+      sequence_number.emplace(data.data[SEQUENCE_NUMBER_INDEX], row_count, 0);
+      min_sequence_number.emplace(data.data[MIN_SEQUENCE_NUMBER_INDEX],
+                                  row_count, 0);
     }
-    if (data.ColumnCount() > ManifestListColumn::FirstRowId) {
-      first_row_id.emplace(data.data[ManifestListColumn::FirstRowId], row_count,
-                           0);
+    if (data.ColumnCount() > FIRST_ROW_ID_INDEX) {
+      first_row_id.emplace(data.data[FIRST_ROW_ID_INDEX], row_count, 0);
     }
   }
 
-  void WriteRow(const IcebergManifestFile& manifest, idx_t& next_row_id) {
+  void WriteRow(const IcebergManifestFile& manifest,
+                idx_t* next_row_id = nullptr) {
     manifest_path.WriteValue(string_t(manifest.manifest_path));
     manifest_length.WriteValue(manifest.manifest_length);
     partition_spec_id.WriteValue(manifest.partition_spec_id);
@@ -499,19 +571,40 @@ struct ManifestListVectorWriters {
     }
     auto row_id = manifest.first_row_id;
     if (!row_id && manifest.content == IcebergManifestContentType::DATA) {
+      D_ASSERT(next_row_id);
       if (!manifest.counts || !manifest.counts->added_rows_count ||
           !manifest.counts->existing_rows_count) {
         throw InvalidConfigurationException(
           "manifest_file row counts are not set");
       }
-      row_id = static_cast<int64_t>(next_row_id);
-      next_row_id += *manifest.counts->added_rows_count;
-      next_row_id += *manifest.counts->existing_rows_count;
+      row_id = static_cast<int64_t>(*next_row_id);
+      *next_row_id += *manifest.counts->added_rows_count;
+      *next_row_id += *manifest.counts->existing_rows_count;
     }
-    WriteOptional(*first_row_id, row_id);
+    if (row_id) {
+      first_row_id->WriteValue(*row_id);
+    } else {
+      first_row_id->WriteNull();
+    }
   }
 
  private:
+  static constexpr idx_t MANIFEST_PATH_INDEX = 0;
+  static constexpr idx_t MANIFEST_LENGTH_INDEX = 1;
+  static constexpr idx_t PARTITION_SPEC_ID_INDEX = 2;
+  static constexpr idx_t ADDED_SNAPSHOT_ID_INDEX = 3;
+  static constexpr idx_t ADDED_FILES_COUNT_INDEX = 4;
+  static constexpr idx_t EXISTING_FILES_COUNT_INDEX = 5;
+  static constexpr idx_t DELETED_FILES_COUNT_INDEX = 6;
+  static constexpr idx_t ADDED_ROWS_COUNT_INDEX = 7;
+  static constexpr idx_t EXISTING_ROWS_COUNT_INDEX = 8;
+  static constexpr idx_t DELETED_ROWS_COUNT_INDEX = 9;
+  static constexpr idx_t PARTITIONS_INDEX = 10;
+  static constexpr idx_t CONTENT_INDEX = 11;
+  static constexpr idx_t SEQUENCE_NUMBER_INDEX = 12;
+  static constexpr idx_t MIN_SEQUENCE_NUMBER_INDEX = 13;
+  static constexpr idx_t FIRST_ROW_ID_INDEX = 14;
+
   VectorWriter<string_t> manifest_path;
   VectorWriter<int64_t> manifest_length;
   VectorWriter<int32_t> partition_spec_id;
@@ -532,27 +625,139 @@ struct ManifestListVectorWriters {
 
 }  // namespace
 
+static Value FieldSummaryFieldIds() {
+  child_list_t<Value> children;
+  children.emplace_back("contains_null",
+                        CreateFieldID(FIELD_SUMMARY_CONTAINS_NULL, false));
+  children.emplace_back("contains_nan",
+                        CreateFieldID(FIELD_SUMMARY_CONTAINS_NAN, true));
+  children.emplace_back("lower_bound",
+                        CreateFieldID(FIELD_SUMMARY_LOWER_BOUND, true));
+  children.emplace_back("upper_bound",
+                        CreateFieldID(FIELD_SUMMARY_UPPER_BOUND, true));
+  children.emplace_back("__duckdb_field_id",
+                        Value::INTEGER(PARTITIONS_ELEMENT));
+  children.emplace_back("__duckdb_nullable", Value::BOOLEAN(false));
+  auto field_summary = Value::STRUCT(children);
+
+  child_list_t<Value> list_children;
+  list_children.emplace_back("list", field_summary);
+  list_children.emplace_back("__duckdb_field_id", Value::INTEGER(PARTITIONS));
+  return Value::STRUCT(list_children);
+}
+
 void WriteToFile(const IcebergTableMetadata& table_metadata,
                  const IcebergManifestList& manifest_list,
                  ClientContext& context) {
-  const auto& manifests = manifest_list.GetManifestFilesConst();
-  const auto fields = ManifestListFields(table_metadata.iceberg_version);
-  idx_t next_row_id = table_metadata.next_row_id.value_or(0);
-  WriteAvroFile(context, table_metadata,
-                {
-                  .path = manifest_list.GetPath(),
-                  .root_name = "manifest_file",
-                  .fields = fields,
-                  .metadata = {},
-                },
-                manifests.size(),
-                [&](DataChunk& chunk, idx_t offset, idx_t count) {
-                  ManifestListVectorWriters writers(
-                    chunk, count, table_metadata.iceberg_version >= kIcebergV2);
-                  for (idx_t i = 0; i < count; i++) {
-                    writers.WriteRow(manifests[offset + i].file, next_row_id);
-                  }
-                });
+  //! Create the types for the DataChunk
+
+  AvroBindSchemaMetadata metadata;
+
+  // manifest_path: string - 500
+  AddSimpleColumn(metadata, "manifest_path", LogicalType::VARCHAR,
+                  MANIFEST_PATH, false);
+
+  // manifest_length: long - 501
+  AddSimpleColumn(metadata, "manifest_length", LogicalType::BIGINT,
+                  MANIFEST_LENGTH, false);
+
+  // partition_spec_id: long - 502
+  AddSimpleColumn(metadata, "partition_spec_id", LogicalType::INTEGER,
+                  PARTITION_SPEC_ID, false);
+
+  // added_snapshot_id: long - 503
+  AddSimpleColumn(metadata, "added_snapshot_id", LogicalType::BIGINT,
+                  ADDED_SNAPSHOT_ID, false);
+
+  const bool counts_nullable = table_metadata.iceberg_version == 1;
+
+  // added_files_count: int - 504
+  AddSimpleColumn(metadata, "added_files_count", LogicalType::INTEGER,
+                  ADDED_FILES_COUNT, counts_nullable);
+
+  // existing_files_count: int - 505
+  AddSimpleColumn(metadata, "existing_files_count", LogicalType::INTEGER,
+                  EXISTING_FILES_COUNT, counts_nullable);
+
+  // deleted_files_count: int - 506
+  AddSimpleColumn(metadata, "deleted_files_count", LogicalType::INTEGER,
+                  DELETED_FILES_COUNT, counts_nullable);
+
+  // added_rows_count: long - 512
+  AddSimpleColumn(metadata, "added_rows_count", LogicalType::BIGINT,
+                  ADDED_ROWS_COUNT, counts_nullable);
+
+  // existing_rows_count: long - 513
+  AddSimpleColumn(metadata, "existing_rows_count", LogicalType::BIGINT,
+                  EXISTING_ROWS_COUNT, counts_nullable);
+
+  // deleted_rows_count: long - 514
+  AddSimpleColumn(metadata, "deleted_rows_count", LogicalType::BIGINT,
+                  DELETED_ROWS_COUNT, counts_nullable);
+
+  // partitions: list<508: field_summary> - 507
+  metadata.names.push_back("partitions");
+  metadata.types.push_back(IcebergManifestList::FieldSummaryType());
+  metadata.field_ids.emplace_back("partitions", FieldSummaryFieldIds());
+
+  if (table_metadata.iceberg_version >= 2) {
+    // content: int - 517
+    AddSimpleColumn(metadata, "content", LogicalType::INTEGER, CONTENT, false);
+
+    // sequence_number: long - 515
+    AddSimpleColumn(metadata, "sequence_number", LogicalType::BIGINT,
+                    SEQUENCE_NUMBER, false);
+
+    // min_sequence_number: long - 516
+    AddSimpleColumn(metadata, "min_sequence_number", LogicalType::BIGINT,
+                    MIN_SEQUENCE_NUMBER, false);
+  }
+
+  if (table_metadata.iceberg_version >= 3) {
+    //! first_row_id: long - 520
+    AddSimpleColumn(metadata, "first_row_id", LogicalType::BIGINT, FIRST_ROW_ID,
+                    true);
+  }
+
+  //! Populate the DataChunk with the manifests
+  auto& manifest_files = manifest_list.GetManifestFilesConst();
+  DataChunk data;
+  data.Initialize(context, metadata.types, STANDARD_VECTOR_SIZE);
+
+  idx_t next_row_id;
+  if (table_metadata.next_row_id) {
+    next_row_id = *table_metadata.next_row_id;
+  } else {
+    next_row_id = 0;
+  }
+
+  IcebergFileWriter file(context,
+                         iceberg_avro_codec::AvroFile(
+                           table_metadata, manifest_list.GetPath(),
+                           "manifest_file", std::move(metadata.field_ids)),
+                         metadata.names, metadata.types);
+
+  for (idx_t offset = 0; offset < manifest_files.size();
+       offset += STANDARD_VECTOR_SIZE) {
+    const auto chunk_count =
+      std::min<idx_t>(STANDARD_VECTOR_SIZE, manifest_files.size() - offset);
+    if (offset > 0) {
+      data.Reset();
+    }
+
+    ManifestListVectorWriters writers(data, chunk_count,
+                                      table_metadata.iceberg_version >= 2);
+    for (idx_t i = 0; i < chunk_count; i++) {
+      const auto& manifest_entry = manifest_files[offset + i];
+      const auto& manifest = manifest_entry.file;
+      writers.WriteRow(
+        manifest, table_metadata.iceberg_version >= 3 ? &next_row_id : nullptr);
+    }
+
+    data.SetChildCardinality(chunk_count);
+    file.Write(data);
+  }
+  file.Close();
 }
 
 }  // namespace manifest_list
@@ -560,8 +765,7 @@ void WriteToFile(const IcebergTableMetadata& table_metadata,
 void IcebergManifestList::LoadManifestFiles(
   const IcebergSnapshotScanInfo& snapshot_info,
   const IcebergTableMetadata& metadata, ClientContext& context,
-  std::vector<IcebergManifestListEntry>& result,
-  const std::string& iceberg_path, const IcebergOptions& options) {
+  std::vector<IcebergManifestListEntry>& result) {
   auto& snapshot = *snapshot_info.snapshot;
   if (!snapshot.manifests.empty()) {
     irs::containers::ReserveMore(result, snapshot.manifests.size());
@@ -582,14 +786,13 @@ void IcebergManifestList::LoadManifestFiles(
       "Snapshot must contain either 'manifest-list' or 'manifests'");
   }
 
-  AvroScan::ScanManifestList(
-    snapshot_info, metadata, context,
-    options.allow_moved_paths
-      ? IcebergUtils::GetFullPath(iceberg_path, metadata.location,
-                                  snapshot.manifest_list)
-      : snapshot.manifest_list,
-    result)
-    ->ReadAll();
+  auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
+                                         snapshot.manifest_list, result);
+  auto manifest_list_reader =
+    std::make_unique<manifest_list::ManifestListReader>(*scan);
+  while (!manifest_list_reader->Finished()) {
+    manifest_list_reader->Read();
+  }
 }
 
 std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
@@ -606,13 +809,34 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(
   auto ret = std::make_unique<IcebergManifestList>(
     *snapshot.snapshot_id, *snapshot.sequence_number, snapshot.manifest_list);
 
-  LoadManifestFiles(snapshot_info, metadata, context, ret->manifest_entries,
-                    iceberg_path, options);
+  if (!snapshot.manifests.empty()) {
+    LoadManifestFiles(snapshot_info, metadata, context, ret->manifest_entries);
+  } else {
+    auto manifest_list_full_path =
+      options.allow_moved_paths
+        ? IcebergUtils::GetFullPath(iceberg_path, metadata.location,
+                                    snapshot.manifest_list)
+        : snapshot.manifest_list;
+    auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context,
+                                           manifest_list_full_path,
+                                           ret->manifest_entries);
+    auto manifest_list_reader =
+      std::make_unique<manifest_list::ManifestListReader>(*scan);
+    while (!manifest_list_reader->Finished()) {
+      manifest_list_reader->Read();
+    }
+  }
 
   //! Read all manifest files, producing 'manifest_entry' items
-  AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options,
-                         iceberg_path, metadata, context)
-    ->ReadAll();
+  auto manifest_scan =
+    AvroScan::ScanManifest(snapshot_info, ret->manifest_entries, options,
+                           iceberg_path, metadata, context);
+  auto manifest_file_reader =
+    std::make_unique<manifest_file::ManifestReader>(*manifest_scan);
+
+  while (!manifest_file_reader->Finished()) {
+    manifest_file_reader->Read();
+  }
   return ret;
 }
 

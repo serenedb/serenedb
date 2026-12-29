@@ -68,8 +68,7 @@ target_sources(
         iceberg/function/scan_task_codec.cpp
         iceberg/function/scan_tasks.cpp
         iceberg/function/snapshots.cpp
-        iceberg/metadata/avro_fields.cpp
-        iceberg/metadata/avro_file.cpp
+        iceberg/metadata/avro_codec.cpp
         iceberg/metadata/column_definition.cpp
         iceberg/metadata/field_mapping.cpp
         iceberg/metadata/manifest.cpp
@@ -96,6 +95,7 @@ target_sources(
         iceberg/planning/metadata_io/avro_multi_file_list.cpp
         iceberg/planning/metadata_io/avro_multi_file_reader.cpp
         iceberg/planning/metadata_io/avro_scan.cpp
+        iceberg/planning/metadata_io/base_manifest_reader.cpp
         iceberg/planning/metadata_io/bound_manifest_entry.cpp
         iceberg/planning/metadata_io/bound_manifest_list_entry.cpp
         iceberg/planning/metadata_io/deletes_file_reader.cpp

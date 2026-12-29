@@ -59,32 +59,14 @@ std::unique_ptr<AvroScan> AvroScan::ScanManifestList(
   return std::make_unique<AvroScan>(path, context, std::move(avro_scan_info));
 }
 
-void AvroScan::ReadAll() const {
-  AvroScanReader reader(*this);
-  while (!reader.Finished()) {
-    reader.Read();
-  }
+void AvroScan::InitializeChunk(DataChunk& chunk) const {
+  chunk.Initialize(context, files.types, STANDARD_VECTOR_SIZE);
 }
 
-void AvroScanReader::Read() {
-  if (_finished) {
-    return;
-  }
-  const auto& files = _scan.files;
-  if (!_local_state) {
-    ThreadContext thread_context(_scan.context);
-    ExecutionContext execution_context(_scan.context, thread_context, nullptr);
-    TableFunctionInitInput input(files.bind_data.get(), _scan.column_ids,
-                                 std::vector<idx_t>(), nullptr);
-    _local_state = files.function.init_local(execution_context, input,
-                                             _scan.global_state.get());
-    _chunk.Initialize(_scan.context, files.types, STANDARD_VECTOR_SIZE);
-  }
-  TableFunctionInput input(files.bind_data.get(), _local_state.get(),
-                           _scan.global_state.get());
-  _chunk.Reset();
-  files.function.function(_scan.context, input, _chunk);
-  _finished = _chunk.size() == 0;
+const std::vector<column_t>& AvroScan::GetColumnIds() const {
+  return column_ids;
 }
+
+idx_t AvroScan::IcebergVersion() const { return scan_info->IcebergVersion(); }
 
 }  // namespace duckdb

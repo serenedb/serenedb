@@ -41,6 +41,8 @@ std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(
   return std::make_unique<CpuIvfBuildBackend>();
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 void RunWithCpuFallback(std::unique_ptr<IvfBuildBackend>& backend,
                         absl::FunctionRef<void(IvfBuildBackend&)> work) {
   try {

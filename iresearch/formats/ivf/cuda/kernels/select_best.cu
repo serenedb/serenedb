@@ -64,6 +64,8 @@ __global__ void SelectBestKernel(const float* __restrict__ scores,
 
 }  // namespace
 
+////////////////////////////////////////////////////////////////////////////////
+
 void SelectBest(const float* scores, uint32_t rows, uint32_t cols,
                 uint32_t first, float* best, uint32_t* best_id,
                 cudaStream_t stream) {

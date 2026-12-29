@@ -39,6 +39,8 @@ bool CudaIvfBuildBackend::Available() {
   return kAvailable;
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 cuda::FlatSearch& CudaIvfBuildBackend::Search() {
   if (!_search) {
     _search = std::make_unique<cuda::FlatSearch>(_d);
@@ -70,6 +72,8 @@ void CudaIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
   }
   Search().AssignRows(k, centroids.data(), n, rows.data(), out);
 }
+
+////////////////////////////////////////////////////////////////////////////////
 
 void CudaIvfBuildBackend::EncodePayload(QuantizerWriter& qw,
                                         duckdb::WriteStream& out,

@@ -41,8 +41,6 @@
 namespace duckdb {
 
 struct TpcOptions {
-  QualifiedName TableNamed(std::string_view table) const;
-
   double sf = 0;
   QualifiedName place;
   std::string suffix;
@@ -94,13 +92,5 @@ class TpcRows final {
 
 TpcOptions BindTpcOptions(ClientContext& context,
                           const TableFunctionBindInput& input);
-
-std::unique_ptr<CreateTableInfo> NewTpcTable(
-  QualifiedName name, std::span<const char* const> columns,
-  std::span<const LogicalType> types, OnCreateConflict on_conflict);
-void CreateTpcTable(ClientContext& context, std::string_view benchmark,
-                    std::unique_ptr<CreateTableInfo> table);
-const sdb::catalog::Object& TpcTableNamed(ClientContext& context,
-                                          const QualifiedName& name);
 
 }  // namespace duckdb

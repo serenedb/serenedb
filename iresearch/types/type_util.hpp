@@ -121,16 +121,6 @@ constexpr bool TypeIsNumber() {
          std::is_same<TYPE, hugeint_t>() || std::is_same<TYPE, uhugeint_t>();
 }
 
-template<typename T>
-bool IsValidType() {
-  return GetTypeId<T>() != PhysicalType::INVALID;
-}
-
-template<typename T>
-bool IsIntegerType() {
-  return TypeIsIntegral(GetTypeId<T>());
-}
-
 //! Returns the LogicalType corresponding to a C++ primitive type
 template<typename T>
 LogicalType PrimitiveToLogicalType() {

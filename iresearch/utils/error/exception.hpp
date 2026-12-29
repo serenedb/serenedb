@@ -190,29 +190,6 @@ class PermissionException : public Exception {
   explicit PermissionException(std::string_view msg, ARGS&&... params)
     : PermissionException(
         ConstructMessage(msg, std::forward<ARGS>(params)...)) {}
-
-  template<typename... ARGS>
-  static PermissionException WithDetail(std::string_view detail,
-                                        std::string_view msg,
-                                        ARGS&&... params) {
-    return PermissionException(
-      irs::containers::FlatHashMap<std::string, std::string>{
-        {"detail", std::string(detail)}},
-      ConstructMessage(msg, std::forward<ARGS>(params)...));
-  }
-  template<typename... ARGS>
-  static PermissionException WithHint(std::string_view hint,
-                                      std::string_view msg, ARGS&&... params) {
-    return PermissionException(
-      irs::containers::FlatHashMap<std::string, std::string>{
-        {"hint", std::string(hint)}},
-      ConstructMessage(msg, std::forward<ARGS>(params)...));
-  }
-
- private:
-  PermissionException(
-    const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    std::string_view msg);
 };
 
 class OutOfRangeException : public Exception {

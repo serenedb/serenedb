@@ -447,10 +447,4 @@ size_t Path::ParseUNCScheme(std::string_view input, Path& parsed) {
 }
 #endif
 
-std::string Path::AddSuffixToPath(const std::string& path,
-                                  const std::string& suffix) {
-  const auto file = WithoutQuery(path);
-  return absl::StrCat(file, suffix, std::string_view(path).substr(file.size()));
-}
-
 }  // namespace duckdb

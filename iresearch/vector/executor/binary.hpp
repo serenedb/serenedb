@@ -40,13 +40,6 @@ struct ComparisonSelectComplement<GreaterThanEquals> {
   static constexpr bool SWAP_OPERANDS = true;
 };
 
-struct DefaultNullCheckOperator {
-  template<typename LEFT_TYPE, typename RIGHT_TYPE>
-  static inline bool Operation(LEFT_TYPE left, RIGHT_TYPE right) {
-    return false;
-  }
-};
-
 struct BinaryStandardOperatorWrapper {
   template<typename FUNC, typename OP, typename LEFT_TYPE, typename RIGHT_TYPE,
            typename RESULT_TYPE>

@@ -149,12 +149,6 @@ struct JSONCommon {
  public:
   //! Constant JSON type strings
   static constexpr const char* TYPE_STRING_NULL = "NULL";
-  static constexpr const char* TYPE_STRING_BOOLEAN = "BOOLEAN";
-  static constexpr const char* TYPE_STRING_BIGINT = "BIGINT";
-  static constexpr const char* TYPE_STRING_UBIGINT = "UBIGINT";
-  static constexpr const char* TYPE_STRING_DOUBLE = "DOUBLE";
-  static constexpr const char* TYPE_STRING_HUGEINT = "HUGEINT";
-  static constexpr const char* TYPE_STRING_VARCHAR = "VARCHAR";
   static constexpr const char* TYPE_STRING_ARRAY = "ARRAY";
   static constexpr const char* TYPE_STRING_OBJECT = "OBJECT";
 

@@ -271,8 +271,6 @@ UnicodeType Analyze(const char* s, size_t len,
 
 size_t MakeValid(char* s, size_t len, char special_flag = '?');
 
-std::string RemoveInvalid(const char* s, size_t len);
-
 bool FindNextLegalUtf8(std::string& str);
 
 bool ValidUpperBound(std::string_view str, std::string& result);

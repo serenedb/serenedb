@@ -160,13 +160,6 @@ void HttpResponseWriter::WriteHeadChunked(HttpStatus status,
   _state = State::kChunkedBody;
 }
 
-void HttpResponseWriter::BeginChunk() {
-  SDB_ASSERT(!_encoder);
-  BeginRawChunk();
-}
-
-void HttpResponseWriter::EndChunk() { EndRawChunk(); }
-
 void HttpResponseWriter::Finish() {
   switch (_state) {
     case State::kChunkedBody: {

@@ -190,15 +190,6 @@ class QueryProfiler {
   void PrintProfilerOutput(optional_ptr<TreeRenderer> renderer) const;
 
  public:
-  //! Provides access to the root of the query tree, but ensures there are no
-  //! concurrent modifications This can be useful when implementing continuous
-  //! profiling or making customizations
-  void GetRootUnderLock(
-    absl::FunctionRef<void(optional_ptr<ProfilingNode>)> callback) {
-    absl::MutexLock guard(lock);
-    callback(root.get());
-  }
-
  private:
   ClientContext& context;
 
@@ -231,7 +222,6 @@ class QueryProfiler {
   TreeMap tree_map;
 
  public:
-  const TreeMap& GetTreeMap() const { return tree_map; }
   //! Top-level query metrics (total/CPU time, bytes read/written, ...), for
   //! renderers that surface a query summary.
   const QueryMetrics& GetQueryMetrics() const { return query_metrics; }

@@ -150,14 +150,6 @@ class PrimitiveDictionary {
   //! If any of the inserts caused the dictionary to be full, this returns true
   bool IsFull() const { return full; }
 
-  //! Get the target written values as a memory stream (zero-copy)
-  std::unique_ptr<MemoryStream> GetTargetMemoryStream() const {
-    auto result = std::make_unique<MemoryStream>(target_stream.GetData(),
-                                                 target_stream.GetCapacity());
-    result->SetPosition(target_stream.GetPosition());
-    return result;
-  }
-
   //! Take ownership of the target written values
   PrimitiveDictionaryTargetData TakeTargetData() {
     PrimitiveDictionaryTargetData result;

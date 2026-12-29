@@ -134,19 +134,6 @@ struct MultiFileColumnDefinition {
     return columns;
   }
 
-  static void ExtractNamesAndTypes(
-    std::span<const MultiFileColumnDefinition> columns,
-    std::vector<std::string>& names, std::vector<LogicalType>& types) {
-    D_ASSERT(names.empty());
-    D_ASSERT(types.empty());
-    irs::containers::ReserveMore(names, columns.size());
-    irs::containers::ReserveMore(types, columns.size());
-    for (auto& column : columns) {
-      names.push_back(column.name.GetIdentifierName());
-      types.push_back(column.type);
-    }
-  }
-
   int32_t GetIdentifierFieldId() const {
     D_ASSERT(!identifier.IsNull());
     D_ASSERT(identifier.type().id() == LogicalTypeId::INTEGER);
@@ -211,7 +198,6 @@ template<typename T>
 struct MultiFileLocalColumnIds;
 struct MultiFileGlobalColumnIds;
 struct MultiFileColumnMapping;
-struct MultiFileFilterMap;
 struct MultiFileConstantMap;
 
 //! MultiFileLocalIndex refers to a ProjectionIndex locally within a specific
@@ -256,7 +242,6 @@ struct MultiFileLocalIndex {
 
 struct MultiFileGlobalIndex {
   friend struct MultiFileGlobalColumnIds;
-  friend struct MultiFileFilterMap;
 
  public:
   explicit MultiFileGlobalIndex(idx_t index) : index(index) {}
@@ -322,17 +307,6 @@ struct MultiFileFilterEntry {
     return is_constant;
   }
 
-  MultiFileConstantMapIndex GetConstantIndex() const {
-    D_ASSERT(is_set);
-    D_ASSERT(is_constant);
-    return MultiFileConstantMapIndex(index);
-  }
-  MultiFileLocalIndex GetLocalIndex() const {
-    D_ASSERT(is_set);
-    D_ASSERT(!is_constant);
-    return MultiFileLocalIndex(index);
-  }
-
  private:
   bool is_set;
   bool is_constant;
@@ -362,23 +336,6 @@ struct MultiFileLocalColumnIds {
 
  private:
   std::vector<T> column_ids;
-};
-
-struct MultiFileFilterMap {
- public:
-  void push_back(
-    const MultiFileFilterEntry& filter_entry) {  // NOLINT: matching name of std
-    filter_map.push_back(filter_entry);
-  }
-  MultiFileFilterEntry& operator[](MultiFileGlobalIndex global_index) {
-    return filter_map[global_index.index];
-  }
-  void resize(idx_t size) {  // NOLINT: matching name of std
-    filter_map.resize(size);
-  }
-
- private:
-  std::vector<MultiFileFilterEntry> filter_map;
 };
 
 struct MultiFileConstantMap {

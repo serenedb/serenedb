@@ -27,16 +27,6 @@
 
 namespace duckdb {
 
-struct TryCastFloatingOperator {
-  template<typename OP, typename T>
-  static bool Operation(string_t input) {
-    T result;
-    std::string error_message;
-    CastParameters parameters(false, &error_message);
-    return OP::Operation(input, result, parameters);
-  }
-};
-
 static bool StartsWithNumericDate(std::string& separator,
                                   const string_t& value) {
   auto begin = value.GetData();

@@ -492,28 +492,6 @@ static void TryAcquireFileLock(FileSystem& fs, int fd, const std::string& path,
                     extended_error);
 }
 
-bool LocalFileSystem::IsPrivateFile(const std::string& path_p,
-                                    FileOpener* opener) {
-  auto path = FileSystem::ExpandPath(path_p, opener);
-
-  struct stat st;
-
-  if (lstat(path.c_str(), &st) != 0) {
-    throw IOException(
-      "Failed to stat '%s' when checking file permissions, file may be missing "
-      "or have incorrect permissions",
-      path_p.c_str());
-  }
-
-  // If group or other have any permission, the file is not private
-  if (st.st_mode &
-      (S_IRGRP | S_IWGRP | S_IXGRP | S_IROTH | S_IWOTH | S_IXOTH)) {
-    return false;
-  }
-
-  return true;
-}
-
 std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
   const std::string& path_p, FileOpenFlags flags,
   optional_ptr<FileOpener> opener) {
@@ -1157,62 +1135,6 @@ void LocalFileSystem::SyncDirectory(const std::string& directory,
   ThrowSyncFailure("directory", path, sync_errno);
 }
 
-FileSyncParallelism LocalFileSystem::SyncParallelism(FileHandle& handle) {
-#if defined(__linux__)
-  struct statfs fs_info;
-  if (fstatfs(downCast<UnixFileHandle>(handle).fd, &fs_info) != 0) {
-    return FileSyncParallelism::SERIAL;
-  }
-  static constexpr uint32_t NFS_MAGIC = 0x6969;
-  static constexpr uint32_t CIFS_MAGIC = 0xFF534D42;
-  static constexpr uint32_t SMB2_MAGIC = 0xFE534D42;
-  static constexpr uint32_t SMB_MAGIC = 0x517B;
-  static constexpr uint32_t FUSE_MAGIC = 0x65735546;
-  static constexpr uint32_t V9FS_MAGIC = 0x01021997;
-  static constexpr uint32_t CODA_MAGIC = 0x73757245;
-  static constexpr uint32_t AFS_MAGIC = 0x5346414F;
-  static constexpr uint32_t LUSTRE_MAGIC = 0x0BD00BD0;
-  static constexpr uint32_t CEPH_MAGIC = 0x00C36400;
-  static constexpr uint32_t IBRIX_MAGIC = 0x013111A8;
-  static constexpr uint32_t ACFS_MAGIC = 0x61756673;
-  static constexpr uint32_t BEEGFS_MAGIC = 0x0062656C;
-  static constexpr uint32_t VXFS_CLUSTER_MAGIC = 0xA501FCF5;
-  switch (static_cast<uint32_t>(fs_info.f_type)) {
-    case NFS_MAGIC:
-    case CIFS_MAGIC:
-    case SMB2_MAGIC:
-    case SMB_MAGIC:
-    case FUSE_MAGIC:
-    case V9FS_MAGIC:
-    case CODA_MAGIC:
-    case AFS_MAGIC:
-    case LUSTRE_MAGIC:
-    case CEPH_MAGIC:
-    case IBRIX_MAGIC:
-    case ACFS_MAGIC:
-    case BEEGFS_MAGIC:
-    case VXFS_CLUSTER_MAGIC:
-      return FileSyncParallelism::PARALLEL;
-    default:
-      return FileSyncParallelism::SERIAL;
-  }
-#elif defined(__APPLE__)
-  struct statfs fs_info;
-  if (fstatfs(downCast<UnixFileHandle>(handle).fd, &fs_info) != 0) {
-    return FileSyncParallelism::SERIAL;
-  }
-  const std::string_view fs_name(fs_info.f_fstypename);
-  if (fs_name == "nfs" || fs_name == "smbfs" || fs_name == "afpfs" ||
-      fs_name == "webdav" || absl::StartsWith(fs_name, "fuse") ||
-      fs_name == "macfuse" || fs_name == "osxfuse") {
-    return FileSyncParallelism::PARALLEL;
-  }
-  return FileSyncParallelism::SERIAL;
-#else
-  return FileSyncParallelism::SERIAL;
-#endif
-}
-
 void LocalFileSystem::MoveFile(const std::string& source,
                                const std::string& target,
                                optional_ptr<FileOpener> opener) {
@@ -1729,12 +1651,6 @@ static std::string AdditionalLockInfo(const std::wstring path) {
   return absl::StrCat("File is already open in ", conflict_string);
 }
 
-bool LocalFileSystem::IsPrivateFile(const std::string& path_p,
-                                    FileOpener* opener) {
-  // TODO: detect if file is shared in windows
-  return true;
-}
-
 std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(
   const std::string& path_p, FileOpenFlags flags,
   optional_ptr<FileOpener> opener) {
@@ -2235,20 +2151,6 @@ void LocalFileSystem::HintRead(FileHandle& handle, idx_t location,
 
 void LocalFileSystem::SyncDirectory(const std::string& directory,
                                     optional_ptr<FileOpener> opener) {}
-
-FileSyncParallelism LocalFileSystem::SyncParallelism(FileHandle& handle) {
-  const auto& path = handle.GetPath();
-  if (path.size() >= 2 && path[0] == '\\' && path[1] == '\\') {
-    return FileSyncParallelism::PARALLEL;
-  }
-  if (path.size() >= 2 && path[1] == ':') {
-    wchar_t root[4] = {static_cast<wchar_t>(path[0]), L':', L'\\', L'\0'};
-    if (GetDriveTypeW(root) == DRIVE_REMOTE) {
-      return FileSyncParallelism::PARALLEL;
-    }
-  }
-  return FileSyncParallelism::SERIAL;
-}
 
 static bool TryMoveFileWithPosixSemantics(HANDLE source_handle,
                                           const std::wstring& target) {

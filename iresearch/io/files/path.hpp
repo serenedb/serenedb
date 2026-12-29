@@ -104,8 +104,6 @@ class Path {
   bool HasDrive() const;      // always false in non-windows
   char GetDriveChar() const;  // returns \0 if no drive
 
-  bool HasPathSegments() const { return !segments.empty(); }
-
   bool HasTrailingSeparator() const { return has_trailing_separator; }
 
   bool IsAbsolute() const { return is_absolute; }
@@ -144,9 +142,6 @@ class Path {
   static std::string Normalize(const std::string& input) {
     return FromString(input).ToString();
   }
-
-  static std::string AddSuffixToPath(const std::string& path,
-                                     const std::string& suffix);
 
  private:
   std::string scheme;

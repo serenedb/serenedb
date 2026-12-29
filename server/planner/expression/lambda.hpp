@@ -45,7 +45,6 @@ class BoundLambdaExpression : public Expression {
     return captures;
   }
   idx_t ParameterCount() const { return parameter_count; }
-  idx_t& ParameterCountMutable() { return parameter_count; }
   const std::vector<Identifier>& ParameterNames() const {
     return parameter_names;
   }

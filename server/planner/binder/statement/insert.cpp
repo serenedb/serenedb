@@ -862,7 +862,6 @@ std::unique_ptr<MergeQueryNode> Binder::MergeOf(
       }
       NoteColumn(target, written, *column,
                  static_cast<uint32_t>(parts.size() - 2));
-      RequireColumns(target, AclMode::Select, {&*column, 1});
       if (is_omitted(*column) && target.HasUnknownDefault(*column)) {
         THROW_SQL_ERROR(
           ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
@@ -966,7 +965,6 @@ BoundConflictTarget Binder::BindConflictTarget(const InsertQueryNode& node,
   for (const auto& column : read) {
     used.push_back(static_cast<uint32_t>(column.GetPrimaryIndex()));
   }
-  RequireColumns(target, AclMode::Select, used);
   return result;
 }
 
@@ -1033,7 +1031,6 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
       })) {
     return false;
   }
-  RequireColumns(target, AclMode::Select, key.columns);
   std::vector<uint32_t> updated;
   updated.reserve(replaced.columns.size());
   for (const auto column : replaced.columns) {
@@ -1041,7 +1038,6 @@ bool Binder::BindConflict(InsertQueryNode& node, const WriteTarget& target,
       updated.push_back(target.rows[column.index]);
     }
   }
-  RequireColumns(target, AclMode::Update, updated);
   insert.action_type = OnConflictAction::REPLACE;
   for (const auto column : key.columns) {
     insert.conflict_target.columns.push_back(target.columns[column].storage);
@@ -1141,7 +1137,6 @@ BoundStatement Binder::BindInsert(InsertQueryNode& node, WriteTarget target) {
     }
     CheckInsertCount(target, columns.size(), source.types.size());
   }
-  RequireColumns(target, AclMode::Insert, columns);
 
   auto insert = std::make_unique<LogicalInsert>(target.relation, GetRunScope(),
                                                 GenerateTableIndex());

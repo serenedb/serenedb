@@ -24,8 +24,6 @@ struct ArrowSchema;
 namespace duckdb {
 
 struct ArrowBuffer {
-  static constexpr const idx_t MINIMUM_SHRINK_SIZE = 4096;
-
   ArrowBuffer() : dataptr(nullptr), count(0), capacity(0) {}
   ~ArrowBuffer() {
     if (!dataptr) {

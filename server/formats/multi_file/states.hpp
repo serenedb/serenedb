@@ -258,8 +258,6 @@ struct MultiFileGlobalState : public GlobalTableFunctionState {
   optional_ptr<const PhysicalOperator> op;
 
   idx_t MaxThreads() const override { return max_threads; }
-
-  bool CanRemoveColumns() const { return !projection_ids.empty(); }
 };
 
 //! Lifecycle of the job a scanning thread currently holds

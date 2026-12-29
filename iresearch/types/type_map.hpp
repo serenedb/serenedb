@@ -41,7 +41,4 @@ template<typename T>
 using type_id_map_t =
   irs::containers::FlatHashMap<LogicalTypeId, T, LogicalTypeIdHashFunction>;
 
-using type_id_set_t =
-  irs::containers::FlatHashSet<LogicalTypeId, LogicalTypeIdHashFunction>;
-
 }  // namespace duckdb

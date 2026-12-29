@@ -441,24 +441,6 @@ void StandardBufferManager::Prefetch(
   ExecutePrefetch(context, plan);
 }
 
-std::vector<std::unique_ptr<AsyncTask>>
-StandardBufferManager::CreatePrefetchTasks(
-  QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  auto plan = RegisterPrefetch(handles);
-  std::vector<std::unique_ptr<AsyncTask>> tasks;
-  tasks.reserve(plan.size());
-  for (auto& run : plan) {
-    // the io size is the number of bytes this run will read
-    auto io_size = run.handles.size() * run.handles[0]->GetBlockAllocSize();
-    tasks.push_back(std::make_unique<CallbackAsyncTask>(
-      [this, context, run = std::move(run)]() mutable {
-        BatchRead(context, run);
-      },
-      io_size));
-  }
-  return tasks;
-}
-
 BufferHandle StandardBufferManager::Pin(std::shared_ptr<BlockHandle>& handle) {
   return Pin(QueryContext(), handle);
 }

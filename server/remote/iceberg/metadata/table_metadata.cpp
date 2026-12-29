@@ -132,11 +132,6 @@ optional_ptr<const IcebergSortOrder> IcebergTableMetadata::FindSortOrderById(
   return it->second;
 }
 
-const irs::containers::FlatHashMap<int32_t, IcebergSortOrder>&
-IcebergTableMetadata::GetSortOrderSpecs() const {
-  return sort_specs;
-}
-
 const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
 IcebergTableMetadata::GetPartitionSpecs() const {
   return partition_specs;
@@ -152,11 +147,6 @@ optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetLatestSnapshot()
 
 const IcebergTableSchema& IcebergTableMetadata::GetLatestSchema() const {
   return GetSchemaFromId(current_schema_id);
-}
-
-bool IcebergTableMetadata::HasPartitionSpec() const {
-  auto spec = GetLatestPartitionSpec();
-  return !spec.fields.empty();
 }
 
 const IcebergPartitionSpec& IcebergTableMetadata::GetLatestPartitionSpec()
@@ -645,11 +635,6 @@ IcebergTableMetadata IcebergTableMetadata::Copy() const {
   res.metadata_log = metadata_log;
   res.current_schema_id = current_schema_id;
   return res;
-}
-
-const irs::containers::FlatHashMap<std::string, std::string>&
-IcebergTableMetadata::GetTableProperties() const {
-  return table_properties;
 }
 
 const std::string& IcebergTableMetadata::GetLocation() const {

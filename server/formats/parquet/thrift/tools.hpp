@@ -379,8 +379,6 @@ class ThriftFileTransport {
     return ra_buffer.read_heads;
   }
 
-  CachingFileHandle& GetCachingFileHandle() const { return file_handle; }
-
   idx_t GetSize() const { return size; }
 
  private:

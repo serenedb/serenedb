@@ -286,11 +286,6 @@ struct OptionalParseResult : ParseResult {
 
   bool HasResult() const { return optional_result != nullptr; }
 
-  ParseResult& GetResultUnsafe() {
-    D_ASSERT(optional_result);
-    return *optional_result;
-  }
-
   ParseResult& GetResult() {
     if (!optional_result) {
       ThrowEmptyOptionalError();
@@ -379,8 +374,6 @@ class StringLiteralParseResult : public ParseResult {
   StringLiteralParseResult(std::string_view string_p,
                            SpecialStringCharacter string_type_p)
     : ParseResult(TYPE), result(string_p), string_type(string_type_p) {}
-
-  std::string GetRawString() const { return std::string(result); }
 
   std::unique_ptr<ParsedExpression> ToExpression();
 

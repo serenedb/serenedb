@@ -65,12 +65,6 @@ bool BinaryDeserializer::OnNullableBegin() { return ReadBool(); }
 
 void BinaryDeserializer::OnNullableEnd() {}
 
-bool BinaryDeserializer::CanDeserializeProperty(const field_id_t field_id,
-                                                const char* tag) {
-  auto next_field = PeekField();
-  return next_field == field_id;
-}
-
 //-------------------------------------------------------------------------
 // Primitive Types
 //-------------------------------------------------------------------------

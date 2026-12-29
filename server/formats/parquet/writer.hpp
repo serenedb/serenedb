@@ -224,9 +224,6 @@ class ParquetWriter {
   duckdb_parquet::Type::type GetType(idx_t schema_idx) {
     return schema[schema_idx].type;
   }
-  LogicalType GetSQLType(idx_t schema_idx) const {
-    return options.sql_types[schema_idx];
-  }
   idx_t GetTotalWritten() const { return batch->GetTotalWritten(); }
   CopyFileWriter& File() { return *file; }
   optional_idx DictionarySizeLimit() const {

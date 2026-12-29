@@ -175,7 +175,6 @@ template<typename Base, bool CollectAll = true, size_t N = 0>
 class NGramMatcher final : public Base {
  public:
   static constexpr bool kHasPosition = std::is_same_v<NGramPosition, Base>;
-  static constexpr bool kCollectAll = CollectAll;
 
   NGramMatcher(size_t size, size_t total_terms_count,
                size_t min_match_count = 1)

@@ -864,10 +864,6 @@ void FileSystem::FileSync(FileHandle& handle) {
   throw NotImplementedException("%s: FileSync is not implemented!", GetName());
 }
 
-FileSyncParallelism FileSystem::SyncParallelism(FileHandle& handle) {
-  return FileSyncParallelism::SERIAL;
-}
-
 void FileSystem::HintWriteback(FileHandle& handle, idx_t location,
                                idx_t nr_bytes) {}
 

@@ -56,8 +56,6 @@ class Event : public std::enable_shared_from_this<Event> {
 
   bool IsFinished() const { return finished; }
 
-  virtual void PrintPipeline() {}
-
   ClientContext& GetClientContext();
 
  protected:

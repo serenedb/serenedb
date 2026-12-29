@@ -110,9 +110,6 @@ class Collator {
   //! by a null byte
   void GetSortKey(const char* data, idx_t size, CollationBuffer& buffer) const;
 
-  //! The settings of this collator
-  const CollationSettings& GetSettings() const { return settings; }
-
  private:
   //! Fills the table of ASCII characters that map to a single collation element
   void BuildFastPath();

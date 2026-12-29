@@ -68,9 +68,6 @@ class BufferManager {
   //! Using this function is a performance suggestion.
   virtual void Prefetch(QueryContext context,
                         std::vector<std::shared_ptr<BlockHandle>>& handles) = 0;
-  //! Creates one async task per contiguous run of blocks needing load
-  virtual std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(
-    QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles);
   //! Unpin a pin of block memory.
   virtual void Unpin(BlockMemory& memory) = 0;
   //! Registers an unloaded block of [block_size] bytes, without a header, which

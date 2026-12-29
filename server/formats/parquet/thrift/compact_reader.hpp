@@ -119,21 +119,9 @@ class ThriftCompactReader {
     return list;
   }
 
-  [[gnu::always_inline]] int8_t ReadI8() {
-    return static_cast<int8_t>(ReadByte());
-  }
-
   [[gnu::always_inline]] int16_t ReadI16() {
     return static_cast<int16_t>(
       EncodingUtil::ZigZagDecode(static_cast<uint32_t>(ReadVarint())));
-  }
-
-  [[gnu::always_inline]] int32_t ReadI32() {
-    return EncodingUtil::ZigZagDecode(static_cast<uint32_t>(ReadVarint()));
-  }
-
-  [[gnu::always_inline]] int64_t ReadI64() {
-    return EncodingUtil::ZigZagDecode(ReadVarint());
   }
 
   double ReadDouble() { return cursor.ReadFixed<double>(); }
@@ -211,11 +199,6 @@ class ThriftCompactReader {
     const char* structure, const char* field) {
     throw IOException("Invalid Thrift: %s lacks its required field %s",
                       structure, field);
-  }
-
-  [[noreturn]] [[gnu::noinline]] [[gnu::cold]] static void ThrowEnum(
-    const char* enumeration, int32_t value) {
-    throw IOException("Invalid Thrift: %d is not a %s", value, enumeration);
   }
 
  private:

@@ -102,7 +102,6 @@ class Transaction final {
   const CatalogView& View() const noexcept {
     return *_view.load(std::memory_order_acquire);
   }
-  Session& GetSession() const noexcept { return _session; }
 
   void BeginStatement();
   void EndStatement(duckdb::ClientContext& context);

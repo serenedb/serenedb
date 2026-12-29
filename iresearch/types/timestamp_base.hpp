@@ -90,7 +90,6 @@ using timestamp_ns_t = timestamp_base_t<1000000000, false>;
 //! since 1970-01-01 (UTC). It is physically the same as timestamp_t, both hold
 //! microseconds since epoch.
 using timestamp_tz_t = timestamp_base_t<1000000, true>;
-using timestamp_tz_us_t = timestamp_base_t<1000000, true>;
 
 //! Type used to represent TIMESTAMPTZ_NS. timestamp_tz_ns_t holds the
 //! nanooseconds since 1970-01-01 (UTC). It is physically the same as

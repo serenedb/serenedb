@@ -42,15 +42,6 @@ struct VariadicLambdaWrapper {
   }
 };
 
-template<typename OP>
-struct VariadicStandardOperatorWrapper {
-  template<typename FUN, typename RESULT_TYPE, typename... ARGS>
-  static inline RESULT_TYPE Operation(FUN& fun, ValidityMask& mask, idx_t idx,
-                                      const ARGS&... args) {
-    return OP::template Operation<ARGS..., RESULT_TYPE>(args...);
-  }
-};
-
 template<typename RESULT_TYPE, typename FUN, typename... ARGS>
 struct VariadicLambdaAdapter {
   static constexpr bool ADDS_NULLS =

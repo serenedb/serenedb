@@ -128,7 +128,6 @@ class FileOpenFlags {
   inline bool DisableLogging() const {
     return flags & FILE_FLAGS_DISABLE_LOGGING;
   }
-  inline idx_t GetFlagsInternal() const { return flags; }
 
  private:
   idx_t flags = 0;

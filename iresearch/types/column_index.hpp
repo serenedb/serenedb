@@ -118,7 +118,6 @@ struct ColumnIndex {
     }
     return field;
   }
-  LogicalIndex ToLogical() const { return LogicalIndex(GetPrimaryIndex()); }
   bool HasChildren() const { return !child_indexes.empty(); }
   bool HasType() const { return type.id() != LogicalTypeId::INVALID; }
   idx_t ChildIndexCount() const { return child_indexes.size(); }

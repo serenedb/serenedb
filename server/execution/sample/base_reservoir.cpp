@@ -39,25 +39,6 @@ std::unique_ptr<BaseReservoirSampling> BaseReservoirSampling::Copy() {
   return ret;
 }
 
-void BaseReservoirSampling::InitializeReservoirWeights(idx_t cur_size,
-                                                       idx_t sample_size) {
-  //! 1: The first m items of V are inserted into R
-  //! first we need to check if the reservoir already has "m" elements
-  //! 2. For each item vi ∈ R: Calculate a key ki = random(0, 1)
-  //! we then define the threshold to enter the reservoir T_w as the minimum key
-  //! of R we use a priority queue to extract the minimum key in O(1) time
-  if (cur_size == sample_size) {
-    //! 2. For each item vi ∈ R: Calculate a key ki = random(0, 1)
-    //! we then define the threshold to enter the reservoir T_w as the minimum
-    //! key of R we use a priority queue to extract the minimum key in O(1) time
-    for (idx_t i = 0; i < sample_size; i++) {
-      double k_i = random.NextRandom();
-      reservoir_weights.emplace(-k_i, i);
-    }
-    SetNextEntry();
-  }
-}
-
 void BaseReservoirSampling::SetNextEntry() {
   D_ASSERT(!reservoir_weights.empty());
   //! 4. Let r = random(0, 1) and Xw = log(r) / log(T_w)

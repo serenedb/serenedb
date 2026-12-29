@@ -124,8 +124,6 @@ class BatchMemoryManager : public StateWithBlockableTasks {
                            AvailableMemory() / minimum_memory_per_thread + 1);
   }
 
-  idx_t GetUnflushedMemory() { return unflushed_memory_usage; }
-
   void IncreaseUnflushedMemory(idx_t memory_increase) {
     unflushed_memory_usage += memory_increase;
   }

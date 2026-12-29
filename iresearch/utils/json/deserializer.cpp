@@ -153,12 +153,6 @@ bool JsonDeserializer::OnNullableBegin() {
 
 void JsonDeserializer::OnNullableEnd() {}
 
-bool JsonDeserializer::CanDeserializeProperty(const field_id_t,
-                                              const char* tag) {
-  auto& parent = Current();
-  return parent.val->Get(tag) != nullptr;
-}
-
 //===--------------------------------------------------------------------===//
 // Primitive Types
 //===--------------------------------------------------------------------===//

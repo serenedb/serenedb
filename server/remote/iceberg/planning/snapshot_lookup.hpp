@@ -57,12 +57,6 @@ struct IcebergSnapshotLookup {
   bool IsLatest() const {
     return std::holds_alternative<std::monostate>(snapshot_source);
   }
-  bool IsFromId() const {
-    return std::holds_alternative<SnapshotFromId>(snapshot_source);
-  }
-  bool IsFromTimestamp() const {
-    return std::holds_alternative<SnapshotFromTimestamp>(snapshot_source);
-  }
 
   int64_t GetSnapshotId() const {
     return std::get<SnapshotFromId>(snapshot_source);

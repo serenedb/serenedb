@@ -580,10 +580,6 @@ bool PhysicalTableScan::ParallelSource() const {
   return function.function || function.get_partition_data;
 }
 
-TableFunctionParallelism PhysicalTableScan::SourceParallelism() const {
-  return function.parallelism;
-}
-
 void PhysicalTableScan::GetMetrics(ClientContext& context,
                                    GlobalSourceState& gstate_p,
                                    LocalSourceState& lstate,

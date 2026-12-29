@@ -325,13 +325,6 @@ class AggregateExecutor {
     }
   }
 
-  template<typename STATE_TYPE, typename OP>
-  static void NullaryUpdate(data_ptr_t state,
-                            AggregateInputData& aggr_input_data, idx_t count) {
-    OP::template ConstantOperation<STATE_TYPE, OP>(
-      *reinterpret_cast<STATE_TYPE*>(state), aggr_input_data, count);
-  }
-
   template<typename OP, typename STATE, typename = void>
   struct HasClusteredLocalState : std::false_type {};
   template<typename OP, typename STATE>

@@ -121,11 +121,6 @@ struct Grego {
     return (static_cast<int64_t>(julian) - JULIAN_1970_CE) *
            static_cast<int64_t>(MILLIS_PER_DAY);
   }
-  //! Converts milliseconds since 1970-01-01 to a Julian day
-  static int32_t MillisToJulianDay(int64_t millis) {
-    return static_cast<int32_t>(
-      JULIAN_1970_CE + FloorDiv::Divide(millis, int64_t(MILLIS_PER_DAY)));
-  }
   //! The number of days to add to a Julian calendar day to obtain the Gregorian
   //! calendar day
   static int32_t GregorianShift(int32_t eyear) {

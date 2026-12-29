@@ -28,9 +28,7 @@ class LambdaRefExpression : public ParsedExpression {
 
  public:
   idx_t LambdaIndex() const { return lambda_idx; }
-  idx_t& LambdaIndexMutable() { return lambda_idx; }
   const Identifier& ColumnName() const { return column_name; }
-  Identifier& ColumnNameMutable() { return column_name; }
 
   bool IsScalar() const override;
   Identifier GetName() const override;

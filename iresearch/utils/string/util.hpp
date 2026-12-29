@@ -94,7 +94,6 @@ class StringUtil {
   }
 
   static idx_t ToUnsigned(std::string_view str);
-  static int64_t ToSigned(std::string_view str);
 
   //! Return a string that formats the give number of bytes
   static std::string BytesToHumanReadableString(idx_t bytes,

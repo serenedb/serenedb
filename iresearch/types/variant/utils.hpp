@@ -35,63 +35,6 @@ struct VariantNestedDataCollectionResult {
   VariantLogicalType wrong_type;
 };
 
-struct VariantChildDataCollectionResult {
- public:
-  enum class Type : uint8_t {
-    SUCCESS,
-    INDEX_ZERO,
-    COMPONENT_NOT_FOUND,
-  };
-
- public:
-  VariantChildDataCollectionResult() : type(Type::SUCCESS) {}
-
- public:
-  static VariantChildDataCollectionResult IndexZero() {
-    return VariantChildDataCollectionResult(Type::INDEX_ZERO);
-  }
-  static VariantChildDataCollectionResult NotFound(idx_t nested_index) {
-    return VariantChildDataCollectionResult(Type::COMPONENT_NOT_FOUND,
-                                            nested_index);
-  }
-
- public:
-  bool Success() const { return type == Type::SUCCESS; }
-
- private:
-  explicit VariantChildDataCollectionResult(
-    Type type, idx_t index = DConstants::INVALID_INDEX)
-    : type(type), nested_data_index(index) {}
-
- public:
-  Type type;
-  idx_t nested_data_index;
-};
-
-struct VariantPathSelection {
-  explicit VariantPathSelection(const idx_t count) {
-    value_index_sel.Initialize(count);
-    new_value_index_sel.Initialize(count);
-
-    // We start at values[0] for every row.
-    for (idx_t i = 0; i < count; i++) {
-      value_index_sel[i] = 0;
-    }
-  }
-
-  SelectionVector& Input(const idx_t depth) {
-    return depth % 2 == 0 ? value_index_sel : new_value_index_sel;
-  }
-
-  SelectionVector& Output(const idx_t depth) {
-    return depth % 2 == 0 ? new_value_index_sel : value_index_sel;
-  }
-
-  //! Input and output buffers used during the object walk, switched per
-  //! iteration
-  SelectionVector value_index_sel, new_value_index_sel;
-};
-
 struct VariantUtils {
   static bool IsNestedType(const UnifiedVariantVectorData& variant, idx_t row,
                            uint32_t value_index) {

@@ -89,13 +89,6 @@ PEGTransformerFactory::ExtractParseResultsFromList(ParseResult& parse_result) {
   return downCast<ListParseResult>(parse_result).GetChildren();
 }
 
-ParseResult& PEGTransformerFactory::ExtractResultFromParens(
-  ParseResult& parse_result) {
-  // Parens(D) <- '(' D ')'
-  auto& list_pr = downCast<ListParseResult>(parse_result);
-  return list_pr.GetChild(1);
-}
-
 bool PEGTransformerFactory::ExpressionIsEmptyStar(
   const ParsedExpression& expr) {
   if (expr.GetExpressionClass() != ExpressionClass::STAR) {

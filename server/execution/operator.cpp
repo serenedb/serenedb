@@ -214,10 +214,6 @@ OperatorPartitionData PhysicalOperator::GetPartitionData(
     "Calling GetPartitionData on a node that does not support it");
 }
 
-TableFunctionParallelism PhysicalOperator::SourceParallelism() const {
-  return TableFunctionParallelism::SELF_MANAGED_PARALLELISM;
-}
-
 ProgressData PhysicalOperator::GetProgress(ClientContext& context,
                                            GlobalSourceState& gstate) const {
   ProgressData res;

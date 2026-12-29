@@ -912,18 +912,6 @@ void ShellState::SetBinaryMode() { setBinaryMode(out, 1); }
 
 void ShellState::SetTextMode() { setTextMode(out, 1); }
 
-SuccessState ShellState::RenderQuery(ShellRenderer& renderer,
-                                     const std::string& query,
-                                     PagerMode pager_overwrite) {
-  auto& con = *conn;
-  auto result = con.Query(query);
-  if (result->HasError()) {
-    PrintDatabaseError(result->GetErrorObject(), query);
-    return SuccessState::FAILURE;
-  }
-  return RenderQueryResult(renderer, *result, pager_overwrite);
-}
-
 /*
 ** Set the destination table field of the ShellState structure to
 ** the name of the table given.  Escape any quote characters in the
@@ -2761,15 +2749,6 @@ static const char* BackslashCommandStart(const char* line) {
     line++;
   }
   return *line == '\\' ? line : nullptr;
-}
-
-bool ShellState::EndsWithBackslashCommand(const char* zSql) {
-  auto last_newline = strrchr(zSql, '\n');
-  if (!BackslashCommandStart(last_newline ? last_newline + 1 : zSql)) {
-    return false;
-  }
-  return !last_newline ||
-         !SQLEndsInsideLiteral(std::string(zSql, last_newline).c_str());
 }
 
 void ShellState::ShellAddHistory(const char* history) {

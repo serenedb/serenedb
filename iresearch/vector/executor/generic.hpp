@@ -115,43 +115,6 @@ struct StructTypeResult {
   }
 };
 
-template<typename A_TYPE>
-struct StructTypeUnary {
-  A_TYPE a_val;
-
-  using STRUCT_STATE = StructTypeState<A_TYPE>;
-  using RESULT_STATE = StructTypeResult<A_TYPE>;
-
-  IRS_FORCE_INLINE static bool ConstructType(STRUCT_STATE& state, idx_t i,
-                                             StructTypeUnary<A_TYPE>& result) {
-    return state.Read(i, result.a_val);
-  }
-
-  static void AssignResult(RESULT_STATE& state, idx_t i,
-                           StructTypeUnary<A_TYPE> value) {
-    state.Write(i, value.a_val);
-  }
-};
-
-template<typename A_TYPE, typename B_TYPE>
-struct StructTypeBinary {
-  A_TYPE a_val;
-  B_TYPE b_val;
-
-  using STRUCT_STATE = StructTypeState<A_TYPE, B_TYPE>;
-  using RESULT_STATE = StructTypeResult<A_TYPE, B_TYPE>;
-
-  IRS_FORCE_INLINE static bool ConstructType(
-    STRUCT_STATE& state, idx_t i, StructTypeBinary<A_TYPE, B_TYPE>& result) {
-    return state.Read(i, result.a_val, result.b_val);
-  }
-
-  static void AssignResult(RESULT_STATE& state, idx_t i,
-                           StructTypeBinary<A_TYPE, B_TYPE> value) {
-    state.Write(i, value.a_val, value.b_val);
-  }
-};
-
 template<typename A_TYPE, typename B_TYPE, typename C_TYPE>
 struct StructTypeTernary {
   A_TYPE a_val;

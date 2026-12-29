@@ -241,13 +241,6 @@ void DecodeEncodedBuffer(CSVEncoderBuffer& encoded_buffer, char* target_buffer,
 
 }  // namespace
 
-struct DefaultEncodeMethod {
-  std::string name;
-  encode_t encode_function;
-  idx_t ratio;
-  idx_t bytes_per_iteration;
-};
-
 Utf8DecodeResult DecodeToUtf8(TextEncoding encoding, const char* input,
                               idx_t size, char* output, idx_t capacity) {
   return VisitDecoder(encoding, [&]<typename DECODER>() {

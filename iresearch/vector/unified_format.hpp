@@ -67,11 +67,6 @@ struct UnifiedVectorFormat {
     VerifyVectorType<T>();
     return GetDataUnsafe<T>(*this);
   }
-  template<typename T>
-  static inline T* GetDataNoConst(UnifiedVectorFormat& format) {
-    format.VerifyVectorType<T>();
-    return reinterpret_cast<T*>(format.data);
-  }
 };
 
 struct RecursiveUnifiedVectorFormat {

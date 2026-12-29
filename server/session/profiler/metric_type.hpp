@@ -21,23 +21,4 @@ namespace duckdb {
 
 typedef irs::containers::FlatHashMap<std::string, Value> profiler_metrics_t;
 
-class MetricsUtils {
- public:
-  template<typename T>
-  static bool IsMetric(const std::string& metric_name) {
-    return metric_name == T::Name;
-  }
-
-  static bool MetricInGroup(const std::string& metric_name,
-                            const std::string& group_name) {
-    if (metric_name.size() < group_name.size() + 1) {
-      return false;
-    }
-    if (!absl::StartsWith(metric_name, group_name)) {
-      return false;
-    }
-    return metric_name[group_name.size()] == '.';
-  }
-};
-
 }  // namespace duckdb

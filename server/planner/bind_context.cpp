@@ -1063,18 +1063,6 @@ Binding& BindContext::AddBinding(std::unique_ptr<Binding> binding) {
   return *bindings_list.emplace_back(std::move(binding));
 }
 
-void BindContext::AddTableFunction(TableIndex index, const Identifier& alias,
-                                   const std::vector<Identifier>& names,
-                                   const std::vector<LogicalType>& types,
-                                   std::vector<ColumnIndex>& bound_column_ids,
-                                   virtual_column_map_t virtual_columns,
-                                   std::vector<column_t> row_id_columns) {
-  AddBinding(std::make_unique<TableBinding>(
-    alias, types, ColumnNames{.bound = names}, index, bound_column_ids,
-    std::nullopt, std::vector<sdb::connector::RelationColumn>{},
-    std::move(virtual_columns), std::move(row_id_columns)));
-}
-
 ColumnNames NamesOf(const BoundStatement& statement) {
   ColumnNames names{.bound = statement.names};
   for (idx_t i = 0; i < statement.sources.size(); ++i) {

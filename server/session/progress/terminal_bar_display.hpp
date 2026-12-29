@@ -68,8 +68,6 @@ class TerminalProgressBarDisplay : public ProgressBarDisplay {
     double observed_progress_per_second = 0.0);
 
  private:
-  void PeriodicUpdate();
-
  public:
   ProgressBarDisplayInfo display_info;
 
@@ -83,7 +81,6 @@ class TerminalProgressBarDisplay : public ProgressBarDisplay {
     auto now = std::chrono::steady_clock::now();
     return std::chrono::duration<double>(now - start_time).count();
   }
-  void StopPeriodicUpdates();
 
  private:
   double UpdateEstimatedRemainingSeconds(double percentage,

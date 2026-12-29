@@ -84,7 +84,6 @@ struct dtime_base_t {  // NOLINT
 
 //! Type used to represent time (microseconds)
 using dtime_t = dtime_base_t<1000000>;
-using dtime_us_t = dtime_base_t<1000000>;
 
 //! Type used to represent TIME_NS. dtime_ns_t holds the nanoseconds since
 //! midnight.

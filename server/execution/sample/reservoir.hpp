@@ -62,8 +62,6 @@ class BaseReservoirSampling {
   explicit BaseReservoirSampling(int64_t seed);
   BaseReservoirSampling();
 
-  void InitializeReservoirWeights(idx_t cur_size, idx_t sample_size);
-
   void SetNextEntry();
 
   void ReplaceElementWithIndex(idx_t entry_index, double with_weight,

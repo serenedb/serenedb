@@ -212,9 +212,6 @@ class PhysicalOperator {
   //! input chunks
   virtual bool HasSourceTasks() const { return false; }
 
-  //! How this source manages parallelism
-  virtual TableFunctionParallelism SourceParallelism() const;
-
   virtual bool SupportsPartitioning(
     const OperatorPartitionInfo& partition_info) const {
     if (partition_info.AnyRequired()) {

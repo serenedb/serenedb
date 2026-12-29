@@ -221,14 +221,6 @@ bool ICUDateFunc::TryGetTimeNS(Calendar* calendar, uint64_t nanos,
   return true;
 }
 
-timestamp_tz_ns_t ICUDateFunc::GetTimeNS(Calendar* calendar, uint64_t nanos) {
-  timestamp_tz_ns_t result;
-  if (!TryGetTimeNS(calendar, nanos, result)) {
-    throw ConversionException("ICU date overflows timestamp_ns range");
-  }
-  return result;
-}
-
 uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {
   int64_t millis = date.value / Interval::NANOS_PER_MSEC;
   int64_t nanos = date.value % Interval::NANOS_PER_MSEC;

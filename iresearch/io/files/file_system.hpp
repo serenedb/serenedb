@@ -105,11 +105,6 @@ enum class FileType {
   FILE_TYPE_INVALID,
 };
 
-enum class FileSyncParallelism : uint8_t {
-  SERIAL,
-  PARALLEL,
-};
-
 enum class FileExistence : uint8_t {
   EXISTS,
   MISSING,
@@ -521,7 +516,6 @@ class FileSystem {
                            optional_ptr<FileOpener> opener = nullptr);
   //! Sync a file handle to disk
   virtual void FileSync(FileHandle& handle);
-  virtual FileSyncParallelism SyncParallelism(FileHandle& handle);
   //! Starts writing back [location, location + nr_bytes) of a file being
   //! written; does nothing by default
   virtual void HintWriteback(FileHandle& handle, idx_t location,

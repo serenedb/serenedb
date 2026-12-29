@@ -129,7 +129,6 @@ class Interval {
   static constexpr const int32_t SECS_PER_HOUR =
     SECS_PER_MINUTE * MINS_PER_HOUR;
   static constexpr const int32_t SECS_PER_DAY = SECS_PER_HOUR * HOURS_PER_DAY;
-  static constexpr const int32_t SECS_PER_WEEK = SECS_PER_DAY * DAYS_PER_WEEK;
 
   static constexpr const int64_t MICROS_PER_MSEC = 1000;
   static constexpr const int64_t MICROS_PER_SEC =
@@ -154,7 +153,6 @@ class Interval {
   static constexpr const int64_t NANOS_PER_HOUR =
     NANOS_PER_MINUTE * MINS_PER_HOUR;
   static constexpr const int64_t NANOS_PER_DAY = NANOS_PER_HOUR * HOURS_PER_DAY;
-  static constexpr const int64_t NANOS_PER_WEEK = NANOS_PER_DAY * DAYS_PER_WEEK;
 
  public:
   //! Convert a string to an interval object

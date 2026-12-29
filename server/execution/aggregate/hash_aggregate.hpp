@@ -219,11 +219,6 @@ class PhysicalHashAggregate : public PhysicalOperator {
   //! Sink the distinct aggregates
   void SinkDistinct(ExecutionContext& context, DataChunk& chunk,
                     OperatorSinkInput& input) const;
-  //! Create groups in the main ht for groups that would otherwise get filtered
-  //! out completely
-  SinkResultType SinkGroupsOnly(ExecutionContext& context,
-                                GlobalSinkState& state, LocalSinkState& lstate,
-                                DataChunk& input) const;
 };
 
 }  // namespace duckdb

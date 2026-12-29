@@ -113,7 +113,6 @@ class LocalFileSystem : public FileSystem {
                      optional_ptr<FileOpener> opener = nullptr) override;
   //! Sync a file handle to disk
   void FileSync(FileHandle& handle) override;
-  FileSyncParallelism SyncParallelism(FileHandle& handle) override;
   void HintWriteback(FileHandle& handle, idx_t location,
                      idx_t nr_bytes) override;
   void HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) override;
@@ -155,10 +154,6 @@ class LocalFileSystem : public FileSystem {
   //! Returns the last Win32 error, in string format. Returns an empty string if
   //! there is no error, or on non-Windows systems.
   static std::string GetLastErrorAsString();
-
-  //! Checks a file is private (checks for 600 on linux/macos, TODO: currently
-  //! always returns true on windows)
-  static bool IsPrivateFile(const std::string& path_p, FileOpener* opener);
 
   std::vector<OpenFileInfo> FetchFileWithoutGlob(
     const std::string& path, optional_ptr<FileOpener> opener,

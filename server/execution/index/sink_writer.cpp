@@ -980,14 +980,6 @@ void SearchSinkInsertBaseImpl::ForgetSlots() noexcept {
   }
 }
 
-void SearchSinkInsertBaseImpl::Field::PrepareForKeywordStringValue() {
-  string_analyzer = nullptr;
-  store_column = irs::field_limits::invalid();
-  index_features = irs::IndexFeatures::None;
-  dict = irs::StringLayout::kStrings;
-  keyword = true;
-}
-
 void SearchSinkInsertBaseImpl::Field::PrepareForStringValue(
   search::ColumnTokenizer& column_analyzer, irs::DictRef value_dict) {
   index_features = column_analyzer.features;

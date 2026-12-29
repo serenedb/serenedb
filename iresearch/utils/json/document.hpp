@@ -798,7 +798,6 @@ class JSONWriter {
   JSONMutableValue CreateString(std::string_view value);
   JSONMutableValue CreateNull();
   JSONMutableValue CreateBoolean(bool value);
-  JSONMutableValue CreateUnsignedInteger(uint64_t value);
   JSONMutableValue CreateSignedInteger(int64_t value);
   JSONMutableValue CreateDouble(double value);
 

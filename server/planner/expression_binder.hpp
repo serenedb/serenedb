@@ -128,8 +128,6 @@ class ExpressionBinder {
     return false;
   }
 
-  virtual bool IsLateralBinder() const { return false; }
-
   Binder& GetBinder() const { return binder; }
 
   // Returns true if the ColumnRef could be an alias reference (unqualified or

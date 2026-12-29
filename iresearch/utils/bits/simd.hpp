@@ -96,7 +96,6 @@ using I32x8 = Vec<int32_t, 8>;
 using U64x2 = Vec<uint64_t, 2>;
 using U64x4 = Vec<uint64_t, 4>;
 using U64x8 = Vec<uint64_t, 8>;
-using I64x2 = Vec<int64_t, 2>;
 using I64x4 = Vec<int64_t, 4>;
 using F32x4 = Vec<float, 4>;
 using F32x8 = Vec<float, 8>;

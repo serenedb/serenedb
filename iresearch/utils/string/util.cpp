@@ -61,16 +61,6 @@ idx_t StringUtil::ToUnsigned(std::string_view str) {
   return result;
 }
 
-int64_t StringUtil::ToSigned(std::string_view str) {
-  int64_t result;
-  auto res =
-    fast_float::from_chars(str.data(), str.data() + str.size(), result);
-  if (res.ec != std::errc()) {
-    throw InternalException("Could not parse '%s' as a signed integer", str);
-  }
-  return result;
-}
-
 void StringUtil::RTrim(std::string& str, std::string_view chars_to_trim) {
   str.erase(find_if(str.rbegin(), str.rend(),
                     [&chars_to_trim](char ch) {
@@ -96,53 +86,6 @@ bool StringUtil::FindNextPrefix(std::string& prefix) {
 std::string StringUtil::Repeat(std::string_view str, idx_t n) {
   return absl::StrJoin(std::views::repeat(str, n), "");
 }
-
-namespace string_util_internal {
-
-inline void SkipSpaces(std::string_view str, idx_t& index) {
-  while (index < str.size() && absl::ascii_isspace(str[index])) {
-    index++;
-  }
-}
-
-inline void ConsumeLetter(std::string_view str, idx_t& index, char expected) {
-  if (index >= str.size() || str[index] != expected) {
-    throw ParserException("Invalid quoted list: %s", str);
-  }
-
-  index++;
-}
-
-template<typename F>
-inline void TakeWhile(std::string_view str, idx_t& index, const F& cond,
-                      std::string& taker) {
-  while (index < str.size() && cond(str[index])) {
-    taker.push_back(str[index]);
-    index++;
-  }
-}
-
-inline std::string TakePossiblyQuotedItem(std::string_view str, idx_t& index,
-                                          char delimiter, char quote) {
-  std::string entry;
-
-  if (str[index] == quote) {
-    index++;
-    TakeWhile(str, index, [quote](char c) { return c != quote; }, entry);
-    ConsumeLetter(str, index, quote);
-  } else {
-    TakeWhile(
-      str, index,
-      [delimiter, quote](char c) {
-        return c != delimiter && c != quote && !absl::ascii_isspace(c);
-      },
-      entry);
-  }
-
-  return entry;
-}
-
-}  // namespace string_util_internal
 
 bool StringUtil::TryParseQuotedString(std::string_view str, idx_t& pos,
                                       std::string& result, char quote) {

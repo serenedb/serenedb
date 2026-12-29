@@ -81,9 +81,6 @@ class StandardBufferManager : public BufferManager {
 
   void Prefetch(QueryContext context,
                 std::vector<std::shared_ptr<BlockHandle>>& handles) final;
-  std::vector<std::unique_ptr<AsyncTask>> CreatePrefetchTasks(
-    QueryContext context,
-    std::vector<std::shared_ptr<BlockHandle>>& handles) final;
   void Unpin(BlockMemory& memory) final;
   std::shared_ptr<BlockHandle> RegisterUnloadedMemory(
     MemoryTag tag, idx_t block_size, DestroyBufferUpon destroy_buffer_upon,

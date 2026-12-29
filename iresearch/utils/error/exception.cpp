@@ -263,11 +263,6 @@ ConnectionException::ConnectionException(std::string_view msg)
 PermissionException::PermissionException(std::string_view msg)
   : Exception(ExceptionType::PERMISSION, msg) {}
 
-PermissionException::PermissionException(
-  const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-  std::string_view msg)
-  : Exception(extra_info, ExceptionType::PERMISSION, msg) {}
-
 SyntaxException::SyntaxException(std::string_view msg)
   : Exception(ExceptionType::SYNTAX, msg) {}
 

@@ -99,13 +99,6 @@ class HttpResponseWriter {
   void WriteHeadChunked(HttpStatus status, std::string_view content_type,
                         std::string_view extra_headers = "");
 
-  // Between BeginChunk/EndChunk the raw buffer is exposed: serializers write
-  // payload bytes directly (WriteObject and friends), then the seal patches
-  // the reserved fixed-width hex length. HEAD requests skip body bytes but
-  // keep the same control flow.
-  void BeginChunk();
-  void EndChunk();
-
   yaclib::Task<> Drain() { return _sink.Drain(); }
   bool Broken() const noexcept { return _sink.Broken(); }
   size_t Committed() const { return _send.TotalCommitted(); }

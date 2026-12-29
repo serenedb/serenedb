@@ -90,9 +90,6 @@ struct VariantStatsVisitor {
   static void VisitTimestampTZNanos(timestamp_tz_ns_t val,
                                     VariantShreddingStats& stats,
                                     idx_t stats_column_index) {}
-  static void WriteStringInternal(const string_t& str,
-                                  VariantShreddingStats& stats,
-                                  idx_t stats_column_index) {}
   static void VisitString(const string_t& str, VariantShreddingStats& stats,
                           idx_t stats_column_index) {}
   static void VisitBlob(const string_t& blob, VariantShreddingStats& stats,

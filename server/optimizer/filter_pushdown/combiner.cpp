@@ -443,15 +443,6 @@ static std::unique_ptr<ExpressionFilter> CreateOptionalExpressionFilter(
     CreateOptionalFilterExpression(std::move(child_expr), col_type));
 }
 
-bool FilterCombiner::ContainsNull(std::vector<Value>& in_list) {
-  for (idx_t i = 0; i < in_list.size(); i++) {
-    if (in_list[i].IsNull()) {
-      return true;
-    }
-  }
-  return false;
-}
-
 bool FilterCombiner::IsDenseRange(std::vector<Value>& in_list) {
   if (in_list.empty()) {
     return true;

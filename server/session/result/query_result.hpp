@@ -228,19 +228,6 @@ class QueryResult : public BaseQueryResult {
   //! result into a CDC if it hadn't yet. Chunk format only
   std::unique_ptr<DataChunk> FetchRaw();
 
-  bool TryFetchOrError(std::unique_ptr<DataChunk>& result, ErrorData& error) {
-    try {
-      result = Fetch();
-      return !HasError();
-    } catch (std::exception& ex) {
-      error = ErrorData(ex);
-      return false;
-    } catch (...) {
-      error = ErrorData("Unknown error in Fetch");
-      return false;
-    }
-  }
-
   //! False for a detached result and for an error result, which never had a
   //! buffer
   bool HasBufferedData() const { return buffer != nullptr; }
@@ -303,7 +290,6 @@ class QueryResult : public BaseQueryResult {
       return chunk->GetValue(col_idx, row);
     }
     DataChunk& GetChunk() const { return *chunk; }
-    idx_t GetRowInChunk() const { return row; }
 
    private:
     std::shared_ptr<DataChunk> chunk;

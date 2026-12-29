@@ -109,41 +109,4 @@ class PosAttr : public Attribute, public AttributeProvider {
   value_t _value{pos_limits::invalid()};
 };
 
-// Subscription for attribute provider change
-class AttrProviderChangeAttr final : public Attribute {
- public:
-  using Callback = std::function<void(AttributeProvider&)>;
-
-  static constexpr std::string_view type_name() noexcept {
-    return "attribute_provider_change";
-  }
-
-  void Subscribe(Callback&& callback) const {
-    _callback = std::move(callback);
-
-    if (!_callback) [[unlikely]] {
-      _callback = &Noop;
-    }
-  }
-
-  void operator()(AttributeProvider& attrs) const {
-    SDB_ASSERT(_callback);
-    _callback(attrs);
-  }
-
- private:
-  static void Noop(AttributeProvider&) noexcept {}
-
-  mutable Callback _callback{&Noop};
-};
-
-// Denotes a position of a value associated with a document.
-struct ValueIndex final : Attribute {
-  static constexpr std::string_view type_name() noexcept {
-    return "value_index";
-  }
-
-  doc_id_t value = doc_limits::kInvalid;
-};
-
 }  // namespace irs

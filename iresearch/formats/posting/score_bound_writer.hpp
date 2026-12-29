@@ -63,10 +63,6 @@ class ScoreBoundWriterImpl final : public ScoreBoundWriter {
     _producer.Produce(docs, freqs, _levels.front());
   }
 
-  void WriteRoot(duckdb::WriteStream& out) final {
-    Producer::Write(_levels.front(), out);
-  }
-
   void Take(size_t level, uint32_t* out) final {
     SDB_ASSERT(level < _levels.size());
     auto& entry = _levels[level];
@@ -75,10 +71,6 @@ class ScoreBoundWriterImpl final : public ScoreBoundWriter {
     }
     Producer::Take(entry, out);
     entry = {};
-  }
-
-  uint8_t SizeRoot() const noexcept final {
-    return Producer::Size(_levels.front());
   }
 
  private:

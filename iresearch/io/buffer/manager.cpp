@@ -34,10 +34,4 @@ std::shared_ptr<BlockHandle> BufferManager::RegisterSmallMemory(
   return RegisterSmallMemory(QueryContext(), MemoryTag::BASE_TABLE, size);
 }
 
-std::vector<std::unique_ptr<AsyncTask>> BufferManager::CreatePrefetchTasks(
-  QueryContext context, std::vector<std::shared_ptr<BlockHandle>>& handles) {
-  Prefetch(context, handles);
-  return {};
-}
-
 }  // namespace duckdb

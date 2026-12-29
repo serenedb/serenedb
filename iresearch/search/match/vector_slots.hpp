@@ -581,18 +581,6 @@ class VectorCluster {
     return true;
   }
 
-  std::span<const doc_id_t> RunDocs() const noexcept {
-    return {_docs.data(), _len};
-  }
-
-  std::span<const score_t> RunScores() const noexcept {
-    return {_dist.data(), _len};
-  }
-
-  std::span<const score_t> RunErrors() const noexcept {
-    return {_err.data(), _len};
-  }
-
  private:
   bool Refill() {
     for (;;) {

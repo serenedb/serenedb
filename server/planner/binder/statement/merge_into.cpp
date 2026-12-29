@@ -262,7 +262,6 @@ void Binder::BindMergeInsert(MergeIntoAction& action, const MergeRows& rows,
   CheckInsertCount(target, columns.size(), action.expressions.size());
   auto indexes = IndexesOf(target, columns);
   if (!rows.inserts_checked) {
-    RequireColumns(target, AclMode::Insert, columns);
   }
   OmitServerDefaults(target, columns, {&action.expressions, 1}, indexes);
 

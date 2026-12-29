@@ -72,8 +72,6 @@ enum class ArrowIpcValidation : uint8_t {
 static constexpr uint32_t ARROW_IPC_CONTINUATION = 0xFFFFFFFF;
 static constexpr int16_t ARROW_IPC_METADATA_V4 = 3;
 static constexpr int16_t ARROW_IPC_METADATA_V5 = 4;
-static constexpr const char* ARROW_IPC_FILE_MAGIC = "ARROW1";
-static constexpr idx_t ARROW_IPC_FILE_MAGIC_SIZE = 6;
 
 //! A message of the file format, as its footer lists it
 struct ArrowIpcBlock {

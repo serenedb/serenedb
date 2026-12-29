@@ -23,8 +23,6 @@ class BasePipelineEvent : public Event {
   explicit BasePipelineEvent(std::shared_ptr<Pipeline> pipeline);
   explicit BasePipelineEvent(Pipeline& pipeline);
 
-  void PrintPipeline() override { pipeline->Print(); }
-
   //! The pipeline that this event belongs to
   std::shared_ptr<Pipeline> pipeline;
 };

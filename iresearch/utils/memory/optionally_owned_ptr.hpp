@@ -61,7 +61,6 @@ class optionally_owned_ptr {  // NOLINT: mimic std casing
   bool is_owned() const {  // NOLINT: mimic std casing
     return owned != nullptr || owned_shared != nullptr;
   }
-  const std::unique_ptr<T>& get_owned_unique() const { return owned; }
   const std::shared_ptr<T>& get_owned_shared() const { return owned_shared; }
   // this looks dirty - but this is the default behavior of raw pointers
   T* get_mutable() const {  // NOLINT: mimic std casing

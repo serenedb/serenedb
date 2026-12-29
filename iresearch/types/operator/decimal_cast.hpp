@@ -26,12 +26,6 @@
 
 namespace duckdb {
 
-enum class ExponentType : uint8_t {
-  NONE,
-  POSITIVE,
-  NEGATIVE,
-};
-
 //===--------------------------------------------------------------------===//
 // Numeric -> Decimal Cast
 //===--------------------------------------------------------------------===//
@@ -145,15 +139,6 @@ struct TryCastToDecimal {
                     uint8_t width, uint8_t scale);
 };
 
-struct TryCastToDecimalCommaSeparated {
-  template<typename SRC, typename DST>
-  static inline bool Operation(SRC input, DST& result,
-                               CastParameters& parameters, uint8_t width,
-                               uint8_t scale) {
-    throw NotImplementedException("Unimplemented type for TryCastToDecimal!");
-  }
-};
-
 //===--------------------------------------------------------------------===//
 // Decimal -> Numeric Cast
 //===--------------------------------------------------------------------===//
@@ -253,22 +238,5 @@ template<>
 bool TryCastToDecimal::Operation(string_t input, hugeint_t& result,
                                  CastParameters& parameters, uint8_t width,
                                  uint8_t scale);
-template<>
-bool TryCastToDecimalCommaSeparated::Operation(string_t input, int16_t& result,
-                                               CastParameters& parameters,
-                                               uint8_t width, uint8_t scale);
-template<>
-bool TryCastToDecimalCommaSeparated::Operation(string_t input, int32_t& result,
-                                               CastParameters& parameters,
-                                               uint8_t width, uint8_t scale);
-template<>
-bool TryCastToDecimalCommaSeparated::Operation(string_t input, int64_t& result,
-                                               CastParameters& parameters,
-                                               uint8_t width, uint8_t scale);
-template<>
-bool TryCastToDecimalCommaSeparated::Operation(string_t input,
-                                               hugeint_t& result,
-                                               CastParameters& parameters,
-                                               uint8_t width, uint8_t scale);
 
 }  // namespace duckdb

@@ -106,7 +106,6 @@ class PhysicalTableScan : public PhysicalOperator {
 
   bool IsSource() const override { return true; }
   bool ParallelSource() const override;
-  TableFunctionParallelism SourceParallelism() const override;
 
   bool SupportsPartitioning(
     const OperatorPartitionInfo& partition_info) const override;

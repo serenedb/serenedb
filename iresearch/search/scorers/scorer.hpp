@@ -108,10 +108,7 @@ struct ScoreBoundWriter {
   virtual void Update(std::span<const doc_id_t> docs,
                       const uint32_t* freqs) = 0;
 
-  virtual void WriteRoot(duckdb::WriteStream& out) = 0;
   virtual void Take(size_t level, uint32_t* out) = 0;
-
-  virtual byte_type SizeRoot() const = 0;
 };
 
 struct ScoreContext {

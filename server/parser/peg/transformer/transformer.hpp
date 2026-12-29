@@ -314,7 +314,6 @@ class PEGTransformerFactory {
  public:
   static void RegisterDefaultTransforms(ParsedGrammar& grammar);
 
-  static ParseResult& ExtractResultFromParens(ParseResult& parse_result);
   static std::span<std::reference_wrapper<ParseResult>>
   ExtractParseResultsFromList(ParseResult& parse_result);
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);

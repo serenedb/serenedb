@@ -101,15 +101,12 @@ struct IcebergTableMetadata {
                                      const IcebergOptions& options);
   optional_ptr<const IcebergSnapshot> GetLatestSnapshot() const;
   const IcebergTableSchema& GetLatestSchema() const;
-  bool HasPartitionSpec() const;
   const IcebergPartitionSpec& GetLatestPartitionSpec() const;
   const irs::containers::FlatHashMap<int32_t, IcebergPartitionSpec>&
   GetPartitionSpecs() const;
 
   bool HasSortOrder() const;
   const IcebergSortOrder& GetLatestSortOrder() const;
-  const irs::containers::FlatHashMap<int32_t, IcebergSortOrder>&
-  GetSortOrderSpecs() const;
 
   optional_ptr<const IcebergSnapshot> GetSnapshotById(
     int64_t snapshot_id) const;
@@ -149,8 +146,6 @@ struct IcebergTableMetadata {
   bool HasLastPartitionId() const;
   int32_t GetLastPartitionFieldId() const;
 
-  const irs::containers::FlatHashMap<std::string, std::string>&
-  GetTableProperties() const;
   std::string_view GetTableProperty(std::string_view name) const;
   //! Whether the given write mode property (write.delete.mode,
   //! write.update.mode or write.merge.mode) allows writing merge-on-read delete

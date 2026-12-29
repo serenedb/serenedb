@@ -38,14 +38,6 @@ struct GreaterOp {
 };
 
 template<typename OP>
-struct LeastOperator {
-  template<typename T>
-  static T Operation(T left, T right) {
-    return OP::Operation(left, right) ? left : right;
-  }
-};
-
-template<typename OP>
 struct DenseCompare {
   template<typename T>
   static inline bool Operation(T left, T right) {

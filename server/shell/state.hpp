@@ -580,7 +580,6 @@ struct ShellState {
   bool GetBailOnError(InputMode mode);
   static bool SQLIsComplete(const char* zSql);
   static bool SQLEndsInsideLiteral(const char* zSql);
-  static bool EndsWithBackslashCommand(const char* zSql);
   static bool IsSpace(char c);
   static int64_t StringToInt(const std::string& arg);
   bool StringToBool(const std::string& zArg);
@@ -626,10 +625,6 @@ struct ShellState {
   ExecuteSQLSingleValueResult ExecuteSQLSingleValue(duckdb::Connection& con,
                                                     const std::string& sql,
                                                     std::string& result_value);
-  //! Execute a SQL query and renders the result using the given renderer.
-  //! On fail - prints the error and returns FAILURE
-  SuccessState RenderQuery(ShellRenderer& renderer, const std::string& query,
-                           PagerMode pager_overwrite);
   SuccessState RenderQueryResult(
     ShellRenderer& renderer, duckdb::QueryResult& result,
     PagerMode pager_overwrite = PagerMode::PAGER_AUTOMATIC);

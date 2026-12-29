@@ -768,11 +768,6 @@ class WindowLocalSourceState : public LocalSourceState {
 
   explicit WindowLocalSourceState(WindowGlobalSourceState& gsource);
 
-  void ReleaseLocalStates() {
-    auto& local_states = window_hash_group->thread_states.at(task->thread_idx);
-    local_states.clear();
-  }
-
   //! Does the task have more work to do?
   bool TaskFinished() const {
     return !task || task->begin_idx == task->end_idx;

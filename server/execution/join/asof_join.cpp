@@ -107,7 +107,6 @@ class AsOfGlobalSinkState : public GlobalSinkState {
  public:
   using SortStrategyPtr = std::unique_ptr<SortStrategy>;
   using SortStrategySinkPtr = std::unique_ptr<GlobalSinkState>;
-  using PartitionMarkers = std::vector<OuterJoinMarker>;
 
   AsOfGlobalSinkState(ClientContext& client, const PhysicalAsOfJoin& op);
 

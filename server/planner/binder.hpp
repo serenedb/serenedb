@@ -530,8 +530,6 @@ class Binder : public std::enable_shared_from_this<Binder> {
                             TableRefUse use, sdb::catalog::AclMode target);
   void Deny(const sdb::catalog::PrivilegeCheck& check,
             const RelationChecks& checks);
-  void RequireColumns(const WriteTarget& target, sdb::catalog::AclMode use,
-                      std::span<const uint32_t> columns);
   void RequireIndexCalls(
     const WriteTarget& target,
     optional_ptr<const std::vector<PhysicalIndex>> changed);

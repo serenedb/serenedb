@@ -148,7 +148,6 @@ void Binder::BindAssignments(
     assigned.Add(target, column, BindValue(target, column, std::move(value)));
   }
   NoteWritten(target, columns, set.columns);
-  RequireColumns(target, sdb::catalog::AclMode::Update, columns);
   BindGeneratedColumns(target, get, assigned);
 }
 

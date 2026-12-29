@@ -117,7 +117,6 @@ class CSVBuffer {
 
   //! By default, we use CSV_BUFFER_SIZE to allocate each buffer
   static constexpr idx_t ROWS_PER_BUFFER = 16;
-  static constexpr idx_t MIN_ROWS_PER_BUFFER = 4;
 
   bool last_buffer = false;
 

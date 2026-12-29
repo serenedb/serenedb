@@ -86,10 +86,4 @@ class IndexVector {
   std::vector<T> internal_vector;
 };
 
-template<typename T>
-using physical_index_vector_t = IndexVector<T, PhysicalIndex>;
-
-template<typename T>
-using logical_index_vector_t = IndexVector<T, LogicalIndex>;
-
 }  // namespace duckdb

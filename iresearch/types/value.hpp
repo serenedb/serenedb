@@ -463,23 +463,9 @@ struct StringValue {
   static const std::string& Get(const Value& value);
 };
 
-struct DateValue {};
-
-struct TimeValue {};
-
 struct TimestampValue {
   static timestamp_t Get(const Value& value);
 };
-
-struct TimestampSValue {};
-
-struct TimestampMSValue {};
-
-struct TimestampNSValue {};
-
-struct TimestampTZValue {};
-
-struct TimestampTZNSValue {};
 
 struct IntervalValue {
   static interval_t Get(const Value& value);

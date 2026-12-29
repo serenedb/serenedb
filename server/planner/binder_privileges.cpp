@@ -459,23 +459,6 @@ void Binder::Deny(const PrivilegeCheck& check, const RelationChecks& checks) {
   }
 }
 
-void Binder::RequireColumns(const WriteTarget& target, AclMode use,
-                            std::span<const uint32_t> columns) {
-  if (!target.checks.role) {
-    return;
-  }
-  const auto* object = GrantedOn(View(), target.relation);
-  if (!object) {
-    return;
-  }
-  std::vector<Oid> oids;
-  oids.reserve(columns.size());
-  for (const auto column : columns) {
-    oids.push_back(target.columns[column].oid);
-  }
-  Deny(CheckRight(*target.checks.role, *object, oids, use), target.checks);
-}
-
 void Binder::RequireIndexCalls(
   const WriteTarget& target,
   optional_ptr<const std::vector<PhysicalIndex>> changed) {

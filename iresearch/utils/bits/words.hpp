@@ -553,18 +553,6 @@ IRS_FORCE_INLINE constexpr bool CheckBit(T value, size_t bit) noexcept {
   return (value & (T(1) << bit)) != 0;
 }
 
-template<unsigned Offset, typename T>
-IRS_FORCE_INLINE constexpr T Rol(T value) noexcept {
-  static_assert(Offset >= 0 && Offset <= sizeof(T) * 8, "Offset out of range");
-  return (value << Offset) | (value >> (sizeof(T) * 8 - Offset));
-}
-
-template<unsigned Offset, typename T>
-IRS_FORCE_INLINE constexpr T Ror(T value) noexcept {
-  static_assert(Offset >= 0 && Offset <= sizeof(T) * 8, "Offset out of range");
-  return (value >> Offset) | (value << (sizeof(T) * 8 - Offset));
-}
-
 // static_assert that signed right shift works as expected
 static_assert(static_cast<uint32_t>(INT32_C(-1) >> 31) == UINT32_C(0xFFFFFFFF));
 static_assert(static_cast<uint64_t>(INT64_C(-1) >> 63) ==

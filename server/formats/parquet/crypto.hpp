@@ -129,7 +129,6 @@ class ParquetCrypto {
 
   // Module types for encryption
   static constexpr int8_t FOOTER = 0;
-  static constexpr int8_t COLUMN_METADATA = 1;
   static constexpr int8_t DATA_PAGE = 2;
   static constexpr int8_t DICTIONARY_PAGE = 3;
   static constexpr int8_t DATA_PAGE_HEADER = 4;
@@ -141,8 +140,6 @@ class ParquetCrypto {
 
   // Standard AAD length for file
   static constexpr int32_t UNIQUE_FILE_ID_LEN = 8;
-  // Maximum Parquet AAD suffix bytes
-  static constexpr int32_t AAD_MAX_SUFFIX_BYTES = 7;
 
  public:
   //! Decrypts the module at the transport's location

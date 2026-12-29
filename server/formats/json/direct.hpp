@@ -514,7 +514,6 @@ class JsonDirectDecoder {
   const JSONNode* ErrorNode(simdjson::ondemand::value& value);
   std::string ErrorValue(simdjson::ondemand::value& value);
   std::string ErrorText(std::string_view text);
-  void KeepGoing() { keep_going = true; }
   void Reset(bool keep_going_p) {
     conversion = false;
     keep_going = keep_going_p;

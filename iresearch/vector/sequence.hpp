@@ -40,6 +40,4 @@ class SequenceBuffer : public VectorBuffer {
     idx_t count) const override;
 };
 
-struct SequenceVector {};
-
 }  // namespace duckdb

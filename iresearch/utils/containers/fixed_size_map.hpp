@@ -69,18 +69,6 @@ class fixed_size_map_t {  // NOLINT: match stl case
     return values[key];
   }
 
-  mapped_type& GetOrInsert(const key_type& key, bool& inserted) {
-    D_ASSERT(key < capacity);
-    inserted = !occupied.RowIsValidUnsafe(key);
-    if (inserted) {
-      count++;
-      min_occupied_key = std::min(min_occupied_key, key);
-      max_occupied_key = std::max(max_occupied_key, key);
-      occupied.SetValidUnsafe(key);
-    }
-    return values[key];
-  }
-
   const mapped_type& operator[](const key_type& key) const {
     D_ASSERT(key < capacity);
     return values[key];

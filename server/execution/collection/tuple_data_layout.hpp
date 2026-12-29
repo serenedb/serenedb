@@ -66,8 +66,6 @@ class TupleDataLayout {
   }
   //! Returns the total width required for each row, including padding
   inline idx_t GetRowWidth() const { return row_width; }
-  //! Returns the offset to the start of the data
-  inline idx_t GetDataOffset() const { return flag_width; }
   //! Returns the total width required for the data, including padding
   inline idx_t GetDataWidth() const { return data_width; }
   //! Returns the offset to the start of the aggregates
@@ -93,10 +91,6 @@ class TupleDataLayout {
   }
   //! Returns whether any of the aggregates have a destructor
   inline bool HasDestructor() const { return !aggr_destructor_idxs.empty(); }
-  //! Returns the indices of the aggregates that have destructors
-  inline const std::vector<idx_t>& GetAggregateDestructorIndices() const {
-    return aggr_destructor_idxs;
-  }
   inline void ClearDestructorStates(const data_ptr_t row) const {
     for (const auto aggr_idx : aggr_destructor_idxs) {
       memset(row + offsets[ColumnCount() + aggr_idx], 0,

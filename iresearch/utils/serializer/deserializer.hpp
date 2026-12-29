@@ -109,9 +109,6 @@ class Deserializer {
     throw SerializationException(error);
   }
 
-  virtual bool CanDeserializeProperty(const field_id_t field_id,
-                                      const char* tag) = 0;
-
   // Read into an existing value
   template<typename T>
   inline void ReadProperty(this auto& self, const field_id_t field_id,

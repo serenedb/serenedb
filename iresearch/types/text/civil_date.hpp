@@ -29,9 +29,6 @@
 
 namespace duckdb {
 
-static constexpr idx_t CIVIL_TIMESTAMP_MAX_LENGTH =
-  sizeof("9999-12-31 23:59:59.999999999") - 1;
-
 inline char* WriteDigitPair(char* out, uint32_t value) {
   memcpy(out, fmt::detail::digits2(value), 2);
   return out + 2;

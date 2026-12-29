@@ -49,14 +49,8 @@ class Locale {
   std::string_view GetLanguage() const {
     return std::string_view(name).substr(0, language_length);
   }
-  std::string_view GetScript() const {
-    return std::string_view(name).substr(script_offset, script_length);
-  }
   std::string_view GetRegion() const {
     return std::string_view(name).substr(region_offset, region_length);
-  }
-  std::string_view GetVariant() const {
-    return std::string_view(name).substr(variant_offset, variant_length);
   }
   std::string_view GetBaseName() const {
     return std::string_view(name).substr(0, base_length);

@@ -49,9 +49,6 @@ class DictionaryBuffer : public VectorBuffer {
   idx_t Capacity() const override { return Size(); }
   const SelectionVector& GetSelVector() const { return sel_vector; }
   SelectionVector& GetSelVector() { return sel_vector; }
-  void SetSelVector(const SelectionVector& vector) {
-    this->sel_vector.Initialize(vector);
-  }
   optional_idx GetDictionarySize() const {
     if (entry->data.size() == 0) {
       // FIXME: we should be directly returning entry->data.size(), this should
@@ -60,7 +57,6 @@ class DictionaryBuffer : public VectorBuffer {
     }
     return entry->data.size();
   }
-  void SetDictionaryId(std::string id) { entry->id = std::move(id); }
   const std::string& GetDictionaryId() const { return entry->id; }
 
   DictionaryEntry& GetEntry() { return *entry; }

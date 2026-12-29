@@ -45,36 +45,6 @@ class AutoCompleteCatalogProvider {
   virtual const CompiledGrammar& GetCompiledGrammar() = 0;
 };
 
-//! Empty provider -- returns no catalog suggestions.
-//! Keywords and SQL syntax completion still work via the PEG grammar.
-class EmptyCatalogProvider : public AutoCompleteCatalogProvider {
- public:
-  std::vector<AutoCompleteCandidate> SuggestCatalogName() override {
-    return {};
-  }
-  std::vector<AutoCompleteCandidate> SuggestSchemaName() override { return {}; }
-  std::vector<AutoCompleteCandidate> SuggestTableName() override { return {}; }
-  std::vector<AutoCompleteCandidate> SuggestType() override { return {}; }
-  std::vector<AutoCompleteCandidate> SuggestColumnName() override { return {}; }
-  std::vector<AutoCompleteCandidate> SuggestFileName(std::string&,
-                                                     idx_t&) override {
-    return {};
-  }
-  std::vector<AutoCompleteCandidate> SuggestScalarFunctionName() override {
-    return {};
-  }
-  std::vector<AutoCompleteCandidate> SuggestTableFunctionName() override {
-    return {};
-  }
-  std::vector<AutoCompleteCandidate> SuggestPragmaName() override { return {}; }
-  std::vector<AutoCompleteCandidate> SuggestSettingName() override {
-    return {};
-  }
-  const CompiledGrammar& GetCompiledGrammar() override {
-    return CompiledGrammar::Base();
-  }
-};
-
 //! Get a human-readable string for a suggestion type.
 std::string_view GetSuggestionType(SuggestionState type);
 

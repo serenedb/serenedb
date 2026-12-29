@@ -4073,10 +4073,6 @@ JSONMutableValue JSONWriter::CreateBoolean(bool value) {
   return Wrap(state->builder.Boolean(value));
 }
 
-JSONMutableValue JSONWriter::CreateUnsignedInteger(uint64_t value) {
-  return Wrap(state->builder.UnsignedInteger(value));
-}
-
 JSONMutableValue JSONWriter::CreateSignedInteger(int64_t value) {
   return Wrap(state->builder.SignedInteger(value));
 }

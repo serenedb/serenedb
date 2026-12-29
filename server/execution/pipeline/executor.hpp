@@ -41,7 +41,6 @@ class QueryProfiler;
 class ThreadContext;
 class Task;
 
-struct PipelineEventStack;
 struct ProducerToken;
 struct ScheduleEventData;
 
@@ -140,10 +139,6 @@ class Executor {
     caller_drives = caller_drives_p;
   }
   void SetDriverOnly(bool driver_only_p) { driver_only = driver_only_p; }
-
-  idx_t GetTotalPipelines() const { return total_pipelines; }
-
-  idx_t GetCompletedPipelines() const { return completed_pipelines.load(); }
 
   optional_ptr<ProgressVerifier> GetProgressVerifier() {
     return progress_verifier.get();

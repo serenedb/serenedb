@@ -2979,6 +2979,7 @@ struct UnreadCodesCase {
   uint32_t row_group = 0;
   std::vector<uint64_t> different;
   irs::ScanColumn output;
+  bool backwards = false;
 };
 
 template<typename T>
@@ -3018,7 +3019,12 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
     irs::ColWriter w{mem.Tracker("seg"), irs::WriteTier::Merge};
     auto& writer = w.OpenColumn(
       kField, type, {.row_group_size = c.row_group, .compression = c.codec});
-    for (uint64_t pos = 0; pos < rows; pos += STANDARD_VECTOR_SIZE) {
+    for (uint64_t written = 0; written < rows;
+         written += STANDARD_VECTOR_SIZE) {
+      const auto block = written / c.row_group;
+      const auto pos =
+        written % c.row_group +
+        c.row_group * (c.backwards ? c.different.size() - 1 - block : block);
       duckdb::Vector values{type, STANDARD_VECTOR_SIZE};
       auto* data = duckdb::FlatVector::GetDataMutable<T>(values);
       for (duckdb::idx_t k = 0; k < STANDARD_VECTOR_SIZE; ++k) {
@@ -3039,6 +3045,10 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
   }
   ScriptedFileSystem fs{mem.Fs()};
   auto meta = mem.ReadMeta("seg");
+  if (c.backwards) {
+    absl::c_reverse(meta.columns.front().data);
+    absl::c_reverse(meta.columns.front().validity);
+  }
   irs::SegmentReader r{irs::format_utils::OpenInput(
                          fs, mem.Root(), irs::FileName("seg", irs::kColFile),
                          mem.Written("seg").Size(irs::kColFile), {},
@@ -3172,8 +3182,15 @@ TEST_F(ColumnReaderTest, EntriesOfADictionaryAreReadWithoutItsCodes) {
       ASSERT_NO_FATAL_FAILURE(
         CheckUnreadCodes<T>({codec, kLarge, jumping, {}}));
     }
-    SCOPED_TRACE("small blocks");
-    ASSERT_NO_FATAL_FAILURE(CheckUnreadCodes<T>({codec, kSmall, small, {}}));
+    {
+      SCOPED_TRACE("small blocks");
+      ASSERT_NO_FATAL_FAILURE(CheckUnreadCodes<T>({codec, kSmall, small, {}}));
+    }
+    SCOPED_TRACE("the file holds the blocks the other way round");
+    ASSERT_NO_FATAL_FAILURE(
+      CheckUnreadCodes<T>({codec, kLarge, jumping, {}, true}));
+    ASSERT_NO_FATAL_FAILURE(
+      CheckUnreadCodes<T>({codec, kSmall, small, {}, true}));
   };
   for (const auto codec :
        {COMPRESSION_DICT_FSST, COMPRESSION_COL_DICT_FSST12,

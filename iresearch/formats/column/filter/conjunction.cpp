@@ -47,7 +47,7 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
     if (approved_tuple_count == 0) {
       return 0;
     }
-    const auto state = adaptive_filter.BeginFilter();
+    auto state = adaptive_filter.BeginFilter();
     const auto& permutation = adaptive_filter.GetPermutation();
     idx_t child = 0;
     if (filters_masks && !sel.IsSet() &&
@@ -61,7 +61,9 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
            child++) {
         children[permutation[child]]->FilterMask(vector, approved_tuple_count,
                                                  mask);
-        rows = CountRows(mask, approved_tuple_count);
+        const auto offered =
+          std::exchange(rows, CountRows(mask, approved_tuple_count));
+        adaptive_filter.Passed(state, child, offered, rows);
       }
       if (rows != approved_tuple_count) {
         if (!result_sel.IsSet()) {
@@ -73,10 +75,12 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
       }
     }
     for (; child < children.size() && approved_tuple_count != 0; child++) {
+      const auto offered = approved_tuple_count;
       children[permutation[child]]->FilterSelection(sel, vector, scan_count,
                                                     approved_tuple_count);
+      adaptive_filter.Passed(state, child, offered, approved_tuple_count);
     }
-    adaptive_filter.EndFilter(state);
+    adaptive_filter.EndFilter();
     return approved_tuple_count;
   }
 
@@ -238,16 +242,15 @@ class ConjunctionFilterCache final : public TableFilterCache {
       return;
     }
     const auto adapt = !CanAcceptAll();
-    const auto state =
-      adapt ? adaptive_filter.BeginFilter() : AdaptiveFilterState();
-    for (auto child_idx : adaptive_filter.GetPermutation()) {
-      children[child_idx]->Filter(values, sel, count);
-      if (count == 0) {
-        break;
-      }
+    auto state = adapt ? adaptive_filter.BeginFilter() : AdaptiveFilterState();
+    const auto& permutation = adaptive_filter.GetPermutation();
+    for (idx_t child = 0; child < children.size() && count != 0; child++) {
+      const auto offered = count;
+      children[permutation[child]]->Filter(values, sel, count);
+      adaptive_filter.Passed(state, child, offered, count);
     }
     if (adapt) {
-      adaptive_filter.EndFilter(state);
+      adaptive_filter.EndFilter();
     }
   }
 

@@ -21,6 +21,7 @@
 #include "server/execution/index_scan/table_filter_iterator.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 
 #include <array>
 #include <bit>
@@ -332,8 +333,12 @@ void ColFilterChain::FinishBind() {
              duckdb::ExpressionHeuristics::Cost(*rhs.filter);
     });
     if (!_adaptive || _adaptive->GetPermutation().size() != _cols.size()) {
-      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(
-        duckdb::FilterOrder::AsGiven(_cols.size()));
+      auto order = duckdb::FilterOrder::AsGiven(_cols.size());
+      for (duckdb::idx_t i = 0; i < _cols.size(); ++i) {
+        order.prices[i] = duckdb::ExpressionHeuristics::Price(
+          duckdb::ExpressionHeuristics::Cost(*_cols[i].filter));
+      }
+      _adaptive = std::make_unique<duckdb::AdaptiveFilter>(std::move(order));
     }
   } else {
     _adaptive.reset();
@@ -433,6 +438,11 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
     if (survivors == 0) {
       break;
     }
+    const absl::Cleanup passed = [&, offered = survivors] {
+      if (_adaptive) {
+        _adaptive->Passed(timing, i, offered, survivors);
+      }
+    };
     f.deferred = false;
     // The cached verdict is trusted even for dynamic filters: DeadUntil
     // re-evaluates them per window on every scan path, and a dynamic bound
@@ -514,7 +524,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
   if (_adaptive) {
-    _adaptive->EndFilter(timing);
+    _adaptive->EndFilter();
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);
 }

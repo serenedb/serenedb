@@ -12,7 +12,9 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,7 +23,6 @@
 #include "iresearch/runtime/log/type.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 
 namespace duckdb {
@@ -38,7 +39,8 @@ struct AdaptiveFilterLogType {
 };
 
 struct AdaptiveFilterState {
-  TimePoint monotonic_start;
+  int64_t since = 0;
+  bool looks = false;
 };
 
 enum class AdaptiveFilterSource : uint8_t {
@@ -47,9 +49,10 @@ enum class AdaptiveFilterSource : uint8_t {
 };
 
 struct FilterOrder {
-  static FilterOrder AsGiven(idx_t count);
+  static FilterOrder AsGiven(idx_t count, std::optional<idx_t> price = {});
 
   std::vector<idx_t> permutation;
+  std::vector<std::optional<idx_t>> prices;
   std::vector<bool> can_throw;
   std::vector<idx_t> positions;
   FilterReorder reorder = FilterReorder::ALWAYS;
@@ -58,17 +61,40 @@ struct FilterOrder {
 
 class AdaptiveFilter {
  public:
+  struct Effort {
+    int64_t ticks = 0;
+    idx_t rows = 0;
+    idx_t dropped = 0;
+  };
+
   explicit AdaptiveFilter(FilterOrder order);
 
  public:
-  void AdaptRuntimeStatistics(double duration);
-
   bool Remap(const std::vector<idx_t>& new_ids);
 
-  bool WasMeasured() const { return !warmup || iteration_count != 0; }
+  bool WasMeasured() const { return was_measured; }
 
-  AdaptiveFilterState BeginFilter() const;
-  void EndFilter(AdaptiveFilterState state);
+  AdaptiveFilterState BeginFilter() const {
+    const bool looks = !order.fixed && phase != Phase::REST;
+    return {.since = looks && timed ? TimePoint::Now() : 0, .looks = looks};
+  }
+  void Passed(AdaptiveFilterState& state, idx_t place, idx_t rows, idx_t left) {
+    if (!state.looks) {
+      return;
+    }
+    const auto since = std::exchange(state.since, timed ? TimePoint::Now() : 0);
+    Count(place, {state.since - since, rows, rows - left});
+  }
+  void Count(idx_t place, const Effort& effort);
+  void EndFilter() {
+    if (order.fixed) {
+      return;
+    }
+    was_measured = true;
+    if (--windows_left == 0 || (phase == Phase::TRY && !CanStillWin())) {
+      EndPhase();
+    }
+  }
 
   const std::vector<idx_t>& GetPermutation() const { return order.permutation; }
 
@@ -76,24 +102,58 @@ class AdaptiveFilter {
                  AdaptiveFilterSource source = AdaptiveFilterSource::INITIAL);
 
  private:
+  static constexpr idx_t WINDOWS_PER_LOOK = 20;
+  static constexpr double CLEARLY = 1.25;
+
+  enum class Phase : uint8_t {
+    LOOK,
+    SECOND_LOOK,
+    TRY,
+    REST,
+  };
+
+  struct Look {
+    std::vector<Effort> efforts;
+    int64_t ticks = 0;
+    idx_t rows = 0;
+
+    bool FasterThan(const Look& other, double times) const {
+      return static_cast<double>(ticks) * times *
+               static_cast<double>(other.rows) <
+             static_cast<double>(other.ticks) * static_cast<double>(rows);
+    }
+  };
+
   std::vector<std::pair<std::string, std::string>> BuildInitInfo(
     AdaptiveFilterSource source) const;
   bool CanSwap(idx_t idx) const;
+  bool CanStillWin() const {
+    return static_cast<double>(current.ticks) * needed <
+           static_cast<double>(settled.ticks);
+  }
+  bool DropsCheaper(idx_t behind, idx_t before) const;
+  bool MoveCheaperForward();
+  bool MoveNextToFront();
+  void Begin(Phase next, idx_t windows = WINDOWS_PER_LOOK);
+  void EndPhase();
+  void EndLooks();
+  void EndTry();
+  void Rest();
+  void LogReorder(std::string_view action,
+                  std::vector<std::pair<std::string, std::string>> info) const;
 
  private:
   FilterOrder order;
-  std::vector<idx_t> swap_likeliness;
-  bool observe = false;
-  bool warmup = true;
-  //! used for adaptive expression reordering
-  idx_t iteration_count = 0;
-  idx_t swap_idx = 0;
-  idx_t right_random_border = 0;
-  idx_t observe_interval = 10;
-  idx_t execute_interval = 20;
-  double runtime_sum = 0;
-  double prev_mean = 0;
-  RandomEngine generator;
+  std::vector<idx_t> settled_order;
+  Look settled;
+  Look current;
+  double needed = 1;
+  idx_t windows_left = WINDOWS_PER_LOOK;
+  idx_t windows_of_rest = WINDOWS_PER_LOOK;
+  idx_t tries = 0;
+  Phase phase = Phase::LOOK;
+  bool timed = false;
+  bool was_measured = false;
   std::shared_ptr<Logger> logger;
   std::string log_file_path;
 };

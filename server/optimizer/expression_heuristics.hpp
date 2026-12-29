@@ -38,6 +38,9 @@ class ExpressionHeuristics : public LogicalOperatorVisitor {
   //! Return the cost of an expression
   static idx_t Cost(const Expression& expr);
   static idx_t Cost(const TableFilter& filter);
+  static std::optional<idx_t> Price(idx_t cost) {
+    return cost < EXPENSIVE ? std::optional{cost} : std::nullopt;
+  }
 
   static std::vector<idx_t> GetInitialOrder(
     const TableFilterSet& table_filters);

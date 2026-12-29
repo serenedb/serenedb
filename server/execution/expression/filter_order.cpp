@@ -26,9 +26,12 @@ FilterOrder OrderOf(const Expression& conjunction, FilterReorder reorder) {
   auto order = FilterOrder::AsGiven(children.size());
   order.reorder = reorder;
   order.can_throw.reserve(children.size());
-  for (const auto& child : children) {
-    order.can_throw.push_back(child->CanThrow());
-    order.fixed |= ExpressionBarrier::Contains(*child);
+  for (idx_t i = 0; i < children.size(); i++) {
+    const auto& child = *children[i];
+    order.prices[i] =
+      ExpressionHeuristics::Price(ExpressionHeuristics::Cost(child));
+    order.can_throw.push_back(child.CanThrow());
+    order.fixed |= ExpressionBarrier::Contains(child);
   }
   return order;
 }
@@ -39,7 +42,10 @@ FilterOrder OrderOf(const TableFilterSet& filters,
     .permutation = ExpressionHeuristics::GetInitialOrder(filters),
     .positions = std::move(positions),
   };
+  order.prices.reserve(order.permutation.size());
   for (const auto& entry : filters) {
+    order.prices.push_back(
+      ExpressionHeuristics::Price(ExpressionHeuristics::Cost(entry.Filter())));
     const auto& filter =
       *ExpressionFilter::GetExpressionFilter(entry.Filter(), "AdaptiveFilter")
          .expr;

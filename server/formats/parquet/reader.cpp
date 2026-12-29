@@ -2629,6 +2629,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
       continue;
     }
 
+    const auto offered = filter_count;
     auto& result_vector = result.data[local_idx.GetIndex()];
     ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
     if (scan_filter.verdict == FilterPropagateResult::FILTER_ALWAYS_TRUE) {
@@ -2638,6 +2639,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
                           *scan_filter.filter_state, state.sel, filter_count,
                           is_first_filter);
     }
+    adaptive_filter.Passed(filter_state, i, offered, filter_count);
     if (log_prefetch) {
       auto& filters_used = state.prefetch_metrics.logger.filters_used;
       if (filters_used.size() != state.scan_filters.size()) {
@@ -2650,7 +2652,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
       state.filter_eliminated_all_rows[permutation[i]] = true;
     }
   }
-  adaptive_filter.EndFilter(filter_state);
+  adaptive_filter.EndFilter();
   state.prefetch_metrics.filter_ran = true;
   if (filter_count > 0) {
     state.prefetch_metrics.had_match = true;

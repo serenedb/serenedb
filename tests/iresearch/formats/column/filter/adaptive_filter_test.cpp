@@ -18,55 +18,187 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <functional>
+#include <optional>
+#include <utility>
+#include <vector>
+
 #include "iresearch/formats/column/filter/adaptive_filter.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
 namespace {
 
-class AdaptiveFilterTrial : public ::testing::Test {
+using duckdb::idx_t;
+
+constexpr idx_t kRows = 1000;
+constexpr idx_t kLook = 20;
+constexpr int64_t kInterruption = 1'000'000'000;
+
+struct Filter {
+  int64_t ticks_per_row = 1;
+  double passes = 1;
+  std::optional<idx_t> price;
+  std::function<double(const std::vector<idx_t>& earlier)> passes_after = {};
+};
+
+class AdaptiveFilterTest : public ::testing::Test {
  protected:
-  AdaptiveFilterTrial() : _filter{duckdb::FilterOrder::AsGiven(2)} {
-    for (int i = 0; i < 25; ++i) {
-      _filter.AdaptRuntimeStatistics(1);
+  void Start(std::vector<Filter> filters, duckdb::FilterOrder order) {
+    _filters = std::move(filters);
+    for (idx_t i = 0; i < _filters.size(); ++i) {
+      order.prices[i] = _filters[i].price;
+    }
+    _filter.emplace(std::move(order));
+  }
+
+  void Start(std::vector<Filter> filters) {
+    auto order = duckdb::FilterOrder::AsGiven(filters.size());
+    Start(std::move(filters), std::move(order));
+  }
+
+  void Run(idx_t windows, int64_t interruption = 0) {
+    for (idx_t w = 0; w < windows; ++w) {
+      const auto permutation = _filter->GetPermutation();
+      std::vector<idx_t> earlier;
+      double rows = kRows;
+      for (idx_t place = 0; place < permutation.size() && rows >= 1; ++place) {
+        const auto& filter = _filters[permutation[place]];
+        const auto left = rows * (filter.passes_after && !earlier.empty()
+                                    ? filter.passes_after(earlier)
+                                    : filter.passes);
+        _filter->Count(
+          place, {.ticks = static_cast<int64_t>(rows) * filter.ticks_per_row +
+                           std::exchange(interruption, 0),
+                  .rows = static_cast<idx_t>(rows),
+                  .dropped = static_cast<idx_t>(rows - left)});
+        earlier.push_back(permutation[place]);
+        rows = left;
+      }
+      _filter->EndFilter();
     }
   }
 
-  duckdb::idx_t First() const { return _filter.GetPermutation()[0]; }
+  std::vector<idx_t> Order() const { return _filter->GetPermutation(); }
 
-  duckdb::AdaptiveFilter _filter;
+  std::vector<Filter> _filters;
+  std::optional<duckdb::AdaptiveFilter> _filter;
 };
+
+using Places = std::vector<idx_t>;
 
 }  // namespace
 
-TEST_F(AdaptiveFilterTrial, WarmupEndsWithTheGuaranteedSwap) {
-  EXPECT_EQ(1, First());
+TEST_F(AdaptiveFilterTest, TheCheaperWayToDropARowGoesFirst) {
+  Start({{.ticks_per_row = 10, .passes = 0.5},
+         {.ticks_per_row = 5, .passes = 0.9},
+         {.ticks_per_row = 10, .passes = 0.1}});
+  Run(3 * kLook);
+  EXPECT_EQ(Places({2, 0, 1}), Order());
+  Run(1000 * kLook);
+  EXPECT_EQ(Places({2, 0, 1}), Order());
 }
 
-TEST_F(AdaptiveFilterTrial, OneExpensiveChunkExhaustsTheTrialBudget) {
-  _filter.AdaptRuntimeStatistics(11);
-  EXPECT_EQ(0, First());
-}
-
-TEST_F(AdaptiveFilterTrial, SeveralChunksExhaustTheTrialBudget) {
-  _filter.AdaptRuntimeStatistics(6);
-  EXPECT_EQ(1, First());
-  _filter.AdaptRuntimeStatistics(4);
-  EXPECT_EQ(0, First());
-}
-
-TEST_F(AdaptiveFilterTrial, AnInitiallySlowerTrialCanStillImproveOverall) {
-  _filter.AdaptRuntimeStatistics(2);
-  for (int i = 0; i < 9; ++i) {
-    _filter.AdaptRuntimeStatistics(0.5);
+TEST_F(AdaptiveFilterTest, FiltersOfTheSamePriceKeepTheirOrder) {
+  Start({{.passes = 0.5}, {.passes = 0.45}});
+  idx_t in_front = 0;
+  for (idx_t w = 0; w < 1000 * kLook; ++w) {
+    Run(1);
+    in_front += Order() == Places({0, 1});
   }
-  EXPECT_EQ(1, First());
+  EXPECT_LT(970 * kLook, in_front);
+  EXPECT_EQ(Places({0, 1}), Order());
 }
 
-TEST_F(AdaptiveFilterTrial, ATieIsRejectedOnlyWhenItsBudgetIsExhausted) {
-  for (int i = 0; i < 9; ++i) {
-    _filter.AdaptRuntimeStatistics(1);
-    EXPECT_EQ(1, First());
+TEST_F(AdaptiveFilterTest, AnInterruptionDoesNotChangeTheOrder) {
+  for (const idx_t at : {idx_t{0}, kLook / 2, kLook, 2 * kLook - 1}) {
+    Start({{.passes = 0.5}, {.passes = 0.5}});
+    Run(at);
+    Run(1, kInterruption);
+    Run(3 * kLook - at - 1);
+    EXPECT_EQ(Places({0, 1}), Order()) << at;
   }
-  _filter.AdaptRuntimeStatistics(1);
-  EXPECT_EQ(0, First());
+}
+
+TEST_F(AdaptiveFilterTest, AnInterruptedTryIsTakenBack) {
+  Start({{.ticks_per_row = 10, .passes = 0.5}, {.passes = 0.5}});
+  Run(2 * kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+  Run(1, kInterruption);
+  EXPECT_EQ(Places({0, 1}), Order());
+  Run(5 * kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, AFilterThatNoRowReachesGetsATurnInFront) {
+  Start({{.ticks_per_row = 10, .passes = 0}, {.passes = 0}});
+  Run(3 * kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, AFilterThatAnotherOneImpliesGetsATurnInFront) {
+  Start({{.ticks_per_row = 100, .passes = 0.01},
+         {.passes = 0.02, .passes_after = [](const auto&) { return 1.0; }}});
+  Run(3 * kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, ATurnEndsAsSoonAsItCannotWin) {
+  Start({{.passes = 0}, {.ticks_per_row = 1000, .passes = 0}});
+  Run(2 * kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+  Run(1);
+  EXPECT_EQ(Places({0, 1}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, FiltersWithAPriceAreCountedAndNotTimed) {
+  Start({{.passes = 0.9, .price = 14}, {.passes = 0.1, .price = 14}});
+  EXPECT_TRUE(_filter->BeginFilter().looks);
+  EXPECT_EQ(0, _filter->BeginFilter().since);
+  Run(kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, OneFilterWithoutAPriceIsEnoughToMeasureAll) {
+  Start({{.ticks_per_row = 40, .passes = 0.2, .price = 14},
+         {.ticks_per_row = 15, .passes = 0.1}});
+  EXPECT_NE(0, _filter->BeginFilter().since);
+  Run(3 * kLook);
+  EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, LooksGetRarer) {
+  Start({{.ticks_per_row = 10, .passes = 0.5}, {.passes = 0.5}});
+  idx_t looks = 0;
+  for (idx_t w = 0; w < 5000 * kLook; ++w) {
+    looks += _filter->BeginFilter().looks;
+    Run(1);
+  }
+  EXPECT_LT(looks, 40 * kLook);
+}
+
+TEST_F(AdaptiveFilterTest, AFilterThatCanFailStaysBehind) {
+  for (const auto reorder :
+       {duckdb::FilterReorder::SAFE, duckdb::FilterReorder::FAST}) {
+    auto order = duckdb::FilterOrder::AsGiven(2);
+    order.can_throw = {false, true};
+    order.reorder = reorder;
+    Start({{.ticks_per_row = 10, .passes = 0.5}, {.passes = 0.5}},
+          std::move(order));
+    Run(100 * kLook);
+    EXPECT_EQ(Places({0, 1}), Order());
+  }
+}
+
+TEST_F(AdaptiveFilterTest, TheNextFileStartsWithTheOrderOfTheLastOne) {
+  auto order = duckdb::FilterOrder::AsGiven(3);
+  order.positions = {5, 7, 9};
+  Start({{.ticks_per_row = 100, .passes = 0.5},
+         {.ticks_per_row = 10, .passes = 0.5},
+         {.passes = 0.5}},
+        std::move(order));
+  Run(100 * kLook);
+  EXPECT_EQ(Places({2, 1, 0}), Order());
+  EXPECT_TRUE(_filter->Remap({9, 5, 7}));
+  EXPECT_EQ(Places({0, 2, 1}), Order());
+  EXPECT_FALSE(_filter->Remap({9, 5, 8}));
 }

@@ -22,7 +22,6 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/message.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 
 namespace duckdb {
 
@@ -47,18 +46,21 @@ std::string AdaptiveFilterLogType::ConstructLogMessage(
   });
 }
 
-FilterOrder FilterOrder::AsGiven(idx_t count) {
+FilterOrder FilterOrder::AsGiven(idx_t count, std::optional<idx_t> price) {
   FilterOrder order;
   order.permutation.resize(count);
   absl::c_iota(order.permutation, 0);
+  order.prices.resize(count, price);
   return order;
 }
 
 AdaptiveFilter::AdaptiveFilter(FilterOrder order_p)
-  : order(std::move(order_p)),
-    swap_likeliness(std::max<idx_t>(order.permutation.size(), 1) - 1, 100),
-    right_random_border(100 * swap_likeliness.size()) {
-  order.fixed |= order.reorder == FilterReorder::NEVER;
+  : order(std::move(order_p)) {
+  order.prices.resize(order.permutation.size());
+  order.fixed |=
+    order.permutation.size() <= 1 || order.reorder == FilterReorder::NEVER;
+  timed = absl::c_linear_search(order.prices, std::nullopt);
+  current.efforts.resize(order.permutation.size());
 }
 
 bool AdaptiveFilter::Remap(const std::vector<idx_t>& new_ids) {
@@ -78,9 +80,23 @@ bool AdaptiveFilter::Remap(const std::vector<idx_t>& new_ids) {
     }
     old_to_new[i] = it->second;
   }
-  for (auto& p : order.permutation) {
-    p = old_to_new[p];
-  }
+  const auto rename = [&](std::vector<idx_t>& permutation) {
+    for (auto& p : permutation) {
+      p = old_to_new[p];
+    }
+  };
+  const auto move = [&](auto& of_filters) {
+    auto moved = of_filters;
+    for (idx_t i = 0; i < of_filters.size(); i++) {
+      moved[old_to_new[i]] = of_filters[i];
+    }
+    of_filters = std::move(moved);
+  };
+  rename(order.permutation);
+  rename(settled_order);
+  move(order.prices);
+  move(current.efforts);
+  move(settled.efforts);
   order.positions = new_ids;
   return true;
 }
@@ -129,102 +145,134 @@ bool AdaptiveFilter::CanSwap(idx_t idx) const {
   }
 }
 
-AdaptiveFilterState AdaptiveFilter::BeginFilter() const {
-  if (order.permutation.size() <= 1 || order.fixed) {
-    return AdaptiveFilterState();
-  }
-  AdaptiveFilterState state;
-  state.monotonic_start = TimePoint::Tick();
-  return state;
+void AdaptiveFilter::Count(idx_t place, const Effort& effort) {
+  auto& sum = current.efforts[order.permutation[place]];
+  sum.ticks += effort.ticks;
+  sum.rows += effort.rows;
+  sum.dropped += effort.dropped;
+  current.ticks += effort.ticks;
+  current.rows += place == 0 ? effort.rows : 0;
 }
 
-void AdaptiveFilter::EndFilter(AdaptiveFilterState state) {
-  if (order.permutation.size() <= 1 || order.fixed) {
-    // nothing to permute
+void AdaptiveFilter::Begin(Phase next, idx_t windows) {
+  phase = next;
+  windows_left = windows;
+  current = {.efforts = std::vector<Effort>(order.permutation.size())};
+}
+
+void AdaptiveFilter::EndPhase() {
+  switch (phase) {
+    case Phase::LOOK:
+      settled = std::move(current);
+      if (timed) {
+        Begin(Phase::SECOND_LOOK);
+        return;
+      }
+      EndLooks();
+      return;
+    case Phase::SECOND_LOOK:
+      if (current.FasterThan(settled, 1)) {
+        settled = std::move(current);
+      }
+      EndLooks();
+      return;
+    case Phase::TRY:
+      EndTry();
+      return;
+    case Phase::REST:
+      Begin(Phase::LOOK);
+      return;
+  }
+}
+
+void AdaptiveFilter::EndLooks() {
+  settled_order = order.permutation;
+  const bool moved = MoveCheaperForward();
+  if (!timed) {
+    if (moved) {
+      LogReorder("kept", {});
+    }
+    Rest();
     return;
   }
-  AdaptRuntimeStatistics(state.monotonic_start.ElapsedSeconds());
+  needed = moved ? 1 : CLEARLY;
+  if (moved || MoveNextToFront()) {
+    Begin(Phase::TRY);
+  } else {
+    Rest();
+  }
 }
 
-void AdaptiveFilter::AdaptRuntimeStatistics(double duration) {
-  iteration_count++;
-  runtime_sum += duration;
+void AdaptiveFilter::EndTry() {
+  const bool kept = current.FasterThan(settled, needed);
+  const auto tried_order = order.permutation;
+  if (!kept) {
+    order.permutation = settled_order;
+  }
+  if (logger) {
+    const auto microseconds = [](const Look& look) {
+      return absl::StrFormat(
+        "%.3f", static_cast<double>(TimePoint::ToNanos(look.ticks)) / 1e3);
+    };
+    LogReorder(
+      kept ? "kept" : "reverted",
+      {{"tried", absl::StrCat("[", absl::StrJoin(tried_order, ", "), "]")},
+       {"rows", absl::StrCat(settled.rows)},
+       {"us", microseconds(settled)},
+       {"tried_rows", absl::StrCat(current.rows)},
+       {"tried_us", microseconds(current)}});
+  }
+  Rest();
+}
 
-  D_ASSERT(!order.fixed);
-  if (!warmup) {
-    // Stop once the trial cannot beat the previous mean, even if its remaining
-    // chunks were free.
-    if (observe &&
-        (iteration_count == observe_interval ||
-         runtime_sum >= prev_mean * static_cast<double>(observe_interval))) {
-      // keep swap if runtime decreased, else reverse swap
-      auto trial_mean = runtime_sum / static_cast<double>(iteration_count);
-      const char* action;
-      if (prev_mean - trial_mean <= 0) {
-        // reverse swap because runtime didn't decrease
-        std::swap(order.permutation[swap_idx], order.permutation[swap_idx + 1]);
+void AdaptiveFilter::Rest() {
+  windows_of_rest *= 2;
+  Begin(Phase::REST, windows_of_rest);
+}
 
-        // decrease swap likeliness, but make sure there is always a small
-        // likeliness left
-        if (swap_likeliness[swap_idx] > 1) {
-          swap_likeliness[swap_idx] /= 2;
-        }
-        action = "reverted";
-      } else {
-        // keep swap because runtime decreased, reset likeliness
-        swap_likeliness[swap_idx] = 100;
-        action = "kept";
-      }
-      if (logger) {
-        DUCKDB_LOG(
-          logger, AdaptiveFilterLogType, "REORDER", log_file_path,
-          order.permutation,
-          (std::vector<std::pair<std::string, std::string>>{
-            {"action", action},
-            {"swap_idx", absl::StrCat(swap_idx)},
-            {"prev_mean_us", absl::StrFormat("%.3f", prev_mean * 1e6)},
-            {"trial_mean_us", absl::StrFormat("%.3f", trial_mean * 1e6)}}));
-      }
-      observe = false;
+bool AdaptiveFilter::DropsCheaper(idx_t behind, idx_t before) const {
+  const auto spent = [&](idx_t filter) {
+    const auto& effort = settled.efforts[filter];
+    return timed ? static_cast<double>(effort.ticks)
+                 : static_cast<double>(*order.prices[filter] * effort.rows);
+  };
+  return spent(behind) * CLEARLY *
+           static_cast<double>(settled.efforts[before].dropped) <
+         spent(before) * static_cast<double>(settled.efforts[behind].dropped);
+}
 
-      // reset values
-      iteration_count = 0;
-      runtime_sum = 0.0;
-    } else if (!observe && iteration_count == execute_interval) {
-      // save old mean to evaluate swap
-      prev_mean = runtime_sum / static_cast<double>(iteration_count);
-
-      // get swap index and swap likeliness
-      // a <= i <= b
-      auto random_number = generator.NextRandomInteger(
-        1, NumericCast<uint32_t>(right_random_border));
-
-      swap_idx = random_number / 100;  // index to be swapped
-      idx_t likeliness =
-        random_number - 100 * swap_idx;  // random number between [0, 100)
-
-      // check if swap is going to happen
-      if (swap_likeliness[swap_idx] > likeliness && CanSwap(swap_idx)) {
-        // swap
-        std::swap(order.permutation[swap_idx], order.permutation[swap_idx + 1]);
-
-        // observe whether swap will be applied
-        observe = true;
-      }
-
-      // reset values
-      iteration_count = 0;
-      runtime_sum = 0.0;
-    }
-  } else {
-    if (iteration_count == 5) {
-      // initially set all values
-      iteration_count = 0;
-      runtime_sum = 0.0;
-      observe = false;
-      warmup = false;
+bool AdaptiveFilter::MoveCheaperForward() {
+  auto& permutation = order.permutation;
+  bool moved = false;
+  for (idx_t i = permutation.size() - 1; i-- > 0;) {
+    if (DropsCheaper(permutation[i + 1], permutation[i]) && CanSwap(i)) {
+      std::swap(permutation[i], permutation[i + 1]);
+      moved = true;
     }
   }
+  return moved;
+}
+
+bool AdaptiveFilter::MoveNextToFront() {
+  auto& permutation = order.permutation;
+  const auto from = 1 + tries++ % (permutation.size() - 1);
+  auto to = from;
+  while (to > 0 && CanSwap(to - 1)) {
+    std::swap(permutation[to - 1], permutation[to]);
+    to--;
+  }
+  return to != from;
+}
+
+void AdaptiveFilter::LogReorder(
+  std::string_view action,
+  std::vector<std::pair<std::string, std::string>> info) const {
+  if (!logger) {
+    return;
+  }
+  info.emplace(info.begin(), "action", action);
+  DUCKDB_LOG(logger, AdaptiveFilterLogType, "REORDER", log_file_path,
+             order.permutation, info);
 }
 
 }  // namespace duckdb

@@ -166,6 +166,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
           false_sel->set_index(false_count++, temp_false->get_index(i));
         }
       }
+      state.adaptive_filter->Passed(filter_state, i, current_count, tcount);
       current_count = tcount;
       if (current_count == 0) {
         break;
@@ -177,7 +178,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
       }
     }
     // adapt runtime statistics
-    state.adaptive_filter->EndFilter(filter_state);
+    state.adaptive_filter->EndFilter();
     return current_count;
   } else {
     // get runtime statistics
@@ -200,6 +201,8 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
         Select(*expr.GetChildren()[permutation[i]],
                state.child_states[permutation[i]].get(), current_sel,
                current_count, temp_true.get(), false_sel);
+      state.adaptive_filter->Passed(filter_state, i, current_count,
+                                    current_count - tcount);
       if (tcount > 0) {
         if (true_sel) {
           // tuples passed, move them into the actual result vector
@@ -217,7 +220,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
     }
 
     // adapt runtime statistics
-    state.adaptive_filter->EndFilter(filter_state);
+    state.adaptive_filter->EndFilter();
     return result_count;
   }
 }

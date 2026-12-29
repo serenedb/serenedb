@@ -78,13 +78,17 @@ static bool AddDeleteFile(GroupedAggregateHashTable& hash_table,
       groups.data[column_idx].Reference(source);
       continue;
     }
-    cast_columns.emplace_back(types[column_idx], count);
+    auto& cast = cast_columns.emplace_back(types[column_idx], count);
+    Vector restored(source.GetType(), count);
     std::string error;
-    if (!VectorOperations::DefaultTryCast(source, cast_columns.back(), count,
-                                          &error)) {
+    if (!VectorOperations::DefaultTryCast(source, cast, count, &error, true) ||
+        !VectorOperations::DefaultTryCast(cast, restored, count, &error,
+                                          true) ||
+        VectorOperations::NotDistinctFrom(source, restored, nullptr, count,
+                                          nullptr, nullptr) != count) {
       return false;
     }
-    groups.data[column_idx].Reference(cast_columns.back());
+    groups.data[column_idx].Reference(cast);
   }
   groups.SetCardinalityUnsafe(count);
 
@@ -109,8 +113,7 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
   std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
     delete_files,
   const irs::containers::FlatHashMap<int32_t, idx_t>& field_indexes,
-  std::span<const LogicalType> target_types,
-  const std::set<int32_t>& local_field_ids, ClientContext& context,
+  std::span<const LogicalType> target_types, ClientContext& context,
   Allocator& allocator) {
   IcebergEqualityDeleteFastFilter::BuildResult result;
   result.accelerated_files.resize(delete_files.size(), false);
@@ -141,7 +144,6 @@ IcebergEqualityDeleteFastFilterCache::GetOrCreate(
       auto entry = field_indexes.find(field_id);
       if (entry == field_indexes.end() ||
           entry->second >= target_types.size() ||
-          !local_field_ids.count(field_id) ||
           !TypeIsSupported(target_types[entry->second])) {
         supported = false;
         break;

@@ -1029,6 +1029,9 @@ const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
   static const AvroTypeInfo TIMESTAMP_NS{
     "long", "timestamp-nanos", false,
     MakeAvroEncoder<AvroLongEncoder<timestamp_ns_t>>};
+  static const AvroTypeInfo TIMESTAMP_TZ_NS{
+    "long", "timestamp-nanos", true,
+    MakeAvroEncoder<AvroLongEncoder<timestamp_tz_ns_t>>};
   static const AvroTypeInfo TIMESTAMP_MS{
     "long", "timestamp-micros", false,
     MakeAvroEncoder<AvroLongEncoder<timestamp_ms_t>>};
@@ -1070,6 +1073,8 @@ const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {
       return TIMESTAMP_TZ;
     case LogicalTypeId::TIMESTAMP_NS:
       return TIMESTAMP_NS;
+    case LogicalTypeId::TIMESTAMP_TZ_NS:
+      return TIMESTAMP_TZ_NS;
     case LogicalTypeId::TIMESTAMP_MS:
       return TIMESTAMP_MS;
     case LogicalTypeId::UUID:

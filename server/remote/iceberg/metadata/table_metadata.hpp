@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/container/btree_map.h>
+
 #include <span>
 #include <string_view>
 
@@ -51,8 +53,7 @@ struct IcebergTableMetadataSchemas {
  public:
   IcebergTableMetadataSchemas() = default;
   explicit IcebergTableMetadataSchemas(
-    irs::containers::FlatHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
-      schemas_p)
+    absl::btree_map<int32_t, std::shared_ptr<IcebergTableSchema>> schemas_p)
     : schemas(std::move(schemas_p)) {
     for (auto& [_, schema] : schemas) {
       if (!schema) {
@@ -74,8 +75,7 @@ struct IcebergTableMetadataSchemas {
 
  private:
   //! schema_id -> schema
-  irs::containers::FlatHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
-    schemas;
+  absl::btree_map<int32_t, std::shared_ptr<IcebergTableSchema>> schemas;
 };
 
 //! A structure to store "LoadTableResult" information that changes as a

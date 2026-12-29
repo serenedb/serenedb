@@ -109,7 +109,7 @@ A logical type reads as the SQL type that holds its values:
 | `time-millis`                                      | `int`                              | `TIME`                                                                  |
 | `time-micros`                                      | `long`                             | `TIME`                                                                  |
 | `timestamp-millis`, `timestamp-micros`             | `long`                             | `TIMESTAMP`, or `TIMESTAMP WITH TIME ZONE` with `"adjust-to-utc": true` |
-| `timestamp-nanos`                                  | `long`                             | `TIMESTAMP_NS`                                                          |
+| `timestamp-nanos`                                  | `long`                             | `TIMESTAMP_NS`, or `TIMESTAMPTZ_NS` with `"adjust-to-utc": true`        |
 | `local-timestamp-millis`, `local-timestamp-micros` | `long`                             | `TIMESTAMP`                                                             |
 | `local-timestamp-nanos`                            | `long`                             | `TIMESTAMP_NS`                                                          |
 | `decimal`                                          | `bytes` or `fixed`                 | `DECIMAL(precision, scale)`                                             |
@@ -160,7 +160,7 @@ Every column, and every value nested in one, is written as a union of `null` and
 
 Over the PostgreSQL wire protocol, `COPY ... TO STDOUT (FORMAT avro)` sends the file to the client and `COPY ... FROM STDIN (FORMAT avro)` loads one from it: see [`STDIN` and `STDOUT`](../../reference/sql/statements/copy.md#stdin-and-stdout).
 
-These column types are written: `BOOLEAN`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `VARCHAR`, `BLOB`, `DATE`, `TIME`, `TIMESTAMP`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP WITH TIME ZONE`, `UUID` and `DECIMAL`, and `STRUCT`, `LIST` and `MAP` of them. A `STRUCT` is written as a record, a `LIST` as an array, and a `MAP` as an array of key-value records with the logical type `map`, so that its keys can be of any type. The temporal types, `UUID` and `DECIMAL` are written with their logical types, and `read_avro` reads each column back as the type it was written from, a `TIMESTAMP_MS` as a `TIMESTAMP`:
+These column types are written: `BOOLEAN`, `INTEGER`, `BIGINT`, `FLOAT`, `DOUBLE`, `VARCHAR`, `BLOB`, `DATE`, `TIME`, `TIMESTAMP`, `TIMESTAMP_MS`, `TIMESTAMP_NS`, `TIMESTAMP WITH TIME ZONE`, `TIMESTAMPTZ_NS`, `UUID` and `DECIMAL`, and `STRUCT`, `LIST` and `MAP` of them. A `STRUCT` is written as a record, a `LIST` as an array, and a `MAP` as an array of key-value records with the logical type `map`, so that its keys can be of any type. The temporal types, `UUID` and `DECIMAL` are written with their logical types, and `read_avro` reads each column back as the type it was written from, a `TIMESTAMP_MS` as a `TIMESTAMP`:
 
 <SqlLogicTest id="data/formats/avro/write_types" />
 

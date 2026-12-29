@@ -11,6 +11,8 @@
 
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/remote/iceberg/expression/value.hpp"
 
@@ -55,28 +57,23 @@ irs::containers::FlatHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
     throw InvalidConfigurationException(
       "'partition_spec_id' %d doesn't exist in the metadata", spec_id);
   }
-  irs::containers::FlatHashMap<int32_t, idx_t> field_indexes;
-  for (idx_t i = 0; i < spec->second.fields.size(); i++) {
-    field_indexes[spec->second.fields[i].source_id] = i;
-  }
   irs::containers::FlatHashMap<int32_t, Value> constants;
-  for (auto& item : field_indexes) {
-    auto& field = spec->second.fields[item.second];
-    if (field.transform != IcebergTransformType::IDENTITY) {
+  for (const auto& field : spec->second.fields) {
+    const auto source_id = static_cast<int32_t>(field.source_id);
+    if (field.transform != IcebergTransformType::IDENTITY ||
+        constants.contains(source_id)) {
       continue;
     }
-    auto type = GetType(item.first, schema, metadata.GetSchemas());
-    if (!type) {
-      continue;
-    }
-    for (auto& partition : partition_values) {
-      if (partition.field_id == field.partition_field_id) {
-        constants.emplace(item.first, partition.value.IsNull()
-                                        ? Value(*type)
-                                        : IcebergValue::TransformPartitionValue(
-                                            partition.value, *type));
-        break;
-      }
+    const auto type = GetType(source_id, schema, metadata.GetSchemas());
+    const auto partition =
+      absl::c_find_if(partition_values, [&](const IcebergPartitionInfo& info) {
+        return info.field_id == field.partition_field_id;
+      });
+    if (type && partition != partition_values.end()) {
+      constants.emplace(source_id, partition->value.IsNull()
+                                     ? Value(*type)
+                                     : IcebergValue::TransformPartitionValue(
+                                         partition->value, *type));
     }
   }
   return constants;

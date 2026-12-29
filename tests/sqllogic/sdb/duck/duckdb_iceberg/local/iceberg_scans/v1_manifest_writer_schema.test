@@ -57,8 +57,8 @@ query
 SELECT renamed, typeof(renamed) AS type, category, typeof(category) AS category_type, id FROM iceberg_scan('${__TEST_DIR__}/writer_${variant}.metadata.json') WHERE category = 37 ORDER BY renamed;
 ----
 renamed	type	category	category_type	id
-11	bigint	37	bigint	NULL
-22	bigint	37	bigint	NULL
+11	BIGINT	37	BIGINT	NULL
+22	BIGINT	37	BIGINT	NULL
 
 
 query

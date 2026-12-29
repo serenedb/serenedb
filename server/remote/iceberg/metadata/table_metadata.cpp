@@ -38,10 +38,8 @@ namespace duckdb {
 
 optional_ptr<const IcebergColumnDefinition>
 IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
-  for (auto& schema_entry : schemas) {
-    auto& schema = *schema_entry.second;
-    auto column = schema.TryGetColumnByFieldId(field_id);
-    if (column) {
+  for (auto it = schemas.rbegin(); it != schemas.rend(); ++it) {
+    if (auto column = it->second->TryGetColumnByFieldId(field_id)) {
       return column;
     }
   }
@@ -485,8 +483,7 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(
       "version is %d",
       table_metadata.format_version, MAX_ICEBERG_FORMAT_VERSION);
   }
-  irs::containers::FlatHashMap<int32_t, std::shared_ptr<IcebergTableSchema>>
-    schemas;
+  absl::btree_map<int32_t, std::shared_ptr<IcebergTableSchema>> schemas;
   if (table_metadata.schemas) {
     for (auto& schema : *table_metadata.schemas) {
       if (!schema.object_1.schema_id) {

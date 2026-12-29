@@ -17,6 +17,7 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/reader.hpp"
@@ -35,12 +36,15 @@ struct IcebergEqualityDeleteReadColumn {
 };
 
 struct IcebergEqualityDeleteReadState {
-  explicit IcebergEqualityDeleteReadState(
-    std::vector<IcebergEqualityDeleteReadColumn> columns_p)
+  IcebergEqualityDeleteReadState(
+    std::vector<IcebergEqualityDeleteReadColumn> columns_p,
+    const irs::containers::FlatHashSet<int32_t>& known_fields)
     : columns(std::move(columns_p)) {
     irs::containers::ReserveMore(types, columns.size());
     for (idx_t i = 0; i < columns.size(); i++) {
-      field_indexes.emplace(columns[i].field_id, i);
+      if (known_fields.contains(columns[i].field_id)) {
+        field_indexes.emplace(columns[i].field_id, i);
+      }
       types.push_back(columns[i].type);
     }
   }
@@ -86,8 +90,7 @@ struct IcebergMultiFileReaderGlobalState : public MultiFileReaderGlobalState {
   GetOrCreateEqualityDeleteFastFilter(
     std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
-    const IcebergEqualityDeleteReadState& read_state,
-    const std::set<int32_t>& local_field_ids, ClientContext& context,
+    const IcebergEqualityDeleteReadState& read_state, ClientContext& context,
     Allocator& allocator);
 
  private:
@@ -186,7 +189,6 @@ struct IcebergMultiFileReader : public MultiFileReader {
   static std::unique_ptr<Expression> CreateEqualityDeleteExpression(
     std::span<const std::reference_wrapper<const IcebergEqualityDeleteFile>>
       delete_files,
-    std::span<const MultiFileColumnDefinition> local_columns,
     const IcebergEqualityDeleteReadState& read_state,
     const std::vector<bool>& accelerated_files);
   static std::vector<IcebergEqualityDeleteReadColumn> AddEqualityDeleteColumns(
@@ -201,17 +203,11 @@ struct IcebergMultiFileReader : public MultiFileReader {
     std::vector<MultiFileColumnDefinition>& scan_columns,
     std::vector<ColumnIndex>& scan_column_ids, MultiFileReaderData& reader_data,
     ClientContext& context);
-  static void ApplyPartitionConstants(
-    const irs::containers::FlatHashMap<int32_t, Value>& constants,
-    MultiFileReaderData& reader_data,
-    std::span<const MultiFileColumnDefinition> global_columns,
-    std::span<const ColumnIndex> global_column_ids);
 
  public:
   std::shared_ptr<TableFunctionInfo> function_info;
 
  private:
-  std::unique_ptr<MultiFileColumnDefinition> row_id_column;
   std::unique_ptr<MultiFileColumnDefinition>
     last_updated_sequence_number_column;
 };

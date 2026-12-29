@@ -36,6 +36,7 @@
 #include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -368,7 +369,8 @@ void DifferentRowsScanner::OpenBlock(Column& column) {
   };
   const bool changed = by_rows.deleted != 0 || by_rows.updates;
   _whole = by_rows;
-  if (changed && (!reader.HasCodes(block.block, column.state) ||
+  if (changed && (!(reader.HasCodes(block.block, column.state) ||
+                    reader.HasRuns(block.block, column.state)) ||
                   rows > kCodesPerRow * (rows - by_rows.deleted))) {
     return;
   }
@@ -388,7 +390,10 @@ bool DifferentRowsScanner::FindDead(Column& column) {
   const auto& entries = _whole.entries;
   const auto begin = column.block.begin;
   const auto rows = column.block.end - begin;
-  if (entries.total == 0 || begin % kBits != 0) {
+  const bool runs = !column.reader->HasCodes(column.block.block, column.state);
+  if (entries.total == 0 || begin % kBits != 0 ||
+      (runs &&
+       rows < kBits * std::min<uint64_t>(entries.total, _whole.deleted))) {
     return false;
   }
   _gone.resize(irs::math::DivCeil64(rows, kBits));
@@ -412,9 +417,16 @@ bool DifferentRowsScanner::FindDead(Column& column) {
       _whole.gives_null |= (column.valid[word] | _gone[word]) != ~uint64_t{0};
     }
   }
-  const bool doubts_all = gone >= rows / STANDARD_VECTOR_SIZE;
+  const bool doubts_all = !runs && gone >= rows / STANDARD_VECTOR_SIZE;
   _alive.resize(entries.first_code + entries.total + kBits);
   std::memset(_alive.data(), !doubts_all, _alive.size());
+  _whole.has_dead =
+    runs ? FindDeadRuns(column) : FindDeadCodes(column, doubts_all);
+  return true;
+}
+
+bool DifferentRowsScanner::FindDeadCodes(Column& column, bool doubts_all) {
+  const auto rows = column.block.end - column.block.begin;
   _codes.resize(STANDARD_VECTOR_SIZE);
   for (uint64_t row = 0; row < rows && !doubts_all;
        row += STANDARD_VECTOR_SIZE) {
@@ -424,8 +436,8 @@ bool DifferentRowsScanner::FindDead(Column& column) {
       MarkEntries(column, row, true);
     }
   }
-  const auto* dead = _alive.data() + entries.first_code;
-  const auto* const end = dead + entries.total;
+  const auto* dead = _alive.data() + _whole.entries.first_code;
+  const auto* const end = dead + _whole.entries.total;
   const auto find_dead = [&] {
     dead = static_cast<const uint8_t*>(std::memchr(dead, 0, end - dead));
     return dead;
@@ -434,8 +446,7 @@ bool DifferentRowsScanner::FindDead(Column& column) {
        row += STANDARD_VECTOR_SIZE) {
     MarkEntries(column, row, false);
   }
-  _whole.has_dead = dead;
-  return true;
+  return dead;
 }
 
 void DifferentRowsScanner::MarkEntries(Column& column, uint64_t row,
@@ -474,6 +485,40 @@ void DifferentRowsScanner::MarkEntries(Column& column, uint64_t row,
              (column.valid.empty() ? ~uint64_t{0} : column.valid[word]);
     },
     1);
+}
+
+bool DifferentRowsScanner::FindDeadRuns(Column& column) {
+  const auto begin = column.block.begin;
+  const auto rows = column.block.end - begin;
+  absl::c_transform(
+    column.valid, _gone, column.valid.begin(),
+    [](uint64_t valid, uint64_t gone) { return valid & ~gone; });
+  const auto has_live = [&](uint64_t first, uint64_t end) {
+    return column.valid.empty()
+             ? irs::CountBitRange(_gone.data(), first, end) != end - first
+             : irs::CountBitRange(column.valid.data(), first, end) != 0;
+  };
+  bool dead = false;
+  auto* alive = _alive.data();
+  uint64_t gone = irs::NextSetBit(_gone.data(), 0, _gone.size());
+  for (uint64_t frame = 0; gone < rows;) {
+    const auto runs = *column.reader->Runs(column.state, begin + frame);
+    for (size_t run = 0; gone < runs.end - begin; ++run) {
+      run = irs::GallopIndex(run, runs.ends.size(), [&](size_t at) {
+        return frame + runs.ends[at] <= gone;
+      });
+      const auto first = frame + (run == 0 ? 0 : runs.ends[run - 1]);
+      const auto end = frame + runs.ends[run];
+      alive[run] =
+        (first != gone && column.valid.empty()) || has_live(first, end);
+      dead |= !alive[run];
+      gone =
+        end == rows ? rows : irs::NextSetBit(_gone.data(), end, _gone.size());
+    }
+    alive += runs.ends.size();
+    frame = runs.end - begin;
+  }
+  return dead;
 }
 
 bool DifferentRowsScanner::GivesValuesOnce(uint64_t begin, uint64_t end) const {

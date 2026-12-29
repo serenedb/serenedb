@@ -303,6 +303,9 @@ class ColumnReader {
   bool HasCodes(size_t block, const ScanState& s) const noexcept {
     return Functions(block, s.column).codes;
   }
+  bool HasRuns(size_t block, const ScanState& s) const noexcept {
+    return Functions(block, s.column).runs;
+  }
   void Codes(ScanState& s, uint64_t row, duckdb::idx_t count,
              uint32_t* out) const;
   void EntryValues(ScanState& s, uint32_t first, duckdb::idx_t count,

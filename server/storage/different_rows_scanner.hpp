@@ -116,7 +116,9 @@ class DifferentRowsScanner {
   bool ListsBlock(uint64_t begin, uint64_t end);
   void OpenBlock(Column& column);
   bool FindDead(Column& column);
+  bool FindDeadCodes(Column& column, bool doubts_all);
   void MarkEntries(Column& column, uint64_t row, bool doubts);
+  bool FindDeadRuns(Column& column);
   bool GivesValuesOnce(uint64_t begin, uint64_t end) const;
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end, duckdb::idx_t most,

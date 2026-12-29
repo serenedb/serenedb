@@ -283,14 +283,24 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
     return Filter::CompileTermIterator(reader);
   }
   std::span<const TermClause> terms{_must.terms};
-  const auto only_walked = absl::c_find_if(
-    _must.filters,
-    [](const Filter::ptr& child) { return !child->CompileTermPredicate(); });
-  const Filter* walked = nullptr;
-  if (only_walked != _must.filters.end()) {
-    walked = only_walked->get();
-  } else if (terms.empty()) {
-    walked = _must.filters.front().get();
+  const Filter* walked = terms.empty() ? _must.filters.front().get() : nullptr;
+  std::vector<TermPredicate::ptr> preds;
+  preds.reserve(_must.size() + _must_not.size());
+  for (const auto& child : _must.filters) {
+    if (child.get() == walked) {
+      continue;
+    }
+    auto pred = child->CompileTermPredicate();
+    if (!pred) {
+      pred = walked ? walked->CompileTermPredicate() : nullptr;
+      if (walked && !pred) {
+        return Filter::CompileTermIterator(reader);
+      }
+      walked = child.get();
+    }
+    if (pred) {
+      preds.push_back(std::move(pred));
+    }
   }
   TermIterator::ptr lead;
   if (walked) {
@@ -302,20 +312,8 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
   if (!lead) {
     return Filter::CompileTermIterator(reader);
   }
-  std::vector<TermPredicate::ptr> preds;
-  preds.reserve(_must.size() + _must_not.size());
   for (const auto& term : terms) {
     preds.push_back(MakeTermPredicate(TermAcceptor{term.term}));
-  }
-  for (const auto& child : _must.filters) {
-    if (child.get() == walked) {
-      continue;
-    }
-    auto pred = child->CompileTermPredicate();
-    if (!pred) {
-      return Filter::CompileTermIterator(reader);
-    }
-    preds.push_back(std::move(pred));
   }
   for (const auto& term : _must_not.terms) {
     preds.push_back(std::make_unique<NegatedPredicate>(

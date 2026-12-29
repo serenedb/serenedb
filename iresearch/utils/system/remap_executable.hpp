@@ -21,18 +21,25 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
+#include <stop_token>
 #include <string>
 
 namespace irs {
 
 struct ExecutableRemap {
   size_t remapped = 0;
-  size_t locked = 0;
-  size_t populated = 0;
   std::string skipped;
 };
 
-ExecutableRemap RemapExecutable(bool remap_text, size_t threads);
+void ReadExecutableByHugePages();
+
+enum class RemapCode : uint8_t {
+  All,
+  Used,
+};
+
+ExecutableRemap RemapExecutable(RemapCode code, std::stop_token stop = {});
 
 bool SetAllocatorBackgroundThreads(bool enabled);
 

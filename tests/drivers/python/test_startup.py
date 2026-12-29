@@ -3,8 +3,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import mmap
 import os
 import platform
+import re
 import shutil
 import socket
 import stat
@@ -664,6 +666,34 @@ def test_server_directory_flag_without_a_positional(tmp_path: Path) -> None:
         assert (datadir / "PG_VERSION").exists(), server.output()
     finally:
         server.stop()
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="only Linux tells what of a file is in memory")
+@pytest.mark.parametrize("remap", ["true", "false"])
+def test_a_start_reads_only_the_code_it_runs(
+        tmp_path: Path, remap: str) -> None:
+    server = _Server(tmp_path / "data", args=(f"--remap_executable={remap}",
+                                              "--log_level=debug"))
+    try:
+        assert server.wait_ready(), server.output()
+        deadline = time.monotonic() + 60
+        while remap == "true" and "MB of machine code" not in server.output():
+            assert time.monotonic() < deadline, server.output()
+            time.sleep(0.1)
+        smaps = Path(f"/proc/{server.proc.pid}/smaps").read_text()
+    finally:
+        server.stop()
+    code = re.findall(r" r-xp \w+ \S+ \d+ *(.*)\nSize: *(\d+) kB\n(?:.*\n)*?"
+                      r"Rss: *(\d+) kB\n(?:.*\n)*?VmFlags:(.*)", smaps)
+    in_file = [mapping[1:] for mapping in code
+               if mapping[0] == os.path.realpath(SERENED_BIN)]
+    assert (sum(int(rss) for _, rss, _ in in_file)
+            < sum(int(size) for size, _, _ in in_file))
+    huge_pages = Path("/sys/kernel/mm/transparent_hugepage").exists()
+    assert (all("hg" in flags.split() for *_, flags in in_file)
+            == (huge_pages and mmap.PAGESIZE == 4096))
+    assert any(not path for path, *_ in code) == (remap == "true")
 
 
 def test_two_positional_data_directories(tmp_path: Path) -> None:

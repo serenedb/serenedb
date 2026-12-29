@@ -18,15 +18,24 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/config.h>
+#include <absl/debugging/symbolize.h>
 #include <absl/strings/str_format.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <atomic>
+#include <cstddef>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
+#include <stop_token>
 #include <string>
+#include <string_view>
+#include <thread>
+#include <vector>
 
 #include "iresearch/utils/system/remap_executable.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -34,21 +43,17 @@
 namespace {
 
 constexpr int kUnsupported = 77;
-constexpr int kOtherThreads = 78;
 
-int RemapInChild(bool perf_map) {
+int RemapInChild(irs::RemapCode code, bool perf_map = false) {
   if (perf_map) {
     setenv("IRS_PERF_MAP", "1", 1);
   } else {
     unsetenv("IRS_PERF_MAP");
   }
   unsetenv("IRS_REMAP_EXECUTABLE");
-  const auto remap = irs::RemapExecutable(true, 1);
-  if (remap.skipped == "not supported by this build") {
+  const auto remap = irs::RemapExecutable(code);
+  if (remap.skipped == "not supported on this platform") {
     return kUnsupported;
-  }
-  if (remap.skipped == "other threads are already running") {
-    return kOtherThreads;
   }
   if (remap.remapped == 0) {
     std::cerr << "remap skipped: " << remap.skipped << '\n';
@@ -69,8 +74,51 @@ int RemapInChild(bool perf_map) {
 
 int DisabledInChild() {
   setenv("IRS_REMAP_EXECUTABLE", "0", 1);
-  const auto remap = irs::RemapExecutable(true, 1);
+  const auto remap = irs::RemapExecutable(irs::RemapCode::All);
   return remap.remapped == 0 && remap.skipped == "disabled" ? 0 : 1;
+}
+
+bool FormatsThrowsAndCatches(size_t seed) {
+  const std::string tail(seed % 64, 'y');
+  const auto text = absl::StrFormat("x%d %s", seed, tail);
+  try {
+    return std::stoi(text) == 0;
+  } catch (const std::invalid_argument&) {
+    return text.ends_with(tail);
+  }
+}
+
+int RemapUsedInChild() {
+  std::atomic_size_t rounds{0};
+  std::atomic_bool right{true};
+  std::vector<std::jthread> threads;
+  for (int i = 0; i < 4; ++i) {
+    threads.emplace_back([&](std::stop_token stop) {
+      while (!stop.stop_requested()) {
+        if (!FormatsThrowsAndCatches(rounds.fetch_add(1))) {
+          right = false;
+        }
+      }
+    });
+  }
+  const auto run = [&] {
+    for (const auto end = rounds + 1000; rounds < end;) {
+      std::this_thread::yield();
+    }
+  };
+  run();
+  if (const int code = RemapInChild(irs::RemapCode::Used); code != 0) {
+    return code;
+  }
+  run();
+  char name[256];
+  const bool named =
+    absl::Symbolize(reinterpret_cast<const void*>(&FormatsThrowsAndCatches),
+                    name, sizeof(name));
+  return right && named &&
+             std::string_view{name}.contains("FormatsThrowsAndCatches")
+           ? 0
+           : 3;
 }
 
 template<typename Child>
@@ -88,20 +136,25 @@ int RunInChild(Child child) {
 
 void ExpectRemapped(int code) {
   if (code == kUnsupported) {
-    GTEST_SKIP() << "remapping is not compiled into this build";
-  }
-  if (code == kOtherThreads) {
-    GTEST_SKIP() << "a forked child sees other threads, as under qemu-user";
+    GTEST_SKIP() << "only Linux remaps code";
   }
   EXPECT_EQ(code, 0);
 }
 
 TEST(RemapExecutableTest, RemappedCodeRuns) {
-  ExpectRemapped(RunInChild([] { return RemapInChild(false); }));
+  ExpectRemapped(RunInChild([] { return RemapInChild(irs::RemapCode::All); }));
+}
+
+TEST(RemapExecutableTest, UsedCodeIsRemappedUnderRunningThreads) {
+#if defined(ABSL_HAVE_THREAD_SANITIZER)
+  GTEST_SKIP() << "tsan starts no threads in a forked child";
+#endif
+  ExpectRemapped(RunInChild(RemapUsedInChild));
 }
 
 TEST(RemapExecutableTest, PerfMapNamesTheRemappedCode) {
-  ExpectRemapped(RunInChild([] { return RemapInChild(true); }));
+  ExpectRemapped(
+    RunInChild([] { return RemapInChild(irs::RemapCode::All, true); }));
 }
 
 TEST(RemapExecutableTest, EnvironmentTurnsRemappingOff) {

@@ -25,7 +25,6 @@
 #include <unistd.h>
 
 #include <cstdio>
-#include <thread>
 
 #include "commands.hpp"
 #include "executor.hpp"
@@ -41,7 +40,7 @@ int bench::BuildIndex(int argc, const char* argv[]) {
     absl::FPrintF(stderr, "usage: %s [indexer threads] < corpus\n", argv[0]);
     return 1;
   }
-  irs::RemapExecutable(true, std::thread::hardware_concurrency());
+  irs::RemapExecutable(irs::RemapCode::All);
   // Bring the runtime up before the first iresearch construction and tear it
   // down before main returns -- the BlockAllocator dtor reads a thread_local
   // cache libc destroys *before* static dtors, so a runtime whose lifetime

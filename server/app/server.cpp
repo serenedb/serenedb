@@ -23,17 +23,17 @@
 
 #include <absl/flags/flag.h>
 
-#include <cstddef>
 #include <cstdlib>
 #include <exception>
 #include <memory>
+#include <stop_token>
+#include <thread>
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/crash_handler.hpp"
-#include "iresearch/utils/system/number_of_cores.hpp"
 #include "iresearch/utils/system/remap_executable.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/build.hpp"
@@ -52,14 +52,12 @@
 #include "server/storage/storage.hpp"
 
 ABSL_FLAG(bool, remap_executable, SDB_REMAP_EXECUTABLE,
-          "Copy the server's machine code into anonymous huge-page memory at "
-          "startup, so the first queries after a cold start pay no code page "
-          "faults and the code runs from huge pages. Off, the machine code is "
-          "locked in memory instead, or pre-read where locking is not "
-          "permitted. Read-only data is pre-read either way. perf symbolizes "
-          "the remapped code from the /tmp/perf-<pid>.map the server writes "
-          "when started with IRS_PERF_MAP=1. On by default in Release builds, "
-          "and off in the others.");
+          "Copy the machine code the server has used until it is ready for "
+          "connections into anonymous huge-page memory, so the code runs from "
+          "huge pages. Off, the code stays in the pages of the executable. "
+          "perf symbolizes the remapped code from the /tmp/perf-<pid>.map the "
+          "server writes when started with IRS_PERF_MAP=1. On by default in "
+          "Release builds, and off in the others.");
 
 namespace sdb::app {
 namespace {
@@ -82,6 +80,17 @@ int Serve() {
     JobScheduler jobs{runtime, &cancel};
     Server network{runtime.IoPool(), std::move(server_config), cancel};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
+    std::jthread remap_code;
+    if (absl::GetFlag(FLAGS_remap_executable)) {
+      remap_code = std::jthread{[](std::stop_token stop) {
+        const auto remap =
+          irs::RemapExecutable(irs::RemapCode::Used, std::move(stop));
+        SDB_DEBUG(
+          STARTUP, remap.remapped >> 20,
+          " MB of machine code remapped into anonymous huge-page memory",
+          remap.skipped.empty() ? "" : "; skipped: ", remap.skipped);
+      }};
+    }
     irs::CrashHandler::SetState("running");
     WaitForShutdown();
     irs::CrashHandler::SetState("stopping");
@@ -91,9 +100,7 @@ int Serve() {
 
 int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
   ParseOptions(argc, argv);
-  const auto remap =
-    irs::RemapExecutable(absl::GetFlag(FLAGS_remap_executable),
-                         static_cast<size_t>(irs::CountLogicalCores()));
+  irs::ReadExecutableByHugePages();
   duckdb::RegisterBuiltins(false);
   irs::AsyncRuntime runtime{ServerSettings(), &server::query::ConfigureServer};
   SDB_INFO(STARTUP, "starting SereneDB ", SERENEDB_VERSION);
@@ -102,11 +109,6 @@ int RunWithEngine(int argc, char* argv[], absl::FunctionRef<int()> body) {
     std::make_unique<connector::SereneDBCopyFileSystem>());
 
   InitProcess(argv[0]);
-  SDB_DEBUG(STARTUP, "executable memory: ", remap.remapped >> 20,
-            " MB of machine code remapped into anonymous huge-page memory, ",
-            remap.locked >> 20, " MB locked, ", remap.populated >> 20,
-            " MB pre-read",
-            remap.skipped.empty() ? "" : "; remap skipped: ", remap.skipped);
   auto rc = EXIT_FAILURE;
   try {
     irs::CrashHandler::installCrashHandler();

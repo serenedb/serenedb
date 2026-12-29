@@ -21,7 +21,6 @@
 #include "iresearch/utils/system/remap_executable.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/base/config.h>
 #include <absl/crc/crc32c.h>
 #include <absl/debugging/internal/symbolize.h>
 #include <absl/strings/str_cat.h>
@@ -29,7 +28,7 @@
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
-#include <atomic>
+#include <array>
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
@@ -39,36 +38,19 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <thread>
+#include <system_error>
 #include <vector>
 
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/helper.hpp"
 
 #if defined(__linux__)
 #include <cxxabi.h>
-#include <dirent.h>
 #include <elf.h>
 #include <fcntl.h>
-#include <signal.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/syscall.h>
 #include <unistd.h>
-#endif
-
-#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__)) && \
-  defined(__OPTIMIZE__) && !defined(__LLVM_INSTR_PROFILE_GENERATE) &&      \
-  !defined(ABSL_HAVE_ADDRESS_SANITIZER) &&                                 \
-  !defined(ABSL_HAVE_THREAD_SANITIZER) && !defined(ABSL_HAVE_MEMORY_SANITIZER)
-#define IRS_REMAP_EXECUTABLE 1
-#if defined(__x86_64__)
-#include <emmintrin.h>
-#endif
-#endif
-
-#ifndef MADV_POPULATE_READ
-#define MADV_POPULATE_READ 22
 #endif
 
 #if defined(__linux__)
@@ -136,54 +118,7 @@ std::vector<Mapping> ExecutableMappings(std::string_view exe) {
   return mappings;
 }
 
-size_t Populate(const Mapping& mapping) {
-  const auto size = mapping.end - mapping.begin;
-  if (madvise(reinterpret_cast<void*>(mapping.begin), size,
-              MADV_POPULATE_READ) != 0) {
-    return 0;
-  }
-  return size;
-}
-
-size_t Lock(const Mapping& mapping) {
-  const auto size = mapping.end - mapping.begin;
-  if (mlock(reinterpret_cast<void*>(mapping.begin), size) != 0) {
-    return 0;
-  }
-  return size;
-}
-
-void ReadInParallel(std::span<const Mapping> mappings, size_t threads) {
-  constexpr uintptr_t kChunk = uintptr_t{2} << 20;
-  std::vector<Mapping> chunks;
-  for (const auto& mapping : mappings) {
-    irs::containers::ReserveMore(
-      chunks, (mapping.end - mapping.begin + kChunk - 1) / kChunk);
-    for (auto at = mapping.begin; at < mapping.end; at += kChunk) {
-      chunks.push_back(
-        {.begin = at, .end = std::min(at + kChunk, mapping.end)});
-    }
-  }
-  std::atomic_size_t next{0};
-  const auto read = [&] {
-    for (auto chunk = next.fetch_add(1, std::memory_order_relaxed);
-         chunk < chunks.size();
-         chunk = next.fetch_add(1, std::memory_order_relaxed)) {
-      Populate(chunks[chunk]);
-    }
-  };
-  const auto count = std::min(threads, chunks.size());
-  std::vector<std::jthread> helpers;
-  helpers.reserve(count);
-  for (size_t i = 1; i < count; ++i) {
-    helpers.emplace_back(read);
-  }
-  read();
-}
-
-#endif
-
-#if defined(IRS_REMAP_EXECUTABLE)
+constexpr uintptr_t kHugePage = uintptr_t{2} << 20;
 
 class ElfFile {
  public:
@@ -328,189 +263,57 @@ void LinkPerfMap(const std::string& exe, const Mapping& text) {
   symlink(cached.c_str(), link.c_str());
 }
 
-size_t ThreadCount() {
-  size_t count = 0;
-  if (auto* dir = opendir("/proc/self/task")) {
-    while (const auto* entry = readdir(dir)) {
-      count += entry->d_name[0] != '.';
+char* MapHugePages(size_t size) {
+  void* const memory = mmap(nullptr, size + kHugePage, PROT_READ | PROT_WRITE,
+                            MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (memory == MAP_FAILED) {
+    return nullptr;
+  }
+  const auto before = -reinterpret_cast<uintptr_t>(memory) % kHugePage;
+  auto* const pages = static_cast<char*>(memory) + before;
+  munmap(memory, before);
+  munmap(pages + size, kHugePage - before);
+  madvise(pages, size, MADV_HUGEPAGE);
+  return pages;
+}
+
+bool HasRun(int pagemap, uintptr_t code) {
+  constexpr uint64_t kMapped = uint64_t{1} << 63;
+  std::array<uint64_t, kHugePage / 4096> pages{};
+  const auto page_size = static_cast<uintptr_t>(getpagesize());
+  const auto size = kHugePage / page_size * sizeof(uint64_t);
+  const auto read =
+    pread(pagemap, pages.data(), size, code / page_size * sizeof(uint64_t));
+  return read != static_cast<ssize_t>(size) ||
+         absl::c_any_of(pages, [](uint64_t page) { return page & kMapped; });
+}
+
+size_t RemapText(const Mapping& text, RemapCode code,
+                 const std::stop_token& stop) {
+  const auto begin = duckdb::AlignValue<uintptr_t, kHugePage>(text.begin);
+  const auto end = duckdb::AlignValueFloor<uintptr_t, kHugePage>(text.end);
+  auto* const copies = MapHugePages(end - begin);
+  if (!copies) {
+    return 0;
+  }
+  const int pagemap = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
+  auto* copy = copies;
+  for (auto at = begin; at < end && !stop.stop_requested(); at += kHugePage) {
+    if (code == RemapCode::Used && !HasRun(pagemap, at)) {
+      continue;
     }
-    closedir(dir);
-  }
-  return count;
-}
-
-using RawSyscallFn = int64_t (*)(...);
-using RemapStep3Fn = void (*)(void*, size_t, size_t);
-using RemapStep2Fn = void (*)(void*, size_t, void*, RawSyscallFn, RemapStep3Fn);
-
-#if defined(__x86_64__)
-__attribute__((naked, __noinline__)) int64_t RawSyscall(...) {
-  __asm__ __volatile__(R"(
-    movq %%rdi,%%rax;
-    movq %%rsi,%%rdi;
-    movq %%rdx,%%rsi;
-    movq %%rcx,%%rdx;
-    movq %%r8,%%r10;
-    movq %%r9,%%r8;
-    movq 8(%%rsp),%%r9;
-    syscall;
-    ret
-  )"
-                       :
-                       :
-                       : "memory");
-}
-
-static_assert(SYS_munmap == 11);
-
-__attribute__((naked, __noinline__)) void RemapStep3(void*, size_t, size_t) {
-  __asm__ __volatile__(R"(
-    subq %%rdx, (%%rsp);
-    movl $11, %%eax;
-    syscall;
-    ret
-  )"
-                       :
-                       :
-                       : "memory");
-}
-
-IRS_FORCE_INLINE void CopyText(void* begin, const void* scratch, size_t size) {
-  auto* __restrict dst = static_cast<__m128i*>(begin);
-  const auto* __restrict src = static_cast<const __m128i*>(scratch);
-  const auto* __restrict src_end =
-    reinterpret_cast<const __m128i*>(static_cast<const char*>(scratch) + size);
-  while (src < src_end) {
-    _mm_storeu_si128(dst, _mm_loadu_si128(src));
-    ++dst;
-    ++src;
-  }
-}
-
-IRS_FORCE_INLINE void SyncInstructions(const void*, size_t) {}
-#else
-__attribute__((naked, __noinline__)) int64_t RawSyscall(...) {
-  __asm__ __volatile__(R"(
-    mov x8, x0
-    mov x0, x1
-    mov x1, x2
-    mov x2, x3
-    mov x3, x4
-    mov x4, x5
-    mov x5, x6
-    svc #0
-    ret
-  )"
-                       :
-                       :
-                       : "memory");
-}
-
-static_assert(SYS_munmap == 215);
-
-__attribute__((naked, __noinline__)) void RemapStep3(void*, size_t, size_t) {
-  __asm__ __volatile__(R"(
-    sub x30, x30, x2
-    mov x8, #215
-    svc #0
-    ret
-  )"
-                       :
-                       :
-                       : "memory");
-}
-
-IRS_FORCE_INLINE void CopyText(void* begin, const void* scratch, size_t size) {
-  auto* dst = static_cast<char*>(begin);
-  const auto* src = static_cast<const char*>(scratch);
-  const auto* const src_end = src + size;
-  __asm__ __volatile__(R"(
-  1:
-    ldp q0, q1, [%[src]], #32
-    stp q0, q1, [%[dst]], #32
-    cmp %[src], %[end]
-    b.lo 1b
-  )"
-                       : [src] "+r"(src), [dst] "+r"(dst)
-                       : [end] "r"(src_end)
-                       : "v0", "v1", "cc", "memory");
-}
-
-IRS_FORCE_INLINE void SyncInstructions(const void* begin, size_t size) {
-  uint64_t ctr = 0;
-  __asm__ __volatile__("mrs %0, ctr_el0" : "=r"(ctr));
-  const auto start = reinterpret_cast<uintptr_t>(begin);
-  const auto end = start + size;
-  if ((ctr >> 28 & 1) == 0) {
-    const uintptr_t line = uintptr_t{4} << (ctr >> 16 & 0xF);
-    for (auto at = start & ~(line - 1); at < end; at += line) {
-      __asm__ __volatile__("dc cvau, %0" : : "r"(at) : "memory");
+    std::memcpy(copy, reinterpret_cast<const void*>(at), kHugePage);
+    __builtin___clear_cache(copy, copy + kHugePage);
+    if (mprotect(copy, kHugePage, PROT_READ | PROT_EXEC) != 0 ||
+        mremap(copy, kHugePage, kHugePage, MREMAP_MAYMOVE | MREMAP_FIXED,
+               reinterpret_cast<void*>(at)) == MAP_FAILED) {
+      break;
     }
+    copy += kHugePage;
   }
-  __asm__ __volatile__("dsb ish" : : : "memory");
-  if ((ctr >> 29 & 1) == 0) {
-    const uintptr_t line = uintptr_t{4} << (ctr & 0xF);
-    for (auto at = start & ~(line - 1); at < end; at += line) {
-      __asm__ __volatile__("ic ivau, %0" : : "r"(at) : "memory");
-    }
-    __asm__ __volatile__("dsb ish" : : : "memory");
-  }
-  __asm__ __volatile__("isb" : : : "memory");
-}
-#endif
-
-__attribute__((__noinline__)) void RemapStep2(void* begin, size_t size,
-                                              void* scratch,
-                                              RawSyscallFn raw_syscall,
-                                              RemapStep3Fn step3) {
-  const int64_t offset =
-    reinterpret_cast<intptr_t>(scratch) - reinterpret_cast<intptr_t>(begin);
-  if (raw_syscall(int64_t{SYS_munmap}, begin, size) != 0) {
-    return;
-  }
-  if (raw_syscall(int64_t{SYS_mmap}, begin, size,
-                  int64_t{PROT_READ | PROT_WRITE},
-                  int64_t{MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED}, int64_t{-1},
-                  int64_t{0}) == -1) {
-    raw_syscall(int64_t{SYS_exit}, int64_t{1});
-  }
-  raw_syscall(int64_t{SYS_madvise}, begin, size, int64_t{MADV_HUGEPAGE});
-  CopyText(begin, scratch, size);
-  raw_syscall(int64_t{SYS_mprotect}, begin, size,
-              int64_t{PROT_READ | PROT_EXEC});
-  SyncInstructions(begin, size);
-  step3(scratch, size, static_cast<size_t>(offset));
-  __asm__ __volatile__("" : : : "memory");
-}
-
-__attribute__((__noinline__)) bool RemapStep1(void* begin, size_t size) {
-  void* scratch = mmap(nullptr, size, PROT_READ | PROT_WRITE | PROT_EXEC,
-                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
-  if (scratch == MAP_FAILED) {
-    return false;
-  }
-  std::memcpy(scratch, begin, size);
-  __builtin___clear_cache(static_cast<char*>(scratch),
-                          static_cast<char*>(scratch) + size);
-  const int64_t offset =
-    reinterpret_cast<intptr_t>(scratch) - reinterpret_cast<intptr_t>(begin);
-  const auto step2 = reinterpret_cast<RemapStep2Fn>(
-    reinterpret_cast<intptr_t>(RemapStep2) + offset);
-  const auto raw_syscall = reinterpret_cast<RawSyscallFn>(
-    reinterpret_cast<intptr_t>(RawSyscall) + offset);
-  step2(begin, size, scratch, raw_syscall, RemapStep3);
-  return true;
-}
-
-bool RemapText(const Mapping& text) {
-  sigset_t all;
-  sigset_t saved;
-  sigfillset(&all);
-  pthread_sigmask(SIG_BLOCK, &all, &saved);
-  const bool done =
-    RemapStep1(reinterpret_cast<void*>(text.begin), text.end - text.begin);
-  pthread_sigmask(SIG_SETMASK, &saved, nullptr);
-  return done;
+  close(pagemap);
+  munmap(copy, copies + (end - begin) - copy);
+  return copy - copies;
 }
 
 #endif
@@ -532,75 +335,52 @@ bool SetAllocatorBackgroundThreads(bool enabled) {
 #endif
 }
 
-ExecutableRemap RemapExecutable(bool remap_text, size_t threads) {
-  ExecutableRemap remap;
+void ReadExecutableByHugePages() {
 #if defined(__linux__)
-  if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE"); env && *env) {
-    remap_text = std::string_view{env} != "0";
+  if (getpagesize() != 4096) {
+    return;
   }
+  for (const auto& mapping : ExecutableMappings(ExecutablePath())) {
+    auto* const begin = reinterpret_cast<void*>(mapping.begin);
+    const auto size = mapping.end - mapping.begin;
+    madvise(begin, size, MADV_HUGEPAGE);
+    if (mapping.exec) {
+      mlock2(begin, size, MLOCK_ONFAULT);
+    }
+  }
+#endif
+}
+
+ExecutableRemap RemapExecutable([[maybe_unused]] RemapCode code,
+                                [[maybe_unused]] std::stop_token stop) {
+  if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE");
+      env && std::string_view{env} == "0") {
+    return {.skipped = "disabled"};
+  }
+#if defined(__linux__)
   const char* perf_map = std::getenv("IRS_PERF_MAP");
-  [[maybe_unused]] const bool write_perf_map =
+  const bool write_perf_map =
     perf_map && *perf_map && std::string_view{perf_map} != "0";
   const auto exe = ExecutablePath();
   const auto mappings = ExecutableMappings(exe);
-  if (mappings.empty()) {
-    remap.skipped = "cannot read the executable's mappings";
-    return remap;
+  const auto text = absl::c_find_if(mappings, &Mapping::exec);
+  if (text == mappings.end()) {
+    return {.skipped = "cannot read the executable's mappings"};
   }
-  ReadInParallel(mappings, threads);
-  for (const auto& mapping : mappings) {
-    if (!mapping.exec) {
-      remap.populated += Populate(mapping);
-    }
+  absl::debugging_internal::RegisterFileMappingHint(
+    reinterpret_cast<const void*>(text->begin),
+    reinterpret_cast<const void*>(text->end), text->offset, exe.c_str());
+  const auto remapped = RemapText(*text, code, stop);
+  if (remapped == 0) {
+    return {.skipped = std::generic_category().message(errno)};
   }
-  if (!remap_text) {
-    remap.skipped = "disabled";
+  if (write_perf_map) {
+    LinkPerfMap(exe, *text);
   }
-#if defined(IRS_REMAP_EXECUTABLE)
-  const bool background = remap_text && SetAllocatorBackgroundThreads(false);
-  if (remap.skipped.empty() && ThreadCount() != 1) {
-    remap.skipped = "other threads are already running";
-  }
+  return {.remapped = remapped};
 #else
-  if (remap.skipped.empty()) {
-    remap.skipped = "not supported by this build";
-  }
+  return {.skipped = "not supported on this platform"};
 #endif
-  for (const auto& mapping : mappings) {
-    if (!mapping.exec) {
-      continue;
-    }
-#if defined(IRS_REMAP_EXECUTABLE)
-    if (remap.skipped.empty()) {
-      if (RemapText(mapping)) {
-        absl::debugging_internal::RegisterFileMappingHint(
-          reinterpret_cast<const void*>(mapping.begin),
-          reinterpret_cast<const void*>(mapping.end), mapping.offset,
-          exe.c_str());
-        remap.remapped += mapping.end - mapping.begin;
-        if (write_perf_map) {
-          LinkPerfMap(exe, mapping);
-        }
-        continue;
-      }
-      remap.skipped = std::strerror(errno);
-    }
-#endif
-    if (const auto locked = Lock(mapping); locked != 0) {
-      remap.locked += locked;
-      continue;
-    }
-    remap.populated += Populate(mapping);
-  }
-#if defined(IRS_REMAP_EXECUTABLE)
-  if (background) {
-    SetAllocatorBackgroundThreads(true);
-  }
-#endif
-#else
-  remap.skipped = "not supported on this platform";
-#endif
-  return remap;
 }
 
 }  // namespace irs

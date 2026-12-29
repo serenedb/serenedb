@@ -94,7 +94,7 @@ def drop_page_cache(compact=False):
     return "" if res.returncode == 0 else res.stderr.strip()[-200:] or f"exit {res.returncode}"
 
 
-def code_huge_pages(pid, proc=None):
+def _copied_code(pid, proc):
     rss = huge = 0
     code = False
     for line in _read((proc or PROC) / str(pid) / "smaps").splitlines():
@@ -105,7 +105,17 @@ def code_huge_pages(pid, proc=None):
             rss += int(fields[1])
         elif code and fields[:1] == ["AnonHugePages:"]:
             huge += int(fields[1])
-    return round(100 * huge / rss) if rss else None
+    return rss, huge
+
+
+def code_huge_pages(pid, proc=None, poll=0.2):
+    copied = _copied_code(pid, proc)
+    while True:
+        time.sleep(poll)
+        before, copied = copied, _copied_code(pid, proc)
+        if copied == before:
+            rss, huge = copied
+            return round(100 * huge / rss) if rss else None
 
 
 @functools.cache

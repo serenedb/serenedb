@@ -445,6 +445,21 @@ def test_the_share_of_the_code_on_huge_pages_counts_its_anonymous_executable_map
     assert box.code_huge_pages(44, tmp_path) is None
 
 
+def test_the_share_of_the_code_on_huge_pages_waits_until_the_server_has_copied_its_code(tmp_path, monkeypatch):
+    (tmp_path / "42").mkdir()
+    states = iter([(4096, 4096), (161792, 159744), (161792, 159744)])
+
+    def copy_more(_):
+        rss, huge = next(states)
+        (tmp_path / "42" / "smaps").write_text("0b800000-15600000 r-xp 00000000 00:00 0 \n"
+                                               f"Rss:              {rss} kB\n"
+                                               f"AnonHugePages:    {huge} kB\n")
+
+    monkeypatch.setattr(box.time, "sleep", copy_more)
+    assert box.code_huge_pages(42, tmp_path) == 99
+    assert next(states, None) is None
+
+
 def test_memory_is_compacted_before_the_servers_restart_and_the_sides_take_turns_restarting_first(tmp_path,
                                                                                                    monkeypatch):
     events = []

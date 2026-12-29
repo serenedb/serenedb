@@ -25,7 +25,6 @@
 #include <cstdlib>
 #include <functional>
 #include <string>
-#include <thread>
 #include <vector>
 
 #include "iresearch/utils/system/remap_executable.hpp"
@@ -136,7 +135,7 @@ void ReenterWithoutAslr(int argc, char** argv) {
 
 int RunBenchMicro(int argc, char** argv) {
   ReenterWithoutAslr(argc, argv);
-  irs::RemapExecutable(true, std::thread::hardware_concurrency());
+  irs::RemapExecutable(irs::RemapCode::All);
   auto& modules = GetModules();
   std::string_view self{argv[0]};
   self.remove_prefix(self.rfind('/') + 1);

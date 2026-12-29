@@ -24,7 +24,6 @@
 
 #include <cstdio>
 #include <string>
-#include <thread>
 
 #include "commands.hpp"
 #include "executor.hpp"
@@ -71,7 +70,7 @@ size_t ExecuteCommand(bench::Executor& executor, const bench::Command& cmd,
 }  // namespace
 
 int bench::DoQuery(int argc, const char* argv[]) {
-  irs::RemapExecutable(true, std::thread::hardware_concurrency());
+  irs::RemapExecutable(irs::RemapCode::All);
   // Bracket the executor lifetime so the runtime is destroyed BEFORE static
   // dtors fire (see build_index.cpp's BuildIndex() for the
   // BlockAllocator/thread_local UAF rationale).

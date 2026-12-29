@@ -1388,6 +1388,86 @@ def test_a_canceled_backup_start_on_an_object_store_leaves_the_server_running(
             assert server.stop() == 0, server.output()
 
 
+def _store_an_empty_table(conn: psycopg.Connection) -> None:
+    conn.execute("CREATE TABLE delays_idle_snapshots (a INT) "
+                 "WITH (compaction_interval = 3600000)")
+    conn.execute("CREATE TABLE t (body TEXT) WITH (compaction_interval = 0)")
+    conn.execute("CHECKPOINT")
+
+
+def _commit_kilobytes(conn: psycopg.Connection, count: int) -> None:
+    for _ in range(count):
+        conn.execute("INSERT INTO t SELECT string_agg(md5(random()::TEXT), '') "
+                     "FROM range(32)")
+
+
+def _commit_until_stored(conn: psycopg.Connection, fake: FakeS3, prefix: str,
+                         count: int) -> None:
+    key = ("bucket", f"{prefix}/snapshot")
+    stored = fake.objects[key]
+    _commit_kilobytes(conn, count)
+    deadline = time.monotonic() + 30
+    while fake.objects[key] is stored:
+        assert time.monotonic() < deadline
+        time.sleep(0.05)
+
+
+def test_a_refused_snapshot_is_tried_again_only_after_more_writes(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"refused-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn:
+                _store_an_empty_table(conn)
+                conn.execute("SET GLOBAL max_wal_size = '64KB'")
+                before = fake.requests["PUT"]
+                fake.put_error = "AccessDenied"
+                _commit_kilobytes(conn, 400)
+                refused = fake.requests["PUT"] - before
+                fake.put_error = None
+                assert 0 < refused < 20
+                _commit_until_stored(conn, fake, prefix, 200)
+        finally:
+            fake.put_error = None
+            assert server.stop() == 0, server.output()
+
+
+def test_a_canceled_checkpoint_does_not_delay_the_next_snapshot(
+        tmp_path: Path) -> None:
+    with FakeS3() as fake:
+        prefix = f"canceled-{tmp_path.name}"
+        env = _environment(fake, {"AWS_ACCESS_KEY_ID": "key",
+                                  "AWS_SECRET_ACCESS_KEY": "secret"})
+        server = _Server(f"s3://bucket/{prefix}", tmp_path / "a", env)
+        try:
+            assert server.wait_ready(), server.output()
+            with server.connect() as conn, server.connect() as admin:
+                _store_an_empty_table(conn)
+                _commit_kilobytes(conn, 200)
+                fake.stall("PUT", "/snapshot")
+
+                def cancel() -> None:
+                    assert fake.stalled.wait(30)
+                    admin.execute("SELECT pg_cancel_backend(%s)",
+                                  (conn.info.backend_pid,))
+
+                canceller = threading.Thread(target=cancel)
+                canceller.start()
+                with pytest.raises(psycopg.errors.QueryCanceled):
+                    conn.execute("CHECKPOINT")
+                canceller.join()
+                fake.release.set()
+                conn.execute("SET GLOBAL max_wal_size = '64KB'")
+                _commit_until_stored(conn, fake, prefix, 1)
+        finally:
+            fake.release.set()
+            assert server.stop() == 0, server.output()
+
+
 @pytest.mark.parametrize("terminated", [False, True], ids=["closed", "terminated"])
 def test_a_backup_on_an_object_store_ends_with_its_session(
         tmp_path: Path, terminated: bool) -> None:

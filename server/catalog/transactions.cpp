@@ -844,6 +844,11 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
                                     const Pinned* pinned, Removals* later) {
   absl::MutexLock round{&_truncate_mutex};
   RetryRemovals(later);
+  absl::Cleanup refuse = [&] {
+    if (!context || !context->InterruptPending()) {
+      _refused_size.store(Log::SizeAt(_log->End()), std::memory_order_relaxed);
+    }
+  };
   SDB_PARK_ONCE_ON_FAILURE("pause_checkpoint");
   SDB_IF_FAILURE("checkpoint_abort_before_header") {
     return absl::AbortedError("Checkpoint aborted before header write");
@@ -852,11 +857,11 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   std::vector<search::TableSnapshot> tables;
   auto captured = Capture(*this, tables, !pinned, context);
   if (!captured.ok()) {
-    _refused_size.store(Log::SizeAt(_log->End()), std::memory_order_relaxed);
     return captured.status();
   }
   auto& checkpoint = *captured;
   if (!checkpoint) {
+    std::move(refuse).Cancel();
     return absl::OkStatus();
   }
   SDB_IF_FAILURE("checkpoint_abort_before_truncate") {
@@ -864,6 +869,7 @@ absl::Status Transactions::Truncate(duckdb::ClientContext* context,
   }
   _log->WriteSnapshot(checkpoint->covered, checkpoint->oids,
                       checkpoint->file_ids, checkpoint->records, false);
+  std::move(refuse).Cancel();
   if (pinned) {
     (*pinned)(checkpoint->file_ids);
   }

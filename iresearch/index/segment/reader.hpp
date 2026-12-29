@@ -57,8 +57,6 @@ inline constexpr std::string_view kFormatExt = "col";
 class CentroidsTree;
 class HnswIndex;
 
-uint64_t NullRowBytes(const duckdb::LogicalType& type);
-
 class SegmentReader final {
  public:
   SegmentReader(duckdb::FileSystem& fs, std::string_view root,

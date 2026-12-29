@@ -15,6 +15,7 @@
 #include <iterator>
 
 #include "iresearch/runtime/client_config.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -505,20 +506,6 @@ static std::unique_ptr<LogicalDependentJoin> CreateDependentJoin(
   return dependent_join;
 }
 
-static bool CanDeduplicate(const LogicalType& type) {
-  if (type.InternalType() == PhysicalType::LIST) {
-    return false;
-  }
-  if (type.InternalType() == PhysicalType::STRUCT) {
-    for (auto& entry : StructType::GetChildTypes(type)) {
-      if (!CanDeduplicate(entry.second)) {
-        return false;
-      }
-    }
-  }
-  return true;
-}
-
 static bool DeduplicateCorrelatedColumns(Binder& binder,
                                          CorrelatedColumns& correlated_columns,
                                          bool dependent_plan_is_volatile) {
@@ -526,7 +513,7 @@ static bool DeduplicateCorrelatedColumns(Binder& binder,
       (!Settings::Get<EnableOptimizerSetting>(binder.context) ||
        absl::c_all_of(correlated_columns,
                       [](const CorrelatedColumnInfo& column) {
-                        return CanDeduplicate(column.type);
+                        return !TypeVisitor::HoldsLists(column.type);
                       }))) {
     return true;
   }

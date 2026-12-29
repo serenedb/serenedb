@@ -11,11 +11,13 @@
 
 #include "server/execution/operator.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/buffer/pool.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
@@ -395,26 +397,9 @@ void PhysicalOperator::Verify() {
 #endif
 }
 
-bool CachingPhysicalOperator::CanCacheType(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::LIST:
-    case LogicalTypeId::MAP:
-    case LogicalTypeId::ARRAY:
-    case LogicalTypeId::VARIANT:
-      return false;
-    case LogicalTypeId::STRUCT:
-    case LogicalTypeId::TUPLE: {
-      auto& entries = StructType::GetChildTypes(type);
-      for (auto& entry : entries) {
-        if (!CanCacheType(entry.second)) {
-          return false;
-        }
-      }
-      return true;
-    }
-    default:
-      return true;
-  }
+static bool CanCacheType(const LogicalType& type) {
+  return !TypeVisitor::HoldsLists(type) &&
+         !TypeVisitor::Contains(type, LogicalTypeId::ARRAY);
 }
 
 CachingPhysicalOperator::CachingPhysicalOperator(
@@ -422,13 +407,7 @@ CachingPhysicalOperator::CachingPhysicalOperator(
   std::vector<LogicalType> types_p, idx_t estimated_cardinality)
   : PhysicalOperator(physical_plan, type, std::move(types_p),
                      estimated_cardinality) {
-  caching_supported = true;
-  for (auto& col_type : types) {
-    if (!CanCacheType(col_type)) {
-      caching_supported = false;
-      break;
-    }
-  }
+  caching_supported = absl::c_all_of(types, CanCacheType);
 }
 
 enum class CachingPhysicalOperatorExecuteMode : uint8_t {

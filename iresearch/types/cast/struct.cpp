@@ -15,6 +15,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/name/lookup.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -81,6 +82,21 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(
   return std::make_unique<StructBoundCastData>(
     std::move(child_cast_info), target, std::move(source_indexes),
     std::move(target_indexes), std::move(target_null_indexes));
+}
+
+std::unique_ptr<BoundCastData> StructBoundCastData::BindChildTexts(
+  BindCastInput& input, const LogicalType& source) {
+  auto data =
+    BindStructToStructCast(input, source, TypeVisitor::ChildrenAsText(source));
+  auto& struct_data = downCast<StructBoundCastData>(*data);
+  const auto& children = StructType::GetChildTypes(source);
+  struct_data.child_texts.reserve(children.size());
+  for (const auto& child : children) {
+    struct_data.child_texts.push_back(
+      VectorCastHelpers::BindChildText(input, child.second));
+  }
+  NestedToVarcharCast::WrapChildCasts(input, children, struct_data);
+  return data;
 }
 
 std::unique_ptr<FunctionLocalState>
@@ -380,27 +396,10 @@ BoundCastInfo DefaultCasts::StructCastSwitch(BindCastInput& input,
         StructBoundCastData::StructToStructCast,
         StructBoundCastData::BindStructToStructCast(input, source, target),
         StructBoundCastData::InitStructCastLocalState);
-    case LogicalTypeId::VARCHAR: {
-      // bind a cast in which we convert all child entries to VARCHAR entries
-      auto& struct_children = StructType::GetChildTypes(source);
-      child_list_t<LogicalType> varchar_children;
-      varchar_children.reserve(struct_children.size());
-      for (auto& child_entry : struct_children) {
-        varchar_children.emplace_back(child_entry.first, LogicalType::VARCHAR);
-      }
-      auto varchar_type = LogicalType::STRUCT(std::move(varchar_children));
-      auto data = StructBoundCastData::BindStructToStructCast(input, source,
-                                                              varchar_type);
-      auto& struct_data = downCast<StructBoundCastData>(*data);
-      struct_data.child_texts.reserve(struct_children.size());
-      for (auto& child_entry : struct_children) {
-        struct_data.child_texts.push_back(
-          VectorCastHelpers::BindChildText(input, child_entry.second));
-      }
-      NestedToVarcharCast::WrapChildCasts(input, struct_children, struct_data);
-      return BoundCastInfo(StructToVarcharCast, std::move(data),
+    case LogicalTypeId::VARCHAR:
+      return BoundCastInfo(StructToVarcharCast,
+                           StructBoundCastData::BindChildTexts(input, source),
                            StructBoundCastData::InitStructCastLocalState);
-    }
     case LogicalTypeId::MAP: {
       return BoundCastInfo(
         StructToMapCast,

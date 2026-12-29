@@ -33,6 +33,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -702,30 +703,16 @@ void CheckClickHouseRange(const ClickHouseType& type, Vector& vector,
 }
 
 LogicalType ClickHouseSendType(const LogicalType& type) {
-  switch (type.id()) {
-    case LogicalTypeId::ENUM:
-    case LogicalTypeId::HUGEINT:
-    case LogicalTypeId::UHUGEINT:
-      return LogicalType::VARCHAR;
-    case LogicalTypeId::LIST:
-      return LogicalType::LIST(
-        ClickHouseSendType(duckdb::ListType::GetChildType(type)));
-    case LogicalTypeId::MAP:
-      return LogicalType::MAP(
-        ClickHouseSendType(duckdb::MapType::KeyType(type)),
-        ClickHouseSendType(duckdb::MapType::ValueType(type)));
-    case LogicalTypeId::STRUCT: {
-      duckdb::child_list_t<LogicalType> fields;
-      fields.reserve(duckdb::StructType::GetChildCount(type));
-      for (const auto& [name, child] :
-           duckdb::StructType::GetChildTypes(type)) {
-        fields.emplace_back(name, ClickHouseSendType(child));
-      }
-      return LogicalType::STRUCT(std::move(fields));
+  return duckdb::TypeVisitor::VisitReplace(type, [](const LogicalType& part) {
+    switch (part.id()) {
+      case LogicalTypeId::ENUM:
+      case LogicalTypeId::HUGEINT:
+      case LogicalTypeId::UHUGEINT:
+        return LogicalType{LogicalType::VARCHAR};
+      default:
+        return part;
     }
-    default:
-      return type;
-  }
+  });
 }
 
 LogicalType ClickHouseStoredType(const LogicalType& type) {

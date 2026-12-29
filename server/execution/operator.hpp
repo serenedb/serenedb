@@ -411,9 +411,6 @@ class CachingPhysicalOperator : public PhysicalOperator {
                                              DataChunk& input, DataChunk& chunk,
                                              GlobalOperatorState& gstate,
                                              OperatorState& state) const = 0;
-
- private:
-  bool CanCacheType(const LogicalType& type);
 };
 
 }  // namespace duckdb

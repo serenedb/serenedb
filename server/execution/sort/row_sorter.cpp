@@ -49,25 +49,10 @@ void AskFor(duckdb::ClientContext& context,
   memory.SetRemainingSizeAndUpdateReservation(context, std::min(bytes, limit));
 }
 
-size_t OutputBytes(const duckdb::LogicalType& type) {
-  switch (type.InternalType()) {
-    case duckdb::PhysicalType::STRUCT:
-      return absl::c_accumulate(duckdb::StructType::GetChildTypes(type),
-                                size_t{0}, [](size_t bytes, const auto& child) {
-                                  return bytes + OutputBytes(child.second);
-                                });
-    case duckdb::PhysicalType::ARRAY:
-      return duckdb::ArrayType::GetSize(type) *
-             OutputBytes(duckdb::ArrayType::GetChildType(type));
-    default:
-      return duckdb::GetTypeIdSize(type.InternalType());
-  }
-}
-
 size_t OutputBytes(const std::vector<duckdb::LogicalType>& types) {
   return absl::c_accumulate(types, size_t{0},
                             [](size_t bytes, const duckdb::LogicalType& type) {
-                              return bytes + OutputBytes(type);
+                              return bytes + duckdb::VectorRowBytes(type);
                             });
 }
 

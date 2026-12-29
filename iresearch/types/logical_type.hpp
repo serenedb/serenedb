@@ -760,6 +760,7 @@ struct GeoType {
 extern const PhysicalType ROW_TYPE;
 idx_t GetTypeIdSize(PhysicalType type);
 bool TypeIsConstantSize(PhysicalType type);
+idx_t VectorRowBytes(const LogicalType& type);
 bool TypeIsIntegral(PhysicalType type);
 bool TypeIsNumeric(PhysicalType type);
 

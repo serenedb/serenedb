@@ -718,7 +718,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
   for (const auto* column : columns.Columns()) {
     footprint.widest_column =
       std::max(footprint.widest_column, columns.DecodedBytes(column->Id()));
-    null_row = std::max(null_row, NullRowBytes(column->Type()));
+    null_row = std::max(null_row, duckdb::VectorRowBytes(column->Type()));
   }
   footprint.widest_column =
     std::max(footprint.widest_column, footprint.rows * null_row);

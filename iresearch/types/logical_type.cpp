@@ -410,6 +410,21 @@ bool TypeIsConstantSize(PhysicalType type) {
          type == PhysicalType::INTERVAL || type == PhysicalType::INT128 ||
          type == PhysicalType::UINT128;
 }
+idx_t VectorRowBytes(const LogicalType& type) {
+  switch (type.InternalType()) {
+    case PhysicalType::STRUCT:
+      return absl::c_accumulate(StructType::GetChildTypes(type), idx_t{0},
+                                [](idx_t bytes, const auto& child) {
+                                  return bytes + VectorRowBytes(child.second);
+                                });
+    case PhysicalType::ARRAY:
+      return ArrayType::GetSize(type) *
+             VectorRowBytes(ArrayType::GetChildType(type));
+    default:
+      return GetTypeIdSize(type.InternalType());
+  }
+}
+
 bool TypeIsIntegral(PhysicalType type) {
   return (type >= PhysicalType::UINT8 && type <= PhysicalType::INT64) ||
          type == PhysicalType::INT128 || type == PhysicalType::UINT128;

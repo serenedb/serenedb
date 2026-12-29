@@ -25,6 +25,7 @@
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/text/parse.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
@@ -248,15 +249,6 @@ struct VectorStringToDelimitedList {
   }
 };
 
-static LogicalType InitVarcharStructType(const LogicalType& target) {
-  child_list_t<LogicalType> child_types;
-  for (auto& child : StructType::GetChildTypes(target)) {
-    child_types.push_back(std::make_pair(child.first, LogicalType::VARCHAR));
-  }
-
-  return LogicalType::STRUCT(child_types);
-}
-
 //===--------------------------------------------------------------------===//
 // string -> struct casting
 //===--------------------------------------------------------------------===//
@@ -264,7 +256,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(
   const Vector& source, const string_t* source_data, ValidityMask& source_mask,
   Vector& result, ValidityMask& result_mask, idx_t count,
   CastParameters& parameters, const SelectionVector* sel) {
-  auto varchar_struct_type = InitVarcharStructType(result.GetType());
+  auto varchar_struct_type = TypeVisitor::ChildrenAsText(result.GetType());
   Vector varchar_vector(varchar_struct_type, count);
   auto& child_vectors = StructVector::GetEntries(varchar_vector);
   for (auto& child : child_vectors) {
@@ -679,10 +671,11 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
         ArrayBoundCastData::InitArrayLocalState);
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE:
-      return BoundCastInfo(&StringToNestedTypeCast<VectorStringToStruct>,
-                           StructBoundCastData::BindStructToStructCast(
-                             input, InitVarcharStructType(target), target),
-                           StructBoundCastData::InitStructCastLocalState);
+      return BoundCastInfo(
+        &StringToNestedTypeCast<VectorStringToStruct>,
+        StructBoundCastData::BindStructToStructCast(
+          input, TypeVisitor::ChildrenAsText(target), target),
+        StructBoundCastData::InitStructCastLocalState);
     case LogicalTypeId::MAP:
       return BoundCastInfo(
         &StringToNestedTypeCast<VectorStringToMap>,

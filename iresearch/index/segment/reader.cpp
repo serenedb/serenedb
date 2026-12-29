@@ -128,22 +128,6 @@ const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
   return it == _by_id.end() ? nullptr : it->second.get();
 }
 
-uint64_t NullRowBytes(const duckdb::LogicalType& type) {
-  if (type.InternalType() == duckdb::PhysicalType::STRUCT &&
-      type.id() != duckdb::LogicalTypeId::VARIANT) {
-    uint64_t bytes = 0;
-    for (const auto& [name, child] : duckdb::StructType::GetChildTypes(type)) {
-      bytes += NullRowBytes(child);
-    }
-    return bytes;
-  }
-  if (type.InternalType() == duckdb::PhysicalType::ARRAY) {
-    return duckdb::ArrayType::GetSize(type) *
-           NullRowBytes(duckdb::ArrayType::GetChildType(type));
-  }
-  return duckdb::GetTypeIdSize(type.InternalType());
-}
-
 uint64_t SegmentReader::DecodedBytes(field_id id) const noexcept {
   const auto* column = Column(id);
   return column && column->InMemory()

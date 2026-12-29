@@ -74,6 +74,13 @@ struct TypeVisitor {
       type, [&](const LogicalType& child) { return child.id() == type_id; });
   }
 
+  static bool HoldsLists(const LogicalType& type) {
+    return Contains(type, [](const LogicalType& part) {
+      return part.InternalType() == PhysicalType::LIST ||
+             part.id() == LogicalTypeId::VARIANT;
+    });
+  }
+
   static bool EqualValuesCanDiffer(const LogicalType& type) {
     return Contains(type, [](const LogicalType& part) {
       switch (part.id()) {
@@ -131,6 +138,12 @@ struct TypeVisitor {
       return result;
     });
     return func(changed ? replaced : type);
+  }
+
+  static LogicalType ChildrenAsText(const LogicalType& type) {
+    return ReplaceChildren(type, [](const LogicalType&) -> LogicalType {
+      return LogicalType::VARCHAR;
+    });
   }
 
   static LogicalType NullsAsText(const LogicalType& type) {

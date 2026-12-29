@@ -70,10 +70,7 @@ class PinnedColBlock final : public duckdb::Block {
 }  // namespace
 
 bool StreamsFrames(const duckdb::LogicalType& type) {
-  return !duckdb::TypeVisitor::Contains(type, [](const duckdb::LogicalType& t) {
-    return t.InternalType() == duckdb::PhysicalType::LIST ||
-           t.id() == duckdb::LogicalTypeId::VARIANT;
-  });
+  return !duckdb::TypeVisitor::HoldsLists(type);
 }
 
 ReadContext::ReadContext()

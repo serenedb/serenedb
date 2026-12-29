@@ -164,7 +164,7 @@ class GlobalObjectCache final {
 
   static constexpr idx_t DEFAULT_MAX_MEMORY = 8ULL * 1024 * 1024 * 1024;
   static constexpr idx_t MIN_AUTOMATIC_MAX_MEMORY = 256ULL * 1024 * 1024;
-  static constexpr idx_t MEMORY_LIMIT_DIVISOR = 8;
+  static constexpr idx_t MEMORY_LIMIT_DIVISOR = 4;
   static idx_t DefaultMaxMemory(idx_t maximum_memory) {
     if (maximum_memory == DConstants::INVALID_INDEX) {
       return DEFAULT_MAX_MEMORY;

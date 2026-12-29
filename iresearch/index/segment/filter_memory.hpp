@@ -71,8 +71,7 @@ class FilterMemory {
 
   static bool CameBefore(std::span<const RowFilter> filters) noexcept;
 
-  bool Recall(std::span<const RowFilter> filters, uint64_t rows,
-              std::vector<uint64_t>& pieces);
+  Pieces Recall(std::span<const RowFilter> filters, uint64_t rows);
   bool Remember(std::span<const RowFilter> filters, uint64_t rows,
                 Pieces& pieces) ABSL_NO_THREAD_SAFETY_ANALYSIS;
 
@@ -86,6 +85,7 @@ class FilterMemory {
   struct Entry {
     bool FollowsFrom(std::span<const RowFilter> others) const;
 
+    uint64_t first_hash = 0;
     std::vector<Filter> filters;
     Pieces pieces;
     uint64_t bytes = 0;
@@ -119,12 +119,15 @@ class EmptyRows {
                     duckdb::SelectionVector& sel, duckdb::idx_t count) const;
 
  private:
+  uint64_t Word(uint64_t word) const noexcept {
+    return _pieces[word].load(std::memory_order_relaxed);
+  }
   uint64_t Next(uint64_t row, uint64_t end) const noexcept;
   uint64_t CountPieces(uint64_t first, uint64_t last) const noexcept;
 
   FilterMemory* _records = nullptr;
   uint64_t _rows = 0;
-  std::vector<uint64_t> _pieces;
+  FilterMemory::Pieces _pieces;
 };
 
 class WholePieces {

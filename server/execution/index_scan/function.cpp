@@ -39,10 +39,12 @@
 #include "iresearch/utils/system/time_point.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/catalog/view.hpp"
+#include "server/execution/context.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/filter/limit.hpp"
 #include "server/execution/index_scan/state.hpp"
 #include "server/execution/index_scan/vector_query.hpp"
+#include "server/execution/pipeline/pipeline.hpp"
 #include "server/formats/multi_file/reader.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/list/vector_function_names.hpp"
@@ -464,7 +466,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
 }
 
 std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
-  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput&,
+  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* state) {
   auto& g = irs::utils::downCast<ScanGlobalState>(*state);
   const auto worker = g.worker_count.fetch_add(1, std::memory_order_relaxed);
@@ -512,6 +514,9 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
   auto& local = irs::utils::downCast<ScanLocalState>(*result);
   local.worker = worker;
   local.batch = uint64_t{g.units.Size()} + worker;
+  local.one_reader =
+    !context.pipeline ||
+    context.pipeline->GetScheduledThreads() == duckdb::optional_idx(1);
   return result;
 }
 

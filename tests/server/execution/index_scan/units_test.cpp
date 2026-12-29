@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/random/random.h>
 #include <absl/synchronization/notification.h>
 #include <absl/time/clock.h>
 
@@ -26,6 +27,7 @@
 #include <atomic>
 #include <cstdint>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <thread>
@@ -217,6 +219,17 @@ TEST(ScanUnits, ASegmentIsDoneWithTheLastUnitOfAllItsRuns) {
   EXPECT_EQ((std::vector<std::array<uint32_t, 2>>{{7, 1}, {10, 0}}), done);
 }
 
+void ExpectEachUnitOnce(const auto& claimed, uint32_t units) {
+  std::vector<uint32_t> all;
+  for (const auto& own : claimed) {
+    all.insert(all.end(), own.begin(), own.end());
+  }
+  absl::c_sort(all);
+  std::vector<uint32_t> expected(units);
+  std::iota(expected.begin(), expected.end(), 0);
+  EXPECT_EQ(expected, all);
+}
+
 TEST(ScanUnits, EveryThreadClaimsRisingUnits) {
   constexpr uint32_t kSegments = 50;
   const auto groups = Groups(40);
@@ -238,15 +251,112 @@ TEST(ScanUnits, EveryThreadClaimsRisingUnits) {
       });
     }
   }
-  std::vector<uint32_t> all;
   for (const auto& own : claimed) {
     EXPECT_TRUE(absl::c_is_sorted(own));
-    all.insert(all.end(), own.begin(), own.end());
   }
-  absl::c_sort(all);
-  std::vector<uint32_t> expected(units.Size());
+  ExpectEachUnitOnce(claimed, units.Size());
+}
+
+class ScanUnitsInTwoRounds : public ::testing::Test {
+ protected:
+  static constexpr uint32_t kSegments = 50;
+  static constexpr uint32_t kSegmentUnits = 40;
+  static constexpr uint32_t kUnits = kSegments * kSegmentUnits;
+
+  void Plan(uint32_t workers) {
+    _units.emplace();
+    _units->Reserve(kSegments);
+    for (uint32_t seg = 0; seg != kSegments; ++seg) {
+      _units->Add(seg, _groups, {.begin = 0, .end = _groups.docs}, {}, false,
+                  0);
+    }
+    _units->Seal(kSegments, workers);
+    _units->Slice();
+    _units->AllowSecondRound();
+  }
+
+  template<typename InMemory>
+  std::vector<uint32_t> Read(uint32_t worker, InMemory&& in_memory) {
+    std::vector<uint32_t> read;
+    ScanUnits::Range range;
+    uint32_t run = 0;
+    uint32_t finished = 0;
+    while (_units->Claim(*_units->SlotOf(worker), range, run, finished)) {
+      const auto unit = range.next;
+      EXPECT_EQ(_units->RunOf(unit), run);
+      if (!range.second_round && !in_memory(unit)) {
+        _units->LeaveForSecondRound();
+      } else if (_units->Take(unit)) {
+        read.push_back(unit);
+        ++finished;
+      }
+    }
+    return read;
+  }
+
+  template<typename InMemory>
+  std::vector<std::vector<uint32_t>> ReadAll(uint32_t workers,
+                                             InMemory&& in_memory) {
+    Plan(workers);
+    std::vector<std::vector<uint32_t>> read(workers);
+    {
+      std::vector<std::jthread> threads;
+      for (uint32_t worker = 0; worker != workers; ++worker) {
+        threads.emplace_back(
+          [&, worker] { read[worker] = Read(worker, in_memory); });
+      }
+    }
+    EXPECT_TRUE(_units->Done());
+    return read;
+  }
+
+  SegmentRowGroups _groups = Groups(kSegmentUnits);
+  std::optional<ScanUnits> _units;
+};
+
+TEST_F(ScanUnitsInTwoRounds, EachUnitIsReadOnce) {
+  constexpr uint32_t kScans = 200;
+  for (uint32_t scan = 0; scan != kScans; ++scan) {
+    const auto read = ReadAll(kThreads, [](uint32_t) {
+      thread_local absl::BitGen random;
+      return absl::Bernoulli(random, 0.5);
+    });
+    ExpectEachUnitOnce(read, kUnits);
+  }
+}
+
+TEST_F(ScanUnitsInTwoRounds, EachUnitIsReadOnceWhenAllOrNoneIsInMemory) {
+  for (const bool in_memory : {false, true}) {
+    for (const uint32_t workers : {1U, 2U, kThreads}) {
+      ExpectEachUnitOnce(ReadAll(workers, [&](uint32_t) { return in_memory; }),
+                         kUnits);
+    }
+  }
+}
+
+TEST_F(ScanUnitsInTwoRounds, WhatIsInMemoryIsReadFirst) {
+  const auto read =
+    ReadAll(1, [](uint32_t unit) { return unit >= kUnits / 2; });
+  std::vector<uint32_t> expected(kUnits);
   std::iota(expected.begin(), expected.end(), 0);
-  EXPECT_EQ(expected, all);
+  absl::c_rotate(expected, expected.begin() + kUnits / 2);
+  EXPECT_EQ(expected, read.front());
+}
+
+TEST_F(ScanUnitsInTwoRounds, TheSecondRoundBeginsWhenTheFirstIsClaimed) {
+  Plan(2);
+  ScanUnits::Range range;
+  uint32_t run = 0;
+  uint32_t finished = 0;
+  ASSERT_TRUE(_units->Claim(*_units->SlotOf(0), range, run, finished));
+  _units->LeaveForSecondRound();
+  std::vector<bool> second_round;
+  while (_units->Claim(*_units->SlotOf(1), range, run, finished)) {
+    second_round.push_back(range.second_round);
+  }
+  std::vector<bool> expected(kUnits - 1, false);
+  expected.resize(expected.size() + kUnits, true);
+  EXPECT_EQ(expected, second_round);
 }
 
 }  // namespace

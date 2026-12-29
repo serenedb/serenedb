@@ -164,6 +164,7 @@ class MergedNormsTest : public ::testing::TestWithParam<bool> {
     irs::MergePlan plan{_out.Directory(), tracker, _doc_map, options, {}};
     ASSERT_TRUE(RunSetup(plan, 1));
     ASSERT_TRUE(ExecutePlan(plan));
+    plan.TakeFiles();
     _merged = Own(
       {.segment = irs::OpenWritten(_out.Directory(), tracker, id, plan.Docs(),
                                    plan.TakeColumns(), plan.TakeInputs(), {})});

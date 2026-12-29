@@ -31,6 +31,7 @@
 #include <random>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "iresearch/formats/index_writer.hpp"
@@ -4762,32 +4763,44 @@ INSTANTIATE_TEST_SUITE_P(
   ::testing::Combine(::testing::ValuesIn(tests::kDirParams)),
   tests::DirectoryTestCaseBase::to_string);
 
-TEST(DirectoryTest, file_tracker_counts_files_closed_concurrently) {
+TEST(DirectoryTest, file_tracker_takes_files_of_other_threads) {
   const tests::IndexDir dir{TestEnv::MemoryRoot()};
+  irs::FileTracker columns{dir.Fs(), dir.Root(), "seg"};
+  irs::FileTracker index{dir.Fs(), dir.Root(), "seg"};
+  std::thread columns_thread{[&] {
+    columns.Add(irs::kColFile);
+    columns.Closed(irs::kColFile, 10, "col-tag");
+  }};
+  std::thread index_thread{[&] {
+    index.Add(irs::kIdxFile);
+    index.Closed(irs::kIdxFile, 200, "idx-tag");
+    index.Add(irs::kDocFile);
+  }};
+  columns_thread.join();
+  index_thread.join();
+
   irs::FileTracker tracker{dir.Fs(), dir.Root(), "seg"};
-  constexpr uint64_t kRounds = 100000;
-  std::vector<std::thread> threads;
-  for (size_t index = 0; index != irs::kFileKinds; ++index) {
-    threads.emplace_back([&tracker, index] {
-      const auto kind = static_cast<uint8_t>(1 << index);
-      for (uint64_t round = 0; round != kRounds; ++round) {
-        tracker.Add(kind);
-        tracker.Closed(kind, round + 1, absl::StrCat("tag-", index));
-      }
-    });
+  tracker.Add(irs::kSegFile);
+  tracker.Closed(irs::kSegFile, 3000, "seg-tag");
+  irs::SegmentFiles expected{.id = 1};
+  expected.Add(irs::kSegFile, 1, 3000, "seg-tag");
+  expected.Add(irs::kColFile, 1, 10, "col-tag");
+  expected.Add(irs::kIdxFile, 1, 200, "idx-tag");
+  expected.Add(irs::kDocFile, 1, 0, {});
+
+  const auto take = [&] {
+    tracker.Take(std::move(columns));
+    tracker.Take(std::move(index));
+  };
+  for (size_t round = 0; round != 2; ++round) {
+    take();
+    EXPECT_TRUE(expected == tracker.Written(1)) << round;
+    EXPECT_EQ(3210, tracker.Bytes()) << round;
+    for (const auto* source : {&columns, &index}) {
+      EXPECT_EQ(0, source->Kinds()) << round;
+      EXPECT_EQ(0, source->Bytes()) << round;
+    }
   }
-  for (auto& thread : threads) {
-    thread.join();
-  }
-  EXPECT_EQ((1 << irs::kFileKinds) - 1, tracker.Kinds());
-  EXPECT_EQ(irs::kFileKinds * kRounds * (kRounds + 1) / 2, tracker.Bytes());
-  const auto written = tracker.Written(1);
-  for (size_t index = 0; index != irs::kFileKinds; ++index) {
-    const auto kind = static_cast<uint8_t>(1 << index);
-    EXPECT_EQ(kRounds, written.Size(kind));
-    EXPECT_EQ(absl::StrCat("tag-", index), written.Tag(kind));
-  }
-  tracker.Disown();
 }
 
 TEST(DirectoryTest, memory_reader_reads_removed_files) {

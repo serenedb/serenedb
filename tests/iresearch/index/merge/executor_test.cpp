@@ -136,6 +136,7 @@ class MergeExecutorTest : public ::testing::Test {
 
   std::string MergedDifference(const tests::IndexDir& out,
                                irs::MergePlan& plan) {
+    plan.TakeFiles();
     const auto segment =
       irs::OpenWritten(out.Directory(), *_tracker, _id, plan.Docs(),
                        plan.TakeColumns(), plan.TakeInputs(), {});

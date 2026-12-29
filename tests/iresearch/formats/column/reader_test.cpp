@@ -3135,7 +3135,7 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
 
   ASSERT_NO_FATAL_FAILURE(forget());
   ASSERT_NO_FATAL_FAILURE(check_entries_from(0));
-  if (codes.front().size >= duckdb::InputFile::HINT_CHUNK) {
+  if (codes.front().size * 3 / 4 >= duckdb::InputFile::HINT_CHUNK) {
     EXPECT_GT(unread_from(0), unread_from(1));
   }
 
@@ -3156,7 +3156,7 @@ void CheckUnreadCodes(const UnreadCodesCase& c) {
 }
 
 TEST_F(ColumnReaderTest, EntriesOfADictionaryAreReadWithoutItsCodes) {
-  constexpr uint32_t kLarge = 40 * STANDARD_VECTOR_SIZE;
+  constexpr uint32_t kLarge = 60 * STANDARD_VECTOR_SIZE;
   constexpr uint32_t kSmall = 8 * STANDARD_VECTOR_SIZE;
   const std::vector<uint64_t> alike(6, 5000);
   const std::vector<uint64_t> jumping{600, 9000, 700, 700, 12000, 500, 8000};

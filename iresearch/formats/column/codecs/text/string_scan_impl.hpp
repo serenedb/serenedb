@@ -568,6 +568,11 @@ inline uint64_t PrefixBytes(duckdb::const_data_ptr_t base,
   return h.off_symtab;
 }
 
+inline duckdb::FileRange CodesRange(const_data_ptr_t base, uint64_t size,
+                                    uint64_t, duckdb::CompressionType codec) {
+  return Header::Parse(base, size, codec).CodesRange();
+}
+
 template<typename Scan>
 void ScanVector(const ColumnSegment&, ColumnScanState& state, idx_t scan_count,
                 duckdb::Vector& result, idx_t result_offset,
@@ -775,6 +780,7 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
   if constexpr (Scan::kShape == Shape::Dictionary) {
     f.entries = Entries<Scan>;
     f.values = ReadValues<Scan>;
+    f.codes_range = CodesRange;
   }
   return f;
 }();

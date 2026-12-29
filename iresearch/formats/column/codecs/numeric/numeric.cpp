@@ -28,6 +28,7 @@
 #include <array>
 #include <bit>
 #include <cmath>
+#include <concepts>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -1311,6 +1312,12 @@ void ReadValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
   }
 }
 
+duckdb::FileRange CodesRange(duckdb::const_data_ptr_t base, uint64_t size,
+                             uint64_t rows, duckdb::CompressionType codec) {
+  const auto begin = ParseFrames(base, size, rows, codec).off_data;
+  return {.offset = begin, .size = size - begin};
+}
+
 template<typename R>
 constexpr DecompressionFunction Decompression(
   decltype(DecompressionFunction::get_segment_info) info) {
@@ -1328,6 +1335,9 @@ constexpr DecompressionFunction Decompression(
   } else if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
     function.entries = EntriesOf<R>;
     function.values = ReadValues<R>;
+    if constexpr (std::derived_from<R, FrameReader<typename R::Value>>) {
+      function.codes_range = CodesRange;
+    }
   }
   return function;
 }

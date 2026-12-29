@@ -199,6 +199,7 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
       .patch = patch,
     });
     column.state.column = projection.output;
+    column.state.unread_codes.emplace();
   }
   return scanner;
 }

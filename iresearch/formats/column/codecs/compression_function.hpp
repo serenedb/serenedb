@@ -43,6 +43,7 @@
 #include "iresearch/index/column_info.hpp"
 #include "iresearch/io/buffer/block_size.hpp"
 #include "iresearch/io/buffer/handle.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -345,6 +346,9 @@ struct DecompressionFunction {
     const ColumnSegment& segment) = nullptr;
   uint64_t (*prefix_bytes)(duckdb::const_data_ptr_t base,
                            uint64_t size) noexcept = nullptr;
+  duckdb::FileRange (*codes_range)(duckdb::const_data_ptr_t base, uint64_t size,
+                                   uint64_t rows,
+                                   duckdb::CompressionType codec) = nullptr;
   CompressionValidity validity = CompressionValidity::RequiresValidity;
   bool filters_only_selected = false;
 };

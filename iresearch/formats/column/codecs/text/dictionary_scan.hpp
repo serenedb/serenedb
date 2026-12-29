@@ -1189,8 +1189,6 @@ struct DictionaryScan final : SegmentScanState {
 
   DictionaryScan(const ColumnSegment& segment, duckdb::BufferHandle handle)
     : dictionary{segment, std::move(handle)},
-      code_frames{dictionary.Strings().entries.base,
-                  dictionary.Strings().entries.header},
       dict_count{dictionary.Strings().entries.header.entry_count},
       streams{dictionary.Strings().entries.streams} {}
 
@@ -1200,7 +1198,11 @@ struct DictionaryScan final : SegmentScanState {
       code_sel = std::make_shared<duckdb::SelectionVector>(count);
     }
     auto* codes = code_sel->data();
-    code_frames.Visit([&](auto& reader) { reader.Read(start, count, codes); });
+    if (!code_frames) {
+      const auto& entries = dictionary.Strings().entries;
+      code_frames.emplace(entries.base, entries.header);
+    }
+    code_frames->Visit([&](auto& reader) { reader.Read(start, count, codes); });
     duckdb::sel_t max_code = 0;
     for (idx_t i = 0; i < count; ++i) {
       max_code = std::max(max_code, codes[i]);
@@ -1426,7 +1428,7 @@ struct DictionaryScan final : SegmentScanState {
   }
 
   Dictionary dictionary;
-  RowCodes code_frames;
+  std::optional<RowCodes> code_frames;
   uint32_t dict_count;
   bool streams;
   duckdb::sel_t batch_max = 0;

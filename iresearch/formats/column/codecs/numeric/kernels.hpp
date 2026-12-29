@@ -488,67 +488,6 @@ IRS_FORCE_INLINE void ExpandRunRows(const U* runs, uint32_t ended,
   }
 }
 
-template<typename U, typename T>
-void ExpandMarkedRuns(const uint8_t* ended, const U* runs, size_t rows,
-                      T* out) noexcept {
-  size_t i = 0;
-  for (; i + 16 <= rows; i += 16) {
-    const uint32_t mask =
-      simd::MoveMask(simd::Load<simd::I8x16>(ended + i) < 0);
-    const auto low = mask & 0xFF;
-    const auto* next = runs + std::popcount(low);
-    ExpandRunRows(runs, low, out + i);
-    ExpandRunRows(next, mask >> 8, out + i + 8);
-    runs = next + std::popcount(mask >> 8);
-  }
-  if (i + 8 <= rows) {
-    simd::I8x16 marks{};
-    std::memcpy(&marks, ended + i, sizeof(uint64_t));
-    const uint32_t mask = simd::MoveMask(marks < 0);
-    ExpandRunRows(runs, mask, out + i);
-    runs += std::popcount(mask);
-    i += 8;
-  }
-  for (; i < rows; ++i) {
-    out[i] = std::bit_cast<T>(*runs);
-    runs += ended[i] & 1;
-  }
-}
-
-template<typename U, typename T>
-uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
-                    uint32_t run, uint32_t row, uint64_t count,
-                    T* out) noexcept {
-  SDB_ASSERT(count == 0 || row + count <= ends.back());
-  constexpr uint32_t kMarks = 4;
-  uint8_t ended[STANDARD_VECTOR_SIZE + 1];
-  while (count != 0) {
-    const auto rows =
-      static_cast<uint32_t>(std::min<uint64_t>(count, STANDARD_VECTOR_SIZE));
-    const auto stop = row + rows;
-    std::memset(ended, 0, rows);
-    auto next = run;
-    for (; next + kMarks <= ends.size() && ends[next + kMarks - 1] < stop;
-         next += kMarks) {
-      for (uint32_t k = 0; k < kMarks; ++k) {
-        ended[ends[next + k] - row - 1] = 0xFF;
-      }
-    }
-    for (uint32_t k = 1; k < kMarks; ++k) {
-      const auto end = ends[next];
-      const bool inside = end < stop;
-      ended[inside ? end - row - 1 : rows] = 0xFF;
-      next += inside;
-    }
-    ExpandMarkedRuns(ended, values + run, rows, out);
-    run = next + (ends[next] == stop);
-    row = stop;
-    out += rows;
-    count -= rows;
-  }
-  return run;
-}
-
 inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
                             uint32_t row, uint32_t rows,
                             uint64_t* ended) noexcept {
@@ -574,24 +513,37 @@ inline uint32_t MarkRunEnds(std::span<const uint32_t> ends, uint32_t run,
 template<typename U, typename T>
 void ExpandRuns(const uint64_t* ended, const U* runs, size_t rows,
                 T* out) noexcept {
-  constexpr size_t kBits = BitsRequired<uint64_t>();
-  const auto expand = [&](uint64_t word, size_t count) IRS_FORCE_INLINE {
-    for (; count >= 8; count -= 8, out += 8, word >>= 8) {
-      const auto mask = static_cast<uint8_t>(word);
-      ExpandRunRows(runs, mask, out);
-      runs += std::popcount(mask);
-    }
-    for (; count != 0; --count, word >>= 1) {
-      *out++ = std::bit_cast<T>(*runs);
-      runs += word & 1;
-    }
-  };
-  for (; rows >= kBits; rows -= kBits) {
-    expand(*ended++, kBits);
+  const auto* masks = reinterpret_cast<const uint8_t*>(ended);
+  size_t row = 0;
+#pragma clang loop unroll_count(8)
+  for (; row + 8 <= rows; row += 8) {
+    const uint32_t mask = masks[row / 8];
+    ExpandRunRows(runs, mask, out + row);
+    runs += std::popcount(mask);
   }
-  if (rows != 0) {
-    expand(*ended, rows);
+  for (; row != rows; ++row) {
+    out[row] = std::bit_cast<T>(*runs);
+    runs += masks[row / 8] >> row % 8 & 1;
   }
+}
+
+template<typename U, typename T>
+uint32_t ExpandRuns(std::span<const uint32_t> ends, const U* values,
+                    uint32_t run, uint32_t row, uint64_t count,
+                    T* out) noexcept {
+  SDB_ASSERT(count == 0 || row + count <= ends.back());
+  uint64_t ended[STANDARD_VECTOR_SIZE / BitsRequired<uint64_t>()];
+  while (count != 0) {
+    const auto rows =
+      static_cast<uint32_t>(std::min<uint64_t>(count, STANDARD_VECTOR_SIZE));
+    const auto next = MarkRunEnds(ends, run, row, rows, ended);
+    ExpandRuns(ended, values + run, rows, out);
+    run = next;
+    row += rows;
+    out += rows;
+    count -= rows;
+  }
+  return run;
 }
 
 inline constexpr size_t kBlockValues = 1024;

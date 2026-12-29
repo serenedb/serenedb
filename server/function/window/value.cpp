@@ -490,11 +490,9 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
   }
 
   void Execute(ExecutionContext& context, DataChunk& input, DataChunk& delayed,
-               idx_t delayed_capacity, Vector& result) {
+               Vector& result) {
     if (!curr_chunk.ColumnCount()) {
-      curr_chunk.Initialize(
-        context.client, {result.GetType()},
-        std::max<idx_t>(STANDARD_VECTOR_SIZE, delayed_capacity));
+      curr_chunk.Initialize(context.client, {result.GetType()});
     }
 
     if (offset >= 0) {
@@ -557,14 +555,17 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
     // Copy unified[unified_offset:] => result[pos:]
     idx_t unified_count = count + delayed.size();
     if (unified_offset < unified_count) {
-      curr_chunk.Reset();
-      executor.Execute(delayed, curr_chunk);
-      idx_t delayed_offset = unified_offset - count;
-      // Only copy as many values as we need
-      idx_t delayed_count =
+      const idx_t delayed_offset = unified_offset - count;
+      const idx_t delayed_end =
         std::min<idx_t>(delayed.size(), delayed_offset + (count - pos));
-      VectorOperations::Copy(curr, result, delayed_count, delayed_offset, pos);
-      pos += delayed_count - delayed_offset;
+      if (!needed.ColumnCount()) {
+        needed.InitializeEmpty(delayed.GetTypes());
+      }
+      needed.Slice(delayed, delayed_offset, delayed_end);
+      curr_chunk.Reset();
+      executor.Execute(needed, curr_chunk);
+      VectorOperations::Copy(curr, result, needed.size(), 0, pos);
+      pos += needed.size();
     }
     // Copy default[:count-pos] => result[pos:]
     if (pos < count) {
@@ -583,6 +584,7 @@ class WindowLeadLagStreamingState : public WindowExecutorStreamingState {
   Value dflt;
   //! The current set of values
   DataChunk curr_chunk;
+  DataChunk needed;
   //! The previous set of values
   Vector prev;
   //! The copy buffer
@@ -638,10 +640,10 @@ struct WindowLeadLagExecutor : public WindowValueExecutor {
     return std::make_unique<WindowLeadLagStreamingState>(client, wexpr);
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state) {
-    downCast<WindowLeadLagStreamingState>(state).Execute(
-      context, input, delayed, delayed_capacity, result);
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
+    downCast<WindowLeadLagStreamingState>(state).Execute(context, input,
+                                                         delayed, result);
   }
 };
 
@@ -946,13 +948,12 @@ struct WindowFirstValueExecutor : public WindowValueExecutor {
             wexpr.WindowEnd() == WindowBoundary::UNBOUNDED_FOLLOWING);
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state);
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state);
 };
 
 void WindowFirstValueExecutor::StreamData(ExecutionContext& context,
                                           DataChunk& input, DataChunk& delayed,
-                                          idx_t delayed_capacity,
                                           Vector& result,
                                           WindowExecutorStreamingState& state) {
   auto& sstate = downCast<WindowValueStreamingState>(state);
@@ -1081,13 +1082,13 @@ struct WindowLastValueExecutor : public WindowValueExecutor {
            wexpr.WindowEnd() == WindowBoundary::CURRENT_ROW_ROWS;
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state);
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state);
 };
 
 void WindowLastValueExecutor::StreamData(ExecutionContext& context,
                                          DataChunk& input, DataChunk& delayed,
-                                         idx_t delayed_capacity, Vector& result,
+                                         Vector& result,
                                          WindowExecutorStreamingState& state) {
   // Evaluate the argument and copy the values
   auto& sstate = downCast<WindowValueStreamingState>(state);
@@ -1275,8 +1276,8 @@ struct WindowNthValueExecutor : public WindowValueExecutor {
     return std::make_unique<WindowNthValueStreamingState>(client, input, wexpr);
   }
   static void StreamData(ExecutionContext& context, DataChunk& input,
-                         DataChunk& delayed, idx_t delayed_capacity,
-                         Vector& result, WindowExecutorStreamingState& state) {
+                         DataChunk& delayed, Vector& result,
+                         WindowExecutorStreamingState& state) {
     downCast<WindowNthValueStreamingState>(state).StreamData(context, input,
                                                              result);
   }

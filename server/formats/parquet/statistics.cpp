@@ -1147,6 +1147,11 @@ ParquetStatisticsUtils::GetBloomFilterHashStrategy(
     case LogicalTypeId::UINTEGER:
     case LogicalTypeId::BIGINT:
     case LogicalTypeId::UBIGINT:
+      if (schema.parquet_type != duckdb_parquet::Type::INT32 &&
+          schema.parquet_type != duckdb_parquet::Type::INT64) {
+        return std::nullopt;
+      }
+      return ParquetBloomFilterHashStrategy::STANDARD;
     case LogicalTypeId::FLOAT:
     case LogicalTypeId::DOUBLE:
     case LogicalTypeId::VARCHAR:

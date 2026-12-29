@@ -224,6 +224,52 @@ struct ClusteredSumOperation : public ClusteredSumStateCopy<BASE> {
   }
 };
 
+struct CountIfOperation : public ClusteredStateCopy {
+  static constexpr bool PLAIN_STATE = true;
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input) {
+    local += input;
+  }
+
+  template<typename INPUT_TYPE, typename STATE>
+  static void UpdateClusteredLocal(STATE& local, const INPUT_TYPE& input,
+                                   idx_t count) {
+    local += input ? static_cast<STATE>(count) : 0;
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void Operation(STATE& state, const INPUT_TYPE& input,
+                        AggregateUnaryInput&) {
+    UpdateClusteredLocal(state, input);
+  }
+
+  template<typename INPUT_TYPE, typename STATE, typename OP>
+  static void ConstantOperation(STATE& state, const INPUT_TYPE& input,
+                                AggregateUnaryInput&, idx_t count) {
+    UpdateClusteredLocal(state, input, count);
+  }
+
+  template<typename STATE, typename OP>
+  static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
+    target += source;
+  }
+
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target,
+                            RepeatedStateValue::Multiply(source, count));
+  }
+
+  template<typename T, typename STATE>
+  static void Finalize(STATE& state, T& target, AggregateFinalizeData&) {
+    target = state;
+  }
+
+  static bool IgnoreNull() { return true; }
+};
+
 struct IntegerSumOperation
   : public ClusteredSumOperation<BaseSumOperation<SumSetOperation, RegularAdd>,
                                  ClusteredAddOp<RegularAdd>> {
@@ -408,6 +454,16 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
   return result;
 }
 
+std::unique_ptr<BaseStatistics> CountIfPropagateStats(
+  ClientContext& context, BoundAggregateExpression& expr,
+  AggregateStatisticsInput& input) {
+  auto result = SumPropagateStats(context, expr, input);
+  if (result) {
+    NumericStats::SetMin(*result, Value::HUGEINT(0));
+  }
+  return result;
+}
+
 AggregateFunction GetSumAggregate(PhysicalType type) {
   return irs::Resolve<DecimalTypes::With<bool>>(type, []<typename T> {
     constexpr bool IS_NARROW = sizeof(T) <= sizeof(int16_t);
@@ -532,7 +588,14 @@ AggregateFunctionSet SumFun::GetFunctions() {
 }
 
 AggregateFunction CountIfFun::GetFunction() {
-  return GetSumAggregate(PhysicalType::BOOL);
+  auto function = AggregateFunction::UnaryAggregate<int64_t, bool, hugeint_t,
+                                                    CountIfOperation>(
+    LogicalType::BOOLEAN, LogicalType::HUGEINT);
+  function.GetSignature().GetParameter(0).SetName("arg");
+  function.SetStatisticsCallback(CountIfPropagateStats);
+  function.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+  function.SetNullHandling(FunctionNullHandling::SPECIAL_HANDLING);
+  return function;
 }
 
 AggregateFunctionSet SumNoOverflowFun::GetFunctions() {

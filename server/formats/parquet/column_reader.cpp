@@ -97,6 +97,12 @@ std::unique_ptr<BaseStatistics> ColumnReader::Stats(
   return Schema().Stats(row_group, row_group_idx, reader.parquet_options);
 }
 
+std::unique_ptr<BaseStatistics> ColumnReader::PageStats(
+  const duckdb_parquet::Statistics& page_stats) const {
+  return ParquetStatisticsUtils::TransformParquetStatistics(
+    Type(), Schema(), page_stats, /*can_have_nan=*/true);
+}
+
 void ColumnReader::ValidateColumnMetadata(idx_t row_group_num_rows,
                                           const ColumnChunk& column) {
   Schema().ValidateColumnMetadata(column,
@@ -264,10 +270,10 @@ bool ColumnReader::PageIsFilteredOut(
           (page_stats->__isset.max_value || page_stats->__isset.max))) {
       return false;
     }
-    auto stats = ParquetStatisticsUtils::TransformParquetStatistics(
-      Type(), Schema(), *page_stats, /*can_have_nan=*/true);
+    auto stats = PageStats(*page_stats);
     auto& expr_filter = downCast<ExpressionFilter>(*filter);
     if (stats && filter_state) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
       auto prune_result = expr_filter.CheckStatistics(*stats, *filter_state);
       if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
           prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {

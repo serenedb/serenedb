@@ -197,18 +197,6 @@ inline bool EveryByteIsGrapheme(const string_t& text) {
 }
 
 template<typename TA, typename TR>
-static inline TR Length(const TA& input) {
-  if (input.IsInlined()) {
-    const auto text = std::bit_cast<irs::simd::U8x16>(input);
-    return UnsafeNumericCast<TR>(
-      input.GetSize() -
-      irs::simd::CountTrue((text & uint8_t(0xC0)) == uint8_t(0x80)));
-  }
-  return UnsafeNumericCast<TR>(
-    Utf8CharacterCount(input.GetData(), input.GetSize()));
-}
-
-template<typename TA, typename TR>
 static inline TR GraphemeCount(const TA& input) {
   if (EveryByteIsGrapheme(input)) {
     return UnsafeNumericCast<TR>(input.GetSize());

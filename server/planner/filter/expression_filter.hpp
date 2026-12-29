@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <optional>
 #include <span>
 
 #include "server/planner/expression/comparison.hpp"
@@ -19,6 +20,11 @@
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/filter/table_filter.hpp"
 
+namespace irs {
+
+enum class ColumnOutput : uint8_t;
+
+}  // namespace irs
 namespace duckdb {
 
 class ExpressionExecutor;
@@ -68,6 +74,32 @@ class ExpressionFilter : public TableFilter {
   //! Build a single-column filter comparing against a constant.
   static std::unique_ptr<ExpressionFilter> CreateComparisonFilter(
     ExpressionType comparison_type, Value constant);
+  struct ColumnFunction {
+    irs::ColumnOutput output;
+    optional_ptr<const Expression> input;
+    int64_t first = 1;
+    int64_t count = 0;
+
+    bool Computes(const ColumnFunction& other) const {
+      return output == other.output && first == other.first &&
+             count == other.count;
+    }
+  };
+  static std::optional<ColumnFunction> GetColumnFunction(
+    const Expression& expr);
+  struct LengthComparison {
+    ColumnFunction function;
+    ExpressionType comparison;
+    int64_t constant;
+
+    bool IsEmptiness() const {
+      return constant == 0 &&
+             (comparison == ExpressionType::COMPARE_EQUAL ||
+              comparison == ExpressionType::COMPARE_GREATERTHAN);
+    }
+  };
+  static std::optional<LengthComparison> GetLengthComparison(
+    const Expression& expr);
   static bool IsSimpleFilterColumnRef(const Expression& expr);
   //! Flips comparison_type for a constant on the left
   static optional_ptr<const BoundConstantExpression>

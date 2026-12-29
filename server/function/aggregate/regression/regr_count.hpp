@@ -38,6 +38,24 @@ struct RegrCountFunction {
                         AggregateBinaryInput&) {
     state += 1;
   }
+  template<typename A_TYPE, typename B_TYPE, typename STATE>
+  static void BatchUpdate(STATE& state, const A_TYPE*, const B_TYPE*,
+                          const SelectionVector& ysel,
+                          const SelectionVector& xsel,
+                          const ValidityMask& yvalidity,
+                          const ValidityMask& xvalidity, idx_t count,
+                          AggregateInputData&) {
+    if (yvalidity.CannotHaveNull() && xvalidity.CannotHaveNull()) {
+      state += count;
+      return;
+    }
+    STATE rows = 0;
+    for (idx_t i = 0; i < count; i++) {
+      rows += yvalidity.RowIsValid(ysel.get_index(i)) &&
+              xvalidity.RowIsValid(xsel.get_index(i));
+    }
+    state += rows;
+  }
 };
 
 }  // namespace duckdb

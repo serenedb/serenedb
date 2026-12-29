@@ -39,10 +39,16 @@ class ByteArrayLengthColumnReader : public ColumnReader {
 
   idx_t fixed_width_string_length;
 
-  std::unique_ptr<BaseStatistics> Stats(const duckdb_parquet::RowGroup&,
-                                        idx_t) override {
-    return {};
-  }
+  bool ReadsByteLengths() const final { return true; }
+  std::unique_ptr<BaseStatistics> Stats(
+    const duckdb_parquet::RowGroup& row_group, idx_t row_group_idx) final;
+  std::unique_ptr<BaseStatistics> PageStats(
+    const duckdb_parquet::Statistics& page_stats) const final;
+
+ private:
+  std::unique_ptr<BaseStatistics> LengthStats(
+    const duckdb_parquet::Statistics& statistics,
+    optional_ptr<const ColumnChunk> column) const;
 
  protected:
   void Plain(ByteBuffer& plain_data, uint8_t* defines, idx_t num_values,

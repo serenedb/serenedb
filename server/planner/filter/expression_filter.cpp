@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/filter/zonemap_checker.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
@@ -31,6 +32,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/function/arg_properties.hpp"
 #include "server/function/scalar/generic/functions.hpp"
+#include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/struct/utils.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
 #include "server/function/scalar_function.hpp"
@@ -112,6 +114,118 @@ std::unique_ptr<ExpressionFilter> ExpressionFilter::CreateComparisonFilter(
   return std::make_unique<ExpressionFilter>(std::move(comparison));
 }
 
+namespace {
+
+bool IsCharacterLength(const Identifier& name) {
+  return name == LengthFun::Name || name == LenFun::Name ||
+         name == CharLengthFun::Name || name == CharacterLengthFun::Name;
+}
+
+}  // namespace
+
+std::optional<ExpressionFilter::ColumnFunction>
+ExpressionFilter::GetColumnFunction(const Expression& expr) {
+  if (expr.GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
+    return std::nullopt;
+  }
+  auto& function = downCast<BoundFunctionExpression>(expr);
+  auto& children = function.GetChildren();
+  if (children.empty()) {
+    return std::nullopt;
+  }
+  auto& input = *children[0];
+  const auto input_type = input.GetReturnType().id();
+  const auto& name = function.Function().GetName();
+  if (children.size() == 1) {
+    const bool blob = input_type == LogicalTypeId::BLOB;
+    if ((!blob && input_type != LogicalTypeId::VARCHAR) ||
+        function.GetReturnType().id() != LogicalTypeId::BIGINT) {
+      return std::nullopt;
+    }
+    const bool characters = IsCharacterLength(name);
+    if (name == OctetLengthFun::Name || name == StrlenFun::Name ||
+        (blob && characters)) {
+      return ColumnFunction{irs::ColumnOutput::ByteLength, &input};
+    }
+    if (characters) {
+      return ColumnFunction{irs::ColumnOutput::CharLength, &input};
+    }
+    return std::nullopt;
+  }
+  const bool left = name == "left";
+  if (input_type != LogicalTypeId::VARCHAR ||
+      children.size() != (left ? 2 : 3) ||
+      (!left && name != SubstringFun::Name && name != SubstrFun::Name)) {
+    return std::nullopt;
+  }
+  int64_t arguments[2] = {};
+  for (idx_t i = 1; i < children.size(); i++) {
+    const auto value = BoundConstantExpression::TryGetInt64(*children[i]);
+    if (!value) {
+      return std::nullopt;
+    }
+    arguments[i - 1] = *value;
+  }
+  return ColumnFunction{irs::ColumnOutput::Substring, &input,
+                        left ? 1 : arguments[0], arguments[left ? 0 : 1]};
+}
+
+std::optional<ExpressionFilter::LengthComparison>
+ExpressionFilter::GetLengthComparison(const Expression& expr) {
+  if (!BoundComparisonExpression::IsComparison(expr)) {
+    return std::nullopt;
+  }
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::COMPARE_EQUAL:
+    case ExpressionType::COMPARE_NOTEQUAL:
+    case ExpressionType::COMPARE_LESSTHAN:
+    case ExpressionType::COMPARE_LESSTHANOREQUALTO:
+    case ExpressionType::COMPARE_GREATERTHAN:
+    case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
+      break;
+    default:
+      return std::nullopt;
+  }
+  auto [input, right, comparison] =
+    BoundComparisonExpression::ConstantOnTheRight(
+      downCast<BoundFunctionExpression>(expr));
+  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    return std::nullopt;
+  }
+  auto& type = input.GetReturnType();
+  auto& value = downCast<BoundConstantExpression>(right).GetValue();
+  if (value.IsNull() || value.type() != type) {
+    return std::nullopt;
+  }
+  std::optional<ColumnFunction> function;
+  int64_t constant = 0;
+  if (type == LogicalType::VARCHAR || type == LogicalType::BLOB) {
+    if (!StringValue::Get(value).empty()) {
+      return std::nullopt;
+    }
+    function = ColumnFunction{irs::ColumnOutput::ByteLength, &input};
+  } else if (type == LogicalType::BIGINT) {
+    function = GetColumnFunction(input);
+    constant = BigIntValue::Get(value);
+  }
+  if (!function) {
+    return std::nullopt;
+  }
+  if ((comparison == ExpressionType::COMPARE_LESSTHAN && constant == 1) ||
+      (comparison == ExpressionType::COMPARE_LESSTHANOREQUALTO &&
+       constant == 0)) {
+    comparison = ExpressionType::COMPARE_EQUAL;
+    constant = 0;
+  } else if ((comparison == ExpressionType::COMPARE_GREATERTHANOREQUALTO &&
+              constant == 1) ||
+             (comparison == ExpressionType::COMPARE_NOTEQUAL &&
+              constant == 0)) {
+    comparison = ExpressionType::COMPARE_GREATERTHAN;
+    constant = 0;
+  }
+  return LengthComparison{*function, comparison, constant};
+}
+
 bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression& expr) {
   return expr.GetExpressionClass() == ExpressionClass::BOUND_REF ||
          expr.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF;
@@ -120,19 +234,15 @@ bool ExpressionFilter::IsSimpleFilterColumnRef(const Expression& expr) {
 optional_ptr<const BoundConstantExpression>
 ExpressionFilter::TryGetColumnConstantComparison(
   const BoundFunctionExpression& comparison, ExpressionType& comparison_type) {
-  auto& left = BoundComparisonExpression::Left(comparison);
-  auto& right = BoundComparisonExpression::Right(comparison);
+  const auto [column, constant, type] =
+    BoundComparisonExpression::ConstantOnTheRight(comparison);
   comparison_type = comparison.GetExpressionType();
-  if (IsSimpleFilterColumnRef(left) &&
-      right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    return downCast<BoundConstantExpression>(right);
+  if (!IsSimpleFilterColumnRef(column) ||
+      constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    return nullptr;
   }
-  if (IsSimpleFilterColumnRef(right) &&
-      left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-    comparison_type = FlipComparisonExpression(comparison_type);
-    return downCast<BoundConstantExpression>(left);
-  }
-  return nullptr;
+  comparison_type = type;
+  return downCast<BoundConstantExpression>(constant);
 }
 
 static bool IsOptionalInternalFunction(const BoundFunctionExpression& func) {
@@ -649,34 +759,21 @@ static FilterPropagateResult CheckComparisonStatistics(
   const BoundFunctionExpression& comp_expr,
   std::span<const BaseStatistics> input_stats) {
   std::vector<std::unique_ptr<BaseStatistics>> owned_stats;
-  optional_ptr<const BaseStatistics> filter_stats;
-  optional_ptr<const BoundConstantExpression> constant_expr;
-  auto comparison_type = comp_expr.GetExpressionType();
-  auto& left = BoundComparisonExpression::Left(comp_expr);
-  auto& right = BoundComparisonExpression::Right(comp_expr);
-  if (right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    filter_stats = TryGetFilterStats(context_p, left, input_stats, owned_stats);
-    constant_expr = &downCast<BoundConstantExpression>(right);
-  } else if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    filter_stats =
-      TryGetFilterStats(context_p, right, input_stats, owned_stats);
-    constant_expr = &downCast<BoundConstantExpression>(left);
-    comparison_type = FlipComparisonExpression(comparison_type);
-  } else {
-    auto left_stats =
-      TryGetFilterStats(context_p, left, input_stats, owned_stats);
-    auto right_stats =
-      TryGetFilterStats(context_p, right, input_stats, owned_stats);
-    if (!left_stats || !right_stats) {
-      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-    }
-    return StatisticsPropagator::PropagateComparison(*left_stats, *right_stats,
-                                                     comparison_type);
-  }
-  if (!filter_stats || !constant_expr) {
+  const auto [left, right, comparison_type] =
+    BoundComparisonExpression::ConstantOnTheRight(comp_expr);
+  auto filter_stats =
+    TryGetFilterStats(context_p, left, input_stats, owned_stats);
+  if (!filter_stats) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& constant = constant_expr->GetValue();
+  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    const auto right_stats =
+      TryGetFilterStats(context_p, right, input_stats, owned_stats);
+    return right_stats ? StatisticsPropagator::PropagateComparison(
+                           *filter_stats, *right_stats, comparison_type)
+                       : FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
+  auto& constant = downCast<BoundConstantExpression>(right).GetValue();
   if (constant.IsNull()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }

@@ -29,6 +29,11 @@
 namespace duckdb {
 namespace {
 
+template<typename T, typename Map>
+struct HistogramAggState {
+  Map* hist;
+};
+
 template<typename Map>
 struct HistogramFunction {
   template<typename STATE>
@@ -175,42 +180,30 @@ AggregateFunction GetHistogramFunction(const LogicalType& type) {
   return function;
 }
 
-template<typename OP, typename T, bool IS_ORDERED>
+template<typename OP, typename T>
 AggregateFunction GetMapType(const LogicalType& type) {
-  if (IS_ORDERED) {
-    return GetHistogramFunction<
-      OP, T, DefaultMapType<sql_value_ordered_map_t<T, idx_t>>>(type);
-  }
-  return GetHistogramFunction<OP, T, DefaultMapType<sql_value_map_t<T, idx_t>>>(
+  return GetHistogramFunction<
+    OP, T, DefaultMapType<sql_value_ordered_map_t<T, idx_t>>>(type);
+}
+
+template<typename OP>
+AggregateFunction GetStringMapType(const LogicalType& type) {
+  return GetHistogramFunction<OP, string_t,
+                              StringMapType<OrderedOwningStringMap<idx_t>>>(
     type);
 }
 
-template<typename OP, bool IS_ORDERED>
-AggregateFunction GetStringMapType(const LogicalType& type) {
-  if (IS_ORDERED) {
-    return GetHistogramFunction<OP, string_t,
-                                StringMapType<OrderedOwningStringMap<idx_t>>>(
-      type);
-  } else {
-    return GetHistogramFunction<OP, string_t,
-                                StringMapType<OwningStringMap<idx_t>>>(type);
-  }
-}
-
-template<bool IS_ORDERED = true>
 AggregateFunction GetHistogramFunction(const LogicalType& type) {
   return irs::ResolveOr<IntegerTypes::With<bool, float, double, string_t>>(
     type.InternalType(),
     [&]<typename T> {
       if constexpr (std::is_same_v<T, string_t>) {
-        return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
+        return GetStringMapType<HistogramStringFunctor>(type);
       } else {
-        return GetMapType<HistogramFunctor, T, IS_ORDERED>(type);
+        return GetMapType<HistogramFunctor, T>(type);
       }
     },
-    [&] {
-      return GetStringMapType<HistogramGenericFunctor, IS_ORDERED>(type);
-    });
+    [&] { return GetStringMapType<HistogramGenericFunctor>(type); });
 }
 
 static FrequencyAggregateFinalizeResult FinalizeHistogramRewrite(
@@ -254,7 +247,6 @@ static std::unique_ptr<AggregateRewritePlan> RewriteHistogram(
                                            FinalizeHistogramRewrite);
 }
 
-template<bool IS_ORDERED = true>
 std::unique_ptr<FunctionData> HistogramBindFunction(
   BindAggregateFunctionInput& input) {
   auto& function = input.GetBoundFunction();
@@ -265,7 +257,7 @@ std::unique_ptr<FunctionData> HistogramBindFunction(
     throw ParameterNotResolvedException();
   }
   function.ReplaceImplementation(
-    GetHistogramFunction<IS_ORDERED>(arguments[0]->GetReturnType()));
+    GetHistogramFunction(arguments[0]->GetReturnType()));
   function.SetRewriteCallback(RewriteHistogram,
                               AggregateRewritePolicy::MANDATORY);
   return std::make_unique<VariableReturnBindData>(function.GetReturnType());
@@ -282,14 +274,6 @@ AggregateFunctionSet HistogramFun::GetFunctions() {
   fun.AddFunction(HistogramFun::BinnedHistogramFunction());
   fun.AddFunction(histogram_function);
   return fun;
-}
-
-AggregateFunction HistogramFun::GetHistogramUnorderedMap(LogicalType& type) {
-  AggregateFunction function("histogram", {}, LogicalTypeId::MAP, nullptr,
-                             nullptr, nullptr, nullptr, nullptr, nullptr,
-                             HistogramBindFunction<false>, nullptr);
-  function.GetSignature().AddParameter("arg", LogicalType::ANY);
-  return function;
 }
 
 }  // namespace duckdb

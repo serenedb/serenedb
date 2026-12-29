@@ -823,6 +823,13 @@ static std::string GetExtendedMultiFileError(const MultiFileBindData& bind_data,
                                              BaseFileReader& reader,
                                              idx_t expr_idx,
                                              std::string& first_message) {
+  if (expr.GetExpressionType() == ExpressionType::BOUND_FUNCTION) {
+    auto& children = downCast<BoundFunctionExpression>(expr).GetChildren();
+    if (children.size() == 1) {
+      return GetExtendedMultiFileError(bind_data, *children[0], reader,
+                                       expr_idx, first_message);
+    }
+  }
   if (expr.GetExpressionType() != ExpressionType::OPERATOR_CAST) {
     // not a cast
     return std::string();

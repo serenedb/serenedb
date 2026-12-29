@@ -17,6 +17,7 @@
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
@@ -304,6 +305,11 @@ void PartitionedTupleData::FlushAppendState(
   PartitionedTupleDataAppendState& state) {
   for (idx_t partition_index = 0; partition_index < partitions.size();
        partition_index++) {
+    SDB_IF_FAILURE("in_place_combine_slice_flush") {
+      if (skip_bits != 0 && partition_index == 1) {
+        throw OutOfMemoryException("in_place_combine_slice_flush");
+      }
+    }
     FinishAppend(state, partition_index);
   }
   state.advanced_partitions.clear();

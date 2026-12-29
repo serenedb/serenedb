@@ -1797,7 +1797,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     ASSERT_NE(nullptr, key);
     auto* cs = doc.Columns();
     ASSERT_NE(nullptr, cs);
-    irs::tests::StoreFieldAt(*cs, kKey, doc.DocId(), *key);
+    tests::StoreFieldAt(*cs, kKey, doc.DocId(), *key);
   };
   add_segment(gen, tests::kOmCreate, tests::IndexOptions{}, store_key);
 
@@ -1840,7 +1840,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     ASSERT_NE(nullptr, prepared.Query(0));
     const auto* column = segment.Column(kKey);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     std::set<std::string> actual;
 
@@ -1886,7 +1886,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     ASSERT_NE(nullptr, prepared.Query(0));
     const auto* column = segment.Column(kKey);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     std::set<std::string> actual;
 
@@ -1936,7 +1936,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     ASSERT_NE(nullptr, prepared.Query(0));
     const auto* column = segment.Column(kKey);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     std::set<std::string> actual;
 
@@ -1982,7 +1982,7 @@ TEST_P(GranularRangeFilterTestCase, by_range_numeric_sequence) {
     ASSERT_NE(nullptr, prepared.Query(0));
     const auto* column = segment.Column(kKey);
     ASSERT_NE(nullptr, column);
-    irs::tests::BlobPointReader values{segment, *column};
+    tests::BlobPointReader values{segment, *column};
 
     std::set<std::string> actual;
 

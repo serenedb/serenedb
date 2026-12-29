@@ -34,7 +34,9 @@
 
 #include "iresearch/search/bitset/of.hpp"
 #include "iresearch/search/bitset/window.hpp"
+#include "iresearch/search/count/make.hpp"
 #include "iresearch/search/count/root.hpp"
+#include "iresearch/search/docs/make.hpp"
 #include "iresearch/search/docs/root.hpp"
 #include "iresearch/search/filters/boolean.hpp"
 #include "iresearch/search/filters/phrase.hpp"
@@ -361,10 +363,11 @@ class BooleanWindowTest : public tests::IndexTestBase {
       std::vector<doc_id_t> buf(kSpan + irs::doc_limits::kDocsSlack);
       for (doc_id_t from = irs::doc_limits::kMin; from < end; from += kSpan) {
         const auto to = std::min<doc_id_t>(from + kSpan, end);
-        auto count = query->PlanCount({.span = kSpan, .partial = true});
+        auto count =
+          irs::count::MakeRoot(*query, {.span = kSpan, .partial = true});
         ASSERT_NE(nullptr, count);
         ranged += count->Run(from, to) + count->Finish();
-        auto docs = query->PlanDocs({.span = kSpan});
+        auto docs = irs::docs::MakeRoot(*query, {.span = kSpan});
         ASSERT_NE(nullptr, docs);
         const auto n = docs->Run(from, to, buf.data());
         actual.insert(actual.end(), buf.begin(), buf.begin() + n);

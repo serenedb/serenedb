@@ -25,6 +25,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -1642,7 +1643,7 @@ SinkFinalizeType PhysicalHashJoin::Finalize(
   }
   sink.local_hash_tables.clear();
   if (sink.owned_local_hash_tables.size() >= 64) {
-    auto& scheduler = TaskScheduler::GetScheduler(context);
+    auto& scheduler = irs::Runtime::Get().Scheduler();
     const auto task_count = std::min<idx_t>(4, scheduler.NumberOfThreads());
     if (task_count > 1) {
       ParallelDestroyTask<decltype(sink.owned_local_hash_tables)>::Schedule(
@@ -1795,9 +1796,6 @@ std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(
                                             condition_types);
 
   if (sink.external) {
-    state->spill_chunk.Initialize(
-      allocator, sink.probe_types,
-      std::vector<bool>(sink.probe_types.size(), false));
     sink.InitializeProbeSpill();
   }
 

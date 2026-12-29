@@ -48,7 +48,8 @@ constinit const Codec kLz4Codec =
                     text::blob::kFrameFunction<Lz4, text::PlainRows>>();
 
 constinit const Codec kDictLz4Codec =
-  text::StringCodec<text::DictionaryScan<text::blob::Scan<Lz4>>,
+  text::StringCodec<text::DictionaryScan<text::Outputs<text::blob::Scan<Lz4>,
+                                                       ColumnOutput::Values>>,
                     Builder<text::DictionaryRows>,
                     text::blob::kFrameFunction<Lz4, text::DictionaryRows>>();
 

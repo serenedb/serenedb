@@ -24,7 +24,7 @@ statement ok
 LOCK ltm_items *, ltm_view IN ACCESS SHARE MODE;
 
 statement ok
-LOCK TABLE pg_catalog.pg_class IN ACCESS SHARE MODE;
+LOCK TABLE pg_catalog.pg_class, pg_catalog.pg_views, information_schema.tables IN ACCESS SHARE MODE;
 
 query
 SELECT count(*) AS rows FROM ltm_items;

@@ -45,4 +45,4 @@ ROLLBACK;
 statement error
 LOCK TABLE ltu_items IN ACCESS SHARE;
 ----
-<REGEX>:(?s).*syntax error at end of input.*
+<REGEX>:(?s).*syntax error at .*

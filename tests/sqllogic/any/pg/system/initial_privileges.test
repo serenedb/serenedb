@@ -18,10 +18,10 @@ of_the_column	privtype	same
 t	i	t
 
 query
-SELECT initprivs::text LIKE '{%=X/%}' AS execute_of_the_owner FROM pg_init_privs WHERE classoid = 'pg_proc'::regclass AND objoid = 'pg_reload_conf()'::regprocedure;
+SELECT i.privtype, cardinality(i.initprivs) AS entries, i.initprivs = p.proacl AS same FROM pg_init_privs i JOIN pg_proc p ON p.oid = i.objoid WHERE i.classoid = 'pg_proc'::regclass AND i.objoid = 'pg_reload_conf()'::regprocedure;
 ----
-execute_of_the_owner
-t
+privtype	entries	same
+i	1	t
 
 query
 SELECT count(*) AS user_defined FROM pg_am WHERE oid >= 16384;

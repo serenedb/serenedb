@@ -257,10 +257,14 @@ static bool ToUnionMemberCast(Vector& source, Vector& result, idx_t count,
         ConstantVector::SetNull(result, count_t(count));
       }
     } else {
+      auto& union_validity = FlatVector::ValidityMutable(result);
+      auto& tag_validity =
+        FlatVector::ValidityMutable(UnionVector::GetTags(result));
       for (idx_t row_idx = 0; row_idx < count; row_idx++) {
         if (source_validity.IsValid(row_idx) &&
             !member_validity.IsValid(row_idx)) {
-          FlatVector::SetNull(result, row_idx, true);
+          union_validity.SetInvalid(row_idx);
+          tag_validity.SetInvalid(row_idx);
         }
       }
     }

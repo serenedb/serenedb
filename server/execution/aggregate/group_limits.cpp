@@ -542,7 +542,7 @@ size_t GroupCounter::Count(std::span<const duckdb::hash_t> hashes,
     }
     begin = end;
   }
-  AddPoints();
+  TryAddPoints();
   return found;
 }
 
@@ -1323,7 +1323,7 @@ size_t BoundedGroups::AddTo(duckdb::GroupedAggregateHashTable& table,
                             const std::vector<duckdb::idx_t>& filter,
                             size_t rows_in_bound) {
   const bool waits_for_limit = _counting == Counting::Alone && !_own;
-  AddPoints();
+  TryAddPoints();
   table.KeepNewRows(!_keeps_all && !waits_for_limit);
   const size_t created = groups.AddTo(table, filter);
   const bool is_counted = std::exchange(_is_counted, false);
@@ -1401,16 +1401,16 @@ size_t BoundedGroups::CountAhead(duckdb::GroupedAggregateHashTable& table,
   return in_bound.Count();
 }
 
-void BoundedGroups::AddPoints() {
+void BoundedGroups::TryAddPoints() {
   if (!_points_in_ranges.empty()) {
-    _bound.rows_in_ranges.Add(_points_in_ranges);
+    _bound.rows_in_ranges.TryAdd(_points_in_ranges);
   }
-  _counter.AddPoints();
+  _counter.TryAddPoints();
 }
 
-void BoundedGroups::AddAllPoints() {
-  _bound.rows_in_ranges.AddAll(_points_in_ranges);
-  _counter.AddAllPoints();
+void BoundedGroups::AddPoints() {
+  _bound.rows_in_ranges.Add(_points_in_ranges);
+  _counter.AddPoints();
 }
 
 void BoundedGroups::CountAlone(duckdb::GroupedAggregateHashTable& table,
@@ -1652,7 +1652,7 @@ bool BoundedGroups::CountInRange(const NewGroups& groups) {
   }
   _groups_in_ranges += distinct;
   _points_in_ranges.push_back({groups.last_key, distinct});
-  _bound.rows_in_ranges.Add(_points_in_ranges);
+  _bound.rows_in_ranges.TryAdd(_points_in_ranges);
   return true;
 }
 
@@ -1728,7 +1728,7 @@ std::string BoundedGroups::Finish(duckdb::GroupedAggregateHashTable& table) {
   if (_own && table.Count() >= _bound.limit) {
     ReadNewGroups(table);
   }
-  AddAllPoints();
+  AddPoints();
   if (_own) {
     return {};
   }

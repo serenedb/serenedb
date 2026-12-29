@@ -2082,7 +2082,7 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   }
   KeepWithinLimit(context.client, gstate, lstate);
   if (lstate.bounded_groups) {
-    lstate.bounded_groups->AddAllPoints();
+    lstate.bounded_groups->AddPoints();
   }
   MaybeRepartition(context.client, gstate, lstate, true);
 

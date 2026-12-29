@@ -149,7 +149,7 @@ void JSONMergeFunction(DataChunk& args, ExpressionState& state,
           lstate.second_parser, writer.View().data(), writer.View().size());
         pending = nullptr;
       }
-      if (orig->type != JSONValueType::OBJECT) {
+      if (DEEP && orig->type != JSONValueType::OBJECT) {
         orig = patch;
         continue;
       }

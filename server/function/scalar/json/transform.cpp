@@ -11,6 +11,10 @@
 
 #include "server/function/scalar/json/transform.hpp"
 
+#include <optional>
+#include <ranges>
+#include <span>
+
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
@@ -190,39 +194,59 @@ static bool FormatStrings(const Vector& string_vector, Vector& result,
     options.date_format_map->GetFormats(result.GetType().id());
   const auto strings = FlatVector::GetData<string_t>(string_vector);
   const auto& validity = FlatVector::Validity(string_vector);
-  const auto parse = [&](idx_t left, const string_t& input, T& value) {
-    while (left > 0 && !formats[left - 1].TryParse(input.AsView(), value)) {
-      left--;
+  T value;
+  const auto find_for = [&](const string_t& text) -> const JSONDateFormat* {
+    for (const auto& candidate : std::views::reverse(formats)) {
+      if (candidate.format.TryParse(text.AsView(), value)) {
+        return &candidate;
+      }
     }
-    return left;
+    return nullptr;
   };
 
-  // Probe first non-null value to find the most-specific matching format for
-  // this vector
-  idx_t matching = 0;
-  for (idx_t i = 0; i < count && matching == 0; i++) {
-    T value;
-    if (validity.RowIsValid(i)) {
-      matching = parse(formats.size(), strings[i], value);
+  const auto* first = &formats.back();
+  for (idx_t row = 0; row < count; row++) {
+    if (validity.RowIsValid(row)) {
+      if (const auto* const found = find_for(strings[row])) {
+        first = found;
+        break;
+      }
     }
   }
 
-  const idx_t last = matching == 0 ? formats.size() : matching;
-  bool success = true;
-  irs::civil::ReadVector<T>(
-    string_vector, count, result, formats[last - 1].Plans(),
-    [&](const string_t& input, idx_t row) -> std::optional<T> {
-      T value;
-      if (parse(last, input, value) != 0) {
-        return value;
-      }
-      if (success && options.strict_cast) {
-        options.object_index = row;
-        formats[0].TryParse(input.AsView(), value, &options.error_message);
-        success = false;
-      }
-      return std::nullopt;
-    });
+  bool success;
+  const auto read = [&](const JSONDateFormat& chosen) {
+    bool one_order = true;
+    success = true;
+    irs::civil::ReadVector<T>(
+      string_vector, count, result, chosen.format.Plans(),
+      [&](const string_t& text, idx_t row) -> std::optional<T> {
+        if (chosen.format.TryParse(text.AsView(), value)) {
+          return value;
+        }
+        if (const auto* const other = find_for(text)) {
+          one_order &= other->group != chosen.group;
+          return value;
+        }
+        if (success && options.strict_cast) {
+          options.object_index = row;
+          chosen.format.TryParse(text.AsView(), value, &options.error_message);
+          success = false;
+        }
+        return std::nullopt;
+      });
+    return one_order;
+  };
+  if (read(*first)) {
+    return success;
+  }
+  for (const auto& candidate :
+       std::views::reverse(std::span(formats.data(), first))) {
+    if (candidate.group == first->group && read(candidate)) {
+      return success;
+    }
+  }
+  read(*first);
   return success;
 }
 

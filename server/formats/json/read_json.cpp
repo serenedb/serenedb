@@ -27,13 +27,11 @@ namespace duckdb {
 struct AutoDetectState {
   AutoDetectState(ClientContext& context_p, JSONScanData& json_data_p,
                   std::span<const OpenFileInfo> files,
-                  std::span<std::shared_ptr<JsonSource>> sampled_sources_p,
-                  MutableDateFormatMap& date_format_map)
+                  std::span<std::shared_ptr<JsonSource>> sampled_sources_p)
     : context(context_p),
       json_data(json_data_p),
       files(files),
       sampled_sources(sampled_sources_p),
-      date_format_map(date_format_map),
       files_scanned(0),
       tuples_scanned(0),
       bytes_scanned(0),
@@ -43,7 +41,6 @@ struct AutoDetectState {
   JSONScanData& json_data;
   std::span<const OpenFileInfo> files;
   std::span<std::shared_ptr<JsonSource>> sampled_sources;
-  MutableDateFormatMap& date_format_map;
   std::atomic<idx_t> files_scanned;
   std::atomic<idx_t> tuples_scanned;
   std::atomic<idx_t> bytes_scanned;
@@ -119,7 +116,7 @@ class JSONSchemaTask : public BaseExecutorTask {
                                     options.convert_strings_to_integers,
                                     user_specified_timestamp_format);
       node.RefineCandidateTypes(values, next, string_vector, allocator,
-                                auto_detect_state.date_format_map,
+                                *json_data.date_format_map,
                                 user_specified_timestamp_format);
     }
     if (remaining == 0) {
@@ -258,14 +255,12 @@ std::unique_ptr<JSONStructureNode> JSONScan::DetectStructure(
   ClientContext& context, JSONScanData& json_data,
   std::span<const OpenFileInfo> files,
   std::vector<std::shared_ptr<JsonSource>>& sampled_sources) {
-  MutableDateFormatMap date_format_map(*json_data.date_format_map);
   auto node = std::make_unique<JSONStructureNode>();
   auto& options = json_data.options;
   auto file_count = std::min<idx_t>(options.maximum_sample_files, files.size());
   sampled_sources.resize(files.empty() ? 0 : files.size());
 
-  AutoDetectState auto_detect_state(context, json_data, files, sampled_sources,
-                                    date_format_map);
+  AutoDetectState auto_detect_state(context, json_data, files, sampled_sources);
   const auto num_threads = TaskScheduler::QueryThreads(context);
   const auto files_per_task = (file_count + num_threads - 1) / num_threads;
   const auto num_tasks = (file_count + files_per_task - 1) / files_per_task;
@@ -383,6 +378,7 @@ void JSONScan::AutoDetect(
   StructureToColumns(context, json_data.options, *node,
                      json_data.saw_every_record && !json_data.has_unseen_files,
                      json_data.feature_columns, return_types, names);
+  JSONStructure::PreferFittingFormats(*node, *json_data.date_format_map);
   if (json_data.keep_structure) {
     // keep the structure around so it can be combined with the structures of
     // other files later on

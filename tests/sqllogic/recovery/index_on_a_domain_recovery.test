@@ -51,11 +51,15 @@ CREATE TABLE idr_j (a JSON);
 
 
 statement ok
-CREATE INDEX idr_j_inverted ON idr_j USING inverted ((json_transform(a, '{"x": "idr_session"}').x));
+CREATE TYPE idr_mood AS ENUM ('good', 'bad');
+
+
+statement ok
+CREATE INDEX idr_j_inverted ON idr_j USING inverted ((json_transform(a, '{"x": "idr_session"}').x), (json_transform(a, '{"y": "idr_mood"}').y::TEXT));
 
 
 statement count 2
-INSERT INTO idr_j VALUES ('{"x": 1}'), ('{"x": 2}');
+INSERT INTO idr_j VALUES ('{"x": 1}'), ('{"x": 2, "y": "bad"}');
 
 
 statement ok
@@ -130,9 +134,20 @@ INSERT INTO idr_s VALUES (7);
 
 
 connection after_crash
+statement ok
+SET search_path = pg_catalog;
+
+
+connection after_crash
+statement count 1
+INSERT INTO public.idr_j VALUES ('{"x": 3, "y": "good"}');
+
+
+connection after_crash
 query
-SELECT a FROM idr_j ORDER BY a::TEXT;
+SELECT a FROM public.idr_j ORDER BY a::TEXT;
 ----
 a
 {"x": 1}
-{"x": 2}
+{"x": 2, "y": "bad"}
+{"x": 3, "y": "good"}

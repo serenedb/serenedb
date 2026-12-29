@@ -172,7 +172,8 @@ bool IsSameCall(const LogicalGet& get, TableFunctionBindInput& input,
   return absl::c_equal(get.parameters, input.inputs, IsSame) &&
          absl::c_equal(get.named_parameters, input.named_parameters,
                        [](const auto& a, const auto& b) {
-                         return a.first == b.first && IsSame(a.second, b.second);
+                         return a.first == b.first &&
+                                IsSame(a.second, b.second);
                        });
 }
 

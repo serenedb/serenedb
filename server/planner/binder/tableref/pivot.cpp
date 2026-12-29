@@ -809,17 +809,16 @@ std::vector<PivotColumnEntry> Binder::ValuesOfQuery(QueryNode& query) {
   DependOnRows(*values.plan);
   return EntriesOf(
     child_binder
-      ->ReadNow(
-        CastLogicalOperatorToTypes(values.types, {LogicalType::VARCHAR},
-                                   std::move(values.plan)),
-        [&](std::unique_ptr<LogicalOperator> labels) {
-          PlanningRead read;
-          sdb::ConnectionContext::Get(context).RunBound(
-            *child_binder,
-            PlanCommand(std::make_unique<PivotLabels>(read.values),
-                        std::move(labels)));
-          return read;
-        })
+      ->ReadNow(CastLogicalOperatorToTypes(values.types, {LogicalType::VARCHAR},
+                                           std::move(values.plan)),
+                [&](std::unique_ptr<LogicalOperator> labels) {
+                  PlanningRead read;
+                  sdb::ConnectionContext::Get(context).RunBound(
+                    *child_binder,
+                    PlanCommand(std::make_unique<PivotLabels>(read.values),
+                                std::move(labels)));
+                  return read;
+                })
       .values);
 }
 
@@ -848,25 +847,25 @@ std::vector<PivotColumnEntry> Binder::ValuesInRows(
 
   const auto child_binder = CreateBinder(context, this);
   auto query = child_binder->BindNode(select);
-  return EntriesOf(
-    child_binder
-      ->ReadNow(std::move(query.plan),
-                [&](std::unique_ptr<LogicalOperator> plan) {
-                  PlanningRead read;
-                  query.plan = std::move(plan);
-                  const auto found =
-                    sdb::ConnectionContext::Get(context)
-                      .RunBound(*child_binder, std::move(query))
-                      ->TakeCollection();
-                  read.values.reserve(found->Count());
-                  for (auto& chunk : found->Chunks()) {
-                    for (idx_t i = 0; i < chunk.size(); i++) {
-                      read.values.push_back(chunk.GetValue(0, i));
-                    }
-                  }
-                  return read;
-                })
-      .values);
+  return EntriesOf(child_binder
+                     ->ReadNow(std::move(query.plan),
+                               [&](std::unique_ptr<LogicalOperator> plan) {
+                                 PlanningRead read;
+                                 query.plan = std::move(plan);
+                                 const auto found =
+                                   sdb::ConnectionContext::Get(context)
+                                     .RunBound(*child_binder, std::move(query))
+                                     ->TakeCollection();
+                                 read.values.reserve(found->Count());
+                                 for (auto& chunk : found->Chunks()) {
+                                   for (idx_t i = 0; i < chunk.size(); i++) {
+                                     read.values.push_back(
+                                       chunk.GetValue(0, i));
+                                   }
+                                 }
+                                 return read;
+                               })
+                     .values);
 }
 
 static std::optional<Value> ValueOfType(ClientContext& context,

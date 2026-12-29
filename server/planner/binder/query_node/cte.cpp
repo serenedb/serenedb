@@ -351,13 +351,12 @@ std::unique_ptr<LogicalOperator> Binder::ReadAgain(BoundStatement& rows,
   const auto found =
     ReadNow(std::move(rows.plan),
             [&](std::unique_ptr<LogicalOperator> plan) -> PlanningRead {
-              const auto result =
-                sdb::ConnectionContext::Get(context).RunBound(
-                  *this, {
-                           .plan = std::move(plan),
-                           .types = rows.types,
-                           .names = rows.names,
-                         });
+              const auto result = sdb::ConnectionContext::Get(context).RunBound(
+                *this, {
+                         .plan = std::move(plan),
+                         .types = rows.types,
+                         .names = rows.names,
+                       });
               return {.rows = result->TakeCollection()};
             })
       .rows;

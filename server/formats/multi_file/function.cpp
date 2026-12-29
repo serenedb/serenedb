@@ -30,6 +30,7 @@
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/role_capability.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
@@ -2418,11 +2419,7 @@ class MultiFileFunction : public TableFunction {
       // the planned partitions are claimed across the files - the claims made
       // tell the progress
       absl::MutexLock parallel_lock(gstate.lock);
-      if (gstate.planned_files.empty()) {
-        return 100.0;
-      }
-      return 100.0 * static_cast<double>(gstate.planned_claim) /
-             static_cast<double>(gstate.planned_files.size());
+      return Percent(gstate.planned_claim, gstate.planned_files.size());
     }
 
     auto count_info = gstate.file_list.GetFileCount();
@@ -2433,8 +2430,7 @@ class MultiFileFunction : public TableFunction {
     }
     if (gstate.one_row_files) {
       absl::MutexLock guard(gstate.lock);
-      return 100.0 * static_cast<double>(gstate.files_done) /
-             static_cast<double>(total_count);
+      return Percent(gstate.files_done, total_count);
     }
     absl::MutexLock parallel_lock(gstate.lock);
     double total_progress =

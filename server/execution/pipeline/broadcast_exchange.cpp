@@ -1976,59 +1976,42 @@ void PipelineBroadcastExchange::UnregisterConsumer(idx_t consumer_idx) {
   LogTransitions(log_entries);
 }
 
+//! The number of rows an active producer is expected to give: the estimate when
+//! it is usable, and at least the ones it is known to give
+static idx_t ExpectedRows(idx_t known_rows, idx_t estimated_cardinality) {
+  static constexpr idx_t kMaxEstimate = idx_t{1} << 48;
+  return estimated_cardinality < kMaxEstimate
+           ? std::max(known_rows, estimated_cardinality)
+           : known_rows;
+}
+
 ProgressData PipelineBroadcastExchange::ScanProgress(
   idx_t consumer_idx, idx_t estimated_cardinality) const {
   absl::MutexLock guard(lock);
-  ProgressData progress;
   if (consumer_idx >= consumers.size()) {
-    progress.SetInvalid();
-    return progress;
+    return ProgressData::Unknown();
   }
   auto total = produced_rows.load(std::memory_order_relaxed);
   if (producer_state == ProducerState::ACTIVE) {
-    static constexpr const idx_t MAX_PROGRESS_CARDINALITY = 1ULL << 48ULL;
-    if (estimated_cardinality > 0 &&
-        estimated_cardinality < MAX_PROGRESS_CARDINALITY) {
-      total = std::max<idx_t>(total, estimated_cardinality);
-    } else {
-      total = std::max<idx_t>(total, consumers[consumer_idx].rows_read + 1);
-    }
+    total = std::max(total, ExpectedRows(consumers[consumer_idx].rows_read + 1,
+                                         estimated_cardinality));
   }
-  total = std::max<idx_t>(total, 1);
-  progress.done =
-    std::min<double>(double(total), double(consumers[consumer_idx].rows_read));
-  progress.total = double(total);
-  return progress;
+  return ProgressData::Of(consumers[consumer_idx].rows_read, total);
 }
 
 ProgressData PipelineBroadcastExchange::SinkProgress(
   const ProgressData& source_progress, idx_t estimated_cardinality) const {
   absl::MutexLock guard(lock);
-  ProgressData progress;
   if (producer_state != ProducerState::ACTIVE) {
-    progress.done = 1.0;
-    progress.total = 1.0;
-    return progress;
+    return ProgressData::Of(1, 1);
   }
   if (source_progress.IsValid()) {
     // the producing pipeline is done once its source is exhausted
     return source_progress;
   }
-  auto produced_count = produced_rows.load(std::memory_order_relaxed);
-  auto produced = double(produced_count);
-  progress.done = produced;
-  static constexpr const idx_t MAX_PROGRESS_CARDINALITY = 1ULL << 48ULL;
-  if (estimated_cardinality > 0 &&
-      estimated_cardinality < MAX_PROGRESS_CARDINALITY) {
-    progress.total =
-      double(std::max<idx_t>(estimated_cardinality, produced_count + 1));
-  } else {
-    progress.total = produced + 1.0;
-  }
-  if (progress.done > progress.total) {
-    progress.total = progress.done;
-  }
-  return progress;
+  const auto produced = produced_rows.load(std::memory_order_relaxed);
+  return ProgressData::Of(produced,
+                          ExpectedRows(produced + 1, estimated_cardinality));
 }
 
 idx_t PipelineBroadcastExchange::MaxThreads() const {

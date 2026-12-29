@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/table/range.hpp"
 
 namespace duckdb {
@@ -87,10 +88,7 @@ static double RepeatRowProgress(ClientContext&, const FunctionData* bind_data_p,
   }
   auto& bind_data = downCast<RepeatRowFunctionData>(*bind_data_p);
   auto& state = downCast<RepeatRowOperatorData>(*state_p);
-  return bind_data.target_count == 0
-           ? 100
-           : 100.0 * double(state.current_count.load()) /
-               double(bind_data.target_count);
+  return Percent(state.current_count.load(), bind_data.target_count);
 }
 
 static std::unique_ptr<NodeStatistics> RepeatRowCardinality(

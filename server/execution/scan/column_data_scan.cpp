@@ -238,18 +238,12 @@ OperatorPartitionData PhysicalColumnDataScan::GetPartitionData(
 ProgressData PhysicalColumnDataScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   if (!collection) {
-    ProgressData progress;
-    progress.SetInvalid();
-    return progress;
+    return ProgressData::Unknown();
   }
   auto& state = downCast<PhysicalColumnDataGlobalScanState>(gstate);
   absl::MutexLock guard(state.global_scan_state.lock);
-  auto total = std::max<idx_t>(collection->Count(), 1);
-  ProgressData progress;
-  progress.done = double(
-    std::min<idx_t>(state.global_scan_state.scan_state.next_row_index, total));
-  progress.total = double(total);
-  return progress;
+  return ProgressData::Of(state.global_scan_state.scan_state.next_row_index,
+                          collection->Count());
 }
 
 //===--------------------------------------------------------------------===//

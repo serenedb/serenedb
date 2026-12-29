@@ -220,12 +220,8 @@ SourceResultType PhysicalPositionalJoin::GetDataInternal(
 ProgressData PhysicalPositionalJoin::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& sink = downCast<PositionalJoinGlobalState>(*sink_state);
-  ProgressData progress;
-  progress.total = double(std::max<idx_t>(sink.rhs.Count(), 1));
-  progress.done = sink.rhs.Count() == 0
-                    ? 1.0
-                    : double(sink.rows_scanned.load(std::memory_order_relaxed));
-  return progress;
+  return ProgressData::Of(sink.rows_scanned.load(std::memory_order_relaxed),
+                          sink.rhs.Count());
 }
 
 void PhysicalPositionalJoin::SourceFinished(ClientContext& context,

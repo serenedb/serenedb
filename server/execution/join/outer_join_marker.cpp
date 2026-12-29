@@ -18,11 +18,7 @@
 namespace duckdb {
 
 ProgressData OuterJoinGlobalScanState::GetProgress() const {
-  const auto total = data->Count();
-  if (total == 0) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  return ProgressData{double(rows_scanned.load()), double(total), false};
+  return ProgressData::Of(rows_scanned.load(), data->Count());
 }
 
 void OuterJoinLocalScanState::Reset() {

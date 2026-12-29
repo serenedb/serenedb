@@ -351,8 +351,7 @@ ProgressData PhysicalPerfectHashAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
   auto& state = downCast<PerfectHashAggregateState>(gstate_p);
   auto& gstate = downCast<PerfectHashAggregateGlobalState>(*sink_state);
-  return ProgressData{double(state.scanned_slots.load()),
-                      double(gstate.ht->Capacity()), false};
+  return ProgressData::Of(state.scanned_slots.load(), gstate.ht->Capacity());
 }
 
 void PhysicalPerfectHashAggregate::SourceFinished(

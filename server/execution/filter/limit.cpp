@@ -277,12 +277,8 @@ SourceResultType PhysicalLimit::GetDataInternal(
 ProgressData PhysicalLimit::GetProgress(ClientContext& context,
                                         GlobalSourceState& gstate_p) const {
   auto& state = downCast<LimitSourceState>(gstate_p);
-  idx_t total = state.total_rows;
-  ProgressData progress;
-  progress.total = static_cast<double>(std::max<idx_t>(total, 1));
-  progress.done =
-    static_cast<double>(std::min<idx_t>(state.scanned_rows, total));
-  return progress;
+  return ProgressData::OfRows(/*finished=*/false, state.scanned_rows,
+                              state.total_rows);
 }
 
 bool PhysicalLimit::HandleOffset(DataChunk& input, idx_t& current_offset,

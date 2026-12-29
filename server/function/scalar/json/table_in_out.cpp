@@ -16,6 +16,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/table_function.hpp"
 
@@ -252,10 +253,8 @@ static double JSONTableInOutProgress(
   if (total_rows == 0) {
     return 0;
   }
-  auto produced_rows = std::min<idx_t>(
-    gstate.produced_rows.load(std::memory_order_relaxed), total_rows);
-  return 100.0 * static_cast<double>(produced_rows) /
-         static_cast<double>(total_rows);
+  return Percent(gstate.produced_rows.load(std::memory_order_relaxed),
+                 total_rows);
 }
 
 template<typename T>

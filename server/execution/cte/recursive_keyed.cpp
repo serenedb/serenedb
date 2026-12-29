@@ -1582,12 +1582,8 @@ SourceResultType PhysicalRecursiveCTEStateScan::GetDataFromState(
 ProgressData PhysicalRecursiveCTEStateScan::GetProgress(
   ClientContext& context, GlobalSourceState& gstate_p) const {
   auto& gstate = downCast<RecursiveCTEStateScanGlobalState>(gstate_p);
-  idx_t total_groups = gstate.total_groups;
-  ProgressData progress;
-  progress.total = static_cast<double>(std::max<idx_t>(total_groups, 1));
-  progress.done =
-    static_cast<double>(std::min<idx_t>(gstate.scanned_groups, total_groups));
-  return progress;
+  return ProgressData::OfRows(/*finished=*/false, gstate.scanned_groups,
+                              gstate.total_groups);
 }
 
 InsertionOrderPreservingMap<std::string>

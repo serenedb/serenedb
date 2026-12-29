@@ -23,6 +23,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/markdown/reader.hpp"
 #include "server/formats/markdown/types.hpp"
 #include "server/formats/markdown/vector_writer.hpp"
@@ -792,8 +793,7 @@ static TableFunction MarkdownKindFunction(
     const idx_t rows = file.rows.load(std::memory_order_relaxed);
     return rows == 0
              ? (file.loaded.load(std::memory_order_relaxed) ? 100.0 : 0.0)
-             : 100.0 * double(file.position.load(std::memory_order_relaxed)) /
-                 double(rows);
+             : Percent(file.position.load(std::memory_order_relaxed), rows);
   };
   return function;
 }

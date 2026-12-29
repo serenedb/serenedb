@@ -166,7 +166,7 @@ std::unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(
 
 ProgressData PhysicalTopN::GetProgress(ClientContext&,
                                        GlobalSourceState&) const {
-  return ProgressData{1.0, 1.0, false};
+  return ProgressData::Of(1, 1);
 }
 
 SourceResultType PhysicalTopN::GetDataInternal(

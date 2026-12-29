@@ -711,7 +711,7 @@ PhysicalUngroupedAggregate::GetGlobalSourceState(ClientContext& context) const {
 ProgressData PhysicalUngroupedAggregate::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<UngroupedAggregateGlobalSourceState>(gstate);
-  return ProgressData{state.finished ? 1.0 : 0.0, 1.0, false};
+  return ProgressData::Of(state.finished, 1);
 }
 
 void VerifyNullHandling(

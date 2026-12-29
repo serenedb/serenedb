@@ -1712,9 +1712,8 @@ ProgressData GroupTopNTable::GetProgress(ClientContext& context,
       context, *sink.partitioned->sink,
       gstate.Partitioned(context, *sink.partitioned));
   }
-  const auto rows = sink.row_count;
-  const auto done = gstate.done_rows.load(std::memory_order_relaxed);
-  return ProgressData{double(done), double(std::max<idx_t>(rows, 1)), false};
+  return ProgressData::Of(gstate.done_rows.load(std::memory_order_relaxed),
+                          sink.row_count);
 }
 
 idx_t GroupTopNTable::MaxThreads(GlobalSinkState& sink_p) const {

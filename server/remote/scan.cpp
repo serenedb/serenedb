@@ -45,6 +45,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/execution/partition_info.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/optimizer/column_lifetime_analyzer.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include "server/parser/peg/tokenizer/highlight.hpp"
@@ -222,8 +223,7 @@ double ProgressOf(duckdb::ClientContext&, const duckdb::FunctionData* bind_data,
   }
   const auto read = irs::utils::downCast<ScanState>(*global).rows.load(
     std::memory_order_relaxed);
-  return std::min(
-    100.0 * static_cast<double>(read) / static_cast<double>(*rows), 100.0);
+  return duckdb::Percent(read, *rows);
 }
 
 bool Renders(const RemoteScanData& data, duckdb::column_t column,

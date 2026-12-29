@@ -25,6 +25,7 @@
 #include "iresearch/vector/map.hpp"
 #include "iresearch/vector/struct.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
+#include "server/execution/progress_data.hpp"
 
 namespace duckdb {
 
@@ -368,11 +369,7 @@ static double TestVectorTypesProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
   auto& data = downCast<TestVectorTypesData>(*global_state);
-  if (data.entries.empty()) {
-    return 100.0;
-  }
-  return 100.0 * static_cast<double>(data.offset) /
-         static_cast<double>(data.entries.size());
+  return Percent(data.offset, data.entries.size());
 }
 
 TableFunction TestVectorTypes() {

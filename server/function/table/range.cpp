@@ -23,6 +23,7 @@
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/function/series.hpp"
 #include "server/function/set.hpp"
 #include "server/function/table/summary.hpp"
@@ -350,9 +351,7 @@ double SeriesProgress(ClientContext& context, const FunctionData* bind_data,
   if (total == 0) {
     return 0;
   }
-  const auto generated =
-    std::min(state.generated.load(std::memory_order_relaxed), total);
-  return 100.0 * static_cast<double>(generated) / static_cast<double>(total);
+  return Percent(state.generated.load(std::memory_order_relaxed), total);
 }
 
 template<typename KIND, bool INCLUSIVE>

@@ -218,9 +218,7 @@ OperatorPartitionData PhysicalOperator::GetPartitionData(
 
 ProgressData PhysicalOperator::GetProgress(ClientContext& context,
                                            GlobalSourceState& gstate) const {
-  ProgressData res;
-  res.SetInvalid();
-  return res;
+  return ProgressData::Unknown();
 }
 
 void PhysicalOperator::SourceFinished(ClientContext& context,

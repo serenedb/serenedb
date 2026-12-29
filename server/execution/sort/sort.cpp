@@ -348,11 +348,8 @@ ProgressData Sort::GetSinkProgress(const GlobalSinkState& gstate_p,
 ProgressData Sort::GetProgress(ClientContext&,
                                GlobalSourceState& gstate_p) const {
   auto& gstate = downCast<SortGlobalSourceState>(gstate_p);
-  ProgressData progress;
-  progress.done =
-    static_cast<double>(gstate.given_rows.load(std::memory_order_relaxed));
-  progress.total = static_cast<double>(gstate.rows);
-  return progress;
+  return ProgressData::Of(gstate.given_rows.load(std::memory_order_relaxed),
+                          gstate.rows);
 }
 
 OperatorPartitionData Sort::GetPartitionData(

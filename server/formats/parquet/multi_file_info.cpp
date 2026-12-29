@@ -36,6 +36,7 @@
 #include "iresearch/vector/operations/operations.hpp"
 #include "parquet_types.h"
 #include "server/execution/async_result.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/copy/options.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
@@ -487,9 +488,7 @@ void ParquetScanFunction::ParseOption(ClientContext& context,
 }
 
 double ParquetReader::GetProgressInFile(ClientContext& context) {
-  auto read_rows = rows_read.load();
-  return 100.0 *
-         (static_cast<double>(read_rows) / static_cast<double>(NumRows()));
+  return Percent(rows_read.load(), NumRows());
 }
 
 virtual_column_map_t ParquetScanFunction::VirtualColumns(

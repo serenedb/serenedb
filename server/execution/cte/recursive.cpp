@@ -172,7 +172,7 @@ void RecursiveCTEGlobalSourceState::StartFinalDrain(idx_t row_count) {
 
 ProgressData RecursiveCTEGlobalSourceState::GetProgress() {
   if (finished.load(std::memory_order_relaxed)) {
-    return ProgressData{1.0, 1.0, false};
+    return ProgressData::Of(1, 1);
   }
   auto emitted =
     static_cast<double>(emitted_rows.load(std::memory_order_relaxed));

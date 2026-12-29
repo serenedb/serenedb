@@ -18,6 +18,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/formats/arrow/ipc/file_stream_reader.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/session/result/query_result.hpp"
@@ -751,15 +752,9 @@ void ArrowFile::Lookup(ClientContext& context, ArrowFileLocalState& lstate,
 
 double ArrowFile::Progress() const {
   if (!claims.empty()) {
-    const auto started = std::min<idx_t>(next_claim.load(), claims.size());
-    return 100.0 * static_cast<double>(started) /
-           static_cast<double>(claims.size());
+    return Percent(next_claim.load(), claims.size());
   }
-  if (file_size == 0) {
-    return 100;
-  }
-  const auto offset = std::min<idx_t>(progress_offset->load(), file_size);
-  return 100.0 * static_cast<double>(offset) / static_cast<double>(file_size);
+  return Percent(progress_offset->load(), file_size);
 }
 
 idx_t ArrowFile::EstimatedRowCount() const {

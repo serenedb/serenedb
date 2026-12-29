@@ -742,7 +742,7 @@ ProgressData PhysicalCTE::GetSinkProgress(
   }
   absl::MutexLock guard(state.lhs_lock);
   if (!state.working_table_ref) {
-    return ProgressData{0, 1, true};
+    return ProgressData::Unknown();
   }
   // materializing the CTE is done once the source is exhausted
   return source_progress;

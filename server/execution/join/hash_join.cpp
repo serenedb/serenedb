@@ -2484,20 +2484,17 @@ ProgressData PhysicalHashJoin::GetProgress(ClientContext& context,
   auto& sink = downCast<HashJoinGlobalSinkState>(*sink_state);
   auto& gstate = downCast<HashJoinGlobalSourceState>(gstate_p);
 
-  ProgressData res;
-
   if (!sink.external) {
-    if (PropagatesBuildSide(join_type)) {
-      res.done = static_cast<double>(
-        gstate.full_outer_chunk_progress.load(std::memory_order_relaxed));
-      res.total = static_cast<double>(gstate.full_outer_chunk_count);
-      return res;
-    }
-    res.done = gstate.global_stage == HashJoinSourceStage::DONE ? 1.0 : 0.0;
-    res.total = 1.0;
-    return res;
+    const bool finished = gstate.global_stage == HashJoinSourceStage::DONE;
+    return PropagatesBuildSide(join_type)
+             ? ProgressData::OfRows(finished,
+                                    gstate.full_outer_chunk_progress.load(
+                                      std::memory_order_relaxed),
+                                    gstate.full_outer_chunk_count)
+             : ProgressData::Of(finished, 1);
   }
 
+  ProgressData res;
   const auto& ht = *sink.hash_table;
   res.total = static_cast<double>(
     RadixPartitioning::NumberOfPartitions(ht.GetRadixBits()));

@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, and where counting would save little for the number of threads, because a selective WHERE leaves little to group or the table is small; a rare key with the greatest of all hashes doesn't bring a second plain read
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, and where counting would save little for the number of threads, because a selective WHERE leaves little to group or the table is small; a table whose first rows all have one key counts first once enough others have come; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
 CREATE TABLE shapes AS
@@ -122,6 +122,34 @@ endloop
 
 statement ok
 SET threads = 1;
+
+statement ok
+CREATE TABLE one_key_in_front AS SELECT CASE WHEN i < 60000 THEN 77 ELSE i * 1000003 END::BIGINT AS k, i FROM range(2000000) r(i);
+
+statement ok
+PREPARE frequent (INTEGER) AS SELECT rare, count(*), sum(duration) FROM shapes WHERE percent >= $1 GROUP BY rare ORDER BY count(*) DESC LIMIT 10;
+
+statement ok
+PREPARE after_one_key AS SELECT k, count(*), sum(i), min(i) FROM one_key_in_front GROUP BY k ORDER BY count(*) DESC LIMIT 10;
+
+foreach prepared,starts after_one_key,true after_one_key,true frequent(0),true frequent(99),false frequent(0),true
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/counts_first.json';
+
+statement ok
+EXECUTE ${prepared};
+
+statement ok
+SET profiling_output = '${__TEST_DIR__}/other.json';
+
+query
+SELECT (regexp_extract(content, '"Top Groups": *"([\w ]+)"', 1) = 'counted first') = ${starts} AS as_expected FROM read_text('${__TEST_DIR__}/counts_first.json');
+----
+as_expected
+t
+
+endloop
 
 foreach table,starts shapes,true small_shapes,false
 

@@ -197,7 +197,6 @@ bool TopGroups::Trial::Add(size_t more_rows) {
 bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
   static constexpr double kMostRead = 0.25;
   static constexpr double kRowsReadForOneGrouped = 4;
-  static constexpr size_t kRowsForEachWinner = 64;
   const auto rows = static_cast<double>(trial.rows);
   const auto rows_read =
     static_cast<double>(trial.chunks * STANDARD_VECTOR_SIZE);
@@ -215,13 +214,7 @@ bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
   if (saved < least_saved) {
     return false;
   }
-  const auto are_enough = [&](size_t judged) {
-    return 2 * judged >= threads * kFirstJudgedRows;
-  };
-  const bool looks_again = trial.judged.rows == 0 ||
-                           trial.rows <= kRowsForEachWinner * _limit ||
-                           !are_enough(_judged_rows);
-  const auto top = looks_again ? groups.count_rows_of_top() : trial.judged;
+  const auto top = groups.count_rows_of_top();
   auto before = std::exchange(trial.judged, top);
   if (before.rows_before != top.rows_before) {
     before = {};
@@ -233,7 +226,7 @@ bool TopGroups::Judge(Trial& trial, size_t threads, const GroupsSoFar& groups) {
     absl::c_all_of(_keys.expressions, IsColumn) ? judged / 2 : judged_groups;
   const auto rows_of_winners =
     rows_of_table * static_cast<double>(in_top) / static_cast<double>(judged);
-  if (!are_enough(judged) || in_top > most_in_top ||
+  if (2 * judged < threads * kFirstJudgedRows || in_top > most_in_top ||
       saved < least_saved + HashRun::kMovedBytes * rows_of_winners) {
     return false;
   }

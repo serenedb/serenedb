@@ -1287,7 +1287,8 @@ struct DictionaryScan final : SegmentScanState {
       result);
   }
 
-  FrameRuns RunsAt(uint64_t row, duckdb::TableFilterState* filter_state) {
+  FrameRuns RunsAt(uint64_t row, duckdb::TableFilterState* filter_state,
+                   bool few_rows) {
     SDB_ASSERT(!streams);
     const uint64_t rows = dictionary.Strings().entries.header.row_count;
     auto* runs = CodeFrames().Runs();
@@ -1295,36 +1296,41 @@ struct DictionaryScan final : SegmentScanState {
       return {.begin = row, .end = rows};
     }
     if (filter_state) {
-      Judge(*filter_state, true);
-      if (verdicts.Matches() == 0) {
+      Judge(*filter_state, !few_rows);
+      if (!verdicts.Lazy() && verdicts.Matches() == 0) {
         return {.begin = rows, .end = rows};
       }
     }
     return runs->RunsAt(row);
   }
 
-  idx_t FilterRuns(uint32_t first, idx_t count,
+  idx_t FilterRuns(const ColumnScanState& state, const PickedRuns& picked,
                    duckdb::TableFilterState& filter_state,
                    duckdb::SelectionVector& passed) {
-    Judge(filter_state, true);
+    auto count = picked.count;
+    const bool lazy = verdicts.Lazy();
     const auto matches = verdicts.Matches();
-    if (matches == 0 || matches == dict_count) {
+    if (!lazy && (matches == 0 || matches == dict_count)) {
       return matches == 0 ? 0 : count;
     }
     duckdb::sel_t codes[STANDARD_VECTOR_SIZE];
-    ReadRunCodes(first, {}, count, codes);
+    ReadRunCodes(picked, codes);
     if (!run_sel.IsSet()) {
       run_sel.Initialize(STANDARD_VECTOR_SIZE);
     }
     passed.Initialize(run_sel);
-    return verdicts.KeepAccepted(duckdb::SelectionVector{codes, count}, passed,
-                                 count, count);
+    const duckdb::SelectionVector listed{codes, count};
+    if (lazy) {
+      FilterTouchedEntries(state, listed, count, passed, count, filter_state);
+      return count;
+    }
+    return verdicts.KeepAccepted(listed, passed, count, count);
   }
 
-  void WriteRuns(uint32_t first, std::span<const uint64_t> ended, idx_t count,
-                 duckdb::Vector& result, idx_t at) {
+  void WriteRuns(const PickedRuns& picked, duckdb::Vector& result, idx_t at) {
+    const auto count = picked.count;
     auto* codes = CodeBuffer(STANDARD_VECTOR_SIZE) + at;
-    ReadRunCodes(first, ended, count, codes);
+    ReadRunCodes(picked, codes);
     const RowsAsked asked{
       .count = count,
       .span = count,
@@ -1348,10 +1354,9 @@ struct DictionaryScan final : SegmentScanState {
       [at](idx_t i) IRS_FORCE_INLINE { return at + i; }, result);
   }
 
-  void ReadRunCodes(uint32_t first, std::span<const uint64_t> ended,
-                    idx_t count, duckdb::sel_t* codes) {
-    CodeFrames().Runs()->RunValues(first, ended, count, codes);
-    LargestCode(codes, count);
+  void ReadRunCodes(const PickedRuns& picked, duckdb::sel_t* codes) {
+    CodeFrames().Runs()->RunValues(picked, codes);
+    LargestCode(codes, picked.count);
   }
 
   BlockEntries OpenEntries(ColumnScanState& state,

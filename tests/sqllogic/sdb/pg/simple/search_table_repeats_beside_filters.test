@@ -1,0 +1,362 @@
+control substitution on
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE rep_beside_runs (
+  id INTEGER, model TEXT USING COMPRESSION dict_fsst, usr BIGINT USING COMPRESSION rle, region INTEGER USING COMPRESSION rle,
+  ad INTEGER USING COMPRESSION rle, gap INTEGER USING COMPRESSION rle, z INTEGER USING COMPRESSION rle,
+  day INTEGER USING COMPRESSION rle, t TEXT USING COMPRESSION dict_lz4
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement ok
+CREATE TABLE rep_beside_rows (
+  id INTEGER, model TEXT USING COMPRESSION uncompressed, usr BIGINT USING COMPRESSION uncompressed, region INTEGER USING COMPRESSION uncompressed,
+  ad INTEGER USING COMPRESSION uncompressed, gap INTEGER USING COMPRESSION uncompressed, z INTEGER USING COMPRESSION uncompressed,
+  day INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed
+) WITH (compaction_interval = 0, row_group_size = 16384)
+
+foreach table rep_beside_runs rep_beside_rows
+
+statement count 65536
+INSERT INTO ${table}
+SELECT i, CASE WHEN i // 60 % 5 = 1 THEN 'model ' || i // 300 % 40 ELSE '' END, (i::BIGINT + 13) // 45 * 1000003 % 700, i // 700 % 17,
+  CASE WHEN i // 90 % 7 = 3 THEN i // 630 % 9 ELSE 0 END, CASE WHEN i // 50 % 4 <> 2 THEN i // 200 % 23 END, i // 110 % 40, i // 16384,
+  CASE WHEN i // 35 % 6 <> 0 THEN 'text ' || i // 35 % 120 END
+FROM generate_series(0, 65535) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+query
+SELECT 'a text' AS q, count(*) AS n, sum(usr) AS s FROM (SELECT DISTINCT usr FROM ${table} WHERE model <> '') q
+UNION ALL SELECT 'one text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model = 'model 7') q
+UNION ALL SELECT 'no such text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model = 'model 7000') q
+UNION ALL SELECT 'a number', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE ad = 3) q
+UNION ALL SELECT 'a range', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE ad BETWEEN 2 AND 5) q
+UNION ALL SELECT 'missing', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE gap IS NULL) q
+UNION ALL SELECT 'not missing', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE gap IS NOT NULL) q
+UNION ALL SELECT 'one of a column with gaps', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE gap = 11) q
+UNION ALL SELECT 'two selected', count(*), sum(usr) FROM (SELECT DISTINCT usr, region FROM ${table} WHERE model LIKE '%7') q
+UNION ALL SELECT 'gaps selected', count(*), sum(usr) FROM (SELECT DISTINCT gap, usr FROM ${table} WHERE gap > 5) q
+UNION ALL SELECT 'gaps selected, some missing', count(*), sum(usr) FROM (SELECT DISTINCT gap, usr FROM ${table} WHERE gap IS NULL OR gap = 3) q
+UNION ALL SELECT 'a length', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE length(model) > 7) q
+UNION ALL SELECT 'the text of a length', count(*), sum(usr) FROM (SELECT DISTINCT length(model) AS usr FROM ${table} WHERE model > 'model 3') q
+UNION ALL SELECT 'one day', count(*), sum(usr) FROM (SELECT DISTINCT day AS usr FROM ${table} WHERE model = 'model 7') q
+UNION ALL SELECT 'nothing selected', count(*), sum(usr) FROM (SELECT DISTINCT 1 AS usr FROM ${table} WHERE model = 'model 7') q
+UNION ALL SELECT 'two filters', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model <> '' AND region = 5) q
+UNION ALL SELECT 'two filters, one selected', count(*), sum(usr) FROM (SELECT DISTINCT region AS usr FROM ${table} WHERE model <> '' AND region < 9) q
+UNION ALL SELECT 'two filters, both selected', count(*), sum(usr) FROM (SELECT DISTINCT model, region, usr FROM ${table} WHERE model <> '' AND region < 9) q
+UNION ALL SELECT 'two with gaps', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE gap IS NULL AND model <> '') q
+UNION ALL SELECT 'two on gaps and texts', count(*), sum(usr) FROM (SELECT DISTINCT gap AS usr FROM ${table} WHERE gap > 5 AND t LIKE 'text 1%') q
+UNION ALL SELECT 'three filters', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model <> '' AND region > 3 AND ad <> 0) q
+UNION ALL SELECT 'the first keeps the second from failing', count(*), sum(usr) FROM (SELECT DISTINCT z AS usr FROM ${table} WHERE z <> 0 AND 100 / z > 3) q
+UNION ALL SELECT 'a filter on two sides', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE t = 'text 3' AND length(model) = 7) q
+UNION ALL SELECT 'more than one chunk', count(*), sum(usr) FROM (SELECT DISTINCT usr, region, z, gap, t FROM ${table} WHERE ad = 0) q
+----
+q	n	s
+a text	245	84525
+one text	14	4830
+no such text	0	NULL
+a number	10	67
+a range	16	122
+missing	17	136
+not missing	17	136
+one of a column with gaps	75	27127
+two selected	54	18534
+gaps selected	1270	444262
+gaps selected, some missing	745	261018
+a length	245	84525
+the text of a length	2	15
+one day	4	6
+nothing selected	1	1
+two filters	34	11311
+two filters, one selected	9	36
+two filters, both selected	310	104709
+two with gaps	140	48510
+two on gaps and texts	17	238
+three filters	37	12370
+the first keeps the second from failing	25	325
+a filter on two sides	5	1930
+more than one chunk	4063	1419777
+
+query
+SELECT region, count(DISTINCT usr) AS n FROM ${table} WHERE ad <> 0 GROUP BY region ORDER BY n DESC, region LIMIT 5
+----
+region	n
+5	20
+0	19
+1	19
+3	19
+4	19
+
+query
+SELECT count(DISTINCT usr) AS users, count(DISTINCT region) AS regions, min(day) AS first, max(day) AS last FROM ${table} WHERE model <> ''
+----
+users	regions	first	last
+245	17	0	3
+
+endloop
+
+statement ok
+SET disabled_optimizers = 'compressed_materialization'
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT usr FROM rep_beside_runs WHERE model <> '') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT region FROM rep_beside_runs WHERE gap IS NULL) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT day FROM rep_beside_runs WHERE model = 'model 7') q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT usr FROM rep_beside_runs WHERE model <> '' AND region = 5) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT usr FROM rep_beside_runs WHERE model <> '' AND region > 3 AND ad <> 0) q
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=699, rows=245, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=699, rows=245, time=0.000000s) Groups: #0
+            TABLE_SCAN (est=13107, rows=512, time=0.000000s) Table: rep_beside_runs; Projections: usr
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: model; Check: model != ''}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=17, rows=17, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=17, rows=17, time=0.000000s) Groups: #0
+            TABLE_SCAN (est=13107, rows=97, time=0.000000s) Table: rep_beside_runs; Projections: region
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: gap; Check: gap IS NULL}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=4, rows=4, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=4, rows=4, time=0.000000s) Groups: #0
+            TABLE_SCAN (est=13107, rows=4, time=0.000000s) Table: rep_beside_runs; Projections: day
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                Column {Field: model; Check: model = 'model 7'}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=697, rows=34, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=697, rows=34, time=0.000000s) Groups: #0
+            TABLE_SCAN (est=3856, rows=34, time=0.000000s) Table: rep_beside_runs; Projections: usr
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                And
+                  Column {Field: model; Check: model != ''}
+                  Column {Field: region; Check: region = 5}
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=699, rows=37, time=0.000000s) Projections: 42
+          PERFECT_HASH_GROUP_BY (est=699, rows=37, time=0.000000s) Groups: #0
+            TABLE_SCAN (est=13107, rows=65, time=0.000000s) Table: rep_beside_runs; Projections: usr
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                And
+                  Column {Field: model; Check: model != ''}
+                  Column {Field: region; Check: region > 3}
+                  Column {Field: ad; Check: ad != 0}
+
+statement ok
+RESET disabled_optimizers
+
+foreach table rep_beside_runs rep_beside_rows
+
+statement ok
+DELETE FROM ${table} WHERE id BETWEEN 60 AND 119 OR id BETWEEN 2101 AND 2159 OR id BETWEEN 2160 AND 2219 OR id % 997 = 5 OR id BETWEEN 32768 AND 40000 OR model = 'model 9' OR z = 0
+
+statement ok
+UPDATE ${table} SET model = 'model 7' WHERE id = 5000
+
+statement ok
+UPDATE ${table} SET model = '', gap = NULL WHERE id BETWEEN 20160 AND 20219
+
+statement ok
+UPDATE ${table} SET usr = 99 WHERE id IN (50000, 50001, 60000)
+
+query
+SELECT 'a text' AS q, count(*) AS n, sum(usr) AS s FROM (SELECT DISTINCT usr FROM ${table} WHERE model <> '') q
+UNION ALL SELECT 'one text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model = 'model 7') q
+UNION ALL SELECT 'no such text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model = 'model 7000') q
+UNION ALL SELECT 'a number', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE ad = 3) q
+UNION ALL SELECT 'a range', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE ad BETWEEN 2 AND 5) q
+UNION ALL SELECT 'missing', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE gap IS NULL) q
+UNION ALL SELECT 'not missing', count(*), sum(region) FROM (SELECT DISTINCT region FROM ${table} WHERE gap IS NOT NULL) q
+UNION ALL SELECT 'one of a column with gaps', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE gap = 11) q
+UNION ALL SELECT 'two selected', count(*), sum(usr) FROM (SELECT DISTINCT usr, region FROM ${table} WHERE model LIKE '%7') q
+UNION ALL SELECT 'gaps selected', count(*), sum(usr) FROM (SELECT DISTINCT gap, usr FROM ${table} WHERE gap > 5) q
+UNION ALL SELECT 'gaps selected, some missing', count(*), sum(usr) FROM (SELECT DISTINCT gap, usr FROM ${table} WHERE gap IS NULL OR gap = 3) q
+UNION ALL SELECT 'a length', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE length(model) > 7) q
+UNION ALL SELECT 'the text of a length', count(*), sum(usr) FROM (SELECT DISTINCT length(model) AS usr FROM ${table} WHERE model > 'model 3') q
+UNION ALL SELECT 'one day', count(*), sum(usr) FROM (SELECT DISTINCT day AS usr FROM ${table} WHERE model = 'model 7') q
+UNION ALL SELECT 'nothing selected', count(*), sum(usr) FROM (SELECT DISTINCT 1 AS usr FROM ${table} WHERE model = 'model 7') q
+UNION ALL SELECT 'two filters', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model <> '' AND region = 5) q
+UNION ALL SELECT 'two filters, one selected', count(*), sum(usr) FROM (SELECT DISTINCT region AS usr FROM ${table} WHERE model <> '' AND region < 9) q
+UNION ALL SELECT 'two filters, both selected', count(*), sum(usr) FROM (SELECT DISTINCT model, region, usr FROM ${table} WHERE model <> '' AND region < 9) q
+UNION ALL SELECT 'two with gaps', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE gap IS NULL AND model <> '') q
+UNION ALL SELECT 'two on gaps and texts', count(*), sum(usr) FROM (SELECT DISTINCT gap AS usr FROM ${table} WHERE gap > 5 AND t LIKE 'text 1%') q
+UNION ALL SELECT 'three filters', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE model <> '' AND region > 3 AND ad <> 0) q
+UNION ALL SELECT 'the first keeps the second from failing', count(*), sum(usr) FROM (SELECT DISTINCT z AS usr FROM ${table} WHERE z <> 0 AND 100 / z > 3) q
+UNION ALL SELECT 'a filter on two sides', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE t = 'text 3' AND length(model) = 7) q
+UNION ALL SELECT 'more than one chunk', count(*), sum(usr) FROM (SELECT DISTINCT usr, region, z, gap, t FROM ${table} WHERE ad = 0) q
+UNION ALL SELECT 'fails only on deleted rows', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE 100 / z > 3) q
+----
+q	n	s
+a text	244	84589
+one text	11	4181
+no such text	0	NULL
+a number	10	67
+a range	16	122
+missing	17	136
+not missing	17	136
+one of a column with gaps	61	21632
+two selected	47	16305
+gaps selected	1080	375721
+gaps selected, some missing	656	229374
+a length	243	83956
+the text of a length	2	15
+one day	3	4
+nothing selected	1	1
+two filters	29	9747
+two filters, one selected	9	36
+two filters, both selected	250	84537
+two with gaps	122	42136
+two on gaps and texts	17	238
+three filters	36	11884
+the first keeps the second from failing	25	325
+a filter on two sides	3	1298
+more than one chunk	3510	1218206
+fails only on deleted rows	534	186193
+
+endloop
+
+statement ok
+CREATE TABLE rep_dense_middle (a INTEGER USING COMPRESSION rle, b INTEGER USING COMPRESSION rle) WITH (compaction_interval = 0, row_group_size = 16384)
+
+statement count 32768
+INSERT INTO rep_dense_middle SELECT i // 100, CASE WHEN i BETWEEN 8000 AND 10999 THEN i ELSE i // 50 END FROM generate_series(0, 32767) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_dense_middle
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_dense_middle) q
+UNION ALL SELECT count(*) FROM (SELECT DISTINCT a, b FROM rep_dense_middle WHERE a % 4 <> 1) q
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNION (rows=0, time=0.000000s)
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=32611, rows=3596, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=32611, rows=3596, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=32768, rows=3598, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT)
+              TABLE_SCAN (est=32768, rows=3598, time=0.000000s) Table: rep_dense_middle; Projections: a, b
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+      UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+        PROJECTION (est=6546, rows=2648, time=0.000000s) Projections: 42
+          HASH_GROUP_BY (est=6546, rows=2648, time=0.000000s) Groups: #0, #1; Unread Groups: #0, #1
+            PROJECTION (est=6553, rows=2650, time=0.000000s) Projections: CAST(a AS SMALLINT), CAST(b AS SMALLINT)
+              TABLE_SCAN (est=6553, rows=2650, time=0.000000s) Table: rep_dense_middle; Projections: a, b
+                Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+                Column Filter:
+                  Column {Field: a; Check: (a % 4) != 1}
+
+query
+SELECT count(*), sum(a), sum(b) FROM (SELECT DISTINCT a, b FROM rep_dense_middle) q
+UNION ALL SELECT count(*), sum(a), sum(b) FROM (SELECT DISTINCT a, b FROM rep_dense_middle WHERE a % 4 <> 1) q
+----
+count	sum	sum
+3596	385086	28701970
+2648	283874	21011872
+
+statement ok
+CREATE TABLE rep_few_left_runs (id INTEGER, usr INTEGER USING COMPRESSION rle, region INTEGER USING COMPRESSION rle, gap INTEGER USING COMPRESSION rle, t TEXT USING COMPRESSION dict_fsst) WITH (compaction_interval = 0)
+
+statement ok
+CREATE TABLE rep_few_left_rows (id INTEGER, usr INTEGER USING COMPRESSION uncompressed, region INTEGER USING COMPRESSION uncompressed, gap INTEGER USING COMPRESSION uncompressed, t TEXT USING COMPRESSION uncompressed) WITH (compaction_interval = 0)
+
+foreach table rep_few_left_runs rep_few_left_rows
+
+statement count 200000
+INSERT INTO ${table}
+SELECT i, i // 7 % 900, i // 300 % 70, CASE WHEN i // 9 % 5 <> 2 THEN i // 9 % 31 END, CASE WHEN i // 10 % 11 <> 4 THEN 'text ' || i // 10 % 7001 END
+FROM generate_series(0, 199999) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) ${table}
+
+query
+SELECT 'a text' AS q, count(*) AS n, sum(usr) AS s FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t LIKE '%7%') q
+UNION ALL SELECT 'no such text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t LIKE '%nothing%') q
+UNION ALL SELECT 'not that text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t NOT LIKE '%7%') q
+UNION ALL SELECT 'a text in more rows', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region < 9 AND t LIKE '%7%') q
+UNION ALL SELECT 'the text selected, too', count(*), sum(usr) FROM (SELECT DISTINCT usr, t FROM ${table} WHERE region = 3 AND t LIKE '%7%') q
+UNION ALL SELECT 'missing texts', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t IS NULL) q
+UNION ALL SELECT 'missing numbers', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND gap IS NULL) q
+UNION ALL SELECT 'an expression on numbers', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND gap % 5 = 1) q
+UNION ALL SELECT 'three filters', count(*), sum(usr) FROM (SELECT DISTINCT usr, gap FROM ${table} WHERE region = 3 AND gap > 5 AND t LIKE '%1%') q
+UNION ALL SELECT 'few rows without a second filter', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE t LIKE '%7%') q
+----
+q	n	s
+a text	76	29502
+no such text	0	NULL
+not that text	132	59334
+a text in more rows	605	231058
+the text selected, too	118	40954
+missing texts	61	25344
+missing numbers	42	18879
+an expression on numbers	80	34009
+three filters	235	99775
+few rows without a second filter	900	404550
+
+statement count 156155
+DELETE FROM ${table} WHERE id % 13 < 10 OR id BETWEEN 100000 AND 110000
+
+query
+SELECT 'a text' AS q, count(*) AS n, sum(usr) AS s FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t LIKE '%7%') q
+UNION ALL SELECT 'no such text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t LIKE '%nothing%') q
+UNION ALL SELECT 'not that text', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t NOT LIKE '%7%') q
+UNION ALL SELECT 'a text in more rows', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region < 9 AND t LIKE '%7%') q
+UNION ALL SELECT 'the text selected, too', count(*), sum(usr) FROM (SELECT DISTINCT usr, t FROM ${table} WHERE region = 3 AND t LIKE '%7%') q
+UNION ALL SELECT 'missing texts', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND t IS NULL) q
+UNION ALL SELECT 'missing numbers', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND gap IS NULL) q
+UNION ALL SELECT 'an expression on numbers', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE region = 3 AND gap % 5 = 1) q
+UNION ALL SELECT 'three filters', count(*), sum(usr) FROM (SELECT DISTINCT usr, gap FROM ${table} WHERE region = 3 AND gap > 5 AND t LIKE '%1%') q
+UNION ALL SELECT 'few rows without a second filter', count(*), sum(usr) FROM (SELECT DISTINCT usr FROM ${table} WHERE t LIKE '%7%') q
+----
+q	n	s
+a text	48	16518
+no such text	0	NULL
+not that text	121	54416
+a text in more rows	386	148268
+the text selected, too	52	17113
+missing texts	27	8786
+missing numbers	31	13648
+an expression on numbers	47	18344
+three filters	96	39399
+few rows without a second filter	900	404550
+
+endloop
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM (SELECT DISTINCT usr FROM rep_few_left_runs WHERE region < 9 AND t LIKE '%7%') q
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      PROJECTION (est=899, rows=386, time=0.000000s) Projections: 42
+        PERFECT_HASH_GROUP_BY (est=899, rows=386, time=0.000000s) Groups: #0
+          PROJECTION (est=8769, rows=534, time=0.000000s) Projections: CAST(usr AS SMALLINT)
+            TABLE_SCAN (est=8769, rows=534, time=0.000000s) Table: rep_few_left_runs; Projections: usr
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+              Column Filter:
+                And
+                  Column {Field: region; Check: region < 9}
+                  Column {Field: t; Check: contains(t, '7')}

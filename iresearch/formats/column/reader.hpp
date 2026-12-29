@@ -289,9 +289,10 @@ class ColumnReader {
 
   std::optional<codecs::FrameRuns> Runs(
     ScanState& s, uint64_t row,
-    duckdb::TableFilterState* filter_state = nullptr) const;
+    duckdb::TableFilterState* filter_state = nullptr,
+    bool few_rows = false) const;
 
-  bool FilterRuns(ScanState& s, uint32_t first, duckdb::idx_t count,
+  bool FilterRuns(ScanState& s, const codecs::PickedRuns& picked,
                   duckdb::TableFilterState& filter_state,
                   duckdb::SelectionVector& passed, duckdb::idx_t& kept) const;
 
@@ -300,9 +301,8 @@ class ColumnReader {
 
   void EntryValues(ScanState& s, uint32_t first, duckdb::idx_t count,
                    duckdb::Vector& result) const;
-  void RunValues(ScanState& s, uint32_t first, std::span<const uint64_t> ended,
-                 duckdb::idx_t count, duckdb::Vector& result,
-                 duckdb::idx_t at) const;
+  void RunValues(ScanState& s, const codecs::PickedRuns& picked,
+                 duckdb::Vector& result, duckdb::idx_t at) const;
 
   bool NullsApart(size_t block) const noexcept;
 

@@ -305,6 +305,13 @@ struct FrameRuns {
   uint64_t end = 0;
 };
 
+struct PickedRuns {
+  uint32_t first = 0;
+  duckdb::idx_t count = 0;
+  std::span<const uint64_t> ended;
+  std::span<const uint32_t> runs;
+};
+
 struct BlockEntries {
   uint32_t total = 0;
   uint32_t count = 0;
@@ -335,15 +342,14 @@ struct DecompressionFunction {
   void (*skip)(const ColumnSegment& segment, ColumnScanState& state,
                duckdb::idx_t skip_count) = nullptr;
   FrameRuns (*runs)(const ColumnSegment& segment, ColumnScanState& state,
-                    duckdb::TableFilterState* filter_state) = nullptr;
+                    duckdb::TableFilterState* filter_state,
+                    bool few_rows) = nullptr;
   duckdb::idx_t (*filter_runs)(const ColumnSegment& segment,
-                               ColumnScanState& state, uint32_t first,
-                               duckdb::idx_t count,
+                               ColumnScanState& state, const PickedRuns& picked,
                                duckdb::TableFilterState& filter_state,
                                duckdb::SelectionVector& passed) = nullptr;
   void (*run_values)(const ColumnSegment& segment, ColumnScanState& state,
-                     uint32_t first, std::span<const uint64_t> ended,
-                     duckdb::idx_t count, duckdb::Vector& result,
+                     const PickedRuns& picked, duckdb::Vector& result,
                      duckdb::idx_t at) = nullptr;
   BlockEntries (*entries)(const ColumnSegment& segment, ColumnScanState& state,
                           duckdb::TableFilterState* filter_state) = nullptr;

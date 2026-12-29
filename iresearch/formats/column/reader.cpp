@@ -905,7 +905,8 @@ void ColumnReader::OpenAt(ScanState& s, uint64_t row) const {
 }
 
 std::optional<codecs::FrameRuns> ColumnReader::Runs(
-  ScanState& s, uint64_t row, duckdb::TableFilterState* filter_state) const {
+  ScanState& s, uint64_t row, duckdb::TableFilterState* filter_state,
+  bool few_rows) const {
   const auto window = Locate(row, s.window);
   const auto& block = _segments[window.block];
   const auto runs_at = Functions(window.block, s.column).runs;
@@ -913,7 +914,7 @@ std::optional<codecs::FrameRuns> ColumnReader::Runs(
     return std::nullopt;
   }
   OpenAt(s, row);
-  auto runs = runs_at(*s.segments.back(), s.st, filter_state);
+  auto runs = runs_at(*s.segments.back(), s.st, filter_state, few_rows);
   if (runs.ends.empty() && runs.begin == row - window.begin) {
     return std::nullopt;
   }
@@ -941,7 +942,7 @@ codecs::BlockEntries ColumnReader::Entries(
   return entries;
 }
 
-bool ColumnReader::FilterRuns(ScanState& s, uint32_t first, duckdb::idx_t count,
+bool ColumnReader::FilterRuns(ScanState& s, const codecs::PickedRuns& picked,
                               duckdb::TableFilterState& filter_state,
                               duckdb::SelectionVector& passed,
                               duckdb::idx_t& kept) const {
@@ -950,7 +951,7 @@ bool ColumnReader::FilterRuns(ScanState& s, uint32_t first, duckdb::idx_t count,
   if (!filter_runs) {
     return false;
   }
-  kept = filter_runs(segment, s.st, first, count, filter_state, passed);
+  kept = filter_runs(segment, s.st, picked, filter_state, passed);
   return true;
 }
 
@@ -961,12 +962,10 @@ void ColumnReader::EntryValues(ScanState& s, uint32_t first,
   segment.function.entry_values(segment, s.st, first, count, result);
 }
 
-void ColumnReader::RunValues(ScanState& s, uint32_t first,
-                             std::span<const uint64_t> ended,
-                             duckdb::idx_t count, duckdb::Vector& result,
-                             duckdb::idx_t at) const {
+void ColumnReader::RunValues(ScanState& s, const codecs::PickedRuns& picked,
+                             duckdb::Vector& result, duckdb::idx_t at) const {
   const auto& segment = *s.segments.back();
-  segment.function.run_values(segment, s.st, first, ended, count, result, at);
+  segment.function.run_values(segment, s.st, picked, result, at);
 }
 
 bool ColumnReader::NullsApart(size_t block) const noexcept {

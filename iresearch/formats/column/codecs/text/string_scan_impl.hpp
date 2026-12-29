@@ -752,25 +752,24 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 
 template<typename Scan>
 FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state,
-                 duckdb::TableFilterState* filter_state) {
+                 duckdb::TableFilterState* filter_state, bool few_rows) {
   return utils::downCast<Scan>(*state.scan_state)
-    .RunsAt(state.GetPositionInSegment(), filter_state);
+    .RunsAt(state.GetPositionInSegment(), filter_state, few_rows);
 }
 
 template<typename Scan>
-idx_t FilterRuns(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-                 idx_t count, duckdb::TableFilterState& filter_state,
+idx_t FilterRuns(const ColumnSegment&, ColumnScanState& state,
+                 const PickedRuns& picked,
+                 duckdb::TableFilterState& filter_state,
                  duckdb::SelectionVector& passed) {
   return utils::downCast<Scan>(*state.scan_state)
-    .FilterRuns(first, count, filter_state, passed);
+    .FilterRuns(state, picked, filter_state, passed);
 }
 
 template<typename Scan>
-void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
-               std::span<const uint64_t> ended, idx_t count,
-               duckdb::Vector& result, idx_t at) {
-  utils::downCast<Scan>(*state.scan_state)
-    .WriteRuns(first, ended, count, result, at);
+void RunValues(const ColumnSegment&, ColumnScanState& state,
+               const PickedRuns& picked, duckdb::Vector& result, idx_t at) {
+  utils::downCast<Scan>(*state.scan_state).WriteRuns(picked, result, at);
 }
 
 template<typename Scan>

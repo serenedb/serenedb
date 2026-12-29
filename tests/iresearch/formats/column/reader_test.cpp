@@ -3367,7 +3367,7 @@ void CheckEntriesOfRuns(duckdb::CompressionType codec,
       const auto frame = col.Runs(state, begin);
       if (frame) {
         duckdb::Vector out{type, STANDARD_VECTOR_SIZE};
-        col.RunValues(state, frame->first, {}, 2, out, 0);
+        col.RunValues(state, {.first = frame->first, .count = 2}, out, 0);
         EXPECT_EQ(duckdb::FlatVector::GetData<T>(out)[1],
                   value_of(first_run + 1));
         ASSERT_NO_FATAL_FAILURE(check(1, 2));

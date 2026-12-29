@@ -298,8 +298,7 @@ size_t EstimateLiveWindows(ScanGlobalState& g, duckdb::ClientContext& context,
 void CountGroups(ScanGlobalState& g, duckdb::ClientContext& context,
                  irs::TopGroups& top) {
   const auto is_key = [&](const irs::ColumnstoreProjection& projection) {
-    return !projection.IsExtract() &&
-           absl::c_linear_search(top.Keys().columns, projection.output_slot);
+    return absl::c_linear_search(top.Keys().columns, projection.output_slot);
   };
   if (g.shape != ScanShape::ColScan || g.in_order ||
       g.sampling.do_system_sample || g.NumbersRows() ||

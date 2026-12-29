@@ -4,7 +4,7 @@ control substitution on
 
 statement ok
 CREATE TABLE shapes AS
-SELECT h1 % 1000000000 AS rare,
+SELECT h1 % 1000000000 AS rare, struct_pack(rare := h1 % 1000000000, percent := h2 % 100) AS fields,
        hash(i // 6) % 1000000000 AS repeated,
        CASE WHEN h2 % 4 = 0 THEN 'phrase ' || h1 % 1000000 ELSE '' END AS phrase,
        CASE WHEN h2 % 100 < 30 THEN h3 % 10 ELSE h1 % 1000000000 END AS third_in_ten,
@@ -27,7 +27,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach key rare repeated third_in_ten half_in_thousand host many rare,duration phrase
+foreach key rare (fields).rare repeated third_in_ten half_in_thousand host many rare,duration phrase
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';

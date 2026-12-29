@@ -98,8 +98,6 @@ inline constexpr DecompressionFunction kViaStrings = [] consteval {
     f.select = SelectViaStrings<kStrings>;
   }
   f.filter = nullptr;
-  f.entries = nullptr;
-  f.values = nullptr;
   f.fetch_rows = FetchViaStrings<kStrings>;
   return f;
 }();

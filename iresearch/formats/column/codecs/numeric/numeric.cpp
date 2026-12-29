@@ -28,7 +28,6 @@
 #include <array>
 #include <bit>
 #include <cmath>
-#include <concepts>
 #include <cstdint>
 #include <cstring>
 #include <functional>
@@ -1338,7 +1337,7 @@ constexpr DecompressionFunction Decompression(
   } else if constexpr (requires(const R& frames) { frames.EntryCount(); }) {
     function.entries = EntriesOf<R>;
     function.values = ReadValues<R>;
-    if constexpr (std::derived_from<R, FrameReader<typename R::Value>>) {
+    if constexpr (!kIsWide<typename R::Value>) {
       function.codes_range = CodesRange;
     }
   } else {

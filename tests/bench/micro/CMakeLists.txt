@@ -7,13 +7,8 @@ target_link_libraries(
         benchmark
         search-benchmark-common
         iresearch-test-writer
-        iresearch-test-engine
         simdutf
         simdjson
-)
-target_include_directories(
-    serenedb-bench-micro
-    PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
 )
 
 function(add_bench name)

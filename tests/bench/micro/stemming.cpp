@@ -46,9 +46,6 @@
 #include <cstdint>
 #include <cstdio>
 #include <deque>
-#include <iresearch/analysis/text/dict/stem_cache.hpp>
-#include <iresearch/duckdb.hpp>
-#include <iresearch/utils/snowball_stemmer.hpp>
 #include <map>
 #include <memory>
 #include <numeric>
@@ -57,6 +54,13 @@
 #include <string>
 #include <string_view>
 #include <vector>
+
+#include "iresearch/analysis/dict/snowball_stemmer.hpp"
+#include "iresearch/analysis/dict/stem_cache.hpp"
+#include "server/function/builtin/loader.hpp"
+#include "server/session/connection.hpp"
+#include "server/session/result/query_result.hpp"
+#include "server/session/result/query_result_stream.hpp"
 
 namespace {
 

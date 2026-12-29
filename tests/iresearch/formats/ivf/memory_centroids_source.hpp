@@ -25,11 +25,12 @@
 #include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
-#include <iresearch/formats/ivf/centroids.hpp>
-#include <iresearch/formats/ivf/clustering.hpp>
 #include <limits>
 #include <span>
 #include <vector>
+
+#include "iresearch/formats/ivf/centroids.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
 
 namespace tests {
 

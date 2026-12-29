@@ -26,22 +26,22 @@
 #include <algorithm>
 #include <cstdint>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/storage/buffer_manager.hpp>
-#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/index/index_meta.hpp"
+#include "iresearch/formats/index_meta.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/index/vector_distance.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/lazy.hpp"
-#include "iresearch/utils/ordering/select.hpp"
-#include "iresearch/utils/ordering/unstable_sort.hpp"
-#include "iresearch/utils/string.hpp"
+#include "iresearch/formats/vector_distance.hpp"
+#include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/io/cache/external_file_cache.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/sort/select.hpp"
+#include "iresearch/utils/sort/unstable_sort.hpp"
+#include "iresearch/utils/string/string.hpp"
+#include "iresearch/utils/sync/lazy.hpp"
 
 namespace irs {
 

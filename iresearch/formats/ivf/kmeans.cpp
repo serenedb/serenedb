@@ -30,13 +30,13 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/blas.hpp"
+#include "iresearch/utils/bits/simd.hpp"
 #include "iresearch/utils/containers/free_memory.hpp"
-#include "iresearch/utils/cpu_features.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 namespace irs {
 namespace {
@@ -404,13 +404,12 @@ PrunedAssignment::PrunedAssignment(int d)
     _d{d},
     _d_prime{std::min(
       d / 2, std::max(kDPrimeMin, static_cast<int>(static_cast<float>(d) *
-                                                    kDPrimeFraction)))} {}
+                                                   kDPrimeFraction)))} {}
 
 void PrunedAssignment::Assign(const float* x, int n, const float* y, int k,
                               float* tau, int32_t* assignments) {
-  const auto counts = AssignPrunedDispatch(x, n, _d, y, k, tau, assignments,
-                                           _d_prime, _ad_coeff.data(),
-                                           _scratch);
+  const auto counts = AssignPrunedDispatch(
+    x, n, _d, y, k, tau, assignments, _d_prime, _ad_coeff.data(), _scratch);
   _total += counts.total;
   _pruned += counts.pruned;
 }

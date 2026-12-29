@@ -20,9 +20,9 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/flat_hash_set.h>
+#include <absl/random/internal/pcg_engine.h>
 #include <absl/strings/numbers.h>
 #include <absl/strings/str_format.h>
-#include <absl/random/internal/pcg_engine.h>
 #include <absl/strings/str_split.h>
 #include <fcntl.h>
 #include <sys/mman.h>
@@ -36,20 +36,20 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#include <iresearch/formats/ivf/centroids.hpp>
-#include <iresearch/formats/ivf/clustering.hpp>
-#include <iresearch/formats/ivf/ivf_reader.hpp>
-#include <iresearch/formats/ivf/knn.hpp>
-#include <iresearch/index/vector_kernels.hpp>
-#include <iresearch/utils/shuffle.hpp>
 #include <memory>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "formats/ivf/memory_centroids_source.hpp"
-#include "memory_output.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
+#include "iresearch/formats/ivf/knn.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
+#include "tests/iresearch/formats/ivf/memory_centroids_source.hpp"
+#include "tests/iresearch/memory_output.hpp"
 
 namespace {
 
@@ -434,11 +434,11 @@ std::vector<int32_t> SubsetGroundTruth(irs::VectorMetric metric,
       }
     }
     absl::c_iota(order, int32_t{0});
-    absl::c_partial_sort(order, order.begin() + static_cast<ptrdiff_t>(at),
-                         [&](int32_t l, int32_t r) {
-                           return score[l] > score[r];
-                         });
-    std::copy_n(order.begin(), at, ids.begin() + static_cast<ptrdiff_t>(i * at));
+    absl::c_partial_sort(
+      order, order.begin() + static_cast<ptrdiff_t>(at),
+      [&](int32_t l, int32_t r) { return score[l] > score[r]; });
+    std::copy_n(order.begin(), at,
+                ids.begin() + static_cast<ptrdiff_t>(i * at));
   }
   return ids;
 }

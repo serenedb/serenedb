@@ -23,10 +23,10 @@
 #include <variant>
 
 #include "iresearch/analysis/token_batch.hpp"
-#include "iresearch/index/index_features.hpp"
+#include "iresearch/index/features.hpp"
 #include "iresearch/index/inverter/packed_column.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/noncopyable.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/meta/noncopyable.hpp"
 
 namespace irs {
 

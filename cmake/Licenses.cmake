@@ -111,7 +111,7 @@ function(sdb_licenses)
             ${Python3_EXECUTABLE} ${serenedb_SOURCE_DIR}/scripts/licenses.py
             build --linked ${linked} --source-dir ${serenedb_SOURCE_DIR}
             --binary-dir ${serenedb_BINARY_DIR} --output
-            ${serenedb_BINARY_DIR}/server/utils/credits.cpp
+            ${serenedb_BINARY_DIR}/server/app/credits.cpp
         RESULT_VARIABLE failed
         OUTPUT_VARIABLE read
         ERROR_VARIABLE messages

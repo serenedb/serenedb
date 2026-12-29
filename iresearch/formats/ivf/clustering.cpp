@@ -32,19 +32,19 @@
 #include <numbers>
 #include <optional>
 
-#include "iresearch/formats/column/internal/gather_arms.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/ivf/kmeans.hpp"
 #include "iresearch/formats/ivf/knn.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
-#include "iresearch/index/vector_kernels.hpp"
-#include "iresearch/types.hpp"
-#include "iresearch/utils/blas.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shuffle.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/utils/basic_types.hpp"
+#include "iresearch/utils/distance/vector_kernels.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/blas.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 
 namespace irs {
 namespace {
@@ -128,8 +128,7 @@ void SplitCentroid(float* donor, float* child, uint32_t d) {
 }
 
 void ReviveUnused(std::span<float> centroids, std::span<float> usage,
-                  uint32_t d,
-                  absl::random_internal::pcg32_oneseq_engine& rng) {
+                  uint32_t d, absl::random_internal::pcg32_oneseq_engine& rng) {
   const auto k = usage.size();
   float total = 0;
   for (const float u : usage) {
@@ -235,8 +234,8 @@ std::vector<float> RunEMeans(
       if (pruned && epoch != 0) {
         for (size_t i = 0; i < m; ++i) {
           nearest[i] = previous[order[c + i]];
-          tau[i] = L2Sqr(chunk.data() + i * w,
-                         readout + size_t{w} * nearest[i], w);
+          tau[i] =
+            L2Sqr(chunk.data() + i * w, readout + size_t{w} * nearest[i], w);
         }
         pruning->Assign(chunk.data(), static_cast<int>(m), readout,
                         static_cast<int>(k), tau.data(), nearest.data());
@@ -244,11 +243,9 @@ std::vector<float> RunEMeans(
           labels[i] = nearest[i];
         }
       } else if (spherical) {
-        NearestIP(chunk.data(), m, readout, k, w, scores.data(),
-                  labels.data());
+        NearestIP(chunk.data(), m, readout, k, w, scores.data(), labels.data());
       } else {
-        NearestL2(chunk.data(), m, readout, k, w, scores.data(),
-                  labels.data());
+        NearestL2(chunk.data(), m, readout, k, w, scores.data(), labels.data());
       }
       if (pruned) {
         for (size_t i = 0; i < m; ++i) {

@@ -30,19 +30,19 @@
 #include <cstring>
 #include <deque>
 #include <functional>
-#include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <utility>
 
-#include "iresearch/formats/format_utils.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/reader.hpp"
+#include "iresearch/formats/segment_file.hpp"
+#include "iresearch/io/cache/input_file_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
-#include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/shuffle.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/shuffle.hpp"
+#include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/vector/array.hpp"
 
 namespace irs {
 namespace {

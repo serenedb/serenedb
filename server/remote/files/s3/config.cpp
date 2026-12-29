@@ -627,6 +627,13 @@ Style ParseStyle(std::string_view style) {
     std::string{style});
 }
 
+bool IsHostName(std::string_view name) {
+  return absl::c_all_of(name, [](char c) {
+    return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '-' ||
+           c == '.' || c == '_';
+  });
+}
+
 Endpoint Endpoint::Parse(std::string_view text, bool https) {
   Endpoint result{.https = https};
   auto input = absl::StripAsciiWhitespace(text);
@@ -688,10 +695,7 @@ Endpoint Endpoint::Parse(std::string_view text, bool https) {
     if (host.empty()) {
       throw duckdb::InvalidInputException("S3 endpoint host cannot be empty");
     }
-    if (!absl::c_all_of(host, [](char c) {
-          return absl::ascii_isalnum(static_cast<unsigned char>(c)) ||
-                 c == '-' || c == '.' || c == '_';
-        })) {
+    if (!IsHostName(host)) {
       throw duckdb::InvalidInputException("Invalid S3 endpoint host");
     }
     result.host = absl::AsciiStrToLower(host);
@@ -795,7 +799,9 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
     reader.Get("key_id", "s3_access_key_id", credentials.access_key_id));
   const bool secret = static_cast<bool>(reader.Get(
     "secret", "s3_secret_access_key", credentials.secret_access_key));
-  raw.chain = !key && !secret && reader.Environment() && !reader.Anonymous();
+  const bool any_file = OpensAnyFile(opener);
+  raw.chain =
+    any_file && !key && !secret && reader.Environment() && !reader.Anonymous();
   reader.Get("session_token", "s3_session_token", credentials.session_token);
   const bool environment = raw.chain && raw.route.kind != Kind::S3;
   if (environment) {
@@ -809,7 +815,7 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   reader.Get("url_compatibility_mode", "s3_url_compatibility_mode",
              raw.compatibility);
-  raw.url_parameters = Setting(opener, kUrlParameters, false);
+  raw.url_parameters = any_file && Setting(opener, kUrlParameters, false);
   reader.Get("requester_pays", "s3_requester_pays", config.requester_pays);
   std::string endpoint;
   auto endpoint_from = reader.Get("endpoint", "s3_endpoint", endpoint);

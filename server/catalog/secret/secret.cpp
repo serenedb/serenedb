@@ -29,13 +29,16 @@
 #include <cstddef>
 #include <optional>
 
+#include "iresearch/runtime/files.hpp"
 #include "iresearch/runtime/log/logger.hpp"
+#include "iresearch/runtime/remote_parent_folder.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/plan_uses.hpp"
+#include "server/catalog/rights/rights.hpp"
 #include "server/catalog/transaction.hpp"
 #include "server/catalog/transactions.hpp"
 #include "server/catalog/view.hpp"
@@ -236,7 +239,9 @@ ObjectPtr FindSecret(duckdb::ClientContext* context, SecretsOf whose,
           return;
         }
         const auto length = MatchedLength(definition.scope, path);
-        if (length && (!best || *length > longest)) {
+        if (length && (!best || *length > longest) &&
+            (whose != SecretsOf::Granted ||
+             ConnectionContext::Get(*context).MayUse(*object))) {
           best = &object;
           longest = *length;
         }
@@ -291,6 +296,30 @@ ObjectPtr GetSecretByName(duckdb::ClientContext& context, SecretsOf whose,
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                   ERR_MSG("persistent secret \"", name, "\" does not exist"),
                   ERR_HINT(kPersistentHint));
+}
+
+bool MayUseSecretFor(duckdb::ClientContext& context, const RoleAccess& role,
+                     std::string_view path) {
+  if (!duckdb::RuntimeFileSystem::IsRemote(path) ||
+      duckdb::HasRemoteParentFolder(path)) {
+    return false;
+  }
+  auto& connection = ConnectionContext::Get(context);
+  bool found = false;
+  connection.Transaction().SecretsNow()->ForEachIn(
+    0, NameSet::Secrets, [&](std::string_view, const ObjectPtr& secret) {
+      const auto& scope = secret->As<SecretDefinition>().scope;
+      if (found || MatchedLength(scope, path).value_or(0) == 0 ||
+          !Check(connection.View(), role, *secret, AclMode::Usage)) {
+        return;
+      }
+      found = true;
+      if (auto* uses = connection.Uses()) {
+        uses->NoteObject(*secret);
+        uses->NoteRight(role, *secret, AclMode::Usage);
+      }
+    });
+  return found;
 }
 
 std::string WhySecretIsUnused(duckdb::ClientContext* context,

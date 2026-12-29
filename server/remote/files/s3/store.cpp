@@ -362,6 +362,7 @@ void S3Store::Prepare(const Call& call, std::string& url,
   const bool bucket_level = call.op == Op::List || call.op == Op::DeleteMany;
   const bool vhost =
     config->style == Style::Virtual && !endpoint.Address() &&
+    IsHostName(_bucket) &&
     !(endpoint.https && _bucket.find('.') != std::string::npos);
   std::string host = vhost ? absl::StrCat(_bucket, ".", endpoint.Authority())
                            : endpoint.Authority();

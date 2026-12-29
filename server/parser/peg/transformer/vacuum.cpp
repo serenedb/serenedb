@@ -121,12 +121,8 @@ bool IsWorkerCount(const GenericCopyOption& option) {
 
 bool IsRingSize(const GenericCopyOption& option) {
   static constexpr std::pair<std::string_view, double> kKilobytes[] = {
-    {"", 1},
-    {"B", 1.0 / 1024},
-    {"kB", 1},
-    {"MB", 1024},
-    {"GB", 1024 * 1024},
-    {"TB", 1024.0 * 1024 * 1024},
+    {"", 1},      {"B", 1.0 / 1024},   {"kB", 1},
+    {"MB", 1024}, {"GB", 1024 * 1024}, {"TB", 1024.0 * 1024 * 1024},
   };
   if (option.children.empty()) {
     return false;
@@ -216,8 +212,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(
   if (options && options->only_database_stats && targets) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(
-        "ONLY_DATABASE_STATS cannot be specified with a list of tables"));
+      ERR_MSG("ONLY_DATABASE_STATS cannot be specified with a list of tables"));
   }
   return Vacuum(options.value_or(VacuumOptions{.vacuum = true}),
                 std::move(targets));

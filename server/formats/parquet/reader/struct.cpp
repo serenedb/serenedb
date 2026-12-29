@@ -138,15 +138,13 @@ void StructColumnReader::RegisterPrefetch(ThriftFileTransport& transport,
   }
 }
 
-uint64_t StructColumnReader::TotalCompressedSize() {
-  uint64_t size = 0;
-  for (auto& child : child_readers) {
-    if (!child) {
-      continue;
+void StructColumnReader::GatherColumnChunks(
+  irs::containers::FlatHashSet<idx_t>& column_chunks) const {
+  for (const auto& child : child_readers) {
+    if (child) {
+      child->GatherColumnChunks(column_chunks);
     }
-    size += child->TotalCompressedSize();
   }
-  return size;
 }
 
 static bool TypeHasExactRowCount(const LogicalType& type) {

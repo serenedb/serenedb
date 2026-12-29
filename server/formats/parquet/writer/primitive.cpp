@@ -447,11 +447,8 @@ void PrimitiveColumnWriter::SetParquetStatistics(
   if (!state.stats_state) {
     return;
   }
-  auto null_count = MaxRepeat() == 0
-                      ? state.null_count
-                      : state.null_count + state.parent_null_count;
   column_chunk.meta_data.statistics.null_count =
-    NumericCast<int64_t>(null_count);
+    NumericCast<int64_t>(state.null_count + state.parent_null_count);
   column_chunk.meta_data.statistics.__isset.null_count = true;
   column_chunk.meta_data.__isset.statistics = true;
   if (column_chunk.meta_data.type == duckdb_parquet::Type::FLOAT ||

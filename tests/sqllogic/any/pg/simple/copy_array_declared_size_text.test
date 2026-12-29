@@ -1,0 +1,59 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE cads (id INT, t TEXT[2], b BYTEA[1], i INET[1], x BOX[2], m TEXT[2][]);
+
+
+statement ok
+INSERT INTO cads VALUES
+    (1, ARRAY['''a''', 'b'], ARRAY['\x5c5c'::BYTEA], ARRAY['10.0.0.1'::INET], ARRAY['(3,4),(1,2)'::BOX, '(7,8),(5,6)'], ARRAY[ARRAY['a\b', 'z']]),
+    (2, ARRAY['''''', 'c'], ARRAY['\x6162'::BYTEA], ARRAY['::1/128'::INET], ARRAY['(3,4),(1,2)'::BOX, NULL], ARRAY[ARRAY['"', ',']]),
+    (3, ARRAY['it''s', 'a, b'], ARRAY[''::BYTEA], ARRAY[NULL::INET], NULL, ARRAY[ARRAY['NULL', NULL], ARRAY['{', '}']]),
+    (4, NULL, NULL, NULL, NULL, NULL);
+
+
+statement ok
+COPY cads TO '${__TEST_DIR__}/cads.txt';
+
+
+statement ok
+COPY cads TO '${__TEST_DIR__}/cads.csv' (FORMAT csv);
+
+
+statement ok
+CREATE TABLE cads_text (id INT, t TEXT[2], b BYTEA[1], i INET[1], x BOX[2], m TEXT[2][]);
+
+
+statement ok
+COPY cads_text FROM '${__TEST_DIR__}/cads.txt';
+
+
+query
+SELECT * FROM cads_text ORDER BY id;
+----
+id	t	b	i	x	m
+1	{'a',b}	{"\\\\x5c5c"}	{10.0.0.1}	{(3,4),(1,2);(7,8),(5,6)}	{{"a\\\\b",z}}
+2	{'',c}	{"\\\\x6162"}	{::1}	{(3,4),(1,2);NULL}	{{"\\"",","}}
+3	{it's,"a, b"}	{"\\\\x"}	{NULL}	NULL	{{"NULL",NULL},{"{","}"}}
+4	NULL	NULL	NULL	NULL	NULL
+
+
+statement ok
+CREATE TABLE cads_csv (id INT, t TEXT[2], b BYTEA[1], i INET[1], x BOX[2], m TEXT[2][]);
+
+
+statement ok
+COPY cads_csv FROM '${__TEST_DIR__}/cads.csv' (FORMAT csv);
+
+
+query
+SELECT count(*) AS same FROM cads_csv a JOIN cads_text b USING (id)
+WHERE (a.t, a.b, a.i, a.x::TEXT, a.m) IS NOT DISTINCT FROM (b.t, b.b, b.i, b.x::TEXT, b.m);
+----
+same
+4
+
+
+statement ok
+DROP TABLE cads, cads_text, cads_csv;

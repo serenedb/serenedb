@@ -653,6 +653,18 @@ void StandardBufferManager::Discard(BlockMemory& memory) {
   }
 }
 
+bool StandardBufferManager::HasTemporaryCopy(const BlockMemory& memory) {
+  if (!memory.HasTemporaryFile()) {
+    return false;
+  }
+  const auto& name = memory.GetCopyName();
+  if (!name.IsSet()) {
+    return true;
+  }
+  const auto copies = FindCopies();
+  return copies && copies->Contains(name);
+}
+
 void StandardBufferManager::SetMemoryLimit(idx_t limit) {
   buffer_pool.SetLimit(limit, InMemoryWarning());
 }
@@ -777,7 +789,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context,
 
 bool StandardBufferManager::TryWriteTemporaryCopy(
   QueryContext context, MemoryTag tag, block_id_t block_id,
-  const BlockCopyName& copy_name, FileBuffer& buffer) {
+  const BlockCopyName& copy_name, FileBuffer& buffer) noexcept try {
   if (!CopiesAllowed() ||
       (!copy_name.IsSet() && !TemporaryFileManager::FitsGroupedFiles(buffer))) {
     return false;
@@ -809,6 +821,8 @@ bool StandardBufferManager::TryWriteTemporaryCopy(
   }
   copy_bytes.fetch_add(size, std::memory_order_relaxed);
   return true;
+} catch (const std::exception&) {
+  return false;
 }
 
 std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(

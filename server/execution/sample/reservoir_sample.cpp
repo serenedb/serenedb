@@ -15,9 +15,21 @@
 
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/plan/generator.hpp"
 #include "server/execution/sample/reservoir.hpp"
 
 namespace duckdb {
+
+PhysicalReservoirSample::PhysicalReservoirSample(
+  PhysicalPlan& physical_plan, std::vector<LogicalType> types,
+  std::unique_ptr<SampleOptions> options_p, idx_t estimated_cardinality,
+  bool fills_vectors)
+  : PhysicalOperator(physical_plan, PhysicalOperatorType::RESERVOIR_SAMPLE,
+                     std::move(types), estimated_cardinality),
+    options(std::move(options_p)),
+    fills_vectors(fills_vectors) {
+  physical_plan.AddSample(*options);
+}
 
 //===--------------------------------------------------------------------===//
 // Sink

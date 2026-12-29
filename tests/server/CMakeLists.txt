@@ -76,6 +76,7 @@ add_library(
     formats/parquet/bloom_filter_test.cpp
     formats/parquet/decoder_test.cpp
     formats/parquet/metadata_cache_test.cpp
+    formats/parquet/variant_decoder_test.cpp
     formats/protobuf_test.cpp
     formats/rows/boundary_test.cpp
     formats/rows/input_test.cpp

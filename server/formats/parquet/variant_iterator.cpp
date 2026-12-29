@@ -34,125 +34,12 @@
 namespace duckdb {
 namespace {
 
-//! Throw if reading 'size' bytes starting at 'ptr' would read past the end of
-//! the value buffer
-void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
-  if (ptr + size > end) {
-    throw IOException(
-      "Data corruption detected, read of length_in_bytes (%d) would exceed "
-      "buffer capacity",
-      size);
-  }
-}
-
-//! Read a little-endian unsigned integer of 1 to 4 bytes that is known to lie
-//! inside the value buffer
-idx_t LoadVarLE(uint32_t size, const_data_ptr_t ptr) {
-  switch (size) {
-    case 1:
-      return *ptr;
-    case 2:
-      return Load<uint16_t>(ptr);
-    case 3:
-      return Load<uint16_t>(ptr) | static_cast<idx_t>(ptr[2]) << 16;
-    default:
-      D_ASSERT(size == 4);
-      return Load<uint32_t>(ptr);
-  }
-}
-
 //! Read a fixed-width little-endian value, bounds-checked against 'end'
 template<typename T>
 T LoadChecked(const_data_ptr_t ptr, const_data_ptr_t end) {
   CheckBinaryRead(ptr, sizeof(T), end);
   return Load<T>(ptr);
 }
-
-//! Lazy reader over a Spark variant-encoded OBJECT (the value starts at its
-//! header byte). All structural reads are bounds-checked against 'end' (one
-//! past the end of the 'value' blob).
-struct BinaryObjectReader {
-  BinaryObjectReader(const VariantMetadata& metadata,
-                     const_data_ptr_t value_start, const_data_ptr_t end)
-    : metadata(metadata), end(end) {
-    auto value_metadata = VariantValueMetadata::FromHeaderByte(value_start[0]);
-    D_ASSERT(value_metadata.basic_type == VariantBasicType::OBJECT);
-    field_id_size = value_metadata.field_id_size;
-    field_offset_size = value_metadata.field_offset_size;
-    auto data = value_start + 1;
-    if (value_metadata.is_large) {
-      count = LoadChecked<uint32_t>(data, end);
-      data += sizeof(uint32_t);
-    } else {
-      count = LoadChecked<uint8_t>(data, end);
-      data += sizeof(uint8_t);
-    }
-    CheckBinaryRead(
-      data, count * field_id_size + (count + 1) * field_offset_size, end);
-    field_ids = data;
-    field_offsets = data + (count * field_id_size);
-    values =
-      field_offsets + (NumericCast<idx_t>(count + 1) * field_offset_size);
-  }
-
-  string_t Key(idx_t i) const {
-    D_ASSERT(i < count);
-    const auto field_id =
-      LoadVarLE(field_id_size, field_ids + (i * field_id_size));
-    if (field_id >= metadata.strings.size()) {
-      throw IOException("Corrupted VARIANT 'value' buffer");
-    }
-    auto& key = metadata.strings[field_id];
-    return string_t(key.c_str(), NumericCast<uint32_t>(key.size()));
-  }
-  const_data_ptr_t Child(idx_t i) const {
-    D_ASSERT(i < count);
-    auto child = values + LoadVarLE(field_offset_size,
-                                    field_offsets + (i * field_offset_size));
-    //! The child's header byte must be readable
-    CheckBinaryRead(child, 1, end);
-    return child;
-  }
-
-  const VariantMetadata& metadata;
-  const_data_ptr_t end;
-  const_data_ptr_t field_ids;
-  const_data_ptr_t field_offsets;
-  const_data_ptr_t values;
-  uint32_t field_id_size;
-  uint32_t field_offset_size;
-  idx_t count;
-};
-
-//! Lazy reader over a Spark variant-encoded ARRAY (the value starts at its
-//! header byte). All structural reads are bounds-checked against 'end' (one
-//! past the end of the 'value' blob).
-struct BinaryArrayReader {
-  BinaryArrayReader(const_data_ptr_t value_start, const_data_ptr_t end)
-    : end(end) {
-    auto value_metadata = VariantValueMetadata::FromHeaderByte(value_start[0]);
-    D_ASSERT(value_metadata.basic_type == VariantBasicType::ARRAY);
-    field_offset_size = value_metadata.field_offset_size;
-    auto data = value_start + 1;
-    if (value_metadata.is_large) {
-      count = LoadChecked<uint32_t>(data, end);
-      data += sizeof(uint32_t);
-    } else {
-      count = LoadChecked<uint8_t>(data, end);
-      data += sizeof(uint8_t);
-    }
-    CheckBinaryRead(data, (count + 1) * field_offset_size, end);
-    field_offsets = data;
-    values =
-      field_offsets + (NumericCast<idx_t>(count + 1) * field_offset_size);
-  }
-
-  const_data_ptr_t end;
-  const_data_ptr_t field_offsets;
-  const_data_ptr_t values;
-  uint32_t field_offset_size;
-  idx_t count;
-};
 
 //! The VariantLogicalType of a (valid) shredded leaf at logical position
 //! 'index'. Mirrors the writer's type mapping; note BINARY is kept as a BLOB so
@@ -446,8 +333,8 @@ const VariantMetadata& ParquetVariantIterator::GetMetadata() const {
     }
     const auto& blob = entry.GetValueUnsafe();
     if (!current_metadata ||
-        !blob.AsView().starts_with(current_metadata->metadata.AsView().substr(
-          0, current_metadata->total_size))) {
+        !blob.AsView().starts_with(
+          current_metadata->Blob().substr(0, current_metadata->TotalSize()))) {
       current_metadata.emplace(blob);
     }
     metadata_is_current = true;
@@ -521,7 +408,7 @@ ParquetVariantNode ParquetVariantIterator::Root(idx_t row) const {
 ParquetVariantNode ParquetVariantIterator::BinaryRoot() const {
   //! The metadata and the value share the same blob: the value bytes start
   //! right after the metadata
-  const auto metadata_size = GetMetadata().total_size;
+  const auto metadata_size = GetMetadata().TotalSize();
   const auto blob = metadata[current_row].GetValueUnsafe().AsView();
   auto blob_start = const_data_ptr_cast(blob.data());
   auto blob_end = blob_start + blob.size();
@@ -665,56 +552,37 @@ ParquetObjectIterator ParquetVariantNode::GetObjectChildren(
   VariantIterationOrder order) const {
   (void)order;
   D_ASSERT(kind == Kind::BINARY);
-  return ParquetObjectIterator(*state, state->GetMetadata(), binary,
-                               binary_end);
+  return ParquetObjectIterator(*state, binary, binary_end);
 }
 
 ParquetArrayIterator ParquetVariantNode::GetArrayChildren() const {
   D_ASSERT(kind == Kind::BINARY);
-  return ParquetArrayIterator(*state, state->GetMetadata(), binary, binary_end);
+  return ParquetArrayIterator(*state, binary, binary_end);
 }
 
 //===--------------------------------------------------------------------===//
 // ParquetObjectIterator
 //===--------------------------------------------------------------------===//
 ParquetObjectIterator::ParquetObjectIterator(
-  const ParquetVariantIterator& state, const VariantMetadata& metadata,
-  const_data_ptr_t data, const_data_ptr_t end) {
-  BinaryObjectReader reader(metadata, data, end);
-  for (idx_t i = 0; i < reader.count; i++) {
+  const ParquetVariantIterator& state, const_data_ptr_t data,
+  const_data_ptr_t end) {
+  const auto& metadata = state.GetMetadata();
+  const VariantChildren children(data, end);
+  ordered_entries.reserve(children.Count());
+  for (idx_t i = 0; i < children.Count(); i++) {
     ordered_entries.push_back(ParquetObjectEntry{
-      reader.Key(i),
-      ParquetVariantNode::MakeBinary(state, reader.Child(i), end)});
+      string_t(metadata.Key(children.KeyId(i))),
+      ParquetVariantNode::MakeBinary(state, children.Child(i), end)});
   }
-  absl::c_sort(ordered_entries,
-               [](const ParquetObjectEntry& a, const ParquetObjectEntry& b) {
-                 return a.key < b.key;
-               });
-}
-
-//===--------------------------------------------------------------------===//
-// ParquetArrayIterator
-//===--------------------------------------------------------------------===//
-ParquetArrayIterator::ParquetArrayIterator(const ParquetVariantIterator& state,
-                                           const VariantMetadata& metadata,
-                                           const_data_ptr_t data,
-                                           const_data_ptr_t end)
-  : state(state) {
-  (void)metadata;
-  BinaryArrayReader reader(data, end);
-  length = reader.count;
-  field_offsets = reader.field_offsets;
-  values = reader.values;
-  binary_end = end;
-  field_offset_size = reader.field_offset_size;
+  const auto by_key = [](const ParquetObjectEntry& a,
+                         const ParquetObjectEntry& b) { return a.key < b.key; };
+  if (!absl::c_is_sorted(ordered_entries, by_key)) {
+    absl::c_sort(ordered_entries, by_key);
+  }
 }
 
 ParquetVariantNode ParquetArrayIterator::operator[](idx_t i) const {
-  auto child = values + LoadVarLE(field_offset_size,
-                                  field_offsets + (i * field_offset_size));
-  //! The child's header byte must be readable
-  CheckBinaryRead(child, 1, binary_end);
-  return ParquetVariantNode::MakeBinary(state.get(), child, binary_end);
+  return ParquetVariantNode::MakeBinary(state.get(), children.Child(i), end);
 }
 
 void ParquetVariantIterator::EmitBinary(const_data_ptr_t data,

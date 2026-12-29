@@ -154,8 +154,7 @@ struct ParquetObjectEntry {
 class ParquetObjectIterator {
  public:
   ParquetObjectIterator(const ParquetVariantIterator& state,
-                        const VariantMetadata& metadata, const_data_ptr_t data,
-                        const_data_ptr_t end);
+                        const_data_ptr_t data, const_data_ptr_t end);
 
  public:
   const ParquetObjectEntry* begin() const {  // NOLINT: match stl API
@@ -173,24 +172,17 @@ class ParquetObjectIterator {
 class ParquetArrayIterator {
  public:
   ParquetArrayIterator(const ParquetVariantIterator& state,
-                       const VariantMetadata& metadata, const_data_ptr_t data,
-                       const_data_ptr_t end);
+                       const_data_ptr_t data, const_data_ptr_t end)
+    : state(state), children(data, end), end(end) {}
 
  public:
-  idx_t size() const { return length; }
+  idx_t size() const { return children.Count(); }
   ParquetVariantNode operator[](idx_t i) const;
 
  private:
   std::reference_wrapper<const ParquetVariantIterator> state;
-  idx_t length;
-
-  //! Where to read each element's value offset, and the values base
-  const_data_ptr_t field_offsets = nullptr;
-  const_data_ptr_t values = nullptr;
-  //! One past the end of the 'value' blob (for bounds-checking the binary
-  //! reads)
-  const_data_ptr_t binary_end = nullptr;
-  uint32_t field_offset_size = 0;
+  VariantChildren children;
+  const_data_ptr_t end;
 };
 
 //! Iterates a shredded Parquet VARIANT column (metadata + group), handing out

@@ -133,9 +133,9 @@ static void CreateMetadata(UnifiedVariantVectorData& variant, Vector& metadata,
 
 #ifdef DEBUG
     auto decoded_metadata = VariantMetadata(metadata_blob);
-    D_ASSERT(decoded_metadata.strings.size() == dictionary_count);
+    D_ASSERT(decoded_metadata.KeyCount() == dictionary_count);
     for (idx_t i = 0; i < dictionary_count; i++) {
-      D_ASSERT(decoded_metadata.strings[i] == variant.GetKey(row, i).AsView());
+      D_ASSERT(decoded_metadata.Key(i) == variant.GetKey(row, i).AsView());
     }
 #endif
   }

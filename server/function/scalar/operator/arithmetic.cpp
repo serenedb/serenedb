@@ -11,10 +11,12 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <array>
 #include <cmath>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/bignum_t.hpp"
@@ -31,12 +33,12 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
 #include "server/function/scalar/operator/functions.hpp"
-#include "server/function/scalar/operator/interpolate.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar/operator/numeric_binary.hpp"
 #include "server/function/scalar/operator/operators.hpp"
@@ -341,6 +343,33 @@ std::unique_ptr<BaseStatistics> PropagateFloatingStats(
   return result.ToUnique();
 }
 
+struct DecimalShape {
+  uint8_t width;
+  uint8_t scale;
+};
+
+std::optional<DecimalShape> DecimalShapeOf(BindScalarFunctionInput& input,
+                                           const Expression& argument) {
+  const auto& type = argument.GetReturnType();
+  if (type.IsUnknown()) {
+    return std::nullopt;
+  }
+  DecimalShape shape;
+  if (!type.GetDecimalProperties(shape.width, shape.scale)) {
+    const auto& arguments = input.GetArguments();
+    const std::array types{
+      arguments[0]->GetReturnType(),
+      arguments[1]->GetReturnType(),
+    };
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+      ERR_MSG("No function matches the given name and argument types '",
+              Function::CallToString(input.GetBoundFunction().GetName(), types),
+              "'. You might need to add explicit type casts."));
+  }
+  return shape;
+}
+
 template<bool IS_MODULO = false>
 std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(
   BindScalarFunctionInput& input) {
@@ -350,23 +379,15 @@ std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(
 
   // get the max width and scale of the input arguments
   uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
-  for (idx_t i = 0; i < arguments.size(); i++) {
-    if (arguments[i]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+  for (const auto& argument : arguments) {
+    const auto shape = DecimalShapeOf(input, *argument);
+    if (!shape) {
       continue;
     }
-    uint8_t width, scale;
-    auto can_convert =
-      arguments[i]->GetReturnType().GetDecimalProperties(width, scale);
-    if (!can_convert) {
-      throw InternalException("Could not convert type %s to a decimal.",
-                              arguments[i]->GetReturnType().ToString());
-    }
-    if (width > max_width) {
-      max_width = width;
-    }
-    max_scale = std::max<uint8_t>(scale, max_scale);
+    max_width = std::max(shape->width, max_width);
+    max_scale = std::max(shape->scale, max_scale);
     max_width_over_scale =
-      std::max<uint8_t>(width - scale, max_width_over_scale);
+      std::max<uint8_t>(shape->width - shape->scale, max_width_over_scale);
   }
   D_ASSERT(max_width > 0);
   uint8_t required_width =
@@ -1286,20 +1307,14 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(
 
   uint8_t result_width = 0, result_scale = 0;
   uint8_t max_width = 0;
-  for (idx_t i = 0; i < arguments.size(); i++) {
-    if (arguments[i]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
+  for (const auto& argument : arguments) {
+    const auto shape = DecimalShapeOf(input, *argument);
+    if (!shape) {
       continue;
     }
-    uint8_t width, scale;
-    auto can_convert =
-      arguments[i]->GetReturnType().GetDecimalProperties(width, scale);
-    if (!can_convert) {
-      throw InternalException("Could not convert type %s to a decimal?",
-                              arguments[i]->GetReturnType().ToString());
-    }
-    max_width = std::max<uint8_t>(width, max_width);
-    result_width += width;
-    result_scale += scale;
+    max_width = std::max(shape->width, max_width);
+    result_width += shape->width;
+    result_scale += shape->scale;
   }
   D_ASSERT(max_width > 0);
   if (result_scale > Decimal::MAX_WIDTH_DECIMAL) {
@@ -1925,86 +1940,6 @@ ScalarFunctionSet FmodFun::GetFunctions() {
   add(LogicalType::DOUBLE, BindFmod<double>);
   fmod.SetFallible();
   return fmod;
-}
-
-//===--------------------------------------------------------------------===//
-// Linear Interpolation
-//===--------------------------------------------------------------------===//
-
-template<>
-double InterpolateOperator::Operation(const double& lo, const double d,
-                                      const double& hi) {
-  return lo * (1.0 - d) + hi * d;
-}
-
-template<>
-dtime_t InterpolateOperator::Operation(const dtime_t& lo, const double d,
-                                       const dtime_t& hi) {
-  return dtime_t(std::llround(static_cast<double>(lo.value) * (1.0 - d) +
-                              static_cast<double>(hi.value) * d));
-}
-
-template<>
-dtime_tz_t InterpolateOperator::Operation(const dtime_tz_t& lo, const double d,
-                                          const dtime_tz_t& hi) {
-  if (lo == hi) {
-    return lo;
-  }
-  return Time::FromUTCMicros(
-    Operation(dtime_t(lo.utc_micros()), d, dtime_t(hi.utc_micros())).value);
-}
-
-template<>
-timestamp_t InterpolateOperator::Operation(const timestamp_t& lo,
-                                           const double d,
-                                           const timestamp_t& hi) {
-  return timestamp_t(std::llround(static_cast<double>(lo.value) * (1.0 - d) +
-                                  static_cast<double>(hi.value) * d));
-}
-
-template<>
-hugeint_t InterpolateOperator::Operation(const hugeint_t& lo, const double d,
-                                         const hugeint_t& hi) {
-  hugeint_t delta_hugeint = hi;
-  if (Hugeint::TrySubtractInPlace(delta_hugeint, lo)) {
-    const auto delta = Hugeint::Cast<double>(delta_hugeint);
-    return lo + Hugeint::Convert(delta * d);
-  }
-
-  // if delta overflows, we fall back to original subtraction to avoid UB
-  // only happens when lo and hi are so apart that their difference can't be
-  // stored in a hugeint
-  return Hugeint::Convert(
-    Operation(Hugeint::Cast<double>(lo), d, Hugeint::Cast<double>(hi)));
-}
-
-template<>
-uhugeint_t InterpolateOperator::Operation(const uhugeint_t& lo, const double d,
-                                          const uhugeint_t& hi) {
-  return Uhugeint::Convert(
-    Operation(Uhugeint::Cast<double>(lo), d, Uhugeint::Cast<double>(hi)));
-}
-
-static interval_t MultiplyByDouble(const interval_t& i,
-                                   const double& d) {  // NOLINT
-  D_ASSERT(d >= 0 && d <= 1);
-  return Interval::FromMicro(
-    std::llround(static_cast<double>(Interval::GetMicro(i)) * d));
-}
-
-inline interval_t operator+(const interval_t& lhs, const interval_t& rhs) {
-  return Interval::FromMicro(Interval::GetMicro(lhs) + Interval::GetMicro(rhs));
-}
-
-inline interval_t operator-(const interval_t& lhs, const interval_t& rhs) {
-  return Interval::FromMicro(Interval::GetMicro(lhs) - Interval::GetMicro(rhs));
-}
-
-template<>
-interval_t InterpolateOperator::Operation(const interval_t& lo, const double d,
-                                          const interval_t& hi) {
-  const interval_t delta = hi - lo;
-  return lo + MultiplyByDouble(delta, d);
 }
 
 }  // namespace duckdb

@@ -644,8 +644,7 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
       hugeint_t value;
       value.lower = Load<uint64_t>(value_data);
       value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
-      auto& limit = Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL];
-      if (value >= limit || value <= -limit) {
+      if (!Decimal::FitsInt128Width(value)) {
         throw IOException(
           "Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the "
           "maximum width of %d",

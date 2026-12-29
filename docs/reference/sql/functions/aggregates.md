@@ -340,6 +340,8 @@ Concatenates the column string values with a separator. This function is [affect
 
 Calculates the sum of all non-null values in `arg` / counts `true` values when `arg` is boolean. `arg` can also be an `INTERVAL` or a `TIME`, whose sum is an `INTERVAL`. The floating-point versions of this function are [affected by ordering](#order-by-clause-in-aggregate-functions).
 
+The sum of integers is a `HUGEINT`, of `UHUGEINT` values a `UHUGEINT`, of `DECIMAL(p, s)` values a `DECIMAL(38, s)`, and of `REAL` values a `DOUBLE`. A sum of integers or decimals that does not fit, such as a `DECIMAL` one of more than 38 digits, fails with SQLSTATE `22003` (`numeric_value_out_of_range`).
+
 <SqlLogicTest id="reference/sql/functions/aggregates/sum" />
 
 #### `weighted_avg(arg, weight)`
@@ -459,7 +461,7 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 
 <div className="docs-table-properties">
 
-| **Description** | The median absolute deviation. Temporal types return a positive `INTERVAL`. |
+| **Description** | The median absolute deviation. Temporal types return a positive `INTERVAL`. An infinite timestamp is infinitely far from every other one, and an infinite result is an error with SQLSTATE `22008` (`datetime_field_overflow`). |
 | :--- | :--- |
 | **Formula** | `median(abs(x - median(x)))` |
 
@@ -494,6 +496,8 @@ They all ignore `NULL` values (in the case of a single input column `x`), or pai
 | **Formula** | - |
 
 </div>
+
+Integers give a `DOUBLE`, a `DATE` gives a `TIMESTAMP`, and other types give their own type. An interpolated `DECIMAL` is cut off after the last digit of its type, so the middle of `0.01` and `0.04` is `0.02`. An interpolated timestamp, time or interval is rounded to the microsecond. Between a finite and an infinite timestamp the result is that infinity, and between `-infinity` and `infinity` it is an error with SQLSTATE `22008` (`datetime_field_overflow`).
 
 #### `quantile_disc(x, pos)`
 

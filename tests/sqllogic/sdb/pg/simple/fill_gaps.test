@@ -1,0 +1,52 @@
+control substitution on
+
+# fill() continues the line of the nearest known rows over gaps of any length: no known row, one, two neighbours, the ends, one in every 2049, the first 2048, the last 3000.
+query
+WITH parts AS (
+  SELECT p, i, CASE WHEN p = 0 THEN false
+                    WHEN p = 1 THEN i = 4000
+                    WHEN p = 2 THEN i IN (3000, 3001)
+                    WHEN p = 3 THEN i IN (0, 9999)
+                    WHEN p = 4 THEN i % 2049 = 5
+                    WHEN p = 5 THEN i < 2048
+                    ELSE i >= 7000 END AS known
+  FROM range(7) a(p), range(10000) b(i)
+)
+SELECT p, count(up) AS up, count(*) FILTER (WHERE up = 3 * i - 5) AS up_on_line, count(down) AS down, count(*) FILTER (WHERE down = 3 * i - 5) AS down_on_line,
+       count(by_rank) AS by_rank, count(*) FILTER (WHERE by_rank = 3 * i - 5) AS rank_on_line
+FROM (SELECT p, i, fill(CASE WHEN known THEN 3 * i - 5 END) OVER (PARTITION BY p ORDER BY i) AS up,
+             fill(CASE WHEN known THEN 3 * i - 5 END) OVER (PARTITION BY p ORDER BY i DESC) AS down,
+             fill(CASE WHEN known THEN 3 * i - 5 END ORDER BY i) OVER (PARTITION BY p ORDER BY hash(i)) AS by_rank
+      FROM parts) t
+GROUP BY p
+ORDER BY p;
+----
+p	up	up_on_line	down	down_on_line	by_rank	rank_on_line
+0	0	0	0	0	0	0
+1	10000	1	10000	1	10000	1
+2	10000	10000	10000	10000	10000	10000
+3	10000	10000	10000	10000	10000	10000
+4	10000	10000	10000	10000	10000	10000
+5	10000	10000	10000	10000	10000	10000
+6	10000	10000	10000	10000	10000	10000
+
+# A long gap takes no longer per row than a short one.
+statement ok
+SET max_execution_time = 5000 * ${SDB_SLOWDOWN};
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE up IS DISTINCT FROM i) AS up, count(*) FILTER (WHERE down IS DISTINCT FROM i) AS down,
+       count(*) FILTER (WHERE round(doubles, 6) IS DISTINCT FROM i) AS doubles, count(none) AS none
+FROM (SELECT i, fill(CASE WHEN i IN (100000, 200000) THEN i END) OVER (ORDER BY i) AS up, fill(CASE WHEN i IN (100000, 200000) THEN i END) OVER (ORDER BY i DESC) AS down,
+             fill(CASE WHEN i IN (100000, 200000) THEN i::DOUBLE END) OVER (ORDER BY i) AS doubles, fill(NULL::INTEGER) OVER (ORDER BY i) AS none
+      FROM range(300001) t(i)) t;
+----
+rows	up	down	doubles	none
+300001	0	0	0	0
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE by_rank IS DISTINCT FROM i) AS by_rank
+FROM (SELECT i, fill(CASE WHEN i // 10000 % 2 = 0 THEN i END ORDER BY i) OVER (ORDER BY hash(i)) AS by_rank FROM range(200001) t(i)) t;
+----
+rows	by_rank
+200001	0

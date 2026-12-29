@@ -19,6 +19,7 @@
 #include <vector>
 
 #include "iresearch/types/column_index.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/statistics/base.hpp"
@@ -284,8 +285,14 @@ std::optional<Value> TryGetCountOrSum(
   if (info.sum_of == SumOf::NOTHING) {
     return Value::BIGINT(NumericCast<int64_t>(count));
   }
-  return count == 0 ? Value(result_type)
-                    : Value::HUGEINT(sum).WithType(result_type);
+  if (count == 0) {
+    return Value(result_type);
+  }
+  if (result_type.id() == LogicalTypeId::DECIMAL &&
+      !Decimal::FitsInt128Width(sum)) {
+    return std::nullopt;
+  }
+  return Value::HUGEINT(sum).WithType(result_type);
 }
 
 bool GroupingSetCanIntroduceNull(const LogicalAggregate& aggr,

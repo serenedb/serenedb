@@ -1,0 +1,103 @@
+control substitution on
+
+# description: Test approx_quantile with DECIMAL types
+
+statement ok
+CREATE TABLE decimals(d DECIMAL(10,2));
+
+statement ok
+INSERT INTO decimals VALUES (1.55);
+
+# the result keeps the DECIMAL type, width and scale of the input
+query
+SELECT approx_quantile(d, 0.5), typeof(approx_quantile(d, 0.5)) FROM decimals;
+----
+approx_quantile	typeof
+1.55	DECIMAL(10,2)
+
+query
+SELECT approx_quantile(d, [0.1, 0.9]), typeof(approx_quantile(d, [0.1, 0.9])) FROM decimals;
+----
+approx_quantile	typeof
+{1.55,1.55}	DECIMAL(10,2)[]
+
+# every physical type a DECIMAL can be stored as
+foreach width 4 9 18 38
+
+query
+SELECT approx_quantile(1.55::DECIMAL(${width},2), 0.5), typeof(approx_quantile(1.55::DECIMAL(${width},2), 0.5)) = 'DECIMAL(${width},2)' AS kept;
+----
+approx_quantile	kept
+1.55	t
+
+endloop
+
+# an exported state keeps the type
+query
+SELECT finalize(approx_quantile(d, 0.5) EXPORT_STATE) = approx_quantile(d, 0.5) FROM decimals;
+----
+?column?
+t
+
+# the largest values of every width stay within it, although a DOUBLE rounds them up
+foreach width 4 9 18 19 38
+
+foreach scale 0 2
+
+foreach sign + -
+
+statement ok
+CREATE OR REPLACE TABLE extremes AS
+SELECT d, approx_quantile(d, 0.5) q, approx_quantile(d, [0, 0.5, 1]) qs,
+       approx_quantile(d, 0.5) EXPORT_STATE s, approx_quantile(d, [0, 0.5, 1]) EXPORT_STATE ss
+FROM (
+    SELECT ('${sign}' || repeat('9', ${width} - ${scale}) ||
+            CASE WHEN ${scale} = 0 THEN '' ELSE '.' || repeat('9', ${scale}) END)::DECIMAL(${width},${scale}) d
+) t
+GROUP BY d;
+
+query
+SELECT q = TRY_CAST(q::VARCHAR AS DECIMAL(${width},${scale})) AS fits, abs(q) <= abs(d) AND sign(q) = sign(d) AS bounded,
+       qs = [q, q, q] AS same, typeof(q) = 'DECIMAL(${width},${scale})' AS kept
+FROM extremes;
+----
+fits	bounded	same	kept
+t	t	t	t
+
+query
+SELECT finalize(s) = q AS one, finalize(ss) = qs AS list FROM extremes;
+----
+one	list
+t	t
+
+query
+SELECT finalize(combine_aggr(s)) = max(q) AS one, (finalize(combine_aggr(ss)))[2] = max(q) AS list
+FROM (FROM extremes UNION ALL FROM extremes) t;
+----
+one	list
+t	t
+
+endloop
+
+endloop
+
+endloop
+
+query
+SELECT approx_quantile('9999999999999999.99'::DECIMAL(18,2), 0.5),
+       approx_quantile('-9999999999999999.99'::DECIMAL(18,2), 0.5);
+----
+approx_quantile	approx_quantile
+9999999999999999.99	-9999999999999999.99
+
+# empty and all-NULL groups
+foreach condition true false
+
+query
+SELECT approx_quantile(d, 0.5) IS NULL AS one, approx_quantile(d, [0, 1]) IS NULL AS list
+FROM (SELECT NULL::DECIMAL(18,2) d WHERE ${condition}) t;
+----
+one	list
+t	t
+
+endloop

@@ -1,0 +1,209 @@
+control substitution on
+
+# description: Casts from DOUBLE and FLOAT to HUGEINT and UHUGEINT at the bounds of the destination range
+
+# -2**127 is exactly representable as DOUBLE and FLOAT and is the HUGEINT minimum
+query
+SELECT CAST(-1.7014118346046923e38::DOUBLE AS HUGEINT) AS a,
+       TRY_CAST(-1.7014118346046923e38::DOUBLE AS HUGEINT) AS b,
+       CAST('-1.7014118346046923e38'::FLOAT AS HUGEINT) AS c,
+       TRY_CAST('-1.7014118346046923e38'::FLOAT AS HUGEINT) AS d;
+----
+a	b	c	d
+-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728
+
+# the minimum round trips through DOUBLE
+query
+SELECT CAST('-170141183460469231731687303715884105728'::HUGEINT::DOUBLE AS HUGEINT) = '-170141183460469231731687303715884105728'::HUGEINT AS same;
+----
+same
+t
+
+# the BIGINT and INTEGER minima cast the same way
+query
+SELECT CAST(-9223372036854775808::DOUBLE AS BIGINT) AS a, CAST(-2147483648::DOUBLE AS INTEGER) AS b;
+----
+a	b
+-9223372036854775808	-2147483648
+
+# the next double and float above the minimum
+query
+SELECT CAST(-1.7014118346046921e38::DOUBLE AS HUGEINT) AS a, CAST('-1.7014117331926443e38'::FLOAT AS HUGEINT) AS b;
+----
+a	b
+-170141183460469212842221372237303250944	-170141173319264429905852091742258462720
+
+# the next double and float below the minimum
+statement error
+SELECT CAST(-1.7014118346046927e38::DOUBLE AS HUGEINT);
+----
+<REGEX>:.*Type DOUBLE with value -1\.7014118346046927e\+38 can't be cast because the value is out of range for the destination type INT128.*
+
+
+statement error
+SELECT CAST('-1.7014120374287884e38'::FLOAT AS HUGEINT);
+----
+<REGEX>:.*Type FLOAT with value -1\.701412e\+38 can't be cast because the value is out of range for the destination type INT128.*
+
+
+query
+SELECT TRY_CAST(-1.7014118346046927e38::DOUBLE AS HUGEINT) AS a, TRY_CAST('-1.7014120374287884e38'::FLOAT AS HUGEINT) AS b;
+----
+a	b
+NULL	NULL
+
+# 2**127 is one above the HUGEINT maximum
+statement error
+SELECT CAST(1.7014118346046923e38::DOUBLE AS HUGEINT);
+----
+<REGEX>:.*Type DOUBLE with value 1\.7014118346046923e\+38 can't be cast because the value is out of range for the destination type INT128.*
+
+
+statement error
+SELECT CAST('1.7014118346046923e38'::FLOAT AS HUGEINT);
+----
+<REGEX>:.*Type FLOAT with value 1\.7014118e\+38 can't be cast because the value is out of range for the destination type INT128.*
+
+
+query
+SELECT TRY_CAST(1.7014118346046923e38::DOUBLE AS HUGEINT) AS a, TRY_CAST('1.7014118346046923e38'::FLOAT AS HUGEINT) AS b;
+----
+a	b
+NULL	NULL
+
+# the largest double and float below 2**127
+query
+SELECT CAST(1.7014118346046921e38::DOUBLE AS HUGEINT) AS a, CAST('1.7014117331926443e38'::FLOAT AS HUGEINT) AS b;
+----
+a	b
+170141183460469212842221372237303250944	170141173319264429905852091742258462720
+
+# 2**127 and the largest double below it fit UHUGEINT
+query
+SELECT CAST(1.7014118346046923e38::DOUBLE AS UHUGEINT) AS a, CAST('1.7014118346046923e38'::FLOAT AS UHUGEINT) AS b,
+       CAST(1.7014118346046921e38::DOUBLE AS UHUGEINT) AS c;
+----
+a	b	c
+170141183460469231731687303715884105728	170141183460469231731687303715884105728	170141183460469212842221372237303250944
+
+# the largest double and float below 2**128
+query
+SELECT CAST(3.4028236692093843e38::DOUBLE AS UHUGEINT) AS a, CAST('3.4028234663852886e38'::FLOAT AS UHUGEINT) AS b;
+----
+a	b
+340282366920938425684442744474606501888	340282346638528859811704183484516925440
+
+# 2**128 is one above the UHUGEINT maximum; FLOAT cannot hold it, its largest finite value is tested above
+statement error
+SELECT CAST(3.402823669209385e38::DOUBLE AS UHUGEINT);
+----
+<REGEX>:.*Type DOUBLE with value 3\.402823669209385e\+38 can't be cast because the value is out of range for the destination type UINT128.*
+
+
+query
+SELECT TRY_CAST(3.402823669209385e38::DOUBLE AS UHUGEINT) AS a;
+----
+a
+NULL
+
+# the casts round half to even before the range check, so -0.5 rounds to zero and fits UHUGEINT
+query
+SELECT CAST(-0.0::DOUBLE AS UHUGEINT) AS a, CAST(0.0::DOUBLE AS UHUGEINT) AS b, CAST(-0.5::DOUBLE AS UHUGEINT) AS c, CAST('-0.5'::FLOAT AS UHUGEINT) AS d;
+----
+a	b	c	d
+0	0	0	0
+
+query
+SELECT TRY_CAST(-0.5000000000000001::DOUBLE AS UHUGEINT) AS a, TRY_CAST('-0.50000006'::FLOAT AS UHUGEINT) AS b;
+----
+a	b
+NULL	NULL
+
+statement error
+SELECT CAST(-0.5000000000000001::DOUBLE AS UHUGEINT);
+----
+<REGEX>:.*Type DOUBLE with value -0\.5000000000000001 can't be cast because the value is out of range for the destination type UINT128.*
+
+
+statement error
+SELECT CAST('-0.50000006'::FLOAT AS UHUGEINT);
+----
+<REGEX>:.*Type FLOAT with value -0\.50000006 can't be cast because the value is out of range for the destination type UINT128.*
+
+
+query
+SELECT CAST('0.0'::FLOAT AS UHUGEINT) AS a, CAST('-0.0'::FLOAT AS UHUGEINT) AS b;
+----
+a	b
+0	0
+
+query
+SELECT CAST(-0.0::DOUBLE AS HUGEINT) AS a, CAST(0.0::DOUBLE AS HUGEINT) AS b, CAST('-0.0'::FLOAT AS HUGEINT) AS c, CAST('0.0'::FLOAT AS HUGEINT) AS d;
+----
+a	b	c	d
+0	0	0	0
+
+# NaN and the infinities raise, and give NULL under TRY_CAST
+foreach type DOUBLE FLOAT
+
+foreach target HUGEINT UHUGEINT
+
+foreach value nan inf -inf
+
+statement error
+SELECT CAST('${value}'::${type} AS ${target});
+----
+<REGEX>:.*can't be cast because the value is out of range for the destination type U?INT128.*
+
+
+query
+SELECT TRY_CAST('${value}'::${type} AS ${target}) AS tried;
+----
+tried
+NULL
+
+endloop
+
+endloop
+
+endloop
+
+# a column with NULLs between the edges
+statement ok
+CREATE TABLE doubles AS SELECT * FROM (VALUES
+    (1, -1.7014118346046923e38::DOUBLE),
+    (2, NULL),
+    (3, -1.7014118346046927e38::DOUBLE),
+    (4, -0.0::DOUBLE),
+    (5, 1.7014118346046921e38::DOUBLE),
+    (6, NULL),
+    (7, 1.7014118346046923e38::DOUBLE),
+    (8, 'nan'::DOUBLE)
+) t(id, d);
+
+query
+SELECT id, TRY_CAST(d AS HUGEINT) AS from_double, TRY_CAST(d::FLOAT AS HUGEINT) AS from_float FROM doubles ORDER BY id;
+----
+id	from_double	from_float
+1	-170141183460469231731687303715884105728	-170141183460469231731687303715884105728
+2	NULL	NULL
+3	NULL	-170141183460469231731687303715884105728
+4	0	0
+5	170141183460469212842221372237303250944	NULL
+6	NULL	NULL
+7	NULL	NULL
+8	NULL	NULL
+
+query
+SELECT id, CAST(d AS HUGEINT) AS h FROM doubles WHERE id IN (1, 2, 4, 5) ORDER BY id;
+----
+id	h
+1	-170141183460469231731687303715884105728
+2	NULL
+4	0
+5	170141183460469212842221372237303250944
+
+statement error
+SELECT CAST(d AS HUGEINT) FROM doubles;
+----
+<REGEX>:.*Type DOUBLE with value -1\.7014118346046927e\+38 can't be cast because the value is out of range for the destination type INT128.*

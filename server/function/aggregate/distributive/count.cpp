@@ -9,13 +9,11 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/operator/add.hpp"
-#include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -30,14 +28,8 @@ struct BaseCountFunction {
   template<typename STATE, typename OP>
   static void RepeatedCombine(const STATE& source, STATE& target,
                               AggregateInputData&, idx_t count) {
-    STATE repeated_count;
-    if (!TryMultiplyOperator::Operation(source, static_cast<STATE>(count),
-                                        repeated_count)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
-    }
-    if (!TryAddOperator::Operation(target, repeated_count, target)) {
-      throw OutOfRangeException("Overflow in repeated aggregate state combine");
-    }
+    RepeatedStateValue::Add(target,
+                            RepeatedStateValue::Multiply(source, count));
   }
 
   template<typename T, typename STATE>

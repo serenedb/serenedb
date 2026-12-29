@@ -1,0 +1,37 @@
+# description: DECIMAL arithmetic with a VARIANT operand needs a cast
+
+statement error
+SELECT 10.0 % (2.0)::VARIANT;
+----
+<REGEX>:.*add (an explicit cast|explicit type casts).*
+
+
+statement error
+SELECT 10.0 + (2.0)::VARIANT;
+----
+<REGEX>:.*add (an explicit cast|explicit type casts).*
+
+
+statement error
+SELECT 1.5::VARIANT - 1.5;
+----
+<REGEX>:.*add (an explicit cast|explicit type casts).*
+
+
+statement error
+SELECT 10.5 * 1::VARIANT;
+----
+<REGEX>:.*add (an explicit cast|explicit type casts).*
+
+
+statement error
+SELECT TRY(1.5 + 1::VARIANT);
+----
+<REGEX>:.*add (an explicit cast|explicit type casts).*
+
+
+query
+SELECT 10.5 + (1::VARIANT)::DECIMAL(5,1) AS sum;
+----
+sum
+11.5

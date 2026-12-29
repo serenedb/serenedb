@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <cmath>
+
+#include "iresearch/types/cast_rows.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
@@ -81,7 +84,6 @@ class Uhugeint {
     }
     const auto low = absl::uint128(lhs.lower) * rhs.lower;
     const auto factor = lhs.upper != 0 ? rhs.lower : lhs.lower;
-#if (__GNUC__ >= 5) || defined(__clang__)
     uint64_t cross;
     if (__builtin_mul_overflow(lhs.upper | rhs.upper, factor, &cross)) {
       return false;
@@ -90,13 +92,6 @@ class Uhugeint {
     if (__builtin_add_overflow(absl::Uint128High64(low), cross, &upper)) {
       return false;
     }
-#else
-    const auto cross = absl::uint128(lhs.upper | rhs.upper) * factor;
-    const auto upper = absl::Uint128High64(low) + absl::Uint128Low64(cross);
-    if (absl::Uint128High64(cross) != 0 || upper < absl::Uint128High64(low)) {
-      return false;
-    }
-#endif
     result = uhugeint_t(upper, absl::Uint128Low64(low));
     return true;
   }
@@ -138,23 +133,11 @@ class Uhugeint {
   }
 
   static bool TryAddInPlace(uhugeint_t& lhs, uhugeint_t rhs) {
-#if (__GNUC__ >= 5) || defined(__clang__)
     uint64_t upper;
     auto carry = __builtin_add_overflow(lhs.lower, rhs.lower, &lhs.lower);
     auto overflow = __builtin_add_overflow(lhs.upper, rhs.upper, &upper);
     overflow |= __builtin_add_overflow(upper, uint64_t(carry), &lhs.upper);
     return !overflow;
-#else
-    uint64_t new_upper = lhs.upper + rhs.upper;
-    bool no_overflow = !(new_upper < lhs.upper || new_upper < rhs.upper);
-    new_upper += (lhs.lower + rhs.lower) < lhs.lower;
-    if (new_upper < lhs.upper || new_upper < rhs.upper) {
-      no_overflow = false;
-    }
-    lhs.upper = new_upper;
-    lhs.lower += rhs.lower;
-    return no_overflow;
-#endif
   }
 
   template<bool CHECK_OVERFLOW = true>
@@ -167,20 +150,11 @@ class Uhugeint {
   }
 
   static bool TrySubtractInPlace(uhugeint_t& lhs, uhugeint_t rhs) {
-#if (__GNUC__ >= 5) || defined(__clang__)
     uint64_t upper;
     auto borrow = __builtin_sub_overflow(lhs.lower, rhs.lower, &lhs.lower);
     auto overflow = __builtin_sub_overflow(lhs.upper, rhs.upper, &upper);
     overflow |= __builtin_sub_overflow(upper, uint64_t(borrow), &lhs.upper);
     return !overflow;
-#else
-    uint64_t new_upper =
-      lhs.upper - rhs.upper - ((lhs.lower - rhs.lower) > lhs.lower);
-    bool no_overflow = !(new_upper > lhs.upper);
-    lhs.lower -= rhs.lower;
-    lhs.upper = new_upper;
-    return no_overflow;
-#endif
   }
 
   template<bool CHECK_OVERFLOW = true>
@@ -198,9 +172,6 @@ class Uhugeint {
                            uhugeint_t& remainder) {
     return uhugeint_t::DivMod(lhs, rhs, remainder);
   }
-
-  static int Sign(hugeint_t n);
-  static hugeint_t Abs(hugeint_t n);
 
   // comparison operators
   static bool Equals(uhugeint_t lhs, uhugeint_t rhs) { return lhs == rhs; }
@@ -309,9 +280,15 @@ inline bool Uhugeint::TryCast(uhugeint_t input, uhugeint_t& result) {
   return true;
 }
 template<>
-bool Uhugeint::TryCast(uhugeint_t input, float& result);
+inline bool Uhugeint::TryCast(uhugeint_t input, float& result) {
+  result = irs::casts::WideToFloating<float>(input.upper, input.lower);
+  return true;
+}
 template<>
-bool Uhugeint::TryCast(uhugeint_t input, double& result);
+inline bool Uhugeint::TryCast(uhugeint_t input, double& result) {
+  result = irs::casts::WideToFloating<double>(input.upper, input.lower);
+  return true;
+}
 
 template<typename SRC>
 inline bool UhugeintTryConvertInteger(SRC value, uhugeint_t& result) {
@@ -362,8 +339,18 @@ inline bool Uhugeint::TryConvert(uhugeint_t value, uhugeint_t& result) {
   return true;
 }
 template<>
-bool Uhugeint::TryConvert(float value, uhugeint_t& result);
+inline bool Uhugeint::TryConvert(double value, uhugeint_t& result) {
+  if (!(value >= 0 && value < 0x1p128)) {
+    return false;
+  }
+  const double upper = std::floor(value * 0x1p-64);
+  result = uhugeint_t(static_cast<uint64_t>(upper),
+                      static_cast<uint64_t>(value - upper * 0x1p64));
+  return true;
+}
 template<>
-bool Uhugeint::TryConvert(double value, uhugeint_t& result);
+inline bool Uhugeint::TryConvert(float value, uhugeint_t& result) {
+  return TryConvert(static_cast<double>(value), result);
+}
 
 }  // namespace duckdb

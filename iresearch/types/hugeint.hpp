@@ -11,6 +11,9 @@
 
 #pragma once
 
+#include <cmath>
+
+#include "iresearch/types/cast_rows.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
@@ -21,9 +24,6 @@ namespace duckdb {
 //! The Hugeint class contains static operations for the INT128 type
 class Hugeint {
  public:
-  constexpr static const char* HUGEINT_MINIMUM_STRING =
-    "-170141183460469231731687303715884105728";
-
   //! Convert a hugeint object to a string
   static std::string ToString(hugeint_t input);
 
@@ -100,19 +100,12 @@ class Hugeint {
       left_high != 0 ? absl::Uint128Low64(left) : absl::Uint128Low64(right);
     const auto low = absl::uint128(wide_low) * narrow;
     const auto high = absl::uint128(left_high | right_high) * narrow;
-#if (__GNUC__ >= 5) || defined(__clang__)
     uint64_t top;
     if (absl::Uint128High64(high) != 0 ||
         __builtin_add_overflow(absl::Uint128High64(low),
                                absl::Uint128Low64(high), &top)) {
       return false;
     }
-#else
-    const auto top = absl::Uint128High64(low) + absl::Uint128Low64(high);
-    if (absl::Uint128High64(high) != 0 || top < absl::Uint128High64(low)) {
-      return false;
-    }
-#endif
     const auto sign = lhs_sign ^ rhs_sign;
     const auto product = absl::MakeUint128(top, absl::Uint128Low64(low));
     if (top >> 63 != 0 &&
@@ -173,7 +166,6 @@ class Hugeint {
   }
 
   static bool TryAddInPlace(hugeint_t& lhs, hugeint_t rhs) {
-#ifdef ABSL_HAVE_INTRINSIC_INT128
     __int128 sum;
     if (__builtin_add_overflow(static_cast<__int128>(lhs.ToInt128()),
                                static_cast<__int128>(rhs.ToInt128()), &sum)) {
@@ -181,14 +173,6 @@ class Hugeint {
     }
     lhs = hugeint_t::FromInt128(absl::int128(sum));
     return true;
-#else
-    auto result = lhs + rhs;
-    if (((lhs.upper ^ result.upper) & (rhs.upper ^ result.upper)) < 0) {
-      return false;
-    }
-    lhs = result;
-    return true;
-#endif
   }
 
   template<bool CHECK_OVERFLOW = true>
@@ -200,7 +184,6 @@ class Hugeint {
   }
 
   static bool TrySubtractInPlace(hugeint_t& lhs, hugeint_t rhs) {
-#ifdef ABSL_HAVE_INTRINSIC_INT128
     __int128 difference;
     if (__builtin_sub_overflow(static_cast<__int128>(lhs.ToInt128()),
                                static_cast<__int128>(rhs.ToInt128()),
@@ -209,14 +192,6 @@ class Hugeint {
     }
     lhs = hugeint_t::FromInt128(absl::int128(difference));
     return true;
-#else
-    auto result = lhs - rhs;
-    if (((lhs.upper ^ rhs.upper) & (lhs.upper ^ result.upper)) < 0) {
-      return false;
-    }
-    lhs = result;
-    return true;
-#endif
   }
 
   template<bool CHECK_OVERFLOW = true>
@@ -246,7 +221,6 @@ class Hugeint {
     return hugeint_t::FromUint128(quotient);
   }
 
-  static int Sign(hugeint_t n);
   static hugeint_t Abs(hugeint_t n) {
     if (n < 0) {
       return Negate(n);
@@ -376,11 +350,15 @@ inline bool Hugeint::TryCast(hugeint_t input, uhugeint_t& result) {
   return true;
 }
 template<>
-bool Hugeint::TryCast(hugeint_t input, float& result);
+inline bool Hugeint::TryCast(hugeint_t input, float& result) {
+  result = irs::casts::WideToFloating<float>(input.upper, input.lower);
+  return true;
+}
 template<>
-bool Hugeint::TryCast(hugeint_t input, double& result);
-template<>
-bool Hugeint::TryCast(hugeint_t input, long double& result);
+inline bool Hugeint::TryCast(hugeint_t input, double& result) {
+  result = irs::casts::WideToFloating<double>(input.upper, input.lower);
+  return true;
+}
 
 template<typename SRC>
 inline bool HugeintTryConvertInteger(SRC value, hugeint_t& result) {
@@ -430,9 +408,23 @@ inline bool Hugeint::TryConvert(hugeint_t value, hugeint_t& result) {
   return true;
 }
 template<>
-bool Hugeint::TryConvert(float value, hugeint_t& result);
+inline bool Hugeint::TryConvert(double value, hugeint_t& result) {
+  if (std::abs(value) < 0x1p63) {
+    result = hugeint_t(static_cast<int64_t>(value));
+    return true;
+  }
+  if (!(value >= -0x1p127 && value < 0x1p127)) {
+    return false;
+  }
+  const double upper = std::floor(value * 0x1p-64);
+  result = hugeint_t(static_cast<int64_t>(upper),
+                     static_cast<uint64_t>(value - upper * 0x1p64));
+  return true;
+}
 template<>
-bool Hugeint::TryConvert(double value, hugeint_t& result);
+inline bool Hugeint::TryConvert(float value, hugeint_t& result) {
+  return TryConvert(static_cast<double>(value), result);
+}
 
 template<typename T = int64_t>
 struct HugeintHalves {

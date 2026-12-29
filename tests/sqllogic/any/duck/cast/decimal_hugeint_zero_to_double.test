@@ -1,0 +1,19 @@
+# description: a zero DECIMAL(38, s) cast to DOUBLE or FLOAT is never a negative zero
+
+query
+SELECT count(*) AS negative FROM (SELECT (i*0)::DECIMAL(38,34)::DOUBLE d FROM range(5000) t(i)) WHERE d::VARCHAR LIKE '-%';
+----
+negative
+0
+
+query
+SELECT count(*) AS negative FROM (SELECT (i*0)::DECIMAL(38,34)::FLOAT f FROM range(5000) t(i)) WHERE f::VARCHAR LIKE '-%';
+----
+negative
+0
+
+query
+SELECT 0::DECIMAL(38,34)::DOUBLE AS a, 0::DECIMAL(38,0)::DOUBLE AS b, (-1.5)::DECIMAL(38,2)::DOUBLE AS c;
+----
+a	b	c
+0	0	-1.5

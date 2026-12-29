@@ -431,6 +431,16 @@ SELECT round(42.4332, 2) AS round;
 round
 42.43
 
+# DOCS_TEST: round_double
+# DOCS_TEST_BODY
+query
+SELECT
+    round(2.675::DOUBLE, 2) AS from_double,
+    round(2.675, 2) AS from_decimal;
+----
+from_double	from_decimal
+2.67	2.68
+
 # DOCS_TEST: sign
 # DOCS_TEST_BODY
 query

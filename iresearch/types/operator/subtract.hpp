@@ -15,6 +15,7 @@
 
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
+#include "iresearch/types/decimal.hpp"
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/logical_type.hpp"
@@ -204,8 +205,7 @@ template<>
 inline bool TryDecimalSubtract::Operation(hugeint_t left, hugeint_t right,
                                           hugeint_t& result) {
   return TrySubtractOperator::Operation(left, right, result) &&
-         result > -Hugeint::POWERS_OF_TEN[38] &&
-         result < Hugeint::POWERS_OF_TEN[38];
+         Decimal::FitsInt128Width(result);
 }
 
 struct DecimalSubtractOverflowCheck {

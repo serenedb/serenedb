@@ -11,6 +11,8 @@
 
 #include "iresearch/vector/constant.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -77,29 +79,52 @@ void ConstantVector::ReferenceElements(Vector& vector, const Vector& elements,
   vector.SetBuffer(std::move(buffer));
 }
 
-void ConstantVector::SetNull(Vector& vector, count_t count) {
-  // try to re-use the buffer if possible
-  auto& buffer_ref = vector.GetBufferRef();
-  bool needs_new_buffer = !buffer_ref;
-  if (!needs_new_buffer) {
-    auto buffer_type = buffer_ref->GetBufferType();
-    needs_new_buffer = (buffer_type != VectorBufferType::STANDARD_BUFFER &&
-                        buffer_type != VectorBufferType::STRUCT_BUFFER &&
-                        buffer_type != VectorBufferType::ARRAY_BUFFER &&
-                        buffer_type != VectorBufferType::LIST_BUFFER &&
-                        buffer_type != VectorBufferType::STRING_BUFFER);
+static bool IsReusable(VectorBufferType type) {
+  switch (type) {
+    case VectorBufferType::STANDARD_BUFFER:
+    case VectorBufferType::STRUCT_BUFFER:
+    case VectorBufferType::ARRAY_BUFFER:
+    case VectorBufferType::LIST_BUFFER:
+    case VectorBufferType::STRING_BUFFER:
+      return true;
+    default:
+      return false;
   }
-  if (needs_new_buffer) {
+}
+
+static bool CanSetNullInPlace(const Vector& vector) {
+  const auto& buffer = vector.GetBufferRef();
+  if (!buffer || buffer.use_count() > 1) {
+    return false;
+  }
+  const auto type = buffer->GetBufferType();
+  if (type == VectorBufferType::STRUCT_BUFFER) {
+    return absl::c_all_of(StructVector::GetEntries(vector), CanSetNullInPlace);
+  }
+  if (type == VectorBufferType::ARRAY_BUFFER) {
+    const auto child = ArrayVector::GetChild(vector).GetVectorType();
+    return child == VectorType::FLAT_VECTOR ||
+           child == VectorType::CONSTANT_VECTOR;
+  }
+  return IsReusable(type);
+}
+
+void ConstantVector::SetNull(Vector& vector, count_t count) {
+  const auto& buffer = vector.GetBufferRef();
+  if (!buffer || !IsReusable(buffer->GetBufferType())) {
     // we cannot re-use the buffer - refer a null-value which has code necessary
     // to create a new buffer
     Reference(vector, Value(vector.GetType()), count);
     return;
   }
+  if (!CanSetNullInPlace(vector)) {
+    vector.Initialize(VectorDataInitialization::UNINITIALIZED,
+                      std::max<idx_t>(buffer->Capacity(), 1));
+  }
   vector.SetVectorType(VectorType::CONSTANT_VECTOR);
   FlatVector::SetSize(vector, count);
   SetNull(vector, true);
 }
-
 void ConstantVector::SetNull(Vector& vector, bool is_null) {
   D_ASSERT(vector.GetVectorType() == VectorType::CONSTANT_VECTOR);
   auto& validity = vector.BufferMutable().GetValidityMask();

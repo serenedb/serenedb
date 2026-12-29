@@ -37,6 +37,20 @@
 
 namespace duckdb {
 
+static bool FrameOrderIsRedundant(const BoundWindowExpression& w_expr) {
+  if (w_expr.ArgOrders().empty()) {
+    return false;
+  }
+  std::vector<std::reference_wrapper<Expression>> orders;
+  orders.reserve(w_expr.ArgOrders().size());
+  for (auto& order : w_expr.ArgOrders()) {
+    orders.emplace_back(*order.expression);
+  }
+  return absl::c_all_of(w_expr.GetChildren(), [&](const auto& argument) {
+    return BaseSelectBinder::IsFunctionallyDependent(argument, orders);
+  });
+}
+
 static bool IsOrderableDistinctAggregate(const BoundWindowExpression& w_expr) {
   // If the aggregate is order-sensitive and distinct,
   // then the ORDER BYs need to be functional dependencies of the arguments.
@@ -53,21 +67,13 @@ static bool IsOrderableDistinctAggregate(const BoundWindowExpression& w_expr) {
   for (auto& arg : arguments) {
     arg_refs.emplace_back(*arg);
   }
-  bool in_args = true;
-
-  if (!w_expr.ArgOrders().empty()) {
-    for (auto& order : w_expr.ArgOrders()) {
-      in_args &=
-        BaseSelectBinder::IsFunctionallyDependent(order.expression, arg_refs);
-    }
-  } else if (!w_expr.OrderBy().empty()) {
-    for (auto& order : w_expr.OrderBy()) {
-      in_args &=
-        BaseSelectBinder::IsFunctionallyDependent(order.expression, arg_refs);
-    }
-  }
-
-  return in_args;
+  const auto in_arguments = [&](const BoundOrderByNode& order) {
+    return BaseSelectBinder::IsFunctionallyDependent(order.expression,
+                                                     arg_refs);
+  };
+  return absl::c_all_of(w_expr.ArgOrders(), in_arguments) &&
+         (FrameOrderIsRedundant(w_expr) ||
+          absl::c_all_of(w_expr.OrderBy(), in_arguments));
 }
 
 static std::unique_ptr<Expression> TranslateAggregate(
@@ -104,24 +110,19 @@ static std::unique_ptr<Expression> TranslateAggregate(
     return std::move(result);
   }
 
-  if (!w_expr.ArgOrders().empty()) {
-    result->GetOrderBysMutable() = std::make_unique<BoundOrderModifier>();
-    auto& orders = result->GetOrderBysMutable()->orders;
-    for (auto& order : w_expr.ArgOrders()) {
-      auto order_copy = order.Copy();
-      orders.emplace_back(std::move(order_copy));
-    }
-  } else if (!w_expr.OrderBy().empty()) {
-    // If the frame was ordered, copy the frame ordering to the aggregate
-    // function
-    result->GetOrderBysMutable() = std::make_unique<BoundOrderModifier>();
-    auto& orders = result->GetOrderBysMutable()->orders;
+  if (w_expr.ArgOrders().empty() && w_expr.OrderBy().empty()) {
+    return std::move(result);
+  }
+  result->GetOrderBysMutable() = std::make_unique<BoundOrderModifier>();
+  auto& orders = result->GetOrderBysMutable()->orders;
+  for (auto& order : w_expr.ArgOrders()) {
+    orders.emplace_back(order.Copy());
+  }
+  if (!FrameOrderIsRedundant(w_expr)) {
     for (auto& order : w_expr.OrderBy()) {
-      auto order_copy = order.Copy();
-      orders.emplace_back(std::move(order_copy));
+      orders.emplace_back(order.Copy());
     }
   }
-
   return std::move(result);
 }
 

@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: A nested filter does not read Bloom filters of row groups that min/max already decides
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# row group k holds the values {2k, 2k + 1}
+statement ok
+COPY (SELECT [(2 * (i // 2048) + i % 2)::INTEGER] AS l FROM range(20480) t(i))
+TO '${__TEST_DIR__}/bloom_nested_stats_decided.parquet' (ROW_GROUP_SIZE 2048);
+
+statement ok
+CALL enable_logging('FileSystem', storage = 'memory');
+
+# IN (6, 7) covers the min/max of row group 3 and rules out the others
+query
+SELECT count(*) FROM '${__TEST_DIR__}/bloom_nested_stats_decided.parquet' WHERE l[1] IN (6, 7);
+----
+2048
+
+query
+SELECT count(*)
+FROM sdb_logs_parsed('FileSystem'), (
+	SELECT min(bloom_filter_offset) AS span_begin, max(bloom_filter_offset + bloom_filter_length) AS span_end
+	FROM parquet_metadata('${__TEST_DIR__}/bloom_nested_stats_decided.parquet')
+)
+WHERE op = 'READ' AND pos >= span_begin AND pos + bytes <= span_end;
+----
+0

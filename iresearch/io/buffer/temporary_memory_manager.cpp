@@ -63,6 +63,12 @@ bool TemporaryMemoryState::RaiseReservation(ClientContext& context,
   return reservation >= wanted;
 }
 
+void TemporaryMemoryState::AskFor(ClientContext& context, const idx_t wanted) {
+  D_ASSERT(wanted != 0);
+  const absl::MutexLock guard(temporary_memory_manager.lock);
+  temporary_memory_manager.AskFor(context, *this, wanted);
+}
+
 void TemporaryMemoryState::SetZero() {
   const absl::MutexLock guard(temporary_memory_manager.lock);
   temporary_memory_manager.SetRemainingSize(*this, 0);
@@ -195,6 +201,32 @@ void TemporaryMemoryManager::UpdateState(
 
   Verify(process);
   Verify(temporary_memory_state.session);
+}
+
+void TemporaryMemoryManager::AskFor(
+  ClientContext& context, TemporaryMemoryState& temporary_memory_state,
+  const idx_t wanted) {
+  UpdateConfiguration(context);
+  auto within_limit = wanted;
+  auto left_by_others = wanted;
+  if (has_temporary_directory) {
+    for (const auto* level : {&process, &temporary_memory_state.session}) {
+      const auto others =
+        level->remaining_size - temporary_memory_state.GetRemainingSize();
+      within_limit = std::min(within_limit, level->memory_limit);
+      left_by_others =
+        std::min(left_by_others,
+                 level->memory_limit - std::min(level->memory_limit, others));
+    }
+  }
+  SetRemainingSize(temporary_memory_state, within_limit);
+  UpdateState(context, temporary_memory_state);
+  if (left_by_others < within_limit &&
+      MAXIMUM_FREE_MEMORY_RATIO * static_cast<double>(left_by_others) >
+        static_cast<double>(temporary_memory_state.GetReservation())) {
+    SetRemainingSize(temporary_memory_state, left_by_others);
+    UpdateState(context, temporary_memory_state);
+  }
 }
 
 idx_t TemporaryMemoryManager::LevelReservation(

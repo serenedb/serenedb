@@ -147,7 +147,7 @@ struct RadixHTConfig {
 
   void Reset();
   void SetRadixBits(const idx_t& radix_bits_p);
-  bool SetRadixBitsToExternal();
+  bool SetRadixBitsToExternal(idx_t states_of_thread = 0);
   void SetPrunedRadixBits(idx_t width, bool skewed);
   idx_t GetRadixBits() const;
   idx_t GetMaximumSinkRadixBits() const;
@@ -158,7 +158,7 @@ struct RadixHTConfig {
  private:
   void SetRadixBitsInternal(idx_t radix_bits_p, bool external);
   idx_t InitialSinkRadixBits() const;
-  idx_t ExternalRadixBits(bool dynamic) const;
+  idx_t ExternalRadixBits(idx_t memory_for_pages) const;
   idx_t SinkCapacity() const;
 
  private:
@@ -670,7 +670,8 @@ void RadixHTConfig::Reset() {
 
 void RadixHTConfig::SetRadixBits(const idx_t& radix_bits_p) {
   const auto max_bits =
-    std::min(maximum_sink_radix_bits, ExternalRadixBits(true));
+    std::min(maximum_sink_radix_bits,
+             ExternalRadixBits(sink.temporary_memory_state->GetReservation()));
   SetRadixBitsInternal(std::min(radix_bits_p, max_bits), false);
 }
 
@@ -681,8 +682,13 @@ void RadixHTConfig::SetPrunedRadixBits(const idx_t width, const bool skewed) {
     false);
 }
 
-bool RadixHTConfig::SetRadixBitsToExternal() {
-  SetRadixBitsInternal(ExternalRadixBits(true), true);
+bool RadixHTConfig::SetRadixBitsToExternal(const idx_t states_of_thread) {
+  const auto reservation = sink.temporary_memory_state->GetReservation();
+  const auto states =
+    std::min(reservation, sink.number_of_threads * states_of_thread);
+  const auto left = reservation - states;
+  const auto copies = std::min(states, left / 2);
+  SetRadixBitsInternal(ExternalRadixBits(left - copies), true);
   return sink.external;
 }
 
@@ -733,19 +739,15 @@ idx_t RadixHTConfig::InitialSinkRadixBits() const {
     bits, std::bit_width(most_rows / ROWS_PER_LIMITED_PARTITION));
 }
 
-idx_t RadixHTConfig::ExternalRadixBits(const bool dynamic) const {
+idx_t RadixHTConfig::ExternalRadixBits(const idx_t memory_for_pages) const {
   // Going to many partitions is great for reducing memory usage during the
   // GetData phase However, we can't go to, e.g., 256 partitions when we have 8
   // threads and 200 MiB of memory Because we'll have too many pages in memory
   // to do the partitioning in the first place
 
-  // Assume we can fill half of RAM with pages, and pessimistically assume 4
-  // pages per partition
-  const auto memory_limit = dynamic
-                              ? sink.temporary_memory_state->GetReservation()
-                              : sink.memory_limit / 2;
+  // Pessimistically assume 4 pages per partition
   const auto max_partitions =
-    memory_limit / sink.number_of_threads / sink.block_alloc_size / 4;
+    memory_for_pages / sink.number_of_threads / sink.block_alloc_size / 4;
 
   // Compute number of bits, rounded down, at least as much as initial bits
   const auto bits = std::max(RadixPartitioning::RadixBits(max_partitions) - 1,
@@ -774,8 +776,8 @@ idx_t RadixHTConfig::MaximumSinkRadixBits(idx_t width) const {
   } else {
     bits = MAXIMUM_FINAL_SINK_RADIX_BITS;
   }
-  // Capped by external radix bits
-  return std::min(bits, ExternalRadixBits(false));
+  // Capped by external radix bits, half of RAM can be filled with pages
+  return std::min(bits, ExternalRadixBits(sink.memory_limit / 2));
 }
 
 idx_t RadixHTConfig::SinkRadixBitsTarget(const idx_t width) const {
@@ -849,6 +851,7 @@ class RadixHTLocalSinkState : public LocalSinkState, public BoundKeeper {
   bool sampled = false;
   idx_t last_bytes = 0;
   idx_t next_check_bytes = 0;
+  idx_t filled_arena = 0;
   idx_t table_count = 1;
   irs::DistinctLooks looks;
   double sunk_before = 0;
@@ -938,6 +941,7 @@ void RadixHTLocalSinkState::ResetForReuse(
   sampled = false;
   last_bytes = 0;
   next_check_bytes = 0;
+  filled_arena = 0;
   table_count = 1;
   looks = {};
   sunk_before = 0;
@@ -1616,25 +1620,33 @@ void ExportAbandonedData(ClientContext& context, RadixHTGlobalSinkState& gstate,
     MemoryTag::HASH_TABLE, radix_bits, hash_col_idx, context);
 }
 
+static idx_t ArenaSizeAfterNextChunk(RadixHTLocalSinkState& lstate) {
+  const auto& arena = *lstate.ht->GetAggregateAllocator();
+  const auto size = arena.AllocationSize();
+  const auto room = arena.RoomInBlock();
+  const auto filled = size - room;
+  const auto filled_before = std::exchange(lstate.filled_arena, filled);
+  const auto added = filled - std::min(filled, filled_before);
+  return size + (room < 2 * added ? arena.NextBlockSize() : 0);
+}
+
 // Whether the aggregate arena alone approaches the thread memory limit
-bool StatePressureExceeded(RadixHTGlobalSinkState& gstate,
-                           GroupedAggregateHashTable& ht) {
-  return ht.GetAggregateAllocator()->AllocationSize() >
-         gstate.GetThreadLimit() /
-           RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR;
+bool StatePressureExceeded(const RadixHTGlobalSinkState& gstate,
+                           const idx_t arena_size) {
+  return arena_size > gstate.GetThreadLimit() /
+                        RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR;
 }
 
 // Whether this thread's aggregate states should be exported to spillable
 // storage
-bool ShouldExportStates(RadixHTGlobalSinkState& gstate,
-                        RadixHTLocalSinkState& lstate,
-                        GroupedAggregateHashTable& ht) {
-  const auto arena_size = ht.GetAggregateAllocator()->AllocationSize();
+bool ShouldExportStates(const RadixHTGlobalSinkState& gstate,
+                        const RadixHTLocalSinkState& lstate,
+                        const idx_t arena_size) {
   if (arena_size == 0) {
     // every current state is inline, and exporting would only cost
     return false;
   }
-  if (StatePressureExceeded(gstate, ht) ||
+  if (StatePressureExceeded(gstate, arena_size) ||
       !lstate.abandoned_exported_data.empty()) {
     return true;
   }
@@ -1645,7 +1657,26 @@ bool ShouldExportStates(RadixHTGlobalSinkState& gstate,
          gstate.GetThreadLimit() / RadixHTConfig::AGGREGATE_STATE_SPILL_DIVISOR;
 }
 
+static bool MoreMemoryOnlyDelaysSpilling(ClientContext& context,
+                                         const RadixHTGlobalSinkState& gstate,
+                                         const RadixHTLocalSinkState& lstate,
+                                         const idx_t thread_size) {
+  static constexpr double MOSTLY_NEW_KEYS = 0.95;
+  const auto rows_spill_as_they_are = !gstate.spill_plan;
+  const auto knows_all_rows = gstate.likely_rows == gstate.input_rows;
+  const auto rows = static_cast<double>(lstate.ht->GetSinkCount());
+  const auto groups = static_cast<double>(lstate.AddedGroups());
+  const auto size_at_end =
+    static_cast<double>(thread_size) / rows * gstate.input_rows;
+  const auto limit =
+    TemporaryMemoryManager::Get(context).GetMemoryLimit(context);
+  return rows_spill_as_they_are && knows_all_rows &&
+         groups >= MOSTLY_NEW_KEYS * rows &&
+         size_at_end > static_cast<double>(limit);
+}
+
 void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
+                     const RadixHTLocalSinkState& lstate,
                      const idx_t aggregate_allocator_size,
                      const idx_t thread_size)
   ABSL_EXCLUSIVE_LOCKS_REQUIRED(gstate.lock) {
@@ -1653,11 +1684,15 @@ void GrowReservation(ClientContext& context, RadixHTGlobalSinkState& gstate,
   temporary_memory_state.SetMinimumReservation(aggregate_allocator_size *
                                                  gstate.number_of_threads +
                                                gstate.minimum_reservation);
-  const auto remaining_size =
+  const auto wanted =
     std::max<idx_t>(2 * gstate.number_of_threads * thread_size,
                     temporary_memory_state.GetRemainingSize());
-  temporary_memory_state.SetRemainingSizeAndUpdateReservation(context,
-                                                              remaining_size);
+  if (MoreMemoryOnlyDelaysSpilling(context, gstate, lstate, thread_size)) {
+    temporary_memory_state.SetRemainingSizeAndUpdateReservation(context,
+                                                                wanted);
+  } else {
+    temporary_memory_state.AskFor(context, wanted);
+  }
 }
 
 static void FoldGenerations(ClientContext& context,
@@ -1713,7 +1748,7 @@ static bool MustLeaveMemory(ClientContext& context,
   {
     const absl::MutexLock guard{gstate.lock};
     if (bytes > gstate.GetThreadLimit()) {
-      GrowReservation(context, gstate,
+      GrowReservation(context, gstate, lstate,
                       lstate.ht->GetAggregateAllocator()->AllocationSize(),
                       bytes);
     }
@@ -1757,13 +1792,14 @@ static void KeepWithinLimit(ClientContext& context,
       if (total_size > gstate.GetThreadLimit()) {
         // Out-of-core would be triggered below, update minimum reservation and
         // try to increase the reservation
-        GrowReservation(context, gstate, aggregate_allocator_size, total_size);
+        GrowReservation(context, gstate, lstate, aggregate_allocator_size,
+                        total_size);
       }
     }
   }
 
   if (total_size > gstate.GetThreadLimit()) {
-    if (gstate.config.SetRadixBitsToExternal()) {
+    if (gstate.config.SetRadixBitsToExternal(aggregate_allocator_size)) {
       // We're approaching the memory limit, unpin the data
       const auto external_radix_bits = config.GetRadixBits();
       auto& abandoned_data =
@@ -1835,6 +1871,7 @@ static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
   if (gstate.spill_plan) {
     ExportAbandonedData(context, gstate, lstate);
     ht.GetAggregateAllocator()->Destroy();
+    lstate.filled_arena = 0;
   }
 }
 
@@ -1851,15 +1888,14 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     lstate.adapted = true;
   }
 
-  if (gstate.spill_plan && !gstate.external &&
-      StatePressureExceeded(gstate, ht)) {
+  const auto arena_size =
+    gstate.spill_plan ? ArenaSizeAfterNextChunk(lstate) : 0;
+  if (!gstate.external && StatePressureExceeded(gstate, arena_size)) {
     const absl::MutexLock guard{gstate.lock};
-    if (StatePressureExceeded(gstate, ht)) {
-      const auto aggregate_allocator_size =
-        ht.GetAggregateAllocator()->AllocationSize();
-      GrowReservation(context, gstate, aggregate_allocator_size,
-                      RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR *
-                        aggregate_allocator_size);
+    if (StatePressureExceeded(gstate, arena_size)) {
+      GrowReservation(
+        context, gstate, lstate, arena_size,
+        RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR * arena_size);
     }
   }
 
@@ -1872,8 +1908,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
   // the hash table, but their arena must still be flushed and exported before
   // it exhausts the limit.
   const auto is_full = ht.Count() + most_new_groups >= full_count;
-  const auto is_done =
-    is_full || (gstate.spill_plan && StatePressureExceeded(gstate, ht));
+  const auto is_done = is_full || StatePressureExceeded(gstate, arena_size);
   if (limit_use == LimitUse::UNDECIDED && IsJudgementDue(gstate, lstate)) {
     HelpJudgeLimit(context, gstate, lstate);
   }
@@ -1943,7 +1978,7 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
     ht.Resize(lstate.local_sink_capacity);
   }
 
-  if (gstate.spill_plan && ShouldExportStates(gstate, lstate, ht)) {
+  if (gstate.spill_plan && ShouldExportStates(gstate, lstate, arena_size)) {
     // Move everything the HT has abandoned out of it, export the states, and
     // free the arena, so that the state payloads can spill with the rest of the
     // data
@@ -1951,7 +1986,8 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
       // State pressure also makes the sink external: the finalize phase
       // processes one partition at a time, so the partitions must shrink to fit
       // their states in memory
-      gstate.config.SetRadixBitsToExternal();
+      gstate.config.SetRadixBitsToExternal(
+        ht.GetAggregateAllocator()->AllocationSize());
       ht.SetRadixBits(gstate.config.GetRadixBits());
     }
     AbandonRows(context, gstate, lstate);
@@ -2127,7 +2163,9 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
     }
   }
   if (gstate.spill_plan &&
-      (must_export || ShouldExportStates(gstate, lstate, ht))) {
+      (must_export ||
+       ShouldExportStates(gstate, lstate,
+                          ht.GetAggregateAllocator()->AllocationSize()))) {
     // Everything this thread produced is in abandoned_data now, export it and
     // free the arena
     ExportAbandonedData(context.client, gstate, lstate);

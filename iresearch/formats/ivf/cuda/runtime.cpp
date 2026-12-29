@@ -40,6 +40,8 @@ void CheckBlas(cublasStatus_t status, std::string_view operation) {
   }
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 void* DeviceAllocate(size_t bytes, std::string_view operation) {
   void* data = nullptr;
   CheckCuda(cudaMalloc(&data, bytes), operation);
@@ -56,6 +58,8 @@ void* TryDeviceAllocate(size_t bytes, std::string_view operation) {
   CheckCuda(status, operation);
   return data;
 }
+
+////////////////////////////////////////////////////////////////////////////////
 
 Context::Context(cublasMath_t math) {
   CheckCuda(cudaSetDevice(kDevice), "selecting the device");

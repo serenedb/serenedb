@@ -55,6 +55,8 @@ void Rotation::Apply(const float* rows, uint32_t count, float* out) {
             "rotating vectors");
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 HostRotation::HostRotation(uint32_t d, const float* matrix)
   : _d{d},
     _context{CUBLAS_PEDANTIC_MATH},

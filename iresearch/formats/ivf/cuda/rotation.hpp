@@ -40,6 +40,8 @@ class Rotation {
   DeviceBuffer<float> _matrix;
 };
 
+////////////////////////////////////////////////////////////////////////////////
+
 class HostRotation {
  public:
   HostRotation(uint32_t d, const float* matrix);

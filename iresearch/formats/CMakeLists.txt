@@ -141,6 +141,7 @@ target_sources(
 )
 
 if(SDB_IVF_BUILD_CUDA)
+    set(cuda_kernels ivf/cuda/kernels/select_best.cu)
     target_sources(
         iresearch
         PRIVATE
@@ -148,7 +149,15 @@ if(SDB_IVF_BUILD_CUDA)
             ivf/cuda/flat_search.cpp
             ivf/cuda/rotation.cpp
             ivf/cuda/runtime.cpp
-            ivf/cuda/kernels/select_best.cu
+            ${cuda_kernels}
+    )
+    set_source_files_properties(
+        ${cuda_kernels}
+        TARGET_DIRECTORY iresearch
+        PROPERTIES
+            LANGUAGE CXX
+            COMPILE_OPTIONS "${SDB_CUDA_FLAGS}"
+            SKIP_PRECOMPILE_HEADERS ON
     )
     target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
     target_link_libraries(

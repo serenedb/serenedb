@@ -93,6 +93,8 @@ void FlatSearch::AssignRows(size_t k, const float* centroids, size_t n,
   _context.Synchronize("assigning vectors");
 }
 
+////////////////////////////////////////////////////////////////////////////////
+
 void FlatSearch::UploadCentroids(const float* centroids, size_t k) {
   const size_t count = k * _d;
   CheckCuda(cudaMemcpyAsync(_centroids.Reserve(count, "allocating centroids"),

@@ -42,6 +42,8 @@ void CheckCuda(cudaError_t status, std::string_view operation);
 
 void CheckBlas(cublasStatus_t status, std::string_view operation);
 
+////////////////////////////////////////////////////////////////////////////////
+
 struct DeviceFree {
   void operator()(void* data) const noexcept { cudaFree(data); }
 };
@@ -84,6 +86,8 @@ class GrowingBuffer {
   DeviceBuffer<T> _data;
   size_t _capacity = 0;
 };
+
+////////////////////////////////////////////////////////////////////////////////
 
 class Context {
  public:

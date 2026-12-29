@@ -41,6 +41,8 @@ class IvfBackendException : public std::runtime_error {
   using std::runtime_error::runtime_error;
 };
 
+////////////////////////////////////////////////////////////////////////////////
+
 class IvfBuildBackend {
  public:
   virtual ~IvfBuildBackend() = default;
@@ -57,6 +59,8 @@ class IvfBuildBackend {
   virtual void EncodePayload(QuantizerWriter& qw, duckdb::WriteStream& out,
                              const float* rows, size_t n) = 0;
 };
+
+////////////////////////////////////////////////////////////////////////////////
 
 std::unique_ptr<IvfBuildBackend> MakeIvfBuildBackend(const AnnInfo& info,
                                                      uint32_t d);

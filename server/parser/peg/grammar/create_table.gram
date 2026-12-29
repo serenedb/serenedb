@@ -18,18 +18,20 @@ CreateStatementVariation <-
 	CreateRoleStmt /
 	CreateSubscriptionStmt /
 	CreatePublicationStmt /
+	CreateStatisticsStmt /
 	CreatePolicyStmt
 OrReplace <- 'OR' 'REPLACE'
-CreatePersistence <- LocalTemporary / Persistence
+CreatePersistence <- LocalTemporary / GlobalTemporary / Persistence
+GlobalTemporary <- 'GLOBAL' TemporaryKeyword
 LocalTemporary <- 'LOCAL' TemporaryKeyword
 Persistence <- PersistentKeyword / TemporaryKeyword
 PersistentKeyword <- 'PERSISTENT'
 TemporaryKeyword <- 'TEMPORARY' / 'TEMP'
 
-CreateTableStmt <- 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
+CreateTableStmt <- 'UNLOGGED'? 'TABLE' IfNotExists? QualifiedName CreateTableDefinition CommitAction? TablespaceClause?
 CreateTableDefinition <- CreateTableAs / CreateColumnList
 
-CreateTableAs <- IdentifierList? PartitionSortedOptions? TableOptions? TablespaceClause? 'AS' Statement WithData?
+CreateTableAs <- IdentifierList? PartitionSortedOptions? TableAccessMethod? TableOptions? TablespaceClause? 'AS' Statement WithData?
 TableOptions <- WithList / WithoutOids
 WithoutOids <- 'WITHOUT' 'OIDS'
 PartitionSortedOptions <- PartitionOptSortedOptions / SortedOptPartitionOptions
@@ -42,7 +44,8 @@ WithData <- WithDataOnly / WithNoData
 WithDataOnly <- 'WITH' 'DATA'
 WithNoData <- 'WITH' 'NO' 'DATA'
 IdentifierList <- Parens(List(Identifier))
-CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? TableOptions?
+CreateColumnList <- Parens(CreateTableColumnList?) PartitionSortedOptions? TableAccessMethod? TableOptions?
+TableAccessMethod <- 'USING' ColId
 IfNotExists <- 'IF' 'NOT' 'EXISTS'
 QualifiedName <- CatalogReservedSchemaIdentifier / SchemaReservedIdentifier / IdentifierOrStringLiteral
 SchemaReservedIdentifier <- SchemaQualification ReservedIdentifier
@@ -61,12 +64,13 @@ CreateTableConstraint <- TopLevelConstraint
 ColumnDefinition <- Identifier Type? GeneratedColumn? ColumnConstraint*
 ColumnConstraint <- NamedColumnConstraint / ColumnConstraintElement / ColumnCollation
 NamedColumnConstraint <- ConstraintNameClause ColumnConstraintElement
-ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression
+ColumnConstraintElement <- NullConstraint / NotNullConstraint / UniqueConstraint / PrimaryKeyConstraint / DefaultValue / CheckConstraint / ForeignKeyConstraint / ColumnCompression / ColumnStorage / ColumnToastCompression
 NullConstraint <- 'NULL'
 NotNullConstraint <- 'NOT' 'NULL'
-UniqueConstraint <- 'UNIQUE' KeyOptions? ConstraintTiming?
+UniqueConstraint <- 'UNIQUE' NullsDistinct? KeyOptions? ConstraintTiming?
 PrimaryKeyConstraint <- 'PRIMARY' 'KEY' KeyOptions? ConstraintTiming?
 KeyOptions <- WithList
+KeyInclude <- 'INCLUDE' ColumnIdList
 ConstraintTiming <- ImmediateConstraint / DeferredConstraint
 ImmediateConstraint <- 'IMMEDIATE'
 DeferredConstraint <- 'DEFERRED'
@@ -75,6 +79,8 @@ CheckConstraint <- 'CHECK' Parens(Expression)
 ForeignKeyConstraint <- 'REFERENCES' BaseTableName Parens(ColumnList)? KeyActions?
 ColumnCollation <- 'COLLATE' DottedIdentifier
 ColumnCompression <- 'USING' 'COMPRESSION' CompressionCodec
+ColumnStorage <- 'STORAGE' NameOrDefault
+ColumnToastCompression <- 'COMPRESSION' NameOrDefault
 CompressionCodec <- ColIdOrString Parens(List(Expression))?
 
 KeyActions <- UpdateFirstKeyActions / DeleteFirstKeyActions
@@ -87,11 +93,12 @@ SupportedKeyAction <- ('NO' 'ACTION') / 'RESTRICT'
 UnsupportedKeyAction <- 'CASCADE' / ('SET' 'NULL') / ('SET' 'DEFAULT')
 
 TopLevelConstraint <- ConstraintNameClause? TopLevelConstraintList
-TopLevelConstraintList <- TopPrimaryKeyConstraint / TopCheckConstraint / TopUniqueConstraint / TopForeignKeyConstraint
+TopLevelConstraintList <- TopPrimaryKeyConstraint / TopCheckConstraint / TopUniqueConstraint / TopForeignKeyConstraint / TopNotNullConstraint
 ConstraintNameClause <- 'CONSTRAINT' ConstraintName
 TopCheckConstraint <- CheckConstraint
-TopPrimaryKeyConstraint <- 'PRIMARY' 'KEY' ColumnIdList KeyOptions? ConstraintTiming?
-TopUniqueConstraint <- 'UNIQUE' ColumnIdList KeyOptions? ConstraintTiming?
+TopPrimaryKeyConstraint <- 'PRIMARY' 'KEY' ColumnIdList KeyInclude? KeyOptions? ConstraintTiming?
+TopUniqueConstraint <- 'UNIQUE' NullsDistinct? ColumnIdList KeyInclude? KeyOptions? ConstraintTiming?
+TopNotNullConstraint <- 'NOT' 'NULL' ColId
 TopForeignKeyConstraint <- 'FOREIGN' 'KEY' ColumnIdList ForeignKeyConstraint
 ColumnIdList <- Parens(List(ColId))
 

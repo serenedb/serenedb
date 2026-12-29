@@ -98,6 +98,25 @@ constexpr std::string_view kCreateIndex = "CREATE_INDEX";
 constexpr std::string_view kAlterIndex = "ALTER_INDEX";
 constexpr std::string_view kReindex = "REINDEX";
 
+constexpr std::string_view kPostgresOpclasses[] = {
+  "aclitem_ops",      "array_ops",       "bit_ops",
+  "bool_ops",         "bpchar_ops",      "bpchar_pattern_ops",
+  "bytea_ops",        "char_ops",        "cid_ops",
+  "cidr_ops",         "date_ops",        "enum_ops",
+  "float4_ops",       "float8_ops",      "inet_ops",
+  "int2_ops",         "int4_ops",        "int8_ops",
+  "interval_ops",     "jsonb_ops",       "macaddr8_ops",
+  "macaddr_ops",      "money_ops",       "multirange_ops",
+  "name_ops",         "numeric_ops",     "oid_ops",
+  "oidvector_ops",    "pg_lsn_ops",      "range_ops",
+  "record_image_ops", "record_ops",      "text_ops",
+  "text_pattern_ops", "tid_ops",         "time_ops",
+  "timestamp_ops",    "timestamptz_ops", "timetz_ops",
+  "tsquery_ops",      "tsvector_ops",    "uuid_ops",
+  "varbit_ops",       "varchar_ops",     "varchar_pattern_ops",
+  "xid8_ops",         "xid_ops",
+};
+
 constexpr std::array kBuiltinMethods{sdb::catalog::kIncludedKeyMethod,
                                      sdb::catalog::kIvfKeyMethod,
                                      sdb::catalog::kHnswKeyMethod};
@@ -148,7 +167,8 @@ bool IsPlain(const CreateIndexInfo& info) {
   if (info.method == sdb::catalog::kInvertedIndexTypeName) {
     return false;
   }
-  if (!info.method.empty() && info.method != "btree" && info.method != "art") {
+  if (!info.method.empty() && info.method != "btree" && info.method != "hash" &&
+      info.method != "art") {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("access method \"", info.method, "\" does not exist"));
@@ -214,10 +234,10 @@ class IndexBuilder final {
       }
       key.method = method;
       key.options = *parsed.options;
-    } else if (parsed.opclass) {
+    } else if (parsed.opclass && !IsPostgresOpclass(*parsed.opclass)) {
       sdb::connector::CheckTakesDictionary(element.label, element.type,
                                            parsed.opclass->name);
-      key.dictionary = FindDictionary(*parsed.opclass, element.label);
+      key.dictionary = RequireDictionary(*parsed.opclass, element.label);
     } else if (_plain && !sdb::connector::HasTermDictionary(element.type)) {
       key.method = sdb::catalog::kPlainKeyMethod;
     }
@@ -398,20 +418,25 @@ class IndexBuilder final {
     _definition.included.push_back(std::move(included));
   }
 
-  Oid FindDictionary(const QualifiedName& name, std::string_view label) {
-    const auto& view = _binder.View();
-    const auto schema = _relation.header.parent;
-    const Object* dictionary = nullptr;
+  const Object* FindDictionary(const QualifiedName& name) {
     if (!name.IsQualified()) {
-      dictionary = view
-                     .Holding(view.VersionOf(schema).Find(
-                       {schema, NameSet::Dictionaries, name.name}))
-                     .get();
+      const auto& view = _binder.View();
+      const auto schema = _relation.header.parent;
+      if (const auto& found = view.Holding(view.VersionOf(schema).Find(
+            {schema, NameSet::Dictionaries, name.name}))) {
+        return found.get();
+      }
     }
-    if (!dictionary) {
-      dictionary =
-        _binder.GetLookup().Find(NameSet::Dictionaries, Asked{.name = name});
-    }
+    return _binder.GetLookup().Find(NameSet::Dictionaries, Asked{.name = name});
+  }
+
+  bool IsPostgresOpclass(const QualifiedName& name) {
+    return absl::c_linear_search(kPostgresOpclasses, name.name) &&
+           !FindDictionary(name);
+  }
+
+  Oid RequireDictionary(const QualifiedName& name, std::string_view label) {
+    const auto* dictionary = FindDictionary(name);
     if (!dictionary) {
       const bool builtin = !name.IsQualified() &&
                            absl::c_linear_search(kBuiltinMethods, name.name);
@@ -420,7 +445,7 @@ class IndexBuilder final {
         ERR_MSG("Unknown opclass '", absl::StrJoin(name.Parts(), "."),
                 "' on column '", label,
                 "': no text dictionary by that name in schema '",
-                view.Get(schema).header.name, "'"),
+                _binder.View().Get(_relation.header.parent).header.name, "'"),
         ERR_HINT(builtin ? absl::StrCat("'", name.name,
                                         "' is a built-in opclass; use the "
                                         "options form '",

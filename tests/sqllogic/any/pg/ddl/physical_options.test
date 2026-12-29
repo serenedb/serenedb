@@ -1,0 +1,177 @@
+# What PostgreSQL's tools write about how a table is stored. It changes nothing about the rows.
+statement ok
+CREATE UNLOGGED TABLE pho_items (id INTEGER PRIMARY KEY, name TEXT STORAGE EXTERNAL COMPRESSION pglz NOT NULL, note TEXT STORAGE main COMPRESSION default DEFAULT 'none', CONSTRAINT pho_filled NOT NULL note) USING heap WITH (fillfactor = 90);
+
+statement ok
+INSERT INTO pho_items (id, name) VALUES (1, 'a'), (2, 'b');
+
+statement error
+INSERT INTO pho_items VALUES (3, NULL, 'x');
+----
+<REGEX>:(?s).*null value in column "name" of relation "pho_items" violates not-null constraint.*
+
+
+statement error
+INSERT INTO pho_items VALUES (3, 'c', NULL);
+----
+<REGEX>:(?s).*null value in column "note" of relation "pho_items" violates not-null constraint.*
+
+
+statement ok
+CREATE GLOBAL TEMPORARY TABLE pho_session (a INTEGER) ON COMMIT PRESERVE ROWS;
+
+statement ok
+CREATE TABLE pho_copy USING heap AS SELECT * FROM pho_items;
+
+statement error
+CREATE TABLE pho_wrong (a INTEGER) USING no_such_method;
+----
+<REGEX>:(?s).*access method "no_such_method" does not exist.*
+
+
+statement error
+CREATE TABLE pho_wrong (a TEXT STORAGE no_such_storage);
+----
+<REGEX>:(?s).*invalid storage type "no_such_storage".*
+
+
+statement error
+CREATE TABLE pho_wrong (a TEXT COMPRESSION no_such_method);
+----
+<REGEX>:(?s).*invalid compression method "no_such_method".*
+
+
+# Indexes and keys
+statement ok
+CREATE UNIQUE INDEX pho_name ON ONLY pho_items USING btree (name text_pattern_ops) NULLS DISTINCT WITH (fillfactor = 70);
+
+statement ok
+CREATE INDEX pho_hash ON pho_items USING hash (note);
+
+statement ok
+CREATE INDEX pho_order ON pho_items (note NULLS FIRST, name varchar_pattern_ops DESC NULLS LAST, id int4_ops);
+
+statement ok
+CREATE TABLE pho_keys (a INTEGER, b INTEGER, c INTEGER UNIQUE NULLS DISTINCT, PRIMARY KEY (a) INCLUDE (b), UNIQUE NULLS DISTINCT (b) INCLUDE (c));
+
+query
+SELECT name FROM pho_items WHERE name LIKE 'a%' OR note = 'x';
+----
+name
+a
+
+statement error
+INSERT INTO pho_items VALUES (3, 'a');
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "pho_name".*
+
+
+statement error
+INSERT INTO pho_keys VALUES (1, 1, 1), (1, 2, 2);
+----
+<REGEX>:(?s).*duplicate key value violates unique constraint "pho_keys_pkey".*
+
+
+statement ok
+INSERT INTO pho_keys VALUES (1, NULL, NULL), (2, NULL, NULL);
+
+statement ok
+CREATE INDEX pho_lower ON pho_items (lower(name) text_pattern_ops);
+
+statement ok
+ALTER INDEX pho_lower ALTER COLUMN 1 SET STATISTICS 100;
+
+# ALTER TABLE
+statement ok
+ALTER TABLE pho_items ALTER COLUMN name SET STORAGE PLAIN, ALTER note SET STORAGE DEFAULT, ALTER COLUMN note SET STATISTICS 100, ALTER COLUMN name SET STATISTICS DEFAULT;
+
+statement ok
+ALTER TABLE pho_items ALTER COLUMN note SET (n_distinct = -0.5, n_distinct_inherited = 10);
+
+statement ok
+ALTER TABLE pho_items ALTER COLUMN note RESET (n_distinct);
+
+statement ok
+ALTER TABLE pho_items ALTER COLUMN note SET COMPRESSION pglz;
+
+statement ok
+ALTER TABLE pho_items SET ACCESS METHOD heap;
+
+statement ok
+ALTER TABLE pho_items SET ACCESS METHOD DEFAULT;
+
+statement ok
+ALTER TABLE pho_items SET LOGGED;
+
+statement ok
+ALTER TABLE pho_items SET UNLOGGED;
+
+statement ok
+ALTER TABLE pho_items CLUSTER ON pho_order;
+
+statement ok
+ALTER TABLE pho_items SET WITHOUT CLUSTER;
+
+statement ok
+ALTER TABLE pho_items SET WITHOUT OIDS;
+
+statement ok
+ALTER TABLE pho_items REPLICA IDENTITY FULL;
+
+statement ok
+ALTER TABLE pho_items REPLICA IDENTITY NOTHING, REPLICA IDENTITY DEFAULT;
+
+statement ok
+ALTER TABLE pho_items REPLICA IDENTITY USING INDEX pho_items_pkey;
+
+statement error
+ALTER TABLE pho_items ALTER COLUMN no_such_column SET STORAGE PLAIN;
+----
+<REGEX>:(?s).*column "no_such_column" of relation "pho_items" does not exist.*
+
+
+statement error
+ALTER TABLE pho_items ALTER COLUMN note SET (no_such_option = 1);
+----
+<REGEX>:(?s).*unrecognized parameter "no_such_option".*
+
+
+statement error
+ALTER TABLE no_such_table SET LOGGED;
+----
+<REGEX>:(?s).*relation "no_such_table" does not exist.*
+
+
+# The names of NOT NULL constraints
+statement ok
+ALTER TABLE pho_copy ADD CONSTRAINT pho_named NOT NULL name;
+
+statement ok
+ALTER TABLE pho_copy ADD NOT NULL note;
+
+query
+SELECT conname FROM pg_constraint WHERE conrelid = 'pho_copy'::regclass AND contype = 'n' ORDER BY 1;
+----
+conname
+pho_copy_note_not_null
+pho_named
+
+statement ok
+ALTER TABLE pho_copy DROP CONSTRAINT pho_named;
+
+statement ok
+INSERT INTO pho_copy VALUES (3, NULL, 'x');
+
+statement error
+INSERT INTO pho_copy VALUES (4, 'd', NULL);
+----
+<REGEX>:(?s).*null value in column "note" of relation "pho_copy" violates not-null constraint.*
+
+
+query
+SELECT * FROM pho_copy ORDER BY id;
+----
+id	name	note
+1	a	none
+2	b	none
+3	NULL	x

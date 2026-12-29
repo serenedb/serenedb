@@ -183,6 +183,7 @@ void Take(ColumnWithClauses& result, ColumnClause clause, bool& explicit_null,
   std::visit(
     absl::Overload{
       [&](NullClause) { explicit_null = true; },
+      [](IgnoredClause) {},
       [&](DefaultClause& value) {
         if (generated) {
           THROW_SQL_ERROR(
@@ -361,9 +362,9 @@ bool PEGTransformerFactory::TransformIfNotExists(PEGTransformer&) {
 }
 
 std::unique_ptr<CreateInfo> PEGTransformerFactory::TransformCreateTableStmt(
-  PEGTransformer& transformer, const std::optional<bool>& if_not_exists,
-  const QualifiedName& name, TableClause definition,
-  const std::optional<bool>& commit_action,
+  PEGTransformer& transformer, const bool& unlogged,
+  const std::optional<bool>& if_not_exists, const QualifiedName& name,
+  TableClause definition, const std::optional<bool>& commit_action,
   const std::optional<Identifier>& tablespace) {
   CheckConflict(definition.conflict, name.name);
   auto info = std::move(definition.info);
@@ -381,6 +382,7 @@ TableClause PEGTransformerFactory::TransformCreateTableAs(
   PEGTransformer& transformer,
   const std::optional<std::vector<Identifier>>& columns,
   std::optional<PartitionAndSort> partition_and_sort,
+  const std::optional<bool>& access_method,
   std::optional<ParsedOptions> options,
   const std::optional<Identifier>& tablespace,
   std::unique_ptr<SQLStatement> statement,
@@ -416,6 +418,7 @@ TableClause PEGTransformerFactory::TransformCreateColumnList(
   PEGTransformer& transformer,
   std::optional<std::vector<TableElement>> elements,
   std::optional<PartitionAndSort> partition_and_sort,
+  const std::optional<bool>& access_method,
   std::optional<ParsedOptions> options) {
   TableClause result{
     .info = NewTable(std::move(partition_and_sort), std::move(options)),
@@ -522,6 +525,32 @@ ParsedOptions PEGTransformerFactory::TransformWithoutOids(PEGTransformer&) {
   return {};
 }
 
+bool PEGTransformerFactory::TransformTableAccessMethod(PEGTransformer&,
+                                                       const Identifier& name) {
+  RequireTableAccessMethod(name);
+  return true;
+}
+
+ColumnClause PEGTransformerFactory::TransformColumnStorage(
+  PEGTransformer&, const Identifier& name) {
+  RequireStorage(name);
+  return IgnoredClause{};
+}
+
+ColumnClause PEGTransformerFactory::TransformColumnToastCompression(
+  PEGTransformer&, const Identifier& name) {
+  if (!name.empty() && name != "pglz" && name != "lz4") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid compression method \"", name, "\""));
+  }
+  return IgnoredClause{};
+}
+
+bool PEGTransformerFactory::TransformKeyInclude(
+  PEGTransformer&, const std::vector<std::string>& columns) {
+  return true;
+}
+
 bool PEGTransformerFactory::TransformKeyOptions(PEGTransformer&,
                                                 ParsedOptions options) {
   for (const auto& [name, _] : options) {
@@ -531,13 +560,14 @@ bool PEGTransformerFactory::TransformKeyOptions(PEGTransformer&,
 }
 
 ColumnClause PEGTransformerFactory::TransformUniqueConstraint(
-  PEGTransformer&, const std::optional<bool>&,
+  PEGTransformer&, const std::optional<bool>& nulls_distinct,
+  const std::optional<bool>& options,
   const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Unique, {}, check_mode);
 }
 
 ColumnClause PEGTransformerFactory::TransformPrimaryKeyConstraint(
-  PEGTransformer&, const std::optional<bool>&,
+  PEGTransformer&, const std::optional<bool>& options,
   const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Primary, {}, check_mode);
 }
@@ -634,16 +664,22 @@ ParsedConstraint PEGTransformerFactory::TransformTopCheckConstraint(
   return std::get<ParsedConstraint>(std::move(check));
 }
 
+ParsedConstraint PEGTransformerFactory::TransformTopNotNullConstraint(
+  PEGTransformer&, const Identifier& column) {
+  return {.type = ConstraintType::NotNull, .columns = {column}};
+}
+
 ParsedConstraint PEGTransformerFactory::TransformTopPrimaryKeyConstraint(
   PEGTransformer&, const std::vector<std::string>& columns,
-  const std::optional<bool>&,
+  const std::optional<bool>& include, const std::optional<bool>& options,
   const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Primary, columns, check_mode);
 }
 
 ParsedConstraint PEGTransformerFactory::TransformTopUniqueConstraint(
-  PEGTransformer&, const std::vector<std::string>& columns,
-  const std::optional<bool>&,
+  PEGTransformer&, const std::optional<bool>& nulls_distinct,
+  const std::vector<std::string>& columns, const std::optional<bool>& include,
+  const std::optional<bool>& options,
   const std::optional<ConstraintCheckMode>& check_mode) {
   return KeyOf(ConstraintType::Unique, columns, check_mode);
 }

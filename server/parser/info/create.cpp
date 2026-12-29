@@ -316,6 +316,21 @@ void RequireIndexStorageParameter(std::string_view name) {
   }
 }
 
+void RequireTableAccessMethod(const Identifier& name) {
+  if (name != "heap" && name != "iresearch") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("access method \"", name, "\" does not exist"));
+  }
+}
+
+void RequireStorage(const Identifier& name) {
+  if (!name.empty() && name != "plain" && name != "external" &&
+      name != "extended" && name != "main") {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("invalid storage type \"", name, "\""));
+  }
+}
+
 void RequireViewOption(std::string_view name) {
   if (name != "security_invoker") {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

@@ -104,12 +104,16 @@ struct AlterTableInfo final : AlterInfoOf<AlterTableInfo, AlterType::Table> {
   struct ResetOptions {
     std::vector<std::string> names;
   };
+  struct Ignored {
+    Path column;
+    std::string written;
+  };
 
   using Action =
     std::variant<AddColumn, DropColumn, RenameColumn, SetColumnType, SetDefault,
                  SetNotNull, SetCompression, AddConstraint, ValidateConstraint,
                  DropConstraint, RenameConstraint, SetTriggerFiring, SetSort,
-                 SetPartition, SetOptions, ResetOptions>;
+                 SetPartition, SetOptions, ResetOptions, Ignored>;
 
   static std::string ToString(const Action& action);
   std::string ToString() const final;

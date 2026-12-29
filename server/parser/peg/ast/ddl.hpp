@@ -61,6 +61,8 @@ struct OptionClause {
 
 struct NullClause {};
 
+struct IgnoredClause {};
+
 struct DefaultClause {
   SharedExpression value;
 };
@@ -74,8 +76,9 @@ struct CompressionClause {
   uint8_t level = 0;
 };
 
-using ColumnClause = std::variant<NullClause, DefaultClause, CollationClause,
-                                  CompressionClause, ParsedConstraint>;
+using ColumnClause =
+  std::variant<NullClause, IgnoredClause, DefaultClause, CollationClause,
+               CompressionClause, ParsedConstraint>;
 
 struct GeneratedClause {
   SharedExpression value;

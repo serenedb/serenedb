@@ -1,4 +1,4 @@
-CreateIndexStmt <- UniqueIndex? 'INDEX' IndexConcurrently? IfNotExists? IndexName? 'ON' BaseTableName IndexType? IndexColumns WithList? TablespaceClause? WhereClause?
+CreateIndexStmt <- UniqueIndex? 'INDEX' IndexConcurrently? IfNotExists? IndexName? 'ON' 'ONLY'? BaseTableName IndexType? IndexColumns NullsDistinct? WithList? TablespaceClause? WhereClause?
 
 IndexColumns <- IndexKeyColumns / IncludeClause
 IndexKeyColumns <- Parens(List(IndexElement)) IncludeClause?
@@ -7,7 +7,10 @@ IncludedColumn <- ColId IndexOpclass?
 
 WithList <- 'WITH' RelOptionList
 RelOptionList <- Parens(List(RelOption))
-IndexElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
+IndexElement <- NullsOrderedElement / OrderedElement
+NullsOrderedElement <- Expression NullsFirstOrLast
+OrderedElement <- Expression IndexOpclass? DescOrAsc? NullsFirstOrLast?
+NullsDistinct <- 'NULLS' 'NOT'? 'DISTINCT'
 IndexOpclass <- Identifier DotColLabel* IndexOpclassOptions?
 IndexOpclassOptions <- Parens(List(IndexOpclassOption)?)
 IndexOpclassOption <- ColLabel ('=' DefArg)?

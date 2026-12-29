@@ -46,6 +46,8 @@ std::string ToString(const sdb::catalog::Options& options);
 bool IsTableStorageParameter(std::string_view name);
 bool IsIndexStorageParameter(std::string_view name);
 void RequireIndexStorageParameter(std::string_view name);
+void RequireTableAccessMethod(const Identifier& name);
+void RequireStorage(const Identifier& name);
 bool ParseBoolOption(std::string_view name, const Value& value);
 
 struct CreateInfo {

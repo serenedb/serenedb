@@ -1,0 +1,7 @@
+CreateStatisticsStmt <- 'STATISTICS' IfNotExists? QualifiedName? Parens(List(ColId))? 'ON' List(Expression) FromClause
+AlterStatisticsStmt <- 'STATISTICS' IfExists? QualifiedName AlterStatisticsAction
+AlterStatisticsAction <- StatisticsOwner / StatisticsName / StatisticsSchema / SetStatistics
+StatisticsOwner <- 'OWNER' 'TO' OwnerRoleSpec
+StatisticsName <- 'RENAME' 'TO' ColIdOrString
+StatisticsSchema <- 'SET' 'SCHEMA' ColId
+DropStatistics <- 'STATISTICS' IfExists? List(QualifiedName)

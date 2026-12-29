@@ -158,6 +158,7 @@ CreateInfo:
     - CreateMacroStmt
     - CreatePolicyStmt
     - CreatePublicationStmt
+    - CreateStatisticsStmt
     - CreateRoleStmt
     - CreateSchemaStmt
     - CreateSecretStmt
@@ -187,6 +188,7 @@ DropInfo:
     - DropNamed
     - DropPlace
     - DropPolicy
+    - DropStatistics
     - DropRole
     - DropSchema
     - DropSecret
@@ -213,6 +215,7 @@ AlterInfo:
     - AlterRoleStmt
     - AlterRowSecurityStmt
     - AlterSchemaStmt
+    - AlterStatisticsStmt
     - AlterSequenceStmt
     - AlterServerStmt
     - AlterSetSchemaStmt
@@ -307,6 +310,17 @@ TableActionClause:
     - SetDefault
     - SetNotNull
     - ValidateTableConstraint
+    - ClusterOn
+    - ReplicaIdentity
+    - ResetColumnOptions
+    - SetAccessMethod
+    - SetColumnOptions
+    - SetIndexStatistics
+    - SetLogging
+    - SetStatistics
+    - SetStorage
+    - SetToastCompression
+    - SetWithout
 
 FunctionBodyClause:
   type: "FunctionBodyClause"
@@ -386,6 +400,7 @@ ParsedConstraint:
     - TopPrimaryKeyConstraint
     - TopUniqueConstraint
     - TopForeignKeyConstraint
+    - TopNotNullConstraint
 
 WindowExpression:
   type: "std::unique_ptr<WindowExpression>"
@@ -1198,6 +1213,8 @@ ParsedIndexKey:
   rules:
     - IncludedColumn
     - IndexElement
+    - NullsOrderedElement
+    - OrderedElement
 
 VacuumOptions:
   type: "VacuumOptions"
@@ -1262,6 +1279,8 @@ ColumnClause:
     - DomainConstraint
     - NamedDomainConstraint
     - DomainConstraintElement
+    - ColumnStorage
+    - ColumnToastCompression
 
 String:
   type: "std::string"
@@ -1352,6 +1371,11 @@ String:
     - UpdateSetColumnTarget
     - ReindexKind
     - ReindexConcurrently
+    - ReplicaIdentityKey
+    - ReplicaIdentityIndex
+    - ReplicaIdentityWord
+    - LoggingWord
+    - WithoutWord
 
 Bool:
   type: "bool"
@@ -1464,6 +1488,10 @@ Bool:
     - RunningSemantics
     - FinalSemantics
     - QuantifierReluctant
+    - GlobalTemporary
+    - KeyInclude
+    - NullsDistinct
+    - TableAccessMethod
 
 Int64:
   type: "int64_t"
@@ -1804,6 +1832,8 @@ IdentifierType:
     - IdentifierDot
     - TablespaceClause
     - DatabaseTablespace
+    - DefaultName
+    - NameOrDefault
 
 MatchRecognizeClauseEntry:
   type: "MatchRecognizeClause"
@@ -2104,6 +2134,10 @@ excluded_rules:
   - PublicationFor
   - PublicationForAllTables
   - PublicationForTable
+  - AlterStatisticsAction
+  - StatisticsOwner
+  - StatisticsName
+  - StatisticsSchema
   - UsingSample
   - TableSample
   - NamedParameterAssignment

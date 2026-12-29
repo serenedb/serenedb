@@ -219,6 +219,12 @@ std::string AlterTableInfo::ToString(const Action& action) {
       [&](const ResetOptions& reset) {
         return absl::StrCat("RESET (", Quoted(reset.names), ")");
       },
+      [&](const Ignored& ignored) {
+        return ignored.column.empty()
+                 ? ignored.written
+                 : absl::StrCat("ALTER COLUMN ", path(ignored.column), " ",
+                                ignored.written);
+      },
     },
     action);
 }

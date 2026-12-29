@@ -47,6 +47,23 @@ void ApplyOptions(TableActionClause& change, ParsedOptions& set,
     std::move(std::get<AlterTableInfo::ResetOptions>(change.action).names);
 }
 
+TableActionClause Ignored(std::string written) {
+  return AlterTableInfo::Ignored{.written = std::move(written)};
+}
+
+std::string NameOrDefault(const Identifier& name) {
+  return name.empty() ? "DEFAULT" : SQLIdentifier::ToString(name);
+}
+
+void RequireColumnOptions(const ParsedOptions& options) {
+  for (const auto& [name, _] : options) {
+    if (name != "n_distinct" && name != "n_distinct_inherited") {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("unrecognized parameter \"", name, "\""));
+    }
+  }
+}
+
 bool IsUntyped(const LogicalType& type) {
   if (!type.IsUnbound()) {
     return false;
@@ -463,6 +480,78 @@ TableActionClause PEGTransformerFactory::TransformSetCompressionCodec(
   PEGTransformer& transformer, const CompressionClause& codec) {
   return AlterTableInfo::SetCompression{.compression = codec.type,
                                         .level = codec.level};
+}
+
+TableActionClause PEGTransformerFactory::TransformSetToastCompression(
+  PEGTransformer& transformer) {
+  return Ignored("SET COMPRESSION pglz");
+}
+
+TableActionClause PEGTransformerFactory::TransformSetStorage(
+  PEGTransformer& transformer, const Identifier& name) {
+  RequireStorage(name);
+  return Ignored(absl::StrCat("SET STORAGE ", NameOrDefault(name)));
+}
+
+TableActionClause PEGTransformerFactory::TransformSetStatistics(
+  PEGTransformer& transformer, std::unique_ptr<ParsedExpression> target) {
+  return Ignored(absl::StrCat("SET STATISTICS ", target->ToString()));
+}
+
+TableActionClause PEGTransformerFactory::TransformSetColumnOptions(
+  PEGTransformer& transformer, const ParsedOptions& options) {
+  RequireColumnOptions(options);
+  return Ignored(absl::StrCat("SET (", ToString(options), ")"));
+}
+
+TableActionClause PEGTransformerFactory::TransformResetColumnOptions(
+  PEGTransformer& transformer, const ParsedOptions& options) {
+  RequireColumnOptions(options);
+  return Ignored(absl::StrCat("RESET (", ToString(options), ")"));
+}
+
+TableActionClause PEGTransformerFactory::TransformSetIndexStatistics(
+  PEGTransformer& transformer, const bool& column_keyword,
+  std::unique_ptr<ParsedExpression> column, TableActionClause statistics) {
+  return AlterTableInfo::SetOptions{};
+}
+
+TableActionClause PEGTransformerFactory::TransformSetAccessMethod(
+  PEGTransformer& transformer, const Identifier& name) {
+  if (!name.empty()) {
+    RequireTableAccessMethod(name);
+  }
+  return Ignored(absl::StrCat("SET ACCESS METHOD ", NameOrDefault(name)));
+}
+
+TableActionClause PEGTransformerFactory::TransformSetLogging(
+  PEGTransformer& transformer, const std::string& logging) {
+  return Ignored(absl::StrCat("SET ", logging));
+}
+
+TableActionClause PEGTransformerFactory::TransformSetWithout(
+  PEGTransformer& transformer, const std::string& feature) {
+  return Ignored(absl::StrCat("SET WITHOUT ", feature));
+}
+
+TableActionClause PEGTransformerFactory::TransformClusterOn(
+  PEGTransformer& transformer, const Identifier& index) {
+  return Ignored(absl::StrCat("CLUSTER ON ", SQLIdentifier::ToString(index)));
+}
+
+TableActionClause PEGTransformerFactory::TransformReplicaIdentity(
+  PEGTransformer& transformer, const std::string& key) {
+  return Ignored(absl::StrCat("REPLICA IDENTITY ", key));
+}
+
+std::string PEGTransformerFactory::TransformReplicaIdentityIndex(
+  PEGTransformer& transformer, const Identifier& index) {
+  return absl::StrCat("USING INDEX ", SQLIdentifier::ToString(index));
+}
+
+Identifier PEGTransformerFactory::TransformDefaultName(
+  PEGTransformer& transformer) {
+  return {};
 }
 
 TableActionClause PEGTransformerFactory::TransformAddConstraint(

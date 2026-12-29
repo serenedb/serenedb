@@ -17,7 +17,7 @@ SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statemen
 - `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
 - `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
-- `CREATE UNLOGGED TABLE` and identity columns
+- Identity columns
 - `DO`
 
 SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
@@ -42,6 +42,8 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | Foreign Keys            | Yes           | Enforced; referential actions such as `ON DELETE CASCADE` are not supported |
 | Named Constraints       | Yes           |  |
 | Storage Parameters      | Yes           | `fillfactor`, `autovacuum_enabled` and PostgreSQL's others are accepted for tables, indexes and keys and do nothing; see [Table Options](../sql/statements/create-table.md#table-options) for those of SereneDB |
+| Physical Options        | Yes           | `UNLOGGED`, `USING heap`, `STORAGE`, `COMPRESSION pglz`, `SET STATISTICS`, `CLUSTER ON`, `REPLICA IDENTITY` and [others](../sql/statements/alter-table.md#physical-options-of-postgresql) are accepted and do nothing |
+| Extended Statistics     | No            | `CREATE`, `ALTER` and `DROP STATISTICS` fail with `extended statistics are not supported` |
 | Exclusion Constraints   | No            | `EXCLUDE` in `CREATE TABLE` or `ALTER TABLE ... ADD CONSTRAINT` is a syntax error |
 | System Columns          | Partial       | Every table has `tableoid`, `ctid`, `xmin`, `xmax`, `cmin` and `cmax`. `ctid` identifies a row and orders rows by their position, but its block and offset don't name storage pages, and the row a `ctid` names can move after an `UPDATE`, a commit, a compaction or an index build (see [Row IDs](../sql/select/index.md#row-ids)). `xmin`, `xmax`, `cmin` and `cmax` are always `0`. |
 
@@ -52,7 +54,7 @@ For PostgreSQL-specific functionality such as system table support, see the [Sys
 | ADD COLUMN         | Yes           |  |
 | DROP COLUMN        | Yes           |  |
 | ADD CHECK          | Yes           |                                                              |
-| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY` and `FOREIGN KEY` constraints; `NOT VALID` for `CHECK` and `FOREIGN KEY` |
+| ADD CONSTRAINT     | Yes           | `CHECK`, `UNIQUE`, `PRIMARY KEY`, `FOREIGN KEY` and `NOT NULL` constraints; `NOT VALID` for `CHECK` and `FOREIGN KEY` |
 | ADD FOREIGN KEY    | Yes           |  |
 | VALIDATE CONSTRAINT | Yes          |  |
 | DROP CONSTRAINT    | Yes           |                                                              |

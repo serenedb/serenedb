@@ -15,7 +15,8 @@ DropEntries <-
 	DropPlace /
 	DropDatabase /
 	DropRole /
-	DropPolicy
+	DropPolicy /
+	DropStatistics
 
 DropTable <- TableOrView IfExists? List(BaseTableName)
 TableOrView <- 'TABLE' / 'VIEW'

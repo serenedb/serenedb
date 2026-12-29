@@ -80,7 +80,7 @@ An `include_spec` is a stored-only column with an optional compression codec:
 | `column`     | A column of the table to index. |
 | `expression` | An expression over one or more columns of the table, as in the example above; see [Column specification](#column-specification). It cannot use a temporary function, type or dictionary, unless the table or view is temporary too. |
 | `predicate` | A `WHERE` condition that keeps only the matching rows in the index, see [Partial indexes](#partial-indexes). A constant predicate is evaluated when the index is created: one that holds leaves the index without a predicate, any other is stored as `false` or `NULL`. Optional. |
-| `index type` | `inverted` or `btree`, which both build an inverted index, see [Indexes](../../../search/inverted-index.md). Any other name fails with `access method "<name>" does not exist`. Optional. |
+| `index type` | `inverted`, `btree` or `hash`, which all build an inverted index, see [Indexes](../../../search/inverted-index.md). Any other name fails with `access method "<name>" does not exist`. Optional. |
 | `option`     | An index option, written `name = value`; see [Index options](#index-options). A name that is not an index option fails with `unrecognized parameter "<name>"`. Optional. |
 
 <a id="inverted-indexes"></a>
@@ -137,7 +137,7 @@ The trailing `WITH (...)` clause sets index-level options.
 
 These options apply to an index over a view. Where a setting of the same name exists, it holds the default. `row_group_size`, `optimize_top_k` and `key_columns` are fixed at `CREATE INDEX`; `ALTER INDEX ... SET` and `RESET` change the others. An index on a table takes none of them but `key_columns`, which has no effect there. It has no storage or background tasks of its own: the table's options run compaction for every index on it, and the table keeps the score bounds that `optimize_top_k` prunes with. So `CREATE INDEX` rejects them on a table, with an error that names the option, such as `row_group_size is a table option`. Set them on the table instead; see [Background intervals](../../../search/visibility-and-maintenance.md#background-intervals).
 
-The storage parameters of PostgreSQL's index methods, such as `fillfactor` or `deduplicate_items`, are accepted and do nothing.
+The storage parameters of PostgreSQL's index methods, such as `fillfactor` or `deduplicate_items`, are accepted and do nothing. So are the operator classes of its `btree` and `hash` indexes, such as `text_pattern_ops` (an index on a text column finds prefixes without it), `ON ONLY` and `NULLS DISTINCT`. `NULLS NOT DISTINCT` is an error.
 
 ## Tablespace
 

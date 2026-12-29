@@ -760,10 +760,13 @@ float VectorScorerOptions::EffectiveRadius() const {
   const auto best = score_emit == ScoreEmit::SqrtNeg ? 0.0F : kLargest;
   const auto scores = std::views::iota(duckdb::Radix::EncodeFloat(-kLargest),
                                        duckdb::Radix::EncodeFloat(best) + 1);
-  const auto farthest =
-    duckdb::Radix::DecodeFloat(*std::ranges::partition_point(scores, outside));
+  const auto farthest = std::ranges::partition_point(scores, outside);
+  if (farthest == scores.begin()) {
+    return irs::RadiusThreshold(metric, -INFINITY);
+  }
+  const auto score = duckdb::Radix::DecodeFloat(*farthest);
   return irs::RadiusThreshold(
-    metric, radius_inclusive ? farthest : std::nextafter(farthest, -INFINITY));
+    metric, radius_inclusive ? score : std::nextafter(score, -INFINITY));
 }
 
 irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,

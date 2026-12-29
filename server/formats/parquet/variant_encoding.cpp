@@ -31,6 +31,7 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/types/variant/variant.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/string_map_set.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/binder_exception.hpp"
@@ -169,9 +170,7 @@ std::vector<idx_t> GetChildIndices(
   optional_ptr<VariantShreddingState> shredding_state) {
   std::vector<idx_t> child_indices;
   if (!shredding_state || shredding_state->type.id() != LogicalTypeId::STRUCT) {
-    for (idx_t i = 0; i < nested_data.child_count; i++) {
-      child_indices.push_back(i);
-    }
+    child_indices = irs::Indexes<idx_t>(nested_data.child_count);
     return child_indices;
   }
 

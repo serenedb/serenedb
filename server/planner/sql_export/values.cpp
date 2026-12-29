@@ -252,10 +252,8 @@ LogicalPlanSQLExportResult LogicalColumnDataGet::ToSQL(
   auto values = std::make_unique<ExpressionListRef>();
   values->alias = export_context.NextRelationAlias();
   values->expected_types = get.types;
-  for (idx_t i = 0; i < fields.GetValue().size(); i++) {
-    values->expected_names.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  values->expected_names =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(fields.GetValue().size());
   idx_t remaining = get.collection->Count();
   bool repacked = false;
   for (auto& chunk : get.collection->Chunks(get.GetColumnIds())) {
@@ -328,10 +326,8 @@ LogicalPlanSQLExportResult LogicalExpressionGet::ToSQL(
   auto values = std::make_unique<ExpressionListRef>();
   values->alias = export_context.NextRelationAlias();
   values->expected_types = get.expr_types;
-  for (idx_t i = 0; i < fields.GetValue().size(); i++) {
-    values->expected_names.push_back(
-      LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  values->expected_names =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(fields.GetValue().size());
   BoundExpressionSQLExportContext expression_context;
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(get);
   idx_t expression_ordinal = 0;

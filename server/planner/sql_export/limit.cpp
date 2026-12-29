@@ -302,9 +302,8 @@ LogicalPlanSQLExportResult LogicalLimit::ToSQL(
   query->modifiers.push_back(std::move(modifier));
   for (auto& source : sources) {
     auto info = std::make_unique<CommonTableExpressionInfo>();
-    for (idx_t i = 0; i < source.relation.fields.size(); i++) {
-      info->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-    }
+    info->aliases = LogicalPlanSQLExportHelpers::FieldIdentifiers(
+      source.relation.fields.size());
     info->query_node = std::move(source.relation.query);
     info->materialized = CTEMaterialize::CTE_MATERIALIZE_ALWAYS;
     query->cte_map.map.insert(source.name, std::move(info));

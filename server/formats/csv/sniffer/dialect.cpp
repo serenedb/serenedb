@@ -16,6 +16,7 @@
 #include <memory>
 
 #include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "server/formats/csv/reader/options.hpp"
 #include "server/formats/csv/sniffer/sniffer.hpp"
 
@@ -806,10 +807,7 @@ void CSVSniffer::DetectDialect() {
   GenerateStateMachineSearchSpace(csv_state_machines, dialect_candidates);
   // Step 2: Analyze all candidates on the first chunk
   CsvCandidateBytes bytes(*buffer_manager, csv_state_machines);
-  std::vector<idx_t> all(csv_state_machines.size());
-  for (idx_t index = 0; index < all.size(); index++) {
-    all[index] = index;
-  }
+  auto all = irs::Indexes<idx_t>(csv_state_machines.size());
   const auto errors =
     CountCandidates(buffer_manager->context, csv_state_machines, all, bytes);
   for (idx_t index = 0; index < csv_state_machines.size(); index++) {

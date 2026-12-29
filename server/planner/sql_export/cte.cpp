@@ -62,9 +62,8 @@ LogicalPlanSQLExportResult LogicalMaterializedCTE::ToSQL(
         "SQL would discard the unreferenced CTE producer")});
   }
   auto info = std::make_unique<CommonTableExpressionInfo>();
-  for (idx_t i = 0; i < producer.GetValue().relation.fields.size(); i++) {
-    info->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  info->aliases = LogicalPlanSQLExportHelpers::FieldIdentifiers(
+    producer.GetValue().relation.fields.size());
   info->query_node = std::move(producer.GetValue().relation.query);
   info->materialized = CTEMaterialize::CTE_MATERIALIZE_ALWAYS;
   auto select =
@@ -164,9 +163,8 @@ LogicalPlanSQLExportResult LogicalRecursiveCTE::ExportSQLDefinition(
   auto query = std::make_unique<RecursiveCTENode>();
   query->ctename = name;
   query->union_all = cte.union_all;
-  for (idx_t i = 0; i < fields.GetValue().size(); i++) {
-    query->aliases.push_back(LogicalPlanSQLExportHelpers::FieldIdentifier(i));
-  }
+  query->aliases =
+    LogicalPlanSQLExportHelpers::FieldIdentifiers(fields.GetValue().size());
   BoundExpressionSQLExportContext key_context;
   key_context.resolve_binding = [&](const ColumnBinding& binding)
     -> std::optional<ResolvedSQLColumnReference> {

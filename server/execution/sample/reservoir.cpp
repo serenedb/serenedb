@@ -14,6 +14,7 @@
 #include <absl/numeric/int128.h>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -143,11 +144,7 @@ void ReservoirSample::ConvertToReservoirSample() {
 
 std::vector<uint32_t> ReservoirSample::GetRandomizedVector(
   uint32_t range, uint32_t size) const {
-  std::vector<uint32_t> ret;
-  ret.reserve(range);
-  for (uint32_t i = 0; i < range; i++) {
-    ret.push_back(i);
-  }
+  auto ret = irs::Indexes<uint32_t>(range);
   for (uint32_t i = 0; i < size; i++) {
     uint32_t random_shuffle =
       base_reservoir_sample->random.NextRandomInteger32(i, range);

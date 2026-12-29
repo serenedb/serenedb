@@ -32,6 +32,7 @@
 #include <variant>
 #include <vector>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -429,11 +430,7 @@ BoundStatement Binder::ExpandTriggers(QueryNode& node,
   const auto index = GenerateTableIndex();
   std::vector<std::unique_ptr<ParsedExpression>> written_columns;
   if (!returning.empty()) {
-    std::vector<ColumnIndex> returned;
-    returned.reserve(target.columns.size());
-    for (size_t i = 0; i < target.columns.size(); ++i) {
-      returned.emplace_back(i);
-    }
+    auto returned = irs::Indexes<ColumnIndex>(target.columns.size());
     auto rows = WrittenRows(node, target, index, returned);
     const auto virtual_columns = rows->virtual_columns;
     result = BindReturning(std::move(returning), std::move(rows));

@@ -16,6 +16,7 @@
 
 #include <utility>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/overloads.hpp"
@@ -206,10 +207,7 @@ static void GatherAliases(BoundSetOperationNode& root,
                           std::vector<BoundStatement>& child_statements,
                           SelectBindState& bind_state) {
   SetOpAliasGatherer gatherer(bind_state);
-  std::vector<idx_t> reorder_idx;
-  for (idx_t i = 0; i < root.names.size(); i++) {
-    reorder_idx.push_back(i);
-  }
+  auto reorder_idx = irs::Indexes<idx_t>(root.names.size());
   gatherer.GatherSetOpAliases(root.setop_type, root.names, child_statements,
                               reorder_idx);
 }

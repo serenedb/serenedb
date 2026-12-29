@@ -15,6 +15,7 @@
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -252,11 +253,7 @@ const JoinPredicateModel& QueryGraphManager::GetPredicateModel() const {
 }
 
 JoinRelationSet& QueryGraphManager::GetTotalRelation() {
-  std::vector<RelationIndex> relations;
-  relations.reserve(relation_manager.NumRelations());
-  for (idx_t i = 0; i < relation_manager.NumRelations(); i++) {
-    relations.emplace_back(i);
-  }
+  auto relations = irs::Indexes<RelationIndex>(relation_manager.NumRelations());
   return set_manager.GetJoinRelation(relations);
 }
 

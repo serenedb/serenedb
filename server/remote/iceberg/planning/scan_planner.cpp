@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/remote/iceberg/metadata/partition_constants.hpp"
@@ -255,11 +256,7 @@ void IcebergScanPlanner::EnsureScanOrderApplied(absl::MutexLock& guard) const {
                      data_manifest_entries);
   }
   if (sort_pending) {
-    std::vector<idx_t> order;
-    order.reserve(data_manifest_entries.size());
-    for (idx_t i = 0; i < data_manifest_entries.size(); i++) {
-      order.push_back(i);
-    }
+    auto order = irs::Indexes<idx_t>(data_manifest_entries.size());
     auto& entries = data_manifest_entries;
     absl::c_sort(
       order, [&entries](idx_t lhs, idx_t rhs) ABSL_NO_THREAD_SAFETY_ANALYSIS {

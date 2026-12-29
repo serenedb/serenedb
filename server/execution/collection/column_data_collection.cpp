@@ -16,6 +16,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -215,10 +216,7 @@ Value ColumnDataRowCollection::GetValue(idx_t column, idx_t index) const {
 // ColumnDataChunkIterator
 //===--------------------------------------------------------------------===//
 ColumnDataChunkIterationHelper ColumnDataCollection::Chunks() const {
-  std::vector<column_t> column_ids;
-  for (idx_t i = 0; i < ColumnCount(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(ColumnCount());
   return Chunks(column_ids);
 }
 

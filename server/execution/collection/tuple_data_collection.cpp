@@ -20,6 +20,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/type_visitor.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reference_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
@@ -89,10 +90,7 @@ void TupleDataCollection::Initialize() {
 
 void GetAllColumnIDsInternal(std::vector<column_t>& column_ids,
                              const idx_t column_count) {
-  column_ids.reserve(column_count);
-  for (idx_t col_idx = 0; col_idx < column_count; col_idx++) {
-    column_ids.emplace_back(col_idx);
-  }
+  column_ids = irs::Indexes<column_t>(column_count);
 }
 
 void TupleDataCollection::GetAllColumnIDs(std::vector<column_t>& column_ids) {
@@ -688,11 +686,7 @@ void TupleDataCollection::InitializeScanChunk(const TupleDataScanState& state,
 
 void TupleDataCollection::InitializeScan(
   TupleDataScanState& state, TupleDataPinProperties properties) const {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(layout.ColumnCount());
-  for (idx_t i = 0; i < layout.ColumnCount(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(layout.ColumnCount());
   InitializeScan(state, std::move(column_ids), properties);
 }
 

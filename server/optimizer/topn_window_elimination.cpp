@@ -18,6 +18,7 @@
 #include <memory>
 
 #include "iresearch/types/expression_type.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -1429,9 +1430,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::ConstructJoin(
 
   // Project the semantic LHS columns, excluding the row IDs used for
   // reconstruction.
-  for (idx_t i = 0; i < lhs->types.size() - rowid_column_count; ++i) {
-    join->left_projection_map.emplace_back(i);
-  }
+  join->left_projection_map =
+    irs::Indexes<ProjectionIndex>(lhs->types.size() - rowid_column_count);
 
   join->children.push_back(std::move(lhs));
   join->children.push_back(std::move(rhs));

@@ -21,6 +21,7 @@
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -360,11 +361,7 @@ static void ScanParquetDeleteFiles(const IcebergDeleteExecutionContext& context,
   result.Initialize(context.context, files.types, STANDARD_VECTOR_SIZE);
   ThreadContext thread_context(context.context);
   ExecutionContext execution_context(context.context, thread_context, nullptr);
-  std::vector<column_t> column_ids;
-  column_ids.reserve(files.types.size());
-  for (idx_t i = 0; i < files.types.size(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(files.types.size());
   TableFunctionInitInput input(files.bind_data.get(), column_ids,
                                std::vector<idx_t>(), nullptr);
   auto global_state = files.function.init_global(context.context, input);

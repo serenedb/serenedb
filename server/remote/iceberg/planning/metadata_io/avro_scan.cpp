@@ -11,6 +11,7 @@
 
 #include "server/remote/iceberg/planning/metadata_io/avro_scan.hpp"
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_multi_file_list.hpp"
 #include "server/remote/iceberg/planning/metadata_io/avro_multi_file_reader.hpp"
 
@@ -25,10 +26,7 @@ AvroScan::AvroScan(const std::string& path, ClientContext& context_p,
             ? "IcebergManifestList"
             : "IcebergManifest",
           Value(path), scan_info, IcebergAvroMultiFileReader::CreateInstance) {
-  column_ids.reserve(files.types.size());
-  for (idx_t i = 0; i < files.types.size(); i++) {
-    column_ids.push_back(i);
-  }
+  column_ids = irs::Indexes<column_t>(files.types.size());
 
   TableFunctionInitInput input(files.bind_data.get(), column_ids,
                                std::vector<idx_t>(), nullptr);

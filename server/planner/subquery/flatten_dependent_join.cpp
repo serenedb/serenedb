@@ -20,6 +20,7 @@
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
@@ -2066,9 +2067,7 @@ FlattenDependentJoins::UnnestingState FlattenDependentJoins::PushDownLimit(
 
   filter->expressions.push_back(std::move(condition));
   filter->children.push_back(std::move(window));
-  for (idx_t i = 0; i < child_column_count; i++) {
-    filter->projection_map.emplace_back(i);
-  }
+  filter->projection_map = irs::Indexes<ProjectionIndex>(child_column_count);
 
   plan = std::move(filter);
   return result;

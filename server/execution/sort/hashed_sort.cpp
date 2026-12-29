@@ -22,6 +22,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/statistics/hyperloglog.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
@@ -830,10 +831,7 @@ HashedSort::HashedSort(
   }
 
   // Remember the full set of materialised partition columns
-  partition_ids.reserve(payload_types.size());
-  for (column_t i = 0; i < payload_types.size(); ++i) {
-    partition_ids.emplace_back(i);
-  }
+  partition_ids = irs::Indexes<column_t>(payload_types.size());
 
   sort = CreateSort(client, orders);
 }

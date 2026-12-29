@@ -30,6 +30,7 @@
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -98,10 +99,8 @@ PhysicalHashJoin::PhysicalHashJoin(
   } else {
     // lhs_probe_columns = lhs_output_columns
     lhs_probe_columns = lhs_output_columns;
-    lhs_output_in_probe.reserve(lhs_output_columns.col_idxs.size());
-    for (idx_t i = 0; i < lhs_output_columns.col_idxs.size(); i++) {
-      lhs_output_in_probe.push_back(i);
-    }
+    lhs_output_in_probe =
+      irs::Indexes<idx_t>(lhs_output_columns.col_idxs.size());
   }
 
   // store probe types

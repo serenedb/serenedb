@@ -21,6 +21,7 @@
 #include "iresearch/utils/containers/arena_vector.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
@@ -338,9 +339,7 @@ class PlanSignatureTableIndexMap {
           // Grab selected GET columns and populate with all possible columns
           auto& mut_column_ids = get.GetMutableColumnIds();
           column_ids = std::move(mut_column_ids);
-          for (idx_t col_idx = 0; col_idx < get.names.size(); col_idx++) {
-            mut_column_ids.push_back(ColumnIndex(col_idx));
-          }
+          mut_column_ids = irs::Indexes<ColumnIndex>(get.names.size());
           const auto virtual_start = mut_column_ids.size();
           for (const auto& vc : get.virtual_columns) {
             mut_column_ids.push_back(ColumnIndex(vc.first));

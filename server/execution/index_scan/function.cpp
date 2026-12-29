@@ -32,6 +32,7 @@
 #include "iresearch/runtime/settings.hpp"
 #include "iresearch/search/filters/nested.hpp"
 #include "iresearch/search/scorers/vector_similarity.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -116,9 +117,7 @@ void ClassifySegments(ScanGlobalState& g) {
   g.segment_order.clear();
   g.segment_order.reserve(g.total_segments);
   if (g.col_filters.empty()) {
-    for (uint32_t si = 0; si < g.total_segments; ++si) {
-      g.segment_order.push_back(si);
-    }
+    g.segment_order = irs::Indexes<uint32_t>(g.total_segments);
     return;
   }
   irs::ColFilterStateCache init_states;

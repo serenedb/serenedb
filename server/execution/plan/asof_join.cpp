@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/aggregate/hash_aggregate.hpp"
@@ -102,16 +103,14 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(
   // we have to track this carefully...
   join_op.left_projection_map = op.right_projection_map;
   if (join_op.left_projection_map.empty()) {
-    for (idx_t i = 0; i < build_types.size(); ++i) {
-      join_op.left_projection_map.emplace_back(i);
-    }
+    join_op.left_projection_map =
+      irs::Indexes<ProjectionIndex>(build_types.size());
   }
 
   join_op.right_projection_map = op.left_projection_map;
   if (join_op.right_projection_map.empty()) {
-    for (idx_t i = 0; i < probe_types.size(); ++i) {
-      join_op.right_projection_map.emplace_back(i);
-    }
+    join_op.right_projection_map =
+      irs::Indexes<ProjectionIndex>(probe_types.size());
   }
 
   // Remap predicate column references.
@@ -453,11 +452,8 @@ optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfInequalityJoin(
   // Strip extra column from rhs projections
   auto& right_projection_map = op.right_projection_map;
   if (right_projection_map.empty()) {
-    const auto right_count = right.GetTypes().size();
-    right_projection_map.reserve(right_count);
-    for (column_t i = 0; i < right_count; ++i) {
-      right_projection_map.emplace_back(i);
-    }
+    right_projection_map =
+      irs::Indexes<ProjectionIndex>(right.GetTypes().size());
   }
 
   // Debug implementation: IEJoin of Window

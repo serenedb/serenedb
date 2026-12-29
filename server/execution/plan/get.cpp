@@ -12,6 +12,7 @@
 #include "server/planner/operator/get.hpp"
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/filter/filter.hpp"
 #include "server/execution/plan/generator.hpp"
@@ -195,9 +196,7 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalGet& op) {
         // output survives (and so the Filter node built from projection_ids
         // below gets its output types).
         if (projection_ids.empty()) {
-          for (idx_t i = 0; i < column_ids.size(); i++) {
-            projection_ids.push_back(ProjectionIndex(i));
-          }
+          projection_ids = irs::Indexes<ProjectionIndex>(column_ids.size());
         }
         Identifier column_name;
         LogicalType column_type;

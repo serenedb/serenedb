@@ -21,6 +21,7 @@
 #include "iresearch/types/variant/utils.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -188,10 +189,7 @@ void RemoveUnusedColumns::ApplyRecursiveProjections(
     column_references.emplace(ColumnBinding(rec.table_index, column_idx),
                               ReferencedColumn());
   }
-  std::vector<idx_t> entries;
-  for (idx_t i = 0; i < rec.column_count; i++) {
-    entries.push_back(i);
-  }
+  auto entries = irs::Indexes<idx_t>(rec.column_count);
   ClearUnusedExpressions(entries, rec.table_index);
   ApplySecureViewReplacements();
 
@@ -912,10 +910,7 @@ void RemoveUnusedColumns::PruneOperator(
         // it's possible not all columns are referenced, but unreferenced
         // columns in the union can still have an affect on the result of the
         // union
-        std::vector<idx_t> entries;
-        for (idx_t i = 0; i < setop.column_count; i++) {
-          entries.push_back(i);
-        }
+        auto entries = irs::Indexes<idx_t>(setop.column_count);
         ClearUnusedExpressions(entries, setop.table_index);
         if (entries.size() >= setop.column_count) {
           ApplySecureViewReplacements();

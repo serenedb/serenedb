@@ -17,6 +17,7 @@
 #include "iresearch/runtime/client_config.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -885,10 +886,8 @@ bool PlanSubqueryConjunctsSeparately(LogicalFilter& filter,
     D_ASSERT(std::ranges::starts_with(planned_bindings, input_bindings));
 #endif
     auto conjunct_filter = std::make_unique<LogicalFilter>();
-    conjunct_filter->projection_map.reserve(input_bindings.size());
-    for (idx_t i = 0; i < input_bindings.size(); i++) {
-      conjunct_filter->projection_map.emplace_back(i);
-    }
+    conjunct_filter->projection_map =
+      irs::Indexes<ProjectionIndex>(input_bindings.size());
     conjunct_filter->expressions.push_back(std::move(expr));
     conjunct_filter->children.push_back(std::move(child));
     child = std::move(conjunct_filter);
@@ -1089,10 +1088,7 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
       auto& projection_map =
         side == 0 ? join.left_projection_map : join.right_projection_map;
       if (projection_map.empty()) {
-        projection_map.reserve(child_bindings.size());
-        for (idx_t i = 0; i < child_bindings.size(); i++) {
-          projection_map.emplace_back(i);
-        }
+        projection_map = irs::Indexes<ProjectionIndex>(child_bindings.size());
       }
     }
   }

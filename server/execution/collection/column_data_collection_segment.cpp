@@ -15,6 +15,7 @@
 
 #include <algorithm>
 
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -444,11 +445,7 @@ idx_t ColumnDataCollectionSegment::GetChunkAllocationSize(
 
 void ColumnDataCollectionSegment::FetchChunk(idx_t chunk_idx,
                                              DataChunk& result) {
-  std::vector<column_t> column_ids;
-  column_ids.reserve(types.size());
-  for (idx_t i = 0; i < types.size(); i++) {
-    column_ids.push_back(i);
-  }
+  auto column_ids = irs::Indexes<column_t>(types.size());
   FetchChunk(chunk_idx, result, column_ids);
 }
 

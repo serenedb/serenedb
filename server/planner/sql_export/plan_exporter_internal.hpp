@@ -76,6 +76,7 @@ struct LogicalPlanSQLExportHelpers {
     LogicalPlanVerificationFunctionIdentity source, std::string guard);
 
   static Identifier FieldIdentifier(idx_t ordinal);
+  static std::vector<Identifier> FieldIdentifiers(idx_t count);
 
   static LogicalPlanSQLFieldResult CreateFields(
     LogicalOperator& op, const LogicalPlanVerificationPath& path);

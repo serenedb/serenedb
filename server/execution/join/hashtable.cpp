@@ -22,6 +22,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -3882,10 +3883,7 @@ ProbeSpill::ProbeSpill(JoinHashTable& ht, ClientContext& context,
   : ht(ht), context(context), probe_types(probe_types) {
   global_partitions = std::make_unique<RadixPartitionedColumnData>(
     context, probe_types, ht.radix_bits, probe_types.size() - 1);
-  column_ids.reserve(probe_types.size());
-  for (column_t column_id = 0; column_id < probe_types.size(); column_id++) {
-    column_ids.emplace_back(column_id);
-  }
+  column_ids = irs::Indexes<column_t>(probe_types.size());
 }
 
 ProbeSpillLocalState ProbeSpill::RegisterThread() {

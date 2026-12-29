@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/utils/containers/indexes.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "iresearch/vector/validity_mask.hpp"
@@ -359,10 +360,7 @@ PhysicalRangeJoin::PhysicalRangeJoin(
   if (conditions.size() > 1) {
     // Do an indirect sort so we can remap any positional references to the
     // conditions.
-    std::vector<idx_t> cond_idx;
-    for (idx_t i = 0; i < conditions.size(); ++i) {
-      cond_idx.emplace_back(i);
-    }
+    auto cond_idx = irs::Indexes<idx_t>(conditions.size());
     absl::c_sort(cond_idx, [&](const idx_t& a, const idx_t& b) {
       return LessThan(conditions[a], conditions[b]);
     });
@@ -528,8 +526,6 @@ idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType& condition,
       throw InternalException(
         "Unsupported comparison type for PhysicalRangeJoin");
   }
-
-  return count;
 }
 
 }  // namespace duckdb

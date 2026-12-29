@@ -1,5 +1,10 @@
 control substitution on
 
+
+statement ok
+RESET GLOBAL fsync_mode;
+
+
 query
 SHOW ALL;
 ----

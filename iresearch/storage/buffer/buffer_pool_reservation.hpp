@@ -36,8 +36,9 @@ enum class BlockState : uint8_t {
 class BufferPoolReservation {
  public:
   BufferPoolReservation() noexcept = default;
-  BufferPoolReservation(SharedBudget* budget, MemoryTag tag) noexcept
-    : _budget(budget), _tag(tag) {}
+  BufferPoolReservation(SharedBudget* budget, MemoryTag tag,
+                        idx_t charged = 0) noexcept
+    : _budget(budget), _size(charged), _tag(tag) {}
   BufferPoolReservation(BufferPoolReservation&& other) noexcept
     : _budget(std::exchange(other._budget, nullptr)),
       _size(std::exchange(other._size, 0)),

@@ -33,6 +33,7 @@
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/storage/buffer/releasable_memory.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/tracked.hpp>
@@ -259,7 +260,7 @@ class Store final : public catalog::Running,
 
   [[nodiscard]] std::shared_ptr<Merge> Claim(
     const irs::CompactionPolicy& policy, irs::MergeProgress progress,
-    const irs::Workers& workers);
+    const irs::Workers& workers, bool gives_way);
 
   ResultWithTime CompactUnsafe(const irs::CompactionPolicy& policy,
                                const irs::MergeProgress& progress,
@@ -393,12 +394,14 @@ class Store final : public catalog::Running,
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};
   StoreReplay _replay;
+  duckdb::ReleasableMemory _unwritten{[this] { PiecesAdded(); }};
 };
 
 class Store::Merge final {
  public:
   Merge(std::shared_ptr<Store> store, const irs::CompactionPolicy& policy,
-        irs::MergeProgress progress, const irs::Workers& workers);
+        irs::MergeProgress progress, const irs::Workers& workers,
+        bool gives_way);
 
   Merge(const Merge&) = delete;
   Merge& operator=(const Merge&) = delete;
@@ -458,6 +461,7 @@ class Store::Merge final {
   LayoutPtr _layout;
   irs::TrackedVector<std::shared_ptr<const StoreEntry>> _entries;
   irs::TrackedVector<irs::SegmentView> _views;
+  duckdb::ReleasableMemory _releasable{[this] { _releasable.Free(); }};
   std::optional<irs::MergeWriter> _merger;
   uint64_t _id = 0;
   absl::Status _error;

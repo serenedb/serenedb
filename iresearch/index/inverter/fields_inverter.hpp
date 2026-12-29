@@ -883,6 +883,7 @@ class FieldsInverter : util::Noncopyable {
   }
 
   uint64_t ReorderBytes() const noexcept;
+  uint64_t ScatterBytes() const noexcept;
 
   void Reset() noexcept {
     for (auto& member : _terms) {

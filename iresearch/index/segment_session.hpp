@@ -21,6 +21,8 @@
 #pragma once
 
 #include <atomic>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
+#include <iresearch/storage/buffer/releasable_memory.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -66,6 +68,8 @@ class SegmentSession {
   std::atomic_uint64_t* _ids = nullptr;
   SegmentLimits _limits;
   std::unique_ptr<SegmentWriter> _writer;
+  std::unique_ptr<duckdb::ReleasableMemory> _unwritten;
+  duckdb::BufferPoolReservation _to_flush;
   TrackedVector<WrittenSegment> _flushed;
   std::shared_ptr<const IndexFieldOptions> _field_options;
   uint64_t _hot_id = 0;

@@ -124,7 +124,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Index builds, merges and rows a table has not written to its segments count toward it too. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. The default is `80%`. Planning and the results of queries can use memory beyond the limit.
+The server's `memory_limit` caps the memory that queries reserve across the server, including memory for parsing SQL and for the rows they work on. Index builds, merges and rows a table has not written to its segments count toward it too. Only a superuser can change it, with `SET GLOBAL memory_limit`. Set a size such as `10GB` or a share of the memory available to the server such as `50%`. The default is `80%`. Planning and the results of queries can use memory beyond the limit. While the server writes rows to disk to free their memory, loads and small queries can go over the limit by as much as is about to be freed; a query that uses more memory than that fails instead.
 
 Available memory is the machine's memory or the memory limit of the server's container or `systemd` unit, whichever is lower. On Linux, `SLURM_MEM_PER_NODE` overrides both. If only `SLURM_MEM_PER_CPU` is set, the server uses that value times the number of logical cores.
 

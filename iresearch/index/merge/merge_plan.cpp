@@ -272,6 +272,7 @@ MergePlan::MergePlan(std::shared_ptr<const SegmentDirectory> directory,
               : std::optional<irs::Workers>{std::in_place,
                                             Runtime::Get().Scheduler()}},
     _workers{options.workers ? options.workers : &*_serial},
+    _releasable{options.releasable},
     _progress{[this, outer = progress] {
       if (Aborted()) {
         return false;

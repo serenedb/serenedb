@@ -33,6 +33,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/parser/statement/logical_plan_statement.hpp>
 #include <iresearch/planner/operator/logical_extension_operator.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <iresearch/storage/temporary_memory_manager.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <utility>
@@ -203,6 +204,13 @@ duckdb::SourceResultType PhysicalMergeWork::GetDataInternal(
   absl::Cleanup failed = [&]() noexcept {
     FinishUnit(global, local.unit, local.memory, false);
   };
+  if (auto* releasable = _run.plan.Releasable()) {
+    releasable->Hold(_run.plan.Memory().Used());
+    if (!duckdb::BufferPool::Get().MakeRoom() || releasable->Asked()) {
+      throw duckdb::OutOfMemoryException(
+        "the server reached its memory_limit during the merge");
+    }
+  }
   if (!local.item) {
     local.item = StartStageUnit(_run.plan, local.unit, _run.threads);
   }

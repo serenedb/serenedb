@@ -7,6 +7,7 @@ add_library_unity(
   buffer_pool.cpp
   buffer_pool_reservation.cpp
   memory_budget.cpp
+  releasable_memory.cpp
 )
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES}

@@ -22,7 +22,9 @@
 
 #include <absl/cleanup/cleanup.h>
 
+#include <algorithm>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <utility>
 
 #include "iresearch/index/column_info.hpp"
@@ -59,7 +61,27 @@ SegmentWriter::Batch SegmentSession::Insert(doc_id_t batch) {
     if (_hot || _kept) {
       return SegmentWriter::Batch{*_writer, batch};
     }
-    if (CompatibleFieldOptions(_writer->ActiveFieldOptions(),
+    auto& pool = duckdb::BufferPool::Get();
+    if (!_unwritten) {
+      _unwritten = std::make_unique<duckdb::ReleasableMemory>();
+      _to_flush = {&pool.Root(), duckdb::MemoryTag::ALLOCATOR};
+    }
+    const auto held = _writer->MemoryHeld();
+    const auto needed = _writer->MemoryToFlush();
+    _unwritten->Hold(needed);
+    _to_flush.Resize(needed - held);
+    for (bool has_asked = false; !_unwritten->Asked() && !pool.MakeRoom();) {
+      if (_unwritten->AwaitFreed()) {
+        continue;
+      }
+      if (has_asked) {
+        break;
+      }
+      pool.Charge(pool.Root(), duckdb::MemoryTag::ALLOCATOR, 0);
+      has_asked = true;
+    }
+    if (!_unwritten->Asked() &&
+        CompatibleFieldOptions(_writer->ActiveFieldOptions(),
                                _field_options.get()) &&
         !_writer->Full(_limits, batch)) {
       _writer->SetFieldOptions(_field_options);
@@ -98,7 +120,14 @@ void SegmentSession::FlushWriter() {
     return;
   }
   _kept = false;
-  absl::Cleanup clear = [&]() noexcept { _writer->Clear(); };
+  if (_unwritten) {
+    _unwritten->Free();
+  }
+  _to_flush.Resize(0);
+  absl::Cleanup clear = [&]() noexcept {
+    _writer->Clear();
+    _unwritten.reset();
+  };
   if (_writer->Docs() == 0) {
     return;
   }
@@ -128,6 +157,8 @@ WrittenSegment SegmentSession::Seal() {
 void SegmentSession::Abort() noexcept {
   _flushed.clear();
   _kept = false;
+  _to_flush.Resize(0);
+  _unwritten.reset();
   if (_writer) {
     _writer->Clear();
   }

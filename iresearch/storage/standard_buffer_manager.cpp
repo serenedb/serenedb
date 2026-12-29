@@ -165,6 +165,9 @@ BufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(
   auto reservation =
     buffer_pool.EvictBlocks(context, budget, tag, memory_delta, buffer);
   if (!reservation) {
+    if (buffer_pool.TryCross(reservation.error(), budget, tag, memory_delta)) {
+      return {&budget, tag, memory_delta};
+    }
     throw OutOfMemoryException(
       error_message, StringUtil::BytesToHumanReadableString(memory_delta),
       absl::StrCat(" (", reservation.error().full->Usage(), ")",

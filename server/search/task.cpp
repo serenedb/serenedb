@@ -269,7 +269,7 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   const auto workers = engine.BackgroundMerges();
   auto merge = store->Claim(
     MakeTierPolicy(settings, quiet_claims), [] { return true; },
-    engine.BackgroundWorkers(workers.threads));
+    engine.BackgroundWorkers(workers.threads), /*gives_way=*/true);
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {

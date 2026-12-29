@@ -26,6 +26,7 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/storage/buffer/releasable_memory.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <limits>
 #include <memory>
@@ -185,6 +186,7 @@ class MergePlan {
   void Abort() noexcept { _aborted.store(true, std::memory_order_relaxed); }
 
   MergeMemory& Memory() noexcept { return _memory; }
+  duckdb::ReleasableMemory* Releasable() const noexcept { return _releasable; }
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 
@@ -284,6 +286,7 @@ class MergePlan {
   const IndexFieldOptions* _field_options;
   std::optional<irs::Workers> _serial;
   const irs::Workers* _workers;
+  duckdb::ReleasableMemory* _releasable;
   std::atomic_bool _aborted{false};
   MergeProgress _progress;
   size_t _threads = 1;

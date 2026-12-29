@@ -23,6 +23,7 @@
 
 #pragma once
 
+#include <iresearch/storage/buffer/releasable_memory.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -55,6 +56,7 @@ struct SegmentWriterOptions {
   const IndexFieldOptions* field_options = nullptr;
   const Workers* workers = nullptr;
   const std::vector<SortKey>* sort = nullptr;
+  duckdb::ReleasableMemory* releasable = nullptr;
 };
 
 struct SegmentLimits {
@@ -176,6 +178,12 @@ class SegmentWriter {
   size_t MemoryActive() const noexcept;
   size_t StagedColumnBytes() const noexcept {
     return _col_writer ? _col_writer->StagedBytes() : 0;
+  }
+  size_t MemoryHeld() const noexcept {
+    return _removed.ByteSize() + _fields.MemoryActive() + StagedColumnBytes();
+  }
+  size_t MemoryToFlush() const noexcept {
+    return std::max(MemoryHeld(), MemoryActive()) + _fields.ScatterBytes();
   }
   void SetDeferredColumns(bool deferred) noexcept { _deferred = deferred; }
   void SetFieldOptions(

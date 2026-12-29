@@ -368,6 +368,9 @@ void Store::Start() {
     }
   });
   GetSearchEngine().StartTasks(shared_from_this());
+  if (IsDurable()) {
+    _unwritten.Hold(PieceBytes());
+  }
 }
 
 void Store::Break(std::string error) {
@@ -577,7 +580,8 @@ Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
 }
 
 void Store::PiecesAdded() noexcept {
-  if (PieceBytes() + DirtyBytes() < _segment_memory_max && !HasMergeRun()) {
+  if (PieceBytes() + DirtyBytes() < _segment_memory_max && !HasMergeRun() &&
+      !_unwritten.Asked()) {
     return;
   }
   RunCoalesced(
@@ -623,6 +627,10 @@ void Store::RunCoalesced(std::atomic<uint64_t> Store::* requests,
 void Store::MaintainPieces() {
   if (!_pieces || IsDropped()) {
     return;
+  }
+  if (_unwritten.Asked()) {
+    _unwritten.Answer();
+    WriteOut();
   }
   for (;;) {
     absl::MutexLock lock{&_write_out_mutex};
@@ -682,7 +690,8 @@ void Store::RewriteDirtiest() {
   const auto merge = engine.BackgroundMerges();
   Merge::Submit(
     Claim(
-      fold, [] { return true; }, engine.BackgroundWorkers(merge.threads)),
+      fold, [] { return true; }, engine.BackgroundWorkers(merge.threads),
+      /*gives_way=*/true),
     merge, [weak = weak_from_this()](const MergeOutcome& outcome) {
       if (!outcome.merged) {
         return;
@@ -925,9 +934,10 @@ void Store::RequestCleanup() noexcept {
 
 std::shared_ptr<Store::Merge> Store::Claim(const irs::CompactionPolicy& policy,
                                            irs::MergeProgress progress,
-                                           const irs::Workers& workers) {
+                                           const irs::Workers& workers,
+                                           bool gives_way) {
   return std::make_shared<Merge>(shared_from_this(), policy,
-                                 std::move(progress), workers);
+                                 std::move(progress), workers, gives_way);
 }
 
 ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
@@ -937,7 +947,7 @@ ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
                                     const MergeWorkers& merge) {
   MergeOutcome outcome;
   absl::Notification finished;
-  Merge::Submit(Claim(policy, progress, workers), merge,
+  Merge::Submit(Claim(policy, progress, workers, /*gives_way=*/false), merge,
                 [&](const MergeOutcome& result) {
                   outcome = result;
                   finished.Notify();
@@ -952,7 +962,8 @@ ResultWithTime Store::CompactUnsafe(const irs::CompactionPolicy& policy,
 
 Store::Merge::Merge(std::shared_ptr<Store> owner,
                     const irs::CompactionPolicy& policy,
-                    irs::MergeProgress progress, const irs::Workers& workers)
+                    irs::MergeProgress progress, const irs::Workers& workers,
+                    bool gives_way)
   : _store{std::move(owner)},
     _counted{*_store},
     _progress{std::move(progress)},
@@ -986,8 +997,9 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
       _entries.push_back(entry);
     }
     _id = irs::NextSegmentId(catalog::SegmentIds());
-    _merger.emplace(store._writes,
-                    store.MergeOptions(*_layout, /*to_disk=*/true));
+    auto options = store.MergeOptions(*_layout, /*to_disk=*/true);
+    options.releasable = gives_way ? &_releasable : nullptr;
+    _merger.emplace(store._writes, options);
     _merger->Reset(_views);
   } catch (const std::exception& e) {
     _claim = {};

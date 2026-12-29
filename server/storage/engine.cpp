@@ -59,9 +59,8 @@ SearchEngine::SearchEngine(irs::AsyncRuntime& runtime)
       .queue = duckdb::TaskSchedulerType::ASYNC,
       .width = FlushBuildWorkers(),
     },
-    _merge_account{_build_workers.scheduler.CreateAccount(
-      duckdb::SchedulerClass::FOREGROUND)} {
-  _merge_account->yields_disk = true;
+    _merge_account{
+      _build_workers.scheduler.CreateAccount(duckdb::SchedulerClass::MERGE)} {
   if (gInstance == nullptr) {
     gInstance = this;
   }

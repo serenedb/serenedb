@@ -838,9 +838,9 @@ bool TaskScheduler::YieldsDisk() noexcept {
   if (!worker || !worker->in_task || !worker->account) {
     return false;
   }
-  const auto& account = *worker->account;
-  return account.yields_disk ||
-         account.scheduler_class == SchedulerClass::BACKGROUND;
+  const auto scheduler_class = worker->account->scheduler_class;
+  return scheduler_class == SchedulerClass::MERGE ||
+         scheduler_class == SchedulerClass::BACKGROUND;
 }
 
 bool TaskScheduler::OthersWait() noexcept {

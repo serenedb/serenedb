@@ -20,6 +20,7 @@
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/time/time.h>
 #include <gtest/gtest.h>
 
 #ifdef __linux__
@@ -214,6 +215,22 @@ class FunctionTask final : public duckdb::Task {
 
  private:
   std::function<void()> _fn;
+};
+
+class EndingTask final : public duckdb::Task {
+ public:
+  EndingTask(duckdb::TaskExecutionResult result, std::function<void()> at_end)
+    : _result{result}, _at_end{std::move(at_end)} {}
+  ~EndingTask() override { _at_end(); }
+
+  duckdb::TaskExecutionResult Execute(duckdb::TaskExecutionMode) final {
+    return _result;
+  }
+  void Deschedule() final {}
+
+ private:
+  duckdb::TaskExecutionResult _result;
+  std::function<void()> _at_end;
 };
 
 void Start(duckdb::TaskScheduler& scheduler, size_t threads) {
@@ -806,6 +823,36 @@ TEST(DuckDBScheduler, SessionsSchedulingOneTaskAtATimeAllRun) {
     session.join();
   }
   EXPECT_EQ(ran.load(), kSessions * kTasks);
+}
+
+TEST(DuckDBScheduler, WhatATaskWaitsForAtItsEndHearsItsInterrupt) {
+  duckdb::TaskScheduler scheduler;
+  Start(scheduler, 2);
+  for (const auto result : {duckdb::TaskExecutionResult::TASK_FINISHED,
+                            duckdb::TaskExecutionResult::TASK_ERROR,
+                            duckdb::TaskExecutionResult::TASK_BLOCKED}) {
+    for (const auto pool : {duckdb::TaskSchedulerType::REGULAR,
+                            duckdb::TaskSchedulerType::ASYNC}) {
+      SCOPED_TRACE(absl::StrCat("result ", static_cast<int>(result), ", pool ",
+                                static_cast<int>(pool)));
+      const auto account =
+        scheduler.CreateAccount(duckdb::SchedulerClass::FOREGROUND);
+      account->interrupts.Interrupt();
+      const auto producer = scheduler.CreateProducer(account);
+      bool interrupted = false;
+      std::atomic<bool> ended{false};
+      scheduler.ScheduleTask(
+        *producer, std::make_shared<EndingTask>(result, [&] {
+          const auto current = duckdb::TaskScheduler::CurrentAccount();
+          interrupted =
+            current && !current->interrupts.Sleep(absl::Seconds(10));
+          ended = true;
+        }),
+        pool);
+      ASSERT_TRUE(WaitFor([&] { return ended.load(); }));
+      EXPECT_TRUE(interrupted);
+    }
+  }
 }
 
 }  // namespace

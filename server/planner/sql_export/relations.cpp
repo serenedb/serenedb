@@ -12,7 +12,6 @@
 #include <limits>
 
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/parser/expression/conjunction.hpp"
 #include "server/parser/expression/constant.hpp"
 #include "server/parser/expression/operator.hpp"
@@ -41,41 +40,6 @@
 #include "server/planner/sql_export/plan_exporter_internal.hpp"
 
 namespace duckdb {
-
-static LogicalType SemanticExpressionType(
-  const Expression& expression,
-  const BoundExpressionSQLExportContext& context) {
-  if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-      context.resolve_binding) {
-    auto& column = downCast<BoundColumnRefExpression>(expression);
-    auto resolved = context.resolve_binding(column.Binding());
-    if (resolved) {
-      const bool matches_optimizer_type =
-        resolved->optimizer_type &&
-        *resolved->optimizer_type == column.GetReturnType();
-      if (resolved->type == column.GetReturnType() || matches_optimizer_type) {
-        return resolved->type;
-      }
-    }
-  }
-  if (context.discard_optimizer_metadata) {
-    if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
-      return SemanticExpressionType(*wrapped, context);
-    }
-  }
-  return expression.GetReturnType();
-}
-
-static void ApplySemanticType(LogicalPlanSQLExportField& field,
-                              const Expression& expression,
-                              const BoundExpressionSQLExportContext& context) {
-  auto semantic_type = SemanticExpressionType(expression, context);
-  if (semantic_type == field.type) {
-    return;
-  }
-  field.optimizer_type = field.type;
-  field.type = std::move(semantic_type);
-}
 
 static bool HasSafePredicates(const LogicalOperator& op) {
   if (op.type == LogicalOperatorType::LOGICAL_EXPRESSION_GET) {
@@ -106,8 +70,6 @@ static LogicalPlanSQLExportResult ExportContextExpressions(
   if (child.HasError()) {
     return LogicalPlanSQLExportResult::Failure(child);
   }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields,
-                                                      {child.GetValue()});
   auto plain =
     LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
   auto select = std::make_unique<SelectNode>();
@@ -154,8 +116,6 @@ LogicalPlanSQLExportResult LogicalFilter::ToSQL(
   if (child.HasError()) {
     return LogicalPlanSQLExportResult::Failure(child);
   }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child.GetValue()});
   auto plain =
     LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
   if (plain && plain->where_clause && !HasSafePredicates(*filter.children[0])) {
@@ -249,9 +209,6 @@ LogicalPlanSQLExportResult LogicalProjection::ToSQL(
   for (idx_t expression_index = 0;
        expression_index < projection.expressions.size(); expression_index++) {
     fromless = fromless && projection.expressions[expression_index]->IsScalar();
-    ApplySemanticType(fields.GetValue()[expression_index],
-                      *projection.expressions[expression_index],
-                      expression_context);
     auto expression = export_context.ExportExpression(
       projection, expressions, expression_index, expression_context, path);
     if (expression.HasError()) {
@@ -295,9 +252,8 @@ ExportOrderModifier(LogicalOperator& op, LogicalPlanSQLExportContext& context,
     }
     modifier->orders.emplace_back(
       order.type, order.null_order,
-      SQLExportHelpers::OrderExpression(
-        SemanticExpressionType(*order.expression, expression_context),
-        std::move(expression.GetValue())));
+      SQLExportHelpers::OrderExpression(order.expression->GetReturnType(),
+                                        std::move(expression.GetValue())));
   }
   return Result::Success(std::move(modifier));
 }
@@ -316,8 +272,6 @@ static LogicalPlanSQLExportResult ExportOrderedRelation(
   if (child.HasError()) {
     return LogicalPlanSQLExportResult::Failure(child);
   }
-  LogicalPlanSQLExportHelpers::PropagateSemanticTypes(fields.GetValue(),
-                                                      {child.GetValue()});
   auto plain =
     LogicalPlanSQLExportHelpers::PlainScope(*child.GetValue().relation.query);
   auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
@@ -449,11 +403,6 @@ LogicalPlanSQLExportResult LogicalAggregate::ToSQL(
   auto expression_context = LogicalPlanSQLExportHelpers::CreateBindingContext(
     child_references, {plain});
   auto expressions = LogicalPlanSQLExportHelpers::CollectExpressions(aggregate);
-  for (idx_t group_index = 0; group_index < aggregate.groups.size();
-       group_index++) {
-    ApplySemanticType(fields.GetValue()[group_index],
-                      *aggregate.groups[group_index], expression_context);
-  }
   auto input_field_count = child.GetValue().relation.fields.size();
   const bool stage_groups =
     !LogicalPlanSQLExportHelpers::HasSimpleGroups(aggregate);
@@ -559,10 +508,8 @@ LogicalPlanSQLExportResult LogicalTopN::ToSQL(
   auto modifier = std::make_unique<LimitModifier>();
   modifier->limit =
     ConstantExpression::FromValue(Value::BIGINT(NumericCast<int64_t>(limit)));
-  auto original_offset =
-    unpruned_offset.IsValid() ? unpruned_offset.GetIndex() : offset;
-  modifier->offset = ConstantExpression::FromValue(
-    Value::BIGINT(NumericCast<int64_t>(original_offset)));
+  modifier->offset =
+    ConstantExpression::FromValue(Value::BIGINT(NumericCast<int64_t>(offset)));
   result.GetValue().query->modifiers.push_back(std::move(modifier));
   return result;
 }

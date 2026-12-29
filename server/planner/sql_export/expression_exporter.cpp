@@ -15,7 +15,6 @@
 #include "iresearch/types/extension_type_info.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
-#include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/function/scalar/generic/common.hpp"
 #include "server/parser/expression/between.hpp"
 #include "server/parser/expression/case.hpp"
@@ -353,10 +352,7 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportColumnRef(
       {BoundExpressionSQLExportState::InternalExpressionInvariant(
         path, expression, "The resolved SQL column type is incomplete")});
   }
-  auto optimizer_type_match =
-    resolved->optimizer_type &&
-    *resolved->optimizer_type == expression.GetReturnType();
-  if (resolved->type != expression.GetReturnType() && !optimizer_type_match) {
+  if (resolved->type != expression.GetReturnType()) {
     LogicalPlanVerificationIssue issue;
     issue.code = LogicalPlanVerificationIssueCode::TYPE_MISMATCH;
     issue.phase = LogicalPlanVerificationPhase::EXPRESSION_EXPORT;
@@ -374,9 +370,6 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportColumnRef(
       ? std::make_unique<ColumnRefExpression>(std::move(resolved->names))
       : replacement->second.get().Copy());
   result.GetValue()->ClearAlias();
-  if (optimizer_type_match) {
-    return result;
-  }
   if (!expression.GetReturnType().EqualsIncludingCollation(resolved->type)) {
     if (expression.GetReturnType().id() != LogicalTypeId::VARCHAR) {
       auto issue = BoundExpressionSQLExportState::UnsupportedFeature(
@@ -462,17 +455,6 @@ BoundExpressionSQLExportResult BoundExpressionSQLExportState::ExportCast(
     return BoundExpressionSQLExportResult::Failure(
       {BoundExpressionSQLExportState::UnsupportedFeature(
         path, "cast_type", "The cast type has no SQL type representation")});
-  }
-  if (context.discard_optimizer_metadata &&
-      CMUtils::GetExpressionType(expression) == CMExpressionType::CAST) {
-    if (!BoundCastExpression::IsDefaultCast(expression)) {
-      return BoundExpressionSQLExportResult::Failure(
-        {BoundExpressionSQLExportState::UnsupportedFeature(
-          path, "compressed_materialization_cast",
-          "The compressed materialization projection contains a non-default "
-          "cast")});
-    }
-    return ExportChild(*expression.GetChildren()[0], path, 0);
   }
   if (BoundCastExpression::IsDefaultCast(expression)) {
     if (CastFunctionSet::Get().CanOverrideDefaultCast(

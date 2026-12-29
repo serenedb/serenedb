@@ -29,10 +29,7 @@ struct LogicalExtensionOperator;
 
 struct LogicalPlanSQLExportField {
   ColumnBinding source_binding;
-  //! Type represented by the exported SQL expression.
   LogicalType type;
-  //! Optimizer-selected type accepted from the bound plan, when different.
-  std::optional<LogicalType> optimizer_type;
 };
 
 struct LogicalPlanSQLExportRelation {

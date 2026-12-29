@@ -647,9 +647,6 @@ RowGroupPruner::CreateRowGroupReordererOptions(
           offset_puning_result.leading_null_group_offset > 0) {
         // We can prune row groups and/or reduce the offset by consuming
         // definite NULL-only groups
-        if (!logical_limit.unpruned_offset.IsValid()) {
-          logical_limit.unpruned_offset = row_offset;
-        }
         logical_limit.offset_val = BoundLimitNode::ConstantValue(
           NumericCast<int64_t>(offset_puning_result.offset_remainder));
 

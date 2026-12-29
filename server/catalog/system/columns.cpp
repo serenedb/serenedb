@@ -75,8 +75,8 @@ std::optional<std::string> TypedText(const catalog::Printer& printer,
   if (value.GetExpressionClass() == duckdb::ExpressionClass::CAST) {
     const auto& cast = irs::utils::downCast<duckdb::CastExpression>(value);
     if (!cast.IsTryCast() && IsText(cast.Child())) {
-      return absl::StrCat(printer.Expression(cast.Child()), "::",
-                          printer.Expression(cast.TargetType()));
+      return absl::StrCat(printer.Expression(cast.Child()),
+                          "::", printer.Expression(cast.TargetType()));
     }
   }
   return std::nullopt;

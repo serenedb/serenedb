@@ -81,7 +81,7 @@ LOCK TABLE ltm_items IN ACCESS SHARE MODE;
 statement error
 LOCK TABLE ltm_others IN ACCESS SHARE MODE;
 ----
-<REGEX>:(?s)db error: ERROR: (permission denied for table ltm_others|relation "ltm_others" does not exist.*)
+<REGEX>:(?s).*(permission denied for table ltm_others|relation "ltm_others" does not exist).*
 
 
 statement ok

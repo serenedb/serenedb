@@ -74,14 +74,11 @@ class _Server:
 
 
 @pytest.fixture
-def tmp_path() -> Iterator[Path]:
+def tmp_path(memory_path: Path) -> Path:
     # Each server here zero-fills and syncs a 16 MiB WAL chunk when it starts,
     # and a busy CI disk stalled that past the unit's time limit. No test here
     # needs the disk, so the servers' directories live in memory.
-    root = "/dev/shm" if os.access("/dev/shm", os.W_OK) else None
-    path = Path(tempfile.mkdtemp(prefix="sdb-startup-", dir=root))
-    yield path
-    shutil.rmtree(path, ignore_errors=True)
+    return memory_path
 
 
 @pytest.fixture
@@ -613,6 +610,30 @@ def test_threads_follow_the_cpus_the_server_may_use(tmp_path: Path) -> None:
         assert _threads(tmp_path / "more", {"SLURM_CPUS_ON_NODE": "9999"}) == 2
     finally:
         os.sched_setaffinity(0, allowed)
+
+
+@pytest.mark.skipif(platform.system() != "Linux",
+                    reason="SLURM's variables are read on Linux only")
+@pytest.mark.parametrize("gigabytes, default, share", [
+    ("0.536870912", "256.0 MiB", "409.5 MiB"),
+    ("1.073741824", "624.0 MiB", "819.1 MiB"),
+    ("2.147483648", "1.5 GiB", "1.5 GiB"),
+])
+def test_a_small_allocation_keeps_room_beside_the_memory_limit(
+        tmp_path: Path, gigabytes: str, default: str, share: str) -> None:
+    server = _Server(tmp_path / "data", env={"SLURM_MEM_PER_NODE": f"{gigabytes}G"})
+    try:
+        assert server.wait_ready(), server.output()
+        with psycopg.connect(host="127.0.0.1", port=server.port,
+                             user="postgres", dbname="postgres",
+                             autocommit=True) as conn:
+            assert conn.execute("SHOW memory_limit").fetchone() == (default,)
+            conn.execute("SET GLOBAL memory_limit = '80%'")
+            assert conn.execute("SHOW memory_limit").fetchone() == (share,)
+            conn.execute("RESET GLOBAL memory_limit")
+            assert conn.execute("SHOW memory_limit").fetchone() == (default,)
+    finally:
+        server.stop()
 
 
 def test_max_temp_directory_size(tmp_path: Path) -> None:

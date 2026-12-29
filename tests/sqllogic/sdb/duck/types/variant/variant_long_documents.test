@@ -1,0 +1,78 @@
+# A VARIANT with many keys and list elements keeps its value when it is written anew: by variant_normalize, and with a
+# large row group whose common keys are stored apart. "history" is the last key in the text and the first by name.
+
+statement ok
+CREATE TABLE variant_long AS
+SELECT sku, ('{"tags": ["new", "sale"], "size": {"w": 5}, "name": "steel bolt ' || sku || '", "value": ' || value
+  || ', "history": [' || array_to_string(range(150), ', ') || ']}')::JSON::VARIANT AS v
+FROM (VALUES
+  (1, '"the last text"'),
+  (2, '2.5'),
+  (3, 'true'),
+  (4, 'null'),
+  (5, '["last", 7]'),
+  (6, '{"k": "last"}'),
+  (7, '"ab"'),
+  (8, '1234567')) t(sku, value);
+
+query
+SELECT sku, w.name, w.size, w.tags, w.value, list_sum(w.history::INTEGER[]) AS history
+FROM (SELECT sku, variant_normalize(v) AS w FROM variant_long) ORDER BY sku;
+----
+sku	name	size	tags	value	history
+1	"steel bolt 1"	{"w":5}	["new","sale"]	"the last text"	11175
+2	"steel bolt 2"	{"w":5}	["new","sale"]	2.5	11175
+3	"steel bolt 3"	{"w":5}	["new","sale"]	true	11175
+4	"steel bolt 4"	{"w":5}	["new","sale"]	NULL	11175
+5	"steel bolt 5"	{"w":5}	["new","sale"]	["last",7]	11175
+6	"steel bolt 6"	{"w":5}	["new","sale"]	{"k":"last"}	11175
+7	"steel bolt 7"	{"w":5}	["new","sale"]	"ab"	11175
+8	"steel bolt 8"	{"w":5}	["new","sale"]	1234567	11175
+
+statement ok
+INSERT INTO variant_long SELECT sku + 10, [v]::VARIANT FROM variant_long;
+
+statement ok
+CREATE TABLE variant_long_rows (sku INTEGER, v VARIANT) WITH (compaction_interval = 0);
+
+statement ok
+INSERT INTO variant_long_rows SELECT * FROM variant_long;
+
+statement ok
+INSERT INTO variant_long_rows SELECT sku, {'id': sku}::VARIANT FROM range(100, 40100) r(sku);
+
+statement ok
+VACUUM (COMPACT_TABLE) variant_long_rows;
+
+query
+SELECT sku, v.name, v.size, v.tags, v.value, list_sum(v.history::INTEGER[]) AS history
+FROM variant_long_rows WHERE sku < 10 ORDER BY sku;
+----
+sku	name	size	tags	value	history
+1	"steel bolt 1"	{"w":5}	["new","sale"]	"the last text"	11175
+2	"steel bolt 2"	{"w":5}	["new","sale"]	2.5	11175
+3	"steel bolt 3"	{"w":5}	["new","sale"]	true	11175
+4	"steel bolt 4"	{"w":5}	["new","sale"]	NULL	11175
+5	"steel bolt 5"	{"w":5}	["new","sale"]	["last",7]	11175
+6	"steel bolt 6"	{"w":5}	["new","sale"]	{"k":"last"}	11175
+7	"steel bolt 7"	{"w":5}	["new","sale"]	"ab"	11175
+8	"steel bolt 8"	{"w":5}	["new","sale"]	1234567	11175
+
+query
+SELECT count(*) AS documents, count(*) FILTER (long.v = rows.v) AS same
+FROM variant_long long JOIN variant_long_rows rows USING (sku);
+----
+documents	same
+16	16
+
+query
+SELECT count(*) AS others, sum(v.id::BIGINT) AS ids FROM variant_long_rows WHERE sku >= 100;
+----
+others	ids
+40000	803980000
+
+statement ok
+DROP TABLE variant_long;
+
+statement ok
+DROP TABLE variant_long_rows;

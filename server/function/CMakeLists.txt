@@ -1,6 +1,21 @@
 target_sources(
     sereneserver
     PRIVATE
+        aggregate/algebraic/decimal_avg.cpp
+        aggregate/algebraic/kurtosis.cpp
+        aggregate/algebraic/pair_moments.cpp
+        aggregate/algebraic/skew.cpp
+        aggregate/distributive/approx_count.cpp
+        aggregate/distributive/arg_min_max.cpp
+        aggregate/distributive/bitagg.cpp
+        aggregate/distributive/bitstring_agg.cpp
+        aggregate/distributive/bool.cpp
+        aggregate/distributive/count.cpp
+        aggregate/distributive/first_last_any.cpp
+        aggregate/distributive/minmax.cpp
+        aggregate/distributive/product.cpp
+        aggregate/distributive/string_agg.cpp
+        aggregate/distributive/sum.cpp
         ai/aggregate_functions.cpp
         ai/ai.cpp
         ai/chat.cpp
@@ -40,6 +55,7 @@ target_sources(
         scalar/json/valid.cpp
         scalar/json/value.cpp
         scalar/list/list_concat.cpp
+        scalar/list/list_distinct.cpp
         scalar/list/pg_array.cpp
         scalar/markdown/block_functions.cpp
         scalar/markdown/extraction_functions.cpp
@@ -49,12 +65,6 @@ target_sources(
         aggregate/otel.cpp
         scalar/string/pg_formatting.cpp
         scalar/string/pg_string.cpp
-        scalar/tablefilter/bloom.cpp
-        scalar/tablefilter/dynamic.cpp
-        scalar/tablefilter/filters.cpp
-        scalar/tablefilter/optional.cpp
-        scalar/tablefilter/prefix_range.cpp
-        scalar/tablefilter/selectivity_optional.cpp
         scalar/timestamptz/bucket.cpp
         scalar/timestamptz/current.cpp
         scalar/timestamptz/date_add.cpp
@@ -190,25 +200,6 @@ sdb_unity_sources(
 
 sdb_unity_sources(
     sereneserver
-    function_aggregate_distributive
-    aggregate/algebraic/decimal_avg.cpp
-    aggregate/algebraic/kurtosis.cpp
-    aggregate/algebraic/skew.cpp
-    aggregate/distributive/approx_count.cpp
-    aggregate/distributive/arg_min_max.cpp
-    aggregate/distributive/bitagg.cpp
-    aggregate/distributive/bitstring_agg.cpp
-    aggregate/distributive/bool.cpp
-    aggregate/distributive/count.cpp
-    aggregate/distributive/first_last_any.cpp
-    aggregate/distributive/minmax.cpp
-    aggregate/distributive/product.cpp
-    aggregate/distributive/string_agg.cpp
-    aggregate/distributive/sum.cpp
-)
-
-sdb_unity_sources(
-    sereneserver
     function_aggregate_holistic
     aggregate/holistic/approx_top_k.cpp
     aggregate/holistic/approximate_quantile.cpp
@@ -313,7 +304,6 @@ sdb_unity_sources(
     scalar/list/contains_or_position.cpp
     scalar/list/flatten.cpp
     scalar/list/list_aggregates.cpp
-    scalar/list/list_distinct_strings.cpp
     scalar/list/list_extract.cpp
     scalar/list/list_filter.cpp
     scalar/list/list_has_any_or_all.cpp

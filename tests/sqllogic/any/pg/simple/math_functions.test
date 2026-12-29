@@ -295,6 +295,25 @@ null_operand	null_thresholds
 NULL	NULL
 
 
+query
+SELECT i, width_bucket(operand, thresholds) AS w
+FROM (VALUES (1, 5, ARRAY[1, 3, 7]), (2, NULL, ARRAY[1, NULL, 7]), (3, 8, ARRAY[1, 3, 7]), (4, 5, NULL), (5, 1, ARRAY[]::int[])) t(i, operand, thresholds)
+ORDER BY i;
+----
+i	w
+1	2
+2	NULL
+3	3
+4	NULL
+5	0
+
+
+statement error
+SELECT width_bucket(operand, thresholds) FROM (VALUES (5, ARRAY[1, 3, 7]), (5, ARRAY[1, NULL, 7])) t(operand, thresholds);
+----
+db error: ERROR: thresholds array must not contain NULLs
+
+
 statement error
 SELECT width_bucket(1, ARRAY['a']);
 ----

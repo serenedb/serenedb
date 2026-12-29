@@ -37,6 +37,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/table_function.hpp"
+#include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/storage/backup/label.hpp"
 #include "server/storage/backup/session.hpp"
@@ -113,9 +114,10 @@ void PgBackupStopFunction(duckdb::DataChunk& args,
 }
 
 std::unique_ptr<duckdb::FunctionData> PgBackupStopBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
+  input.binder->GetStatementProperties().parallel_unsafe = true;
   names.emplace_back("lsn");
   return_types.emplace_back(irs::pg::PG_LSN());
   names.emplace_back("labelfile");
@@ -159,6 +161,7 @@ void RegisterBackupFunctions(duckdb::BuiltinFunctions& loader) {
     .AddParameter("fast", duckdb::LogicalType::BOOLEAN,
                   duckdb::Value::BOOLEAN(false));
   start.SetVolatile();
+  start.SetParallelUnsafe(true);
   start.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(std::move(start));
   duckdb::TableFunction stop{duckdb::Identifier{kPgBackupStop},
@@ -181,6 +184,7 @@ void RegisterBackupFunctions(duckdb::BuiltinFunctions& loader) {
                                           duckdb::LogicalType::BOOLEAN,
                                           duckdb::Value::BOOLEAN(true));
   stop_record.SetVolatile();
+  stop_record.SetParallelUnsafe(true);
   stop_record.required_capability = duckdb::RoleCapability::Superuser;
   loader.AddFunction(std::move(stop_record));
   loader.AddFunction(duckdb::ScalarFunction{duckdb::Identifier{kPgWalfileName},

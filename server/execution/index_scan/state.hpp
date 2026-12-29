@@ -46,6 +46,7 @@
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
+#include "iresearch/search/bitset/fold_reach.hpp"
 #include "iresearch/search/count/root.hpp"
 #include "iresearch/search/explain/explanation.hpp"
 #include "iresearch/search/explain/stats.hpp"
@@ -275,6 +276,9 @@ class ScanUnits {
       return_busy();
     }
   }
+  uint32_t Left(uint32_t seg) const noexcept {
+    return _left[seg].load(std::memory_order_relaxed);
+  }
   bool Finish(const ScanUnit& unit) noexcept {
     return unit.whole ||
            _left[unit.seg].fetch_sub(1, std::memory_order_acq_rel) == 1;
@@ -410,6 +414,7 @@ enum class FetchedCopy : uint8_t {
 struct ScanSegment {
   SegmentRowGroups groups;
   irs::BlockingOnce prepare;
+  std::optional<irs::detail::SegmentFolds> folds;
   bool skips = false;
   bool split = false;
   bool planned = false;
@@ -539,6 +544,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
+    std::optional<irs::ScanFilter> split;
     std::vector<std::string_view> extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
@@ -670,7 +676,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
                                      : scan->search.index_only;
   }
   irs::DocRange RangeOf(const ScanUnit& unit) const noexcept;
-  irs::doc_id_t UnitSpan(const ScanUnit& unit) const noexcept;
+  irs::detail::FoldReach UnitSpan(const ScanUnit& unit) const noexcept;
 };
 
 struct RowGroupCheck {

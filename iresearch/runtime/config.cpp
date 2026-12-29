@@ -96,6 +96,11 @@ irs::containers::FlatHashMap<std::string, const ConfigurationOption*> NamesOf(
   return names;
 }
 
+idx_t MachineMemory() {
+  const auto memory = FileSystem::GetAvailableMemory();
+  return memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
+}
+
 }  // namespace
 
 RuntimeConfig::RuntimeConfig(std::vector<ConfigurationOption> settings,
@@ -297,9 +302,7 @@ idx_t RuntimeConfig::GetSystemMaxAsyncThreads() {
 }
 
 idx_t RuntimeConfig::GetSystemAvailableMemory() {
-  const auto memory = FileSystem::GetAvailableMemory();
-  const auto available =
-    memory.IsValid() ? memory.GetIndex() : DConstants::INVALID_INDEX;
+  const auto available = MachineMemory();
 #ifdef __linux__
   if (const char* per_node = std::getenv("SLURM_MEM_PER_NODE")) {
     if (const auto limit = ParseMemoryLimitSlurm(per_node); limit.IsValid()) {
@@ -318,8 +321,22 @@ idx_t RuntimeConfig::GetSystemAvailableMemory() {
 }
 
 idx_t RuntimeConfig::DefaultMaxMemory() {
-  const auto memory = GetSystemAvailableMemory();
-  return memory == DConstants::INVALID_INDEX ? memory : memory * 8 / 10;
+  return DefaultMaxMemory(GetSystemAvailableMemory(), MachineMemory());
+}
+
+idx_t RuntimeConfig::DefaultMaxMemory(idx_t available, idx_t machine) {
+  constexpr idx_t kServerBesideLimit = idx_t{400} << 20;
+  constexpr idx_t kMachineBesideLimit = idx_t{1200} << 20;
+  if (available == DConstants::INVALID_INDEX) {
+    return available;
+  }
+  const auto without = [](idx_t memory, idx_t bytes) {
+    return memory - std::min(memory, bytes);
+  };
+  return std::max(
+    available / 2,
+    std::min({available * 8 / 10, without(available, kServerBesideLimit),
+              without(machine, kMachineBesideLimit)}));
 }
 
 std::string RuntimeConfig::UserAgent() const {

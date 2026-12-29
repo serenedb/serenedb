@@ -162,7 +162,7 @@ CREATE VIEW sps_index AS SELECT i FROM sps_wide_idx;
 
 
 statement ok
-CREATE VIEW sps_filter AS SELECT i FROM sps_wide WHERE i % 2 = 0;
+CREATE VIEW sps_filter AS SELECT i FROM sps_wide WHERE i % 10 <> 0;
 
 
 statement ok
@@ -170,7 +170,7 @@ CREATE VIEW sps_join AS SELECT a.i FROM sps_wide a JOIN sps_wide b USING (i);
 
 
 statement ok
-CREATE VIEW sps_groups AS SELECT max(i) AS i FROM sps_wide GROUP BY i // 2;
+CREATE VIEW sps_groups AS SELECT max(i) AS i FROM sps_wide GROUP BY i;
 
 
 statement ok
@@ -198,7 +198,7 @@ foreach sample reservoir(20) reservoir(20%) bernoulli(20%) system(20%) system(20
 foreach source table index filter join groups range csv parquet json
 
 statement ok
-PREPARE sps_run AS INSERT INTO sps_runs SELECT '${sample}', '${source}', false, sum(hash(i)) FROM (SELECT i FROM sps_${source} USING SAMPLE ${sample}) s;
+PREPARE sps_run AS INSERT INTO sps_runs SELECT '${sample}', '${source}', false, coalesce(sum(hash(i)), 0) FROM (SELECT i FROM sps_${source} USING SAMPLE ${sample}) s;
 
 
 statement ok
@@ -230,7 +230,7 @@ foreach sample reservoir(20) reservoir(20%) bernoulli(20%) system(20%) system(20
 foreach source table index filter join groups range csv parquet json
 
 statement ok
-PREPARE sps_run AS INSERT INTO sps_runs SELECT '${sample}', '${source}', true, sum(hash(i)) FROM (SELECT i FROM sps_${source} USING SAMPLE ${sample} REPEATABLE (7)) s;
+PREPARE sps_run AS INSERT INTO sps_runs SELECT '${sample}', '${source}', true, coalesce(sum(hash(i)), 0) FROM (SELECT i FROM sps_${source} USING SAMPLE ${sample} REPEATABLE (7)) s;
 
 
 statement ok

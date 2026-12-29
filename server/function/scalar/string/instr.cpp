@@ -20,19 +20,11 @@ namespace duckdb {
 struct InstrOperator {
   template<typename TA, typename TB, typename TR>
   static inline TR Operation(const TA& haystack, const TB& needle) {
-    int64_t string_position = 0;
-
-    auto location = FindStrInStr(haystack, needle);
-    if (location != DConstants::INVALID_INDEX) {
-      auto str = haystack.GetData();
-      D_ASSERT(location <= haystack.GetSize());
-      for (idx_t pos = 0; pos < location; ++string_position) {
-        int32_t codepoint;
-        pos += DecodeCodepoint(str + pos, location - pos, codepoint);
-      }
-      ++string_position;
-    }
-    return string_position;
+    const auto location = FindStrInStr(haystack, needle);
+    return UnsafeNumericCast<TR>(
+      location == DConstants::INVALID_INDEX
+        ? 0U
+        : Utf8CharacterCount(haystack.GetData(), location) + 1U);
   }
 };
 

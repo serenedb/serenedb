@@ -372,7 +372,6 @@ void ColumnWriter::SealList(const duckdb::LogicalType& type,
                     state.list_running};
   for (const auto& c : rows.chunks) {
     ingest.Add(c.data, 0, c.count);
-    ingest.CheckDistinct();
   }
   SealListParts(type, rows, skip_validity, ingest, meta, state);
 }
@@ -680,11 +679,6 @@ WriteChunk& ColumnWriter::OpenChunk() {
 void ColumnWriter::CloseChunk(WriteChunk& chunk) {
   DropAllValidMask(chunk);
   _full_chunk_bytes += chunk.data.GetAllocationSize();
-  for (auto& ingest : _ingest) {
-    if (ingest) {
-      ingest->CheckDistinct();
-    }
-  }
 }
 
 template<typename Fill>

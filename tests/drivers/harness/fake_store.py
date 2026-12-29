@@ -15,6 +15,8 @@ import time
 import urllib.parse
 from typing import Self
 
+from serened import SLOWDOWN
+
 
 def http_date(seconds: float) -> str:
     return email.utils.formatdate(seconds, usegmt=True)
@@ -129,7 +131,7 @@ class FakeStore:
             self.requests[kind] += 1
 
     def hold_read(self, name: str, after: int, every: bool = False,
-                  seconds: float = 10) -> None:
+                  seconds: float = 10 + SLOWDOWN) -> None:
         """The next ranged read of more than [after] bytes of an object whose name contains [name],
         or each one when [every], sets `read_held`, sends [after] of them, and sends the rest once
         `read_resumed` is set. It gives up after [seconds], before a client's deadline, and clears

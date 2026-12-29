@@ -12,6 +12,7 @@
 #include "server/formats/parquet/column_reader.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
 #include <memory>
 #include <stdexcept>
@@ -93,6 +94,12 @@ std::unique_ptr<BaseStatistics> ColumnReader::Stats(
   idx_t row_group_idx_p, const ArenaSpan<ColumnChunk>& columns) {
   return Schema().Stats(*reader.GetFileMetadata(), reader.parquet_options,
                         row_group_idx_p, columns);
+}
+
+std::unique_ptr<BaseStatistics> ColumnReader::PageStats(
+  const duckdb_parquet::Statistics& page_stats) const {
+  return ParquetStatisticsUtils::TransformParquetStatistics(
+    Type(), Schema(), page_stats, /*can_have_nan=*/true);
 }
 
 void ColumnReader::ValidateColumnMetadata(idx_t row_group_num_rows,
@@ -284,10 +291,10 @@ bool ColumnReader::PageIsFilteredOut(
           (page_stats->__isset.max_value || page_stats->__isset.max))) {
       return false;
     }
-    auto stats = ParquetStatisticsUtils::TransformParquetStatistics(
-      Type(), Schema(), *page_stats, /*can_have_nan=*/true);
+    auto stats = PageStats(*page_stats);
     auto& expr_filter = downCast<ExpressionFilter>(*filter);
     if (stats && filter_state) {
+      stats->Set(StatsInfo::CAN_HAVE_NULL_VALUES);
       auto prune_result = expr_filter.CheckStatistics(*stats, *filter_state);
       if (prune_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
           prune_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
@@ -363,7 +370,6 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
   encoding = ColumnEncoding::INVALID;
   defined_decoder.reset();
   page_is_filtered_out = false;
-  block.reset();
   PageHeader page_hdr;
   auto& trans = *transport;
 
@@ -428,6 +434,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter,
       }
       dictionary_decoder.InitializeDictionary(dictionary_size, filter_state,
                                               HasDefines());
+      block.reset();
       break;
     }
     default:
@@ -549,6 +556,8 @@ void ColumnReader::AllocateBlock(idx_t size) {
   if (!block || block.use_count() > 1) {
     block = std::make_shared<ResizeableBuffer>(GetAllocator(), size + 1);
   } else {
+    std::atomic_thread_fence(std::memory_order_acquire);
+    block->reset();
     block->resize(GetAllocator(), size + 1);
   }
   block->ptr[size] = 0;
@@ -1171,6 +1180,7 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
       return std::make_unique<TemplatedColumnReader<
         int16_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
     case LogicalTypeId::INTEGER:
+    case LogicalTypeId::DATE:
       return std::make_unique<TemplatedColumnReader<
         int32_t, TemplatedParquetValueConversion<int32_t>>>(reader, schema);
     case LogicalTypeId::BIGINT:
@@ -1203,9 +1213,8 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
             int64_t, timestamp_t, ParquetTimestampMsToTimestamp>>(reader,
                                                                   schema);
         case ParquetExtraTypeInfo::UNIT_MICROS:
-          return std::make_unique<CallbackColumnReader<
-            int64_t, timestamp_t, ParquetTimestampMicrosToTimestamp>>(reader,
-                                                                      schema);
+          return std::make_unique<TemplatedColumnReader<
+            int64_t, TemplatedParquetValueConversion<int64_t>>>(reader, schema);
         default:
           throw InternalException("TIMESTAMP requires type info");
       }
@@ -1213,16 +1222,11 @@ std::unique_ptr<ColumnReader> ColumnReader::CreateReader(
     case LogicalTypeId::TIMESTAMP_TZ_NS:
       switch (schema.type_info) {
         case ParquetExtraTypeInfo::UNIT_NS:
-          return std::make_unique<CallbackColumnReader<
-            int64_t, timestamp_ns_t, ParquetTimestampNsToTimestampNs>>(reader,
-                                                                       schema);
+          return std::make_unique<TemplatedColumnReader<
+            int64_t, TemplatedParquetValueConversion<int64_t>>>(reader, schema);
         default:
           throw InternalException("TIMESTAMP_NS requires type info");
       }
-    case LogicalTypeId::DATE:
-      return std::make_unique<
-        CallbackColumnReader<int32_t, date_t, ParquetIntToDate>>(reader,
-                                                                 schema);
     case LogicalTypeId::TIME:
       switch (schema.type_info) {
         case ParquetExtraTypeInfo::UNIT_MS:

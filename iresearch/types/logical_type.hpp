@@ -441,7 +441,7 @@ struct LogicalType {
   static LogicalType FromText(std::string_view text);
   bool IsIntegral() const;
   bool IsFloating() const;
-  bool IsNumeric() const;
+  bool IsNumeric() const { return IsNumeric(id()); }
   static bool IsNumeric(LogicalTypeId type);
   bool IsTemporal() const;
   hash_t Hash() const;
@@ -644,7 +644,7 @@ struct LogicalType {
   //! for special handling
   static constexpr auto JSON_TYPE_NAME = "JSON";
   static LogicalType JSON();  // NOLINT
-  bool IsJSONType() const;
+  bool IsJSONType() const { return BaseOid() == sdb::catalog::kJsonType; }
   bool IsAggregateState() const;
 };
 
@@ -681,7 +681,9 @@ struct StructType {
                                    const std::string& name);
   static idx_t GetChildCount(const LogicalType& type);
   //! Whether the type is an unnamed struct, i.e. a TUPLE
-  static bool IsUnnamed(const LogicalType& type);
+  static bool IsUnnamed(const LogicalType& type) {
+    return type.id() == LogicalTypeId::TUPLE;
+  }
   //! Whether all (and at least one) of the children are unnamed -
   //! LogicalType::STRUCT turns these into a TUPLE
   static bool AllUnnamed(

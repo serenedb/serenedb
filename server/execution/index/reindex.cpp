@@ -226,6 +226,9 @@ class Refresh final {
  public:
   Refresh(duckdb::ClientContext& context, const Object& index)
     : _context{context},
+      _binder{duckdb::Binder::CreateBinder(context)},
+      _planning{ConnectionContext::Get(context),
+                _binder->GetStatementProperties()},
       _writes{ConnectionContext::Get(context).Transaction().Writes()},
       _index{&index},
       _view{ConnectionContext::Get(context).View().Get(index.header.parent)},
@@ -287,7 +290,7 @@ class Refresh final {
         found->path, nullptr, catalog::NameSet::Relations, true);
       found = resolve();
     }
-    const auto binder = duckdb::Binder::CreateBinder(_context);
+    const auto binder = duckdb::Binder::CreateBinder(_context, _binder.get());
     const auto rows = BindRowsOf(*binder, _view);
     const auto use = UseOfSource(*rows.plan);
     if (!found || !IsFilePkSpec(found->pk_spec) || !use.alone) {
@@ -403,7 +406,7 @@ class Refresh final {
       catalog::Printer{ConnectionContext::Get(_context).View(), 0}.NameOf(
         *_index));
     select.where_clause = *std::move(condition);
-    const auto binder = duckdb::Binder::CreateBinder(_context);
+    const auto binder = duckdb::Binder::CreateBinder(_context, _binder.get());
     binder->Enter(binder->ScopeAs(catalog::RoleAccess::System()));
     try {
       const auto result = ConnectionContext::Get(_context).RunBound(
@@ -438,7 +441,7 @@ class Refresh final {
               FileDiff& files, std::vector<IcebergObserve::DeleteMask> masks,
               std::vector<FileRow> rows) {
     const auto next = NumberFiles(manifest, source, files);
-    const auto binder = duckdb::Binder::CreateBinder(_context);
+    const auto binder = duckdb::Binder::CreateBinder(_context, _binder.get());
     std::optional<IndexRows> added;
     if (!files.scan.empty()) {
       const ChangedFiles changed{
@@ -467,6 +470,8 @@ class Refresh final {
   }
 
   duckdb::ClientContext& _context;
+  const std::shared_ptr<duckdb::Binder> _binder;
+  const ConnectionContext::PlanningGuard _planning;
   search::Writes& _writes;
   const Object* _index;
   const Object& _view;
@@ -532,6 +537,8 @@ duckdb::ListedRows<ReindexRun> ListReindexRuns(
 
 void FillIndex(duckdb::ClientContext& context, const Object& index) {
   const auto binder = duckdb::Binder::CreateBinder(context);
+  const ConnectionContext::PlanningGuard planning{
+    ConnectionContext::Get(context), binder->GetStatementProperties()};
   auto rows = BindIndexRows(
     *binder, ConnectionContext::Get(context).View().Get(index.header.parent),
     index);

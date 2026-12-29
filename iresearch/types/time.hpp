@@ -60,6 +60,9 @@ class Time {
   //! Normalize a TIME_TZ by adding the offset to the time part and returning
   //! the TIME
   static dtime_t NormalizeTimeTZ(dtime_tz_t timetz);
+  //! The time at +00 of a moment that dtime_tz_t::utc_micros counts, which can
+  //! be on the day before or after
+  static dtime_tz_t FromUTCMicros(int64_t micros);
 
   //! Extract the time from a given timestamp object
   static void Convert(dtime_t time, int32_t& out_hour, int32_t& out_min,

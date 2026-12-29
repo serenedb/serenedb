@@ -1990,13 +1990,16 @@ bool FlattenDependentJoins::TryLiftProjectionAboveLimit(
   };
   const bool runs_once = !RequiresDomain(*projection.children[0]) &&
                          absl::c_none_of(orders, sorts_by_outer_column);
-  if (absl::c_any_of(projection.expressions,
-                     [](const std::unique_ptr<Expression>& expr) {
-                       return expr->CanThrow();
-                     }) ||
-      (!runs_once && ReadsMoreThanItReturns(
-                       projection, BecomesAggregate(
-                                     downCast<LogicalLimit>(*plan), orders))) ||
+  const bool can_fail = absl::c_any_of(
+    projection.expressions,
+    [](const std::unique_ptr<Expression>& expr) { return expr->CanThrow(); });
+  const auto costs_more = [&] {
+    return !runs_once &&
+           ReadsMoreThanItReturns(
+             projection,
+             BecomesAggregate(downCast<LogicalLimit>(*plan), orders));
+  };
+  if ((can_fail ? is_sorted : costs_more()) ||
       !projection.TryLiftAboveSort(orders)) {
     return false;
   }

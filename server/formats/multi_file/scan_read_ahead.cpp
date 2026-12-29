@@ -15,6 +15,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/logger.hpp"
 #include "iresearch/runtime/log/type.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "server/function/table_function.hpp"
 #include "server/session/log_types.hpp"
@@ -152,7 +153,7 @@ void ScanReadAhead::CancelAndDrain() { executor->CancelAndDrain(); }
 
 std::unique_ptr<ScanReadAhead> ScanReadAhead::Create(ClientContext& context,
                                                      idx_t min_job_bytes) {
-  if (!TaskScheduler::GetScheduler(context).HasWorkers() ||
+  if (!irs::Runtime::Get().Scheduler().HasWorkers() ||
       TaskScheduler::QueryAsyncThreads(context) == 0) {
     // read-ahead schedules its I/O on the async pool, without async threads
     // there is nothing to gain

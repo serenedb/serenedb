@@ -1812,6 +1812,20 @@ WHERE srid = 25833;
 srid	auth_name	proj4text
 25833	EPSG	+proj=utm +zone=33 +ellps=GRS80 +towgs84=0,0,0,0,0,0,0 +units=m +no_defs
 
+# DOCS_TEST: addgeometrycolumn
+statement ok
+DROP TABLE IF EXISTS roads;
+
+statement ok
+CREATE TABLE roads (id INTEGER, name TEXT);
+
+# DOCS_TEST_BODY
+query
+SELECT AddGeometryColumn('roads', 'geom', 4326, 'LINESTRING', 2);
+----
+addgeometrycolumn
+public.roads.geom SRID:4326 TYPE:LINESTRING DIMS:2 
+
 # DOCS_TEST: postgis_srs
 # DOCS_TEST_BODY
 query

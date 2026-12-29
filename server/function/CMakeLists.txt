@@ -107,6 +107,7 @@ target_sources(
         spatial/cells.cpp
         spatial/circles.cpp
         spatial/clusters.cpp
+        spatial/columns.cpp
         spatial/coverages.cpp
         spatial/constructors.cpp
         spatial/directions.cpp

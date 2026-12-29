@@ -2664,5 +2664,41 @@
     "example": "postgis_typmod_dims(1107460)",
     "categories": ["geometry"],
     "type": "scalar_function"
+  },
+  {
+    "name": "addgeometrycolumn",
+    "struct": "AddGeometryColumnFun",
+    "parameters": "catalog_name,schema_name,table_name,column_name,srid,type,dimension,use_typmod",
+    "description": "Adds a geometry column with the SRID, the type and the number of axes to a table",
+    "example": "AddGeometryColumn('roads', 'geom', 4326, 'LINESTRING', 2)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "dropgeometrycolumn",
+    "struct": "DropGeometryColumnFun",
+    "parameters": "catalog_name,schema_name,table_name,column_name",
+    "description": "Drops a geometry column of a table",
+    "example": "DropGeometryColumn('roads', 'geom')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "dropgeometrytable",
+    "struct": "DropGeometryTableFun",
+    "parameters": "catalog_name,schema_name,table_name",
+    "description": "Drops a table if it exists",
+    "example": "DropGeometryTable('roads')",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
+  },
+  {
+    "name": "updategeometrysrid",
+    "struct": "UpdateGeometrySridFun",
+    "parameters": "catalog_name,schema_name,table_name,column_name,srid",
+    "description": "Changes the SRID of a geometry column and of all its shapes, whose coordinates stay as they are",
+    "example": "UpdateGeometrySRID('roads', 'geom', 4326)",
+    "categories": ["geometry"],
+    "type": "scalar_function_set"
   }
 ]

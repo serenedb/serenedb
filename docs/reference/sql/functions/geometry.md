@@ -1536,6 +1536,10 @@ SereneDB attaches the coordinate reference system to the `GEOMETRY` type itself 
 | [`postgis_srs(auth_name, srid)`, `postgis_srs_all()`, `postgis_srs_codes(auth_name)`, `postgis_srs_search(bounds[, auth_name])`](#postgis_srs-function) | Describes and finds systems |
 | [`get_proj4_from_srid(srid)`](#postgis_srs-function) | Returns the PROJ string of a system |
 | [`find_srid(schema, table, column)`](#postgis_srs-function) | Returns the SRID of a column |
+| [`AddGeometryColumn([[catalog, ]schema, ]table, column, srid, type, dimension)`](#addgeometrycolumn-function) | Adds a geometry column to a table |
+| [`UpdateGeometrySRID([[catalog, ]schema, ]table, column, srid)`](#addgeometrycolumn-function) | Changes the SRID of a column and its shapes |
+| [`DropGeometryColumn([[catalog, ]schema, ]table, column)`](#addgeometrycolumn-function) | Drops a geometry column |
+| [`DropGeometryTable([[catalog, ]schema, ]table)`](#addgeometrycolumn-function) | Drops a table |
 
 #### `ST_Transform(geom, to_srid)` {#st_transform-function}
 
@@ -1588,6 +1592,14 @@ The table `spatial_ref_sys` has the definitions as PostGIS spells them. It is re
 <SqlLogicTest id="reference/sql/functions/geometry/spatial_ref_sys" />
 
 The views `geometry_columns` and `geography_columns` list the columns of all tables with their SRID, type and number of axes, and `find_srid(schema, table, column)` returns the SRID of one. `postgis_typmod_type`, `postgis_typmod_srid` and `postgis_typmod_dims` read them from the type modifier of a column in `pg_attribute`.
+
+#### `AddGeometryColumn([[catalog, ]schema, ]table, column, srid, type, dimension)` {#addgeometrycolumn-function}
+
+Adds a geometry column to a table, like `ALTER TABLE ... ADD COLUMN` with the type `geometry(type, srid)`, and returns a line that describes it. The `dimension` is the number of axes: 3 stands for X, Y and Z, or for X, Y and M when the type ends in `M`. The scripts that `shp2pgsql` writes use this function, so they load as they are.
+
+`UpdateGeometrySRID([[catalog, ]schema, ]table, column, srid)` changes the SRID of a column and of the shapes in it, whose coordinates stay as they are. `DropGeometryColumn([[catalog, ]schema, ]table, column)` drops a geometry column, and `DropGeometryTable([[catalog, ]schema, ]table)` a table if it exists.
+
+<SqlLogicTest id="reference/sql/functions/geometry/addgeometrycolumn" />
 
 <a id="spheroidal-measurements"></a>
 

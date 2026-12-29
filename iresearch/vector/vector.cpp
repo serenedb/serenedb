@@ -28,6 +28,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "iresearch/utils/system/printer.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/cache.hpp"
 #include "iresearch/vector/constant.hpp"
@@ -372,10 +373,12 @@ void Vector::Copy(const Vector& source, const SelectionVector& source_sel,
 }
 
 void Vector::SetValue(idx_t index, const Value& val) {
+  StackDepth::Check();
   buffer->SetValue(GetType(), index, val);
 }
 
 Value Vector::GetValueInternal(const Vector& v_p, idx_t index_p) {
+  StackDepth::Check();
   return v_p.buffer->GetValue(v_p.GetType(), index_p);
 }
 
@@ -421,6 +424,7 @@ std::string Vector::ToString() const {
 // LCOV_EXCL_STOP
 
 void Vector::Flatten() const {
+  StackDepth::Check();
   auto new_buffer = Buffer().Flatten(GetType());
   if (new_buffer) {
     buffer = std::move(new_buffer);
@@ -428,6 +432,7 @@ void Vector::Flatten() const {
 }
 
 void Vector::Flatten(const SelectionVector& sel, idx_t count) const {
+  StackDepth::Check();
   auto new_buffer = Buffer().FlattenSlice(GetType(), sel, count);
   if (new_buffer) {
     buffer = std::move(new_buffer);

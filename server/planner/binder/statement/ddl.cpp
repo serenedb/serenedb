@@ -75,24 +75,10 @@ std::string NounOf(ObjectType type) {
 }
 
 int MissingCode(ObjectType type) noexcept {
-  switch (type) {
-    case ObjectType::Table:
-    case ObjectType::View:
-    case ObjectType::Sequence:
-      return ERRCODE_UNDEFINED_TABLE;
-    case ObjectType::Schema:
-      return ERRCODE_UNDEFINED_SCHEMA;
-    case ObjectType::Database:
-      return ERRCODE_UNDEFINED_DATABASE;
-    case ObjectType::Function:
-    case ObjectType::Procedure:
-    case ObjectType::Routine:
-    case ObjectType::Macro:
-    case ObjectType::TableMacro:
-      return ERRCODE_UNDEFINED_FUNCTION;
-    default:
-      return ERRCODE_UNDEFINED_OBJECT;
-  }
+  const bool is_plain = type == ObjectType::Index || type == ObjectType::Server;
+  return is_plain
+           ? ERRCODE_UNDEFINED_OBJECT
+           : sdb::catalog::MissingCodeOf(sdb::catalog::SetOf(KindOf(type)));
 }
 
 std::string ArgumentsOf(const sdb::catalog::Lookup& names,

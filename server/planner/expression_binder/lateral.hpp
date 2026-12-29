@@ -44,7 +44,7 @@ class LateralBinder : public ExpressionBinder {
  private:
   BindResult BindColumnRef(std::unique_ptr<ParsedExpression>& expr_ptr,
                            idx_t depth, bool root_expression);
-  void ExtractCorrelatedColumns(Expression& expr);
+  void ExtractCorrelatedColumns(const Expression& expr);
 
  private:
   CorrelatedColumns correlated_columns;

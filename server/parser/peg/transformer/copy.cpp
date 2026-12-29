@@ -31,20 +31,6 @@
 namespace duckdb {
 namespace {
 
-std::string FormatOfPath(std::string_view path) {
-  auto name = absl::AsciiStrToLower(path);
-  for (const auto& compression :
-       {FileCompressionType::GZIP, FileCompressionType::ZSTD}) {
-    if (const auto extension = CompressionExtensionFromType(compression);
-        absl::EndsWith(name, extension)) {
-      name.resize(name.size() - extension.size());
-      break;
-    }
-  }
-  const auto dot = name.rfind('.');
-  return dot == std::string::npos ? std::string{} : name.substr(dot + 1);
-}
-
 void SetFormat(CopyInfo& info) {
   if (const auto it = info.options.find("format"); it != info.options.end()) {
     if (it->second.empty()) {

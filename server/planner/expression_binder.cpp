@@ -226,16 +226,13 @@ std::unique_ptr<Expression> ExpressionBinder::BindChild(
 }
 
 void ExpressionBinder::ExtractCorrelatedExpressions(Binder& binder,
-                                                    Expression& expr) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
-    if (bound_colref.Depth() > 0) {
-      binder.AddCorrelatedColumn(CorrelatedColumnInfo(bound_colref));
-    }
-  }
-  ExpressionIterator::EnumerateChildren(expr, [&](Expression& child) {
-    ExtractCorrelatedExpressions(binder, child);
-  });
+                                                    const Expression& expr) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& colref) {
+      if (colref.Depth() > 0) {
+        binder.AddCorrelatedColumn(CorrelatedColumnInfo(colref));
+      }
+    });
 }
 
 std::unique_ptr<Expression> ExpressionBinder::Bind(

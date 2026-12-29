@@ -308,7 +308,8 @@ class ExpressionBinder {
   //! accumulator.
   [[nodiscard]] std::unique_ptr<Expression> BindChild(
     std::unique_ptr<ParsedExpression>& expr, idx_t depth, ErrorData& error);
-  static void ExtractCorrelatedExpressions(Binder& binder, Expression& expr);
+  static void ExtractCorrelatedExpressions(Binder& binder,
+                                           const Expression& expr);
 
   //! Bind the given expression. Unlike Bind(), this does *not* mute the given
   //! ParsedExpression. Exposed to be used from sub-binders that aren't

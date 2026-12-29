@@ -20,6 +20,7 @@
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/aggregate.hpp"
 #include "server/planner/expression/case.hpp"
+#include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/expression.hpp"
 #include "server/planner/expression/function.hpp"
@@ -145,6 +146,12 @@ class ExpressionIterator {
            });
   }
 
+  static bool IsCorrelated(const Expression& expr) {
+    return AnyExpression<BoundColumnRefExpression>(
+      expr, [](const BoundColumnRefExpression& colref) {
+        return colref.Depth() > 0;
+      });
+  }
   static bool CapturesErrors(const Expression& expr,
                              bool lazy_arguments = false);
   static bool IsGuarded(const Expression& expr, const Expression& child,

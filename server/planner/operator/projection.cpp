@@ -58,6 +58,33 @@ std::unique_ptr<LogicalProjection> LogicalProjection::CreateResolvedIdentity(
   return projection;
 }
 
+bool LogicalProjection::RebindToInput(Expression& expression) const {
+  if (expression.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
+    auto& column = downCast<BoundColumnRefExpression>(expression);
+    const auto binding = column.Binding();
+    if (column.Depth() != 0 || binding.table_index != table_index ||
+        binding.column_index.GetIndex() >= expressions.size()) {
+      return false;
+    }
+    const auto& source = *expressions[binding.column_index.GetIndex()];
+    if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+        source.GetReturnType() != column.GetReturnType()) {
+      return false;
+    }
+    const auto& input = downCast<BoundColumnRefExpression>(source);
+    if (input.Depth() != 0) {
+      return false;
+    }
+    column.BindingMutable() = input.Binding();
+    return true;
+  }
+  bool is_rebound = true;
+  ExpressionIterator::EnumerateChildren(expression, [&](Expression& child) {
+    is_rebound = is_rebound && RebindToInput(child);
+  });
+  return is_rebound;
+}
+
 std::vector<ColumnBinding> LogicalProjection::GetColumnBindings() {
   return GenerateColumnBindings(table_index, expressions.size());
 }

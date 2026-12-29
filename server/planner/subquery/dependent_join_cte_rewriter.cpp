@@ -420,29 +420,6 @@ static void CollectMarkerReferences(
   }
 }
 
-static bool RewriteFilterThroughProjections(
-  std::unique_ptr<Expression>& expr,
-  const std::vector<std::reference_wrapper<LogicalProjection>>& projections) {
-  for (auto& projection : projections) {
-    bool can_push = true;
-    ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-      expr,
-      [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-        ColumnBinding input;
-        can_push = can_push && colref.Depth() == 0 &&
-                   GetBoundColumnRefBinding(
-                     projection.get().GetExpression(colref.Binding()), input);
-        if (can_push) {
-          colref.BindingMutable() = input;
-        }
-      });
-    if (!can_push) {
-      return false;
-    }
-  }
-  return true;
-}
-
 static bool PushFilterIntoDependentJoinInput(
   std::unique_ptr<LogicalOperator>& plan) {
   auto& filter = downCast<LogicalFilter>(*plan);
@@ -482,7 +459,10 @@ static bool PushFilterIntoDependentJoinInput(
       if (!ExpressionBarrier::Required(*expr) &&
           !ExpressionBarrier::Contains(*expr)) {
         auto rewritten = expr->Copy();
-        if (RewriteFilterThroughProjections(rewritten, projections) &&
+        if (absl::c_all_of(projections,
+                           [&](const LogicalProjection& projection) {
+                             return projection.RebindToInput(*rewritten);
+                           }) &&
             FilterReferencesJoinInput(join, *rewritten)) {
           AddFilterToOperator(join.children[0], std::move(rewritten));
           changed = true;

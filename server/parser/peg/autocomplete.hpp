@@ -46,7 +46,6 @@ class AutoCompleteCatalogProvider {
 };
 
 //! Get a human-readable string for a suggestion type.
-std::string_view GetSuggestionType(SuggestionState type);
 
 //! Generate autocomplete suggestions for the given SQL text.
 //! Uses the PEG grammar for syntax and the provider for catalog awareness.

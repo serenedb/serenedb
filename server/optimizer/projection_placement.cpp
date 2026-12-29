@@ -220,36 +220,6 @@ static bool BindingsBelongToChild(const Expression& expression,
          found;
 }
 
-static bool RewriteThroughProjection(std::unique_ptr<Expression>& expression,
-                                     LogicalProjection& projection) {
-  bool valid = true;
-  ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
-    expression,
-    [&](BoundColumnRefExpression& colref, std::unique_ptr<Expression>&) {
-      if (!valid || colref.Depth() != 0 ||
-          colref.Binding().table_index != projection.table_index ||
-          colref.Binding().column_index.GetIndex() >=
-            projection.expressions.size()) {
-        valid = false;
-        return;
-      }
-      auto& source =
-        *projection.expressions[colref.Binding().column_index.GetIndex()];
-      if (source.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
-          source.GetReturnType() != colref.GetReturnType()) {
-        valid = false;
-        return;
-      }
-      auto& source_colref = downCast<BoundColumnRefExpression>(source);
-      if (source_colref.Depth() != 0) {
-        valid = false;
-        return;
-      }
-      colref.BindingMutable() = source_colref.Binding();
-    });
-  return valid;
-}
-
 static bool IsEligibleJoin(LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
       op.type != LogicalOperatorType::LOGICAL_ANY_JOIN) {
@@ -957,7 +927,7 @@ static bool FindPlacement(
     }
     if (op.type == LogicalOperatorType::LOGICAL_PROJECTION) {
       auto& lower_projection = downCast<LogicalProjection>(op);
-      if (!RewriteThroughProjection(current_expression, lower_projection)) {
+      if (!lower_projection.RebindToInput(*current_expression)) {
         break;
       }
       path.push_back({op, 0});

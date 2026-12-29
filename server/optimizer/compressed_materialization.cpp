@@ -133,9 +133,6 @@ struct CMHelper {
   static std::unique_ptr<CompressExpression> CreateStringFunctionCompress(
     std::unique_ptr<Expression> input, const LogicalType& target_type,
     std::unique_ptr<BaseStatistics> compress_stats);
-  static bool GetVariantCompressInfo(
-    const BaseStatistics& stats, LogicalType& shredded_type,
-    std::unique_ptr<BaseStatistics>& typed_stats);
 
   //! Whether all (non-null) values are non-empty POINTs with XY vertices (so
   //! they fit in a UHUGEINT)
@@ -1158,7 +1155,7 @@ CompressedMaterialization::GetGeometryCompress(
     CompressedMaterializationType::FUNCTION);
 }
 
-bool CMHelper::GetVariantCompressInfo(
+bool CompressedMaterialization::GetVariantCompressInfo(
   const BaseStatistics& stats, LogicalType& shredded_type,
   std::unique_ptr<BaseStatistics>& typed_stats) {
   if (stats.GetType().id() != LogicalTypeId::VARIANT) {
@@ -1231,7 +1228,7 @@ CompressedMaterialization::GetVariantCompress(std::unique_ptr<Expression> input,
                                               const BaseStatistics& stats) {
   LogicalType shredded_type;
   std::unique_ptr<BaseStatistics> typed_stats;
-  if (!CMHelper::GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
+  if (!GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
     return nullptr;
   }
 
@@ -1375,7 +1372,7 @@ std::unique_ptr<Expression> CompressedMaterialization::GetVariantDecompress(
   D_ASSERT(result_type.id() == LogicalTypeId::VARIANT);
   LogicalType shredded_type;
   std::unique_ptr<BaseStatistics> typed_stats;
-  if (!CMHelper::GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
+  if (!GetVariantCompressInfo(stats, shredded_type, typed_stats)) {
     throw InternalException(
       "Could not obtain compress info for VARIANT decompression!");
   }

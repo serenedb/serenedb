@@ -385,14 +385,8 @@ std::unique_ptr<LogicalOperator> LogicalComparisonJoin::CreateJoin(
   return std::move(comp_join);
 }
 
-static bool HasCorrelatedColumns(const Expression& root_expr) {
-  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
-    root_expr,
-    [](const BoundColumnRefExpression& colref) { return colref.Depth() > 0; });
-}
-
 static bool IsDependentCondition(const Expression& expr) {
-  return expr.HasSubquery() || HasCorrelatedColumns(expr);
+  return expr.HasSubquery() || ExpressionIterator::IsCorrelated(expr);
 }
 
 //! Push the conjuncts of a non-inner join condition that reference a single

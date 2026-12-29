@@ -195,6 +195,9 @@ class CompressedMaterialization {
     std::unique_ptr<Expression> input, const BaseStatistics& stats);
   std::unique_ptr<CompressExpression> GetGeometryCompress(
     std::unique_ptr<Expression> input, const BaseStatistics& stats);
+  static bool GetVariantCompressInfo(
+    const BaseStatistics& stats, LogicalType& shredded_type,
+    std::unique_ptr<BaseStatistics>& typed_stats);
   std::unique_ptr<CompressExpression> GetVariantCompress(
     std::unique_ptr<Expression> input, const BaseStatistics& stats);
   bool TryGetVariantJoinKeyInfo(const Expression& expr,

@@ -27,20 +27,18 @@ namespace duckdb {
 LateralBinder::LateralBinder(Binder& binder, ClientContext& context)
   : ExpressionBinder(binder, context) {}
 
-void LateralBinder::ExtractCorrelatedColumns(Expression& expr) {
-  if (expr.GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-    auto& bound_colref = downCast<BoundColumnRefExpression>(expr);
-    if (bound_colref.Depth() > 0) {
-      // add the correlated column info
-      CorrelatedColumnInfo info(bound_colref);
+void LateralBinder::ExtractCorrelatedColumns(const Expression& expr) {
+  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+    expr, [&](const BoundColumnRefExpression& colref) {
+      if (colref.Depth() == 0) {
+        return;
+      }
+      CorrelatedColumnInfo info(colref);
       if (!absl::c_linear_search(correlated_columns, info)) {
         correlated_columns.AddColumn(
           std::move(info));  // TODO is adding to the front OK here?
       }
-    }
-  }
-  ExpressionIterator::EnumerateChildren(
-    expr, [&](Expression& child) { ExtractCorrelatedColumns(child); });
+    });
 }
 
 BindResult LateralBinder::BindColumnRef(

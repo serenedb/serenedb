@@ -189,43 +189,12 @@ std::shared_ptr<const Tree> Current(const Printer& printer,
 }
 
 ObjectType ObjectTypeOf(Kind kind) noexcept {
-  switch (kind) {
-    using enum ObjectType;
-    case Kind::View:
-      return View;
-    case Kind::Sequence:
-      return Sequence;
-    case Kind::Index:
-      return Index;
-    case Kind::Type:
-      return Type;
-    case Kind::Function:
-      return Function;
-    case Kind::Dictionary:
-      return Dictionary;
-    case Kind::Job:
-      return Job;
-    case Kind::Trigger:
-      return Trigger;
-    case Kind::Schema:
-      return Schema;
-    case Kind::Database:
-      return Database;
-    case Kind::Server:
-      return Server;
-    case Kind::Wrapper:
-      return Wrapper;
-    case Kind::Tablespace:
-      return Tablespace;
-    case Kind::Role:
-      return Role;
-    case Kind::Secret:
-      return Secret;
-    case Kind::Subscription:
-      return Subscription;
-    default:
-      return Table;
+  for (const auto type : magic_enum::enum_values<ObjectType>()) {
+    if (duckdb::KindOf(type) == kind) {
+      return type;
+    }
   }
+  return ObjectType::Table;
 }
 
 ObjectType ObjectTypeOf(const Object& object) noexcept {

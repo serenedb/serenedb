@@ -986,23 +986,18 @@ void RecursiveDependentJoinPlanner::PlanJoinExpressions(LogicalOperator& op) {
   }
 }
 
-static bool OperandIsCorrelated(const Expression& expr) {
-  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
-    expr,
-    [](const BoundColumnRefExpression& colref) { return colref.Depth() > 0; });
-}
-
 static bool HasCorrelatedOperand(const LogicalOperator& op) {
   if (op.type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
       op.type != LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     return false;
   }
-  return absl::c_any_of(downCast<LogicalComparisonJoin>(op).conditions,
-                        [](const JoinCondition& condition) {
-                          return condition.IsComparison() &&
-                                 (OperandIsCorrelated(condition.GetLHS()) ||
-                                  OperandIsCorrelated(condition.GetRHS()));
-                        });
+  return absl::c_any_of(
+    downCast<LogicalComparisonJoin>(op).conditions,
+    [](const JoinCondition& condition) {
+      return condition.IsComparison() &&
+             (ExpressionIterator::IsCorrelated(condition.GetLHS()) ||
+              ExpressionIterator::IsCorrelated(condition.GetRHS()));
+    });
 }
 
 static bool JoinSideContributesOutput(JoinType join_type, idx_t side) {
@@ -1048,7 +1043,7 @@ RecursiveDependentJoinPlanner::NormalizeJoinConditionOperands(
         continue;
       }
       auto& operand = side == 0 ? cond.LeftReference() : cond.RightReference();
-      if (OperandIsCorrelated(*operand)) {
+      if (ExpressionIterator::IsCorrelated(*operand)) {
         operands.push_back(&operand);
       }
     }

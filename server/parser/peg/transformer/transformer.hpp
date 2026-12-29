@@ -317,7 +317,6 @@ class PEGTransformerFactory {
   static std::span<std::reference_wrapper<ParseResult>>
   ExtractParseResultsFromList(ParseResult& parse_result);
   static bool ExpressionIsEmptyStar(const ParsedExpression& expr);
-  static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 
   [[noreturn]] static void ThrowRedundantOptions();
   static void RequireName(std::string_view name);

@@ -23,39 +23,6 @@
 
 namespace duckdb {
 
-std::string_view GetSuggestionType(SuggestionState type) {
-  switch (type) {
-    case SuggestionState::SUGGEST_KEYWORD:
-      return "keyword";
-    case SuggestionState::SUGGEST_CATALOG_NAME:
-      return "catalog";
-    case SuggestionState::SUGGEST_SCHEMA_NAME:
-      return "schema";
-    case SuggestionState::SUGGEST_TABLE_NAME:
-      return "table";
-    case SuggestionState::SUGGEST_TYPE_NAME:
-      return "type";
-    case SuggestionState::SUGGEST_COLUMN_NAME:
-      return "column";
-    case SuggestionState::SUGGEST_FILE_NAME:
-      return "file_name";
-    case SuggestionState::SUGGEST_DIRECTORY:
-      return "directory";
-    case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
-      return "scalar_function";
-    case SuggestionState::SUGGEST_TABLE_FUNCTION_NAME:
-      return "table_function";
-    case SuggestionState::SUGGEST_PRAGMA_NAME:
-      return "pragma_function";
-    case SuggestionState::SUGGEST_SETTING_NAME:
-      return "setting";
-    case SuggestionState::SUGGEST_RESERVED_VARIABLE:
-    case SuggestionState::SUGGEST_VARIABLE:
-    default:
-      return "";
-  }
-}
-
 bool PreferCaseMatching(SuggestionState suggestion_state) {
   switch (suggestion_state) {
     case SuggestionState::SUGGEST_SCALAR_FUNCTION_NAME:
@@ -154,10 +121,9 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
     if (suggestion.extra_char != '\0') {
       result += suggestion.extra_char;
     }
-    results.emplace_back(
-      std::move(result), suggestion.suggestion_pos,
-      std::string{GetSuggestionType(suggestion.suggestion_type)},
-      suggestion.score.GetIndex(), suggestion.extra_char);
+    results.emplace_back(std::move(result), suggestion.suggestion_pos,
+                         std::string{InfoOf(suggestion.suggestion_type).name},
+                         suggestion.score.GetIndex(), suggestion.extra_char);
   }
   return results;
 }

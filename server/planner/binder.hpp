@@ -150,7 +150,7 @@ struct CorrelatedColumnInfo {
       type(std::move(type)),
       name(std::move(name)),
       depth(depth) {}
-  explicit CorrelatedColumnInfo(BoundColumnRefExpression& expr)
+  explicit CorrelatedColumnInfo(const BoundColumnRefExpression& expr)
     : CorrelatedColumnInfo(expr.Binding(), expr.GetReturnType(), expr.GetName(),
                            expr.Depth()) {}
 

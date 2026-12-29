@@ -55,38 +55,27 @@ bool HasQuotes(const MatcherToken& token) {
   return token.text.starts_with('"');
 }
 
-std::string_view IntervalFunction(DatePartSpecifier unit) {
-  switch (unit) {
-    case DatePartSpecifier::YEAR:
-      return "to_years";
-    case DatePartSpecifier::MONTH:
-      return "to_months";
-    case DatePartSpecifier::DAY:
-      return "to_days";
-    case DatePartSpecifier::DECADE:
-      return "to_decades";
-    case DatePartSpecifier::CENTURY:
-      return "to_centuries";
-    case DatePartSpecifier::MILLENNIUM:
-      return "to_millennia";
-    case DatePartSpecifier::MICROSECONDS:
-      return "to_microseconds";
-    case DatePartSpecifier::MILLISECONDS:
-      return "to_milliseconds";
-    case DatePartSpecifier::SECOND:
-      return "to_seconds";
-    case DatePartSpecifier::MINUTE:
-      return "to_minutes";
-    case DatePartSpecifier::HOUR:
-      return "to_hours";
-    case DatePartSpecifier::WEEK:
-      return "to_weeks";
-    case DatePartSpecifier::QUARTER:
-      return "to_quarters";
-    default:
-      return {};
-  }
-}
+struct IntervalFunction {
+  DatePartSpecifier unit;
+  const char* name;
+  LogicalTypeId argument;
+};
+
+constexpr IntervalFunction INTERVAL_FUNCTIONS[] = {
+  {DatePartSpecifier::YEAR, "to_years", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::MONTH, "to_months", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::DAY, "to_days", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::DECADE, "to_decades", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::CENTURY, "to_centuries", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::MILLENNIUM, "to_millennia", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::WEEK, "to_weeks", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::QUARTER, "to_quarters", LogicalTypeId::INTEGER},
+  {DatePartSpecifier::HOUR, "to_hours", LogicalTypeId::BIGINT},
+  {DatePartSpecifier::MINUTE, "to_minutes", LogicalTypeId::BIGINT},
+  {DatePartSpecifier::MICROSECONDS, "to_microseconds", LogicalTypeId::BIGINT},
+  {DatePartSpecifier::MILLISECONDS, "to_milliseconds", LogicalTypeId::DOUBLE},
+  {DatePartSpecifier::SECOND, "to_seconds", LogicalTypeId::DOUBLE},
+};
 
 }  // namespace
 
@@ -3254,15 +3243,17 @@ PEGTransformerFactory::TransformIntervalLiteral(
     interval_unit = *interval;
   }
   auto expr = std::move(interval_parameter);
-  auto func_name = IntervalFunction(interval_unit);
-  if (func_name.empty()) {
+  const auto* function = absl::c_find_if(
+    INTERVAL_FUNCTIONS,
+    [&](const IntervalFunction& each) { return each.unit == interval_unit; });
+  if (function == std::end(INTERVAL_FUNCTIONS)) {
     expr =
       std::make_unique<CastExpression>(LogicalType::INTERVAL, std::move(expr));
     return expr;
   }
   LogicalType parse_type = LogicalType::DOUBLE;
   expr = std::make_unique<CastExpression>(parse_type, std::move(expr));
-  auto target_type = GetIntervalTargetType(interval_unit);
+  const LogicalType target_type = function->argument;
   if (target_type != parse_type) {
     std::vector<std::unique_ptr<ParsedExpression>> children;
     children.push_back(std::move(expr));
@@ -3272,7 +3263,7 @@ PEGTransformerFactory::TransformIntervalLiteral(
   }
   std::vector<std::unique_ptr<ParsedExpression>> children;
   children.push_back(std::move(expr));
-  auto result = std::make_unique<FunctionExpression>(Identifier(func_name),
+  auto result = std::make_unique<FunctionExpression>(Identifier(function->name),
                                                      std::move(children));
   transformer.AddDepth(1);
   return std::move(result);

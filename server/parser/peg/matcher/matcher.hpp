@@ -47,6 +47,45 @@ enum class SuggestionState : uint8_t {
   SUGGEST_BARE_LABEL,
 };
 
+struct SuggestionInfo {
+  std::string_view name;
+  TokenType token = TokenType::IDENTIFIER;
+};
+
+constexpr SuggestionInfo InfoOf(SuggestionState state) {
+  switch (state) {
+    using enum SuggestionState;
+    case SUGGEST_KEYWORD:
+      return {"keyword"};
+    case SUGGEST_CATALOG_NAME:
+      return {"catalog", TokenType::CATALOG_NAME};
+    case SUGGEST_SCHEMA_NAME:
+      return {"schema", TokenType::SCHEMA_NAME};
+    case SUGGEST_TABLE_NAME:
+      return {"table", TokenType::TABLE_NAME};
+    case SUGGEST_TYPE_NAME:
+      return {"type", TokenType::TYPE_NAME};
+    case SUGGEST_COLUMN_NAME:
+      return {"column", TokenType::COLUMN_NAME};
+    case SUGGEST_FILE_NAME:
+      return {"file_name"};
+    case SUGGEST_DIRECTORY:
+      return {"directory"};
+    case SUGGEST_SCALAR_FUNCTION_NAME:
+      return {"scalar_function", TokenType::SCALAR_FUNCTION};
+    case SUGGEST_TABLE_FUNCTION_NAME:
+      return {"table_function", TokenType::TABLE_FUNCTION};
+    case SUGGEST_PRAGMA_NAME:
+      return {"pragma_function", TokenType::PRAGMA_FUNCTION};
+    case SUGGEST_SETTING_NAME:
+      return {"setting", TokenType::SETTING_NAME};
+    case SUGGEST_VARIABLE:
+    case SUGGEST_RESERVED_VARIABLE:
+    case SUGGEST_BARE_LABEL:
+      return {};
+  }
+}
+
 enum class CandidateType {
   KEYWORD,
   IDENTIFIER,

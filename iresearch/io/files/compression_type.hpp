@@ -59,4 +59,6 @@ bool IsFileCompressed(std::string_view path, const FileCompressionType& type);
 void AppendCompressionExtension(std::string& extension,
                                 const FileCompressionType& type);
 
+std::string FormatOfPath(std::string_view path);
+
 }  // namespace duckdb

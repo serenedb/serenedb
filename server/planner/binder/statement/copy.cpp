@@ -936,24 +936,6 @@ std::vector<Value> BindCopyOption(ClientContext& context,
 
 namespace {
 
-// Derive the COPY format from a file extension (after stripping a .gz/.zst
-// suffix).
-std::string ExtractFormat(const std::string& file_path) {
-  auto format = absl::AsciiStrToLower(file_path);
-  if (absl::EndsWith(format,
-                     CompressionExtensionFromType(FileCompressionType::GZIP))) {
-    format = format.substr(0, format.size() - 3);
-  } else if (absl::EndsWith(format, CompressionExtensionFromType(
-                                      FileCompressionType::ZSTD))) {
-    format = format.substr(0, format.size() - 4);
-  }
-  size_t dot_pos = format.rfind('.');
-  if (dot_pos == std::string::npos || dot_pos == format.length() - 1) {
-    return "";
-  }
-  return format.substr(dot_pos + 1);
-}
-
 constexpr const char* DATA_FILE_FORMATS[] = {
   "arrow", "arrows",   "avro", "fgb",    "geojson", "geojsonl", "gpkg", "json",
   "jsonl", "markdown", "md",   "ndjson", "parquet", "shp",      "xlsx"};
@@ -1043,7 +1025,7 @@ void Binder::BindCopyOptions(CopyInfo& info) {
   // rewritten statement (e.g. JSON COPY routed through the CSV writer) relies
   // on the format it set surviving this pass.
   if (resolved_path_expression && info.is_format_auto_detected) {
-    auto derived = ExtractFormat(info.file_path);
+    auto derived = FormatOfPath(info.file_path);
     if (!derived.empty()) {
       info.format = derived;
     }

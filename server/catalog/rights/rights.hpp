@@ -177,6 +177,7 @@ struct GrantChange {
   bool cascade = false;
 };
 
+std::optional<AclMode> FindPrivilege(std::string_view keyword, AclMode allowed);
 std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind);
 
 Grantor BestGrantor(std::span<const Oid> roles, Oid owner, AclMode needed,

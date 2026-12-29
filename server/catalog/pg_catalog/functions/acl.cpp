@@ -224,18 +224,12 @@ void WriteAcls(std::span<const ExplodedAcl> rows, duckdb::DataChunk& output) {
 
 AclMode ModeOf(std::string_view keyword, std::string_view written,
                AclMode allowed) {
-  if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
-    keyword = "TEMPORARY";
-  }
-  const auto it = absl::c_find_if(
-    catalog::kAclPrivileges, [&](const catalog::AclPrivilege& privilege) {
-      return absl::EqualsIgnoreCase(privilege.keyword, keyword);
-    });
-  if (it == std::end(catalog::kAclPrivileges) || !Any(it->mode & allowed)) {
+  const auto mode = catalog::FindPrivilege(keyword, allowed);
+  if (!mode) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("unrecognized privilege type: \"", written, "\""));
   }
-  return it->mode;
+  return *mode;
 }
 
 struct Requested {

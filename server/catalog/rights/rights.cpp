@@ -825,11 +825,8 @@ bool SeesActivityOf(const CatalogView& view, const RoleAccess& observer,
          access.Uses(duckdb::RoleCapability::ReadAllStats);
 }
 
-std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
-  const auto allowed = RightsOf(kind).privileges;
-  if (absl::EqualsIgnoreCase(keyword, "ALL")) {
-    return allowed;
-  }
+std::optional<AclMode> FindPrivilege(std::string_view keyword,
+                                     AclMode allowed) {
   if (absl::EqualsIgnoreCase(keyword, "TEMP")) {
     keyword = "TEMPORARY";
   }
@@ -841,6 +838,13 @@ std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
     return std::nullopt;
   }
   return it->mode;
+}
+
+std::optional<AclMode> ParsePrivilege(std::string_view keyword, Kind kind) {
+  const auto allowed = RightsOf(kind).privileges;
+  return absl::EqualsIgnoreCase(keyword, "ALL")
+           ? allowed
+           : FindPrivilege(keyword, allowed);
 }
 
 Grantor BestGrantor(std::span<const Oid> roles, Oid owner, AclMode needed,

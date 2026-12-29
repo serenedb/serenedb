@@ -49,6 +49,8 @@ class LogicalProjection : public LogicalOperator {
   static std::unique_ptr<LogicalProjection> CreateResolvedIdentity(
     TableIndex table_index, std::unique_ptr<LogicalOperator> child);
 
+  bool RebindToInput(Expression& expression) const;
+
   std::vector<ColumnBinding> GetColumnBindings() override;
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;

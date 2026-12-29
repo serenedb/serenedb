@@ -221,28 +221,4 @@ sdb::catalog::Options PEGTransformerFactory::ValuesOf(
   return values;
 }
 
-LogicalType PEGTransformerFactory::GetIntervalTargetType(
-  DatePartSpecifier date_part) {
-  switch (date_part) {
-    case DatePartSpecifier::YEAR:
-    case DatePartSpecifier::MONTH:
-    case DatePartSpecifier::DAY:
-    case DatePartSpecifier::WEEK:
-    case DatePartSpecifier::QUARTER:
-    case DatePartSpecifier::DECADE:
-    case DatePartSpecifier::CENTURY:
-    case DatePartSpecifier::MILLENNIUM:
-      return LogicalType::INTEGER;
-    case DatePartSpecifier::HOUR:
-    case DatePartSpecifier::MINUTE:
-    case DatePartSpecifier::MICROSECONDS:
-      return LogicalType::BIGINT;
-    case DatePartSpecifier::MILLISECONDS:
-    case DatePartSpecifier::SECOND:
-      return LogicalType::DOUBLE;
-    default:
-      throw InternalException("Unsupported interval post-fix");
-  }
-}
-
 }  // namespace duckdb

@@ -480,7 +480,7 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   }
   _judged = {
     .end = begin + read.scanned,
-    .effort = std::min(kEveryRow, static_cast<double>(effort) / read.scanned),
+    .effort = std::min(1.0, static_cast<double>(effort) / read.scanned),
   };
   return true;
 }

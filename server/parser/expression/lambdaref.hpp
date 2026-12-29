@@ -40,6 +40,7 @@ class LambdaRefExpression : public ParsedExpression {
   void Serialize(Serializer& serializer) const override;
   static std::unique_ptr<ParsedExpression> Deserialize(
     Deserializer& deserializer);
+  void VerifyTransient(const Deserializer& deserializer) const;
 
  private:
   //! The index of the lambda parameter in the lambda_bindings vector

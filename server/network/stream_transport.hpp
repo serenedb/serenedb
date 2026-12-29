@@ -471,7 +471,7 @@ class StreamTransport : public TransportBase {
 
   void SetDeadline(Clock::time_point at) { Set<&StreamTransport::_alarm>(at); }
 
-  void ClearDeadline() { _alarm.deadline.store(0); }
+  void ClearDeadline() { _alarm.deadline.store(0, std::memory_order_relaxed); }
 
   ResumeAwaiter ParkQuery(const duckdb::ClientContext& context) {
     if (context.query_deadline.IsValid()) [[unlikely]] {
@@ -483,7 +483,7 @@ class StreamTransport : public TransportBase {
   void ClearQueryDeadline() {
     if (_query_alarm.deadline.load(std::memory_order_relaxed) != 0)
       [[unlikely]] {
-      _query_alarm.deadline.store(0);
+      _query_alarm.deadline.store(0, std::memory_order_relaxed);
     }
   }
 
@@ -916,8 +916,8 @@ class StreamTransport : public TransportBase {
   void Set(Clock::time_point at) {
     auto& alarm = this->*Which;
     const auto ticks = at.time_since_epoch().count();
-    alarm.deadline.store(ticks);
-    if (ticks < alarm.armed_for.load()) {
+    alarm.deadline.store(ticks, std::memory_order_seq_cst);
+    if (ticks < alarm.armed_for.load(std::memory_order_seq_cst)) {
       asio_ns::post(_stream.Lowest().get_executor(),
                     [this, pin = Pin()] { Arm<Which>(); });
     }
@@ -928,9 +928,9 @@ class StreamTransport : public TransportBase {
     auto& alarm = this->*Which;
     int64_t at = 0;
     do {
-      at = alarm.deadline.load();
-      alarm.armed_for.store(at == 0 ? kNoTimer : at);
-    } while (alarm.deadline.load() != at);
+      at = alarm.deadline.load(std::memory_order_relaxed);
+      alarm.armed_for.store(at == 0 ? kNoTimer : at, std::memory_order_seq_cst);
+    } while (alarm.deadline.load(std::memory_order_seq_cst) != at);
     if (at == 0 || SendBroken()) {
       return;
     }
@@ -940,9 +940,10 @@ class StreamTransport : public TransportBase {
         return;
       }
       auto& deadline = (this->*Which).deadline;
-      auto at = deadline.load();
+      auto at = deadline.load(std::memory_order_relaxed);
       if (at != 0 && Clock::now().time_since_epoch().count() >= at &&
-          deadline.compare_exchange_strong(at, 0)) {
+          deadline.compare_exchange_strong(at, 0, std::memory_order_acquire,
+                                           std::memory_order_relaxed)) {
         if constexpr (Which == &StreamTransport::_alarm) {
           Self().OnDeadline();
         } else {

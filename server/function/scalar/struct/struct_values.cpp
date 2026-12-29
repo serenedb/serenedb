@@ -66,6 +66,11 @@ static std::unique_ptr<FunctionData> StructValuesBind(
   if (arg_type == LogicalTypeId::UNKNOWN) {
     throw ParameterNotResolvedException();
   }
+  if (!StructType::IsStruct(arg_type)) {
+    throw BinderException(
+      "struct_values can only be used on a STRUCT, not on %s",
+      arg_type.ToString());
+  }
 
   // Since the type of the argument we declared of in `GetFunction` doesn't
   // contain the inner STRUCT type, we should take it from the arguments

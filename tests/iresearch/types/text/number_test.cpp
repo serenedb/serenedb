@@ -402,8 +402,9 @@ TEST(NumberTextTest, FloatLayoutNotation) {
   CheckFloatText<NumberText::Json>(1e20, "100000000000000000000.0");
   CheckFloatText<NumberText::Json>(1e21, "1e21");
   CheckFloatText<NumberText::Json>(1.5e300, "1.5e300");
-  CheckFloatText<NumberText::Json>(kNaN, "NaN");
-  CheckFloatText<NumberText::Json>(-kInfinity, "-Infinity");
+  CheckFloatText<NumberText::Json>(kNaN, R"("NaN")");
+  CheckFloatText<NumberText::Json>(kInfinity, R"("Infinity")");
+  CheckFloatText<NumberText::Json>(-kInfinity, R"("-Infinity")");
 }
 
 template<typename Form, typename T>

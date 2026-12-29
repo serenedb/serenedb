@@ -51,6 +51,7 @@
 #include "iresearch/types/operator/date_trunc.hpp"
 #include "iresearch/types/text/number.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/types/time_zone_names.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -147,9 +148,6 @@ constexpr std::string_view kUtcZoneIds[] = {
 constexpr std::string_view kGmtZoneIds[] = {
   "GMT",       "Etc/GMT", "GMT0",      "Etc/GMT0",  "GMT+0",
   "Etc/GMT+0", "GMT-0",   "Etc/GMT-0", "Greenwich", "Etc/Greenwich",
-};
-constexpr std::string_view kZeroOffsetAbbreviations[] = {
-  "gmt", "uct", "ut", "utc", "z", "zulu",
 };
 constexpr std::array<int64_t, kMaxTimestampPrecision + 1> kTimestampScales = {
   1000000, 100000, 10000, 1000, 100, 10, 1,
@@ -1670,7 +1668,7 @@ struct TmFromChar {
   int32_t us = 0;
   int32_t yysz = 0;
   Clock clock = Clock::k24Hour;
-  bool has_tz = false;
+  const duckdb::TimeZoneAbbreviation* zone = nullptr;
   DateMode mode = DateMode::kNone;
   int32_t tzsign = 0;
   int32_t tzh = 0;
@@ -1840,17 +1838,19 @@ void SkipOrdinal(const char*& src, uint8_t suffix) {
   }
 }
 
-size_t ZeroOffsetAbbreviationLength(const char* str) {
-  std::string token;
-  while (token.size() < kZoneTokenMaxLength &&
-         absl::ascii_isalpha(str[token.size()])) {
-    token.push_back(absl::ascii_tolower(str[token.size()]));
+const duckdb::TimeZoneAbbreviation* ReadZoneAbbreviation(const char*& src) {
+  size_t length = 0;
+  while (length < kZoneTokenMaxLength && absl::ascii_isalpha(src[length])) {
+    ++length;
   }
-  while (!token.empty() &&
-         !absl::c_linear_search(kZeroOffsetAbbreviations, token)) {
-    token.pop_back();
+  for (; length > 0; --length) {
+    const auto* zone = duckdb::TimeZoneNames::FindAbbreviation({src, length});
+    if (zone) {
+      src += length;
+      return zone;
+    }
   }
-  return token.size();
+  return nullptr;
 }
 
 void ParseZoneSign(const char*& src, TmFromChar& out, int32_t extra_skip) {
@@ -1876,10 +1876,9 @@ void ParseZoneOffset(const char*& src, TmFromChar& out, int32_t extra_skip,
 
 bool ParseZoneAbbreviation(const char*& src, TmFromChar& out,
                            const DchNode& node) {
-  if (const auto length = ZeroOffsetAbbreviationLength(src)) {
-    out.has_tz = true;
+  if (const auto* zone = ReadZoneAbbreviation(src)) {
+    out.zone = zone;
     out.tzsign = 0;
-    src += length;
     return true;
   }
   if (absl::ascii_isalpha(*src)) {
@@ -2204,6 +2203,7 @@ struct ParsedDateTime {
   int32_t fsec = 0;
   bool has_tz = false;
   int32_t gmtoffset = 0;
+  std::string_view zone;
   int32_t fprec = 0;
 };
 
@@ -2405,8 +2405,10 @@ ParsedDateTime DoToTimestamp(std::span<const DchNode> nodes, const char* text) {
     if (tmfc.tzsign > 0) {
       result.gmtoffset = -result.gmtoffset;
     }
-  } else if (tmfc.has_tz) {
-    result.has_tz = true;
+  } else if (tmfc.zone) {
+    result.has_tz = tmfc.zone->zone.empty();
+    result.gmtoffset = -tmfc.zone->utc_offset;
+    result.zone = tmfc.zone->zone;
   }
   return result;
 }
@@ -3692,6 +3694,17 @@ struct FormattingState final : duckdb::FunctionLocalState {
   std::string input;
   std::string number;
   std::optional<SessionZone> zone;
+  const duckdb::ICUDateFunc::BindData* bind_data = nullptr;
+  std::optional<duckdb::ICUDateFunc::CalendarCacheState> named_zones;
+
+  int64_t ResolveIn(std::string_view name, int64_t wall) {
+    if (!named_zones) {
+      named_zones.emplace(*bind_data);
+    }
+    return duckdb::ICUDateFunc::FromNaive(named_zones->GetCalendar(name),
+                                          duckdb::timestamp_t{wall})
+      .value;
+  }
 };
 
 FormattingState& GetFormattingState(duckdb::ExpressionState& state) {
@@ -3709,8 +3722,9 @@ std::unique_ptr<duckdb::FunctionLocalState> InitZonedFormattingState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData* bind_data) {
   auto state = std::make_unique<FormattingState>();
-  state->zone.emplace(
-    irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data));
+  state->bind_data =
+    &irs::utils::downCast<duckdb::ICUDateFunc::BindData>(*bind_data);
+  state->zone.emplace(*state->bind_data);
   return state;
 }
 
@@ -4350,6 +4364,8 @@ void ToTimestampFunction(duckdb::DataChunk& args,
               wall, int64_t{parsed.gmtoffset} * kUsecsPerSec, &instant)) {
           ThrowTimestampOutOfRange();
         }
+      } else if (!parsed.zone.empty()) {
+        instant = local.ResolveIn(parsed.zone, wall);
       } else {
         instant = local.zone->Resolve(wall);
       }

@@ -403,13 +403,16 @@ void Store::SetLayout(LayoutPtr layout) noexcept {
 }
 
 void Store::ApplyOptions(const StoreOptions& options) noexcept {
-  _tasks_settings.compaction_interval_msec = options.compaction_interval_ms;
-  _tasks_settings.compaction_max_segments = options.compaction_max_segments;
-  _tasks_settings.compaction_max_segments_bytes =
-    options.compaction_max_segments_bytes;
-  _tasks_settings.compaction_floor_segment_bytes =
-    options.compaction_floor_segment_bytes;
-  _segment_memory_max = options.segment_memory_max;
+  _tasks_settings.compaction_interval_msec.store(options.compaction_interval_ms,
+                                                 std::memory_order_relaxed);
+  _tasks_settings.compaction_max_segments.store(options.compaction_max_segments,
+                                                std::memory_order_relaxed);
+  _tasks_settings.compaction_max_segments_bytes.store(
+    options.compaction_max_segments_bytes, std::memory_order_relaxed);
+  _tasks_settings.compaction_floor_segment_bytes.store(
+    options.compaction_floor_segment_bytes, std::memory_order_relaxed);
+  _segment_memory_max.store(options.segment_memory_max,
+                            std::memory_order_relaxed);
 }
 
 LayoutClaim Store::Claimed() const noexcept {
@@ -446,18 +449,25 @@ void Store::EndClaim(Tick transaction) noexcept {
 
 Store::ReindexClaim Store::ClaimReindex(duckdb::ClientContext& context,
                                         bool waits) {
-  _reindex_state.fetch_add(kReindexWaiter);
-  absl::Cleanup leave = [this] { _reindex_state.fetch_sub(kReindexWaiter); };
+  _reindex_state.fetch_add(kReindexWaiter, std::memory_order_relaxed);
+  absl::Cleanup leave = [this] {
+    _reindex_state.fetch_sub(kReindexWaiter, std::memory_order_relaxed);
+  };
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
   if (waits) {
-    context.Await([this] { return !(_reindex_state.load() & kReindexing); });
+    context.Await([this] {
+      return !(_reindex_state.load(std::memory_order_relaxed) & kReindexing);
+    });
   }
-  const bool taken = _reindex_state.fetch_or(kReindexing) & kReindexing;
+  const bool taken =
+    _reindex_state.fetch_or(kReindexing, std::memory_order_acquire) &
+    kReindexing;
   return ReindexClaim{taken ? nullptr : this};
 }
 
 void Store::ReindexReleaser::operator()(Store* store) const noexcept {
-  if (store->_reindex_state.fetch_and(~kReindexing) >= kReindexWaiter) {
+  if (store->_reindex_state.fetch_and(
+        ~kReindexing, std::memory_order_release) >= kReindexWaiter) {
     duckdb::ClientContext::Notify();
   }
 }
@@ -557,7 +567,7 @@ Store::Piece Store::StartPiece(const Layout& layout, uint64_t id) const {
 }
 
 void Store::PiecesAdded() noexcept {
-  if (PieceBytes() + DirtyBytes() < _segment_memory_max && !HasMergeRun()) {
+  if (!OverBudget() && !HasMergeRun()) {
     return;
   }
   RunCoalesced(
@@ -608,7 +618,7 @@ void Store::MaintainPieces() {
     absl::MutexLock lock{&_write_out_mutex};
     const auto pieces = PieceBytes();
     const auto dirty = DirtyBytes();
-    if (pieces + dirty < _segment_memory_max) {
+    if (pieces + dirty < _segment_memory_max.load(std::memory_order_relaxed)) {
       const auto run = MergeRun();
       if (run.empty() || !MergePiecesLocked(run)) {
         return;
@@ -1166,7 +1176,8 @@ Store::GroupCompaction Store::CompactGroup(std::span<const uint64_t> ids,
 
 void Store::AwaitMerges(duckdb::ClientContext& context) {
   absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
-  context.Await([this] { return _merges.load() == 0; });
+  context.Await(
+    [this] { return _merges.load(std::memory_order_acquire) == 0; });
 }
 
 std::optional<StaleSegments> Store::ClaimStale(duckdb::ClientContext& context,

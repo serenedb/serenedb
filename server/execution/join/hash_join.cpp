@@ -40,6 +40,7 @@
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/expression/executor.hpp"
 #include "server/execution/join/hashtable.hpp"
+#include "server/execution/join/mark_join_row_comparison.hpp"
 #include "server/execution/pipeline/base_event.hpp"
 #include "server/execution/pipeline/executor_task.hpp"
 #include "server/execution/pipeline/pipeline.hpp"
@@ -802,8 +803,8 @@ std::unique_ptr<JoinHashTable> PhysicalHashJoin::InitializeHashTable(
   }
   const bool has_row_equality =
     conditions.size() > 1 ||
-    (conditions.size() == 1 &&
-     conditions[0].GetLHS().GetReturnType().id() == LogicalTypeId::TUPLE);
+    (conditions.size() == 1 && MarkJoinRowComparison::CanBeUnknown(
+                                 conditions[0].GetLHS().GetReturnType()));
   if (mark_types.empty() && join_type == JoinType::MARK && has_row_equality) {
     bool all_equal = true;
     for (auto& condition : conditions) {

@@ -188,18 +188,23 @@ template<typename FORM>
     memcpy(out, zero ? "0   " : nan ? "nan " : "inf ", 4);
     return out + (zero ? 1 : 3);
   } else {
+    constexpr bool IS_JSON = std::is_same_v<FORM, NumberText::Json>;
+    if (zero) {
+      *out = '-';
+      out += negative;
+      memcpy(out, "0.0", 3);
+      return out + (IS_JSON ? 3 : 1);
+    }
+    *out = '"';
+    out += IS_JSON;
     if (nan) {
-      memcpy(out, "NaN", 3);
-      return out + 3;
+      memcpy(out, "NaN\"", 4);
+      return out + 3 + IS_JSON;
     }
     *out = '-';
     out += negative;
-    if (zero) {
-      memcpy(out, "0.0", 3);
-      return out + (std::is_same_v<FORM, NumberText::Json> ? 3 : 1);
-    }
-    memcpy(out, "Infinity", 8);
-    return out + 8;
+    memcpy(out, "Infinity\"", 9);
+    return out + 8 + IS_JSON;
   }
 }
 

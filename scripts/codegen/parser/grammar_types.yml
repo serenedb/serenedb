@@ -1922,7 +1922,7 @@ overrides:
   MemberOption: "MemberOptionClause"
   Privilege: "PrivilegeClause"
   NotExpression: "std::vector<bool>"
-  IsDistinctFromTail: "IsDistinctFromTail"
+  IsDistinctFromTail: "ComparisonExpressionTail"
   ComparisonExpressionTail: "ComparisonExpressionTail"
   IsExpressionContinuation: "IsExpressionContinuation"
   PredicateTails: "PredicateTails"

@@ -517,24 +517,59 @@ PivotColumn PEGTransformerFactory::TransformPivotValueList(
   return result;
 }
 
-std::unique_ptr<TableRef> PEGTransformerFactory::TransformRegularJoinClause(
-  PEGTransformer& transformer, const std::optional<bool>& asof,
-  const std::optional<JoinType>& join_type, std::unique_ptr<TableRef> table_ref,
-  JoinQualifier join_qualifier) {
-  auto result = std::make_unique<JoinRef>();
-  if (asof.value_or(false)) {
-    result->ref_type = JoinRefType::ASOF;
-  }
-  result->type = join_type.value_or(JoinType::INNER);
-  result->right = std::move(table_ref);
-  if (join_qualifier.on_clause) {
-    result->condition = std::move(join_qualifier.on_clause);
-  } else if (!join_qualifier.using_columns.empty()) {
-    result->using_columns = std::move(join_qualifier.using_columns);
+static std::unique_ptr<TableRef> MakeJoin(JoinRefType ref_type, JoinType type,
+                                          std::unique_ptr<TableRef> right,
+                                          JoinQualifier qualifier) {
+  auto result = std::make_unique<JoinRef>(ref_type);
+  result->type = type;
+  result->right = std::move(right);
+  if (qualifier.on_clause) {
+    result->condition = std::move(qualifier.on_clause);
+  } else if (!qualifier.using_columns.empty()) {
+    result->using_columns = std::move(qualifier.using_columns);
   } else {
     throw InternalException("Invalid join qualifier found.");
   }
   return std::move(result);
+}
+
+static std::unique_ptr<TableRef> MakeTableFunction(
+  std::unique_ptr<ParsedExpression> call,
+  const std::optional<bool>& with_ordinality) {
+  auto result = std::make_unique<TableFunctionRef>();
+  result->with_ordinality = with_ordinality.value_or(false)
+                              ? OrdinalityType::WITH_ORDINALITY
+                              : OrdinalityType::WITHOUT_ORDINALITY;
+  result->function = std::move(call);
+  return std::move(result);
+}
+
+static void SetAliasAndSample(
+  TableRef& ref, const std::optional<Identifier>& alias_before,
+  std::optional<TableAlias> alias,
+  std::optional<std::unique_ptr<SampleOptions>> sample) {
+  if (alias_before && alias) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Table reference ", ref.ToString(), " cannot have two aliases"));
+  }
+  if (alias_before) {
+    ref.alias = *alias_before;
+  }
+  SetTableAlias(ref, std::move(alias));
+  if (sample) {
+    ref.sample = std::move(*sample);
+  }
+}
+
+std::unique_ptr<TableRef> PEGTransformerFactory::TransformRegularJoinClause(
+  PEGTransformer& transformer, const std::optional<bool>& asof,
+  const std::optional<JoinType>& join_type, std::unique_ptr<TableRef> table_ref,
+  JoinQualifier join_qualifier) {
+  return MakeJoin(
+    asof.value_or(false) ? JoinRefType::ASOF : JoinRefType::REGULAR,
+    join_type.value_or(JoinType::INNER), std::move(table_ref),
+    std::move(join_qualifier));
 }
 
 //! Shared builder for both NEAREST BY alternatives (aliased and bare target).
@@ -613,12 +648,7 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestTableFunction(
   PEGTransformer& transformer, const std::optional<bool>& lateral,
   std::unique_ptr<ParsedExpression> table_function_call,
   const std::optional<bool>& with_ordinality) {
-  auto result = std::make_unique<TableFunctionRef>();
-  result->with_ordinality = with_ordinality.value_or(false)
-                              ? OrdinalityType::WITH_ORDINALITY
-                              : OrdinalityType::WITHOUT_ORDINALITY;
-  result->function = std::move(table_function_call);
-  return std::move(result);
+  return MakeTableFunction(std::move(table_function_call), with_ordinality);
 }
 
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformNearestTableSubquery(
@@ -681,7 +711,6 @@ OrderType PEGTransformerFactory::TransformNearestSimilarity(
 std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(
   PEGTransformer& transformer, const std::string& col_label,
   std::unique_ptr<TableRef> table_ref, JoinQualifier join_qualifier) {
-  auto result = std::make_unique<JoinRef>();
   // resolve the join type name against the JoinType enum (case-insensitive);
   // accept an optional `_join` suffix, so e.g. `mark` and `mark_join` are
   // equivalent.
@@ -689,20 +718,13 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformJoinByClause(
   if (absl::EndsWithIgnoreCase(type_name, "_join")) {
     type_name = type_name.substr(0, type_name.size() - 5);
   }
-  result->type = EnumFromString<JoinType>(type_name);
-  if (result->type == JoinType::INVALID) {
+  const auto type = EnumFromString<JoinType>(type_name);
+  if (type == JoinType::INVALID) {
     throw ParserException("\"%s\" is not a valid join type for JOIN BY",
                           col_label);
   }
-  result->right = std::move(table_ref);
-  if (join_qualifier.on_clause) {
-    result->condition = std::move(join_qualifier.on_clause);
-  } else if (!join_qualifier.using_columns.empty()) {
-    result->using_columns = std::move(join_qualifier.using_columns);
-  } else {
-    throw InternalException("Invalid join qualifier found.");
-  }
-  return std::move(result);
+  return MakeJoin(JoinRefType::REGULAR, type, std::move(table_ref),
+                  std::move(join_qualifier));
 }
 
 bool PEGTransformerFactory::TransformAsof(PEGTransformer& transformer) {
@@ -748,17 +770,11 @@ PEGTransformerFactory::TransformTableFunctionLateralOpt(
     throw ParserException(
       "TABLESAMPLE cannot be applied to a LATERAL table function");
   }
-  auto result = std::make_unique<TableFunctionRef>();
-
-  result->with_ordinality = with_ordinality.value_or(false)
-                              ? OrdinalityType::WITH_ORDINALITY
-                              : OrdinalityType::WITHOUT_ORDINALITY;
-  result->function = std::move(table_function_call);
-  SetTableAlias(*result, std::move(table_alias));
-  if (sample_clause) {
-    result->sample = std::move(*sample_clause);
-  }
-  return std::move(result);
+  auto result =
+    MakeTableFunction(std::move(table_function_call), with_ordinality);
+  SetAliasAndSample(*result, {}, std::move(table_alias),
+                    std::move(sample_clause));
+  return result;
 }
 
 std::unique_ptr<TableRef>
@@ -767,16 +783,10 @@ PEGTransformerFactory::TransformTableFunctionAliasColon(
   std::unique_ptr<ParsedExpression> table_function_call,
   const std::optional<bool>& with_ordinality,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
-  auto result = std::make_unique<TableFunctionRef>();
-  result->with_ordinality = with_ordinality.value_or(false)
-                              ? OrdinalityType::WITH_ORDINALITY
-                              : OrdinalityType::WITHOUT_ORDINALITY;
-  result->function = std::move(table_function_call);
-  result->alias = table_alias_colon;
-  if (sample_clause) {
-    result->sample = std::move(*sample_clause);
-  }
-  return std::move(result);
+  auto result =
+    MakeTableFunction(std::move(table_function_call), with_ordinality);
+  SetAliasAndSample(*result, table_alias_colon, {}, std::move(sample_clause));
+  return result;
 }
 
 std::string PEGTransformerFactory::TransformVersionAtUnit(
@@ -1379,11 +1389,6 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(
   const std::optional<bool>& lateral, std::unique_ptr<TableRef> subquery,
   std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
-  if (table_alias_colon && table_alias) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Table reference ", subquery->ToString(),
-                            " cannot have two aliases"));
-  }
   const bool is_lateral = lateral.value_or(false);
   if (is_lateral && sample_clause) {
     THROW_SQL_ERROR(
@@ -1391,13 +1396,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformTableSubquery(
       ERR_MSG("TABLESAMPLE cannot be applied to a LATERAL subquery"));
   }
   downCast<SubqueryRef>(*subquery).lateral = is_lateral;
-  if (table_alias_colon) {
-    subquery->alias = *table_alias_colon;
-  }
-  SetTableAlias(*subquery, std::move(table_alias));
-  if (sample_clause) {
-    subquery->sample = std::move(*sample_clause);
-  }
+  SetAliasAndSample(*subquery, table_alias_colon, std::move(table_alias),
+                    std::move(sample_clause));
   return subquery;
 }
 
@@ -1409,26 +1409,17 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformBaseTableRef(
   std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<AtClause>> at_clause_1,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
-  if (table_alias_colon) {
-    base_table_name->alias = *table_alias_colon;
-  }
   if (at_clause) {
     base_table_name->at_clause = std::move(*at_clause);
   }
-  if (table_alias && table_alias_colon) {
-    throw ParserException("Table reference %s cannot have two aliases",
-                          base_table_name->ToString());
-  }
-  SetTableAlias(*base_table_name, std::move(table_alias));
+  SetAliasAndSample(*base_table_name, table_alias_colon, std::move(table_alias),
+                    std::move(sample_clause));
   if (at_clause_1) {
     if (base_table_name->at_clause) {
       throw ParserException("Table reference %s cannot have two AT clauses",
                             base_table_name->ToString());
     }
     base_table_name->at_clause = std::move(*at_clause_1);
-  }
-  if (sample_clause) {
-    base_table_name->sample = std::move(*sample_clause);
   }
   return std::move(base_table_name);
 }
@@ -1439,21 +1430,8 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformFileTableRef(
   const std::optional<TableAlias>& table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
   auto result = std::make_unique<FileRef>(std::move(path));
-  if (table_alias_colon && table_alias) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                    ERR_MSG("Table reference ", result->ToString(),
-                            " cannot have two aliases"));
-  }
-  if (table_alias_colon) {
-    result->alias = *table_alias_colon;
-  }
-  if (table_alias) {
-    result->alias = table_alias->name;
-    result->column_name_alias = table_alias->column_name_alias;
-  }
-  if (sample_clause) {
-    result->sample = std::move(*sample_clause);
-  }
+  SetAliasAndSample(*result, table_alias_colon, table_alias,
+                    std::move(sample_clause));
   return result;
 }
 
@@ -1468,17 +1446,9 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformValuesRef(
   std::unique_ptr<SelectStatement> values_clause,
   std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
-  if (table_alias_colon && table_alias) {
-    throw ParserException("Table reference cannot have two aliases");
-  }
   auto subquery_ref = std::make_unique<SubqueryRef>(std::move(values_clause));
-  if (table_alias_colon) {
-    subquery_ref->alias = *table_alias_colon;
-  }
-  SetTableAlias(*subquery_ref, std::move(table_alias));
-  if (sample_clause) {
-    subquery_ref->sample = std::move(*sample_clause);
-  }
+  SetAliasAndSample(*subquery_ref, table_alias_colon, std::move(table_alias),
+                    std::move(sample_clause));
   return std::move(subquery_ref);
 }
 
@@ -1487,22 +1457,13 @@ std::unique_ptr<TableRef> PEGTransformerFactory::TransformParensTableRef(
   const std::optional<Identifier>& table_alias_colon,
   std::unique_ptr<TableRef> table_ref, std::optional<TableAlias> table_alias,
   std::optional<std::unique_ptr<SampleOptions>> sample_clause) {
-  if (table_alias_colon && table_alias) {
-    throw ParserException("Table reference %s cannot have two aliases",
-                          table_ref->ToString());
-  }
   if (!table_alias_colon && !table_alias && !sample_clause) {
     return table_ref;
   }
   auto subquery = std::make_unique<SubqueryRef>(
     std::make_unique<SelectStatement>(SelectNode::AllOf(std::move(table_ref))));
-  if (table_alias_colon) {
-    subquery->alias = *table_alias_colon;
-  }
-  SetTableAlias(*subquery, std::move(table_alias));
-  if (sample_clause) {
-    subquery->sample = std::move(*sample_clause);
-  }
+  SetAliasAndSample(*subquery, table_alias_colon, std::move(table_alias),
+                    std::move(sample_clause));
   return std::move(subquery);
 }
 

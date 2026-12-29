@@ -253,6 +253,18 @@ static std::unique_ptr<Expression> CheckSingleRow(
     std::move(several_rows), std::move(error), std::move(value));
 }
 
+static void ForgetVolatileValues(LogicalOperator& plan) {
+  if (plan.type != LogicalOperatorType::LOGICAL_PROJECTION) {
+    return;
+  }
+  for (auto& expr : plan.expressions) {
+    if (expr->IsVolatile()) {
+      expr =
+        std::make_unique<BoundConstantExpression>(Value(expr->GetReturnType()));
+    }
+  }
+}
+
 static bool HasRowsIfItsChildHas(const LogicalOperator& op) {
   switch (op.type) {
     case LogicalOperatorType::LOGICAL_PROJECTION:
@@ -272,6 +284,19 @@ static bool HasRowsIfItsChildHas(const LogicalOperator& op) {
     default:
       return false;
   }
+}
+
+static void KeepOnlyRows(std::unique_ptr<LogicalOperator>& plan) {
+  auto* rows = &plan;
+  while (HasRowsIfItsChildHas(**rows)) {
+    const auto type = (*rows)->type;
+    rows = &(*rows)->children[0];
+    if (type != LogicalOperatorType::LOGICAL_PROJECTION) {
+      plan = std::move(*rows);
+      rows = &plan;
+    }
+  }
+  ForgetVolatileValues(*plan);
 }
 
 static std::unique_ptr<Expression> PlanUncorrelatedSubquery(
@@ -1606,9 +1631,7 @@ std::unique_ptr<Expression> Binder::PlanSubquery(
   // now we actually flatten the subquery
   auto plan = std::move(subquery_root);
   if (expr.GetSubqueryType() == SubqueryType::EXISTS) {
-    while (HasRowsIfItsChildHas(*plan)) {
-      plan = std::move(plan->children[0]);
-    }
+    KeepOnlyRows(plan);
   }
   const bool is_once = !expr.IsCorrelated() && root->ReturnsOneRow();
   if (ModifiesData(*plan) && !is_once) {

@@ -690,6 +690,7 @@ def test_a_start_reads_only_the_code_it_runs(
                if mapping[0] == os.path.realpath(SERENED_BIN)]
     assert (sum(int(rss) for _, rss, _ in in_file)
             < sum(int(size) for size, _, _ in in_file))
+    assert max(int(size) for size, _, _ in in_file) >= 2048
     huge_pages = Path("/sys/kernel/mm/transparent_hugepage").exists()
     assert (all("hg" in flags.split() for *_, flags in in_file)
             == (huge_pages and mmap.PAGESIZE == 4096))

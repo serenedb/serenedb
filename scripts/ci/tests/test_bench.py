@@ -445,9 +445,16 @@ def test_the_share_of_the_code_on_huge_pages_counts_its_anonymous_executable_map
     assert box.code_huge_pages(44, tmp_path) is None
 
 
-def test_the_share_of_the_code_on_huge_pages_waits_until_the_server_has_copied_its_code(tmp_path, monkeypatch):
+@pytest.mark.parametrize("flags, states, share", [
+    (["--remap_executable=true"], [(0, 0), (0, 0), (4096, 4096), (161792, 159744), (161792, 159744)], 99),
+    (["--remap_executable=true"], [(0, 0)] * 5, None),
+    (["--remap_executable=true", "--remap_executable=false"], [], None),
+])
+def test_the_share_of_the_code_on_huge_pages_waits_until_the_server_has_copied_its_code(tmp_path, monkeypatch,
+                                                                                       flags, states, share):
     (tmp_path / "42").mkdir()
-    states = iter([(4096, 4096), (161792, 159744), (161792, 159744)])
+    (tmp_path / "42" / "cmdline").write_text("\0".join(["serened", "data", *flags, ""]))
+    states = iter(states)
 
     def copy_more(_):
         rss, huge = next(states)
@@ -456,7 +463,7 @@ def test_the_share_of_the_code_on_huge_pages_waits_until_the_server_has_copied_i
                                                f"AnonHugePages:    {huge} kB\n")
 
     monkeypatch.setattr(box.time, "sleep", copy_more)
-    assert box.code_huge_pages(42, tmp_path) == 99
+    assert box.code_huge_pages(42, tmp_path, polls=5) == share
     assert next(states, None) is None
 
 

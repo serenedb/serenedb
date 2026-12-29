@@ -26,8 +26,6 @@
 #include <cstdlib>
 #include <exception>
 #include <memory>
-#include <stop_token>
-#include <thread>
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -41,6 +39,7 @@
 #include "server/app/engine.hpp"
 #include "server/app/init.hpp"
 #include "server/app/job_scheduler.hpp"
+#include "server/app/lifecycle.hpp"
 #include "server/app/process.hpp"
 #include "server/app/signals.hpp"
 #include "server/formats/copy/file_system.hpp"
@@ -80,18 +79,14 @@ int Serve() {
     JobScheduler jobs{runtime, &cancel};
     Server network{runtime.IoPool(), std::move(server_config), cancel};
     SDB_INFO(STARTUP, "SereneDB is ready for business. Have fun!");
-    std::jthread remap_code;
-    if (absl::GetFlag(FLAGS_remap_executable)) {
-      remap_code = std::jthread{[](std::stop_token stop) {
-        const auto remap =
-          irs::RemapExecutable(irs::RemapCode::Used, std::move(stop));
-        SDB_DEBUG(
-          STARTUP, remap.remapped >> 20,
-          " MB of machine code remapped into anonymous huge-page memory",
-          remap.skipped.empty() ? "" : "; skipped: ", remap.skipped);
-      }};
-    }
     irs::CrashHandler::SetState("running");
+    if (absl::GetFlag(FLAGS_remap_executable)) {
+      const auto remap =
+        irs::RemapExecutable(irs::RemapCode::Used, lifecycle::IsStopping);
+      SDB_DEBUG(STARTUP, remap.remapped >> 20,
+                " MB of machine code remapped into anonymous huge-page memory",
+                remap.skipped.empty() ? "" : "; stopped: ", remap.skipped);
+    }
     WaitForShutdown();
     irs::CrashHandler::SetState("stopping");
   }

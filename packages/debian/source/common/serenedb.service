@@ -8,6 +8,7 @@ User=serenedb
 Group=serenedb
 
 LimitNOFILE=131072
+LimitMEMLOCK=infinity
 LimitNPROC=131072
 TasksMax=131072
 

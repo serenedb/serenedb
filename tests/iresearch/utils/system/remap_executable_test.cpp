@@ -44,6 +44,13 @@ namespace {
 
 constexpr int kUnsupported = 77;
 
+#if defined(ABSL_HAVE_ADDRESS_SANITIZER) || \
+  defined(ABSL_HAVE_MEMORY_SANITIZER) || defined(ABSL_HAVE_THREAD_SANITIZER)
+constexpr auto kCode = irs::RemapCode::Used;
+#else
+constexpr auto kCode = irs::RemapCode::All;
+#endif
+
 int RemapInChild(irs::RemapCode code, bool perf_map = false) {
   if (perf_map) {
     setenv("IRS_PERF_MAP", "1", 1);
@@ -142,7 +149,7 @@ void ExpectRemapped(int code) {
 }
 
 TEST(RemapExecutableTest, RemappedCodeRuns) {
-  ExpectRemapped(RunInChild([] { return RemapInChild(irs::RemapCode::All); }));
+  ExpectRemapped(RunInChild([] { return RemapInChild(kCode); }));
 }
 
 TEST(RemapExecutableTest, UsedCodeIsRemappedUnderRunningThreads) {
@@ -153,8 +160,7 @@ TEST(RemapExecutableTest, UsedCodeIsRemappedUnderRunningThreads) {
 }
 
 TEST(RemapExecutableTest, PerfMapNamesTheRemappedCode) {
-  ExpectRemapped(
-    RunInChild([] { return RemapInChild(irs::RemapCode::All, true); }));
+  ExpectRemapped(RunInChild([] { return RemapInChild(kCode, true); }));
 }
 
 TEST(RemapExecutableTest, EnvironmentTurnsRemappingOff) {

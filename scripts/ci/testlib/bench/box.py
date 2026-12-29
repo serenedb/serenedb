@@ -108,14 +108,21 @@ def _copied_code(pid, proc):
     return rss, huge
 
 
-def code_huge_pages(pid, proc=None, poll=0.2):
+def _copies_code(pid, proc):
+    flags = [arg for arg in _read((proc or PROC) / str(pid) / "cmdline").split("\0")
+             if arg.startswith("--remap_executable")]
+    return flags[-1:] == ["--remap_executable=true"]
+
+
+def code_huge_pages(pid, proc=None, poll=0.2, polls=50):
     copied = _copied_code(pid, proc)
-    while True:
+    for _ in range(polls if _copies_code(pid, proc) else 0):
         time.sleep(poll)
         before, copied = copied, _copied_code(pid, proc)
-        if copied == before:
-            rss, huge = copied
-            return round(100 * huge / rss) if rss else None
+        if copied == before != (0, 0):
+            break
+    rss, huge = copied
+    return round(100 * huge / rss) if rss else None
 
 
 @functools.cache

@@ -20,9 +20,10 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cstddef>
 #include <cstdint>
-#include <stop_token>
 #include <string>
 
 namespace irs {
@@ -39,7 +40,8 @@ enum class RemapCode : uint8_t {
   Used,
 };
 
-ExecutableRemap RemapExecutable(RemapCode code, std::stop_token stop = {});
+ExecutableRemap RemapExecutable(
+  RemapCode code, absl::FunctionRef<bool()> stop = [] { return false; });
 
 bool SetAllocatorBackgroundThreads(bool enabled);
 

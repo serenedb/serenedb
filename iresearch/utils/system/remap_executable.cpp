@@ -288,17 +288,20 @@ bool HasRun(int pagemap, uintptr_t code) {
          absl::c_any_of(pages, [](uint64_t page) { return page & kMapped; });
 }
 
-size_t RemapText(const Mapping& text, RemapCode code,
-                 const std::stop_token& stop) {
+std::string LastError() { return std::generic_category().message(errno); }
+
+ExecutableRemap RemapText(const Mapping& text, RemapCode code,
+                          absl::FunctionRef<bool()> stop) {
   const auto begin = duckdb::AlignValue<uintptr_t, kHugePage>(text.begin);
   const auto end = duckdb::AlignValueFloor<uintptr_t, kHugePage>(text.end);
-  auto* const copies = MapHugePages(end - begin);
-  if (!copies) {
-    return 0;
+  ExecutableRemap remap;
+  auto* copy = MapHugePages(end - begin);
+  if (!copy) {
+    remap.skipped = LastError();
+    return remap;
   }
   const int pagemap = open("/proc/self/pagemap", O_RDONLY | O_CLOEXEC);
-  auto* copy = copies;
-  for (auto at = begin; at < end && !stop.stop_requested(); at += kHugePage) {
+  for (auto at = begin; at < end && !stop(); at += kHugePage) {
     if (code == RemapCode::Used && !HasRun(pagemap, at)) {
       continue;
     }
@@ -307,13 +310,15 @@ size_t RemapText(const Mapping& text, RemapCode code,
     if (mprotect(copy, kHugePage, PROT_READ | PROT_EXEC) != 0 ||
         mremap(copy, kHugePage, kHugePage, MREMAP_MAYMOVE | MREMAP_FIXED,
                reinterpret_cast<void*>(at)) == MAP_FAILED) {
+      remap.skipped = LastError();
       break;
     }
     copy += kHugePage;
+    remap.remapped += kHugePage;
   }
   close(pagemap);
-  munmap(copy, copies + (end - begin) - copy);
-  return copy - copies;
+  munmap(copy, end - begin - remap.remapped);
+  return remap;
 }
 
 #endif
@@ -337,13 +342,13 @@ bool SetAllocatorBackgroundThreads(bool enabled) {
 
 void ReadExecutableByHugePages() {
 #if defined(__linux__)
-  if (getpagesize() != 4096) {
-    return;
-  }
+  const bool huge_page_is_2_mb = getpagesize() == 4096;
   for (const auto& mapping : ExecutableMappings(ExecutablePath())) {
     auto* const begin = reinterpret_cast<void*>(mapping.begin);
     const auto size = mapping.end - mapping.begin;
-    madvise(begin, size, MADV_HUGEPAGE);
+    if (huge_page_is_2_mb) {
+      madvise(begin, size, MADV_HUGEPAGE);
+    }
     if (mapping.exec) {
       mlock2(begin, size, MLOCK_ONFAULT);
     }
@@ -351,8 +356,9 @@ void ReadExecutableByHugePages() {
 #endif
 }
 
-ExecutableRemap RemapExecutable([[maybe_unused]] RemapCode code,
-                                [[maybe_unused]] std::stop_token stop) {
+ExecutableRemap RemapExecutable(
+  [[maybe_unused]] RemapCode code,
+  [[maybe_unused]] absl::FunctionRef<bool()> stop) {
   if (const char* env = std::getenv("IRS_REMAP_EXECUTABLE");
       env && std::string_view{env} == "0") {
     return {.skipped = "disabled"};
@@ -370,14 +376,11 @@ ExecutableRemap RemapExecutable([[maybe_unused]] RemapCode code,
   absl::debugging_internal::RegisterFileMappingHint(
     reinterpret_cast<const void*>(text->begin),
     reinterpret_cast<const void*>(text->end), text->offset, exe.c_str());
-  const auto remapped = RemapText(*text, code, stop);
-  if (remapped == 0) {
-    return {.skipped = std::generic_category().message(errno)};
-  }
-  if (write_perf_map) {
+  auto remap = RemapText(*text, code, stop);
+  if (write_perf_map && remap.remapped != 0) {
     LinkPerfMap(exe, *text);
   }
-  return {.remapped = remapped};
+  return remap;
 #else
   return {.skipped = "not supported on this platform"};
 #endif

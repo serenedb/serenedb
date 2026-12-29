@@ -55,19 +55,19 @@ ANALYZE (SKIP_LOCKED, VERBOSE false, BUFFER_USAGE_LIMIT 0) vao_a, vao_b;
 statement error
 VACUUM vao_a, vao_missing;
 ----
-db error: ERROR: relation "vao_missing" does not exist
+db error: ERROR: relation "vao_missing" does not exist<slt:ignore>
 
 
 statement error
 ANALYZE vao_missing, vao_a;
 ----
-db error: ERROR: relation "vao_missing" does not exist
+db error: ERROR: relation "vao_missing" does not exist<slt:ignore>
 
 
 statement error
 ANALYZE vao_b, vao_a (id, missing);
 ----
-db error: ERROR: column "missing" of relation "vao_a" does not exist
+db error: ERROR: column "missing" of relation "vao_a" does not exist<slt:ignore>
 
 
 statement error

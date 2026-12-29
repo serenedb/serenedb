@@ -1633,7 +1633,8 @@ static idx_t ArenaSizeAfterNextChunk(RadixHTLocalSinkState& lstate) {
 // Whether the aggregate arena alone approaches the thread memory limit
 bool StatePressureExceeded(const RadixHTGlobalSinkState& gstate,
                            const idx_t arena_size) {
-  return arena_size > gstate.GetThreadLimit() /
+  return arena_size != 0 &&
+         arena_size > gstate.GetThreadLimit() /
                         RadixHTConfig::AGGREGATE_STATE_PRESSURE_DIVISOR;
 }
 

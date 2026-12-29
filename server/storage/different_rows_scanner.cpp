@@ -59,19 +59,16 @@ bool TooMany(const FrameRuns& runs, double effort) {
   return TooMany(runs.first + runs.ends.size(), runs.end - runs.begin, effort);
 }
 
-DifferentRows ReadFrame(Column& column, const FrameRuns& runs, uint64_t begin,
-                        uint64_t end, duckdb::idx_t most, duckdb::Vector& out,
-                        duckdb::idx_t at) {
+DifferentRows RunsUntil(const FrameRuns& runs, uint64_t begin, uint64_t end,
+                        duckdb::idx_t most) {
   const auto stop = std::min(end, runs.end) - runs.begin;
   const auto ends = runs.ends.first(std::min<size_t>(runs.ends.size(), most));
   const auto last =
     std::partition_point(ends.begin(), ends.end() - 1,
                          [&](uint32_t run_end) { return run_end < stop; });
-  const auto count = static_cast<duckdb::idx_t>(last - ends.begin()) + 1;
-  column.reader->RunValues(column.state, runs.first, {}, count, out, at);
   return {
     .scanned = runs.begin + std::min<uint64_t>(*last, stop) - begin,
-    .count = count,
+    .count = static_cast<duckdb::idx_t>(last - ends.begin()) + 1,
   };
 }
 
@@ -90,8 +87,9 @@ std::optional<DifferentRows> ReadRuns(Column& column, uint64_t begin,
       rows.scanned = std::min(runs->begin, end) - begin;
       continue;
     }
-    const auto read =
-      ReadFrame(column, *runs, row, end, most - rows.count, out, rows.count);
+    const auto read = RunsUntil(*runs, row, end, most - rows.count);
+    column.reader->RunValues(column.state, runs->first, {}, read.count, out,
+                             rows.count);
     rows.scanned += read.scanned;
     rows.count += read.count;
   }
@@ -118,7 +116,7 @@ uint64_t EffortOfRows(const FrameRuns& runs, uint64_t begin,
 
 uint64_t ReadNulls(Column& column, uint64_t begin, uint64_t rows) {
   column.valid.clear();
-  if (!column.stats->CanHaveNull()) {
+  if (!column.reader->NullsApart(column.block.block)) {
     return 0;
   }
   const auto words = irs::math::DivCeil64(rows, kBits);
@@ -223,7 +221,9 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
       .patch = patch,
     });
     column.state.column = projection.output;
-    column.state.unread_codes = &unread_codes[i];
+    if (projections.size() == 1) {
+      column.state.unread_codes = &unread_codes[i];
+    }
   }
   return scanner;
 }
@@ -333,7 +333,8 @@ bool DifferentRowsScanner::GivesValuesOnce(uint64_t begin, uint64_t end) const {
   const auto& column = *_changing.front();
   const auto& block = column.block;
   return _changing.size() == 1 && DeletedIn(block.begin, block.end) == 0 &&
-         (!column.stats->CanHaveNull() || _whole.block == block.begin ||
+         (!column.reader->NullsApart(block.block) ||
+          _whole.block == block.begin ||
           (begin == block.begin && end == block.end));
 }
 
@@ -446,8 +447,9 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
   }
   for (const auto* column : _changing) {
     if (column->changes == 0 && column->valid.empty()) {
-      output.data[column->slot].SetVectorType(
-        duckdb::VectorType::CONSTANT_VECTOR);
+      auto& out = output.data[column->slot];
+      out.BufferMutable().SetVectorSizeOnly(1);
+      out.FlattenAndSetConstant();
     }
   }
   rows.count = KeepPassing(rows.count, output);
@@ -456,9 +458,9 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
 
 bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
   auto& column = *_filtered;
-  const auto& stats = *column.stats;
-  const auto runs = column.reader->Runs(
-    column.state, begin, stats.CanHaveNull() ? nullptr : column.filter);
+  const bool nulls_apart = column.reader->NullsApart(column.block.block);
+  const auto runs = column.reader->Runs(column.state, begin,
+                                        nulls_apart ? nullptr : column.filter);
   if (!runs) {
     return false;
   }
@@ -467,23 +469,27 @@ bool DifferentRowsScanner::JudgeRuns(uint64_t begin, uint64_t end) {
     return true;
   }
   const bool every_value_is_live =
-    !stats.CanHaveNull() && DeletedIn(begin, runs->end) == 0;
+    !nulls_apart && DeletedIn(begin, runs->end) == 0;
   if (TooMany(*runs, kEveryRow) ||
       (column.filter->can_throw && !every_value_is_live)) {
     return false;
   }
-  auto& values = irs::ResetScratch(
-    column.judged, column.state.column.Type(column.reader->Type()));
-  const auto read =
-    ReadFrame(column, *runs, begin, end, STANDARD_VECTOR_SIZE - 1, values, 0);
+  const auto read = RunsUntil(*runs, begin, end, STANDARD_VECTOR_SIZE - 1);
   const auto nulls = ReadNulls(column, begin, read.scanned);
-  auto judged = read.count;
-  if (nulls != 0) {
-    duckdb::FlatVector::SetNull(values, judged++, true);
-  }
   duckdb::SelectionVector passed;
-  auto kept = judged;
-  column.filter->executor->FilterSelection(passed, values, judged, kept);
+  auto kept = read.count;
+  if (nulls_apart ||
+      !column.reader->FilterRuns(column.state, runs->first, read.count,
+                                 *column.filter, passed, kept)) {
+    auto& values = irs::ResetScratch(
+      column.judged, column.state.column.Type(column.reader->Type()));
+    column.reader->RunValues(column.state, runs->first, {}, read.count, values,
+                             0);
+    if (nulls != 0) {
+      duckdb::FlatVector::SetNull(values, kept++, true);
+    }
+    column.filter->executor->FilterSelection(passed, values, kept, kept);
+  }
   const bool nulls_pass =
     nulls != 0 && kept != 0 && passed.get_index(kept - 1) == read.count;
   auto effort = EffortOfRows(*runs, begin, passed, kept - nulls_pass);

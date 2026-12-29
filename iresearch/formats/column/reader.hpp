@@ -291,6 +291,10 @@ class ColumnReader {
     ScanState& s, uint64_t row,
     duckdb::TableFilterState* filter_state = nullptr) const;
 
+  bool FilterRuns(ScanState& s, uint32_t first, duckdb::idx_t count,
+                  duckdb::TableFilterState& filter_state,
+                  duckdb::SelectionVector& passed, duckdb::idx_t& kept) const;
+
   codecs::BlockEntries Entries(ScanState& s, uint64_t row,
                                duckdb::TableFilterState* filter_state) const;
 
@@ -299,6 +303,8 @@ class ColumnReader {
   void RunValues(ScanState& s, uint32_t first, std::span<const uint64_t> ended,
                  duckdb::idx_t count, duckdb::Vector& result,
                  duckdb::idx_t at) const;
+
+  bool NullsApart(size_t block) const noexcept;
 
   void ValidRows(ScanState& s, uint64_t row, duckdb::idx_t count,
                  duckdb::validity_t* valid) const;
@@ -559,14 +565,14 @@ class ColumnReader {
                      duckdb::Vector& out, duckdb::idx_t at) const;
   void OpenScanSegment(ScanState& s) const;
   void OpenAt(ScanState& s, uint64_t row) const;
-  void NoteDifferentRows(size_t block, uint64_t rows) const noexcept;
   void SkipTo(ScanState& s, uint64_t row) const;
   void SkipValidity(ScanState& s, duckdb::idx_t count) const;
   duckdb::ScanVectorType GetVectorScanType(ScanState& s, duckdb::idx_t count,
                                            duckdb::Vector& result) const;
 
   struct BlockNotes {
-    std::atomic<uint32_t> different_rows;
+    std::atomic<uint32_t> runs;
+    std::atomic<uint32_t> entries;
     std::atomic<bool> touched;
   };
 

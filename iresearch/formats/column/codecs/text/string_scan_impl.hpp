@@ -751,6 +751,29 @@ void FetchRows(const ColumnSegment& segment, ColumnFetchState& state,
 }
 
 template<typename Scan>
+FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state,
+                 duckdb::TableFilterState* filter_state) {
+  return utils::downCast<Scan>(*state.scan_state)
+    .RunsAt(state.GetPositionInSegment(), filter_state);
+}
+
+template<typename Scan>
+idx_t FilterRuns(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+                 idx_t count, duckdb::TableFilterState& filter_state,
+                 duckdb::SelectionVector& passed) {
+  return utils::downCast<Scan>(*state.scan_state)
+    .FilterRuns(first, count, filter_state, passed);
+}
+
+template<typename Scan>
+void RunValues(const ColumnSegment&, ColumnScanState& state, uint32_t first,
+               std::span<const uint64_t> ended, idx_t count,
+               duckdb::Vector& result, idx_t at) {
+  utils::downCast<Scan>(*state.scan_state)
+    .WriteRuns(first, ended, count, result, at);
+}
+
+template<typename Scan>
 BlockEntries Entries(const ColumnSegment&, ColumnScanState& state,
                      duckdb::TableFilterState* filter_state) {
   return utils::downCast<Scan>(*state.scan_state)
@@ -778,6 +801,9 @@ inline constexpr DecompressionFunction kStringDecompression = [] consteval {
     f.filters_only_selected = true;
   }
   if constexpr (Scan::kShape == Shape::Dictionary) {
+    f.runs = RunsAt<Scan>;
+    f.filter_runs = FilterRuns<Scan>;
+    f.run_values = RunValues<Scan>;
     f.entries = Entries<Scan>;
     f.entry_values = EntryValues<Scan>;
     f.codes_range = CodesRange;

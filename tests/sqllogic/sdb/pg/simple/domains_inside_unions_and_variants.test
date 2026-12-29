@@ -41,6 +41,13 @@ SELECT NULL::INT::UNION(a dui_filled, b TEXT);
 db error: ERROR: domain dui_filled does not allow null values
 
 
+query
+SELECT count(*) AS rows, count(u) AS valid, count(union_tag(u)) AS tags, sum(u.a::INT) AS total FROM (SELECT TRY_CAST(i::INT - 2500 AS UNION(a dui_pos, b TEXT)) AS u FROM range(5000) t(i));
+----
+rows	valid	tags	total
+5000	2499	2499	3123750
+
+
 statement ok
 CREATE TABLE dui_u (id INT, u UNION(a dui_pos, b dui_word));
 

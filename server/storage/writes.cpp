@@ -1198,13 +1198,13 @@ RowsRemovedByStatement::RowsRemovedByStatement(
 }
 
 static std::unique_ptr<const RowsRemovedByStatement> CollectRemoved(
-  const StoreWrites& w) {
+  const StoreWrites& w, std::span<const irs::SegmentView> segments) {
   absl::ReaderMutexLock lock{&w.mutex};
   if (w.removed_by_statement.empty()) {
     return nullptr;
   }
   return std::make_unique<RowsRemovedByStatement>(w.removed_by_statement,
-                                                  w.pin->Version().Segments());
+                                                  segments);
 }
 
 connector::RowPositionDeduplicator& Writes::RowsOfStatement(
@@ -1222,9 +1222,8 @@ connector::RowPositionDeduplicator& Writes::RowsOfStatement(
 
 std::unique_ptr<const RowsRemovedByStatement> Writes::RemovedByStatement(
   duckdb::ClientContext& context, Store& store) {
-  PinnedVersion(context, store);
-  const auto* w = FindStoreWrites(store.GetId());
-  return w ? CollectRemoved(*w) : nullptr;
+  const auto segments = PinnedVersion(context, store).Segments();
+  return CollectRemoved(*FindStoreWrites(store.GetId()), segments);
 }
 
 void Writes::ResetPins(bool all) noexcept {
@@ -2144,7 +2143,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
                                  const StoreWrites& w,
                                  const StoreVersion& reader,
                                  std::span<const irs::field_id> fields)
-  : _context{context}, _w{w} {
+  : _context{context}, _w{w}, _segments{reader.Segments()} {
   _arbiters.reserve(fields.size());
   for (const auto& spec : w.keys) {
     if (spec.kind != KeyKind::Unique ||
@@ -2220,7 +2219,8 @@ void ConflictArbiter::ForEachHolder(
   Scratch& scratch, duckdb::idx_t count,
   absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)> visit)
   const {
-  absl::call_once(_removed_once, [&] { _removed = CollectRemoved(_w); });
+  absl::call_once(_removed_once,
+                  [&] { _removed = CollectRemoved(_w, _segments); });
   const auto* removed = _removed.get();
   std::optional<absl::ReaderMutexLock> lock;
   bool own = false;

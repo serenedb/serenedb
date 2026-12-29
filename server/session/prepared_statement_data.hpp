@@ -39,11 +39,14 @@ class ClientContext;
 class PhysicalPlan;
 class SQLStatement;
 
+bool IsSameForClient(const LogicalType& before, const LogicalType& after);
+
 class PreparedStatementData {
  public:
   explicit PreparedStatementData(StatementType type);
   ~PreparedStatementData();
 
+  bool NeedsValues() const;
   bool RequireRebind(ClientContext& context,
                      const identifier_map_t<BoundParameterData>& values) const;
   bool IsCurrent(ClientContext& context) const;

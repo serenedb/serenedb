@@ -1,0 +1,117 @@
+# A prepared COPY FROM reads the files as they are when it runs.
+
+control substitution on
+
+
+statement ok
+CREATE TABLE pcf (a INTEGER, b INTEGER);
+
+
+foreach format csv json parquet text binary
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/pcf_named' (FORMAT ${format});
+
+
+statement ok
+PREPARE pcf_named AS COPY pcf FROM '${__TEST_DIR__}/pcf_named' (FORMAT ${format});
+
+
+statement ok
+COPY (SELECT 3 AS a, 4 AS b UNION ALL SELECT 5, 6) TO '${__TEST_DIR__}/pcf_named' (FORMAT ${format});
+
+
+statement ok
+EXECUTE pcf_named;
+
+
+query
+SELECT a, b FROM pcf ORDER BY a;
+----
+a	b
+3	4
+5	6
+
+
+statement ok
+TRUNCATE pcf;
+
+
+statement ok
+DEALLOCATE pcf_named;
+
+
+endloop
+
+
+foreach ending csv json parquet
+
+statement ok
+COPY (SELECT 1 AS a, 2 AS b) TO '${__TEST_DIR__}/pcf_ending.${ending}';
+
+
+statement ok
+PREPARE pcf_ending AS COPY pcf FROM '${__TEST_DIR__}/pcf_ending.${ending}';
+
+
+statement ok
+COPY (SELECT 3 AS a, 4 AS b UNION ALL SELECT 5, 6) TO '${__TEST_DIR__}/pcf_ending.${ending}';
+
+
+statement ok
+EXECUTE pcf_ending;
+
+
+query
+SELECT a, b FROM pcf ORDER BY a;
+----
+a	b
+3	4
+5	6
+
+
+statement ok
+TRUNCATE pcf;
+
+
+statement ok
+COPY (SELECT 7 AS a, 8 AS b) TO '${__TEST_DIR__}/pcf_many_1.${ending}';
+
+
+statement ok
+PREPARE pcf_many AS COPY pcf FROM '${__TEST_DIR__}/pcf_many_*.${ending}';
+
+
+statement ok
+COPY (SELECT 9 AS a, 10 AS b) TO '${__TEST_DIR__}/pcf_many_2.${ending}';
+
+
+statement ok
+EXECUTE pcf_many;
+
+
+query
+SELECT a, b FROM pcf ORDER BY a;
+----
+a	b
+7	8
+9	10
+
+
+statement ok
+TRUNCATE pcf;
+
+
+statement ok
+DEALLOCATE pcf_ending;
+
+
+statement ok
+DEALLOCATE pcf_many;
+
+
+endloop
+
+
+statement ok
+DROP TABLE pcf;

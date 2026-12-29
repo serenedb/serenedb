@@ -13,17 +13,25 @@
 
 #include <memory>
 #include <optional>
+#include <vector>
 
 #include "iresearch/types/projection_index.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "server/planner/expression/expression.hpp"
+#include "server/planner/filter/expression_filter.hpp"
 #include "server/planner/operator/get.hpp"
 #include "server/planner/operator/operator.hpp"
 
 namespace duckdb {
 
 class ClientContext;
+
+struct GetFilter {
+  ExpressionFilter& filter;
+  ProjectionIndex column;
+  std::unique_ptr<Expression> expr;
+};
 
 struct GetAnalysis {
   LogicalGet& get;
@@ -33,6 +41,8 @@ struct GetAnalysis {
    * or without expression in the query plan.
    */
   irs::containers::FlatHashMap<ProjectionIndex, const Expression*> col_to_expr;
+  irs::containers::FlatHashSet<ProjectionIndex> worth_pushing;
+  std::vector<GetFilter> filters;
 
   idx_t StorageIndex(ProjectionIndex idx) const;
 };
@@ -65,10 +75,12 @@ using Projections =
  * record in "analyses.conflicts"
  */
 struct CastCollect final : LogicalOperatorVisitor {
+  static constexpr bool CASTS = true;
+
   Analyses& analyses;
   const Projections& projections;
   // Casts that are direct outputs of a clean projection over a GET. Only these
-  // start a pushdown candidate; a nested cast may push down a different value.
+  // can be pushed; a nested cast may push down a different value.
   // See test/sql/copy/csv/auto/test_large_integer_detection.test
   irs::containers::FlatHashSet<const Expression*> top_level_casts;
 
@@ -96,8 +108,9 @@ struct CastReplace final : LogicalOperatorVisitor {
     BoundFunctionExpression& expr, std::unique_ptr<Expression>* ptr) override;
 };
 
-void FindGetsAndProjections(LogicalOperator& op, Analyses& analyses,
-                            Projections& aliases);
+void FindGetsAndProjections(
+  LogicalOperator& op, Analyses& analyses, Projections& projections, bool casts,
+  optional_ptr<const LogicalOperator> parent = nullptr);
 
 struct GetBinding {
   GetAnalysis& analysis;
@@ -118,45 +131,74 @@ struct GetBinding {
 std::optional<GetBinding> Resolve(ColumnBinding binding, Analyses& analyses,
                                   const Projections& projections);
 
+void KeepColumns(LogicalOperator& op, Analyses& analyses,
+                 const Projections& projections);
+void CollectGetFilters(LogicalOperatorVisitor& collect, GetAnalysis& analysis,
+                       ClientContext& context, bool casts);
+void ReplaceGetFilters(LogicalOperatorVisitor& replace, GetAnalysis& analysis);
+std::string PushedColumnName(const Expression& expr, const Identifier& column);
+
 template<typename Collect, typename Replace>
 std::unique_ptr<LogicalOperator> PushdownOptimize(
   ClientContext& context, std::unique_ptr<LogicalOperator> op) {
   Analyses analyses;
   Projections projections;
-  FindGetsAndProjections(*op, analyses, projections);
+  FindGetsAndProjections(*op, analyses, projections, Collect::CASTS);
   if (analyses.empty()) {
     return op;
   }
-  Collect(analyses, projections).VisitOperator(*op);
+  Collect collect(analyses, projections);
+  collect.VisitOperator(*op);
+  KeepColumns(*op, analyses, projections);
+  for (auto& [_, analysis] : analyses) {
+    if (!analysis.get.function.projection_pushdown_keeps_filters) {
+      CollectGetFilters(collect, analysis, context, Collect::CASTS);
+    }
+  }
 
   bool any_pushed = false;
   for (auto& [_, analysis] : analyses) {
+    auto& get = analysis.get;
+    irs::containers::FlatHashMap<idx_t, idx_t> listed;
+    bool pushed = false;
     for (auto& [column_index, expr] : analysis.col_to_expr) {
       if (expr == nullptr) {  // Conflict for column
         continue;
       }
-      if (analysis.get.GetColumnIds()[column_index].IsVirtualColumn()) {
-        continue;
-      }
-      TableFunctionProjectionExpressionInput input{analysis.get, *expr,
-                                                   column_index};
-      if (analysis.get.function.projection_expression_pushdown(context,
-                                                               input)) {
-        analysis.get.has_pushed_projection = true;
-        analysis.get.returned_types[analysis.StorageIndex(column_index)] =
-          expr->GetReturnType();
-        if (!analysis.get.types.empty()) {
-          analysis.get.ResolveOperatorTypes();
+      if (listed.empty()) {
+        for (auto& column : get.GetColumnIds()) {
+          listed[column.GetPrimaryIndex()]++;
         }
-        any_pushed = true;
+      }
+      const auto storage_index = analysis.StorageIndex(column_index);
+      TableFunctionProjectionExpressionInput input{get, *expr, column_index};
+      if (analysis.worth_pushing.contains(column_index) &&
+          listed[storage_index] == 1 &&
+          get.function.projection_expression_pushdown(context, input)) {
+        get.has_pushed_projection = true;
+        get.returned_types[storage_index] = expr->GetReturnType();
+        if (!Collect::CASTS &&
+            !get.function.projection_pushdown_keeps_filters) {
+          get.names[storage_index] =
+            Identifier(PushedColumnName(*expr, get.names[storage_index]));
+        }
+        pushed = true;
       } else {  // failed to push down expression, can't replace it
         expr = nullptr;
       }
     }
+    if (pushed && !get.types.empty()) {
+      get.ResolveOperatorTypes();
+    }
+    any_pushed |= pushed;
   }
 
   if (any_pushed) {
-    Replace(analyses, projections).VisitOperator(*op);
+    Replace replace(analyses, projections);
+    for (auto& [_, analysis] : analyses) {
+      ReplaceGetFilters(replace, analysis);
+    }
+    replace.VisitOperator(*op);
   }
   return op;
 }

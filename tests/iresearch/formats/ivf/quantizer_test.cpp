@@ -43,6 +43,7 @@
 #include "iresearch/utils/distance/array_kernels.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 #include "tests/iresearch/memory_output.hpp"
 #include "tests/iresearch/tests_shared.hpp"
 
@@ -3735,6 +3736,131 @@ TEST(half_quantizer_test, scores_track_exact) {
       }
       EXPECT_GE(recall / nq, min_recall)
         << static_cast<int>(quant) << " metric " << static_cast<int>(metric);
+    }
+  }
+}
+
+class scalar_quantizer_isa_test : public ::testing::TestWithParam<bool> {
+ protected:
+  void SetUp() final {
+    if (!GetParam()) {
+      gCpuFeatures = {};
+    }
+  }
+
+  void TearDown() final { gCpuFeatures = _features; }
+
+ private:
+  const CpuFeatures _features = gCpuFeatures;
+};
+
+INSTANTIATE_TEST_SUITE_P(simd, scalar_quantizer_isa_test, ::testing::Bool(),
+                         [](const auto& info) {
+                           return info.param ? "detected" : "baseline";
+                         });
+
+TEST_P(scalar_quantizer_isa_test, every_path_scores_the_decoded_rows) {
+  constexpr size_t n = 37;
+  constexpr size_t nq = 6;
+  constexpr std::array<size_t, 9> kCounts{1, 2, 3, 4, 5, 6, 7, 8, n};
+  for (const auto quant :
+       {VectorQuantization::SQ8, VectorQuantization::USQ8,
+        VectorQuantization::SQ4, VectorQuantization::USQ4,
+        VectorQuantization::FP16, VectorQuantization::BF16}) {
+    for (const VectorMetric metric :
+         {VectorMetric::L2Sqr, VectorMetric::InnerProduct}) {
+      for (const uint32_t d : {1U, 5U, 33U, 200U}) {
+        const auto points = MakeSpread(d, n, 7 + d);
+        const std::vector<float> centroid(d, 0.f);
+        const auto f = BuildCodes(quant, d, 0, metric, points, n, centroid);
+        auto queries = MakeSpread(d, nq, 300 + d);
+        std::fill_n(queries.begin() + 2 * d, d, 0.5f);
+        std::fill_n(queries.begin() + 4 * d, d, 0.f);
+        std::vector<std::unique_ptr<QuantizerReader>> readers;
+        std::vector<QuantizerReader*> peers;
+        std::vector<score_t> single(nq * n);
+        for (size_t q = 0; q < nq; ++q) {
+          const std::span<const float> query{queries.data() + q * d, d};
+          auto& reader =
+            readers.emplace_back(MakeKeyedReader(f, query, centroid.data()));
+          peers.push_back(reader.get());
+          score_t* got = single.data() + q * n;
+          reader->ComputeBlock(f.codes, kNoPrune, got);
+          std::vector<float> decoded(d);
+          std::vector<double> want(n);
+          double scale = 0;
+          for (size_t i = 0; i < n; ++i) {
+            ASSERT_TRUE(reader->Decode(f.codes.data() + i * f.record_size,
+                                       decoded.data()));
+            double s = 0;
+            for (uint32_t j = 0; j < d; ++j) {
+              const double x = decoded[j];
+              const double diff = query[j] - x;
+              s += metric == VectorMetric::L2Sqr ? -diff * diff : query[j] * x;
+            }
+            want[i] = s;
+            scale = std::max(scale, std::fabs(s));
+          }
+          const auto tolerance = 1e-4 * (1 + scale);
+          const bool byte_ip = metric == VectorMetric::InnerProduct &&
+                               (quant == VectorQuantization::SQ8 ||
+                                quant == VectorQuantization::USQ8);
+          std::vector<score_t> unrounded;
+          std::vector<score_t> errors;
+          if (byte_ip) {
+            auto reference = MakeKeyedReader(f, query, centroid.data());
+            ASSERT_TRUE(reference->SetQuery(query));
+            unrounded.resize(n);
+            reference->ComputeBlock(f.codes, kNoPrune, unrounded.data());
+            errors.resize(n);
+            reader->BlockErrors(f.codes, {got, n}, errors.data());
+          }
+          for (size_t i = 0; i < n; ++i) {
+            if (byte_ip) {
+              ASSERT_NEAR(unrounded[i], want[i], tolerance);
+            }
+            const auto rounding =
+              byte_ip && HasAvx512Vnni() ? std::sqrt(3.0 * d) * errors[i] : 0.0;
+            ASSERT_NEAR(got[i], want[i], tolerance + rounding)
+              << static_cast<int>(quant) << " metric "
+              << static_cast<int>(metric) << " d " << d << " query " << q
+              << " row " << i;
+          }
+          std::vector<uint32_t> ids(n);
+          for (size_t i = 0; i < n; ++i) {
+            ids[i] = static_cast<uint32_t>(n - 1 - i);
+          }
+          std::vector<score_t> gathered(n);
+          for (const size_t count : kCounts) {
+            reader->ComputeGathered(f.codes.data(), f.record_size,
+                                    std::span{ids}.first(count), kNoPrune,
+                                    gathered.data());
+            for (size_t i = 0; i < count; ++i) {
+              ASSERT_EQ(gathered[i], got[ids[i]])
+                << static_cast<int>(quant) << " d " << d << " count " << count
+                << " row " << i;
+            }
+          }
+        }
+        for (size_t group = 1; group <= nq; ++group) {
+          const std::span<QuantizerReader* const> some{peers.data(), group};
+          some.front()->StartBlocks(some);
+          const std::vector<score_t> floors(group, kNoPrune);
+          std::vector<score_t> joint(group * n);
+          for (const size_t count : kCounts) {
+            some.front()->ComputeBlocks(
+              some, std::span{f.codes}.first(count * f.record_size), floors,
+              joint.data(), n);
+            for (size_t i = 0; i < group * n; ++i) {
+              if (i % n < count) {
+                ASSERT_EQ(joint[i], single[i])
+                  << static_cast<int>(quant) << " d " << d << " group " << group
+                  << " count " << count << " at " << i;
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

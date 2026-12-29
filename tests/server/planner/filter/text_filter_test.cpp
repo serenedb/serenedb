@@ -630,4 +630,75 @@ TEST_F(TextFilterTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
   }
 }
 
+TEST_F(TextFilterTest, LengthFiltersSkipBlocksByTheirStatistics) {
+  duckdb::Connection con;
+  std::vector<duckdb::BaseStatistics> blocks;
+  blocks.push_back(
+    duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR));
+  blocks.back().Set(duckdb::StatsInfo::CANNOT_HAVE_VALID_VALUES);
+  blocks.push_back(
+    duckdb::StringStats::CreateUnknown(duckdb::LogicalType::VARCHAR));
+  const std::vector<duckdb::Value> contents[] = {
+    {""},
+    {"", "abc"},
+    {"abc", "abcdef"},
+    {"ёж", "привет", "abcdefgh"},
+    {"abc", duckdb::Value{duckdb::LogicalType::VARCHAR}},
+  };
+  for (const auto& values : contents) {
+    blocks.push_back(duckdb::BaseStatistics::FromConstant(values.front()));
+    for (const auto& value : values) {
+      blocks.back().Merge(duckdb::BaseStatistics::FromConstant(value));
+    }
+  }
+  const duckdb::ScalarFunctionSet sets[] = {
+    duckdb::OctetLengthFun::GetFunctions(), duckdb::LengthFun::GetFunctions()};
+  for (const auto& functions : sets) {
+    auto set = functions;
+    auto fn =
+      *set.GetFunctionByArguments(*con.context, {duckdb::LogicalType::VARCHAR});
+    fn.SetName(set.name);
+    for (const auto comparison :
+         {duckdb::ExpressionType::COMPARE_EQUAL,
+          duckdb::ExpressionType::COMPARE_NOTEQUAL,
+          duckdb::ExpressionType::COMPARE_LESSTHAN,
+          duckdb::ExpressionType::COMPARE_LESSTHANOREQUALTO,
+          duckdb::ExpressionType::COMPARE_GREATERTHAN,
+          duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO}) {
+      for (const int64_t constant : {0, 1, 2, 3, 6, 8, 12, 13}) {
+        for (const bool flipped : {false, true}) {
+          SCOPED_TRACE(testing::Message()
+                       << set.name.GetIdentifierName() << " "
+                       << duckdb::ExpressionTypeToString(comparison) << " "
+                       << constant << (flipped ? " flipped" : ""));
+          std::vector<std::unique_ptr<duckdb::Expression>> children;
+          children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
+            duckdb::LogicalType::VARCHAR, 0));
+          std::unique_ptr<duckdb::Expression> left =
+            std::make_unique<duckdb::BoundFunctionExpression>(
+              duckdb::BoundScalarFunction(fn), std::move(children), nullptr);
+          std::unique_ptr<duckdb::Expression> right =
+            std::make_unique<duckdb::BoundConstantExpression>(
+              duckdb::Value::BIGINT(constant));
+          if (flipped) {
+            std::swap(left, right);
+          }
+          const duckdb::ExpressionFilter filter{
+            duckdb::BoundComparisonExpression::Create(
+              comparison, std::move(left), std::move(right))};
+          const auto state =
+            duckdb::ExpressionFilterState::Initialize(*con.context, filter);
+          for (size_t i = 0; i < blocks.size(); ++i) {
+            EXPECT_EQ(filter.CheckStatistics(blocks[i], *state),
+                      filter.CheckStatistics(*con.context, blocks[i]))
+              << "block " << i;
+          }
+          EXPECT_EQ(filter.CheckStatistics(blocks.front(), *state),
+                    duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE);
+        }
+      }
+    }
+  }
+}
+
 }  // namespace

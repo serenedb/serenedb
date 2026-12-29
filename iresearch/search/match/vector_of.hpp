@@ -24,7 +24,6 @@
 #include <memory>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/ivf/reader.hpp"
@@ -51,46 +50,13 @@ struct ClusterFeed {
   Args operator()(size_t c) const {
     auto quantizer = MakeQuantizerReader(state->codebook);
     SDB_ASSERT(quantizer);
-    quantizer->StartCluster(Centroid(c));
-    auto pay = Payload(c, quantizer->BlockSetting());
+    const float* centroid =
+      has_centroids ? state->cluster_centroids.data() + c * state->d : nullptr;
+    quantizer->StartCluster(centroid);
+    VectorBlockReader pay{*state->payload, quantizer->BlockSetting()};
+    pay.Reset(state->pay_starts[c]);
     return Args{state->cookies[c], detail::DocOf(*state->reader),
                 std::move(quantizer), std::move(pay), state->pay_lanes[c]};
-  }
-
-  // Whether going back to a cluster costs more than a new reader does: its
-  // quantizer prepares the query per cluster or scores records in groups.
-  bool KeepsScorers(const PayloadBlockSetting& setting) const noexcept {
-    return has_centroids || setting.group_size > 1;
-  }
-
-  // Moves the reader from cluster `from` to cluster `to`. `kept` holds the
-  // scorers of the clusters it left; when it is empty one scorer serves all.
-  template<typename Cluster>
-  void Reopen(Cluster& cluster, size_t from, size_t to,
-              std::vector<typename Cluster::Scorer>& kept) const {
-    if (!kept.empty()) {
-      auto& scorer = cluster.CurrentScorer();
-      kept[from] = std::exchange(scorer, std::move(kept[to]));
-      if (!scorer.quantizer) {
-        scorer.quantizer = MakeQuantizerReader(state->codebook);
-        scorer.quantizer->StartCluster(Centroid(to));
-      }
-    }
-    cluster.Reopen(state->cookies[to], detail::DocOf(*state->reader),
-                   Payload(to, cluster.BlockSetting()), state->pay_lanes[to]);
-  }
-
- private:
-  const float* Centroid(size_t c) const noexcept {
-    return has_centroids ? state->cluster_centroids.data() + c * state->d
-                         : nullptr;
-  }
-
-  VectorBlockReader Payload(size_t c,
-                            const PayloadBlockSetting& setting) const {
-    VectorBlockReader pay{*state->payload, setting};
-    pay.Reset(state->pay_starts[c]);
-    return pay;
   }
 };
 

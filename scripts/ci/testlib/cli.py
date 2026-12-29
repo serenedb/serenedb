@@ -189,11 +189,11 @@ def build_units(ctx, args, suites, skips):
     if "cancellation" in suites:
         units += fuzz.cancellation_units(ctx, args, skips)
     if "postgres" in suites:
-        units += sqllogic.postgres_units(ctx, args, skips)
+        units += [u for u in sqllogic.postgres_units(ctx, args, skips) if u.suite in suites]
     if "postgres" in suites and args.pg_regress:
         units += pg_regress.postgres_units(ctx, args, skips)
     if "duck" in suites:
-        units += sqllogic.duck_units(ctx, args, skips)
+        units += [u for u in sqllogic.duck_units(ctx, args, skips) if u.suite in suites]
     if "pg-regress" in suites:
         units += pg_regress.pg_regress_units(ctx, args, skips)
     if "es-regress" in suites:
@@ -317,7 +317,7 @@ def changed_only(args):
 
 def keep_changed(units, changed, suites):
     picked = {u.id for u in changed}
-    return [u for u in units if u.suite not in suites or u.id in picked
+    return [u for u in units if u.id.split(":", 1)[0] not in suites or u.id in picked
             or u.id.startswith(pg_regress.POSTGRES_UNITS)]
 
 

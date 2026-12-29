@@ -184,6 +184,7 @@ ORDER BY name;
 name	value	input_type
 compaction_floor_segment_bytes	2097152	UBIGINT
 compaction_interval	1000	UINTEGER
+compaction_max_merges	0	UINTEGER
 compaction_max_segments	10	UINTEGER
 compaction_max_segments_bytes	5368709120	UBIGINT
 compaction_threads	0	UINTEGER

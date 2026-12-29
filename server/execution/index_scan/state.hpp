@@ -44,6 +44,7 @@
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/io/cache/external_file_cache.hpp"
 #include "iresearch/search/ann/collector.hpp"
+#include "iresearch/search/ann/maxsim.hpp"
 #include "iresearch/search/ann/root.hpp"
 #include "iresearch/search/ann/shared_floor.hpp"
 #include "iresearch/search/bitset/fold_reach.hpp"
@@ -563,6 +564,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     irs::NullCheckKind null_check = irs::NullCheckKind::None;
     duckdb::LogicalType type;
     std::unique_ptr<duckdb::TableFilter> not_null;
+    std::optional<irs::ScanFilter> split;
     std::vector<std::string_view> extract_path;
     std::vector<irs::field_id> row_fields;
     std::vector<duckdb::LogicalType> row_types;
@@ -841,7 +843,15 @@ struct TopKLocalState final : public RankedLocalState {
   void ReleasePlans() final { root = nullptr; }
 };
 
-struct AnnLocalState final : public RankedLocalState {
+struct VectorScanLocalState : public RankedLocalState {
+  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
+  irs::ann::MaxSimCandidates maxsim;
+
+  irs::detail::RawVectorReader* Rescorer(const ScanGlobalState& g,
+                                         uint32_t seg);
+};
+
+struct AnnLocalState final : public VectorScanLocalState {
   std::optional<irs::ann::SharedFloor> segment_floor;
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
@@ -849,7 +859,6 @@ struct AnnLocalState final : public RankedLocalState {
   irs::doc_id_t root_end = 0;
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
   std::vector<irs::doc_id_t> rescore_docs;
   std::vector<irs::score_t> rescore_scores;
   ColFilterVerify column_verify;
@@ -983,6 +992,9 @@ void InitTopKLocal(ScanGlobalState& g, TopKLocalState& l);
 void RunAnnScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, AnnLocalState& l,
                 duckdb::DataChunk& output);
+VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
+                                         duckdb::ClientContext& context,
+                                         const VectorScorerOptions& planned);
 void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& context);
 void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l);
 

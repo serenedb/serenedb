@@ -66,6 +66,7 @@ add_library(
     analysis/tokenizers/union_test.cpp
     analysis/tokenizers/wildcard_test.cpp
     analysis/tokenizers/wordnet_synonyms_test.cpp
+    formats/array_tokenizer_test.cpp
     formats/column/codecs/byte_codecs_test.cpp
     formats/column/codecs/codecs_test.cpp
     formats/column/codecs/compression_function_test.cpp
@@ -153,6 +154,7 @@ add_library(
     parallel/shared_steps_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
+    search/ann_batch_test.cpp
     search/bitset/segment_folds_test.cpp
     search/boolean/window_test.cpp
     search/count/single_valued_test.cpp
@@ -189,6 +191,7 @@ add_library(
     search/match/phrase_slop_matcher_test.cpp
     search/match/token_phrase_test.cpp
     search/match/verified_batch_test.cpp
+    search/maxsim_test.cpp
     search/merge_consistency_test.cpp
     search/parser/lucene_parser_test.cpp
     search/plan/profile_test.cpp

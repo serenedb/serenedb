@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "iresearch/formats/column/filter/conjunction_verdict.hpp"
+#include "iresearch/formats/column/output.hpp"
 #include "iresearch/types/statistics/base.hpp"
 #include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -196,32 +197,27 @@ CompileResult CompileRemappedInput(const Expression& input) {
 }
 
 CompileResult CompileComparison(const BoundFunctionExpression& func) {
-  auto comparison = func.GetExpressionType();
-  auto& left = BoundComparisonExpression::Left(func);
-  auto& right = BoundComparisonExpression::Right(func);
-  optional_ptr<const Expression> input;
-  optional_ptr<const BoundConstantExpression> constant_expr;
-  if (right.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    input = &left;
-    constant_expr = &downCast<BoundConstantExpression>(right);
-  } else if (left.GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
-    input = &right;
-    constant_expr = &downCast<BoundConstantExpression>(left);
-    comparison = FlipComparisonExpression(comparison);
-  } else {
-    if (MayDeriveStats(left) && MayDeriveStats(right)) {
+  const auto [input, right, comparison] =
+    BoundComparisonExpression::ConstantOnTheRight(func);
+  if (right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
+    if (MayDeriveStats(input) && MayDeriveStats(right)) {
       return {};
     }
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  if (!IsColumnRef(*input)) {
-    return CompileRemappedInput(*input);
+  if (!IsColumnRef(input)) {
+    if (const auto length = ExpressionFilter::GetLengthComparison(func);
+        length && IsColumnRef(*length->function.input)) {
+      return ZonemapChecker::CompileLength(
+        length->function.output, length->comparison, length->constant);
+    }
+    return CompileRemappedInput(input);
   }
-  auto& value = constant_expr->GetValue();
+  auto& value = downCast<BoundConstantExpression>(right).GetValue();
   if (value.IsNull()) {
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
   }
-  auto& input_type = input->GetReturnType();
+  auto& input_type = input.GetReturnType();
   if (input_type.id() == LogicalTypeId::VARIANT ||
       value.type().id() == LogicalTypeId::VARIANT) {
     return {};

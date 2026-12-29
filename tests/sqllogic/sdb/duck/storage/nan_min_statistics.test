@@ -20,7 +20,7 @@ INSERT INTO t VALUES ('nan'::${type});
 query
 SELECT (stats(x)).min, (stats(x)).max FROM t LIMIT 1;
 ----
-NaN	NaN
+"NaN"	"NaN"
 
 statement ok
 CHECKPOINT;

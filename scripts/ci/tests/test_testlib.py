@@ -335,20 +335,26 @@ def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch,
 
 def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypatch, tmp_path):
     base = tmp_path / "tests" / "sqllogic"
-    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow"):
+    for rel in ("sdb/local.test", "sdb/remote_internet.test_slow", "recovery/a_internet_s3.test_slow",
+                "duck/local.test", "duck/remote_internet.test_slow", "pg/local.test", "pg/remote_internet.test_slow"):
         (base / rel).parent.mkdir(parents=True, exist_ok=True)
         (base / rel).write_text("statement ok\nSELECT 1\n")
     monkeypatch.setattr(sqllogic.subprocess, "run", lambda *args, **kwargs: None)
+    monkeypatch.setenv("DUCKDB_LIB_DIR", str(tmp_path))
     ctx = SimpleNamespace(root=tmp_path, timing=Timing({}), skips=[], timeout_floor=180.0,
-                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(fault_injection=True))
+                          config=SimpleNamespace(slowdown=1.0), build=SimpleNamespace(dir=None, fault_injection=True))
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False, test=None,
-                           exclude=None)
+                           exclude=None, pg_regress=False)
 
     def files(suites):
         return sorted({u.id.split(":")[-1] for u in cli.build_units(ctx, args, suites, [])})
 
     assert files(["sqllogic", "recovery"]) == ["sdb/local.test"]
     assert files(["internet"]) == ["recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
+    assert files(["postgres", "duck"]) == ["duck/local.test", "pg/local.test"]
+    assert files(["postgres", "duck", "internet"]) == [
+        "duck/local.test", "duck/remote_internet.test_slow", "pg/local.test", "pg/remote_internet.test_slow",
+        "recovery/a_internet_s3.test_slow", "sdb/remote_internet.test_slow"]
     assert "internet" in cli.DEFAULT_SUITES
 
 
@@ -601,7 +607,8 @@ def test_only_the_changed_duck_tests_run_and_a_shared_file_picks_both_of_its_run
     (base / "duck" / "any").symlink_to("../any/duck/")
     (base / "sdb" / "duck" / "any").symlink_to("../../any/duck/")
     units = [unit("duck:duckdb:duck/any/a.test"), unit("duck:duckdb:duck/any/b.test"),
-             unit("sqllogic:pg-wire-simple:sdb/duck/any/a.test"), unit("postgres:pg-wire-simple:pg/c.test")]
+             unit("sqllogic:pg-wire-simple:sdb/duck/any/a.test"), unit("postgres:pg-wire-simple:pg/c.test"),
+             Unit("duck:duckdb:duck/any/d_internet.test_slow", "internet", None)]
     picked, tests = changed(monkeypatch, tmp_path, {"tests/sqllogic/any/duck/a.test": ""}, units)
     assert tests == {"duck:duckdb:duck/any/a.test", "sqllogic:pg-wire-simple:sdb/duck/any/a.test"}
     assert cli.keep_changed(units, picked, {"duck"}) == [units[0], units[2], units[3]]

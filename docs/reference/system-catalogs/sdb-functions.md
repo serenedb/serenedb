@@ -83,6 +83,7 @@ The following metadata functions are available:
 | [`sdb_sequences()`](#sdb_sequences) | Sequences |
 | [`sdb_settings()`](#sdb_settings) | Configuration settings |
 | [`sdb_stack_trace()`](#sdb_stack_trace) | Call stack of every server thread |
+| [`sdb_subscription_errors()`](#sdb_subscription_errors) | Last error of each subscription |
 | [`sdb_tables()`](#sdb_tables) | Base tables |
 | [`sdb_temporary_files()`](#sdb_temporary_files) | Temporary files written to disk |
 | [`sdb_triggers()`](#sdb_triggers) | Triggers defined on tables |
@@ -572,6 +573,19 @@ Each thread is briefly interrupted while its stack is read. A thread that does n
 | `thread_name` | The thread's name in the operating system. SereneDB names the threads that run queries and background work `sdb_worker`, and its network threads `sdb_io`. The main thread keeps the process name, `serened`. A thread started by another thread carries that thread's name. | `VARCHAR`   |
 | `frames`      | The call stack as code addresses, innermost first: the address where the thread was interrupted, then one return address per caller. | `BIGINT[]`  |
 | `symbols`     | Always `NULL`.                                                                                                               | `VARCHAR[]` |
+
+## `sdb_subscription_errors`
+
+The `sdb_subscription_errors()` function returns the last error of each [subscription](../sql/statements/create-subscription.md#monitoring) of the current database that has failed since the server started. An error stays listed after the subscription has recovered, until `ALTER SUBSCRIPTION` changes the subscription, `pg_stat_reset_subscription_stats()` clears it or the server restarts. You see the subscriptions of the roles you belong to, and a superuser sees all of them.
+
+| Column              | Description                                                                             | Type          |
+| :------------------ | :-------------------------------------------------------------------------------------- | :------------ |
+| `subscription_name` | The name of the subscription.                                                           | `VARCHAR`     |
+| `schema_name`       | The schema of the table the error happened on, `NULL` if it is not about one table.     | `VARCHAR`     |
+| `table_name`        | The table the error happened on, `NULL` if it is not about one table.                   | `VARCHAR`     |
+| `sqlstate`          | The SQLSTATE of the error, such as `22P02` for a value that the column can't hold.      | `VARCHAR`     |
+| `error`             | The error message.                                                                      | `VARCHAR`     |
+| `error_time`        | When the subscription last failed.                                                      | `TIMESTAMPTZ` |
 
 ## `sdb_tables`
 

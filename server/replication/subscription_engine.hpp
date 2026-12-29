@@ -62,6 +62,14 @@ struct SubscriptionStats {
   int64_t stats_reset = 0;
 };
 
+struct SubscriptionError {
+  std::string schema;
+  std::string table;
+  std::string message;
+  int errcode = 0;
+  int64_t time = 0;
+};
+
 class SubscriptionState final
   : public catalog::Progress,
     public std::enable_shared_from_this<SubscriptionState> {
@@ -71,6 +79,8 @@ class SubscriptionState final
 
   std::optional<WorkerStatus> Worker() const ABSL_LOCKS_EXCLUDED(_run_mutex);
   SubscriptionStats Stats() const ABSL_LOCKS_EXCLUDED(_run_mutex);
+  std::optional<SubscriptionError> LastError() const
+    ABSL_LOCKS_EXCLUDED(_run_mutex);
   void ResetStats() ABSL_LOCKS_EXCLUDED(_run_mutex);
   bool IsRunning() const ABSL_LOCKS_EXCLUDED(_run_mutex);
 
@@ -115,6 +125,7 @@ class SubscriptionState final
   std::optional<Configuration> _configuration ABSL_GUARDED_BY(_run_mutex);
   PgReplicationClient* _client ABSL_GUARDED_BY(_run_mutex) = nullptr;
   SubscriptionStats _stats ABSL_GUARDED_BY(_run_mutex);
+  std::optional<SubscriptionError> _last_error ABSL_GUARDED_BY(_run_mutex);
   uint32_t _transient_failures ABSL_GUARDED_BY(_run_mutex) = 0;
   bool _supervised ABSL_GUARDED_BY(_run_mutex) = false;
   bool _paused ABSL_GUARDED_BY(_run_mutex) = false;

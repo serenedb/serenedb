@@ -868,6 +868,7 @@ void PgReplicationClient::ReplicationLoop() {
     }
     _apply_idle.store(false, std::memory_order_release);
     bool ok = false;
+    const RelInfo* relation = nullptr;
     try {
       const auto* message = _stream.Current();
       if (message == nullptr) {
@@ -884,10 +885,14 @@ void PgReplicationClient::ReplicationLoop() {
           _stream.Replace(_reordered);
           message = _stream.Current();
         }
+        if (const auto relation_id = RowRelId(*message)) {
+          relation = Relation(*relation_id);
+        }
         ok = ApplyMessage(*message);
       }
     } catch (const std::exception& ex) {
-      ApplyFailed(irs::pg::ToSqlError(ex));
+      ApplyFailed(irs::pg::ToSqlError(ex),
+                  relation ? &relation->name : nullptr);
     }
     if (!ok) {
       return;
@@ -1324,7 +1329,7 @@ bool PgReplicationClient::RunBatch() {
       error.errmsg = "apply statement produced no result";
     }
     error.context = ApplyContext();
-    ApplyFailed(std::move(error));
+    ApplyFailed(std::move(error), &relation.name);
     return false;
   }
   if (shape.op != 'I' && static_cast<uint64_t>(*affected) < _batch.rows) {

@@ -23,6 +23,7 @@
 #include "server/catalog/pg_catalog/functions/backup.hpp"
 #include "server/catalog/sdb/functions/jobs.hpp"
 #include "server/catalog/sdb/functions/stack_trace.hpp"
+#include "server/catalog/sdb/functions/subscriptions.hpp"
 #include "server/execution/index/reindex.hpp"
 #include "server/execution/index_scan/function.hpp"
 #include "server/formats/binary/copy.hpp"
@@ -59,6 +60,7 @@ void RegisterFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterOtelFunctions(loader);
   RegisterBackupFunctions(loader);
   RegisterJobFunctions(loader);
+  RegisterSubscriptionErrorFunctions(loader);
   RegisterStackTraceFunction(loader);
   RegisterPgBinaryCopyFunction(loader);
   RegisterPgTextCopyFunctions(loader);

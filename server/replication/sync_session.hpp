@@ -137,7 +137,8 @@ class SyncSession {
   bool SetupApplyConnection();
   void Fail(const irs::pg::SqlErrorData& error);
   void Fail(int errcode, std::string message);
-  void ApplyFailed(irs::pg::SqlErrorData error);
+  void ApplyFailed(irs::pg::SqlErrorData error,
+                   const catalog::PublishedTable* table = nullptr);
   const catalog::ObjectPtr& LookupTable(
     const catalog::PublishedTable& name) const;
   void Advance(catalog::ProgressChange change) const;
@@ -148,7 +149,7 @@ class SyncSession {
     return _conn && !_conn->context->Session().AutoCommit();
   }
   void OpenBlock() { _conn->context->Session().OpenImplicitBlock(); }
-  bool CommitBlock();
+  bool CommitBlock(const catalog::PublishedTable* table = nullptr);
   void RollbackBlock();
 
   ReplicationTarget _target;

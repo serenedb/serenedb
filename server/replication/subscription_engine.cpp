@@ -157,8 +157,14 @@ SubscriptionStats SubscriptionState::Stats() const {
   return stats;
 }
 
+std::optional<SubscriptionError> SubscriptionState::LastError() const {
+  absl::MutexLock lock{_run_mutex};
+  return _last_error;
+}
+
 void SubscriptionState::ResetStats() {
   absl::MutexLock lock{_run_mutex};
+  _last_error.reset();
   _stats = {.stats_reset = duckdb::Timestamp::GetCurrentTimestamp().value};
   if (_client) {
     _client->ResetConflicts();
@@ -223,6 +229,7 @@ void SubscriptionState::Changed() {
       _client->StopClient();
     }
   }
+  _last_error.reset();
   _restart = true;
 }
 
@@ -333,8 +340,18 @@ void SubscriptionState::Serve() {
       _client = nullptr;
       restart = _restart;
       stopping = _stopping;
-      if (((!restart && !stopping) || client->DisableRequested()) &&
-          client->Connected()) {
+      const bool failed = (!restart && !stopping) || client->DisableRequested();
+      if (const auto& error = client->LastError();
+          failed && !client->Transient() && !error.errmsg.empty()) {
+        _last_error = {
+          .schema = error.schema,
+          .table = error.table,
+          .message = error.errmsg,
+          .errcode = error.errcode,
+          .time = duckdb::Timestamp::GetCurrentTimestamp().value,
+        };
+      }
+      if (failed && client->Connected()) {
         if (client->SyncFailed()) {
           ++_stats.sync_error_count;
         } else if (client->Streaming() && !client->Transient()) {

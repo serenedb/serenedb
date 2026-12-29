@@ -95,6 +95,7 @@ target_sources(
         sdb/functions/dependencies.cpp
         sdb/functions/docs.cpp
         sdb/functions/jobs.cpp
+        sdb/functions/subscriptions.cpp
         sdb/functions/stack_trace.cpp
         sdb/tables/contributors.cpp
         sdb/tables/flags.cpp

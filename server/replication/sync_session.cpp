@@ -121,7 +121,7 @@ bool SyncSession::SyncOne(SyncTable& table, uint64_t lsn, bool binary) {
   try {
     BeginSync(table);
   } catch (const std::exception& ex) {
-    ApplyFailed(irs::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex), &table.name);
     RollbackBlock();
     return false;
   }
@@ -132,12 +132,12 @@ bool SyncSession::SyncOne(SyncTable& table, uint64_t lsn, bool binary) {
   return false;
 }
 
-bool SyncSession::CommitBlock() {
+bool SyncSession::CommitBlock(const catalog::PublishedTable* table) {
   try {
     _conn->context->CommitImplicitBlock();
     return true;
   } catch (const std::exception& ex) {
-    ApplyFailed(irs::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex), table);
     return false;
   }
 }
@@ -321,7 +321,7 @@ bool SyncSession::RunLocalCopy(std::unique_ptr<duckdb::SQLStatement> statement,
     RunPrepared(*prepared);
     return true;
   } catch (const std::exception& ex) {
-    ApplyFailed(irs::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex), &table.name);
   }
   return false;
 }
@@ -330,10 +330,10 @@ bool SyncSession::CommitSync(const SyncTable& table, uint64_t lsn) {
   try {
     Advance({.tables = {{.table = table.name, .position = lsn, .state = 'r'}}});
   } catch (const std::exception& ex) {
-    ApplyFailed(irs::pg::ToSqlError(ex));
+    ApplyFailed(irs::pg::ToSqlError(ex), &table.name);
     return false;
   }
-  if (!CommitBlock()) {
+  if (!CommitBlock(&table.name)) {
     return false;
   }
   SDB_INFO(REPLICATION, "subscription '", _target.name,
@@ -364,7 +364,8 @@ bool SyncSession::SetupApplyConnection() {
   return false;
 }
 
-void SyncSession::ApplyFailed(irs::pg::SqlErrorData error) {
+void SyncSession::ApplyFailed(irs::pg::SqlErrorData error,
+                              const catalog::PublishedTable* table) {
   if (!_apply_error.errmsg.empty() || Interrupted()) {
     return;
   }
@@ -373,6 +374,8 @@ void SyncSession::ApplyFailed(irs::pg::SqlErrorData error) {
   } else if (_target.disable_on_error) {
     _disable_requested.store(true, std::memory_order_release);
   }
+  error.schema = table ? table->schema : std::string{};
+  error.table = table ? table->name : std::string{};
   _apply_error = std::move(error);
 }
 

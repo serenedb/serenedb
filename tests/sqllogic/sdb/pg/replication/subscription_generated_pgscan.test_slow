@@ -133,6 +133,63 @@ n
 0
 
 
+query
+SELECT subscription_name, schema_name, table_name, sqlstate, error, error_time <= now() AS dated FROM sdb_subscription_errors() WHERE subscription_name LIKE 'rgen%' ORDER BY subscription_name;
+----
+subscription_name	schema_name	table_name	sqlstate	error	dated
+rgen_sub_bad	public	rgen_bad	55000	logical replication target relation "public.rgen_bad" has incompatible generated column: "g"	t
+rgen_sub_badsync	public	rgen_badsync	55000	logical replication target relation "public.rgen_badsync" has incompatible generated column: "g"	t
+
+
+statement ok
+CREATE ROLE rgen_reader_${__DATABASE__};
+
+
+statement ok
+SET ROLE rgen_reader_${__DATABASE__};
+
+
+query
+SELECT count(*) AS n FROM sdb_subscription_errors();
+----
+n
+0
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE rgen_reader_${__DATABASE__};
+
+
+statement ok
+ALTER SUBSCRIPTION rgen_sub_badsync SET PUBLICATION rgen_pub_none WITH (refresh = false);
+
+
+query
+SELECT count(*) AS n FROM sdb_subscription_errors() WHERE subscription_name = 'rgen_sub_badsync';
+----
+n
+0
+
+
+statement ok
+ALTER SUBSCRIPTION rgen_sub_bad DISABLE;
+
+
+statement ok
+SELECT pg_stat_reset_subscription_stats(oid) FROM pg_subscription WHERE subname = 'rgen_sub_bad';
+
+
+query
+SELECT count(*) AS n FROM sdb_subscription_errors() WHERE subscription_name = 'rgen_sub_bad';
+----
+n
+0
+
+
 statement ok
 DROP SUBSCRIPTION rgen_sub_badsync;
 

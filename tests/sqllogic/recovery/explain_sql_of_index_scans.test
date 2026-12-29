@@ -1,4 +1,4 @@
-# EXPLAIN (SQL) keeps the conditions, ranks and limits that an index answers, and its sort keys keep their own type
+# EXPLAIN (SQL) returns SQL with the query's results where an index, row group statistics or packed values answer a part of it
 statement ok
 CREATE TEXT SEARCH DICTIONARY exported_words AS split_text(case := 'lower') WITH (frequency, position, norm, offset);
 
@@ -16,6 +16,9 @@ CREATE TABLE exported_keys (k INT, a INT, c INT);
 
 statement ok
 INSERT INTO exported_keys VALUES (1, 1, 5), (1, 2, 7), (2, 3, 1), (2, 4, 1);
+
+statement ok
+CREATE TABLE exported_rows AS SELECT i, i % 100 AS k FROM range(0, 300000) t(i);
 
 statement ok
 SET explain_output_format = 'CLI';
@@ -173,6 +176,21 @@ id
 
 
 query
+SELECT count(*) AS n FROM exported_rows WHERE i > 1000;
+----
+n
+298999
+
+
+query
+SELECT i FROM exported_rows ORDER BY i LIMIT 2 OFFSET 250000;
+----
+i
+250000
+250001
+
+
+query
 SELECT DISTINCT ON (k) k, a, c FROM exported_keys ORDER BY k, c DESC, a;
 ----
 k	a	c
@@ -191,7 +209,7 @@ k	m	l
 endloop
 
 statement ok
-DROP TABLE exported, exported_keys;
+DROP TABLE exported, exported_keys, exported_rows;
 
 statement ok
 DROP TEXT SEARCH DICTIONARY exported_words;

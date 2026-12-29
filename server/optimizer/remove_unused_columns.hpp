@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <vector>
 
 #include "iresearch/types/column_index.hpp"
@@ -247,8 +249,8 @@ class RemoveUnusedColumns : public BaseColumnPruner {
   void VisitPrunableChildren(LogicalOperator& op);
   void WritePushdownExtractColumns(
     ReferencedColumn& col,
-    const std::function<ProjectionIndex(
-      const ColumnIndex& new_index, optional_ptr<const LogicalType> cast_type)>&
+    absl::FunctionRef<ProjectionIndex(
+      const ColumnIndex& new_index, optional_ptr<const LogicalType> cast_type)>
       callback);
   irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>& GetCTEMap();
   optional_ptr<irs::containers::NodeHashMap<TableIndex, MaterializedCTEInfo>>

@@ -11,8 +11,9 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cmath>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -255,7 +256,7 @@ class Value {
   //! Render a nested value as SQL via child_to_sql
   static std::string NestedToSQLString(
     const Value& value,
-    const std::function<std::string(const Value&)>& child_to_sql);
+    absl::FunctionRef<std::string(const Value&)> child_to_sql);
 
   uintptr_t GetPointer() const;
 

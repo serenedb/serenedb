@@ -12,6 +12,7 @@
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -52,7 +53,7 @@ const IcebergTableSchema& IcebergTableMetadataSchemas::GetSchemaFromId(
 }
 
 void IcebergTableMetadataSchemas::ForEachSchema(
-  const std::function<void(const IcebergTableSchema&)>& callback) const {
+  absl::FunctionRef<void(const IcebergTableSchema&)> callback) const {
   for (auto& entry : schemas) {
     callback(*entry.second);
   }

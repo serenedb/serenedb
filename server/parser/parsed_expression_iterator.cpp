@@ -11,6 +11,8 @@
 
 #include "server/parser/parsed_expression_iterator.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/expression/list.hpp"
@@ -33,7 +35,7 @@ namespace duckdb {
 
 void ParsedExpressionIterator::EnumerateChildren(
   const ParsedExpression& expression,
-  const std::function<void(const ParsedExpression& child)>& callback) {
+  absl::FunctionRef<void(const ParsedExpression& child)> callback) {
   StackDepth::Check();
   for (const auto& child : expression.Children()) {
     callback(child);
@@ -42,7 +44,7 @@ void ParsedExpressionIterator::EnumerateChildren(
 
 void ParsedExpressionIterator::EnumerateChildren(
   ParsedExpression& expr,
-  const std::function<void(ParsedExpression& child)>& callback) {
+  absl::FunctionRef<void(ParsedExpression& child)> callback) {
   EnumerateChildren(expr, [&](std::unique_ptr<ParsedExpression>& child) {
     D_ASSERT(child);
     callback(*child);
@@ -51,8 +53,7 @@ void ParsedExpressionIterator::EnumerateChildren(
 
 void ParsedExpressionIterator::EnumerateChildren(
   ParsedExpression& expr,
-  const std::function<void(std::unique_ptr<ParsedExpression>& child)>&
-    callback) {
+  absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)> callback) {
   StackDepth::Check();
   for (auto& child : expr.ChildrenMutable()) {
     callback(child);
@@ -61,8 +62,7 @@ void ParsedExpressionIterator::EnumerateChildren(
 
 void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
   QueryNode& node,
-  const std::function<void(std::unique_ptr<ParsedExpression>& child)>&
-    callback) {
+  absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)> callback) {
   for (auto& modifier : node.modifiers) {
     switch (modifier->type) {
       case ResultModifierType::LIMIT_MODIFIER: {
@@ -97,9 +97,9 @@ void ParsedExpressionIterator::EnumerateQueryNodeModifiers(
 
 void ParsedExpressionIterator::EnumerateTableRefChildren(
   TableRef& ref,
-  const std::function<void(std::unique_ptr<ParsedExpression>& child)>&
+  absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)>
     expr_callback,
-  const std::function<void(TableRef& ref)>& ref_callback) {
+  absl::FunctionRef<void(TableRef& ref)> ref_callback) {
   StackDepth::Check();
   switch (ref.type) {
     case TableReferenceType::EXPRESSION_LIST: {
@@ -204,9 +204,9 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 
 void ParsedExpressionIterator::EnumerateQueryNodeChildren(
   QueryNode& node,
-  const std::function<void(std::unique_ptr<ParsedExpression>& child)>&
+  absl::FunctionRef<void(std::unique_ptr<ParsedExpression>& child)>
     expr_callback,
-  const std::function<void(TableRef& ref)>& ref_callback) {
+  absl::FunctionRef<void(TableRef& ref)> ref_callback) {
   StackDepth::Check();
   switch (node.type) {
     case QueryNodeType::RECURSIVE_CTE_NODE: {
@@ -386,7 +386,7 @@ void ParsedExpressionIterator::EnumerateQueryNodeChildren(
 
 void ParsedExpressionIterator::VisitExpressionClass(
   const ParsedExpression& expr, ExpressionClass expr_class,
-  const std::function<void(const ParsedExpression& child)>& callback) {
+  absl::FunctionRef<void(const ParsedExpression& child)> callback) {
   if (expr.GetExpressionClass() == expr_class) {
     callback(expr);
     return;
@@ -399,7 +399,7 @@ void ParsedExpressionIterator::VisitExpressionClass(
 
 void ParsedExpressionIterator::VisitExpressionClassMutable(
   ParsedExpression& expr, ExpressionClass expr_class,
-  const std::function<void(ParsedExpression& child)>& callback) {
+  absl::FunctionRef<void(ParsedExpression& child)> callback) {
   if (expr.GetExpressionClass() == expr_class) {
     callback(expr);
     return;

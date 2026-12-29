@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <memory>
@@ -73,7 +74,7 @@ class MemoryFileSystem : public FileSystem {
   void RemoveDirectory(const std::string& directory,
                        optional_ptr<FileOpener> opener = nullptr) override;
   bool ListFiles(const std::string& directory,
-                 const std::function<void(const std::string&, bool)>& callback,
+                 absl::FunctionRef<void(const std::string&, bool)> callback,
                  FileOpener* opener = nullptr) override;
   FileExistence TryFileExists(const std::string& filename,
                               optional_ptr<FileOpener> opener = nullptr,

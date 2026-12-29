@@ -11,6 +11,8 @@
 
 #include "server/optimizer/join_order/query_graph.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/containers/sort_unique.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -74,7 +76,7 @@ void QueryGraphEdges::CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
 
 void QueryGraphEdges::EnumerateNeighborsDFS(
   JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-  const std::function<bool(NeighborInfo&)>& callback) const {
+  absl::FunctionRef<bool(NeighborInfo&)> callback) const {
   for (auto& neighbor : info.get().neighbors) {
     if (callback(*neighbor)) {
       return;
@@ -92,7 +94,7 @@ void QueryGraphEdges::EnumerateNeighborsDFS(
 
 void QueryGraphEdges::EnumerateNeighbors(
   JoinRelationSet& node,
-  const std::function<bool(NeighborInfo&)>& callback) const {
+  absl::FunctionRef<bool(NeighborInfo&)> callback) const {
   for (idx_t j = 0; j < node.count; j++) {
     auto iter = root.children.find(node.relations[j]);
     if (iter != root.children.end()) {

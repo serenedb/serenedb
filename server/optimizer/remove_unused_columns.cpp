@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <absl/functional/function_ref.h>
 
 #include <utility>
 
@@ -1335,9 +1336,9 @@ std::pair<column_index_set::iterator, idx_t> FindShortestMatchingPath(
 
 void RemoveUnusedColumns::WritePushdownExtractColumns(
   ReferencedColumn& col,
-  const std::function<
-    ProjectionIndex(const ColumnIndex& extract_path,
-                    optional_ptr<const LogicalType> cast_type)>& callback) {
+  absl::FunctionRef<ProjectionIndex(const ColumnIndex& extract_path,
+                                    optional_ptr<const LogicalType> cast_type)>
+    callback) {
   D_ASSERT(mode == RemoveUnusedColumnsMode::APPLY);
   //! For each struct extract, replace the expression with a
   //! BoundColumnRefExpression The expression references a binding created for

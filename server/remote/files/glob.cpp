@@ -20,6 +20,7 @@
 
 #include "server/remote/files/glob.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
@@ -315,7 +316,7 @@ void ListingGlob::Emit(std::span<duckdb::OpenFileInfo> files) const {
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
                    bool markers,
                    duckdb::optional_ptr<duckdb::FileOpener> opener,
-                   const std::function<void(duckdb::OpenFileInfo&)>& callback) {
+                   absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback) {
   const auto context = duckdb::FileOpener::TryGetClientContext(opener);
   auto child = [&](std::string_view key) {
     if (!absl::StartsWith(key, prefix)) {

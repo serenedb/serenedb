@@ -12,6 +12,7 @@
 #include "server/optimizer/filter_pushdown/combiner.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 
 #include "iresearch/types/expression_type.hpp"
@@ -208,7 +209,7 @@ FilterResult FilterCombiner::AddConjuncts(std::unique_ptr<Expression> expr) {
 
 void FilterCombiner::GenerateEquivalentFilters(
   const Expression& filter,
-  const std::function<void(std::unique_ptr<Expression> filter)>& callback) {
+  absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback) {
   if (filter.IsVolatile()) {
     return;
   }
@@ -254,7 +255,7 @@ void FilterCombiner::GenerateEquivalentFilters(
 }
 
 void FilterCombiner::GenerateFilters(
-  const std::function<void(std::unique_ptr<Expression> filter)>& callback) {
+  absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback) {
   // first loop over the remaining filters
   for (auto& filter : remaining_filters) {
     callback(std::move(filter));
@@ -320,7 +321,7 @@ void FilterCombiner::GenerateFilters(
 void FilterCombiner::GenerateConstantFilters(
   Expression& node, const std::vector<ExpressionValueInformation>& constants,
   bool derived,
-  const std::function<void(std::unique_ptr<Expression> filter)>& callback) {
+  absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback) {
   auto emit = [&](std::unique_ptr<Expression> filter) {
     if (derived) {
       filter->SetRewriteGuard(RewriteGuard::DERIVED);

@@ -20,6 +20,7 @@
 
 #include "iresearch/io/files/memory_file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -492,7 +493,7 @@ void MemoryFileSystem::RemoveDirectory(const std::string& directory,
 
 bool MemoryFileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   FileOpener* opener) {
   const auto prefix = DirectoryPrefix(Normalize(directory));
   std::vector<std::pair<std::string, bool>> entries;

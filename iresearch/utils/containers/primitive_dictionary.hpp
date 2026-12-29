@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <bit>
 
 #include "iresearch/types/string_type.hpp"
@@ -116,7 +118,7 @@ class PrimitiveDictionary {
     typename U = SRC,
     typename std::enable_if<!std::is_same<U, string_t>::value, int>::type = 0>
   void IterateValues(
-    const std::function<void(const SRC&, const TGT&)>& fun) const {
+    absl::FunctionRef<void(const SRC&, const TGT&)> fun) const {
     const auto target_values =
       reinterpret_cast<const TGT*>(allocated_target.get());
     for (idx_t i = 0; i < capacity; i++) {
@@ -132,7 +134,7 @@ class PrimitiveDictionary {
   template<typename U = SRC, typename std::enable_if<
                                std::is_same<U, string_t>::value, int>::type = 0>
   void IterateValues(
-    const std::function<void(const SRC&, const TGT&)>& fun) const {
+    absl::FunctionRef<void(const SRC&, const TGT&)> fun) const {
     for (idx_t i = 0; i < capacity; i++) {
       auto& entry = dictionary[i];
       if (entry.IsEmpty()) {

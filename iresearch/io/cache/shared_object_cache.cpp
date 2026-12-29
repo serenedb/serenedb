@@ -20,6 +20,7 @@
 
 #include "iresearch/io/cache/shared_object_cache.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include "iresearch/io/buffer/pool_reservation.hpp"
@@ -98,7 +99,7 @@ std::shared_ptr<ObjectCacheEntry> SharedObjectCache::ClaimSlot(
 
 std::shared_ptr<ObjectCacheEntry> SharedObjectCache::GetOrBuildInternal(
   object_cache::KeyView lookup,
-  const std::function<std::unique_ptr<ObjectCacheEntry>()>& build) {
+  absl::FunctionRef<std::unique_ptr<ObjectCacheEntry>()> build) {
   if (auto live = GetInternal(lookup)) {
     return live;
   }

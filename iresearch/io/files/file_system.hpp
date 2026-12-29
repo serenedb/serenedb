@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
 #include <optional>
 #include <span>
 #include <string>
@@ -484,10 +485,10 @@ class FileSystem {
   //! (filename, is_dir)
   virtual bool ListFiles(
     const std::string& directory,
-    const std::function<void(const std::string&, bool)>& callback,
+    absl::FunctionRef<void(const std::string&, bool)> callback,
     FileOpener* opener = nullptr);
   bool ListFiles(const std::string& directory,
-                 const std::function<void(OpenFileInfo& info)>& callback,
+                 absl::FunctionRef<void(OpenFileInfo& info)> callback,
                  optional_ptr<FileOpener> opener = nullptr,
                  const ListFilesOptions& options = ListFilesOptions());
 
@@ -677,11 +678,11 @@ class FileSystem {
 
   virtual bool ListFilesExtended(
     const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
+    absl::FunctionRef<void(OpenFileInfo& info)> callback,
     optional_ptr<FileOpener> opener, const ListFilesOptions& options);
   virtual bool SupportsListFilesExtended() const;
   bool WalkFiles(const std::string& directory,
-                 const std::function<void(OpenFileInfo& info)>& callback,
+                 absl::FunctionRef<void(OpenFileInfo& info)> callback,
                  optional_ptr<FileOpener> opener,
                  const ListFilesOptions& options);
 

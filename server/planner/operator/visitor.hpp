@@ -13,7 +13,6 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <functional>
 #include <ranges>
 #include <vector>
 
@@ -71,11 +70,10 @@ class LogicalOperatorVisitor {
 
   static void EnumerateExpressions(
     LogicalOperator& op,
-    const std::function<void(std::unique_ptr<Expression>* child)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression>* child)> callback);
   static void EnumerateExpressions(
     const LogicalOperator& op,
-    const std::function<void(const std::unique_ptr<Expression>* child)>&
-      callback);
+    absl::FunctionRef<void(const std::unique_ptr<Expression>* child)> callback);
   //! Return the projection map owned by an operator for the given child, if any
   static optional_ptr<std::vector<ProjectionIndex>> GetProjectionMap(
     LogicalOperator& op, idx_t child_index);

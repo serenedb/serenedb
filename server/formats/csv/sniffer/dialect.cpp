@@ -9,6 +9,7 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -24,8 +25,8 @@ namespace {
 constexpr idx_t NEW_LINE_PIECE = 1 << 16;
 constexpr idx_t NEW_LINE_FIRST_PIECE = 1 << 10;
 
-std::vector<ErrorData> ForEachCandidate(
-  ClientContext& context, idx_t count, const std::function<void(idx_t)>& work) {
+std::vector<ErrorData> ForEachCandidate(ClientContext& context, idx_t count,
+                                        absl::FunctionRef<void(idx_t)> work) {
   std::vector<ErrorData> errors(count);
   std::atomic<idx_t> next{0};
   const auto run = [&] {

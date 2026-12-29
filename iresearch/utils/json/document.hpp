@@ -11,9 +11,10 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <cmath>
 #include <cstring>
-#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -721,9 +722,9 @@ class JSONValue {
   double GetDouble() const;
 
   JSONValue GetMember(std::string_view key) const;
-  void IterateArray(const std::function<void(JSONValue)>& callback) const;
+  void IterateArray(absl::FunctionRef<void(JSONValue)> callback) const;
   void IterateObject(
-    const std::function<void(std::string_view, JSONValue)>& callback) const;
+    absl::FunctionRef<void(std::string_view, JSONValue)> callback) const;
 
   std::string ToString(JSONWriteFlags flags = JSONWriteFlags::NONE) const;
 

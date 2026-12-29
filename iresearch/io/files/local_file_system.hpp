@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <span>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -168,10 +170,10 @@ class LocalFileSystem : public FileSystem {
                                optional_ptr<FileOpener> opener) override;
 
  protected:
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
-    optional_ptr<FileOpener> opener, const ListFilesOptions& options) override;
+  bool ListFilesExtended(const std::string& directory,
+                         absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                         optional_ptr<FileOpener> opener,
+                         const ListFilesOptions& options) override;
 
   bool SupportsListFilesExtended() const override { return true; }
 

@@ -20,6 +20,7 @@
 
 #include "server/remote/files/azure/file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -347,7 +348,7 @@ duckdb::FileExistence AzureFileSystem::TryDirectoryExists(
 
 bool AzureFileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(duckdb::OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   if (directory.find('*') != std::string::npos) {

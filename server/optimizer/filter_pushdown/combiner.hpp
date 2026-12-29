@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 #include <map>
 
@@ -74,11 +76,11 @@ class FilterCombiner {
   static bool ContainsNull(std::vector<Value>& in_list);
 
   void GenerateFilters(
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
   bool HasFilters();
   void GenerateEquivalentFilters(
     const Expression& filter,
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
   void GenerateTableScanFilters(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,
     std::vector<FilterPushdownResult>& pushdown_results);
@@ -119,7 +121,7 @@ class FilterCombiner {
   void GenerateConstantFilters(
     Expression& node, const std::vector<ExpressionValueInformation>& constants,
     bool derived,
-    const std::function<void(std::unique_ptr<Expression> filter)>& callback);
+    absl::FunctionRef<void(std::unique_ptr<Expression> filter)> callback);
 
   FilterPushdownResult TryPushdownConstantFilter(
     TableFilterSet& table_filters, const std::vector<ColumnIndex>& column_ids,

@@ -13,6 +13,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -508,7 +509,7 @@ class CopyToFileGlobalState : public GlobalSinkState {
     ABSL_LOCKS_EXCLUDED(lock);
   GlobalFileState& EnsureFileStateReady(
     FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun)
+    absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun)
     ABSL_LOCKS_EXCLUDED(lock);
   FileStateHandle FinalizeFileStateLocked(FileStateHandle file_state)
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
@@ -4139,7 +4140,7 @@ void CopyToFileGlobalState::RequestFileState(
 
 GlobalFileState& CopyToFileGlobalState::EnsureFileStateReady(
   FileStateHandle& file_state,
-  const std::function<void(FileStateHandle&)>& create_file_state_fun) {
+  absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun) {
   while (true) {
     std::shared_ptr<FileStateOpenJob> open_job;
     {
@@ -4373,7 +4374,7 @@ bool PhysicalCopyToFile::DirectSink() const {
 
 static GlobalFunctionData& SinkFileData(
   CopyToFileGlobalState& gstate, FileStateHandle& file_state,
-  const std::function<void(FileStateHandle&)>& create_file_state_fun) {
+  absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun) {
   auto prepare_global_state =
     gstate.prepare_global_state.load(std::memory_order_acquire);
   if (!prepare_global_state) {
@@ -4678,7 +4679,7 @@ SinkFinalizeType PhysicalCopyToFile::Finalize(
 void PhysicalCopyToFile::PrepareAndFlushBatch(
   ClientContext& context, GlobalSinkState& gstate_p,
   FileStateHandle& file_state,
-  const std::function<void(FileStateHandle&)>& create_file_state_fun,
+  absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
   std::unique_ptr<ColumnDataCollection> batch) const {
   auto [batch_analyzer, prepared_batch] = PrepareBatch(
     context, gstate_p, file_state, create_file_state_fun, std::move(batch));
@@ -4693,7 +4694,7 @@ std::pair<const CopyFunctionBatchAnalyzer, std::unique_ptr<PreparedBatchData>>
 PhysicalCopyToFile::PrepareBatch(
   ClientContext& context, GlobalSinkState& gstate_p,
   FileStateHandle& file_state,
-  const std::function<void(FileStateHandle&)>& create_file_state_fun,
+  absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
   std::unique_ptr<ColumnDataCollection> batch) const {
   auto& gstate = downCast<CopyToFileGlobalState>(gstate_p);
   const CopyFunctionBatchAnalyzer batch_analyzer(*batch, batch_size,
@@ -4707,7 +4708,7 @@ PhysicalCopyToFile::PrepareBatch(
 void PhysicalCopyToFile::FlushBatch(
   ClientContext& context, GlobalSinkState& gstate_p,
   FileStateHandle& file_state,
-  const std::function<void(FileStateHandle&)>& create_file_state_fun,
+  absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
   const CopyFunctionBatchAnalyzer& batch_analyzer,
   std::unique_ptr<PreparedBatchData> prepared_batch) const {
   auto& gstate = downCast<CopyToFileGlobalState>(gstate_p);

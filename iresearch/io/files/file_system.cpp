@@ -11,6 +11,7 @@
 
 #include "iresearch/io/files/file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -465,7 +466,7 @@ std::unique_ptr<FileHandle> FileSystem::OpenFileExtended(
 
 bool FileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(OpenFileInfo& info)> callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
   throw NotImplementedException("%s: ListFilesExtended is not implemented!",
                                 GetName());
@@ -731,7 +732,7 @@ bool FileSystem::IsDirectory(const OpenFileInfo& info) {
 
 bool FileSystem::ListFiles(
   const std::string& directory,
-  const std::function<void(const std::string&, bool)>& callback,
+  absl::FunctionRef<void(const std::string&, bool)> callback,
   FileOpener* opener) {
   if (SupportsListFilesExtended()) {
     return ListFilesExtended(
@@ -745,10 +746,10 @@ bool FileSystem::ListFiles(
   throw NotImplementedException("%s: ListFiles is not implemented!", GetName());
 }
 
-bool FileSystem::ListFiles(
-  const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
-  optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
+bool FileSystem::ListFiles(const std::string& directory,
+                           absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                           optional_ptr<FileOpener> opener,
+                           const ListFilesOptions& options) {
   if (SupportsListFilesExtended()) {
     return ListFilesExtended(directory, callback, opener, options);
   } else if (options.recursive) {
@@ -768,10 +769,10 @@ bool FileSystem::ListFiles(
   }
 }
 
-bool FileSystem::WalkFiles(
-  const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
-  optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
+bool FileSystem::WalkFiles(const std::string& directory,
+                           absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                           optional_ptr<FileOpener> opener,
+                           const ListFilesOptions& options) {
   auto each = options;
   each.recursive = false;
   bool listed = false;

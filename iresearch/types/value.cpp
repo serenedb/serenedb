@@ -11,6 +11,7 @@
 
 #include "iresearch/types/value.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
@@ -1780,7 +1781,7 @@ std::string Value::ToSQLString() const {
 
 std::string Value::NestedToSQLString(
   const Value& value,
-  const std::function<std::string(const Value&)>& child_to_sql) {
+  absl::FunctionRef<std::string(const Value&)> child_to_sql) {
   auto& type = value.type();
   switch (type.id()) {
     case LogicalTypeId::TUPLE:

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <span>
 
 #include "iresearch/io/files/file_system.hpp"
@@ -65,7 +67,7 @@ struct IcebergTableMetadataSchemas {
     int32_t field_id) const;
   const IcebergTableSchema& GetSchemaFromId(int32_t schema_id) const;
   void ForEachSchema(
-    const std::function<void(const IcebergTableSchema&)>& callback) const;
+    absl::FunctionRef<void(const IcebergTableSchema&)> callback) const;
   bool IsEmpty() const;
   IcebergTableSchema& AddSchemaOrGetExisting(
     std::shared_ptr<IcebergTableSchema> schema);

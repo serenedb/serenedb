@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/visitor.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/stack_depth.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -237,14 +239,13 @@ static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
 
 void LogicalOperatorVisitor::EnumerateExpressions(
   LogicalOperator& op,
-  const std::function<void(std::unique_ptr<Expression>* child)>& callback) {
+  absl::FunctionRef<void(std::unique_ptr<Expression>* child)> callback) {
   EnumerateOperatorExpressions(op, callback);
 }
 
 void LogicalOperatorVisitor::EnumerateExpressions(
   const LogicalOperator& op,
-  const std::function<void(const std::unique_ptr<Expression>* child)>&
-    callback) {
+  absl::FunctionRef<void(const std::unique_ptr<Expression>* child)> callback) {
   EnumerateOperatorExpressions(op, callback);
 }
 

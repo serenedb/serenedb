@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/io/files/file_system.hpp"
 #include "server/execution/operator.hpp"
 #include "server/formats/copy/overwrite_mode.hpp"
@@ -65,18 +67,17 @@ class PhysicalCopyToFile : public PhysicalOperator {
   void PrepareAndFlushBatch(
     ClientContext& context, GlobalSinkState& gstate_p,
     FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun,
+    absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
     std::unique_ptr<ColumnDataCollection> batch) const;
   std::pair<const CopyFunctionBatchAnalyzer, std::unique_ptr<PreparedBatchData>>
-  PrepareBatch(
-    ClientContext& context, GlobalSinkState& gstate_p,
-    FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun,
-    std::unique_ptr<ColumnDataCollection> batch) const;
+  PrepareBatch(ClientContext& context, GlobalSinkState& gstate_p,
+               FileStateHandle& file_state,
+               absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
+               std::unique_ptr<ColumnDataCollection> batch) const;
   void FlushBatch(
     ClientContext& context, GlobalSinkState& gstate_p,
     FileStateHandle& file_state,
-    const std::function<void(FileStateHandle&)>& create_file_state_fun,
+    absl::FunctionRef<void(FileStateHandle&)> create_file_state_fun,
     const CopyFunctionBatchAnalyzer& batch_analyzer,
     std::unique_ptr<PreparedBatchData> prepared_batch) const;
 

@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 #include <utility>
 #include <vector>
@@ -68,7 +70,7 @@ class QueryGraphEdges {
   //! Enumerate all neighbors of a given JoinRelationSet node
   void EnumerateNeighbors(
     JoinRelationSet& node,
-    const std::function<bool(NeighborInfo&)>& callback) const;
+    absl::FunctionRef<bool(NeighborInfo&)> callback) const;
   //! Create an edge in the edge_set
   void CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
                   optional_ptr<JoinPredicate> predicate,
@@ -81,7 +83,7 @@ class QueryGraphEdges {
 
   void EnumerateNeighborsDFS(
     JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-    const std::function<bool(NeighborInfo&)>& callback) const;
+    absl::FunctionRef<bool(NeighborInfo&)> callback) const;
 
  private:
   QueryEdge root;

@@ -11,6 +11,8 @@
 
 #include "server/optimizer/column_binding_replacer.hpp"
 
+#include <absl/functional/function_ref.h>
+
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/planner/column_binding_map.hpp"
@@ -506,8 +508,9 @@ void ColumnBindingRewrite::ValidateOutput(
 
 void ColumnBindingRewrite::RewriteChild(
   std::unique_ptr<LogicalOperator>& op, idx_t child_index,
-  const std::function<void(std::unique_ptr<LogicalOperator>&,
-                           BindingReplacementGraph&)>& rewrite) {
+  absl::FunctionRef<void(std::unique_ptr<LogicalOperator>&,
+                         BindingReplacementGraph&)>
+    rewrite) {
   if (child_index >= op->children.size()) {
     throw InternalException("Binding rewrite child index %llu out of range",
                             child_index);

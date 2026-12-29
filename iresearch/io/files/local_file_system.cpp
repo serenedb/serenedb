@@ -12,6 +12,7 @@
 #include "iresearch/io/files/local_file_system.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
@@ -1012,7 +1013,7 @@ bool LocalFileSystem::TryRemoveFile(const std::string& filename,
 
 bool LocalFileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(OpenFileInfo& info)> callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
   if (options.recursive) {
     return WalkFiles(directory, callback, opener, options);
@@ -2136,7 +2137,7 @@ bool LocalFileSystem::TryRemoveFile(const std::string& filename,
 
 bool LocalFileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(OpenFileInfo& info)> callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
   if (options.recursive) {
     return WalkFiles(directory, callback, opener, options);

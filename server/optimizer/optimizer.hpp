@@ -11,7 +11,8 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
 #include <string_view>
 
 #include "server/optimizer/expression_rewriter.hpp"
@@ -59,7 +60,7 @@ class Optimizer {
   friend class FilterStatisticsOptimizer;
 
   void RunBuiltInOptimizers();
-  void RunOptimizer(OptimizerType type, const std::function<void()>& callback);
+  void RunOptimizer(OptimizerType type, absl::FunctionRef<void()> callback);
   void Verify(LogicalOperator& op);
 
  public:

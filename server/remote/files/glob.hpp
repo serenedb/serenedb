@@ -20,8 +20,9 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <exception>
-#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -104,6 +105,6 @@ class ListingGlob final : public duckdb::LazyMultiFileList {
 bool ListDirectory(Store& store, std::string_view prefix, bool recursive,
                    bool markers,
                    duckdb::optional_ptr<duckdb::FileOpener> opener,
-                   const std::function<void(duckdb::OpenFileInfo&)>& callback);
+                   absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback);
 
 }  // namespace irs::httpfs

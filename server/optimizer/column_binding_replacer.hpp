@@ -11,7 +11,7 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
 
 #include "server/planner/column_binding_map.hpp"
 #include "server/planner/operator/operator.hpp"
@@ -143,8 +143,9 @@ class ColumnBindingRewrite {
   //! after the complete transformation.
   static void RewriteChild(
     std::unique_ptr<LogicalOperator>& op, idx_t child_index,
-    const std::function<void(std::unique_ptr<LogicalOperator>&,
-                             BindingReplacementGraph&)>& rewrite);
+    absl::FunctionRef<void(std::unique_ptr<LogicalOperator>&,
+                           BindingReplacementGraph&)>
+      rewrite);
   //! Apply the output-boundary view of a complete replacement graph to one
   //! parent-child edge.
   static void ApplyToChild(std::unique_ptr<LogicalOperator>& op,

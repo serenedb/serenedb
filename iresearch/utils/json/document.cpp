@@ -21,6 +21,7 @@
 #include "iresearch/utils/json/document.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -3911,7 +3912,7 @@ JSONValue JSONValue::GetMember(std::string_view key) const {
 }
 
 void JSONValue::IterateArray(
-  const std::function<void(JSONValue)>& callback) const {
+  absl::FunctionRef<void(JSONValue)> callback) const {
   if (!IsArray()) {
     return;
   }
@@ -3923,7 +3924,7 @@ void JSONValue::IterateArray(
 }
 
 void JSONValue::IterateObject(
-  const std::function<void(std::string_view, JSONValue)>& callback) const {
+  absl::FunctionRef<void(std::string_view, JSONValue)> callback) const {
   if (!IsObject()) {
     return;
   }

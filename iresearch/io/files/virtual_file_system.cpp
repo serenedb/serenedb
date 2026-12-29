@@ -12,6 +12,7 @@
 #include "iresearch/io/files/virtual_file_system.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -299,7 +300,7 @@ bool VirtualFileSystem::RemoveDirectoryExtended(
 
 bool VirtualFileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(OpenFileInfo& info)> callback,
   optional_ptr<FileOpener> opener, const ListFilesOptions& options) {
   return FindFileSystem(directory).ListFiles(directory, callback, opener,
                                              options);

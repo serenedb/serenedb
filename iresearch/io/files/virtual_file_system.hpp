@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/synchronization/mutex.h>
 
 #include <array>
@@ -138,10 +139,10 @@ class VirtualFileSystem : public FileSystem {
     optional_ptr<FileOpener> opener) override;
   bool SupportsOpenFileExtended() const override { return true; }
 
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
-    optional_ptr<FileOpener> opener, const ListFilesOptions& options) override;
+  bool ListFilesExtended(const std::string& directory,
+                         absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                         optional_ptr<FileOpener> opener,
+                         const ListFilesOptions& options) override;
 
   bool SupportsListFilesExtended() const override { return true; }
 

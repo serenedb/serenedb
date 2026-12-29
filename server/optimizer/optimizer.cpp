@@ -12,6 +12,7 @@
 #include "server/optimizer/optimizer.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 
@@ -137,7 +138,7 @@ bool Optimizer::OptimizerDisabledInternal(ClientContext& context_p,
 }
 
 void Optimizer::RunOptimizer(OptimizerType type,
-                             const std::function<void()>& callback) {
+                             absl::FunctionRef<void()> callback) {
   context.InterruptCheck();
 
   if (OptimizerDisabled(type)) {

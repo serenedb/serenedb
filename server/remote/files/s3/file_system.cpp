@@ -20,6 +20,7 @@
 
 #include "server/remote/files/s3/file_system.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/io/cache/validation.hpp"
@@ -269,7 +270,7 @@ bool S3FileSystem::CreateDirectoryExtended(
 bool S3FileSystem::List(
   const std::string& directory, bool recursive, bool markers,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
-  const std::function<void(duckdb::OpenFileInfo&)>& callback) {
+  absl::FunctionRef<void(duckdb::OpenFileInfo&)> callback) {
   const auto path = DirectoryPath(directory);
   auto [object, store] = Open(path, opener);
   return ListDirectory(*store, object.key, recursive, markers, opener,
@@ -314,7 +315,7 @@ duckdb::FileExistence S3FileSystem::TryDirectoryExists(
 
 bool S3FileSystem::ListFilesExtended(
   const std::string& directory,
-  const std::function<void(duckdb::OpenFileInfo& info)>& callback,
+  absl::FunctionRef<void(duckdb::OpenFileInfo& info)> callback,
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   return List(directory, options.recursive, false, opener, callback);

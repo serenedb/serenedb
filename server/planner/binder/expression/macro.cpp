@@ -11,6 +11,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -173,7 +174,7 @@ std::unique_ptr<ParsedExpression> InvokeOver(
 
 bool ReferencesColumn(
   std::unique_ptr<ParsedExpression>& expr,
-  const std::function<bool(const ColumnRefExpression&)>& matches) {
+  absl::FunctionRef<bool(const ColumnRefExpression&)> matches) {
   if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
     return matches(downCast<ColumnRefExpression>(*expr));
   }

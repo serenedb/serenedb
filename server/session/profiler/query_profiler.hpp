@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <deque>
 #include <utility>
 #include <vector>
@@ -192,7 +194,7 @@ class QueryProfiler {
   //! concurrent modifications This can be useful when implementing continuous
   //! profiling or making customizations
   void GetRootUnderLock(
-    const std::function<void(optional_ptr<ProfilingNode>)>& callback) {
+    absl::FunctionRef<void(optional_ptr<ProfilingNode>)> callback) {
     absl::MutexLock guard(lock);
     callback(root.get());
   }

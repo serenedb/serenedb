@@ -11,6 +11,7 @@
 
 #include "server/execution/explain/render_tree.hpp"
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_replace.h>
@@ -72,7 +73,7 @@ class TreeChildrenIterator {
   }
   template<typename T>
   static void Iterate(const T& op,
-                      const std::function<void(const T& child)>& callback) {
+                      absl::FunctionRef<void(const T& child)> callback) {
     if (HidesChildren(op)) {
       return;
     }
@@ -89,7 +90,7 @@ bool TreeChildrenIterator::HasChildren(const PhysicalOperator& op) {
 template<>
 void TreeChildrenIterator::Iterate(
   const PhysicalOperator& op,
-  const std::function<void(const PhysicalOperator& child)>& callback) {
+  absl::FunctionRef<void(const PhysicalOperator& child)> callback) {
   if (HidesChildren(op)) {
     return;
   }
@@ -106,7 +107,7 @@ bool TreeChildrenIterator::HasChildren(const PipelineRenderNode& op) {
 template<>
 void TreeChildrenIterator::Iterate(
   const PipelineRenderNode& op,
-  const std::function<void(const PipelineRenderNode& child)>& callback) {
+  absl::FunctionRef<void(const PipelineRenderNode& child)> callback) {
   if (op.child && !HidesChildren(op)) {
     callback(*op.child);
   }

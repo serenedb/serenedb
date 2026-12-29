@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
 #include <absl/strings/str_cat.h>
 
 #include <span>
@@ -327,10 +328,10 @@ class OpenerFileSystem : public FileSystem {
   void Compact(std::span<const std::string> paths) override;
 
  protected:
-  bool ListFilesExtended(
-    const std::string& directory,
-    const std::function<void(OpenFileInfo& info)>& callback,
-    optional_ptr<FileOpener> opener, const ListFilesOptions& options) override {
+  bool ListFilesExtended(const std::string& directory,
+                         absl::FunctionRef<void(OpenFileInfo& info)> callback,
+                         optional_ptr<FileOpener> opener,
+                         const ListFilesOptions& options) override {
     VerifyNoOpener(opener);
     VerifyCanAccessDirectory(directory, FileUse::Read);
     return GetFileSystem().ListFiles(directory, callback, GetOpener().get(),

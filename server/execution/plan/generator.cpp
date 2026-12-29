@@ -26,6 +26,7 @@
 #include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/aggregate/ungrouped_aggregate.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
+#include "server/execution/cte/cte.hpp"
 #include "server/execution/filter/filter.hpp"
 #include "server/execution/join/blockwise_nl_join.hpp"
 #include "server/execution/join/comparison_join.hpp"
@@ -61,11 +62,20 @@ struct RowNeeds {
     repeats |= expression.IsVolatile() || (may_lose_rows && fails);
   }
 
+  void Merge(const RowNeeds& other) {
+    repeats |= other.repeats;
+    may_lose_rows |= other.may_lose_rows;
+    can_fail |= other.can_fail;
+    limit = std::max(limit, other.limit);
+  }
+
   bool repeats = true;
   bool may_lose_rows = false;
   bool can_fail = false;
   idx_t limit = std::numeric_limits<int64_t>::max();
 };
+
+using CTEScanNeeds = reference_map_t<const PhysicalOperator, RowNeeds>;
 
 RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
                  const GroupLimit& group_limit = {}) {
@@ -104,9 +114,11 @@ void SetDistinctLimit(PhysicalTableScan& scan, RowNeeds needs) {
   }
 }
 
-void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs);
+void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
+                       CTEScanNeeds& cte_scans);
 
-void SetDistinctLimitsBelow(PhysicalJoin& join, RowNeeds needs) {
+void SetDistinctLimitsBelow(PhysicalJoin& join, RowNeeds needs,
+                            CTEScanNeeds& cte_scans) {
   needs.may_lose_rows = true;
   needs.repeats |= join.join_type == JoinType::SINGLE;
   RowNeeds subquery{.repeats = false, .may_lose_rows = true};
@@ -131,11 +143,14 @@ void SetDistinctLimitsBelow(PhysicalJoin& join, RowNeeds needs) {
   const bool right_is_subquery = join.join_type == JoinType::SEMI ||
                                  join.join_type == JoinType::ANTI ||
                                  join.join_type == JoinType::MARK;
-  SetDistinctLimits(join.children[0], left_is_subquery ? subquery : needs);
-  SetDistinctLimits(join.children[1], right_is_subquery ? subquery : needs);
+  SetDistinctLimits(join.children[0], left_is_subquery ? subquery : needs,
+                    cte_scans);
+  SetDistinctLimits(join.children[1], right_is_subquery ? subquery : needs,
+                    cte_scans);
 }
 
-void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs) {
+void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
+                       CTEScanNeeds& cte_scans) {
   StackDepth::Check();
   switch (op.type) {
     case PhysicalOperatorType::TABLE_SCAN:
@@ -169,6 +184,19 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs) {
       break;
     case PhysicalOperatorType::UNION:
       break;
+    case PhysicalOperatorType::CTE_SCAN:
+      cte_scans.emplace(op, needs);
+      return;
+    case PhysicalOperatorType::CTE: {
+      const auto& cte = downCast<PhysicalCTE>(op);
+      SetDistinctLimits(op.children[1], needs, cte_scans);
+      RowNeeds body{.repeats = cte.cte_body_has_side_effects, .limit = 1};
+      for (const PhysicalOperator& scan : cte.cte_scans) {
+        body.Merge(cte_scans[scan]);
+      }
+      SetDistinctLimits(op.children[0], body, cte_scans);
+      return;
+    }
     case PhysicalOperatorType::CROSS_PRODUCT:
       needs.may_lose_rows = true;
       break;
@@ -177,13 +205,13 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs) {
     case PhysicalOperatorType::PIECEWISE_MERGE_JOIN:
     case PhysicalOperatorType::IE_JOIN:
     case PhysicalOperatorType::BLOCKWISE_NL_JOIN:
-      SetDistinctLimitsBelow(downCast<PhysicalJoin>(op), needs);
+      SetDistinctLimitsBelow(downCast<PhysicalJoin>(op), needs, cte_scans);
       return;
     default:
       needs = {};
   }
   for (auto& child : op.children) {
-    SetDistinctLimits(child, needs);
+    SetDistinctLimits(child, needs, cte_scans);
   }
 }
 
@@ -291,7 +319,8 @@ std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(
   physical_plan->SetRoot(CreatePlan(op));
   physical_plan->Root().estimated_cardinality = op.estimated_cardinality;
   DropUnusedCTEOrders();
-  SetDistinctLimits(physical_plan->Root(), {});
+  CTEScanNeeds cte_scans;
+  SetDistinctLimits(physical_plan->Root(), {}, cte_scans);
 
   const auto debug_verify_vector = ArmedDebugVectorVerification();
   if (debug_verify_vector != DebugVectorVerification::NONE) {

@@ -46,12 +46,13 @@ using Column = DifferentRowsScanner::Column;
 
 constexpr uint32_t kBits = irs::BitsRequired<uint64_t>();
 
-constexpr uint64_t kRowsPerChunk = STANDARD_VECTOR_SIZE / 2;
-constexpr double kEveryRow =
-  1 + static_cast<double>(kRowsPerChunk) / STANDARD_VECTOR_SIZE;
+constexpr uint64_t kRowsPerRun = 2;
+constexpr uint64_t kWalkedPerRow = 4;
+constexpr uint64_t kRowsPerChunk = STANDARD_VECTOR_SIZE * 3 / 4;
+constexpr double kEveryRow = 1.5;
 
 bool TooMany(uint64_t runs, uint64_t rows, double effort) {
-  return 5 * runs > 2 * effort * rows;
+  return kRowsPerRun * runs + rows / kWalkedPerRow > effort * rows;
 }
 
 bool TooMany(const FrameRuns& runs, double effort) {
@@ -410,6 +411,9 @@ std::optional<DifferentRows> DifferentRowsScanner::ScanColumns(
       if (effort == 0) {
         rows.scanned = std::min(end, _judged.end) - begin;
         break;
+      }
+      if (_rows_per_run != 0 && row != _filtered->block.begin) {
+        effort = std::min(2 * effort, kEveryRow);
       }
       if (TooMany(1, kBits, effort)) {
         break;

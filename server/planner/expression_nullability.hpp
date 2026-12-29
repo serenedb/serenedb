@@ -16,6 +16,7 @@
 
 #include "iresearch/types/table_index.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
+#include "server/planner/operator/join_type.hpp"
 
 namespace duckdb {
 
@@ -36,6 +37,9 @@ bool ExpressionCanThrow(
   ClientContext& context, const Expression& expr,
   const std::function<bool(const BoundColumnRefExpression&)>&
     column_becomes_null);
+
+bool JoinOutputPreservesChildNonNullability(JoinType join_type,
+                                            idx_t child_idx);
 
 //! Conservatively proves that an expression cannot be NULL at a logical
 //! operator's output.

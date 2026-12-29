@@ -36,7 +36,7 @@ git submodule update --init --depth 1 --jobs=$(nproc)
 - Python 3 with PyYAML (`pip install pyyaml`, or Ubuntu's `python3-yaml`): the build generates code from specs with `scripts/codegen/`.
 - Bison >= 3.8 and Flex: they generate the parser of the Lucene query syntax
 
-The toolchain only moves forward.
+The toolchain only moves forward. An update of the compiler checks whether arm64 Linux builds still need `-enable-shrink-wrap=false`: without it, clang 23.1.8 writes unwind data that loses the return address in some functions, and an exception that crosses one of them ends the server (llvm/llvm-project issue 250323).
 
 ### Build
 

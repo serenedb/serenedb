@@ -68,6 +68,7 @@ constexpr uint64_t kDrainLimit = 64 * 1024;
 constexpr uint32_t kThrottleExtraRetries = 5;
 constexpr std::chrono::milliseconds kThrottleMaxWait{10000};
 constexpr uint64_t kMinBytesPerSecond = uint64_t{1} << 20;
+constexpr auto kSettleTime = std::chrono::seconds{3};
 
 struct Url {
   bool tls = false;
@@ -290,6 +291,18 @@ bool SameOrigin(const Url& lhs, std::string_view next) {
          absl::EqualsIgnoreCase(lhs.host, rhs.host);
 }
 
+Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
+  return timeout.count() == 0 ? Clock::duration::max() : timeout;
+}
+
+}  // namespace
+
+std::string_view MethodName(Method method) noexcept {
+  static constexpr std::string_view kNames[kMethods] = {
+    "GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"};
+  return kNames[static_cast<size_t>(method)];
+}
+
 bool IsRetryable(uint16_t status) noexcept {
   switch (status) {
     case 408:
@@ -303,18 +316,6 @@ bool IsRetryable(uint16_t status) noexcept {
     default:
       return false;
   }
-}
-
-Clock::duration Limit(std::chrono::milliseconds timeout) noexcept {
-  return timeout.count() == 0 ? Clock::duration::max() : timeout;
-}
-
-}  // namespace
-
-std::string_view MethodName(Method method) noexcept {
-  static constexpr std::string_view kNames[kMethods] = {
-    "GET", "HEAD", "PUT", "POST", "DELETE", "OPTIONS", "PATCH"};
-  return kNames[static_cast<size_t>(method)];
 }
 
 bool RetryBudget::Allows(bool throttled) const noexcept {
@@ -1082,7 +1083,8 @@ bool Exchange::Attempt() {
           ? Clock::time_point::max()
           : Clock::now() + _options.timeout +
               std::chrono::seconds{_request.expected_bytes /
-                                   kMinBytesPerSecond});
+                                   kMinBytesPerSecond},
+        _request.settles ? kSettleTime : Clock::duration::zero());
       connection.WriteHead(url, _method, _request.headers, _body_size, _options,
                            _foreign);
       auto& pieces = connection.stream.Outgoing();

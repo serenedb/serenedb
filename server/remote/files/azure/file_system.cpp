@@ -39,6 +39,7 @@
 #include "server/function/builtin/loader.hpp"
 #include "server/function/builtin/modules.hpp"
 #include "server/remote/files/glob.hpp"
+#include "server/remote/files/http_exception.hpp"
 #include "server/remote/files/settings.hpp"
 #include "server/remote/files/upload.hpp"
 #include "server/session/settings/settings.hpp"
@@ -49,9 +50,7 @@ namespace {
 constexpr uint64_t kDeletesInFlight = 64;
 
 bool Missing(const std::exception& ex) {
-  duckdb::ErrorData error{ex};
-  auto status = error.ExtraInfo().find("status_code");
-  return status != error.ExtraInfo().end() && status->second == "404";
+  return duckdb::HTTPException::StatusOf(duckdb::ErrorData{ex}) == 404;
 }
 
 std::string DirectoryKey(std::string_view path) {
@@ -215,8 +214,8 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
       Setting<uint64_t>(opener, "azure_write_blocks_in_flight", kPartsInFlight),
       1));
     config.exclusive = flags.ExclusiveCreate();
-    handle->upload =
-      std::make_unique<Upload>(store, handle->key, _buffers, config);
+    handle->upload = std::make_unique<Upload>(store, handle->key, _buffers,
+                                              config, QueryState::Get(opener));
   }
   return handle;
 }

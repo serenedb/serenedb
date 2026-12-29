@@ -12,14 +12,32 @@
 #include "server/execution/copy/output_lifecycle.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/files.hpp"
+#include "server/remote/files/http_exception.hpp"
 
 namespace duckdb {
+
+static void RemoveWhileAnswered(
+  const std::vector<std::string>& paths,
+  absl::FunctionRef<void(const std::string&)> remove) {
+  for (const auto& path : paths) {
+    try {
+      remove(path);
+    } catch (const std::exception& ex) {
+      if (RuntimeFileSystem::IsRemote(path) &&
+          !HTTPException::IsRefusal(ErrorData(ex))) {
+        return;
+      }
+    }
+  }
+}
 
 CopyOutputLifecycle::CopyOutputLifecycle(ClientContext& context_p)
   : context(context_p) {}
@@ -65,12 +83,9 @@ void CopyOutputLifecycle::Cleanup() {
     try {
       fs.RemoveFiles(files_to_remove);
     } catch (...) {  // NOLINT
-      for (auto& file : files_to_remove) {
-        try {
-          fs.TryRemoveFile(file);
-        } catch (...) {  // NOLINT
-        }
-      }
+      RemoveWhileAnswered(files_to_remove, [&](const std::string& file) {
+        fs.TryRemoveFile(file);
+      });
     }
   }
 
@@ -84,12 +99,9 @@ void CopyOutputLifecycle::Cleanup() {
   directories_to_remove.erase(
     std::ranges::unique(directories_to_remove).begin(),
     directories_to_remove.end());
-  for (auto& directory : directories_to_remove) {
-    try {
-      fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});
-    } catch (...) {  // NOLINT
-    }
-  }
+  RemoveWhileAnswered(directories_to_remove, [&](const std::string& directory) {
+    fs.RemoveDirectoryExtended(directory, {RemoveDirectoryMode::SINGLE});
+  });
 }
 
 void CopyOutputLifecycle::RegisterFile(std::string path) {

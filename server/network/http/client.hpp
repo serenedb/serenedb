@@ -64,6 +64,7 @@ inline constexpr size_t kMethods = 7;
 inline constexpr uint64_t kUnknownSize = std::numeric_limits<uint64_t>::max();
 
 std::string_view MethodName(Method method) noexcept;
+bool IsRetryable(uint16_t status) noexcept;
 
 struct Header {
   std::string_view name;
@@ -133,6 +134,7 @@ struct Options {
 struct Request {
   Method method = Method::Get;
   bool once = false;
+  bool settles = false;
   std::string_view url;
   std::span<const Header> headers;
   std::span<const std::span<const char>> body;

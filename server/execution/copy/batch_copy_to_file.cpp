@@ -413,6 +413,7 @@ SinkFinalizeType PhysicalBatchCopyToFile::FinalFlush(
   gstate.memory_manager.FinalCheck();
   if (function.copy_to_finalize && gstate.global_state) {
     function.copy_to_finalize(context, *bind_data, *gstate.global_state);
+    context.InterruptCheck();
     if (use_tmp_file) {
       PhysicalCopyToFile::MoveTmpFile(context, file_path);
     }

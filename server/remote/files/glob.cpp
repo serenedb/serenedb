@@ -36,6 +36,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/string/glob.hpp"
 #include "server/function/scalar/string/string_common.hpp"
+#include "server/remote/files/http_exception.hpp"
 #include "server/remote/files/settings.hpp"
 
 namespace irs::httpfs {
@@ -45,10 +46,8 @@ bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
   } catch (const std::exception& ex) {
-    duckdb::ErrorData data{ex};
-    auto status = data.ExtraInfo().find("status_code");
-    return status != data.ExtraInfo().end() &&
-           (status->second == "429" || status->second == "503");
+    const auto status = duckdb::HTTPException::StatusOf(duckdb::ErrorData{ex});
+    return status == 429 || status == 503;
   } catch (...) {
     return false;
   }

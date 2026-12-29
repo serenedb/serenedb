@@ -31,6 +31,7 @@
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/utils/error/data.hpp"
+#include "server/remote/files/file_system.hpp"
 #include "server/remote/files/store.hpp"
 
 namespace duckdb {
@@ -77,7 +78,8 @@ class Upload {
   };
 
   Upload(std::shared_ptr<Store> store, std::string key,
-         duckdb::BufferManager& buffers, UploadConfig config);
+         duckdb::BufferManager& buffers, UploadConfig config,
+         std::shared_ptr<QueryState> query);
   ~Upload();
 
   Claim Write(duckdb::const_data_ptr_t data, uint64_t size, uint64_t location,
@@ -147,6 +149,8 @@ class Upload {
                    bool ambiguous) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   [[noreturn]] void Fail(duckdb::ErrorData error, bool ambiguous);
   std::string ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::shared_ptr<const duckdb::ErrorData> SendAbort(
+    const std::string& upload) noexcept;
   void RunCleanup(const std::string& upload) noexcept;
   [[noreturn]] static void Throw(const Failure& failure);
   void ThrowIfFailed();
@@ -174,6 +178,7 @@ class Upload {
   const std::string _key;
   duckdb::BufferManager& _buffers;
   const UploadConfig _config;
+  const std::shared_ptr<QueryState> _query;
 
   absl::Mutex _mutex;
   Lifecycle _lifecycle ABSL_GUARDED_BY(_mutex) = Lifecycle::Active;

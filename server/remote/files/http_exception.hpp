@@ -11,12 +11,15 @@
 
 #pragma once
 
+#include <absl/strings/numbers.h>
 #include <absl/strings/str_cat.h>
 
 #include <string>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "server/network/http/client.hpp"
 
 namespace duckdb {
 
@@ -73,6 +76,20 @@ class HTTPException : public Exception {
       extra_info[absl::StrCat("header_", entry.first)] = entry.second;
     }
     return extra_info;
+  }
+
+  static uint16_t StatusOf(const ErrorData& error) {
+    const auto& info = error.ExtraInfo();
+    const auto status = info.find("status_code");
+    uint32_t code = 0;
+    return status != info.end() && absl::SimpleAtoi(status->second, &code)
+             ? code
+             : 0;
+  }
+
+  static bool IsRefusal(const ErrorData& error) {
+    const auto status = StatusOf(error);
+    return status != 0 && !irs::http::IsRetryable(status);
   }
 };
 

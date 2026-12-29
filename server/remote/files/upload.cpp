@@ -31,6 +31,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "server/remote/files/http_exception.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -192,11 +193,13 @@ void Upload::Claim::Finish() {
 }
 
 Upload::Upload(std::shared_ptr<Store> store, std::string key,
-               duckdb::BufferManager& buffers, UploadConfig config)
+               duckdb::BufferManager& buffers, UploadConfig config,
+               std::shared_ptr<QueryState> query)
   : _store{std::move(store)},
     _key{std::move(key)},
     _buffers{buffers},
-    _config{config} {}
+    _config{config},
+    _query{std::move(query)} {}
 
 Upload::~Upload() = default;
 
@@ -332,17 +335,32 @@ std::string Upload::ClaimCleanup() {
   return _upload;
 }
 
-void Upload::RunCleanup(const std::string& upload) noexcept {
-  std::shared_ptr<const duckdb::ErrorData> error;
+std::shared_ptr<const duckdb::ErrorData> Upload::SendAbort(
+  const std::string& upload) noexcept {
+  if (_query->aborts_unanswered.load(std::memory_order_relaxed)) {
+    return std::make_shared<const duckdb::ErrorData>(
+      duckdb::ExceptionType::IO,
+      "The store did not answer the abort of another upload");
+  }
   try {
     duckdb::TaskScheduler::InterruptScope held;
     _store->UploadAbort(_key, upload);
-  } catch (std::exception& ex) {
-    duckdb::ErrorData data{ex};
+    return nullptr;
+  } catch (const std::exception& ex) {
+    auto error = std::make_shared<const duckdb::ErrorData>(ex);
+    if (!duckdb::HTTPException::IsRefusal(*error)) {
+      _query->aborts_unanswered.store(true, std::memory_order_relaxed);
+    }
+    return error;
+  }
+}
+
+void Upload::RunCleanup(const std::string& upload) noexcept {
+  auto error = SendAbort(upload);
+  if (error) {
     error = std::make_shared<const duckdb::ErrorData>(
-      data.Type(), "Failed to abort the multipart upload of \"" +
-                     _store->Display(_key) + "\": " + data.RawMessage());
-  } catch (...) {
+      error->Type(), "Failed to abort the multipart upload of \"" +
+                       _store->Display(_key) + "\": " + error->RawMessage());
   }
   absl::MutexLock lock{&_mutex};
   if (error && !_failure.abort) {
@@ -913,12 +931,7 @@ bool Upload::Abort() {
   discarded.reset();
   std::shared_ptr<const duckdb::ErrorData> abort_error;
   if (owner) {
-    try {
-      duckdb::TaskScheduler::InterruptScope held;
-      _store->UploadAbort(_key, upload);
-    } catch (std::exception& ex) {
-      abort_error = std::make_shared<const duckdb::ErrorData>(ex);
-    }
+    abort_error = SendAbort(upload);
     absl::MutexLock lock{&_mutex};
     _cleanup = Cleanup::Done;
     _lifecycle = Lifecycle::Aborted;

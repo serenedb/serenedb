@@ -111,23 +111,9 @@ static void ReplaceFilterPathExpressions(std::unique_ptr<Expression>& expr) {
 
 static std::unique_ptr<Expression> ExtractFilterExpressionForPath(
   const Expression& expr, std::span<const idx_t> path) {
-  if (expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
-    auto& func = downCast<BoundFunctionExpression>(expr);
-    if (func.Function().GetName() == OptionalFilterScalarFun::NAME &&
-        func.BindInfo()) {
-      auto& data = downCast<OptionalFilterFunctionData>(*func.BindInfo());
-      return data.child_filter_expr
-               ? ExtractFilterExpressionForPath(*data.child_filter_expr, path)
-               : nullptr;
-    }
-    if (func.Function().GetName() == SelectivityOptionalFilterScalarFun::NAME &&
-        func.BindInfo()) {
-      auto& data =
-        downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
-      return data.child_filter_expr
-               ? ExtractFilterExpressionForPath(*data.child_filter_expr, path)
-               : nullptr;
-    }
+  if (ExpressionFilter::IsRootOptionalExpression(expr)) {
+    const auto child = ExpressionFilter::GetOptionalFilterChild(expr);
+    return child ? ExtractFilterExpressionForPath(*child, path) : nullptr;
   }
   if (expr.GetExpressionClass() == ExpressionClass::BOUND_CONJUNCTION &&
       expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND) {

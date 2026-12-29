@@ -442,7 +442,6 @@ sdb_unity_sources(
     table/range.cpp
     table/read_file.cpp
     table/repeat.cpp
-    table/repeat_row.cpp
     table/summary.cpp
     table/unnest.cpp
 )

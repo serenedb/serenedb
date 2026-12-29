@@ -306,10 +306,9 @@ static bool IsVariantReference(const Expression& expr) {
 }
 
 static bool MatchBoundsExpression(ClientContext& context,
-                                  const std::unique_ptr<Expression>& expr_p,
+                                  const Expression& expr,
                                   const IcebergPredicateStats& stats,
                                   const IcebergTransform& transform) {
-  auto& expr = *expr_p;
   if (BoundComparisonExpression::IsComparison(expr)) {
     const auto [input, constant, comparison_type] =
       BoundComparisonExpression::ConstantOnTheRight(
@@ -332,7 +331,7 @@ static bool MatchBoundsExpression(ClientContext& context,
       const auto& children =
         downCast<BoundConjunctionExpression>(expr).GetChildren();
       const auto matches = [&](const std::unique_ptr<Expression>& child) {
-        return MatchBoundsExpression(context, child, stats, transform);
+        return MatchBoundsExpression(context, *child, stats, transform);
       };
       return expr.GetExpressionType() == ExpressionType::CONJUNCTION_AND
                ? absl::c_all_of(children, matches)
@@ -390,32 +389,9 @@ static bool MatchBoundsExpression(ClientContext& context,
         return result != FilterPropagateResult::FILTER_ALWAYS_FALSE;
       }
 
-      auto& func = downCast<BoundFunctionExpression>(expr);
-      if (func.Function().GetName() == OptionalFilterScalarFun::NAME &&
-          func.BindInfo()) {
-        auto& data = downCast<OptionalFilterFunctionData>(*func.BindInfo());
-        if (data.child_filter_expr) {
-          return MatchBoundsExpression(context, data.child_filter_expr, stats,
-                                       transform);
-        }
-        //! child filter wasn't populated (yet?) for some reason, just be
-        //! conservative
-        return true;
-      }
-      if (func.Function().GetName() ==
-            SelectivityOptionalFilterScalarFun::NAME &&
-          func.BindInfo()) {
-        auto& data =
-          downCast<SelectivityOptionalFilterFunctionData>(*func.BindInfo());
-        if (data.child_filter_expr) {
-          return MatchBoundsExpression(context, data.child_filter_expr, stats,
-                                       transform);
-        }
-        //! child filter wasn't populated (yet?) for some reason, just be
-        //! conservative
-        return true;
-      }
-      return true;
+      //! without the filter behind an optional one, just be conservative
+      const auto child = ExpressionFilter::GetOptionalFilterChild(expr);
+      return !child || MatchBoundsExpression(context, *child, stats, transform);
     }
     default:
       //! Conservative approach: we don't know what this is, just say it doesn't
@@ -428,7 +404,7 @@ bool IcebergPredicate::MatchBounds(ClientContext& context,
                                    const ExpressionFilter& filter,
                                    const IcebergPredicateStats& stats,
                                    const IcebergTransform& transform) {
-  return MatchBoundsExpression(context, filter.expr, stats, transform);
+  return MatchBoundsExpression(context, *filter.expr, stats, transform);
 }
 
 }  // namespace duckdb

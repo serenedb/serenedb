@@ -1006,33 +1006,22 @@ static void ArrowChildToDuckDB(Vector& child, ArrowArray& array,
                                int64_t nested_offset,
                                ValidityMask& parent_mask) {
   auto& child_array = *array.children[child_idx];
-  auto& child_state = array_state.GetChild(child_idx);
-  const auto parent_offset = NumericCast<uint64_t>(array.offset);
+  const auto layout = child_type.GetPhysicalType();
   const auto set_nulls_of_parent = [&] {
     FlatVector::ValidityMutable(child).IntersectWith(parent_mask, size);
   };
   ArrowToDuckDBConversion::SetValidityMask(child, child_array, chunk_offset,
                                            size, array.offset, nested_offset);
-  switch (child_type.GetPhysicalType()) {
-    case ArrowArrayPhysicalType::DICTIONARY_ENCODED:
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBDictionary(
-        child, child_array, chunk_offset, child_state, size, child_type,
-        nested_offset, &parent_mask, parent_offset);
-      return;
-    case ArrowArrayPhysicalType::RUN_END_ENCODED:
-      ArrowToDuckDBConversion::ColumnArrowToDuckDBRunEndEncoded(
-        child, child_array, chunk_offset, child_state, size, child_type,
-        nested_offset, &parent_mask, parent_offset);
-      set_nulls_of_parent();
-      return;
-    case ArrowArrayPhysicalType::DEFAULT:
-      set_nulls_of_parent();
-      ArrowToDuckDBConversion::ColumnArrowToDuckDB(
-        child, child_array, chunk_offset, child_state, size, child_type,
-        nested_offset, &parent_mask, parent_offset, false);
-      return;
+  if (layout == ArrowArrayPhysicalType::DEFAULT) {
+    set_nulls_of_parent();
   }
-  throw NotImplementedException("ArrowArrayPhysicalType not recognized");
+  ArrowToDuckDBConversion::ColumnArrowToDuckDBEncoded(
+    child, child_array, chunk_offset, array_state.GetChild(child_idx), size,
+    child_type, nested_offset, &parent_mask,
+    NumericCast<uint64_t>(array.offset));
+  if (layout == ArrowArrayPhysicalType::RUN_END_ENCODED) {
+    set_nulls_of_parent();
+  }
 }
 
 void ArrowToDuckDBConversion::ColumnArrowToDuckDB(

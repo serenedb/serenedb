@@ -953,62 +953,36 @@ FilterPushdownResult FilterCombiner::TryPushdownOrClause(
     if (!BoundComparisonExpression::IsComparison(*child)) {
       return FilterPushdownResult::NO_PUSHDOWN;
     }
-    optional_ptr<const BoundColumnRefExpression> column_ref;
-    optional_ptr<const BoundConstantExpression> const_val;
-    auto& comp = downCast<BoundFunctionExpression>(*child);
-    auto& left = BoundComparisonExpression::Left(comp);
-    auto& right = BoundComparisonExpression::Right(comp);
-    bool invert = false;
-    if (left.GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF &&
-        right.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT) {
-      column_ref = downCast<BoundColumnRefExpression>(left);
-      const_val = downCast<BoundConstantExpression>(right);
-    } else if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-               right.GetExpressionClass() ==
-                 ExpressionClass::BOUND_COLUMN_REF) {
-      column_ref = downCast<BoundColumnRefExpression>(right);
-      const_val = downCast<BoundConstantExpression>(left);
-      invert = true;
-    } else {
+    const auto [column, constant, comparison_type] =
+      BoundComparisonExpression::ConstantOnTheRight(
+        downCast<BoundFunctionExpression>(*child));
+    if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+        constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
       // child of OR filter is not simple so we do not push the or filter down
       // at all
       return FilterPushdownResult::NO_PUSHDOWN;
     }
+    const auto& column_ref = downCast<BoundColumnRefExpression>(column);
+    const auto& value = downCast<BoundConstantExpression>(constant).GetValue();
     if (!proj_id.IsValid()) {
-      proj_id = column_ref->Binding().column_index;
-      col_type = column_ref->GetReturnType();
-    } else if (proj_id != column_ref->Binding().column_index) {
+      proj_id = column_ref.Binding().column_index;
+      col_type = column_ref.GetReturnType();
+    } else if (proj_id != column_ref.Binding().column_index) {
       return FilterPushdownResult::NO_PUSHDOWN;
     }
 
-    auto comparison_type =
-      invert ? FlipComparisonExpression(comp.GetExpressionType())
-             : comp.GetExpressionType();
-    if (const_val->GetValue().IsNull()) {
-      switch (comparison_type) {
-        case ExpressionType::COMPARE_DISTINCT_FROM: {
-          auto null_expr = std::make_unique<BoundOperatorExpression>(
-            ExpressionType::OPERATOR_IS_NOT_NULL,
-            CreateFilterTargetExpression(*column_ref));
-          conj_filter->GetChildrenMutable().push_back(std::move(null_expr));
-          break;
-        }
-        case ExpressionType::COMPARE_NOT_DISTINCT_FROM: {
-          auto null_expr = std::make_unique<BoundOperatorExpression>(
-            ExpressionType::OPERATOR_IS_NULL,
-            CreateFilterTargetExpression(*column_ref));
-          conj_filter->GetChildrenMutable().push_back(std::move(null_expr));
-          break;
-        }
-        default:
-          // if any other comparison type (i.e EQUAL, NOT_EQUAL) do not push a
-          // table filter - this is a nop since x = NULL is always falsey, and
-          // this is a chain of OR conditions, we can just ignore it
-          break;
-      }
-    } else {
-      conj_filter->GetChildrenMutable().push_back(CreateComparisonExpression(
-        *column_ref, comparison_type, const_val->GetValue()));
+    // a comparison with NULL (i.e. EQUAL, NOT_EQUAL) is never true unless it is
+    // [NOT] DISTINCT FROM: in a chain of OR conditions we can just ignore it
+    auto& filters = conj_filter->GetChildrenMutable();
+    if (!value.IsNull()) {
+      filters.push_back(
+        CreateComparisonExpression(column_ref, comparison_type, value));
+    } else if (ComparisonAcceptsNulls(comparison_type)) {
+      filters.push_back(std::make_unique<BoundOperatorExpression>(
+        comparison_type == ExpressionType::COMPARE_DISTINCT_FROM
+          ? ExpressionType::OPERATOR_IS_NOT_NULL
+          : ExpressionType::OPERATOR_IS_NULL,
+        CreateFilterTargetExpression(column_ref)));
     }
   }
   table_filters.PushFilter(

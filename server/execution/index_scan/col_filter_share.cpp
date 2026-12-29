@@ -143,16 +143,11 @@ std::optional<Interval> IntervalOf(const duckdb::Expression& expr,
   if (!duckdb::BoundComparisonExpression::IsComparison(type)) {
     return std::nullopt;
   }
-  const auto& left = duckdb::BoundComparisonExpression::Left(func);
-  const auto& right = duckdb::BoundComparisonExpression::Right(func);
-  if (IsColumn(left)) {
-    if (const auto value = NumberOf(right)) {
-      return ComparisonInterval(type, *value, domain);
-    }
-  } else if (IsColumn(right)) {
-    if (const auto value = NumberOf(left)) {
-      return ComparisonInterval(duckdb::FlipComparisonExpression(type), *value,
-                                domain);
+  const auto [column, constant, op] =
+    duckdb::BoundComparisonExpression::ConstantOnTheRight(func);
+  if (IsColumn(column)) {
+    if (const auto value = NumberOf(constant)) {
+      return ComparisonInterval(op, *value, domain);
     }
   }
   return std::nullopt;
@@ -203,11 +198,9 @@ std::optional<double> ShareOf(const duckdb::Expression& expr,
       }
       const auto& func =
         irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-      const auto& left = duckdb::BoundComparisonExpression::Left(func);
-      const auto& right = duckdb::BoundComparisonExpression::Right(func);
-      const auto value = IsColumn(left)    ? NumberOf(right)
-                         : IsColumn(right) ? NumberOf(left)
-                                           : std::nullopt;
+      const auto [column, constant, _] =
+        duckdb::BoundComparisonExpression::ConstantOnTheRight(func);
+      const auto value = IsColumn(column) ? NumberOf(constant) : std::nullopt;
       if (!value) {
         return std::nullopt;
       }

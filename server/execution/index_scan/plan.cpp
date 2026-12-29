@@ -427,18 +427,14 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
   if (!duckdb::BoundComparisonExpression::IsComparison(expr)) {
     return kNone;
   }
-  const auto& cmp = irs::utils::downCast<duckdb::BoundFunctionExpression>(expr);
-  const auto* ref = &duckdb::BoundComparisonExpression::Left(cmp);
-  const auto* cst = &duckdb::BoundComparisonExpression::Right(cmp);
-  auto type = expr.GetExpressionType();
-  if (ref->GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT) {
-    std::swap(ref, cst);
-    type = duckdb::FlipComparisonExpression(type);
-  }
+  const auto [score, bound, type] =
+    duckdb::BoundComparisonExpression::ConstantOnTheRight(
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
   if (type != duckdb::ExpressionType::COMPARE_GREATERTHAN &&
       type != duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
     return kNone;
   }
+  const auto* ref = &score;
   while (duckdb::BoundCastExpression::IsCast(*ref)) {
     const auto& child = duckdb::BoundCastExpression::Child(
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
@@ -449,11 +445,11 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
     ref = &child;
   }
   if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF ||
-      cst->GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
+      bound.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
     return kNone;
   }
   const auto& val =
-    irs::utils::downCast<duckdb::BoundConstantExpression>(*cst).GetValue();
+    irs::utils::downCast<duckdb::BoundConstantExpression>(bound).GetValue();
   if (val.IsNull() || !val.type().IsNumeric()) {
     return kNone;
   }

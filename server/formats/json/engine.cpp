@@ -376,32 +376,25 @@ bool CollectWalk(const Expression& expr, idx_t column,
     }
     case ExpressionClass::BOUND_FUNCTION: {
       auto& function = downCast<BoundFunctionExpression>(expr);
-      auto type = function.GetExpressionType();
-      if (!BoundComparisonExpression::IsComparison(type) ||
-          ComparisonAcceptsNulls(type)) {
+      if (!BoundComparisonExpression::IsComparison(function) ||
+          ComparisonAcceptsNulls(function.GetExpressionType())) {
         return false;
       }
-      auto& children = function.GetChildren();
-      idx_t side = 0;
-      if (children[0]->GetExpressionClass() ==
-          ExpressionClass::BOUND_CONSTANT) {
-        side = 1;
-        type = FlipComparisonExpression(type);
-      }
-      if (children[1 - side]->GetExpressionClass() !=
-            ExpressionClass::BOUND_CONSTANT ||
-          !WalkLeafType(children[side]->GetReturnType())) {
+      const auto [input, constant, type] =
+        BoundComparisonExpression::ConstantOnTheRight(function);
+      if (constant.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT ||
+          !WalkLeafType(input.GetReturnType())) {
         return false;
       }
       JsonPathPredicate predicate{
         column, {}, false, JsonPathCheck::COMPARE, type};
-      if (!PathOf(*children[side], predicate.path, predicate.text) ||
+      if (!PathOf(input, predicate.path, predicate.text) ||
           predicate.path.empty()) {
         return false;
       }
       predicate.constants.push_back(
-        downCast<BoundConstantExpression>(*children[1 - side]).GetValue());
-      FinishWalk(predicate, children[side]->GetReturnType());
+        downCast<BoundConstantExpression>(constant).GetValue());
+      FinishWalk(predicate, input.GetReturnType());
       out.push_back(std::move(predicate));
       return true;
     }

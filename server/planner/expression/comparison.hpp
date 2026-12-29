@@ -32,6 +32,8 @@ struct BoundComparisonExpression {
   };
   static Sides ConstantOnTheRight(
     const BoundFunctionExpression& comparison_expr);
+  static Sides ConstantOnTheRight(const Expression& left,
+                                  const Expression& right, ExpressionType type);
 
   static std::unique_ptr<Expression>& LeftMutable(
     BoundFunctionExpression& between_expr);

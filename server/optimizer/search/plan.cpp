@@ -2141,8 +2141,7 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
   if (duckdb::BoundComparisonExpression::IsComparison(*expr)) {
     const auto& cmp =
       irs::utils::downCast<duckdb::BoundFunctionExpression>(*expr);
-    auto op = cmp.GetExpressionType();
-    switch (op) {
+    switch (cmp.GetExpressionType()) {
       case ExpressionType::COMPARE_EQUAL:
       case ExpressionType::COMPARE_NOTEQUAL:
       case ExpressionType::COMPARE_LESSTHAN:
@@ -2153,26 +2152,19 @@ std::unique_ptr<duckdb::Expression> FoldColumnCast(
       default:
         return expr;
     }
-    const auto& left = duckdb::BoundComparisonExpression::Left(cmp);
-    const auto& right = duckdb::BoundComparisonExpression::Right(cmp);
+    const auto [left, right, type] =
+      duckdb::BoundComparisonExpression::ConstantOnTheRight(cmp);
     const auto* col = CastOfIntegerColumn(left);
-    const auto* constant = &right;
-    if (!col) {
-      col = CastOfIntegerColumn(right);
-      constant = &left;
-      op = duckdb::FlipComparisonExpression(op);
-    }
-    if (!col || constant->GetExpressionClass() !=
-                  duckdb::ExpressionClass::BOUND_CONSTANT) {
+    if (!col ||
+        right.GetExpressionClass() != duckdb::ExpressionClass::BOUND_CONSTANT) {
       return expr;
     }
     const auto& value =
-      irs::utils::downCast<duckdb::BoundConstantExpression>(*constant)
-        .GetValue();
+      irs::utils::downCast<duckdb::BoundConstantExpression>(right).GetValue();
     if (value.IsNull() || !IsPlainInteger(value.type())) {
       return expr;
     }
-    return CompareIntegerColumn(*col, op, value);
+    return CompareIntegerColumn(*col, type, value);
   }
   if (expr->GetExpressionType() == ExpressionType::COMPARE_BETWEEN &&
       expr->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {

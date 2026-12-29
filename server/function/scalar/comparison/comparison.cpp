@@ -222,9 +222,12 @@ const Expression& BoundComparisonExpression::Right(
 
 BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
   const BoundFunctionExpression& comparison_expr) {
-  auto& left = Left(comparison_expr);
-  auto& right = Right(comparison_expr);
-  const auto type = comparison_expr.GetExpressionType();
+  return ConstantOnTheRight(Left(comparison_expr), Right(comparison_expr),
+                            comparison_expr.GetExpressionType());
+}
+
+BoundComparisonExpression::Sides BoundComparisonExpression::ConstantOnTheRight(
+  const Expression& left, const Expression& right, ExpressionType type) {
   if (left.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
       right.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
     return {right, left, FlipComparisonExpression(type)};

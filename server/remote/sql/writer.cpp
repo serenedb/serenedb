@@ -433,26 +433,19 @@ std::string AndNamed(const SqlDialect& dialect, std::string_view column,
 bool AppendFilter(const SqlDialect& dialect, std::string& out,
                   std::string_view column, const duckdb::Expression& filter) {
   if (duckdb::BoundComparisonExpression::IsComparison(filter)) {
-    const auto& comparison =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(filter);
-    const auto& left = duckdb::BoundComparisonExpression::Left(comparison);
-    const auto& right = duckdb::BoundComparisonExpression::Right(comparison);
-    const bool flipped =
-      left.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT;
-    const auto& constant = flipped ? left : right;
+    const auto [operand, constant, type] =
+      duckdb::BoundComparisonExpression::ConstantOnTheRight(
+        irs::utils::downCast<duckdb::BoundFunctionExpression>(filter));
     if (constant.GetExpressionClass() !=
         duckdb::ExpressionClass::BOUND_CONSTANT) {
       return false;
     }
-    const auto subject = SubjectOf(dialect, column, flipped ? right : left);
+    const auto subject = SubjectOf(dialect, column, operand);
     const auto& value =
       irs::utils::downCast<duckdb::BoundConstantExpression>(constant)
         .GetValue();
-    const auto type = comparison.GetExpressionType();
     return !subject.empty() && HasLiteral(value.type()) &&
-           AppendComparison(
-             dialect, out, subject,
-             flipped ? duckdb::FlipComparisonExpression(type) : type, value);
+           AppendComparison(dialect, out, subject, type, value);
   }
   if (const auto child =
         duckdb::ExpressionFilter::GetOptionalFilterChild(filter)) {

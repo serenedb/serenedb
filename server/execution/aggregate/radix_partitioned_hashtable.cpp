@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
 
 #include <array>
 #include <bit>
@@ -2141,11 +2142,12 @@ void RadixPartitionedHashTable::Combine(ExecutionContext& context,
   MaybeRepartition(context.client, gstate, lstate, true);
 
   auto& ht = *lstate.ht;
-  DUCKDB_LOG(context.client, PhysicalOperatorLogType,
-             *context.pipeline->GetSink(), "RadixPartitionedHashTable",
-             "Combine",
-             {{"rows", absl::StrCat(ht.GetSinkCount())},
-              {"lookups", absl::StrCat(ht.GetLookupCount())}});
+  DUCKDB_LOG(
+    context.client, PhysicalOperatorLogType, PhysicalHashAggregate::TYPE,
+    {{"Groups", absl::StrJoin(op.groups, "\n", ExpressionNameFormatter())}},
+    "RadixPartitionedHashTable", "Combine",
+    {{"rows", absl::StrCat(ht.GetSinkCount())},
+     {"lookups", absl::StrCat(ht.GetLookupCount())}});
   auto spare_data = gstate.TakeSpareData(ht.GetRadixBits());
   auto lstate_data = spare_data
                        ? ht.AcquirePartitionedData(std::move(spare_data))

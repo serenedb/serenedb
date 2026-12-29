@@ -99,3 +99,37 @@ groups	wrong
 20000	0
 
 endloop
+
+# Groups that one input of a UNION ALL has already handed in leave memory with those of the other one, also while the operators are logged
+
+statement ok
+CALL enable_logging('PhysicalOperator', storage='memory');
+
+statement ok
+SET threads = 1;
+
+statement ok
+SET memory_limit = '90MB';
+
+query
+SELECT count(*) AS groups, sum(c) AS counted
+FROM (
+  SELECT k, count(*) AS c
+  FROM (SELECT lpad(g::VARCHAR, 6, '0') AS k FROM numbers WHERE v < 1000 UNION ALL SELECT lpad(g::VARCHAR, 6, '0') || repeat('text', 250) FROM numbers) u
+  GROUP BY k ORDER BY k LIMIT 40000
+) q;
+----
+groups	counted
+40000	160000
+
+statement ok
+CALL disable_logging();
+
+query
+SELECT operator_type, parameters['Groups'] AS groups, count(*) AS tables
+FROM sdb_logs_parsed('PhysicalOperator')
+WHERE class = 'RadixPartitionedHashTable' AND event = 'Combine'
+GROUP BY ALL;
+----
+operator_type	groups	tables
+HASH_GROUP_BY	#0	2

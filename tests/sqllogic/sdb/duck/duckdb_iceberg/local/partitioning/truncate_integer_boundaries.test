@@ -148,7 +148,15 @@ id
 1
 5
 
+endloop
+
+show-column-names false
+
+control comparemode duckdb
+
 # The files of other partitions are still skipped.
+foreach type INTEGER BIGINT
+
 query
 EXPLAIN ANALYZE SELECT id FROM iceberg_scan('${__TEST_DIR__}/${type}.metadata.json') WHERE n <= -100;
 ----

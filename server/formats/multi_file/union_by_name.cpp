@@ -93,7 +93,7 @@ std::vector<std::shared_ptr<BaseUnionData>> UnionByName::UnionCols(
   executor.WorkOnTasks();
 
   // now combine the result schemas
-  interface.CombineSchemas(context, union_readers, file_options.union_by_name,
+  interface.CombineSchemas(context, union_readers, file_options,
                            union_col_types, union_col_names);
   return union_readers;
 }

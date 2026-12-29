@@ -1,0 +1,48 @@
+# DOCS_TEST: sdb_merges_history
+
+statement ok
+CREATE TABLE merge_events (id BIGINT, body TEXT) WITH (compaction_interval = 0);
+
+# DOCS_TEST_BODY
+
+statement ok
+INSERT INTO merge_events SELECT i, 'event ' || i FROM range(0, 2000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) merge_events;
+
+statement ok
+INSERT INTO merge_events SELECT i, 'event ' || i FROM range(2000, 4000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) merge_events;
+
+statement ok
+DELETE FROM merge_events WHERE id < 500;
+
+statement ok
+VACUUM (COMPACT_TABLE) merge_events;
+
+query
+SELECT origin, outcome, input_docs, input_live_docs, output_docs
+FROM sdb_merges_history
+WHERE relation_id = 'merge_events'::regclass
+ORDER BY finished;
+----
+origin	outcome	input_docs	input_live_docs	output_docs
+write_out	merged	2000	2000	2000
+write_out	merged	2000	2000	2000
+vacuum	merged	4000	3500	3500
+
+query
+SELECT count(*) AS merged_segments
+FROM sdb_merges_history w
+JOIN sdb_merges_history v ON w.merge_id = ANY (v.inputs)
+WHERE v.relation_id = 'merge_events'::regclass
+  AND v.origin = 'vacuum'
+  AND w.origin = 'write_out';
+----
+merged_segments
+2
+
+# DOCS_TEST_END

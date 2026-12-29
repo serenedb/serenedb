@@ -194,7 +194,8 @@ t.statement("GRANT SELECT, INSERT ON orders TO conf_reader")
 t.statement("GRANT SELECT ON app.order_totals TO conf_reader")
 
 UNMATCHED = ("('sdb_progress', 'sdb_metrics', 'sdb_flags', 'sdb_contributors', "
-             "'sdb_licenses', 'sdb_columns', 'sdb_constraints', 'sdb_databases', "
+             "'sdb_licenses', 'sdb_merges', 'sdb_merges_history', "
+             "'sdb_columns', 'sdb_constraints', 'sdb_databases', "
              "'sdb_indexes', 'sdb_logs', 'sdb_schemas', 'sdb_tables', 'sdb_types', "
              "'sdb_views', 'pg_stat_progress_create_table_as')")
 

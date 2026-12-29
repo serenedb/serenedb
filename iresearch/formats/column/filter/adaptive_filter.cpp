@@ -150,14 +150,17 @@ void AdaptiveFilter::Count(idx_t place, const Effort& effort) {
   sum.ticks += effort.ticks;
   sum.rows += effort.rows;
   sum.dropped += effort.dropped;
-  current.ticks += effort.ticks;
-  current.rows += place == 0 ? effort.rows : 0;
+  sum.fetched += effort.fetched;
+  current.all.ticks += effort.ticks;
+  current.all.rows += place == 0 ? effort.rows : 0;
+  current.all.fetched += effort.fetched;
 }
 
 void AdaptiveFilter::Begin(Phase next, idx_t windows) {
   phase = next;
   windows_left = windows;
-  current = {.efforts = std::vector<Effort>(order.permutation.size())};
+  current.efforts.assign(order.permutation.size(), {});
+  current.all = {};
   if (timed && next != Phase::REST) {
     preemptions_before = preemptions();
   }
@@ -172,13 +175,17 @@ void AdaptiveFilter::LookAtNewData() {
 
 bool AdaptiveFilter::EndPhase() {
   if (timed && !by_cpu_time && phase != Phase::REST &&
-      preemptions() != preemptions_before) {
+      (current.all.fetched != 0 || preemptions() != preemptions_before)) {
     by_cpu_time = true;
     if (phase == Phase::TRY) {
       order.permutation = settled_order;
     }
     Begin(Phase::LOOK);
     return false;
+  }
+  fetched += current.all.fetched;
+  if (fetched != 0) {
+    wait_per_byte = static_cast<double>(waited) / static_cast<double>(fetched);
   }
   switch (phase) {
     case Phase::LOOK:
@@ -192,7 +199,7 @@ bool AdaptiveFilter::EndPhase() {
 }
 
 bool AdaptiveFilter::EndLook() {
-  settled = std::move(current);
+  std::swap(settled, current);
   settled_order = order.permutation;
   const bool moved = MoveCheaperForward();
   if (!timed) {
@@ -212,7 +219,7 @@ bool AdaptiveFilter::EndLook() {
 }
 
 bool AdaptiveFilter::EndTry() {
-  const bool kept = current.FasterThan(settled, needed);
+  const bool kept = WasFaster();
   const auto tried_order = order.permutation;
   if (!kept) {
     order.permutation = settled_order;
@@ -220,15 +227,17 @@ bool AdaptiveFilter::EndTry() {
   if (logger) {
     const auto microseconds = [](const Look& look) {
       return absl::StrFormat(
-        "%.3f", static_cast<double>(TimePoint::ToNanos(look.ticks)) / 1e3);
+        "%.3f", static_cast<double>(TimePoint::ToNanos(look.all.ticks)) / 1e3);
     };
     LogReorder(
       kept ? "kept" : "reverted",
       {{"tried", absl::StrCat("[", absl::StrJoin(tried_order, ", "), "]")},
-       {"rows", absl::StrCat(settled.rows)},
+       {"rows", absl::StrCat(settled.all.rows)},
        {"us", microseconds(settled)},
-       {"tried_rows", absl::StrCat(current.rows)},
-       {"tried_us", microseconds(current)}});
+       {"fetched", absl::StrCat(settled.all.fetched)},
+       {"tried_rows", absl::StrCat(current.all.rows)},
+       {"tried_us", microseconds(current)},
+       {"tried_fetched", absl::StrCat(current.all.fetched)}});
   }
   Rest();
   return kept;
@@ -245,7 +254,7 @@ void AdaptiveFilter::Rest() {
 bool AdaptiveFilter::DropsCheaper(idx_t behind, idx_t before) const {
   const auto spent = [&](idx_t filter) {
     const auto& effort = settled.efforts[filter];
-    return timed ? static_cast<double>(effort.ticks)
+    return timed ? Cost(effort)
                  : static_cast<double>(*order.prices[filter] * effort.rows);
   };
   return spent(behind) * CLEARLY *

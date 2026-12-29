@@ -80,7 +80,7 @@ class ConjunctionAndFilterExecutor final : public FilterExecutor {
                                                     approved_tuple_count);
       adaptive_filter.Passed(state, child, offered, approved_tuple_count);
     }
-    adaptive_filter.EndFilter();
+    adaptive_filter.EndFilter(state);
     return approved_tuple_count;
   }
 
@@ -250,7 +250,7 @@ class ConjunctionFilterCache final : public TableFilterCache {
       adaptive_filter.Passed(state, child, offered, count);
     }
     if (adapt) {
-      adaptive_filter.EndFilter();
+      adaptive_filter.EndFilter(state);
     }
   }
 

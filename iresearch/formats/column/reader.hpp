@@ -162,6 +162,8 @@ class ColumnReader {
     double read_share = 0;
     double prefix_row_bytes = 0;
     size_t advised_end = 0;
+    size_t fetched_begin = 0;
+    size_t fetched_end = 0;
     CodesPlace* unread_codes = nullptr;
     size_t newest_part = 0;
     size_t unseen_block = 0;
@@ -180,6 +182,10 @@ class ColumnReader {
     BlockWindow fetch_window{};
     std::vector<Fetch> retired_fetches;
     std::vector<ScanState> retired_states;
+
+    bool Fetches(size_t block) const noexcept {
+      return block - fetched_begin < fetched_end - fetched_begin;
+    }
   };
 
   struct SubColumn {

@@ -512,9 +512,11 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
       break;
     }
     f.deferred = false;
-    const absl::Cleanup passed = [&, offered = survivors] {
+    const absl::Cleanup passed = [&, offered = survivors,
+                                  fetched = f.scan.ctx->Fetched()] {
       if (_adaptive) {
-        _adaptive->Passed(timing, i, offered, survivors);
+        _adaptive->Passed(timing, i, offered, survivors,
+                          f.scan.ctx->Fetched() - fetched);
       }
     };
     // The cached verdict is trusted even for dynamic filters: DeadUntil
@@ -596,7 +598,7 @@ duckdb::idx_t ColFilterChain::FilterWindow(uint64_t anchor, duckdb::idx_t span,
                                        *f.column_state, null_check, target);
   }
   SDB_ASSERT(survivors == span || ListsWindowRows(sel, survivors, span));
-  if (_adaptive && _adaptive->EndFilter() && _shared_order) {
+  if (_adaptive && _adaptive->EndFilter(timing) && _shared_order) {
     PublishOrder();
   }
   return _rows.empty() ? survivors : FilterRows(anchor, span, sel, survivors);

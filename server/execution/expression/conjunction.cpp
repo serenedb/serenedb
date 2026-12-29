@@ -178,7 +178,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
       }
     }
     // adapt runtime statistics
-    state.adaptive_filter->EndFilter();
+    state.adaptive_filter->EndFilter(filter_state);
     return current_count;
   } else {
     // get runtime statistics
@@ -220,7 +220,7 @@ idx_t ExpressionExecutor::Select(const BoundConjunctionExpression& expr,
     }
 
     // adapt runtime statistics
-    state.adaptive_filter->EndFilter();
+    state.adaptive_filter->EndFilter(filter_state);
     return result_count;
   }
 }

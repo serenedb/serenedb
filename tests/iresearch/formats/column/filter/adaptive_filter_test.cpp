@@ -41,6 +41,8 @@ struct Filter {
   double passes = 1;
   std::optional<idx_t> price;
   std::function<double(const std::vector<idx_t>& earlier)> passes_after = {};
+  double fetched_per_row = 0;
+  int64_t waits_per_window = 0;
 };
 
 class AdaptiveFilterTest : public ::testing::Test {
@@ -74,13 +76,16 @@ class AdaptiveFilterTest : public ::testing::Test {
                                     ? filter.passes_after(earlier)
                                     : filter.passes);
         _filter->Count(
-          place, {.ticks = static_cast<int64_t>(rows) * filter.ticks_per_row,
-                  .rows = static_cast<idx_t>(rows),
-                  .dropped = static_cast<idx_t>(rows - left)});
+          place,
+          {.ticks = static_cast<int64_t>(rows) * filter.ticks_per_row,
+           .rows = static_cast<idx_t>(rows),
+           .dropped = static_cast<idx_t>(rows - left),
+           .fetched = static_cast<idx_t>(rows * filter.fetched_per_row)});
+        _filter->CountWait(filter.waits_per_window);
         earlier.push_back(permutation[place]);
         rows = left;
       }
-      _filter->EndFilter();
+      _filter->EndFilter({});
     }
   }
 
@@ -171,6 +176,28 @@ TEST_F(AdaptiveFilterTest, AnInterruptedTryIsTakenBackAndRepeated) {
   EXPECT_EQ(Places({0, 1}), Order());
   Run(2 * kLook);
   EXPECT_EQ(Places({1, 0}), Order());
+}
+
+TEST_F(AdaptiveFilterTest, TheFilterThatFetchesLessGoesFirst) {
+  Start({{.ticks_per_row = 10,
+          .passes = 0.001,
+          .fetched_per_row = 100,
+          .waits_per_window = 1'000'000},
+         {.ticks_per_row = 10,
+          .passes = 0.001,
+          .fetched_per_row = 5,
+          .waits_per_window = 1'000'000}});
+  Run(2 * kLook);
+  EXPECT_EQ(Order(), (Places{1, 0}));
+  Run(kLook);
+  EXPECT_EQ(Order(), (Places{1, 0}));
+}
+
+TEST_F(AdaptiveFilterTest, BytesThatCostNoWaitingDontDecide) {
+  Start({{.ticks_per_row = 10, .passes = 0.001, .fetched_per_row = 100},
+         {.ticks_per_row = 100, .passes = 0.001, .fetched_per_row = 5}});
+  Run(4 * kLook);
+  EXPECT_EQ(Order(), (Places{0, 1}));
 }
 
 TEST_F(AdaptiveFilterTest, AFilterThatNoRowReachesGetsATurnInFront) {

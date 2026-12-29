@@ -74,6 +74,9 @@ class ReadContext final : public BlockManager {
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
 
+  uint64_t Fetched() const noexcept { return _fetched; }
+  void CountFetched(uint64_t bytes) noexcept { _fetched += bytes; }
+
   duckdb::Vector Strings();
 
   uint32_t StringSize(duckdb::block_id_t block);
@@ -122,6 +125,7 @@ class ReadContext final : public BlockManager {
   duckdb::MemoryMappedFile* _mapping = nullptr;
   containers::FlatHashMap<uint64_t, uint64_t> _sizes;
   containers::NodeHashMap<field_id, FirstTouches> _pairs;
+  uint64_t _fetched = 0;
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;

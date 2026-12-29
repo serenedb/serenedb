@@ -164,7 +164,7 @@ class PushedFilters {
         step(permutation[i]);
         current.Passed(state, i, offered, approved);
       }
-      current.EndFilter();
+      current.EndFilter(state);
     }
     if constexpr (SLICE) {
       if constexpr (LAYOUT == Layout::SOURCE) {

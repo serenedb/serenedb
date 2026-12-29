@@ -2652,7 +2652,7 @@ idx_t ParquetReader::EvaluateFilters(ParquetReaderScanState& state,
       state.filter_eliminated_all_rows[permutation[i]] = true;
     }
   }
-  adaptive_filter.EndFilter();
+  adaptive_filter.EndFilter(filter_state);
   state.prefetch_metrics.filter_ran = true;
   if (filter_count > 0) {
     state.prefetch_metrics.had_match = true;

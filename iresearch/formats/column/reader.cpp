@@ -349,6 +349,9 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
   size_t block, ReadContext& ctx, const ScanColumn& column,
   ScanState* s) const {
   Readahead(block, ctx, column, s);
+  if (s && s->Fetches(block)) {
+    ctx.CountFetched(AheadBytes(block, *s));
+  }
   const auto& m = _segments[block];
   const auto& codec = *m.codec;
   const auto output = column.ForBlock(m.statistics);
@@ -401,7 +404,9 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       file->Hint(first.file_offset, HeaderBytes(first.byte_size));
       return;
     }
-    file->Hint(first.file_offset, first.byte_size);
+    if (file->Hint(first.file_offset, first.byte_size)) {
+      ctx.CountFetched(first.byte_size);
+    }
     if (first.shared_size != 0) {
       file->Hint(first.shared_offset, first.shared_size);
     }
@@ -473,6 +478,8 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
       file->Prefetch(first.shared_offset, first.shared_size);
     }
     s->advised_end = block + 1;
+    s->fetched_begin = block;
+    s->fetched_end = block + 1;
     return;
   }
   containers::SmallVector<duckdb::FileRange, kBlocksAhead> ahead;
@@ -505,6 +512,8 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     file->Hint(ahead);
   }
   s->advised_end = b;
+  s->fetched_begin = block;
+  s->fetched_end = b;
 }
 
 void ColumnReader::PrefetchPrefix(size_t block,
@@ -520,7 +529,10 @@ void ColumnReader::PrefetchPrefix(size_t block,
   if (s) {
     s->prefix_row_bytes = static_cast<double>(bytes) / segment.count;
   }
-  file->Hint(_segments[block].file_offset, bytes);
+  if (file->Hint(_segments[block].file_offset, bytes) &&
+      !(s && s->Fetches(block))) {
+    segment.ctx.CountFetched(bytes);
+  }
 }
 
 void ColumnReader::ReadaheadEntries(size_t block, const duckdb::InputFile& file,

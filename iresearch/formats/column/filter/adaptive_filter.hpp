@@ -41,6 +41,7 @@ struct AdaptiveFilterLogType {
 
 struct AdaptiveFilterState {
   int64_t since = 0;
+  int64_t ahead_of_cpu = 0;
   bool looks = false;
 };
 
@@ -66,6 +67,7 @@ class AdaptiveFilter {
     int64_t ticks = 0;
     idx_t rows = 0;
     idx_t dropped = 0;
+    idx_t fetched = 0;
   };
 
   explicit AdaptiveFilter(FilterOrder order,
@@ -77,22 +79,32 @@ class AdaptiveFilter {
   bool WasMeasured() const { return was_measured; }
 
   AdaptiveFilterState BeginFilter() const {
-    const bool looks = !order.fixed && phase != Phase::REST;
-    return {.since = looks && timed ? Now() : 0, .looks = looks};
+    AdaptiveFilterState state;
+    state.looks = !order.fixed && phase != Phase::REST;
+    if (state.looks && timed) {
+      state.since = Now();
+      state.ahead_of_cpu = by_cpu_time ? TimePoint::Now() - state.since : 0;
+    }
+    return state;
   }
-  void Passed(AdaptiveFilterState& state, idx_t place, idx_t rows, idx_t left) {
+  void Passed(AdaptiveFilterState& state, idx_t place, idx_t rows, idx_t left,
+              idx_t fetched = 0) {
     if (!state.looks) {
       return;
     }
     const auto since = std::exchange(state.since, timed ? Now() : 0);
-    Count(place, {state.since - since, rows, rows - left});
+    Count(place, {state.since - since, rows, rows - left, fetched});
   }
   void Count(idx_t place, const Effort& effort);
-  bool EndFilter() {
+  void CountWait(int64_t ticks) { waited += ticks; }
+  bool EndFilter(const AdaptiveFilterState& state) {
     if (order.fixed) {
       return false;
     }
     was_measured = true;
+    if (state.looks && by_cpu_time) {
+      CountWait(TimePoint::Now() - state.since - state.ahead_of_cpu);
+    }
     return (--windows_left == 0 || (phase == Phase::TRY && !CanStillWin())) &&
            EndPhase();
   }
@@ -117,14 +129,7 @@ class AdaptiveFilter {
 
   struct Look {
     std::vector<Effort> efforts;
-    int64_t ticks = 0;
-    idx_t rows = 0;
-
-    bool FasterThan(const Look& other, double times) const {
-      return static_cast<double>(ticks) * times *
-               static_cast<double>(other.rows) <
-             static_cast<double>(other.ticks) * static_cast<double>(rows);
-    }
+    Effort all;
   };
 
   std::vector<std::pair<std::string, std::string>> BuildInitInfo(
@@ -134,9 +139,16 @@ class AdaptiveFilter {
                        : TimePoint::Now();
   }
   bool CanSwap(idx_t idx) const;
+  double Cost(const Effort& effort) const {
+    return static_cast<double>(effort.ticks) +
+           wait_per_byte * static_cast<double>(effort.fetched);
+  }
   bool CanStillWin() const {
-    return static_cast<double>(current.ticks) * needed <
-           static_cast<double>(settled.ticks);
+    return Cost(current.all) * needed < Cost(settled.all);
+  }
+  bool WasFaster() const {
+    return Cost(current.all) * needed * static_cast<double>(settled.all.rows) <
+           Cost(settled.all) * static_cast<double>(current.all.rows);
   }
   bool DropsCheaper(idx_t behind, idx_t before) const;
   bool MoveCheaperForward();
@@ -165,6 +177,9 @@ class AdaptiveFilter {
   int64_t preemptions_before = 0;
   bool was_measured = false;
   bool by_cpu_time = false;
+  int64_t waited = 0;
+  idx_t fetched = 0;
+  double wait_per_byte = 0;
   std::shared_ptr<Logger> logger;
   std::string log_file_path;
 };

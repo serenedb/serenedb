@@ -104,10 +104,6 @@ struct IcebergManifestMetadata {
   const IcebergManifestContentType content;
 };
 
-irs::containers::FlatHashMap<std::string, std::string> GetManifestMetadataMap(
-  const IcebergTableMetadata& table_metadata,
-  const IcebergManifestMetadata& manifest_metadata);
-
 struct IcebergManifestFile {
  public:
   //! Path to the manifest AVRO file
@@ -267,11 +263,12 @@ struct IcebergManifestList {
   std::vector<IcebergManifestListEntry> GetManifestListEntries();
 
  public:
-  static LogicalType FieldSummaryType();
   static void LoadManifestFiles(const IcebergSnapshotScanInfo& snapshot_info,
                                 const IcebergTableMetadata& metadata,
                                 ClientContext& context,
-                                std::vector<IcebergManifestListEntry>& result);
+                                std::vector<IcebergManifestListEntry>& result,
+                                const std::string& iceberg_path = {},
+                                const IcebergOptions& options = {});
   static std::unique_ptr<IcebergManifestList> Load(
     const std::string& iceberg_path, const IcebergTableMetadata& metadata,
     const IcebergSnapshotScanInfo& snapshot_info, ClientContext& context,
@@ -285,28 +282,6 @@ struct IcebergManifestList {
 };
 
 namespace manifest_list {
-
-static constexpr const int32_t MANIFEST_PATH = 500;
-static constexpr const int32_t MANIFEST_LENGTH = 501;
-static constexpr const int32_t PARTITION_SPEC_ID = 502;
-static constexpr const int32_t CONTENT = 517;
-static constexpr const int32_t SEQUENCE_NUMBER = 515;
-static constexpr const int32_t MIN_SEQUENCE_NUMBER = 516;
-static constexpr const int32_t ADDED_SNAPSHOT_ID = 503;
-static constexpr const int32_t ADDED_FILES_COUNT = 504;
-static constexpr const int32_t EXISTING_FILES_COUNT = 505;
-static constexpr const int32_t DELETED_FILES_COUNT = 506;
-static constexpr const int32_t ADDED_ROWS_COUNT = 512;
-static constexpr const int32_t EXISTING_ROWS_COUNT = 513;
-static constexpr const int32_t DELETED_ROWS_COUNT = 514;
-static constexpr const int32_t PARTITIONS = 507;
-static constexpr const int32_t PARTITIONS_ELEMENT = 508;
-static constexpr const int32_t FIELD_SUMMARY_CONTAINS_NULL = 509;
-static constexpr const int32_t FIELD_SUMMARY_CONTAINS_NAN = 518;
-static constexpr const int32_t FIELD_SUMMARY_LOWER_BOUND = 510;
-static constexpr const int32_t FIELD_SUMMARY_UPPER_BOUND = 511;
-static constexpr const int32_t KEY_METADATA = 519;
-static constexpr const int32_t FIRST_ROW_ID = 520;
 
 void WriteToFile(const IcebergTableMetadata& table_metadata,
                  const IcebergManifestList& manifest_list,

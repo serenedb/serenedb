@@ -16,44 +16,14 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/struct.hpp"
-#include "server/remote/iceberg/metadata/manifest_list.hpp"
-#include "server/remote/iceberg/planning/metadata_io/manifest_reader.hpp"
+#include "server/remote/iceberg/metadata/avro_fields.hpp"
+#include "server/remote/iceberg/planning/metadata_io/read_field.hpp"
 
 namespace duckdb {
-namespace manifest_list {
-
-ManifestListReader::ManifestListReader(const AvroScan& scan)
-  : BaseManifestReader(scan) {}
-
-ManifestListReader::~ManifestListReader() = default;
-
-void ManifestListReader::Read() {
-  if (finished) {
-    return;
-  }
-  ScanInternal();
-}
+namespace {
 
 template<typename T>
-static T ReadRequiredField(
-  const char* name, const typename VectorIterator<T>::ValueEntry& entry) {
-  if (!entry.IsValid()) {
-    throw InvalidConfigurationException("required field '%s' is NULL!", name);
-  }
-  return entry.GetValueUnsafe();
-}
-
-template<typename T>
-static std::optional<T> ReadOptionalField(
-  const typename VectorIterator<T>::ValueEntry& entry) {
-  if (entry.IsValid()) {
-    return entry.GetValueUnsafe();
-  }
-  return std::nullopt;
-}
-
-template<typename T>
-static std::optional<idx_t> ReadOptionalCount(
+std::optional<idx_t> ReadOptionalCount(
   const char* name, const typename VectorIterator<T>::ValueEntry& entry) {
   if (!entry.IsValid()) {
     return std::nullopt;
@@ -66,78 +36,58 @@ static std::optional<idx_t> ReadOptionalCount(
   return NumericCast<idx_t>(value);
 }
 
-void ManifestListReader::ReadChunk(
-  DataChunk& chunk, idx_t table_format_version,
-  std::vector<IcebergManifestListEntry>& result) {
-  auto count = chunk.size();
+}  // namespace
+
+void ReadManifestListChunk(DataChunk& chunk, int32_t table_format_version,
+                           std::vector<IcebergManifestListEntry>& result) {
+  const auto count = chunk.size();
 
   //! Setup logic
 
-  //! NOTE: the order of these columns is defined by the order that they are
-  //! produced in BuildManifestListSchema see
-  //! `iceberg_avro_multi_file_reader.cpp` The manifest list has no
-  //! format-version metadata, so table_format_version is used only to traverse
-  //! this layout. Fields that may originate from a V1 list are decoded using
-  //! their backward-compatible defaults below.
-  idx_t vector_index = 0;
+  //! NOTE: The manifest list has no format-version metadata, so
+  //! table_format_version is used only to traverse the columns. Fields that may
+  //! originate from a V1 list are decoded using their backward-compatible
+  //! defaults below.
+  const auto manifest_path_entries =
+    chunk.data[ManifestListColumn::ManifestPath].Values<string_t>();
+  const auto manifest_length_entries =
+    chunk.data[ManifestListColumn::ManifestLength].Values<int64_t>();
+  const auto partition_spec_id_entries =
+    chunk.data[ManifestListColumn::PartitionSpecId].Values<int32_t>();
+  const auto added_snapshot_id_entries =
+    chunk.data[ManifestListColumn::AddedSnapshotId].Values<int64_t>();
+  const auto added_files_count_entries =
+    chunk.data[ManifestListColumn::AddedFilesCount].Values<int32_t>();
+  const auto existing_files_count_entries =
+    chunk.data[ManifestListColumn::ExistingFilesCount].Values<int32_t>();
+  const auto deleted_files_count_entries =
+    chunk.data[ManifestListColumn::DeletedFilesCount].Values<int32_t>();
+  const auto added_rows_count_entries =
+    chunk.data[ManifestListColumn::AddedRowsCount].Values<int64_t>();
+  const auto existing_rows_count_entries =
+    chunk.data[ManifestListColumn::ExistingRowsCount].Values<int64_t>();
+  const auto deleted_rows_count_entries =
+    chunk.data[ManifestListColumn::DeletedRowsCount].Values<int64_t>();
+  const auto partitions_entries =
+    chunk.data[ManifestListColumn::Partitions]
+      .Values<
+        VectorListType<VectorStructType<bool, bool, string_t, string_t>>>();
 
-  auto& manifest_path = chunk.data[vector_index++];
-  auto manifest_path_entries = manifest_path.Values<string_t>();
-
-  auto& manifest_length = chunk.data[vector_index++];
-  auto manifest_length_entries = manifest_length.Values<int64_t>();
-
-  auto& partition_spec_id = chunk.data[vector_index++];
-  auto partition_spec_id_entries = partition_spec_id.Values<int32_t>();
-
-  auto& added_snapshot_id = chunk.data[vector_index++];
-  auto added_snapshot_id_entries = added_snapshot_id.Values<int64_t>();
-
-  auto& added_files_count = chunk.data[vector_index++];
-  auto added_files_count_entries = added_files_count.Values<int32_t>();
-
-  auto& existing_files_count = chunk.data[vector_index++];
-  auto existing_files_count_entries = existing_files_count.Values<int32_t>();
-
-  auto& deleted_files_count = chunk.data[vector_index++];
-  auto deleted_files_count_entries = deleted_files_count.Values<int32_t>();
-
-  auto& added_rows_count = chunk.data[vector_index++];
-  auto added_rows_count_entries = added_rows_count.Values<int64_t>();
-
-  auto& existing_rows_count = chunk.data[vector_index++];
-  auto existing_rows_count_entries = existing_rows_count.Values<int64_t>();
-
-  auto& deleted_rows_count = chunk.data[vector_index++];
-  auto deleted_rows_count_entries = deleted_rows_count.Values<int64_t>();
-
-  //! 'partitions'
-  auto& partitions = chunk.data[vector_index++];
-  auto partitions_entries = partitions.Values<
-    VectorListType<VectorStructType<bool, bool, string_t, string_t>>>();
-
-  optional_ptr<Vector> content;
   std::optional<VectorIterator<int32_t>> content_entries;
-
-  optional_ptr<Vector> sequence_number;
   std::optional<VectorIterator<int64_t>> sequence_number_entries;
-
-  optional_ptr<Vector> min_sequence_number;
   std::optional<VectorIterator<int64_t>> min_sequence_number_entries;
-  if (table_format_version >= 2) {
-    content = chunk.data[vector_index++];
-    sequence_number = chunk.data[vector_index++];
-    min_sequence_number = chunk.data[vector_index++];
-    content_entries.emplace(content->Values<int32_t>());
-    sequence_number_entries.emplace(sequence_number->Values<int64_t>());
-    min_sequence_number_entries.emplace(min_sequence_number->Values<int64_t>());
+  if (table_format_version >= kIcebergV2) {
+    content_entries.emplace(
+      chunk.data[ManifestListColumn::Content].Values<int32_t>());
+    sequence_number_entries.emplace(
+      chunk.data[ManifestListColumn::SequenceNumber].Values<int64_t>());
+    min_sequence_number_entries.emplace(
+      chunk.data[ManifestListColumn::MinSequenceNumber].Values<int64_t>());
   }
-
-  optional_ptr<Vector> first_row_id;
   std::optional<VectorIterator<int64_t>> first_row_id_entries;
-  if (table_format_version >= 3) {
-    first_row_id = chunk.data[vector_index++];
-    first_row_id_entries.emplace(first_row_id->Values<int64_t>());
+  if (table_format_version >= kIcebergV3) {
+    first_row_id_entries.emplace(
+      chunk.data[ManifestListColumn::FirstRowId].Values<int64_t>());
   }
 
   //! Conversion logic
@@ -174,7 +124,7 @@ void ManifestListReader::ReadChunk(
       manifest.counts = std::move(manifest_counts);
     }
 
-    if (table_format_version >= 2) {
+    if (content_entries) {
       manifest.content = IcebergManifestContentType(
         ReadRequiredField<int32_t>("content", (*content_entries)[i]));
       manifest.sequence_number = ReadRequiredField<int64_t>(
@@ -190,7 +140,7 @@ void ManifestListReader::ReadChunk(
       manifest.content = IcebergManifestContentType::DATA;
     }
 
-    if (table_format_version >= 3) {
+    if (first_row_id_entries) {
       manifest.first_row_id =
         ReadOptionalField<int64_t>((*first_row_id_entries)[i]);
     }
@@ -207,28 +157,15 @@ void ManifestListReader::ReadChunk(
           ReadRequiredField<bool>("contains_null", contains_null_entry);
         auto contains_nan_entry = summary_entry.template GetChildValue<1>();
         summary.contains_nan = ReadOptionalField<bool>(contains_nan_entry);
-        auto lower_bound_entry = summary_entry.template GetChildValue<2>();
-        if (lower_bound_entry.IsValid()) {
-          auto& str = lower_bound_entry.GetValueUnsafe();
-          summary.lower_bound =
-            Value::BLOB(const_data_ptr_cast(str.GetData()), str.GetSize());
-        } else {
-          summary.lower_bound = Value(LogicalType::BLOB);
-        }
-        auto upper_bound_entry = summary_entry.template GetChildValue<3>();
-        if (upper_bound_entry.IsValid()) {
-          auto& str = upper_bound_entry.GetValueUnsafe();
-          summary.upper_bound =
-            Value::BLOB(const_data_ptr_cast(str.GetData()), str.GetSize());
-        } else {
-          summary.upper_bound = Value(LogicalType::BLOB);
-        }
-        summaries.push_back(summary);
+        summary.lower_bound =
+          ReadBlobField(summary_entry.template GetChildValue<2>());
+        summary.upper_bound =
+          ReadBlobField(summary_entry.template GetChildValue<3>());
+        summaries.push_back(std::move(summary));
       }
     }
     result.push_back(std::move(manifest));
   }
 }
 
-}  // namespace manifest_list
 }  // namespace duckdb

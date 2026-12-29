@@ -18,130 +18,80 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/list.hpp"
 #include "iresearch/vector/string.hpp"
 #include "iresearch/vector/struct.hpp"
+#include "server/remote/iceberg/metadata/avro_fields.hpp"
+#include "server/remote/iceberg/planning/metadata_io/read_field.hpp"
 
 namespace duckdb {
-namespace manifest_file {
+namespace {
 
-ManifestReader::ManifestReader(const AvroScan& scan)
-  : BaseManifestReader(scan) {}
+using CountsColumn = VectorListType<VectorStructType<int32_t, int64_t>>;
+using BoundsColumn = VectorListType<VectorStructType<int32_t, string_t>>;
 
-ManifestReader::~ManifestReader() = default;
-
-void ManifestReader::Read() {
-  if (finished) {
-    return;
-  }
-  ScanInternal();
-}
-
-using IntStringMapEntries =
-  VectorIterator<VectorListType<VectorStructType<int32_t, string_t>>>;
-using IntIntMapEntries =
-  VectorIterator<VectorListType<VectorStructType<int32_t, int64_t>>>;
-using Int32ListEntries = VectorIterator<VectorListType<int32_t>>;
-using Int64ListEntries = VectorIterator<VectorListType<int64_t>>;
-using Int32Entries = VectorIterator<int32_t>;
-using Int64Entries = VectorIterator<int64_t>;
-using StringEntries = VectorIterator<string_t>;
-
-template<typename T, typename ENTRY>
-static T ReadRequiredField(const char* name, const ENTRY& entry) {
+irs::containers::FlatHashMap<int32_t, Value> ReadBounds(
+  const VectorIterator<BoundsColumn>::ValueEntry& entry) {
+  irs::containers::FlatHashMap<int32_t, Value> bounds;
   if (!entry.IsValid()) {
-    throw InvalidConfigurationException("required field '%s' is NULL!", name);
+    return bounds;
   }
-  return entry.GetValueUnsafe();
+  bounds.reserve(entry.GetListLength());
+  for (const auto bound : entry.GetChildValues()) {
+    bounds[bound.template GetChildValue<0>().GetValueUnsafe()] =
+      ReadBlobField(bound.template GetChildValue<1>());
+  }
+  return bounds;
 }
 
-template<typename T, typename ENTRY>
-static std::optional<T> ReadOptionalField(const ENTRY& entry) {
-  if (entry.IsValid()) {
-    return entry.GetValueUnsafe();
-  }
-  return std::nullopt;
-}
-
-static irs::containers::FlatHashMap<int32_t, Value> GetBounds(
-  const IntStringMapEntries::ValueEntry& entry) {
-  irs::containers::FlatHashMap<int32_t, Value> parsed_bounds;
+irs::containers::FlatHashMap<int32_t, int64_t> ReadCounts(
+  const char* name, const VectorIterator<CountsColumn>::ValueEntry& entry) {
+  irs::containers::FlatHashMap<int32_t, int64_t> counts;
   if (!entry.IsValid()) {
-    return parsed_bounds;
+    return counts;
   }
-
-  for (const auto bounds_entry : entry.GetChildValues()) {
-    auto key_entry = bounds_entry.template GetChildValue<0>();
-    auto value_entry = bounds_entry.template GetChildValue<1>();
-    auto value = Value(LogicalType::BLOB);
-    if (value_entry.IsValid()) {
-      auto& str = value_entry.GetValueUnsafe();
-      value = Value::BLOB(const_data_ptr_cast(str.GetData()), str.GetSize());
-    }
-    parsed_bounds[key_entry.GetValueUnsafe()] = value;
-  }
-  return parsed_bounds;
-}
-
-static irs::containers::FlatHashMap<int32_t, int64_t> GetCounts(
-  const char* name, const IntIntMapEntries::ValueEntry& entry) {
-  irs::containers::FlatHashMap<int32_t, int64_t> parsed_counts;
-  if (!entry.IsValid()) {
-    return parsed_counts;
-  }
-
-  for (const auto count_entry : entry.GetChildValues()) {
-    auto key_entry = count_entry.template GetChildValue<0>();
-    auto value_entry = count_entry.template GetChildValue<1>();
-    auto key = key_entry.GetValueUnsafe();
-    if (!value_entry.IsValid()) {
+  counts.reserve(entry.GetListLength());
+  for (const auto count : entry.GetChildValues()) {
+    const auto id = count.template GetChildValue<0>().GetValueUnsafe();
+    const auto value = count.template GetChildValue<1>();
+    if (!value.IsValid()) {
       throw InvalidConfigurationException(
-        "'%s' map's value for key '%d' is NULL", name, key);
+        "'%s' map's value for key '%d' is NULL", name, id);
     }
-    parsed_counts[key] = value_entry.GetValueUnsafe();
+    counts[id] = value.GetValueUnsafe();
   }
-  return parsed_counts;
+  return counts;
 }
 
 template<typename T>
-static std::vector<T> GetListTemplated(
+std::vector<T> ReadList(
   const char* name,
   const typename VectorIterator<VectorListType<T>>::ValueEntry& entry) {
   std::vector<T> result;
   if (!entry.IsValid()) {
     return result;
   }
-  for (const auto list_entry : entry.GetChildValues()) {
-    if (!list_entry.IsValid()) {
+  result.reserve(entry.GetListLength());
+  for (const auto value : entry.GetChildValues()) {
+    if (!value.IsValid()) {
       throw InvalidConfigurationException("'%s' list contains NULL", name);
     }
-    result.push_back(list_entry.GetValueUnsafe());
+    result.push_back(value.GetValueUnsafe());
   }
-
   return result;
 }
 
-static std::vector<int32_t> GetEqualityIds(
-  const Int32ListEntries::ValueEntry& entry) {
-  return GetListTemplated<int32_t>("equality_ids", entry);
-}
+}  // namespace
 
-static std::vector<int64_t> GetSplitOffsets(
-  const Int64ListEntries::ValueEntry& entry) {
-  return GetListTemplated<int64_t>("split_offsets", entry);
-}
-
-void ManifestReader::ReadChunk(
+void ReadManifestChunk(
   DataChunk& chunk,
   const std::map<idx_t, LogicalType>& partition_field_id_to_type,
-  IcebergManifestReaderInput& input,
+  const IcebergManifestMetadata& metadata,
+  const IcebergPartitionSpec& partition_spec, int32_t table_format_version,
   std::vector<IcebergManifestEntry>& result) {
-  idx_t count = chunk.size();
-  auto& partition_spec = input.partition_spec;
-  auto& manifest_format_version = input.metadata.format_version;
-  auto& table_format_version = input.table_format_version;
+  const idx_t count = chunk.size();
+  const auto manifest_format_version = metadata.format_version;
   if (manifest_format_version > table_format_version) {
     throw InvalidConfigurationException(
       "Manifest file has format-version %d, which is newer than the table's "
@@ -150,105 +100,61 @@ void ManifestReader::ReadChunk(
   }
 
   //! Setup logic
+  const auto status_entries =
+    chunk.data[ManifestColumn::Status].Values<int32_t>();
+  const auto snapshot_id_entries =
+    chunk.data[ManifestColumn::SnapshotId].Values<int64_t>();
+  const auto sequence_number_entries =
+    chunk.data[ManifestColumn::SequenceNumber].Values<int64_t>();
+  const auto file_sequence_number_entries =
+    chunk.data[ManifestColumn::FileSequenceNumber].Values<int64_t>();
 
-  //! NOTE: the order of these columns is defined by the order that they are
-  //! produced in BuildManifestSchema see `iceberg_avro_multi_file_reader.cpp`
-  idx_t vector_index = 0;
+  auto& fields = StructVector::GetEntries(chunk.data[ManifestColumn::DataFile]);
+  const auto file_path_entries =
+    fields[DataFileField::FilePath].Values<string_t>();
+  const auto file_format_entries =
+    fields[DataFileField::FileFormat].Values<string_t>();
+  auto& partition = fields[DataFileField::Partition];
+  const auto record_count_entries =
+    fields[DataFileField::RecordCount].Values<int64_t>();
+  const auto file_size_in_bytes_entries =
+    fields[DataFileField::FileSizeInBytes].Values<int64_t>();
+  const auto column_sizes_entries =
+    fields[DataFileField::ColumnSizes].Values<CountsColumn>();
+  const auto value_counts_entries =
+    fields[DataFileField::ValueCounts].Values<CountsColumn>();
+  const auto null_value_counts_entries =
+    fields[DataFileField::NullValueCounts].Values<CountsColumn>();
+  const auto nan_value_counts_entries =
+    fields[DataFileField::NanValueCounts].Values<CountsColumn>();
+  const auto lower_bounds_entries =
+    fields[DataFileField::LowerBounds].Values<BoundsColumn>();
+  const auto upper_bounds_entries =
+    fields[DataFileField::UpperBounds].Values<BoundsColumn>();
+  const auto split_offsets_entries =
+    fields[DataFileField::SplitOffsets].Values<VectorListType<int64_t>>();
+  const auto equality_ids_entries =
+    fields[DataFileField::EqualityIds].Values<VectorListType<int32_t>>();
+  const auto sort_order_id_entries =
+    fields[DataFileField::SortOrderId].Values<int32_t>();
 
-  auto& status = chunk.data[vector_index++];
-  auto status_entries = status.Values<int32_t>();
-
-  auto& snapshot_id = chunk.data[vector_index++];
-  auto snapshot_id_entries = snapshot_id.Values<int64_t>();
-
-  auto& sequence_number = chunk.data[vector_index++];
-  auto sequence_number_entries = sequence_number.Values<int64_t>();
-
-  auto& file_sequence_number = chunk.data[vector_index++];
-  auto file_sequence_number_entries = file_sequence_number.Values<int64_t>();
-
-  auto& data_file = chunk.data[vector_index++];
-  idx_t entry_index = 0;
-  auto& data_file_entries = StructVector::GetEntries(data_file);
-  auto& file_path = data_file_entries[entry_index++];
-  auto file_path_entries = file_path.Values<string_t>();
-
-  auto& file_format = data_file_entries[entry_index++];
-  auto file_format_entries = file_format.Values<string_t>();
-
-  auto& partition = data_file_entries[entry_index++];
-
-  auto& record_count = data_file_entries[entry_index++];
-  auto record_count_entries = record_count.Values<int64_t>();
-
-  auto& file_size_in_bytes = data_file_entries[entry_index++];
-  auto file_size_in_bytes_entries = file_size_in_bytes.Values<int64_t>();
-
-  auto& column_sizes = data_file_entries[entry_index++];
-  auto column_sizes_entries =
-    column_sizes.Values<VectorListType<VectorStructType<int32_t, int64_t>>>();
-
-  auto& value_counts = data_file_entries[entry_index++];
-  auto value_counts_entries =
-    value_counts.Values<VectorListType<VectorStructType<int32_t, int64_t>>>();
-
-  auto& null_value_counts = data_file_entries[entry_index++];
-  auto null_value_counts_entries =
-    null_value_counts
-      .Values<VectorListType<VectorStructType<int32_t, int64_t>>>();
-
-  auto& nan_value_counts = data_file_entries[entry_index++];
-  auto nan_value_counts_entries =
-    nan_value_counts
-      .Values<VectorListType<VectorStructType<int32_t, int64_t>>>();
-
-  auto& lower_bounds = data_file_entries[entry_index++];
-  auto lower_bounds_entries =
-    lower_bounds.Values<VectorListType<VectorStructType<int32_t, string_t>>>();
-
-  auto& upper_bounds = data_file_entries[entry_index++];
-  auto upper_bounds_entries =
-    upper_bounds.Values<VectorListType<VectorStructType<int32_t, string_t>>>();
-
-  auto& split_offsets = data_file_entries[entry_index++];
-  auto split_offsets_entries = split_offsets.Values<VectorListType<int64_t>>();
-
-  auto& equality_ids = data_file_entries[entry_index++];
-  auto equality_ids_entries = equality_ids.Values<VectorListType<int32_t>>();
-
-  auto& sort_order_id = data_file_entries[entry_index++];
-  auto sort_order_id_entries = sort_order_id.Values<int32_t>();
-
-  optional_ptr<Vector> content;
-  std::optional<Int32Entries> content_entries;
-  optional_ptr<Vector> referenced_data_file;
-  std::optional<StringEntries> referenced_data_file_entries;
-  if (table_format_version >= 2) {
-    content = data_file_entries[entry_index++];
-    content_entries.emplace(content->Values<int32_t>());
-
-    referenced_data_file = data_file_entries[entry_index++];
+  std::optional<VectorIterator<int32_t>> content_entries;
+  std::optional<VectorIterator<string_t>> referenced_data_file_entries;
+  if (manifest_format_version >= kIcebergV2) {
+    content_entries.emplace(fields[DataFileField::Content].Values<int32_t>());
     referenced_data_file_entries.emplace(
-      referenced_data_file->Values<string_t>());
+      fields[DataFileField::ReferencedDataFile].Values<string_t>());
   }
-
-  optional_ptr<Vector> first_row_id;
-  std::optional<Int64Entries> first_row_id_entries;
-  if (table_format_version >= 3) {
-    first_row_id = data_file_entries[entry_index++];
-    first_row_id_entries.emplace(first_row_id->Values<int64_t>());
-  }
-  optional_ptr<Vector> content_offset;
-  std::optional<Int64Entries> content_offset_entries;
-
-  optional_ptr<Vector> content_size_in_bytes;
-  std::optional<Int64Entries> content_size_in_bytes_entries;
-  if (table_format_version >= 3) {
-    content_offset = data_file_entries[entry_index++];
-    content_size_in_bytes = data_file_entries[entry_index++];
-    content_offset_entries.emplace(content_offset->Values<int64_t>());
+  std::optional<VectorIterator<int64_t>> first_row_id_entries;
+  std::optional<VectorIterator<int64_t>> content_offset_entries;
+  std::optional<VectorIterator<int64_t>> content_size_in_bytes_entries;
+  if (manifest_format_version >= kIcebergV3) {
+    first_row_id_entries.emplace(
+      fields[DataFileField::FirstRowId].Values<int64_t>());
+    content_offset_entries.emplace(
+      fields[DataFileField::ContentOffset].Values<int64_t>());
     content_size_in_bytes_entries.emplace(
-      content_size_in_bytes->Values<int64_t>());
+      fields[DataFileField::ContentSizeInBytes].Values<int64_t>());
   }
 
   std::vector<std::pair<uint64_t, std::reference_wrapper<Vector>>>
@@ -287,16 +193,19 @@ void ManifestReader::ReadChunk(
     data_file.file_size_in_bytes = ReadRequiredField<int64_t>(
       "file_size_in_bytes", file_size_in_bytes_entries[i]);
 
-    data_file.lower_bounds = GetBounds(lower_bounds_entries[i]);
-    data_file.upper_bounds = GetBounds(upper_bounds_entries[i]);
-    data_file.column_sizes = GetCounts("column_sizes", column_sizes_entries[i]);
-    data_file.value_counts = GetCounts("value_counts", value_counts_entries[i]);
+    data_file.lower_bounds = ReadBounds(lower_bounds_entries[i]);
+    data_file.upper_bounds = ReadBounds(upper_bounds_entries[i]);
+    data_file.column_sizes =
+      ReadCounts("column_sizes", column_sizes_entries[i]);
+    data_file.value_counts =
+      ReadCounts("value_counts", value_counts_entries[i]);
     data_file.null_value_counts =
-      GetCounts("null_value_counts", null_value_counts_entries[i]);
+      ReadCounts("null_value_counts", null_value_counts_entries[i]);
     data_file.nan_value_counts =
-      GetCounts("nan_value_counts", nan_value_counts_entries[i]);
+      ReadCounts("nan_value_counts", nan_value_counts_entries[i]);
 
-    data_file.split_offsets = GetSplitOffsets(split_offsets_entries[i]);
+    data_file.split_offsets =
+      ReadList<int64_t>("split_offsets", split_offsets_entries[i]);
     data_file.sort_order_id =
       ReadOptionalField<int32_t>(sort_order_id_entries[i]);
 
@@ -306,13 +215,12 @@ void ManifestReader::ReadChunk(
     entry.SetSnapshotId(ReadOptionalField<int64_t>(snapshot_id_entries[i]));
 
     //! >= V2
-    if (manifest_format_version >= 2) {
-      D_ASSERT(content_entries);
-      D_ASSERT(referenced_data_file_entries);
+    if (content_entries) {
       data_file.content =
         (IcebergManifestEntryContentType)ReadRequiredField<int32_t>(
           "content", (*content_entries)[i]);
-      data_file.equality_ids = GetEqualityIds(equality_ids_entries[i]);
+      data_file.equality_ids =
+        ReadList<int32_t>("equality_ids", equality_ids_entries[i]);
 
       entry.SetSequenceNumber(
         ReadOptionalField<int64_t>(sequence_number_entries[i]));
@@ -333,10 +241,7 @@ void ManifestReader::ReadChunk(
     }
 
     //! >= V3
-    if (manifest_format_version >= 3) {
-      D_ASSERT(first_row_id_entries);
-      D_ASSERT(content_offset_entries);
-      D_ASSERT(content_size_in_bytes_entries);
+    if (first_row_id_entries) {
       data_file.SetFirstRowId(
         ReadOptionalField<int64_t>((*first_row_id_entries)[i]));
       data_file.content_offset =
@@ -353,5 +258,4 @@ void ManifestReader::ReadChunk(
   }
 }
 
-}  // namespace manifest_file
 }  // namespace duckdb

@@ -151,6 +151,7 @@ add_library(
     remote/cloud/gcp/credentials_test.cpp
     remote/files/files_test.cpp
     remote/iceberg/deletes/delete_data_test.cpp
+    remote/iceberg/metadata/avro_fields_test.cpp
     remote/source_test.cpp
     remote/sql/writer_test.cpp
     remote/test_source.cpp

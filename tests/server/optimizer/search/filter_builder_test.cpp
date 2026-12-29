@@ -3337,7 +3337,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoDistance) {
 
 TEST_F(SearchFilterBuilderTest, test_Boost_GeoIntersects) {
   std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
+    {.id = 1, .type = duckdb::LogicalType::JSON(), .name = "g"}};
   irs::BooleanFilter expected;
   AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
                irs::GeoFilterType::Intersects)
@@ -3352,7 +3352,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains) {
   // ST_Contains(field, shape) -> IsContained (filter shape is contained
   // within indexed data).
   std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
+    {.id = 1, .type = duckdb::LogicalType::JSON(), .name = "g"}};
   irs::BooleanFilter expected;
   AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
                irs::GeoFilterType::IsContained)
@@ -3367,7 +3367,7 @@ TEST_F(SearchFilterBuilderTest, test_Boost_GeoContains_SwappedArgs) {
   // ST_Contains(shape, field) -> Contains (filter shape contains indexed
   // data); the boost should still propagate.
   std::vector<ColumnSpec> columns{
-    {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "g"}};
+    {.id = 1, .type = duckdb::LogicalType::JSON(), .name = "g"}};
   irs::BooleanFilter expected;
   AddGeoFilter(expected, 1, GeoPointFromDegrees(20, 10),
                irs::GeoFilterType::Contains)

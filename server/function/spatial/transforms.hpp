@@ -26,10 +26,14 @@
 #include "iresearch/utils/geo/columns.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/projection.hpp"
+#include "server/function/scalar_function.hpp"
 
 namespace duckdb {
 
 irs::geo::ProjectionSpec ProjectionOf(uint32_t srid, std::string_view function);
+
+irs::geo::ProjectionSpec ProjectionOfInput(const BindScalarFunctionInput& input,
+                                           std::string_view function);
 
 void Reproject(const irs::geo::Reprojection& reprojection,
                const irs::geo::Vertices& vertices, irs::geo::Columns& into,

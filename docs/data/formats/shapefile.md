@@ -65,7 +65,7 @@ When the `.cpg` file names another encoding than those two, text attributes are 
 | Null | `NULL` |
 | MultiPatch | Not supported: the query fails |
 
-Shapes with Z or M coordinates keep them. An M value below -10<sup>38</sup> stands for a missing one, and a shape without any M value has no M axis.
+Shapes with Z or M coordinates keep them. An M value below `-1e38` stands for a missing one, and a shape without any M value has no M axis.
 
 ### Attributes
 

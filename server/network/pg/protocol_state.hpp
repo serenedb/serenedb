@@ -28,6 +28,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
@@ -53,7 +54,8 @@ inline bool SameColumnType(const duckdb::LogicalType& lhs,
   if (lhs.id() != rhs.id()) {
     return false;
   }
-  if (lhs.id() == duckdb::LogicalTypeId::DECIMAL) {
+  if (lhs.id() == duckdb::LogicalTypeId::DECIMAL ||
+      duckdb::GeoType::IsGeo(lhs)) {
     return true;
   }
   if (lhs.id() == duckdb::LogicalTypeId::LIST) {
@@ -128,6 +130,14 @@ class Statement {
     }
   }
 
+  const duckdb::LogicalType* ResolvedShape(
+    const duckdb::Identifier& parameter) const {
+    const auto known = _resolved_hints.find(parameter);
+    return known != _resolved_hints.end() &&
+               duckdb::GeoType::IsGeo(duckdb::InnermostType(known->second))
+             ? &known->second
+             : nullptr;
+  }
   PlanPtr Resolution(const PlanPtr& base, const TypesByName& hints) const {
     return base && base == _prepared && _resolved_hints == hints ? _resolved
                                                                  : nullptr;

@@ -160,6 +160,33 @@ constexpr BuiltinMacro kMacros[] = {
    "g.f_table_schema = schema_name AND g.f_table_name = table_name AND "
    "g.f_geometry_column = column_name), error('find_srid() - could not find "
    "the geometry column'))"},
+  {.name = "st_findextent",
+   .parameters = {{"schema_name"}, {"table_name"}, {"column_name"}},
+   .expression =
+     "(SELECT st_extent(COLUMNS(lambda c: c = column_name)::geometry) "
+     "FROM query_table(concat_ws('.', quote_ident(schema_name), "
+     "quote_ident(table_name))))"},
+  {"st_findextent",
+   {{"table_name"}, {"column_name"}},
+   "st_findextent(NULL, table_name, column_name)"},
+  {.name = "st_estimatedextent",
+   .parameters = {{"schema_name"},
+                  {"table_name"},
+                  {"column_name"},
+                  {.name = "parent_only", .default_value = "false"}},
+   .expression =
+     "(SELECT CASE WHEN isfinite(e.x_min) AND isfinite(e.x_max) "
+     "AND isfinite(e.y_min) AND isfinite(e.y_max) THEN "
+     "st_makebox2d(st_point(CASE WHEN e.x_min > e.x_max THEN -180 "
+     "ELSE e.x_min END, e.y_min), st_point(CASE WHEN e.x_min > e.x_max "
+     "THEN 180 ELSE e.x_max END, e.y_max)) END FROM (SELECT "
+     "stats(COLUMNS(lambda c: c = column_name)).extent::STRUCT(x_min DOUBLE, "
+     "y_min DOUBLE, x_max DOUBLE, y_max DOUBLE) AS e "
+     "FROM query_table(concat_ws('.', quote_ident(schema_name), "
+     "quote_ident(table_name))) LIMIT 1))"},
+  {"st_estimatedextent",
+   {{"table_name"}, {"column_name"}},
+   "st_estimatedextent(NULL, table_name, column_name)"},
   {.name = "st_squaregrid",
    .parameters = {{"size"}, {"bounds"}},
    .expression = "unnest(sdb_square_grid(size, bounds))",

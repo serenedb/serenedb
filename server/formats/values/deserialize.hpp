@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/text/form.hpp"
@@ -73,6 +74,7 @@ struct DeserializeContext {
   InputFailure failure;
   InputFailure column_failure;
   std::optional<duckdb::JSONTreeParser> json;
+  duckdb::SridOfShapes* srid = nullptr;
 
   duckdb::Calendar* CalendarFor(std::string_view tz_name);
   XmlOption SessionXmlOption();
@@ -145,9 +147,9 @@ struct VectorSink {
   }
 
   template<typename Read>
-  bool Geometry(Read&& read) {
-    return read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
-                duckdb::StringVector::GetStringHeap(vec));
+  void Geometry(Read&& read) {
+    read(duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec)[row],
+         duckdb::StringVector::GetStringHeap(vec));
   }
 
   void Uuid(duckdb::hugeint_t v) {
@@ -207,14 +209,11 @@ struct ValueSink {
   }
 
   template<typename Read>
-  bool Geometry(Read&& read) {
+  void Geometry(Read&& read) {
     duckdb::StringHeap heap;
     duckdb::string_t geometry;
-    if (!read(geometry, heap)) {
-      return false;
-    }
+    read(geometry, heap);
     out = duckdb::Value::GEO(geometry.AsView(), type);
-    return true;
   }
 
   void Uuid(duckdb::hugeint_t v) { out = duckdb::Value::UUID(v); }

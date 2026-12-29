@@ -308,8 +308,9 @@ void IntersectLists(const Vector& lists, idx_t count, Vector& result,
 
 std::unique_ptr<FunctionData> BindGrid(BindAggregateFunctionInput& input) {
   GeoTypes::PropagateCRS(input);
-  return std::make_unique<GridData>(
-    input.GetNonNullConstant(1).GetValue<double>());
+  const auto grid = input.GetConstant(1);
+  return std::make_unique<GridData>(grid.IsNull() ? -1
+                                                  : grid.GetValue<double>());
 }
 
 }  // namespace

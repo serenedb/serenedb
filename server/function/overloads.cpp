@@ -124,22 +124,6 @@ optional_idx OnlyCheapest(std::span<const FunctionSignature* const> signatures,
   return cheapest;
 }
 
-LogicalType SharedType(std::span<const ArgumentType> arguments) {
-  LogicalType shared;
-  for (const auto& argument : arguments) {
-    if (argument.type->IsUnknown()) {
-      continue;
-    }
-    auto type = LogicalType::NormalizeType(*argument.type);
-    if (!shared.IsValid()) {
-      shared = std::move(type);
-    } else if (shared != type) {
-      return LogicalType::INVALID;
-    }
-  }
-  return shared;
-}
-
 bool IsTextOrList(const LogicalType& type) {
   return type == LogicalType::VARCHAR ||
          (type.id() == LogicalTypeId::LIST &&
@@ -171,18 +155,44 @@ const LogicalType* AgreedType(
            : nullptr;
 }
 
-optional_idx InferAndChoose(
+ArgumentTypes ForgetUntyped(std::span<const ArgumentType> arguments) {
+  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
+  ArgumentTypes known{arguments.begin(), arguments.end()};
+  for (auto& argument : known) {
+    if (argument.untyped) {
+      argument.type = &kUnknown;
+    }
+  }
+  return known;
+}
+
+OverloadIndexes BestForKnown(
+  std::span<const FunctionSignature* const> signatures,
+  std::span<const ArgumentType> arguments) {
+  const auto known = ForgetUntyped(arguments);
+  OverloadIndexes best;
+  auto lowest = kNoMatch;
+  for (uint32_t i = 0; i < signatures.size(); ++i) {
+    const auto cost = CostOfKnown(*signatures[i], known);
+    if (cost == kNoMatch || cost > lowest) {
+      continue;
+    }
+    if (cost < lowest) {
+      lowest = cost;
+      best.clear();
+    }
+    best.push_back(i);
+  }
+  return best;
+}
+
+optional_idx ChooseByAssumption(
   std::span<const FunctionSignature* const> signatures,
   std::span<const ArgumentType> arguments) {
   const auto positional = PositionalCount(arguments);
   const auto shared = SharedType(arguments.first(positional));
-  ArgumentTypes assumed{arguments.begin(), arguments.end()};
+  auto assumed = AssumeType(arguments, shared);
   if (shared.IsValid()) {
-    for (auto& argument : assumed) {
-      if (argument.name.empty() && argument.type->IsUnknown()) {
-        argument.type = &shared;
-      }
-    }
     const auto chosen = OnlyCheapest(signatures, assumed);
     if (chosen.IsValid()) {
       return chosen;
@@ -198,6 +208,20 @@ optional_idx InferAndChoose(
     }
   }
   return OnlyCheapest(signatures, assumed);
+}
+
+optional_idx InferAndChoose(std::span<const FunctionSignature* const> readable,
+                            std::span<const ArgumentType> arguments) {
+  const auto best = BestForKnown(readable, arguments);
+  if (best.size() < 2) {
+    return best.empty() ? optional_idx{} : optional_idx{best.front()};
+  }
+  absl::InlinedVector<const FunctionSignature*, 8> signatures;
+  for (const auto i : best) {
+    signatures.push_back(readable[i]);
+  }
+  const auto chosen = ChooseByAssumption(signatures, arguments);
+  return chosen.IsValid() ? optional_idx{best[chosen.GetIndex()]} : chosen;
 }
 
 std::string ClosestParameter(std::span<const SimpleFunction* const> functions,
@@ -363,8 +387,37 @@ bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
   return true;
 }
 
-idx_t OverloadCost(const FunctionSignature& signature,
-                   std::span<const ArgumentType> arguments) {
+LogicalType SharedType(std::span<const ArgumentType> arguments) {
+  LogicalType shared;
+  for (const auto& argument : arguments) {
+    if (argument.type->IsUnknown()) {
+      continue;
+    }
+    auto type = LogicalType::NormalizeType(*argument.type);
+    if (!shared.IsValid()) {
+      shared = std::move(type);
+    } else if (shared != type) {
+      return LogicalType::INVALID;
+    }
+  }
+  return shared;
+}
+
+ArgumentTypes AssumeType(std::span<const ArgumentType> arguments,
+                         const LogicalType& type) {
+  ArgumentTypes assumed{arguments.begin(), arguments.end()};
+  if (type.IsValid()) {
+    for (auto& argument : assumed) {
+      if (argument.name.empty() && argument.type->IsUnknown()) {
+        argument.type = &type;
+      }
+    }
+  }
+  return assumed;
+}
+
+idx_t CostOfKnown(const FunctionSignature& signature,
+                  std::span<const ArgumentType> arguments) {
   const auto& parameters = signature.GetParameters();
   const auto* args = signature.GetArgs();
   const auto* kwargs = signature.GetKwargs();
@@ -388,10 +441,8 @@ idx_t OverloadCost(const FunctionSignature& signature,
   }
 
   idx_t cost = 0;
-  bool has_unknown = false;
   for (idx_t i = 0; i < positional; ++i) {
     if (arguments[i].type->IsUnknown()) {
-      has_unknown = true;
       continue;
     }
     const auto cast =
@@ -417,7 +468,13 @@ idx_t OverloadCost(const FunctionSignature& signature,
     }
     cost += static_cast<idx_t>(cast);
   }
-  return has_unknown ? 0 : cost;
+  return cost;
+}
+
+idx_t OverloadCost(const FunctionSignature& signature,
+                   std::span<const ArgumentType> arguments) {
+  const auto cost = CostOfKnown(signature, arguments);
+  return cost != kNoMatch && HasUnknownPosition(arguments) ? 0 : cost;
 }
 
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
@@ -434,7 +491,6 @@ idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,
 optional_idx ChooseForConstants(
   ClientContext& context, std::span<const SimpleFunction* const> functions,
   std::span<const ArgumentType> arguments) {
-  static const LogicalType kUnknown{LogicalTypeId::UNKNOWN};
   absl::InlinedVector<const FunctionSignature*, 8> readable;
   OverloadIndexes indexes;
   for (uint32_t i = 0; i < functions.size(); ++i) {
@@ -450,13 +506,7 @@ optional_idx ChooseForConstants(
   }
   auto chosen = OnlyCheapest(readable, arguments);
   if (!chosen.IsValid()) {
-    ArgumentTypes unknown{arguments.begin(), arguments.end()};
-    for (auto& argument : unknown) {
-      if (argument.untyped) {
-        argument.type = &kUnknown;
-      }
-    }
-    chosen = InferAndChoose(readable, unknown);
+    chosen = InferAndChoose(readable, ForgetUntyped(arguments));
   }
   return chosen.IsValid() ? optional_idx{indexes[chosen.GetIndex()]} : chosen;
 }

@@ -23,3 +23,10 @@ percent_rank	{}	{}	window
 rank	{}	{}	window
 rank_dense	{}	{}	window
 row_number	{}	{}	window
+st_clusterdbscan	{geom,eps,minpoints}	{GEOMETRY,DOUBLE,INTEGER}	window
+st_clusterintersectingwin	{geom}	{GEOMETRY}	window
+st_clusterkmeans	{geom,k,max_radius}	{GEOMETRY,INTEGER,DOUBLE}	window
+st_clusterwithinwin	{geom,distance}	{GEOMETRY,DOUBLE}	window
+st_coverageclean	{geom,gapmaximumwidth,snappingdistance,overlapmergestrategy}	{GEOMETRY,DOUBLE,DOUBLE,VARCHAR}	window
+st_coverageinvalidedges	{geom,tolerance}	{GEOMETRY,DOUBLE}	window
+st_coveragesimplify	{geom,tolerance,simplifyboundary}	{GEOMETRY,DOUBLE,BOOLEAN}	window

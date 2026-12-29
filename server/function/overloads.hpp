@@ -73,6 +73,12 @@ bool ReadsAs(ClientContext& context, const Value& constant,
 bool ReadsConstants(ClientContext& context, const FunctionSignature& signature,
                     std::span<const ArgumentType> arguments);
 
+LogicalType SharedType(std::span<const ArgumentType> arguments);
+ArgumentTypes AssumeType(std::span<const ArgumentType> arguments,
+                         const LogicalType& type);
+
+idx_t CostOfKnown(const FunctionSignature& signature,
+                  std::span<const ArgumentType> arguments);
 idx_t OverloadCost(const FunctionSignature& signature,
                    std::span<const ArgumentType> arguments);
 idx_t ChooseForParameters(std::span<const FunctionSignature* const> cheapest,

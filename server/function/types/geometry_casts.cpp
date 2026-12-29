@@ -98,9 +98,10 @@ bool Box3dToGeometry(Vector& source, Vector& result, idx_t count,
   Evaluate<string_t, BoxRow<3>>(
     {&source, 1}, count, result,
     [&](const BoxRow<3>& box) -> std::optional<string_t> {
-      if (box.low[2] != box.high[2]) {
+      if (box.low[0] != box.high[0] && box.low[1] != box.high[1] &&
+          box.low[2] != box.high[2]) {
         duckdb::HandleCastError::AssignError(
-          "A box3d with a height has no geometry: cast it to box2d first",
+          "A box3d with a volume has no geometry: cast it to box2d first",
           parameters);
         converted = false;
         return std::nullopt;

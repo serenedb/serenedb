@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "iresearch/types/cast/geo.hpp"
+
 #include <absl/strings/str_cat.h>
 
 #include <magic_enum/magic_enum.hpp>
@@ -113,8 +115,8 @@ std::string SridMismatch(uint32_t own, uint32_t wanted) {
                       wanted, ")");
 }
 
-std::optional<std::string> MismatchOf(const GeometryShape& own,
-                                      const GeometryShape& wanted) {
+std::optional<std::string> ShapeMismatch(const GeometryShape& own,
+                                         const GeometryShape& wanted) {
   if (wanted.type != GeometryType::INVALID && own.type != wanted.type) {
     return absl::StrCat("Geometry type (", GeoType::ShapeName({own.type}),
                         ") does not match column type (",
@@ -147,18 +149,11 @@ struct IntoColumn {
                                                   parameters)) {
       return false;
     }
-    const auto& type = result_vector.GetType();
-    const auto own = irs::geo::SridOf(input.AsView()).value_or(0);
-    if (const auto wanted = GeoType::GetSrid(type);
-        own != 0 && wanted != 0 && own != wanted) {
-      HandleCastError::AssignError(SridMismatch(own, wanted), parameters);
+    if (const auto mismatch =
+          MismatchOf(result_vector.GetType(),
+                     irs::geo::SridOf(input.AsView()).value_or(0), result)) {
+      HandleCastError::AssignError(*mismatch, parameters);
       return false;
-    }
-    if (const auto wanted = GeoType::GetShape(type)) {
-      if (auto mismatch = MismatchOf(ShapeOf(result), *wanted)) {
-        HandleCastError::AssignError(*mismatch, parameters);
-        return false;
-      }
     }
     return true;
   }
@@ -167,7 +162,7 @@ struct IntoColumn {
 template<typename ToGeometry>
 BoundCastInfo ToGeoCast(const LogicalType& target) {
   const auto cast = [&]<typename Target> {
-    return GeoType::GetSrid(target) != 0 || GeoType::GetShape(target)
+    return LimitsShapes(target)
              ? BoundCastInfo(
                  &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
                                                        IntoColumn<Target>>)
@@ -182,13 +177,12 @@ BoundCastInfo ToGeoCast(const LogicalType& target) {
 
 bool CheckShapes(const Vector& shapes, Vector& result, idx_t count,
                  CastParameters& parameters) {
-  const auto wanted = *GeoType::GetShape(result.GetType());
   bool all_match = true;
   Vector checked{result.GetType(), count};
   UnaryExecutor::Execute<string_t, string_t>(
     shapes, checked, count,
     [&](const string_t& shape) -> std::optional<string_t> {
-      if (auto mismatch = MismatchOf(ShapeOf(shape), wanted)) {
+      if (const auto mismatch = MismatchOf(result.GetType(), 0, shape)) {
         HandleCastError::AssignError(*mismatch, parameters);
         all_match = false;
         return std::nullopt;
@@ -235,6 +229,57 @@ void CheckCRS(const LogicalType& source, const LogicalType& target) {
 }
 
 }  // namespace
+
+bool LimitsShapes(const LogicalType& type) {
+  return GeoType::GetSrid(type) != 0 || GeoType::GetShape(type);
+}
+
+std::optional<std::string> MismatchOf(const LogicalType& type, uint32_t srid,
+                                      const string_t& shape) {
+  if (const auto wanted = GeoType::GetSrid(type);
+      srid != 0 && wanted != 0 && srid != wanted) {
+    return SridMismatch(srid, wanted);
+  }
+  const auto wanted = GeoType::GetShape(type);
+  return wanted ? ShapeMismatch(ShapeOf(shape), *wanted) : std::nullopt;
+}
+
+void SridOfShapes::Add(uint32_t srid) {
+  if (srid != 0 && _srid != 0 && srid != _srid) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("The shapes of an array share one coordinate system, but these "
+              "have the SRIDs ",
+              _srid, " and ", srid));
+  }
+  _srid = std::max(_srid, srid);
+}
+
+const LogicalType& InnermostType(const LogicalType& type) {
+  switch (type.id()) {
+    case LogicalTypeId::LIST:
+      return InnermostType(ListType::GetChildType(type));
+    case LogicalTypeId::ARRAY:
+      return InnermostType(ArrayType::GetChildType(type));
+    default:
+      return type;
+  }
+}
+
+LogicalType WithInnermostType(const LogicalType& type,
+                              const LogicalType& element) {
+  switch (type.id()) {
+    case LogicalTypeId::LIST:
+      return LogicalType::LIST(
+        WithInnermostType(ListType::GetChildType(type), element));
+    case LogicalTypeId::ARRAY:
+      return LogicalType::ARRAY(
+        WithInnermostType(ArrayType::GetChildType(type), element),
+        ArrayType::GetSize(type));
+    default:
+      return element;
+  }
+}
 
 BoundCastInfo DefaultCasts::StringToGeoCast(const LogicalType& target) {
   return ToGeoCast<TryCastToGeometry>(target);

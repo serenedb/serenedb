@@ -298,10 +298,8 @@ operator	shapes
 
 # An empty shape has no box: every box covers it, and it covers only another empty one. PostGIS has an internal error for the last four.
 onlyif postgres
-query error
+query error returned NULL
 SELECT shape &&& 'POINT EMPTY'::geometry AS meet, shape ~~ 'POINT EMPTY'::geometry AS cover, shape @@ 'POINT EMPTY'::geometry AS are_covered, shape ~~= 'POINT EMPTY'::geometry AS same, shape &/& 'POINT EMPTY'::geometry AS meet3, shape @>> 'POINT EMPTY'::geometry AS cover3, shape <<@ 'POINT EMPTY'::geometry AS are_covered3, shape ~== 'POINT EMPTY'::geometry AS same3 FROM (VALUES (1, 'POINT(1 1)'::geometry), (2, 'POINT EMPTY'), (3, NULL)) t(id, shape) ORDER BY id;
-----
-db error: ERROR: function 0xffffe72eab80 returned NULL
 
 
 skipif postgres

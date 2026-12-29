@@ -2214,6 +2214,12 @@ LogicalType GeoType::WithCRS(const LogicalType& type,
   return GeoTypeOf(type.id(), crs, ShapeCode(type));
 }
 
+LogicalType GeoType::WithSrid(const LogicalType& type, uint32_t srid) {
+  return srid == 0 || NamesCRS(type)
+           ? type
+           : WithCRS(type, absl::StrCat("EPSG:", srid));
+}
+
 bool GeoType::NamesCRS(const LogicalType& type) {
   D_ASSERT(IsGeo(type));
   const auto& info = type.GetTypeInfo();

@@ -53,10 +53,8 @@ BindResult ExpressionBinder::BindExpression(CastExpression& expr, idx_t depth) {
   auto target_type = binder.BindLogicalType(expr.TargetType(), true);
   // the children have been successfully resolved
   auto child = std::move(result.expression);
-  if (GeoType::IsGeo(target_type) && !GeoType::NamesCRS(target_type)) {
-    target_type =
-      BoundCastExpression::WithSourceSrid(context, *child, target_type);
-  }
+  target_type =
+    BoundCastExpression::WithSourceSrid(context, *child, target_type);
   if (expr.IsTryCast()) {
     if (ExpressionBinder::GetExpressionReturnType(*child) == target_type) {
       // no cast required: type matches

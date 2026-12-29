@@ -47,6 +47,7 @@
 #include "iresearch/types/bit.hpp"
 #include "iresearch/types/cast/array_tokenizer.hpp"
 #include "iresearch/types/cast/default.hpp"
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/geometry.hpp"
@@ -1291,43 +1292,81 @@ struct DefaultText {
   }
 };
 
-bool ReadGeometryText(std::string_view data, duckdb::string_t& geometry,
-                      duckdb::StringHeap& heap) {
-  std::string error;
-  return duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(data),
-                                         geometry, heap, error);
+[[noreturn]] void ThrowNoShape(int code, std::string_view reason) {
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG(reason));
 }
 
-bool ReadGeometryBinary(std::string_view data, duckdb::string_t& geometry,
-                        duckdb::StringHeap& heap) {
-  return duckdb::Geometry::FromBinary(duckdb::string_t::Unsafe(data), geometry,
-                                      heap, /*strict=*/false);
-}
-
-template<auto ReadGeometry>
-struct GeometryValue {
-  template<typename Sink>
-  static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    return sink.Geometry(
-      [&](duckdb::string_t& geometry, duckdb::StringHeap& heap) {
-        return ReadGeometry(data, geometry, heap);
-      });
+struct ShapeText {
+  static void Read(std::string_view data, duckdb::string_t& shape,
+                   duckdb::StringHeap& heap) {
+    std::string error;
+    if (!duckdb::Geometry::TryFromString(duckdb::string_t::Unsafe(data), shape,
+                                         heap, error)) {
+      ThrowNoShape(ERRCODE_INVALID_TEXT_REPRESENTATION, error);
+    }
   }
 };
 
-template<auto ReadGeometry>
-struct GeographyValue {
+struct ShapeBinary {
+  static void Read(std::string_view data, duckdb::string_t& shape,
+                   duckdb::StringHeap& heap) {
+    std::string error;
+    if (!duckdb::Geometry::TryFromBinary(duckdb::string_t::Unsafe(data), shape,
+                                         heap, duckdb::BrokenShapes::REJECT,
+                                         error)) {
+      ThrowNoShape(ERRCODE_INVALID_BINARY_REPRESENTATION, error);
+    }
+  }
+};
+
+template<typename Format>
+struct AnyShape {
+  template<typename Sink>
+  static bool Decode(DeserializeContext& context, std::string_view data,
+                     Sink& sink) {
+    if (context.srid) {
+      context.srid->Add(irs::geo::SridOf(data).value_or(0));
+    }
+    sink.Geometry([&](duckdb::string_t& shape, duckdb::StringHeap& heap) {
+      Format::Read(data, shape, heap);
+    });
+    return true;
+  }
+};
+
+template<typename Format>
+struct LimitedShape {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
-    return sink.Geometry(
-      [&](duckdb::string_t& geography, duckdb::StringHeap& heap) {
-        if (irs::geo::HasProjectedSrid(data) ||
-            !ReadGeometry(data, geography, heap)) {
-          return false;
-        }
-        std::string error;
-        return irs::geo::TryOntoGlobe(geography, heap, error);
-      });
+    const auto srid = irs::geo::SridOf(data).value_or(0);
+    if constexpr (std::is_same_v<Sink, ValueSink>) {
+      const auto type = duckdb::GeoType::WithSrid(sink.type, srid);
+      ValueSink with_srid{type, sink.out};
+      Store(data, srid, with_srid);
+    } else {
+      Store(data, srid, sink);
+    }
+    return true;
+  }
+
+ private:
+  template<typename Sink>
+  static void Store(std::string_view data, uint32_t srid, Sink& sink) {
+    const auto& type = sink.Type();
+    const bool on_globe = type.id() == duckdb::LogicalTypeId::GEOGRAPHY;
+    if (on_globe && duckdb::CoordinateReferenceSystem::IsProjected(srid)) {
+      ThrowNoShape(ERRCODE_INVALID_PARAMETER_VALUE, irs::geo::kOnlyLonLat);
+    }
+    sink.Geometry([&](duckdb::string_t& shape, duckdb::StringHeap& heap) {
+      Format::Read(data, shape, heap);
+      if (std::string error;
+          on_globe && !irs::geo::TryOntoGlobe(shape, heap, error)) {
+        ThrowNoShape(ERRCODE_INVALID_PARAMETER_VALUE, error);
+      }
+      if (const auto mismatch = duckdb::MismatchOf(type, srid, shape)) {
+        ThrowNoShape(ERRCODE_INVALID_PARAMETER_VALUE, *mismatch);
+      }
+    });
   }
 };
 
@@ -2233,11 +2272,19 @@ struct NestedAdapter<ValueSink> {
         return true;
       }
     }
+    const auto& element = duckdb::InnermostType(sink.type);
+    duckdb::SridOfShapes srid;
+    ctx.srid = duckdb::GeoType::IsGeo(element) ? &srid : nullptr;
+    const absl::Cleanup restore = [&] { ctx.srid = nullptr; };
     duckdb::Vector scratch{sink.type, 1};
     if (!Fn(ctx, data, scratch, 0)) {
       return false;
     }
     sink.out = scratch.GetValue(0);
+    if (srid.Get() != 0) {
+      sink.out = sink.out.DefaultCastAs(duckdb::WithInnermostType(
+        sink.type, duckdb::GeoType::WithSrid(element, srid.Get())));
+    }
     return true;
   }
 };
@@ -2737,11 +2784,12 @@ DeserializationFunction<Sink> GetDeserialization(
       return SelectDecoder<Nested<DeserializeBinaryMap>,
                            Nested<DeserializeTextMap>, Sink>(binary);
     case GEOMETRY:
-      return SelectDecoder<GeometryValue<ReadGeometryBinary>,
-                           GeometryValue<ReadGeometryText>, Sink>(binary);
     case GEOGRAPHY:
-      return SelectDecoder<GeographyValue<ReadGeometryBinary>,
-                           GeographyValue<ReadGeometryText>, Sink>(binary);
+      return std::is_same_v<Sink, ValueSink> || duckdb::LimitsShapes(type)
+               ? SelectDecoder<LimitedShape<ShapeBinary>,
+                               LimitedShape<ShapeText>, Sink>(binary)
+               : SelectDecoder<AnyShape<ShapeBinary>, AnyShape<ShapeText>,
+                               Sink>(binary);
     case UNION:
     case VARIANT:
     case TYPE:

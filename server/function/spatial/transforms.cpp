@@ -230,9 +230,8 @@ std::unique_ptr<FunctionData> BindTransform(BindScalarFunctionInput& input) {
     data->from_key = crs->GetDefinition();
     data->from = SpecOf(std::string_view{data->from_key});
   } else {
-    const auto srid = GeoType::GetSrid(type);
-    data->from_key = absl::StrCat(srid);
-    data->from = ProjectionOf(srid, kName);
+    data->from_key = absl::StrCat(GeoType::GetSrid(type));
+    data->from = ProjectionOfInput(input, kName);
   }
   if (const auto to = ConstantSystem(input, FromText ? 2 : 1)) {
     if constexpr (ToText) {
@@ -286,6 +285,16 @@ ProjectionSpec ProjectionOf(uint32_t srid, std::string_view function) {
                "+zone=33 +datum=WGS84'."));
   }
   return *spec;
+}
+
+ProjectionSpec ProjectionOfInput(const BindScalarFunctionInput& input,
+                                 std::string_view function) {
+  const auto& shape = *input.GetArguments()[0];
+  const auto srid = GeoType::GetSrid(shape.GetReturnType());
+  if (srid == 0 && shape.HasParameter()) {
+    throw ParameterNotResolvedException{};
+  }
+  return ProjectionOf(srid, function);
 }
 
 void Reproject(const Reprojection& reprojection,

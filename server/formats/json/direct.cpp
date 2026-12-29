@@ -24,6 +24,7 @@
 
 #include <cmath>
 
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/geometry.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -1564,16 +1565,26 @@ bool JsonDirectDecoder::FinishGeometry(idx_t id, idx_t count) {
   auto& string_validity = FlatVector::Validity(*state.strings);
   auto results = reinterpret_cast<string_t*>(state.data);
   auto& heap = StringVector::GetStringHeap(*state.target);
-  const bool geography =
-    state.target->GetType().id() == LogicalTypeId::GEOGRAPHY;
+  const auto& type = state.target->GetType();
+  const bool geography = type.id() == LogicalTypeId::GEOGRAPHY;
+  const bool limited = LimitsShapes(type);
   std::string error;
   bool success = true;
+  const auto fits = [&](idx_t row) {
+    auto mismatch = MismatchOf(
+      type, irs::geo::SridOf(strings[row].AsView()).value_or(0), results[row]);
+    if (mismatch) {
+      error = std::move(*mismatch);
+    }
+    return !mismatch;
+  };
   for (idx_t i = 0; i < count; i++) {
     if (!string_validity.RowIsValid(i)) {
       continue;
     }
     if (Geometry::TryFromString(strings[i], results[i], heap, error) &&
-        (!geography || irs::geo::TryOntoGlobe(results[i], heap, error))) {
+        (!geography || irs::geo::TryOntoGlobe(results[i], heap, error)) &&
+        (!limited || fits(i))) {
       state.validity->SetValid(i);
       continue;
     }

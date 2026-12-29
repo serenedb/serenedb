@@ -74,15 +74,6 @@ db error: ERROR: Cannot cast a LINESTRING to polygon
 
 
 
-onlyif postgres
-statement error
-SELECT 'BOX(1 2, 3 4)'::box2d::box;
-----
-db error: ERROR: cannot cast type box2d to box
-
-
-
-skipif postgres
 statement error
 SELECT 'BOX(1 2, 3 4)'::box2d::box;
 ----
@@ -301,3 +292,34 @@ statement error
 SELECT ST_NPoints(b) FROM (VALUES ('\x01'::bytea)) v(b);
 ----
 db error: ERROR: Could not convert BLOB to GEOMETRY: Unexpected end of binary data at position 1 when casting from source column b
+
+
+
+# A box in space that is flat along one axis is a polygon, wherever it stands, and one without two of them a line or a point.
+query
+SELECT ST_AsText(box::box3d::geometry) AS shape FROM (VALUES (1, 'BOX3D(1 2 3,4 5 3)'), (2, 'BOX3D(1 2 3,1 5 6)'), (3, 'BOX3D(1 2 3,4 2 6)'), (4, 'BOX3D(1 2 3,1 2 6)'), (5, 'BOX3D(1 2 3,1 5 3)'), (6, 'BOX3D(1 2 3,4 2 3)'), (7, 'BOX3D(1 2 3,1 2 3)')) t(id, box) ORDER BY id;
+----
+shape
+POLYGON Z ((1 2 3,1 5 3,4 5 3,4 2 3,1 2 3))
+POLYGON Z ((1 2 3,1 5 3,1 5 6,1 2 6,1 2 3))
+POLYGON Z ((1 2 3,4 2 3,4 2 6,1 2 6,1 2 3))
+LINESTRING Z (1 2 3,1 2 6)
+LINESTRING Z (1 2 3,1 5 3)
+LINESTRING Z (1 2 3,4 2 3)
+POINT Z (1 2 3)
+
+
+# One with a volume is a closed surface in PostGIS, which SereneDB doesn't have.
+onlyif postgres
+statement error
+SELECT 'BOX3D(1 2 3,4 5 6)'::box3d::geometry::geometry(Point);
+----
+db error: ERROR: Geometry type (PolyhedralSurface) does not match column type (Point)
+
+
+
+skipif postgres
+statement error
+SELECT 'BOX3D(1 2 3,4 5 6)'::box3d::geometry::geometry(Point);
+----
+db error: ERROR: A box3d with a volume has no geometry: cast it to box2d first

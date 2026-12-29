@@ -123,3 +123,12 @@ SELECT ST_Union(shape) FROM (VALUES ('POLYGON((0 0, 4 4, 4 0, 0 4, 0 0))'::geome
 ----
 db error: ERROR: ST_Union: the boundary of a shape crosses itself near (4 3)
 HINT: Such a shape is not valid. ST_MakeValid repairs it.
+
+
+
+# A size of NULL is no grid.
+query
+SELECT ST_AsText(ST_Union(shape, NULL::float8)) AS without_a_grid FROM (VALUES ('POINT(1.5 2)'::geometry)) t(shape);
+----
+without_a_grid
+POINT(1.5 2)

@@ -509,13 +509,26 @@ bool ExpressionBinder::CallsAggregate(const FunctionExpression& function,
       !function.OrderBy()->orders.empty()) {
     return true;
   }
-  const auto types = ArgumentTypes(function, depth);
+  auto types = ArgumentTypes(function, depth);
   if (!types) {
     return true;
   }
+  for (auto& type : *types) {
+    if (type.id() == LogicalTypeId::SQLNULL) {
+      type = LogicalType::UNKNOWN;
+    }
+  }
   const auto given = GivenArguments(function, *types);
-  return LowestCost(*found.aggregate_beside, given) <=
-         LowestCost(*found.function, given);
+  const auto shared = SharedType(given);
+  const auto costs = [&](std::span<const ArgumentType> arguments) {
+    return std::pair{LowestCost(*found.aggregate_beside, arguments),
+                     LowestCost(*found.function, arguments)};
+  };
+  auto [aggregate, scalar] = costs(AssumeType(given, shared));
+  if (aggregate == kNoMatch && scalar == kNoMatch) {
+    std::tie(aggregate, scalar) = costs(given);
+  }
+  return aggregate <= scalar;
 }
 
 std::span<const Object* const> ExpressionBinder::RoutinesToCall(

@@ -321,6 +321,22 @@ SELECT (ST_Azimuth('POINT(0 0)'::GEOMETRY, 'POINT(1 1)'::GEOMETRY) * 1000000)::b
 azimuth_micro
 785398
 
+# DOCS_TEST: st_findextent
+# DOCS_TEST_BODY
+statement ok
+CREATE TABLE extent_places (id INTEGER, geom GEOMETRY);
+
+statement ok
+INSERT INTO extent_places VALUES (1, 'POINT(1 2)'), (2, 'LINESTRING(5 5, 7 9)');
+
+query
+SELECT
+    ST_FindExtent('extent_places', 'geom')::text AS exact,
+    ST_EstimatedExtent('extent_places', 'geom')::text AS estimated;
+----
+exact	estimated
+BOX(1 2,7 9)	BOX(1 2,7 9)
+
 # DOCS_TEST: st_extent
 # DOCS_TEST_BODY
 query

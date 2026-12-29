@@ -767,6 +767,7 @@ struct GeoType {
   static LogicalType WithCRS(const LogicalType& type, std::string_view crs);
   static LogicalType WithCRS(const LogicalType& type,
                              const CoordinateReferenceSystem& crs);
+  static LogicalType WithSrid(const LogicalType& type, uint32_t srid);
   static bool NamesCRS(const LogicalType& type);
   static const CoordinateReferenceSystem* GetCRS(const LogicalType& type);
   static uint32_t GetSrid(const LogicalType& type);

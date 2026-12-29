@@ -631,6 +631,7 @@ A `BOX2D` is a rectangle along the axes, a `BOX3D` a box with Z too. A geometry 
 | [`ST_MakeBox2D(low, high)`, `ST_3DMakeBox(low, high)`](#box2d-function) | Creates a box from two corners |
 | [`ST_Extent(geom)`](#st_extent-function) | Aggregate: returns the bounding box of all geometries of a group |
 | [`ST_3DExtent(geom)`](#st_extent-function) | Aggregate: returns their bounding box in space |
+| [`ST_FindExtent([schema, ]table, column)`, `ST_EstimatedExtent([schema, ]table, column)`](#st_findextent-function) | Returns the bounding box of a column |
 | [`ST_Expand(box, distance)`](#st_combinebbox-function) | Grows a box |
 | [`ST_CombineBBox(box, geom)`](#st_combinebbox-function) | Grows a box so that it holds a geometry or another box |
 | [`ST_BoundingDiagonal(geom)`](#st_combinebbox-function) | Returns the diagonal of the bounding box as a line |
@@ -651,6 +652,12 @@ As an aggregate, returns the bounding box of all geometries of a group as a `BOX
 `ST_3DExtent(geom)` returns a `BOX3D`:
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_extent_aggregate" />
+
+#### `ST_FindExtent([schema, ]table, column)` {#st_findextent-function}
+
+Returns the bounding box of all geometries in a column, given by its name as text. `ST_EstimatedExtent([schema, ]table, column)` takes it from the statistics of the column, which is fast for a table of any size. It can be too large after rows were deleted, and it is `NULL` when a coordinate is `nan` or infinite.
+
+<SqlLogicTest id="reference/sql/functions/geometry/st_findextent" />
 
 #### `ST_CombineBBox(box, geom)` {#st_combinebbox-function}
 

@@ -559,8 +559,7 @@ void AsKml(DataChunk& args, ExpressionState& state, Vector& result) {
 
 std::unique_ptr<FunctionData> BindKml(BindScalarFunctionInput& input) {
   GeoTypes::PropagateCRS(input);
-  const auto srid = GeoType::GetSrid(input.GetArguments()[0]->GetReturnType());
-  const auto from = ProjectionOf(srid, kAsKml);
+  const auto from = ProjectionOfInput(input, kAsKml);
   return std::make_unique<KmlData>(
     from.kind == irs::geo::ProjectionSpec::Kind::LonLat
       ? std::nullopt

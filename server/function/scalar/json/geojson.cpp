@@ -24,6 +24,7 @@
 
 #include <algorithm>
 
+#include "iresearch/types/cast/geo.hpp"
 #include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geojson_writer.hpp"
@@ -42,21 +43,18 @@ namespace duckdb {
 bool ReadGeoJSON(irs::geo::GeoJsonReader& reader, const JSONNode& value,
                  Vector& target, string_t& result, std::string& error) {
   const auto& type = target.GetType();
-  const auto srid = irs::geo::GeoJsonReader::SridOf(value);
-  const auto wanted = GeoType::GetCRS(type) ? GeoType::GetSrid(type)
-                      : type.id() == LogicalTypeId::GEOGRAPHY
-                        ? CoordinateReferenceSystem::kWgs84
-                        : 0;
-  if (srid && *srid != 0 && wanted != 0 && *srid != wanted) {
-    error = absl::StrCat(
-      "Invalid GeoJSON: the coordinate reference system is EPSG:", *srid,
-      ", not EPSG:", wanted);
+  auto& heap = StringVector::GetStringHeap(target);
+  if (!reader.Read(value, heap, result, error) ||
+      (type.id() == LogicalTypeId::GEOGRAPHY &&
+       !irs::geo::TryOntoGlobe(result, heap, error))) {
     return false;
   }
-  auto& heap = StringVector::GetStringHeap(target);
-  return reader.Read(value, heap, result, error) &&
-         (type.id() != LogicalTypeId::GEOGRAPHY ||
-          irs::geo::TryOntoGlobe(result, heap, error));
+  if (auto mismatch = MismatchOf(
+        type, irs::geo::GeoJsonReader::SridOf(value).value_or(0), result)) {
+    error = std::move(*mismatch);
+    return false;
+  }
+  return true;
 }
 
 namespace {

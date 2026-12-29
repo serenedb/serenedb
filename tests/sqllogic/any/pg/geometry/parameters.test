@@ -1,0 +1,252 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# The SRID in the text of a parameter counts as that of a constant does.
+statement ok
+PREPARE of_cast AS SELECT ST_SRID($1::geometry) AS srid, ST_AsEWKT($1::geometry) AS shape;
+
+
+query
+EXECUTE of_cast('SRID=3857;POINT(1 2)');
+----
+srid	shape
+3857	SRID=3857;POINT(1 2)
+
+
+query
+EXECUTE of_cast('SRID=4326;POINT(1 2)');
+----
+srid	shape
+4326	SRID=4326;POINT(1 2)
+
+
+query
+EXECUTE of_cast('POINT(1 2)');
+----
+srid	shape
+0	POINT(1 2)
+
+
+query
+EXECUTE of_cast('0101000020110F0000000000000000F03F0000000000000040');
+----
+srid	shape
+3857	SRID=3857;POINT(1 2)
+
+
+query
+EXECUTE of_cast(NULL);
+----
+srid	shape
+NULL	NULL
+
+
+statement ok
+PREPARE of_text(text) AS SELECT ST_SRID($1::geometry) AS srid, ST_SRID(ST_GeomFromEWKT($1)) AS read;
+
+
+query
+EXECUTE of_text('SRID=3857;POINT(1 2)');
+----
+srid	read
+3857	3857
+
+
+statement ok
+PREPARE of_shape(geometry, geography) AS SELECT ST_AsEWKT($1) AS shape, ST_AsEWKT($2) AS on_the_globe;
+
+
+query
+EXECUTE of_shape('SRID=3857;POINT(1 2)', 'SRID=4269;POINT(1 2)');
+----
+shape	on_the_globe
+SRID=3857;POINT(1 2)	SRID=4269;POINT(1 2)
+
+
+statement ok
+PREPARE moved AS SELECT ST_AsEWKT(ST_Transform($1::geometry, 4326), 3) AS moved;
+
+
+query
+EXECUTE moved('SRID=3857;POINT(100000 200000)');
+----
+moved
+SRID=4326;POINT(0.898 1.796)
+
+
+query
+EXECUTE moved('SRID=25833;POINT(400000 5800000)');
+----
+moved
+SRID=4326;POINT(13.532 52.341)
+
+
+# So a column in another system refuses the shape, and so does one for another type.
+statement ok
+CREATE TABLE stops (id INTEGER, place geometry(Point, 4326));
+
+
+statement ok
+PREPARE add_stop AS INSERT INTO stops VALUES ($1, $2);
+
+
+query
+EXECUTE add_stop(1, 'SRID=4326;POINT(1 2)');
+----
+
+
+query
+EXECUTE add_stop(2, 'POINT(3 4)');
+----
+
+
+statement error
+EXECUTE add_stop(3, 'SRID=3857;POINT(1 2)');
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+statement error
+EXECUTE add_stop(4, 'LINESTRING(1 2, 3 4)');
+----
+db error: ERROR: Geometry type (LineString) does not match column type (Point)
+
+
+
+query
+SELECT id, ST_AsEWKT(place) AS place FROM stops ORDER BY id;
+----
+id	place
+1	SRID=4326;POINT(1 2)
+2	SRID=4326;POINT(3 4)
+
+
+# The type of a parameter comes from the overload that fits the other arguments.
+statement ok
+PREPARE near AS SELECT count(*) AS near FROM stops WHERE ST_DWithin(place, $1, $2);
+
+
+query
+EXECUTE near('SRID=4326;POINT(1 2)', 0.5);
+----
+near
+1
+
+
+statement ok
+PREPARE digits AS SELECT ST_AsGeoJSON(place, $1) AS place FROM stops ORDER BY id;
+
+
+query
+EXECUTE digits(0);
+----
+place
+{"type":"Point","coordinates":[1,2]}
+{"type":"Point","coordinates":[3,4]}
+
+
+statement ok
+PREPARE joined AS SELECT ST_AsText(ST_Union(place, $1)) AS joined FROM stops ORDER BY id;
+
+
+query
+EXECUTE joined('SRID=4326;POINT(9 9)');
+----
+joined
+MULTIPOINT((1 2),(9 9))
+MULTIPOINT((3 4),(9 9))
+
+
+query
+SELECT ST_AsText(ST_Union(place, NULL)) AS of_null FROM stops ORDER BY id;
+----
+of_null
+NULL
+NULL
+
+
+# Shapes in an array keep their system too.
+query
+SELECT ST_AsEWKT(unnest(ARRAY['SRID=4326;POINT(1 2)', 'SRID=4326;POINT(3 4)']::geometry[])) AS shapes;
+----
+shapes
+SRID=4326;POINT(1 2)
+SRID=4326;POINT(3 4)
+
+
+query
+SELECT ST_AsEWKT(unnest('{SRID=4326;POINT(1 2):SRID=4326;POINT(3 4)}'::geometry[])) AS shapes;
+----
+shapes
+SRID=4326;POINT(1 2)
+SRID=4326;POINT(3 4)
+
+
+query
+SELECT ST_AsEWKT(ST_Collect(ARRAY['SRID=4326;POINT(1 2)'::geometry, 'SRID=4326;POINT(3 4)']::geometry[])) AS collected;
+----
+collected
+SRID=4326;MULTIPOINT(1 2,3 4)
+
+
+statement ok
+PREPARE of_array AS SELECT ST_AsEWKT(unnest($1::geometry[])) AS shapes;
+
+
+query
+EXECUTE of_array('{SRID=3857;POINT(1 2):NULL:SRID=3857;POINT(3 4)}');
+----
+shapes
+SRID=3857;POINT(1 2)
+NULL
+SRID=3857;POINT(3 4)
+
+
+statement ok
+PREPARE add_stops AS INSERT INTO stops SELECT * FROM unnest($1::integer[], $2::geometry[]);
+
+
+query
+EXECUTE add_stops('{5,6}', '{SRID=4326;POINT(5 6):POINT(7 8)}');
+----
+
+
+statement error
+EXECUTE add_stops('{7}', '{SRID=3857;POINT(5 6)}');
+----
+db error: ERROR: Geometry SRID (3857) does not match column SRID (4326)
+
+
+
+query
+SELECT id, ST_AsEWKT(place) AS place FROM stops ORDER BY id;
+----
+id	place
+1	SRID=4326;POINT(1 2)
+2	SRID=4326;POINT(3 4)
+5	SRID=4326;POINT(5 6)
+6	SRID=4326;POINT(7 8)
+
+
+# In PostGIS every shape has a system of its own. In SereneDB the type of the array has it.
+onlyif postgres
+query
+SELECT ST_AsEWKT(unnest(ARRAY['SRID=4326;POINT(1 2)', 'SRID=3857;POINT(3 4)']::geometry[])) AS shapes;
+----
+shapes
+SRID=4326;POINT(1 2)
+SRID=3857;POINT(3 4)
+
+
+skipif postgres
+query error
+SELECT ST_AsEWKT(unnest(ARRAY['SRID=4326;POINT(1 2)', 'SRID=3857;POINT(3 4)']::geometry[])) AS shapes;
+----
+db error: ERROR: The shapes of an array share one coordinate system, but these have the SRIDs 4326 and 3857
+
+
+statement ok
+DROP TABLE stops;

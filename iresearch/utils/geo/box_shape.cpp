@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/geo/box_shape.hpp"
 
+#include <bit>
 #include <limits>
 #include <span>
 
@@ -30,14 +31,21 @@ using duckdb::GeometryType;
 
 using Corner = std::array<double, kAxes>;
 
-Corner CornerOf(const ShapeRanges& ranges, bool high_x, bool high_y) {
-  const auto end = [&](size_t axis, bool high) {
+constexpr uint32_t kLow = 0;
+constexpr uint32_t kX = 1;
+constexpr uint32_t kY = 2;
+constexpr uint32_t kZ = 4;
+constexpr uint32_t kHigh = (1U << kAxes) - 1;
+
+Corner CornerOf(const ShapeRanges& ranges, uint32_t high_axes) {
+  Corner corner;
+  for (size_t axis = 0; axis != kAxes; ++axis) {
     const auto& range = ranges[axis];
-    return range.IsEmpty() ? std::numeric_limits<double>::quiet_NaN()
-           : high          ? range.max
-                           : range.min;
-  };
-  return {end(0, high_x), end(1, high_y), end(2, high_x), end(3, high_x)};
+    corner[axis] = range.IsEmpty() ? std::numeric_limits<double>::quiet_NaN()
+                   : (high_axes >> axis & 1) != 0 ? range.max
+                                                  : range.min;
+  }
+  return corner;
 }
 
 duckdb::string_t WriteCorners(duckdb::GeometryShape shape,
@@ -54,38 +62,44 @@ duckdb::string_t WriteCorners(duckdb::GeometryShape shape,
   return writer.Finish();
 }
 
+duckdb::string_t WriteSides(const ShapeRanges& ranges,
+                            duckdb::VertexType vertex, uint32_t first_axis,
+                            ShapeWriter& writer) {
+  const std::array<Corner, 5> ring{
+    CornerOf(ranges, kLow), CornerOf(ranges, first_axis),
+    CornerOf(ranges, kHigh), CornerOf(ranges, kHigh & ~first_axis),
+    CornerOf(ranges, kLow)};
+  return WriteCorners({GeometryType::POLYGON, vertex}, ring, writer);
+}
+
 }  // namespace
 
 duckdb::string_t WriteRectangle(const ShapeRanges& ranges,
                                 duckdb::VertexType vertex,
                                 ShapeWriter& writer) {
-  const std::array<Corner, 5> ring{
-    CornerOf(ranges, false, false), CornerOf(ranges, false, true),
-    CornerOf(ranges, true, true), CornerOf(ranges, true, false),
-    CornerOf(ranges, false, false)};
-  return WriteCorners({GeometryType::POLYGON, vertex}, ring, writer);
+  return WriteSides(ranges, vertex, kY, writer);
 }
 
 duckdb::string_t WriteBox(const ShapeRanges& ranges, duckdb::VertexType vertex,
                           ShapeWriter& writer) {
-  const bool narrow = ranges[0].min == ranges[0].max;
-  const bool flat = ranges[1].min == ranges[1].max;
-  if (!narrow && !flat) {
-    return WriteRectangle(ranges, vertex, writer);
-  }
-  if (narrow && flat) {
-    const auto corner = CornerOf(ranges, false, false);
+  const auto& [x, y, z, m] = ranges;
+  const uint32_t wide = (x.min != x.max ? kX : 0) | (y.min != y.max ? kY : 0) |
+                        (!z.IsEmpty() && z.min != z.max ? kZ : 0);
+  if (wide == 0) {
+    const auto corner = CornerOf(ranges, kLow);
     return WriteCorners({GeometryType::POINT, vertex}, {&corner, 1}, writer);
   }
-  return WriteDiagonal(ranges, vertex, writer);
+  if (std::has_single_bit(wide)) {
+    return WriteDiagonal(ranges, vertex, writer);
+  }
+  return WriteSides(ranges, vertex, (wide & kY) != 0 ? kY : kX, writer);
 }
 
 duckdb::string_t WriteDiagonal(const ShapeRanges& ranges,
                                duckdb::VertexType vertex, ShapeWriter& writer) {
   return WriteCorners(
     {GeometryType::LINESTRING, vertex},
-    std::array{CornerOf(ranges, false, false), CornerOf(ranges, true, true)},
-    writer);
+    std::array{CornerOf(ranges, kLow), CornerOf(ranges, kHigh)}, writer);
 }
 
 }  // namespace irs::geo

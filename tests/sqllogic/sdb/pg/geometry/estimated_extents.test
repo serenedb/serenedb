@@ -1,0 +1,80 @@
+# The extent of a column as its statistics know it, without reading the shapes.
+statement ok
+CREATE TABLE tracks (id INTEGER, shape geometry, place geography, broken geometry, nothing geometry);
+
+
+query
+SELECT ST_EstimatedExtent('tracks', 'shape')::text AS of_an_empty_table;
+----
+of_an_empty_table
+NULL
+
+
+statement ok
+INSERT INTO tracks VALUES (1, 'POINT(1 2)', 'POINT(1 2)', 'POINT(nan 1)', 'POINT EMPTY'), (2, 'LINESTRING(5 5, 7 9)', 'LINESTRING(5 5, 7 9)', 'POINT(1 2)', NULL);
+
+
+query
+SELECT ST_EstimatedExtent('tracks', 'shape')::text AS shape, ST_EstimatedExtent('public', 'tracks', 'shape')::text AS with_schema, ST_EstimatedExtent('public', 'tracks', 'shape', true)::text AS parent_only, ST_EstimatedExtent('tracks', 'place')::text AS geography, ST_EstimatedExtent('tracks', 'nothing')::text AS nothing;
+----
+shape	with_schema	parent_only	geography	nothing
+BOX(1 2,7 9)	BOX(1 2,7 9)	BOX(1 2,7 9)	BOX(1 2,7 9)	NULL
+
+
+# A coordinate that is no number leaves the extent open, so there is no estimate.
+query
+SELECT ST_EstimatedExtent('tracks', 'broken')::text AS broken, ST_FindExtent('tracks', 'broken')::text AS exact;
+----
+broken	exact
+NULL	BOX(1 1,1 2)
+
+
+# A deleted shape still counts in an estimate.
+statement ok
+DELETE FROM tracks WHERE id = 2;
+
+
+query
+SELECT ST_EstimatedExtent('tracks', 'shape')::text AS estimated, ST_FindExtent('tracks', 'shape')::text AS exact;
+----
+estimated	exact
+BOX(1 2,7 9)	BOX(1 2,1 2)
+
+
+# Shapes across the antimeridian span all longitudes in a box.
+statement ok
+CREATE TABLE crossing (place geography);
+
+
+statement ok
+INSERT INTO crossing VALUES ('LINESTRING(170 5, -170 9)');
+
+
+query
+SELECT ST_EstimatedExtent('crossing', 'place')::text AS extent;
+----
+extent
+BOX(-180 5,180 9)
+
+
+statement ok
+CREATE VIEW seen AS SELECT place FROM crossing;
+
+
+query
+SELECT ST_EstimatedExtent('seen', 'place')::text AS extent;
+----
+extent
+BOX(-180 5,180 9)
+
+
+query error relation "nothing" does not exist
+SELECT ST_EstimatedExtent('nothing', 'shape');
+
+
+statement ok
+DROP VIEW seen;
+
+
+statement ok
+DROP TABLE tracks, crossing;

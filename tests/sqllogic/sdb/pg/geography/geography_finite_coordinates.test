@@ -70,4 +70,4 @@ CREATE TABLE loaded (id INTEGER, place GEOGRAPHY);
 statement error
 COPY loaded FROM '${__TEST_DIR__}/geography_places.csv' (FORMAT csv);
 ----
-db error: ERROR: invalid input syntax for type geography: "POINT(NaN 52.5)"
+db error: ERROR: geography takes only finite coordinates

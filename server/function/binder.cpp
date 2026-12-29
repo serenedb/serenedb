@@ -205,11 +205,6 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
          value.IsNull();
 }
 
-std::unique_ptr<Expression> NullOf(const LogicalType& type) {
-  return std::make_unique<BoundConstantExpression>(
-    Value{type.IsComplete() ? type : LogicalType{LogicalTypeId::SQLNULL}});
-}
-
 bool NeedsCast(const LogicalType& source, const LogicalType& target) {
   if (target.id() == LogicalTypeId::ANY || source == target) {
     return false;
@@ -651,6 +646,12 @@ LogicalType DeclaredType(const LogicalType& type) {
   }
   auto generic = type.HasParameters() ? WithoutModifiers(type) : type;
   return generic.IsComplete() ? generic : LogicalType{LogicalTypeId::UNKNOWN};
+}
+
+std::unique_ptr<Expression> NullOf(const LogicalType& type) {
+  const auto result = type.IsComplete() ? type : DeclaredType(type);
+  return std::make_unique<BoundConstantExpression>(
+    Value{result.IsUnknown() ? LogicalType{LogicalTypeId::SQLNULL} : result});
 }
 
 void ApplyDeclaredTypes(ClientContext& context,

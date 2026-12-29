@@ -432,10 +432,6 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   if (bind_data && !bind_data->SupportStatementCache()) {
     SetAlwaysRequireRebind();
   }
-  GetStatementProperties().parallel_unsafe |=
-    absl::c_any_of(result.types, [&](const LogicalType& type) {
-      return BoundCastExpression::IsParallelUnsafe(context, this, type);
-    });
 
   auto virtual_columns =
     function.get_virtual_columns
@@ -445,6 +441,10 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
     function.get_row_id_columns
       ? function.get_row_id_columns(context, bind_data.get())
       : std::vector<column_t>{};
+  GetStatementProperties().parallel_unsafe |=
+    absl::c_any_of(result.types, [&](const LogicalType& type) {
+      return BoundCastExpression::IsParallelUnsafe(context, this, type);
+    });
   const bool is_value = RowIsValue(function, ref, result);
   auto shown =
     ColumnsOfCall(ref, node, own_names, result.types, {}, virtual_columns);

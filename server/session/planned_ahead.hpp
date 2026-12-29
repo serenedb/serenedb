@@ -34,6 +34,9 @@ struct PlannedAhead {
   std::shared_ptr<PlanningReads> reads;
   std::shared_ptr<Binder> binder;
   std::unique_ptr<LogicalOperator> plan;
+  idx_t bytes_read = 0;
+  idx_t read_operations = 0;
+  idx_t read_time_us = 0;
 };
 
 }  // namespace duckdb

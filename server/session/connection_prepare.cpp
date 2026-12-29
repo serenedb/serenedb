@@ -92,6 +92,7 @@ ConnectionContext::DescribeExecution(
   auto bound = std::make_shared<duckdb::PreparedStatementData>(execute->type);
   const auto name = execute->name;
   RunFunctionInTransaction([&] {
+    counters.Reset();
     duckdb::Planner planner{*this};
     planner.CreatePlan(std::move(execute));
     if (planner.plan) {
@@ -252,6 +253,9 @@ void ConnectionContext::RemovePreparedStatement(std::string_view name) {
 
 void ConnectionContext::PlanAhead(
   std::unique_ptr<duckdb::PlannedAhead> planned) noexcept {
+  planned->bytes_read = counters.bytes_read;
+  planned->read_operations = counters.read_operations;
+  planned->read_time_us = counters.read_time_us;
   _planned_ahead = std::move(planned);
 }
 
@@ -264,6 +268,9 @@ std::unique_ptr<duckdb::PlannedAhead> ConnectionContext::TakePlannedAhead(
     ForgetPlannedAhead();
     return nullptr;
   }
+  counters.bytes_read += _planned_ahead->bytes_read;
+  counters.read_operations += _planned_ahead->read_operations;
+  counters.read_time_us += _planned_ahead->read_time_us;
   return std::move(_planned_ahead);
 }
 

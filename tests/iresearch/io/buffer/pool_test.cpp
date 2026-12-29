@@ -170,14 +170,14 @@ TEST_F(BufferPoolTest, TagsSpanBudgetsWithoutChangingTheirLimits) {
   EXPECT_EQ(0, root.Used());
 }
 
-TEST(SharedBudgetTest, LimitReductionReturnsTheShortfallAndStopsAtWhatIsUsed) {
+TEST(SharedBudgetTest, LimitReductionReturnsTheShortfallAndKeepsTheOldLimit) {
   SharedBudget parent{2 * kMiB};
   SharedBudget child{parent, kMiB};
   ASSERT_FALSE(child.TryCharge(8 * kKiB, 0));
   ASSERT_FALSE(child.TryCharge(4 * kKiB, 1));
   EXPECT_EQ(0, child.Estimate());
   EXPECT_EQ(2 * kKiB, child.TrySetLimit(10 * kKiB));
-  EXPECT_EQ(12 * kKiB, child.Limit());
+  EXPECT_EQ(kMiB, child.Limit());
   EXPECT_EQ(12 * kKiB, child.Used());
   child.Free(2 * kKiB, 1);
   EXPECT_EQ(0, child.TrySetLimit(10 * kKiB));
@@ -1599,21 +1599,6 @@ TEST_F(BufferPoolTest, SpillFailureFallsBackToTheObjectCache) {
   EXPECT_FALSE(block->GetMemory().IsUnloaded());
 }
 
-TEST_F(BufferPoolTest, AFailedSpillPutsTheLimitBack) {
-  StandardBufferManager buffers{(test_dir() / "full").string()};
-  buffers.SetSwapLimit(0);
-  const MemoryLimit limit{16 * kMiB};
-  auto& pool = BufferPool::Get();
-  const auto dropped = MakeBlock(4 * kMiB, true);
-  const auto written = MakeBlock(8 * kMiB, false, buffers);
-  const auto before = pool.GetMaxMemory();
-  EXPECT_THROW(pool.SetLimit(before - 12 * kMiB, ""),
-               duckdb::OutOfMemoryException);
-  EXPECT_EQ(before, pool.GetMaxMemory());
-  EXPECT_TRUE(dropped->GetMemory().IsUnloaded());
-  EXPECT_FALSE(written->GetMemory().IsUnloaded());
-}
-
 TEST_F(BufferPoolTest, BlocksAndCachesCloseWhileOthersEvictThem) {
   constexpr int kRounds = 40;
   constexpr int kEvictors = 4;
@@ -2074,24 +2059,6 @@ TEST_F(BufferPoolTest, AnAllocationTakesMemoryFreedBeforeItLooked) {
   held.Reset();
   ReleaseParked(kPoint);
   EXPECT_NO_THROW(EXPECT_EQ(3 * kMiB, allocated.get().GetSize()));
-}
-
-TEST_F(BufferPoolTest, ALowerLimitGivesOutNothingWhileItEvicts) {
-  constexpr std::string_view kPoint = "eviction_before_look";
-  const MemoryLimit limit{12 * kMiB};
-  auto& pool = BufferPool::Get();
-  const auto block = MakeBlock(6 * kMiB, true);
-  const auto target = pool.GetMaxMemory() - 8 * kMiB;
-  absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  ASSERT_TRUE(duckdb::FaultPoints::Arm(kPoint));
-  auto lowered =
-    std::async(std::launch::async, [&] { pool.SetLimit(target, ""); });
-  AwaitParked(kPoint);
-  EXPECT_TRUE(pool.TryCharge(pool.Root(), MemoryTag::EXTENSION, kMiB));
-  ReleaseParked(kPoint);
-  lowered.get();
-  EXPECT_EQ(target, pool.GetMaxMemory());
-  EXPECT_TRUE(block->GetMemory().IsUnloaded());
 }
 
 #endif

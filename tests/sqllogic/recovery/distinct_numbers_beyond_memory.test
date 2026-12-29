@@ -50,3 +50,23 @@ groups	values	whole
 900000	900000	t
 
 endloop
+
+# The different values of two threads just fit into memory, a second copy of them wouldn't
+
+statement ok
+SET threads = 2
+
+statement ok
+SET memory_limit = '17MB'
+
+query
+SELECT count(DISTINCT v) AS values FROM beyond
+----
+values
+1500000
+
+query
+SELECT count(*) AS groups, sum(v) AS total FROM (SELECT DISTINCT v FROM beyond)
+----
+groups	total
+1500000	1125002624997750000

@@ -81,14 +81,9 @@ RowNeeds NeedsOf(const std::vector<std::unique_ptr<Expression>>& aggregates,
                  const GroupLimit& group_limit = {}) {
   RowNeeds needs{
     .repeats = !absl::c_all_of(
-      aggregates, [](const std::unique_ptr<Expression>& expression) {
-        const auto& aggregate = downCast<BoundAggregateExpression>(*expression);
-        const auto& function = aggregate.Function();
-        return aggregate.IsDistinct() ||
-               (function.GetDistinctDependent() ==
-                  AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
-                function.GetOrderDependent() ==
-                  AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+      aggregates, [](const std::unique_ptr<Expression>& aggregate) {
+        return downCast<BoundAggregateExpression>(*aggregate)
+          .IgnoresDuplicates();
       })};
   if (group_limit.limit.IsValid()) {
     needs.may_lose_rows = true;

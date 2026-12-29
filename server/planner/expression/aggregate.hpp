@@ -63,6 +63,7 @@ class BoundAggregateExpression : public Expression {
   using Expression::IsVolatile;
   bool PropagatesNullValues() const override;
   bool IsNullWithoutRows() const;
+  bool IgnoresDuplicates() const;
 
   std::string ToString() const override;
 

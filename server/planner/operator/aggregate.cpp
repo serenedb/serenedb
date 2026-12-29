@@ -64,16 +64,9 @@ bool LogicalAggregate::IgnoresDuplicates() const {
                return false;
              }
              auto& aggregate = downCast<BoundAggregateExpression>(*expr);
-             if (aggregate.StateExportMode() ==
-                 AggregateStateExportMode::STATE_EXPORT) {
-               return false;
-             }
-             auto& function = aggregate.Function();
-             return aggregate.IsDistinct() ||
-                    (function.GetDistinctDependent() ==
-                       AggregateDistinctDependent::NOT_DISTINCT_DEPENDENT &&
-                     function.GetOrderDependent() ==
-                       AggregateOrderDependent::NOT_ORDER_DEPENDENT);
+             return aggregate.StateExportMode() !=
+                      AggregateStateExportMode::STATE_EXPORT &&
+                    aggregate.IgnoresDuplicates();
            });
 }
 

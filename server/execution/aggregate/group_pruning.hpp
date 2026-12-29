@@ -161,10 +161,6 @@ class GroupPruning {
                    int64_t unset) const;
   int64_t NthLargest(int64_t amounts[], idx_t count) const;
 
-  int64_t LeastMerged() const {
-    return value.amount == PrunedAmount::COUNT ? floor.LeastKept()
-                                               : floor.Proven();
-  }
   bool FloorIsAbove(const double amount) const {
     return double(floor.LeastKept()) - double(strict) > amount;
   }

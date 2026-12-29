@@ -512,7 +512,7 @@ bool GroupCounts::Settle() {
       auto& candidates = top->Candidates();
       absl::c_copy(candidates.Items(), _found->RoomAtEnd(candidates.Size()));
       _found->Added(candidates.Size());
-      candidates.Truncate(0);
+      candidates.Clear();
     }
   }
   CompactCounts(*_found);

@@ -144,6 +144,7 @@ class TopCandidates {
 
   size_t Size() const { return _size; }
   bool CanRaiseFloor() const { return _size >= _limit; }
+  int64_t LeastKept() const { return std::max(_floor.Proven(), _least_kept); }
   std::span<Item> Items() { return {_items.data(), _size}; }
 
   Item* RoomAtEnd(size_t count) {
@@ -161,6 +162,10 @@ class TopCandidates {
     SDB_ASSERT(size <= _size);
     _size = size;
   }
+  void Clear() {
+    _size = 0;
+    _least_kept = kUnknown;
+  }
 
   template<typename ReadAmounts>
   void Compact(const ReadAmounts& read_amounts, bool keeps_unknown) {
@@ -170,7 +175,7 @@ class TopCandidates {
       RaiseFloor({amounts, _size});
     }
     const int64_t proven = _floor.Proven();
-    const int64_t least = _floor.LeastKept();
+    const int64_t least = std::max(proven, _least_kept);
     Item* const items = _items.data();
     size_t kept = 0;
     size_t known = 0;
@@ -210,9 +215,13 @@ class TopCandidates {
                return amount >= kth;
              })) >= _most_ties;
     };
-    _floor.Raise(kth, _drops_ties && kth != kUnknown &&
-                        kth != std::numeric_limits<int64_t>::max() &&
-                        has_enough_ties());
+    const bool holds_enough_ties = _drops_ties && kth != kUnknown &&
+                                   kth != std::numeric_limits<int64_t>::max() &&
+                                   has_enough_ties();
+    _floor.Raise(kth, holds_enough_ties);
+    if (holds_enough_ties) {
+      _least_kept = kth + 1;
+    }
   }
 
   TopFloor& _floor;
@@ -220,6 +229,7 @@ class TopCandidates {
   const size_t _most_ties;
   const bool _drops_ties;
   size_t _size = 0;
+  int64_t _least_kept = kUnknown;
   ScratchVector<Item> _items;
   ScratchVector<int64_t> _amounts;
   ordering::BestValues<int64_t> _best;

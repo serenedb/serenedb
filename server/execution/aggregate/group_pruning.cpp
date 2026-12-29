@@ -239,7 +239,7 @@ void RowCandidates::Reset(const idx_t partition_rows) {
   maximum = std::max<idx_t>(
     std::max<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE),
     partition_rows / 16);
-  top.Truncate(0);
+  top.Clear();
   next_compaction = FirstCompaction();
   filtering = false;
   distinct = true;
@@ -254,7 +254,7 @@ void RowCandidates::Offer(const data_ptr_t group_rows[],
   const auto out = top.RoomAtEnd(count);
   idx_t offered = 0;
   if (filtering) {
-    const auto minimum = pruning.floor.LeastKept();
+    const auto minimum = top.LeastKept();
     pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) {
       for (idx_t i = 0; i < count; i++) {
         const auto row = group_rows[i];
@@ -280,7 +280,7 @@ void RowCandidates::Shrink() {
   Compact();
   if (top.Size() > maximum) {
     gave_up = true;
-    top.Truncate(0);
+    top.Clear();
     return;
   }
   next_compaction = std::max<idx_t>(2 * top.Size(), FirstCompaction());
@@ -379,7 +379,8 @@ static uint64_t ExtremeLoad(const int64_t key, const int64_t lowest_key) {
 }
 
 uint64_t RowBins::Threshold() const {
-  const auto least = pruning.LeastMerged();
+  const auto least =
+    packed ? pruning.floor.LeastKept() : pruning.floor.Proven();
   if (!pruning.value.Adds()) {
     return ExtremeLoad(least, lowest_key);
   }
@@ -391,7 +392,7 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount,
   packed = false;
   bits = MINIMUM_BIN_BITS;
   if (!pruning.value.Adds()) {
-    lowest_key = pruning.LeastMerged();
+    lowest_key = pruning.floor.Proven();
     if (lowest_key == std::numeric_limits<int64_t>::min() ||
         double(lowest_key) <= mean_amount) {
       return false;
@@ -402,7 +403,7 @@ bool RowBins::Prunes(const idx_t row_count, const double mean_amount,
     }
     return true;
   }
-  const auto least = uint64_t(std::max<int64_t>(pruning.LeastMerged(), 0));
+  const auto least = uint64_t(std::max<int64_t>(pruning.floor.Proven(), 0));
   const auto scales = pruning.value.amount != PrunedAmount::COUNT;
   const auto floor_bits = scales ? idx_t(std::bit_width(least)) : 0;
   amount_shift = std::max(floor_bits, SCALED_FLOOR_BITS) - SCALED_FLOOR_BITS;

@@ -17,7 +17,9 @@
 
 #include <algorithm>
 #include <array>
+#include <functional>
 #include <string_view>
+#include <vector>
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
@@ -723,6 +725,41 @@ static void CollectReadCTEs(const LogicalOperator& op,
   for (auto& child : op.children) {
     CollectReadCTEs(*child, definitions, ctes);
   }
+}
+
+static void FindAnchors(
+  const LogicalOperator& op,
+  std::vector<std::reference_wrapper<const LogicalOperator>>& anchors) {
+  if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    anchors.emplace_back(*op.children[0]);
+  }
+  for (auto& child : op.children) {
+    FindAnchors(*child, anchors);
+  }
+}
+
+static irs::containers::FlatHashSet<TableIndex> FindSeedCTEs(
+  const LogicalOperator& root) {
+  irs::containers::FlatHashSet<TableIndex> result;
+  std::vector<std::reference_wrapper<const LogicalOperator>> anchors;
+  FindAnchors(root, anchors);
+  if (anchors.empty()) {
+    return result;
+  }
+  cte_definitions_t definitions;
+  CollectDefinitions(root, definitions);
+  for (const LogicalOperator& anchor : anchors) {
+    CollectReadCTEs(anchor, definitions, result);
+  }
+  return result;
+}
+
+static bool SeedsRecursion(
+  const LogicalOperator& op,
+  const irs::containers::FlatHashSet<TableIndex>& seed_ctes) {
+  return op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
+         (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
+          seed_ctes.contains(downCast<LogicalCTE>(op).table_index));
 }
 
 static bool LooksUpOuterRows(
@@ -1805,7 +1842,8 @@ class GeneratedDedupRefEliminator {
                       bool preserve_selected_domain,
                       BindingReplacementGraph& replacements,
                       bool under_aggregate = false,
-                      bool under_evidence_side = false);
+                      bool under_evidence_side = false,
+                      bool under_recursion = false);
   bool RemoveInequalityJoinConditions(
     LogicalOperator& target_op,
     const std::vector<JoinCondition>& join_conditions, idx_t dedup_idx);
@@ -1834,6 +1872,7 @@ class GeneratedDedupRefEliminator {
   std::vector<std::pair<std::reference_wrapper<LogicalOperator>, idx_t>>
     consumer_path;
   std::vector<ColumnBinding> unpublished_bindings;
+  irs::containers::FlatHashSet<TableIndex> seed_ctes;
 };
 
 GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
@@ -1856,7 +1895,8 @@ GeneratedDedupRefEliminator::GeneratedDedupRefEliminator(
     reads_unkeyed_columns(reads_unkeyed_columns),
     can_throw_above(can_throw_above),
     preserve_evidence_side(preserve_evidence_side),
-    preserve_nested_evidence_side(preserve_nested_evidence_side) {
+    preserve_nested_evidence_side(preserve_nested_evidence_side),
+    seed_ctes(FindSeedCTEs(*correlated_op->children[1])) {
   consumer_path.emplace_back(correlated_join, 1);
   const auto published = correlated_join.GetColumnBindings();
   for (auto& binding : correlated_join.children[1]->GetColumnBindings()) {
@@ -1965,12 +2005,14 @@ static bool ComputesAggregates(const LogicalOperator& op) {
 bool GeneratedDedupRefEliminator::RewriteSubtree(
   std::unique_ptr<LogicalOperator>& op, bool preserve_selected_domain,
   BindingReplacementGraph& replacements, bool under_aggregate,
-  bool under_evidence_side) {
+  bool under_evidence_side, bool under_recursion) {
   if (op->type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
     return false;
   }
   bool rewritten = false;
   const auto child_under_aggregate = under_aggregate || ComputesAggregates(*op);
+  const bool recursive = op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
+  const bool seeds_recursion = SeedsRecursion(*op, seed_ctes);
   for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
     auto old_child_bindings =
       ColumnBindingRewrite::CaptureChildBindings(*op, child_idx);
@@ -1978,7 +2020,8 @@ bool GeneratedDedupRefEliminator::RewriteSubtree(
     consumer_path.emplace_back(*op, child_idx);
     auto child_rewritten = RewriteSubtree(
       op->children[child_idx], preserve_selected_domain, child_replacements,
-      child_under_aggregate, under_evidence_side);
+      child_under_aggregate, under_evidence_side,
+      (seeds_recursion && child_idx == 0) || (under_recursion && !recursive));
     consumer_path.pop_back();
     if (child_rewritten) {
       ColumnBindingRewrite::ApplyToChild(
@@ -1990,7 +2033,8 @@ bool GeneratedDedupRefEliminator::RewriteSubtree(
   }
 
   auto action = GeneratedDomainAction::REMOVE;
-  if (preserve_selected_domain && (under_aggregate || under_evidence_side)) {
+  if (under_recursion ||
+      (preserve_selected_domain && (under_aggregate || under_evidence_side))) {
     action = GeneratedDomainAction::PRESERVE;
   }
   BindingReplacementGraph local_replacements;
@@ -2481,7 +2525,15 @@ class GeneratedDomainJoinEliminator {
                   BindingReplacementGraph& replacements,
                   bool under_aggregate = false,
                   bool under_evidence_side = false,
-                  bool negated_marker_filter_above = false);
+                  bool negated_marker_filter_above = false,
+                  optional_ptr<const irs::containers::FlatHashSet<TableIndex>>
+                    recursion_ctes = nullptr);
+  static void CollectDefinedCTEs(
+    const LogicalOperator& op,
+    irs::containers::FlatHashSet<TableIndex>& result);
+  bool JoinsOuterDomain(
+    LogicalOperator& join,
+    const irs::containers::FlatHashSet<TableIndex>& recursion_ctes) const;
 
   std::unique_ptr<GeneratedDomainRef> GetGeneratedDedupRef(
     LogicalOperator& op, bool collect_filters = false,
@@ -2516,6 +2568,7 @@ class GeneratedDomainJoinEliminator {
   irs::containers::FlatHashMap<TableIndex, std::reference_wrapper<LogicalCTE>>
     ctes;
   bool has_recursive_cte = false;
+  irs::containers::FlatHashSet<TableIndex> seed_ctes;
 };
 
 GeneratedDomainJoinEliminator::GeneratedDomainJoinEliminator(
@@ -2754,12 +2807,39 @@ bool GeneratedDomainJoinEliminator::RemoveGeneratedDomainJoin(
   return true;
 }
 
+void GeneratedDomainJoinEliminator::CollectDefinedCTEs(
+  const LogicalOperator& op, irs::containers::FlatHashSet<TableIndex>& result) {
+  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
+      op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE) {
+    result.insert(downCast<LogicalCTE>(op).table_index);
+  }
+  for (auto& child : op.children) {
+    CollectDefinedCTEs(*child, result);
+  }
+}
+
+bool GeneratedDomainJoinEliminator::JoinsOuterDomain(
+  LogicalOperator& join,
+  const irs::containers::FlatHashSet<TableIndex>& recursion_ctes) const {
+  return absl::c_any_of(join.children, [&](const auto& child) {
+    const auto keys = GetGeneratedDedupRef(*child, false, true);
+    return keys && !recursion_ctes.contains(keys->cte_ref->cte_index);
+  });
+}
+
 bool GeneratedDomainJoinEliminator::TryRewrite(
   std::unique_ptr<LogicalOperator>& op, BindingReplacementGraph& replacements,
   bool under_aggregate, bool under_evidence_side,
-  bool negated_marker_filter_above) {
+  bool negated_marker_filter_above,
+  optional_ptr<const irs::containers::FlatHashSet<TableIndex>> recursion_ctes) {
   if (op->type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
     return false;
+  }
+  const bool recursive = op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE;
+  const bool seeds_recursion = SeedsRecursion(*op, seed_ctes);
+  irs::containers::FlatHashSet<TableIndex> local_ctes;
+  if (seeds_recursion) {
+    CollectDefinedCTEs(*op->children[0], local_ctes);
   }
   bool changed = false;
   const auto child_under_aggregate = under_aggregate || ComputesAggregates(*op);
@@ -2797,10 +2877,14 @@ bool GeneratedDomainJoinEliminator::TryRewrite(
       }
     }
 
+    auto child_recursion_ctes = recursive ? nullptr : recursion_ctes;
+    if (seeds_recursion && child_idx == 0) {
+      child_recursion_ctes = &local_ctes;
+    }
     BindingReplacementGraph child_replacements;
     if (TryRewrite(child, child_replacements, child_under_aggregate,
-                   child_under_evidence_side,
-                   child_negated_marker_filter_above)) {
+                   child_under_evidence_side, child_negated_marker_filter_above,
+                   child_recursion_ctes)) {
       ColumnBindingRewrite::ApplyToChild(
         op, child_idx, std::move(old_child_bindings), child_replacements);
       replacements.Merge(child_replacements.ScopedToBoundary(
@@ -2808,7 +2892,8 @@ bool GeneratedDomainJoinEliminator::TryRewrite(
       changed = true;
     }
   }
-  if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
+  if (op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
+      (recursion_ctes && JoinsOuterDomain(*op, *recursion_ctes))) {
     return changed;
   }
   return RemoveGeneratedDomainJoin(op, replacements, under_aggregate,
@@ -2829,6 +2914,7 @@ bool GeneratedDomainJoinEliminator::Rewrite() {
     ctes.clear();
     has_recursive_cte = false;
     CollectCTEs(*rewrite_root);
+    seed_ctes = FindSeedCTEs(*rewrite_root);
     BindingReplacementGraph replacements;
     if (!TryRewrite(rewrite_root, replacements)) {
       break;

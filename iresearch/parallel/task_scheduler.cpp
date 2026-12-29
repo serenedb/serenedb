@@ -791,6 +791,9 @@ bool TaskScheduler::Park(SchedulerWorker& worker) {
 
 int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker& worker) {
   static constexpr int64_t IDLE_WAIT = 1000000;
+  SDB_IF_FAILURE("scheduler_idle_workers_wait_a_minute") {
+    return 60 * IDLE_WAIT;
+  }
   if (worker.idle_phase == 0) {
     return INITIAL_FLUSH_WAIT;
   }

@@ -36,6 +36,7 @@
 #include "server/parser/statement/explain.hpp"
 #include "server/parser/statement/export.hpp"
 #include "server/parser/statement/insert.hpp"
+#include "server/parser/statement/lock.hpp"
 #include "server/parser/statement/logical_plan.hpp"
 #include "server/parser/statement/merge_into.hpp"
 #include "server/parser/statement/pragma.hpp"

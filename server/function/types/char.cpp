@@ -22,12 +22,15 @@
 
 #include <absl/algorithm/container.h>
 
+#include <algorithm>
 #include <limits>
+#include <optional>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/types/logical.hpp"
 #include "server/function/types/cast.hpp"
+#include "server/function/types/function.hpp"
 
 namespace irs::pg {
 namespace {
@@ -70,6 +73,21 @@ bool CharToInteger(duckdb::Vector& source, duckdb::Vector& result,
   return true;
 }
 
+constexpr size_t kNameSize = 64;
+
+std::optional<duckdb::string_t> CharOfName(duckdb::string_t name,
+                                           int64_t place) {
+  const auto text = name.AsView();
+  const auto index = static_cast<uint64_t>(place);
+  if (index >= std::max(text.size(), kNameSize)) {
+    return std::nullopt;
+  }
+  char buffer[kCharText];
+  const auto byte = index < text.size() ? static_cast<uint8_t>(text[index]) : 0;
+  return duckdb::string_t{buffer,
+                          static_cast<uint32_t>(WriteChar(byte, buffer))};
+}
+
 }  // namespace
 
 uint8_t CharIn(std::string_view text) {
@@ -97,13 +115,19 @@ size_t WriteChar(uint8_t value, char* buffer) {
   return kCharText;
 }
 
-void RegisterChar(duckdb::CastFunctionSet& casts) {
+void RegisterChar(duckdb::CastFunctionSet& casts, Functions& functions) {
   const auto type = CHAR();
   ReplaceTextInput(casts, type, TextInputCast<duckdb::string_t, ParseChar>);
   casts.RegisterCastFunction(duckdb::LogicalType::INTEGER, type, IntegerToChar,
                              -1);
   casts.RegisterCastFunction(type, duckdb::LogicalType::INTEGER, CharToInteger,
                              -1);
+  Add(
+    functions, "array_extract",
+    duckdb::ScalarFunction{
+      {NAME(), duckdb::LogicalType::BIGINT},
+      type,
+      BinaryExecute<duckdb::string_t, int64_t, duckdb::string_t, CharOfName>});
 }
 
 }  // namespace irs::pg

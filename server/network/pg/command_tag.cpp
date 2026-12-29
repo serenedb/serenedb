@@ -286,6 +286,8 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
       return make("ANALYZE");
     case StatementType::REINDEX_STATEMENT:
       return make("REINDEX");
+    case StatementType::LOCK_STATEMENT:
+      return make("LOCK TABLE");
     case StatementType::ATTACH_STATEMENT:
       return make("ATTACH");
     case StatementType::DETACH_STATEMENT:

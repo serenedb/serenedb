@@ -28,11 +28,13 @@
 
 namespace irs::pg {
 
+struct Functions;
+
 inline constexpr size_t kCharText = sizeof("\\377") - 1;
 
 uint8_t CharIn(std::string_view text);
 size_t WriteChar(uint8_t value, char* buffer);
 
-void RegisterChar(duckdb::CastFunctionSet& casts);
+void RegisterChar(duckdb::CastFunctionSet& casts, Functions& functions);
 
 }  // namespace irs::pg

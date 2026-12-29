@@ -7,6 +7,9 @@ statement ok
 SET threads = 1
 
 statement ok
+SET perfect_ht_threshold = 0
+
+statement ok
 CREATE TABLE skew AS
 SELECT k, k % 7 AS v, 'value ' || (k % 13) || ' of a string' AS s
 FROM (

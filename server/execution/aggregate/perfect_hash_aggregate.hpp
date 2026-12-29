@@ -37,8 +37,8 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
     std::vector<std::unique_ptr<Expression>> aggregates,
     std::vector<std::unique_ptr<Expression>> groups,
     std::span<const std::unique_ptr<BaseStatistics>> group_stats,
-    std::vector<idx_t> required_bits, GroupLimit group_limit,
-    idx_t estimated_cardinality);
+    std::vector<idx_t> required_bits, idx_t slots, bool is_repeated,
+    GroupLimit group_limit, idx_t estimated_cardinality);
 
   //! The groups
   std::vector<std::unique_ptr<Expression>> groups;
@@ -58,6 +58,8 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   // Source interface
   std::unique_ptr<GlobalSourceState> GetGlobalSourceState(
     ClientContext& context) const override;
+  std::unique_ptr<LocalSourceState> GetLocalSourceState(
+    ExecutionContext& context, GlobalSourceState& gstate) const override;
   ProgressData GetProgress(ClientContext& context,
                            GlobalSourceState& gstate) const override;
   void SourceFinished(ClientContext& context,
@@ -66,6 +68,7 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
                                    OperatorSourceInput& input) const override;
 
   bool IsSource() const override { return true; }
+  bool ParallelSource() const override { return true; }
   OrderPreservationType SourceOrder() const override {
     return OrderPreservationType::NO_ORDER;
   }
@@ -89,7 +92,7 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
 
   //! Create a perfect aggregate hash table for this node
   std::unique_ptr<PerfectAggregateHashTable> CreateHT(
-    Allocator& allocator, ClientContext& context) const;
+    ClientContext& context) const;
 
   bool IsSink() const override { return true; }
   PipelineSourceConsumption GetSourceConsumption() const override {
@@ -118,13 +121,10 @@ class PhysicalPerfectHashAggregate : public PhysicalOperator {
   std::vector<Value> group_minima;
   //! The number of bits we need to completely cover each of the groups
   std::vector<idx_t> required_bits;
+  idx_t slots;
+  bool is_repeated;
 
   reference_map_t<const Expression, size_t> filter_indexes;
-
- private:
-  idx_t Slots() const {
-    return idx_t(1) << absl::c_accumulate(required_bits, idx_t(0));
-  }
 };
 
 }  // namespace duckdb

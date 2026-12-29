@@ -7,6 +7,9 @@ statement ok
 SET threads = 1
 
 statement ok
+SET perfect_ht_threshold = 0
+
+statement ok
 CREATE TABLE having_rows AS
 SELECT k, v, -v AS neg, (v * 0.5)::DOUBLE AS d, CASE WHEN k % 3 != 0 THEN v END AS n, v - 2 AS signed
 FROM (

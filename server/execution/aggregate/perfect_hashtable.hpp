@@ -11,11 +11,14 @@
 
 #pragma once
 
-#include <algorithm>
+#include <array>
 #include <memory>
 #include <span>
+#include <string>
+#include <vector>
 
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/containers/bit_tree.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -34,10 +37,23 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
                             std::vector<LogicalType> payload_types_p,
                             std::vector<AggregateObject> aggregate_objects,
                             std::vector<Value> group_minima,
-                            std::vector<idx_t> required_bits);
+                            std::vector<idx_t> required_bits,
+                            idx_t total_groups);
   ~PerfectAggregateHashTable() override;
 
  public:
+  struct ScanState {
+    explicit ScanState(Allocator& allocator)
+      : arena(allocator), row_state(arena), addresses(LogicalType::POINTER) {}
+
+    ArenaAllocator arena;
+    RowOperationsState row_state;
+    Vector addresses;
+    idx_t position = 0;
+    idx_t end = 0;
+    std::array<sel_t, STANDARD_VECTOR_SIZE> groups;
+  };
+
   //! Add the given data to the HT
   void AddChunk(DataChunk& groups, DataChunk& payload);
   //! The groups that the last added chunk brought into the HT
@@ -51,20 +67,21 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
     const irs::Workers& workers,
     std::span<const std::unique_ptr<PerfectAggregateHashTable>> others);
   bool CombinesQuickly() const;
+  void Clear();
 
-  idx_t Capacity() const { return total_groups; }
+  idx_t GroupCount() const { return group_count; }
 
-  //! Scan the HT starting from the scan_position, without the groups that the
-  //! limit doesn't reach
-  void Scan(idx_t& scan_position, DataChunk& result,
-            optional_ptr<const irs::SlotLimit> limit);
+  //! Scan the HT between the positions of the state, without the groups that
+  //! the limit doesn't reach
+  void Scan(ScanState& state, DataChunk& result,
+            optional_ptr<const irs::SlotLimit> limit) const;
 
  protected:
   Vector addresses;
   Vector new_state_addresses;
   //! The required bits per group
   std::vector<idx_t> required_bits;
-  //! The total required bits for the HT (this determines the max capacity)
+  //! The total required bits for the HT
   idx_t total_required_bits;
   //! The total amount of groups
   idx_t total_groups;
@@ -76,17 +93,15 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   // The actual pointer to the data
   data_ptr_t data;
   //! The owned data of the HT
-  std::unique_ptr<data_t[]> owned_data;
-  //! Information on whether or not a specific group has any entries
-  std::unique_ptr<bool[]> group_is_set;
-  //! The first group that has any entries, and the one behind the last
-  idx_t first_group;
-  idx_t end_group = 0;
+  AllocatedData owned_data;
+  //! The groups that have any entries
+  irs::BitTree known_groups;
+  idx_t group_count = 0;
 
   //! The minimum values for each of the group columns
   std::vector<Value> group_minima;
 
-  SelectionVector new_groups;
+  std::array<sel_t, STANDARD_VECTOR_SIZE> new_groups;
   idx_t new_group_count = 0;
 
   //! The active arena allocator used by the aggregates for their internal state
@@ -102,6 +117,20 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   std::vector<uintptr_t> dictionary_addresses;
 
  private:
+  struct CombineState {
+    explicit CombineState(ArenaAllocator& arena)
+      : row_state(arena),
+        sources(LogicalType::POINTER),
+        targets(LogicalType::POINTER) {}
+
+    RowOperationsState row_state;
+    Vector sources;
+    Vector targets;
+    std::array<sel_t, STANDARD_VECTOR_SIZE> groups;
+  };
+
+  static constexpr idx_t GROUPS_PER_WORD = 64;
+
   void AddDistinctGroups(DataChunk& groups);
   bool AddRuns(RowOperationsState& row_state, DataChunk& groups,
                DataChunk& payload);
@@ -110,28 +139,32 @@ class PerfectAggregateHashTable : public BaseAggregateHashTable {
   void FindGroupIds(DataChunk& groups, idx_t count,
                     const sel_t* rows = nullptr);
   void FindGroupStates(idx_t count);
-  data_ptr_t SetGroup(idx_t group, idx_t& new_count) {
-    if (!group_is_set[group]) {
-      group_is_set[group] = true;
-      first_group = std::min(first_group, group);
-      end_group = std::max(end_group, group + 1);
-      new_groups.set_index(new_count++, group);
+  IRS_FORCE_INLINE data_ptr_t SetGroup(uint64_t* const known, const idx_t group,
+                                       idx_t& new_count) {
+    auto& word = known[group / GROUPS_PER_WORD];
+    const auto bit = uint64_t{1} << (group % GROUPS_PER_WORD);
+    if ((word & bit) == 0) [[unlikely]] {
+      if (word == 0) {
+        known_groups.SetAbove(group / GROUPS_PER_WORD);
+      }
+      word |= bit;
+      new_groups[new_count++] = static_cast<sel_t>(group);
     }
     return data + group * tuple_size;
   }
-  void InitializeNewStates(idx_t new_count);
-  template<typename Visit>
-  idx_t VisitGroups(idx_t from, idx_t end, Visit visit) const;
+  void SetNewGroups(idx_t count) {
+    new_group_count = count;
+    group_count += count;
+    InitializeStates(NewGroups(), new_state_addresses);
+  }
+  void PointAt(std::span<const sel_t> groups, Vector& addresses) const;
+  void InitializeStates(std::span<const sel_t> groups, Vector& addresses);
+  void CombineStates(const PerfectAggregateHashTable& other,
+                     std::span<const sel_t> groups, CombineState& state);
   bool HoldsStatesApart() const {
     return layout_ptr->HasDestructor() ||
            aggregate_allocator->SizeInBytes() != 0;
   }
-  void AddRange(const PerfectAggregateHashTable& other) {
-    first_group = std::min(first_group, other.first_group);
-    end_group = std::max(end_group, other.end_group);
-  }
-  void CombineGroups(const PerfectAggregateHashTable& other, idx_t begin,
-                     idx_t end, ArenaAllocator& arena);
   void TakeAllocator(PerfectAggregateHashTable& other);
   //! Destroy the perfect aggregate HT (called automatically by the destructor)
   void Destroy();

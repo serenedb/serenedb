@@ -75,12 +75,18 @@ template<typename T>
 class OrderedMerge {
  public:
   void Add(std::unique_ptr<T> value) {
+    Add(std::move(value), [](std::unique_ptr<T>) {});
+  }
+
+  template<typename Merged>
+  void Add(std::unique_ptr<T> value, const Merged& merged) {
     const auto number = _parts.fetch_add(1, std::memory_order_relaxed);
-    _merge.Add({std::move(value), number}, [](Part& own, Part& waiting) {
+    _merge.Add({std::move(value), number}, [&](Part& own, Part& waiting) {
       if (waiting.number < own.number) {
         std::swap(own, waiting);
       }
       own.value->Combine(*waiting.value);
+      merged(std::move(waiting.value));
     });
   }
 

@@ -128,7 +128,7 @@ def test_a_time_limit_ends_a_wait_for_the_plan_of_an_iceberg_scan(conn, fake: Fa
                        "summary": {"operation": "append"},
                        "manifest-list": f"{location}/1.avro"}]}}).encode())
     fake.replace("catalog", f"{table}/plan", b'{"status": "submitted", "plan-id": "1"}',
-                 {"Retry-After": "10"})
+                 {"Retry-After": f"{10 + SLOWDOWN:.0f}"})
     conn.execute(ATTACH_LAKE.format(endpoint=fake.endpoint))
     conn.execute("SET iceberg_use_server_side_scan_planning = true")
     _exceeds_its_limit(conn, LAKE_ORDERS)

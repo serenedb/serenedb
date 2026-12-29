@@ -349,14 +349,12 @@ bool PostgresReference(std::string_view body, char delimiter,
       bool in_quote = false;
       for (; i < n; ++i) {
         const char c = body[i];
-        if (in_quote) {
-          if (c == '\\' && i + 1 < n) {
-            ++i;
-          } else if (c == '"') {
-            in_quote = false;
-          }
+        if (c == '\\' && i + 1 < n) {
+          ++i;
         } else if (c == '"') {
-          in_quote = true;
+          in_quote = !in_quote;
+        } else if (in_quote) {
+          continue;
         } else if (c == '{') {
           ++depth;
         } else if (c == '}' && --depth == 0) {

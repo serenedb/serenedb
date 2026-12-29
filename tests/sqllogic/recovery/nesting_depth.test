@@ -27,18 +27,12 @@ PREPARE transform_deep AS
 SELECT count(json_transform(doc, repeat('[', 5000) || '"INTEGER"' || repeat(']', 5000))) FROM transform_docs;
 
 
-control substitution on
-
-
 statement ok
 COPY (SELECT (repeat('[', 5000) || '1' || repeat(']', 5000))::JSON AS j) TO '${__TEST_DIR__}/deep_array.json' (FORMAT json);
 
 
 statement ok
 COPY (SELECT (repeat('{"a":', 5000) || '1' || repeat('}', 5000))::JSON AS j) TO '${__TEST_DIR__}/deep_object.json' (FORMAT json);
-
-
-control substitution off
 
 
 statement ok
@@ -143,9 +137,6 @@ EXECUTE transform_deep
 db error: ERROR: stack depth limit exceeded
 
 
-control substitution on
-
-
 statement error
 SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_array.json')
 ----
@@ -156,9 +147,6 @@ statement error
 SELECT j IS NULL FROM read_json('${__TEST_DIR__}/deep_object.json')
 ----
 db error: ERROR: stack depth limit exceeded
-
-
-control substitution off
 
 
 statement error

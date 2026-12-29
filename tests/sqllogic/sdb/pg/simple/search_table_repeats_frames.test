@@ -546,3 +546,41 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
 
 statement ok
 DROP TABLE rep_bound
+
+statement ok
+CREATE TABLE rep_stops (k INTEGER, up INTEGER USING COMPRESSION rle, down INTEGER USING COMPRESSION rle)
+WITH (compaction_interval = 0, row_group_size = 8192)
+
+statement count 65536
+INSERT INTO rep_stops
+SELECT i // 16384, e, -e
+FROM (SELECT i, CASE WHEN i % 8192 < 4096 THEN i // 64 ELSE i::BIGINT * 7919 % 100003 END AS e FROM generate_series(0, 65535) t(i)) q
+
+statement ok
+VACUUM (FLUSH_TABLE) rep_stops
+
+query
+SELECT k, min(up) AS up_low, max(up) AS up_high, min(down) AS down_low, max(down) AS down_high
+FROM rep_stops GROUP BY k ORDER BY k
+----
+k	up_low	up_high	down_low	down_high
+0	0	100001	-100001	0
+1	7	99995	-99995	-7
+2	1	99989	-99989	-1
+3	14	99998	-99998	-14
+
+query
+EXPLAIN (ANALYZE, FORMAT compact)
+SELECT k, min(up) AS up_low, max(up) AS up_high, min(down) AS down_low, max(down) AS down_high
+FROM rep_stops GROUP BY k ORDER BY k
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    PROJECTION (est=4, rows=4, time=0.000000s) Projections: CAST(#0 AS INTEGER), #1, #2, #3, #4
+      ORDER_BY (est=4, rows=4, time=0.000000s) Order By: k ASC
+        PERFECT_HASH_GROUP_BY (est=4, rows=4, time=0.000000s) Groups: #0; Aggregates: min(#1), max(#1), min(#2), max(#2)
+          PROJECTION (est=65536, rows=49408, time=0.000000s) Projections: CAST(k AS TINYINT), up, down
+            TABLE_SCAN (est=65536, rows=49408, time=0.000000s) Table: rep_stops; Projections: k, up, down
+              Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1

@@ -427,6 +427,29 @@ def test_a_record_can_ask_for_the_platform_it_needs(monkeypatch, tmp_path, platf
     assert labels == [["serenedb", platform], ["duckdb", platform]]
 
 
+@pytest.mark.parametrize("cores, threads", [(3, 8), (8, 0), (64, 0)])
+def test_a_sql_test_can_count_on_eight_threads_however_few_cores_the_machine_has(
+        monkeypatch, tmp_path, cores, threads):
+    started = []
+
+    def start(*args, threads, **kwargs):
+        started.append(threads)
+        raise InterruptedError
+
+    monkeypatch.setattr(sqllogic, "cpu_count", lambda: cores)
+    for name in ("Server", "ServerPool", "RestartingServer"):
+        monkeypatch.setattr(sqllogic, name, start)
+    ctx = SimpleNamespace(jobs=1, config=SimpleNamespace(units_per_server=4))
+    args = SimpleNamespace(server=None, servers=1)
+    r = SimpleNamespace(dir=tmp_path, profile_dir=tmp_path)
+    for run in (lambda: sqllogic.fixture_factories(ctx, args)["servers"](ctx),
+                lambda: sqllogic._private_run(ctx, args, "sdb/a.test", "pg-wire-simple", None)(r),
+                lambda: sqllogic._recovery_run(ctx, args, "recovery/a.test")(r)):
+        with pytest.raises(InterruptedError):
+            run()
+    assert started == [threads] * 3
+
+
 def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
     rows = [{"unit": "server:servers:0", "suite": "server", "status": CRASHED, "attempt": 0,
              "signature": "SIGSEGV in x"},

@@ -45,7 +45,6 @@ struct RecursiveCTEPlanningInfo {
   std::vector<idx_t> payload_indices;
   std::vector<LogicalType> hash_key_types;
   std::vector<LogicalType> aggregate_types;
-  std::vector<bool> key_requires_normalization;
   std::vector<std::reference_wrapper<PhysicalRecursiveCTEStateScan>>
     state_scans;
 };

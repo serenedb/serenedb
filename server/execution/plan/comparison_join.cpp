@@ -13,10 +13,17 @@
 
 #include <absl/algorithm/container.h>
 
+#include <optional>
+
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/runtime/settings.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
+#include "server/execution/aggregate/hash_aggregate.hpp"
+#include "server/execution/aggregate/perfect_hash_aggregate.hpp"
 #include "server/execution/cte/recursive.hpp"
+#include "server/execution/filter/filter.hpp"
 #include "server/execution/join/blockwise_nl_join.hpp"
 #include "server/execution/join/cross_product.hpp"
 #include "server/execution/join/hash_join.hpp"
@@ -27,9 +34,12 @@
 #include "server/execution/join/recursive_cte_key_join.hpp"
 #include "server/execution/plan/generator.hpp"
 #include "server/execution/projection/projection.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/operator.hpp"
 #include "server/planner/expression/reference.hpp"
 #include "server/planner/expression_binder.hpp"
+#include "server/planner/operator/filter.hpp"
 #include "server/planner/operator/join_side.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -61,19 +71,6 @@ static optional_ptr<PhysicalRecursiveCTEStateScan> FindDirectRecursiveStateScan(
   return nullptr;
 }
 
-static std::unique_ptr<Expression> CreateRecursiveKeyNormalizer(
-  ClientContext& context, const LogicalType& type, idx_t reference_idx,
-  optional_ptr<bool> normalized = nullptr) {
-  std::unique_ptr<Expression> result =
-    std::make_unique<BoundReferenceExpression>(type, reference_idx);
-  const auto normalization_applied = ExpressionBinder::PushCollation(
-    context, result, type, CollationType::EQUALITY_COLLATIONS);
-  if (normalized) {
-    *normalized = normalization_applied;
-  }
-  return result;
-}
-
 static optional_idx MatchRecursiveStateKey(
   ClientContext& context, const PhysicalRecursiveCTEStateScan& state_scan,
   const Expression& expression) {
@@ -82,131 +79,294 @@ static optional_idx MatchRecursiveStateKey(
     if (state_idx >= state_scan.GetTypes().size()) {
       return optional_idx();
     }
-    auto expected = CreateRecursiveKeyNormalizer(
-      context, state_scan.GetTypes()[state_idx], state_idx);
-    if (Expression::Equals(expression, *expected)) {
-      return key_idx;
+    const auto& key_type = state_scan.GetTypes()[state_idx];
+    std::unique_ptr<Expression> key =
+      std::make_unique<BoundReferenceExpression>(key_type, state_idx);
+    ExpressionBinder::PushCollation(context, key, key_type,
+                                    CollationType::EQUALITY_COLLATIONS);
+    if (Expression::Equals(expression, *key)) {
+      return key_type.IsNested() ? optional_idx() : key_idx;
     }
   }
   return optional_idx();
 }
 
-static optional_idx MatchRecursiveProbeKey(ClientContext& context,
-                                           const PhysicalOperator& probe,
-                                           const LogicalType& key_type,
-                                           const Expression& expression) {
-  for (idx_t probe_idx = 0; probe_idx < probe.GetTypes().size(); probe_idx++) {
-    if (probe.GetTypes()[probe_idx] != key_type) {
-      continue;
-    }
-    auto expected = CreateRecursiveKeyNormalizer(context, key_type, probe_idx);
-    if (Expression::Equals(expression, *expected)) {
-      return probe_idx;
-    }
-  }
-  return optional_idx();
-}
-
-struct RecursiveKeyProbe {
-  idx_t state_key_idx;
-  idx_t probe_key_idx;
-  ExpressionType comparison;
+struct RecursiveStateInput {
+  std::reference_wrapper<PhysicalRecursiveCTEStateScan> scan;
+  std::vector<idx_t> columns;
+  std::vector<std::unique_ptr<Expression>> filters;
 };
 
-static bool TryGetRecursiveKeyProbe(
-  ClientContext& context, LogicalComparisonJoin& op, PhysicalOperator& left,
-  PhysicalOperator& right,
-  optional_ptr<PhysicalRecursiveCTEStateScan> left_state,
-  optional_ptr<PhysicalRecursiveCTEStateScan> right_state,
-  std::vector<idx_t>& state_key_indices, std::vector<idx_t>& probe_key_indices,
-  std::vector<ExpressionType>& key_comparisons, bool& state_on_left) {
-  if (op.join_type != JoinType::INNER || (left_state && right_state)) {
-    return false;
-  }
-  auto state_scan = left_state ? left_state : right_state;
-  if (!state_scan) {
-    return false;
-  }
-  state_on_left = left_state != nullptr;
-  auto& probe = state_on_left ? right : left;
-  if (op.conditions.empty() ||
-      op.conditions.size() > state_scan->distinct_idx.size()) {
-    return false;
-  }
+template<typename Renumber>
+static void RenumberColumns(std::unique_ptr<Expression>& expression,
+                            Renumber&& renumber) {
+  ExpressionIterator::VisitExpressionMutable<BoundReferenceExpression>(
+    expression,
+    [&](BoundReferenceExpression& ref, std::unique_ptr<Expression>&) {
+      ref.IndexMutable() = renumber(ref.Index());
+    });
+}
 
-  std::vector<RecursiveKeyProbe> key_probes;
-  for (auto& condition : op.conditions) {
-    if (!condition.IsEquality()) {
-      return false;
+static std::optional<RecursiveStateInput> FindRecursiveStateInput(
+  PhysicalOperator& op,
+  const irs::containers::NodeHashMap<TableIndex, RecursiveCTEPlanningInfo>&
+    recursive_cte_planning) {
+  if (op.type == PhysicalOperatorType::PROJECTION) {
+    auto input =
+      FindRecursiveStateInput(op.children[0].get(), recursive_cte_planning);
+    if (!input) {
+      return std::nullopt;
     }
-    auto& state_expr = state_on_left ? condition.GetLHS() : condition.GetRHS();
-    auto& probe_expr = state_on_left ? condition.GetRHS() : condition.GetLHS();
-    auto state_key_idx =
-      MatchRecursiveStateKey(context, *state_scan, state_expr);
-    if (!state_key_idx.IsValid()) {
-      return false;
+    std::vector<idx_t> columns;
+    for (auto& column : downCast<PhysicalProjection>(op).select_list) {
+      if (column->GetExpressionClass() != ExpressionClass::BOUND_REF) {
+        return std::nullopt;
+      }
+      columns.push_back(
+        input->columns[downCast<BoundReferenceExpression>(*column).Index()]);
     }
-    const auto key_idx = state_key_idx.GetIndex();
-    const auto state_idx = state_scan->distinct_idx[key_idx];
-    const auto& key_type = state_scan->GetTypes()[state_idx];
-    auto probe_key_idx =
-      MatchRecursiveProbeKey(context, probe, key_type, probe_expr);
-    if (!probe_key_idx.IsValid()) {
-      return false;
+    input->columns = std::move(columns);
+    return input;
+  }
+  if (op.type == PhysicalOperatorType::FILTER) {
+    auto input =
+      FindRecursiveStateInput(op.children[0].get(), recursive_cte_planning);
+    auto filter = downCast<PhysicalFilter>(op).expression->Copy();
+    if (!input || filter->IsVolatile()) {
+      return std::nullopt;
     }
-    if (key_idx >= state_scan->key_requires_normalization.size()) {
-      return false;
-    }
-    for (auto& key_probe : key_probes) {
-      if (key_probe.state_key_idx == key_idx) {
+    RenumberColumns(filter,
+                    [&](idx_t column) { return input->columns[column]; });
+    input->filters.push_back(std::move(filter));
+    LogicalFilter::SplitPredicates(input->filters);
+    return input;
+  }
+  auto scan = FindDirectRecursiveStateScan(op, recursive_cte_planning);
+  if (!scan) {
+    return std::nullopt;
+  }
+  RecursiveStateInput input{.scan = *scan};
+  input.columns.resize(scan->GetTypes().size());
+  absl::c_iota(input.columns, 0);
+  return input;
+}
+
+static optional_idx FindColumnOfValue(const Expression& value) {
+  if (value.GetExpressionClass() == ExpressionClass::BOUND_REF) {
+    return downCast<BoundReferenceExpression>(value).Index();
+  }
+  if (!BoundCastExpression::IsCast(value)) {
+    return optional_idx();
+  }
+  auto& cast = downCast<BoundFunctionExpression>(value);
+  return BoundCastExpression::CastIsInvertible(
+           BoundCastExpression::SourceType(cast), cast.GetReturnType())
+           ? FindColumnOfValue(BoundCastExpression::Child(cast))
+           : optional_idx();
+}
+
+static bool AreRowsDistinct(const PhysicalOperator& op,
+                            const std::vector<idx_t>& columns) {
+  const auto covers = [&](idx_t group_count) {
+    for (idx_t i = 0; i < group_count; i++) {
+      if (!absl::c_linear_search(columns, i)) {
         return false;
       }
     }
-    if (key_type.IsNested()) {
-      return false;
+    return true;
+  };
+  switch (op.type) {
+    case PhysicalOperatorType::FILTER:
+      return AreRowsDistinct(op.children[0].get(), columns);
+    case PhysicalOperatorType::PROJECTION: {
+      auto& select_list = downCast<PhysicalProjection>(op).select_list;
+      std::vector<idx_t> child_columns;
+      for (auto column : columns) {
+        if (auto child = FindColumnOfValue(*select_list[column]);
+            child.IsValid()) {
+          child_columns.push_back(child.GetIndex());
+        }
+      }
+      return AreRowsDistinct(op.children[0].get(), child_columns);
     }
-    key_probes.push_back(
-      {key_idx, probe_key_idx.GetIndex(), condition.GetComparisonType()});
+    case PhysicalOperatorType::PERFECT_HASH_GROUP_BY:
+      return covers(downCast<PhysicalPerfectHashAggregate>(op).groups.size());
+    case PhysicalOperatorType::HASH_GROUP_BY: {
+      auto& aggregate = downCast<PhysicalHashAggregate>(op);
+      return aggregate.grouping_sets.size() == 1 &&
+             covers(aggregate.grouped_aggregate_data.groups.size());
+    }
+    default:
+      return false;
   }
-  absl::c_sort(key_probes, [](const RecursiveKeyProbe& left,
-                              const RecursiveKeyProbe& right) {
-    return left.state_key_idx < right.state_key_idx;
-  });
-  for (auto& key_probe : key_probes) {
-    state_key_indices.push_back(key_probe.state_key_idx);
-    probe_key_indices.push_back(key_probe.probe_key_idx);
-    key_comparisons.push_back(key_probe.comparison);
-  }
-  return true;
 }
 
-static std::vector<std::unique_ptr<Expression>>
-CreateRecursiveKeyProbeNormalizers(
-  ClientContext& context, const PhysicalRecursiveCTEStateScan& state_scan,
-  std::span<const idx_t> state_key_indices) {
-  std::vector<std::unique_ptr<Expression>> normalizers;
-  bool requires_normalization = false;
-  for (idx_t join_key_idx = 0; join_key_idx < state_key_indices.size();
-       join_key_idx++) {
-    const auto state_key_idx = state_key_indices[join_key_idx];
-    const auto state_column_idx = state_scan.distinct_idx[state_key_idx];
-    const auto& raw_type = state_scan.GetTypes()[state_column_idx];
-    bool normalized;
-    auto normalizer =
-      CreateRecursiveKeyNormalizer(context, raw_type, join_key_idx, normalized);
-    if (normalized != state_scan.key_requires_normalization[state_key_idx] ||
-        normalizer->GetReturnType() !=
-          state_scan.hash_key_types[state_key_idx]) {
-      throw InternalException(
-        "Inconsistent USING KEY probe collation normalization");
+static bool AreKeysDistinct(const PhysicalOperator& probe,
+                            const std::vector<RecursiveCTEKeyProbe>& keys) {
+  std::vector<idx_t> columns;
+  for (auto& key : keys) {
+    if (auto column = FindColumnOfValue(*key.value); column.IsValid()) {
+      columns.push_back(column.GetIndex());
     }
-    requires_normalization = requires_normalization || normalized;
-    normalizers.push_back(std::move(normalizer));
   }
-  if (!requires_normalization) {
-    normalizers.clear();
+  return AreRowsDistinct(probe, columns);
+}
+
+static PhysicalOperator& PlanDistinctKeys(
+  PhysicalPlanGenerator& generator, ClientContext& context,
+  PhysicalOperator& probe, std::vector<RecursiveCTEKeyProbe>& keys) {
+  std::vector<LogicalType> types;
+  std::vector<std::unique_ptr<Expression>> values;
+  std::vector<std::unique_ptr<Expression>> groups;
+  for (auto& key : keys) {
+    const auto& type = types.emplace_back(key.value->GetReturnType());
+    values.push_back(std::move(key.value));
+    key.value = std::make_unique<BoundReferenceExpression>(type, groups.size());
+    groups.push_back(key.value->Copy());
   }
-  return normalizers;
+  auto& projection = generator.Make<PhysicalProjection>(
+    types, std::move(values), probe.estimated_cardinality);
+  projection.children.push_back(probe);
+  auto& distinct = generator.Make<PhysicalHashAggregate>(
+    context, types, std::vector<std::unique_ptr<Expression>>(),
+    std::move(groups), probe.estimated_cardinality);
+  distinct.children.push_back(projection);
+  return distinct;
+}
+
+static std::optional<JoinType> GetRecursiveProbeJoinType(JoinType join_type,
+                                                         bool state_on_left) {
+  if (state_on_left && HasInverseJoinType(join_type)) {
+    join_type = InverseJoinType(join_type);
+  } else if (state_on_left) {
+    return std::nullopt;
+  }
+  switch (join_type) {
+    case JoinType::INNER:
+    case JoinType::LEFT:
+    case JoinType::SINGLE:
+    case JoinType::SEMI:
+    case JoinType::ANTI:
+    case JoinType::RIGHT_SEMI:
+      return join_type;
+    default:
+      return std::nullopt;
+  }
+}
+
+static optional_ptr<RecursiveCTEKeyProbe> FindNotNullKey(
+  const PhysicalRecursiveCTEStateScan& state_scan,
+  std::vector<RecursiveCTEKeyProbe>& keys, const Expression& filter) {
+  if (filter.GetExpressionType() != ExpressionType::OPERATOR_IS_NOT_NULL) {
+    return nullptr;
+  }
+  auto& column = *downCast<BoundOperatorExpression>(filter).GetChildren()[0];
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_REF) {
+    return nullptr;
+  }
+  const auto state_idx = downCast<BoundReferenceExpression>(column).Index();
+  auto key = absl::c_find_if(keys, [&](const RecursiveCTEKeyProbe& key) {
+    return state_scan.distinct_idx[key.state_key_idx] == state_idx;
+  });
+  return key == keys.end() ? nullptr : &*key;
+}
+
+static std::optional<RecursiveCTEKeyJoinSpec> PlanRecursiveKeyJoin(
+  ClientContext& context, const LogicalComparisonJoin& op,
+  const PhysicalOperator& left, const PhysicalOperator& right,
+  RecursiveStateInput& state, bool state_on_left) {
+  const auto join_type = GetRecursiveProbeJoinType(op.join_type, state_on_left);
+  if (!join_type) {
+    return std::nullopt;
+  }
+  const auto left_width = left.GetTypes().size();
+  const auto probe_width = (state_on_left ? right : left).GetTypes().size();
+  const auto probe_first = [&](idx_t column) {
+    const bool on_left = column < left_width;
+    const auto child_column = on_left ? column : column - left_width;
+    return on_left == state_on_left ? probe_width + state.columns[child_column]
+                                    : child_column;
+  };
+
+  auto& state_scan = state.scan.get();
+  RecursiveCTEKeyJoinSpec spec{.join_type = *join_type,
+                               .state_on_left = state_on_left};
+  std::vector<JoinCondition> residual;
+  for (auto& condition : op.conditions) {
+    if (condition.IsEquality()) {
+      auto key =
+        (state_on_left ? condition.GetLHS() : condition.GetRHS()).Copy();
+      RenumberColumns(key, [&](idx_t column) { return state.columns[column]; });
+      const auto key_idx = MatchRecursiveStateKey(context, state_scan, *key);
+      if (key_idx.IsValid() &&
+          absl::c_none_of(spec.keys, [&](const RecursiveCTEKeyProbe& other) {
+            return other.state_key_idx == key_idx.GetIndex();
+          })) {
+        spec.keys.push_back(
+          {key_idx.GetIndex(), condition.GetComparisonType(),
+           (state_on_left ? condition.GetRHS() : condition.GetLHS()).Copy()});
+        continue;
+      }
+    }
+    auto& added = residual.emplace_back(condition.Copy());
+    if (added.IsComparison()) {
+      RenumberColumns(added.LeftReference(), probe_first);
+      RenumberColumns(added.RightReference(), [&](idx_t column) {
+        return probe_first(left_width + column);
+      });
+    } else {
+      RenumberColumns(added.JoinExpressionReference(), probe_first);
+    }
+  }
+  if (spec.keys.empty()) {
+    return std::nullopt;
+  }
+  const bool is_partial = spec.keys.size() < state_scan.distinct_idx.size();
+  if (join_type == JoinType::SINGLE) {
+    if (is_partial) {
+      return std::nullopt;
+    }
+    spec.join_type = JoinType::LEFT;
+  }
+  if (join_type == JoinType::RIGHT_SEMI) {
+    if (is_partial || !residual.empty()) {
+      return std::nullopt;
+    }
+    spec.join_type = JoinType::INNER;
+  }
+  for (auto& filter : state.filters) {
+    if (auto key = FindNotNullKey(state_scan, spec.keys, *filter)) {
+      key->comparison = ExpressionType::COMPARE_EQUAL;
+      continue;
+    }
+    RenumberColumns(filter, [&](idx_t column) { return probe_width + column; });
+    residual.emplace_back(std::move(filter));
+  }
+  spec.condition = JoinCondition::CreateExpression(std::move(residual));
+  if (spec.condition && spec.condition->IsVolatile()) {
+    return std::nullopt;
+  }
+  absl::c_sort(spec.keys, [](const RecursiveCTEKeyProbe& left,
+                             const RecursiveCTEKeyProbe& right) {
+    return left.state_key_idx < right.state_key_idx;
+  });
+
+  spec.left_projection_map =
+    PhysicalJoin::FillProjectionMap(left, op.left_projection_map);
+  spec.right_projection_map =
+    PhysicalJoin::FillProjectionMap(right, op.right_projection_map);
+  auto& state_projection_map =
+    state_on_left ? spec.left_projection_map : spec.right_projection_map;
+  if (join_type == JoinType::SEMI || join_type == JoinType::ANTI) {
+    state_projection_map.clear();
+  } else if (join_type == JoinType::RIGHT_SEMI) {
+    (state_on_left ? spec.right_projection_map : spec.left_projection_map)
+      .clear();
+  }
+  for (auto& column : state_projection_map) {
+    column = state.columns[column];
+  }
+  return spec;
 }
 
 PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
@@ -219,40 +379,42 @@ PhysicalOperator& PhysicalPlanGenerator::PlanComparisonJoin(
   auto& right = CreatePlan(*op.children[1]);
   left.estimated_cardinality = lhs_cardinality;
   right.estimated_cardinality = rhs_cardinality;
-  auto left_state = FindDirectRecursiveStateScan(left, recursive_cte_planning);
-  auto right_state =
-    FindDirectRecursiveStateScan(right, recursive_cte_planning);
-  std::vector<idx_t> state_key_indices;
-  std::vector<idx_t> probe_key_indices;
-  std::vector<ExpressionType> key_comparisons;
-  bool state_on_left;
-  if (TryGetRecursiveKeyProbe(context, op, left, right, left_state, right_state,
-                              state_key_indices, probe_key_indices,
-                              key_comparisons, state_on_left)) {
-    auto& state_scan = state_on_left ? *left_state : *right_state;
-    auto& probe = state_on_left ? right : left;
-    auto left_projection_map =
-      PhysicalJoin::FillProjectionMap(left, op.left_projection_map);
-    auto right_projection_map =
-      PhysicalJoin::FillProjectionMap(right, op.right_projection_map);
-    auto probe_key_normalizers = CreateRecursiveKeyProbeNormalizers(
-      context, state_scan, state_key_indices);
-    if (state_key_indices.size() < state_scan.distinct_idx.size()) {
-      RecursiveCTEPartialKeySpec new_spec(state_key_indices,
-                                          state_scan.distinct_idx.size());
-      bool found = false;
-      for (auto& spec : state_scan.partial_key_index_specs) {
-        found = found || spec == new_spec;
+  for (const bool state_on_left : {false, true}) {
+    auto state = FindRecursiveStateInput(state_on_left ? left : right,
+                                         recursive_cte_planning);
+    if (!state) {
+      continue;
+    }
+    auto spec =
+      PlanRecursiveKeyJoin(context, op, left, right, *state, state_on_left);
+    if (!spec) {
+      continue;
+    }
+    std::reference_wrapper<PhysicalOperator> probe =
+      state_on_left ? right : left;
+    const bool keeps_state_rows =
+      op.join_type == (state_on_left ? JoinType::SEMI : JoinType::RIGHT_SEMI);
+    if (keeps_state_rows && !AreKeysDistinct(probe, spec->keys)) {
+      if (!state_on_left) {
+        continue;
       }
-      if (!found) {
-        state_scan.partial_key_index_specs.push_back(std::move(new_spec));
+      probe = PlanDistinctKeys(*this, context, probe, spec->keys);
+    }
+    auto& state_scan = state->scan.get();
+    if (spec->keys.size() < state_scan.distinct_idx.size()) {
+      std::vector<idx_t> state_key_indices;
+      for (auto& key : spec->keys) {
+        state_key_indices.push_back(key.state_key_idx);
+      }
+      RecursiveCTEPartialKeySpec partial_key(std::move(state_key_indices),
+                                             state_scan.distinct_idx.size());
+      if (!absl::c_linear_search(state_scan.partial_key_index_specs,
+                                 partial_key)) {
+        state_scan.partial_key_index_specs.push_back(std::move(partial_key));
       }
     }
-    return Make<PhysicalRecursiveCTEKeyJoin>(
-      op, probe, state_scan, state_on_left, std::move(state_key_indices),
-      std::move(probe_key_indices), std::move(key_comparisons),
-      std::move(probe_key_normalizers), std::move(left_projection_map),
-      std::move(right_projection_map), op.estimated_cardinality);
+    return Make<PhysicalRecursiveCTEKeyJoin>(op, probe.get(), state_scan,
+                                             std::move(*spec));
   }
 
   if (op.conditions.empty()) {

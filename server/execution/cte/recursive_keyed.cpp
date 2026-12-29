@@ -795,6 +795,48 @@ void RecursiveCTEKeyedState::ReadStateRows(const Vector& addresses,
   AssembleStateRows(keys, aggregates, result);
 }
 
+RecursiveCTEStateColumns RecursiveCTEKeyedState::FindStateColumns(
+  std::span<const idx_t> columns) const {
+  RecursiveCTEStateColumns result;
+  for (const auto column : columns) {
+    const auto payload = absl::c_find(op.payload_idx, column);
+    if (payload != op.payload_idx.end()) {
+      const auto agg_idx = static_cast<idx_t>(payload - op.payload_idx.begin());
+      result.aggregates.push_back({column, agg_idx});
+      continue;
+    }
+    const auto key = absl::c_find(op.distinct_idx, column);
+    D_ASSERT(key != op.distinct_idx.end());
+    const auto key_idx = static_cast<idx_t>(key - op.distinct_idx.begin());
+    const auto representative_idx = op.key_representative_indices[key_idx];
+    if (representative_idx == DConstants::INVALID_INDEX) {
+      result.keys.push_back({column, key_idx});
+    } else {
+      result.aggregates.push_back({column, representative_idx});
+    }
+  }
+  return result;
+}
+
+void RecursiveCTEKeyedState::GatherAggregates(
+  RowOperationsState& row_state, Vector& addresses,
+  std::span<const RecursiveCTEStateColumn> columns, idx_t count,
+  DataChunk& aggregates) {
+  if (columns.empty()) {
+    return;
+  }
+  if (!finalized.Enabled()) {
+    FinalizeAggregateRows(row_state, addresses, aggregates, count);
+    return;
+  }
+  aggregates.Reset();
+  for (const auto& column : columns) {
+    finalized.GatherColumn(addresses, *FlatVector::IncrementalSelectionVector(),
+                           count, column.source_idx,
+                           aggregates.data[column.source_idx]);
+  }
+}
+
 void RecursiveCTEKeyedState::FinalizeAggregateRows(
   RowOperationsState& row_state, Vector& addresses, DataChunk& aggregates,
   idx_t count) {

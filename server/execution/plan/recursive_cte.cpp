@@ -112,7 +112,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
   std::vector<LogicalType> hash_key_types;
   std::vector<LogicalType> aggregate_types = payload_types;
   std::vector<std::unique_ptr<Expression>> key_normalizers;
-  std::vector<bool> key_requires_normalization;
   std::vector<idx_t> key_representative_indices(distinct_types.size(),
                                                 DConstants::INVALID_INDEX);
   bool has_key_normalizers = false;
@@ -125,7 +124,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
       context, normalizer, distinct_types[key_idx],
       CollationType::EQUALITY_COLLATIONS);
     has_key_normalizers = has_key_normalizers || requires_normalization;
-    key_requires_normalization.push_back(requires_normalization);
     hash_key_types.push_back(normalizer->GetReturnType());
     key_normalizers.push_back(std::move(normalizer));
     if (!requires_normalization) {
@@ -185,7 +183,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalRecursiveCTE& op) {
     planning_info.payload_indices = payload_idx;
     planning_info.hash_key_types = hash_key_types;
     planning_info.aggregate_types = aggregate_types;
-    planning_info.key_requires_normalization = key_requires_normalization;
   }
 
   planning_recursive_cte_depth++;
@@ -290,8 +287,6 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalCTERef& op) {
     state_scan.payload_idx = planning_entry->second.payload_indices;
     state_scan.hash_key_types = planning_entry->second.hash_key_types;
     state_scan.aggregate_types = planning_entry->second.aggregate_types;
-    state_scan.key_requires_normalization =
-      planning_entry->second.key_requires_normalization;
     planning_entry->second.state_scans.push_back(state_scan);
     return state_scan;
   }

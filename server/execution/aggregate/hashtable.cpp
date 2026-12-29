@@ -1596,19 +1596,15 @@ idx_t GroupedAggregateHashTable::LookupGroups(
   return found_count;
 }
 
-void GroupedAggregateHashTable::GatherGroups(
-  AggregateHTLookupState& state, const SelectionVector& found_groups,
-  idx_t found_count, DataChunk& result) const {
-  D_ASSERT(result.ColumnCount() == layout_ptr->ColumnCount() - 1);
-  D_ASSERT(state.gather_functions.size() == result.ColumnCount());
-  result.Reset();
-  for (idx_t group_idx = 0; group_idx < result.ColumnCount(); group_idx++) {
-    state.gather_functions[group_idx].Gather(
-      *layout_ptr, state.addresses, group_idx, found_groups, found_count,
-      result.data[group_idx], *FlatVector::IncrementalSelectionVector(),
-      nullptr);
-  }
-  result.SetChildCardinality(found_count);
+void GroupedAggregateHashTable::GatherGroup(AggregateHTLookupState& state,
+                                            Vector& addresses, idx_t group_idx,
+                                            const SelectionVector& groups,
+                                            idx_t group_count,
+                                            Vector& result) const {
+  InitializeLookupState(state);
+  state.gather_functions[group_idx].Gather(
+    *layout_ptr, addresses, group_idx, groups, group_count, result,
+    *FlatVector::IncrementalSelectionVector(), nullptr);
 }
 
 void GroupedAggregateHashTable::GatherGroups(AggregateHTLookupState& state,
@@ -1616,14 +1612,11 @@ void GroupedAggregateHashTable::GatherGroups(AggregateHTLookupState& state,
                                              const SelectionVector& groups,
                                              idx_t group_count,
                                              DataChunk& result) const {
-  InitializeLookupState(state);
   D_ASSERT(result.ColumnCount() == layout_ptr->ColumnCount() - 1);
   result.Reset();
   for (idx_t group_idx = 0; group_idx < result.ColumnCount(); group_idx++) {
-    state.gather_functions[group_idx].Gather(
-      *layout_ptr, addresses, group_idx, groups, group_count,
-      result.data[group_idx], *FlatVector::IncrementalSelectionVector(),
-      nullptr);
+    GatherGroup(state, addresses, group_idx, groups, group_count,
+                result.data[group_idx]);
   }
   result.SetChildCardinality(group_count);
 }

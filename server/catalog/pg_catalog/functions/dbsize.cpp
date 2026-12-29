@@ -454,23 +454,12 @@ std::unique_ptr<duckdb::FunctionData> BindPrettyDecimal(
   return nullptr;
 }
 
-template<auto Size>
-SystemScalar SizeByName(std::string_view name) {
+template<auto Size, typename Key>
+SystemScalar SizeBy(std::string_view name, duckdb::LogicalType key) {
   return {
     .name = name,
-    .function = Scalar<&SizeOf<Size, std::string_view>>(
-      {duckdb::LogicalType::VARCHAR}, duckdb::LogicalType::BIGINT),
-    .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
-    .fallible = true,
-  };
-}
-
-template<auto Size>
-SystemScalar SizeByOid(std::string_view name, duckdb::LogicalType oid) {
-  return {
-    .name = name,
-    .function = Scalar<&SizeOf<Size, int64_t>>({std::move(oid)},
-                                               duckdb::LogicalType::BIGINT),
+    .function =
+      Scalar<&SizeOf<Size, Key>>({std::move(key)}, duckdb::LogicalType::BIGINT),
     .stability = duckdb::FunctionStability::CONSISTENT_WITHIN_QUERY,
     .fallible = true,
   };
@@ -501,12 +490,12 @@ void RegisterDbsizeFunctions(duckdb::BuiltinFunctions& loader) {
        CONSISTENT_WITHIN_QUERY},
       {"pg_indexes_size", Scalar<&RelationSize<false, true>>({regclass}, int8),
        CONSISTENT_WITHIN_QUERY},
-      SizeByName<&DatabaseSize>("pg_database_size"),
-      SizeByOid<&DatabaseSize>("pg_database_size", int8),
-      SizeByName<&SchemaSize>("pg_schema_size"),
-      SizeByOid<&SchemaSize>("pg_schema_size", int8),
-      SizeByName<&TablespaceSize>("pg_tablespace_size"),
-      SizeByOid<&TablespaceSize>("pg_tablespace_size", oid),
+      SizeBy<&DatabaseSize, std::string_view>("pg_database_size", text),
+      SizeBy<&DatabaseSize, int64_t>("pg_database_size", int8),
+      SizeBy<&SchemaSize, std::string_view>("pg_schema_size", text),
+      SizeBy<&SchemaSize, int64_t>("pg_schema_size", int8),
+      SizeBy<&TablespaceSize, std::string_view>("pg_tablespace_size", text),
+      SizeBy<&TablespaceSize, int64_t>("pg_tablespace_size", oid),
       {"pg_tablespace_location", Scalar<&TablespaceLocation>({oid}, text)},
       {.name = "pg_size_bytes",
        .function = Scalar<&SizeBytes>({text}, int8),

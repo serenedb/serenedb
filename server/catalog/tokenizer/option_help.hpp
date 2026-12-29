@@ -203,6 +203,15 @@ struct OptionInfo {
   }
 };
 
+[[noreturn]] void ThrowInvalidOptionValue(const OptionInfo& option);
+
+template<typename Enum>
+void CheckEnumValue(std::string_view value, const OptionInfo& option) {
+  if (!magic_enum::enum_cast<Enum>(value, magic_enum::case_insensitive)) {
+    ThrowInvalidOptionValue(option);
+  }
+}
+
 enum class TemplateKind : uint8_t {
   Tokenizer,
   Wrapper,

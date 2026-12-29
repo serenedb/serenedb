@@ -197,14 +197,6 @@ constexpr std::tuple kCoordinateSystemColumns{
       [](const auto& row) -> const auto& { return SystemOf(row).wkt2_2019; }},
 };
 
-CatalogRows<ListedObject> ListCoordinateSystems(ClientContext& context,
-                                                TableFunctionInitInput& input) {
-  auto listed = ListCatalog(context, input);
-  auto rows = ListObjects(context, listed, NameSet::CoordinateSystems,
-                          {Kind::CoordinateSystem});
-  return {std::move(listed), std::move(rows)};
-}
-
 struct ListedFunction : ListedObject {
   const SimpleFunction* function = nullptr;
   std::span<const catalog::FunctionDescription> descriptions;
@@ -507,7 +499,9 @@ TableFunction SdbTypes() {
 }
 
 TableFunction SdbCoordinateSystems() {
-  return CatalogListing<kCoordinateSystemColumns, ListCoordinateSystems>(
+  return CatalogListing<kCoordinateSystemColumns,
+                        ListCatalogObjects<NameSet::CoordinateSystems,
+                                           std::array{Kind::CoordinateSystem}>>(
     "sdb_coordinate_systems");
 }
 

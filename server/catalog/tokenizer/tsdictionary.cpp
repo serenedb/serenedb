@@ -437,61 +437,47 @@ class CreateTSDictionaryOptions : public OptionsParser {
     return opts;
   }
 
+  template<const auto& Option, typename Opts>
+  void ResolveBreak(Opts& opts) {
+    using Accept = Opts::Accept;
+    using Separate = Opts::Separate;
+    if (!OptionsParser::HasOption(Option)) {
+      opts.accept = Accept::AlphaNumeric;
+      return;
+    }
+    const auto raw = OptionsParser::EraseOptionOrDefault<Option>();
+    if (const auto accept =
+          magic_enum::enum_cast<Accept>(raw, magic_enum::case_insensitive)) {
+      opts.accept = *accept;
+      return;
+    }
+    const auto separate =
+      magic_enum::enum_cast<Separate>(raw, magic_enum::case_insensitive);
+    if (!separate || *separate == Separate::Word) {
+      ThrowInvalidOptionValue(Option);
+    }
+    opts.separate = *separate;
+    opts.accept = Accept::Any;
+  }
+
   irs::analysis::TextTokenizer::Options BuildText() {
     using Opts = irs::analysis::TextTokenizer::Options;
     Opts opts;
-    if (OptionsParser::HasOption(tokenizer_options::kBreak)) {
-      auto raw =
-        OptionsParser::EraseOptionOrDefault<tokenizer_options::kBreak>();
-      const auto accept =
-        magic_enum::enum_cast<Opts::Accept>(raw, magic_enum::case_insensitive);
-      const auto separate = magic_enum::enum_cast<Opts::Separate>(
-        raw, magic_enum::case_insensitive);
-      if (accept) {
-        opts.accept = *accept;
-      } else if (separate && *separate != Opts::Separate::Word &&
-                 *separate != Opts::Separate::None) {
-        opts.separate = *separate;
-        opts.accept = *separate == Opts::Separate::Grapheme
-                        ? Opts::Accept::Graphic
-                        : Opts::Accept::Any;
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("invalid value in \"break\" parameter"),
-                        ERR_HINT(tokenizer_options::kBreak.description));
-      }
-    } else {
-      opts.accept = Opts::Accept::AlphaNumeric;
+    ResolveBreak<tokenizer_options::kBreak>(opts);
+    if (opts.separate == Opts::Separate::None) {
+      ThrowInvalidOptionValue(tokenizer_options::kBreak);
     }
-
+    if (opts.separate == Opts::Separate::Grapheme) {
+      opts.accept = Opts::Accept::Graphic;
+    }
     opts.convert = ResolveEnum<tokenizer_options::kCase, irs::Case>();
     return opts;
   }
 
   irs::analysis::IcuTextTokenizer::Options BuildIcuText() {
-    using Opts = irs::analysis::IcuTextTokenizer::Options;
-    Opts opts;
+    irs::analysis::IcuTextTokenizer::Options opts;
     opts.locale = ResolveLocale<tokenizer_options::kIcuTextLocale>();
-    if (OptionsParser::HasOption(tokenizer_options::kIcuTextBreak)) {
-      auto raw =
-        OptionsParser::EraseOptionOrDefault<tokenizer_options::kIcuTextBreak>();
-      const auto accept =
-        magic_enum::enum_cast<Opts::Accept>(raw, magic_enum::case_insensitive);
-      const auto separate = magic_enum::enum_cast<Opts::Separate>(
-        raw, magic_enum::case_insensitive);
-      if (accept) {
-        opts.accept = *accept;
-      } else if (separate && *separate != Opts::Separate::Word) {
-        opts.separate = *separate;
-        opts.accept = Opts::Accept::Any;
-      } else {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                        ERR_MSG("invalid value in \"break\" parameter"),
-                        ERR_HINT(tokenizer_options::kIcuTextBreak.description));
-      }
-    } else {
-      opts.accept = Opts::Accept::AlphaNumeric;
-    }
+    ResolveBreak<tokenizer_options::kIcuTextBreak>(opts);
     return opts;
   }
 

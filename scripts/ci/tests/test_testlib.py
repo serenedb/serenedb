@@ -389,6 +389,20 @@ def test_a_file_that_reads_the_internet_runs_only_in_the_internet_suite(monkeypa
     assert "internet" in cli.DEFAULT_SUITES
 
 
+def test_a_server_of_one_file_does_not_wait_for_the_disk_either(monkeypatch, tmp_path):
+    class Started(Exception):
+        pass
+
+    def start(*args, settings, **kwargs):
+        raise Started(settings)
+
+    monkeypatch.setattr(sqllogic, "Server", start)
+    run = sqllogic._private_run(None, None, "sdb/set.test", "pg-wire-simple", None)
+    with pytest.raises(Started) as started:
+        run(SimpleNamespace(dir=tmp_path, profile_dir=tmp_path))
+    assert started.value.args == ({"fsync_mode": "none"},)
+
+
 def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_path):
     ctx = SimpleNamespace(build=SimpleNamespace(bin=lambda name: Path("/bin") / name,
                                                 sanitizer_env=lambda d: {}, coverage_env=lambda d: {}),
@@ -398,7 +412,7 @@ def test_a_shared_server_takes_its_settings_once_it_answers(monkeypatch, tmp_pat
     monkeypatch.setattr(servers.Server, "_wait_ready", lambda self: True)
     monkeypatch.setattr(servers.Server, "_reserve_port", lambda self: 1)
     monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: issued.append(sql) or "")
-    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SHARED_SERVER_SETTINGS)
+    server = servers.Server(ctx, tmp_path / "s", settings=sqllogic.SERVER_SETTINGS)
     server.start()
     assert issued == ["SET GLOBAL fsync_mode = 'none'"]
     monkeypatch.setattr(servers, "psql", lambda server, sql, timeout=60: None)

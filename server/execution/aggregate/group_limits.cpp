@@ -1487,13 +1487,16 @@ void BoundedGroups::Sample(duckdb::GroupedAggregateHashTable& table,
 bool BoundedGroups::HasEnoughNewGroups(
   duckdb::GroupedAggregateHashTable& table) const {
   constexpr size_t kLeastWithoutDrops = STANDARD_VECTOR_SIZE / 2;
+  constexpr size_t kPassedPerBatch = 128;
   const size_t rows = table.NewRows().size();
   if (table.Count() < _bound.limit) {
     return !_own && _bound.sample->HasAll() && rows >= _batch_rows;
   }
   const bool drops_rows = 4 * rows <= 3 * _offered;
   return rows >= _batch_rows &&
-         (drops_rows || _passed_rows >= kLeastWithoutDrops);
+         (drops_rows || rows >= kLeastWithoutDrops ||
+          _passed_rows >=
+            std::max(kLeastWithoutDrops, kPassedPerBatch * _batch_rows));
 }
 
 void BoundedGroups::Tighten(duckdb::GroupedAggregateHashTable& table) {

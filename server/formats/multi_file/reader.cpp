@@ -207,7 +207,8 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
   ClientContext& context, const std::vector<std::string>& paths,
   const FileGlobInput& glob_input) {
   auto res = std::make_unique<GlobMultiFileList>(context, paths, glob_input);
-  if (!glob_input.AllowsEmpty() && res->IsEmpty()) {
+  if (res->GetExpandResult() == FileExpandResult::NO_FILES &&
+      !glob_input.AllowsEmpty()) {
     throw IOException("%s needs at least one file to read", function_name);
   }
   return std::move(res);
@@ -235,7 +236,8 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(
   }
   auto res =
     std::make_unique<GlobMultiFileList>(context, std::move(files), glob_input);
-  if (!glob_input.AllowsEmpty() && res->IsEmpty()) {
+  if (res->GetExpandResult() == FileExpandResult::NO_FILES &&
+      !glob_input.AllowsEmpty()) {
     throw IOException("%s needs at least one file to read", function_name);
   }
   return std::move(res);

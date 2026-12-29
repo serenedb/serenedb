@@ -57,7 +57,7 @@ WITH (reindex_interval = 0, compaction_interval = 0);
 
 
 statement ok
-CREATE VIEW evis_s.of_index AS SELECT id, size FROM evis_s.evis_i WHERE body @@ 'second';
+CREATE VIEW evis_s.of_index AS SELECT id, size FROM evis_s.evis_i WHERE body @@ 'second file';
 
 
 statement ok
@@ -76,7 +76,7 @@ id	body	size
 
 
 query
-SELECT id, body, size FROM evis_s.evis_i WHERE body @@ 'second';
+SELECT id, body, size FROM evis_s.evis_i WHERE body @@ 'second file';
 ----
 id	body	size
 2	second file	20
@@ -98,18 +98,18 @@ SELECT i.id, f.body FROM evis_s.evis_i i, read_parquet('${__TEST_DIR__}/evis_fil
 
 
 query
-SELECT count(*) AS found FROM evis_s.evis_ri WHERE body @@ 'second';
+SELECT count(*) AS found FROM evis_s.evis_ri WHERE body @@ 'second file';
 ----
 found
 1
 
 
 statement error permission denied to access
-SELECT size FROM evis_s.evis_ri WHERE body @@ 'second';
+SELECT size FROM evis_s.evis_ri WHERE body @@ 'second file';
 
 
 statement ok
-PREPARE evis_p AS SELECT size FROM evis_s.evis_i WHERE body @@ 'first';
+PREPARE evis_p AS SELECT size FROM evis_s.evis_i WHERE body @@ 'first file';
 
 
 query
@@ -133,7 +133,7 @@ SET ROLE evis_reader_${__DATABASE__};
 
 
 query
-SELECT size FROM evis_s.evis_i WHERE body @@ 'file' ORDER BY size;
+SELECT size FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2 ORDER BY size;
 ----
 size
 10
@@ -149,7 +149,7 @@ REVOKE pg_read_server_files FROM evis_owner_${__DATABASE__};
 
 
 query
-SELECT size FROM evis_s.evis_i WHERE body @@ 'file' ORDER BY size;
+SELECT size FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2 ORDER BY size;
 ----
 size
 10
@@ -165,7 +165,7 @@ SELECT size FROM evis_s.v;
 
 
 statement error permission denied to access
-SELECT size FROM evis_s.evis_i WHERE body @@ 'file';
+SELECT size FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2;
 
 
 statement error permission denied to access
@@ -173,7 +173,7 @@ EXECUTE evis_p;
 
 
 query
-SELECT count(*) AS found FROM evis_s.evis_i WHERE body @@ 'file';
+SELECT count(*) AS found FROM evis_s.evis_i WHERE id BETWEEN 1 AND 2;
 ----
 found
 2

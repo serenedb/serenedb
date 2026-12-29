@@ -11,7 +11,11 @@
 
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 
+#include <absl/strings/ascii.h>
+#include <absl/strings/str_cat.h>
+
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/scalar/compressed_materialization/functions.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -21,6 +25,40 @@
 #include "server/planner/expression/iterator.hpp"
 
 namespace duckdb {
+
+static void SerializeNothing(Serializer& serializer,
+                             const optional_ptr<FunctionData> bind_data,
+                             const BoundScalarFunction& function) {}
+
+static std::unique_ptr<FunctionData> TakeReturnType(
+  Deserializer& deserializer, BoundScalarFunction& function) {
+  function.SetReturnType(deserializer.Get<const LogicalType&>());
+  return nullptr;
+}
+
+std::string CMUtils::NameFor(std::string_view prefix, const LogicalType& type) {
+  auto name = absl::StrCat(prefix, magic_enum::enum_name(type.id()));
+  absl::AsciiStrToLower(&name);
+  return name;
+}
+
+ScalarFunction CMUtils::Create(std::string name,
+                               std::vector<LogicalType> arguments,
+                               LogicalType return_type,
+                               scalar_function_t function,
+                               init_local_state_t init_local_state) {
+  ScalarFunction result(Identifier(std::move(name)), std::move(arguments),
+                        std::move(return_type), std::move(function), Bind,
+                        nullptr, init_local_state);
+  auto& signature = result.GetSignature();
+  signature.GetParameter(0).SetName("value");
+  if (signature.GetParameterCount() == 2) {
+    signature.GetParameter(1).SetName("min");
+  }
+  result.SetSerializeCallback(SerializeNothing);
+  result.SetDeserializeCallback(TakeReturnType);
+  return result;
+}
 
 ScalarFunction InternalCompressedMaterializationCastFun::GetFunction() {
   auto function = CastFun::GetFunction();
@@ -49,14 +87,10 @@ CMExpressionType CMUtils::GetExpressionType(
   if (function.GetName() == InternalCompressedMaterializationCastFun::Name) {
     return CMExpressionType::CAST;
   }
-  auto type = GetIntegralType(function);
-  if (type == CMExpressionType::NONE) {
-    type = GetStringType(function);
-  }
-  if (type == CMExpressionType::NONE) {
-    type = GetGeometryType(function);
-  }
-  return type;
+  return function.GetName().GetIdentifierName().starts_with(
+           "__internal_compress_")
+           ? CMExpressionType::COMPRESS
+           : CMExpressionType::DECOMPRESS;
 }
 
 optional_ptr<const Expression> CMUtils::GetWrappedInput(

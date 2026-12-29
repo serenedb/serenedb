@@ -181,8 +181,8 @@ struct ICUDateCount : public ICUDateFunc {
           return std::nullopt;
         }
         const auto part = parts.Read(specifier);
-        const auto start = ZonedTimestamp::Instant(start_date);
-        const auto end = ZonedTimestamp::Instant(end_date);
+        const auto start = DateTrunc::ToMicros(start_date);
+        const auto end = DateTrunc::ToMicros(end_date);
         if (IsCalendarUnit(zone, part)) {
           return COUNTER::Count(zone, calendar.get(), part, start, end);
         }

@@ -60,6 +60,8 @@ class ZoneLUT {
 
   static std::shared_ptr<const ZoneLUT> Get(const datetime::TimeZone& tz);
   static std::shared_ptr<const ZoneLUT> Get(std::string& tz_name);
+  //! The table that has no answer for any time
+  static const ZoneLUT& Empty();
 
   bool IsValid() const { return valid; }
 
@@ -181,6 +183,8 @@ class ZoneLUT {
   }
 
  private:
+  ZoneLUT() = default;
+
   [[gnu::always_inline]] static inline int64_t DayIndex(int64_t micros) {
     return DateTrunc::FloorDiv(micros, Interval::MICROS_PER_DAY) -
            DateTruncTable::FIRST_DAY;

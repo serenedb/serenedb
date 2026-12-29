@@ -418,8 +418,7 @@ struct ICUStrptime : public ICUDateFunc {
 
   static bool VarcharToTimeTZ(Vector& source, Vector& result, idx_t count,
                               CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     auto& cache = downCast<CalendarCacheState>(*parameters.local_state);
     CalendarPtr cal(info.calendar->Copy());
     const auto& session_zone = cal->GetTimeZone();
@@ -677,8 +676,7 @@ struct ICUStrftime : public ICUDateFunc {
   template<typename T>
   static bool CastToVarchar(Vector& source, Vector& result, idx_t count,
                             CastParameters& parameters) {
-    auto& cast_data = downCast<CastData>(*parameters.cast_data);
-    auto& info = downCast<BindData>(*cast_data.info);
+    auto& info = GetInfo(*parameters.cast_data);
     const auto zone = info.zone.get();
     UnaryExecutor::Execute<T, string_t>(source, result, count, [&](T input) {
       return CastOperation<T>(zone, input, result);

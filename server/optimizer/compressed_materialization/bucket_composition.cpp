@@ -79,7 +79,7 @@ std::unique_ptr<BucketRewrite> GetHookedBucketRewrite(ClientContext& context,
   auto& function = downCast<BoundFunctionExpression>(group);
   if (BoundCastExpression::IsCast(function)) {
     return BoundCastExpression::GetBoundCast(function).UsesFunction(
-             ICUMakeDate::CastToDate)
+             ICUMakeDate::CastToDate<timestamp_tz_t>)
              ? ICUDateCastBucketRewrite(context, function)
              : nullptr;
   }

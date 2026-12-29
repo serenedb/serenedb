@@ -270,6 +270,19 @@ bool ZoneLUT::OriginDaysSupported(int64_t origin_day, int64_t lo_day,
   return true;
 }
 
+const ZoneLUT& ZoneLUT::Empty() {
+  static const ZoneLUT kEmpty = [] {
+    ZoneLUT result;
+    result.valid = false;
+    result.fixed = true;
+    result.offset_min_input = 1;
+    result.resolve_min_wall = 1;
+    result.fixed_min_day = 1;
+    return result;
+  }();
+  return kEmpty;
+}
+
 std::shared_ptr<const ZoneLUT> ZoneLUT::Get(const TimeZone& tz) {
   struct CacheEntry {
     std::shared_ptr<const ZoneLUT> lut;

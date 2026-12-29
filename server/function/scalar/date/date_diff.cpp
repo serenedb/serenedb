@@ -303,8 +303,8 @@ struct PlainCount {
 struct ZonedCount {
   template<typename Counter, DatePartSpecifier PART, typename T>
   int64_t Operation(T start_p, T end_p) const {
-    const auto start = ZonedTimestamp::Instant(start_p);
-    const auto end = ZonedTimestamp::Instant(end_p);
+    const auto start = DateTrunc::ToMicros(start_p);
+    const auto end = DateTrunc::ToMicros(end_p);
     if constexpr (Counter::template CountsInstants<PART>()) {
       return Counter::template Count<PART>(timestamp_t(start.value),
                                            timestamp_t(end.value));

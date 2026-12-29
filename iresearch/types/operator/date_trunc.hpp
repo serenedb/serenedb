@@ -204,6 +204,15 @@ struct DateTrunc {
     return rest < 0 ? rest + divisor : rest;
   }
 
+  //! The microsecond that a timestamp is in
+  template<int64_t PRECISION, bool TIMEZONED>
+  static inline timestamp_base_t<Interval::MICROS_PER_SEC, TIMEZONED> ToMicros(
+    timestamp_base_t<PRECISION, TIMEZONED> input) {
+    static_assert(PRECISION >= Interval::MICROS_PER_SEC);
+    return timestamp_base_t<Interval::MICROS_PER_SEC, TIMEZONED>(
+      FloorDiv(input.value, PRECISION / Interval::MICROS_PER_SEC));
+  }
+
   static inline int32_t ToDays(date_t input) { return input.days; }
 
   static inline int32_t ToDays(timestamp_t input) {

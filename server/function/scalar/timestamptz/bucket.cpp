@@ -765,7 +765,7 @@ struct ICUBucket : public ICUDateFunc {
     if (!cast_data) {
       return nullptr;
     }
-    auto& info = downCast<BindData>(*downCast<CastData>(*cast_data).info);
+    auto& info = GetInfo(*cast_data);
     if (!info.lut || !info.lut->IsValid()) {
       return nullptr;
     }

@@ -25,6 +25,7 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/formats/values/text.hpp"
 #include "server/session/connection_context.hpp"
+#include "server/session/settings/settings.hpp"
 
 namespace duckdb {
 
@@ -148,9 +149,27 @@ std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCalendarCache(
 
 std::unique_ptr<FunctionLocalState> ICUDateFunc::InitCastCalendarCache(
   CastLocalStateParameters& parameters) {
-  auto& cast_data = downCast<CastData>(*parameters.cast_data);
-  return std::make_unique<CalendarCacheState>(
-    downCast<BindData>(*cast_data.info));
+  return std::make_unique<CalendarCacheState>(GetInfo(*parameters.cast_data));
+}
+
+std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindCastZone(
+  BindCastInput& input) {
+  if (!input.context) {
+    throw InternalException("Missing context for a cast with a time zone.");
+  }
+  return std::make_unique<CastData>(BindData::Gregorian(*input.context));
+}
+
+std::unique_ptr<ICUDateFunc::CastData> ICUDateFunc::BindImplicitZone(
+  BindCastInput& input, std::string_view source, std::string_view target) {
+  auto result = BindCastZone(input);
+  if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
+    throw BinderException(
+      "Casting from %s to %s without an explicit time zone has been disabled  "
+      "- use \"AT TIME ZONE ...\"",
+      source, target);
+  }
+  return result;
 }
 
 static bool TryAddMicros(int64_t millis, uint64_t micros, int64_t& result) {

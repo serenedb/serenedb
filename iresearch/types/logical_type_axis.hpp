@@ -66,6 +66,21 @@ using LogicalTemporalTypes = irs::TypeAxis<
   LogicalTypeEntry<LogicalTypeId::TIMESTAMP_SEC, timestamp_sec_t>,
   LogicalTypeEntry<LogicalTypeId::INTERVAL, interval_t>>;
 
+//! TIMESTAMP and its other precisions, without a time zone
+using LogicalLocalTimestampTypes = irs::TypeAxis<
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP, timestamp_t>,
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_NS, timestamp_ns_t>,
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_MS, timestamp_ms_t>,
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_SEC, timestamp_sec_t>>;
+
+using LogicalLocalTimeTypes =
+  irs::TypeAxis<LogicalTypeEntry<LogicalTypeId::TIME, dtime_t>,
+                LogicalTypeEntry<LogicalTypeId::TIME_NS, dtime_ns_t>>;
+
+using LogicalInstantTypes = irs::TypeAxis<
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_TZ, timestamp_tz_t>,
+  LogicalTypeEntry<LogicalTypeId::TIMESTAMP_TZ_NS, timestamp_tz_ns_t>>;
+
 using LogicalFixedWidthTypes =
   LogicalNumericAndBoolTypes::Join<LogicalTemporalTypes>;
 

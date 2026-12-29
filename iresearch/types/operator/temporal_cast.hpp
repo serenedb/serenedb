@@ -34,6 +34,7 @@
 namespace duckdb {
 
 class TemporalCast {
+ public:
   template<typename T>
   static constexpr bool IS_TIME_WITHOUT_ZONE = false;
   template<int64_t P>
@@ -45,7 +46,6 @@ class TemporalCast {
   static constexpr bool IS_TIMESTAMP_WITHOUT_ZONE<timestamp_base_t<P, false>> =
     true;
 
- public:
   template<typename T>
   static constexpr bool IS_TIME =
     IS_TIME_WITHOUT_ZONE<T> || std::is_same_v<T, dtime_tz_t>;

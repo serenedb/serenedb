@@ -12,10 +12,12 @@
 #pragma once
 
 #include <optional>
+#include <string_view>
 
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/date_part_specifier.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/operator/cast.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/icu/datetime/tz_calendar.hpp"
@@ -58,6 +60,48 @@ struct ICUDateFunc : ICUHelpers {
     }
 
     std::unique_ptr<FunctionData> info;
+  };
+
+  static BindData& GetInfo(BoundCastData& cast_data) {
+    return downCast<BindData>(*downCast<CastData>(cast_data).info);
+  }
+  //! Binds the session's time zone for a cast
+  static std::unique_ptr<CastData> BindCastZone(BindCastInput& input);
+  //! The same for a cast that 'disable_timestamptz_casts' forbids
+  static std::unique_ptr<CastData> BindImplicitZone(BindCastInput& input,
+                                                    std::string_view source,
+                                                    std::string_view target);
+
+  //! The rows of a cast that need the calendar. A TRY_CAST makes the ones that
+  //! fail NULL
+  class CalendarRows {
+   public:
+    explicit CalendarRows(CastParameters& parameters)
+      : parameters(parameters), info(GetInfo(*parameters.cast_data)) {}
+
+    const ZoneLUT& GetTable() const {
+      return info.lut ? *info.lut : ZoneLUT::Empty();
+    }
+
+    Calendar* GetCalendar() {
+      if (!calendar) {
+        calendar = info.calendar->Copy();
+      }
+      return calendar.get();
+    }
+
+    void Fail(std::string_view error, std::string_view subtype = {}) {
+      all_converted = false;
+      HandleCastError::AssignError(error, parameters, subtype);
+    }
+
+    bool AllConverted() const { return all_converted; }
+
+   private:
+    CastParameters& parameters;
+    const BindData& info;
+    CalendarPtr calendar;
+    bool all_converted = true;
   };
 
   //! Per-thread cache of resolved time zones. Resolving a time zone name looks

@@ -49,6 +49,11 @@ struct PipelineDependency {
   PipelineDependencyType type;
 };
 
+enum class UnorderedOperators : uint8_t {
+  END_ORDER,
+  PASS_ORDER,
+};
+
 enum class ExternalInputEventState : uint8_t {
   EXTERNAL_INPUT_UNSET,
   EXTERNAL_INPUT_REGISTERED,
@@ -215,7 +220,8 @@ class Pipeline : public std::enable_shared_from_this<Pipeline> {
 
   //! Returns whether any of the operators in the pipeline care about preserving
   //! order
-  bool IsOrderDependent() const;
+  bool IsOrderDependent(
+    UnorderedOperators unordered = UnorderedOperators::END_ORDER) const;
   //! Marks this pipeline as fed externally instead of by scheduled source tasks
   void SetExternalInput(
     std::span<const std::reference_wrapper<Pipeline>> producer_pipelines);

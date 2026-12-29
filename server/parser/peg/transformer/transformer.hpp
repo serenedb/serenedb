@@ -57,6 +57,7 @@
 #include "server/parser/statement/discard.hpp"
 #include "server/parser/statement/insert.hpp"
 #include "server/parser/statement/merge_into.hpp"
+#include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/set.hpp"
 #include "server/parser/tableref/base_table.hpp"
 #include "server/parser/tableref/match_recognize.hpp"

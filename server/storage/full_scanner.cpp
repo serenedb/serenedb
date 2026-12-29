@@ -104,9 +104,10 @@ FullScanner::FullScanner(
                      : column_reader->InitScan(*_ctx));
     b.state->column = projection.output;
     b.state->read_share = read_share;
+    b.state->rows_ahead = _filters.Empty() && _multi.empty() ? nullptr : this;
   }
 
-  _filters.FinishBind();
+  _filters.FinishBind(this);
 }
 
 duckdb::idx_t FullScanner::Filter(uint64_t start_row, duckdb::idx_t count,

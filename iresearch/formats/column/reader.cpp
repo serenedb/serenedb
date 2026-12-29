@@ -378,8 +378,7 @@ std::unique_ptr<codecs::ColumnSegment> ColumnReader::Open(
 }
 
 void ColumnReader::Readahead(size_t block, ReadContext& ctx,
-                             const ScanColumn& column,
-                             ScanState* s) const noexcept {
+                             const ScanColumn& column, ScanState* s) const {
   const auto* file = ctx.File();
   if (ctx.RandomAccess() || file == nullptr) {
     return;
@@ -455,6 +454,11 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   auto shared = std::numeric_limits<uint64_t>::max();
   auto b = block;
   do {
+    if (b != block && s->rows_ahead &&
+        s->rows_ahead->Excludes(_offsets[b], _offsets[b + 1])) {
+      ++b;
+      continue;
+    }
     const auto bytes = AheadBytes(b, *s);
     const bool reads_shared = ReadsShared(b, *s);
     const auto& m = _segments[b++];

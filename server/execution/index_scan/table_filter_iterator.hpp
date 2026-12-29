@@ -153,7 +153,7 @@ class ColFilterStateCache {
 // cached zonemap verdict ->
 // codec GatherFilter narrowing -> Slice/Reference (or deferred dense gather)
 // of the projected filter columns.
-class ColFilterChain {
+class ColFilterChain final : public irs::RowsAhead {
  public:
   struct Col {
     const irs::ColumnReader* reader = nullptr;
@@ -192,6 +192,7 @@ class ColFilterChain {
     // Per-block zonemap verdict, computed once per block: windows ascend, so
     // the cache is re-filled exactly when the anchor leaves `checked`.
     irs::BlockWindow checked{};
+    irs::BlockWindow ahead{};
     // Owned by the worker's ColFilterStateCache, reused across segments.
     duckdb::TableFilterState* state = nullptr;
     irs::ColumnReader::ScanState scan;
@@ -234,7 +235,7 @@ class ColFilterChain {
                         const irs::ScanColumn& output);
   // Allocates the private scratches of filter-only columns; call once after
   // every AttachOutputSlot.
-  void FinishBind();
+  void FinishBind(irs::RowsAhead* rows_ahead = nullptr);
 
   // The filter chain over one block window [anchor, anchor+span): narrows
   // sel[0..survivors) in place and returns the new survivor count. The span is
@@ -268,6 +269,8 @@ class ColFilterChain {
   // CheckZonemapSegments) instead of emitting and dropping window by window.
   // 0 = no skip. Shares the per-filter verdict cache with FilterWindow.
   uint64_t DeadUntil(uint64_t row);
+
+  bool Excludes(uint64_t begin, uint64_t end) final;
 
   // Compacts docs[0..n) (and scores[0..n) when non-null, ascending) in place
   // to the rows passing every bound filter, block by block: groups the docs
@@ -322,6 +325,8 @@ class ColFilterChain {
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
   const irs::SegmentReader* _col_reader = nullptr;
+  uint64_t _excluded_begin = 0;
+  uint64_t _excluded_end = 0;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>

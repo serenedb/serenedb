@@ -108,6 +108,7 @@ void HitBatcher::BeginSegment(uint32_t seg_idx, const irs::SegmentView& segment,
     c.state = std::make_unique<irs::ColumnReader::ScanState>(r.InitScan(*_ctx));
     c.state->column = output;
     c.state->read_share = read_share;
+    c.state->rows_ahead = _filters.Empty() ? nullptr : &_filters;
     if (!_rg_col) {
       _rg_col = &r;
     }

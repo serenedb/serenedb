@@ -738,3 +738,66 @@ def test_a_local_file_not_in_the_page_cache_is_read_in_large_requests(tmp_path: 
     assert result == (rows, rows * 64)
     assert read * 10 >= size * 9, (read, size)
     assert faults * PAGE * 4 < size, (faults, size // PAGE)
+
+
+def _drop_from_page_cache(directory: Path) -> int:
+    """Drops every file below [directory] from the page cache; returns how large the .col files are."""
+    size = 0
+    for path in directory.rglob("*"):
+        if not path.is_file():
+            continue
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+            os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+        finally:
+            os.close(fd)
+        if path.suffix == ".col":
+            size += path.stat().st_size
+    return size
+
+
+@pytest.mark.parametrize("source,condition", [
+    ("t", "k < 49152"),
+    ("t", "k < upto"),
+    ("t_word", "word @@ to_tsquery('x') AND k < 49152"),
+])
+def test_a_cold_scan_reads_ahead_only_what_its_filters_leave(
+        tmp_path: Path, source: str, condition: str) -> None:
+    query = f"SELECT bit_xor(a), bit_xor(b), bit_xor(c) FROM {source} WHERE {condition}"
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            conn.execute(
+                "CREATE TEXT SEARCH DICTIONARY words AS split_by_non_alpha(case := 'lower') "
+                "WITH (frequency, position)")
+            conn.execute(
+                "CREATE TABLE t(k BIGINT, upto BIGINT, word TEXT, a BIGINT, b BIGINT, c BIGINT) "
+                "WITH (compaction_interval = 0, row_group_size = 12288)")
+            conn.execute("CREATE INDEX t_word ON t USING inverted(word words)")
+            conn.execute(
+                "INSERT INTO t SELECT i, 49152, 'x', "
+                + ", ".join(f"(hash(i + {n}) >> 2)::BIGINT" for n in (0, 1000000, 2000000))
+                + f" FROM range({64 * 12288}) r(i)")
+            conn.execute("VACUUM (FLUSH_TABLE) t")
+            expected = conn.execute(
+                "SELECT bit_xor(a), bit_xor(b), bit_xor(c) FROM (SELECT * FROM t LIMIT 1000000) "
+                "WHERE k < 49152").fetchone()
+    finally:
+        server.stop()
+    size = _drop_from_page_cache(tmp_path / "data")
+    server = _Server(tmp_path / "data")
+    try:
+        assert server.wait_ready(), server.output()
+        with server.connect() as conn:
+            conn.execute("SET threads = 1")
+            before = _faults_and_reads(server.proc.pid)[1]
+            result = conn.execute(query).fetchone()
+            read = _faults_and_reads(server.proc.pid)[1] - before
+    finally:
+        server.stop()
+    assert result == expected
+    assert size > 64 * 12288 * 3 * 7, size
+    assert size // 16 * 9 < read * 10 < size // 16 * 20, (read, size // 16)

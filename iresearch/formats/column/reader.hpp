@@ -120,6 +120,13 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d);
 struct VariantScanState;
 struct ListScanState;
 
+struct RowsAhead {
+  virtual bool Excludes(uint64_t begin, uint64_t end) = 0;
+
+ protected:
+  ~RowsAhead() = default;
+};
+
 class ColumnReader {
  public:
   struct VectorScratch {
@@ -157,6 +164,7 @@ class ColumnReader {
     double read_share = 0;
     double prefix_row_bytes = 0;
     size_t advised_end = 0;
+    RowsAhead* rows_ahead = nullptr;
     std::optional<ScanColumn> projected;
     duckdb::SelectionVector sel;
     duckdb::SelectionVector piece;
@@ -477,7 +485,7 @@ class ColumnReader {
     return m.codec->Functions(column.ForBlock(m.statistics).Output());
   }
   void Readahead(size_t block, ReadContext& ctx, const ScanColumn& column,
-                 ScanState* s) const noexcept;
+                 ScanState* s) const;
   void PrefetchPrefix(size_t block, const codecs::ColumnSegment& segment,
                       ScanState* s) const;
   uint64_t AheadBytes(size_t block, const ScanState& s) const noexcept;

@@ -73,11 +73,12 @@ IRS_NO_INLINE void ListEveryRow(duckdb::SelectionVector& sel,
   std::iota(sel.data(), sel.data() + span, duckdb::sel_t{0});
 }
 
-void ConfigureScan(ColFilterChain::Col& c) {
+void ConfigureScan(ColFilterChain::Col& c, RowsAhead* rows_ahead) {
   c.scan.st.dynamic_filter = c.is_dynamic;
   c.scan.st.filter_only = c.output_slots.empty();
   c.scan.column = c.column;
   c.scan.projected = c.projected;
+  c.scan.rows_ahead = rows_ahead;
   if (c.projected) {
     c.scan.ctx->PairScans(c.field);
   }
@@ -200,6 +201,8 @@ void ColFilterChain::Bind(const irs::SegmentView& segment,
   _col_reader = &segment.Base().Reader();
   _cols.clear();
   _rows.clear();
+  _excluded_begin = 0;
+  _excluded_end = 0;
   _cols.reserve(specs.size());
   for (const auto& spec : specs) {
     if (spec.is_score) {
@@ -294,7 +297,7 @@ bool ColFilterChain::AttachOutputSlot(irs::field_id field, duckdb::idx_t slot,
   return false;
 }
 
-void ColFilterChain::FinishBind() {
+void ColFilterChain::FinishBind(RowsAhead* rows_ahead) {
   // Filter-only columns (not projected) decode into a cache-owned scratch just
   // to evaluate the predicate.
   for (auto& c : _cols) {
@@ -312,7 +315,7 @@ void ColFilterChain::FinishBind() {
     } else if (c.nested) {
       c.gathered.Initialize(STANDARD_VECTOR_SIZE);
     }
-    ConfigureScan(c);
+    ConfigureScan(c, rows_ahead ? rows_ahead : this);
   }
   if (!Empty() && !_sel_data) {
     _sel_data = std::make_shared<duckdb::SelectionData>(STANDARD_VECTOR_SIZE);
@@ -819,8 +822,9 @@ duckdb::idx_t ColFilterChain::FilterMask(irs::doc_id_t base, const uint64_t* in,
 
 void ColFilterChain::Rewind(irs::ReadContext& ctx) {
   for (auto& f : _cols) {
+    auto* rows_ahead = f.scan.rows_ahead;
     f.scan = f.reader->InitScan(ctx);
-    ConfigureScan(f);
+    ConfigureScan(f, rows_ahead);
     if (f.extract) {
       f.extract->Bind(*f.reader, ctx, f.extract_path, *f.extract_type,
                       _context);
@@ -854,6 +858,28 @@ uint64_t ColFilterChain::DeadUntil(uint64_t row) {
     }
   }
   return dead_end;
+}
+
+bool ColFilterChain::Excludes(uint64_t begin, uint64_t end) {
+  if (begin < _excluded_begin || begin > _excluded_end) {
+    _excluded_begin = begin;
+    _excluded_end = begin;
+  }
+  while (_excluded_end < end) {
+    const auto dead = absl::c_find_if(_cols, [&](Col& f) {
+      if (f.nested || _excluded_end >= f.reader->RowCount()) {
+        return false;
+      }
+      f.ahead = f.reader->Locate(_excluded_end, f.ahead);
+      return ZoneDead(f.expr->CheckStatistics(
+        f.reader->DataBlocks()[f.ahead.block].statistics, *f.state));
+    });
+    if (dead == _cols.end()) {
+      return false;
+    }
+    _excluded_end = dead->ahead.end;
+  }
+  return true;
 }
 
 void ColFilterChain::FinishOutputs(uint64_t anchor, duckdb::idx_t span,

@@ -48,7 +48,7 @@ struct MultiColumnCheck {
   std::vector<duckdb::BaseStatistics> stats;
 };
 
-class FullScanner {
+class FullScanner final : public irs::RowsAhead {
  public:
   FullScanner(const irs::SegmentView& segment,
               std::span<const irs::ColumnstoreProjection> projections,
@@ -74,6 +74,10 @@ class FullScanner {
   uint64_t DeadUntil(uint64_t row) {
     const auto dead_end = _filters.Empty() ? 0 : _filters.DeadUntil(row);
     return _multi.empty() ? dead_end : std::max(dead_end, MultiDeadUntil(row));
+  }
+
+  bool Excludes(uint64_t begin, uint64_t end) final {
+    return _filters.Excludes(begin, end) || MultiDeadUntil(begin) >= end;
   }
 
   duckdb::idx_t Filter(uint64_t start_row, duckdb::idx_t count,

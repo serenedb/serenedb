@@ -50,6 +50,7 @@ struct IcebergManifests {
 
 struct IcebergRows {
   duckdb::IcebergSnapshotOperationType operation;
+  bool in_merge = false;
   bool replaces_data = false;
   bool replaces_vectors = false;
   int32_t schema_id;

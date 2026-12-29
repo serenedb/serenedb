@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
-from iceberg_catalog import Catalog, query, rows
+from iceberg_catalog import TABLE, Catalog, query, rows
 from shell_harness import TEST_RESOURCES, shell  # noqa: F401
 
 LOOK = ("SELECT * FROM lake.db.events ORDER BY id",
@@ -78,3 +78,24 @@ def test_merged_manifests_keep_what_the_other_engine_left_out(
                        "FROM read_avro(getvariable('merged')) ORDER BY ALL")
         assert rows(result) == ["1,k1", "2,k2", "DATA,2,2", unknown, "1,k1", "2,k2", "3,k3", "DATA,2,3", unknown,
                                 f"1,{merged}", f"2,{merged}"]
+
+
+@pytest.mark.parametrize("statement, commits", [
+    ("INSERT INTO lake.db.events VALUES (7, 'g')", 2),
+    ("MERGE INTO lake.db.events t USING (SELECT 7 AS id, 'g' AS kind) s ON t.id = s.id "
+     "WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.kind)", 1),
+], ids=["insert", "merge"])
+def test_a_merge_that_lost_a_race_is_not_committed_again(shell, tmp_path, statement, commits):
+    (tmp_path / "data").mkdir()
+    (tmp_path / "metadata").mkdir()
+    with Catalog(tmp_path) as catalog:
+        catalog.metadata |= {"snapshots": [], "refs": {}, "last-sequence-number": 0}
+        del catalog.metadata["current-snapshot-id"]
+        catalog.conflicts = 1
+        result = query(shell, catalog, statement)
+        assert len(catalog.bodies("POST", TABLE)) == commits, result.stderr
+        if commits == 2:
+            assert rows(query(shell, catalog, LOOK[0])) == ["7,g"]
+        else:
+            assert "a newer snapshot" in result.stderr
+            assert rows(query(shell, catalog, LOOK[0])) == []

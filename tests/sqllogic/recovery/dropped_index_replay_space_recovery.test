@@ -65,8 +65,12 @@ statement ok
 CREATE INDEX rsp_unindexed_v ON rsp_unindexed (v);
 
 
-# Index creation rewrites the table's segments. Wait for old files to retire
-# and prove the index added bytes to the files we measure.
+# Index creation rewrites the table's segments, and a checkpoint retires the old
+# files. Wait for that and prove the index added bytes to the files we measure.
+statement ok
+CHECKPOINT;
+
+
 query ok retry 40 backoff 250ms
 SELECT b.kept_bytes > 0 AND b.index_bytes > 0 AND d.index_bytes > b.index_bytes
        AND d.bytes = b.kept_bytes + pg_relation_size('rsp_unindexed'::regclass) AS indexed
@@ -158,7 +162,12 @@ SELECT 1;
 
 
 connection after_crash
-query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CHECKPOINT;
+
+
+connection after_crash
+query ok retry 40 backoff 250ms
 SELECT rsp_added() AS added;
 ----
 added
@@ -194,6 +203,11 @@ VACUUM (FLUSH_TABLE) rsp_unindexed;
 connection after_crash
 statement ok
 VACUUM (COMPACT_TABLE) rsp_unindexed;
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
 
 
 # Segment metadata can change across a rewrite. Compare the index files themselves.

@@ -20,7 +20,6 @@
 
 #include "server/storage/log/wal_recovery.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/time/time.h>
@@ -32,7 +31,6 @@
 
 #include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
-#include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -182,21 +180,16 @@ std::vector<TableSnapshot> CaptureSnapshot(const catalog::CommittedView& view) {
   return tables;
 }
 
-std::vector<uint64_t> SnapshotFileIds(std::span<const TableSnapshot> tables) {
-  std::vector<uint64_t> ids;
+irs::FileKinds SnapshotFiles(std::span<const TableSnapshot> tables) {
+  irs::FileKinds files;
   for (const auto& [store, state] : tables) {
     for (const auto& entry : state->entries) {
-      if (entry->Piece()) {
-        continue;
+      if (!entry->Piece()) {
+        irs::AddFileKinds(entry->segment->Files(), files);
       }
-      const auto& files = entry->segment->Files();
-      irs::ForEachSetBit(files.kinds,
-                         [&](uint32_t bit) { ids.push_back(files.ids[bit]); });
     }
   }
-  absl::c_sort(ids);
-  ids.erase(std::ranges::unique(ids).begin(), ids.end());
-  return ids;
+  return files;
 }
 
 std::vector<catalog::RecordBuffer> SnapshotRecords(

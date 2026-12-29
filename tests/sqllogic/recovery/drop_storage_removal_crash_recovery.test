@@ -1,9 +1,9 @@
 control substitution on
 
 # A dropped search table, inverted index or database has its files removed
-# in the background after the commit. A crash in the middle of that removal
-# must leave a data directory that boots without the dropped object and with
-# everything else intact.
+# once the first checkpoint after the drop is stored. A crash in the middle of
+# that removal must leave a data directory that boots without the dropped object
+# and with everything else intact.
 #
 # The fault point stops a removal once it deleted one file of the object, and
 # parks it there; the crash comes while it is parked.
@@ -78,6 +78,11 @@ SET sdb_faults = 'pause_removal_midway';
 
 statement ok
 DROP TABLE dsr_s;
+
+
+connection checkpointer_1
+statement async maybe connection closed
+CHECKPOINT;
 
 
 statement ok retry 40 backoff 250ms
@@ -158,12 +163,22 @@ INSERT INTO dsr_oids SELECT 'dsr_db', table_oid FROM sdb_tables() WHERE database
 
 connection after_index
 statement ok
+CHECKPOINT;
+
+
+connection after_index
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
 connection after_index
 statement ok
 DROP DATABASE dsr_db;
+
+
+connection checkpointer_2
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_index
@@ -242,6 +257,11 @@ WHERE database_name = current_database() AND table_name = 'dsr_r';
 
 connection after_database
 statement ok
+CHECKPOINT;
+
+
+connection after_database
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
@@ -264,6 +284,11 @@ INSERT INTO dsr_r VALUES (2, 'new', 20);
 connection after_database
 statement ok
 COMMIT;
+
+
+connection checkpointer_3
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_database
@@ -347,12 +372,22 @@ WHERE database_name = current_database() AND table_name = 'dsr_si';
 
 connection after_replace
 statement ok
+CHECKPOINT;
+
+
+connection after_replace
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
 connection after_replace
 statement ok
 DROP TABLE dsr_si;
+
+
+connection checkpointer_4
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_replace
@@ -429,12 +464,22 @@ WHERE database_name = current_database() AND index_name = 'dsr_ri';
 
 connection after_search_index
 statement ok
+CHECKPOINT;
+
+
+connection after_search_index
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
 connection after_search_index
 statement ok
 CREATE OR REPLACE INDEX dsr_ri ON dsr_rv USING inverted (id, body);
+
+
+connection checkpointer_5
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_search_index
@@ -517,12 +562,22 @@ t
 
 connection after_index_replace
 statement ok
+CHECKPOINT;
+
+
+connection after_index_replace
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
 connection after_index_replace
 statement ok
 DROP INDEX dsr_v_idx;
+
+
+connection checkpointer_6
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_index_replace
@@ -598,12 +653,30 @@ WHERE database_name = current_database() AND table_name = 'dsr_t2';
 
 connection after_view_index
 statement ok
+CHECKPOINT;
+
+
+connection after_view_index
+query ok retry 40 backoff 250ms
+SELECT dsr_leftover() AS leftover;
+----
+leftover
+0
+
+
+connection after_view_index
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
 connection after_view_index
 statement ok
 DROP TABLE dsr_t2;
+
+
+connection checkpointer_7
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_view_index
@@ -709,12 +782,22 @@ UNION ALL SELECT 'dsr_all', index_oid FROM sdb_indexes() WHERE database_name = '
 
 connection after_table_with_index
 statement ok
+CHECKPOINT;
+
+
+connection after_table_with_index
+statement ok
 SET sdb_faults = 'pause_removal_midway';
 
 
 connection after_table_with_index
 statement ok
 DROP DATABASE dsr_all;
+
+
+connection checkpointer_8
+statement async maybe connection closed
+CHECKPOINT;
 
 
 connection after_table_with_index

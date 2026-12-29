@@ -1,0 +1,118 @@
+control substitution on
+
+
+loop i 0 100
+
+
+statement ok
+CREATE SCHEMA kfi_makes_the_snapshot_larger_${i};
+
+
+endloop
+
+
+statement ok
+CREATE TABLE kfi_dropped (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO kfi_dropped SELECT i FROM range(0, 10) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) kfi_dropped;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+DROP TABLE kfi_dropped;
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_stop
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) > 0 AS kept FROM glob('${SDB_DATADIR}/segments/*');
+----
+kept
+t
+
+
+connection after_stop
+statement ok
+CREATE SCHEMA kfi_changes_the_catalog;
+
+
+connection after_stop
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+
+connection checkpoint
+statement async ok
+CHECKPOINT;
+
+
+connection after_stop
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+
+connection after_stop
+statement ok
+CREATE TABLE kfi_new (id INT) WITH (compaction_interval = 0);
+
+
+connection after_stop
+statement ok
+INSERT INTO kfi_new SELECT i FROM range(0, 10) t(i);
+
+
+connection after_stop
+statement ok
+VACUUM (FLUSH_TABLE) kfi_new;
+
+
+connection after_stop
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+
+wait
+
+
+connection after_stop
+query ok retry 40 backoff 250ms
+SELECT count(*) - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_files'
+                   AND relation_id = 'kfi_new'::regclass) AS left_over
+FROM glob('${SDB_DATADIR}/segments/*');
+----
+left_over
+0
+
+
+connection after_stop
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+connection after_stop
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_stop
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM kfi_new;
+----
+n	ids
+10	45

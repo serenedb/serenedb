@@ -1,0 +1,219 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE crf_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE TABLE crf_kept (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE TABLE crf_dropped (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO crf_dropped SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) crf_dropped;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+CREATE TEMP TABLE crf_named AS SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+INSERT INTO crf_dropped SELECT i, 'row ' || i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) crf_dropped;
+
+
+statement ok
+CREATE TEMP TABLE crf_not_named AS SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+  WHERE file NOT IN (SELECT file FROM crf_named);
+
+
+query
+SELECT (SELECT count(*) FROM crf_named) > 0 AS named, (SELECT count(*) FROM crf_not_named) > 0 AS not_named;
+----
+named	not_named
+t	t
+
+
+statement ok
+DROP TABLE crf_dropped;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS not_named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM crf_not_named);
+----
+not_named_left
+0
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM crf_named) AS all_named_kept FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM crf_named);
+----
+all_named_kept
+t
+
+
+statement ok
+SET sdb_faults = 'pause_removal_midway';
+
+
+connection checkpointer
+statement async ok
+CHECKPOINT;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_removal_midway:parked';
+
+
+query
+SELECT count(*) AS checkpoints FROM pg_stat_activity WHERE state = 'active' AND query LIKE 'CHECKPOINT%';
+----
+checkpoints
+1
+
+
+statement ok
+INSERT INTO crf_kept VALUES (1);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+SELECT pg_backup_start('crf');
+
+
+statement ok
+SELECT pg_backup_stop();
+
+
+statement ok
+SET sdb_faults = 'pause_removal_midway:release';
+
+
+wait
+
+
+query
+SELECT count(*) AS named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM crf_named);
+----
+named_left
+0
+
+
+statement ok
+CREATE TABLE crf_dropped (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO crf_dropped SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) crf_dropped;
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+DELETE FROM crf_named;
+
+
+statement ok
+INSERT INTO crf_named SELECT file FROM glob('${SDB_DATADIR}/segments/*');
+
+
+statement ok
+INSERT INTO crf_dropped SELECT i, 'row ' || i FROM range(1000, 2000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) crf_dropped;
+
+
+statement ok
+DELETE FROM crf_not_named;
+
+
+statement ok
+INSERT INTO crf_not_named SELECT file FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file NOT IN (SELECT file FROM crf_named);
+
+
+query
+SELECT (SELECT count(*) FROM crf_named) > 0 AS named, (SELECT count(*) FROM crf_not_named) > 0 AS not_named;
+----
+named	not_named
+t	t
+
+
+statement ok
+DROP TABLE crf_dropped;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS not_named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM crf_not_named);
+----
+not_named_left
+0
+
+
+statement ok
+SET sdb_faults = 'storage_removal_fails';
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT count(*) = (SELECT count(*) FROM crf_named) AS all_named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM crf_named);
+----
+all_named_left
+t
+
+
+statement ok
+SET sdb_faults = '-storage_removal_fails';
+
+
+statement ok
+CHECKPOINT;
+
+
+query
+SELECT count(*) AS named_left FROM glob('${SDB_DATADIR}/segments/*')
+WHERE file IN (SELECT file FROM crf_named);
+----
+named_left
+0
+
+
+query
+SELECT id FROM crf_kept;
+----
+id
+1

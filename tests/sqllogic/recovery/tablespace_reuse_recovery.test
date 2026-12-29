@@ -99,6 +99,10 @@ id	body
 2	lazy dog
 
 connection after_restart
+statement ok
+CHECKPOINT;
+
+connection after_restart
 query ok retry 240 backoff 250ms
 SELECT reuse_unowned() AS unowned;
 ----

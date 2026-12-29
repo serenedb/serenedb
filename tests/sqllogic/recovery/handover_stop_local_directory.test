@@ -1,0 +1,88 @@
+control substitution on
+
+
+loop i 0 100
+
+
+statement ok
+CREATE SCHEMA hsl_makes_the_snapshot_larger_${i};
+
+
+endloop
+
+
+statement ok
+CREATE TABLE hsl_kept (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO hsl_kept SELECT i FROM range(0, 10) t(i);
+
+
+statement ok
+CREATE TABLE hsl_dropped (id INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO hsl_dropped SELECT i FROM range(0, 10) t(i);
+
+
+statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+CHECKPOINT;
+
+
+statement ok
+DROP TABLE hsl_dropped;
+
+
+statement ok
+INSERT INTO hsl_kept SELECT i FROM range(10, 20) t(i);
+
+
+statement ok
+COPY (SELECT 1 AS x) TO '${SDB_DATADIR}/segments/00000000ffffffff.col' (FORMAT csv);
+
+
+query
+SELECT count(*) - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_files'
+                   AND relation_id = 'hsl_kept'::regclass) > 1 AS kept
+FROM glob('${SDB_DATADIR}/segments/*');
+----
+kept
+t
+
+
+statement ok
+SET sdb_faults = 'handover_at_stop';
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_handover
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM hsl_kept;
+----
+n	ids
+20	190
+
+
+connection after_handover
+query
+SELECT count(*) FILTER (WHERE file LIKE '%/00000000ffffffff.col') AS planted,
+       count(*) FILTER (WHERE file NOT LIKE '%/00000000ffffffff.col')
+         - (SELECT sum(value) FROM sdb_metrics WHERE metric = 'num_files'
+            AND relation_id = 'hsl_kept'::regclass) AS left_over
+FROM glob('${SDB_DATADIR}/segments/*');
+----
+planted	left_over
+1	0

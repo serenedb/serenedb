@@ -114,6 +114,11 @@ statement ok
 CREATE INDEX brs_idx ON brs_t USING inverted (body);
 
 
+connection checkpointer
+statement ok
+CHECKPOINT;
+
+
 query ok retry 40 backoff 250ms
 SELECT count(*) <= 1 AS released FROM glob(getvariable('brs_dir')) g WHERE g.file IN (SELECT file FROM brs_old);
 ----
@@ -137,6 +142,10 @@ n
 
 statement ok
 COMMIT;
+
+
+statement ok
+CHECKPOINT;
 
 
 query ok retry 40 backoff 250ms
@@ -181,7 +190,7 @@ DELETE FROM brs_old;
 
 
 statement ok
-INSERT INTO brs_old SELECT file FROM glob(getvariable('brs_dir'));
+INSERT INTO brs_old SELECT file FROM glob('${SDB_DATADIR}/segments/*') WHERE regexp_matches(file, '\.(col|seg)$');
 
 
 statement ok
@@ -190,6 +199,11 @@ BEGIN;
 
 statement ok
 ALTER TABLE brs_t ADD COLUMN tag INT DEFAULT 7;
+
+
+connection checkpointer
+statement ok
+CHECKPOINT;
 
 
 query ok retry 40 backoff 250ms
@@ -208,13 +222,6 @@ n	lo	hi
 
 statement ok
 COMMIT;
-
-
-query ok retry 40 backoff 250ms
-SELECT count(*) AS left_over FROM glob(getvariable('brs_dir')) g WHERE g.file IN (SELECT file FROM brs_old);
-----
-left_over
-0
 
 
 query
@@ -240,6 +247,7 @@ statement ok
 COPY (
   SELECT filename AS file, md5(content) AS digest
   FROM read_blob('${SDB_DATADIR}/segments/*')
+  WHERE filename NOT IN (SELECT file FROM brs_old)
 ) TO '${__TEST_DIR__}/brs_files.csv' (FORMAT csv, HEADER);
 
 
@@ -268,7 +276,12 @@ n
 
 
 connection after_crash
-query
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+query ok retry 40 backoff 250ms
 SELECT count(*) FILTER (WHERE g.filename IS NULL) AS removed,
        count(*) FILTER (WHERE c.file IS NULL) AS written,
        count(*) FILTER (WHERE md5(g.content) <> c.digest) AS changed

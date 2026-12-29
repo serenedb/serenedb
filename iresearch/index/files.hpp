@@ -42,7 +42,7 @@
 namespace irs {
 
 struct ReleasedSegment {
-  std::string name;
+  uint64_t id = 0;
   uint8_t kinds = 0;
 };
 
@@ -53,7 +53,7 @@ class ReleasedSegments {
     absl::AnyInvocable<void(std::vector<ReleasedSegment>) noexcept>;
 
   void Acquire() noexcept { _held.fetch_add(1, std::memory_order_relaxed); }
-  void Release(std::string name, uint8_t kinds);
+  void Release(uint64_t id, uint8_t kinds);
 
   std::vector<ReleasedSegment> Take();
   void Return(std::vector<ReleasedSegment> segments);
@@ -74,8 +74,10 @@ class ReleasedSegments {
 class FileTracker : private util::Noncopyable {
  public:
   explicit FileTracker(duckdb::FileSystem& fs, std::string_view root,
-                       std::string_view name, uint8_t kinds = 0,
-                       std::shared_ptr<ReleasedSegments> released = nullptr);
+                       std::string_view name);
+  explicit FileTracker(duckdb::FileSystem& fs, std::string_view root,
+                       uint64_t id, uint8_t kinds,
+                       std::shared_ptr<ReleasedSegments> released);
   ~FileTracker();
 
   duckdb::FileSystem& Fs() const noexcept { return _fs; }
@@ -104,6 +106,7 @@ class FileTracker : private util::Noncopyable {
   duckdb::FileSystem& _fs;
   std::string _root;
   std::string _name;
+  uint64_t _id = 0;
   std::shared_ptr<ReleasedSegments> _released;
   SegmentFileSizes _files{};
   SegmentFileTags _tags{};

@@ -1,0 +1,96 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE cwf_delays_idle_checkpoints (id INT) WITH (compaction_interval = 3600000);
+
+
+statement ok
+CREATE TABLE cwf (id INT, body TEXT) WITH (compaction_interval = 0, compaction_floor_segment_bytes = 67108864);
+
+
+statement ok
+INSERT INTO cwf VALUES (0, 'before the checkpoint');
+
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect';
+
+
+connection checkpointer
+statement async ok
+CHECKPOINT;
+
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_cover_after_collect:parked';
+
+
+statement ok
+INSERT INTO cwf
+SELECT i, (SELECT string_agg(md5((i * 640 + j)::TEXT), '') FROM range(640) r(j)) FROM range(1, 1001) t(i);
+
+
+statement ok
+INSERT INTO cwf
+SELECT i, (SELECT string_agg(md5((i * 640 + j)::TEXT), '') FROM range(640) r(j)) FROM range(1001, 2001) t(i);
+
+
+query
+SELECT value > 16777216 AS past_the_first_file FROM sdb_metrics WHERE metric = 'catalog_wal_since_snapshot_bytes';
+----
+past_the_first_file
+t
+
+
+statement ok
+SET sdb_faults = 'pause_cover_after_collect:release';
+
+
+wait
+
+
+query
+SELECT value > 16777216 AS still_only_in_the_log FROM sdb_metrics WHERE metric = 'catalog_wal_since_snapshot_bytes';
+----
+still_only_in_the_log
+t
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE length(body) = 20480) AS whole FROM cwf;
+----
+n	ids	whole
+2001	2001000	2000
+
+
+connection after_crash
+statement ok
+CHECKPOINT;
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_second_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE length(body) = 20480) AS whole FROM cwf;
+----
+n	ids	whole
+2001	2001000	2000

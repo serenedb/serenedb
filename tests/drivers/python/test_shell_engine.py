@@ -127,6 +127,17 @@ def test_one_thread_finishes_the_background_work() -> None:
         "SELECT count(*) AS n FROM t;\n") == [["n"], ["1"]]
 
 
+def test_the_log_metrics_are_zero_without_a_log() -> None:
+    assert _rows(
+        "SELECT metric, value FROM sdb_metrics\n"
+        "WHERE metric IN ('files_since_snapshot_bytes', 'catalog_wal_since_snapshot_bytes',\n"
+        "                 'catalog_snapshot_bytes')\n"
+        "ORDER BY metric;\n") == [["metric", "value"],
+                                  ["catalog_snapshot_bytes", "0"],
+                                  ["catalog_wal_since_snapshot_bytes", "0"],
+                                  ["files_since_snapshot_bytes", "0"]]
+
+
 @pytest.mark.skipif(platform.system() != "Linux",
                     reason="the allowed CPUs are read on Linux only")
 @pytest.mark.parametrize("slurm, threads", [(None, "2"), ("1", "1"), ("9999", "2")])

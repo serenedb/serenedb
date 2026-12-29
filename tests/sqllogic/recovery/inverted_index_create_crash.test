@@ -39,7 +39,11 @@ count
 
 
 connection cc_after
-query
+statement ok
+CHECKPOINT;
+
+connection cc_after
+query ok retry 40 backoff 250ms
 SELECT (SELECT count(*) FROM glob('${SDB_DATADIR:-/nonexistent-datadir}/segments/*'))
        - (SELECT coalesce(sum(value), 0) FROM sdb_metrics WHERE metric = 'num_files') AS leftover;
 ----

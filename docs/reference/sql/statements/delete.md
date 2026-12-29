@@ -65,4 +65,4 @@ PostgreSQL makes `TRUNCATE` wait for the transactions that are writing to the ta
 
 ## Limitations on Reclaiming Memory and Disk Space
 
-Running `DELETE` does not reclaim space at once: a deleted row stays in its segment until compaction rewrites that segment. [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction) drops deleted rows as it merges segments, and [`VACUUM (COMPACT_TABLE)`](./vacuum.md) rewrites a table's segments without them at once.
+Running `DELETE` does not reclaim space at once: a deleted row stays in its segment until compaction rewrites that segment. [Background compaction](../../../search/visibility-and-maintenance.md#background-compaction) drops deleted rows as it merges segments, and [`VACUUM (COMPACT_TABLE)`](./vacuum.md) rewrites a table's segments without them at once. The replaced files are removed [with the next snapshot](./checkpoint.md#reclaiming-space).

@@ -68,8 +68,9 @@ const Location* LocationOf(const CatalogVersion& version,
       IsSession(relation.header.oid)) {
     return nullptr;
   }
-  const auto tablespace = TablespaceOf(version, relation);
-  return tablespace == 0 || IsBuiltin(tablespace)
+  const auto tablespace = TablespaceOf(
+    [&](Oid oid) -> const Object& { return *version.Find(oid); }, relation);
+  return IsBuiltin(tablespace)
            ? nullptr
            : &version.Find(tablespace)->RunningAs<Location>();
 }
@@ -91,14 +92,19 @@ bool HasStore(const CatalogVersion& version, const Object& object) {
           version.Find(object.header.parent)->header.kind == Kind::View);
 }
 
-Oid TablespaceOf(const CatalogVersion& version, const Object& relation) {
+Oid TablespaceOf(absl::FunctionRef<const Object&(Oid)> find,
+                 const Object& relation) {
   const auto* table = relation.If<TableDefinition>();
-  const auto own =
-    table ? table->tablespace : relation.As<IndexDefinition>().tablespace;
-  return own != 0 ? own
-                  : version.Find(version.PlaceOf(relation))
-                      ->As<DatabaseDefinition>()
-                      .tablespace;
+  if (const auto own =
+        table ? table->tablespace : relation.As<IndexDefinition>().tablespace;
+      own != 0) {
+    return own;
+  }
+  const auto* place = &relation;
+  while (place->header.kind != Kind::Database) {
+    place = &find(place->header.parent);
+  }
+  return place->As<DatabaseDefinition>().tablespace;
 }
 
 std::string StorePathOf(const CatalogVersion& version, const Object& relation) {

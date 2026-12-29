@@ -97,7 +97,7 @@ ProgressChange WholeOf(const ProgressValue& value) {
                           oid, " is missing"));
 }
 
-void Forget(LogContents& contents, Oid oid) {
+uint64_t Forget(LogContents& contents, Oid oid) {
   const auto it = contents.objects.find(oid);
   if (it == contents.objects.end()) {
     ThrowBrokenLog(oid, "the definition");
@@ -107,7 +107,13 @@ void Forget(LogContents& contents, Oid oid) {
   }
   contents.objects.erase(it);
   contents.progress.erase(oid);
-  contents.rows.erase(oid);
+  const auto rows = contents.rows.find(oid);
+  if (rows == contents.rows.end()) {
+    return 0;
+  }
+  const auto file_bytes = rows->second.FileBytes();
+  contents.rows.erase(rows);
+  return file_bytes;
 }
 
 }  // namespace
@@ -207,11 +213,13 @@ void RecordWriter::Stopped(bool stopped) {
 }
 
 RecordBuffer RowsRecord(Oid relation, const search::StoreDelta& delta) {
-  return RecordOf([&](RecordWriter& writer) {
+  auto record = RecordOf([&](RecordWriter& writer) {
     writer.Rows(1, [&](size_t) {
       return RelationRows{.relation = relation, .delta = &delta};
     });
   });
+  record.SetFileBytes(delta.file_bytes);
+  return record;
 }
 
 RecordBuffer CountersRecord(std::span<const CounterState> counters) {
@@ -274,8 +282,10 @@ std::vector<RecordBuffer> CatalogRecords(
   return records;
 }
 
-void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
-                std::span<uint8_t> payload, duckdb::StorageVersion version) {
+uint64_t ReadRecord(duckdb::ClientContext& context, LogContents& contents,
+                    std::span<uint8_t> payload,
+                    duckdb::StorageVersion version) {
+  uint64_t file_bytes = 0;
   duckdb::MemoryStream stream{payload.data(), payload.size()};
   duckdb::BinaryDeserializer in{stream};
   if (contents.renumber_type) {
@@ -299,7 +309,7 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
   std::vector<Oid> drops;
   ReadField(in, kDrops, "drops", drops);
   for (const auto oid : drops) {
-    Forget(contents, oid);
+    file_bytes += Forget(contents, oid);
   }
   in.ReadOptionalList(kChanges, "changes",
                       [&](duckdb::BinaryDeserializer::List&, duckdb::idx_t) {
@@ -341,8 +351,8 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
           ThrowBrokenLog(relation, "the definition");
         }
         object.ReadObject(101, "delta", [&](duckdb::BinaryDeserializer& delta) {
-          search::ReplayStoreDelta(context, contents.rows[relation], delta,
-                                   stream, version);
+          file_bytes += search::ReplayStoreDelta(
+            context, contents.rows[relation], delta, stream, version);
         });
       });
     });
@@ -353,6 +363,7 @@ void ReadRecord(duckdb::ClientContext& context, LogContents& contents,
   contents.stopped = false;
   ReadField(in, kStopped, "stopped", contents.stopped);
   in.End();
+  return file_bytes;
 }
 
 VersionPtr VersionOf(const LogContents& contents) {

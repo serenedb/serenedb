@@ -76,11 +76,11 @@ What costs requests to the object store:
 | --------- | -------- |
 | A query | reads of the blocks that are not cached |
 | A flush or a merge | the upload of each new index file: one request for a file up to 5 MiB, parts for a larger one; with the external file cache on, the table or index opens the files it wrote without a request |
-| A checkpoint | none |
+| A checkpoint | cleanup of the files it frees |
 | Opening a table or an index at startup | one check that the `store` directory of its tablespace exists, once for each tablespace |
 | The first statement that reads a segment after startup | a check of the size of the segment's segment file (`.seg`) and a read of it, and a check of the size of each of the segment's other files, which open together. A scan opens the segments it reads in parallel; a statement that needs every segment of a table, such as the key check of an `INSERT` into a table with a primary key or a query that needs the table's statistics, opens all of them at once |
 | Startup after a crash | also a listing of the `store` directory of each tablespace, to remove the files an interrupted write left behind; a listing returns only the entries one level down |
-| Cleanup | one request for up to 1000 files (256 on Azure) that no query uses anymore |
+| Cleanup | one request for up to 1000 files (256 on Azure) that neither a query nor the last [snapshot](../search/visibility-and-maintenance.md#durability) uses anymore |
 
 The parts of a large file upload at the same time, up to `s3_uploader_parts_in_flight` of them on S3 and `azure_write_blocks_in_flight` on Azure, 20 by default; setting it to `1` uploads one part at a time.
 

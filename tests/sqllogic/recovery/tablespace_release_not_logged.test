@@ -1,0 +1,98 @@
+control substitution on
+
+
+statement ok
+SET enable_logging = true;
+
+
+statement ok
+SET logging_storage = 'memory';
+
+
+statement ok
+CREATE TABLESPACE trn_first LOCATION '${__TEST_DIR__}/trn';
+
+
+statement ok
+SET sdb_faults = 'location_release_log_fails';
+
+
+statement ok
+DROP TABLESPACE trn_first;
+
+
+query ok retry 40 backoff 250ms
+SELECT count(*) AS warnings FROM sdb_logs()
+WHERE message = 'could not log the release of tablespace location ''${__TEST_DIR__}/trn'': could not create the next WAL file';
+----
+warnings
+1
+
+
+query
+SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/trn/OWNER');
+----
+owners
+0
+
+
+statement ok
+SET sdb_faults = '-location_release_log_fails';
+
+
+statement ok
+CREATE TABLESPACE trn_second LOCATION '${__TEST_DIR__}/trn';
+
+
+statement ok
+CREATE TABLE trn_rows (id INT) WITH (compaction_interval = 0) TABLESPACE trn_second;
+
+
+statement ok
+INSERT INTO trn_rows SELECT i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) trn_rows;
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) AS n, sum(id) AS ids FROM trn_rows;
+----
+n	ids
+1000	499500
+
+
+connection after_crash
+query
+SELECT count(*) AS owners FROM glob('${__TEST_DIR__}/trn/OWNER');
+----
+owners
+1
+
+
+connection after_crash
+statement ok
+DROP TABLE trn_rows;
+
+
+connection after_crash
+statement ok
+DROP TABLESPACE trn_second;
+
+
+connection after_crash
+query ok retry 40 backoff 250ms
+SELECT count(*) AS files_left FROM glob('${__TEST_DIR__}/trn/**');
+----
+files_left
+0

@@ -30,8 +30,10 @@
 #include <atomic>
 #include <cstdlib>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
+#include <span>
 #include <system_error>
 #include <utility>
 
@@ -41,6 +43,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/query_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -62,13 +65,18 @@ constexpr std::string_view kSnapshotFile = "snapshot";
 constexpr std::string_view kBackupsDir = "backups";
 
 struct StorageWork {
+  using Files =
+    irs::containers::FlatHashMap<std::string, std::vector<std::string>>;
+
   std::atomic<uint64_t> open{0};
   std::atomic_bool untidy{false};
+  absl::Mutex mutex;
+  Files failed ABSL_GUARDED_BY(mutex);
 };
 
 StorageWork& Work() {
-  static StorageWork gWork;
-  return gWork;
+  static absl::NoDestructor<StorageWork> gWork;
+  return *gWork;
 }
 
 struct UsedLocation {
@@ -228,24 +236,23 @@ bool IsStopping() noexcept {
   return lifecycle::IsStopping() || irs::AsyncRuntime::Get().IsStopping();
 }
 
-void ReleaseLocation(Oid tablespace) noexcept {
+void ReleaseLocation(const std::string& path) noexcept {
+  const auto here = [&](const auto& released) {
+    return released.second == path;
+  };
   std::vector<Oid> freed;
   {
     auto& owners = Owners();
     absl::MutexLock lock{&owners.mutex};
-    const auto it = owners.released.find(tablespace);
-    if (it == owners.released.end()) {
-      return;
-    }
-    const auto path = it->second;
-    if (absl::c_any_of(
+    if (absl::c_none_of(owners.released, here) ||
+        absl::c_any_of(
           owners.used,
           [&](const auto& used) { return used.second.path == path; }) ||
         !RemoveOwner(owners, path)) {
       return;
     }
     absl::erase_if(owners.released, [&](const auto& released) {
-      const bool same = released.second == path;
+      const bool same = here(released);
       if (same) {
         freed.push_back(released.first);
       }
@@ -257,13 +264,16 @@ void ReleaseLocation(Oid tablespace) noexcept {
     return;
   }
   try {
+    SDB_IF_FAILURE("location_release_log_fails") {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("could not create the next WAL file"));
+    }
     for (const auto oid : freed) {
       log->Append(ReleasedRecord(oid));
     }
   } catch (const std::exception& e) {
-    SDB_WARN(GENERAL,
-             "could not log the release of the location of tablespace ",
-             tablespace, ": ", duckdb::ErrorData{e}.RawMessage());
+    SDB_WARN(GENERAL, "could not log the release of tablespace location '",
+             path, "': ", duckdb::ErrorData{e}.RawMessage());
   }
 }
 
@@ -331,8 +341,12 @@ void EndStorageWork(bool tidy) noexcept {
 
 bool StorageTidy() noexcept {
   auto& work = Work();
-  return work.open.load(std::memory_order_acquire) == 0 &&
-         !work.untidy.load(std::memory_order_relaxed);
+  if (work.open.load(std::memory_order_acquire) != 0 ||
+      work.untidy.load(std::memory_order_relaxed)) {
+    return false;
+  }
+  absl::MutexLock lock{&work.mutex};
+  return work.failed.empty();
 }
 
 bool RemoveTree(const std::string& path) noexcept {
@@ -402,14 +416,61 @@ bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory) {
   return held;
 }
 
-void RemoveStorage(absl::AnyInvocable<bool()> remove) {
-  if (IsStopping()) {
-    EndStorageWork(remove());
-    return;
+void RemoveStorage(absl::AnyInvocable<bool()> remove, Removals* later) {
+  auto run = [remove = std::move(remove)] mutable { EndStorageWork(remove()); };
+  if (later) {
+    later->emplace_back(std::move(run));
+  } else if (IsStopping()) {
+    run();
+  } else {
+    irs::AsyncRuntime::Get().Run(std::move(run)).Detach();
   }
-  irs::AsyncRuntime::Get()
-    .Run([remove = std::move(remove)]() mutable { EndStorageWork(remove()); })
-    .Detach();
+}
+
+bool TryRemoveFiles(const std::string& store,
+                    std::span<const std::string> files) {
+  if (files.empty()) {
+    return true;
+  }
+  auto& fs = StorageFileSystem();
+  SDB_IF_FAILURE("pause_removal_midway") {
+    fs.RemoveFile(fs.JoinPath(store, *absl::c_min_element(files)));
+    SDB_PARK_ONCE_ON_FAILURE("pause_removal_midway");
+  }
+  SDB_IF_FAILURE("storage_removal_fails") { return false; }
+  return irs::RemoveIndexFiles(fs, store, files);
+}
+
+void RemoveFiles(std::string store, std::vector<std::string> files,
+                 Removals* later) {
+  SDB_ASSERT(!files.empty());
+  BeginStorageWork();
+  RemoveStorage(
+    [store = std::move(store), files = std::move(files)] mutable {
+      if (TryRemoveFiles(store, files)) {
+        ReleaseLocation(std::string{LocationOf(store)});
+        return true;
+      }
+      auto& work = Work();
+      absl::MutexLock lock{&work.mutex};
+      auto& failed = work.failed[std::move(store)];
+      irs::containers::ReserveMore(failed, files.size());
+      absl::c_move(files, std::back_inserter(failed));
+      return true;
+    },
+    later);
+}
+
+void RetryRemovals(Removals* later) {
+  StorageWork::Files failed;
+  {
+    auto& work = Work();
+    absl::MutexLock lock{&work.mutex};
+    failed.swap(work.failed);
+  }
+  for (auto& [store, files] : failed) {
+    RemoveFiles(store, std::move(files), later);
+  }
 }
 
 LocationUse::LocationUse(Oid tablespace, std::string path)
@@ -421,6 +482,7 @@ LocationUse::LocationUse(Oid tablespace, std::string path)
 
 LocationUse::~LocationUse() {
   auto& owners = Owners();
+  std::string path;
   {
     absl::MutexLock lock{&owners.mutex};
     const auto it = owners.used.find(_tablespace);
@@ -429,14 +491,15 @@ LocationUse::~LocationUse() {
     if (!used.dropped) {
       return;
     }
+    path = std::move(used.path);
     if (used.claimed) {
-      owners.released.try_emplace(_tablespace, std::move(used.path));
+      owners.released.try_emplace(_tablespace, path);
     }
   }
   BeginStorageWork();
-  RemoveStorage([tablespace = _tablespace] {
+  RemoveStorage([path = std::move(path)] {
     SDB_PARK_ONCE_ON_FAILURE("pause_location_release");
-    ReleaseLocation(tablespace);
+    ReleaseLocation(path);
     return true;
   });
 }
@@ -600,10 +663,13 @@ bool AddDroppedStores(std::vector<std::string>& stores) {
   return stores.size() != listed;
 }
 
-void ReleaseDroppedLocations() {
+bool ReleaseDroppedLocations() {
   for (const auto& location : UnreleasedLocations()) {
-    ReleaseLocation(location.tablespace);
+    ReleaseLocation(location.path);
   }
+  auto& owners = Owners();
+  absl::MutexLock lock{&owners.mutex};
+  return owners.released.empty();
 }
 
 LockedOwner LockOwner(std::string_view what, const std::string& directory) {

@@ -89,6 +89,10 @@ statement ok
 DROP INDEX sdl_v_inv;
 
 
+statement ok
+CHECKPOINT;
+
+
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT sdl_unowned() AS unowned;
 ----
@@ -153,6 +157,10 @@ statement ok
 ROLLBACK;
 
 
+statement ok
+CHECKPOINT;
+
+
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT sdl_stored('sdl_keep_inv') AS t_inv, sdl_stored('sdl_keep_s') AS s,
        sdl_stored('sdl_keep_v_inv') AS v_inv, sdl_unowned() AS unowned;
@@ -202,6 +210,10 @@ statement ok
 ROLLBACK;
 
 
+statement ok
+CHECKPOINT;
+
+
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT sdl_unowned() AS unowned, sdl_stored('sdl_keep_inv') AS kept,
        sdl_stored('sdl_keep_s') AS kept_table;
@@ -238,6 +250,10 @@ CREATE INDEX IF NOT EXISTS sdl_keep_inv ON sdl_t USING inverted (id);
 
 statement ok
 CREATE INDEX IF NOT EXISTS sdl_keep_v_inv ON sdl_v USING inverted (id);
+
+
+statement ok
+CHECKPOINT;
 
 
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
@@ -300,6 +316,10 @@ t
 
 statement ok
 DROP DATABASE sdl_db;
+
+
+statement ok
+CHECKPOINT;
 
 
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION

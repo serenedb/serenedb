@@ -23,6 +23,27 @@
 
 namespace duckdb {
 
+idx_t WithBackslashEscape(std::string_view pattern, std::string_view escape,
+                          char* result) {
+  auto* out = result;
+  for (size_t i = 0; i < pattern.size(); i++) {
+    if (!escape.empty() && pattern[i] == escape.front() &&
+        pattern.substr(i).starts_with(escape)) {
+      *out++ = '\\';
+      i += escape.size();
+      if (i < pattern.size()) {
+        *out++ = pattern[i];
+      }
+      continue;
+    }
+    if (pattern[i] == '\\') {
+      *out++ = '\\';
+    }
+    *out++ = pattern[i];
+  }
+  return out - result;
+}
+
 void FillRepeated(ExpressionState& state, char* data, idx_t unit_size,
                   idx_t size) {
   static constexpr idx_t CHECK_BYTES = 1 << 20;

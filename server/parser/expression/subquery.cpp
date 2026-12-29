@@ -146,6 +146,9 @@ std::unique_ptr<SubqueryExpression> SubqueryExpression::ArrayAsScalar() const {
 
   auto scalar = Scalar(std::move(node));
   scalar->CopyBase(*this);
+  if (scalar->GetAlias().empty()) {
+    scalar->SetAlias("array");
+  }
   scalar->per_call = per_call;
   scalar->of_body = of_body;
   return scalar;

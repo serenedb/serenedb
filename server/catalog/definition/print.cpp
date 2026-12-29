@@ -45,6 +45,7 @@
 #include "iresearch/utils/string/util.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/definition/current_names.hpp"
+#include "server/catalog/definition/references.hpp"
 #include "server/catalog/names.hpp"
 #include "server/catalog/rights/role_option.hpp"
 #include "server/catalog/secret/secret.hpp"

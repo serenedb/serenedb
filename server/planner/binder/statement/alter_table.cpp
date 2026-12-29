@@ -44,6 +44,7 @@
 #include "server/catalog/names.hpp"
 #include "server/catalog/statement/describe.hpp"
 #include "server/catalog/statement/drop.hpp"
+#include "server/catalog/statement/sequence.hpp"
 #include "server/catalog/statement/table.hpp"
 #include "server/catalog/table_columns.hpp"
 #include "server/catalog/transaction.hpp"
@@ -445,7 +446,7 @@ class TableAlteration final {
       change.Put(object, std::move(definition));
     }
     for (const auto& [sequence, with] : _restarted) {
-      RestartSequence(change, change.Get(sequence), with);
+      sdb::catalog::RestartSequence(change, change.Get(sequence), with);
     }
     for (const auto& notice : _notices) {
       change.Notice(notice);

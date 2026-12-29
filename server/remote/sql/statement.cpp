@@ -499,6 +499,11 @@ class StatementWriter final {
       Name(named->name);
       Add(" NOT NULL");
     }
+    if (column.identity) {
+      Require(_syntax.serials, "create sequences");
+      Add(" ", column.identity->ToString());
+      return;
+    }
     const auto around = [&](std::string_view before, std::string_view after) {
       Add(before);
       Value(*column.value, column.type);

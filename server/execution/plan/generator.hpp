@@ -87,8 +87,10 @@ class PhysicalPlan {
   ArenaAllocator& ArenaRef() { return arena; }
 
   void AddSample(SampleOptions& sample);
-  void AddSamplesOf(const PhysicalPlan& other);
   void SeedSamples(RandomEngine& random);
+  bool IsParallelUnsafe() const noexcept { return parallel_unsafe; }
+  void SetParallelUnsafe() noexcept { parallel_unsafe = true; }
+  void Include(const PhysicalPlan& other);
 
  private:
   const std::shared_ptr<SessionMemory> memory;
@@ -97,6 +99,7 @@ class PhysicalPlan {
   //! References to the physical operators.
   std::vector<std::reference_wrapper<PhysicalOperator>> ops;
   std::vector<std::reference_wrapper<SampleOptions>> samples;
+  bool parallel_unsafe = false;
   //! The root of the physical plan.
   optional_ptr<PhysicalOperator> root;
 };

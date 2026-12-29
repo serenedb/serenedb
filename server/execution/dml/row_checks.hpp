@@ -52,6 +52,8 @@ struct RowRules {
            const catalog::Object& table,
            std::span<const duckdb::PhysicalIndex> assigned = {});
 
+  bool IsParallelUnsafe() const;
+
   std::string schema;
   std::string table;
   std::vector<std::unique_ptr<duckdb::Expression>> domains;

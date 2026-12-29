@@ -72,6 +72,7 @@ BoundCastInfo BoundCastInfo::Copy() const {
   auto result = BoundCastInfo(function, cast_data ? cast_data->Copy() : nullptr,
                               init_local_state);
   result.statistics = statistics;
+  result.parallel_unsafe = parallel_unsafe;
   return result;
 }
 

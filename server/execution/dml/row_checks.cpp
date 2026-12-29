@@ -174,6 +174,16 @@ RowRules::RowRules(duckdb::ClientContext& context,
   });
 }
 
+bool RowRules::IsParallelUnsafe() const {
+  const auto unsafe = [](const Computed& rule) {
+    return rule.value->IsParallelUnsafe();
+  };
+  return absl::c_any_of(
+           domains,
+           [](const auto& cast) { return cast->IsParallelUnsafe(); }) ||
+         absl::c_any_of(generated, unsafe) || absl::c_any_of(checks, unsafe);
+}
+
 RowChecker::RowChecker(duckdb::ClientContext& context, const RowRules& rules)
   : _context{context}, _rules{rules}, _executor{context} {
   std::vector<duckdb::LogicalType> types;

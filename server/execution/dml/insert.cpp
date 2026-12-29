@@ -110,7 +110,11 @@ SereneDBSearchInsert::SereneDBSearchInsert(
                estimated_cardinality,
                return_chunk,
                order},
-    _rules{std::move(rules)} {}
+    _rules{std::move(rules)} {
+  if (_rules.IsParallelUnsafe()) {
+    plan.SetParallelUnsafe();
+  }
+}
 
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchInsert::GetGlobalSinkState(duckdb::ClientContext& context) const {

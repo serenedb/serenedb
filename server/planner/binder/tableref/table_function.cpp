@@ -61,6 +61,7 @@
 #include "server/planner/bound_parameter_map.hpp"
 #include "server/planner/column_qualifier.hpp"
 #include "server/planner/definition_recorder.hpp"
+#include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/window.hpp"
@@ -431,6 +432,10 @@ BoundStatement Binder::BindCall(BoundTableFunction function,
   if (bind_data && !bind_data->SupportStatementCache()) {
     SetAlwaysRequireRebind();
   }
+  GetStatementProperties().parallel_unsafe |=
+    absl::c_any_of(result.types, [&](const LogicalType& type) {
+      return BoundCastExpression::IsParallelUnsafe(context, this, type);
+    });
 
   auto virtual_columns =
     function.get_virtual_columns

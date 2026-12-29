@@ -27,7 +27,7 @@ PhysicalExecute::PhysicalExecute(
     statement(statement),
     custom_plan(custom_plan) {
   if (this->prepared->physical_plan) {
-    physical_plan.AddSamplesOf(*this->prepared->physical_plan);
+    physical_plan.Include(*this->prepared->physical_plan);
   }
 }
 

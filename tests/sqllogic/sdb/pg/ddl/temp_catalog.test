@@ -86,9 +86,9 @@ CREATE TEMP TABLE temp_option (a INT) WITH (compaction_interval = 0);
 
 
 statement error
-CREATE TEMP TABLE temp_unknown_option (a INT) WITH (fillfactor = 10);
+CREATE TEMP TABLE temp_unknown_option (a INT) WITH (fill_factor = 10);
 ----
-db error: ERROR: unrecognized parameter "fillfactor"
+db error: ERROR: unrecognized parameter "fill_factor"
 
 
 statement ok

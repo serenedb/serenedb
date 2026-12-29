@@ -1483,11 +1483,17 @@ LogicalType LogicalType::Deserialize(Deserializer& deserializer) {
       "Failed to deserialize type ", magic_enum::enum_name(id), ": type info ",
       magic_enum::enum_name(info_type), " does not match the type"));
   }
-  if ((result.IsNested() || id == LogicalTypeId::ENUM) &&
+  if ((result.IsNested() || id == LogicalTypeId::ENUM ||
+       (id == LogicalTypeId::DECIMAL && deserializer.IsText())) &&
       !result.HasParameters()) {
     deserializer.ThrowInvalid(
       absl::StrCat("Failed to deserialize type: ", magic_enum::enum_name(id),
                    " is missing its type info"));
+  }
+  if (id == LogicalTypeId::VARIANT && deserializer.IsText() &&
+      result != LogicalType::VARIANT()) {
+    deserializer.ThrowInvalid(
+      "Failed to deserialize type: VARIANT can't have other fields");
   }
   return result;
 }

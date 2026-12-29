@@ -1,0 +1,100 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE TABLE a AS SELECT range AS x, range % 7 AS y FROM range(5000);
+
+statement ok
+CREATE TABLE b AS SELECT range + 4990 AS x FROM range(3000);
+
+statement ok
+SET explain_output_format = 'CLI';
+
+query
+EXPLAIN SELECT k, count(*) FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM a) GROUP BY k;
+----
+physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT k, count(*) FROM (SELECT rank() OVER (ORDER BY y) AS k FROM a) GROUP BY k;
+----
+physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT k, count(*) FROM (SELECT dense_rank() OVER (PARTITION BY y ORDER BY x) AS k FROM a) GROUP BY k;
+----
+physical_plan	<REGEX>:.*PERFECT_HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT k, count(*) FROM (SELECT percent_rank() OVER (ORDER BY y) AS k FROM a) GROUP BY k;
+----
+physical_plan	<!REGEX>:.*PERFECT_HASH_GROUP_BY.*
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM a) GROUP BY k);
+----
+5000	12502500	5000
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT rank() OVER (ORDER BY y) AS k FROM a) GROUP BY k);
+----
+7	15012	5000
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT dense_rank() OVER (PARTITION BY y ORDER BY x) AS k FROM a) GROUP BY k);
+----
+715	255970	5000
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM (SELECT x, y FROM a GROUP BY GROUPING SETS ((x), (y), (x, y), ()))) GROUP BY k);
+----
+10008	50085036	10008
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM a FULL JOIN b USING (x)) GROUP BY k);
+----
+7990	31924045	7990
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM (SELECT x FROM a UNION ALL SELECT x FROM b UNION ALL SELECT x FROM a)) GROUP BY k);
+----
+13000	84506500	13000
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT row_number() OVER (ORDER BY z) AS k FROM (SELECT unnest([1, 2, 3]) AS z FROM a)) GROUP BY k);
+----
+15000	112507500	15000
+
+query
+SELECT count(*), sum(k), sum(c) FROM (SELECT k, count(*) AS c FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM a, generate_series(1, y) AS g) GROUP BY k);
+----
+14995	112432510	14995
+
+query
+SELECT count(*), sum(k), count(k) FROM (SELECT k, count(*) FROM (SELECT k FROM a LEFT JOIN (SELECT x, row_number() OVER (ORDER BY x) AS k FROM b) AS n USING (x)) GROUP BY k);
+----
+11	55	10
+
+query
+SELECT count(*) FROM (SELECT k, count(*) FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM a WHERE x < 0) GROUP BY k);
+----
+0
+
+statement ok
+PREPARE numbered AS SELECT count(*), max(k) FROM (SELECT k, count(*) FROM (SELECT row_number() OVER (ORDER BY x) AS k FROM a) GROUP BY k);
+
+query
+EXECUTE numbered;
+----
+5000	5000
+
+statement ok
+INSERT INTO a SELECT range, 0 FROM range(5000, 40000);
+
+query
+EXECUTE numbered;
+----
+40000	40000
+
+statement ok
+DEALLOCATE numbered;

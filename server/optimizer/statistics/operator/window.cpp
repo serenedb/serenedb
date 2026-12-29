@@ -11,7 +11,10 @@
 
 #include "server/planner/expression/window.hpp"
 
+#include <algorithm>
+
 #include "iresearch/types/statistics/base.hpp"
+#include "iresearch/types/statistics/numeric.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/optimizer/statistics_propagator.hpp"
@@ -19,6 +22,20 @@
 #include "server/planner/operator/window.hpp"
 
 namespace duckdb {
+namespace {
+
+bool CountsRows(const BoundWindowExpression& expr) {
+  switch (expr.GetExpressionType()) {
+    case ExpressionType::WINDOW_ROW_NUMBER:
+    case ExpressionType::WINDOW_RANK:
+    case ExpressionType::WINDOW_RANK_DENSE:
+      return true;
+    default:
+      return false;
+  }
+}
+
+}  // namespace
 
 std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   LogicalWindow& window, std::unique_ptr<LogicalOperator>& node_ptr) {
@@ -35,8 +52,19 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(
   }
 
   // then propagate to each of the order expressions
-  for (auto& window_expr : window.expressions) {
-    auto& over_expr = downCast<BoundWindowExpression>(*window_expr);
+  for (idx_t i = 0; i < window.expressions.size(); i++) {
+    auto& over_expr = downCast<BoundWindowExpression>(*window.expressions[i]);
+    if (CountsRows(over_expr) && node_stats &&
+        node_stats->has_max_cardinality) {
+      auto stats = NumericStats::CreateEmpty(over_expr.GetReturnType());
+      NumericStats::SetMin(stats, Value::BIGINT(1));
+      NumericStats::SetMax(stats,
+                           Value::BIGINT(NumericCast<int64_t>(
+                             std::max<idx_t>(node_stats->max_cardinality, 1))));
+      stats.Set(StatsInfo::CAN_HAVE_VALID_VALUES);
+      statistics_map[ColumnBinding(window.window_index, ProjectionIndex(i))] =
+        stats.ToUnique();
+    }
     over_expr.PartitionsStatsMutable().clear();
     for (auto& expr : over_expr.PartitionsMutable()) {
       over_expr.PartitionsStatsMutable().push_back(PropagateExpression(expr));

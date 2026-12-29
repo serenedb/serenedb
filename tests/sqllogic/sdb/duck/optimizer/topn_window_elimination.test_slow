@@ -74,7 +74,7 @@ statement ok
 INSERT INTO topn_dup_l VALUES (1, 1, 'x')
 
 statement ok
-INSERT INTO topn_dup_r VALUES (1, 20), (1, 10)
+INSERT INTO topn_dup_r VALUES (1, 20), (1, 10), (1, 5)
 
 query
 EXPLAIN SELECT id, p
@@ -357,14 +357,14 @@ QUALIFY 2 > row_number() OVER(ORDER BY rand);
 ----
 logical_opt	<!REGEX>:.*FILTER.*WINDOW.*
 
-# NOP comparisons should not be optimised
+# Comparisons that no row number satisfies give an empty result
 query
 EXPLAIN
 SELECT rand
 FROM ints
 QUALIFY 0 = row_number() OVER(ORDER BY rand);
 ----
-logical_opt	<REGEX>:.*FILTER.*WINDOW.*
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
 
 query
 EXPLAIN
@@ -372,4 +372,16 @@ SELECT rand
 FROM ints
 QUALIFY 1 > row_number() OVER(ORDER BY rand);
 ----
-logical_opt	<REGEX>:.*FILTER.*WINDOW.*
+logical_opt	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT rand
+FROM ints
+QUALIFY 0 = row_number() OVER(ORDER BY rand);
+----
+
+query
+SELECT rand
+FROM ints
+QUALIFY 1 > row_number() OVER(ORDER BY rand);
+----

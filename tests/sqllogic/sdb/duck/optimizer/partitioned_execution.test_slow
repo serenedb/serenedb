@@ -72,7 +72,7 @@ EXPLAIN WITH cte AS (
 )
 SELECT bit_xor(hash(*COLUMNS('^t_')))
 FROM cte
-WHERE idx > 0;
+WHERE idx::VARCHAR <> '';
 ----
 logical_opt	<REGEX>:.*UNION.*
 
@@ -83,7 +83,7 @@ WITH cte AS (
 )
 SELECT bit_xor(hash(*COLUMNS('^t_')))
 FROM cte
-WHERE idx > 0;
+WHERE idx::VARCHAR <> '';
 ----
 
 endloop
@@ -146,7 +146,7 @@ EXPLAIN WITH cte AS (
 )
 SELECT bit_xor(hash(*COLUMNS('^t_')))
 FROM cte
-WHERE idx > 0;
+WHERE idx::VARCHAR <> '';
 ----
 logical_opt	<REGEX>:.*UNION.*
 
@@ -157,7 +157,7 @@ WITH cte AS (
 )
 SELECT bit_xor(hash(*COLUMNS('^t_')))
 FROM cte
-WHERE idx > 0;
+WHERE idx::VARCHAR <> '';
 ----
 
 # make sure the order is correct for the order by stuff with lag

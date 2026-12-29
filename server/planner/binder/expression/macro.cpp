@@ -1782,10 +1782,14 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
   binder.Call(routine, function.node);
   auto& scope = binder.ScopeOf(routine);
   UnfoldedRoutine result{.function = &routine, .scope = scope};
-  if (binder.global_binder_state->macro_type_probing && !is_window &&
+  const bool probing = binder.global_binder_state->macro_type_probing != 0;
+  const bool left = !probing && binder.LeavesBodyOf(definition);
+  if ((probing || left) && !is_window &&
       IsExactType(ResultTypeOf(definition))) {
-    for (auto& argument : call.arguments) {
-      RecordUnused(*this, *argument, depth);
+    if (left) {
+      for (auto& argument : call.arguments) {
+        RecordUnused(*this, *argument, depth);
+      }
     }
     result.probed = true;
     return result;

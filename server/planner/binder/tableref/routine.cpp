@@ -215,6 +215,11 @@ BoundStatement Binder::BindBody(const Object& function, RoutineBody body) {
   return child->BindNode(*node);
 }
 
+bool Binder::LeavesBodyOf(const FunctionDefinition& function) const {
+  return global_binder_state->leaves_text_bodies &&
+         std::holds_alternative<std::string>(function.body);
+}
+
 UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
                                     std::span<const Object* const> overloads) {
   auto& call = downCast<FunctionExpression>(*ref.function);
@@ -244,8 +249,7 @@ UnfoldedQuery Binder::UnfoldRoutine(TableFunctionRef& ref,
   UnfoldedQuery result{.function = &function, .scope = body_scope};
   ExpressionBinder binder{*this, context};
   auto& node = result.node;
-  if (global_binder_state->macro_type_probing && !is_procedure &&
-      !IsMacro(definition) && !definition.result.empty() &&
+  if (LeavesBodyOf(definition) && !is_procedure && !definition.result.empty() &&
       absl::c_all_of(definition.result, [](const auto& column) {
         return IsExactType(column.type);
       })) {

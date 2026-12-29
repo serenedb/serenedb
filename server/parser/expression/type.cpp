@@ -360,7 +360,14 @@ std::unique_ptr<TypeExpression> TypeExpression::FromLogicalType(
     }
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY:
-      if (GeoType::NamesCRS(type)) {
+      if (const auto shape = GeoType::GetShape(type)) {
+        children.push_back(
+          LiteralChild(ConstantExpression::String(GeoType::ShapeName(*shape))));
+        if (const auto srid = GeoType::GetSrid(type)) {
+          children.push_back(LiteralChild(
+            ConstantExpression::Integer(static_cast<int32_t>(srid))));
+        }
+      } else if (GeoType::NamesCRS(type)) {
         children.push_back(LiteralChild(
           ConstantExpression::String(GeoType::GetCRS(type)->GetDefinition())));
       }

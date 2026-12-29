@@ -123,6 +123,24 @@ constexpr BuiltinMacro kMacros[] = {
    "CASE WHEN geometrytype(st_geomfromtext(wkt)) <> 'MULTILINESTRING' "
    "THEN error('ST_BdMPolyFromText takes a MULTILINESTRING') "
    "ELSE st_multi(st_buildarea(st_geomfromtext(wkt, srid))) END"},
+  {"postgis_lib_version", {}, "'3.6.4'"},
+  {"postgis_scripts_installed", {}, "postgis_lib_version()"},
+  {"postgis_scripts_released", {}, "postgis_lib_version()"},
+  {"postgis_version", {}, "'3.6 USE_GEOS=1 USE_PROJ=1 USE_STATS=1'"},
+  {"postgis_geos_version", {}, "'3.14.0-CAPI-1.20.0'"},
+  {"postgis_proj_version", {}, "'9.7.0'"},
+  {"postgis_full_version",
+   {},
+   "format('POSTGIS=\"%s SereneDB\" PGSQL=\"%s\" GEOS=\"%s\" PROJ=\"%s\"', "
+   "postgis_lib_version(), "
+   "current_setting('server_version_num')::integer / 10000 * 10, "
+   "postgis_geos_version(), postgis_proj_version())"},
+  {"find_srid",
+   {{"schema_name"}, {"table_name"}, {"column_name"}},
+   "coalesce((SELECT g.srid FROM pg_catalog.geometry_columns g WHERE "
+   "g.f_table_schema = schema_name AND g.f_table_name = table_name AND "
+   "g.f_geometry_column = column_name), error('find_srid() - could not find "
+   "the geometry column'))"},
   {.name = "st_squaregrid",
    .parameters = {{"size"}, {"bounds"}},
    .expression = "unnest(sdb_square_grid(size, bounds))",

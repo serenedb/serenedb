@@ -296,11 +296,8 @@ std::string PostgresTypeName(const duckdb::LogicalType& type) {
   if (duckdb::GeoType::IsGeo(type)) {
     const std::string_view name =
       type.id() == duckdb::LogicalTypeId::GEOGRAPHY ? "geography" : "geometry";
-    return duckdb::GeoType::NamesCRS(type) &&
-               duckdb::GeoType::GetSrid(type) != 0
-             ? absl::StrCat(name, "(Geometry, ", duckdb::GeoType::GetSrid(type),
-                            ")")
-             : std::string{name};
+    return absl::StrCat(
+      name, duckdb::GeoType::TypmodName(duckdb::GeoType::GetTypmod(type)));
   }
   if (type.BaseOid() == irs::pg::kChar) {
     return "\"char\"";

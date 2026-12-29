@@ -603,7 +603,10 @@ std::string LogicalType::ToString() const {
       case LogicalTypeId::GEOMETRY:
       case LogicalTypeId::GEOGRAPHY: {
         absl::StrAppend(&result, magic_enum::enum_name(type.id()));
-        if (GeoType::NamesCRS(type)) {
+        if (GeoType::GetShape(type)) {
+          absl::StrAppend(&result,
+                          GeoType::TypmodName(GeoType::GetTypmod(type)));
+        } else if (GeoType::NamesCRS(type)) {
           absl::StrAppend(
             &result, "(",
             SQLString::ToString(GeoType::GetCRS(type)->GetDefinition()), ")");
@@ -2139,10 +2142,21 @@ LogicalType LogicalType::VARIANT() {
 // Spatial Types
 //===--------------------------------------------------------------------===//
 
+static uint8_t ShapeCode(const LogicalType& type) {
+  D_ASSERT(GeoType::IsGeo(type));
+  const auto& info = type.GetTypeInfo();
+  return info.type == LogicalTypeInfoType::GEO_TYPE_INFO
+           ? downCast<GeoTypeInfo>(info).shape
+           : GeoTypeInfo::ANY_SHAPE;
+}
+
 static LogicalType GeoTypeOf(LogicalTypeId id,
-                             const CoordinateReferenceSystem& crs) {
-  if (crs.GetType() == CoordinateReferenceSystemType::INVALID ||
-      (id == LogicalTypeId::GEOGRAPHY && crs.IsWgs84())) {
+                             const CoordinateReferenceSystem& crs,
+                             uint8_t shape = GeoTypeInfo::ANY_SHAPE) {
+  const bool has_crs =
+    crs.GetType() != CoordinateReferenceSystemType::INVALID &&
+    !(id == LogicalTypeId::GEOGRAPHY && crs.IsWgs84());
+  if (!has_crs && shape == GeoTypeInfo::ANY_SHAPE) {
     return LogicalType(id);
   }
   if (id == LogicalTypeId::GEOGRAPHY && crs.IsProjected()) {
@@ -2150,7 +2164,10 @@ static LogicalType GeoTypeOf(LogicalTypeId id,
                     ERR_MSG(irs::geo::kOnlyLonLat));
   }
   auto info = std::make_unique<GeoTypeInfo>();
-  info->crs = crs;
+  if (has_crs) {
+    info->crs = crs;
+  }
+  info->shape = shape;
   return LogicalType(id, std::move(info));
 }
 
@@ -2184,19 +2201,21 @@ LogicalType LogicalType::GEOGRAPHY(const CoordinateReferenceSystem& crs) {
 }
 
 LogicalType GeoType::WithCRS(const LogicalType& type, std::string_view crs) {
-  D_ASSERT(IsGeo(type));
-  return GeoTypeOf(type.id(), crs);
+  return WithCRS(type, crs.empty() ? CoordinateReferenceSystem{}
+                                   : CoordinateReferenceSystem{crs});
 }
 
 LogicalType GeoType::WithCRS(const LogicalType& type,
                              const CoordinateReferenceSystem& crs) {
-  D_ASSERT(IsGeo(type));
-  return GeoTypeOf(type.id(), crs);
+  return GeoTypeOf(type.id(), crs, ShapeCode(type));
 }
 
 bool GeoType::NamesCRS(const LogicalType& type) {
   D_ASSERT(IsGeo(type));
-  return type.GetTypeInfo().type == LogicalTypeInfoType::GEO_TYPE_INFO;
+  const auto& info = type.GetTypeInfo();
+  return info.type == LogicalTypeInfoType::GEO_TYPE_INFO &&
+         downCast<GeoTypeInfo>(info).crs.GetType() !=
+           CoordinateReferenceSystemType::INVALID;
 }
 
 const CoordinateReferenceSystem* GeoType::GetCRS(const LogicalType& type) {
@@ -2211,6 +2230,93 @@ const CoordinateReferenceSystem* GeoType::GetCRS(const LogicalType& type) {
 uint32_t GeoType::GetSrid(const LogicalType& type) {
   const auto* crs = GetCRS(type);
   return crs ? crs->GetSrid() : 0;
+}
+
+LogicalType GeoType::WithShape(const LogicalType& type,
+                               std::optional<GeometryShape> shape) {
+  return GeoTypeOf(type.id(),
+                   NamesCRS(type) ? *GetCRS(type) : CoordinateReferenceSystem{},
+                   shape ? shape->Code() : GeoTypeInfo::ANY_SHAPE);
+}
+
+std::optional<GeometryShape> GeoType::GetShape(const LogicalType& type) {
+  const auto code = ShapeCode(type);
+  return code == GeoTypeInfo::ANY_SHAPE
+           ? std::nullopt
+           : std::optional{GeometryShape::Of(code)};
+}
+
+namespace {
+
+constexpr std::array<std::string_view, 8> kShapeNames{
+  "Geometry",   "Point",           "LineString",   "Polygon",
+  "MultiPoint", "MultiLineString", "MultiPolygon", "GeometryCollection"};
+
+}  // namespace
+
+std::optional<GeometryShape> GeoType::ParseShape(std::string_view name) {
+  name = absl::StripAsciiWhitespace(name);
+  for (size_t type = 0; type != kShapeNames.size(); ++type) {
+    if (!absl::StartsWithIgnoreCase(name, kShapeNames[type])) {
+      continue;
+    }
+    const auto axes =
+      absl::StripLeadingAsciiWhitespace(name.substr(kShapeNames[type].size()));
+    for (const auto& [text, vertex] :
+         {std::pair{"", VertexType::XY}, std::pair{"z", VertexType::XYZ},
+          std::pair{"m", VertexType::XYM}, std::pair{"zm", VertexType::XYZM}}) {
+      if (absl::EqualsIgnoreCase(axes, text)) {
+        return GeometryShape{static_cast<GeometryType>(type), vertex};
+      }
+    }
+  }
+  return std::nullopt;
+}
+
+std::string GeoType::ShapeName(const GeometryShape& shape) {
+  return absl::StrCat(kShapeNames[static_cast<size_t>(shape.type)],
+                      HasZ(shape.vertex) ? "Z" : "",
+                      HasM(shape.vertex) ? "M" : "");
+}
+
+int32_t GeoType::GetTypmod(const LogicalType& type) {
+  const auto shape = GetShape(type);
+  if (!shape && !NamesCRS(type)) {
+    return -1;
+  }
+  const auto srid = GetSrid(type);
+  const auto [kind, vertex] = shape.value_or(GeometryShape{});
+  return static_cast<int32_t>(
+    (srid <= kMostSrid ? srid : 0) << 8 | static_cast<uint32_t>(kind) << 2 |
+    uint32_t{HasZ(vertex)} << 1 | uint32_t{HasM(vertex)});
+}
+
+GeometryShape GeoType::ShapeOfTypmod(int32_t typmod) {
+  if (typmod < 0) {
+    return {};
+  }
+  const auto bits = static_cast<uint32_t>(typmod);
+  const auto kind = bits >> 2 & 0x3f;
+  const bool has_z = (bits & 2) != 0;
+  const bool has_m = (bits & 1) != 0;
+  return {kind < kShapeNames.size() ? static_cast<GeometryType>(kind)
+                                    : GeometryType::INVALID,
+          has_z ? (has_m ? VertexType::XYZM : VertexType::XYZ)
+                : (has_m ? VertexType::XYM : VertexType::XY)};
+}
+
+uint32_t GeoType::SridOfTypmod(int32_t typmod) {
+  return typmod < 0 ? 0 : static_cast<uint32_t>(typmod) >> 8 & 0x1fffff;
+}
+
+std::string GeoType::TypmodName(int32_t typmod) {
+  if (typmod < 0) {
+    return {};
+  }
+  const auto shape = ShapeName(ShapeOfTypmod(typmod));
+  const auto srid = SridOfTypmod(typmod);
+  return srid == 0 ? absl::StrCat("(", shape, ")")
+                   : absl::StrCat("(", shape, ",", srid, ")");
 }
 
 //===--------------------------------------------------------------------===//

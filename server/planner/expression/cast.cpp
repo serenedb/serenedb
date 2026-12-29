@@ -303,6 +303,11 @@ bool BoundCastExpression::CastCanThrow(const LogicalType& source_type,
   if (target_type.id() == LogicalTypeId::VARCHAR) {
     return false;
   }
+  if (GeoType::IsGeo(target_type) && GeoType::GetShape(target_type) &&
+      (!GeoType::IsGeo(source_type) ||
+       GeoType::GetShape(source_type) != GeoType::GetShape(target_type))) {
+    return true;
+  }
   // Casting from a string requires parsing it, which throws whenever the string
   // is not a valid representation of the target type. Types that sit above
   // VARCHAR in the coercion lattice (e.g. UUID, BLOB, BIT, nested types) would

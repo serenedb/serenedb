@@ -118,6 +118,7 @@ target_sources(
         spatial/triangles.cpp
         spatial/twkb.cpp
         spatial/types.cpp
+        spatial/typmods.cpp
         spatial/validity.cpp
         spatial/wkb.cpp
         table/autocomplete.cpp

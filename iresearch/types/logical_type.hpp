@@ -16,9 +16,13 @@
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <memory>
+#include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <vector>
 
+#include "iresearch/types/geometry_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/oid.hpp"
 #include "iresearch/utils/constants.hpp"
@@ -763,6 +767,18 @@ struct GeoType {
   static bool NamesCRS(const LogicalType& type);
   static const CoordinateReferenceSystem* GetCRS(const LogicalType& type);
   static uint32_t GetSrid(const LogicalType& type);
+
+  static LogicalType WithShape(const LogicalType& type,
+                               std::optional<GeometryShape> shape);
+  static std::optional<GeometryShape> GetShape(const LogicalType& type);
+  static std::optional<GeometryShape> ParseShape(std::string_view name);
+  static std::string ShapeName(const GeometryShape& shape);
+
+  static constexpr uint32_t kMostSrid = 999999;
+  static int32_t GetTypmod(const LogicalType& type);
+  static GeometryShape ShapeOfTypmod(int32_t typmod);
+  static uint32_t SridOfTypmod(int32_t typmod);
+  static std::string TypmodName(int32_t typmod);
 };
 
 //! The PhysicalType used by the row identifiers column

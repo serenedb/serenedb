@@ -272,8 +272,10 @@ IRS_FORCE_INLINE PgTypeInfo MapType(const duckdb::LogicalType& type,
     case ARRAY:
       return element(duckdb::ArrayType::GetChildType(type));
     case GEOMETRY:
+      typmod = duckdb::GeoType::GetTypmod(type);
       return make(kGeometry);
     case GEOGRAPHY:
+      typmod = duckdb::GeoType::GetTypmod(type);
       return make(kGeography);
     case VARIANT:
       return make(kVariant);

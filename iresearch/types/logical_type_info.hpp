@@ -203,8 +203,11 @@ struct GeoTypeInfo : public LogicalTypeInfo {
   static std::unique_ptr<LogicalTypeInfo> Deserialize(Deserializer& source);
   std::unique_ptr<LogicalTypeInfo> Copy() const override;
 
+  static constexpr uint8_t ANY_SHAPE = 0xff;
+
   // The Coordinate Reference System associated with this geometry type
   CoordinateReferenceSystem crs;
+  uint8_t shape = ANY_SHAPE;
 
  protected:
   bool EqualsInternal(const LogicalTypeInfo* other_p) const override;

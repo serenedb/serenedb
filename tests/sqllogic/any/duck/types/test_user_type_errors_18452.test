@@ -30,5 +30,11 @@ skipif duckdb
 statement error
 CREATE TYPE ll AS XX(1,2,3,4,5,6,7,8,9);
 
+onlyif duckdb
 statement error Expected a constant as type modifier
+CREATE TYPE ll AS XX(a,2,3,4,5,6,7,8,9);
+
+# DUCKDB_ERROR: Expected a constant as type modifier
+skipif duckdb
+statement error type "xx" does not exist
 CREATE TYPE ll AS XX(a,2,3,4,5,6,7,8,9);

@@ -476,6 +476,19 @@ static bool UnequalMatchesStringLiteral(const LogicalType& left,
          right.id() == LogicalTypeId::STRING_LITERAL;
 }
 
+static bool EqualMatchesGeo(const LogicalType& left, const LogicalType& right) {
+  return left.id() == right.id() && GeoType::IsGeo(left);
+}
+
+static bool CombineEqualGeo(LogicalTypeResolver&, const LogicalType& left,
+                            const LogicalType& right, LogicalType& result) {
+  result = left == right
+             ? left
+             : GeoType::WithShape(GeoType::NamesCRS(left) ? left : right,
+                                  std::nullopt);
+  return true;
+}
+
 // Rules are matched in order, so the first matching rule wins
 const std::vector<CombineTypesRule>& DefaultCombineTypesRules() {
   static const std::vector<CombineTypesRule> rules = {
@@ -496,6 +509,7 @@ const std::vector<CombineTypesRule>& DefaultCombineTypesRules() {
     {EqualMatchesMap, CombineEqualMap},
     {EqualMatchesStruct, CombineStructTypes},
     {EqualMatchesUnion, CombineEqualUnion},
+    {EqualMatchesGeo, CombineEqualGeo},
   };
   return rules;
 }

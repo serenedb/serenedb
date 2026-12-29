@@ -86,15 +86,108 @@ struct OntoGlobe {
   }
 };
 
+std::string SridMismatch(uint32_t own, uint32_t wanted) {
+  return absl::StrCat("Geometry SRID (", own, ") does not match column SRID (",
+                      wanted, ")");
+}
+
+std::optional<std::string> MismatchOf(const GeometryShape& own,
+                                      const GeometryShape& wanted) {
+  if (wanted.type != GeometryType::INVALID && own.type != wanted.type) {
+    return absl::StrCat("Geometry type (", GeoType::ShapeName({own.type}),
+                        ") does not match column type (",
+                        GeoType::ShapeName({wanted.type}), ")");
+  }
+  for (const auto& [axis, own_has, wanted_has] :
+       {std::tuple{"Z", HasZ(own.vertex), HasZ(wanted.vertex)},
+        std::tuple{"M", HasM(own.vertex), HasM(wanted.vertex)}}) {
+    if (own_has != wanted_has) {
+      return own_has ? absl::StrCat("Geometry has ", axis,
+                                    " dimension but column does not")
+                     : absl::StrCat("Column has ", axis,
+                                    " dimension but geometry does not");
+    }
+  }
+  return std::nullopt;
+}
+
+GeometryShape ShapeOf(const string_t& geometry) {
+  const auto [type, vertex] = Geometry::GetType(geometry);
+  return {type, vertex};
+}
+
+template<typename ToGeometry>
+struct IntoColumn {
+  template<typename SRC, typename DST>
+  static bool Operation(SRC input, DST& result, Vector& result_vector,
+                        CastParameters& parameters) {
+    if (!ToGeometry::template Operation<SRC, DST>(input, result, result_vector,
+                                                  parameters)) {
+      return false;
+    }
+    const auto& type = result_vector.GetType();
+    const auto own = irs::geo::SridOf(input.AsView()).value_or(0);
+    if (const auto wanted = GeoType::GetSrid(type);
+        own != 0 && wanted != 0 && own != wanted) {
+      HandleCastError::AssignError(SridMismatch(own, wanted), parameters);
+      return false;
+    }
+    if (const auto wanted = GeoType::GetShape(type)) {
+      if (auto mismatch = MismatchOf(ShapeOf(result), *wanted)) {
+        HandleCastError::AssignError(*mismatch, parameters);
+        return false;
+      }
+    }
+    return true;
+  }
+};
+
 template<typename ToGeometry>
 BoundCastInfo ToGeoCast(const LogicalType& target) {
-  if (target.id() == LogicalTypeId::GEOGRAPHY) {
-    return BoundCastInfo(
-      &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
-                                            OntoGlobe<ToGeometry>>);
-  }
-  return BoundCastInfo(
-    &VectorCastHelpers::TryCastStringLoop<string_t, string_t, ToGeometry>);
+  const auto cast = [&]<typename Target> {
+    return GeoType::GetSrid(target) != 0 || GeoType::GetShape(target)
+             ? BoundCastInfo(
+                 &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
+                                                       IntoColumn<Target>>)
+             : BoundCastInfo(
+                 &VectorCastHelpers::TryCastStringLoop<string_t, string_t,
+                                                       Target>);
+  };
+  return target.id() == LogicalTypeId::GEOGRAPHY
+           ? cast.template operator()<OntoGlobe<ToGeometry>>()
+           : cast.template operator()<ToGeometry>();
+}
+
+bool CheckShapes(const Vector& shapes, Vector& result, idx_t count,
+                 CastParameters& parameters) {
+  const auto wanted = *GeoType::GetShape(result.GetType());
+  bool all_match = true;
+  Vector checked{result.GetType(), count};
+  UnaryExecutor::Execute<string_t, string_t>(
+    shapes, checked, count,
+    [&](const string_t& shape) -> std::optional<string_t> {
+      if (auto mismatch = MismatchOf(ShapeOf(shape), wanted)) {
+        HandleCastError::AssignError(*mismatch, parameters);
+        all_match = false;
+        return std::nullopt;
+      }
+      return shape;
+    });
+  StringVector::AddHeapReference(checked, shapes);
+  result.Reference(checked);
+  return all_match;
+}
+
+bool GeoIntoColumn(Vector& source, Vector& result, idx_t count,
+                   CastParameters& parameters) {
+  return CheckShapes(source, result, count, parameters);
+}
+
+bool GeometryIntoGeographyColumn(Vector& source, Vector& result, idx_t count,
+                                 CastParameters& parameters) {
+  Vector shapes{LogicalType::GEOGRAPHY(), count};
+  return GeometryToGeographyCast(source, shapes, count, parameters) &&
+         CheckShapes(shapes, result, count, parameters);
 }
 
 void CheckCRS(const LogicalType& source, const LogicalType& target) {
@@ -103,6 +196,15 @@ void CheckCRS(const LogicalType& source, const LogicalType& target) {
   // TODO: Use client context (and allow extensions) to determine if the
   // cast is okay (crs's are equivalent)
   if (from && to && !from->SharesCoordinates(*to)) {
+    const bool names_srid =
+      to->GetSrid() != 0 &&
+      to->GetIdentifier() ==
+        CoordinateReferenceSystem::NameOf(
+          to->GetSrid(), CoordinateReferenceSystem::NameForm::Short);
+    if (from->GetSrid() != 0 && names_srid) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG(SridMismatch(from->GetSrid(), to->GetSrid())));
+    }
     throw BinderException(absl::StrCat(
       "Cannot cast ", magic_enum::enum_name(source.id()), " with CRS '",
       from->GetIdentifier(), "' to ", magic_enum::enum_name(target.id()),
@@ -135,13 +237,16 @@ BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput& input,
     case LogicalTypeId::BLOB:
       return GeometryToBlobCast;
     case LogicalTypeId::GEOMETRY:
-    case LogicalTypeId::GEOGRAPHY:
+    case LogicalTypeId::GEOGRAPHY: {
       CheckCRS(source, target);
+      const auto shape = GeoType::GetShape(target);
+      const bool checks = shape && GeoType::GetShape(source) != shape;
       if (source.id() == LogicalTypeId::GEOMETRY &&
           target.id() == LogicalTypeId::GEOGRAPHY) {
-        return GeometryToGeographyCast;
+        return checks ? GeometryIntoGeographyColumn : GeometryToGeographyCast;
       }
-      return DefaultCasts::ReinterpretCast;
+      return checks ? GeoIntoColumn : DefaultCasts::ReinterpretCast;
+    }
     default:
       return TryVectorNullCast;
   }

@@ -224,6 +224,12 @@
         "id": 200,
         "name": "crs",
         "type": "CoordinateReferenceSystem"
+      },
+      {
+        "id": 201,
+        "name": "shape",
+        "type": "uint8_t",
+        "default": "GeoTypeInfo::ANY_SHAPE"
       }
     ]
   }

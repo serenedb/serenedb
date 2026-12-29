@@ -101,6 +101,8 @@ target_sources(
         sdb/tables/licenses.cpp
         sdb/tables/metrics.cpp
         sdb/tables/progress.cpp
+        sdb/views/geography_columns.cpp
+        sdb/views/geometry_columns.cpp
         sdb/views/pg_stat_progress_create_table_as.cpp
         search_path.cpp
         secret/secret.cpp

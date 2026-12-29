@@ -188,6 +188,13 @@ static std::unique_ptr<ParsedExpression> IntervalExpression(
 
 static std::unique_ptr<ParsedExpression> GeoExpression(const Value& value) {
   auto& type = value.type();
+  if (GeoType::GetShape(type)) {
+    const auto plain = GeoType::WithShape(type, std::nullopt);
+    return CastTo(
+      type, GeoExpression(value.IsNull()
+                            ? Value{plain}
+                            : Value::GEO(StringValue::Get(value), plain)));
+  }
   std::unique_ptr<ParsedExpression> result;
   if (value.IsNull()) {
     auto geometry =
@@ -246,7 +253,8 @@ static bool HasUnsupportedVariantKeys(const VariantNode& node) {
 bool ConstantExpression::RequiresTypeWitness(const LogicalType& type) {
   return TypeVisitor::Contains(type, [&](const LogicalType& child) {
     return child.IsAggregateState() || child.id() == LogicalTypeId::TYPE ||
-           (GeoType::IsGeo(child) && GeoType::NamesCRS(child)) ||
+           (GeoType::IsGeo(child) &&
+            (GeoType::NamesCRS(child) || GeoType::GetShape(child))) ||
            (type.id() != LogicalTypeId::VARCHAR &&
             child.id() == LogicalTypeId::VARCHAR &&
             !StringType::GetCollation(child).empty());

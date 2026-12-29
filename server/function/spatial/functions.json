@@ -2539,5 +2539,29 @@
     "example": "ST_AsFlatGeobuf(q, true)",
     "categories": ["geometry"],
     "type": "aggregate_function_set"
+  },
+  {
+    "name": "postgis_typmod_type",
+    "parameters": "typmod",
+    "description": "Returns the shape that a column with the type modifier takes",
+    "example": "postgis_typmod_type(1107460)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "postgis_typmod_srid",
+    "parameters": "typmod",
+    "description": "Returns the SRID of a type modifier",
+    "example": "postgis_typmod_srid(1107460)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
+  },
+  {
+    "name": "postgis_typmod_dims",
+    "parameters": "typmod",
+    "description": "Returns the number of axes that a column with the type modifier has",
+    "example": "postgis_typmod_dims(1107460)",
+    "categories": ["geometry"],
+    "type": "scalar_function"
   }
 ]

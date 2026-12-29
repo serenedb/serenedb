@@ -280,9 +280,37 @@ void AddUnion(TypeConstructorSet& constructors) {
     }});
 }
 
+[[noreturn]] void ThrowInvalidShape(const BindLogicalTypeInput& input,
+                                    std::string_view text) {
+  ThrowInvalidModifier(input.GetLocation(0),
+                       "Invalid geometry type modifier: ", text);
+}
+
+template<LogicalTypeId ID>
+LogicalType BindShape(BindLogicalTypeInput& input) {
+  const auto& text = StringValue::Get(input.modifiers[0].GetValue());
+  const auto shape = GeoType::ParseShape(text);
+  if (!shape) {
+    ThrowInvalidShape(input, text);
+  }
+  const auto srid = IntegerOf(input, 1);
+  if (srid > int64_t{GeoType::kMostSrid}) {
+    ThrowInvalidModifier(input.GetLocation(1), "SRID ", srid,
+                         " is above the largest one, ", GeoType::kMostSrid);
+  }
+  return GeoType::WithShape(
+    GeoType::WithCRS(ID, srid > 0 ? absl::StrCat("EPSG:", srid) : ""), shape);
+}
+
 template<LogicalTypeId ID>
 LogicalType BindGeo(BindLogicalTypeInput& input) {
   const auto& text = StringValue::Get(input.modifiers[0].GetValue());
+  if (const auto shape = GeoType::ParseShape(text)) {
+    return GeoType::WithShape(ID, shape);
+  }
+  if (absl::c_all_of(text, absl::ascii_isalpha)) {
+    ThrowInvalidShape(input, text);
+  }
   if (const auto crs = TryIdentifyCoordinateSystem(text)) {
     return GeoType::WithCRS(ID, crs->GetDefinition());
   }
@@ -307,6 +335,9 @@ void AddGeo(TypeConstructorSet& constructors) {
   constructors.AddFunction(TypeConstructor::Identity(constructors.name));
   constructors.AddFunction(
     TypeConstructor{Modifier("crs", LogicalType::VARCHAR), BindGeo<ID>});
+  auto shape = Modifier("type", LogicalType::VARCHAR);
+  shape.AddParameter("srid", LogicalType::BIGINT);
+  constructors.AddFunction(TypeConstructor{std::move(shape), BindShape<ID>});
 }
 
 struct NamedType {

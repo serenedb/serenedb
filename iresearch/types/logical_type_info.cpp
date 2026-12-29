@@ -481,9 +481,8 @@ GeoTypeInfo::GeoTypeInfo()
   : LogicalTypeInfo(LogicalTypeInfoType::GEO_TYPE_INFO) {}
 
 bool GeoTypeInfo::EqualsInternal(const LogicalTypeInfo* other_p) const {
-  // No additional info to compare
   const auto& other = downCast<GeoTypeInfo>(*other_p);
-  return other.crs.Equals(crs);
+  return other.shape == shape && other.crs.Equals(crs);
 }
 
 std::unique_ptr<LogicalTypeInfo> GeoTypeInfo::Copy() const {

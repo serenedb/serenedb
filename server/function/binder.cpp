@@ -28,6 +28,7 @@
 #include <string>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/geometry_crs.hpp"
 #include "iresearch/types/name/lookup.hpp"
 #include "iresearch/types/name/quoting.hpp"
 #include "iresearch/types/type_visitor.hpp"
@@ -224,7 +225,11 @@ bool NeedsCast(const LogicalType& source, const LogicalType& target) {
                        ArrayType::GetChildType(target));
     case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::GEOGRAPHY:
-      return GeoType::NamesCRS(target);
+      return GeoType::GetShape(target) ||
+             (GeoType::NamesCRS(target) &&
+              !(GeoType::NamesCRS(source) &&
+                GeoType::GetCRS(source)->SharesCoordinates(
+                  *GeoType::GetCRS(target))));
     default:
       return true;
   }

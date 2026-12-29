@@ -39,6 +39,7 @@
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/json/ranges.hpp"
 #include "iresearch/utils/json/raw_reader.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/map.hpp"
@@ -433,18 +434,12 @@ T LeafConstant(const JsonPathPredicate& predicate, idx_t index) {
 template<typename T>
 bool CompareLeaf(const T& leaf, const JsonPathPredicate& predicate) {
   if (predicate.check == JsonPathCheck::IN_LIST) {
-    idx_t low = 0;
-    idx_t high = LeafConstantCount<T>(predicate);
-    while (low < high) {
-      const idx_t middle = low + (high - low) / 2;
-      if (LessThan::Operation(LeafConstant<T>(predicate, middle), leaf)) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    return low < LeafConstantCount<T>(predicate) &&
-           Equals::Operation(leaf, LeafConstant<T>(predicate, low));
+    const auto count = LeafConstantCount<T>(predicate);
+    const auto index = irs::PartitionIndex(0, count, [&](size_t i) {
+      return LessThan::Operation(LeafConstant<T>(predicate, i), leaf);
+    });
+    return index < count &&
+           Equals::Operation(leaf, LeafConstant<T>(predicate, index));
   }
   if (predicate.never) {
     return false;

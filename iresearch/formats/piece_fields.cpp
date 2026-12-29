@@ -59,20 +59,8 @@ TermBound SeekTerm(const PieceTermReader& field, bytes_view term,
     exact |= order == 0;
     return order < 0;
   };
-  size_t lo = 0;
-  size_t hi = field.size();
-  if (near != 0) {
-    lo = GallopIndex(near, hi, below);
-    return {lo, exact};
-  }
-  while (lo < hi) {
-    const auto middle = lo + (hi - lo) / 2;
-    if (below(middle)) {
-      lo = middle + 1;
-    } else {
-      hi = middle;
-    }
-  }
+  const auto lo = near != 0 ? GallopIndex(near, field.size(), below)
+                            : PartitionIndex(0, field.size(), below);
   return {lo, exact};
 }
 

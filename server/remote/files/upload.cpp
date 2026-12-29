@@ -31,6 +31,7 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 
 namespace irs::httpfs {
 namespace {
@@ -119,18 +120,13 @@ UploadConfig UploadConfig::Create(const UploadPolicy& policy,
   }
   result.growth_interval =
     result.max_parts / kTiers + (result.max_parts % kTiers != 0);
-  auto lower = policy.min_part / kBlock;
-  auto upper = policy.max_part / kBlock;
-  while (lower < upper) {
-    const auto middle = lower + (upper - lower) / 2;
-    if (Covers(middle * kBlock, max_file_size, result.max_parts,
-               result.growth_interval, policy.max_part)) {
-      upper = middle;
-    } else {
-      lower = middle + 1;
-    }
-  }
-  result.initial_part_size = lower * kBlock;
+  result.initial_part_size =
+    kBlock *
+    irs::PartitionIndex(
+      policy.min_part / kBlock, policy.max_part / kBlock, [&](size_t blocks) {
+        return !Covers(blocks * kBlock, max_file_size, result.max_parts,
+                       result.growth_interval, policy.max_part);
+      });
   return result;
 }
 

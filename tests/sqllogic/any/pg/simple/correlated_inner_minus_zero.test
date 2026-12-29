@@ -1,0 +1,41 @@
+# A correlated subquery that finds a -0 for an outer 0 still reads 0 from the outer row.
+
+statement ok
+CREATE TABLE cmz_outer (id INTEGER, v DOUBLE PRECISION);
+
+
+statement ok
+CREATE TABLE cmz_inner (v DOUBLE PRECISION);
+
+
+statement ok
+INSERT INTO cmz_outer VALUES (1, 0);
+
+
+statement ok
+INSERT INTO cmz_inner VALUES ('-0');
+
+
+query
+SELECT (SELECT max(i.v::TEXT || ' ' || o.v::TEXT) FROM cmz_inner i WHERE i.v = o.v) AS both_values FROM cmz_outer o;
+----
+both_values
+-0 0
+
+
+query
+SELECT o.id FROM cmz_outer o WHERE EXISTS (SELECT 1 FROM cmz_inner i WHERE i.v = o.v AND o.v::TEXT = '0');
+----
+id
+1
+
+
+query
+SELECT o.v::TEXT AS outer_value, l.w::TEXT AS inner_value FROM cmz_outer o, LATERAL (SELECT o.v AS w FROM cmz_inner i WHERE i.v = o.v) l;
+----
+outer_value	inner_value
+0	0
+
+
+statement ok
+DROP TABLE cmz_outer, cmz_inner;

@@ -492,29 +492,17 @@ void JSONStructureNode::EliminateCandidateTypes(
   }
 }
 
-template<typename OP, typename T>
-bool TryParse(const Vector& string_vector, StrpTimeFormat& format,
+template<typename T>
+bool TryParse(const Vector& string_vector, const StrpTimeFormat& format,
               const idx_t count) {
   const auto strings = FlatVector::GetData<string_t>(string_vector);
   const auto& validity = FlatVector::Validity(string_vector);
 
   T result;
-  std::string error_message;
-  if (validity.CannotHaveNull()) {
-    for (idx_t i = 0; i < count; i++) {
-      if (!OP::template Operation<T>(format, strings[i], result,
-                                     error_message)) {
-        return false;
-      }
-    }
-  } else {
-    for (idx_t i = 0; i < count; i++) {
-      if (validity.RowIsValid(i)) {
-        if (!OP::template Operation<T>(format, strings[i], result,
-                                       error_message)) {
-          return false;
-        }
-      }
+  for (idx_t i = 0; i < count; i++) {
+    if (validity.RowIsValid(i) &&
+        !format.TryParse(strings[i].AsView(), result)) {
+      return false;
     }
   }
   return true;
@@ -537,11 +525,9 @@ bool JSONStructureNode::EliminateCandidateFormats(
     const auto success = [&]() -> bool {
       switch (type) {
         case LogicalTypeId::DATE:
-          return TryParse<TryParseDate, date_t>(string_vector, format,
-                                                vec_count);
+          return TryParse<date_t>(string_vector, format, vec_count);
         case LogicalTypeId::TIMESTAMP:
-          return TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format,
-                                                          vec_count);
+          return TryParse<timestamp_t>(string_vector, format, vec_count);
         default:
           throw InternalException("No date/timestamp formats for %s",
                                   magic_enum::enum_name(type));

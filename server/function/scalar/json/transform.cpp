@@ -15,6 +15,7 @@
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/logical_type.hpp"
+#include "iresearch/types/text/parse.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/error/data.hpp"
@@ -27,7 +28,7 @@
 #include "server/execution/expression/executor.hpp"
 #include "server/formats/json/direct.hpp"
 #include "server/formats/json/scan.hpp"
-#include "server/formats/values/parsers.hpp"
+#include "server/function/scalar/date/civil_read.hpp"
 #include "server/function/scalar/json/functions.hpp"
 #include "server/function/scalar/nested_functions.hpp"
 
@@ -182,86 +183,46 @@ bool JSONTransform::CastValues(Vector& source, Vector& result,
   return success;
 }
 
-static bool TryOneFormat(const StrpTimeFormat& fmt, bool iso_date,
-                         LogicalTypeId type_id, const string_t& input,
-                         Vector& result, idx_t i, std::string& error_message) {
-  if (type_id == LogicalTypeId::DATE) {
-    date_t val;
-    if (!(iso_date && FastDate(input.GetData(), input.GetSize(), val)) &&
-        !TryParseDate::Operation<date_t>(fmt, input, val, error_message)) {
-      return false;
+template<typename T>
+static bool FormatStrings(const Vector& string_vector, Vector& result,
+                          const idx_t count, JSONTransformOptions& options) {
+  const auto& formats =
+    options.date_format_map->GetFormats(result.GetType().id());
+  const auto strings = FlatVector::GetData<string_t>(string_vector);
+  const auto& validity = FlatVector::Validity(string_vector);
+  const auto parse = [&](idx_t left, const string_t& input, T& value) {
+    while (left > 0 && !formats[left - 1].TryParse(input.AsView(), value)) {
+      left--;
     }
-    FlatVector::GetDataMutable<date_t>(result)[i] = val;
-  } else {
-    timestamp_t val;
-    if (!TryParseTimeStamp::Operation<timestamp_t>(fmt, input, val,
-                                                   error_message)) {
-      return false;
-    }
-    FlatVector::GetDataMutable<timestamp_t>(result)[i] = val;
-  }
-  return true;
-}
-
-static bool FormatStringVector(const Vector& string_vector, Vector& result,
-                               const idx_t count, JSONTransformOptions& options,
-                               bool success) {
-  const auto result_type_id = result.GetType().id();
-  D_ASSERT(result_type_id == LogicalTypeId::DATE ||
-           result_type_id == LogicalTypeId::TIMESTAMP);
-  const auto& formats = options.date_format_map->GetFormats(result_type_id);
-  const auto source_strings = FlatVector::GetData<string_t>(string_vector);
-  const auto& source_validity = FlatVector::Validity(string_vector);
-  auto& target_validity = FlatVector::ValidityMutable(result);
-  std::vector<bool> iso_dates;
-  iso_dates.reserve(formats.size());
-  for (auto& format : formats) {
-    iso_dates.push_back(result_type_id == LogicalTypeId::DATE &&
-                        IsIsoDateFormat(format));
-  }
+    return left;
+  };
 
   // Probe first non-null value to find the most-specific matching format for
   // this vector
-  idx_t matched_idx = DConstants::INVALID_INDEX;
-  for (idx_t i = 0; i < count && matched_idx == DConstants::INVALID_INDEX;
-       i++) {
-    if (!source_validity.RowIsValid(i)) {
-      continue;
-    }
-    std::string error_message;
-    for (idx_t j = formats.size(); j > 0; j--) {
-      if (TryOneFormat(formats[j - 1], iso_dates[j - 1], result_type_id,
-                       source_strings[i], result, i, error_message)) {
-        matched_idx = j - 1;
-        break;
-      }
+  idx_t matching = 0;
+  for (idx_t i = 0; i < count && matching == 0; i++) {
+    T value;
+    if (validity.RowIsValid(i)) {
+      matching = parse(formats.size(), strings[i], value);
     }
   }
 
-  const idx_t parse_limit = (matched_idx != DConstants::INVALID_INDEX)
-                              ? matched_idx + 1
-                              : formats.size();
-  for (idx_t i = 0; i < count; i++) {
-    if (!source_validity.RowIsValid(i)) {
-      target_validity.SetInvalid(i);
-      continue;
-    }
-    bool parsed = false;
-    std::string error_message;
-    // Reverse iter formats, beginning at matched_idx until one parses
-    for (idx_t j = parse_limit; j > 0 && !parsed; j--) {
-      parsed = TryOneFormat(formats[j - 1], iso_dates[j - 1], result_type_id,
-                            source_strings[i], result, i, error_message);
-    }
-    if (!parsed) {
-      target_validity.SetInvalid(i);
+  const idx_t last = matching == 0 ? formats.size() : matching;
+  bool success = true;
+  irs::civil::ReadVector<T>(
+    string_vector, count, result, formats[last - 1].Plans(),
+    [&](const string_t& input, idx_t row) -> std::optional<T> {
+      T value;
+      if (parse(last, input, value) != 0) {
+        return value;
+      }
       if (success && options.strict_cast) {
-        options.object_index = i;
-        options.error_message = std::move(error_message);
+        options.object_index = row;
+        formats[0].TryParse(input.AsView(), value, &options.error_message);
         success = false;
       }
-    }
-  }
+      return std::nullopt;
+    });
   return success;
 }
 
@@ -293,7 +254,10 @@ bool JSONTransform::TransformStrings(Vector& string_vector, Vector& result,
                                      const idx_t count,
                                      JSONTransformOptions& options) {
   if (UsesDateFormats(result.GetType(), options.date_format_map)) {
-    return FormatStringVector(string_vector, result, count, options, true);
+    return result.GetType() == LogicalTypeId::DATE
+             ? FormatStrings<date_t>(string_vector, result, count, options)
+             : FormatStrings<timestamp_t>(string_vector, result, count,
+                                          options);
   }
   if (result.GetType() == LogicalType::DATE &&
       FastDates(string_vector, result, count)) {

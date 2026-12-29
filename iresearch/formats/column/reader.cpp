@@ -32,6 +32,7 @@
 #include <span>
 #include <utility>
 
+#include "iresearch/formats/column/codecs/frame_meta.hpp"
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/gather.hpp"
 #include "iresearch/formats/column/patch.hpp"
@@ -73,6 +74,10 @@ using enum duckdb::CompressionType;
 constexpr uint64_t kTrustedRunBytes = 256 * duckdb::PageResidency::kPageSize;
 constexpr size_t kBlocksAhead = 32;
 constexpr double kGuessMargin = 1.0 / 8;
+
+constexpr uint64_t HeaderBytes(uint64_t block_bytes) noexcept {
+  return std::min(block_bytes, codecs::kMostHeaderBytes);
+}
 
 bool BytesInMemory(const duckdb::InputFile& file, uint64_t offset,
                    uint64_t size) noexcept {
@@ -393,7 +398,7 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
   const auto& first = _segments[block];
   if (s == nullptr) {
     if (file->IsPaged() && Functions(block, column).prefix_bytes) {
-      file->Hint(first.file_offset, 1);
+      file->Hint(first.file_offset, HeaderBytes(first.byte_size));
       return;
     }
     file->Hint(first.file_offset, first.byte_size);
@@ -402,16 +407,26 @@ void ColumnReader::Readahead(size_t block, ReadContext& ctx,
     }
     return;
   }
-  if (s->unread_codes && s->unread_codes->end != 0 && file->IsPaged()) {
-    ReadaheadEntries(block, *file, *s);
-    return;
+  if (s->unread_codes && file->IsPaged()) {
+    if (s->unread_codes->end != 0) {
+      ReadaheadEntries(block, *file, *s);
+      return;
+    }
+    if (first.byte_size > duckdb::InputFile::HINT_CHUNK &&
+        Functions(block, column).codes_range) {
+      file->Hint(first.file_offset, codecs::kMostHeaderBytes);
+      if (first.shared_size != 0) {
+        file->Hint(first.shared_offset, first.shared_size);
+      }
+      return;
+    }
   }
   const bool sequential = block != 0 && s->opened_block + 1 == block;
   if (block < s->advised_end || first.byte_size == 0) {
     return;
   }
   if (s->prefix_row_bytes == 0 && file->IsPaged() && ReadsPrefix(block, *s)) {
-    file->Hint(first.file_offset, 1);
+    file->Hint(first.file_offset, HeaderBytes(first.byte_size));
     return;
   }
   const auto first_bytes = AheadBytes(block, *s);
@@ -601,7 +616,8 @@ void ColumnReader::PrefetchEntries(size_t block, const ReadContext& ctx,
   auto& next = s.unseen_block;
   for (next = std::max(next, block + 1);
        next < s.advised_end &&
-       BytesInMemory(*file, _segments[next].file_offset, 1);
+       BytesInMemory(*file, _segments[next].file_offset,
+                     HeaderBytes(_segments[next].byte_size));
        ++next) {
     see(next);
   }

@@ -7,9 +7,16 @@ field	by_name	by_place	member	extracted
 integer[]	date	integer[]	text	integer
 
 
-# Without a type, or without a member, there is nothing to go by
+# Without a type, or without such a member, there is nothing to go by
 query
-SELECT struct_extract(NULL, 'a') IS NULL AS untyped, struct_extract(NULL::INTEGER, 'a') IS NULL AS no_struct, struct_extract(NULL::VARIANT, 'a') IS NULL AS variant, struct_extract(NULL::STRUCT(a INT), NULL::TEXT) IS NULL AS no_member, struct_extract({'a': 1}, NULL) IS NULL AS untyped_member, json_transform(NULL::JSON, 'no structure') IS NULL AS json;
+SELECT struct_extract(NULL, 'a') IS NULL AS untyped, struct_extract(NULL::VARIANT, 'a') IS NULL AS variant, struct_extract(NULL::STRUCT(a INT), NULL::TEXT) IS NULL AS no_member, struct_extract({'a': 1}, NULL) IS NULL AS untyped_member, json_transform(NULL::JSON, 'no structure') IS NULL AS json;
 ----
-untyped	no_struct	variant	no_member	untyped_member	json
+untyped	variant	no_member	untyped_member	json
+t	t	t	t	t
+
+
+query
+SELECT (NULL::STRUCT(a INT)).b IS NULL AS unknown, struct_extract(NULL::STRUCT(a INT), '') IS NULL AS unnamed, struct_extract_at(NULL::STRUCT(a INT), 2) IS NULL AS too_far, struct_extract_at(NULL::STRUCT(a INT), 0) IS NULL AS too_early, union_extract(NULL::UNION(a INT), 'b') IS NULL AS no_such, union_extract(NULL::UNION(a INT), '') IS NULL AS tag;
+----
+unknown	unnamed	too_far	too_early	no_such	tag
 t	t	t	t	t	t

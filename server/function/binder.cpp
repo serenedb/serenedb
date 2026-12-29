@@ -206,14 +206,30 @@ bool FoldsToNull(ClientContext& context, Expression& argument, bool keep) {
 }
 
 bool TakesMember(const Call& call) {
-  if (call.positional.size() != 2 || !call.named.empty()) {
+  if (call.positional.size() != 2 || !call.named.empty() ||
+      !IsConstant(*call.positional[1])) {
     return false;
   }
-  const auto whole = call.positional[0]->GetReturnType().id();
-  const auto& member = *call.positional[1];
-  return (whole == LogicalTypeId::STRUCT || whole == LogicalTypeId::UNION) &&
-         IsConstant(member) &&
-         !downCast<BoundConstantExpression>(member).GetValue().IsNull();
+  const auto& whole = call.positional[0]->GetReturnType();
+  const auto& member =
+    downCast<BoundConstantExpression>(*call.positional[1]).GetValue();
+  if ((whole.id() != LogicalTypeId::STRUCT &&
+       whole.id() != LogicalTypeId::UNION) ||
+      member.IsNull()) {
+    return false;
+  }
+  const auto& members = StructType::GetChildTypes(whole);
+  if (member.type().IsIntegral()) {
+    const auto place = member.GetValue<int64_t>();
+    return place > 0 && static_cast<size_t>(place) <= members.size();
+  }
+  if (member.type().InternalType() != PhysicalType::VARCHAR) {
+    return false;
+  }
+  const Identifier name{StringValue::Get(member)};
+  return !name.empty() && absl::c_any_of(members, [&](const auto& each) {
+    return each.first == name;
+  });
 }
 
 std::unique_ptr<Expression> NullOf(const LogicalType& type) {

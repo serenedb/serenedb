@@ -1221,14 +1221,13 @@ struct Outputs {
 
   void ReadEntries(const duckdb::sel_t* rows, idx_t count,
                    duckdb::Vector& result) {
-    const uint32_t entries = strings.entries.header.entry_count;
     const idx_t span = rows[count - 1] - rows[0] + 1;
+    if (2 * count >= span) {
+      Whole();
+    }
+    const uint32_t entries = strings.entries.header.entry_count;
     Write(
-      {.count = count,
-       .span = span,
-       .rest = entries,
-       .seen = entries,
-       .decodes = count * 4 >= span},
+      {.count = count, .span = span, .rest = entries, .seen = entries},
       [&](idx_t i) IRS_FORCE_INLINE { return rows[i]; },
       [](idx_t i) IRS_FORCE_INLINE { return i; }, result);
   }

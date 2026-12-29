@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <absl/base/call_once.h>
 #include <absl/container/btree_map.h>
 #include <absl/container/inlined_vector.h>
 #include <absl/functional/function_ref.h>
@@ -107,6 +108,7 @@ struct StoreWrites {
   std::optional<Pin> pin;
   std::atomic<const Pin*> pinned{nullptr};
   std::unique_ptr<connector::RowPositionDeduplicator> rows_of_statement;
+  std::vector<std::shared_ptr<const irs::DocRemoval>> removed_by_statement;
   StoreWrites* listed = nullptr;
   HeldSegment piece;
   uint64_t piece_id = 0;
@@ -186,21 +188,22 @@ struct StoreWrites {
 
 class RowsRemovedByStatement {
  public:
-  RowsRemovedByStatement(LiveSegments live,
-                         std::span<const irs::SegmentView> segments);
+  RowsRemovedByStatement(
+    std::span<const std::shared_ptr<const irs::DocRemoval>> removals,
+    std::span<const irs::SegmentView> segments);
 
-  const irs::DocumentMask* Of(uint32_t segment) const {
-    return _of_segment[segment];
+  bool Contains(uint64_t segment, irs::doc_id_t doc) const {
+    const auto& docs = _of_segment[segment];
+    return docs && docs->Contains(doc);
   }
   bool Contains(int64_t row_id) const {
     const auto position = static_cast<uint64_t>(row_id);
-    const auto* removed = Of(connector::RowPositionIndex(position));
-    return removed && removed->Contains(connector::RowPositionDoc(position));
+    return Contains(connector::RowPositionIndex(position),
+                    connector::RowPositionDoc(position));
   }
 
  private:
-  LiveSegments _live;
-  std::vector<const irs::DocumentMask*> _of_segment;
+  std::vector<std::optional<irs::DocumentMask>> _of_segment;
 };
 
 class ProposedKeys {
@@ -290,7 +293,8 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
-  std::unique_ptr<const RowsRemovedByStatement> _removed;
+  mutable absl::once_flag _removed_once;
+  mutable std::unique_ptr<const RowsRemovedByStatement> _removed;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;

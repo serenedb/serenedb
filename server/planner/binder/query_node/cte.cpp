@@ -167,20 +167,19 @@ void CollectWrites(LogicalOperator& plan, std::span<const TableIndex> indexes,
   }
 }
 
-bool ChangesRows(const LogicalWrite& write) {
+bool ReachesRows(const LogicalWrite& write) {
   return write.type != LogicalOperatorType::LOGICAL_INSERT ||
-         downCast<LogicalInsert>(write).action_type ==
-           OnConflictAction::REPLACE;
+         downCast<LogicalInsert>(write).action_type != OnConflictAction::THROW;
 }
 
-bool ChangesSharedRows(LogicalOperator& plan) {
+bool ReachesSharedRows(LogicalOperator& plan) {
   StackDepth::Check();
   const auto* write = WriteOfTable(plan);
   return (write &&
           write->row_id_handling == RowIdHandling::KEEP_FIRST_OF_STATEMENT &&
-          ChangesRows(*write)) ||
+          ReachesRows(*write)) ||
          absl::c_any_of(plan.children,
-                        [](auto& child) { return ChangesSharedRows(*child); });
+                        [](auto& child) { return ReachesSharedRows(*child); });
 }
 
 }  // namespace
@@ -264,7 +263,7 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
   };
   irs::containers::FlatHashMap<sdb::catalog::Oid, size_t> writers;
   for (const auto* write : writes) {
-    writers[table_of(*write)] += ChangesRows(*write);
+    writers[table_of(*write)] += ReachesRows(*write);
   }
   std::erase_if(writes, [&](const LogicalWrite* write) {
     return writers[table_of(*write)] < 2;
@@ -300,7 +299,7 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
       add(std::move(plan), cte.index, body);
     }
   }
-  const bool main_changes_rows = ChangesSharedRows(*rest);
+  const bool main_reaches_rows = ReachesSharedRows(*rest);
   const auto& body = *rest;
   add(std::move(rest), GenerateTableIndex(), body);
   auto& main = parts.back();
@@ -324,7 +323,7 @@ void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
     }
   };
   place_read(main);
-  if (main_changes_rows) {
+  if (main_reaches_rows) {
     place(main);
   }
   for (size_t i = parts.size() - 1; i-- != 0;) {

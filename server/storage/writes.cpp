@@ -1180,22 +1180,31 @@ const StoreVersion& Writes::PinnedVersion(duckdb::ClientContext& context,
 }
 
 RowsRemovedByStatement::RowsRemovedByStatement(
-  LiveSegments live, std::span<const irs::SegmentView> segments)
-  : _live{std::move(live)} {
+  std::span<const std::shared_ptr<const irs::DocRemoval>> removals,
+  std::span<const irs::SegmentView> segments) {
+  irs::containers::FlatHashMap<uint64_t, irs::DocumentMaskBuilder> removed;
+  for (const auto& removal : removals) {
+    for (const auto& group : removal->groups) {
+      removed[group.segment].Merge(group.docs);
+    }
+  }
   _of_segment.reserve(segments.size());
   for (const auto& segment : segments) {
-    _of_segment.push_back(_live.Removed(segment.Id()));
+    auto& docs = _of_segment.emplace_back();
+    if (const auto it = removed.find(segment.Id()); it != removed.end()) {
+      docs.emplace(std::move(it->second).Finish());
+    }
   }
 }
 
-static std::unique_ptr<const RowsRemovedByStatement> RemovedSincePin(
+static std::unique_ptr<const RowsRemovedByStatement> CollectRemoved(
   const StoreWrites& w) {
-  if (!w.pin || w.pin->revision == w.revision) {
+  absl::ReaderMutexLock lock{&w.mutex};
+  if (w.removed_by_statement.empty()) {
     return nullptr;
   }
-  return std::make_unique<RowsRemovedByStatement>(
-    LiveSegments{w.store->State(), w.changes.removals},
-    w.pin->Version().Segments());
+  return std::make_unique<RowsRemovedByStatement>(w.removed_by_statement,
+                                                  w.pin->Version().Segments());
 }
 
 connector::RowPositionDeduplicator& Writes::RowsOfStatement(
@@ -1215,17 +1224,14 @@ std::unique_ptr<const RowsRemovedByStatement> Writes::RemovedByStatement(
   duckdb::ClientContext& context, Store& store) {
   PinnedVersion(context, store);
   const auto* w = FindStoreWrites(store.GetId());
-  if (!w) {
-    return nullptr;
-  }
-  absl::ReaderMutexLock lock{&w->mutex};
-  return RemovedSincePin(*w);
+  return w ? CollectRemoved(*w) : nullptr;
 }
 
 void Writes::ResetPins(bool all) noexcept {
   absl::MutexLock lock{&_mutex};
   for (auto& [store_id, w] : _writes) {
     w.rows_of_statement.reset();
+    w.removed_by_statement.clear();
     w.checks_keys_at_end = false;
     if (all || (w.pin && w.pin->revision != w.revision)) {
       ResetPin(w);
@@ -1300,6 +1306,7 @@ void Writes::AddRemoval(duckdb::ClientContext& context,
   }
   w.removed_rows = true;
   ++w.revision;
+  w.removed_by_statement.push_back(removal);
   const auto flushed_rows = [&](uint64_t id) {
     return id > OwnRowsId(w.rows_generation);
   };
@@ -2138,7 +2145,6 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
                                  const StoreVersion& reader,
                                  std::span<const irs::field_id> fields)
   : _context{context}, _w{w} {
-  _removed = RemovedSincePin(w);
   _arbiters.reserve(fields.size());
   for (const auto& spec : w.keys) {
     if (spec.kind != KeyKind::Unique ||
@@ -2154,12 +2160,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
     arbiter.key.types = spec.types;
     reader.Open();
     for (uint32_t i = 0; i < reader.Segments().size(); ++i) {
-      const auto& segment = reader.Segments()[i];
-      arbiter.held.Add({
-        .id = i,
-        .sub = segment,
-        .removed = _removed ? _removed->Of(i) : nullptr,
-      });
+      arbiter.held.Add({.id = i, .sub = reader.Segments()[i]});
     }
   }
   for (const auto& segment : reader.Segments()) {
@@ -2174,7 +2175,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
       _own.emplace(OwnRows{
         .index = i,
         .docs = static_cast<irs::doc_id_t>(w.keyed_rows),
-        .removed = _removed ? _removed->Of(i) : reader.Segments()[i].Deleted(),
+        .removed = reader.Segments()[i].Deleted(),
         .generation = w.keyed_generation,
       });
       return;
@@ -2219,6 +2220,8 @@ void ConflictArbiter::ForEachHolder(
   Scratch& scratch, duckdb::idx_t count,
   absl::FunctionRef<void(duckdb::idx_t row, const KeyHolder& holder)> visit)
   const {
+  absl::call_once(_removed_once, [&] { _removed = CollectRemoved(_w); });
+  const auto* removed = _removed.get();
   std::optional<absl::ReaderMutexLock> lock;
   bool own = false;
   if (_own) {
@@ -2246,7 +2249,9 @@ void ConflictArbiter::ForEachHolder(
     }
     arbiter.held.ForEachSorted(
       sorted, scratch.rest, [&](size_t i, const KeyHolder& holder) {
-        if (const auto row = rows[i].second; !found[row]) {
+        if (const auto row = rows[i].second;
+            !found[row] &&
+            !(removed && removed->Contains(holder.segment, holder.doc))) {
           found.set(row);
           visit(row, holder);
         }
@@ -2260,7 +2265,8 @@ void ConflictArbiter::ForEachHolder(
       }
       _w.buffered_keys.ForEach(arbiter.field, key, [&](irs::doc_id_t doc) {
         if (doc >= _own->docs ||
-            (_own->removed && _own->removed->Contains(doc))) {
+            (_own->removed && _own->removed->Contains(doc)) ||
+            (removed && removed->Contains(_own->index, doc))) {
           return true;
         }
         found.set(row);

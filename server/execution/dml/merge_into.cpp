@@ -12,6 +12,7 @@
 #include "server/execution/dml/merge_into.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/call_once.h>
 #include <absl/strings/str_cat.h>
 
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -395,15 +396,11 @@ class MergeIntoLocalState : public LocalSinkState {
 class MergeIntoGlobalState : public GlobalSinkState {
  public:
   MergeIntoGlobalState(ClientContext& context, const PhysicalMergeInto& op)
-    : op(op),
+    : context(context),
+      op(op),
       matched_rows(
         sdb::connector::MatchedRowsOf(context, op.table, GetRowIdTypes(op))) {
     merged_count = 0;
-    if (absl::c_any_of(op.actions, [](const auto& action) {
-          return action->on_conflict_update;
-        })) {
-      removed_rows = sdb::connector::RemovedRowsOf(context, op.table);
-    }
     if (absl::c_any_of(op.actions, [](const auto& action) {
           return action->action_type == MergeActionType::MERGE_DELETE;
         })) {
@@ -446,6 +443,18 @@ class MergeIntoGlobalState : public GlobalSinkState {
                                     input_types.end());
   }
 
+  const sdb::search::RowsRemovedByStatement* RemovedRows() const {
+    absl::call_once(removed_once, [&] {
+      if (absl::c_any_of(op.actions, [](const auto& action) {
+            return action->on_conflict_update;
+          })) {
+        removed_rows = sdb::connector::RemovedRowsOf(context, op.table);
+      }
+    });
+    return removed_rows.get();
+  }
+
+  ClientContext& context;
   const PhysicalMergeInto& op;
   //! The exchange of every action - NULL for actions that have no operator to
   //! push data into
@@ -454,7 +463,9 @@ class MergeIntoGlobalState : public GlobalSinkState {
   //! Target row-ids already matched by a WHEN MATCHED modifying action, to
   //! detect a second action on a row.
   std::unique_ptr<RowIdSet> matched_rows;
-  std::unique_ptr<const sdb::search::RowsRemovedByStatement> removed_rows;
+  mutable absl::once_flag removed_once;
+  mutable std::unique_ptr<const sdb::search::RowsRemovedByStatement>
+    removed_rows;
 
   //! Record the matched target rows; throw if any row was already matched
   //! (cardinality violation). A distinct count below the input count means a
@@ -616,7 +627,7 @@ void PhysicalMergeInto::ComputeMatches(const MergeIntoGlobalState& global_state,
     }
   }
 
-  if (const auto* removed = global_state.removed_rows.get()) {
+  if (const auto* removed = global_state.RemovedRows()) {
     const auto row_ids = chunk.data[row_id_index].Values<int64_t>();
     const auto count = std::exchange(matched.count, 0);
     for (idx_t m = 0; m < count; ++m) {

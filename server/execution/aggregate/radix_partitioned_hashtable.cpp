@@ -1988,8 +1988,8 @@ static void FinishChunk(ClientContext& context, RadixHTGlobalSinkState& gstate,
       // their states in memory
       gstate.config.SetRadixBitsToExternal(
         ht.GetAggregateAllocator()->AllocationSize());
-      ht.SetRadixBits(gstate.config.GetRadixBits());
     }
+    ht.SetRadixBits(gstate.config.GetRadixBits());
     AbandonRows(context, gstate, lstate);
   }
 }

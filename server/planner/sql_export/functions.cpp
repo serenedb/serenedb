@@ -9,6 +9,8 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include "server/function/scalar/generic/functions.hpp"
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/scalar/compressed_materialization/utils.hpp"
 #include "server/function/scalar/tablefilter/filters.hpp"
@@ -304,7 +306,8 @@ BoundExpressionSQLExportState::ExportScalarFunction(
   const bool has_specialized_result_type =
     (definition->HasBindCallback() ||
      definition->GetReturnType().id() == LogicalTypeId::SQLNULL) &&
-    definition->GetReturnType() != expression.GetReturnType();
+    definition->GetReturnType() != expression.GetReturnType() &&
+    definition->GetName() != CreateSortKeyFun::Name;
   if (can_restore_result_type && has_specialized_result_type) {
     return RestoreResultType(expression.GetReturnType(), std::move(result),
                              path);

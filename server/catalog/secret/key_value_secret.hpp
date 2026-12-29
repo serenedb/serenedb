@@ -47,6 +47,7 @@ struct CreateSecretInput {
   Identifier name;
   std::vector<std::string> scope;
   sdb::catalog::Options options;
+  bool creating = false;
 };
 
 enum class SecretDisplayType : uint8_t {
@@ -80,6 +81,7 @@ class KeyValueSecret final {
 
   identifier_tree_t<Value> secret_map;
   identifier_set_t redact_keys;
+  bool pending = false;
 
  private:
   std::vector<std::string> _scope;

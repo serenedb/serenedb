@@ -35,6 +35,7 @@
 #include "iresearch/utils/containers/small_vector.hpp"
 #include "iresearch/utils/meta/attribute_provider.hpp"
 #include "iresearch/utils/meta/empty.hpp"
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 
 namespace irs {
@@ -189,10 +190,10 @@ class FreqNormProducer {
 
   static uint8_t Size(Entry entry) noexcept {
     SDB_ASSERT(entry.freq >= 1);
-    size_t size = bytes_io<uint32_t>::vsize(entry.freq);
+    size_t size = duckdb::EncodingUtil::LEB128Size(entry.freq);
     if constexpr (kNorm) {
       if (entry.norm != entry.freq) {
-        size += bytes_io<uint32_t>::vsize(entry.norm - entry.freq);
+        size += duckdb::EncodingUtil::LEB128Size(entry.norm - entry.freq);
       }
     }
     return size;

@@ -29,9 +29,9 @@ struct EncodingUtil {
   template<typename T>
   static constexpr idx_t LEB128Size(T value) {
     static_assert(std::is_unsigned<T>::value, "Must be unsigned");
-    return (static_cast<idx_t>(std::bit_width(static_cast<T>(value | 1u))) +
-            6) /
-           7;
+    // 1 + log2 / 7 without a division
+    const idx_t log2 = std::bit_width(static_cast<T>(value | 1u)) - 1;
+    return (73 + 9 * log2) >> 6;
   }
 
   // Encode unsigned integer, returns the number of bytes written

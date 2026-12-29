@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/utils/serializer/encoding_util.hpp"
 #include "iresearch/utils/serializer/write_stream.hpp"
 #include "server/formats/parquet/decode_utils.hpp"
 
@@ -67,7 +68,7 @@ class DbpEncoder {
     // the total value count is stored as a ULEB128 int
     writer.WriteVarint(total_value_count);
     // the first value is stored as a zigzag ULEB128 int
-    writer.WriteVarint(ParquetDecodeUtils::IntToZigzag(first_value));
+    writer.WriteVarint(EncodingUtil::ZigZagEncode(first_value));
 
     // initialize
     if (total_value_count != 0) {
@@ -160,7 +161,7 @@ class DbpEncoder {
 
     // the min delta is a zigzag ULEB128 int (we compute a minimum as we need
     // positive integers for bit packing)
-    writer.WriteVarint(ParquetDecodeUtils::IntToZigzag(min_delta));
+    writer.WriteVarint(EncodingUtil::ZigZagEncode(min_delta));
     // the bitwidth of each block is stored as a byte
     writer.WriteData(list_of_bitwidths_of_miniblocks,
                      NUMBER_OF_MINIBLOCKS_IN_A_BLOCK);

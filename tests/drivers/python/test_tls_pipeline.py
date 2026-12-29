@@ -64,6 +64,7 @@ class _Tls:
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         self._sock = sock
+        self.received = bytearray()
         self._incoming = ssl.MemoryBIO()
         self._outgoing = ssl.MemoryBIO()
         self._tls = context.wrap_bio(self._incoming, self._outgoing)
@@ -103,6 +104,7 @@ class _Tls:
     def _fill(self) -> None:
         data = self._sock.recv(65536)
         assert data, "the server closed the connection"
+        self.received += data
         self._incoming.write(data)
 
 
@@ -248,6 +250,21 @@ def test_a_large_result_to_a_slow_reader_arrives_whole(server):
         tls.write(_message(
             b"Q", b"SELECT repeat('x', 1000) FROM generate_series(1, 10000)\0"))
         assert _rows(tls, rest)[0] == 10000
+
+
+def test_a_client_that_reads_8_kb_at_a_time_gets_whole_records(server):
+    sock, tls, rest = _slow_reader(server)
+    with sock:
+        tls.write(_message(b"Q", b"SELECT repeat('x', 9000) FROM generate_series(1, 100)\0"))
+        assert _rows(tls, rest)[0] == 100
+    lengths = []
+    at = 0
+    while at < len(tls.received):
+        (length,) = struct.unpack_from("!H", tls.received, at + 3)
+        lengths.append(length)
+        at += 5 + length
+    assert at == len(tls.received)
+    assert 8192 <= max(lengths) <= 8192 + 256
 
 
 def _pipelined_results_arrive_whole(server) -> None:

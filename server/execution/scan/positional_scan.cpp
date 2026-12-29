@@ -16,8 +16,7 @@
 #include "iresearch/parallel/interrupt.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
-#include "iresearch/vector/flat.hpp"
-#include "iresearch/vector/operations/operations.hpp"
+#include "server/execution/scan/positional_rows.hpp"
 #include "server/planner/expression/conjunction.hpp"
 
 namespace duckdb {
@@ -71,84 +70,38 @@ class PositionalTableScanner {
  public:
   PositionalTableScanner(ExecutionContext& context, PhysicalOperator& table_p,
                          GlobalSourceState& gstate_p)
-    : table(table_p),
-      global_state(gstate_p),
-      source_count(0),
-      source_offset(0),
-      exhausted(false) {
+    : table(table_p), global_state(gstate_p) {
     local_state = table.GetLocalSourceState(context, gstate_p);
-    source.Initialize(Allocator::Get(context.client), table.types);
+    rows.source.Initialize(Allocator::Get(context.client), table.types);
+  }
+
+  void Fetch(ExecutionContext& context, DataChunk& source) {
+    InterruptState interrupt_state;
+    OperatorSourceInput source_input{global_state, *local_state,
+                                     interrupt_state};
+    auto source_result = SourceResultType::HAVE_MORE_OUTPUT;
+    while (source_result == SourceResultType::HAVE_MORE_OUTPUT &&
+           source.size() == 0) {
+      // TODO: this could as well just be propagated further, but for now
+      // iterating it is
+      source_result = table.GetData(context, source, source_input);
+      if (source_result == SourceResultType::BLOCKED) {
+        throw NotImplementedException(
+          "Unexpected interrupt from table Source in "
+          "PositionalTableScanner refill");
+      }
+    }
   }
 
   idx_t Refill(ExecutionContext& context) {
-    if (source_offset >= source_count) {
-      if (!exhausted) {
-        source.Reset();
-        source_count = 0;
-
-        InterruptState interrupt_state;
-        OperatorSourceInput source_input{global_state, *local_state,
-                                         interrupt_state};
-        auto source_result = SourceResultType::HAVE_MORE_OUTPUT;
-        while (source_result == SourceResultType::HAVE_MORE_OUTPUT &&
-               source_count == 0) {
-          // TODO: this could as well just be propagated further, but for now
-          // iterating it is
-          source_result = table.GetData(context, source, source_input);
-          source_count = source.size();
-          if (source_result == SourceResultType::BLOCKED) {
-            throw NotImplementedException(
-              "Unexpected interrupt from table Source in "
-              "PositionalTableScanner refill");
-          }
-        }
-      }
-      source_offset = 0;
-    }
-
-    const auto available = source_count - source_offset;
-    if (!available) {
-      if (!exhausted) {
-        source.Reset();
-        source_count = 0;
-        for (idx_t i = 0; i < source.ColumnCount(); ++i) {
-          auto& vec = source.data[i];
-          ConstantVector::SetNull(vec, count_t(STANDARD_VECTOR_SIZE));
-        }
-        exhausted = true;
-      }
-    }
-
-    return available;
+    return rows.Refill([&](DataChunk& source) { Fetch(context, source); });
   }
 
   idx_t CopyData(ExecutionContext& context, DataChunk& output,
                  const idx_t count, const idx_t col_offset) {
-    if (!source_offset && (source_count >= count || exhausted)) {
-      // Fast track: aligned and has enough data
-      for (idx_t i = 0; i < source.ColumnCount(); ++i) {
-        output.data[col_offset + i].Reference(source.data[i]);
-      }
-      source_offset += count;
-    } else {
-      // Copy data
-      for (idx_t target_offset = 0; target_offset < count;) {
-        const auto needed = count - target_offset;
-        const auto available =
-          exhausted ? needed : (source_count - source_offset);
-        const auto copy_count = std::min(needed, available);
-        const auto source_end = source_offset + copy_count;
-        for (idx_t i = 0; i < source.ColumnCount(); ++i) {
-          VectorOperations::Copy(source.data[i], output.data[col_offset + i],
-                                 source_end, source_offset, target_offset);
-        }
-        target_offset += copy_count;
-        source_offset += copy_count;
-        Refill(context);
-      }
-    }
-
-    return source.ColumnCount();
+    rows.Give(output, count, col_offset,
+              [&](DataChunk& source) { Fetch(context, source); });
+    return rows.source.ColumnCount();
   }
 
   ProgressData GetProgress(ClientContext& context) {
@@ -158,10 +111,7 @@ class PositionalTableScanner {
   PhysicalOperator& table;
   GlobalSourceState& global_state;
   std::unique_ptr<LocalSourceState> local_state;
-  DataChunk source;
-  idx_t source_count;
-  idx_t source_offset;
-  bool exhausted;
+  PositionalRows rows;
 };
 
 class PositionalScanLocalSourceState : public LocalSourceState {

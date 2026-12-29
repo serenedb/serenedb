@@ -200,6 +200,8 @@ struct IcebergMultiFileReader : public MultiFileReader {
     ClientContext& context);
   static IcebergEqualityDeleteReadColumn AddEqualityDeleteColumn(
     const IcebergTableMetadataSchemas& schemas, int32_t field_id,
+    const irs::containers::FlatHashMap<int32_t, std::vector<idx_t>>&
+      field_id_to_scan_column,
     std::vector<MultiFileColumnDefinition>& scan_columns,
     std::vector<ColumnIndex>& scan_column_ids, MultiFileReaderData& reader_data,
     ClientContext& context);

@@ -64,6 +64,9 @@ struct IcebergTableMetadataSchemas {
   }
 
  public:
+  //! The newest schema with the field
+  optional_ptr<const IcebergTableSchema> FindSchemaWithFieldId(
+    int32_t field_id) const;
   optional_ptr<const IcebergColumnDefinition> FindColumnByFieldId(
     int32_t field_id) const;
   const IcebergTableSchema& GetSchemaFromId(int32_t schema_id) const;

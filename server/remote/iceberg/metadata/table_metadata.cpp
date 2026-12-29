@@ -36,14 +36,20 @@
 
 namespace duckdb {
 
-optional_ptr<const IcebergColumnDefinition>
-IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
+optional_ptr<const IcebergTableSchema>
+IcebergTableMetadataSchemas::FindSchemaWithFieldId(int32_t field_id) const {
   for (auto it = schemas.rbegin(); it != schemas.rend(); ++it) {
-    if (auto column = it->second->TryGetColumnByFieldId(field_id)) {
-      return column;
+    if (it->second->GetSourceIdMap().contains(field_id)) {
+      return *it->second;
     }
   }
   return nullptr;
+}
+
+optional_ptr<const IcebergColumnDefinition>
+IcebergTableMetadataSchemas::FindColumnByFieldId(int32_t field_id) const {
+  const auto schema = FindSchemaWithFieldId(field_id);
+  return schema ? schema->TryGetColumnByFieldId(field_id) : nullptr;
 }
 
 const IcebergTableSchema& IcebergTableMetadataSchemas::GetSchemaFromId(

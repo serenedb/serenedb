@@ -37,6 +37,7 @@
 #include "server/remote/iceberg/logging.hpp"
 #include "server/remote/iceberg/metadata/table_metadata.hpp"
 #include "server/remote/iceberg/options.hpp"
+#include "server/remote/iceberg/planning/equality_delete_columns.hpp"
 #include "server/remote/iceberg/planning/multi_file_list.hpp"
 #include "server/remote/iceberg/planning/predicate.hpp"
 #include "server/remote/iceberg/statistics/predicate_stats.hpp"
@@ -83,28 +84,13 @@ IcebergMultiFileReaderGlobalState::GetOrCreateEqualityDeleteFastFilter(
     allocator);
 }
 
-using MultiFileColumnPath = std::vector<idx_t>;
-
-static void PopulateFieldIdMap(
-  std::span<const MultiFileColumnDefinition> columns,
-  irs::containers::FlatHashMap<int32_t, MultiFileColumnPath>& field_id_map,
-  MultiFileColumnPath& column_path) {
-  for (idx_t i = 0; i < columns.size(); i++) {
-    auto& column = columns[i];
-    column_path.push_back(i);
-    if (!column.identifier.IsNull()) {
-      field_id_map[column.GetIdentifierFieldId()] = column_path;
-    }
-    PopulateFieldIdMap(column.children, field_id_map, column_path);
-    column_path.pop_back();
-  }
-}
-
-static irs::containers::FlatHashMap<int32_t, MultiFileColumnPath>
+static irs::containers::FlatHashMap<int32_t, IcebergColumnPath>
 CreateFieldIdMap(std::span<const MultiFileColumnDefinition> columns) {
-  irs::containers::FlatHashMap<int32_t, MultiFileColumnPath> result;
-  MultiFileColumnPath column_path;
-  PopulateFieldIdMap(columns, result, column_path);
+  irs::containers::FlatHashMap<int32_t, IcebergColumnPath> result;
+  IcebergEqualityDeleteColumns::ForEachFieldId(
+    columns, [&](int32_t field_id, const IcebergColumnPath& path) {
+      result[field_id] = path;
+    });
   return result;
 }
 
@@ -243,30 +229,39 @@ IcebergMultiFileReader::InitializeGlobalState(
 // limitation.
 IcebergEqualityDeleteReadColumn IcebergMultiFileReader::AddEqualityDeleteColumn(
   const IcebergTableMetadataSchemas& schemas, int32_t field_id,
+  const irs::containers::FlatHashMap<int32_t, IcebergColumnPath>&
+    field_id_to_scan_column,
   std::vector<MultiFileColumnDefinition>& scan_columns,
   std::vector<ColumnIndex>& scan_column_ids, MultiFileReaderData& reader_data,
   ClientContext& context) {
-  auto field_id_to_scan_column = CreateFieldIdMap(scan_columns);
-  MultiFileColumnPath column_path;
+  IcebergColumnPath column_path;
   auto field_entry = field_id_to_scan_column.find(field_id);
   if (field_entry == field_id_to_scan_column.end()) {
-    auto column = schemas.FindColumnByFieldId(field_id);
-    if (!column) {
+    const auto schema = schemas.FindSchemaWithFieldId(field_id);
+    if (!schema) {
       throw InvalidConfigurationException(
         "Column %d must be read to apply equality deletes, but no schema "
         "contains that field id",
         field_id);
     }
-    auto new_column = column->GetMultiFileColumnDefinition();
+    const auto path = IcebergEqualityDeleteColumns::PathOf(*schema, field_id);
+    if (path.empty()) {
+      throw InvalidConfigurationException(
+        "Column %d must be read to apply equality deletes, but it is inside a "
+        "list or a map",
+        field_id);
+    }
+    std::vector<MultiFileColumnDefinition> column;
+    IcebergEqualityDeleteColumns::Add(column, path);
     // Equality-delete matching treats a field that is absent from a data file
     // as NULL, independently of any historical initial default.
-    new_column.default_expression =
-      ConstantExpression::FromValue(Value(new_column.type));
-    scan_columns.push_back(std::move(new_column));
+    IcebergEqualityDeleteColumns::Finish(column[0]);
+    scan_columns.push_back(std::move(column[0]));
     column_path.push_back(scan_columns.size() - 1);
+    column_path.resize(path.size(), 0);
     DUCKDB_LOG(context, IcebergLogType,
                "Reading dropped column '%s' privately for equality deletes",
-               column->name);
+               path.back().get().name);
   } else {
     column_path = field_entry->second;
   }
@@ -314,10 +309,15 @@ IcebergMultiFileReader::AddEqualityDeleteColumns(
   }
 
   std::vector<IcebergEqualityDeleteReadColumn> result;
+  if (required_field_ids.empty()) {
+    return result;
+  }
   result.reserve(required_field_ids.size());
+  const auto projected_fields = CreateFieldIdMap(scan_columns);
   for (auto field_id : required_field_ids) {
-    result.push_back(AddEqualityDeleteColumn(
-      schemas, field_id, scan_columns, scan_column_ids, reader_data, context));
+    result.push_back(
+      AddEqualityDeleteColumn(schemas, field_id, projected_fields, scan_columns,
+                              scan_column_ids, reader_data, context));
   }
   return result;
 }

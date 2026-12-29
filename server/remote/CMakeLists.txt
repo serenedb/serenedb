@@ -87,6 +87,7 @@ target_sources(
         iceberg/planning/client_scan_plan_provider.cpp
         iceberg/planning/delete_file_scanner.cpp
         iceberg/planning/delete_planner.cpp
+        iceberg/planning/equality_delete_columns.cpp
         iceberg/planning/equality_delete_fast_filter.cpp
         iceberg/planning/expression.cpp
         iceberg/planning/file_pruner.cpp

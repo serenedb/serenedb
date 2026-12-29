@@ -111,7 +111,7 @@ size_t Segments::Merge(const irs::CompactionPolicy& policy) {
   for (const auto index : merged) {
     _segments.erase(_segments.begin() + static_cast<ptrdiff_t>(index));
   }
-  if (segment && segment->segment) {
+  if (segment->segment) {
     _segments.push_back(std::move(*segment));
   }
   Rebuild();

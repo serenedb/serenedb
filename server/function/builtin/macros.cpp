@@ -152,7 +152,7 @@ constexpr BuiltinMacro kMacros[] = {
    {},
    "format('POSTGIS=\"%s SereneDB\" PGSQL=\"%s\" GEOS=\"%s\" PROJ=\"%s\"', "
    "postgis_lib_version(), "
-   "current_setting('server_version_num')::integer / 10000 * 10, "
+   "current_setting('server_version_num')::integer // 10000 * 10, "
    "postgis_geos_version(), postgis_proj_version())"},
   {"find_srid",
    {{"schema_name"}, {"table_name"}, {"column_name"}},

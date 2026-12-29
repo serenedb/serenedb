@@ -544,10 +544,10 @@ db error: ERROR: Only lon/lat coordinate systems are supported in geography
 
 
 query
-SELECT postgis_version() LIKE '3.%' AS version, postgis_lib_version() LIKE '3.%' AS lib, postgis_full_version() LIKE 'POSTGIS="3.%' AS full_version;
+SELECT postgis_version() LIKE '3.%' AS version, postgis_lib_version() LIKE '3.%' AS lib, postgis_full_version() LIKE 'POSTGIS="3.%' AS full_version, postgis_full_version() LIKE '% PGSQL="180" %' AS postgresql;
 ----
-version	lib	full_version
-t	t	t
+version	lib	full_version	postgresql
+t	t	t	t
 
 
 statement ok

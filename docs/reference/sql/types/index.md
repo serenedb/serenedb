@@ -28,6 +28,7 @@ A domain is a named type over one of these types with constraints that every val
 | `BIT` | `BITSTRING` | Sequence of 1s and 0s, see [Binary](./binary.md) and [bit string functions](../functions/binary.md) |
 | `BLOB` | `BYTEA`, `BINARY`, `VARBINARY` | Binary data of any length, see [Binary](./binary.md) |
 | `BOOLEAN` | `BOOL`, `LOGICAL` | `true` or `false`, see [Boolean](./boolean.md) |
+| `BOX2D`, `BOX3D` | | Bounding box of a shape, see [boxes](../functions/geometry.md#boxes) |
 | `CIDR` | | IPv4 or IPv6 network address, see [Inet](./inet.md#cidr) |
 | `DATE` | | Calendar day, see [Dates](./date-and-time.md#dates) |
 | `DECIMAL(prec, scale)` | `NUMERIC(prec, scale)`, `DEC(prec, scale)` | Exact number with `prec` digits in total and `scale` digits after the point; without them, `prec` is 38 and `scale` is 10 |

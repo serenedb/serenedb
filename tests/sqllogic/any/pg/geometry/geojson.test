@@ -225,3 +225,11 @@ SELECT to_json('POINT(1.123456789012345 1)'::geometry) AS shape, to_json(t) AS r
 ----
 shape	row	projected
 {"type":"Point","coordinates":[1.123456789012345,1]}	{"id":1,"place":{"type":"Point","coordinates":[1,1]}}	{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}
+
+
+# A shape given as text has no crs unless an option asks for one
+query
+SELECT ST_AsGeoJSON('SRID=3857;POINT(1 2)') AS text, ST_AsGeoJSON('SRID=3857;POINT(1 2)'::text, 9, 4) AS long_name, ST_AsGeoJSON('SRID=3857;POINT(1 2)'::text, 9, 2) AS short_name;
+----
+text	long_name	short_name
+{"type":"Point","coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"urn:ogc:def:crs:EPSG::3857"}},"coordinates":[1,2]}	{"type":"Point","crs":{"type":"name","properties":{"name":"EPSG:3857"}},"coordinates":[1,2]}

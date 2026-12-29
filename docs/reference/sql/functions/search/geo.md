@@ -24,7 +24,7 @@ The **indexed column must be `JSON` (holding [GeoJSON](https://geojson.org/)) or
 | [`ST_Distance_Centroid(field, centroid)`](#st_distance_centroid) | Geodesic distance (metres) from the indexed geometry to `centroid`. |
 
 :::note Index-scan context
-These functions are predicates evaluated by the index, not scalar functions you can call in a bare `SELECT` list. Use them in the `WHERE` clause of a query against an indexed table (or its `_idx` alias). `ST_Distance_Centroid` in particular returns the distance only inside an index scan; selecting it as a plain projection raises *"Inverted index function called outside inverted index context."*
+These functions are predicates evaluated by the index, not scalar functions you can call in a bare `SELECT` list. Use them in the `WHERE` clause of a query against an indexed table (or its `_idx` alias). `ST_Distance_Centroid` in particular returns the distance only inside an index scan; selecting it as a plain projection raises *"Inverted index function called outside inverted index context."* `ST_Intersects` and `ST_Contains` of two shapes that aren't `JSON` are also [ordinary functions](../geometry.md#testing-relationships) and work anywhere.
 :::
 
 #### `ST_Intersects(field, shape)` {#st_intersects}
@@ -143,10 +143,10 @@ Geodesic distance, in metres, from the indexed geometry's centroid to `centroid`
 
 #### `a <-> b` {#distance-operator}
 
-As in PostGIS, `<->` between two `GEOMETRY` values is their planar distance in coordinate units — the same value as `ST_Distance(a, b)`. It is an ordinary scalar that works in any expression, `ORDER BY` included, but it takes only `GEOMETRY` operands (not `JSON`) and the index does not answer it.
+As in PostGIS, `<->` between two `GEOMETRY` values is their planar distance in coordinate units — the same value as `ST_Distance(a, b)` — and between two `GEOGRAPHY` values their distance on a sphere in metres. It is an ordinary scalar that works in any expression, `ORDER BY` included, but it doesn't take `JSON` operands and the index does not answer it.
 
-:::caution `<->` is planar, not geodesic
-For `OGC:CRS84` data the coordinates are longitude and latitude, so `<->` returns **degrees**, not metres. It is not `ST_Distance_Centroid`: for a radius in metres that the index answers, write `ST_Distance_Centroid(field, centroid) < r` or `ST_Distance_Between`.
+:::caution `<->` of a `GEOMETRY` is planar, not geodesic
+For `OGC:CRS84` data the coordinates are longitude and latitude, so `<->` returns **degrees**, not metres. Cast both sides to [`GEOGRAPHY`](../../types/geography.md) for metres. It is not `ST_Distance_Centroid`: for a radius in metres that the index answers, write `ST_Distance_Centroid(field, centroid) < r` or `ST_Distance_Between`.
 :::
 
 <SqlLogicTest id="sql/functions/full_text_search/geometry_distance_operator" />

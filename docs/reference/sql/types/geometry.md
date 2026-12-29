@@ -30,15 +30,21 @@ The `GEOMETRY` type follows the data model of the [Simple Features](https://en.w
 | **MultiPolygon**       | Several Polygons.                                                                                                                                                                            |
 | **GeometryCollection** | Geometries of different types in one value, such as points mixed with lines and polygons. A collection can also hold other geometry collections.                                             |
 
-As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. Casts, `COPY`, query parameters and strings in JSON read the same WKT as [`ST_GeomFromText`](../functions/geometry.md#st_geomfromtext-function), in any letter case. An `SRID=4326;` in front of the text names the [coordinate reference system](#coordinate-reference-systems). This table holds one geometry of each of the seven types:
+As text, a geometry is written in the [Well-Known Text (WKT)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry) format. A WKT string casts to `GEOMETRY` and back, so a string literal in a statement can give a geometry. Casts, `COPY`, query parameters and strings in JSON read the same WKT as [`ST_GeomFromText`](../functions/geometry.md#st_geomfromtext-function), in any letter case. An `SRID=4326;` in front of the text names the [coordinate reference system](#coordinate-reference-systems). The spatial functions take such a text in place of a geometry too. This table holds one geometry of each of the seven types:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_001" />
 
-A geometry also casts to and from `BLOB` (`bytea`) in the [Well-Known Binary (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format. The cast to `BLOB` gives the same bytes as [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function), and a `BLOB` that isn't valid WKB fails to cast to `GEOMETRY`. That includes WKB whose parts have different dimensions, and WKB with a part that its type can't hold, such as a line in a `MULTIPOINT`.
+A text that starts with `{` is read as [GeoJSON](../functions/geometry.md#st_geomfromgeojson-function), and a cast to `JSON` writes it:
+
+<SqlLogicTest id="reference/sql/types/geometry/geojson_text" />
+
+A geometry also casts to and from `BLOB` (`bytea`) in the [Well-Known Binary (WKB)](https://en.wikipedia.org/wiki/Well-known_text_representation_of_geometry#Well-known_binary) format. A `BLOB` that isn't valid WKB fails to cast to `GEOMETRY`. That includes WKB whose parts have different dimensions, and WKB with a part that its type can't hold, such as a line in a `MULTIPOINT`.
 
 <SqlLogicTest id="reference/sql/types/geometry/example_013" />
 
-A PostgreSQL client gets geometries as hexadecimal EWKB, the form PostGIS sends, both in query results as text and in the output of `COPY`. EWKB marks `Z` and `M` coordinates with flag bits in the type code, where the ISO WKB of [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function) adds 1000, 2000 or 3000 to it. A string with hexadecimal WKB in either form casts to `GEOMETRY` as WKT does, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
+The cast to `BLOB` writes EWKB, the form PostGIS sends. It has the SRID of the geometry and marks `Z` and `M` coordinates with flag bits in the type code. The ISO WKB of [`ST_AsWKB`](../functions/geometry.md#st_aswkb-function) has no SRID and adds 1000, 2000 or 3000 to the type code instead. For two-dimensional geometries without an SRID, both are the same.
+
+A PostgreSQL client gets geometries as hexadecimal EWKB, both in query results as text and in the output of `COPY`. A string with hexadecimal WKB in either form casts to `GEOMETRY` as WKT does, so `COPY ... FROM` loads what `COPY ... TO` wrote. In an array literal `{...}`, colons separate the elements, because WKT uses commas:
 
 <SqlLogicTest id="reference/sql/types/geometry/hex_wkb" />
 
@@ -53,6 +59,24 @@ Spatial functions work with `X` and `Y`, and ignore `Z` and `M` unless the funct
 Here a table holds a point with each set of dimensions, from 2D up to 4D (`ZM`), and a collection that mixes dimensions fails:
 
 <SqlLogicTest id="reference/sql/types/geometry/example_002" />
+
+## Columns for One Type of Geometry
+
+`GEOMETRY(type)` limits a column to one type of geometry, and `GEOMETRY(type, srid)` also sets its [coordinate reference system](#coordinate-reference-systems). The type is `Point`, `LineString`, `Polygon`, `MultiPoint`, `MultiLineString`, `MultiPolygon` or `GeometryCollection`, in any letter case, or `Geometry` for all of them. With `Z`, `M` or `ZM` at its end, as in `PointZ`, the column takes only geometries with these coordinates, and without them only two-dimensional ones. Anything else is an error, and so is a geometry with the SRID of another system:
+
+<SqlLogicTest id="reference/sql/types/geometry/typed_columns" />
+
+`ALTER TABLE` limits an existing column, and fails when one of its values doesn't fit:
+
+<SqlLogicTest id="reference/sql/types/geometry/alter_to_typed_column" />
+
+The views `geometry_columns` and `geography_columns` list the columns of all tables that hold shapes.
+
+## Casts to Other Shape Types
+
+The [boxes](../functions/geometry.md#boxes) `BOX2D` and `BOX3D` hold the bounding box of a geometry, and a cast to one returns it. The PostgreSQL types `POINT`, `PATH` and `POLYGON` cast to a geometry and back. A `PATH` takes a line, and a `POLYGON` only the outer ring of a polygon. An empty geometry becomes `NULL`:
+
+<SqlLogicTest id="reference/sql/types/geometry/postgresql_shapes" />
 
 ## Empty Geometries
 
@@ -107,7 +131,7 @@ A CRS identifier is always a string. `OGC:CRS84` stands for a common geographic 
 
 The identifiers `EPSG:<number>` and `ESRI:<number>` name the systems of these two registries, such as `EPSG:4326` and `EPSG:3857`. The number is the SRID. SereneDB knows the more than 10,000 systems of both registries with their definitions, and those of OGC with longitude and latitude: `OGC:CRS84`, `OGC:CRS83` and `OGC:CRS27`. A geographic system keeps the longitude in `X` and the latitude in `Y`, whatever order the registry gives its axes. A number that neither registry has is kept as it is.
 
-An SRID stands for the same identifier: `'SRID=3857;POINT(1 2)'`, [`ST_SetSRID(geom, 3857)`](../functions/geometry.md#coordinate-reference-systems) and `GEOMETRY('EPSG:3857')` give the same type, and `ST_SRID` returns the number. The SRID of a query parameter counts too, whether it is a parameter of its own or stands in the text of one. In the rows of a column of text or WKB, which can't all name one type, an SRID is dropped: set it with `ST_SetSRID`.
+An SRID stands for the same identifier: `'SRID=3857;POINT(1 2)'`, [`ST_SetSRID(geom, 3857)`](../functions/geometry.md#coordinate-reference-systems) and `GEOMETRY('EPSG:3857')` give the same type, `GEOMETRY(Geometry, 3857)` is the same for two-dimensional geometries, and `ST_SRID` returns the number. The SRID of a query parameter counts too, whether it is a parameter of its own or stands in the text of one. In the rows of a column of text or WKB, which can't all name one type, an SRID is dropped: set it with `ST_SetSRID`.
 
 The [`sdb_coordinate_systems()`](../../system-catalogs/sdb-functions.md#sdb_coordinate_systems) function lists every known CRS with its definition, and so does the view `spatial_ref_sys` with the columns it has in PostGIS:
 
@@ -135,7 +159,7 @@ SQL has no statement that defines a custom CRS, and a database can't store a cus
 
 With the CRS in the type, SereneDB catches many of the mistakes that come from mixing geometries of different CRSs. Most spatial functions that take several `GEOMETRY` values first check that the values share a CRS, and a value without a CRS goes with any. The `&&` operator compares bounding boxes without this check. In the same way, a `GEOMETRY` value casts implicitly to a `GEOMETRY` type with another CRS only when one of the two has no CRS.
 
-`ST_Transform` converts the coordinates to another CRS, given by its SRID or as text: an identifier, a name, a PROJ string or a definition in WKT or PROJJSON. The result has the CRS of the SRID:
+[`ST_Transform`](../functions/geometry.md#st_transform-function) converts the coordinates to another CRS, given by its SRID or as text: an identifier, a name, a PROJ string or a definition in WKT or PROJJSON. The result has the CRS of the SRID:
 
 <SqlLogicTest id="reference/sql/types/geometry/transform" />
 

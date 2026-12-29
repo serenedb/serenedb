@@ -110,3 +110,16 @@ x_min	x_max	y_min	y_max
 
 statement ok
 DROP TABLE cities, routes;
+
+
+# DOCS_TEST: finite
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    ST_AsText(TRY_CAST(ST_Point(13.4, 52.5) AS GEOGRAPHY)) AS place,
+    TRY_CAST(ST_Point(13.4, 'nan') AS GEOGRAPHY) AS no_place;
+----
+place	no_place
+POINT(13.4 52.5)	NULL

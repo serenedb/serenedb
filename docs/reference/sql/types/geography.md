@@ -36,7 +36,11 @@ A longitude below -180 or above 180 goes on around the globe, and a latitude bey
 
 <SqlLogicTest id="reference/sql/types/geography/wrap" />
 
-A PostgreSQL client gets geographies as hexadecimal EWKB with the SRID of their [coordinate reference system](#coordinate-reference-systems), 4326 for WGS 84, the form PostGIS sends. The SRID of a projected coordinate system, such as 3857, is an error in the input.
+The coordinates have to be numbers: a shape with `nan` or an infinite coordinate is an error, and `TRY_CAST` returns `NULL` for it:
+
+<SqlLogicTest id="reference/sql/types/geography/finite" />
+
+A PostgreSQL client gets geographies as hexadecimal EWKB with the SRID of their [coordinate reference system](#coordinate-reference-systems), 4326 for WGS 84, the form PostGIS sends, and a cast to `BLOB` returns the same bytes. The SRID of a projected coordinate system, such as 3857, is an error in the input.
 
 ## Casting between GEOMETRY and GEOGRAPHY
 
@@ -49,6 +53,8 @@ A `GEOMETRY` casts implicitly to `GEOGRAPHY`, so a geography column takes geomet
 A `GEOGRAPHY` is in WGS 84, the system of GPS, whose identifier is `OGC:CRS84`. As with [`GEOMETRY`](./geometry.md#coordinate-reference-systems), the type can name another system, as in `GEOGRAPHY('OGC:CRS83')` for NAD 83. It has to be one of longitudes and latitudes: a projected one is an error. Naming WGS 84 gives plain `GEOGRAPHY`:
 
 <SqlLogicTest id="reference/sql/types/geography/crs" />
+
+`GEOGRAPHY(type)` and `GEOGRAPHY(type, srid)` limit a column to one type of shape, [as they do for `GEOMETRY`](./geometry.md#columns-for-one-type-of-geometry): `GEOGRAPHY(Point)` takes only points in WGS 84, and `GEOGRAPHY(LineString, 4269)` only lines in NAD 83.
 
 A cast to a type that names no system keeps the one of its source. A cast between systems is an error, because it wouldn't convert the coordinates: [`ST_Transform`](./geometry.md#working-with-geometries-in-different-coordinate-reference-systems) does. [`ST_SetCRS`](../functions/geometry.md#coordinate-reference-systems) replaces the system and keeps the coordinates as they are.
 
@@ -72,4 +78,4 @@ A `GEOGRAPHY` column is [stored](./geometry.md#shredding) as a `GEOMETRY` column
 
 ## Functions
 
--   [Geometry functions](../functions/geometry.md) lists the functions and says which of them take a `GEOGRAPHY`.
+-   [Geography functions](../functions/geometry.md#geography-functions) lists the functions that compute on the globe, in meters.

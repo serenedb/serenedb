@@ -160,11 +160,13 @@ ScalarFunction ShapeAsGeoJSON(const char* name, const LogicalType& type,
 }
 
 ScalarFunction TextAsGeoJSON(const LogicalType& type) {
-  auto function = ShapeAsGeoJSON("geom", type, kWithCrsUnlessLonLat);
+  auto function = ShapeAsGeoJSON("geom", type, /*options=*/0);
   function.SetBindExpressionCallback([](FunctionBindExpressionInput& input) {
     auto& shape = input.children[0];
+    const auto geometry = BoundCastExpression::WithSourceSrid(
+      input.context, *shape, LogicalType::GEOMETRY());
     shape = BoundCastExpression::AddCastToType(input.context, std::move(shape),
-                                               LogicalType::GEOMETRY());
+                                               geometry);
     return BindBuiltinScalarExpression(input.context, "st_asgeojson",
                                        std::move(input.children));
   });

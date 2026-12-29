@@ -62,8 +62,6 @@ constexpr std::array<std::string_view, 2> kAlpnProtocols{
 
 constexpr std::string_view kSessionContext = "serenedb";
 
-constexpr long kLibpqReadSize = 8192;
-
 int AlpnSelect(SSL* /*ssl*/, const unsigned char** out, unsigned char* outlen,
                const unsigned char* in, unsigned int inlen, void* arg) {
   const auto& protocols = *static_cast<const std::string_view*>(arg);
@@ -105,7 +103,6 @@ SslContext BuildServerTlsContext(const TlsOptions& options) {
     SSL_CTX_set_options(native, SSL_OP_NO_TICKET);
     SSL_CTX_set_num_tickets(native, 0);
     SSL_CTX_set_session_cache_mode(native, SSL_SESS_CACHE_OFF);
-    SSL_CTX_set_max_send_fragment(native, kLibpqReadSize);
   }
   // TLS 1.2 cipher list + key-exchange groups come from --tls_ciphers /
   // --tls_groups (their defaults carry the values). TLS 1.3 suites are fixed by

@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <limits>
+
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_reader.hpp"
 #include "iresearch/runtime/config.hpp"
@@ -649,6 +651,28 @@ bool ColumnPatch::Overlaps(uint64_t first, uint64_t last) const noexcept {
     }
   }
   return false;
+}
+
+uint64_t ColumnPatch::NextRow(uint64_t row) const noexcept {
+  constexpr auto kGroupRows = kChunkRows * kGroupChunks;
+  const auto later = absl::c_partition_point(_groups, [&](const auto& entry) {
+    return (entry.first + 1) * kGroupRows <= row;
+  });
+  for (const auto& [id, group] : std::span{later, _groups.end()}) {
+    for (size_t c = 0; c != kGroupChunks; ++c) {
+      const auto first = id * kGroupRows + c * kChunkRows;
+      const auto& chunk = group->chunks[c];
+      if (!chunk || first + kChunkRows <= row) {
+        continue;
+      }
+      const auto from = static_cast<uint16_t>(row > first ? row - first : 0);
+      const auto it = absl::c_lower_bound(chunk->offsets, from);
+      if (it != chunk->offsets.end()) {
+        return first + *it;
+      }
+    }
+  }
+  return std::numeric_limits<uint64_t>::max();
 }
 
 void ColumnPatch::MergeStats(uint64_t first, uint64_t last,

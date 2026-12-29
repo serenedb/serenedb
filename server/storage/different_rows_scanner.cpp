@@ -34,6 +34,7 @@
 #include "iresearch/formats/column/filter/window_rows.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/math/arithmetic.hpp"
+#include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 
@@ -179,9 +180,13 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
     if (!reader) {
       continue;
     }
+    const irs::ColumnPatch* patch = nullptr;
+    if (reader->Patched()) {
+      patch = &irs::utils::downCast<irs::PatchedColumnReader>(*reader).Patch();
+      reader = reader->PatchBase();
+    }
     const auto type = reader->Type().InternalType();
-    if (projection.IsExtract() || reader->Patched() ||
-        reader->DataBlocks().empty() ||
+    if (projection.IsExtract() || reader->DataBlocks().empty() ||
         (!duckdb::TypeIsConstantSize(type) &&
          type != duckdb::PhysicalType::VARCHAR)) {
       return nullptr;
@@ -190,6 +195,7 @@ std::unique_ptr<DifferentRowsScanner> DifferentRowsScanner::Create(
       .reader = reader,
       .slot = projection.output_slot,
       .state = reader->InitScan(ctx),
+      .patch = patch,
     });
     column.state.column = projection.output;
   }
@@ -219,11 +225,25 @@ bool DifferentRowsScanner::SetFilter(uint64_t& end, std::span<Filter> filters) {
   return true;
 }
 
+bool DifferentRowsScanner::StopAtUpdatedRow(uint64_t begin, uint64_t& end) {
+  const auto vector_end = begin + STANDARD_VECTOR_SIZE;
+  for (const auto& column : _columns) {
+    const auto updated = column.patch ? column.patch->NextRow(begin) : end;
+    if (updated < std::min(vector_end, end)) {
+      _resume_at = vector_end;
+      return false;
+    }
+    end = std::min(end, updated);
+  }
+  return true;
+}
+
 std::optional<DifferentRows> DifferentRowsScanner::Scan(
   uint64_t begin, uint64_t end, const MostDifferentRows& most,
   std::span<Filter> filters, duckdb::DataChunk& output,
   absl::FunctionRef<void()> read_ahead) {
-  if (begin < _resume_at || !SetFilter(end, filters)) {
+  if (begin < _resume_at || !StopAtUpdatedRow(begin, end) ||
+      !SetFilter(end, filters)) {
     return std::nullopt;
   }
   if (!_filter) {

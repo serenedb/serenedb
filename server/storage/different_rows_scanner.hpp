@@ -28,6 +28,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/patch.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/column/reader.hpp"
 #include "iresearch/index/column_extract.hpp"
@@ -58,6 +59,7 @@ class DifferentRowsScanner {
     const irs::ColumnReader* reader;
     duckdb::idx_t slot;
     irs::ColumnReader::ScanState state;
+    const irs::ColumnPatch* patch = nullptr;
     irs::ColumnReader::ScanState validity;
     std::unique_ptr<irs::ColumnReader::VectorScratch> judged;
     const duckdb::BaseStatistics* stats = nullptr;
@@ -90,6 +92,7 @@ class DifferentRowsScanner {
   }
 
   bool SetFilter(uint64_t& end, std::span<Filter> filters);
+  bool StopAtUpdatedRow(uint64_t begin, uint64_t& end);
   Column* OnlyChangingColumn(uint64_t begin, uint64_t& end);
   std::optional<DifferentRows> ScanColumn(Column& column, uint64_t begin,
                                           uint64_t end,

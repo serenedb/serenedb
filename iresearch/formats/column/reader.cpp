@@ -34,6 +34,7 @@
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/gather.hpp"
+#include "iresearch/formats/column/patch.hpp"
 #include "iresearch/formats/column/reader_scan.hpp"
 #include "iresearch/formats/column/variant_reader.hpp"
 #include "iresearch/index/segment/reader.hpp"
@@ -821,8 +822,13 @@ void ColumnReader::NoteDifferentRows(size_t block,
 }
 
 uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
-  if (_segments.empty() || Patched()) {
+  if (_segments.empty()) {
     return _row_count;
+  }
+  if (Patched()) {
+    const auto& patch = utils::downCast<PatchedColumnReader>(*this).Patch();
+    return std::min(_row_count, _patch_base->DifferentRows(false) +
+                                  patch.Count() * STANDARD_VECTOR_SIZE);
   }
   uint64_t rows = 0;
   for (size_t block = 0; block != _segments.size(); ++block) {

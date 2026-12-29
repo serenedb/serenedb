@@ -1,6 +1,6 @@
 # EXPLAIN (SQL) keeps the conditions, ranks and limits that an index answers, and its sort keys keep their own type
 statement ok
-CREATE TEXT SEARCH DICTIONARY exported_words AS split_text(case := 'lower');
+CREATE TEXT SEARCH DICTIONARY exported_words AS split_text(case := 'lower') WITH (frequency, position, norm, offset);
 
 statement ok
 CREATE TABLE exported (id INT PRIMARY KEY, x INT, w TEXT, v FLOAT[2]);
@@ -23,7 +23,8 @@ SET explain_output_format = 'CLI';
 query
 EXPLAIN (SQL) SELECT x FROM exported WHERE id > 1;
 ----
-<REGEX>:(?s).*SELECT r0\.column1 AS x FROM .*\.public\.exported AS r0\(column0, column1, column2, column3\) WHERE \(r0\.column0 > CAST\(1 AS integer\)\).*
+explain_key	explain_value
+sql	<REGEX>:SELECT r0\.column1 AS x FROM .*\.public\.exported AS r0\(column0, column1, column2, column3\) WHERE \(r0\.column0 > CAST\(1 AS integer\)\)
 
 
 foreach mode explain_sql_strict reset

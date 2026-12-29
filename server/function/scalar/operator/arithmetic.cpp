@@ -348,12 +348,9 @@ struct DecimalShape {
   uint8_t scale;
 };
 
-std::optional<DecimalShape> DecimalShapeOf(BindScalarFunctionInput& input,
-                                           const Expression& argument) {
+DecimalShape DecimalShapeOf(BindScalarFunctionInput& input,
+                            const Expression& argument) {
   const auto& type = argument.GetReturnType();
-  if (type.IsUnknown()) {
-    return std::nullopt;
-  }
   DecimalShape shape;
   if (!type.GetDecimalProperties(shape.width, shape.scale)) {
     const auto& arguments = input.GetArguments();
@@ -380,14 +377,11 @@ std::unique_ptr<DecimalArithmeticBindData> BindDecimalArithmetic(
   // get the max width and scale of the input arguments
   uint8_t max_width = 0, max_scale = 0, max_width_over_scale = 0;
   for (const auto& argument : arguments) {
-    const auto shape = DecimalShapeOf(input, *argument);
-    if (!shape) {
-      continue;
-    }
-    max_width = std::max(shape->width, max_width);
-    max_scale = std::max(shape->scale, max_scale);
+    const auto [width, scale] = DecimalShapeOf(input, *argument);
+    max_width = std::max(width, max_width);
+    max_scale = std::max(scale, max_scale);
     max_width_over_scale =
-      std::max<uint8_t>(shape->width - shape->scale, max_width_over_scale);
+      std::max<uint8_t>(width - scale, max_width_over_scale);
   }
   D_ASSERT(max_width > 0);
   uint8_t required_width =
@@ -1308,13 +1302,10 @@ std::unique_ptr<FunctionData> BindDecimalMultiply(
   uint8_t result_width = 0, result_scale = 0;
   uint8_t max_width = 0;
   for (const auto& argument : arguments) {
-    const auto shape = DecimalShapeOf(input, *argument);
-    if (!shape) {
-      continue;
-    }
-    max_width = std::max(shape->width, max_width);
-    result_width += shape->width;
-    result_scale += shape->scale;
+    const auto [width, scale] = DecimalShapeOf(input, *argument);
+    max_width = std::max(width, max_width);
+    result_width += width;
+    result_scale += scale;
   }
   D_ASSERT(max_width > 0);
   if (result_scale > Decimal::MAX_WIDTH_DECIMAL) {

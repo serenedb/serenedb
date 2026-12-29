@@ -154,6 +154,7 @@ add_library(
     parallel/shared_steps_test.cpp
     runtime/client_context_test.cpp
     runtime/config_test.cpp
+    runtime/log_test.cpp
     search/ann_batch_test.cpp
     search/bitset/segment_folds_test.cpp
     search/boolean/window_test.cpp
@@ -236,6 +237,7 @@ add_library(
     types/text/number_test.cpp
     types/text/parse_test.cpp
     types/text/value_parsers_test.cpp
+    types/value_test.cpp
     types/variant/builder_test.cpp
     utils/automaton/levenshtein_description_test.cpp
     utils/automaton/re2_literal_finder_test.cpp

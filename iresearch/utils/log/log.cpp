@@ -39,17 +39,23 @@ duckdb::Logger* gLogger = nullptr;
 void SetLogger(duckdb::Logger* logger) noexcept { gLogger = logger; }
 
 bool IsEnabled(duckdb::LogLevel level, std::string_view topic) noexcept {
-  return gLogger ? gLogger->ShouldLog(topic, level)
-                 : level >= duckdb::LogLevel::LOG_WARNING;
+  return level == duckdb::LogLevel::LOG_FATAL ||
+         (gLogger ? gLogger->ShouldLog(topic, level)
+                  : level >= duckdb::LogLevel::LOG_WARNING);
 }
 
 void Log(duckdb::LogLevel level, std::string_view topic,
          const std::string& message) noexcept try {
-  if (!gLogger) {
-    absl::FPrintF(stderr, "%s: %s\n", topic, message);
-    return;
+  const bool logged = gLogger && gLogger->ShouldLog(topic, level);
+  if (!logged || (level == duckdb::LogLevel::LOG_FATAL &&
+                  gLogger->GetConfig().storage !=
+                    duckdb::LogConfig::STDOUT_STORAGE_NAME)) {
+    absl::FPrintF(stderr, "%s%s%s\n", topic, topic.empty() ? "" : ": ",
+                  message);
   }
-  gLogger->WriteLog(topic, level, message);
+  if (logged) {
+    gLogger->WriteLog(topic, level, message);
+  }
 } catch (...) {
 }
 

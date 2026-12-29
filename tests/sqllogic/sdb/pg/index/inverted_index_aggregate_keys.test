@@ -1,0 +1,81 @@
+# description: an index over an aggregate of a list finds its rows, also where the aggregate has a parameter of its own
+
+statement ok
+CREATE TABLE samples (id INTEGER PRIMARY KEY, latency DOUBLE[], sizes INTEGER[], prices DECIMAL(9,2)[]);
+
+statement ok
+INSERT INTO samples VALUES
+  (1, [5, 1, 4, 2, 3], [1, 2], [0.25, 0.50]),
+  (2, [20, NULL, 10], [2147483647, 1], [9999999.99, 0.01]),
+  (3, [], NULL, [NULL]);
+
+statement ok
+CREATE INDEX samples_inv ON samples USING inverted (id,
+  (list_aggregate(latency, 'quantile_cont', 0.25)),
+  (list_aggregate(latency, 'quantile_disc', [0.25, 0.75])),
+  (list_aggregate(sizes, 'sum_no_overflow')),
+  (list_aggregate(prices, 'sum_no_overflow')));
+
+statement ok
+INSERT INTO samples VALUES (4, [2, 2], [3], [0.75]);
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_cont', 0.25) = 2;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: samples; Projections: id
+  Index Filter:
+    Term {Field: list_aggregate(latency, 'quantile_cont', 0.25)(numeric); Value: 2}
+
+query
+SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_cont', 0.25) = 2 ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_cont', 0.25) > 2 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM samples WHERE list_aggregate(latency, 'quantile_disc', [0.25, 0.75]) = [2, 4] ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM samples WHERE list_aggregate(sizes, 'sum_no_overflow') = 2147483648;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Table: samples; Projections: id
+  Index Filter:
+    Term {Field: list_aggregate(sizes, 'sum_no_overflow')(numeric); Value: 2147483648}
+
+query
+SELECT id FROM samples WHERE list_aggregate(sizes, 'sum_no_overflow') = 2147483648 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM samples WHERE list_aggregate(sizes, 'sum_no_overflow') = 3 ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM samples WHERE list_aggregate(prices, 'sum_no_overflow') = 0.75 ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM samples WHERE list_aggregate(prices, 'sum_no_overflow') = 10000000 ORDER BY id;
+----
+id
+2

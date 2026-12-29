@@ -36,6 +36,12 @@ n	a
 6	NULL
 
 
+statement error
+SELECT avg(x) AS a FROM (VALUES (INTERVAL '2562047788:00:54.775807')) t(x);
+----
+db error: ERROR: interval out of range
+
+
 query
 SELECT i, avg(x) OVER (ORDER BY i ROWS BETWEEN 2 PRECEDING AND CURRENT ROW) AS a
 FROM (VALUES (1, INTERVAL '10 seconds'), (2, INTERVAL '0 seconds'), (3, INTERVAL '0 seconds'), (4, INTERVAL '1 second')) t(i, x) ORDER BY i;

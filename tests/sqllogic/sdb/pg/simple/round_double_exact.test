@@ -81,6 +81,17 @@ endloop
 
 endloop
 
+# As many digits as the number has.
+query
+SELECT x, round(x, -300) AS away, round_even(x, -300) AS even, trunc(x, -300) AS cut, round(x, -301) AS tens, round(x, -302) AS nothing
+FROM (VALUES (1.5e300::DOUBLE), (2.5e300), (-2.5e300), (5e300)) t(x) ORDER BY x;
+----
+x	away	even	cut	tens	nothing
+-2.5e+300	-3e+300	-2e+300	-2e+300	-0	-0
+1.5e+300	2e+300	2e+300	1e+300	0	0
+2.5e+300	3e+300	2e+300	2e+300	0	0
+5e+300	5e+300	5e+300	5e+300	1e+301	0
+
 query
 SELECT round(2.675::DOUBLE, 2) = round(min(x), 2) AS same, round(NULL::DOUBLE, 2) AS null_number, round(2.675::DOUBLE, NULL::INTEGER) AS null_digits
 FROM (SELECT 2.675::DOUBLE AS x) t;

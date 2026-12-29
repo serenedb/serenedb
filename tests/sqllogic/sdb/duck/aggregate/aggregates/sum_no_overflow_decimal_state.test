@@ -36,3 +36,17 @@ SELECT typeof(any_value(bal)), typeof(any_value(small_bal)), typeof(sum(bal)), t
 ----
 typeof	typeof	typeof	typeof	finalize
 DECIMAL(16,2)	DECIMAL(9,1)	DECIMAL(38,2)	DECIMAL(38,1)	4975.00
+
+# Each state fits as often as it is repeated, the sum of all of them has to fit too.
+query
+WITH states AS (SELECT sum(1::SMALLINT) EXPORT_STATE AS state FROM range(2) t(i) GROUP BY i)
+SELECT finalize(combine_aggr(state, 4000000000000000000)) FROM states;
+----
+finalize
+8000000000000000000
+
+statement error
+WITH states AS (SELECT sum(1::SMALLINT) EXPORT_STATE AS state FROM range(2) t(i) GROUP BY i)
+SELECT finalize(combine_aggr(state, 5000000000000000000)) FROM states;
+----
+db error: ERROR: Overflow in repeated aggregate state combine

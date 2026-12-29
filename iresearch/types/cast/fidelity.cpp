@@ -223,7 +223,7 @@ CastFidelity GetCastFidelity(const LogicalType& source_type,
       return target_type.IsNumeric() ? CastFidelity::Order
                                      : CastFidelity::Nothing;
     case LogicalTypeId::BIGNUM:
-      return target_type.IsIntegral() ? CastFidelity::Value
+      return target_type.IsIntegral() ? CastFidelity::ValueOrError
                                       : CastFidelity::Nothing;
     case LogicalTypeId::DATE: {
       const auto to = GetTimestampPrecision(target);

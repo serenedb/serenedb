@@ -190,7 +190,9 @@ struct JSONConverterBase {
   }
 
   static void VisitBignum(const string_t& str, VariantJSONWriter& json) {
-    json.Writer().Raw(Bignum::BignumToVarchar(bignum_t(str)));
+    const bignum_t value{str};
+    json.Scalar(bignum::Text::Bound(value), false,
+                [&](char* out) { return json.BignumText().Write(value, out); });
   }
 
   static void VisitGeometry(const string_t& str, VariantJSONWriter& json) {
@@ -308,7 +310,9 @@ struct NodeJSONConverter : JSONConverterBase<TEXT> {
 }  // namespace
 
 VariantJSONWriter::VariantJSONWriter(optional_ptr<ClientContext> context_p)
-  : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
+  : writer(JSONWriteFlags::QUOTE_INF_AND_NAN),
+    bignum_text(context_p.get()),
+    context(context_p) {}
 
 VariantJSONWriter::~VariantJSONWriter() = default;
 

@@ -14,7 +14,6 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/cast/bound_data.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
@@ -717,9 +716,7 @@ BoundCastInfo DefaultCasts::StringCastSwitch(BindCastInput& input,
           target),
         InitMapCastLocalState);
     case LogicalTypeId::BIGNUM:
-      return BoundCastInfo(
-        &VectorCastHelpers::TryCastStringLoop<string_t, bignum_t,
-                                              TryCastToBignum>);
+      return ToBignumCastSwitch(source);
     default:
       return VectorStringCastNumericSwitch(input, source, target);
   }

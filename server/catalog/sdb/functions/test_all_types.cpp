@@ -19,6 +19,7 @@
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/timestamp.hpp"
+#include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/sdb/functions/system_functions.hpp"
 
@@ -49,24 +50,13 @@ std::vector<TestType> TestTypes(bool use_large_enum, bool use_large_bignum) {
 
   // BIGNUM.
   if (use_large_bignum) {
-    std::string data;
-    constexpr idx_t total_data_size =
-      Bignum::BIGNUM_HEADER_SIZE + Bignum::MAX_DATA_SIZE;
-    data.resize(total_data_size);
-
-    // Let's set the max header.
-    Bignum::SetHeader(&data[0], Bignum::MAX_DATA_SIZE, false);
-    // Set all other max bits.
-    memset(&data[Bignum::BIGNUM_HEADER_SIZE], 0xFF, Bignum::MAX_DATA_SIZE);
-    auto max = Value::BIGNUM(data);
-
-    // Let's set the min header.
-    Bignum::SetHeader(&data[0], Bignum::MAX_DATA_SIZE, true);
-    // Set all other min bits.
-    memset(&data[Bignum::BIGNUM_HEADER_SIZE], 0x00, Bignum::MAX_DATA_SIZE);
-    auto min = Value::BIGNUM(data);
-    result.emplace_back(LogicalType::BIGNUM, "bignum", min, max);
-
+    std::vector limbs(bignum::kMaxBytes / 8 + 1, ~uint64_t{0});
+    limbs.back() >>= 8;
+    ArenaAllocator arena{Allocator::DefaultAllocator()};
+    const auto largest = bignum::FromLimbs(arena, limbs, 0);
+    result.emplace_back(LogicalType::BIGNUM, "bignum",
+                        Value::BIGNUM(bignum::Negate(arena, largest)),
+                        Value::BIGNUM(largest));
   } else {
     result.emplace_back(LogicalType::BIGNUM, "bignum");
   }

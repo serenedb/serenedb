@@ -12,270 +12,125 @@
 #include <absl/base/internal/endian.h>
 #include <absl/strings/escaping.h>
 
+#include <array>
 #include <bit>
+#include <cstdint>
+#include <limits>
+#include <utility>
 
-#include "iresearch/types/blob.hpp"
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/executor/unary.hpp"
-#include "iresearch/vector/operations/operations.hpp"
+#include "iresearch/vector/string.hpp"
+#include "server/function/scalar/string/digits.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {
+namespace {
 
-static void WriteHexBytes(uint64_t x, char*& output, idx_t buffer_size) {
-  unsigned char bytes[8];
-  absl::big_endian::Store64(bytes, x);
-  char digits[16];
-  absl::BytesToHexStringInternal<true>(bytes, digits, sizeof(bytes));
-  memcpy(output, digits + 16 - buffer_size, buffer_size);
-  output += buffer_size;
+constexpr uint32_t kHexBits = 4;
+constexpr uint32_t kBinaryBits = 1;
+
+template<uint32_t DigitBits>
+void BytesToDigits(DataChunk& args, ExpressionState&, Vector& result) {
+  auto& heap = StringVector::GetStringHeap(result);
+  UnaryExecutor::Execute<string_t, string_t>(
+    args.data[0], result, [&](const string_t& input) {
+      const auto bytes = input.AsView();
+      auto digits = heap.EmptyString(bytes.size() * 8 / DigitBits);
+      auto* out = digits.GetDataWriteable();
+      if constexpr (DigitBits == kHexBits) {
+        absl::BytesToHexStringInternal<true>(
+          reinterpret_cast<const unsigned char*>(bytes.data()), out,
+          bytes.size());
+      } else {
+        for (const char byte : bytes) {
+          absl::little_endian::Store64(
+            out, EightDigits<DigitBits>(static_cast<uint8_t>(byte)));
+          out += 8;
+        }
+      }
+      digits.Finalize();
+      return digits;
+    });
 }
 
-template<typename T>
-static void WriteHugeIntHexBytes(T x, char*& output, idx_t buffer_size) {
-  unsigned char bytes[16];
-  absl::big_endian::Store64(bytes, static_cast<uint64_t>(x.upper));
-  absl::big_endian::Store64(bytes + 8, x.lower);
-  char digits[32];
-  absl::BytesToHexStringInternal<true>(bytes, digits, sizeof(bytes));
-  memcpy(output, digits + 32 - buffer_size, buffer_size);
-  output += buffer_size;
-}
-
-static void WriteBinBytes(uint64_t x, char*& output, idx_t buffer_size) {
-  idx_t offset = buffer_size;
-  for (; offset >= 1; offset -= 1) {
-    *output = NumericCast<char>(((x >> (offset - 1)) & 0x01) + '0');
-    output++;
-  }
-}
-
-template<typename T>
-static void WriteHugeIntBinBytes(T x, char*& output, idx_t buffer_size) {
-  auto upper = x.upper;
-  auto lower = x.lower;
-  idx_t offset = buffer_size;
-
-  for (; offset >= 65; offset -= 1) {
-    *output = ((upper >> (offset - 65)) & 0x01) + '0';
-    output++;
-  }
-
-  for (; offset >= 1; offset -= 1) {
-    *output = ((lower >> (offset - 1)) & 0x01) + '0';
-    output++;
-  }
-}
-
-struct HexStrOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    auto data = input.GetData();
-    auto size = input.GetSize();
-
-    // Allocate empty space
-    auto target = heap.EmptyString(size * 2);
-    auto output = target.GetDataWriteable();
-
-    absl::BytesToHexStringInternal<true>(
-      reinterpret_cast<const unsigned char*>(data), output, size);
-
-    target.Finalize();
-    return target;
-  }
-};
-
-struct HexIntegralOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    idx_t num_bits_to_check = std::bit_width(static_cast<uint64_t>(input));
-    D_ASSERT(num_bits_to_check <= sizeof(INPUT_TYPE) * 8);
-
-    idx_t buffer_size = (num_bits_to_check + 3) / 4;
-
-    // Special case: All bits are zero
-    if (buffer_size == 0) {
-      auto target = heap.EmptyString(1);
-      auto output = target.GetDataWriteable();
-      *output = '0';
-      target.Finalize();
-      return target;
-    }
-
-    D_ASSERT(buffer_size > 0);
-    auto target = heap.EmptyString(buffer_size);
-    auto output = target.GetDataWriteable();
-
-    WriteHexBytes(static_cast<uint64_t>(input), output, buffer_size);
-
-    target.Finalize();
-    return target;
-  }
-};
-
-struct HexHugeIntOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    idx_t buffer_size =
-      (std::bit_width(static_cast<unsigned __int128>(input.ToUint128())) + 3) /
-      4;
-
-    // Special case: All bits are zero
-    if (buffer_size == 0) {
-      auto target = heap.EmptyString(1);
-      auto output = target.GetDataWriteable();
-      *output = '0';
-      target.Finalize();
-      return target;
-    }
-
-    D_ASSERT(buffer_size > 0);
-    auto target = heap.EmptyString(buffer_size);
-    auto output = target.GetDataWriteable();
-
-    WriteHugeIntHexBytes<hugeint_t>(input, output, buffer_size);
-
-    target.Finalize();
-    return target;
-  }
-};
-
-struct HexUhugeIntOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    idx_t buffer_size =
-      (std::bit_width(static_cast<unsigned __int128>(input.ToUint128())) + 3) /
-      4;
-
-    // Special case: All bits are zero
-    if (buffer_size == 0) {
-      auto target = heap.EmptyString(1);
-      auto output = target.GetDataWriteable();
-      *output = '0';
-      target.Finalize();
-      return target;
-    }
-
-    D_ASSERT(buffer_size > 0);
-    auto target = heap.EmptyString(buffer_size);
-    auto output = target.GetDataWriteable();
-
-    WriteHugeIntHexBytes<uhugeint_t>(input, output, buffer_size);
-
-    target.Finalize();
-    return target;
-  }
-};
-
-template<typename INPUT, typename OP>
-static void ToHexFunction(DataChunk& args, ExpressionState& state,
-                          Vector& result) {
-  D_ASSERT(args.ColumnCount() == 1);
-  const auto& input = args.data[0];
-  UnaryExecutor::ExecuteString<INPUT, string_t, OP>(input, result);
-}
-
-struct BinaryStrOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    auto data = input.GetData();
-    auto size = input.GetSize();
-
-    // Allocate empty space
-    auto target = heap.EmptyString(size * 8);
-    auto output = target.GetDataWriteable();
-
-    for (idx_t i = 0; i < size; ++i) {
-      auto byte = static_cast<uint8_t>(data[i]);
-      for (idx_t i = 8; i >= 1; --i) {
-        *output = ((byte >> (i - 1)) & 0x01) + '0';
-        output++;
+template<uint32_t DigitBits>
+IRS_NO_INLINE string_t WriteLongBignum(ArenaAllocator& arena,
+                                       const bignum_t& value) {
+  constexpr uint32_t kByteDigits = 8 / DigitBits;
+  const auto sign = bignum::SignOf(value);
+  const auto payload = value.data.AsView().substr(bignum::kHeaderBytes);
+  const auto word_at = [&](size_t i) IRS_FORCE_INLINE {
+    return absl::big_endian::Load64(payload.data() + i) ^ sign;
+  };
+  const auto top = word_at(0);
+  const auto skipped = static_cast<uint32_t>(std::countl_zero(top)) / DigitBits;
+  const auto size = (sign & 1) + payload.size() * kByteDigits - skipped;
+  return StringVector::WriteToHeap(arena, size, [&](char* out) {
+    *out = '-';
+    out += sign & 1;
+    WriteWord<DigitBits, true>(top << (skipped * DigitBits), out);
+    out -= skipped;
+    auto i = (payload.size() - 1) % 8 + 1;
+    if constexpr (DigitBits == kHexBits) {
+      using Block = std::array<unsigned char, sizeof(irs::simd::U64x4)>;
+      for (; i + sizeof(Block) <= payload.size(); i += sizeof(Block)) {
+        const auto block = std::bit_cast<Block>(
+          irs::simd::Load<irs::simd::U64x4>(payload.data() + i) ^ sign);
+        absl::BytesToHexStringInternal<true>(
+          block.data(), out + i * kByteDigits, block.size());
       }
     }
-
-    target.Finalize();
-    return target;
-  }
-};
-
-struct BinaryIntegralOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    idx_t buffer_size = std::bit_width(static_cast<uint64_t>(input));
-    D_ASSERT(buffer_size <= sizeof(INPUT_TYPE) * 8);
-
-    // Special case: All bits are zero
-    if (buffer_size == 0) {
-      auto target = heap.EmptyString(1);
-      auto output = target.GetDataWriteable();
-      *output = '0';
-      target.Finalize();
-      return target;
+    for (; i != payload.size(); i += 8) {
+      WriteWord<DigitBits, true>(word_at(i), out + i * kByteDigits);
     }
+    return size;
+  });
+}
 
-    D_ASSERT(buffer_size > 0);
-    auto target = heap.EmptyString(buffer_size);
-    auto output = target.GetDataWriteable();
+template<uint32_t DigitBits>
+void BignumToDigits(DataChunk& args, ExpressionState&, Vector& result) {
+  auto& arena = StringVector::GetStringAllocator(result);
+  UnaryExecutor::Execute<bignum_t, string_t>(
+    args.data[0], result, [&](const bignum_t& value) IRS_FORCE_INLINE {
+      if (!bignum::Fits<uhugeint_t>(value)) [[unlikely]] {
+        return WriteLongBignum<DigitBits>(arena, value);
+      }
+      const auto [magnitude, sign] = bignum::ToSmall<uhugeint_t>(value);
+      return WriteNumber<DigitBits, true>(arena, magnitude.ToUint128(),
+                                          sign != 0);
+    });
+}
 
-    WriteBinBytes(static_cast<uint64_t>(input), output, buffer_size);
-
-    target.Finalize();
-    return target;
+template<uint32_t DigitBits>
+ScalarFunctionSet ToDigitsFunctions() {
+  ScalarFunctionSet functions;
+  const auto add = [&](const LogicalType& type, const char* name,
+                       scalar_function_t function) {
+    ScalarFunction overload({}, LogicalType::VARCHAR, std::move(function));
+    overload.GetSignature().AddParameter(name, type);
+    functions.AddFunction(std::move(overload));
+  };
+  add(LogicalType::VARCHAR, "string", BytesToDigits<DigitBits>);
+  if constexpr (DigitBits == kHexBits) {
+    add(LogicalType::BLOB, "blob", BytesToDigits<DigitBits>);
   }
-};
+  add(LogicalType::BIGNUM, "value", BignumToDigits<DigitBits>);
+  add(LogicalType::BIGINT, "value", DigitsFunction<int64_t, DigitBits, true>);
+  add(LogicalType::UBIGINT, "value", DigitsFunction<uint64_t, DigitBits, true>);
+  add(LogicalType::HUGEINT, "value",
+      DigitsFunction<hugeint_t, DigitBits, true>);
+  add(LogicalType::UHUGEINT, "value",
+      DigitsFunction<uhugeint_t, DigitBits, true>);
+  return functions;
+}
 
-struct BinaryHugeIntOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    idx_t buffer_size =
-      std::bit_width(static_cast<unsigned __int128>(input.ToUint128()));
-
-    // Special case: All bits are zero
-    if (buffer_size == 0) {
-      auto target = heap.EmptyString(1);
-      auto output = target.GetDataWriteable();
-      *output = '0';
-      target.Finalize();
-      return target;
-    }
-
-    auto target = heap.EmptyString(buffer_size);
-    auto output = target.GetDataWriteable();
-
-    WriteHugeIntBinBytes<hugeint_t>(input, output, buffer_size);
-
-    target.Finalize();
-    return target;
-  }
-};
-
-struct BinaryUhugeIntOperator {
-  template<typename INPUT_TYPE, typename RESULT_TYPE>
-  static RESULT_TYPE Operation(const INPUT_TYPE& input, StringHeap& heap) {
-    idx_t buffer_size =
-      std::bit_width(static_cast<unsigned __int128>(input.ToUint128()));
-
-    // Special case: All bits are zero
-    if (buffer_size == 0) {
-      auto target = heap.EmptyString(1);
-      auto output = target.GetDataWriteable();
-      *output = '0';
-      target.Finalize();
-      return target;
-    }
-
-    auto target = heap.EmptyString(buffer_size);
-    auto output = target.GetDataWriteable();
-
-    WriteHugeIntBinBytes<uhugeint_t>(input, output, buffer_size);
-
-    target.Finalize();
-    return target;
-  }
-};
+}  // namespace
 
 struct FromHexOperator {
   template<typename INPUT_TYPE, typename RESULT_TYPE>
@@ -360,14 +215,6 @@ struct FromBinaryOperator {
   }
 };
 
-template<typename INPUT, typename OP>
-static void ToBinaryFunction(DataChunk& args, ExpressionState& state,
-                             Vector& result) {
-  D_ASSERT(args.ColumnCount() == 1);
-  const auto& input = args.data[0];
-  UnaryExecutor::ExecuteString<INPUT, string_t, OP>(input, result);
-}
-
 static void FromBinaryFunction(DataChunk& args, ExpressionState& state,
                                Vector& result) {
   D_ASSERT(args.ColumnCount() == 1);
@@ -386,50 +233,8 @@ static void FromHexFunction(DataChunk& args, ExpressionState& state,
                                                                     result);
 }
 
-static void AddHexParam(ScalarFunction& fun, const LogicalType& type,
-                        const Identifier& name) {
-  fun.GetSignature().AddParameter(name, type);
-}
-
 ScalarFunctionSet HexFun::GetFunctions() {
-  ScalarFunctionSet to_hex;
-
-  ScalarFunction string_fun({}, LogicalType::VARCHAR,
-                            ToHexFunction<string_t, HexStrOperator>);
-  AddHexParam(string_fun, LogicalType::VARCHAR, "string");
-  to_hex.AddFunction(string_fun);
-
-  ScalarFunction bignum_fun({}, LogicalType::VARCHAR,
-                            ToHexFunction<string_t, HexStrOperator>);
-  AddHexParam(bignum_fun, LogicalType::BIGNUM, "value");
-  to_hex.AddFunction(bignum_fun);
-
-  ScalarFunction blob_fun({}, LogicalType::VARCHAR,
-                          ToHexFunction<string_t, HexStrOperator>);
-  AddHexParam(blob_fun, LogicalType::BLOB, "blob");
-  to_hex.AddFunction(blob_fun);
-
-  ScalarFunction bigint_fun({}, LogicalType::VARCHAR,
-                            ToHexFunction<int64_t, HexIntegralOperator>);
-  AddHexParam(bigint_fun, LogicalType::BIGINT, "value");
-  to_hex.AddFunction(bigint_fun);
-
-  ScalarFunction ubigint_fun({}, LogicalType::VARCHAR,
-                             ToHexFunction<uint64_t, HexIntegralOperator>);
-  AddHexParam(ubigint_fun, LogicalType::UBIGINT, "value");
-  to_hex.AddFunction(ubigint_fun);
-
-  ScalarFunction hugeint_fun({}, LogicalType::VARCHAR,
-                             ToHexFunction<hugeint_t, HexHugeIntOperator>);
-  AddHexParam(hugeint_fun, LogicalType::HUGEINT, "value");
-  to_hex.AddFunction(hugeint_fun);
-
-  ScalarFunction uhugeint_fun({}, LogicalType::VARCHAR,
-                              ToHexFunction<uhugeint_t, HexUhugeIntOperator>);
-  AddHexParam(uhugeint_fun, LogicalType::UHUGEINT, "value");
-  to_hex.AddFunction(uhugeint_fun);
-
-  return to_hex;
+  return ToDigitsFunctions<kHexBits>();
 }
 
 ScalarFunction UnhexFun::GetFunction() {
@@ -440,42 +245,7 @@ ScalarFunction UnhexFun::GetFunction() {
 }
 
 ScalarFunctionSet BinFun::GetFunctions() {
-  ScalarFunctionSet to_binary;
-
-  ScalarFunction string_fun({}, LogicalType::VARCHAR,
-                            ToBinaryFunction<string_t, BinaryStrOperator>);
-  AddHexParam(string_fun, LogicalType::VARCHAR, "string");
-  to_binary.AddFunction(string_fun);
-
-  ScalarFunction bignum_fun({}, LogicalType::VARCHAR,
-                            ToBinaryFunction<string_t, BinaryStrOperator>);
-  AddHexParam(bignum_fun, LogicalType::BIGNUM, "value");
-  to_binary.AddFunction(bignum_fun);
-
-  ScalarFunction ubigint_fun(
-    {}, LogicalType::VARCHAR,
-    ToBinaryFunction<uint64_t, BinaryIntegralOperator>);
-  AddHexParam(ubigint_fun, LogicalType::UBIGINT, "value");
-  to_binary.AddFunction(ubigint_fun);
-
-  ScalarFunction bigint_fun({}, LogicalType::VARCHAR,
-                            ToBinaryFunction<int64_t, BinaryIntegralOperator>);
-  AddHexParam(bigint_fun, LogicalType::BIGINT, "value");
-  to_binary.AddFunction(bigint_fun);
-
-  ScalarFunction hugeint_fun(
-    {}, LogicalType::VARCHAR,
-    ToBinaryFunction<hugeint_t, BinaryHugeIntOperator>);
-  AddHexParam(hugeint_fun, LogicalType::HUGEINT, "value");
-  to_binary.AddFunction(hugeint_fun);
-
-  ScalarFunction uhugeint_fun(
-    {}, LogicalType::VARCHAR,
-    ToBinaryFunction<uhugeint_t, BinaryUhugeIntOperator>);
-  AddHexParam(uhugeint_fun, LogicalType::UHUGEINT, "value");
-  to_binary.AddFunction(uhugeint_fun);
-
-  return to_binary;
+  return ToDigitsFunctions<kBinaryBits>();
 }
 
 ScalarFunction UnbinFun::GetFunction() {

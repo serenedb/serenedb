@@ -74,3 +74,37 @@ DROP TABLE btc;
 
 statement ok
 DROP TABLE btc_back;
+
+
+# The binary form of a numeric holds 131068 digits, the text form every number.
+statement ok
+COPY (SELECT (repeat('9', 131068))::BIGNUM AS b) TO '${__TEST_DIR__}/longest.bin' (FORMAT binary);
+
+
+statement ok
+CREATE TABLE longest (b BIGNUM);
+
+
+statement ok
+COPY longest FROM '${__TEST_DIR__}/longest.bin' (FORMAT binary);
+
+
+query
+SELECT b = repeat('9', 131068)::BIGNUM AS same FROM longest;
+----
+same
+t
+
+
+foreach digits 131069 200000 1000000
+
+statement error
+COPY (SELECT (repeat('9', ${digits}))::BIGNUM AS b) TO '${__TEST_DIR__}/too_long.bin' (FORMAT binary);
+----
+db error: ERROR: value overflows numeric format
+
+
+statement ok
+COPY (SELECT (repeat('9', ${digits}))::BIGNUM AS b) TO '${__TEST_DIR__}/long.csv';
+
+endloop

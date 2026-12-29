@@ -1,0 +1,222 @@
+# description: BIGNUM has no implicit cast to or from FLOAT and DECIMAL; the pairs combine to DOUBLE
+
+# arithmetic
+query
+SELECT typeof(10::BIGNUM * 1.5::FLOAT), 10::BIGNUM * 1.5::FLOAT;
+----
+typeof	?column?
+DOUBLE	15
+
+# COALESCE / CASE / IF
+query
+SELECT typeof(COALESCE(1::BIGNUM, 1.5::FLOAT)), COALESCE(NULL::BIGNUM, 1.5::FLOAT);
+----
+typeof	coalesce
+DOUBLE	1.5
+
+query
+SELECT typeof(CASE WHEN true THEN 1::BIGNUM ELSE 1.5::FLOAT END), CASE WHEN false THEN 1::BIGNUM ELSE 1.5::FLOAT END;
+----
+typeof	case
+DOUBLE	1.5
+
+query
+SELECT IF(false, 1.5::FLOAT, 1::BIGNUM);
+----
+if
+1
+
+# set operations keep the fraction instead of truncating the FLOAT side
+query
+SELECT 1::BIGNUM UNION ALL SELECT 1.5::FLOAT ORDER BY 1;
+----
+bignum
+1
+1.5
+
+query
+SELECT typeof(x) FROM (SELECT 1::BIGNUM AS x UNION ALL SELECT 1.5::FLOAT) LIMIT 1;
+----
+typeof
+DOUBLE
+
+query
+SELECT 1.5::FLOAT UNION SELECT 1::BIGNUM ORDER BY 1;
+----
+float4
+1
+1.5
+
+# comparisons
+query
+SELECT 1::BIGNUM < 2::FLOAT, 2::BIGNUM >= 1.5::FLOAT, 1::BIGNUM = 1.5::FLOAT, 1.5::FLOAT > 1::BIGNUM;
+----
+?column?	?column?	?column?	?column?
+t	t	f	t
+
+query
+SELECT 2::BIGNUM BETWEEN 1.5::FLOAT AND 2.5::FLOAT;
+----
+?column?
+t
+
+# greatest / least and lists
+query
+SELECT typeof(greatest(1::BIGNUM, 2::FLOAT)), greatest(1::BIGNUM, 2.5::FLOAT), least(1::BIGNUM, 2.5::FLOAT);
+----
+typeof	greatest	least
+DOUBLE	2.5	1
+
+query
+SELECT typeof([1::BIGNUM, 1.5::FLOAT]), [1::BIGNUM, 1.5::FLOAT];
+----
+typeof	list_value
+DOUBLE[]	{1,1.5}
+
+# a large BIGNUM meets FLOAT in DOUBLE as well
+query
+SELECT typeof(COALESCE(170141183460469231731687303715884105727::BIGNUM, 1.5::FLOAT)), 170141183460469231731687303715884105727::BIGNUM > 1.5::FLOAT;
+----
+typeof	?column?
+DOUBLE	t
+
+# DOUBLE and integers combine as before
+query
+SELECT typeof(COALESCE(1::BIGNUM, 1.5::DOUBLE)), typeof(COALESCE(1::BIGNUM, 1::INTEGER));
+----
+typeof	typeof
+DOUBLE	BIGNUM
+
+# an explicit cast rounds to nearest
+query
+SELECT 2.7::FLOAT::BIGNUM;
+----
+bignum
+3
+
+# a function with a BIGNUM overload but none for floating point no longer rounds a FLOAT argument
+statement error
+SELECT hex(1.5::FLOAT);
+----
+db error: ERROR: No function matches the given name and argument types 'hex(FLOAT)'. You might need to add explicit type casts.
+	Candidate functions:
+	hex(string VARCHAR) -> VARCHAR
+	hex(blob BLOB) -> VARCHAR
+	hex(value BIGNUM) -> VARCHAR
+	hex(value BIGINT) -> VARCHAR
+	hex(value UBIGINT) -> VARCHAR
+	hex(value HUGEINT) -> VARCHAR
+	hex(value UHUGEINT) -> VARCHAR
+
+
+# an explicit cast makes the rounding visible
+query
+SELECT hex(1.5::FLOAT::BIGNUM) = hex(2::BIGNUM);
+----
+?column?
+t
+
+# integers still cast implicitly to BIGNUM, FLOAT does not
+query
+SELECT can_cast_implicitly(NULL::INTEGER, NULL::BIGNUM), can_cast_implicitly(NULL::FLOAT, NULL::BIGNUM);
+----
+can_cast_implicitly	can_cast_implicitly
+t	f
+
+# BIGNUM with DECIMAL has no implicit cast either and meets in DOUBLE like the arithmetic does
+query
+SELECT typeof(COALESCE(1::BIGNUM, 1.5::DECIMAL(4,1))), COALESCE(NULL::BIGNUM, 1.5::DECIMAL(4,1));
+----
+typeof	coalesce
+DOUBLE	1.5
+
+query
+SELECT 1::BIGNUM UNION ALL SELECT 1.5::DECIMAL(4,1) ORDER BY 1;
+----
+bignum
+1
+1.5
+
+query
+SELECT 1::BIGNUM < 2::DECIMAL(4,1), 2::BIGNUM >= 1.5::DECIMAL(4,1), 1::BIGNUM = 1.5::DECIMAL(4,1), 1.5::DECIMAL(4,1) > 1::BIGNUM;
+----
+?column?	?column?	?column?	?column?
+t	t	f	t
+
+query
+SELECT typeof(greatest(1::BIGNUM, 2::DECIMAL(4,1))), [1::BIGNUM, 1.5::DECIMAL(18,3)];
+----
+typeof	list_value
+DOUBLE	{1,1.5}
+
+# a BIGNUM arithmetic result compared with a DECIMAL literal
+statement ok
+CREATE TABLE t AS SELECT 5::BIGNUM AS x;
+
+query
+SELECT count(*) FROM t WHERE x * 3 > 1.5;
+----
+count
+1
+
+query
+SELECT (10::BIGNUM % 3) = 1.0;
+----
+?column?
+t
+
+query
+SELECT (10::BIGNUM // 3) >= 2.5;
+----
+?column?
+t
+
+query
+SELECT (10::BIGNUM + 3) < 13.5;
+----
+?column?
+t
+
+# each operator with a DECIMAL, DOUBLE or INTEGER operand: fractional operands go to DOUBLE, integers to BIGNUM
+query
+SELECT typeof(10::BIGNUM * 1.5::DECIMAL(2,1)), typeof(10::BIGNUM * 1.5::DOUBLE), typeof(10::BIGNUM * 3::INTEGER);
+----
+typeof	typeof	typeof
+DOUBLE	DOUBLE	BIGNUM
+
+query
+SELECT 10::BIGNUM * 1.5::DECIMAL(2,1), 10::BIGNUM * 1.5::DOUBLE, 10::BIGNUM * 3::INTEGER;
+----
+?column?	?column?	?column?
+15	15	30
+
+query
+SELECT typeof(10::BIGNUM // 1.5::DECIMAL(2,1)), typeof(10::BIGNUM // 1.5::DOUBLE), typeof(10::BIGNUM // 3::INTEGER);
+----
+typeof	typeof	typeof
+DOUBLE	DOUBLE	BIGNUM
+
+# the DOUBLE overload of // divides without truncating, as it does for DOUBLE operands
+query
+SELECT 5::BIGNUM // 2.0::DECIMAL(2,1), 5::BIGNUM // 2.0::DOUBLE, 10::BIGNUM // 3::INTEGER;
+----
+?column?	?column?	?column?
+2.5	2.5	3
+
+query
+SELECT typeof(10::BIGNUM % 3.0::DECIMAL(2,1)), typeof(10::BIGNUM % 3.0::DOUBLE), typeof(10::BIGNUM % 3::INTEGER);
+----
+typeof	typeof	typeof
+DOUBLE	DOUBLE	BIGNUM
+
+query
+SELECT 10::BIGNUM % 3.0::DECIMAL(2,1), 10::BIGNUM % 3.0::DOUBLE, 10::BIGNUM % 3::INTEGER;
+----
+?column?	?column?	?column?
+1	1	1
+
+query
+SELECT typeof(10::BIGNUM + 1.5::DECIMAL(2,1)), typeof(10::BIGNUM - 1.5::DOUBLE), typeof(10::BIGNUM - 3::INTEGER);
+----
+typeof	typeof	typeof
+DOUBLE	DOUBLE	BIGNUM

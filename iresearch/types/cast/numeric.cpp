@@ -13,7 +13,6 @@
 
 #include <type_traits>
 
-#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/statistics.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
@@ -176,7 +175,7 @@ static BoundCastInfo InternalNumericCastSwitch(const LogicalType& source,
       return BoundCastInfo(
         &VectorCastHelpers::StringCast<SRC, duckdb::NumericTryCastToBit>);
     case LogicalTypeId::BIGNUM:
-      return Bignum::NumericToBignumCastSwitch(source);
+      return DefaultCasts::ToBignumCastSwitch(source);
     case LogicalTypeId::UUID:
       if (source.id() == LogicalTypeId::UHUGEINT) {
         return BoundCastInfo(&VectorCastHelpers::TemplatedCastLoop<

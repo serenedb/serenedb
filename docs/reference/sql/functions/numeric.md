@@ -39,7 +39,7 @@ The table below shows the available mathematical operators for [numeric types](.
 
 ### Division and Modulo Operators
 
-There are two division operators: `/` and `//`. They are equivalent when at least one of the operands is a `FLOAT` or a `DOUBLE`. When both operands are integers, `//` performs integer division (`5 // 2 = 2`) and `/` follows the [`integer_division`](../../settings.md#other) setting, on by default: a server and `serenedb shell` truncate like PostgreSQL (`5 / 2 = 2`). Write `5 / 2.0` for a fractional result. A division or modulo by zero fails with a `Division by zero` error, SQLSTATE `22012` as in PostgreSQL. To return `NULL` for one expression, wrap it in `TRY(...)`:
+There are two division operators: `/` and `//`. They are equivalent when at least one of the operands is a `DECIMAL`, a `FLOAT` or a `DOUBLE`. When both operands are integers, `//` performs integer division (`5 // 2 = 2`) and `/` follows the [`integer_division`](../../settings.md#other) setting, on by default: a server and `serenedb shell` truncate like PostgreSQL (`5 / 2 = 2`). Write `5 / 2.0` for a fractional result. A division or modulo by zero fails with a `Division by zero` error, SQLSTATE `22012` as in PostgreSQL. To return `NULL` for one expression, wrap it in `TRY(...)`:
 
 <SqlLogicTest id="reference/sql/functions/numeric/division_by_zero" />
 
@@ -53,7 +53,7 @@ Integer `+`, `-`, `*` and unary minus fail with an overflow error when the resul
 
 ### Supported Types
 
-The bitwise operators and the factorial work only on integral data types. The other operators are available for all numeric data types.
+The bitwise operators and the factorial work only on [fixed-width integer types](../types/numeric.md#fixed-width-integer-types). The other operators are available for all numeric data types.
 
 ## Numeric Functions
 
@@ -75,6 +75,7 @@ The table below shows the available mathematical functions.
 | [`atanh(x)`](#atanhx)                                                  | Computes the inverse hyperbolic tangent of `x`.                                                                                                                                                |
 | [`atan2(y, x)`](#atan2y-x)                                             | Computes the inverse tangent of `(y, x)`.                                                                                                                                                      |
 | [`atan2d(y, x)`](#atan2dy-x)                                           | Computes the inverse tangent of `(y, x)` in degrees.                                                                                                                                           |
+| [`bin(x)`](#binx)                                                      | Converts the integer `x` to binary.                                                                                                                                                            |
 | [`binom(n, k)`](#binomn-k)                                             | Computes the number of ways to choose `k` of `n` items.                                                                                                                                        |
 | [`bit_count(x)`](#bit_countx)                                          | Returns the number of bits that are set.                                                                                                                                                       |
 | [`cbrt(x)`](#cbrtx)                                                    | Returns the cube root of the number.                                                                                                                                                           |
@@ -101,6 +102,7 @@ The table below shows the available mathematical functions.
 | [`gcd(x, y)`](#gcdx-y)                                                 | Computes the greatest common divisor of `x` and `y`.                                                                                                                                           |
 | [`greatest_common_divisor(x, y)`](#greatest_common_divisorx-y)         | Computes the greatest common divisor of `x` and `y`.                                                                                                                                           |
 | [`greatest(x1, x2, ...)`](#greatestx1-x2-)                             | Selects the largest value.                                                                                                                                                                     |
+| [`hex(x)`](#hexx)                                                      | Converts the integer `x` to uppercase hexadecimal.                                                                                                                                             |
 | [`isfinite(x)`](#isfinitex)                                            | Returns true if the floating point value is finite, false otherwise.                                                                                                                           |
 | [`isinf(x)`](#isinfx)                                                  | Returns true if the floating point value is infinite, false otherwise.                                                                                                                         |
 | [`isnan(x)`](#isnanx)                                                  | Returns true if the floating point value is not a number, false otherwise.                                                                                                                     |
@@ -228,6 +230,10 @@ Computes the inverse tangent of `(y, x)`.
 #### `atan2d(y, x)`
 
 Computes the inverse tangent of `(y, x)` in degrees: `atan2d(1, 1)` is `45`.
+
+#### `bin(x)`
+
+Converts the integer `x` to binary: `bin(10)` is `1010`. Negative values print as they do in [`hex`](#hexx). Alias: `to_binary`. For a string, see [`bin(string)`](./text.md#binstring).
 
 #### `binom(n, k)`
 
@@ -370,6 +376,12 @@ Computes the greatest common divisor of `x` and `y`.
 Selects the largest value.
 
 <SqlLogicTest id="reference/sql/functions/numeric/greatest" />
+
+#### `hex(x)`
+
+Converts the integer `x` to uppercase hexadecimal. A negative value is shown in two's complement, a `HUGEINT` with 128 bits and a smaller type with 64. A `BIGNUM` has no fixed width: a negative one is a minus sign before the digits of its absolute value. For a string or a blob, see [`hex(string)`](./text.md#hexstring).
+
+<SqlLogicTest id="reference/sql/functions/numeric/hex" />
 
 #### `isfinite(x)`
 
@@ -598,7 +610,7 @@ Formats the `integer`, `bigint`, `real`, `double precision` or `numeric` value `
 
 #### `to_hex(x)`
 
-Converts the `integer` or `bigint` `x` to lowercase hexadecimal, as PostgreSQL does. A negative value is shown in the two's complement of its own width: `to_hex(-1)` is `ffffffff`, `to_hex(-1::BIGINT)` is `ffffffffffffffff`. For a string or blob, `to_hex` is an alias of [`hex`](./text.md#hexstring).
+Converts the `integer` or `bigint` `x` to lowercase hexadecimal, as PostgreSQL does. A negative value is shown in the two's complement of its own width: `to_hex(-1)` is `ffffffff`, `to_hex(-1::BIGINT)` is `ffffffffffffffff`. For a larger integer type, `to_hex` is an alias of [`hex`](#hexx), as it is for a [string or blob](./text.md#hexstring).
 
 <SqlLogicTest id="reference/sql/functions/numeric/to_hex" />
 

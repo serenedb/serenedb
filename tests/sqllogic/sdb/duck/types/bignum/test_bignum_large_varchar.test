@@ -1,0 +1,32 @@
+# description: Conversion of large decimal strings to BIGNUM
+
+query
+SELECT CAST(repeat('9', 100000) AS BIGNUM) + 1 = CAST('1' || repeat('0', 100000) AS BIGNUM);
+----
+?column?
+t
+
+query
+SELECT CAST(repeat('123456789', 1000) AS BIGNUM)::VARCHAR = repeat('123456789', 1000);
+----
+?column?
+t
+
+query
+SELECT CAST('-' || repeat('987654321', 1000) || '0' AS BIGNUM)::VARCHAR = '-' || repeat('987654321', 1000) || '0';
+----
+?column?
+t
+
+# values around digit boundaries
+query
+SELECT '4294967295'::BIGNUM, '4294967296'::BIGNUM, '-4294967296'::BIGNUM, '999999999'::BIGNUM, '1000000000'::BIGNUM, '18446744073709551616'::BIGNUM::DOUBLE;
+----
+bignum	bignum	bignum	bignum	bignum	float8
+4294967295	4294967296	-4294967296	999999999	1000000000	1.8446744073709552e+19
+
+query
+SELECT '4294967296'::BIGNUM = 4294967296::BIGNUM, '-1000000000000000000000'::BIGNUM = -1000000000000000000000::HUGEINT::BIGNUM;
+----
+?column?	?column?
+t	t

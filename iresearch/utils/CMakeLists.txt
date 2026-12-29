@@ -89,6 +89,7 @@ sdb_unity_sources(
     icu/utf8_validation.cpp
     json/document.cpp
     json/ranges.cpp
+    math/limbs.cpp
     math/random_engine.cpp
     memory/allocator.cpp
     memory/arena_allocator.cpp

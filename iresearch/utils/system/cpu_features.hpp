@@ -33,11 +33,14 @@
   __attribute__((target(IRS_AVX512_FEATURES ",avx512vpopcntdq")))
 #define IRS_TARGET_AVX512_VNNI \
   __attribute__((target(IRS_AVX512_FEATURES ",avx512vnni")))
+#define IRS_TARGET_AVX512_IFMA \
+  __attribute__((target(IRS_AVX512_FEATURES ",avx512ifma")))
 #else
 #define IRS_TARGET_AVX512
 #define IRS_TARGET_AVX512_VBMI2
 #define IRS_TARGET_AVX512_VPOPCNTDQ
 #define IRS_TARGET_AVX512_VNNI
+#define IRS_TARGET_AVX512_IFMA
 #endif
 
 #if defined(__aarch64__)

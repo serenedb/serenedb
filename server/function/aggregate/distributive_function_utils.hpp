@@ -11,9 +11,38 @@
 
 #pragma once
 
+#include <algorithm>
+#include <array>
+
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/size.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 #include "server/function/set.hpp"
 
 namespace duckdb {
+
+template<idx_t BlockRows, typename F>
+IRS_FORCE_INLINE void ForEachValidBlock(const sel_t* rows,
+                                        const SelectionVector& sel,
+                                        const ValidityMask& validity,
+                                        idx_t begin, idx_t end, F&& f) {
+  const bool in_place =
+    !rows && (sel.IsSet() ? validity.CannotHaveNull()
+                          : validity.CheckAllValid(end, begin));
+  std::array<sel_t, STANDARD_VECTOR_SIZE> valid;
+  while (begin != end) {
+    const auto size = std::min<idx_t>(valid.size(), end - begin);
+    const auto count =
+      in_place ? size
+               : validity.SelectValid(rows, sel, begin, size, valid.data());
+    for (idx_t row = 0; row < count; row += BlockRows) {
+      f(in_place ? sel.data() : valid.data(), in_place ? begin + row : row,
+        std::min(BlockRows, count - row));
+    }
+    begin += size;
+  }
+}
 
 struct ClusteredStateCopy {
   template<typename STATE>

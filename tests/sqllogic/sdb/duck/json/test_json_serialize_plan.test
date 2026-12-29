@@ -80,6 +80,18 @@ SELECT json_extract(
 ----
 {"\\"TINYINT\\"","\\"UTINYINT\\"","\\"SMALLINT\\"","\\"USMALLINT\\"","\\"HUGEINT\\"","\\"UHUGEINT\\"","\\"FLOAT\\"","\\"DOUBLE\\"","\\"DOUBLE\\""}
 
+# Constants whose bytes are no text are written as bytes
+query
+SELECT replace(json_extract(
+	json_serialize_plan(
+		'SELECT 258::BIGNUM, (-258)::BIGNUM, 10000000000000000000000000000000000000000, ''101''::BIT, ''\xff61''::BYTEA',
+		optimize := true
+	)::VARCHAR,
+	'$.plans[0].expressions[*].value.value'
+)::VARCHAR, '\', '');
+----
+["x80x00x02x01x02", "x7FxFFxFDxFExFD", "x80x00x11x1Dc)xF1xC3x5CxA4xBFxABxB9xF5ax00x00x00x00x00", "x05xFD", "xFFa"]
+
 # Example with syntax error
 query
 SELECT json_serialize_plan('SELECT AND LAUNCH ROCKETS WHERE 1 = 1');

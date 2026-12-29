@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/datetime.hpp"
 #include "iresearch/types/double_na_equal.hpp"
@@ -21,8 +22,6 @@
 #include "iresearch/types/uhugeint_t.hpp"
 
 namespace duckdb {
-
-struct bignum_t;
 
 //! Returns the PhysicalType for the given type
 template<typename T>

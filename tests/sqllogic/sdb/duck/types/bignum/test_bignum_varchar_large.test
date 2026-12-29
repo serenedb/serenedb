@@ -1,0 +1,37 @@
+# description: Convert large BIGNUM values to VARCHAR
+
+statement ok
+CREATE TABLE strings AS
+SELECT n, CASE WHEN n % 3 = 0 THEN '-' ELSE '' END || (1 + n % 9)::VARCHAR ||
+       array_to_string(list_transform(range(n), lambda j: ((j * 7 + n) % 10)::VARCHAR), '') AS s
+FROM range(0, 20000, 97) t(n);
+
+query
+SELECT count(*) FROM strings WHERE s::BIGNUM::VARCHAR <> s;
+----
+count
+0
+
+query
+SELECT (repeat('9', 20000)::BIGNUM + 1::BIGNUM)::VARCHAR = '1' || repeat('0', 20000);
+----
+?column?
+t
+
+query
+SELECT (('1' || repeat('0', 30000))::BIGNUM - 1::BIGNUM)::VARCHAR = repeat('9', 30000);
+----
+?column?
+t
+
+query
+SELECT (('-1' || repeat('0', 12345) || '1')::BIGNUM)::VARCHAR = '-1' || repeat('0', 12345) || '1';
+----
+?column?
+t
+
+query
+SELECT length(('3' || repeat('1', 40000))::BIGNUM::VARCHAR);
+----
+length
+40001

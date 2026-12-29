@@ -1133,7 +1133,7 @@ SELECT
     can_cast_implicitly([1, 2]::INTEGER[2], NULL::BIGINT[3]) AS array_other_size;
 ----
 decimal_to_decimal	bigint_to_bignum	float_to_bignum	double_to_bignum	bignum_to_double	decimal_to_bignum	array_same_size	array_other_size
-t	t	t	t	t	f	t	f
+t	t	f	t	t	f	t	f
 
 query
 SELECT

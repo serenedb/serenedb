@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <string_view>
+
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar_function.hpp"
 #include "server/function/set.hpp"
@@ -19,6 +21,7 @@
 namespace duckdb {
 
 bool ArithmeticWraps(const BoundFunctionExpression& arithmetic);
+[[noreturn]] void ThrowDivisionByZero(std::string_view expression);
 
 struct AddFunction {
   static ScalarFunction GetFunction(const LogicalType& type);

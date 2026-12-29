@@ -18,14 +18,6 @@
 #include <compare>
 #include <string>
 
-#if defined(_MSC_VER)
-#define DUCKDB_UHUGEINT_OUT_OF_LINE __declspec(noinline)
-#elif defined(__GNUC__)
-#define DUCKDB_UHUGEINT_OUT_OF_LINE __attribute__((noinline, const))
-#else
-#define DUCKDB_UHUGEINT_OUT_OF_LINE
-#endif
-
 namespace duckdb {
 
 // Forward declaration to allow conversion between hugeint and uhugeint
@@ -127,14 +119,9 @@ struct uhugeint_t {  // NOLINT
 
   // arithmetic operators
   uhugeint_t operator+(const uhugeint_t& rhs) const {
-#if defined(__clang__)
     unsigned long long carry;
     const auto low = __builtin_addcll(lower, rhs.lower, 0, &carry);
     return uhugeint_t(__builtin_addcll(upper, rhs.upper, carry, &carry), low);
-#else
-    const auto low = lower + rhs.lower;
-    return uhugeint_t(upper + rhs.upper + (low < lower), low);
-#endif
   }
   uhugeint_t operator-(const uhugeint_t& rhs) const {
     return uhugeint_t(upper - rhs.upper - (lower < rhs.lower),
@@ -219,7 +206,7 @@ struct uhugeint_t {  // NOLINT
     const;  // NOLINT: Allow implicit conversion from `uhugeint_t`
 
  private:
-  DUCKDB_UHUGEINT_OUT_OF_LINE static uint64_t WideQuotient(
+  [[gnu::noinline, gnu::const]] static uint64_t WideQuotient(
     absl::uint128 dividend, absl::uint128 divisor) {
     if (divisor > dividend) {
       return 0;
@@ -274,9 +261,6 @@ struct uhugeint_t {  // NOLINT
 };
 
 }  // namespace duckdb
-
-#undef DUCKDB_UHUGEINT_OUT_OF_LINE
-
 namespace std {
 
 template<>

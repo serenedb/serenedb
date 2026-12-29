@@ -11,6 +11,7 @@
 
 #pragma once
 
+#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/value.hpp"
 #include "iresearch/types/variant/visitor.hpp"
 #include "iresearch/utils/error/exception.hpp"
@@ -68,7 +69,7 @@ struct ValueConverter {
     return Value::BLOB(const_data_ptr_cast(str.GetData()), str.GetSize());
   }
   static Value VisitBignum(const string_t& str) {
-    return Value::BIGNUM(const_data_ptr_cast(str.GetData()), str.GetSize());
+    return Value::BIGNUM(bignum_t{str});
   }
   static Value VisitGeometry(const string_t& str) {
     return Value::GEOMETRY(const_data_ptr_cast(str.GetData()), str.GetSize());

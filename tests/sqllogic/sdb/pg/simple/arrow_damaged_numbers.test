@@ -1,0 +1,45 @@
+control substitution on
+
+# description: Arrow data with a damaged BIGNUM or BIT is refused
+
+statement ok
+COPY (SELECT * FROM (VALUES (1, (-123456789012345678901234567890)::BIGNUM, '\x03f6'::BLOB), (2, 0, '\x07ff'), (3, NULL, NULL)) v(id, n, b))
+TO '${__TEST_DIR__}/good.arrows' (FORMAT ARROWS, FIELD_METADATA {'b': {'ARROW:extension:name': 'arrow.opaque', 'ARROW:extension:metadata': '{"type_name":"bit","vendor_name":"DuckDB"}'}});
+
+query
+SELECT id, n, b, typeof(n), typeof(b) FROM read_arrow('${__TEST_DIR__}/good.arrows') ORDER BY id;
+----
+id	n	b	typeof	typeof
+1	-123456789012345678901234567890	10110	BIGNUM	BIT
+2	0	1	BIGNUM	BIT
+3	NULL	NULL	BIGNUM	BIT
+
+# No bytes, a header alone, a wrong length, a leading zero byte, a negative zero and a header of neither sign.
+foreach bytes \x \x800001 \x800002ff \x80000200ff \x7ffffeff \x000001ff
+
+statement ok
+COPY (SELECT '${bytes}'::BLOB AS n)
+TO '${__TEST_DIR__}/bignum.arrows' (FORMAT ARROWS, FIELD_METADATA {'n': {'ARROW:extension:name': 'arrow.opaque', 'ARROW:extension:metadata': '{"type_name":"bignum","vendor_name":"DuckDB"}'}});
+
+statement error
+SELECT n FROM read_arrow('${__TEST_DIR__}/bignum.arrows');
+----
+db error: ERROR: Arrow data holds an invalid BIGNUM
+
+
+endloop
+
+# No bytes, padding without bits, a padding of more than 7 bits and padding that isn't filled.
+foreach bytes \x \x01 \x0800 \x0300
+
+statement ok
+COPY (SELECT '${bytes}'::BLOB AS b)
+TO '${__TEST_DIR__}/bit.arrows' (FORMAT ARROWS, FIELD_METADATA {'b': {'ARROW:extension:name': 'arrow.opaque', 'ARROW:extension:metadata': '{"type_name":"bit","vendor_name":"DuckDB"}'}});
+
+statement error
+SELECT b FROM read_arrow('${__TEST_DIR__}/bit.arrows');
+----
+db error: ERROR: Arrow data holds an invalid BIT
+
+
+endloop

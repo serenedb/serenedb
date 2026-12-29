@@ -90,17 +90,11 @@ struct hugeint_t {  // NOLINT: use numeric casing
 
   // arithmetic operators
   hugeint_t operator+(const hugeint_t& rhs) const {
-#if defined(__clang__)
     unsigned long long carry;
     const auto low = __builtin_addcll(lower, rhs.lower, 0, &carry);
     const auto high =
       __builtin_addcll(static_cast<uint64_t>(upper),
                        static_cast<uint64_t>(rhs.upper), carry, &carry);
-#else
-    const auto low = lower + rhs.lower;
-    const auto high = static_cast<uint64_t>(upper) +
-                      static_cast<uint64_t>(rhs.upper) + (low < lower);
-#endif
     return hugeint_t(static_cast<int64_t>(high), low);
   }
   hugeint_t operator-(const hugeint_t& rhs) const {

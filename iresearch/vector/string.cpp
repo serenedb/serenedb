@@ -14,6 +14,7 @@
 #include "iresearch/types/bignum.hpp"
 #include "iresearch/types/bit.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/immutable_strings.hpp"
@@ -139,7 +140,7 @@ void VectorStringBuffer::VerifyInternal(const LogicalType& type,
         break;
       }
       case LogicalTypeId::BIGNUM:
-        Bignum::Verify(static_cast<bignum_t>(str));
+        SDB_ASSERT(bignum::IsValid(bignum_t{str}));
         break;
       case LogicalTypeId::VARCHAR:
         // verify that the string is correct unicode

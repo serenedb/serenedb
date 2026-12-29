@@ -16,6 +16,8 @@
 #include <bit>
 #include <cstring>
 
+#include "iresearch/types/bignum.hpp"
+#include "iresearch/types/bit.hpp"
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -24,6 +26,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
 #include "iresearch/utils/error/conversion_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -540,6 +543,66 @@ static void SetVectorStringView(Vector& vector, idx_t size, ArrowArray& array,
                strings[row_idx]);
   }
 }
+
+namespace {
+
+template<typename ROWS>
+void StringConversion(Vector& vector, ArrowArray& array,
+                      const ArrowStringInfo& string_info, idx_t chunk_offset,
+                      int64_t nested_offset, int64_t parent_offset, idx_t size,
+                      const ROWS& rows, Utf8Validation utf8_validation) {
+  const auto offset =
+    GetEffectiveOffset(array, parent_offset, chunk_offset, nested_offset);
+  const auto utf8 = vector.GetType().id() == LogicalTypeId::VARCHAR;
+  switch (string_info.GetSizeType()) {
+    case ArrowVariableSizeType::SUPER_SIZE:
+      SetVectorString(vector, size, ArrowBufferData<char>(array, 2),
+                      ArrowBufferData<uint64_t>(array, 1) + offset, rows, utf8,
+                      utf8_validation);
+      break;
+    case ArrowVariableSizeType::NORMAL:
+      SetVectorString(vector, size, ArrowBufferData<char>(array, 2),
+                      ArrowBufferData<uint32_t>(array, 1) + offset, rows, utf8,
+                      utf8_validation);
+      break;
+    case ArrowVariableSizeType::VIEW:
+      SetVectorStringView(vector, size, array, offset, rows, utf8,
+                          utf8_validation);
+      break;
+    case ArrowVariableSizeType::FIXED_SIZE: {
+      SetValidityRows(vector, array, chunk_offset, size, parent_offset,
+                      nested_offset, rows);
+      const auto* const data = ArrowBufferData<char>(array, 1);
+      const auto blob_len = string_info.FixedSize();
+      auto result = FlatVector::ScatterWriter<string_t>(vector);
+      for (idx_t row = 0; row < size; ++row) {
+        if (FlatVector::IsNull(vector, row)) {
+          continue;
+        }
+        result[row] = string_t(data + (offset + rows[row]) * blob_len,
+                               UnsafeNumericCast<uint32_t>(blob_len));
+      }
+      break;
+    }
+  }
+}
+
+template<typename IsValid>
+void CheckStored(const Vector& vector, idx_t size, IsValid&& is_valid) {
+  const auto* const values = FlatVector::GetData<string_t>(vector);
+  const auto& validity = FlatVector::Validity(vector);
+  bool are_valid = true;
+  for (idx_t row = 0; row < size; ++row) {
+    are_valid &= !validity.RowIsValid(row) || is_valid(values[row]);
+  }
+  if (!are_valid) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+      ERR_MSG("Arrow data holds an invalid ", vector.GetType().ToString()));
+  }
+}
+
+}  // namespace
 
 template<typename ROWS>
 static void DirectConversion(Vector& vector, ArrowArray& array,
@@ -1120,65 +1183,29 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
                      NumericCast<int64_t>(parent_offset), size, rows);
       break;
     case LogicalTypeId::BLOB:
-    case LogicalTypeId::BIT:
-    case LogicalTypeId::BIGNUM:
-    case LogicalTypeId::VARCHAR: {
-      auto& string_info = arrow_type.GetTypeInfo<ArrowStringInfo>();
-      auto size_type = string_info.GetSizeType();
-      const auto utf8 = vector.GetType().id() == LogicalTypeId::VARCHAR;
-      switch (size_type) {
-        case ArrowVariableSizeType::SUPER_SIZE: {
-          auto cdata = ArrowBufferData<char>(array, 2);
-          auto offsets =
-            ArrowBufferData<uint64_t>(array, 1) +
-            GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
-                               chunk_offset, nested_offset);
-          SetVectorString(vector, size, cdata, offsets, rows, utf8,
-                          utf8_validation);
-          break;
-        }
-        case ArrowVariableSizeType::NORMAL: {
-          auto cdata = ArrowBufferData<char>(array, 2);
-          auto offsets =
-            ArrowBufferData<uint32_t>(array, 1) +
-            GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
-                               chunk_offset, nested_offset);
-          SetVectorString(vector, size, cdata, offsets, rows, utf8,
-                          utf8_validation);
-          break;
-        }
-        case ArrowVariableSizeType::VIEW: {
-          SetVectorStringView(
-            vector, size, array,
-            GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
-                               chunk_offset, nested_offset),
-            rows, utf8, utf8_validation);
-          break;
-        }
-        case ArrowVariableSizeType::FIXED_SIZE: {
-          SetValidityRows(vector, array, chunk_offset, size,
-                          NumericCast<int64_t>(parent_offset), nested_offset,
-                          rows);
-          auto fixed_size = string_info.FixedSize();
-          // Have to check validity mask before setting this up
-          idx_t offset =
-            GetEffectiveOffset(array, NumericCast<int64_t>(parent_offset),
-                               chunk_offset, nested_offset);
-          auto cdata = ArrowBufferData<char>(array, 1);
-          auto blob_len = fixed_size;
-          auto result = FlatVector::ScatterWriter<string_t>(vector);
-          for (idx_t row_idx = 0; row_idx < size; row_idx++) {
-            if (FlatVector::IsNull(vector, row_idx)) {
-              continue;
-            }
-            auto bptr = cdata + (offset + rows[row_idx]) * blob_len;
-            result[row_idx] =
-              string_t(bptr, UnsafeNumericCast<uint32_t>(blob_len));
-          }
-        }
-      }
+    case LogicalTypeId::VARCHAR:
+      StringConversion(vector, array, arrow_type.GetTypeInfo<ArrowStringInfo>(),
+                       chunk_offset, nested_offset,
+                       NumericCast<int64_t>(parent_offset), size, rows,
+                       utf8_validation);
       break;
-    }
+    case LogicalTypeId::BIT:
+      StringConversion(vector, array, arrow_type.GetTypeInfo<ArrowStringInfo>(),
+                       chunk_offset, nested_offset,
+                       NumericCast<int64_t>(parent_offset), size, rows,
+                       utf8_validation);
+      CheckStored(vector, size,
+                  [](const string_t& value) { return Bit::IsValid(value); });
+      break;
+    case LogicalTypeId::BIGNUM:
+      StringConversion(vector, array, arrow_type.GetTypeInfo<ArrowStringInfo>(),
+                       chunk_offset, nested_offset,
+                       NumericCast<int64_t>(parent_offset), size, rows,
+                       utf8_validation);
+      CheckStored(vector, size, [](const string_t& value) {
+        return bignum::IsValid(bignum_t{value});
+      });
+      break;
     case LogicalTypeId::DATE: {
       auto& datetime_info = arrow_type.GetTypeInfo<ArrowDateTimeInfo>();
       auto precision = datetime_info.GetDateTimeType();

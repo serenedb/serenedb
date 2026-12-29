@@ -477,6 +477,26 @@ static bool UnequalMatchesStringLiteral(const LogicalType& left,
          right.id() == LogicalTypeId::STRING_LITERAL;
 }
 
+namespace {
+
+bool UnequalMatchesBignumFloatOrDecimal(const LogicalType& left,
+                                        const LogicalType& right) {
+  const auto is_pair = [](const LogicalType& bignum, const LogicalType& other) {
+    return bignum.id() == LogicalTypeId::BIGNUM &&
+           (other.id() == LogicalTypeId::FLOAT ||
+            other.id() == LogicalTypeId::DECIMAL);
+  };
+  return is_pair(left, right) || is_pair(right, left);
+}
+
+bool CombineBignumFloatOrDecimal(LogicalTypeResolver&, const LogicalType&,
+                                 const LogicalType&, LogicalType& result) {
+  result = LogicalType::DOUBLE;
+  return true;
+}
+
+}  // namespace
+
 // Rules are matched in order, so the first matching rule wins
 const std::vector<CombineTypesRule>& DefaultCombineTypesRules() {
   static const std::vector<CombineTypesRule> rules = {
@@ -487,6 +507,7 @@ const std::vector<CombineTypesRule>& DefaultCombineTypesRules() {
     {UnequalMatchesEnum, CombineEnum},
     {UnequalMatchesStruct, CombineStructTypes},
     {UnequalMatchesStringLiteral, CombineStringLiteral},
+    {UnequalMatchesBignumFloatOrDecimal, CombineBignumFloatOrDecimal},
     {EqualMatchesStringLiteral, CombineEqualStringLiteral},
     {EqualMatchesIntegerLiteral, CombineEqualIntegerLiteral},
     {EqualMatchesEnum, CombineEqualEnum},

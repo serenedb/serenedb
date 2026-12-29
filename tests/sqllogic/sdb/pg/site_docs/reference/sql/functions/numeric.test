@@ -263,6 +263,17 @@ SELECT greatest(3, 2, 4, 4) AS greatest;
 greatest
 4
 
+# DOCS_TEST: hex
+# DOCS_TEST_BODY
+query
+SELECT
+    hex(255) AS positive,
+    hex(-1) AS negative,
+    hex(-255::BIGNUM) AS bignum;
+----
+positive	negative	bignum
+FF	FFFFFFFFFFFFFFFF	-FF
+
 # DOCS_TEST: isfinite
 # DOCS_TEST_BODY
 query

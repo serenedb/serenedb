@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/types/variant/iterator.hpp"
@@ -54,6 +55,7 @@ class VariantJSONWriter {
     writer.RawEnd(out + quoted);
   }
   const TimestampTzZone* Zone();
+  bignum::Text& BignumText() { return bignum_text; }
   char* ScalarBuffer(idx_t size);
   std::vector<std::pair<std::string_view, uint32_t>>& UnifiedMembers(
     idx_t depth);
@@ -66,6 +68,7 @@ class VariantJSONWriter {
 
  private:
   JSONStringWriter writer;
+  bignum::Text bignum_text;
   optional_ptr<ClientContext> context;
   std::shared_ptr<const TimestampTzZone> zone;
   bool has_zone = false;

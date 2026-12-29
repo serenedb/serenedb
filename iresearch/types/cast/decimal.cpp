@@ -13,7 +13,6 @@
 
 #include <absl/strings/str_cat.h>
 
-#include "iresearch/types/bignum.hpp"
 #include "iresearch/types/cast/default.hpp"
 #include "iresearch/types/cast/vector_helpers.hpp"
 #include "iresearch/types/text/to_string.hpp"
@@ -344,7 +343,7 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput& input,
     case LogicalTypeId::UHUGEINT:
       return FromDecimalCast<uhugeint_t>;
     case LogicalTypeId::BIGNUM:
-      return Bignum::NumericToBignumCastSwitch(source);
+      return ToBignumCastSwitch(source);
     case LogicalTypeId::DECIMAL: {
       // decimal to decimal cast
       // first we need to figure out the source and target internal types

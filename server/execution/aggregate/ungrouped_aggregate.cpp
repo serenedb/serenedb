@@ -220,7 +220,9 @@ void UngroupedAggregateExecuteState::Sink(LocalUngroupedAggregateState& state,
 //===--------------------------------------------------------------------===//
 LocalUngroupedAggregateState::LocalUngroupedAggregateState(
   GlobalUngroupedAggregateState& gstate)
-  : state(gstate.CreateState()), repeated_state_vector(LogicalType::POINTER) {}
+  : state(gstate.CreateState()),
+    repeated_state_vector(LogicalType::POINTER),
+    update_states(state->layout->AggregateCount()) {}
 
 class UngroupedAggregateLocalSinkState : public LocalSinkState {
  public:
@@ -382,6 +384,7 @@ void LocalUngroupedAggregateState::Sink(DataChunk& payload_chunk,
     ClusteredAggr clustered;
     clustered.SetSingleRun(address, count);
     aggr_input_data.clustered = &clustered;
+    aggr_input_data.update_state = &update_states[aggr_idx];
     cluster_update(start_of_input, aggr_input_data, payload_cnt, clustered,
                    count);
   } else {

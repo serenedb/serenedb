@@ -203,6 +203,17 @@ Value& Value::operator=(const Value& other) = default;
 
 Value& Value::operator=(Value&& other) noexcept = default;
 
+namespace {
+
+Value BignumOf(double value) {
+  ArenaAllocator arena{Allocator::DefaultAllocator()};
+  bignum_t result;
+  bignum::FromFloating(arena, value, result);
+  return Value::BIGNUM(result);
+}
+
+}  // namespace
+
 Value Value::MinimumValue(const LogicalType& type) {
   switch (type.id()) {
     case LogicalTypeId::BOOLEAN:
@@ -294,13 +305,7 @@ Value Value::MinimumValue(const LogicalType& type) {
     case LogicalTypeId::ENUM:
       return Value::ENUM(0, type);
     case LogicalTypeId::BIGNUM:
-      return Value::BIGNUM(Bignum::VarcharToBignum(
-        "-179769313486231570814527423731704356798070567525844996598917476803157"
-        "260780028538760589558632766878171540"
-        "4589535143824642343213268894641827684675467035375169860499105765512820"
-        "762454900903893289440758685084551339"
-        "4230458323690322294816580855933212334827479782620414472316873817718091"
-        "9299881250404026184124858368"));
+      return BignumOf(std::numeric_limits<double>::lowest());
     default:
       throw InvalidTypeException(type, "MinimumValue requires numeric type");
   }
@@ -404,13 +409,7 @@ Value Value::MaximumValue(const LogicalType& type) {
       return Value::ENUM(enum_size - (enum_size ? 1 : 0), type);
     }
     case LogicalTypeId::BIGNUM:
-      return Value::BIGNUM(Bignum::VarcharToBignum(
-        "1797693134862315708145274237317043567980705675258449965989174768031572"
-        "607800285387605895586327668781715404"
-        "5895351438246423432132688946418276846754670353751698604991057655128207"
-        "624549009038932894407586850845513394"
-        "2304583236903222948165808559332123348274797826204144723168738177180919"
-        "299881250404026184124858368"));
+      return BignumOf(std::numeric_limits<double>::max());
     default:
       throw InvalidTypeException(type, "MaximumValue requires numeric type");
   }
@@ -930,14 +929,11 @@ Value Value::BLOB_RAW(std::string data) {  // NOLINT
   return result;
 }
 
-Value Value::BIGNUM(const_data_ptr_t data, idx_t len) {
-  return BIGNUM(std::string(const_char_ptr_cast(data), len));
-}
-
-Value Value::BIGNUM(std::string data) {
+Value Value::BIGNUM(const bignum_t& value) {
   Value result(LogicalType::BIGNUM);
   result.is_null = false;
-  result.value_info_ = std::make_shared<StringValueInfo>(std::move(data));
+  result.value_info_ =
+    std::make_shared<StringValueInfo>(value.data.GetString());
   return result;
 }
 
@@ -1588,11 +1584,6 @@ std::string Value::GetValueUnsafe() const {
 template<>
 string_t Value::GetValueUnsafe() const {
   return string_t(StringValue::Get(*this));
-}
-
-template<>
-bignum_t Value::GetValueUnsafe() const {
-  return bignum_t(StringValue::Get(*this));
 }
 
 template<>
@@ -2289,6 +2280,11 @@ void Value::SerializeInternal(Serializer& serializer,
         serializer.WriteProperty(102, "value", text);
         serializer.WriteProperty(103, "geometry_format",
                                  GeometryStorageType::WKB);
+      } else if (type_.id() == LogicalTypeId::BIT ||
+                 type_.id() == LogicalTypeId::BIGNUM) {
+        const auto& bytes = StringValue::Get(*this);
+        serializer.WriteProperty(
+          102, "value", const_data_ptr_cast(bytes.data()), bytes.size());
       } else {
         serializer.WriteProperty(102, "value", StringValue::Get(*this));
       }

@@ -22,6 +22,7 @@
 
 #include "iresearch/types/hash.hpp"
 #include "iresearch/utils/bits/read_within_page.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/helper.hpp"
@@ -90,6 +91,14 @@ struct string_t {
                        : value.pointer.ptr;
   }
   const char* GetDataUnsafe() const { return GetData(); }
+
+  const char* GetDataBranchless() const {
+    const auto inlined = reinterpret_cast<uintptr_t>(GetPrefix());
+    const auto stored = value.words[1];
+    const bool is_inlined = IsInlined();
+    return reinterpret_cast<const char*>(
+      IRS_UNPREDICTABLE(is_inlined) ? inlined : stored);
+  }
 
   char* GetDataWriteable() const {
     return IsInlined() ? (char*)value.inlined.inlined

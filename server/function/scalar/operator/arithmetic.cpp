@@ -19,7 +19,6 @@
 #include <optional>
 
 #include "iresearch/runtime/client_context.hpp"
-#include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/types/interval.hpp"
@@ -38,6 +37,7 @@
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "iresearch/utils/serializer/serializer.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
+#include "server/function/scalar/operator/bignum.hpp"
 #include "server/function/scalar/operator/functions.hpp"
 #include "server/function/scalar/operator/negate.hpp"
 #include "server/function/scalar/operator/numeric_binary.hpp"
@@ -540,41 +540,6 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& type) {
   return fn;
 }
 
-static void BignumAdd(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
-    args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
-      const BignumIntermediate lhs(a);
-      const BignumIntermediate rhs(b);
-      return BignumIntermediate::Add(heap, lhs, rhs);
-    });
-}
-
-static void BignumSubtract(DataChunk& args, ExpressionState& state,
-                           Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  std::vector<data_t> negated;
-  BinaryExecutor::Execute<bignum_t, bignum_t, string_t>(
-    args.data[0], args.data[1], result, [&](bignum_t a, bignum_t b) {
-      const BignumIntermediate lhs(a);
-      BignumIntermediate rhs(b);
-      negated.assign(rhs.data, rhs.data + rhs.size);
-      rhs.data = negated.data();
-      rhs.NegateInPlace();
-      return BignumIntermediate::Add(heap, lhs, rhs);
-    });
-}
-
-static void BignumNegate(DataChunk& args, ExpressionState& state,
-                         Vector& result) {
-  auto& heap = StringVector::GetStringHeap(result);
-  UnaryExecutor::Execute<bignum_t, string_t>(args.data[0], result,
-                                             [&](bignum_t a) {
-                                               const BignumIntermediate lhs(a);
-                                               return lhs.Negate(heap);
-                                             });
-}
-
 ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
                                         const LogicalType& right_type) {
   const auto inc = ArgProperties().StrictlyIncreasing();
@@ -624,9 +589,7 @@ ScalarFunction AddFunction::GetFunction(const LogicalType& left_type,
   switch (left_type.id()) {
     case LogicalTypeId::BIGNUM:
       if (right_type.id() == LogicalTypeId::BIGNUM) {
-        ScalarFunction function("+", {left_type, right_type},
-                                LogicalType::BIGNUM, BignumAdd);
-        function.SetFallible();
+        auto function = BignumArithmetic(BignumOperator::Add, "+");
         function.SetArgProperties({inc, inc});
         return function;
       }
@@ -968,7 +931,7 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& type) {
     func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
     return func;
   } else if (type.id() == LogicalTypeId::BIGNUM) {
-    ScalarFunction func("+", {type}, LogicalType::BIGNUM, BignumNegate);
+    auto func = BignumArithmetic(BignumOperator::Negate, "-");
     func.SetUnaryArgProperties(ArgProperties().StrictlyDecreasing());
     return func;
   } else {
@@ -1090,8 +1053,7 @@ ScalarFunction SubtractFunction::GetFunction(const LogicalType& left_type,
 
   switch (left_type.id()) {
     case LogicalTypeId::BIGNUM: {
-      ScalarFunction function("-", {left_type, right_type}, left_type,
-                              BignumSubtract);
+      auto function = BignumArithmetic(BignumOperator::Subtract, "-");
       function.SetArgProperties({ArgProperties().StrictlyIncreasing(),
                                  ArgProperties().StrictlyDecreasing()});
       return function;
@@ -1410,6 +1372,7 @@ ScalarFunctionSet OperatorMultiplyFun::GetFunctions() {
     {LogicalType::INTERVAL, LogicalType::BIGINT}, LogicalType::INTERVAL,
     ScalarFunction::BinaryFunction<interval_t, int64_t, interval_t,
                                    MultiplyOperator>));
+  multiply.AddFunction(BignumArithmetic(BignumOperator::Multiply));
   multiply.SetFallible();
 
   multiply.ApplyToFunctions(NameOperatorParameters);
@@ -1449,13 +1412,17 @@ interval_t DivideOperator::Operation(interval_t left, double right) {
   return result;
 }
 
-namespace {
-
-[[noreturn, gnu::noinline]] void ThrowDivisionByZero(ExpressionState& state) {
+void ThrowDivisionByZero(std::string_view expression) {
   throw Exception(
     ExceptionType::DIVIDE_BY_ZERO,
-    absl::StrCat("Division by zero in expression ", state.expr.ToString(),
+    absl::StrCat("Division by zero in expression ", expression,
                  ". Use TRY(...) to return NULL for this expression."));
+}
+
+namespace {
+
+[[noreturn, gnu::noinline]] void ThrowZeroDivisor(ExpressionState& state) {
+  ThrowDivisionByZero(state.expr.ToString());
 }
 
 [[noreturn, gnu::noinline]] void ThrowDivisionOverflow(int64_t left,
@@ -1482,7 +1449,7 @@ struct BinaryNumericDivideWrapper {
         ThrowDivisionOverflow(int64_t(left), int64_t(right));
       }
     } else if (right == 0) {
-      ThrowDivisionByZero(fun.get());
+      ThrowZeroDivisor(fun.get());
     } else {
       return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left,
                                                                         right);
@@ -1505,7 +1472,7 @@ struct BinaryZeroCheckWrapper {
             left, right);
         }
       }
-      ThrowDivisionByZero(fun.get());
+      ThrowZeroDivisor(fun.get());
     } else {
       return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left,
                                                                         right);
@@ -1528,7 +1495,7 @@ struct BinaryNumericDivideHugeintWrapper {
         ThrowDivisionOverflow(left, right);
       }
     } else if (right == 0) {
-      ThrowDivisionByZero(fun.get());
+      ThrowZeroDivisor(fun.get());
     } else {
       return OP::template Operation<LEFT_TYPE, RIGHT_TYPE, RESULT_TYPE>(left,
                                                                         right);
@@ -1822,6 +1789,7 @@ ScalarFunctionSet OperatorIntegerDivideFun::GetFunctions() {
         {type, type}, type, nullptr, BindDivisionByZero<DivideOperator>));
     }
   }
+  full_divide.AddFunction(BignumArithmetic(BignumOperator::Divide));
   // integer_division rewrites every `/` to `//`, including the ones whose
   // operands are not numeric at all, so `//` has to resolve everything `/`
   // resolves.
@@ -1893,6 +1861,7 @@ ScalarFunctionSet OperatorModuloFun::GetFunctions() {
                                         PropagateIntegerModuloStats));
     }
   }
+  modulo.AddFunction(BignumArithmetic(BignumOperator::Modulo));
   modulo.SetFallible();
 
   modulo.ApplyToFunctions(NameOperatorParameters);

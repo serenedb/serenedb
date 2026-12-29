@@ -24,6 +24,7 @@
 
 #include <span>
 
+#include "iresearch/types/bignum.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -396,6 +397,7 @@ class CsvScan {
   std::vector<std::unique_ptr<ExpressionExecutor>> copy_defaults;
   std::string copy_buffer;
   std::string number_buffer;
+  bignum::Text bignum_text;
   std::vector<CsvSniffColumn> sniff_columns;
   ValueParseContext sniff_context{};
   std::vector<bool> sniff_checking;

@@ -203,7 +203,7 @@ SELECT pg_advisory_xact_lock(42);
 statement error
 SELECT 1 / (SELECT 0);
 ----
-<REGEX>:(?s).*division by zero.*
+<REGEX>:(?is).*division by zero.*
 
 
 connection other

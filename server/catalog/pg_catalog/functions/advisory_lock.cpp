@@ -21,6 +21,7 @@
 #include <absl/strings/str_cat.h>
 
 #include <initializer_list>
+#include <memory>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -33,6 +34,7 @@
 #include "server/catalog/session.hpp"
 #include "server/catalog/system/function_registry.hpp"
 #include "server/catalog/types/logical.hpp"
+#include "server/planner/binder.hpp"
 #include "server/session/connection_context.hpp"
 #include "server/session/settings/settings.hpp"
 
@@ -82,13 +84,9 @@ template<Action Does, AdvisoryMode Mode, AdvisoryUntil Until>
 void AdvisoryFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                       duckdb::Vector& result) {
   auto& context = state.GetContext();
-  auto& connection = ConnectionContext::Get(context);
-  auto& session = connection.Session();
+  auto& session = ConnectionContext::Get(context).Session();
   auto& holder = session.Advisory();
   auto& locks = AdvisoryLocks::Get();
-  if constexpr (Does != Action::Unlock) {
-    connection.Transaction().TookLock();
-  }
   if constexpr (Does == Action::Lock) {
     const auto timeout =
       duckdb::Settings::Get<"lock_timeout", uint64_t>(context);
@@ -118,6 +116,14 @@ void AdvisoryFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       }
     });
   }
+}
+
+std::unique_ptr<duckdb::FunctionData> BindLock(
+  duckdb::BindScalarFunctionInput& input) {
+  if (input.HasBinder()) {
+    input.GetBinder().GetStatementProperties().takes_lock = true;
+  }
+  return nullptr;
 }
 
 duckdb::Value UnlockAll(duckdb::ClientContext& context) {
@@ -161,6 +167,7 @@ void RegisterAdvisoryLockFunctions(duckdb::BuiltinFunctions& loader) {
         const duckdb::LogicalType& result, duckdb::scalar_function_t function) {
       duckdb::ScalarFunction scalar{std::move(arguments), result,
                                     std::move(function)};
+      scalar.SetBindCallback(BindLock);
       scalar.SetRequiresOrderedExecution(true);
       scalar.SetParallelUnsafe(true);
       functions.push_back({.name = name,

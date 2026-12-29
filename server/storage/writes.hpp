@@ -388,7 +388,6 @@ class Writes {
   bool Truncates(const Store& store) const;
   void RequireAlone(const Store& store);
   bool HasChanges() const;
-  bool IsEmpty() const noexcept { return _writes.empty(); }
   bool WritesRows(const Store& store) const;
   const StoreWrites* FindDropped() const noexcept;
   [[noreturn]] void Lose(const StoreWrites& w);

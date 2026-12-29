@@ -120,9 +120,6 @@ void Transaction::BeginStatement() {
 
 void Transaction::EndStatement(duckdb::ClientContext& context) {
   _writes.CheckStatement(context);
-  if (std::exchange(_took_lock, false) && _first_query && _writes.IsEmpty()) {
-    _queried = false;
-  }
   _writes.ResetPins(!KeepsSnapshot());
 }
 

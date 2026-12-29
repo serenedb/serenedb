@@ -97,6 +97,8 @@ struct StatementProperties {
   bool executes_prepared_statement = false;
   bool parallel_unsafe = false;
   bool hide_secrets = false;
+  bool takes_lock = false;
+  bool reads_relation = false;
   idx_t parameter_count = 0;
   std::vector<FileGrant> file_grants;
   std::vector<std::string> storage_locations;

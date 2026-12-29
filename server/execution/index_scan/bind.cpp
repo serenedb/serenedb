@@ -23,7 +23,6 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <magic_enum/magic_enum.hpp>
@@ -44,6 +43,7 @@
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
+#include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sort/ordered_bytes.hpp"
 #include "server/catalog/plan_uses.hpp"
@@ -758,13 +758,13 @@ float VectorScorerOptions::EffectiveRadius() const {
     return !(radius_inclusive ? distance <= radius : distance < radius);
   };
   const auto best = score_emit == ScoreEmit::SqrtNeg ? 0.0F : kLargest;
-  const auto scores = std::views::iota(duckdb::Radix::EncodeFloat(-kLargest),
-                                       duckdb::Radix::EncodeFloat(best) + 1);
-  const auto farthest = std::ranges::partition_point(scores, outside);
-  if (farthest == scores.begin()) {
+  const auto first = duckdb::Radix::EncodeFloat(-kLargest);
+  const auto farthest =
+    irs::PartitionIndex(first, duckdb::Radix::EncodeFloat(best) + 1, outside);
+  if (farthest == first) {
     return irs::RadiusThreshold(metric, -INFINITY);
   }
-  const auto score = duckdb::Radix::DecodeFloat(*farthest);
+  const auto score = duckdb::Radix::DecodeFloat(farthest);
   return irs::RadiusThreshold(
     metric, radius_inclusive ? score : std::nextafter(score, -INFINITY));
 }

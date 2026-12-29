@@ -83,8 +83,7 @@ AggregateFunction MakeKurtosis() {
   auto result =
     AggregateFunction::UnaryAggregate<KurtosisState, double, double,
                                       KurtosisOperation<BIAS_CORRECTION>>(
-      LogicalType::DOUBLE, LogicalType::DOUBLE);
-  result.GetSignature().GetParameter(0).SetName("x");
+      LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
   result.SetFallible();
   return result;
 }

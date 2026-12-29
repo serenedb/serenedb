@@ -618,18 +618,19 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
   template<
     typename State, typename Input, typename Result, typename Op,
     AggregateDestructorType Destructor = AggregateDestructorType::STANDARD>
-  static AggregateFunction UnaryAggregate(
-    const LogicalType& input_type, const LogicalType& return_type,
-    FunctionNullHandling null_handling =
-      FunctionNullHandling::DEFAULT_NULL_HANDLING) {
+  static AggregateFunction UnaryAggregate(const LogicalType& input_type,
+                                          const LogicalType& return_type,
+                                          const char* name = nullptr) {
     AggregateFunction result{{input_type},
                              return_type,
                              StateSize<State>,
                              StateInitialize<State, Op, Destructor>,
                              UnaryScatterUpdate<State, Input, Op>,
                              StateCombine<State, Op>,
-                             StateFinalize<State, Result, Op>,
-                             null_handling};
+                             StateFinalize<State, Result, Op>};
+    if (name) {
+      result.GetSignature().GetParameter(0).SetName(name);
+    }
     if constexpr (AggregateExecutor::HasClusteredLocalState<Op, State>::value ||
                   AggregateExecutor::HasClusteredOperation<Op, Input,
                                                            State>::value) {

@@ -68,11 +68,9 @@ struct SkewnessOperation : PowerSumOperation {
 }  // namespace
 
 AggregateFunction SkewnessFun::GetFunction() {
-  auto fun = AggregateFunction::UnaryAggregate<SkewState, double, double,
-                                               SkewnessOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
-  fun.GetSignature().GetParameter(0).SetName("x");
-  return fun;
+  return AggregateFunction::UnaryAggregate<SkewState, double, double,
+                                           SkewnessOperation>(
+    LogicalType::DOUBLE, LogicalType::DOUBLE, "x");
 }
 
 }  // namespace duckdb

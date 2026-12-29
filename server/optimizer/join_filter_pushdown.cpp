@@ -1019,26 +1019,22 @@ static void SimplifyJoinFilterCastChain(JoinFilterPushdownColumn& column,
     return;
   }
   const auto& cast_functions = CastFunctionSet::Get();
-  optional_ptr<const Expression> current = column.input_expression.get();
   idx_t cast_count = 0;
-  while (BoundCastExpression::IsCast(*current)) {
-    auto& cast = downCast<BoundFunctionExpression>(*current);
-    const auto& source_type = BoundCastExpression::Child(cast).GetReturnType();
-    const auto& target_type = cast.GetReturnType();
-    if (!IsJoinFilterPushdownIntegralType(source_type) ||
-        !IsJoinFilterPushdownIntegralType(target_type) ||
-        !RuntimeFilterCastUtil::IsBuiltinCast(cast) ||
-        cast_functions.CanOverrideDefaultCast(source_type, target_type)) {
-      return;
-    }
-    cast_count++;
-    current = BoundCastExpression::Child(cast);
-  }
+  const auto& input = BoundCastExpression::BelowCasts(
+    *column.input_expression, [&](const auto& cast, const auto& child) {
+      const auto& source_type = child.GetReturnType();
+      const auto& target_type = cast.GetReturnType();
+      cast_count++;
+      return IsJoinFilterPushdownIntegralType(source_type) &&
+             IsJoinFilterPushdownIntegralType(target_type) &&
+             RuntimeFilterCastUtil::IsBuiltinCast(cast) &&
+             !cast_functions.CanOverrideDefaultCast(source_type, target_type);
+    });
   const bool is_compressed =
     CMUtils::GetExpressionType(*column.input_expression) ==
     CMExpressionType::CAST;
   if ((cast_count < 2 && !is_compressed) ||
-      current->GetExpressionClass() != ExpressionClass::BOUND_REF ||
+      input.GetExpressionClass() != ExpressionClass::BOUND_REF ||
       cast_functions.CanOverrideDefaultCast(
         column.storage_type, column.input_expression->GetReturnType())) {
     return;

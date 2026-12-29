@@ -275,37 +275,19 @@ void QueryGraphManager::GetColumnBinding(const Expression& root_expr,
 
 void QueryGraphManager::GetEquivalenceBinding(const Expression& expression,
                                               ColumnBinding& binding) {
-  switch (expression.GetExpressionClass()) {
-    case ExpressionClass::BOUND_COLUMN_REF: {
-      auto& colref = downCast<BoundColumnRefExpression>(expression);
-      D_ASSERT(colref.Depth() == 0);
-      if (!colref.Binding().table_index.IsValid()) {
-        return;
-      }
-      auto normalized =
-        relation_manager.TryNormalizeBinding(colref.Binding(), binding);
-      D_ASSERT(normalized);
-      if (!normalized) {
-        return;
-      }
-      return;
-    }
-    case ExpressionClass::BOUND_FUNCTION: {
-      if (!BoundCastExpression::IsCast(expression)) {
-        return;
-      }
-      auto& cast = downCast<BoundFunctionExpression>(expression);
-      if (BoundCastExpression::IsTryCast(cast) ||
-          !BoundCastExpression::CastIsInvertible(
-            BoundCastExpression::SourceType(cast), cast.GetReturnType())) {
-        return;
-      }
-      GetEquivalenceBinding(BoundCastExpression::Child(cast), binding);
-      return;
-    }
-    default:
-      return;
+  const auto& column = BoundCastExpression::BelowCasts(
+    expression, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return;
   }
+  const auto& colref = downCast<BoundColumnRefExpression>(column);
+  D_ASSERT(colref.Depth() == 0);
+  if (!colref.Binding().table_index.IsValid()) {
+    return;
+  }
+  [[maybe_unused]] const auto normalized =
+    relation_manager.TryNormalizeBinding(colref.Binding(), binding);
+  D_ASSERT(normalized);
 }
 
 static std::unique_ptr<LogicalOperator> PushFilter(

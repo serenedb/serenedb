@@ -184,20 +184,12 @@ std::vector<ColumnBinding> KeysOf(LogicalOperator& op,
 }
 
 std::optional<ColumnBinding> GetComparedColumn(const Expression& operand) {
-  std::reference_wrapper<const Expression> column = operand;
-  while (BoundCastExpression::IsCast(column)) {
-    auto& child = BoundCastExpression::Child(
-      downCast<BoundFunctionExpression>(column.get()));
-    if (!BoundCastExpression::CastIsInvertible(child.GetReturnType(),
-                                               column.get().GetReturnType())) {
-      return std::nullopt;
-    }
-    column = child;
-  }
-  if (column.get().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+  const auto& column = BoundCastExpression::BelowCasts(
+    operand, BoundCastExpression::KeepsValuesDistinct);
+  if (column.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
     return std::nullopt;
   }
-  return downCast<BoundColumnRefExpression>(column.get()).Binding();
+  return downCast<BoundColumnRefExpression>(column).Binding();
 }
 
 JoinType GetJoinType(const LogicalOperator& op) {

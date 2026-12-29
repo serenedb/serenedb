@@ -88,19 +88,12 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
   }
   const auto& children = function.GetChildren();
   SDB_ASSERT(children.size() == 2);
-  const auto* column = children[0].get();
-  if (duckdb::BoundCastExpression::IsCast(*column)) {
-    const auto& cast =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*column);
-    SDB_ASSERT(cast.GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR);
-    if (duckdb::BoundCastExpression::SourceType(cast).id() !=
-        duckdb::LogicalTypeId::VARCHAR) {
-      return std::nullopt;
-    }
-    column = &duckdb::BoundCastExpression::Child(cast);
-  }
+  const auto& column = duckdb::BoundCastExpression::BelowCasts(
+    *children[0], [](const auto&, const auto& child) {
+      return child.GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR;
+    });
   auto text = Constant<std::string>(*children[1]);
-  if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(*column) || !text ||
+  if (!duckdb::ExpressionFilter::IsSimpleFilterColumnRef(column) || !text ||
       text->empty()) {
     return std::nullopt;
   }

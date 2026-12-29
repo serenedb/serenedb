@@ -210,8 +210,8 @@ constexpr int64_t kMaxArraySize = 134217727;
 constexpr size_t kMaxArrayDims = 6;
 
 size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
-  const auto* dims = input.GetArguments()[1].get();
-  if (dims->IsFoldable() || dims->HasParameter()) {
+  const auto& argument = *input.GetArguments()[1];
+  if (argument.IsFoldable() || argument.HasParameter()) {
     const auto value = input.GetConstant(1);
     if (value.IsNull()) {
       return 1;
@@ -221,13 +221,10 @@ size_t BoundDimensionCount(duckdb::BindScalarFunctionInput& input) {
                    duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER));
     return std::max<size_t>(duckdb::ListValue::GetChildren(list).size(), 1);
   }
-  while (duckdb::BoundCastExpression::IsCast(*dims)) {
-    dims = &duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims));
-  }
-  if (dims->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+  const auto& dims = duckdb::BoundCastExpression::BelowCasts(argument);
+  if (dims.GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     const auto& function =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*dims);
+      irs::utils::downCast<duckdb::BoundFunctionExpression>(dims);
     if (function.Function().GetName().GetIdentifierName() == "list_value") {
       return std::max<size_t>(function.GetChildren().size(), 1);
     }

@@ -73,21 +73,14 @@ void OuterJoinSimplification::AddRequiredColumns(
 bool OuterJoinSimplification::GetColumnBinding(const Expression& expr,
                                                ColumnBinding& binding,
                                                bool preserves_nulls) {
-  if (expr.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-    if (!BoundCastExpression::IsCast(expr)) {
-      return false;
-    }
-    auto& cast = downCast<BoundFunctionExpression>(expr);
-    if (preserves_nulls &&
-        (BoundCastExpression::IsTryCast(cast) ||
-         !BoundCastExpression::CastIsInvertible(
-           BoundCastExpression::SourceType(cast), cast.GetReturnType()))) {
-      return false;
-    }
-    return GetColumnBinding(BoundCastExpression::Child(cast), binding,
-                            preserves_nulls);
+  const auto& column = preserves_nulls
+                         ? BoundCastExpression::BelowCasts(
+                             expr, BoundCastExpression::KeepsValuesDistinct)
+                         : BoundCastExpression::BelowCasts(expr);
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+    return false;
   }
-  binding = downCast<BoundColumnRefExpression>(expr).Binding();
+  binding = downCast<BoundColumnRefExpression>(column).Binding();
   return true;
 }
 

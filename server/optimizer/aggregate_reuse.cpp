@@ -52,17 +52,10 @@ struct AggregateJoinCandidate {
 
 optional_idx GetInvertibleReferenceIndex(const Expression& expression,
                                          LogicalOperator& input) {
-  auto result = GetDirectReferenceIndex(expression, input);
-  if (result.IsValid() || !BoundCastExpression::IsCast(expression)) {
-    return result;
-  }
-  auto& cast = downCast<BoundFunctionExpression>(expression);
-  if (!BoundCastExpression::CastIsInvertible(
-        BoundCastExpression::SourceType(cast),
-        BoundCastExpression::TargetType(cast))) {
-    return optional_idx();
-  }
-  return GetInvertibleReferenceIndex(BoundCastExpression::Child(cast), input);
+  return GetDirectReferenceIndex(
+    BoundCastExpression::BelowCasts(expression,
+                                    BoundCastExpression::KeepsValuesDistinct),
+    input);
 }
 
 std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator& op,

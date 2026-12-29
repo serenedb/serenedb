@@ -136,17 +136,12 @@ irs::NullCheckKind DetectNullCheck(const duckdb::Expression& expr) {
   if (children.size() != 1) {
     return irs::NullCheckKind::None;
   }
-  const auto* ref = children.front().get();
-  while (duckdb::BoundCastExpression::IsCast(*ref)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
-    if (duckdb::BoundCastExpression::CastCanThrow(
-          child.GetReturnType(), ref->GetReturnType(), false)) {
-      return irs::NullCheckKind::None;
-    }
-    ref = &child;
-  }
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
+  const auto& ref = duckdb::BoundCastExpression::BelowCasts(
+    *children.front(), [](const auto& cast, const auto& child) {
+      return !duckdb::BoundCastExpression::CastCanThrow(
+        child.GetReturnType(), cast.GetReturnType(), false);
+    });
+  if (ref.GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF) {
     return irs::NullCheckKind::None;
   }
   return type == duckdb::ExpressionType::OPERATOR_IS_NULL
@@ -434,18 +429,10 @@ float StaticScoreFloor(const duckdb::Expression& expr, bool& exact) {
       type != duckdb::ExpressionType::COMPARE_GREATERTHANOREQUALTO) {
     return kNone;
   }
-  const auto* ref = &score;
-  while (duckdb::BoundCastExpression::IsCast(*ref)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*ref));
-    if (ref->GetReturnType().id() != duckdb::LogicalTypeId::DOUBLE ||
-        child.GetReturnType().id() != duckdb::LogicalTypeId::FLOAT) {
-      return kNone;
-    }
-    ref = &child;
-  }
+  const auto& ref = duckdb::BoundCastExpression::BelowCasts(
+    score, duckdb::BoundCastExpression::WidensFloat);
   const auto* val = duckdb::BoundConstantExpression::TryGetNotNull(bound);
-  if (ref->GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF || !val ||
+  if (ref.GetExpressionClass() != duckdb::ExpressionClass::BOUND_REF || !val ||
       !val->type().IsNumeric()) {
     return kNone;
   }

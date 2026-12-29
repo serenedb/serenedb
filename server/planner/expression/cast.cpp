@@ -173,6 +173,25 @@ bool BoundCastExpression::CastIsInvertible(const LogicalType& source_type,
          kept == CastFidelity::UnorderedValue || kept == CastFidelity::Value;
 }
 
+static bool TryCastCanFail(const BoundFunctionExpression& cast_expr,
+                           const LogicalType& source_type) {
+  return BoundCastExpression::IsTryCast(cast_expr) &&
+         BoundCastExpression::CastCanThrow(source_type,
+                                           cast_expr.GetReturnType(), false);
+}
+
+bool BoundCastExpression::KeepsValuesDistinct(
+  const BoundFunctionExpression& cast_expr, const Expression& child) {
+  return CastIsInvertible(child.GetReturnType(), cast_expr.GetReturnType()) &&
+         !TryCastCanFail(cast_expr, child.GetReturnType());
+}
+
+bool BoundCastExpression::WidensFloat(const BoundFunctionExpression& cast_expr,
+                                      const Expression& child) {
+  return cast_expr.GetReturnType().id() == LogicalTypeId::DOUBLE &&
+         child.GetReturnType().id() == LogicalTypeId::FLOAT;
+}
+
 bool BoundCastExpression::CanCompareSource(
   const BoundFunctionExpression& cast_expr, ExpressionType comparison) {
   const auto source_type = SourceType(cast_expr);
@@ -183,8 +202,7 @@ bool BoundCastExpression::CanCompareSource(
     !IsEqualityComparison(NegateComparisonExpression(comparison));
   return (kept == CastFidelity::Value ||
           (kept == CastFidelity::UnorderedValue && !by_order)) &&
-         (!IsTryCast(cast_expr) ||
-          !CastCanThrow(source_type, target_type, false));
+         !TryCastCanFail(cast_expr, source_type);
 }
 
 std::optional<Value> BoundCastExpression::TryInvertConstant(

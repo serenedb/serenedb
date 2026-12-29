@@ -360,21 +360,6 @@ bool ZonedTyped(const LogicalType& type) {
          type.id() == LogicalTypeId::TIMESTAMP_TZ_NS;
 }
 
-optional_ptr<Expression> UnwrapDateCasts(optional_ptr<Expression> expr) {
-  while (expr && BoundCastExpression::IsCast(*expr)) {
-    auto& cast = downCast<BoundFunctionExpression>(*expr);
-    auto& child = BoundCastExpression::ChildMutable(cast);
-    if (BoundCastExpression::IsTryCast(cast) || !DateTyped(cast) ||
-        !DateTyped(*child) ||
-        ZonedTyped(cast.GetReturnType()) !=
-          ZonedTyped(child->GetReturnType())) {
-      return nullptr;
-    }
-    expr = child.get();
-  }
-  return expr;
-}
-
 bool IsEpochBase(const Folder& folder, Expression& expr,
                  optional_ptr<Expression>& column, idx_t& columns) {
   auto& children = downCast<BoundFunctionExpression>(expr).GetChildrenMutable();
@@ -392,14 +377,22 @@ bool IsEpochBase(const Folder& folder, Expression& expr,
       argument = children[1].get();
     }
   }
-  argument = UnwrapDateCasts(argument);
-  if (!argument ||
-      argument->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
-      !DateTyped(*argument)) {
+  if (!argument) {
+    return false;
+  }
+  auto& below = BoundCastExpression::BelowCasts(
+    *argument, [](const auto& cast, const auto& child) {
+      return !BoundCastExpression::IsTryCast(cast) && DateTyped(cast) &&
+             DateTyped(child) &&
+             ZonedTyped(cast.GetReturnType()) ==
+               ZonedTyped(child.GetReturnType());
+    });
+  if (below.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF ||
+      !DateTyped(below)) {
     return false;
   }
   columns++;
-  column = argument;
+  column = below;
   return true;
 }
 
@@ -1030,15 +1023,11 @@ class CompositeBucketRewrite : public WrappedBucketRewrite {
 };
 
 Expression& StripVarcharCasts(Expression& expr) {
-  std::reference_wrapper<Expression> current(expr);
-  while (BoundCastExpression::IsCast(current.get()) &&
-         current.get().GetReturnType().id() == LogicalTypeId::VARCHAR &&
-         !BoundCastExpression::IsTryCast(
-           downCast<BoundFunctionExpression>(current.get()))) {
-    current = *BoundCastExpression::ChildMutable(
-      downCast<BoundFunctionExpression>(current.get()));
-  }
-  return current.get();
+  return BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto&) {
+      return cast.GetReturnType().id() == LogicalTypeId::VARCHAR &&
+             !BoundCastExpression::IsTryCast(cast);
+    });
 }
 
 bool IsConcat(const Expression& expr) {

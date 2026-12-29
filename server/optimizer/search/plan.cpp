@@ -528,20 +528,15 @@ connector::VectorScorerOptions MakeVectorScorer(
 }
 
 const duckdb::Expression& PeelArrayToListCast(const duckdb::Expression& expr) {
-  if (!duckdb::BoundCastExpression::IsCast(expr)) {
-    return expr;
-  }
-  const auto& child = duckdb::BoundCastExpression::Child(
-    irs::utils::downCast<duckdb::BoundFunctionExpression>(expr));
-  const auto& from = child.GetReturnType();
-  const auto& to = expr.GetReturnType();
-  if (from.id() != duckdb::LogicalTypeId::ARRAY ||
-      to.id() != duckdb::LogicalTypeId::LIST ||
-      duckdb::ArrayType::GetChildType(from) !=
-        duckdb::ListType::GetChildType(to)) {
-    return expr;
-  }
-  return child;
+  return duckdb::BoundCastExpression::BelowCasts(
+    expr, [](const auto& cast, const auto& child) {
+      const auto& from = child.GetReturnType();
+      const auto& to = cast.GetReturnType();
+      return from.id() == duckdb::LogicalTypeId::ARRAY &&
+             to.id() == duckdb::LogicalTypeId::LIST &&
+             duckdb::ArrayType::GetChildType(from) ==
+               duckdb::ListType::GetChildType(to);
+    });
 }
 
 namespace {
@@ -1199,30 +1194,20 @@ void RewriteSearchCalls(std::unique_ptr<duckdb::LogicalOperator>& plan,
 // cast and an optional unary negation (`-(col)`). `negated` reports whether the
 // negation was present -- the caller folds it into the comparison.
 std::optional<duckdb::ColumnBinding> ScoreSideBinding(
-  const duckdb::Expression* e, bool& negated) {
+  const duckdb::Expression& side, bool& negated) {
+  using duckdb::BoundCastExpression;
   negated = false;
-  const auto strip_casts = [](const duckdb::Expression* x) {
-    while (x && duckdb::BoundCastExpression::IsCast(*x)) {
-      const auto& child = duckdb::BoundCastExpression::Child(
-        irs::utils::downCast<duckdb::BoundFunctionExpression>(*x));
-      if (x->GetReturnType().id() != duckdb::LogicalTypeId::DOUBLE ||
-          child.GetReturnType().id() != duckdb::LogicalTypeId::FLOAT) {
-        break;
-      }
-      x = &child;
-    }
-    return x;
-  };
-  e = strip_casts(e);
-  if (e && e->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
+  const auto* e =
+    &BoundCastExpression::BelowCasts(side, BoundCastExpression::WidensFloat);
+  if (e->GetExpressionClass() == duckdb::ExpressionClass::BOUND_FUNCTION) {
     const auto& fn = irs::utils::downCast<duckdb::BoundFunctionExpression>(*e);
     if (fn.Function().GetName() == "-" && fn.GetChildren().size() == 1) {
       negated = true;
-      e = strip_casts(fn.GetChildren()[0].get());
+      e = &BoundCastExpression::BelowCasts(*fn.GetChildren()[0],
+                                           BoundCastExpression::WidensFloat);
     }
   }
-  if (!e ||
-      e->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
+  if (e->GetExpressionClass() != duckdb::ExpressionClass::BOUND_COLUMN_REF) {
     return std::nullopt;
   }
   return irs::utils::downCast<duckdb::BoundColumnRefExpression>(*e).Binding();
@@ -1274,11 +1259,11 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
     bool negated = false;
     bool score_on_left = true;
     duckdb::Expression* const_side = cmp_right.get();
-    auto binding = ScoreSideBinding(cmp_left.get(), negated);
+    auto binding = ScoreSideBinding(*cmp_left, negated);
     if (!is_score(binding)) {
       score_on_left = false;
       const_side = cmp_left.get();
-      binding = ScoreSideBinding(cmp_right.get(), negated);
+      binding = ScoreSideBinding(*cmp_right, negated);
       if (!is_score(binding)) {
         continue;
       }

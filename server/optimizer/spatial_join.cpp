@@ -146,19 +146,14 @@ static bool IsSpatialJoinPredicate(
 // Look through GEOMETRY->GEOMETRY casts down to a plain column reference
 static bool TryGetProbeColumnBinding(const Expression& expr,
                                      ColumnBinding& binding) {
-  std::reference_wrapper<const Expression> current = expr;
-  while (BoundCastExpression::IsCast(current.get())) {
-    auto& child = BoundCastExpression::Child(
-      downCast<BoundFunctionExpression>(current.get()));
-    if (child.GetReturnType().id() != LogicalTypeId::GEOMETRY) {
-      return false;
-    }
-    current = child;
-  }
-  if (current.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+  const auto& column =
+    BoundCastExpression::BelowCasts(expr, [](const auto&, const auto& child) {
+      return child.GetReturnType().id() == LogicalTypeId::GEOMETRY;
+    });
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  binding = downCast<BoundColumnRefExpression>(current.get()).Binding();
+  binding = downCast<BoundColumnRefExpression>(column).Binding();
   return true;
 }
 

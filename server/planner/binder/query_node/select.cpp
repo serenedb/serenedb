@@ -562,10 +562,7 @@ static void NameAfterSubquery(const BoundSelectNode& node,
     }
     part = node.groups.group_expressions[column.column_index].get();
   }
-  while (BoundCastExpression::IsCast(*part)) {
-    part =
-      &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*part));
-  }
+  part = &BoundCastExpression::BelowCasts(*part);
   if (part->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
     return;
   }

@@ -2346,15 +2346,11 @@ bool HasQueryModifier(const duckdb::LogicalType& type) {
 }
 
 const duckdb::Value* TryGetUnmodifiedConstant(const duckdb::Expression& expr) {
-  const auto* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    if (HasQueryModifier(cur->GetReturnType())) {
-      return nullptr;
-    }
-    cur = &duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
-  }
-  return duckdb::BoundConstantExpression::TryGet(*cur);
+  return duckdb::BoundConstantExpression::TryGet(
+    duckdb::BoundCastExpression::BelowCasts(
+      expr, [](const auto& cast, const auto&) {
+        return !HasQueryModifier(cast.GetReturnType());
+      }));
 }
 
 bool TryDispatchTokenizeCast(BoolTarget parent, const FilterContext& ctx,
@@ -2615,16 +2611,11 @@ bool HoldsEveryValue(const duckdb::LogicalType& to,
 }  // namespace
 
 const duckdb::Value* TryGetConstant(const duckdb::Expression& expr) {
-  const auto* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    const auto& child = duckdb::BoundCastExpression::Child(
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur));
-    if (!HoldsEveryValue(cur->GetReturnType(), child.GetReturnType())) {
-      return nullptr;
-    }
-    cur = &child;
-  }
-  return duckdb::BoundConstantExpression::TryGet(*cur);
+  return duckdb::BoundConstantExpression::TryGet(
+    duckdb::BoundCastExpression::BelowCasts(
+      expr, [](const auto& cast, const auto& child) {
+        return HoldsEveryValue(cast.GetReturnType(), child.GetReturnType());
+      }));
 }
 
 namespace {
@@ -3145,29 +3136,20 @@ const duckdb::Expression& UnwrapTSQueryCast(const duckdb::Expression& expr) {
            type.id() == duckdb::LogicalTypeId::BLOB ||
            type.id() == duckdb::LogicalTypeId::STRING_LITERAL;
   };
-  const duckdb::Expression* cur = &expr;
-  while (duckdb::BoundCastExpression::IsCast(*cur)) {
-    const auto& cast =
-      irs::utils::downCast<duckdb::BoundFunctionExpression>(*cur);
+  return duckdb::BoundCastExpression::BelowCasts(expr, [&](const auto& cast,
+                                                           const auto& child) {
     const auto& target = cast.GetReturnType();
-    const auto& source =
-      duckdb::BoundCastExpression::Child(cast).GetReturnType();
+    const auto& source = child.GetReturnType();
     // Modifier-bearing casts must be preserved so the walker sees them.
     if (!TryGetTokenizerModifier(target).empty() || HasQueryModifier(target)) {
-      break;
+      return false;
     }
     // Peel transit casts between string-ish types and the TSQUERY
     // struct family only -- a plain VARCHAR->VARCHAR cast must stay.
-    const auto in_family = [&](const duckdb::LogicalType& type) {
-      return irs::pg::IsTsquery(type) || is_stringish(type);
-    };
-    if ((!irs::pg::IsTsquery(target) && !irs::pg::IsTsquery(source)) ||
-        !in_family(target) || !in_family(source)) {
-      break;
-    }
-    cur = &duckdb::BoundCastExpression::Child(cast);
-  }
-  return *cur;
+    return irs::pg::IsTsquery(target)
+             ? irs::pg::IsTsquery(source) || is_stringish(source)
+             : is_stringish(target) && irs::pg::IsTsquery(source);
+  });
 }
 
 template<typename T>

@@ -31,8 +31,10 @@
 #include "iresearch/index/docs_mask/document_mask.hpp"
 #include "iresearch/index/segment/reader.hpp"
 #include "iresearch/index/segment/view.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/search/filters/boolean.hpp"
+#include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/term.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/assert.hpp"
@@ -54,6 +56,17 @@ SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
   : row_group_size{row_group_size}, docs{segment.Docs()} {
   starts = segment.Base().Reader().RowGroupStarts();
+}
+
+void SegmentRowGroups::Divide(uint64_t rows) {
+  SDB_ASSERT(!IsDivided());
+  std::vector<uint64_t> divided;
+  for (uint32_t rg = 0; rg != Count(); ++rg) {
+    for (auto row = Begin(rg); row < End(rg); row += rows) {
+      divided.push_back(row);
+    }
+  }
+  parts = std::move(divided);
 }
 
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
@@ -80,8 +93,9 @@ irs::detail::FoldReach ScanGlobalState::UnitSpan(
                      !segment.skips && segment.groups.Count() <= fold_rgs)) {
     return {0, folds};
   }
-  return {static_cast<irs::doc_id_t>(in_order ? unit.rows.end - unit.rows.begin
-                                              : rg_size),
+  return {static_cast<irs::doc_id_t>(in_order || segment.groups.IsDivided()
+                                       ? unit.rows.end - unit.rows.begin
+                                       : rg_size),
           folds};
 }
 
@@ -635,6 +649,55 @@ bool RunsOneThreadPerCore(const ScanGlobalState& g, uint64_t threads) {
          kFewRowsPerThread * static_cast<double>(threads);
 }
 
+void DivideRowGroups(ScanGlobalState& g, duckdb::ClientContext& context,
+                     uint64_t threads) {
+  constexpr uint64_t kLeastBytes = uint64_t{1} << 20;
+  constexpr uint64_t kPartsPerThread = 4;
+  std::vector<irs::field_id> fields;
+  for (const auto& filter : g.col_filters) {
+    fields.push_back(filter.field);
+  }
+  for (const auto& projection : g.cs_projections) {
+    fields.push_back(static_cast<irs::field_id>(projection.column_id));
+  }
+  absl::c_sort(fields);
+  fields.erase(std::ranges::unique(fields).begin(), fields.end());
+
+  std::vector<uint64_t> bytes(g.total_segments);
+  const auto is_large = [&](uint32_t seg, uint64_t part) {
+    return bytes[seg] / g.segments[seg].groups.Count() >= 2 * part;
+  };
+  std::vector<uint32_t> large;
+  std::vector<duckdb::FileRange> blocks;
+  for (const auto seg : g.segment_order) {
+    blocks.clear();
+    bytes[seg] = CollectBlocks(g.reader[seg].Base().Reader(), fields,
+                               {.end = g.reader[seg].Docs()}, blocks);
+    if (is_large(seg, kLeastBytes)) {
+      large.push_back(seg);
+    }
+  }
+  if (g.shape != ScanShape::ColScan) {
+    irs::On(context)(large.size(), [&](size_t i) {
+      const auto seg = large[i];
+      const auto& query = EnsureSegmentQuery(g, nullptr, seg);
+      bytes[seg] =
+        static_cast<uint64_t>(static_cast<double>(bytes[seg]) *
+                              query.EstimateMatches() / g.reader[seg].Docs());
+    });
+  }
+  const auto part =
+    std::max(kLeastBytes, absl::c_accumulate(bytes, uint64_t{0}) /
+                            (kPartsPerThread * threads));
+  for (const auto seg : large) {
+    if (is_large(seg, part)) {
+      const auto vectors =
+        part * g.reader[seg].Docs() / bytes[seg] / STANDARD_VECTOR_SIZE;
+      g.segments[seg].groups.Divide((vectors + 1) * STANDARD_VECTOR_SIZE);
+    }
+  }
+}
+
 struct PlacedRun {
   uint32_t seg = 0;
   UnitRows rows;
@@ -738,11 +801,17 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
                 [&](uint32_t seg) { return live_count(seg) == 0; });
 
   const auto& version = *g.view.version;
+  const bool one_reader_in_order =
+    !ordered && !g.in_order && version.insertion_order &&
+    (threads == 1 || version.LiveDocs() <= g.rg_size) &&
+    duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
+  if ((EmitsUnits(g.shape) || g.shape == ScanShape::Count) && g.splittable &&
+      row_groups < 2 * threads && threads > 1 && !ordered &&
+      !one_reader_in_order && !bind.partitions_to_scan && !g.scorer_obj &&
+      !g.nearest) {
+    DivideRowGroups(g, context, threads);
+  }
   if (!ordered && !g.in_order) {
-    const bool one_reader_in_order =
-      version.insertion_order &&
-      (threads == 1 || version.LiveDocs() <= g.rg_size) &&
-      duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
     absl::c_sort(g.segment_order, [&](uint32_t l, uint32_t r) {
       return one_reader_in_order
                ? version.entries[l]->runs->front().place <

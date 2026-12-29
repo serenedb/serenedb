@@ -92,6 +92,7 @@ class GeoQuery : public QueryBuilderImpl<GeoQuery> {
     SDB_ASSERT(_candidates && _candidates->Kind() != QueryKind::Empty);
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
     _estimate_max = _candidates->EstimateMax();
+    _estimate_matches = _candidates->EstimateMatches();
   }
 
   struct Recipe {

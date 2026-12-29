@@ -334,7 +334,7 @@ class ScanUnits {
       .seg = run.seg,
       .rg_begin = rg,
       .rg_end = rg + 1,
-      .live = run.rows.begin <= first ? 1U : 0U,
+      .live = run.rows.begin <= first && run.groups->OpensRowGroup(rg),
       .whole = false,
       .rows = {.begin = std::max(run.rows.begin, first),
                .end = std::min(run.rows.end, run.groups->End(rg))},
@@ -875,6 +875,9 @@ void BuildMultiColumnChecks(const ScanGlobalState& g,
                             std::vector<MultiColumnCheck>& checks);
 bool RowGroupLive(duckdb::ClientContext& context, RowGroupChecks& checks,
                   uint64_t begin, uint64_t end);
+uint64_t CollectBlocks(const irs::SegmentReader& col_reader,
+                       std::span<const irs::field_id> fields, UnitRows rows,
+                       std::vector<duckdb::FileRange>& extents);
 void PlanReadAhead(ScanGlobalState& g, duckdb::ClientContext& context);
 void StartReadAhead(ScanGlobalState& g, ScanLocalState& l);
 void MoveReadAhead(ScanGlobalState& g, ScanLocalState& l, uint64_t row);

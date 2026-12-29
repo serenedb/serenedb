@@ -195,6 +195,54 @@ TEST(ScanUnits, RunsAreCutAtRowGroupsAndClaimedInTheirOrder) {
   EXPECT_EQ(units.Size(), units.Claimed());
 }
 
+TEST(ScanUnits, PartsOfARowGroupCountItOnce) {
+  const std::array<uint64_t, 3> starts{0, 250, 260};
+  auto uneven = Groups(4);
+  uneven.starts = starts;
+  auto even = Groups(3);
+  even.docs = 230;
+  uneven.Divide(100);
+  even.Divide(60);
+  EXPECT_TRUE(uneven.IsDivided());
+  EXPECT_EQ((std::vector<uint64_t>{0, 100, 200, 250, 260, 360}), uneven.parts);
+  EXPECT_EQ((std::vector<uint64_t>{0, 60, 100, 160, 200}), even.parts);
+  for (const auto* groups : {&uneven, &even}) {
+    for (uint32_t part = 0; part != groups->Count(); ++part) {
+      EXPECT_EQ(part, groups->Of(groups->Begin(part)));
+      EXPECT_EQ(part, groups->Of(groups->End(part) - 1));
+    }
+  }
+
+  ScanUnits units;
+  units.Reserve(3);
+  units.Add(0, uneven, {.begin = 0, .end = 170}, {}, false, 0);
+  units.Add(1, even, {.begin = 0, .end = 230}, {}, false, 170);
+  units.Add(0, uneven, {.begin = 170, .end = 400}, {}, false, 400);
+  units.Seal(2, 1);
+  using Rows = std::array<uint64_t, 4>;
+  std::vector<Rows> parts;
+  ScanUnits::Range range;
+  for (uint32_t run = 0; units.ClaimNext(range, run);) {
+    const auto unit = units.At(run, range.next);
+    parts.push_back({unit.seg, unit.rows.begin, unit.rows.end, unit.live});
+  }
+  EXPECT_EQ((std::vector<Rows>{
+              {0, 0, 100, 1},
+              {0, 100, 170, 0},
+              {1, 0, 60, 1},
+              {1, 60, 100, 0},
+              {1, 100, 160, 1},
+              {1, 160, 200, 0},
+              {1, 200, 230, 1},
+              {0, 170, 200, 0},
+              {0, 200, 250, 0},
+              {0, 250, 260, 1},
+              {0, 260, 360, 1},
+              {0, 360, 400, 0},
+            }),
+            parts);
+}
+
 TEST(ScanUnits, ASegmentIsDoneWithTheLastUnitOfAllItsRuns) {
   const auto groups = Groups(5);
   ScanUnits units;

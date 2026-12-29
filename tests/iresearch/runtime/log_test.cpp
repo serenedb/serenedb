@@ -56,4 +56,17 @@ TEST(FatalMessageTest, IsPrintedWhateverIsLogged) {
   }
 }
 
+TEST(LogWithoutLoggerTest, TakesWarningsAndWorse) {
+  absl::Cleanup restore = [] {
+    irs::log::SetLogger(&irs::Runtime::Get().Logs().GlobalLogger());
+  };
+  irs::log::SetLogger(nullptr);
+  EXPECT_FALSE(
+    irs::log::IsEnabled(duckdb::LogLevel::LOG_INFO, irs::log::GENERAL));
+  EXPECT_TRUE(
+    irs::log::IsEnabled(duckdb::LogLevel::LOG_WARNING, irs::log::GENERAL));
+  EXPECT_TRUE(
+    irs::log::IsEnabled(duckdb::LogLevel::LOG_FATAL, irs::log::GENERAL));
+}
+
 }  // namespace

@@ -275,6 +275,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
     QuantileFrames<INPUT_TYPE> frames(partition, g_state, l_state,
                                       {subframes_per_row, count},
                                       kDeviationSelects);
+    const idx_t most_scanned = frames.tree ? kMaxScannedDeviations : 0;
     std::vector<Deviation> deviations;
     int64_t hint = 0;
     idx_t interpolated = 1;
@@ -289,7 +290,7 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
       const MAD mad{
         SelectQuantile<INPUT_TYPE, MEDIAN_TYPE>(interp, select, result)};
 
-      if ((frames.tree && n <= kMaxScannedDeviations) ||
+      if (n <= most_scanned ||
           (std::is_floating_point_v<MEDIAN_TYPE> &&
            !Value::IsFinite(mad.median))) {
         deviations.clear();

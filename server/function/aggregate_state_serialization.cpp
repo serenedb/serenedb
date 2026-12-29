@@ -11,6 +11,7 @@
 
 #include "server/function/aggregate_state_serialization.hpp"
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/memory/arena_allocator.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/list.hpp"
@@ -219,7 +220,9 @@ static void DeserializeField(const LogicalType& type,
                              const Vector& input_vec, idx_t count,
                              data_ptr_t dest_buffer, idx_t stride, idx_t base,
                              ArenaAllocator& allocator,
-                             StateMemoryOwnership ownership) {
+                             StateMemoryOwnership ownership,
+                             const idx_t* list_repeats = nullptr) {
+  SDB_ASSERT(!list_repeats || field.kind == AggregateFieldKind::LIST);
   switch (field.kind) {
     case AggregateFieldKind::OPTIONAL_VALUE: {
       D_ASSERT(field.children.size() == 1);
@@ -340,8 +343,12 @@ static void DeserializeField(const LogicalType& type,
             }
           }
           // NULL inputs keep an empty linked list
-          field.list_functions.AppendListEntry(allocator, linked_list,
-                                               child_data, elements);
+          const auto repeats = list_repeats ? list_repeats[i] : 1;
+          for (idx_t repeat = 0; repeat < repeats && elements.length != 0;
+               repeat++) {
+            field.list_functions.AppendListEntry(allocator, linked_list,
+                                                 child_data, elements);
+          }
         }
         Store<LinkedList>(linked_list,
                           dest_buffer + i * stride + base + field.field_offset);
@@ -356,7 +363,8 @@ static void DeserializeField(const LogicalType& type,
 void AggregateStateSerialization::DeserializeStates(
   const BoundAggregateFunction& aggr, const AggregateStateLayout& layout,
   const Vector& input_vec, idx_t count, data_ptr_t dest_buffer,
-  ArenaAllocator& allocator, StateMemoryOwnership ownership) {
+  ArenaAllocator& allocator, StateMemoryOwnership ownership,
+  const idx_t* list_repeats) {
   if (aggr.HasImportAggregateStateCallback()) {
     // the aggregate explicitly deserializes its own states, copying all
     // variable size data
@@ -366,7 +374,8 @@ void AggregateStateSerialization::DeserializeStates(
     return;
   }
   DeserializeField(layout.type, layout.field, input_vec, count, dest_buffer,
-                   layout.total_state_size, 0, allocator, ownership);
+                   layout.total_state_size, 0, allocator, ownership,
+                   list_repeats);
 }
 
 void AggregateStateSerialization::SerializeStates(

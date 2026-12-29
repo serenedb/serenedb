@@ -14,6 +14,7 @@
 #include <cmath>
 #include <complex>
 
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -139,9 +140,16 @@ struct STDDevBaseOperation {
     CombineStates(source, target);
   }
 
-  static void CheckCombined(const StddevState& source,
-                            const StddevState& target) {
-    CheckCombinedCount(source.count, target.count);
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    const STATE repeated{
+      .count = RepeatedStateValue::Multiply(source.count, count),
+      .mean = source.mean,
+      .dsquared = RepeatedStateValue::Multiply(source.dsquared, count),
+    };
+    CombineStates(repeated, target);
+    CheckCombinedCount(repeated.count, target.count);
   }
 
   static bool IgnoreNull() { return true; }

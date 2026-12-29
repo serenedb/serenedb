@@ -93,6 +93,31 @@ FROM (SELECT unnest([i * 19991 + 7 FOR i IN range(1000)]) AS h, unnest(quantile_
 fractions	wrong
 1000	0
 
+# The same fraction from both ends in one query.
+query
+SELECT quantile_cont(x, 0.3) AS up, quantile_cont(x, -0.3) AS down, quantile_disc(x, 0.3) AS value_up, quantile_disc(x, -0.3) AS value_down
+FROM (VALUES (1::DECIMAL(9,1)), (2), (4), (8)) t(x);
+----
+up	down	value_up	value_down
+1.9	4.4	2.0	4.0
+
+# One group of many rows, whatever its type.
+statement ok
+CREATE TABLE lists AS SELECT (i * 7919) % 140001 AS v FROM range(140001) t(i);
+
+query
+SELECT quantile_cont(v::REAL, 0.123456) AS real, quantile_cont(DATE '2000-01-01' + v::INTEGER, 0.123456) AS date,
+       quantile_cont(TIME '00:00:00' + to_milliseconds(v), 0.123456) AS time, quantile_cont((TIME '00:00:00' + to_milliseconds(v))::TIMETZ, 0.123456) AS timetz,
+       median(to_milliseconds(v)) FILTER (WHERE v > 0) AS middle, quantile_disc(to_milliseconds(v), 0.123456) AS interval,
+       quantile_disc(to_milliseconds(v), [0.123456, 0.1]) AS intervals, mad(v::DECIMAL(38,2)) FILTER (WHERE v > 0) AS deviation
+FROM lists;
+----
+real	date	time	timetz	middle	interval	intervals	deviation
+17283.84	2047-04-27 20:09:36	00:00:17.28384	00:00:17.28384+00	00:01:10.0005	00:00:17.283	{00:00:17.283,00:00:14}	35000.00
+
+statement ok
+DROP TABLE lists;
+
 # A descending quantile counts from the greatest value, in every form and frame.
 statement ok
 CREATE TABLE shuffled AS SELECT i, (i * 7919) % 1009 * 100 AS b FROM range(1009) t(i);

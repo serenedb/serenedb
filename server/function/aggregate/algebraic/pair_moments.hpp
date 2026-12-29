@@ -25,6 +25,7 @@
 
 #include "iresearch/vector/selection.hpp"
 #include "iresearch/vector/validity_mask.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 
 namespace duckdb {
@@ -69,9 +70,24 @@ struct PairAggregate {
     return PairMoments::Of(y, x, rows);
   }
 
-  template<typename STATE>
-  static void CheckCombined(const STATE& source, const STATE& target) {
-    CheckCombinedCount(OP::Moments(source).count, OP::Moments(target).count);
+  template<typename STATE, typename>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    const auto once = OP::Moments(source);
+    const PairMoments moments{
+      .count = RepeatedStateValue::Multiply(once.count, count),
+      .sum_y = RepeatedStateValue::Multiply(once.sum_y, count),
+      .sum_x = RepeatedStateValue::Multiply(once.sum_x, count),
+      .mean_y = once.mean_y,
+      .mean_x = once.mean_x,
+      .squares_y = RepeatedStateValue::Multiply(once.squares_y, count),
+      .squares_x = RepeatedStateValue::Multiply(once.squares_x, count),
+      .products = RepeatedStateValue::Multiply(once.products, count),
+    };
+    STATE repeated;
+    OP::SetMoments(repeated, moments);
+    OP::template Combine<STATE, OP>(repeated, target, input);
+    CheckCombinedCount(moments.count, OP::Moments(target).count);
   }
 
   template<typename A_TYPE, typename B_TYPE, typename STATE, typename>

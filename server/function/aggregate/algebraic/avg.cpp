@@ -14,6 +14,7 @@
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/time.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
@@ -309,9 +310,12 @@ struct KahanAverageOperation : BaseSumOperation<AverageSetOperation, KahanAdd>,
     KahanAddRun(input, count, local.value, local.err);
   }
 
-  static void CheckCombined(const KahanAvgState& source,
-                            const KahanAvgState& target) {
-    CheckCombinedCount(source.count, target.count);
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    RepeatedStateValue::Add(target.count,
+                            RepeatedStateValue::Multiply(source.count, count));
+    KahanAddRepeated(source.value, source.err, count, target.value, target.err);
   }
 
   template<typename T, typename STATE>
@@ -404,8 +408,7 @@ AggregateFunction GetAverageAggregate(PhysicalType type) {
                          HugeintAverageOperation<CheckedAdd>>(
         LogicalType::HUGEINT, LogicalType::DOUBLE);
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unimplemented average aggregate"));
+      SDB_UNREACHABLE();
   }
 }
 

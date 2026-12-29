@@ -197,6 +197,7 @@ struct ApproxQuantileOperation {
     }
     Digest(target, allocator).Merge(*source.h);
     target.pos += source.pos;
+    CheckCombinedCount(source.pos, target.pos);
   }
 
   static bool IgnoreNull() { return true; }

@@ -54,6 +54,13 @@ select (-5000000000000000000000000000000000000.0::DECIMAL(38,1)-5000000000000000
 <REGEX>:.*Overflow in subtract of DECIMAL.*
 
 
+# past 128 bits
+statement error
+select 99999999999999999999999999999999999999::DECIMAL(38,0) - (-99999999999999999999999999999999999999)::DECIMAL(38,0);
+----
+<REGEX>:.*Overflow in subtract of DECIMAL.*
+
+
 # decimals can overflow in multiplications
 # bigint
 statement error

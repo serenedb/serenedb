@@ -14,6 +14,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/planner/expression/aggregate.hpp"
 
 namespace duckdb {
@@ -86,6 +87,21 @@ struct KurtosisOperation {
     target.sum += source.sum + n * d;
   }
 
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    const STATE repeated{
+      .n = RepeatedStateValue::Multiply(source.n, count),
+      .shift = source.shift,
+      .sum = RepeatedStateValue::Multiply(source.sum, count),
+      .sum_sqr = RepeatedStateValue::Multiply(source.sum_sqr, count),
+      .sum_cub = RepeatedStateValue::Multiply(source.sum_cub, count),
+      .sum_four = RepeatedStateValue::Multiply(source.sum_four, count),
+    };
+    Combine<STATE, OP>(repeated, target, input);
+    CheckCombinedCount(repeated.n, target.n);
+  }
+
   template<typename TARGET_TYPE, typename STATE>
   static void Finalize(STATE& state, TARGET_TYPE& target,
                        AggregateFinalizeData& finalize_data) {
@@ -126,11 +142,6 @@ struct KurtosisOperation {
     if (!std::isfinite(target)) {
       throw OutOfRangeException("Kurtosis is out of range!");
     }
-  }
-
-  static void CheckCombined(const KurtosisState& source,
-                            const KurtosisState& target) {
-    CheckCombinedCount(source.n, target.n);
   }
 
   static bool IgnoreNull() { return true; }

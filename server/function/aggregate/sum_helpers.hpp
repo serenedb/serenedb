@@ -59,6 +59,14 @@ inline void KahanAddRun(const double* input, idx_t count, double& summed,
   }
 }
 
+inline void KahanAddRepeated(double input, double input_err, idx_t count,
+                             double& summed, double& err) {
+  const auto times = static_cast<double>(count);
+  const double product = input * times;
+  KahanAddInternal(product, summed, err);
+  err += input_err * times - std::fma(input, times, -product);
+}
+
 inline double KahanFinalize(double summed, double err) {
   return std::isfinite(summed) ? summed - err : summed;
 }

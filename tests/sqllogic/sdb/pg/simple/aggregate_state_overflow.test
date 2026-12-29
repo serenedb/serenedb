@@ -47,7 +47,7 @@ DROP TABLE states;
 endloop
 
 # These divide by a count that holds twice as much.
-foreach call avg(x) avg(x::DOUBLE) avg(x::DECIMAL(9,2)) favg(x) avg(ts) decimal_average(x::DECIMAL(9,2)) var_pop(x) stddev_pop(x) skewness(x) kurtosis_pop(x) covar_pop(x,x) corr(x,x) regr_avgx(x,x) regr_avgy(x,x) regr_intercept(x,x) regr_slope(x,x) regr_r2(x,x) regr_sxx(x,x) regr_syy(x,x) regr_sxy(x,x) approx_top_k(x,1)
+foreach call avg(x) avg(x::DOUBLE) avg(x::DECIMAL(9,2)) favg(x) avg(ts) decimal_average(x::DECIMAL(9,2)) var_pop(x) stddev_pop(x) skewness(x) kurtosis_pop(x) covar_pop(x,x) corr(x,x) regr_avgx(x,x) regr_avgy(x,x) regr_intercept(x,x) regr_slope(x,x) regr_r2(x,x) regr_sxx(x,x) regr_syy(x,x) regr_sxy(x,x) approx_top_k(x,1) approx_quantile(x,0.5)
 
 statement ok
 CREATE TABLE states AS SELECT combine_aggr(s, 9223372036854775807) AS half FROM (SELECT ${call} EXPORT_STATE AS s FROM one);

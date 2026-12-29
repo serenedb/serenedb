@@ -271,6 +271,7 @@ AggregateFunction CountFunctionBase::GetFunction() {
     AggregateFunction::StateCombine<int64_t, CountFunction>,
     AggregateFunction::StateFinalize<int64_t, int64_t, CountFunction>,
     FunctionNullHandling::SPECIAL_HANDLING, CountFunction::CountClusterUpdate);
+  AggregateFunction::WireCombineExported<int64_t, CountFunction>(fun);
   fun.SetPlainStateValue<int64_t>();
   fun.GetSignature().AddParameter("arg", LogicalTypeId::ANY);
   fun.SetName("count");

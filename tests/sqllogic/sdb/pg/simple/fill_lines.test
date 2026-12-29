@@ -141,6 +141,15 @@ i	c	r	l
 10	0.1	0.7	1
 17	0.1	0.7	1.7
 
+# A missing row farther from the known ones than any DOUBLE.
+query
+SELECT x, fill(v) OVER (ORDER BY x) AS filled FROM (VALUES (-1.7e308::DOUBLE, NULL), (1e308, 1), (1.1e308, 2)) t(x, v) ORDER BY x;
+----
+x	filled
+-1.7e+308	-26
+1e+308	1
+1.1e+308	2
+
 # A missing row with the key of a known one gets its value, and two known rows with the same key continue as a flat line.
 foreach key k::SMALLINT k::HUGEINT k::DOUBLE k::DECIMAL(38,10) DATE'2024-01-01'+k
 

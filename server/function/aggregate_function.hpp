@@ -112,6 +112,10 @@ using aggregate_update_t = void (*)(Vector inputs[],
 using aggregate_combine_t = void (*)(Vector& state, Vector& combined,
                                      AggregateInputData& aggr_input_data,
                                      idx_t count);
+using aggregate_combine_exported_t =
+  void (*)(const data_ptr_t* states, const data_ptr_t* combined,
+           const idx_t* multiplicities, AggregateInputData& aggr_input_data,
+           idx_t count);
 using aggregate_finalize_t =
   void (*)(Vector& state, AggregateFinalizeInputData& finalize_input_data,
            Vector& result, idx_t count, idx_t offset);
@@ -221,6 +225,11 @@ class AggregateFunctionCallbacks {
   void SetStateCombineCallback(aggregate_combine_t callback) noexcept {
     combine = callback;
     frame_kernels = nullptr;
+    combine_exported = nullptr;
+  }
+
+  aggregate_combine_exported_t GetCombineExportedCallback() const noexcept {
+    return combine_exported;
   }
 
   bool HasStateFinalizeCallback() const noexcept { return finalize; }
@@ -386,6 +395,7 @@ class AggregateFunctionCallbacks {
   const AggregateStateValueRead* state_value_read = nullptr;
   aggregate_finalize_t export_aggregate_state = nullptr;
   aggregate_import_state_t import_aggregate_state = nullptr;
+  aggregate_combine_exported_t combine_exported = nullptr;
   AggregateRewritePolicy rewrite_policy = AggregateRewritePolicy::UNCONDITIONAL;
   OptimizerType rewrite_optimizer_type = OptimizerType::INVALID;
 };
@@ -611,6 +621,7 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
                              StateCombine<State, Op>,
                              StateFinalize<State, Result, Op>,
                              NullaryClusterUpdate<State, Op>};
+    WireCombineExported<State, Op>(result);
     WireStructStateType<State>(result);
     return result;
   }
@@ -642,6 +653,7 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     }
     WireFrameKernels<AggregateUnaryFrameReader<State, Input, Op>, State, Result,
                      Op>(result);
+    WireCombineExported<State, Op>(result);
     WireStructStateType<State>(result);
     return result;
   }
@@ -661,6 +673,7 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
                              StateFinalize<State, Result, Op>};
     WireFrameKernels<AggregateBinaryFrameReader<State, A, B, Op>, State, Result,
                      Op>(result);
+    WireCombineExported<State, Op>(result);
     WireStructStateType<State>(result);
     return result;
   }
@@ -670,6 +683,17 @@ class AggregateFunction : public BaseAggregateFunction, public SimpleFunction {
     if constexpr (AggregateHasPlainState<Op>) {
       result.SetFrameKernels(
         AggregateFrameKernel<State, Result, Op, Reader>::KERNELS);
+    }
+  }
+
+  template<typename State, typename Op>
+  static void WireCombineExported(AggregateFunction& result) {
+    if constexpr (requires(const State& source, State& target,
+                           AggregateInputData& data) {
+                    Op::template RepeatedCombine<State, Op>(source, target,
+                                                            data, idx_t{1});
+                  }) {
+      result.combine_exported = AggregateExecutor::CombineExported<State, Op>;
     }
   }
 

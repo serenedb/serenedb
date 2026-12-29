@@ -12,6 +12,14 @@ SELECT finalize(to_aggregate_state({'count': 1, 'min': 0, 'max': 4, 'centroids':
 both_ends
 {0,2.5}
 
+# A value past the range of the type is the nearest end of that range.
+query
+SELECT finalize(to_aggregate_state({'count': 1, 'min': -1e30, 'max': -1e30, 'centroids': [{'mean': -1e30, 'weight': 1}]}, 'approx_quantile', ['INTEGER', 'FLOAT'], [NULL, 0.5])) AS lowest,
+       finalize(to_aggregate_state({'count': 1, 'min': 1e30, 'max': 1e30, 'centroids': [{'mean': 1e30, 'weight': 1}]}, 'approx_quantile', ['INTEGER', 'FLOAT'], [NULL, 0.5])) AS highest;
+----
+lowest	highest
+-2147483648	2147483647
+
 query
 SELECT finalize(combine(
   to_aggregate_state({'count': 1, 'min': 0, 'max': 1, 'centroids': [{'mean': 0, 'weight': 9007199254740991}, {'mean': 1, 'weight': 1}]}, 'approx_quantile', ['DOUBLE', 'FLOAT'], [NULL, 1.0]),

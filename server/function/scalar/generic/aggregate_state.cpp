@@ -13,6 +13,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <limits>
+#include <optional>
+
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/cast/fidelity.hpp"
 #include "iresearch/types/cast/function_set.hpp"
@@ -20,6 +26,7 @@
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/type_visitor.hpp"
 #include "iresearch/types/value.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -168,6 +175,18 @@ void AggregateStateFinalize(DataChunk& input, ExpressionState& state_p,
   }
 }
 
+void CombineOnce(Vector& sources, Vector& targets, AggregateInputData& input,
+                 idx_t count) {
+  if (const auto combine = input.function.GetCombineExportedCallback()) {
+    SDB_ASSERT(sources.GetVectorType() == VectorType::FLAT_VECTOR);
+    SDB_ASSERT(targets.GetVectorType() == VectorType::FLAT_VECTOR);
+    combine(FlatVector::GetData<data_ptr_t>(sources),
+            FlatVector::GetData<data_ptr_t>(targets), nullptr, input, count);
+  } else {
+    input.function.GetStateCombineCallback()(sources, targets, input, count);
+  }
+}
+
 void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
                            Vector& result) {
   auto& bind_data = ExportAggregateBindData::GetFrom(state_p);
@@ -219,9 +238,8 @@ void AggregateStateCombine(DataChunk& input, ExpressionState& state_p,
   AggregateInputData aggr_input_data(bind_data.aggr, bind_data.bind_data.get(),
                                      local_state.allocator,
                                      AggregateCombineType::ALLOW_DESTRUCTIVE);
-  aggr_input_data.exported_states = true;
-  bind_data.aggr.GetStateCombineCallback()(
-    local_state.addresses1, local_state.addresses0, aggr_input_data, count);
+  CombineOnce(local_state.addresses1, local_state.addresses0, aggr_input_data,
+              count);
   AggregateStateSerialization::SerializeStates(
     bind_data.aggr, bind_data.bind_data.get(), layout, local_state.addresses0,
     count, result, local_state.allocator, 0);
@@ -522,10 +540,7 @@ void CombineAggrStateCombine(Vector& source, Vector& target,
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    aggr_input_data.combine_type);
-  combine_input.exported_states = true;
-  combine_input.combine_multiplicities = aggr_input_data.combine_multiplicities;
-  bind_data.aggr.GetStateCombineCallback()(source, target, combine_input,
-                                           count);
+  CombineOnce(source, target, combine_input, count);
 }
 
 // destroys combine_aggr's accumulator states by forwarding to the underlying
@@ -563,13 +578,121 @@ std::unique_ptr<FunctionData> CombineAggrBind(
   return std::move(bind_data);
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowNegativeMultiplicity() {
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                  ERR_MSG("combine_aggr multiplicity must be non-negative"));
+}
+
+idx_t ReadMultiplicities(const BoundAggregateFunction& aggr,
+                         const Vector& input, idx_t count, idx_t* result) {
+  UnifiedVectorFormat format;
+  input.ToUnifiedFormat(format);
+  const auto* const values = UnifiedVectorFormat::GetData<int64_t>(format);
+  const auto* const sel = format.sel->data();
+  const auto limit = aggr.GetDistinctDependent() ==
+                         AggregateDistinctDependent::DISTINCT_DEPENDENT
+                       ? std::numeric_limits<int64_t>::max()
+                       : 1;
+  int64_t signs = 0;
+  idx_t bits = 0;
+  for (idx_t i = 0; i < count; ++i) {
+    const idx_t idx = sel ? sel[i] : i;
+    const auto value = values[idx];
+    const auto times = format.validity.RowIsValid(idx) ? value : 0;
+    signs |= times;
+    result[i] = static_cast<idx_t>(std::min(times, limit));
+    bits |= result[i];
+  }
+  if (signs < 0) {
+    ThrowNegativeMultiplicity();
+  }
+  return bits;
+}
+
+void CombineRepeated(Vector& sources, Vector& targets,
+                     const idx_t* multiplicities, idx_t bits, idx_t state_size,
+                     AggregateInputData& input, idx_t count) {
+  const auto* const source_data = FlatVector::GetData<data_ptr_t>(sources);
+  const auto* const target_data = FlatVector::GetData<data_ptr_t>(targets);
+  if (const auto combine = input.function.GetCombineExportedCallback()) {
+    combine(source_data, target_data, multiplicities, input, count);
+    return;
+  }
+
+  const auto batch = std::min<idx_t>(count, STANDARD_VECTOR_SIZE / 3);
+  const auto rounds = std::max(std::bit_width(bits) - 2, 0);
+  const auto buffer = std::make_unique_for_overwrite<data_t[]>(
+    std::min(rounds, 2) * batch * state_size);
+  const auto doubled_at = [&](int round, idx_t row) {
+    return buffer.get() + ((round & 1) * batch + row) * state_size;
+  };
+  Vector from(LogicalType::POINTER);
+  Vector to(LogicalType::POINTER);
+  std::array<Vector, 2> doubled{Vector(LogicalType::POINTER),
+                                Vector(LogicalType::POINTER)};
+  auto* const from_data = FlatVector::GetDataMutable<data_ptr_t>(from);
+  auto* const to_data = FlatVector::GetDataMutable<data_ptr_t>(to);
+  AggregateInputData combine_input(
+    input.function, input.bind_data, input.allocator,
+    bits > 1 ? AggregateCombineType::PRESERVE_INPUT : input.combine_type);
+
+  for (idx_t begin = 0; begin < count; begin += batch) {
+    const auto rows = std::min(batch, count - begin);
+    std::array<std::optional<AggregateStates>, 2> states;
+    for (int round = 0; round <= rounds; ++round) {
+      const auto is_last = round == rounds;
+      auto* const doubled_data =
+        FlatVector::GetDataMutable<data_ptr_t>(doubled[round & 1]);
+      idx_t doubled_count = 0;
+      idx_t pairs = 0;
+      for (idx_t row = 0; row < rows; ++row) {
+        const auto times = multiplicities[begin + row] >> (rounds - round);
+        if (times < 2 && !is_last) {
+          continue;
+        }
+        const auto source = source_data[begin + row];
+        const auto target =
+          is_last ? target_data[begin + row] : doubled_at(round, row);
+        doubled_data[doubled_count++] = target;
+        if (times > 1) {
+          from_data[pairs] = from_data[pairs + 1] =
+            times < 4 ? source : doubled_at(round - 1, row);
+          to_data[pairs] = to_data[pairs + 1] = target;
+          pairs += 2;
+        }
+        from_data[pairs] = source;
+        to_data[pairs] = target;
+        pairs += times & 1;
+      }
+      if (!is_last) {
+        FlatVector::SetSize(doubled[round & 1], count_t(doubled_count));
+        states[round & 1].emplace(input.function, input.bind_data,
+                                  doubled[round & 1], doubled_count,
+                                  input.allocator);
+      }
+      FlatVector::SetSize(from, count_t(pairs));
+      FlatVector::SetSize(to, count_t(pairs));
+      input.function.GetStateCombineCallback()(from, to, combine_input, pairs);
+      states[~round & 1].reset();
+    }
+  }
+}
+
 void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
                        idx_t input_count, Vector& states, idx_t count) {
   D_ASSERT(input_count == 1 || input_count == 2);
+  SDB_ASSERT(count <= STANDARD_VECTOR_SIZE);
 
   auto& bind_data =
     downCast<ExportAggregateBindData>(*aggr_input_data.bind_data);
   const auto& layout = bind_data.layout;
+  std::array<idx_t, STANDARD_VECTOR_SIZE> multiplicities;
+  const auto bits = input_count == 1
+                      ? 1
+                      : ReadMultiplicities(bind_data.aggr, inputs[1], count,
+                                           multiplicities.data());
+  const auto repeats_lists =
+    input_count == 2 && layout.field.kind == AggregateFieldKind::LIST;
   const auto imported =
     std::make_unique_for_overwrite<data_t[]>(count * layout.total_state_size);
 
@@ -585,16 +708,17 @@ void CombineAggrUpdate(Vector inputs[], AggregateInputData& aggr_input_data,
 
   AggregateStateSerialization::DeserializeStates(
     bind_data.aggr, layout, inputs[0], count, imported.get(),
-    aggr_input_data.allocator, StateMemoryOwnership::BORROWED);
+    aggr_input_data.allocator, StateMemoryOwnership::BORROWED,
+    repeats_lists ? multiplicities.data() : nullptr);
   AggregateInputData combine_input(bind_data.aggr, bind_data.bind_data.get(),
                                    aggr_input_data.allocator,
                                    AggregateCombineType::ALLOW_DESTRUCTIVE);
-  combine_input.exported_states = true;
-  if (input_count == 2) {
-    combine_input.combine_multiplicities = inputs[1];
+  if (input_count == 1 || repeats_lists) {
+    CombineOnce(sources, targets, combine_input, count);
+  } else {
+    CombineRepeated(sources, targets, multiplicities.data(), bits,
+                    layout.total_state_size, combine_input, count);
   }
-  bind_data.aggr.GetStateCombineCallback()(sources, targets, combine_input,
-                                           count);
 }
 
 void CombineAggrFinalize(Vector& state,

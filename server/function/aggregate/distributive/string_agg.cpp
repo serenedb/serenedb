@@ -158,24 +158,8 @@ struct StringAggFunction {
     }
   }
 
-  template<typename STATE, typename OP>
-  static void Combine(const STATE& source, STATE& target,
-                      AggregateInputData& aggr_input_data) {
-    if (!source.is_set) {
-      // source is not set: skip combining
-      return;
-    }
-    PerformOperation(target, aggr_input_data.allocator, source.value,
-                     aggr_input_data.bind_data);
-  }
-
   static void CombineStates(Vector& source, Vector& target,
                             AggregateInputData& input, const idx_t count) {
-    if (input.combine_multiplicities) {
-      AggregateFunction::StateCombine<StringAggState, StringAggFunction>(
-        source, target, input, count);
-      return;
-    }
     const auto sources = source.Values<const StringAggState*>();
     const auto targets = target.Values<StringAggState*>();
     const std::string_view sep =

@@ -81,6 +81,24 @@ endloop
 
 endloop
 
+# A REAL gives what the DOUBLE of its value gives, near the point and far from it.
+statement ok
+CREATE TABLE reals AS
+SELECT CASE WHEN i % 7 <> 0 THEN ((hash(i) % 20001)::DOUBLE - 10000) * 10::DOUBLE ** (i % 70 - 40) END::REAL AS x FROM range(10000) t(i);
+
+foreach digits -30 -23 -2 2 23 30
+
+query
+SELECT count(*) AS numbers, count(*) FILTER (WHERE round(x, ${digits}) IS DISTINCT FROM round(x::DOUBLE, ${digits})::REAL) AS round,
+       count(*) FILTER (WHERE round_even(x, ${digits}) IS DISTINCT FROM round_even(x::DOUBLE, ${digits})::REAL) AS round_even,
+       count(*) FILTER (WHERE trunc(x, ${digits}) IS DISTINCT FROM trunc(x::DOUBLE, ${digits})::REAL) AS trunc
+FROM reals;
+----
+numbers	round	round_even	trunc
+10000	0	0	0
+
+endloop
+
 # As many digits as the number has.
 query
 SELECT x, round(x, -300) AS away, round_even(x, -300) AS even, trunc(x, -300) AS cut, round(x, -301) AS tens, round(x, -302) AS nothing

@@ -15,6 +15,7 @@
 #include "iresearch/utils/error/exception.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
+#include "server/function/aggregate/sum_helpers.hpp"
 #include "server/function/aggregate_function.hpp"
 #include "server/planner/expression/expression.hpp"
 
@@ -76,9 +77,15 @@ struct DecimalAvgOperation {
     target.count += source.count;
   }
 
-  static void CheckCombined(const DecimalAvgState& source,
-                            const DecimalAvgState& target) {
-    CheckCombinedCount(source.count, target.count);
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData& input, idx_t count) {
+    const STATE repeated{
+      .sum = RepeatedStateValue::Multiply(source.sum, count),
+      .count = RepeatedStateValue::Multiply(source.count, count),
+    };
+    Combine<STATE, OP>(repeated, target, input);
+    CheckCombinedCount(repeated.count, target.count);
   }
 
   // Overload for hugeint_t result: direct assignment.

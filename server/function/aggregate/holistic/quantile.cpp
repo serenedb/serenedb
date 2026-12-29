@@ -568,8 +568,6 @@ AggregateFunction GetContinuousQuantileTemplated(const LogicalType& type) {
       return OP::template GetFunction<dtime_t, dtime_t>(type, type);
     case LogicalTypeId::TIME_TZ:
       return OP::template GetFunction<dtime_tz_t, dtime_tz_t>(type, type);
-    case LogicalTypeId::INTERVAL:
-      return OP::template GetFunction<interval_t, interval_t>(type, type);
     default:
       throw NotImplementedException(
         "Unimplemented continuous quantile aggregate");
@@ -613,7 +611,11 @@ struct ListContinuousQuantile {
 };
 
 AggregateFunction GetContinuousQuantile(const LogicalType& type) {
-  auto fun = GetContinuousQuantileTemplated<ScalarContinuousQuantile>(type);
+  auto fun =
+    type.id() == LogicalTypeId::INTERVAL
+      ? ScalarContinuousQuantile::GetFunction<interval_t, interval_t>(type,
+                                                                      type)
+      : GetContinuousQuantileTemplated<ScalarContinuousQuantile>(type);
   fun.SetStatisticsCallback(AggregateFunction::PropagateInputValueStats);
   return fun;
 }

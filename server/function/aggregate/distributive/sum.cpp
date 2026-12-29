@@ -12,6 +12,7 @@
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/decimal.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
@@ -273,6 +274,13 @@ struct DecimalSumOperation : SumOperation<CheckedAdd> {
 
 struct KahanSumOperation
   : ClusteredSumOperation<KahanSumSetOperation, KahanAdd> {
+  template<typename STATE, typename OP>
+  static void RepeatedCombine(const STATE& source, STATE& target,
+                              AggregateInputData&, idx_t count) {
+    target.is_set |= source.is_set;
+    KahanAddRepeated(source.value, source.err, count, target.value, target.err);
+  }
+
   template<typename T, typename STATE>
   static void Finalize(STATE& state, T& target,
                        AggregateFinalizeData& finalize_data) {
@@ -354,8 +362,9 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
   const auto type = arguments[0]->GetReturnType().InternalType();
   auto logical = BindLogicalSum(context, arguments);
   SDB_ENSURE(
-    !logical.bind_data && (return_type.IsAggregateState() ||
-                           logical.function.GetReturnType() == return_type),
+    HasNoOverflowVariant(type) && !logical.bind_data &&
+      (return_type.IsAggregateState() ||
+       logical.function.GetReturnType() == return_type),
     "the logical signature of sum can't be read back");
   UseSumNoOverflow(logical.function, type);
   function = std::move(logical.function);
@@ -382,8 +391,7 @@ AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
                                   SumOperation<RegularAdd>>(
         LogicalType::BIGINT, LogicalType::HUGEINT));
     default:
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                      ERR_MSG("Unsupported internal type for sum_no_overflow"));
+      SDB_UNREACHABLE();
   }
 }
 
@@ -494,8 +502,7 @@ AggregateFunction GetSumAggregate(PhysicalType type) {
                        SumOperation<CheckedAdd>>(LogicalType::HUGEINT,
                                                  LogicalType::HUGEINT);
       default:
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-                        ERR_MSG("Unimplemented sum aggregate"));
+        SDB_UNREACHABLE();
     }
   }();
   function.SetStatisticsCallback(SumPropagateStats);

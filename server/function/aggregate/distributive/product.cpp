@@ -13,6 +13,7 @@
 #include <bit>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -66,7 +67,8 @@ struct ProductState {
     mantissa = std::frexp(mantissa, &mantissa_exponent) *
                std::frexp(factor, &factor_exponent);
     if (std::isfinite(mantissa)) {
-      exponent += mantissa_exponent + factor_exponent;
+      exponent = std::saturating_add(
+        exponent, int64_t{mantissa_exponent + factor_exponent});
     }
   }
 };
@@ -98,13 +100,8 @@ struct ProductFunction : public ClusteredStateCopy {
   template<typename STATE, typename OP>
   static void Combine(const STATE& source, STATE& target, AggregateInputData&) {
     target.Multiply(source.mantissa);
-    target.exponent += source.exponent;
+    target.exponent = std::saturating_add(target.exponent, source.exponent);
     target.is_set = target.is_set || source.is_set;
-  }
-
-  static void CheckCombined(const ProductState&, ProductState& target) {
-    constexpr int64_t kLargest = int64_t{1} << 61;
-    target.exponent = std::clamp(target.exponent, -kLargest, kLargest);
   }
 
   template<typename T, typename STATE>

@@ -35,8 +35,50 @@ OTHERS += [f"{name}({value} ORDER BY k_int{order}, id)" for name in ("first", "l
            for value in ("v_int", "v_str") for order in ("", " DESC NULLS LAST")]
 OTHERS += ["string_agg(v_str, '|' ORDER BY k_int, id)"]
 
+SIGNED = {"tinyint": "TINYINT", "smallint": "SMALLINT", "integer": "INTEGER", "bigint": "BIGINT", "hugeint": "HUGEINT"}
+UNSIGNED = {"utinyint": "UTINYINT", "usmallint": "USMALLINT", "uinteger": "UINTEGER", "ubigint": "UBIGINT",
+            "uhugeint": "UHUGEINT"}
+FLOATING = {"real": "REAL", "double": "DOUBLE"}
+DECIMAL = {"dec4": "DECIMAL(4, 1)", "dec9": "DECIMAL(9, 2)", "dec18": "DECIMAL(18, 3)", "dec38": "DECIMAL(38, 4)"}
+NUMERIC = {name: f"(i - 4)::{sql}" for name, sql in {**SIGNED, **FLOATING, **DECIMAL}.items()}
+NUMERIC |= {name: f"i::{sql}" for name, sql in UNSIGNED.items()}
+TEMPORAL = {
+    "date": "DATE '2020-01-01' + i",
+    "time": "TIME '01:02:03' + i * INTERVAL 1 MINUTE",
+    "timetz": "TIMETZ '01:02:03+02' + i * INTERVAL 1 MINUTE",
+    "timestamp": "TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR",
+    "timestamptz": "TIMESTAMPTZ '2020-01-01' + i * INTERVAL 1 HOUR",
+    "timestamp_s": "(TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMP_S",
+    "timestamp_ms": "(TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMP_MS",
+    "timestamp_ns": "(TIMESTAMP '2020-01-01' + i * INTERVAL 1 HOUR)::TIMESTAMP_NS",
+    "interval": "(i - 4) * INTERVAL 1 DAY",
+}
+TYPED = {**NUMERIC, **TEMPORAL, "boolean": "i % 2 = 0", "text": "'text number ' || i", "short": "chr(65 + i)",
+         "list": "CASE WHEN i IS NOT NULL THEN [i, i + 1] END"}
+TIMES = ("NULL", 0, 1, 2, 3, 4, 7, 17)
+PIECES = 1000
+GROUPS = 30
+
+SUMMED = [*NUMERIC, "boolean"]
+AVERAGED = [*NUMERIC, *TEMPORAL]
+MULTIPLIED = [f"sum(t_{name})" for name in SUMMED] + [f"avg(t_{name})" for name in AVERAGED]
+MULTIPLIED += [f"decimal_average(t_{name})" for name in DECIMAL]
+MULTIPLIED += ["sum_no_overflow(t_integer)", "sum_no_overflow(t_bigint)", "sum_no_overflow(t_dec9)", "count(t_text)",
+               "count(*)", "count_if(t_boolean)", "fsum(t_double)", "favg(t_double)", "product(-(2 ^ t_double))"]
+ROUNDED = [f"{name}(t_double)" for name in ("stddev_pop", "stddev_samp", "var_pop", "var_samp", "sem", "skewness",
+                                            "kurtosis", "kurtosis_pop")]
+ROUNDED += [f"{name}(t_double, t_smallint)" for name in PAIRS]
+REPEATED = ["first(t_integer)", "last(t_text)", "any_value(t_text)", "min(t_integer)", "max(t_text)", "min(t_list)",
+            "bit_and(t_uinteger)", "bit_or(t_hugeint)", "bit_xor(t_bigint)", "bool_and(t_boolean)", "bool_or(t_boolean)",
+            "arg_min(t_text, t_integer)", "arg_max_null(t_list, t_text)", "arg_min_nulls_last(t_integer, t_double)",
+            "approx_count_distinct(t_text)", "string_agg(t_text, '|')", "string_agg(t_short, '')", "list(t_integer)",
+            "list(t_text)", "list(t_list)", "median(t_dec9)", "mad(t_double)", "quantile_disc(t_text, 0.3)",
+            "quantile_cont(t_integer, [0.2, 0.7])", "list(t_text ORDER BY t_integer, id)",
+            "string_agg(t_short, '' ORDER BY t_integer DESC, id)", "first(t_short ORDER BY id DESC)"]
+
 t = Test("Merging the partial results of two halves gives what one pass over all rows gives, for every aggregate whose "
-         "state can be exported: rows with equal keys, NULL keys and NULL values in either half, and an empty half.")
+         "state can be exported: rows with equal keys, NULL keys and NULL values in either half, and an empty half. "
+         "Merging a partial result several times gives what as many copies of its rows give.")
 
 rows = []
 for name, halves in CASES.items():
@@ -92,4 +134,38 @@ for call in [f"{name}({value})" for name in ("first", "last", "any_value", "list
              f"{call} FILTER (WHERE half = 1) EXPORT_STATE AS b FROM am GROUP BY c) "
              "SELECT count(*) FILTER (WHERE finalize(combine(a, b)) IS DISTINCT FROM want) AS mismatches, "
              "count(*) AS cases FROM halves", ["mismatches", "cases"], [[0, len(CASES)]])
+
+t.section("combine_aggr(s, n) counts the rows of a state n times: some states not at all, others up to 17 times.")
+t.statement("CREATE TABLE typed AS SELECT piece % {} AS g, piece, id, n, {} FROM (SELECT piece, id, "
+            "([{}]::BIGINT[])[1 + piece * 31 % {}] AS n, nullif((piece * 7 + id * 3) % 11, 10)::INTEGER AS i "
+            "FROM range({}) p(piece), range(2) r(id) WHERE piece % 13 <> 5 OR id = 1) v ORDER BY g, piece, id".format(
+                GROUPS, ", ".join(f"{sql} AS t_{name}" for name, sql in TYPED.items()), ", ".join(map(str, TIMES)),
+                len(TIMES), PIECES))
+t.statement("CREATE TABLE repeated AS SELECT typed.*, again FROM typed, range(17) r(again) "
+            "WHERE again < greatest(n, 3) ORDER BY g, piece, again, id")
+MERGES = {"n": "again < n", "3": "again < 3", "(n > 2)::BIGINT": "again = 0 AND n > 2", "0": "false",
+          "NULL::BIGINT": "false"}
+COUNTED = ("mixed", "thrice", "some", "none", "unknown", "in_order")
+
+
+def check_times(call, result="{}"):
+    merged = [f"finalize(combine_aggr(s, {times}))" for times in MERGES]
+    merged.append("finalize(combine_aggr(s, n ORDER BY piece))")
+    rows = [f"{call} FILTER (WHERE {rows})" for rows in (*MERGES.values(), MERGES["n"])]
+    got = ", ".join(f"{result.format(value)} AS got{at}" for at, value in enumerate(merged))
+    want = ", ".join(f"{result.format(value)} AS want{at}" for at, value in enumerate(rows))
+    wrong = ", ".join(f"count(*) FILTER (WHERE got{at} IS DISTINCT FROM want{at}) AS {name}"
+                      for at, name in enumerate(COUNTED))
+    t.expect(f"WITH states AS (SELECT g, piece, any_value(n) AS n, {call} EXPORT_STATE AS s FROM typed GROUP BY g, piece), "
+             f"merged AS (SELECT g, {got} FROM (SELECT * FROM states ORDER BY g, piece) t GROUP BY g), "
+             f"one_pass AS (SELECT g, {want} FROM repeated GROUP BY g) "
+             f"SELECT {wrong}, count(*) AS groups FROM merged JOIN one_pass USING (g)",
+             [*COUNTED, "groups"], [[0] * len(COUNTED) + [GROUPS]])
+
+
+for call in MULTIPLIED + REPEATED:
+    check_times(call)
+for call in ROUNDED:
+    check_times(call, "round({}, 6)")
+check_times("approx_top_k(t_text, 10)", "list_sort({})")
 t.write()

@@ -259,8 +259,7 @@ struct BoxRendererImplementation : public BoxRendererState {
   //! million)
   std::string TryFormatLargeNumber(std::string_view numeric);
 
-  bool CanPrettyPrint(const BoxRenderValue& render_value);
-  bool CanHighlight(const BoxRenderValue& render_value);
+  bool IsStructured(const BoxRenderValue& render_value);
   void PrettyPrintValue(BoxRenderValue& render_value, idx_t max_rows,
                         idx_t max_width);
   void HighlightValue(BoxRenderValue& render_value);
@@ -1679,16 +1678,7 @@ struct JSONHighlighter : public JSONParser {
   BoxRenderValue& render_value;
 };
 
-bool BoxRendererImplementation::CanPrettyPrint(
-  const BoxRenderValue& render_value) {
-  if (!render_value.column_idx.IsValid()) {
-    return false;
-  }
-  auto& type = result.Types()[render_value.column_idx.GetIndex()];
-  return type.IsJSONType() || type.IsNested();
-}
-
-bool BoxRendererImplementation::CanHighlight(
+bool BoxRendererImplementation::IsStructured(
   const BoxRenderValue& render_value) {
   if (!render_value.column_idx.IsValid()) {
     return false;
@@ -1700,14 +1690,14 @@ bool BoxRendererImplementation::CanHighlight(
 void BoxRendererImplementation::PrettyPrintValue(BoxRenderValue& render_value,
                                                  idx_t max_rows,
                                                  idx_t max_width) {
-  if (!CanPrettyPrint(render_value)) {
+  if (!IsStructured(render_value)) {
     return;
   }
   JSONFormatter::FormatValue(render_value, max_rows, max_width);
 }
 
 void BoxRendererImplementation::HighlightValue(BoxRenderValue& render_value) {
-  if (!CanHighlight(render_value)) {
+  if (!IsStructured(render_value)) {
     return;
   }
   JSONHighlighter highlighter(render_value);
@@ -1720,11 +1710,9 @@ void BoxRendererImplementation::PotentiallyExpandRow(
   // check if this row has truncated columns
   std::vector<BoxRenderRow> extra_rows;
   for (idx_t c = 0; c < row.values.size(); c++) {
-    if (CanPrettyPrint(row.values[c])) {
+    if (IsStructured(row.values[c])) {
       PrettyPrintValue(row.values[c], max_rows_per_row, column_widths[c]);
-      if (CanHighlight(row.values[c])) {
-        HighlightValue(row.values[c]);
-      }
+      HighlightValue(row.values[c]);
       // FIXME: hacky
       row.values[c].render_width = column_widths[c] + 1;
     }
@@ -2201,7 +2189,7 @@ void BoxRendererImplementation::RenderRow(BaseResultRenderer& ss,
     if (render_mode == ResultRenderType::NULL_VALUE ||
         render_mode == ResultRenderType::VALUE) {
       ss.SetValueColumn(render_value.column_idx);
-      if (!render_value.decomposed && CanHighlight(render_value)) {
+      if (!render_value.decomposed && IsStructured(render_value)) {
         HighlightValue(render_value);
       }
     }

@@ -49,42 +49,34 @@
 
 namespace duckdb {
 
+static QueryProfileResult& AddChild(QueryProfileResult& parent,
+                                    QueryProfileResultKind kind,
+                                    std::string_view key) {
+  auto& child =
+    *parent.children.emplace_back(std::make_unique<QueryProfileResult>());
+  child.kind = kind;
+  child.key = key;
+  return child;
+}
+
 void QueryProfileResult::AddValue(std::string_view k, Value val) {
   D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::VALUE;
-  child->key = k;
-  child->value = std::move(val);
-  children.push_back(std::move(child));
+  AddChild(*this, QueryProfileResultKind::VALUE, k).value = std::move(val);
 }
 
 QueryProfileResult& QueryProfileResult::AddObject(std::string_view k) {
   D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::OBJECT;
-  child->key = k;
-  auto& ref = *child;
-  children.push_back(std::move(child));
-  return ref;
+  return AddChild(*this, QueryProfileResultKind::OBJECT, k);
 }
 
 QueryProfileResult& QueryProfileResult::AddList(std::string_view k) {
   D_ASSERT(kind == QueryProfileResultKind::OBJECT);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::LIST;
-  child->key = k;
-  auto& ref = *child;
-  children.push_back(std::move(child));
-  return ref;
+  return AddChild(*this, QueryProfileResultKind::LIST, k);
 }
 
 QueryProfileResult& QueryProfileResult::AppendObject() {
   D_ASSERT(kind == QueryProfileResultKind::LIST);
-  auto child = std::make_unique<QueryProfileResult>();
-  child->kind = QueryProfileResultKind::OBJECT;
-  auto& ref = *child;
-  children.push_back(std::move(child));
-  return ref;
+  return AddChild(*this, QueryProfileResultKind::OBJECT, {});
 }
 
 QueryProfiler::QueryProfiler(ClientContext& context_p)

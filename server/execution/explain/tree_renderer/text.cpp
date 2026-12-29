@@ -188,70 +188,50 @@ static idx_t PlaceAt(ExplainLine& line, idx_t line_width, idx_t content_col) {
   return content_col + line_width - to_skip;
 }
 
-//! Returns true if the codepoint at render column "col" equals the given
-//! (single-width) UTF8 character.
-static bool RenderCharEquals(std::span<const ExplainSpan> line, idx_t col,
-                             const char* expected) {
-  idx_t col_offset = 0;
-  for (auto& span : line) {
-    idx_t span_width = span.Width();
-    if (col >= col_offset + span_width) {
-      col_offset += span_width;
-      continue;
-    }
-    if (span.IsSpaces()) {
-      return std::string_view(expected) == " ";
-    }
-    auto& text = span.RawText();
-    idx_t char_idx = 0;
-    for (idx_t i = 0; i < text.size(); i++) {
-      if (!irs::utf8_utils::IsContinuation(text[i])) {
-        if (char_idx == col - col_offset) {
-          idx_t j = i + 1;
-          while (j < text.size() && irs::utf8_utils::IsContinuation(text[j])) {
-            j++;
-          }
-          return text.compare(i, j - i, expected) == 0;
-        }
-        char_idx++;
-      }
-    }
-    return false;
+struct SpanColumn {
+  size_t span;
+  idx_t column;
+};
+
+//! The span at a render column of the line, and the column within it
+static SpanColumn SpanAt(std::span<const ExplainSpan> line, idx_t column) {
+  size_t at = 0;
+  while (at < line.size() && column >= line[at].Width()) {
+    column -= line[at++].Width();
   }
-  return false;
+  return {at, column};
 }
 
-//! Replace the (single-width) character at render column "col" with the given
-//! UTF8 character.
+//! The character at a column of a text of single-width characters
+static std::string_view CharAt(std::string_view text, idx_t column) {
+  size_t begin = 0;
+  for (; column > 0; --column) {
+    begin = irs::utf8_utils::CharacterEnd(text, begin);
+  }
+  return text.substr(begin, irs::utf8_utils::CharacterEnd(text, begin) - begin);
+}
+
+static bool RenderCharEquals(std::span<const ExplainSpan> line, idx_t col,
+                             std::string_view expected) {
+  const auto [at, column] = SpanAt(line, col);
+  if (at == line.size()) {
+    return false;
+  }
+  return expected ==
+         (line[at].IsSpaces() ? " " : CharAt(line[at].RawText(), column));
+}
+
 static void SetLayoutChar(std::span<ExplainSpan> line, idx_t col,
-                          const char* replacement) {
-  idx_t col_offset = 0;
-  for (auto& span : line) {
-    idx_t span_width = span.Width();
-    if (col >= col_offset + span_width) {
-      col_offset += span_width;
-      continue;
-    }
-    auto& text = span.TextRef();
-    idx_t char_idx = 0;
-    idx_t byte_start = 0;
-    idx_t byte_end = text.size();
-    for (idx_t i = 0; i < text.size(); i++) {
-      if (!irs::utf8_utils::IsContinuation(text[i])) {
-        if (char_idx == col - col_offset) {
-          byte_start = i;
-        } else if (char_idx == col - col_offset + 1) {
-          byte_end = i;
-          break;
-        }
-        char_idx++;
-      }
-    }
-    std::string_view view = text;
-    span.SetText(absl::StrCat(view.substr(0, byte_start), replacement,
-                              view.substr(byte_end)));
+                          std::string_view replacement) {
+  const auto [at, column] = SpanAt(line, col);
+  if (at == line.size()) {
     return;
   }
+  const std::string_view text = line[at].TextRef();
+  const auto old = CharAt(text, column);
+  const size_t begin = old.data() - text.data();
+  line[at].SetText(absl::StrCat(text.substr(0, begin), replacement,
+                                text.substr(begin + old.size())));
 }
 
 //! The cap glyph where a tier-`tier` connector meets a *free* box border.
@@ -899,20 +879,21 @@ class ExplainBoxRenderer {
     return *current;
   }
 
+  void AddRows(const ExplainTreeNode& node, ExplainLine& line) {
+    const bool counted = node.rows.IsValid();
+    const auto rows = counted ? node.rows : node.estimated_rows;
+    if (rows.IsValid()) {
+      line.emplace_back(
+        absl::StrCat(counted ? "" : "~",
+                     FormatCount(rows.GetIndex(), thousand_separator),
+                     rows.GetIndex() == 1 ? " row" : " rows"),
+        counted ? TreeRenderType::ROWS : TreeRenderType::KEY);
+    }
+  }
+
   ExplainLine GroupedMetrics(const ExplainTreeNode& node) {
     ExplainLine metrics;
-    if (node.rows.IsValid()) {
-      auto rows = node.rows.GetIndex();
-      metrics.emplace_back(absl::StrCat(FormatCount(rows, thousand_separator),
-                                        rows == 1 ? " row" : " rows"),
-                           TreeRenderType::ROWS);
-    } else if (node.estimated_rows.IsValid()) {
-      auto estimate = node.estimated_rows.GetIndex();
-      metrics.emplace_back(
-        absl::StrCat("~", FormatCount(estimate, thousand_separator),
-                     estimate == 1 ? " row" : " rows"),
-        TreeRenderType::KEY);
-    }
+    AddRows(node, metrics);
     if (node.timing >= 0) {
       if (!metrics.empty()) {
         metrics.emplace_back(" · ", TreeRenderType::KEY);
@@ -957,19 +938,7 @@ class ExplainBoxRenderer {
 
   BoxMetrics BuildMetrics(const ExplainTreeNode& node) {
     BoxMetrics metrics;
-    if (node.rows.IsValid()) {
-      auto rows = node.rows.GetIndex();
-      metrics.left.emplace_back(
-        absl::StrCat(FormatCount(rows, thousand_separator),
-                     rows == 1 ? " row" : " rows"),
-        TreeRenderType::ROWS);
-    } else if (node.estimated_rows.IsValid()) {
-      auto estimate = node.estimated_rows.GetIndex();
-      metrics.left.emplace_back(
-        absl::StrCat("~", FormatCount(estimate, thousand_separator),
-                     estimate == 1 ? " row" : " rows"),
-        TreeRenderType::KEY);
-    }
+    AddRows(node, metrics.left);
     if (node.timing >= 0) {
       metrics.right.push_back(TimingSpan(node.timing, total_time));
     }

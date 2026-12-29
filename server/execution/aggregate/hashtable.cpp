@@ -160,13 +160,15 @@ const PartitionedTupleData& GroupedAggregateHashTable::GetPartitionedData()
 }
 
 std::unique_ptr<PartitionedTupleData>
-GroupedAggregateHashTable::AcquirePartitionedData() {
+GroupedAggregateHashTable::AcquirePartitionedData(
+  std::unique_ptr<PartitionedTupleData> replacement) {
   // Flush/unpin partitioned data
   partitioned_data->FlushAppendState(partitioned_append);
   partitioned_data->Unpin();
 
   // Return and re-initialize
   auto result = std::move(partitioned_data);
+  partitioned_data = std::move(replacement);
   absl::Cleanup destroy = [&] { DestroyStates(*result); };
   InitializePartitionedData();
   std::move(destroy).Cancel();
@@ -2310,8 +2312,7 @@ bool GroupedAggregateHashTable::Scan(AggregateHTScanState& scan_state,
   return true;
 }
 
-void GroupedAggregateHashTable::ResetForNewIteration(
-  idx_t radix_bits_p, std::unique_ptr<PartitionedTupleData> spare_data) {
+void GroupedAggregateHashTable::ResetForNewIteration(idx_t radix_bits_p) {
   // Save the previous iteration's group count before destroying aggregate
   // states. This lets us size the pointer table based on actual prior data
   // rather than the global sink capacity, which is typically much larger than
@@ -2322,9 +2323,6 @@ void GroupedAggregateHashTable::ResetForNewIteration(
   stored_allocators.clear();
 
   radix_bits = radix_bits_p;
-  if (!partitioned_data) {
-    partitioned_data = std::move(spare_data);
-  }
   InitializePartitionedData();
 
   count = 0;

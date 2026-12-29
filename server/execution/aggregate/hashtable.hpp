@@ -318,7 +318,8 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                     DataChunk& result) const;
 
   const PartitionedTupleData& GetPartitionedData() const;
-  std::unique_ptr<PartitionedTupleData> AcquirePartitionedData();
+  std::unique_ptr<PartitionedTupleData> AcquirePartitionedData(
+    std::unique_ptr<PartitionedTupleData> replacement = nullptr);
   std::unique_ptr<PartitionedTupleData> TakePinnedData();
   void Abandon();
   void Abandon(idx_t capacity);
@@ -387,8 +388,7 @@ class GroupedAggregateHashTable : public BaseAggregateHashTable {
                            data_ptr_t alive_locations[]);
   //! Reset the HT for a new execution while reusing internal allocations where
   //! possible
-  void ResetForNewIteration(idx_t radix_bits,
-                            std::unique_ptr<PartitionedTupleData> spare_data);
+  void ResetForNewIteration(idx_t radix_bits);
 
  private:
   ClientContext& context;

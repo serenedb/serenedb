@@ -90,22 +90,32 @@ std::vector<column_t> GroupingSetTable::ReadGroupColumns() const {
   return columns;
 }
 
-bool GroupingSetTable::CountsGroups() const {
+bool GroupingSetTable::ReadsValues() const {
+  return op.group_reads.empty() ||
+         op.group_reads[*grouping_set.begin()] == GroupRead::VALUES;
+}
+
+bool GroupingSetTable::StoresHashOnly() const {
   if (grouping_set.size() != 1 || !op.aggregates.empty() ||
-      op.group_reads.empty()) {
+      op.group_limit.limit.IsValid()) {
     return false;
   }
-  return op.group_reads[*grouping_set.begin()] != GroupRead::VALUES &&
-         VectorOperations::HashIdentifies(group_types[0].InternalType());
+  const auto type = group_types[0].InternalType();
+  return ReadsValues() ? VectorOperations::HashGivesValue(type)
+                       : VectorOperations::HashIdentifies(type);
+}
+
+bool GroupingSetTable::CountsGroups() const {
+  return StoresHashOnly() && !ReadsValues();
 }
 
 std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
-  return CountsGroups() ? std::vector<LogicalType>() : group_types;
+  return StoresHashOnly() ? std::vector<LogicalType>() : group_types;
 }
 
 TupleDataValidityType GroupingSetTable::StoredValidity() const {
-  return CountsGroups() ? TupleDataValidityType::CANNOT_HAVE_NULL_VALUES
-                        : group_validity;
+  return StoresHashOnly() ? TupleDataValidityType::CANNOT_HAVE_NULL_VALUES
+                          : group_validity;
 }
 
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
@@ -120,6 +130,7 @@ std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
 
 std::unique_ptr<GroupedAggregateHashTable> GroupingSetTable::CreateHT(
   ClientContext& context, const idx_t capacity, const idx_t radix_bits) const {
+  D_ASSERT(layout_ptr->ColumnCount() == StoredGroupTypes().size() + 1);
   return std::make_unique<GroupedAggregateHashTable>(
     context, BufferAllocator::Get(context), StoredGroupTypes(),
     op.payload_types, op.bindings, capacity, radix_bits, StoredValidity());

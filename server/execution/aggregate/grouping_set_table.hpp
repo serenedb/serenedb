@@ -43,6 +43,8 @@ class GroupingSetTable {
   std::shared_ptr<TupleDataLayout> GetLayoutPtr() const;
   const TupleDataLayout& GetLayout() const;
   std::vector<column_t> ReadGroupColumns() const;
+  bool ReadsValues() const;
+  bool StoresHashOnly() const;
   bool CountsGroups() const;
   TupleDataValidityType StoredValidity() const;
   std::vector<LogicalType> ScanChunkTypes() const;

@@ -86,10 +86,7 @@ static void SetGroupReads(PhysicalOperator& input, const LogicalAggregate& op) {
   }
   reads.resize(data.GroupCount());
   data.group_reads = std::move(reads);
-  for (auto& grouping : aggregate.groupings) {
-    std::visit([](GroupingSetTable& table) { table.InitializeLayout(); },
-               grouping.table_data);
-  }
+  aggregate.InitializeLayouts();
 }
 
 static bool CanUsePartitionedAggregate(
@@ -392,9 +389,11 @@ PhysicalOperator& PhysicalPlanGenerator::CreatePlan(LogicalAggregate& op) {
     context, op.types, std::move(op.expressions), std::move(op.groups),
     std::move(op.grouping_sets), std::move(op.grouping_functions),
     op.estimated_cardinality, group_validity, op.distinct_validity);
-  auto& data = downCast<PhysicalHashAggregate>(group_by).grouped_aggregate_data;
+  auto& aggregate = downCast<PhysicalHashAggregate>(group_by);
+  auto& data = aggregate.grouped_aggregate_data;
   data.group_limit = std::move(op.group_limit);
   data.group_stats = std::move(op.group_stats);
+  aggregate.InitializeLayouts();
   group_by.children.push_back(plan);
   return group_by;
 }

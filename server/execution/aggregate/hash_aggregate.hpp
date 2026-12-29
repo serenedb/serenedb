@@ -200,6 +200,7 @@ class PhysicalHashAggregate : public PhysicalOperator {
   static AggregateColumnSource AggregateColumn(PhysicalOperator& plan,
                                                idx_t column);
   bool TryFuseTopN(ClientContext& context, idx_t offset);
+  void InitializeLayouts();
 
  private:
   //! When we only have distinct aggregates, we can delay adding groups to the

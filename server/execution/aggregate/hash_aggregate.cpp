@@ -403,6 +403,13 @@ class HashAggregateLocalSinkState : public LocalSinkState {
   }
 };
 
+void PhysicalHashAggregate::InitializeLayouts() {
+  for (auto& grouping : groupings) {
+    std::visit([](GroupingSetTable& table) { table.InitializeLayout(); },
+               grouping.table_data);
+  }
+}
+
 bool PhysicalHashAggregate::TryFuseTopN(ClientContext& context, idx_t offset) {
   auto& data = grouped_aggregate_data;
   D_ASSERT(data.group_limit.limit.GetIndex() != 0);

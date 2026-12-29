@@ -104,6 +104,7 @@ static void TrySetGroupLimit(ClientContext& context, PhysicalOperator& plan,
     return;
   }
   group_limit.limit = limit;
+  aggregate->InitializeLayouts();
   if (limit == 0 || !has_aggregates) {
     return;
   }

@@ -872,9 +872,6 @@ void FileSystem::HintRead(FileHandle& handle, idx_t location, idx_t nr_bytes) {}
 void FileSystem::SyncDirectory(const std::string& directory,
                                optional_ptr<FileOpener> opener) {}
 
-void FileSystem::SyncFiles(std::span<const std::string> paths,
-                           optional_ptr<FileOpener> opener) {}
-
 std::shared_ptr<InputFile> FileSystem::OpenBlockFile(
   const std::string& path, optional_ptr<const WrittenFile> written) {
   return nullptr;

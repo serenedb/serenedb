@@ -37,5 +37,6 @@ for _ in $(seq 1 30); do
 	fi
 	sleep 1
 done
-psql -h 127.0.0.1 -p 7890 -U postgres -d postgres \
-	-c "ALTER ROLE postgres PASSWORD 'postgres';"
+psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -p 7890 -U postgres -d postgres \
+	-c "ALTER ROLE postgres PASSWORD 'postgres';" \
+	-c "SET GLOBAL fsync_mode = none;"

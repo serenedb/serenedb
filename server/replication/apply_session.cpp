@@ -230,12 +230,12 @@ bool PgReplicationClient::DescribeTables() {
           "JOIN LATERAL pg_get_publication_tables(p.pubname) gpt ON true "
           "JOIN pg_class c ON c.oid = gpt.relid "
           "JOIN pg_namespace n ON n.oid = c.relnamespace "
-          "JOIN unnest(gpt.attrs) WITH ORDINALITY AS pa(attnum, ord) ON true "
-          "JOIN pg_attribute a ON a.attrelid = gpt.relid AND "
-          "a.attnum = pa.attnum "
+          "JOIN pg_attribute a ON a.attrelid = gpt.relid AND a.attnum > 0 AND "
+          "NOT a.attisdropped AND (a.attnum = ANY (gpt.attrs) OR "
+          "gpt.attrs IS NULL AND a.attgenerated = '') "
           "WHERE p.pubname IN (",
           PublicationList(_target.publications),
-          ") ORDER BY n.nspname, c.relname, p.pubname, pa.ord"),
+          ") ORDER BY n.nspname, c.relname, p.pubname, a.attnum"),
         &rows)) {
     return false;
   }

@@ -73,8 +73,6 @@ class VirtualFileSystem : public FileSystem {
                      idx_t nr_bytes) override;
   void SyncDirectory(const std::string& directory,
                      optional_ptr<FileOpener> opener = nullptr) override;
-  void SyncFiles(std::span<const std::string> paths,
-                 optional_ptr<FileOpener> opener = nullptr) override;
 
   // need to look up correct fs for this
   FileExistence TryDirectoryExists(const std::string& directory,

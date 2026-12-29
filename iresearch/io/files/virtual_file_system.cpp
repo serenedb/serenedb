@@ -11,7 +11,6 @@
 
 #include "iresearch/io/files/virtual_file_system.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -236,26 +235,6 @@ void VirtualFileSystem::HintWriteback(FileHandle& handle, idx_t location,
 void VirtualFileSystem::SyncDirectory(const std::string& directory,
                                       optional_ptr<FileOpener> opener) {
   FindFileSystem(directory).SyncDirectory(directory, opener);
-}
-
-void VirtualFileSystem::SyncFiles(std::span<const std::string> paths,
-                                  optional_ptr<FileOpener> opener) {
-  using Batch =
-    std::pair<std::reference_wrapper<FileSystem>, std::vector<std::string>>;
-  std::vector<Batch> batches;
-  for (auto& path : paths) {
-    auto& fs = FindFileSystem(path);
-    auto batch = absl::c_find_if(batches, [&](const Batch& entry) {
-      return RefersToSameObject(entry.first.get(), fs);
-    });
-    if (batch == batches.end()) {
-      batch = batches.emplace(batches.end(), fs, std::vector<std::string>());
-    }
-    batch->second.push_back(path);
-  }
-  for (auto& batch : batches) {
-    batch.first.get().SyncFiles(batch.second, opener);
-  }
 }
 
 // need to look up correct fs for this

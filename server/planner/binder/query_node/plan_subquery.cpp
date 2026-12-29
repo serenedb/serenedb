@@ -35,6 +35,7 @@
 #include "server/planner/expression/cast.hpp"
 #include "server/planner/expression/columnref.hpp"
 #include "server/planner/expression/comparison.hpp"
+#include "server/planner/expression/conjunction.hpp"
 #include "server/planner/expression/constant.hpp"
 #include "server/planner/expression/function.hpp"
 #include "server/planner/expression/iterator.hpp"
@@ -43,6 +44,7 @@
 #include "server/planner/expression/subquery_value.hpp"
 #include "server/planner/expression/unnest.hpp"
 #include "server/planner/expression/window.hpp"
+#include "server/planner/expression_binder/lateral.hpp"
 #include "server/planner/expression_nullability.hpp"
 #include "server/planner/operator/any_join.hpp"
 #include "server/planner/operator/comparison_join.hpp"
@@ -1639,17 +1641,37 @@ void Binder::PlanSubqueries(std::unique_ptr<Expression>& expr_ptr,
   }
 }
 
+static std::unique_ptr<Expression> PushSubqueryConjuncts(
+  LogicalOperator& left, std::unique_ptr<LogicalOperator>& right,
+  CorrelatedColumns& correlated, std::unique_ptr<Expression> condition) {
+  auto filter = std::make_unique<LogicalFilter>(std::move(condition));
+  auto& conjuncts = filter->expressions;
+  const auto rest = absl::c_stable_partition(
+    conjuncts, [](const auto& conjunct) { return conjunct->HasSubquery(); });
+  std::vector<std::unique_ptr<Expression>> remaining{
+    std::make_move_iterator(rest), std::make_move_iterator(conjuncts.end())};
+  conjuncts.erase(rest, conjuncts.end());
+  filter->AddChild(std::move(right));
+
+  irs::containers::FlatHashSet<TableIndex> left_bindings;
+  LogicalJoin::GetTableReferences(left, left_bindings);
+  LateralBinder::ExtendLateralScope(*filter, left_bindings, correlated);
+  right = std::move(filter);
+  return remaining.empty()
+           ? nullptr
+           : BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND,
+                                                std::move(remaining));
+}
+
 std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(
   std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
   CorrelatedColumns& correlated, JoinType join_type,
   std::unique_ptr<Expression> condition) {
   // scan the right operator for correlated columns
   // correlated LATERAL JOIN
-  if (condition) {
-    if (condition->HasSubquery()) {
-      throw BinderException(
-        *condition, "Subqueries are not supported in LATERAL join conditions");
-    }
+  if (condition && condition->HasSubquery()) {
+    condition =
+      PushSubqueryConjuncts(*left, right, correlated, std::move(condition));
   }
   if (ModifiesData(*right)) {
     throw BinderException(

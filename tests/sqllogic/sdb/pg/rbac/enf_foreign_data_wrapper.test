@@ -31,7 +31,7 @@ BEGIN;
 
 connection c_concurrent
 statement ok
-GRANT USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw TO efw_carol;
+GRANT USAGE ON FOREIGN DATA WRAPPER iceberg_fdw TO efw_carol;
 
 
 statement ok

@@ -201,7 +201,6 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
   if (duckdb::Path::IsRemote(directory.Root())) {
     return;
   }
-  duckdb::TaskScheduler::BlockingScope blocking;
   SyncRequest request;
   for (const auto& written : segments) {
     const auto names = SegmentFileNames(written.segment->Files());
@@ -212,6 +211,7 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
                                 duckdb::FileFlags::FILE_FLAGS_READ));
     }
   }
+  duckdb::TaskScheduler::BlockingScope blocking;
   FlushSyncs().Submit(request, SyncBatch);
   if (request.error) {
     std::rethrow_exception(request.error);

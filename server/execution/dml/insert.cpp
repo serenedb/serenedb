@@ -41,17 +41,24 @@ namespace {
 
 struct SearchInsertGlobalState : TableWriteState {
   SearchInsertGlobalState(duckdb::ClientContext& context,
-                          const catalog::Object& target)
-    : table{context, target} {}
+                          const catalog::Object& target,
+                          duckdb::RowIdHandling row_id_handling)
+    : table{context, target} {
+    if (row_id_handling == duckdb::RowIdHandling::KEEP_FIRST_OF_STATEMENT) {
+      of_statement =
+        ConnectionContext::Get(context).Transaction().Writes().RowsOfStatement(
+          context, *table.store);
+    }
+  }
 
   SearchSinkTable table;
+  duckdb::optional_ptr<RowPositionDeduplicator> of_statement;
 };
 
 struct SearchUpsertGlobalState final : SearchInsertGlobalState {
   using SearchInsertGlobalState::SearchInsertGlobalState;
 
   std::unique_ptr<search::ConflictArbiter> arbiter;
-  duckdb::optional_ptr<RowPositionDeduplicator> of_statement;
 };
 
 struct SearchInsertLocalState : duckdb::LocalSinkState {
@@ -104,19 +111,21 @@ void AppendRows(duckdb::ClientContext& context, const catalog::Object& table,
 SereneDBSearchInsert::SereneDBSearchInsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, InsertOrder order)
+  bool return_chunk, InsertOrder order, duckdb::RowIdHandling row_id_handling)
   : TableWrite{plan,
                table.header.oid,
                std::move(types),
                estimated_cardinality,
                return_chunk,
                order},
-    _rules{std::move(rules)} {}
+    _rules{std::move(rules)},
+    _row_id_handling{row_id_handling} {}
 
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchInsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
   auto state = std::make_unique<SearchInsertGlobalState>(
-    context, ConnectionContext::Get(context).View().Get(_table));
+    context, ConnectionContext::Get(context).View().Get(_table),
+    _row_id_handling);
   Start(context, state->written);
   return state;
 }
@@ -172,8 +181,8 @@ duckdb::SinkFinalizeType SereneDBSearchInsert::Finalize(
 SereneDBSearchUpsert::SereneDBSearchUpsert(
   duckdb::PhysicalPlan& plan, const catalog::Object& table, RowRules rules,
   std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
-  bool return_chunk, InsertOrder order, bool replace, bool in_place,
-  duckdb::RowIdHandling row_id_handling, search::ConflictTarget target,
+  bool return_chunk, InsertOrder order, duckdb::RowIdHandling row_id_handling,
+  bool replace, bool in_place, search::ConflictTarget target,
   std::vector<PatchedColumn> patched)
   : SereneDBSearchInsert{plan,
                          table,
@@ -181,10 +190,10 @@ SereneDBSearchUpsert::SereneDBSearchUpsert(
                          std::move(types),
                          estimated_cardinality,
                          return_chunk,
-                         order},
+                         order,
+                         row_id_handling},
     _replace{replace},
     _in_place{in_place},
-    _row_id_handling{row_id_handling},
     _target{std::move(target)},
     _patched{std::move(patched)} {
   _conflict = search::KeyConflict::Upsert;
@@ -203,19 +212,17 @@ SereneDBSearchUpsert::ParamsToString() const {
 std::unique_ptr<duckdb::GlobalSinkState>
 SereneDBSearchUpsert::GetGlobalSinkState(duckdb::ClientContext& context) const {
   const auto& target = ConnectionContext::Get(context).View().Get(_table);
-  auto state = std::make_unique<SearchUpsertGlobalState>(context, target);
+  auto state = std::make_unique<SearchUpsertGlobalState>(context, target,
+                                                         _row_id_handling);
   Start(context, state->written);
   std::vector<irs::field_id> arbiters;
   for (const auto& key : search::ConflictKeys(
          ConnectionContext::Get(context).View(), target, _target)) {
     arbiters.push_back(key.field);
   }
-  auto& writes = ConnectionContext::Get(context).Transaction().Writes();
   state->arbiter =
-    writes.ArbitrateConflicts(context, state->table.store, arbiters);
-  if (_row_id_handling == duckdb::RowIdHandling::KEEP_FIRST_OF_STATEMENT) {
-    state->of_statement = writes.RowsOfStatement(context, *state->table.store);
-  }
+    ConnectionContext::Get(context).Transaction().Writes().ArbitrateConflicts(
+      context, state->table.store, arbiters);
   return state;
 }
 

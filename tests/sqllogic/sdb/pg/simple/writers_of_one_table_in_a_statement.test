@@ -21,6 +21,10 @@ statement count 1
 WITH d AS (DELETE FROM wot WHERE u = 5) INSERT INTO wot VALUES (6, 6, ARRAY[6], 5) ON CONFLICT (k) DO UPDATE SET u = EXCLUDED.u;
 
 
+statement count 1
+WITH i AS (INSERT INTO wot VALUES (9, 7, NULL, 9)), d AS (DELETE FROM wot WHERE k = 9) UPDATE wot SET a = 7 WHERE k = 10;
+
+
 query
 WITH u AS (UPDATE wot SET k = k + 1 WHERE k IN (15, 16, 17) RETURNING k), d AS (DELETE FROM wot WHERE k = 18) SELECT k FROM u ORDER BY k;
 ----
@@ -31,13 +35,15 @@ k
 
 
 query
-SELECT * FROM wot WHERE k <= 6 OR k >= 14 ORDER BY k;
+SELECT * FROM wot WHERE k <= 6 OR k IN (9, 10) OR k >= 14 ORDER BY k;
 ----
 k	a	b	u
 1	0	{0}	2
 3	7	{7}	3
 4	7	{0}	4
 6	0	{0}	5
+9	7	NULL	9
+10	7	{0}	10
 14	0	{0}	14
 16	0	{0}	15
 17	0	{0}	16
@@ -74,7 +80,7 @@ SELECT * FROM wot WHERE k IN (7, 8) ORDER BY k;
 ----
 k	a	b	u
 7	1	{0}	7
-8	9	{0}	8
+8	1	{0}	8
 
 
 # triggers

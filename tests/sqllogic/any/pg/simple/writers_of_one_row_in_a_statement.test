@@ -199,6 +199,33 @@ part	pos	v	note
 3	1	y!	moved
 
 
+# old rows rolled up into the months that they belong to
+statement ok
+CREATE TABLE wor_days (day DATE PRIMARY KEY, n INT, note TEXT);
+
+
+statement ok
+INSERT INTO wor_days VALUES ('2026-01-01', 1, 'day'), ('2026-01-02', 2, 'day'), ('2026-02-01', 4, 'day'), ('2026-02-05', 8, 'day'), ('2026-03-01', 16, 'day');
+
+
+statement count 3
+WITH old AS (DELETE FROM wor_days WHERE day <> '2026-03-01' RETURNING day, n), months AS (SELECT day, n FROM old UNION ALL SELECT '2026-03-01', 32)
+INSERT INTO wor_days SELECT date_trunc('month', day)::DATE, sum(n), 'month' FROM months GROUP BY 1 ON CONFLICT (day) DO UPDATE SET n = wor_days.n + EXCLUDED.n;
+
+
+query
+SELECT * FROM wor_days ORDER BY day;
+----
+day	n	note
+2026-01-01	3	month
+2026-02-01	12	month
+2026-03-01	48	day
+
+
+statement ok
+DROP TABLE wor_days;
+
+
 # a key column, many rows
 statement ok
 CREATE TABLE wor_many (id INT PRIMARY KEY, a INT, b INT[]);

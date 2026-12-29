@@ -288,7 +288,8 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
   if (insert.action_type == duckdb::OnConflictAction::THROW) {
     auto& result = planner.Make<SereneDBSearchInsert>(
       table, RowRules{context, scope, table}, std::move(insert.types),
-      insert.estimated_cardinality, insert.return_chunk, order);
+      insert.estimated_cardinality, insert.return_chunk, order,
+      insert.row_id_handling);
     result.children.emplace_back(child);
     ShareScanPayloads(child);
     return result;
@@ -309,9 +310,9 @@ duckdb::PhysicalOperator& PlanInsert(duckdb::ClientContext& context,
                        : RowRules{context, scope, table};
   auto& result = planner.Make<SereneDBSearchUpsert>(
     table, std::move(rules), std::move(insert.types),
-    insert.estimated_cardinality, insert.return_chunk, order, replace, in_place,
-    insert.row_id_handling, std::move(insert.conflict_target),
-    std::move(patched));
+    insert.estimated_cardinality, insert.return_chunk, order,
+    insert.row_id_handling, replace, in_place,
+    std::move(insert.conflict_target), std::move(patched));
   result.children.emplace_back(child);
   return result;
 }
@@ -454,6 +455,7 @@ std::unique_ptr<duckdb::MergeIntoOperator> PlanMergeAction(
                                    duckdb::TableIndex{0}};
       insert.columns = std::move(action.columns);
       insert.return_chunk = merge.return_chunk;
+      insert.row_id_handling = merge.row_id_handling;
       plan(insert, source);
       if (std::holds_alternative<LocalRelation>(merge.relation)) {
         irs::utils::downCast<SereneDBSearchInsert>(*result->op)
@@ -748,6 +750,17 @@ ConflictReplace ReplaceOnConflict(
                        return ExactKeyType(table.columns[column].type);
                      }),
   };
+}
+
+std::unique_ptr<const search::RowsRemovedByStatement> RemovedRowsOf(
+  duckdb::ClientContext& context, catalog::Oid table) {
+  if (table == 0) {
+    return nullptr;
+  }
+  auto& connection = ConnectionContext::Get(context);
+  auto store = std::static_pointer_cast<search::Store>(
+    connection.View().Get(table).running);
+  return connection.Transaction().Writes().RemovedByStatement(context, *store);
 }
 
 std::unique_ptr<duckdb::RowIdSet> MatchedRowsOf(

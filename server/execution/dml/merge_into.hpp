@@ -18,6 +18,7 @@
 
 namespace duckdb {
 
+class MergeIntoGlobalState;
 class MergeIntoLocalState;
 class PhysicalPlanGenerator;
 class PipelineBroadcastExchange;
@@ -187,7 +188,8 @@ class PhysicalMergeInto : public PhysicalOperator {
   //! Set up the operators that the given action pushes data into
   void PlanAction(PhysicalPlan& physical_plan, MergeIntoOperator& action);
   idx_t GetIndex(MergeActionCondition condition) const;
-  void ComputeMatches(MergeIntoLocalState& local_state, DataChunk& chunk) const;
+  void ComputeMatches(const MergeIntoGlobalState& global_state,
+                      MergeIntoLocalState& local_state, DataChunk& chunk) const;
 
  private:
   //! The number of actions that have an operator to push data into

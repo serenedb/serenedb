@@ -395,6 +395,11 @@ class MergeIntoGlobalState : public GlobalSinkState {
       matched_rows(
         sdb::connector::MatchedRowsOf(context, op.table, GetRowIdTypes(op))) {
     merged_count = 0;
+    if (absl::c_any_of(op.actions, [](const auto& action) {
+          return action->on_conflict_update;
+        })) {
+      removed_rows = sdb::connector::RemovedRowsOf(context, op.table);
+    }
     for (auto& action : op.actions) {
       std::shared_ptr<PipelineBroadcastExchange> exchange;
       if (action->source) {
@@ -437,6 +442,7 @@ class MergeIntoGlobalState : public GlobalSinkState {
   //! Target row-ids already matched by a WHEN MATCHED modifying action, to
   //! detect a second action on a row.
   std::unique_ptr<RowIdSet> matched_rows;
+  std::unique_ptr<const sdb::search::RowsRemovedByStatement> removed_rows;
 
   //! Record the matched target rows; throw if any row was already matched
   //! (cardinality violation). A distinct count below the input count means a
@@ -552,7 +558,8 @@ idx_t PhysicalMergeInto::GetIndex(MergeActionCondition condition) const {
   throw InternalException("Unsupported match action condition");
 }
 
-void PhysicalMergeInto::ComputeMatches(MergeIntoLocalState& local_state,
+void PhysicalMergeInto::ComputeMatches(const MergeIntoGlobalState& global_state,
+                                       MergeIntoLocalState& local_state,
                                        DataChunk& chunk) const {
   auto& match_results = local_state.match_results;
 
@@ -597,6 +604,17 @@ void PhysicalMergeInto::ComputeMatches(MergeIntoLocalState& local_state,
     }
   }
 
+  if (const auto* removed = global_state.removed_rows.get()) {
+    const auto row_ids = chunk.data[row_id_index].Values<int64_t>();
+    const auto count = std::exchange(matched.count, 0);
+    for (idx_t m = 0; m < count; ++m) {
+      const auto i = matched.sel.get_index(m);
+      auto& target =
+        removed->Contains(row_ids.GetValueUnsafe(i)) ? not_matched : matched;
+      target.sel.set_index(target.count++, i);
+    }
+  }
+
   // reset and slice chunks
   for (auto& match : match_results) {
     if (match.count == 0) {
@@ -623,7 +641,7 @@ SinkResultType PhysicalMergeInto::Sink(ExecutionContext& context,
   if (!computed_matches) {
     // we haven't figured out which rows have which types of matches - compute
     // them
-    ComputeMatches(local_state, chunk);
+    ComputeMatches(global_state, local_state, chunk);
 
     // set up the state so we can prepare sinking into the relevant operators
     computed_matches = true;

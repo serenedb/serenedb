@@ -183,6 +183,25 @@ struct StoreWrites {
   CheckedByForeignKey referencing_checked;
 };
 
+class RowsRemovedByStatement {
+ public:
+  RowsRemovedByStatement(LiveSegments live,
+                         std::span<const irs::SegmentView> segments);
+
+  const irs::DocumentMask* Of(uint32_t segment) const {
+    return _of_segment[segment];
+  }
+  bool Contains(int64_t row_id) const {
+    const auto position = static_cast<uint64_t>(row_id);
+    const auto* removed = Of(connector::RowPositionIndex(position));
+    return removed && removed->Contains(connector::RowPositionDoc(position));
+  }
+
+ private:
+  LiveSegments _live;
+  std::vector<const irs::DocumentMask*> _of_segment;
+};
+
 class ProposedKeys {
  public:
   static constexpr unsigned kShardBits = 6;
@@ -270,7 +289,7 @@ class ConflictArbiter {
 
   duckdb::ClientContext& _context;
   const StoreWrites& _w;
-  std::optional<LiveSegments> _live;
+  std::unique_ptr<const RowsRemovedByStatement> _removed;
   std::vector<Arbiter> _arbiters;
   irs::containers::FlatHashSet<uint64_t> _probed;
   std::optional<OwnRows> _own;
@@ -359,6 +378,8 @@ class Writes {
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   connector::RowPositionDeduplicator& RowsOfStatement(
+    duckdb::ClientContext& context, Store& store);
+  std::unique_ptr<const RowsRemovedByStatement> RemovedByStatement(
     duckdb::ClientContext& context, Store& store);
   void ResetPins(bool all) noexcept;
   StoreRead LatestView(duckdb::ClientContext& context, Store& store);

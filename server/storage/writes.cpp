@@ -1179,6 +1179,25 @@ const StoreVersion& Writes::PinnedVersion(duckdb::ClientContext& context,
   return EnsurePin(context, *w).Version();
 }
 
+RowsRemovedByStatement::RowsRemovedByStatement(
+  LiveSegments live, std::span<const irs::SegmentView> segments)
+  : _live{std::move(live)} {
+  _of_segment.reserve(segments.size());
+  for (const auto& segment : segments) {
+    _of_segment.push_back(_live.Removed(segment.Id()));
+  }
+}
+
+static std::unique_ptr<const RowsRemovedByStatement> RemovedSincePin(
+  const StoreWrites& w) {
+  if (!w.pin || w.pin->revision == w.revision) {
+    return nullptr;
+  }
+  return std::make_unique<RowsRemovedByStatement>(
+    LiveSegments{w.store->State(), w.changes.removals},
+    w.pin->Version().Segments());
+}
+
 connector::RowPositionDeduplicator& Writes::RowsOfStatement(
   duckdb::ClientContext& context, Store& store) {
   const auto segments = PinnedVersion(context, store).Segments();
@@ -1189,6 +1208,17 @@ connector::RowPositionDeduplicator& Writes::RowsOfStatement(
       std::make_unique<connector::RowPositionDeduplicator>(segments);
   }
   return *w.rows_of_statement;
+}
+
+std::unique_ptr<const RowsRemovedByStatement> Writes::RemovedByStatement(
+  duckdb::ClientContext& context, Store& store) {
+  PinnedVersion(context, store);
+  const auto* w = FindStoreWrites(store.GetId());
+  if (!w) {
+    return nullptr;
+  }
+  absl::ReaderMutexLock lock{&w->mutex};
+  return RemovedSincePin(*w);
 }
 
 void Writes::ResetPins(bool all) noexcept {
@@ -2096,9 +2126,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
                                  const StoreVersion& reader,
                                  std::span<const irs::field_id> fields)
   : _context{context}, _w{w} {
-  if (w.pin && w.pin->revision != w.revision) {
-    _live.emplace(w.store->State(), w.changes.removals);
-  }
+  _removed = RemovedSincePin(w);
   _arbiters.reserve(fields.size());
   for (const auto& spec : w.keys) {
     if (spec.kind != KeyKind::Unique ||
@@ -2118,7 +2146,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
       arbiter.held.Add({
         .id = i,
         .sub = segment,
-        .removed = _live ? _live->Removed(segment.Id()) : nullptr,
+        .removed = _removed ? _removed->Of(i) : nullptr,
       });
     }
   }
@@ -2134,8 +2162,7 @@ ConflictArbiter::ConflictArbiter(duckdb::ClientContext& context,
       _own.emplace(OwnRows{
         .index = i,
         .docs = static_cast<irs::doc_id_t>(w.keyed_rows),
-        .removed =
-          _live ? _live->Removed(rows_id) : reader.Segments()[i].Deleted(),
+        .removed = _removed ? _removed->Of(i) : reader.Segments()[i].Deleted(),
         .generation = w.keyed_generation,
       });
       return;

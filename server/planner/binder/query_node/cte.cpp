@@ -50,6 +50,7 @@
 #include "server/planner/operator/cteref.hpp"
 #include "server/planner/operator/deep_copy.hpp"
 #include "server/planner/operator/get.hpp"
+#include "server/planner/operator/insert.hpp"
 #include "server/planner/operator/materialized_cte.hpp"
 #include "server/planner/operator/repeatability.hpp"
 #include "server/planner/operator/row_id_handling.hpp"
@@ -166,13 +167,20 @@ void CollectWrites(LogicalOperator& plan, std::span<const TableIndex> indexes,
   }
 }
 
-bool SharesRows(LogicalOperator& plan) {
+bool ChangesRows(const LogicalWrite& write) {
+  return write.type != LogicalOperatorType::LOGICAL_INSERT ||
+         downCast<LogicalInsert>(write).action_type ==
+           OnConflictAction::REPLACE;
+}
+
+bool ChangesSharedRows(LogicalOperator& plan) {
   StackDepth::Check();
   const auto* write = WriteOfTable(plan);
   return (write &&
-          write->row_id_handling == RowIdHandling::KEEP_FIRST_OF_STATEMENT) ||
+          write->row_id_handling == RowIdHandling::KEEP_FIRST_OF_STATEMENT &&
+          ChangesRows(*write)) ||
          absl::c_any_of(plan.children,
-                        [](auto& child) { return SharesRows(*child); });
+                        [](auto& child) { return ChangesSharedRows(*child); });
 }
 
 }  // namespace
@@ -208,7 +216,7 @@ BoundStatement Binder::BindMain(QueryNode& node) {
 IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
   std::reference_wrapper<Binder> current = *this;
   std::vector<BoundCTEData> ctes;
-  const auto first_writer = scope->row_writers.size();
+  const auto first_write = scope->writes.size();
   idx_t writes = 0;
   for (auto& [name, cte] : node.cte_map.map) {
     const auto type = cte->query_node->type;
@@ -240,26 +248,26 @@ IRS_NO_INLINE BoundStatement Binder::BindWithCTEs(QueryNode& node) {
                               server.header.name));
     }
   }
-  if (scope->row_writers.size() - first_writer > 1) {
-    OrderRowWriters(ctes, first_writer, result);
+  if (scope->writes.size() - first_write > 1) {
+    OrderWrites(ctes, first_write, result);
   }
   return result;
 }
 
-void Binder::OrderRowWriters(std::span<const BoundCTEData> ctes,
-                             size_t first_writer, BoundStatement& statement) {
+void Binder::OrderWrites(std::span<const BoundCTEData> ctes, size_t first_write,
+                         BoundStatement& statement) {
   std::vector<LogicalWrite*> writes;
-  CollectWrites(*statement.plan,
-                std::span{scope->row_writers}.subspan(first_writer), writes);
+  CollectWrites(*statement.plan, std::span{scope->writes}.subspan(first_write),
+                writes);
   const auto table_of = [](const LogicalWrite& write) {
     return std::get<LocalRelation>(write.relation).object->header.oid;
   };
   irs::containers::FlatHashMap<sdb::catalog::Oid, size_t> writers;
   for (const auto* write : writes) {
-    ++writers[table_of(*write)];
+    writers[table_of(*write)] += ChangesRows(*write);
   }
   std::erase_if(writes, [&](const LogicalWrite* write) {
-    return writers[table_of(*write)] == 1;
+    return writers[table_of(*write)] < 2;
   });
   if (writes.empty()) {
     return;
@@ -272,19 +280,15 @@ void Binder::OrderRowWriters(std::span<const BoundCTEData> ctes,
     std::unique_ptr<LogicalOperator> plan;
     TableIndex index;
     absl::btree_set<idx_t> reads;
-    bool shares_rows = false;
     bool placed = false;
   };
   RecursiveDependentJoinPlanner::Plan(*this, statement.plan);
   std::vector<Part> parts;
   parts.reserve(ctes.size() + 1);
   const auto add = [&](std::unique_ptr<LogicalOperator> plan, TableIndex index,
-                       LogicalOperator& body) {
-    auto& part = parts.emplace_back(Part{
-      .plan = std::move(plan),
-      .index = index,
-      .shares_rows = SharesRows(body),
-    });
+                       const LogicalOperator& body) {
+    auto& part =
+      parts.emplace_back(Part{.plan = std::move(plan), .index = index});
     CollectReferences(body, part.reads);
   };
   auto rest = std::move(statement.plan);
@@ -292,11 +296,12 @@ void Binder::OrderRowWriters(std::span<const BoundCTEData> ctes,
     if (rest->type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE &&
         downCast<LogicalMaterializedCTE>(*rest).table_index == cte.index) {
       auto plan = std::exchange(rest, std::move(rest->children[1]));
-      auto& body = *plan->children[0];
+      const auto& body = *plan->children[0];
       add(std::move(plan), cte.index, body);
     }
   }
-  auto& body = *rest;
+  const bool main_changes_rows = ChangesSharedRows(*rest);
+  const auto& body = *rest;
   add(std::move(rest), GenerateTableIndex(), body);
   auto& main = parts.back();
 
@@ -319,15 +324,12 @@ void Binder::OrderRowWriters(std::span<const BoundCTEData> ctes,
     }
   };
   place_read(main);
-  if (main.shares_rows) {
+  if (main_changes_rows) {
     place(main);
   }
-  for (auto& part : parts | std::views::reverse) {
-    if (part.shares_rows) {
-      place(part);
-    }
-  }
-  absl::c_for_each(parts, place);
+  std::ranges::for_each(
+    std::span{parts}.first(parts.size() - 1) | std::views::reverse, place);
+  place(main);
 
   if (order.back() == &main) {
     order.pop_back();

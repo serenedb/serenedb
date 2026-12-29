@@ -120,6 +120,14 @@ inline void FractionWords(const uint32_t* IRS_RESTRICT micros, size_t rows,
   }
 }
 
+inline void NanoWords(const uint32_t* IRS_RESTRICT nanos, size_t rows,
+                      uint32_t* IRS_RESTRICT words) {
+  for (size_t i = 0; i < rows; ++i) {
+    const uint32_t hundreds = Hundreds(nanos[i]);
+    words[i] = PackWord(hundreds, nanos[i] - hundreds * 100, 0, 0);
+  }
+}
+
 IRS_FORCE_INLINE inline uint32_t DayOfYear(uint32_t date) {
   const uint32_t month = WordPart(date, 2);
   const uint32_t leap = IsLeap(WordPart(date, 0), WordPart(date, 1));
@@ -167,6 +175,7 @@ enum class Word : uint8_t {
   kDate,
   kClock,
   kFraction,
+  kNano,
   kDay,
   kWeek,
 };
@@ -181,11 +190,17 @@ constexpr WordSet Only(Word word) {
 }
 
 inline constexpr WordSet kTimeOfDay =
-  Only(Word::kClock) | Only(Word::kFraction);
+  Only(Word::kClock) | Only(Word::kFraction) | Only(Word::kNano);
+
+struct Moments {
+  Column<int64_t> micros;
+  Column<uint32_t> nanos;
+};
 
 class RowWords {
  public:
-  void Fill(const int64_t* micros, size_t rows, WordSet used) {
+  void Fill(const Moments& moments, size_t rows, WordSet used) {
+    const auto* const micros = moments.micros.data();
     SDB_ASSERT(rows % kRowStep == 0 && rows <= kMaxRows);
     SplitDays(micros, rows, _days.data());
     if (used & ~kTimeOfDay) {
@@ -198,6 +213,9 @@ class RowWords {
     }
     if (used & Only(Word::kFraction)) {
       FractionWords(_fractions.data(), rows, Mutable(Word::kFraction));
+    }
+    if (used & Only(Word::kNano)) {
+      NanoWords(moments.nanos.data(), rows, Mutable(Word::kNano));
     }
     if (used & Only(Word::kDay)) {
       DayWords(_days.data(), (*this)[Word::kDate], rows, Mutable(Word::kDay));

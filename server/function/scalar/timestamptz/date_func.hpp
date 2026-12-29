@@ -132,8 +132,6 @@ struct ICUDateFunc : ICUHelpers {
   static timestamp_tz_ns_t GetTimeNS(Calendar* calendar, uint64_t micros = 0);
   //! Gets the timestamp from the calendar, assuming it is in range.
   static timestamp_tz_t GetTimeUnsafe(Calendar* calendar, uint64_t micros = 0);
-  //! Sets the calendar to the timestamp, returning the unused ns part
-  static uint64_t SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date);
   //! Extracts the UTC offset (in seconds) of the calendar, returns false if a
   //! TIMETZ cannot represent it
   static bool TryGetTimeTZOffset(Calendar* calendar, int32_t& offset);

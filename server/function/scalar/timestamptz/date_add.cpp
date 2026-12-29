@@ -18,6 +18,7 @@
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/icu/datetime/helpers.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/vector/executor/unary.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/function/scalar/date/interval_shift.hpp"
 #include "server/function/scalar/timestamptz/date_func.hpp"

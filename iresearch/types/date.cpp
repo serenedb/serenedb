@@ -34,12 +34,13 @@ const DateSpecial Date::PINF = {"infinity", 3};   // NOLINT
 const DateSpecial Date::NINF = {"-infinity", 4};  // NOLINT
 const DateSpecial Date::EPOCH = {"epoch", 5};     // NOLINT
 
-const string_t Date::MONTH_NAMES_ABBREVIATED[] = {"Jan", "Feb", "Mar", "Apr",
-                                                  "May", "Jun", "Jul", "Aug",
-                                                  "Sep", "Oct", "Nov", "Dec"};
+const string_t Date::MONTH_NAMES_ABBREVIATED[] = {
+  "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul",
+  "Aug", "Sep", "Oct", "Nov", "Dec", "Und"};
 const string_t Date::MONTH_NAMES[] = {
-  "January", "February", "March",     "April",   "May",      "June",
-  "July",    "August",   "September", "October", "November", "December"};
+  "January",  "February", "March",     "April",     "May",
+  "June",     "July",     "August",    "September", "October",
+  "November", "December", "Undecimber"};
 const string_t Date::DAY_NAMES[] = {
   "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"};
 const string_t Date::DAY_NAMES_ABBREVIATED[] = {"Sun", "Mon", "Tue", "Wed",
@@ -651,41 +652,6 @@ int32_t Date::ExtractISOYearNumber(date_t date) {
   int32_t year, week;
   ExtractISOYearWeek(date, year, week);
   return year;
-}
-
-int32_t Date::ExtractWeekNumberRegular(date_t date, bool monday_first) {
-  int32_t year, month, day;
-  Date::Convert(date, year, month, day);
-  month -= 1;
-  day -= 1;
-  // get the day of the year
-  auto day_of_the_year =
-    (Date::IsLeapYear(year) ? Date::CUMULATIVE_LEAP_DAYS[month]
-                            : Date::CUMULATIVE_DAYS[month]) +
-    day;
-  // now figure out the first monday or sunday of the year
-  // what day is January 1st?
-  const auto day_of_week = Date::ExtractISODayOfTheWeek(date);
-  const auto day_of_jan_first = (day_of_week + 6 - day_of_the_year % 7) % 7 + 1;
-  // monday = 1, sunday = 7
-  int32_t first_week_start;
-  if (monday_first) {
-    // have to find next "1"
-    if (day_of_jan_first == 1) {
-      // jan 1 is monday: starts immediately
-      first_week_start = 0;
-    } else {
-      // jan 1 is not monday: count days until next monday
-      first_week_start = 8 - day_of_jan_first;
-    }
-  } else {
-    first_week_start = 7 - day_of_jan_first;
-  }
-  if (day_of_the_year < first_week_start) {
-    // day occurs before first week starts: week 0
-    return 0;
-  }
-  return ((day_of_the_year - first_week_start) / 7) + 1;
 }
 
 // Returns the date of the monday of the current week.

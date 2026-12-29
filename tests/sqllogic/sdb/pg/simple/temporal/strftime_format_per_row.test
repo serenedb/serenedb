@@ -1,0 +1,67 @@
+control substitution on
+
+statement ok
+SET TimeZone = 'Europe/Berlin';
+
+statement ok
+CREATE TABLE moments AS SELECT i AS id, CASE WHEN i % 11 > 0 THEN TIMESTAMPTZ '2024-03-20 00:00:00+00' + INTERVAL (i * 37) MINUTE END AS v FROM range(5000) AS r(i);
+
+foreach formats 1 5 30 60 700 5000
+
+query
+SELECT
+  count(*) FILTER (strftime(v, '%Y no ' || id % ${formats}) IS DISTINCT FROM strftime(v, '%Y') || ' no ' || id % ${formats}) AS wrong,
+  count(*) FILTER (strftime('%-d. %B %H%z no ' || id % ${formats}, v) IS DISTINCT FROM strftime(v, '%-d. %B %H%z') || ' no ' || id % ${formats}) AS wrong_with_zone,
+  count(*) FILTER (to_char(v, 'FMDD. FMMonth "no" ' || '"' || id % ${formats} || '"') IS DISTINCT FROM strftime(v, '%-d. %B') || ' no ' || id % ${formats}) AS wrong_to_char
+FROM moments;
+----
+wrong	wrong_with_zone	wrong_to_char
+0	0	0
+
+endloop
+
+query
+SELECT count(*) AS wrong FROM moments WHERE strftime(v::TIMESTAMPTZ_NS, CASE id % 4 WHEN 0 THEN '%H:%M%z' WHEN 1 THEN '%A' WHEN 2 THEN '%n' END) IS DISTINCT FROM CASE id % 4 WHEN 0 THEN strftime(v, '%H:%M%z') WHEN 1 THEN strftime(v, '%A') WHEN 2 THEN strftime(v, '%n') END;
+----
+wrong
+0
+
+query
+SELECT strftime(v, '%z') AS z, count(*) FROM moments WHERE v IS NOT NULL GROUP BY z ORDER BY z;
+----
+z	count
++01	390
++02	4155
+
+query
+SELECT strftime(v, f) AS text FROM (VALUES (1, 'infinity'::TIMESTAMPTZ, '%Q'), (2, '-infinity', '%Y'), (3, '2024-01-02 03:04:05+00', NULL), (4, NULL, '%Q'), (5, '2024-01-02 03:04:05+00', '%c %z')) AS t(id, v, f) ORDER BY id;
+----
+text
+infinity
+-infinity
+NULL
+NULL
+2024-01-02 04:04:05 +01
+
+statement error
+SELECT strftime(v, f) FROM (VALUES (TIMESTAMPTZ '2024-01-02 03:04:05+00', '%Y'), ('2024-01-02 03:04:05+00', '%Q')) AS t(v, f);
+----
+db error: ERROR: Failed to parse format specifier %Q: Unrecognized format for strftime/strptime: %Q
+
+
+statement error
+SELECT strftime(v, '%Q') FROM moments;
+----
+db error: ERROR: Failed to parse format specifier %Q: Unrecognized format for strftime/strptime: %Q
+
+
+statement error
+SELECT strftime(v::TIMESTAMP, '%Y' || id) FROM moments;
+----
+db error: ERROR: The "format" argument in function "strftime" must be a constant expression
+
+
+statement error
+SELECT strftime(v::DATE, '') FROM moments;
+----
+db error: ERROR: Failed to parse format specifier : Empty format string

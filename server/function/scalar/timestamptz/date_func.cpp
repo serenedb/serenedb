@@ -229,18 +229,6 @@ timestamp_tz_ns_t ICUDateFunc::GetTimeNS(Calendar* calendar, uint64_t nanos) {
   return result;
 }
 
-uint64_t ICUDateFunc::SetTimeNS(Calendar* calendar, timestamp_tz_ns_t date) {
-  int64_t millis = date.value / Interval::NANOS_PER_MSEC;
-  int64_t nanos = date.value % Interval::NANOS_PER_MSEC;
-  if (nanos < 0) {
-    --millis;
-    nanos += Interval::NANOS_PER_MSEC;
-  }
-
-  calendar->SetTime(millis);
-  return uint64_t(nanos);
-}
-
 bool ICUDateFunc::TryGetTimeTZOffset(Calendar* calendar, int32_t& offset) {
   offset = ExtractField(calendar, CAL_ZONE_OFFSET);
   offset += ExtractField(calendar, CAL_DST_OFFSET);

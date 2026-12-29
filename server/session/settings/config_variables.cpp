@@ -1501,6 +1501,40 @@ constexpr NamedVariable kSettings[] = {
     },
   },
   {
+    kCompactionMaxMergesSetting,
+    {
+      kSuperuserSetting,
+      LogicalTypeId::UINTEGER,
+      "Limits how much background compaction of tables and of inverted "
+      "indexes over views adds to a busy server: while this many merges run "
+      "at once, in any database, background compaction checks no further "
+      "table. Every merge counts, but only background compaction waits: "
+      "merges that VACUUM runs, the rewrite of the segment with the most "
+      "deletes, and writes and merges of a table's in-memory rows start at "
+      "once. Rows a write or an index build puts on disk as segments of "
+      "their own are not merges and do not count. 0 = no limit. Default 0. "
+      "Server-global.",
+      [] { return duckdb::Value::UINTEGER(0); },
+      [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value&) {},
+      nullptr,
+      duckdb::SetScope::GLOBAL,
+    },
+  },
+  {
+    kSdbMergesHistorySizeSetting,
+    {
+      kSuperuserSetting,
+      LogicalTypeId::UBIGINT,
+      "Number of recent merges, across all tables and inverted indexes over "
+      "views, that sdb_merges_history returns; the oldest merge is dropped "
+      "first. 0 keeps none. Default 256. Server-global.",
+      [] { return duckdb::Value::UBIGINT(256); },
+      nullptr,
+      nullptr,
+      duckdb::SetScope::GLOBAL,
+    },
+  },
+  {
     kCompactionMaxSegmentsBytesSetting,
     {
       kUserSetting,

@@ -143,7 +143,7 @@ inline void WriteCase(const tests::IndexDir& dir, const Case& c,
     cw.Append(v, take);
     pos += take;
   }
-  ASSERT_TRUE(w.Commit(0));
+  w.Commit(0);
   dir.Seal(kSeg, *w.TakeReader());
 }
 

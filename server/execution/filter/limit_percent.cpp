@@ -154,16 +154,10 @@ std::unique_ptr<GlobalSourceState> PhysicalLimitPercent::GetGlobalSourceState(
 ProgressData PhysicalLimitPercent::GetProgress(
   ClientContext& context, GlobalSourceState& gstate) const {
   auto& state = downCast<LimitPercentOperatorState>(gstate);
-  if (state.finished.load(std::memory_order_relaxed)) {
-    return ProgressData{1.0, 1.0, false};
-  }
-  auto total_rows = state.total_rows.load(std::memory_order_relaxed);
-  if (total_rows == 0) {
-    return ProgressData{0.0, 1.0, false};
-  }
-  auto scanned_rows = std::min<idx_t>(
-    state.scanned_rows.load(std::memory_order_relaxed), total_rows);
-  return ProgressData{double(scanned_rows), double(total_rows), false};
+  return ProgressData::OfRows(
+    state.finished.load(std::memory_order_relaxed),
+    state.scanned_rows.load(std::memory_order_relaxed),
+    state.total_rows.load(std::memory_order_relaxed));
 }
 
 void PhysicalLimitPercent::SourceFinished(ClientContext& context,
@@ -227,16 +221,7 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(
 InsertionOrderPreservingMap<std::string> PhysicalLimitPercent::ParamsToString()
   const {
   InsertionOrderPreservingMap<std::string> result;
-  if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-    result["Limit"] =
-      absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
-  }
-  if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto offset = offset_val.GetConstantValue();
-    if (offset > 0) {
-      result["Offset"] = absl::StrCat(offset);
-    }
-  }
+  PhysicalLimit::AddLimitParams(result, limit_val, offset_val);
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }

@@ -336,20 +336,23 @@ Value PhysicalLimit::GetDelimiter(ExecutionContext& context, DataChunk& input,
   return limit_value;
 }
 
+void PhysicalLimit::AddLimitParams(
+  InsertionOrderPreservingMap<std::string>& params, const BoundLimitNode& limit,
+  const BoundLimitNode& offset) {
+  if (limit.Type() == LimitNodeType::CONSTANT_VALUE) {
+    params["Limit"] = absl::StrCat(limit.GetConstantValue());
+  } else if (limit.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
+    params["Limit"] = absl::StrFormat("%f%%", limit.GetConstantPercentage());
+  }
+  if (offset.Type() == LimitNodeType::CONSTANT_VALUE &&
+      offset.GetConstantValue() > 0) {
+    params["Offset"] = absl::StrCat(offset.GetConstantValue());
+  }
+}
+
 InsertionOrderPreservingMap<std::string> PhysicalLimit::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
-  if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
-  } else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-    result["Limit"] =
-      absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
-  }
-  if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto offset = offset_val.GetConstantValue();
-    if (offset > 0) {
-      result["Offset"] = absl::StrCat(offset);
-    }
-  }
+  AddLimitParams(result, limit_val, offset_val);
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }

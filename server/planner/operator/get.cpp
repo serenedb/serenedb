@@ -124,21 +124,7 @@ void LogicalGet::AddScanParams(MAP& result) const {
   }
   result["Column Filter"] = std::move(filters_info);
 
-  if (extra_info.sample_options) {
-    result["Sample Method"] = absl::StrCat(
-      "System: ", extra_info.sample_options->sample_size.ToString(),
-      extra_info.sample_options->is_percentage ? "%" : " rows");
-  }
-
-  if (!extra_info.file_filters.empty()) {
-    result["File Filters"] = extra_info.file_filters;
-    if (extra_info.filtered_files.IsValid() &&
-        extra_info.total_files.IsValid()) {
-      result["Scanning Files"] =
-        absl::StrCat(extra_info.filtered_files.GetIndex(), "/",
-                     extra_info.total_files.GetIndex());
-    }
-  }
+  extra_info.AddParams(result);
 }
 
 InsertionOrderPreservingMap<std::string> LogicalGet::ParamsToString() const {

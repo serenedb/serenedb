@@ -44,8 +44,6 @@ class LogicalRecursiveCTE : public LogicalCTE {
   std::vector<LogicalType> internal_types;
 
  public:
-  InsertionOrderPreservingMap<std::string> ParamsToString() const override;
-
   std::vector<ColumnBinding> GetColumnBindings() override {
     return GenerateColumnBindings(table_index, column_count);
   }
@@ -53,7 +51,6 @@ class LogicalRecursiveCTE : public LogicalCTE {
   void Serialize(Serializer& serializer) const override;
   std::unique_ptr<LogicalOperator> Copy() const final;
 
-  std::vector<TableIndex> GetTableIndex() const override;
   std::string GetName() const override;
 
  private:

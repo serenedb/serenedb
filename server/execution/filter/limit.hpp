@@ -87,6 +87,10 @@ class PhysicalLimit : public PhysicalOperator {
   static idx_t GetLimitValue(const Value& val, idx_t null_value);
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
+  //! What EXPLAIN shows of a limit and an offset, if they are constants
+  static void AddLimitParams(InsertionOrderPreservingMap<std::string>& params,
+                             const BoundLimitNode& limit,
+                             const BoundLimitNode& offset);
 };
 
 }  // namespace duckdb

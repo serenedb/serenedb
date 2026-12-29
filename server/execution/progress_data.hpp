@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <algorithm>
+
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -23,6 +25,19 @@ struct ProgressData {
   bool invalid = false;
 
  public:
+  //! The progress of a scan over rows, whose number isn't known before it
+  //! starts
+  static ProgressData OfRows(bool finished, idx_t rows, idx_t total_rows) {
+    if (finished) {
+      return {.done = 1.0, .total = 1.0};
+    }
+    if (total_rows == 0) {
+      return {.done = 0.0, .total = 1.0};
+    }
+    return {.done = double(std::min(rows, total_rows)),
+            .total = double(total_rows)};
+  }
+
   double ProgressDone() const {
     // ProgressDone requires a valid state
     D_ASSERT(IsValid());

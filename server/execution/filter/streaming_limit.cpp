@@ -128,18 +128,7 @@ bool PhysicalStreamingLimit::ParallelOperator() const { return parallel; }
 InsertionOrderPreservingMap<std::string>
 PhysicalStreamingLimit::ParamsToString() const {
   InsertionOrderPreservingMap<std::string> result;
-  if (limit_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    result["Limit"] = absl::StrCat(limit_val.GetConstantValue());
-  } else if (limit_val.Type() == LimitNodeType::CONSTANT_PERCENTAGE) {
-    result["Limit"] =
-      absl::StrFormat("%f%%", limit_val.GetConstantPercentage());
-  }
-  if (offset_val.Type() == LimitNodeType::CONSTANT_VALUE) {
-    auto offset = offset_val.GetConstantValue();
-    if (offset > 0) {
-      result["Offset"] = absl::StrCat(offset);
-    }
-  }
+  PhysicalLimit::AddLimitParams(result, limit_val, offset_val);
   SetEstimatedCardinality(result, estimated_cardinality);
   return result;
 }

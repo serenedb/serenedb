@@ -31,19 +31,6 @@ LogicalRecursiveCTE::LogicalRecursiveCTE(
     union_all(union_all),
     key_targets(std::move(key_targets)) {}
 
-InsertionOrderPreservingMap<std::string> LogicalRecursiveCTE::ParamsToString()
-  const {
-  InsertionOrderPreservingMap<std::string> result;
-  result["CTE Name"] = ctename.GetIdentifierName();
-  result["Table Index"] = absl::StrCat(table_index.index);
-  SetParamsEstimatedCardinality(result);
-  return result;
-}
-
-std::vector<TableIndex> LogicalRecursiveCTE::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 std::string LogicalRecursiveCTE::GetName() const {
 #ifdef DEBUG
   if (RuntimeOptions::debug_print_bindings) {

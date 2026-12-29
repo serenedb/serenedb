@@ -2063,9 +2063,8 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
     lstate.CreateTable(context.client, *this, gstate);
   }
 
-  auto& groups = StoredValidity() != group_validity
-                   ? lstate.WithoutNulls(all_groups)
-                   : all_groups;
+  auto& groups =
+    StoresHashOnly() ? lstate.WithoutNulls(all_groups) : all_groups;
   if (groups.size() != all_groups.size() && !gstate.has_null_group) {
     gstate.has_null_group = true;
   }

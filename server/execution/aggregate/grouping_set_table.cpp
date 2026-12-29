@@ -37,22 +37,23 @@ GroupingSetTable::GroupingSetTable(GroupingSet& grouping_set_p,
     group_types.push_back(op.group_types[entry]);
   }
   SetGroupingValues();
-  InitializeLayout(group_types, group_validity);
+  InitializeLayout(group_types);
 }
 
-void GroupingSetTable::InitializeLayout(std::vector<LogicalType> types,
-                                        TupleDataValidityType validity) {
+void GroupingSetTable::InitializeLayout(std::vector<LogicalType> types) {
   types.emplace_back(LogicalType::HASH);
 
   auto layout = std::make_shared<TupleDataLayout>();
   auto aggregate_objects = AggregateObject::CreateAggregateObjects(op.bindings);
-  layout->Initialize(std::move(types), std::move(aggregate_objects), validity);
+  layout->Initialize(std::move(types), std::move(aggregate_objects),
+                     group_validity);
   layout_ptr = std::move(layout);
 }
 
 void GroupingSetTable::DropKey() {
   if (HashHoldsKey()) {
-    InitializeLayout({}, TupleDataValidityType::CANNOT_HAVE_NULL_VALUES);
+    group_validity = TupleDataValidityType::CANNOT_HAVE_NULL_VALUES;
+    InitializeLayout({});
   }
 }
 
@@ -114,15 +115,6 @@ bool GroupingSetTable::CountsGroups() const {
   return HashHoldsKey() && !ReadsValues();
 }
 
-std::vector<LogicalType> GroupingSetTable::StoredGroupTypes() const {
-  return StoresHashOnly() ? std::vector<LogicalType>() : group_types;
-}
-
-TupleDataValidityType GroupingSetTable::StoredValidity() const {
-  return StoresHashOnly() ? TupleDataValidityType::CANNOT_HAVE_NULL_VALUES
-                          : group_validity;
-}
-
 std::vector<LogicalType> GroupingSetTable::ScanChunkTypes() const {
   std::vector<LogicalType> types;
   for (const auto column : ReadGroupColumns()) {
@@ -137,8 +129,9 @@ std::unique_ptr<GroupedAggregateHashTable> GroupingSetTable::CreateHT(
   ClientContext& context, const idx_t capacity, const idx_t radix_bits) const {
   D_ASSERT(StoresHashOnly() == HashHoldsKey());
   return std::make_unique<GroupedAggregateHashTable>(
-    context, BufferAllocator::Get(context), StoredGroupTypes(),
-    op.payload_types, op.bindings, capacity, radix_bits, StoredValidity());
+    context, BufferAllocator::Get(context),
+    StoresHashOnly() ? std::vector<LogicalType>() : group_types,
+    op.payload_types, op.bindings, capacity, radix_bits, group_validity);
 }
 
 void GroupingSetTable::PopulateGroupChunk(DataChunk& group_chunk,

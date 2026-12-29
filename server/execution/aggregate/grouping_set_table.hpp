@@ -46,7 +46,6 @@ class GroupingSetTable {
   bool ReadsValues() const;
   bool StoresHashOnly() const { return layout_ptr->ColumnCount() == 1; }
   bool CountsGroups() const;
-  TupleDataValidityType StoredValidity() const;
   std::vector<LogicalType> ScanChunkTypes() const;
   void PopulateOutput(DataChunk& scan_chunk, DataChunk& chunk) const;
 
@@ -59,18 +58,16 @@ class GroupingSetTable {
   std::vector<LogicalType> group_types;
   //! The GROUPING values that belong to this hash table
   std::vector<Value> grouping_values;
-  //! Whether there are no NULLs in the groups
-  const TupleDataValidityType group_validity;
+  //! Whether there are no NULLs in the stored groups
+  TupleDataValidityType group_validity;
 
  protected:
   void PopulateGroupChunk(DataChunk& group_chunk, DataChunk& input_chunk) const;
 
  private:
   void SetGroupingValues();
-  void InitializeLayout(std::vector<LogicalType> types,
-                        TupleDataValidityType validity);
+  void InitializeLayout(std::vector<LogicalType> types);
   bool HashHoldsKey() const;
-  std::vector<LogicalType> StoredGroupTypes() const;
 
   std::shared_ptr<TupleDataLayout> layout_ptr;
 };

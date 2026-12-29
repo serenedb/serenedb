@@ -62,8 +62,6 @@ inline constexpr uint64_t kFrameRowCost = 25;
 inline constexpr uint64_t kMeasuredRowCost = 16;
 inline constexpr uint32_t kLazyFilterEntries = 4096;
 inline constexpr duckdb::idx_t kFetchAhead = 16;
-inline constexpr uint32_t kSparsestWhole = 4;
-inline constexpr uint32_t kSparsestKept = 16;
 
 template<ColumnOutput O>
 inline constexpr bool kReadsText =

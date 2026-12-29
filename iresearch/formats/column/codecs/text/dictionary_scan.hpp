@@ -1318,12 +1318,10 @@ struct DictionaryScan final : SegmentScanState {
               idx_t vector_count, duckdb::SelectionVector& sel,
               idx_t& sel_count, duckdb::TableFilterState& filter_state) {
     SDB_ASSERT(!streams);
+    const bool dense = sel_count * 4 >= vector_count;
     const bool every_entry = !filter_state.can_throw;
     auto& filter = *filter_state.executor;
     auto& strings = dictionary.Strings();
-    const bool dense =
-      sel_count * (strings.WillBeCached() ? kSparsestKept : kSparsestWhole) >=
-      vector_count;
     if (verdicts.Empty() || strings.BoundMoved()) {
       if (!strings.Resolve(filter, verdicts)) {
         if (every_entry && (dict_count < kLazyFilterEntries || dense ||

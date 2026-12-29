@@ -54,12 +54,16 @@ struct VacuumOptions {
   VacuumScope scope = VacuumScope::TABLE;
 };
 
+struct VacuumTarget {
+  QualifiedName name;
+  std::vector<Identifier> columns;
+};
+
 struct VacuumInfo {
   std::string ToString() const;
 
   VacuumOptions options;
-  QualifiedName target;
-  std::vector<Identifier> columns;
+  std::vector<VacuumTarget> targets;
 };
 
 }  // namespace duckdb

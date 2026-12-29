@@ -28,13 +28,15 @@ The bare form:
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_002" />
 
-Targeting a specific table, optionally with a column list, is also accepted and is likewise a no-op:
+Targeting specific tables, each optionally with a column list, is also accepted and is likewise a no-op:
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_003" />
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_004" />
 
-`VACUUM FULL` is not supported:
+So are PostgreSQL's options that choose how the work is done, as its tool `vacuumdb` sends them: `SKIP_DATABASE_STATS`, `ONLY_DATABASE_STATS`, `SKIP_LOCKED`, `PARALLEL`, `INDEX_CLEANUP`, `TRUNCATE`, `PROCESS_MAIN`, `PROCESS_TOAST` and `BUFFER_USAGE_LIMIT`. `ANALYZE` takes `SKIP_LOCKED` and `BUFFER_USAGE_LIMIT`.
+
+`VACUUM FULL` is not supported, and neither are `FREEZE`, `VERBOSE` and `DISABLE_PAGE_SKIPPING`:
 
 <SqlLogicTest id="reference/sql/statements/vacuum/example_005" />
 
@@ -44,7 +46,7 @@ Targeting a specific table, optionally with a column list, is also accepted and 
 
 ## Table and Index Maintenance
 
-SereneDB extends `VACUUM` with options that maintain tables and their [inverted indexes](./create-index.md). A statement takes **at most one** of these options, and an extension option cannot be combined with standard options such as `ANALYZE`. The options fall into three families.
+SereneDB extends `VACUUM` with options that maintain tables and their [inverted indexes](./create-index.md). A statement takes **at most one** of these options, and an extension option cannot be combined with `ANALYZE`. Except for the `_ALL` options, it takes one or more names, separated by commas. The options fall into three families.
 
 Once one of these statements returns, every statement whose snapshot is taken afterwards, in any session, sees the storage it left: the segments a flush wrote, the merged segments of a compaction and the `rowid` values that come with them.
 

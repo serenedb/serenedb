@@ -22,6 +22,16 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/match.h>
+
+#include <iterator>
+#include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <tuple>
+#include <utility>
+#include <vector>
 
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
@@ -53,34 +63,119 @@ constexpr MaintenanceOption kMaintenanceOptions[] = {
   {"pack_table", VacuumMaintenance::PACK, VacuumScope::TABLE},
 };
 
-constexpr std::string_view kUnsupported[] = {"full", "freeze", "verbose",
-                                             "disable_page_skipping"};
+enum class OptionKind : uint8_t {
+  Switch,
+  SwitchOrAuto,
+  Workers,
+  Size,
+  Unsupported,
+};
 
-void RefuseUnsupported(std::string_view option) {
-  if (absl::c_linear_search(kUnsupported, option)) {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG(absl::AsciiStrToUpper(option), " is not yet implemented"));
+struct PostgresOption {
+  std::string_view name;
+  OptionKind kind;
+  bool analyze = false;
+};
+
+constexpr PostgresOption kPostgresOptions[] = {
+  {"buffer_usage_limit", OptionKind::Size, true},
+  {"disable_page_skipping", OptionKind::Unsupported},
+  {"freeze", OptionKind::Unsupported},
+  {"full", OptionKind::Unsupported},
+  {"index_cleanup", OptionKind::SwitchOrAuto},
+  {"only_database_stats", OptionKind::Switch},
+  {"parallel", OptionKind::Workers},
+  {"process_main", OptionKind::Switch},
+  {"process_toast", OptionKind::Switch},
+  {"skip_database_stats", OptionKind::Switch},
+  {"skip_locked", OptionKind::Switch, true},
+  {"truncate", OptionKind::Switch},
+  {"verbose", OptionKind::Unsupported, true},
+};
+
+[[noreturn]] void ThrowUnsupported(std::string_view option) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG(absl::AsciiStrToUpper(option), " is not yet implemented"));
+}
+
+[[noreturn]] void ThrowUnrecognized(std::string_view command,
+                                    std::string_view option) {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+    ERR_MSG("unrecognized ", command, " option \"", option, "\""));
+}
+
+bool IsWorkerCount(const GenericCopyOption& option) {
+  if (option.children.empty() || !option.children[0].type().IsIntegral()) {
+    return false;
+  }
+  const auto workers = option.children[0].GetValue<hugeint_t>();
+  return 0 <= workers && workers <= 1024;
+}
+
+void CheckValue(OptionKind kind, const GenericCopyOption& option) {
+  const auto& name = option.name.GetIdentifierName();
+  switch (kind) {
+    case OptionKind::SwitchOrAuto:
+      if (!option.children.empty() &&
+          absl::EqualsIgnoreCase(option.children[0].ToString(), "auto")) {
+        return;
+      }
+      [[fallthrough]];
+    case OptionKind::Switch:
+      std::ignore = option.IsOn();
+      return;
+    case OptionKind::Workers:
+      if (!IsWorkerCount(option)) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("parallel workers for vacuum must be between 0 and 1024"));
+      }
+      return;
+    case OptionKind::Size:
+      if (option.children.empty() && !option.expression) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG(name, " requires a parameter"));
+      }
+      return;
+    case OptionKind::Unsupported:
+      if (option.IsOn()) {
+        ThrowUnsupported(name);
+      }
+      return;
   }
 }
 
-std::unique_ptr<SQLStatement> Vacuum(const VacuumOptions& options,
-                                     std::optional<AnalyzeTarget> target) {
-  VacuumInfo info{.options = options};
-  if (target) {
-    info.target = std::move(target->table);
-    info.columns = std::move(target->columns);
+bool TakePostgresOption(const GenericCopyOption& option, bool analyze) {
+  const auto* known =
+    absl::c_find_if(kPostgresOptions, [&](const PostgresOption& candidate) {
+      return candidate.name == option.name.GetIdentifierName() &&
+             (candidate.analyze || !analyze);
+    });
+  if (known == std::end(kPostgresOptions)) {
+    return false;
   }
-  return std::make_unique<VacuumStatement>(std::move(info));
+  CheckValue(known->kind, option);
+  return true;
+}
+
+std::unique_ptr<SQLStatement> Vacuum(
+  const VacuumOptions& options,
+  std::optional<std::vector<VacuumTarget>> targets) {
+  return std::make_unique<VacuumStatement>(VacuumInfo{
+    .options = options,
+    .targets = std::move(targets).value_or(std::vector<VacuumTarget>{}),
+  });
 }
 
 }  // namespace
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformVacuumStatement(
   PEGTransformer& transformer, const std::optional<VacuumOptions>& options,
-  std::optional<AnalyzeTarget> target) {
+  std::optional<std::vector<VacuumTarget>> targets) {
   return Vacuum(options.value_or(VacuumOptions{.vacuum = true}),
-                std::move(target));
+                std::move(targets));
 }
 
 VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(
@@ -90,27 +185,32 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(
   const std::optional<std::string>& analyze) {
   for (const auto* option : {&full, &freeze, &verbose}) {
     if (*option) {
-      RefuseUnsupported(**option);
+      ThrowUnsupported(**option);
     }
   }
   return {.vacuum = true, .analyze = !!analyze};
 }
 
 VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(
-  PEGTransformer& transformer, const std::vector<std::string>& names) {
+  PEGTransformer& transformer, const std::vector<GenericCopyOption>& written) {
   VacuumOptions options{.vacuum = true};
-  for (const auto& name : names) {
-    RefuseUnsupported(name);
+  for (const auto& entry : written) {
+    const auto& name = entry.name.GetIdentifierName();
     if (name == "analyze") {
-      options.analyze = true;
+      options.analyze = entry.IsOn();
+      continue;
+    }
+    if (TakePostgresOption(entry, false)) {
       continue;
     }
     const auto* option = absl::c_find_if(
       kMaintenanceOptions,
       [&](const auto& candidate) { return candidate.name == name; });
     if (option == std::end(kMaintenanceOptions)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-                      ERR_MSG("unrecognized VACUUM option \"", name, "\""));
+      ThrowUnrecognized("VACUUM", name);
+    }
+    if (!entry.IsOn()) {
+      continue;
     }
     if (options.maintenance != VacuumMaintenance::NONE) {
       THROW_SQL_ERROR(
@@ -159,22 +259,27 @@ std::vector<std::string> PEGTransformerFactory::TransformNameList(
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAnalyzeStatement(
   PEGTransformer& transformer, const Identifier& keyword,
-  const std::optional<bool>& verbose, std::optional<AnalyzeTarget> target) {
-  if (verbose) {
-    RefuseUnsupported("verbose");
+  const std::optional<std::vector<GenericCopyOption>>& options,
+  std::optional<std::vector<VacuumTarget>> targets) {
+  if (options) {
+    for (const auto& option : *options) {
+      if (!TakePostgresOption(option, true)) {
+        ThrowUnrecognized("ANALYZE", option.name.GetIdentifierName());
+      }
+    }
   }
-  return Vacuum({.analyze = true}, std::move(target));
+  return Vacuum({.analyze = true}, std::move(targets));
 }
 
-bool PEGTransformerFactory::TransformAnalyzeVerbose(
+std::vector<GenericCopyOption> PEGTransformerFactory::TransformAnalyzeVerbose(
   PEGTransformer& transformer) {
-  return true;
+  return {GenericCopyOption{"verbose", Value::BOOLEAN(true)}};
 }
 
-AnalyzeTarget PEGTransformerFactory::TransformAnalyzeTarget(
+VacuumTarget PEGTransformerFactory::TransformAnalyzeTarget(
   PEGTransformer& transformer, std::unique_ptr<BaseTableRef> table,
   const std::optional<std::vector<std::string>>& columns) {
-  AnalyzeTarget target{.table = table->GetQualifiedName()};
+  VacuumTarget target{.name = table->GetQualifiedName()};
   if (columns) {
     target.columns = StringsToIdentifiers(*columns);
   }

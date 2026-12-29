@@ -54,12 +54,7 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
   if (auto wrapped = CMUtils::GetWrappedInput(expression)) {
     return IsEffectfulSemanticExpression(*wrapped);
   }
-  bool effectful = false;
-  ExpressionIterator::EnumerateChildren(
-    expression, [&](const Expression& child) {
-      effectful = effectful || IsEffectfulSemanticExpression(child);
-    });
-  if (effectful) {
+  if (ExpressionIterator::AnyChild(expression, IsEffectfulSemanticExpression)) {
     return true;
   }
   switch (expression.GetExpressionClass()) {
@@ -99,17 +94,10 @@ static bool IsEffectfulSemanticExpression(const Expression& expression) {
 }
 
 static bool HasEffectfulExpressionSubtree(const LogicalOperator& op) {
-  for (auto& expression : LogicalPlanSQLExportHelpers::CollectExpressions(op)) {
-    if (IsEffectfulSemanticExpression(expression.get())) {
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (HasEffectfulExpressionSubtree(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return LogicalOperatorVisitor::AnyExpression(op,
+                                                 IsEffectfulSemanticExpression);
+  });
 }
 
 static bool OrderDistinguishesValues(ClientContext& context,

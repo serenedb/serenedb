@@ -928,11 +928,8 @@ struct PivotRows {
 }  // namespace
 
 static bool HasStar(const std::unique_ptr<ParsedExpression>& aggregate) {
-  bool found = false;
-  ParsedExpressionIterator::VisitExpressionClass(
-    *aggregate, ExpressionClass::STAR,
-    [&](const ParsedExpression&) { found = true; });
-  return found;
+  return ParsedExpressionIterator::AnyExpression<StarExpression>(
+    *aggregate, [](const StarExpression&) { return true; });
 }
 
 static PivotRows BindPivotRows(Binder& binder, PivotRef& ref,

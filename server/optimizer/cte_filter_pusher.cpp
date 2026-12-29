@@ -38,17 +38,10 @@ namespace duckdb {
 CTEFilterPusher::CTEFilterPusher(Optimizer& optimizer_p)
   : optimizer(optimizer_p) {}
 
-static bool HasMaterializedCTE(const LogicalOperator& op) {
-  return op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE ||
-         absl::c_any_of(op.children,
-                        [](const std::unique_ptr<LogicalOperator>& child) {
-                          return HasMaterializedCTE(*child);
-                        });
-}
-
 std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
   std::unique_ptr<LogicalOperator> op) {
-  if (!HasMaterializedCTE(*op)) {
+  if (!LogicalOperatorVisitor::Contains(
+        *op, LogicalOperatorType::LOGICAL_MATERIALIZED_CTE)) {
     return op;
   }
   // Scalar producer pushdown must preserve markers referenced by CTE consumers.
@@ -64,12 +57,11 @@ std::unique_ptr<LogicalOperator> CTEFilterPusher::Optimize(
 }
 
 void CTEFilterPusher::ClearDependencies(LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    downCast<LogicalMaterializedCTE>(op).filter_dependency.reset();
-  }
-  for (auto& child : op.children) {
-    ClearDependencies(*child);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(op, [](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      downCast<LogicalMaterializedCTE>(op).filter_dependency.reset();
+    }
+  });
 }
 
 static bool CallsWritingFunction(const Expression& expr) {
@@ -81,16 +73,10 @@ static bool CallsWritingFunction(const Expression& expr) {
 }
 
 static bool Writes(const LogicalOperator& op) {
-  bool writes = op.HasOwnSideEffects();
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      writes = writes || CallsWritingFunction(**expr);
-    });
-  return writes ||
-         absl::c_any_of(op.children,
-                        [](const std::unique_ptr<LogicalOperator>& child) {
-                          return Writes(*child);
-                        });
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.HasOwnSideEffects() ||
+           LogicalOperatorVisitor::AnyExpression(op, CallsWritingFunction);
+  });
 }
 
 void CTEFilterPusher::Visit(

@@ -87,13 +87,12 @@ LogicalSecureView::LogicalSecureView(std::string view_name_p,
 }
 
 void LogicalSecureView::AnalyzeStatistics(LogicalOperator& plan) {
-  if (plan.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
-    downCast<LogicalSecureView>(plan).propagate_statistics =
-      EmitsRowsAsRead(*plan.children[0]);
-  }
-  for (auto& child : plan.children) {
-    AnalyzeStatistics(*child);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_SECURE_VIEW) {
+      downCast<LogicalSecureView>(op).propagate_statistics =
+        EmitsRowsAsRead(*op.children[0]);
+    }
+  });
 }
 
 std::vector<ColumnBinding> LogicalSecureView::GetColumnBindings() {

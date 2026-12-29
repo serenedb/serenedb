@@ -52,20 +52,6 @@
 
 namespace duckdb {
 
-static bool HasCTEAccessor(LogicalOperator& op, TableIndex table_index) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    if (downCast<LogicalCTERef>(op).cte_index == table_index) {
-      return true;
-    }
-  }
-  for (auto& child : op.children) {
-    if (HasCTEAccessor(*child, table_index)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 FlattenDependentJoins::FlattenDependentJoins(
   Binder& binder, const CorrelatedColumns& correlated, bool deduplicate,
   optional_ptr<FlattenDependentJoins> parent)
@@ -126,14 +112,11 @@ void FlattenDependentJoins::RewriteCorrelatedBindings(
 }
 
 bool FlattenDependentJoins::IsCorrelated(const Expression& expr) const {
-  bool correlated = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expr, [&](const BoundColumnRefExpression& column) {
-      correlated = correlated || (column.Depth() > 0 &&
-                                  correlated_aliases.find(column.Binding()) !=
-                                    correlated_aliases.end());
+      return column.Depth() > 0 &&
+             correlated_aliases.contains(column.Binding());
     });
-  return correlated;
 }
 
 void FlattenDependentJoins::InvalidateAccessCache() { access_cache.clear(); }
@@ -308,14 +291,9 @@ void FlattenDependentJoins::PatchAccessingOperators(
   // patch DEPENDENT_JOIN nodes that have a child accessing the given CTE
   if (subtree_root.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
     auto& join = downCast<LogicalDependentJoin>(subtree_root);
-    bool has_cte_ref_child = false;
-    for (auto& child : join.children) {
-      if (HasCTEAccessor(*child, table_index)) {
-        has_cte_ref_child = true;
-        break;
-      }
-    }
-    if (has_cte_ref_child) {
+    if (absl::c_any_of(join.children, [&](const auto& child) {
+          return LogicalOperatorVisitor::ReadsCTE(*child, table_index);
+        })) {
       for (auto& column : correlated_columns) {
         if (!absl::c_linear_search(join.correlated_columns, column)) {
           join.correlated_columns.AddColumnToBack(column);
@@ -356,13 +334,11 @@ static void FinalizeAnyJoins(std::unique_ptr<LogicalOperator>& plan) {
 }
 
 static bool HasSubqueryJoin(const LogicalOperator& op) {
-  StackDepth::Check();
-  return op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN ||
-         (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-          downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK) ||
-         absl::c_any_of(op.children, [](const auto& child) {
-           return HasSubqueryJoin(*child);
-         });
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN ||
+           (op.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
+            downCast<LogicalComparisonJoin>(op).join_type == JoinType::MARK);
+  });
 }
 
 std::unique_ptr<LogicalOperator> FlattenDependentJoins::DecorrelateIndependent(
@@ -389,15 +365,13 @@ FlattenDependentJoins::DecorrelateIndependentSubtree(
   return result;
 }
 
-static void RemoveDummyScanBindings(LogicalOperator& op,
+static void RemoveDummyScanBindings(LogicalOperator& plan,
                                     std::vector<ColumnBinding>& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    auto dummy_binding = op.GetColumnBindings()[0];
-    std::erase(bindings, dummy_binding);
-  }
-  for (auto& child : op.children) {
-    RemoveDummyScanBindings(*child, bindings);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
+      std::erase(bindings, op.GetColumnBindings()[0]);
+    }
+  });
 }
 
 FlattenDependentJoins::UnnestingState FlattenDependentJoins::DecorrelateSubtree(

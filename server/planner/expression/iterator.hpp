@@ -133,6 +133,18 @@ class ExpressionIterator {
     });
   }
 
+  template<typename T, typename F>
+  static bool AllExpression(const Expression& expr, F&& predicate) {
+    return !AnyExpression<T>(expr,
+                             [&](const T& child) { return !predicate(child); });
+  }
+  template<typename F>
+  static bool AnyNode(const Expression& expr, F&& predicate) {
+    return predicate(expr) || AnyChild(expr, [&](const Expression& child) {
+             return AnyNode(child, predicate);
+           });
+  }
+
   static bool CapturesErrors(const Expression& expr,
                              bool lazy_arguments = false);
   static bool IsGuarded(const Expression& expr, const Expression& child,

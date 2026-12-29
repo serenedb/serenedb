@@ -3626,20 +3626,21 @@ struct ScanEstimate {
 };
 
 static void CollectScanEstimates(duckdb::ClientContext& context,
-                                 duckdb::LogicalOperator& op,
+                                 duckdb::LogicalOperator& plan,
                                  std::vector<ScanEstimate>& scans) {
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
-    scans.push_back({
-      .name =
-        std::string(get.relation ? sdb::connector::NameOf(*get.relation)
-                                 : get.function.GetName().GetIdentifierName()),
-      .rows = get.EstimateCardinality(context),
+  duckdb::LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](duckdb::LogicalOperator& op) {
+      if (op.type != duckdb::LogicalOperatorType::LOGICAL_GET) {
+        return;
+      }
+      auto& get = irs::utils::downCast<duckdb::LogicalGet>(op);
+      scans.push_back({
+        .name = std::string(get.relation
+                              ? sdb::connector::NameOf(*get.relation)
+                              : get.function.GetName().GetIdentifierName()),
+        .rows = get.EstimateCardinality(context),
+      });
     });
-  }
-  for (auto& child : op.children) {
-    CollectScanEstimates(context, *child, scans);
-  }
 }
 
 static bool StdinIsPipe() {

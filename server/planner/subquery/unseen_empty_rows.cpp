@@ -174,12 +174,9 @@ class EqualColumns {
 };
 
 bool IsRepeatable(LogicalOperator& op) {
-  bool result = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      result = result && !(*expr)->IsVolatile() && !(*expr)->HasSubquery();
-    });
-  return result;
+  return LogicalOperatorVisitor::AllExpressions(op, [](const Expression& expr) {
+    return !expr.IsVolatile() && !expr.HasSubquery();
+  });
 }
 
 bool RejectsRow(const LogicalJoin& join, const EmptyRow& row) {
@@ -463,12 +460,8 @@ bool EmptyRowTracer::CanThrow(const Expression& expr,
 
 bool EmptyRowTracer::AnyCanThrow(LogicalOperator& op,
                                  const EmptyRow& row) const {
-  bool result = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<Expression>* expr) {
-      result = result || CanThrow(**expr, row);
-    });
-  return result;
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [&](const Expression& expr) { return CanThrow(expr, row); });
 }
 
 bool AreNullWithoutRows(const LogicalAggregate& aggregate) {

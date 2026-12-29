@@ -54,17 +54,15 @@ static bool GetSingleColumnBinding(const Expression& expr,
 
   column_binding = ColumnBinding();
 
-  bool found_multiple = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& colref) {
-      if (!ColumnBindingIsvalid(column_binding)) {
-        column_binding = colref.Binding();
-      } else if (column_binding != colref.Binding()) {
-        found_multiple = true;
-      }
-    });
-
-  return ColumnBindingIsvalid(column_binding) && !found_multiple;
+  return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
+           expr,
+           [&](const BoundColumnRefExpression& colref) {
+             if (!ColumnBindingIsvalid(column_binding)) {
+               column_binding = colref.Binding();
+             }
+             return column_binding == colref.Binding();
+           }) &&
+         ColumnBindingIsvalid(column_binding);
 }
 
 static void ExtractDisjunctedPredicates(

@@ -43,12 +43,10 @@ bool ReadsAsLambda(const OperatorExpression& op) {
     *op.GetChildren()[0], [&](const ColumnRefExpression& name) {
       names.insert(name.GetColumnName());
     });
-  bool used = false;
-  ParsedExpressionIterator::VisitExpression<ColumnRefExpression>(
+  return ParsedExpressionIterator::AnyExpression<ColumnRefExpression>(
     *op.GetChildren()[1], [&](const ColumnRefExpression& name) {
-      used |= names.contains(name.ColumnNames().front());
+      return names.contains(name.ColumnNames().front());
     });
-  return used;
 }
 
 }  // namespace

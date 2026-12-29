@@ -45,28 +45,16 @@ struct JoinFilterBuildSideHeuristics {
   static constexpr idx_t SEMI_JOIN_FILTER_TARGET_RATIO = 3;
 };
 
-static void GetRowidBindings(LogicalOperator& op,
+static void GetRowidBindings(LogicalOperator& plan,
                              std::vector<ColumnBinding>& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    auto& get = downCast<LogicalGet>(op);
-    auto get_bindings = get.GetColumnBindings();
-    auto& column_ids = get.GetColumnIds();
-    bool has_row_id = false;
-    for (auto& col_id : column_ids) {
-      if (col_id.IsRowIdColumn()) {
-        has_row_id = true;
-        break;
-      }
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_GET &&
+        absl::c_any_of(
+          downCast<LogicalGet>(op).GetColumnIds(),
+          [](const auto& column) { return column.IsRowIdColumn(); })) {
+      absl::c_copy(op.GetColumnBindings(), std::back_inserter(bindings));
     }
-    if (has_row_id) {
-      for (auto& binding : get_bindings) {
-        bindings.push_back(binding);
-      }
-    }
-  }
-  for (auto& child : op.children) {
-    GetRowidBindings(*child, bindings);
-  }
+  });
 }
 
 BuildProbeSideOptimizer::BuildProbeSideOptimizer(ClientContext& context,
@@ -393,23 +381,13 @@ bool BuildProbeSideOptimizer::TryFlipJoinChildren(LogicalOperator& op) {
 
 bool BuildProbeSideOptimizer::ContainsActiveRecursiveReference(
   const LogicalOperator& op) const {
-  if (active_recursive_cte_indexes.empty()) {
-    return false;
-  }
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_ref = downCast<LogicalCTERef>(op);
-    for (auto& active_cte_index : active_recursive_cte_indexes) {
-      if (cte_ref.cte_index == active_cte_index) {
-        return true;
-      }
-    }
-  }
-  for (auto& child : op.children) {
-    if (ContainsActiveRecursiveReference(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return !active_recursive_cte_indexes.empty() &&
+         LogicalOperatorVisitor::AnyOperator(op, [&](
+                                                   const LogicalOperator& op) {
+           return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+                  absl::c_linear_search(active_recursive_cte_indexes,
+                                        downCast<LogicalCTERef>(op).cte_index);
+         });
 }
 
 RecursiveProbeSidePreference

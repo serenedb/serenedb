@@ -294,13 +294,8 @@ static bool ContainsInternalTableFilterFunction(const Expression& expr) {
       return true;
     }
   }
-  bool found = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!found) {
-      found = ContainsInternalTableFilterFunction(child);
-    }
-  });
-  return found;
+  return ExpressionIterator::AnyChild(expr,
+                                      ContainsInternalTableFilterFunction);
 }
 
 static std::unique_ptr<Expression> UnwrapOptionalFiltersForConstantEvaluation(
@@ -1166,13 +1161,9 @@ bool ExpressionFilter::ContainsInternalFunction(const Expression& expr,
       return true;
     }
   }
-  bool found = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!found) {
-      found = ContainsInternalFunction(child, func_name);
-    }
+  return ExpressionIterator::AnyChild(expr, [&](const Expression& child) {
+    return ContainsInternalFunction(child, func_name);
   });
-  return found;
 }
 
 bool ExpressionFilter::IsOptionalExpression(const Expression& expr) {

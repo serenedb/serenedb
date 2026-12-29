@@ -37,7 +37,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/definition.hpp"
 #include "server/catalog/trigger_type.hpp"
 #include "server/parser/common_table_expression_info.hpp"
@@ -279,14 +278,6 @@ std::unique_ptr<Binding> RowOf(const TriggerDefinition& trigger,
   row->row_follows = true;
   row->renamed = std::move(shown.renamed);
   return row;
-}
-
-bool AnyOperator(const LogicalOperator& op,
-                 absl::FunctionRef<bool(const LogicalOperator&)> matches) {
-  StackDepth::Check();
-  return matches(op) || absl::c_any_of(op.children, [&](const auto& child) {
-           return AnyOperator(*child, matches);
-         });
 }
 
 bool WritesTo(const LogicalOperator& op, Oid table) {
@@ -539,23 +530,22 @@ BoundStatement Binder::BindRowTrigger(const Object& trigger, QueryNode& body,
            "must reference at least one NEW or OLD column in the trigger body "
            "(use FOR EACH STATEMENT if row data is not needed)");
   }
-  if (AnyOperator(*result.plan, [&](const LogicalOperator& op) {
-        return WritesTo(op, trigger.header.parent);
-      })) {
+  if (LogicalOperatorVisitor::AnyOperator(
+        *result.plan, [&](const LogicalOperator& op) {
+          return WritesTo(op, trigger.header.parent);
+        })) {
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes to the trigger table (self-referential triggers are not "
            "supported)");
   }
-  if (AnyOperator(*result.plan, [](const LogicalOperator& op) {
-        return op.type == LogicalOperatorType::LOGICAL_MERGE_INTO;
-      })) {
+  if (LogicalOperatorVisitor::Contains(
+        *result.plan, LogicalOperatorType::LOGICAL_MERGE_INTO)) {
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes with MERGE INTO or ON CONFLICT DO UPDATE (not yet supported "
            "in row triggers)");
   }
-  if (AnyOperator(*result.plan, [](const LogicalOperator& op) {
-        return op.type == LogicalOperatorType::LOGICAL_TRIGGER;
-      })) {
+  if (LogicalOperatorVisitor::Contains(*result.plan,
+                                       LogicalOperatorType::LOGICAL_TRIGGER)) {
     refuse(ERRCODE_FEATURE_NOT_SUPPORTED,
            "writes to a table that has its own FOR EACH ROW trigger (cascading "
            "row triggers are not yet supported)");

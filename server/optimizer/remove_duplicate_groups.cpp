@@ -43,13 +43,9 @@ bool CollectColumnRefBindings(const Expression& expr,
     result.insert(downCast<BoundColumnRefExpression>(expr).Binding());
     return result.size() <= 1;
   }
-  bool ok = true;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (ok && !CollectColumnRefBindings(child, result)) {
-      ok = false;
-    }
+  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+    return CollectColumnRefBindings(child, result);
   });
-  return ok;
 }
 
 // Derived groups must reference a single bare column-ref base; non-colref bases

@@ -54,7 +54,7 @@ class CTEInlining {
                std::optional<PlanCopyRows> copied_rows);
   void RemoveCTE(std::unique_ptr<LogicalOperator>& op, bool definition_moved);
   bool RegisterScans(std::unique_ptr<LogicalOperator>& op);
-  void UnregisterScans(LogicalOperator& op);
+  void UnregisterScans(LogicalOperator& plan);
   void MoveScan(std::unique_ptr<LogicalOperator>& slot);
 
  private:

@@ -38,14 +38,11 @@ std::vector<CTEJoinFilter> CTEJoinFilterCollector::Collect(
 }
 
 static bool CanPassCTEJoinFilter(LogicalOperator& op) {
-  bool safe = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      safe &= !(*expr)->IsVolatile() && !(*expr)->CanThrow() &&
-              !(*expr)->RequiresOrderedExecution() &&
-              !ExpressionBarrier::Contains(**expr);
-    });
-  return safe;
+  return LogicalOperatorVisitor::AllExpressions(op, [](const Expression& expr) {
+    return !expr.IsVolatile() && !expr.CanThrow() &&
+           !expr.RequiresOrderedExecution() &&
+           !ExpressionBarrier::Contains(expr);
+  });
 }
 
 static bool ContainsCTEJoinKeys(LogicalOperator& op,

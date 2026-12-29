@@ -11,6 +11,7 @@
 
 #include "server/planner/operator/visitor.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -72,12 +73,13 @@ LogicalOperatorVisitor::GetProjectionMap(LogicalOperator& op,
 }
 
 void LogicalOperatorVisitor::ClearProjectionMaps(LogicalOperator& op) {
-  for (idx_t child_index = 0; child_index < op.children.size(); child_index++) {
-    if (auto projection_map = GetProjectionMap(op, child_index)) {
-      projection_map->clear();
+  EnumerateOperators(op, [](LogicalOperator& op) {
+    for (idx_t i = 0; i < op.children.size(); i++) {
+      if (auto projection_map = GetProjectionMap(op, i)) {
+        projection_map->clear();
+      }
     }
-    ClearProjectionMaps(*op.children[child_index]);
-  }
+  });
 }
 
 void LogicalOperatorVisitor::RemapProjectionMap(
@@ -133,120 +135,184 @@ void LogicalOperatorVisitor::RewriteChild(
   selection.Restore();
 }
 
+template<typename NODES, typename FUNC>
+static bool AnyOf(NODES& nodes, const FUNC& callback) {
+  for (auto& node : nodes) {
+    if (callback(node)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 template<typename OPERATOR, typename FUNC>
-static void EnumerateOperatorExpressions(OPERATOR& op, const FUNC& callback) {
+static bool AnyOwnExpression(OPERATOR& op, const FUNC& callback) {
+  const auto any = [&](auto& nodes) {
+    return AnyOf(nodes, [&](auto& node) {
+      if constexpr (requires { node.expression; }) {
+        return callback(&node.expression);
+      } else {
+        return callback(&node);
+      }
+    });
+  };
+  const auto is_set = [&](auto& expression) {
+    return expression && callback(&expression);
+  };
   switch (op.type) {
-    case LogicalOperatorType::LOGICAL_EXPRESSION_GET: {
-      auto& get = downCast<LogicalExpressionGet>(op);
-      for (auto& expr_list : get.expressions) {
-        for (auto& expr : expr_list) {
-          callback(&expr);
-        }
-      }
-      break;
-    }
-    case LogicalOperatorType::LOGICAL_ORDER_BY: {
-      auto& order = downCast<LogicalOrder>(op);
-      for (auto& node : order.orders) {
-        callback(&node.expression);
-      }
-      break;
-    }
-    case LogicalOperatorType::LOGICAL_TOP_N: {
-      auto& order = downCast<LogicalTopN>(op);
-      for (auto& node : order.orders) {
-        callback(&node.expression);
-      }
-      break;
-    }
+    case LogicalOperatorType::LOGICAL_EXPRESSION_GET:
+      return AnyOf(downCast<LogicalExpressionGet>(op).expressions, any);
+    case LogicalOperatorType::LOGICAL_ORDER_BY:
+      return any(downCast<LogicalOrder>(op).orders);
+    case LogicalOperatorType::LOGICAL_TOP_N:
+      return any(downCast<LogicalTopN>(op).orders);
     case LogicalOperatorType::LOGICAL_RECURSIVE_CTE: {
       auto& rec = downCast<LogicalRecursiveCTE>(op);
-
-      for (auto& target : rec.key_targets) {
-        callback(&target);
-      }
-      for (auto& aggregate : rec.payload_aggregates) {
-        callback(&aggregate);
-      }
-      break;
+      return any(rec.key_targets) || any(rec.payload_aggregates);
     }
     case LogicalOperatorType::LOGICAL_DEPENDENT_JOIN:
     case LogicalOperatorType::LOGICAL_ASOF_JOIN:
     case LogicalOperatorType::LOGICAL_COMPARISON_JOIN: {
       if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
         auto& join = downCast<LogicalDependentJoin>(op);
-        if (join.condition) {
-          callback(&join.condition);
-        }
-        for (auto& expr : join.domain_columns) {
-          callback(&expr);
+        if (is_set(join.condition) || any(join.domain_columns)) {
+          return true;
         }
       }
-      auto& join = downCast<LogicalComparisonJoin>(op);
-      for (auto& cond : join.conditions) {
-        if (cond.IsComparison()) {
-          callback(&cond.LeftReference());
-          callback(&cond.RightReference());
-        } else {
-          callback(&cond.JoinExpressionReference());
-        }
-      }
-      break;
+      return AnyOf(downCast<LogicalComparisonJoin>(op).conditions,
+                   [&](auto& cond) {
+                     return cond.IsComparison()
+                              ? callback(&cond.LeftReference()) ||
+                                  callback(&cond.RightReference())
+                              : callback(&cond.JoinExpressionReference());
+                   });
     }
-    case LogicalOperatorType::LOGICAL_ANY_JOIN: {
-      auto& join = downCast<LogicalAnyJoin>(op);
-      callback(&join.condition);
-      break;
-    }
+    case LogicalOperatorType::LOGICAL_ANY_JOIN:
+      return callback(&downCast<LogicalAnyJoin>(op).condition);
     case LogicalOperatorType::LOGICAL_LIMIT: {
       auto& limit = downCast<LogicalLimit>(op);
-      if (limit.limit_val.GetExpression()) {
-        callback(&limit.limit_val.GetExpression());
-      }
-      if (limit.offset_val.GetExpression()) {
-        callback(&limit.offset_val.GetExpression());
-      }
-      break;
+      return is_set(limit.limit_val.GetExpression()) ||
+             is_set(limit.offset_val.GetExpression());
     }
-    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
-      auto& aggr = downCast<LogicalAggregate>(op);
-      for (auto& group : aggr.groups) {
-        callback(&group);
-      }
-      break;
-    }
-    case LogicalOperatorType::LOGICAL_MERGE_INTO: {
-      auto& merge_into = downCast<LogicalMergeInto>(op);
-      for (auto& entry : merge_into.actions) {
-        for (auto& action : entry.second) {
-          if (action->condition) {
-            callback(&action->condition);
-          }
-          for (auto& expr : action->expressions) {
-            callback(&expr);
-          }
-        }
-      }
-      break;
-    }
+    case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY:
+      return any(downCast<LogicalAggregate>(op).groups);
+    case LogicalOperatorType::LOGICAL_MERGE_INTO:
+      return AnyOf(downCast<LogicalMergeInto>(op).actions, [&](auto& entry) {
+        return AnyOf(entry.second, [&](auto& action) {
+          return is_set(action->condition) || any(action->expressions);
+        });
+      });
     default:
-      break;
+      return false;
   }
-  for (auto& expression : op.expressions) {
-    callback(&expression);
-  }
+}
+
+template<typename OPERATOR, typename FUNC>
+static bool AnyOperatorExpression(OPERATOR& op, const FUNC& callback) {
+  return AnyOwnExpression(op, callback) ||
+         AnyOf(op.expressions,
+               [&](auto& expression) { return callback(&expression); });
 }
 
 void LogicalOperatorVisitor::EnumerateExpressions(
   LogicalOperator& op,
   absl::FunctionRef<void(std::unique_ptr<Expression>* child)> callback) {
-  EnumerateOperatorExpressions(op, callback);
+  AnyOperatorExpression(op, [&](auto* child) {
+    callback(child);
+    return false;
+  });
 }
 
 void LogicalOperatorVisitor::EnumerateExpressions(
   const LogicalOperator& op,
   absl::FunctionRef<void(const std::unique_ptr<Expression>* child)> callback) {
-  EnumerateOperatorExpressions(op, callback);
+  AnyOperatorExpression(op, [&](auto* child) {
+    callback(child);
+    return false;
+  });
+}
+
+bool LogicalOperatorVisitor::AnyExpression(
+  const LogicalOperator& op,
+  absl::FunctionRef<bool(const Expression& expr)> predicate) {
+  return AnyOperatorExpression(op,
+                               [&](const std::unique_ptr<Expression>* child) {
+                                 return predicate(**child);
+                               });
+}
+
+bool LogicalOperatorVisitor::AnyOperator(
+  const LogicalOperator& op,
+  absl::FunctionRef<bool(const LogicalOperator& op)> predicate) {
+  StackDepth::Check();
+  return predicate(op) || absl::c_any_of(op.children, [&](const auto& child) {
+           return child && AnyOperator(*child, predicate);
+         });
+}
+
+template<typename OPERATOR, typename FUNC>
+static void EnumerateAllOperators(OPERATOR& op, const FUNC& callback) {
+  StackDepth::Check();
+  callback(op);
+  for (auto& child : op.children) {
+    if (child) {
+      EnumerateAllOperators<OPERATOR>(*child, callback);
+    }
+  }
+}
+
+void LogicalOperatorVisitor::EnumerateOperators(
+  LogicalOperator& op, absl::FunctionRef<void(LogicalOperator& op)> callback) {
+  EnumerateAllOperators(op, callback);
+}
+
+void LogicalOperatorVisitor::EnumerateOperators(
+  const LogicalOperator& op,
+  absl::FunctionRef<void(const LogicalOperator& op)> callback) {
+  EnumerateAllOperators(op, callback);
+}
+
+bool LogicalOperatorVisitor::Contains(const LogicalOperator& op,
+                                      LogicalOperatorType type) {
+  return AnyOperator(
+    op, [&](const LogicalOperator& child) { return child.type == type; });
+}
+
+optional_ptr<LogicalOperator> LogicalOperatorVisitor::FindParent(
+  LogicalOperator& root, const LogicalOperator& target) {
+  StackDepth::Check();
+  for (auto& child : root.children) {
+    if (child.get() == &target) {
+      return root;
+    }
+    if (child) {
+      if (auto parent = FindParent(*child, target)) {
+        return parent;
+      }
+    }
+  }
+  return nullptr;
+}
+
+static bool IsReaderOf(const LogicalOperator& op, TableIndex cte_index) {
+  return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+         downCast<LogicalCTERef>(op).cte_index == cte_index;
+}
+
+bool LogicalOperatorVisitor::ReadsCTE(const LogicalOperator& op,
+                                      TableIndex cte_index) {
+  return AnyOperator(op, [&](const LogicalOperator& child) {
+    return IsReaderOf(child, cte_index);
+  });
+}
+
+idx_t LogicalOperatorVisitor::CountCTEReaders(const LogicalOperator& op,
+                                              TableIndex cte_index) {
+  idx_t count = 0;
+  EnumerateOperators(op, [&](const LogicalOperator& child) {
+    count += IsReaderOf(child, cte_index);
+  });
+  return count;
 }
 
 void LogicalOperatorVisitor::VisitOperatorExpressions(LogicalOperator& op) {

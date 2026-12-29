@@ -36,7 +36,6 @@
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/catalog/builtin.hpp"
 #include "server/catalog/kind.hpp"
 #include "server/catalog/object.hpp"
@@ -144,15 +143,14 @@ CallShape ShapeOf(const TableFunctionSet& functions, bool is_table) {
 }
 
 bool SupportsCache(const LogicalOperator& plan) {
-  StackDepth::Check();
-  if (plan.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = downCast<LogicalGet>(plan);
-    if (get.bind_data && !get.bind_data->SupportStatementCache()) {
-      return false;
-    }
-  }
-  return absl::c_all_of(
-    plan.children, [](const auto& child) { return SupportsCache(*child); });
+  return LogicalOperatorVisitor::AllOperators(
+    plan, [](const LogicalOperator& op) {
+      if (op.type != LogicalOperatorType::LOGICAL_GET) {
+        return true;
+      }
+      const auto& get = downCast<LogicalGet>(op);
+      return !get.bind_data || get.bind_data->SupportStatementCache();
+    });
 }
 
 bool ReturnsValues(const BaseTableFunction& function) {

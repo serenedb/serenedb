@@ -88,6 +88,7 @@ class LogicalOperator {
   bool HasSideEffects() const;
   bool HasOwnSideEffects() const;
   bool HasOwnVolatileExpressions() const;
+  bool IsDML() const;
   //! Returns true if this operator or any of its descendants contains a
   //! volatile expression
   bool HasVolatileExpressions() const;

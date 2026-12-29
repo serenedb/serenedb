@@ -93,15 +93,11 @@ void CollectReferences(const LogicalOperator& plan,
 }
 
 bool HasParameter(const LogicalOperator& plan) {
-  StackDepth::Check();
-  bool found = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<Expression>* expression) {
-      found |= (*expression)->HasParameter();
+  return LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expr) { return expr.HasParameter(); });
     });
-  return found || absl::c_any_of(plan.children, [](const auto& child) {
-           return HasParameter(*child);
-         });
 }
 
 bool ReadsKnownData(const LogicalOperator& plan,
@@ -309,15 +305,14 @@ std::unique_ptr<LogicalOperator> Binder::WithOpenCTEs(
 }
 
 static bool ReadsSource(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_GET) {
-    const auto& get = downCast<LogicalGet>(op);
-    if (!get.GetTable() &&
-        get.function.stability == FunctionStability::CONSISTENT_WITHIN_QUERY) {
-      return true;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    if (op.type != LogicalOperatorType::LOGICAL_GET) {
+      return false;
     }
-  }
-  return absl::c_any_of(op.children,
-                        [](const auto& child) { return ReadsSource(*child); });
+    const auto& get = downCast<LogicalGet>(op);
+    return !get.GetTable() &&
+           get.function.stability == FunctionStability::CONSISTENT_WITHIN_QUERY;
+  });
 }
 
 void Binder::DependOnRows(LogicalOperator& source) {

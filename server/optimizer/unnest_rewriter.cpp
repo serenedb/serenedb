@@ -68,18 +68,6 @@ static idx_t CountUniqueBindings(const std::vector<ColumnBinding>& bindings) {
   return unique_bindings.size();
 }
 
-static idx_t CountCTERefs(LogicalOperator& op, TableIndex cte_index) {
-  idx_t result = 0;
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      downCast<LogicalCTERef>(op).cte_index == cte_index) {
-    result++;
-  }
-  for (auto& child : op.children) {
-    result += CountCTERefs(*child, cte_index);
-  }
-  return result;
-}
-
 static bool IsCTERef(LogicalOperator& op, TableIndex cte_index) {
   return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
          downCast<LogicalCTERef>(op).cte_index == cte_index;
@@ -375,7 +363,8 @@ void UnnestRewriter::RewriteCandidate(
   }
   auto& domain_cte = downCast<LogicalMaterializedCTE>(*candidate);
   if (domain_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT ||
-      CountCTERefs(*candidate, domain_cte.table_index) != 2) {
+      LogicalOperatorVisitor::CountCTEReaders(*candidate,
+                                              domain_cte.table_index) != 2) {
     return;
   }
 

@@ -137,18 +137,6 @@ static bool IsSupportedAggregate(const BoundAggregateExpression& expr) {
   return true;
 }
 
-static bool ContainsAggregateInput(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsAggregateInput(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 static bool IsPushdownJoinType(JoinType join_type) {
   return join_type == JoinType::INNER || join_type == JoinType::LEFT ||
          join_type == JoinType::RIGHT;
@@ -374,7 +362,9 @@ static bool AnalyzePushdown(LogicalAggregate& aggr, LogicalComparisonJoin& join,
   if (!JoinPreservesAggregateSide(join, info)) {
     return false;
   }
-  if (ContainsAggregateInput(*join.children[info.aggregate_side])) {
+  if (LogicalOperatorVisitor::Contains(
+        *join.children[info.aggregate_side],
+        LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY)) {
     return false;
   }
   if (info.side_bindings[info.dimension_side].empty()) {

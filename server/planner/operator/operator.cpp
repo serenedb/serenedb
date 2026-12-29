@@ -161,13 +161,22 @@ bool LogicalOperator::HasSideEffects() const {
   return false;
 }
 
+bool LogicalOperator::IsDML() const {
+  switch (type) {
+    case LogicalOperatorType::LOGICAL_INSERT:
+    case LogicalOperatorType::LOGICAL_UPDATE:
+    case LogicalOperatorType::LOGICAL_DELETE:
+    case LogicalOperatorType::LOGICAL_MERGE_INTO:
+      return true;
+    default:
+      return false;
+  }
+}
+
 bool LogicalOperator::HasOwnVolatileExpressions() const {
-  bool is_volatile = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    *this, [&](const std::unique_ptr<Expression>* expression) {
-      is_volatile |= (*expression)->IsVolatile();
-    });
-  return is_volatile;
+  return LogicalOperatorVisitor::AnyExpression(
+    *this,
+    [](const Expression& expression) { return expression.IsVolatile(); });
 }
 
 bool LogicalOperator::HasVolatileExpressions() const {

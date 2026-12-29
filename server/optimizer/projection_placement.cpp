@@ -210,16 +210,14 @@ static bool BindingsBelongToChild(const Expression& expression,
                                   LogicalOperator& child) {
   auto child_bindings = child.GetColumnBindings();
   bool found = false;
-  bool valid = true;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expression, [&](const BoundColumnRefExpression& colref) {
-      found = true;
-      if (colref.Depth() != 0 ||
-          !absl::c_linear_search(child_bindings, colref.Binding())) {
-        valid = false;
-      }
-    });
-  return found && valid;
+  return ExpressionIterator::AllExpression<BoundColumnRefExpression>(
+           expression,
+           [&](const BoundColumnRefExpression& colref) {
+             found = true;
+             return colref.Depth() == 0 &&
+                    absl::c_linear_search(child_bindings, colref.Binding());
+           }) &&
+         found;
 }
 
 static bool RewriteThroughProjection(std::unique_ptr<Expression>& expression,
@@ -262,28 +260,18 @@ static bool IsEligibleJoin(LogicalOperator& op) {
 
 static bool ReferencesAnyBinding(const Expression& expression,
                                  const column_binding_set_t& bindings) {
-  bool result = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
     expression, [&](const BoundColumnRefExpression& colref) {
-      if (colref.Depth() == 0 &&
-          bindings.find(colref.Binding()) != bindings.end()) {
-        result = true;
-      }
+      return colref.Depth() == 0 && bindings.contains(colref.Binding());
     });
-  return result;
 }
 
 static bool OperatorReferencesAnyBinding(LogicalOperator& op,
                                          const column_binding_set_t& bindings) {
-  bool result = false;
-  const auto& constant_op = op;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    constant_op, [&](const auto& expression) {
-      if (!result && ReferencesAnyBinding(**expression, bindings)) {
-        result = true;
-      }
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [&](const Expression& expression) {
+      return ReferencesAnyBinding(expression, bindings);
     });
-  return result;
 }
 
 static column_binding_set_t RetainedBindings(
@@ -477,20 +465,6 @@ static optional_ptr<std::unique_ptr<LogicalOperator>> FindOperator(
   }
   for (auto& child : op->children) {
     auto result = FindOperator(child, target);
-    if (result) {
-      return result;
-    }
-  }
-  return nullptr;
-}
-
-static optional_ptr<LogicalOperator> FindParent(LogicalOperator& op,
-                                                const LogicalOperator& target) {
-  for (auto& child : op.children) {
-    if (child.get() == &target) {
-      return op;
-    }
-    auto result = FindParent(*child, target);
     if (result) {
       return result;
     }
@@ -738,8 +712,8 @@ static void ApplyLiftPlacement(
   auto& target = **target_ptr;
   target.ResolveOperatorTypes();
   if (LogicalProjection::TryInline(
-        FindParent(*root, target), std::span(&expression, 1),
-        [&](const BoundColumnRefExpression& ref) {
+        LogicalOperatorVisitor::FindParent(*root, target),
+        std::span(&expression, 1), [&](const BoundColumnRefExpression& ref) {
           return placement.result_bindings.contains(ref.Binding())
                    ? optional_idx(0)
                    : optional_idx();

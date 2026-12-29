@@ -14,6 +14,7 @@
 #include <absl/functional/function_ref.h>
 
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stack_depth.hpp"
 #include "server/parser/parsed_expression.hpp"
 #include "server/parser/tokens.hpp"
 
@@ -67,6 +68,31 @@ class ParsedExpressionIterator {
     absl::FunctionRef<void(const T& child)> callback) {
     VisitExpressionClass(expr, T::TYPE, [&](const ParsedExpression& child) {
       callback(downCast<T>(child));
+    });
+  }
+
+  template<typename F>
+  static bool AnyChild(const ParsedExpression& expr, F&& predicate) {
+    StackDepth::Check();
+    for (const auto& child : expr.Children()) {
+      if (predicate(child)) {
+        return true;
+      }
+    }
+    return false;
+  }
+  template<typename F>
+  static bool AllChild(const ParsedExpression& expr, F&& predicate) {
+    return !AnyChild(
+      expr, [&](const ParsedExpression& child) { return !predicate(child); });
+  }
+  template<typename T, typename F>
+  static bool AnyExpression(const ParsedExpression& expr, F&& predicate) {
+    if (expr.GetExpressionClass() == T::TYPE) {
+      return predicate(downCast<T>(expr));
+    }
+    return AnyChild(expr, [&](const ParsedExpression& child) {
+      return AnyExpression<T>(child, predicate);
     });
   }
 

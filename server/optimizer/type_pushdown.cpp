@@ -71,11 +71,7 @@ bool AppliesColumnFunction(const Expression& expr) {
       ExpressionFilter::GetLengthComparison(expr)) {
     return true;
   }
-  bool applies = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    applies = applies || AppliesColumnFunction(child);
-  });
-  return applies;
+  return ExpressionIterator::AnyChild(expr, AppliesColumnFunction);
 }
 
 void EmptinessAsLength(ClientContext& context,

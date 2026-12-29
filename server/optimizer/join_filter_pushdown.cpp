@@ -169,36 +169,30 @@ static bool PushdownJoinFilterExpressionInternal(const Expression& expr,
 static bool RuntimeFilterInputMatchesType(const Expression& expr,
                                           const LogicalType& type) {
   bool found_reference = false;
-  bool matches = true;
-  ExpressionIterator::VisitExpressionClass(
-    expr, ExpressionClass::BOUND_REF, [&](const Expression& child) {
-      found_reference = true;
-      auto& ref = downCast<BoundReferenceExpression>(child);
-      matches &= ref.Index() == 0 && ref.GetReturnType() == type;
-    });
-  return found_reference && matches;
+  return ExpressionIterator::AllExpression<BoundReferenceExpression>(
+           expr,
+           [&](const BoundReferenceExpression& ref) {
+             found_reference = true;
+             return ref.Index() == 0 && ref.GetReturnType() == type;
+           }) &&
+         found_reference;
 }
 
 static bool RuntimeFilterInputIsCompressed(const Expression& expr) {
-  bool result = false;
-  ExpressionIterator::VisitExpressionClass(
-    expr, ExpressionClass::BOUND_FUNCTION, [&](const Expression& child) {
+  return ExpressionIterator::AnyExpression<BoundFunctionExpression>(
+    expr, [](const BoundFunctionExpression& child) {
       const auto type = CMUtils::GetExpressionType(child);
-      result |= type == CMExpressionType::COMPRESS ||
-                type == CMExpressionType::DECOMPRESS;
+      return type == CMExpressionType::COMPRESS ||
+             type == CMExpressionType::DECOMPRESS;
     });
-  return result;
 }
 
 static bool RuntimeFilterInputHasStructExtract(const Expression& expr) {
-  bool result = false;
-  ExpressionIterator::VisitExpressionClass(
-    expr, ExpressionClass::BOUND_FUNCTION, [&](const Expression& child) {
+  return ExpressionIterator::AnyExpression<BoundFunctionExpression>(
+    expr, [](const BoundFunctionExpression& child) {
       idx_t child_idx;
-      result |= TryGetStructExtractChildIndex(
-        downCast<BoundFunctionExpression>(child), child_idx);
+      return TryGetStructExtractChildIndex(child, child_idx);
     });
-  return result;
 }
 
 bool JoinFilterPushdownUtil::PushdownJoinFilterExpression(
@@ -1095,23 +1089,14 @@ bool JoinFilterPushdownOptimizer::CanGenerateJoinFilters(
   return true;
 }
 
-static bool ReadsCTE(const LogicalOperator& op, TableIndex cte_index) {
-  return (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-          downCast<LogicalCTERef>(op).cte_index == cte_index) ||
-         absl::c_any_of(op.children,
-                        [&](const std::unique_ptr<LogicalOperator>& child) {
-                          return ReadsCTE(*child, cte_index);
-                        });
-}
-
 static bool ReadSameCTE(const LogicalOperator& left,
                         const LogicalOperator& right) {
-  return (left.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-          ReadsCTE(right, downCast<LogicalCTERef>(left).cte_index)) ||
-         absl::c_any_of(left.children,
-                        [&](const std::unique_ptr<LogicalOperator>& child) {
-                          return ReadSameCTE(*child, right);
-                        });
+  return LogicalOperatorVisitor::AnyOperator(
+    left, [&](const LogicalOperator& op) {
+      return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+             LogicalOperatorVisitor::ReadsCTE(
+               right, downCast<LogicalCTERef>(op).cte_index);
+    });
 }
 
 static void KeepPushedConditions(JoinFilterPushdownInfo& info) {

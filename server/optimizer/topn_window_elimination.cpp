@@ -107,18 +107,6 @@ bool BindingsReferenceRowNumber(const std::vector<ColumnBinding>& bindings,
   return false;
 }
 
-bool HasProjectionMaps(const LogicalOperator& op) {
-  if (op.HasProjectionMap()) {
-    return true;
-  }
-  for (const auto& child : op.children) {
-    if (HasProjectionMaps(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
-
 ColumnBinding GetRowNumberColumnBinding(
   const std::unique_ptr<LogicalOperator>& op) {
   switch (op->type) {
@@ -329,7 +317,8 @@ std::unique_ptr<LogicalOperator> TopNWindowElimination::OptimizeInternal(
   // maps cannot safely be pruned a second time if a selected binding
   // disappears.
   if (!used_late_materialization && !HasExternalCTEReferences(*op) &&
-      !HasProjectionMaps(*op)) {
+      !LogicalOperatorVisitor::AnyOperator(
+        *op, [](const LogicalOperator& op) { return op.HasProjectionMap(); })) {
     RemoveUnusedColumns unused_optimizer(optimizer);
     unused_optimizer.VisitOperator(op);
   }

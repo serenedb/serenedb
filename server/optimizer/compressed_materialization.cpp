@@ -414,12 +414,10 @@ CompressedMaterialization::CompressedMaterialization(
     path(path_p) {}
 
 #ifdef D_ASSERT_IS_ENABLED
-static void CollectOperatorTypes(const LogicalOperator& op,
+static void CollectOperatorTypes(const LogicalOperator& plan,
                                  std::vector<std::vector<LogicalType>>& types) {
-  types.push_back(op.types);
-  for (auto& child : op.children) {
-    CollectOperatorTypes(*child, types);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) { types.push_back(op.types); });
 }
 #endif
 

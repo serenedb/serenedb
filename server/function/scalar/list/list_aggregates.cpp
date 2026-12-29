@@ -40,10 +40,8 @@ struct ListAggregatesLocalState : public FunctionLocalState {
 };
 
 bool ReferencesListElement(const Expression& expr) {
-  bool result = false;
-  ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-    expr, [&](const BoundReferenceExpression&) { result = true; });
-  return result;
+  return ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+    expr, [](const BoundReferenceExpression&) { return true; });
 }
 // FIXME: benchmark the use of cluster_update against using update (if
 // applicable)

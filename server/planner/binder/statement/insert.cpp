@@ -259,12 +259,10 @@ bool ReadsOnly(const ParsedExpression& expression, const WriteTarget& target,
     default:
       break;
   }
-  bool only = true;
-  ParsedExpressionIterator::EnumerateChildren(
+  return ParsedExpressionIterator::AllChild(
     expression, [&](const ParsedExpression& child) {
-      only = only && ReadsOnly(child, target, known);
+      return ReadsOnly(child, target, known);
     });
-  return only;
 }
 
 std::unique_ptr<ParsedExpression> ProposedValue(const WriteTarget& target,

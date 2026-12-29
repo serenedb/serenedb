@@ -164,22 +164,15 @@ bool ParameterShapesConjunction(const duckdb::Expression& expr) {
       if (!operand->HasParameter()) {
         continue;
       }
-      bool reads_column = false;
-      duckdb::ExpressionIterator::VisitExpression<
-        duckdb::BoundColumnRefExpression>(
-        *operand,
-        [&](const duckdb::BoundColumnRefExpression&) { reads_column = true; });
-      if (!reads_column) {
+      if (!duckdb::ExpressionIterator::AnyExpression<
+            duckdb::BoundColumnRefExpression>(
+            *operand,
+            [](const duckdb::BoundColumnRefExpression&) { return true; })) {
         return true;
       }
     }
   }
-  bool shapes = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      shapes = shapes || ParameterShapesConjunction(child);
-    });
-  return shapes;
+  return duckdb::ExpressionIterator::AnyChild(expr, ParameterShapesConjunction);
 }
 
 bool TryClaimIResearchConjunctImpl(
@@ -1577,12 +1570,13 @@ bool CallsSearchStub(const duckdb::Expression& expr) {
 bool ColumnEvaluable(const duckdb::LogicalGet& get,
                      const connector::ScanBindData& bind_data,
                      const duckdb::Expression& expr) {
-  bool stored = true;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-      stored = stored && StoredColumn(get, bind_data, ref.Binding());
-    });
-  return stored && !CallsSearchStub(expr);
+  return duckdb::ExpressionIterator::AllExpression<
+           duckdb::BoundColumnRefExpression>(
+           expr,
+           [&](const duckdb::BoundColumnRefExpression& ref) {
+             return StoredColumn(get, bind_data, ref.Binding());
+           }) &&
+         !CallsSearchStub(expr);
 }
 
 std::vector<duckdb::ColumnBinding> DistinctColumns(

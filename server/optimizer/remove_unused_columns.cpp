@@ -66,34 +66,31 @@ namespace duckdb {
 
 #ifdef D_ASSERT_IS_ENABLED
 static void GatherCTEScans(
-  const TableIndex cte_index, const LogicalOperator& op,
+  const TableIndex cte_index, const LogicalOperator& plan,
   irs::containers::FlatHashSet<TableIndex>& expected_readers) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_scan = downCast<LogicalCTERef>(op);
-    if (cte_scan.cte_index != cte_index) {
-      return;
-    }
-    expected_readers.insert(cte_scan.table_index);
-  }
-  for (auto& child : op.children) {
-    GatherCTEScans(cte_index, *child, expected_readers);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+          downCast<LogicalCTERef>(op).cte_index == cte_index) {
+        expected_readers.insert(downCast<LogicalCTERef>(op).table_index);
+      }
+    });
 }
 #endif
 
 static void GatherCTEReaders(
-  const LogicalOperator& op,
+  const LogicalOperator& plan,
   irs::containers::FlatHashMap<
     TableIndex, irs::containers::FlatHashSet<TableIndex>>& cte_readers) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    cte_readers[downCast<LogicalCTE>(op).table_index];
-  } else if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
-    auto& cte_scan = downCast<LogicalCTERef>(op);
-    cte_readers[cte_scan.cte_index].insert(cte_scan.table_index);
-  }
-  for (auto& child : op.children) {
-    GatherCTEReaders(*child, cte_readers);
-  }
+  LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](const LogicalOperator& op) {
+      if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+        cte_readers[downCast<LogicalCTE>(op).table_index];
+      } else if (op.type == LogicalOperatorType::LOGICAL_CTE_REF) {
+        auto& cte_scan = downCast<LogicalCTERef>(op);
+        cte_readers[cte_scan.cte_index].insert(cte_scan.table_index);
+      }
+    });
 }
 
 RemoveUnusedColumns::RemoveUnusedColumns(Optimizer& optimizer)

@@ -204,22 +204,12 @@ static bool OperatorIsNonReorderable(LogicalOperatorType op_type) {
 }
 
 bool ExpressionContainsColumnRef(const Expression& root_expr) {
-  bool contains_column_ref = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    root_expr, [&](const BoundColumnRefExpression& colref) {
-  // Here you have a filter on a single column in a table. Return a binding for
-  // the column being filtered on so the filter estimator knows what HLL count
-  // to pull
-#ifdef DEBUG
-      (void)colref.Depth();
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+    root_expr, []([[maybe_unused]] const BoundColumnRefExpression& colref) {
       D_ASSERT(colref.Depth() == 0);
       D_ASSERT(colref.Binding().table_index.IsValid());
-#endif
-      // map the base table index to the relation index
-      // used by the JoinOrderOptimizer
-      contains_column_ref = true;
+      return true;
     });
-  return contains_column_ref;
 }
 
 static void PinFilterAfterLeftJoin(FilterInfo& filter,
@@ -241,16 +231,10 @@ static void PinFilterAfterLeftJoin(FilterInfo& filter,
 }
 
 static bool ContainsRecurringCTERef(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      downCast<LogicalCTERef>(op).is_recurring) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsRecurringCTERef(*child)) {
-      return true;
-    }
-  }
-  return false;
+  return LogicalOperatorVisitor::AnyOperator(op, [](const LogicalOperator& op) {
+    return op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
+           downCast<LogicalCTERef>(op).is_recurring;
+  });
 }
 
 static bool IsMarkFilterInPlace(const LogicalOperator& op) {

@@ -309,11 +309,10 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
     const auto& child =
       *irs::utils::downCast<duckdb::BoundOperatorExpression>(expr)
          .GetChildren()[0];
-    bool nulls = false;
-    duckdb::ExpressionIterator::VisitExpression<
+    const bool nulls = duckdb::ExpressionIterator::AnyExpression<
       duckdb::BoundConstantExpression>(
-      child, [&](const duckdb::BoundConstantExpression& constant) {
-        nulls = nulls || constant.GetValue().IsNull();
+      child, [](const duckdb::BoundConstantExpression& constant) {
+        return constant.GetValue().IsNull();
       });
     SystemCondition<T> negated;
     if (nulls || !Capture(child, negated) || !negated.KeysOnly() ||

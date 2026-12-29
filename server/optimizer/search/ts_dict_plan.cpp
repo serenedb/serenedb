@@ -364,17 +364,17 @@ std::unique_ptr<duckdb::Expression> PushdownTsDictCall(
     col_id, kind, agg_name, col_ref->Binding(), agg.GetAlias());
 }
 
-void CollectTsDictScans(duckdb::LogicalOperator& op,
+void CollectTsDictScans(duckdb::LogicalOperator& plan,
                         std::vector<const connector::ScanBindData*>& out) {
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
-    if (const auto* bind = SearchBindOf(op); bind && bind->ts_dict.Active()) {
-      out.push_back(bind);
-    }
-    return;
-  }
-  for (auto& child : op.children) {
-    CollectTsDictScans(*child, out);
-  }
+  duckdb::LogicalOperatorVisitor::EnumerateOperators(
+    plan, [&](duckdb::LogicalOperator& op) {
+      if (op.type == duckdb::LogicalOperatorType::LOGICAL_GET) {
+        if (const auto* bind = SearchBindOf(op);
+            bind && bind->ts_dict.Active()) {
+          out.push_back(bind);
+        }
+      }
+    });
 }
 
 bool IsTermGroup(TsDictColumn kind) {
@@ -532,12 +532,8 @@ bool AnyExpressionOutside(
   if (&op == &skip) {
     return false;
   }
-  bool found = false;
-  duckdb::LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](const std::unique_ptr<duckdb::Expression>* expr) {
-      found = found || matches(**expr);
-    });
-  return found || absl::c_any_of(op.children, [&](const auto& child) {
+  return duckdb::LogicalOperatorVisitor::AnyExpression(op, matches) ||
+         absl::c_any_of(op.children, [&](const auto& child) {
            return AnyExpressionOutside(*child, skip, matches);
          });
 }
@@ -799,14 +795,14 @@ void LimitByScore(duckdb::LogicalLimit& limit,
   req.having_filter = std::move(capped);
 }
 
-void LimitTsDictEnumerations(duckdb::LogicalOperator& op,
+void LimitTsDictEnumerations(duckdb::LogicalOperator& root,
                              absl::FunctionRef<const PlanIndex&()> plan) {
-  if (op.type == duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
-    LimitByScore(irs::utils::downCast<duckdb::LogicalLimit>(op), plan);
-  }
-  for (auto& child : op.children) {
-    LimitTsDictEnumerations(*child, plan);
-  }
+  duckdb::LogicalOperatorVisitor::EnumerateOperators(
+    root, [&](duckdb::LogicalOperator& op) {
+      if (op.type == duckdb::LogicalOperatorType::LOGICAL_LIMIT) {
+        LimitByScore(irs::utils::downCast<duckdb::LogicalLimit>(op), plan);
+      }
+    });
 }
 
 }  // namespace
@@ -904,10 +900,7 @@ connector::ColumnId ColumnFilterTarget(const duckdb::Expression& expr,
         type == T::CONJUNCTION_OR) {
       return false;
     }
-    bool ok = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
-      e, [&](const duckdb::Expression& child) { ok = ok && self(child); });
-    return ok;
+    return duckdb::ExpressionIterator::AllChild(e, self);
   };
   return walk(expr) ? col : connector::kInvalidColumnId;
 }
@@ -925,10 +918,7 @@ const duckdb::BoundColumnRefExpression* OnlyColumn(
       column = &ref;
       return true;
     }
-    bool one = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
-      e, [&](const duckdb::Expression& child) { one = one && self(child); });
-    return one;
+    return duckdb::ExpressionIterator::AllChild(e, self);
   };
   return walk(expr) ? column : nullptr;
 }
@@ -960,12 +950,7 @@ bool ComputesOverColumn(const duckdb::Expression& expr) {
   if (!plain_comparison) {
     return !expr.IsFoldable();
   }
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || ComputesOverColumn(child);
-    });
-  return found;
+  return duckdb::ExpressionIterator::AnyChild(expr, ComputesOverColumn);
 }
 
 struct TsDictFacetKey {
@@ -1059,12 +1044,7 @@ bool ContainsTSQueryExpr(const duckdb::Expression& expr) {
   if (irs::pg::IsTsquery(expr.GetReturnType())) {
     return true;
   }
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || ContainsTSQueryExpr(child);
-    });
-  return found;
+  return duckdb::ExpressionIterator::AnyChild(expr, ContainsTSQueryExpr);
 }
 
 std::unique_ptr<duckdb::Expression> NotNullOf(
@@ -2008,12 +1988,11 @@ bool IsCompilableAcceptorOn(irs::Filter& filter, irs::field_id field) {
 
 bool TsDictFacetPushdown::OverProjection(
   const duckdb::Expression& conjunct) const {
-  bool found = false;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
+  return duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
     conjunct, [&](const duckdb::BoundColumnRefExpression& ref) {
-      found |= _plan_index.Projection(ref.Binding().table_index) != nullptr;
+      return _plan_index.Projection(ref.Binding().table_index) != nullptr;
     });
-  return found;
 }
 
 // Dry-runs every WHERE conjunct: it must reference the scan, claim into
@@ -2284,13 +2263,10 @@ class TsDictFilterClaim {
       source_ref = true;
       return true;
     }
-    bool term_level = true;
-    duckdb::ExpressionIterator::EnumerateChildren(
+    return duckdb::ExpressionIterator::AllChild(
       expr, [&](const duckdb::Expression& child) {
-        term_level = term_level && RefsTermLevel(child, source_analyzed,
-                                                 multi_tok, source_ref);
+        return RefsTermLevel(child, source_analyzed, multi_tok, source_ref);
       });
-    return term_level;
   }
 
   std::optional<connector::SearchColumnInfo> RawTerms(

@@ -239,12 +239,7 @@ static bool HasExclusion(const ParsedExpression& expr) {
       downCast<QuantifiedExpression>(expr).excluded) {
     return true;
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || HasExclusion(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, HasExclusion);
 }
 
 //! PREV and NEXT walk the ordered partition rather than the match, so a
@@ -704,7 +699,6 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
   }
   for (auto& condition : conditions) {
     bool reads_match_number = false;
-    bool reads_navigation = false;
     ExpressionIterator::VisitExpressionMutable<BoundColumnRefExpression>(
       condition, [&](BoundColumnRefExpression& colref,
                      std::unique_ptr<Expression>& child) {
@@ -719,12 +713,12 @@ static std::vector<std::unique_ptr<Expression>> BuildMatcherInputs(
           match_data.match_number_field + slot);
         reads_match_number = reads_match_number || slot == 0;
       });
-    ExpressionIterator::VisitExpression<BoundReferenceExpression>(
-      *condition, [&](const BoundReferenceExpression& bound_ref) {
-        reads_navigation = reads_navigation ||
-                           navigation_fields.count(bound_ref.Index()) > 0 ||
-                           aggregate_fields.count(bound_ref.Index()) > 0;
-      });
+    const bool reads_navigation =
+      ExpressionIterator::AnyExpression<BoundReferenceExpression>(
+        *condition, [&](const BoundReferenceExpression& bound_ref) {
+          return navigation_fields.contains(bound_ref.Index()) ||
+                 aggregate_fields.contains(bound_ref.Index());
+        });
     match_data.row_scoped.push_back(reads_navigation || reads_match_number);
     match_data.depends_on_match_number =
       match_data.depends_on_match_number || reads_match_number;

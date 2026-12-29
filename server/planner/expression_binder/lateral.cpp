@@ -241,13 +241,12 @@ class LateralScopeInserter : public LogicalOperatorVisitor {
   }
 
  private:
-  void CollectLocalBindings(LogicalOperator& op) {
-    for (auto& binding : op.GetColumnBindings()) {
-      local_bindings.insert(binding.table_index);
-    }
-    for (auto& child : op.children) {
-      CollectLocalBindings(*child);
-    }
+  void CollectLocalBindings(LogicalOperator& plan) {
+    EnumerateOperators(plan, [&](LogicalOperator& op) {
+      for (auto& binding : op.GetColumnBindings()) {
+        local_bindings.insert(binding.table_index);
+      }
+    });
   }
 
   bool NeedsRebase(const ColumnBinding& binding, idx_t depth,

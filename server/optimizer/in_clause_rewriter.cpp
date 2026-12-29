@@ -47,13 +47,7 @@ bool InClauseRewriter::HasRewritableInClause(const Expression& expr) {
       }
     }
   }
-  bool result = false;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    if (!result && HasRewritableInClause(child)) {
-      result = true;
-    }
-  });
-  return result;
+  return ExpressionIterator::AnyChild(expr, HasRewritableInClause);
 }
 
 std::unique_ptr<LogicalOperator> InClauseRewriter::Rewrite(

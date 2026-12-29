@@ -987,12 +987,9 @@ void RecursiveDependentJoinPlanner::PlanJoinExpressions(LogicalOperator& op) {
 }
 
 static bool OperandIsCorrelated(const Expression& expr) {
-  bool correlated = false;
-  ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-    expr, [&](const BoundColumnRefExpression& colref) {
-      correlated |= colref.Depth() > 0;
-    });
-  return correlated;
+  return ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+    expr,
+    [](const BoundColumnRefExpression& colref) { return colref.Depth() > 0; });
 }
 
 static bool HasCorrelatedOperand(const LogicalOperator& op) {
@@ -1017,16 +1014,15 @@ static bool JoinSideContributesOutput(JoinType join_type, idx_t side) {
          join_type != JoinType::MARK;
 }
 
-static void CollectDummyScanBindings(LogicalOperator& op,
+static void CollectDummyScanBindings(LogicalOperator& plan,
                                      column_binding_set_t& bindings) {
-  if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
-    for (auto& binding : op.GetColumnBindings()) {
-      bindings.insert(binding);
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_DUMMY_SCAN) {
+      for (auto& binding : op.GetColumnBindings()) {
+        bindings.insert(binding);
+      }
     }
-  }
-  for (auto& child : op.children) {
-    CollectDummyScanBindings(*child, bindings);
-  }
+  });
 }
 
 BindingReplacementGraph
@@ -1171,11 +1167,9 @@ static bool ReadsOnlyLateralInput(
     default:
       break;
   }
-  bool result = true;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    result = result && ReadsOnlyLateralInput(child, left_columns);
+  return ExpressionIterator::AllChild(expr, [&](const Expression& child) {
+    return ReadsOnlyLateralInput(child, left_columns);
   });
-  return result;
 }
 
 //! Replaces the references of the given depth to the columns of the left side
@@ -1486,12 +1480,8 @@ BindingReplacementGraph RecursiveDependentJoinPlanner::PlanOperator(
 }
 
 static bool OwnExpressionsHaveSubqueries(LogicalOperator& op) {
-  bool result = false;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    op, [&](std::unique_ptr<Expression>* expr) {
-      result = result || (*expr)->HasSubquery();
-    });
-  return result;
+  return LogicalOperatorVisitor::AnyExpression(
+    op, [](const Expression& expr) { return expr.HasSubquery(); });
 }
 
 static bool OperatorNeedsPlanning(LogicalOperator& op) {
@@ -1526,15 +1516,13 @@ bool RecursiveDependentJoinPlanner::NeedsPlanning(LogicalOperator& op) {
   return result;
 }
 
-void RecursiveDependentJoinPlanner::RegisterCTEs(LogicalOperator& op) {
-  StackDepth::Check();
-  if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
-      op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    binder.recursive_ctes[downCast<LogicalCTE>(op).table_index] = &op;
-  }
-  for (auto& child : op.children) {
-    RegisterCTEs(*child);
-  }
+void RecursiveDependentJoinPlanner::RegisterCTEs(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE ||
+        op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      binder.recursive_ctes[downCast<LogicalCTE>(op).table_index] = &op;
+    }
+  });
 }
 
 BindingReplacementGraph RecursiveDependentJoinPlanner::PlanAnyJoinCondition(
@@ -1573,18 +1561,8 @@ std::unique_ptr<Expression> RecursiveDependentJoinPlanner::VisitReplace(
 }
 
 static bool ModifiesData(const LogicalOperator& op) {
-  switch (op.type) {
-    case LogicalOperatorType::LOGICAL_INSERT:
-    case LogicalOperatorType::LOGICAL_UPDATE:
-    case LogicalOperatorType::LOGICAL_DELETE:
-    case LogicalOperatorType::LOGICAL_MERGE_INTO:
-      return true;
-    default:
-      return absl::c_any_of(op.children,
-                            [](const std::unique_ptr<LogicalOperator>& child) {
-                              return ModifiesData(*child);
-                            });
-  }
+  return LogicalOperatorVisitor::AnyOperator(
+    op, [](const LogicalOperator& op) { return op.IsDML(); });
 }
 
 std::unique_ptr<Expression> Binder::PlanSubquery(

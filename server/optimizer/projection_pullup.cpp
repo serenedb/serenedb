@@ -35,25 +35,6 @@ void ProjectionPullup::PopParents(const LogicalOperator& op) {
   }
 }
 
-optional_ptr<LogicalOperator> ProjectionPullup::FindParent(
-  LogicalOperator& target, LogicalOperator& current) {
-  if (&current == &target) {
-    return nullptr;
-  }
-  for (auto& child : current.children) {
-    if (child.get() == &target) {
-      return &current;
-    }
-    if (child) {
-      auto result = FindParent(target, *child);
-      if (result) {
-        return result;
-      }
-    }
-  }
-  return nullptr;
-}
-
 void ProjectionPullup::OptimizeBelow(
   std::unique_ptr<LogicalOperator>& projection,
   optional_ptr<const std::vector<ColumnBinding>> child_bindings) {
@@ -228,7 +209,8 @@ void ProjectionPullup::PullUpNonColrefProjection(
     parents[parents.size() - pull_up_to_here].get();
 
   // FIXME: this can be done faster/better
-  auto parent_of_insert = FindParent(insert_at_node, *root);
+  auto parent_of_insert =
+    LogicalOperatorVisitor::FindParent(*root, insert_at_node);
 
   // Prepare the column binding replacer once
   ColumnBindingReplacer replacer;
@@ -301,14 +283,11 @@ static bool HasJoinBelow(const LogicalOperator& op) {
 static bool CanFailOn(
   const Expression& expr,
   const column_binding_map_t<std::unique_ptr<Expression>>& projection_map) {
-  bool reads_projection = false;
-  if (expr.CanThrow()) {
-    ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-      expr, [&](const BoundColumnRefExpression& column) {
-        reads_projection |= projection_map.contains(column.Binding());
-      });
-  }
-  return reads_projection;
+  return expr.CanThrow() &&
+         ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+           expr, [&](const BoundColumnRefExpression& column) {
+             return projection_map.contains(column.Binding());
+           });
 }
 
 void ProjectionPullup::CanPullThrough(

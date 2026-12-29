@@ -213,25 +213,23 @@ bool IsWritten(const ColumnRefExpression& column) {
 
 bool NamesColumn(const ParsedExpression& argument, const Identifier& name,
                  const std::vector<MacroParameterReference>& written) {
-  bool found = false;
-  ParsedExpressionIterator::VisitExpressionClass(
-    argument, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
-      auto& column = downCast<ColumnRefExpression>(child);
-      found =
-        found ||
-        (IsWritten(column)
-           ? NamesColumn(*written[column.MacroParameter().GetIndex()].argument,
-                         name, written)
-           : !column.resolved &&
-               absl::EqualsIgnoreCase(column.ColumnNames().front(), name));
-    });
-  ParsedExpressionIterator::VisitExpressionClass(
-    argument, ExpressionClass::FUNCTION, [&](const ParsedExpression& child) {
-      auto& call = downCast<FunctionExpression>(child).GetQualifiedName();
-      found = found || absl::EqualsIgnoreCase(
-                         call.place.empty() ? call.schema : call.place, name);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyExpression<ColumnRefExpression>(
+           argument,
+           [&](const ColumnRefExpression& column) {
+             return IsWritten(column)
+                      ? NamesColumn(
+                          *written[column.MacroParameter().GetIndex()].argument,
+                          name, written)
+                      : !column.resolved &&
+                          absl::EqualsIgnoreCase(column.ColumnNames().front(),
+                                                 name);
+           }) ||
+         ParsedExpressionIterator::AnyExpression<FunctionExpression>(
+           argument, [&](const FunctionExpression& function) {
+             const auto& call = function.GetQualifiedName();
+             return absl::EqualsIgnoreCase(
+               call.place.empty() ? call.schema : call.place, name);
+           });
 }
 
 void RenameCaught(
@@ -301,28 +299,9 @@ bool HasCall(const ParsedExpression& expr, const Matches& matches) {
       matches(downCast<FunctionExpression>(expr))) {
     return true;
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || HasCall(child, matches);
-    });
-  return found;
-}
-
-bool ContainsSubquery(const ParsedExpression& expr) {
-  bool found = false;
-  ParsedExpressionIterator::VisitExpressionClass(
-    expr, ExpressionClass::SUBQUERY,
-    [&](const ParsedExpression&) { found = true; });
-  return found;
-}
-
-bool ContainsBoundSubquery(const Expression& expr) {
-  bool found = expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY;
-  ExpressionIterator::EnumerateChildren(expr, [&](const Expression& child) {
-    found = found || ContainsBoundSubquery(child);
-  });
-  return found;
+  return ParsedExpressionIterator::AnyChild(
+    expr,
+    [&](const ParsedExpression& child) { return HasCall(child, matches); });
 }
 
 void ShiftCorrelation(Expression& expr, idx_t levels) {
@@ -728,7 +707,7 @@ const MacroBodyUse& ExpressionBinder::GetMacroBodyUse(const Object& function) {
     return result;
   };
   const auto item = SingleItemOf(*body->expression);
-  if (item && !(body->from_query && ContainsSubquery(*item))) {
+  if (item && !(body->from_query && item->HasSubquery())) {
     auto result = analyze(*item, false);
     if (result.level_independent) {
       result.select_item = body->from_query ? nullptr : item.get();
@@ -779,17 +758,13 @@ void ExpressionBinder::ShareAliasReferences(
     if (parameter.references < 2 || !parameter.shareable) {
       continue;
     }
-    bool captured = false;
     auto& aliased =
       *bind_state
          .original_expressions[bind_state.alias_map.FindExactly(name).position];
-    ParsedExpressionIterator::VisitExpressionClass(
-      aliased, ExpressionClass::COLUMN_REF, [&](const ParsedExpression& child) {
-        auto& column_name =
-          downCast<ColumnRefExpression>(child).GetColumnName();
-        captured |= parameter.lambda_names.count(column_name) > 0;
-      });
-    if (!captured) {
+    if (!ParsedExpressionIterator::AnyExpression<ColumnRefExpression>(
+          aliased, [&](const ColumnRefExpression& column) {
+            return parameter.lambda_names.contains(column.GetColumnName());
+          })) {
       shared.push_back(name);
     }
   }
@@ -1223,15 +1198,10 @@ bool ExpressionBinder::ReturnsAtMostOneRow(SelectNode& node,
       node.aggregate_handling != AggregateHandling::STANDARD_HANDLING) {
     return false;
   }
-  bool blocked = false;
-  bool has_aggregate = false;
-  for (auto& item : node.select_list) {
-    ParsedExpressionIterator::VisitExpressionClass(
-      *item, ExpressionClass::WINDOW,
-      [&](const ParsedExpression&) { blocked = true; });
-    has_aggregate = has_aggregate || HasAggregate(*item);
-  }
-  return has_aggregate && !blocked;
+  return absl::c_none_of(node.select_list,
+                         [](const auto& item) { return item->IsWindow(); }) &&
+         absl::c_any_of(node.select_list,
+                        [&](const auto& item) { return HasAggregate(*item); });
 }
 
 std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(
@@ -1294,7 +1264,7 @@ std::vector<bool> ExpressionBinder::BindSubqueryBodyArguments(
         bound->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
       continue;
     }
-    if (ContainsBoundSubquery(*bound)) {
+    if (bound->HasSubquery()) {
       values[i] = use.level_independent;
       continue;
     }
@@ -1425,12 +1395,9 @@ bool ExpressionBinder::BindsAnywhere(const ParsedExpression& argument) {
     default:
       return false;
   }
-  bool anywhere = true;
-  ParsedExpressionIterator::EnumerateChildren(
-    argument, [&](const ParsedExpression& child) {
-      anywhere = anywhere && BindsAnywhere(child);
-    });
-  return anywhere;
+  return ParsedExpressionIterator::AllChild(
+    argument,
+    [&](const ParsedExpression& child) { return BindsAnywhere(child); });
 }
 
 bool ExpressionBinder::BindAnywhere(
@@ -1525,7 +1492,7 @@ std::unique_ptr<SubqueryRef> ExpressionBinder::BindTableMacroArguments(
         argument = std::move(literal);
         continue;
       }
-      if (ContainsBoundSubquery(*bound)) {
+      if (bound->HasSubquery()) {
         value = AsWritten(std::move(argument), site);
       } else {
         computed_once =
@@ -1897,7 +1864,7 @@ UnfoldedRoutine ExpressionBinder::UnfoldMacroExpression(
   std::vector<std::string> shared_names;
   std::vector<std::unique_ptr<ParsedExpression>> shared_parsed;
   if (use && !call_modifiers &&
-      (use->query_body || use->subquery || ContainsSubquery(*expr))) {
+      (use->query_body || use->subquery || expr->HasSubquery())) {
     const auto values = BindSubqueryBodyArguments(
       *use, *new_macro_binding, positional_arguments, scans, prebound,
       references, takes_names, depth);

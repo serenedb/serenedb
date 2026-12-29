@@ -305,12 +305,8 @@ bool MatchRecognizeContainsClassifier(const ParsedExpression& expr) {
   if (IsClassifier(expr) || IsClassifierField(expr)) {
     return true;
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || MatchRecognizeContainsClassifier(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr,
+                                            MatchRecognizeContainsClassifier);
 }
 
 static void ScopeToVariable(std::unique_ptr<ParsedExpression>& expr,
@@ -401,12 +397,10 @@ static bool FindUniversalReference(
       return true;
     }
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
+  return ParsedExpressionIterator::AnyChild(
     expr, [&](const ParsedExpression& child) {
-      found = found || FindUniversalReference(child, universal, spelled);
+      return FindUniversalReference(child, universal, spelled);
     });
-  return found;
 }
 
 //! What reads the rows of one pattern variable cannot also read the whole match
@@ -491,12 +485,7 @@ static bool ContainsStep(const ParsedExpression& expr) {
       return true;
     }
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || ContainsStep(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, ContainsStep);
 }
 
 static bool ContainsNavigation(const ParsedExpression& expr) {
@@ -506,12 +495,7 @@ static bool ContainsNavigation(const ParsedExpression& expr) {
       return true;
     }
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || ContainsNavigation(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, ContainsNavigation);
 }
 
 //! An aggregate reads the rows of the match and a navigation reads one of them,

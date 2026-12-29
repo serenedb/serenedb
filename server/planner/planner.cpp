@@ -120,19 +120,8 @@ static void PrepareDependentJoins(Binder& binder,
 }
 
 #ifdef D_ASSERT_IS_ENABLED
-static bool ContainsDependentJoin(const LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {
-    return true;
-  }
-  for (auto& child : op.children) {
-    if (ContainsDependentJoin(*child)) {
-      return true;
-    }
-  }
-  return false;
-}
 
-static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
+static bool IsCanonicalComparisonJoin(const LogicalOperator& plan) {
   if (plan.type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN ||
       plan.type == LogicalOperatorType::LOGICAL_ASOF_JOIN) {
     auto& join = downCast<LogicalComparisonJoin>(plan);
@@ -157,35 +146,21 @@ static bool VerifyCanonicalComparisonJoins(const LogicalOperator& plan) {
       }
     }
   }
-  for (auto& child : plan.children) {
-    if (!VerifyCanonicalComparisonJoins(*child)) {
-      return false;
-    }
-  }
   return true;
 }
 
 static bool VerifyPlannedExpressions(const LogicalOperator& plan) {
-  bool valid = true;
-  LogicalOperatorVisitor::EnumerateExpressions(
-    plan, [&](const std::unique_ptr<Expression>* expression) {
-      if ((*expression)->HasSubquery()) {
-        valid = false;
-      }
-      ExpressionIterator::VisitExpression<BoundColumnRefExpression>(
-        **expression, [&](const BoundColumnRefExpression& column_ref) {
-          valid &= column_ref.Depth() == 0;
+  return !LogicalOperatorVisitor::AnyOperator(
+    plan, [](const LogicalOperator& op) {
+      return LogicalOperatorVisitor::AnyExpression(
+        op, [](const Expression& expression) {
+          return expression.HasSubquery() ||
+                 ExpressionIterator::AnyExpression<BoundColumnRefExpression>(
+                   expression, [](const BoundColumnRefExpression& column_ref) {
+                     return column_ref.Depth() != 0;
+                   });
         });
     });
-  if (!valid) {
-    return false;
-  }
-  for (auto& child : plan.children) {
-    if (!VerifyPlannedExpressions(*child)) {
-      return false;
-    }
-  }
-  return true;
 }
 #endif
 
@@ -213,9 +188,11 @@ std::unique_ptr<LogicalOperator> Planner::Decorrelate(
   bound =
     FlattenDependentJoins::DecorrelateIndependent(binder, std::move(bound));
   sdb::connector::FilterPartialIndexScans(binder.context, bound);
-  D_ASSERT_V(!ContainsDependentJoin(*bound));
+  D_ASSERT_V(!LogicalOperatorVisitor::Contains(
+    *bound, LogicalOperatorType::LOGICAL_DEPENDENT_JOIN));
   D_ASSERT_V(VerifyPlannedExpressions(*bound));
-  D_ASSERT_V(VerifyCanonicalComparisonJoins(*bound));
+  D_ASSERT_V(
+    LogicalOperatorVisitor::AllOperators(*bound, IsCanonicalComparisonJoin));
   LogicalPlanVerifier::Verify(*bound);
   return bound;
 }

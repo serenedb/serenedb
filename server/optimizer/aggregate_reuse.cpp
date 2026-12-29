@@ -624,14 +624,13 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
 AggregateReuseOptimizer::AggregateReuseOptimizer(Optimizer& optimizer_p)
   : optimizer(optimizer_p) {}
 
-void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto& cte = downCast<LogicalMaterializedCTE>(op);
-    cte_definitions.emplace(cte.table_index.index, cte);
-  }
-  for (auto& child : op.children) {
-    CollectCTEs(*child);
-  }
+void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      auto& cte = downCast<LogicalMaterializedCTE>(op);
+      cte_definitions.emplace(cte.table_index.index, cte);
+    }
+  });
 }
 
 void AggregateReuseOptimizer::VisitOperator(

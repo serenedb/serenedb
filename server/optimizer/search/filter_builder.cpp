@@ -525,19 +525,6 @@ irs::analysis::TokenizerPool::Lease ResolveTokenizerOrThrow(
   return wrapper;
 }
 
-template<typename Pred>
-bool AnyExprNode(const duckdb::Expression& expr, const Pred& pred) {
-  if (pred(expr)) {
-    return true;
-  }
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || AnyExprNode(child, pred);
-    });
-  return found;
-}
-
 bool IsNullConstant(const duckdb::Expression& expr) {
   return expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_CONSTANT &&
          irs::utils::downCast<duckdb::BoundConstantExpression>(expr)
@@ -546,7 +533,7 @@ bool IsNullConstant(const duckdb::Expression& expr) {
 }
 
 bool ContainsNullConstant(const duckdb::Expression& expr) {
-  return AnyExprNode(expr, IsNullConstant);
+  return duckdb::ExpressionIterator::AnyNode(expr, IsNullConstant);
 }
 
 }  // namespace
@@ -558,15 +545,16 @@ bool IsIndexOnlyPredicateName(std::string_view name) {
 }
 
 bool ContainsIndexOnlyPredicate(const duckdb::Expression& expr) {
-  return AnyExprNode(expr, [](const duckdb::Expression& node) {
-    return node.GetExpressionClass() ==
-             duckdb::ExpressionClass::BOUND_FUNCTION &&
-           IsIndexOnlyPredicateName(
-             irs::utils::downCast<duckdb::BoundFunctionExpression>(node)
-               .Function()
-               .GetName()
-               .GetIdentifierName());
-  });
+  return duckdb::ExpressionIterator::AnyNode(
+    expr, [](const duckdb::Expression& node) {
+      return node.GetExpressionClass() ==
+               duckdb::ExpressionClass::BOUND_FUNCTION &&
+             IsIndexOnlyPredicateName(
+               irs::utils::downCast<duckdb::BoundFunctionExpression>(node)
+                 .Function()
+                 .GetName()
+                 .GetIdentifierName());
+    });
 }
 
 // Term-surface comparison shapes: comparisons plus the scalar pattern
@@ -609,21 +597,17 @@ bool ReachesNullableKey(const FilterContext& ctx,
   if (const auto* info = FindKeyColumnInfo(ctx, expr)) {
     return info->nullable;
   }
-  bool reaches = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
+  return duckdb::ExpressionIterator::AnyChild(
     expr, [&](const duckdb::Expression& child) {
-      reaches = reaches || ReachesNullableKey(ctx, child);
+      return ReachesNullableKey(ctx, child);
     });
-  return reaches;
 }
 
 bool ComparesGeoDistance(const duckdb::Expression& expr) {
-  bool found = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      found = found || TryGetGeoDistanceCall(child);
+  return duckdb::ExpressionIterator::AnyChild(
+    expr, [](const duckdb::Expression& child) {
+      return TryGetGeoDistanceCall(child) != nullptr;
     });
-  return found;
 }
 
 bool ContainsGeoDistance(const duckdb::Expression& expr) {

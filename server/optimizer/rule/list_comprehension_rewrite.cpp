@@ -190,7 +190,7 @@ std::optional<ListComprehensionMatch> MatchListComprehensionRewrite(
   }
   auto& struct_pack =
     downCast<BoundFunctionExpression>(*inner_bind.lambda_expr);
-  if (!IsStructPack(struct_pack)) {
+  if (!IsStructPack(struct_pack) || struct_pack.GetChildren().size() != 2) {
     return std::nullopt;
   }
   auto filter_expr = FindStructPackChildByName(struct_pack, "filter");

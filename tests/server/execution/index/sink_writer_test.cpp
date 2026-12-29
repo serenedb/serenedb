@@ -181,7 +181,7 @@ duckdb::Vector MakeSqlNullVector(duckdb::idx_t count) {
 
 class DuckDBSearchSinkWriterTest : public ::testing::Test {
  protected:
-  ::tests::IndexDir _dir{test::MemoryRoot("sink_writer")};
+  tests::IndexDir _dir{test::MemoryRoot("sink_writer")};
 };
 
 TEST(TokenizerPoolTest, AGeoLeaseKeepsTheInputItWasBoundFor) {

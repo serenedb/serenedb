@@ -92,7 +92,7 @@ from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_string.parq
 query
 from '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_binary.parquet';
 ----
-1	"\\\\x0A\\\\x0B\\\\x0C\\\\x0D"
+1	"\\\\x0a0b0c0d"
 
 # float - positive
 # as above

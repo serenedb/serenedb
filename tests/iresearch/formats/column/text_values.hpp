@@ -201,7 +201,7 @@ inline void ExpectFilterKeeps(irs::SegmentReader& r,
 
 inline std::vector<std::string> CacheKeys(irs::SegmentReader& reader,
                                           const irs::ColumnReader& col) {
-  const auto cache_id = irs::tests::ColCacheId(reader, col);
+  const auto cache_id = tests::ColCacheId(reader, col);
   std::vector<std::string> keys;
   for (const auto& block : col.DataBlocks()) {
     keys.push_back(irs::codecs::SegmentCacheKey(cache_id, block.file_offset));
@@ -211,7 +211,7 @@ inline std::vector<std::string> CacheKeys(irs::SegmentReader& reader,
 
 inline std::vector<std::string> SegmentInfo(const tests::IndexDir& dir,
                                             const std::string& key) {
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  irs::SegmentReader r = tests::OpenColReader(dir, kSeg);
   const auto* col = r.Column(kField);
   EXPECT_NE(col, nullptr);
   std::vector<std::string> values;

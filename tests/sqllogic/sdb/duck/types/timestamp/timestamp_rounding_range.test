@@ -1,0 +1,112 @@
+control substitution on
+
+# The last timestamps of the range don't round up to a second or a millisecond past it.
+
+query
+SELECT TIMESTAMP '294247-01-10 04:00:54.499999'::TIMESTAMP(0)::TEXT AS second, TIMESTAMP '294247-01-10 04:00:54.775499'::TIMESTAMP(3)::TEXT AS milli;
+----
+second	milli
+294247-01-10 04:00:54	294247-01-10 04:00:54.775
+
+foreach type TIMESTAMP(0) TIMESTAMP(3)
+
+statement error
+SELECT TIMESTAMP '294247-01-10 04:00:54.775806'::${type};
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT TIMESTAMP '294247-01-10 04:00:54.775806'::${type}::TEXT;
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT TIMESTAMPTZ '294247-01-10 04:00:54.775806+00'::${type}::TEXT;
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT make_timestamp(-9223372036854775806)::${type}::TEXT;
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT '294247-01-10 04:00:54.775806'::${type}::TEXT;
+----
+db error: ERROR: timestamp out of range
+
+
+statement error
+SELECT '"294247-01-10 04:00:54.775806"'::JSON::${type}::TEXT;
+----
+<REGEX>:.*
+
+
+query
+SELECT TRY_CAST(TIMESTAMP '294247-01-10 04:00:54.775806' AS ${type}) IS NULL AS moment, TRY_CAST(TIMESTAMPTZ '294247-01-10 04:00:54.775806+00' AS ${type}) IS NULL AS instant, TRY_CAST('294247-01-10 04:00:54.775806' AS ${type}) IS NULL AS written;
+----
+moment	instant	written
+t	t	t
+
+endloop
+
+statement error
+SELECT make_timestamp_ms(9223372036854775)::TIMESTAMP(3)::TIMESTAMP(0)::TEXT;
+----
+db error: ERROR: timestamp out of range
+
+
+query
+SELECT 'infinity'::TIMESTAMP::TIMESTAMP(0) AS last, '-infinity'::TIMESTAMP::TIMESTAMP(3) AS first, epoch_ms(TIMESTAMP '294247-01-10 04:00:54.775806') AS millis;
+----
+last	first	millis
+infinity	-infinity	9223372036854776
+
+query
+SELECT make_timestamp_ns(-9223372036854775807 - 1)::TIMESTAMP AS first, make_timestamp_ns(9223372036854775806)::TIMESTAMP(3) AS last, make_timestamp_ns(-9223372036854775807 - 1)::DATE AS day;
+----
+first	last	day
+1677-09-21 00:12:43.145224	2262-04-11 23:47:16.855	1677-09-21
+
+statement ok
+CREATE TABLE usr_ends (t TIMESTAMP, z TIMESTAMPTZ);
+
+statement ok
+INSERT INTO usr_ends VALUES ('2020-01-01 00:00:00.5', '2020-01-01 00:00:00.5+00'), (NULL, NULL);
+
+query
+SELECT t::TIMESTAMP(0) AS moment, z::TIMESTAMP(0) AS instant FROM usr_ends;
+----
+moment	instant
+2020-01-01 00:00:01	2020-01-01 00:00:01
+NULL	NULL
+
+statement ok
+INSERT INTO usr_ends VALUES ('294247-01-10 04:00:54.775806', '294247-01-10 04:00:54.775806+00');
+
+statement error
+SELECT t::TIMESTAMP(0) FROM usr_ends;
+----
+db error: ERROR: timestamp out of range when casting from source column t
+
+
+statement error
+SELECT z::TIMESTAMP(0) FROM usr_ends;
+----
+db error: ERROR: timestamp out of range when casting from source column z
+
+
+query
+SELECT TRY_CAST(t AS TIMESTAMP(0)) AS moment, TRY_CAST(z AS TIMESTAMP(0)) AS instant FROM usr_ends;
+----
+moment	instant
+2020-01-01 00:00:01	2020-01-01 00:00:01
+NULL	NULL
+NULL	NULL
+
+statement ok
+DROP TABLE usr_ends;

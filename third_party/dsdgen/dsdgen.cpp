@@ -270,7 +270,7 @@ static void CreateTPCDSTable(ClientContext &context, const TpcOptions &options, 
 		    .columns = {T::PrimaryKeyColumns, T::PrimaryKeyColumns + T::PrimaryKeyCount},
 		});
 	}
-	CreateTpcTable(context, std::move(table));
+	CreateTpcTable(context, "TPC-DS", std::move(table));
 }
 
 static void CreateTPCDSSchema(ClientContext &context, const TpcOptions &options) {

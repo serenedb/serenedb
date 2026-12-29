@@ -31,11 +31,13 @@
 
 #include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/name/quoting.hpp"
+#include "iresearch/types/type_visitor.hpp"
 #include "server/catalog/definition/print.hpp"
 #include "server/catalog/rights/rights.hpp"
 #include "server/catalog/types/builtin.hpp"
 #include "server/catalog/types/mapping.hpp"
 #include "server/function/builtin/types.hpp"
+#include "server/function/type_constructor.hpp"
 #include "server/parser/expression/cast.hpp"
 #include "server/planner/binder.hpp"
 #include "server/planner/expression/cast.hpp"
@@ -434,6 +436,26 @@ LogicalType WithoutModifiers(const LogicalType& type) {
     default:
       return type;
   }
+}
+
+LogicalType CurrentType(Binder& binder, const LogicalType& type) {
+  return TypeVisitor::Replace(
+    type, [&](const LogicalType& part) -> std::optional<LogicalType> {
+      if (catalog::IsBuiltin(part.Oid())) {
+        return std::nullopt;
+      }
+      if (!binder.View().Holding(part.Oid())) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+          ERR_MSG("type \"", part.Name(),
+                  "\" of a parameter was dropped or replaced after the "
+                  "statement was prepared"),
+          ERR_HINT("Prepare the statement again."));
+      }
+      const auto found =
+        binder.GetType(Identifier{part.Name()}, {.oid = part.Oid()}, {});
+      return TypeOf(*found.object);
+    });
 }
 
 bool IsVoid(const LogicalType& type) noexcept {

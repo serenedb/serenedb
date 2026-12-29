@@ -360,11 +360,10 @@ class TermSplitTest : public ::testing::Test {
   tests::IndexDir _dir = MemoryDir();
   std::unique_ptr<Writer> _writer;
   tests::Reader _reader;
-  irs::FunctionFieldOptions _field_options{
-    SketchedColumns,
-    irs::tests::MakeNormColumnIdProvider(),
-    DEFAULT_ROW_GROUP_SIZE,
-    {}};
+  irs::FunctionFieldOptions _field_options{SketchedColumns,
+                                           tests::MakeNormColumnIdProvider(),
+                                           DEFAULT_ROW_GROUP_SIZE,
+                                           {}};
   irs::MergeDocMap _doc_map;
   PlannedMerge _planned;
   SegmentPtr _merged;
@@ -1197,7 +1196,7 @@ TEST_F(TermSplitTest, PartsBesideIvfClustersWaitForThem) {
   }
   const auto inputs = Snapshot();
   const irs::FunctionFieldOptions ivf_options{
-    IvfColumns, irs::tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
+    IvfColumns, tests::MakeNormColumnIdProvider(), DEFAULT_ROW_GROUP_SIZE,
     IvfAnns()};
   const auto out = MemoryDir();
   auto& plan = MakePlan(out, inputs, nullptr, {}, true, nullptr, &ivf_options);

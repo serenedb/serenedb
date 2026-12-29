@@ -19,7 +19,7 @@ COPY all_types TO "${__TEST_DIR__}/all_types.parquet" (FORMAT PARQUET);
 # we have to make some replacements to get result equivalence
 # hugeint/uhugeint is stored as double -> we have to cast
 # TIME WITH TIME ZONE is stored as a UTC-adjusted Parquet TIME
-# read as text: a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), and the extended protocol's binary formats can't hold the extreme dates
+# read as text: the extended protocol's binary formats can't hold the extreme dates
 query rowsort alltypes
 SELECT COLUMNS(*)::VARCHAR FROM (SELECT * REPLACE (
 	hugeint::DOUBLE AS hugeint,

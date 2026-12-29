@@ -78,6 +78,41 @@ pk	d
 3	12
 
 statement ok
+VACUUM (FLUSH_TABLE) wide_hnsw;
+
+statement ok
+VACUUM (FLUSH_TABLE) wide_ivf;
+
+statement ok
+CREATE TABLE wide_queries AS SELECT wide_vec(0, 0, 0, 0) AS emb;
+
+statement ok
+SET sdb_ann_rescore_width = 2;
+
+query
+SELECT h.pk, h.d FROM wide_queries q JOIN LATERAL (
+  SELECT pk, emb <-> q.emb AS d FROM wide_hnsw_idx ORDER BY d LIMIT 3
+) h ON TRUE ORDER BY h.pk;
+----
+pk	d
+1	5
+2	10
+3	12
+
+query
+SELECT i.pk, i.d FROM wide_queries q JOIN LATERAL (
+  SELECT pk, emb <-> q.emb AS d FROM wide_ivf_idx ORDER BY d LIMIT 3
+) i ON TRUE ORDER BY i.pk;
+----
+pk	d
+1	5
+2	10
+3	12
+
+statement ok
+DROP TABLE wide_queries;
+
+statement ok
 DROP TABLE wide_hnsw;
 
 statement ok

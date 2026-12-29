@@ -103,6 +103,13 @@
         "struct": "DecimalDivisionFun"
     },
     {
+        "name": "fmod",
+        "parameters": "x,y",
+        "description": "Calculates the remainder of the floored division of x by y. It has the sign of y",
+        "example": "fmod(-10, 3)",
+        "type": "scalar_function_set"
+    },
+    {
         "name": "xor",
         "parameters": "left,right",
         "description": "Bitwise XOR",

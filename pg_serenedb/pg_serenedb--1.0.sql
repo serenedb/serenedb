@@ -28,10 +28,14 @@ CREATE TEXT SEARCH TEMPLATE serenedb (INIT = pg_serenedb_tokenizer, LEXIZE = pg_
 CREATE FUNCTION pg_serenedb_definition(index oid) RETURNS text
 LANGUAGE c STRICT AS '$libdir/pg_serenedb';
 
+CREATE FUNCTION pg_serenedb_include(columns anyelement) RETURNS boolean
+LANGUAGE sql IMMUTABLE AS 'SELECT true';
+
 CREATE FUNCTION pg_serenedb_wanted() RETURNS TABLE (publication text, nspname name, published text, script text)
 LANGUAGE sql STABLE SET search_path = pg_catalog, pg_temp SET quote_all_identifiers = off AS $$
   WITH x AS MATERIALIZED (
-    SELECT i.*, pg_serenedb_definition(i.indexrelid) AS definition, d.columns, s.oid AS server, 'serenedb_' || i.indrelid || '_' AS publication, format('%I.%I', n.nspname, c.relname) AS name, n.nspname
+    SELECT i.*, regexp_replace(pg_serenedb_definition(i.indexrelid),
+      ', pg_serenedb_include\(ROW\(((?:"(?:[^"]|"")*"|[^")])*)\)\)\)', ') INCLUDE (\1)') AS definition, d.columns, s.oid AS server, 'serenedb_' || i.indrelid || '_' AS publication, format('%I.%I', n.nspname, c.relname) AS name, n.nspname
     FROM pg_index i
     JOIN pg_foreign_server s ON s.srvname = 'serenedb'
     JOIN pg_class c ON c.oid = i.indrelid AND c.relkind = 'r' JOIN pg_namespace n ON n.oid = c.relnamespace

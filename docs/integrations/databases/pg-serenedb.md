@@ -128,6 +128,8 @@ Queries stay in PostgreSQL when the subscription has `origin = none`, or can't b
 SereneDB can answer a query when `inverted` indexes hold all the columns that it reads from a table. Put the columns that queries filter and search by between the first parentheses, and those that they only read into `INCLUDE`. The primary key is always copied.
 
 - The table needs a primary key, which must also be its `REPLICA IDENTITY`, as it is by default.
+- `INCLUDE` takes any number of columns. When an index has more than 32 columns in total, `\d` and `pg_dump` show those in `INCLUDE` as `pg_serenedb_include(ROW(...))`.
+- An index takes at most 32 columns before `INCLUDE`. Create another index for more.
 - Several indexes on a table share one copy. SereneDB copies the table again when you create or drop one of them.
 - An index on a partitioned table covers its partitions, also those added later.
 - `CREATE INDEX` returns before SereneDB has copied the rows. Until it's done, queries run in PostgreSQL, and searches wait. The copy starts once the transactions that had already changed something on the PostgreSQL server have ended.

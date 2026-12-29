@@ -235,6 +235,39 @@ def test_definitions(servers: Servers) -> None:
     assert servers.session("restored").run(definitions) == session.run(definitions)
 
 
+def test_many_included_columns(servers: Servers) -> None:
+    names = [f"c{i}" for i in range(1, 300)] + ['"odd ""name)))"', '"with, comma"']
+    typed = ", ".join(f"{name} int DEFAULT 1" for name in names)
+    index = f"USING inverted (id, body english) INCLUDE ({', '.join(names)})"
+    session = _database(servers, "wide", f"""
+        CREATE TABLE wide (id int PRIMARY KEY, body text, {typed});
+        CREATE TABLE parts (id int PRIMARY KEY, body text, {typed}) PARTITION BY RANGE (id);
+        CREATE TABLE parts_1 PARTITION OF parts FOR VALUES FROM (0) TO (100);
+        INSERT INTO wide SELECT i, 'word ' || i FROM generate_series(1, 50) i;
+        INSERT INTO parts SELECT id, body FROM wide""")
+    for table in ("wide", "parts"):
+        session.run(f"CREATE INDEX ON {table} {index}")
+        assert session.run(f"SELECT id FROM {table} WHERE body @@ 'word' AND id = 7") == [(b"7",)]
+        assert session.same(f"SELECT * FROM {table}") == "SereneDB"
+    assert _indexes(servers, "wide", "wide") == _indexes(servers, "wide", "parts_1") == [index.removeprefix("USING ")]
+    session.run("CREATE TABLE parts_2 PARTITION OF parts FOR VALUES FROM (100) TO (200); INSERT INTO parts VALUES (150, 'word')")
+    session.run("ALTER TABLE wide RENAME c299 TO last; UPDATE wide SET last = id")
+    assert session.run("SELECT id FROM wide WHERE body @@ 'word' AND id = 7") == [(b"7",)]
+    assert session.same("SELECT sum(last) FROM wide") == session.same("SELECT sum(c299) FROM parts") == "SereneDB"
+    definitions = "SELECT pg_get_indexdef(indexrelid) FROM pg_index WHERE indrelid = 'wide'::regclass ORDER BY 1"
+    before = session.run(definitions)
+    session.run("CREATE TABLE copied (LIKE wide INCLUDING ALL)")
+    assert session.same("SELECT sum(last) FROM copied") == "SereneDB"
+    session.run("BEGIN; DROP INDEX wide_id_body_include_idx")
+    session.run(before[0][0].decode() if b"inverted" in before[0][0] else before[1][0].decode())
+    session.run("COMMIT")
+    assert session.run(definitions) == before
+    session.run("ALTER TABLE wide DROP COLUMN c1 CASCADE")
+    assert session.run("SELECT to_regclass('wide_id_body_include_idx')") == [(None,)]
+    with pytest.raises(psycopg.Error, match='column "nothing" does not exist'):
+        session.run(f"CREATE INDEX ON wide USING inverted (id) INCLUDE ({', '.join(names[1:40])}, nothing)")
+
+
 def test_dictionaries(servers: Servers) -> None:
     session = _database(servers, "tokenized", """
         CREATE TABLE parts (id int PRIMARY KEY, code text);

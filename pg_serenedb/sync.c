@@ -109,11 +109,36 @@ static bool HasOurTemplate(const DefineStmt* stmt) {
   return false;
 }
 
+static void IncludeInOneKey(IndexStmt* stmt) {
+  const MemoryContext old = MemoryContextSwitchTo(GetMemoryChunkContext(stmt));
+  IndexElem* key = makeNode(IndexElem);
+  RowExpr* row = makeNode(RowExpr);
+  ListCell* lc;
+
+  row->row_format = COERCE_EXPLICIT_CALL;
+  row->location = -1;
+  foreach (lc, stmt->indexIncludingParams) {
+    ColumnRef* column = makeNode(ColumnRef);
+
+    column->fields = list_make1(makeString(lfirst_node(IndexElem, lc)->name));
+    column->location = -1;
+    row->args = lappend(row->args, column);
+  }
+  key->expr = (Node*)makeFuncCall(
+    list_make2(makeString("pg_catalog"), makeString("pg_serenedb_include")),
+    list_make1(row), COERCE_EXPLICIT_CALL, -1);
+  key->indexcolname = "include";
+  stmt->indexParams = lappend(stmt->indexParams, key);
+  stmt->indexIncludingParams = NIL;
+  MemoryContextSwitchTo(old);
+}
+
 PGDLLEXPORT PG_FUNCTION_INFO_V1(pg_serenedb_add_dictionaries);
 
 Datum pg_serenedb_add_dictionaries(PG_FUNCTION_ARGS) {
   const Node* node;
-  const IndexStmt* stmt;
+  IndexStmt* stmt;
+  bool has_names = true;
   ListCell* lc;
 
   if (!CALLED_AS_EVENT_TRIGGER(fcinfo)) {
@@ -143,6 +168,14 @@ Datum pg_serenedb_add_dictionaries(PG_FUNCTION_ARGS) {
     if (list_length(key->opclass) == 1) {
       AddDictionary(strVal(linitial(key->opclass)));
     }
+  }
+  foreach (lc, stmt->indexIncludingParams) {
+    has_names &= lfirst_node(IndexElem, lc)->name != NULL;
+  }
+  if (has_names && stmt->indexIncludingParams &&
+      list_length(stmt->indexParams) + list_length(stmt->indexIncludingParams) >
+        INDEX_MAX_KEYS) {
+    IncludeInOneKey(stmt);
   }
   PG_RETURN_NULL();
 }

@@ -185,6 +185,7 @@ void SetDistinctLimits(PhysicalOperator& op, RowNeeds needs,
     case PhysicalOperatorType::UNION:
       break;
     case PhysicalOperatorType::CTE_SCAN:
+      D_ASSERT(!cte_scans.contains(op));
       cte_scans.emplace(op, needs);
       return;
     case PhysicalOperatorType::CTE: {

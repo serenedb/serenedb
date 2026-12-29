@@ -27,6 +27,7 @@
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/settings.hpp"
+#include "iresearch/utils/math/arithmetic.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/catalog/column_id.hpp"
 #include "server/execution/index_scan/bind.hpp"
@@ -73,6 +74,7 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
   std::vector<irs::ScoreDoc> hits;
   std::vector<const irs::ColumnstoreProjection*> columns;
   std::vector<irs::doc_id_t> docs;
+  std::vector<duckdb::FileRange> extents;
   duckdb::SelectionVector sel;
 };
 
@@ -101,6 +103,31 @@ std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
     state->columns.push_back(&*column);
   }
   return state;
+}
+
+void PrefetchBlocks(const ScanGlobalState& g, const irs::SegmentReader& reader,
+                    std::span<const irs::doc_id_t> docs,
+                    std::vector<duckdb::FileRange>& extents) {
+  const auto* file = reader.File();
+  if (!file) {
+    return;
+  }
+  extents.clear();
+  for (const auto& projection : g.cs_projections) {
+    const auto* column = reader.Column(projection.column_id);
+    if (column && projection.IsExtract()) {
+      const auto* leaf = irs::DirectExtractLeaf(
+        *column, projection.extract_path, projection.extract_scan_type);
+      column = leaf ? leaf : column;
+    }
+    for (size_t i = 0; column && i < docs.size();) {
+      const uint64_t end = column->CollectBlocks(docs[i], docs[i], extents);
+      do {
+        ++i;
+      } while (i < docs.size() && docs[i] < end);
+    }
+  }
+  file->Prefetch(extents);
 }
 
 void FetchRows(const irs::ColumnReader& column, irs::ReadContext& ctx,
@@ -139,38 +166,50 @@ void FetchRows(const irs::ColumnReader& column, irs::ReadContext& ctx,
 void FetchColumns(const ScanGlobalState& g, LookupLocalState& l,
                   std::span<const irs::ordering::WordRow> rows,
                   duckdb::DataChunk& output) {
-  const auto count = rows.size();
-  l.docs.resize(count);
+  l.docs.resize(rows.size());
   absl::c_transform(rows, l.docs.begin(),
                     [](const auto& row) { return RowPositionDoc(row.word); });
-  for (duckdb::idx_t at = 0; at < count;) {
-    const auto seg = RowPositionIndex(rows[at].word);
-    auto end = at + 1;
-    while (end < count && RowPositionIndex(rows[end].word) == seg) {
-      ++end;
-    }
-    const auto& segment = g.reader[seg];
-    irs::ReadContext ctx{segment.Base().Reader()};
-    const auto docs = std::span{l.docs}.subspan(at, end - at);
-    for (duckdb::idx_t c = 0; c < l.columns.size(); ++c) {
-      const auto& projection = *l.columns[c];
-      auto& values = output.data[c];
-      const auto* column = segment.Column(projection.column_id);
-      if (!column) {
-        for (duckdb::idx_t i = at; i < end; ++i) {
-          duckdb::FlatVector::SetNull(values, i, true);
-        }
-      } else if (projection.IsExtract()) {
-        irs::ExtractBinding extract;
-        extract.Bind(*column, ctx, projection.extract_path,
-                     projection.extract_scan_type, g.client_context);
-        extract.MaterializeRows({docs}, values, at, false);
-      } else {
-        FetchRows(*column, ctx, projection.output, docs, l.sel, values, at);
+  const auto visit_segments = [&](duckdb::idx_t at, duckdb::idx_t last,
+                                  auto visit) {
+    while (at < last) {
+      const auto seg = RowPositionIndex(rows[at].word);
+      auto end = at + 1;
+      while (end < last && RowPositionIndex(rows[end].word) == seg) {
+        ++end;
       }
+      visit(g.reader[seg], std::span{l.docs}.subspan(at, end - at), at);
+      at = end;
     }
-    at = end;
-  }
+  };
+  const auto rows_before = [&](size_t column) {
+    return irs::math::DivCeil64(rows.size() * column, g.cs_projections.size());
+  };
+  const size_t first = l.columns.front() - g.cs_projections.data();
+  visit_segments(rows_before(first), rows_before(first + l.columns.size()),
+                 [&](const auto& segment, auto docs, duckdb::idx_t) {
+                   PrefetchBlocks(g, segment.Base().Reader(), docs, l.extents);
+                 });
+  visit_segments(
+    0, rows.size(), [&](const auto& segment, auto docs, duckdb::idx_t at) {
+      irs::ReadContext ctx{segment.Base().Reader()};
+      for (duckdb::idx_t c = 0; c < l.columns.size(); ++c) {
+        const auto& projection = *l.columns[c];
+        auto& values = output.data[c];
+        const auto* column = segment.Column(projection.column_id);
+        if (!column) {
+          for (duckdb::idx_t i = 0; i < docs.size(); ++i) {
+            duckdb::FlatVector::SetNull(values, at + i, true);
+          }
+        } else if (projection.IsExtract()) {
+          irs::ExtractBinding extract;
+          extract.Bind(*column, ctx, projection.extract_path,
+                       projection.extract_scan_type, g.client_context);
+          extract.MaterializeRows({docs}, values, at, false);
+        } else {
+          FetchRows(*column, ctx, projection.output, docs, l.sel, values, at);
+        }
+      }
+    });
 }
 
 duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,

@@ -98,20 +98,20 @@
 
 namespace {
 
-using ::tests::column::ColumnReaderTest;
-using ::tests::column::ElementCount;
-using ::tests::column::ExpectVariantValuesEqual;
-using ::tests::column::OpenWithCorruptedFooter;
-using ::tests::column::Rows;
-using ::tests::column::ScanValues;
-using ::tests::column::ValueOf;
-using ::tests::column::WriteColumn;
+using tests::column::ColumnReaderTest;
+using tests::column::ElementCount;
+using tests::column::ExpectVariantValuesEqual;
+using tests::column::OpenWithCorruptedFooter;
+using tests::column::Rows;
+using tests::column::ScanValues;
+using tests::column::ValueOf;
+using tests::column::WriteColumn;
 
 using enum duckdb::CompressionType;
 
 class ColumnValuesTest : public ColumnReaderTest {
  private:
-  const ::tests::ScopedSetting _disabled{"disabled_compression_methods"};
+  const tests::ScopedSetting _disabled{"disabled_compression_methods"};
 };
 
 irs::ColumnWriter* gVariantColumn = nullptr;
@@ -277,7 +277,7 @@ TEST_F(ColumnValuesTest, RepeatedMapsAreStoredOnce) {
               4096, expected);
   ASSERT_EQ(expected.size(), 20000u);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "mseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "mseg");
   const auto* col = r.Column(40);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 20000u);
@@ -302,7 +302,7 @@ TEST_F(ColumnValuesTest, RepeatedListsGatherAndSkip) {
               "|| (i % 3), repeat('x', (i % 4) * 20)] END FROM range(12000) "
               "t(i)",
               1024, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "lseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "lseg");
   const auto* col = r.Column(41);
   ASSERT_NE(col, nullptr);
   EXPECT_LT(col->Child()->RowCount() * 10, ElementCount(expected));
@@ -326,7 +326,7 @@ TEST_F(ColumnValuesTest, OneRepeatedListAmongUniqueListsScans) {
               "SELECT CASE WHEN i % 2 = 0 THEN [] ELSE ['value-' || i, 'tail-' "
               "|| (i * 7)] END FROM range(40000) t(i)",
               40000, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "lseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "lseg");
   const auto* col = r.Column(41);
   ASSERT_NE(col, nullptr);
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
@@ -346,7 +346,7 @@ TEST_F(ColumnValuesTest, RepeatedNestedLists) {
               "SELECT CASE WHEN i % 13 = 0 THEN NULL ELSE [[i % 3, i % 2], "
               "[i % 4], []] END FROM range(9000) t(i)",
               2048, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "nseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "nseg");
   const auto* col = r.Column(42);
   ASSERT_NE(col, nullptr);
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
@@ -363,7 +363,7 @@ TEST_F(ColumnValuesTest, UniqueNestedListsKeepEveryRow) {
               "SELECT CASE WHEN i % 11 = 0 THEN NULL ELSE [[i, i * 7], [], "
               "[i % 5]] END FROM range(12000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "unseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "unseg");
   const auto* col = r.Column(47);
   ASSERT_NE(col, nullptr);
   EXPECT_EQ(col->Child()->RowCount(), ElementCount(expected));
@@ -382,7 +382,7 @@ TEST_F(ColumnValuesTest, NestedListsKeepEqualComparingIntervalsApart) {
               "THEN [[INTERVAL '30 days']] ELSE [[INTERVAL '720 hours']] END "
               "FROM range(300) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "iseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "iseg");
   const auto* col = r.Column(61);
   ASSERT_NE(col, nullptr);
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
@@ -403,7 +403,7 @@ TEST_F(ColumnValuesTest, ListsInsideStructs) {
               "10000 THEN 'v' || ((i // 50) % 7) ELSE 'w' || i || k END}))} "
               "END FROM range(20000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "sseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "sseg");
   const auto* col = r.Column(48);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 20000u);
@@ -422,7 +422,7 @@ TEST_F(ColumnValuesTest, RepeatedMapsWithDistinctStatistics) {
               "list_transform(range(4), lambda k: {'key': 'k' || k, 'value': "
               "((i // 25) % 40)::INTEGER})) END FROM range(20000) t(i)",
               4096, expected, {.distinct = irs::DistinctStats::Exact});
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "hseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "hseg");
   const auto* col = r.Column(49);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 20000u);
@@ -448,7 +448,7 @@ TEST_F(ColumnValuesTest, SparseRepeatedMapsPadNulls) {
                     " END FROM range(12000) t(i)",
                     4096, 1500, expected);
   ASSERT_GT(expected.size(), 12000u);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "pseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "pseg");
   const auto* col = r.Column(50);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), expected.size());
@@ -472,7 +472,7 @@ TEST_F(ColumnValuesTest, RewrittenRepeatedListsKeepTheirValues) {
               "'value': 'v' || ((i // 7) % 50) || '-' || k})) END "
               "FROM range(30000) t(i)",
               8192, source);
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "rsrc");
+  irs::SegmentReader src = tests::OpenColReader(dir, "rsrc");
   const auto* col = src.Column(51);
   ASSERT_NE(col, nullptr);
   for (const bool sliced : {false, true}) {
@@ -508,7 +508,7 @@ TEST_F(ColumnValuesTest, RewrittenRepeatedListsKeepTheirValues) {
       w.Commit(0);
       dir.Seal(segment, *w.TakeReader());
     }
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
+    irs::SegmentReader r = tests::OpenColReader(dir, segment);
     const auto* out = r.Column(52);
     ASSERT_NE(out, nullptr);
     ASSERT_EQ(out->RowCount(), expected.size());
@@ -545,7 +545,7 @@ TEST_F(ColumnValuesTest, RewrittenStructsKeepTheirListFieldsDeduplicated) {
     }
     return ElementCount(tags);
   };
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "ssrc");
+  irs::SegmentReader src = tests::OpenColReader(dir, "ssrc");
   const auto* col = src.Column(51);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->StructFieldCount(), 3u);
@@ -583,7 +583,7 @@ TEST_F(ColumnValuesTest, RewrittenStructsKeepTheirListFieldsDeduplicated) {
       w.Commit(0);
       dir.Seal(segment, *w.TakeReader());
     }
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
+    irs::SegmentReader r = tests::OpenColReader(dir, segment);
     const auto* out = r.Column(52);
     ASSERT_NE(out, nullptr);
     ASSERT_EQ(out->RowCount(), expected.size());
@@ -605,7 +605,7 @@ TEST_F(ColumnValuesTest, RepeatedListsStayDeduplicatedAcrossSplitAppends) {
                     "SELECT CASE WHEN i % 17 = 0 THEN NULL ELSE ['tag.' || (i "
                     "% 3), 'env'] END FROM range(40000) t(i)",
                     8192, 1, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "split");
+  irs::SegmentReader r = tests::OpenColReader(dir, "split");
   const auto* col = r.Column(51);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), expected.size());
@@ -622,7 +622,7 @@ TEST_F(ColumnValuesTest,
               "SELECT CASE WHEN i % 29 = 0 THEN NULL ELSE ['loc' || (i // 4), "
               "'z'] END FROM range(40000) t(i)",
               8192, source);
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "lsrc");
+  irs::SegmentReader src = tests::OpenColReader(dir, "lsrc");
   const auto* col = src.Column(51);
   ASSERT_NE(col, nullptr);
   struct Arm {
@@ -653,7 +653,7 @@ TEST_F(ColumnValuesTest,
       w.Commit(0);
       dir.Seal(arm.segment, *w.TakeReader());
     }
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, arm.segment);
+    irs::SegmentReader r = tests::OpenColReader(dir, arm.segment);
     const auto* out = r.Column(52);
     ASSERT_NE(out, nullptr);
     ASSERT_EQ(out->RowCount(), source.size());
@@ -670,7 +670,7 @@ TEST_F(ColumnValuesTest, UncompressedListElementsKeepTheirValuesAcrossScans) {
     "SELECT ['first-' || l || repeat('x', 40), 'second-' || l || repeat('y', "
     "40)] FROM (SELECT 100 * (i // 1024) + i % 100 AS l FROM range(6144) t(i))",
     1024, expected, {.compression = COMPRESSION_UNCOMPRESSED});
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "lseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "lseg");
   const auto* col = r.Column(41);
   ASSERT_NE(col, nullptr);
   EXPECT_LT(col->Child()->RowCount() * 10, ElementCount(expected));
@@ -685,7 +685,7 @@ TEST_F(ColumnValuesTest, RowGroupsWithoutListElementsWriteNoLz4Segment) {
               "SELECT CASE WHEN i % 3 = 0 THEN NULL WHEN i < 2048 THEN [] ELSE "
               "['tag-' || (i % 7), 'value-' || i] END FROM range(3072) t(i)",
               1024, expected, {.compression = COMPRESSION_LZ4});
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "lseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "lseg");
   const auto* col = r.Column(41);
   ASSERT_NE(col, nullptr);
   const auto* elements = col->Child();
@@ -713,7 +713,7 @@ TEST_F(ColumnValuesTest,
     "WHEN i < 1000 THEN i WHEN i % 2 = 0 THEN i // 2 % 50 ELSE 500 + i // 2 % "
     "50 END AS o FROM range(8192) t(i))",
     8192, expected, {.compression = COMPRESSION_UNCOMPRESSED});
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "nseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "nseg");
   const auto* col = r.Column(42);
   ASSERT_NE(col, nullptr);
   EXPECT_LT(col->Child()->RowCount() * 4, ElementCount(expected));
@@ -734,7 +734,7 @@ TEST_F(ColumnValuesTest, SparseListsInsideStructsPadNulls) {
     "% 4), 'x'] ELSE ['u' || i] END} END FROM range(12000) t(i)",
     4096, 1500, expected);
   ASSERT_GT(expected.size(), 12000u);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "sps");
+  irs::SegmentReader r = tests::OpenColReader(dir, "sps");
   const auto* col = r.Column(51);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), expected.size());
@@ -757,7 +757,7 @@ TEST_F(ColumnValuesTest, LongListsInsideStructs) {
               "i % 5), lambda k: 'u' || i || '-' || k) ELSE ['s' || i] END} "
               "FROM range(8192) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "lls");
+  irs::SegmentReader r = tests::OpenColReader(dir, "lls");
   const auto* col = r.Column(52);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 8192u);
@@ -776,7 +776,7 @@ TEST_F(ColumnValuesTest, UniqueListsKeepEveryRow) {
               "SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE ['u' || i, 'v' || (i "
               "* 31)] END FROM range(10000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "useg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "useg");
   const auto* col = r.Column(43);
   ASSERT_NE(col, nullptr);
   EXPECT_EQ(col->Child()->RowCount(), ElementCount(expected));
@@ -793,7 +793,7 @@ TEST_F(ColumnValuesTest, UniqueListRowGroupsStoreTheirCodesAsSteps) {
               "[]::VARCHAR[] ELSE ['u' || i, 'v' || (i * 31)] END FROM "
               "range(10000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "sseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "sseg");
   const auto* col = r.Column(62);
   ASSERT_NE(col, nullptr);
   ASSERT_FALSE(col->DataBlocks().empty());
@@ -816,7 +816,7 @@ TEST_F(ColumnValuesTest, ListRowGroupsOfRunsRunLengthEncodeTheirCodes) {
               "[]::VARCHAR[] ELSE ['u' || (i // 37), 'v' || ((i // 37) * 31)] "
               "END FROM range(10000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "sseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "sseg");
   const auto* col = r.Column(62);
   ASSERT_NE(col, nullptr);
   ASSERT_FALSE(col->DataBlocks().empty());
@@ -842,13 +842,39 @@ TEST_F(ColumnValuesTest, ListCodesStayConsecutiveOnceDedupTurnsOff) {
   ASSERT_FALSE(result->HasError()) << result->GetError();
   while (auto chunk = result->Fetch()) {
     ingest.Add(chunk->data[0], 0, chunk->size());
-    ingest.CheckDistinct();
   }
   const auto parts = ingest.Take();
   const auto& codes = parts.codes;
   ASSERT_EQ(codes.size(), 8192u);
   for (size_t i = STANDARD_VECTOR_SIZE + 1; i < codes.size(); ++i) {
     ASSERT_EQ(codes[i], codes[i - 1] + 1) << "row " << i;
+  }
+}
+
+TEST_F(ColumnValuesTest, RepeatedListsAreStoredOnceHoweverTheirRowsArrive) {
+  const auto type = duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR);
+  duckdb::Connection con;
+  auto result = con.Query(
+    "SELECT CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 THEN ['u' || i] "
+    "ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i) ORDER BY i");
+  ASSERT_FALSE(result->HasError()) << result->GetError();
+  std::vector<std::unique_ptr<duckdb::DataChunk>> chunks;
+  while (auto chunk = result->Fetch()) {
+    chunks.push_back(std::move(chunk));
+  }
+  for (const duckdb::idx_t piece : {1, 3, 700, 2045, 2047, 2048}) {
+    for (const bool borrow : {false, true}) {
+      SCOPED_TRACE(absl::StrCat("pieces of ", piece, " rows, borrow ", borrow));
+      irs::ListIngest ingest{type, borrow};
+      for (const auto& chunk : chunks) {
+        for (duckdb::idx_t off = 0; off < chunk->size(); off += piece) {
+          ingest.Add(chunk->data[0], off, std::min(piece, chunk->size() - off));
+        }
+      }
+      const auto parts = ingest.Take();
+      EXPECT_EQ(parts.codes.size(), 65536u);
+      EXPECT_LT(parts.elem_count, 40000u);
+    }
   }
 }
 
@@ -860,7 +886,7 @@ TEST_F(ColumnValuesTest, RepeatedListRowGroupsKeepTheirCodes) {
               "SELECT CASE WHEN i < 4096 THEN ['u' || i] ELSE ['r' || (i % 5)] "
               "END FROM range(8192) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "kseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "kseg");
   const auto* col = r.Column(63);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->DataBlocks().size(), 2u);
@@ -908,7 +934,7 @@ void ScanCorruptedLists(std::string_view segment,
     dir, segment, kId, duckdb::LogicalType::LIST(duckdb::LogicalType::VARCHAR),
     "SELECT ['r' || (i % 5), 'x'] FROM range(4096) t(i)", 4096, stored, word,
     value));
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
+  irs::SegmentReader r = tests::OpenColReader(dir, segment);
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -963,7 +989,7 @@ void ReadCorruptedDistinctLists(std::string_view segment,
     dir, segment, kId, duckdb::LogicalType::LIST(duckdb::LogicalType::INTEGER),
     "SELECT range(i * 80, i * 80 + 80)::INTEGER[] FROM range(8192) t(i)", 8192,
     stored, word, value));
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, segment);
+  irs::SegmentReader r = tests::OpenColReader(dir, segment);
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -1036,9 +1062,9 @@ TEST_F(ColumnValuesTest, ListsTurningRepetitiveAreDeduplicatedAgain) {
   WriteViaSql(
     dir, "aseg", 64, type,
     "SELECT CASE WHEN i % 17 = 0 THEN NULL WHEN i < 4096 THEN ['u' || "
-    "i] ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i)",
+    "i] ELSE ['r' || (i % 5), 'x'] END FROM range(65536) t(i) ORDER BY i",
     32768, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "aseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "aseg");
   const auto* col = r.Column(64);
   ASSERT_NE(col, nullptr);
   EXPECT_LT(col->Child()->RowCount(), 40000u);
@@ -1057,7 +1083,7 @@ TEST_F(ColumnValuesTest, StructListsTurningRepetitiveAreDeduplicatedAgain) {
               "THEN ['u' || i] ELSE ['r' || (i % 5), 'x'] END} FROM "
               "range(32768) t(i)",
               32768, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "bseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "bseg");
   const auto* col = r.Column(65);
   ASSERT_NE(col, nullptr);
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
@@ -1077,7 +1103,7 @@ TEST_F(ColumnValuesTest, RepeatedWideMapsAcrossRowGroups) {
               "'value': 'v' || ((i // 37) % 300) || '-' || k})) END "
               "FROM range(30000) t(i)",
               12288, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "wseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "wseg");
   const auto* col = r.Column(44);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 30000u);
@@ -1097,7 +1123,7 @@ TEST_F(ColumnValuesTest, ListsLongerThanAVector) {
     "% 5), lambda k: 'e' || k) WHEN i % 9 = 1 THEN NULL ELSE ['a' || (i "
     "% 4), 'b'] END FROM range(20000) t(i)",
     8192, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "lseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "lseg");
   const auto* col = r.Column(45);
   ASSERT_NE(col, nullptr);
   ExpectVariantValuesEqual(expected, ScanValues(*col, r.Ctx()));
@@ -1114,7 +1140,7 @@ TEST_F(ColumnValuesTest, EmptyMapsOnly) {
               "SELECT CASE WHEN i % 5 = 0 THEN NULL ELSE map([], "
               "[])::MAP(VARCHAR, VARCHAR) END FROM range(10000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "eseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "eseg");
   const auto* col = r.Column(46);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 10000u);
@@ -1134,7 +1160,7 @@ TEST_F(ColumnValuesTest, VariantRoundTripUnshredded) {
                      expected);
   ASSERT_EQ(expected.size(), 200u);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(30);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->Type().id(), duckdb::LogicalTypeId::VARIANT);
@@ -1183,7 +1209,7 @@ TEST_F(ColumnValuesTest,
                    groups * kRowGroup, ") t(i)"),
       kRowGroup, expected);
     EXPECT_EQ(expected.size(), groups * kRowGroup);
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "vtune");
+    irs::SegmentReader r = tests::OpenColReader(dir, "vtune");
     const auto* col = r.Column(kId);
     EXPECT_NE(col, nullptr);
     ExpectVariantValuesEqual(expected, ScanVariantAll(*col, r.Ctx()));
@@ -1235,7 +1261,7 @@ TEST_F(ColumnValuesTest, VariantRoundTripShredded) {
                      /*rg_size=*/256, expected);
   ASSERT_EQ(expected.size(), 500u);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(31);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 500u);
@@ -1255,7 +1281,7 @@ TEST_F(ColumnValuesTest, SubColumnsOfAVariantAreVisitedRowGroupByRowGroup) {
                      kRowGroup, expected);
   ASSERT_EQ(expected.size(), kRows);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->Validity(), nullptr);
@@ -1282,7 +1308,7 @@ TEST_F(ColumnValuesTest, VariantNullAndLeftover) {
   ASSERT_EQ(expected.size(), 500u);
   ASSERT_TRUE(expected[0].IsNull());
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(32);
   ASSERT_NE(col, nullptr);
   ExpectVariantValuesEqual(expected, ScanVariantAll(*col, r.Ctx()));
@@ -1302,7 +1328,7 @@ TEST_F(ColumnValuesTest, VariantGatherSparse) {
     /*rg_size=*/128, expected);
   ASSERT_EQ(expected.size(), 600u);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(33);
   ASSERT_NE(col, nullptr);
 
@@ -1348,7 +1374,7 @@ TEST_F(ColumnValuesTest, VariantGathersReleaseBlocks) {
                      /*rg_size=*/8192, expected);
   ASSERT_EQ(expected.size(), 20000u);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(35);
   ASSERT_NE(col, nullptr);
 
@@ -1381,7 +1407,7 @@ TEST_F(ColumnValuesTest, VariantGatherDenseThenAppend) {
                      expected);
   ASSERT_EQ(expected.size(), 4000u);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(36);
   ASSERT_NE(col, nullptr);
 
@@ -1463,7 +1489,7 @@ TEST_F(ColumnValuesTest, VariantExtractPath) {
                      "SELECT " + obj + " FROM range(500) t(i)",
                      /*rg_size=*/128, ignored);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* col = r.Column(34);
   ASSERT_NE(col, nullptr);
 
@@ -1496,7 +1522,7 @@ TEST_F(ColumnValuesTest, VariantExtractPathMixedShredding) {
                      "SELECT " + obj + " FROM range(500) t(i)",
                      /*rg_size=*/128, ignored);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* base = r.Column(34);
   ASSERT_NE(base, nullptr);
   ASSERT_EQ(base->Type().id(), duckdb::LogicalTypeId::VARIANT);
@@ -1576,7 +1602,7 @@ TEST_F(ColumnValuesTest, VariantGatherKeepsLeafOfPassedRowGroup) {
     "SELECT {'s': repeat('x', 24) || i::VARCHAR}::VARIANT FROM range(500) t(i)",
     /*rg_size=*/128, ignored);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* base = r.Column(34);
   ASSERT_NE(base, nullptr);
   const auto& col = static_cast<const irs::VariantColumnReader&>(*base);
@@ -1614,7 +1640,7 @@ TEST_F(ColumnValuesTest, VariantLeavesBeforeARowAreReleased) {
     "SELECT {'s': repeat('x', 24) || i::VARCHAR}::VARIANT FROM range(500) t(i)",
     /*rg_size=*/128, ignored);
 
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vseg");
   const auto* base = r.Column(36);
   ASSERT_NE(base, nullptr);
   const auto& col = static_cast<const irs::VariantColumnReader&>(*base);
@@ -1659,7 +1685,7 @@ TEST_F(ColumnValuesTest, CollectedBlocksNameEachSharedSymbolTableOnce) {
     kRgSize, expected,
     {.compression = COMPRESSION_COL_FSST12,
      .codec_params = {.segment_target = 32 * 1024}});
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto& col = *r.Column(kS);
   const auto blocks = col.DataBlocks();
   ASSERT_GT(blocks.size(), 6);
@@ -1730,7 +1756,7 @@ TEST_F(ColumnValuesTest, UncompressedStringsScannedForARewriteKeepTheirValues) {
               "SELECT CASE WHEN i % 7 = 0 THEN NULL ELSE 'borrowed-' || i || "
               "'-' || repeat('b', 30) END FROM range(10000) t(i)",
               kRgSize, expected, {.compression = COMPRESSION_UNCOMPRESSED});
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  irs::SegmentReader src = tests::OpenColReader(dir, "src");
   const auto* col = src.Column(kS);
   ASSERT_NE(col, nullptr);
   ASSERT_TRUE(absl::c_all_of(col->DataBlocks(), [](const auto& block) {
@@ -1751,7 +1777,7 @@ TEST_F(ColumnValuesTest, UncompressedStringsScannedForARewriteKeepTheirValues) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("dst", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "dst");
+  irs::SegmentReader r = tests::OpenColReader(dir, "dst");
   const auto* out = r.Column(kS);
   ASSERT_NE(out, nullptr);
   ExpectVariantValuesEqual(expected, ScanValues(*out, r.Ctx()));
@@ -1771,7 +1797,7 @@ TEST_F(ColumnValuesTest, GathersOfWindowsPastTheColumnEndKeepItsRows) {
                            "FROM range(",
                            kRows, ") t(i)"),
               kRgSize, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kS);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), kRows);
@@ -1826,8 +1852,8 @@ TEST_F(ColumnValuesTest, SelectionsOfDictionaryBlocksIgnoreTheColumnValidity) {
   std::vector<duckdb::Value> expected;
   values("dict", COMPRESSION_DICT_FSST, expected, dir);
   values("plain", COMPRESSION_FSST, expected, dir);
-  irs::SegmentReader dict = irs::tests::OpenColReader(dir, "dict");
-  irs::SegmentReader plain = irs::tests::OpenColReader(dir, "plain");
+  irs::SegmentReader dict = tests::OpenColReader(dir, "dict");
+  irs::SegmentReader plain = tests::OpenColReader(dir, "plain");
   {
     irs::ColWriter w{dir.Tracker("dst")};
     auto& cw = w.OpenColumn(kS, type, {.row_group_size = kRgSize});
@@ -1838,7 +1864,7 @@ TEST_F(ColumnValuesTest, SelectionsOfDictionaryBlocksIgnoreTheColumnValidity) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("dst", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "dst");
+  irs::SegmentReader r = tests::OpenColReader(dir, "dst");
   const auto* col = r.Column(kS);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 2 * kRows);
@@ -1876,7 +1902,7 @@ TEST_F(ColumnValuesTest, NestedListRowGroupsWithoutInnerListsReadBack) {
               "7)::INTEGER, NULL]] WHEN i % 5 = 0 THEN NULL ELSE "
               "[]::INTEGER[][] END FROM range(10000) t(i)",
               4096, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "nseg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "nseg");
   const auto* col = r.Column(44);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 10000u);
@@ -1913,7 +1939,7 @@ TEST_F(ColumnValuesTest, VariantRowGroupsOfChangingShapesShredEachOnItsType) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vshapes", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vshapes");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vshapes");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), 3 * kRowGroup);
@@ -1931,7 +1957,7 @@ TEST_F(ColumnValuesTest, ColumnsWithoutValidityCopyTheirBlocksWithoutIt) {
     dir, "src", kId, type,
     absl::StrCat("SELECT (i * 5 + 1)::BIGINT FROM range(", kRows, ") t(i)"),
     kRgSize, expected, {.skip_validity = true});
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  irs::SegmentReader src = tests::OpenColReader(dir, "src");
   const auto* source = src.Column(kId);
   ASSERT_NE(source, nullptr);
   ASSERT_FALSE(source->HasValidity());
@@ -1945,7 +1971,7 @@ TEST_F(ColumnValuesTest, ColumnsWithoutValidityCopyTheirBlocksWithoutIt) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("rows", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "rows");
+  irs::SegmentReader r = tests::OpenColReader(dir, "rows");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   EXPECT_FALSE(col->HasValidity());
@@ -1995,9 +2021,9 @@ TEST_F(ColumnValuesTest, PermutedMergesGatherEveryRowThroughThePermutation) {
     live.insert(live.end(), second.begin(), second.end());
     live.resize(kRows, duckdb::Value{type});
     const auto first_written = tests::MakeSegment(
-      1, kFirstRows, kFirstRows, 0, irs::tests::MakeCsReader(dir, "first"));
+      1, kFirstRows, kFirstRows, 0, tests::MakeCsReader(dir, "first"));
     const auto second_written = tests::MakeSegment(
-      2, kSecondDocs, kSecondDocs, 0, irs::tests::MakeCsReader(dir, "second"));
+      2, kSecondDocs, kSecondDocs, 0, tests::MakeCsReader(dir, "second"));
     const auto first_segment = first_written.View();
     const auto second_segment = second_written.View();
     const tests::EmptySegment third_segment{kThirdDocs};
@@ -2038,7 +2064,7 @@ TEST_F(ColumnValuesTest, PermutedMergesGatherEveryRowThroughThePermutation) {
       ASSERT_TRUE(out.Commit(kRows));
       dir.Seal("merged", *out.TakeReader());
     }
-    irs::SegmentReader merged = irs::tests::OpenColReader(dir, "merged");
+    irs::SegmentReader merged = tests::OpenColReader(dir, "merged");
     const auto* col = merged.Column(kId);
     ASSERT_NE(col, nullptr);
     const auto values = ScanValues(*col, merged.Ctx());
@@ -2073,9 +2099,9 @@ TEST_F(ColumnValuesTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
   live.resize(kFirstRows + kGapDocs, duckdb::Value{type});
   live.insert(live.end(), second.begin(), second.end());
   const auto first_written = tests::MakeSegment(
-    1, kFirstRows, kFirstRows, 0, irs::tests::MakeCsReader(dir, "first"));
+    1, kFirstRows, kFirstRows, 0, tests::MakeCsReader(dir, "first"));
   const auto second_written = tests::MakeSegment(
-    2, kSecondRows, kSecondRows, 0, irs::tests::MakeCsReader(dir, "second"));
+    2, kSecondRows, kSecondRows, 0, tests::MakeCsReader(dir, "second"));
   const auto first_segment = first_written.View();
   const tests::EmptySegment gap_segment{kGapDocs};
   const auto second_segment = second_written.View();
@@ -2149,8 +2175,7 @@ TEST_F(ColumnValuesTest, MergeItemsAdvanceTheirColumnBoundedPerStep) {
     if (c.order == nullptr) {
       EXPECT_EQ(3, pads);
     }
-    irs::SegmentReader merged =
-      irs::tests::OpenColReader(dir, std::string{c.name});
+    irs::SegmentReader merged = tests::OpenColReader(dir, std::string{c.name});
     const auto values = ScanValues(*merged.Column(kId), merged.Ctx());
     ASSERT_EQ(kRows, values.size());
     for (uint64_t row = 0; row != kRows; ++row) {
@@ -2176,8 +2201,8 @@ TEST_F(ColumnValuesTest, ARefusedStagingGrowthSealsShorterRowGroups) {
                            "END FROM range(",
                            kRows, ") t(i)"),
               DEFAULT_ROW_GROUP_SIZE, expected);
-  const auto written = tests::MakeSegment(1, kRows, kRows, 0,
-                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto written =
+    tests::MakeSegment(1, kRows, kRows, 0, tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
   const std::array sources{
     irs::MergeSource{.reader = &segment,
@@ -2205,8 +2230,8 @@ TEST_F(ColumnValuesTest, ARefusedStagingGrowthSealsShorterRowGroups) {
   irs::MergeMemory tight;
   tight.SetReservation(kChunks * chunk_bytes + chunk_bytes / 2);
   ASSERT_NO_FATAL_FAILURE(merge("capped", tight));
-  irs::SegmentReader plain = irs::tests::OpenColReader(dir, "plain");
-  irs::SegmentReader sealed = irs::tests::OpenColReader(dir, "capped");
+  irs::SegmentReader plain = tests::OpenColReader(dir, "plain");
+  irs::SegmentReader sealed = tests::OpenColReader(dir, "capped");
   std::vector<uint64_t> starts;
   for (size_t b = 0; b != sealed.Column(kId)->DataBlocks().size(); ++b) {
     starts.push_back(sealed.Column(kId)->DataBlockFirstRow(b));
@@ -2237,8 +2262,8 @@ TEST_F(ColumnValuesTest, MergedListElementsCountInTheStagingBudget) {
                            "|| i, repeat('c', 100) || i] FROM range(",
                            kRows, ") t(i)"),
               DEFAULT_ROW_GROUP_SIZE, expected);
-  const auto written = tests::MakeSegment(1, kRows, kRows, 0,
-                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto written =
+    tests::MakeSegment(1, kRows, kRows, 0, tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
   const std::array sources{
     irs::MergeSource{.reader = &segment,
@@ -2260,7 +2285,7 @@ TEST_F(ColumnValuesTest, MergedListElementsCountInTheStagingBudget) {
   EXPECT_LE(kRows * kElementBytes, memory.Peak());
   EXPECT_LE(kElementBytes, row_bytes.load());
   EXPECT_EQ(0, memory.Held());
-  irs::SegmentReader merged = irs::tests::OpenColReader(dir, "merged");
+  irs::SegmentReader merged = tests::OpenColReader(dir, "merged");
   const auto values = ScanValues(*merged.Column(kId), merged.Ctx());
   ASSERT_EQ(kRows, values.size());
   for (uint64_t row = 0; row != kRows; ++row) {
@@ -2280,8 +2305,8 @@ TEST_F(ColumnValuesTest, ARowGroupShorterThanAChunkLeavesTheRowEstimate) {
               absl::StrCat("SELECT 'short-row-group-value-' || i FROM range(",
                            kRows, ") t(i)"),
               DEFAULT_ROW_GROUP_SIZE, expected);
-  const auto written = tests::MakeSegment(1, kRows, kRows, 0,
-                                          irs::tests::MakeCsReader(dir, "src"));
+  const auto written =
+    tests::MakeSegment(1, kRows, kRows, 0, tests::MakeCsReader(dir, "src"));
   const auto segment = written.View();
   const std::array sources{
     irs::MergeSource{.reader = &segment,
@@ -2315,7 +2340,7 @@ TEST_F(ColumnValuesTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
                            "'declared-' || (i % 37) END FROM range(",
                            kRows, ") t(i)"),
               kRgSize, expected);
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  irs::SegmentReader src = tests::OpenColReader(dir, "src");
   const auto& source = *src.Column(kId);
   ASSERT_TRUE(absl::c_none_of(source.DataBlocks(), [](const auto& block) {
     return block.codec->type == COMPRESSION_UNCOMPRESSED;
@@ -2331,7 +2356,7 @@ TEST_F(ColumnValuesTest, TextColumnsDeclaredUncompressedDecodeCopiedRows) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("dst", *w.TakeReader());
   }
-  irs::SegmentReader dst = irs::tests::OpenColReader(dir, "dst");
+  irs::SegmentReader dst = tests::OpenColReader(dir, "dst");
   const auto* column = dst.Column(kId);
   ASSERT_NE(nullptr, column);
   for (const auto& block : column->DataBlocks()) {
@@ -2352,7 +2377,7 @@ TEST_F(ColumnValuesTest, SparseStructsWithAListFieldPadNulls) {
     "WHEN i % 11 = 0 THEN NULL ELSE ['t' || (i % 4), 'x'] END} END FROM "
     "range(9000) t(i)",
     4096, 1500, expected);
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "sps");
+  irs::SegmentReader r = tests::OpenColReader(dir, "sps");
   const auto* col = r.Column(53);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), expected.size());
@@ -2379,7 +2404,7 @@ TEST_F(ColumnValuesTest,
                  "FROM range(",
                  kRows, ") t(i)"),
     kRgSize, expected, options);
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  irs::SegmentReader src = tests::OpenColReader(dir, "src");
   const auto& source = *src.Column(kS);
   ASSERT_GT(source.DataBlocks().size(), 6);
   ASSERT_NE(source.Validity(), nullptr);
@@ -2393,7 +2418,7 @@ TEST_F(ColumnValuesTest,
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("dst", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "dst");
+  irs::SegmentReader r = tests::OpenColReader(dir, "dst");
   const auto* col = r.Column(kS);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), kRows);
@@ -2412,7 +2437,7 @@ TEST_F(ColumnValuesTest, SmallListGathersWidenToTheirBlockOnlyWhileItFits) {
                              "), lambda k: (i * 7 + k)::INTEGER) FROM range(",
                              rg_size, ") t(i)"),
                 rg_size, expected);
-    irs::SegmentReader r = irs::tests::OpenColReader(dir, "lseg");
+    irs::SegmentReader r = tests::OpenColReader(dir, "lseg");
     const auto* col = r.Column(45);
     ASSERT_NE(col, nullptr);
     ASSERT_EQ(col->RowCount(), rg_size);
@@ -2574,7 +2599,7 @@ TEST_F(ColumnValuesTest, GathersIntoVectorsOfAnotherTypeKeepTheirValues) {
   ASSERT_NO_FATAL_FAILURE(WriteForced(dir, "bitpacking", kId,
                                       duckdb::LogicalType::BIGINT, kRows, kRows,
                                       value_of));
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "seg");
+  irs::SegmentReader r = tests::OpenColReader(dir, "seg");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   auto state = col->InitScan(r.Ctx());
@@ -2612,7 +2637,7 @@ TEST_F(ColumnValuesTest, ColumnsWithoutValidityDecodeASourceThatHasIt) {
                            "1 END::BIGINT FROM range(",
                            kRows, ") t(i)"),
               kRgSize, expected);
-  irs::SegmentReader src = irs::tests::OpenColReader(dir, "src");
+  irs::SegmentReader src = tests::OpenColReader(dir, "src");
   const auto* source = src.Column(kId);
   ASSERT_NE(source, nullptr);
   ASSERT_TRUE(source->HasValidity());
@@ -2626,7 +2651,7 @@ TEST_F(ColumnValuesTest, ColumnsWithoutValidityDecodeASourceThatHasIt) {
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("rows", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "rows");
+  irs::SegmentReader r = tests::OpenColReader(dir, "rows");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   EXPECT_FALSE(col->HasValidity());
@@ -2657,7 +2682,7 @@ TEST_F(ColumnValuesTest,
     ASSERT_TRUE(w.Commit(0));
     dir.Seal("vpath", *w.TakeReader());
   }
-  irs::SegmentReader r = irs::tests::OpenColReader(dir, "vpath");
+  irs::SegmentReader r = tests::OpenColReader(dir, "vpath");
   const auto* col = r.Column(kId);
   ASSERT_NE(col, nullptr);
   ASSERT_EQ(col->RowCount(), kRows);

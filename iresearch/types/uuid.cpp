@@ -15,6 +15,7 @@
 #include <absl/strings/escaping.h>
 
 #include <chrono>
+#include <cstring>
 
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
@@ -129,18 +130,26 @@ hugeint_t BaseUUID::Convert(const std::array<uint8_t, 16>& bytes) {
 // UUIDv4
 //////////////////
 hugeint_t UUIDv4::GenerateRandomUUID(RandomEngine& engine) {
-  std::array<uint8_t, 16> bytes;
-  for (int i = 0; i < 16; i += 4) {
-    Store<uint32_t>(engine.NextRandomInteger(), bytes.data() + i);
-  }
-  // variant must be 10xxxxxx
-  bytes[8] &= 0xBF;
-  bytes[8] |= 0x80;
-  // version must be 0100xxxx
-  bytes[6] &= 0x4F;
-  bytes[6] |= 0x40;
+  hugeint_t uuid;
+  GenerateRandomUUIDs(engine, &uuid, 1);
+  return uuid;
+}
 
-  return Convert(bytes);
+void UUIDv4::GenerateRandomUUIDs(RandomEngine& engine, hugeint_t* uuids,
+                                 idx_t count) {
+  static_assert(sizeof(hugeint_t) == 4 * sizeof(uint32_t));
+  engine.NextRandomIntegers(reinterpret_cast<uint32_t*>(uuids), 4 * count);
+  for (idx_t i = 0; i < count; i++) {
+    std::array<uint8_t, 16> bytes;
+    std::memcpy(bytes.data(), uuids + i, sizeof(bytes));
+    // variant must be 10xxxxxx
+    bytes[8] &= 0xBF;
+    bytes[8] |= 0x80;
+    // version must be 0100xxxx
+    bytes[6] &= 0x4F;
+    bytes[6] |= 0x40;
+    uuids[i] = Convert(bytes);
+  }
 }
 
 static RandomEngine& ThreadEngine() {

@@ -1,0 +1,299 @@
+# The index of a view over files is refreshed, and filled in a copy of the
+# database, with the rights of the view's owner, whoever runs REINDEX or
+# COPY FROM DATABASE.
+
+control substitution on
+
+system ok
+mkdir -p $__TEST_DIR__/evif_files
+
+
+statement count 1
+COPY (SELECT 1 AS id, 'first file' AS body) TO '${__TEST_DIR__}/evif_files/f1.parquet' (FORMAT PARQUET);
+
+
+statement ok
+DROP ROLE IF EXISTS evif_owner;
+
+
+statement ok
+DROP ROLE IF EXISTS evif_maintainer;
+
+
+statement ok
+CREATE ROLE evif_owner;
+
+
+statement ok
+CREATE ROLE evif_maintainer;
+
+
+statement ok
+GRANT pg_read_server_files TO evif_owner;
+
+
+statement ok
+CREATE SCHEMA evif_s;
+
+
+statement ok
+GRANT USAGE ON SCHEMA evif_s TO evif_owner, evif_maintainer;
+
+
+statement ok
+CREATE VIEW evif_s.v AS SELECT * FROM read_parquet('${__TEST_DIR__}/evif_files/f*.parquet');
+
+
+statement ok
+CREATE INDEX evif_i ON evif_s.v USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+ALTER VIEW evif_s.v OWNER TO evif_owner;
+
+
+statement ok
+GRANT SELECT, MAINTAIN ON evif_s.v TO evif_maintainer;
+
+
+statement count 1
+COPY (SELECT 2 AS id, 'second file' AS body) TO '${__TEST_DIR__}/evif_files/f2.parquet' (FORMAT PARQUET);
+
+
+statement ok
+SET ROLE evif_maintainer;
+
+
+statement error permission denied to access
+SELECT count(*) FROM read_parquet('${__TEST_DIR__}/evif_files/f*.parquet');
+
+
+statement ok
+REINDEX INDEX evif_s.evif_i;
+
+
+query
+SELECT id, body FROM evif_s.evif_i ORDER BY id;
+----
+id	body
+1	first file
+2	second file
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT action, files_added FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'evif_i';
+----
+action	files_added
+delta	1
+
+
+# The end of a file that can grow is read with them too.
+system ok
+(echo 'id,body'; echo '1,first line') > $__TEST_DIR__/evif_files/c1.csv
+
+
+statement ok
+CREATE VIEW evif_s.c AS SELECT * FROM read_csv('${__TEST_DIR__}/evif_files/c*.csv');
+
+
+statement ok
+CREATE INDEX evif_ci ON evif_s.c USING inverted (id, body) INCLUDE (id, body)
+WITH (reindex_interval = 0, compaction_interval = 0);
+
+
+statement ok
+ALTER VIEW evif_s.c OWNER TO evif_owner;
+
+
+statement ok
+GRANT SELECT, MAINTAIN ON evif_s.c TO evif_maintainer;
+
+
+system ok
+echo '2,second line' >> $__TEST_DIR__/evif_files/c1.csv
+
+
+statement ok
+SET ROLE evif_maintainer;
+
+
+statement ok
+REINDEX INDEX evif_s.evif_ci;
+
+
+query
+SELECT id, body FROM evif_s.evif_ci ORDER BY id;
+----
+id	body
+1	first line
+2	second line
+
+
+statement ok
+RESET ROLE;
+
+
+query
+SELECT action, files_changed FROM sdb_reindex_runs()
+WHERE database_name = current_database() AND index_name = 'evif_ci';
+----
+action	files_changed
+delta	1
+
+
+# A changed view is read again from the start.
+statement ok
+CREATE OR REPLACE VIEW evif_s.v AS
+SELECT id, upper(body) AS body FROM read_parquet('${__TEST_DIR__}/evif_files/f*.parquet');
+
+
+statement ok
+SET ROLE evif_maintainer;
+
+
+statement ok
+REINDEX INDEX evif_s.evif_i;
+
+
+query
+SELECT id, body FROM evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+RESET ROLE;
+
+
+# What the owner may not read isn't read for a superuser either, as in the view.
+statement ok
+REVOKE pg_read_server_files FROM evif_owner;
+
+
+statement error permission denied to access
+SELECT count(*) FROM evif_s.v;
+
+
+statement error permission denied to access
+REINDEX INDEX evif_s.evif_i;
+
+
+query
+SELECT count(*) AS n FROM evif_s.evif_i;
+----
+n
+2
+
+
+# COPY FROM DATABASE fills the index of the copied view with the owner's rights
+# too, with and without SCHEMA, and leaves nothing behind when that fails. Only
+# one view is left for it, so the error always names the same files.
+statement ok
+DROP VIEW evif_s.c CASCADE;
+
+
+statement ok
+CREATE DATABASE evif_copy_${__DATABASE__};
+
+
+statement error
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__};
+----
+db error: ERROR: permission denied to access "<slt:ignore>/evif_files/f*.parquet"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+statement error
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__} (SCHEMA);
+----
+db error: ERROR: permission denied to access "<slt:ignore>/evif_files/f*.parquet"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+query
+SELECT schema_name FROM sdb_schemas()
+WHERE database_name = 'evif_copy_${__DATABASE__}' AND NOT internal ORDER BY schema_name;
+----
+schema_name
+public
+
+
+# In a temporary database the copied view belongs to the role that copies it.
+statement ok
+ATTACH ':memory:' AS evif_mem_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO evif_mem_${__DATABASE__};
+
+
+query
+SELECT id, body FROM evif_mem_${__DATABASE__}.evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+DETACH evif_mem_${__DATABASE__};
+
+
+statement ok
+GRANT pg_read_server_files TO evif_owner;
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__} (SCHEMA);
+
+
+query
+SELECT id, body FROM evif_copy_${__DATABASE__}.evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+DROP DATABASE evif_copy_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE evif_copy_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE ${__DATABASE__} TO evif_copy_${__DATABASE__};
+
+
+query
+SELECT id, body FROM evif_copy_${__DATABASE__}.evif_s.evif_i ORDER BY id;
+----
+id	body
+1	FIRST FILE
+2	SECOND FILE
+
+
+statement ok
+DROP DATABASE evif_copy_${__DATABASE__};
+
+
+statement ok
+DROP SCHEMA evif_s CASCADE;
+
+
+statement ok
+DROP ROLE evif_owner;
+
+
+statement ok
+DROP ROLE evif_maintainer;

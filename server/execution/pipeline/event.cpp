@@ -12,6 +12,7 @@
 #include "server/execution/pipeline/event.hpp"
 
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/execution/pipeline/executor.hpp"
@@ -103,7 +104,7 @@ std::shared_ptr<Event> Event::LastInsertedEvent() const {
 }
 
 void Event::SetTasks(std::vector<std::shared_ptr<Task>> tasks) {
-  auto& ts = TaskScheduler::GetScheduler(executor.context);
+  auto& ts = irs::Runtime::Get().Scheduler();
   D_ASSERT(total_tasks == 0);
   D_ASSERT(!tasks.empty());
   this->total_tasks = tasks.size();

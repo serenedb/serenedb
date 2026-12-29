@@ -33,6 +33,7 @@
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "iresearch/utils/system/cpu_features.hpp"
 
 #if defined(__x86_64__)
 #include <immintrin.h>
@@ -571,8 +572,6 @@ struct NumberText {
   using DuckDB = TextForm::DuckDB;
   using Json = TextForm::Json;
 
-  static bool HasIfma();
-
   static inline uint32_t Digits(uint64_t value) {
     return number_text_digits::DigitCount(value);
   }
@@ -834,8 +833,22 @@ struct NumberText {
     return WithWriter<false>(choice.mixed, fn);
   }
 
-  static char* WriteUnsigned(uint64_t value, char* out);
-  static char* WriteSigned(int64_t value, char* out);
+  static char* WriteUnsigned(uint64_t value, char* out) {
+#if defined(__x86_64__)
+    if (irs::HasAvx512Ifma()) {
+      return Ifma::WriteUnsignedOutOfLine(value, out);
+    }
+#endif
+    return Default::WriteUnsigned(value, out);
+  }
+  static char* WriteSigned(int64_t value, char* out) {
+#if defined(__x86_64__)
+    if (irs::HasAvx512Ifma()) {
+      return Ifma::WriteSignedOutOfLine(value, out);
+    }
+#endif
+    return Default::WriteSigned(value, out);
+  }
   static char* WriteUnsigned(uhugeint_t value, char* out);
   static char* WriteSigned(hugeint_t value, char* out);
 
@@ -1012,7 +1025,7 @@ struct NumberText {
   template<bool NON_NEGATIVE, typename FN>
   static auto WithWriter(bool mixed, FN& fn) {
 #if defined(__x86_64__)
-    if (HasIfma()) {
+    if (irs::HasAvx512Ifma()) {
       return mixed ? CallIfma<Policy<NON_NEGATIVE, IfmaMixed>>(fn)
                    : CallIfma<Policy<NON_NEGATIVE, Ifma>>(fn);
     }

@@ -197,7 +197,7 @@ class _Handler(Handler):
         headers = self._properties(blob)
         ranged = self.headers.get("x-ms-range") or self.headers.get("Range")
         if not ranged:
-            self._reply(200, blob.data, headers, trickle=True)
+            self._reply(200, blob.data, headers, trickle=True, held=name)
             return
         part = byte_range(ranged, blob.data)
         if part is None:

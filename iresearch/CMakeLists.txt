@@ -50,6 +50,12 @@ target_link_libraries(
         zstd::zstd
     PRIVATE absl::failure_signal_handler absl::stacktrace absl::symbolize
 )
+sdb_precompile_headers(
+    iresearch
+    PRIVATE
+        <iresearch/search/lead/family.hpp>
+        <iresearch/search/plan/make_term.hpp>
+)
 
 include(Codegen)
 sdb_iresearch_codegen()
@@ -64,6 +70,63 @@ add_subdirectory(search)
 add_subdirectory(types)
 add_subdirectory(utils)
 add_subdirectory(vector)
+
+sdb_unity_sources(
+    iresearch
+    types_vector
+    types/bignum.cpp
+    types/bignum_t.cpp
+    types/bit.cpp
+    types/blob.cpp
+    types/column_index.cpp
+    types/date.cpp
+    types/date_part_specifier.cpp
+    types/decimal.cpp
+    types/expression_type.cpp
+    types/geometry.cpp
+    types/geometry_crs.cpp
+    types/hash.cpp
+    types/hugeint.cpp
+    types/interval.cpp
+    types/logical_type.cpp
+    types/logical_type_info.cpp
+    types/name/quoting.cpp
+    types/storage_index.cpp
+    types/string_heap.cpp
+    types/string_type.cpp
+    types/text/number.cpp
+    types/text/timestamp.cpp
+    types/text/to_string.cpp
+    types/time.cpp
+    types/timestamp.cpp
+    types/uhugeint.cpp
+    types/uuid.cpp
+    types/value.cpp
+    types/value_operations.cpp
+    vector/array.cpp
+    vector/buffer.cpp
+    vector/cache.cpp
+    vector/constant.cpp
+    vector/constant_selections.cpp
+    vector/data_chunk.cpp
+    vector/dictionary.cpp
+    vector/flat.cpp
+    vector/immutable_strings.cpp
+    vector/list.cpp
+    vector/map.cpp
+    vector/operations/create_sort_key.cpp
+    vector/operations/select_comparison.cpp
+    vector/selection.cpp
+    vector/sequence.cpp
+    vector/shredded.cpp
+    vector/string.cpp
+    vector/struct.cpp
+    vector/unified_format.cpp
+    vector/union.cpp
+    vector/validity_mask.cpp
+    vector/variant.cpp
+    vector/vector.cpp
+)
 
 if(IRESEARCH_BENCH)
     target_compile_definitions(

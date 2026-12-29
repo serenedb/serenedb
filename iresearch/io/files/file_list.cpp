@@ -49,10 +49,6 @@ void MultiFileListIterationHelper::MultiFileListIterator::Next() {
 //===--------------------------------------------------------------------===//
 // MultiFileList
 //===--------------------------------------------------------------------===//
-MultiFileList::MultiFileList() {}
-
-MultiFileList::~MultiFileList() = default;
-
 std::vector<OpenFileInfo> MultiFileList::GetDisplayFileList(
   optional_idx max_files) const {
   std::vector<OpenFileInfo> files;
@@ -153,9 +149,6 @@ idx_t SimpleMultiFileList::GetTotalFileCount() const { return paths.size(); }
 //===--------------------------------------------------------------------===//
 // LazyFileList
 //===--------------------------------------------------------------------===//
-LazyMultiFileList::LazyMultiFileList(optional_ptr<ClientContext> context_p)
-  : context(context_p) {}
-
 std::vector<OpenFileInfo> LazyMultiFileList::GetAllFiles() const {
   absl::MutexLock lck(lock);
   while (ExpandNextPathInternal()) {
@@ -215,8 +208,8 @@ bool LazyMultiFileList::ExpandNextPathInternal() const {
   if (all_files_expanded) {
     return false;
   }
-  if (context && context->IsInterrupted()) {
-    throw InterruptException();
+  if (context) {
+    context->InterruptCheck();
   }
   auto file_index = expanded_files.size();
   if (!ExpandNextPath()) {

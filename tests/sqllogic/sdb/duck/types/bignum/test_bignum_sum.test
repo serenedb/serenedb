@@ -10,7 +10,6 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE numbers ( x bignum );
 
-# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
 query
 select sum(x)::TEXT from (values ('1'::bignum), ('-2'::bignum)) t(x), range(100000) t(y);
 ----
@@ -19,43 +18,36 @@ select sum(x)::TEXT from (values ('1'::bignum), ('-2'::bignum)) t(x), range(1000
 statement ok
 INSERT INTO numbers (x) VALUES (9223372036854775808::BIGNUM), (1::BIGNUM);
 
-# as above
 query
 select ((-1)::BIGNUM +  9223372036854775807::BIGNUM)::TEXT
 ----
 9223372036854775806
 
-# as above
 query
 select (9223372036854775808::BIGNUM + 1::BIGNUM)::TEXT
 ----
 9223372036854775809
 
-# as above
 query
 select ((-10)::BIGNUM + (-1)::BIGNUM)::TEXT
 ----
 -11
 
-# as above
 query
 select ((-999999999)::BIGNUM + (-1)::BIGNUM)::TEXT
 ----
 -1000000000
 
-# as above
 query
 select (9223372036854775808::BIGNUM + (-1)::BIGNUM)::TEXT
 ----
 9223372036854775807
 
-# as above
 query
 select ((-1000)::BIGNUM +  (-1000)::BIGNUM)::TEXT
 ----
 -2000
 
-# as above
 query
 SELECT sum(x)::bignum::TEXT FROM numbers;
 ----
@@ -70,7 +62,6 @@ CREATE TABLE numbers ( x bignum );
 statement ok
 INSERT INTO numbers (x) VALUES (255::BIGNUM), (255::BIGNUM);
 
-# as above
 query
 SELECT sum(x)::bignum::TEXT FROM numbers;
 ----
@@ -85,7 +76,6 @@ CREATE TABLE numbers ( x bignum );
 statement ok
 INSERT INTO numbers (x) VALUES (1::BIGNUM), (99999999::BIGNUM);
 
-# as above
 query
 SELECT sum(x)::bignum::TEXT FROM numbers;
 ----

@@ -1,0 +1,54 @@
+# a filter on a cast that reads the time zone finds the rows of an hour that the clocks repeat, whole blocks of them too
+statement ok
+SET TimeZone = 'America/New_York';
+
+
+statement ok
+CREATE TABLE cacc_york AS SELECT * FROM (SELECT TIMESTAMPTZ '2021-11-01 12:00:00-04' AS col FROM generate_series(1, 200000) UNION ALL SELECT TIMESTAMPTZ '2021-11-07 23:30:00-05' AS col FROM generate_series(1, 200000) UNION ALL SELECT TIMESTAMPTZ '2021-11-07 01:30:00-04' AS col FROM generate_series(1, 200000) UNION ALL SELECT TIMESTAMPTZ '2021-11-07 01:30:00-05' AS col FROM generate_series(1, 200000)) q ORDER BY col;
+
+
+query
+SELECT (SELECT count(*) FROM cacc_york WHERE col::date = DATE '2021-11-07') AS of_day, (SELECT count(*) FROM cacc_york WHERE col::timestamp = TIMESTAMP '2021-11-07 01:30:00') AS of_time, (SELECT count(*) FROM cacc_york WHERE col::timestamp(0) = TIMESTAMP '2021-11-07 01:30:00') AS of_second, (SELECT count(*) FROM cacc_york WHERE col::timestamp(3) >= TIMESTAMP '2021-11-07 01:30:00') AS from_there;
+----
+of_day	of_time	of_second	from_there
+600000	400000	400000	600000
+
+
+# a zone that went back by three hours
+statement ok
+SET TimeZone = 'Antarctica/Casey';
+
+
+statement ok
+CREATE TABLE cacc_casey AS SELECT * FROM (SELECT TIMESTAMPTZ '2010-01-01 00:00:00+00' AS col FROM generate_series(1, 200000) UNION ALL SELECT TIMESTAMPTZ '2010-03-05 01:30:00+11' AS col FROM generate_series(1, 200000) UNION ALL SELECT TIMESTAMPTZ '2010-03-05 01:30:00+08' FROM generate_series(1, 200000)) q ORDER BY col;
+
+
+query
+SELECT (SELECT count(*) FROM cacc_casey WHERE col::timestamp = TIMESTAMP '2010-03-05 01:30:00') AS of_time, (SELECT count(*) FROM cacc_casey WHERE col::date = DATE '2010-03-05') AS of_day;
+----
+of_time	of_day
+400000	400000
+
+
+# and one that left out a day
+statement ok
+SET TimeZone = 'Pacific/Apia';
+
+
+statement ok
+CREATE TABLE cacc_apia AS SELECT * FROM (SELECT TIMESTAMP '2011-12-01 00:00:00' AS col FROM generate_series(1, 200000) UNION ALL SELECT TIMESTAMP '2011-12-31 05:00:00' FROM generate_series(1, 200000)) q ORDER BY col;
+
+
+query
+SELECT (SELECT count(*) FROM cacc_apia WHERE col::timestamptz = TIMESTAMPTZ '2011-12-31 05:00:00+14') AS of_time, (SELECT count(*) FROM cacc_apia WHERE col::timestamptz > TIMESTAMPTZ '2011-12-30 05:00:00-10') AS later;
+----
+of_time	later
+200000	0
+
+
+statement ok
+RESET TimeZone;
+
+
+statement ok
+DROP TABLE cacc_york, cacc_casey, cacc_apia;

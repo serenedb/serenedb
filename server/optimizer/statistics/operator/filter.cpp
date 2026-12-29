@@ -252,7 +252,8 @@ FilterPropagateResult StatisticsPropagator::ClassifyFilter(
 
   if (ExpressionIsConstant(condition, Value::BOOLEAN(false))) {
     return FilterPropagateResult::FILTER_ALWAYS_FALSE;
-  } else if (ExpressionIsConstantOrNull(condition, Value::BOOLEAN(false))) {
+  } else if (ExpressionIsConstant(condition, Value(LogicalType::BOOLEAN)) ||
+             ExpressionIsConstantOrNull(condition, Value::BOOLEAN(false))) {
     return FilterPropagateResult::FILTER_FALSE_OR_NULL;
   }
 

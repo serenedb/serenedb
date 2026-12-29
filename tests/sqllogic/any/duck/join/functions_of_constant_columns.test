@@ -1,0 +1,98 @@
+# description: a function of a column that has the same value in every row of a join leaves all rows in place
+
+statement ok
+CREATE TABLE numbers AS SELECT i::INTEGER AS id FROM range(7000) r(i);
+
+query
+SELECT count(*) AS rows, sum(l.v[1]) AS ones FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	ones
+4667	3500
+
+query
+SELECT count(*) AS rows, sum(l.v[1]) AS ones FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l RIGHT JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	ones
+2334	1167
+
+query
+SELECT count(*) AS rows, sum(l.v[2]) AS twos FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l LEFT JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	twos
+3500	7000
+
+query
+SELECT count(*) AS rows, sum(l.v[1]) AS ones, sum(r.w[3]) AS threes, sum(len(l.v)) AS lefts, sum(len(r.w)) AS rights FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id, [3, 4, 5]::INTEGER[3] AS w FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	ones	threes	lefts	rights
+4667	3500	11670	7000	7002
+
+query
+SELECT count(*) AS rows, sum(list_sum(l.v)) AS total, count(DISTINCT l.v::VARCHAR) AS texts, sum(list_position(l.v, 2)) AS places FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	total	texts	places
+4667	10500	1	7000
+
+# the function as a condition
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE list_contains(l.v, 2)) AS twos, count(*) FILTER (WHERE l.v[1] = 1) AS ones FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	twos	ones
+4667	3500	3500
+
+query
+SELECT count(*) AS rows FROM (SELECT l.v FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id)) j WHERE list_contains(v, 1) OR v IS NULL;
+----
+rows
+4667
+
+# the column first and last among the results, and used twice
+query
+SELECT count(v) AS vs, sum(id) AS ids, sum(first) AS firsts, sum(second) AS seconds FROM (SELECT l.v, l.v[1] AS first, l.v[2] AS second, id FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id)) j;
+----
+vs	ids	firsts	seconds
+3500	16332167	3500	7000
+
+query
+SELECT v[1] AS first, count(*) AS rows FROM (SELECT l.v FROM (SELECT id, [1, 2]::INTEGER[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id)) j GROUP BY first ORDER BY first;
+----
+first	rows
+1	3500
+NULL	1167
+
+query
+SELECT count(*) AS rows, sum(array_distance(l.v, [1.0, 5.0]::FLOAT[2]))::BIGINT AS distance FROM (SELECT id, [1.0, 2.0]::FLOAT[2] AS v FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id FROM numbers WHERE id % 3 = 0) r USING (id);
+----
+rows	distance
+4667	10500
+
+# inside list_reduce, where fewer rows are left with every element; DuckDB 2.0.1 returns 4083 rows for the two full joins
+
+skipif duckdb
+query
+SELECT count(*) AS rows, sum(s) AS total FROM (SELECT list_reduce(r.v, lambda x, y: x + y + len(l.c)) AS s FROM (SELECT id, [1, 2, 3] AS c FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id, range(id % 4 + 1)::INTEGER[] AS v FROM numbers WHERE id % 3 = 0) r USING (id)) q;
+----
+rows	total
+4667	5247
+
+skipif duckdb
+query
+SELECT count(*) AS rows, sum(s) AS total FROM (SELECT list_reduce(r.v, lambda x, y: x + y + coalesce(list_position(l.c, y), 0)) AS s FROM (SELECT id, [1, 2, 3] AS c FROM numbers WHERE id % 2 = 0) l FULL JOIN (SELECT id, range(id % 4 + 1)::INTEGER[] AS v FROM numbers WHERE id % 3 = 0) r USING (id)) q;
+----
+rows	total
+4667	7585
+
+query
+SELECT count(*) AS rows, sum(s) AS total FROM (SELECT list_reduce(r.v, lambda x, y: x + y + coalesce(list_position(l.c, y), 0)) AS s FROM (SELECT id, [1, 2, 3] AS c FROM numbers WHERE id % 2 = 0) l RIGHT JOIN (SELECT id, range(id % 4 + 1)::INTEGER[] AS v FROM numbers WHERE id % 3 = 0) r USING (id)) q;
+----
+rows	total
+2334	7585
+
+query
+SELECT count(*) AS rows, sum(s) AS total FROM (SELECT list_reduce(l.v, lambda x, y: x + y + coalesce(list_position(r.c, y), 0), 1) AS s FROM (SELECT id, range(id % 4)::INTEGER[] AS v FROM numbers WHERE id % 3 = 0) l LEFT JOIN (SELECT id, [1, 2, 3] AS c FROM numbers WHERE id % 2 = 0) r USING (id)) q;
+----
+rows	total
+2334	5252
+
+statement ok
+DROP TABLE numbers;

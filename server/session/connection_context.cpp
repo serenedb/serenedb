@@ -32,9 +32,9 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -458,10 +458,9 @@ void ConnectionContext::Restore(std::string_view name,
   SessionSettings::Restore(*this, name, saved.own);
   Session().SettingChanged();
 } catch (const std::exception& e) {
-  WarnUserNoThrow(
-    SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
-                   ERR_MSG("could not restore setting \"", name,
-                           "\": ", duckdb::ErrorData{e}.RawMessage())));
+  WarnUserNoThrow(SQL_ERROR_DATA(
+    ERR_CODE(ERRCODE_WARNING),
+    ERR_MSG("could not restore setting \"", name, "\": ", e.what())));
 }
 
 void ConnectionContext::OnTransactionEnd(bool committed) noexcept {

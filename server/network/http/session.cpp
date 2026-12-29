@@ -20,6 +20,8 @@
 
 #include "server/network/http/session.hpp"
 
+#include "server/network/http/common.hpp"
+
 namespace sdb::network {
 
 yaclib::Task<bool> HttpSession::Negotiate() {

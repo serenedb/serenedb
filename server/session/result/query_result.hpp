@@ -21,7 +21,7 @@
 #include "iresearch/utils/containers/case_insensitive_map.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
 #include "server/execution/collection/column_data_collection.hpp"

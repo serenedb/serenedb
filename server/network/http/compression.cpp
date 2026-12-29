@@ -41,6 +41,7 @@
 #include "iresearch/utils/compression/block_codecs.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/network/http/codec.hpp"
 

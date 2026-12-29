@@ -3,7 +3,6 @@
 #include "dbgen/dbgen_gunk.hpp"
 #include "tpch_constants.hpp"
 #include "server/catalog/definition.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -833,7 +832,7 @@ static idx_t GetDBGenTableOrder(int table_index) {
 			return i;
 		}
 	}
-	throw InternalException("Unexpected TPC-H dbgen table index");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-H dbgen table index"));
 }
 
 static idx_t GetDefaultTableChildCount(const DBGenContext &dbgen_ctx, int table_index, idx_t thread_count) {
@@ -1152,7 +1151,8 @@ private:
 		while (FlushNextFinishedAppender()) {
 		}
 		if (!finished_appenders.empty()) {
-			throw InternalException("Failed to flush TPC-H dbgen appenders in deterministic order");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to flush TPC-H dbgen appenders in deterministic order"));
 		}
 	}
 

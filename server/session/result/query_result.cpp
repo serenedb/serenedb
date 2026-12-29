@@ -11,11 +11,12 @@
 
 #include "server/session/result/query_result.hpp"
 
-#include <absl/strings/str_cat.h>
-
 #include <string>
 #include <vector>
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
@@ -272,10 +273,10 @@ void QueryResult::AdoptCollected(QueryResult& produced) {
 }
 
 void QueryResult::ThrowFormatMismatch(const char* expected) const {
-  throw InvalidInputException(
-    "This query result is in the \"%s\" format, but it was asked for the "
-    "\"%s\" format",
-    Format().Name(), expected);
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("This query result is in the \"", Format().Name(),
+            "\" format, but it was asked for the \"", expected, "\" format"));
 }
 
 void QueryResult::PrepareCollected(const char* expected) {
@@ -337,10 +338,11 @@ void QueryResult::CompleteInternal(sdb::ConnectionLock& lock) {
 }
 
 void QueryResult::ThrowNoCollection() const {
-  throw InvalidInputException(
-    "This query result no longer holds a collection: it was taken with "
-    "TakeCollection, or "
-    "the result was closed before it was collected");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(
+      "This query result no longer holds a collection: it was taken with "
+      "TakeCollection, or the result was closed before it was collected"));
 }
 
 idx_t QueryResult::RowCount() {

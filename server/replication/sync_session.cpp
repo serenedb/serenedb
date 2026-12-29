@@ -31,7 +31,6 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/containers/message_buffer.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/log/log.hpp"

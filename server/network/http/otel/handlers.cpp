@@ -39,7 +39,7 @@
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "iresearch/utils/json/builder.hpp"
 #include "server/formats/otlp/model.hpp"
 #include "server/formats/otlp/protobuf.hpp"

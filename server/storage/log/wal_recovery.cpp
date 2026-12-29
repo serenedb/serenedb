@@ -35,7 +35,6 @@
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"

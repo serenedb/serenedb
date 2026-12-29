@@ -30,7 +30,6 @@
 #include <utility>
 
 #include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "iresearch/utils/system/crash_handler.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"

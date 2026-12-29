@@ -10,9 +10,9 @@
 #include <vector>
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/helper.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/optional_idx.hpp"
 #include <absl/base/no_destructor.h>
+#include <absl/strings/str_format.h>
 #include <queue>
 #include "terminal.hpp"
 #include "linenoise.h"

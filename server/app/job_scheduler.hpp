@@ -31,7 +31,7 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/types/timestamp.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/run_history.hpp"
 #include "server/catalog/definition.hpp"

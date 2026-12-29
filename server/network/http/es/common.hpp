@@ -24,6 +24,7 @@
 #include <string_view>
 
 #include "iresearch/utils/containers/message_buffer.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/network/http/common.hpp"
 #include "server/network/http/response_writer.hpp"
 

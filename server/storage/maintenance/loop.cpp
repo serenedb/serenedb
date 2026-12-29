@@ -48,7 +48,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/async_runtime.hpp"
 #include "server/app/lifecycle.hpp"

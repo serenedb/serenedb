@@ -16,12 +16,15 @@
 #include <absl/strings/str_replace.h>
 
 #include <cstring>
-#include <stdexcept>
 
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/types/hash.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/string/byte_escaper.hpp"
@@ -2077,7 +2080,8 @@ std::unique_ptr<ShellRenderer> ShellState::GetRenderer(RenderMode mode) {
     case RenderMode::PSQL:
       return CreatePsqlRenderer(*this);
     default:
-      throw std::runtime_error("Unsupported mode for GetRenderer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported mode for GetRenderer"));
   }
 }
 

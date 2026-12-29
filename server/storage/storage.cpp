@@ -33,7 +33,6 @@
 
 #include "iresearch/io/files/file_system.hpp"
 #include "iresearch/io/files/path.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/lifecycle.hpp"
 #include "server/catalog/start.hpp"

@@ -5,6 +5,8 @@
 #include "linenoise.h"
 #include "highlighting.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/peg/compiled_grammar.hpp"
 #include <span>
@@ -39,7 +41,7 @@ static tokenType convertToken(TokenType token_type) {
 	case TokenType::END_OF_INPUT_AUTOCOMPLETE:
 		return tokenType::TOKEN_OPERATOR;
 	default:
-		throw duckdb::InternalException("Unrecognized token type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized token type"));
 	}
 }
 

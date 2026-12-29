@@ -22,6 +22,8 @@
 
 #include <cstring>
 
+#include "iresearch/utils/error/errcodes.hpp"
+
 namespace sdb::network::http {
 
 HttpStatus StatusOf(int errcode) noexcept {

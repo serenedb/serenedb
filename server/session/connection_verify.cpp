@@ -26,7 +26,6 @@
 #include <utility>
 
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"

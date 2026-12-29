@@ -11,6 +11,8 @@
 
 #include "server/network/http/status_code.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+
 namespace duckdb {
 
 HTTPStatusCode ToHTTPStatusCode(int32_t status_code) {

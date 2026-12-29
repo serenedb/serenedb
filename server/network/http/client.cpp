@@ -46,7 +46,9 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
 #include "iresearch/utils/system/number_of_cores.hpp"
@@ -1442,7 +1444,8 @@ Response Fetch(const Request& request, const Options& options) {
   Sink sink{response};
   auto result = Send(request, options, sink);
   if (result.interrupted) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG(irs::pg::kCanceledByUser));
   }
   response.status = result.status;
   response.unsent = result.unsent;

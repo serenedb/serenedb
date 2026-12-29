@@ -26,7 +26,6 @@
 #include <cstdlib>
 #include <exception>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/docs/bootstrap.hpp"
 #include "server/app/embedded.hpp"

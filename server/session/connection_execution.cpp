@@ -31,6 +31,8 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/system/time_point.hpp"
@@ -1032,7 +1034,8 @@ duckdb::QueryResultState ConnectionContext::ExecuteTaskInternal(
   SDB_ASSERT(IsActiveResult(lock, result));
   auto& executor = GetExecutor();
   if (IsInterrupted() && !executor.HasError()) {
-    return FailQuery(result, duckdb::ErrorData{duckdb::InterruptException()});
+    return FailQuery(result, SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                                            ERR_MSG(irs::pg::kCanceledByUser)));
   }
   try {
     const auto state = executor.ExecuteTask(std::move(on_reschedule));

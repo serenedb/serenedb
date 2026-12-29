@@ -19,6 +19,8 @@
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/parser/query_node/select.hpp"
@@ -365,7 +367,8 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p,
   max_component_widths.resize(component_count);
   for (auto& row : render_row.columns) {
     if (row.components.size() != component_count) {
-      throw InternalException("Component count is misaligned");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Component count is misaligned"));
     }
     for (idx_t component_idx = 0; component_idx < row.components.size();
          component_idx++) {

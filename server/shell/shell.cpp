@@ -82,12 +82,14 @@
 #include "iresearch/runtime/log/manager.hpp"
 #include "iresearch/runtime/log/storage.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
+#include "iresearch/utils/json/document.hpp"
+#include "iresearch/utils/json/serializer.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
+#include "iresearch/utils/system/stacktrace.hpp"
 #include "iresearch/utils/system/time_point.hpp"
 #include "linenoise/highlighting.hpp"
 #include "server/app/build.hpp"
 #include "server/execution/collection/column_data_collection.hpp"
-#include "server/function/scalar/string/string_format.hpp"
 #include "server/parser/parser.hpp"
 #include "server/parser/qualified_name.hpp"
 #include "server/parser/statement/alter.hpp"
@@ -127,8 +129,7 @@
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/error_manager.hpp"
-#include "iresearch/utils/error/mapping.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/system/posix.hpp"
 #include "linenoise/linenoise.h"
 #include "linenoise/terminal.hpp"
@@ -753,7 +754,8 @@ int64_t ShellState::StringToInt(const std::string& arg) {
   }
   const auto result = static_cast<int64_t>(value);
   if (parsed.ec == std::errc::result_out_of_range || result != value) {
-    throw InvalidInputException("The number \"%s\" is out of range", arg);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The number \"", arg, "\" is out of range"));
   }
   return result;
 }

@@ -32,7 +32,6 @@
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/catalog/definition/references.hpp"
@@ -449,7 +448,7 @@ void BindUser(const Lookup& names, const Object& user, std::string_view refusal,
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(refusal, " because ", DescribeDependent(names, user),
               " does not fit it any more"),
-      ERR_DETAIL(names.Sees(user) ? error.RawMessage() : std::string{}));
+      ERR_DETAIL(names.Sees(user) ? error.Message() : std::string{}));
   }
 }
 

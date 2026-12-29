@@ -18,6 +18,8 @@
 #include <span>
 
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/icu/utf8_grapheme.hpp"
 #include "iresearch/utils/system/printer.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -71,7 +73,8 @@ void BaseResultRenderer::Render(ResultRenderType render_mode,
       RenderFooter(val);
       break;
     default:
-      throw InternalException("Unsupported type for result renderer");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unsupported type for result renderer"));
   }
 }
 
@@ -82,8 +85,9 @@ void BaseResultRenderer::SetResultTypes(
 
 void BaseResultRenderer::SetValueColumn(optional_idx index) {
   if (index.IsValid() && index.GetIndex() >= column_types.size()) {
-    throw InternalException(
-      "BaseResultRenderer::SetValueColumn - column out of range");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("BaseResultRenderer::SetValueColumn - column out of range"));
   }
   column_idx = index;
 }
@@ -338,8 +342,9 @@ void BoxRendererImplementation::UpdateColumnCountFooter(
 
 void BoxRendererImplementation::Initialize() {
   if (result.ColumnCount() != column_names.size()) {
-    throw InternalException(
-      "Error in BoxRenderer::Render - unaligned columns and names");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INTERNAL_ERROR),
+      ERR_MSG("Error in BoxRenderer::Render - unaligned columns and names"));
   }
   auto max_width = config.max_width;
   if (max_width == 0) {
@@ -466,8 +471,9 @@ void BoxRendererImplementation::RenderValue(
   if (render_width_input.IsValid()) {
     render_width = render_width_input.GetIndex();
     if (render_width != irs::utf8_utils::RenderWidth(value)) {
-      throw InternalException(
-        "Misaligned render width provided for string \"%s\"", value);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        ERR_MSG("Misaligned render width provided for string \"", value, "\""));
     }
   } else {
     render_width = irs::utf8_utils::RenderWidth(value);
@@ -505,7 +511,8 @@ void BoxRendererImplementation::RenderValue(
       rpadding = 1;
       break;
     default:
-      throw InternalException("Unrecognized value renderer alignment");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Unrecognized value renderer alignment"));
   }
   ss << (vertical ? vertical : config.VERTICAL);
   ss << std::string(lpadding, ' ');
@@ -845,7 +852,8 @@ void BoxRendererImplementation::FetchBottomCollection(
     }
     // fetch another chunk
     if (chunk_idx == 0) {
-      throw InternalException("Failed to fetch enough rows");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("Failed to fetch enough rows"));
     }
     chunk_idx--;
   }
@@ -1618,7 +1626,8 @@ struct JSONFormatter : public JSONParser {
         AddLiteral(format_state, component.text);
         break;
       default:
-        throw InternalException("Unsupported JSON component type");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Unsupported JSON component type"));
     }
   }
 
@@ -1950,17 +1959,19 @@ void BoxRendererImplementation::ComputeRenderWidths(
             shorten_amount_required--;
           }
           if (shorten_amount_required != 0) {
-            throw InternalException(
-              "Shorten amount required has tob e zero now");
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INTERNAL_ERROR),
+              ERR_MSG("Shorten amount required has tob e zero now"));
           }
 
           // we are now done
           break;
         }
         if (entry == shorten_amount_required_map.rend()) {
-          throw InternalException(
-            "ColumnRenderer - we could not reach the shorten amount required "
-            "but we ran out of columns?");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("ColumnRenderer - we could not reach the shorten amount "
+                    "required but we ran out of columns?"));
         }
         // we need to shorten all columns to the width of the next-largest
         // column
@@ -2163,7 +2174,8 @@ void BoxRendererImplementation::RenderDivider(BaseResultRenderer& ss,
             left_padding = padding - right_padding;
             break;
           default:
-            throw InternalException("Unrecognized value renderer alignment");
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                            ERR_MSG("Unrecognized value renderer alignment"));
         }
         str = absl::StrCat(std::string(left_padding, ' '), config.DOT,
                            std::string(right_padding, ' '));
@@ -2195,7 +2207,8 @@ void BoxRendererImplementation::RenderRow(BaseResultRenderer& ss,
     return;
   }
   if (row.row_type == RenderRowType::DIVIDER) {
-    throw InternalException("Divider should be rendered before");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Divider should be rendered before"));
   }
   // render row values
   idx_t value_idx = 0;

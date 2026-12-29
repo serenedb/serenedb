@@ -25,11 +25,8 @@
 
 #include <utility>
 
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/mapping.hpp"
 #include "iresearch/utils/json/builder.hpp"
-#include "server/network/pg/wire_frames.hpp"
 
 namespace sdb::network::http::es {
 namespace {

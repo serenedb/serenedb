@@ -31,7 +31,7 @@
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/value.hpp"
-#include "iresearch/utils/error/data.hpp"
+#include "iresearch/utils/error/sql_error.hpp"
 #include "server/parser/sql_statement.hpp"
 #include "server/parser/statement_type.hpp"
 #include "server/planner/bound_parameter_data.hpp"

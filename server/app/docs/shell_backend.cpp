@@ -46,7 +46,6 @@
 
 #include "iresearch/runtime/client_context.hpp"
 #include "iresearch/runtime/log/manager.hpp"
-#include "iresearch/utils/error/data.hpp"
 #include "iresearch/utils/log/log.hpp"
 #include "server/app/docs/index_data.hpp"
 #include "server/app/docs/search.hpp"

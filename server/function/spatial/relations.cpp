@@ -45,6 +45,7 @@ using irs::geo::Evaluate;
 using irs::geo::GeometryRow;
 using irs::geo::Globe;
 using irs::geo::IntersectionMatrix;
+using irs::geo::Location;
 using irs::geo::PlaneShape;
 using irs::geo::Point;
 using irs::geo::PointColumn;
@@ -57,39 +58,63 @@ struct RelateState final : FunctionLocalState {
   irs::geo::Relate relate;
 };
 
-bool HoldPerPoint(Relation relation, const Vector& areas,
-                  ShapeArgument<RelateShape>& area, const Vector& points,
-                  idx_t count, Vector& result) {
-  const irs::geo::PointPlaces places{relation};
-  if (!places.Decide() ||
-      areas.GetVectorType() != VectorType::CONSTANT_VECTOR ||
-      points.GetVectorType() == VectorType::CONSTANT_VECTOR ||
-      ConstantVector::IsNull(areas)) {
-    return false;
-  }
-  const PointColumn column{points};
-  if (!column.IsReadable()) {
-    return false;
+const RelateShape* ConstantArea(const Vector& areas,
+                                ShapeArgument<RelateShape>& area) {
+  using enum GeometryType;
+  if (ConstantVector::IsNull(areas)) {
+    return nullptr;
   }
   const irs::geo::GeometryRows rows{areas};
   const GeometryRow row{rows, 0};
   if (const auto type = row.Shape().type;
-      type != GeometryType::POLYGON && type != GeometryType::MULTIPOLYGON) {
+      type != POLYGON && type != MULTIPOLYGON) {
+    return nullptr;
+  }
+  const auto& shape = area.Of(row);
+  return shape.Shape().HasNaN() ? nullptr : &shape;
+}
+
+template<typename Holds>
+bool HoldPerPoint(Relation relation, const Vector& areas,
+                  ShapeArgument<RelateShape>& area, const Vector& points,
+                  idx_t count, Vector& result, Holds&& holds) {
+  const irs::geo::PointPlaces places{relation};
+  if (!places.Decide() ||
+      points.GetVectorType() == VectorType::CONSTANT_VECTOR) {
     return false;
   }
-  const auto& shape = area.Of(row).Shape();
-  if (shape.HasNaN()) {
+  const bool one_area = areas.GetVectorType() == VectorType::CONSTANT_VECTOR;
+  const auto* const constant = one_area ? ConstantArea(areas, area) : nullptr;
+  if (one_area && !constant) {
     return false;
   }
+  const PointColumn column{points, count};
+  if (!column.IsReadable()) {
+    return false;
+  }
+  const irs::geo::GeometryRows rows{areas};
+  const auto locate = [&](idx_t row) -> std::optional<Location> {
+    const auto point = column.At(row);
+    if (constant) {
+      return constant->Shape().Locate(point);
+    }
+    if (!point.IsFinite()) {
+      return std::nullopt;
+    }
+    irs::geo::PointInArea found{point, /*all_finite=*/false};
+    GeometryRow{rows, row}.Read(found);
+    return found.Found();
+  };
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
   auto& valid = result.BufferMutable().GetValidityMask();
-  for (idx_t at = 0; at != count; ++at) {
-    if (!column.IsValid(at)) {
-      valid.SetInvalid(at);
+  for (idx_t row = 0; row != count; ++row) {
+    if (!column.IsValid(row) || !rows.IsValid(row)) {
+      valid.SetInvalid(row);
       continue;
     }
-    out[at] = places.Hold(shape.Locate(column.At(at)));
+    const auto location = locate(row);
+    out[row] = location ? places.Hold(*location) : holds(row);
   }
   FlatVector::SetSize(result, count);
   return true;
@@ -100,12 +125,19 @@ void Hold(DataChunk& args, ExpressionState& state, Vector& result) {
   auto& own = BeginChunk<RelateState>(args, state);
   const auto& left = args.data[0];
   const auto& right = args.data[1];
-  if (HoldPerPoint(R, left, own.left, right, args.size(), result) ||
-      HoldPerPoint(Mirrored(R), right, own.right, left, args.size(), result)) {
+  const auto count = args.size();
+  const irs::geo::GeometryRows left_rows{left};
+  const irs::geo::GeometryRows right_rows{right};
+  const auto holds = [&](idx_t row) {
+    return own.relate.Holds(R, own.left.Of({left_rows, row}),
+                            own.right.Of({right_rows, row}));
+  };
+  if (HoldPerPoint(R, left, own.left, right, count, result, holds) ||
+      HoldPerPoint(Mirrored(R), right, own.right, left, count, result, holds)) {
     return;
   }
   Evaluate<bool, GeometryRow, GeometryRow>(
-    ArgumentsOf(args), args.size(), result,
+    ArgumentsOf(args), count, result,
     [&](const GeometryRow& left_row, const GeometryRow& right_row) {
       return own.relate.Holds(R, own.left.Of(left_row),
                               own.right.Of(right_row));

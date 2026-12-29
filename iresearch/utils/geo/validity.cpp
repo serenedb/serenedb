@@ -108,11 +108,8 @@ bool IsInRing(const PlaneShape& shape, const Run& inner, const Run& outer,
 
 Location LocateInRing(const PlaneShape& shape, const Run& ring,
                       const Point& point) noexcept {
-  const auto* xs = shape.Xs() + ring.first;
-  const auto* ys = shape.Ys() + ring.first;
-  const auto crossings = Cross(
-    {.x0 = xs, .y0 = ys, .x1 = xs + 1, .y1 = ys + 1, .count = ring.size - 1},
-    point);
+  const auto crossings = CrossPath(
+    {shape.Xs() + ring.first, shape.Ys() + ring.first, ring.size}, point);
   if (crossings.on_edge) {
     return Location::Boundary;
   }

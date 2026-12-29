@@ -88,8 +88,9 @@ class TopologySimplifier {
     Crossings Locate(const Point& point) const noexcept;
     double GapTo(const Point& point) const noexcept;
 
-    Edges section;
-    Edges lid;
+    const double* xs;
+    const double* ys;
+    uint32_t size;
     Box box;
   };
 

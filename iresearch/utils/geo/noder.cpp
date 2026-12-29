@@ -18,8 +18,6 @@
 #include <bit>
 #include <cmath>
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 

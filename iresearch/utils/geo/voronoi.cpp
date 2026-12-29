@@ -25,8 +25,6 @@
 #include <limits>
 #include <numeric>
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 
 bool Voronoi::Read(std::span<const Point> sites, const Box& frame) {

@@ -27,8 +27,6 @@
 
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 

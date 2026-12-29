@@ -31,8 +31,6 @@
 #include "iresearch/utils/geo/plane_shape.hpp"
 #include "iresearch/utils/geo/precise.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 
 int SideOfCircle(const Point& a, const Point& b, const Point& c,

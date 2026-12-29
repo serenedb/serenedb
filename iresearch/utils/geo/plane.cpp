@@ -26,8 +26,6 @@
 #include "iresearch/utils/geo/expansion.hpp"
 #include "iresearch/utils/geo/precise.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 

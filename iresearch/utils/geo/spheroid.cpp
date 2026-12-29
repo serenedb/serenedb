@@ -19,8 +19,6 @@
 
 #include "iresearch/utils/geo/longitudes.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 

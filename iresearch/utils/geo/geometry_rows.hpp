@@ -38,6 +38,11 @@ class Vertices {
   Vertices(const std::array<duckdb::const_data_ptr_t, kAxes>& axes,
            uint32_t stride, duckdb::idx_t size) noexcept
     : _axes{axes}, _stride{stride}, _size{size} {}
+  Vertices(const double* xs, const double* ys, duckdb::idx_t size) noexcept
+    : Vertices{{reinterpret_cast<duckdb::const_data_ptr_t>(xs),
+                reinterpret_cast<duckdb::const_data_ptr_t>(ys)},
+               sizeof(double),
+               size} {}
 
   duckdb::idx_t size() const noexcept { return _size; }
   uint32_t Stride() const noexcept { return _stride; }

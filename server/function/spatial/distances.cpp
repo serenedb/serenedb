@@ -65,15 +65,18 @@ bool EvaluatePoints(const DataChunk& args, Vector& result,
   if (irs::geo::AreConstant(ArgumentsOf(args).first(2))) {
     return false;
   }
-  const PointColumn left{args.data[0]};
-  const PointColumn right{args.data[1]};
-  if (!left.IsReadable() || !right.IsReadable()) {
+  const auto count = args.size();
+  const PointColumn left{args.data[0], count};
+  if (!left.IsReadable()) {
+    return false;
+  }
+  const PointColumn right{args.data[1], count};
+  if (!right.IsReadable()) {
     return false;
   }
   result.SetVectorType(VectorType::FLAT_VECTOR);
   auto* out = FlatVector::GetDataMutableUnsafe<Result>(result);
   auto& valid = result.BufferMutable().GetValidityMask();
-  const auto count = args.size();
   for (idx_t row = 0; row != count; ++row) {
     if (!left.IsValid(row) || !right.IsValid(row)) {
       valid.SetInvalid(row);

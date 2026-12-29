@@ -59,8 +59,6 @@
 #include "server/function/types/function.hpp"
 #include "server/planner/expression/cast.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::pg {
 namespace geo {
 namespace {

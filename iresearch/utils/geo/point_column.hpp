@@ -21,38 +21,20 @@
 #pragma once
 
 #include <cmath>
+#include <memory>
+#include <optional>
 
 #include "iresearch/utils/geo/evaluate.hpp"
+#include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/plane.hpp"
-#include "iresearch/vector/constant.hpp"
+#include "iresearch/vector/selection.hpp"
+#include "iresearch/vector/validity_mask.hpp"
 
 namespace irs::geo {
 
 class PointColumn {
  public:
-  explicit PointColumn(const duckdb::Vector& rows) : _rows{rows} {
-    if (const auto* points = _rows.Points()) {
-      _xs = points->axes[0];
-      _ys = points->axes[1];
-      _sel = points->rows.sel;
-      _validity = &points->rows.validity;
-      return;
-    }
-    if (rows.GetVectorType() != duckdb::VectorType::CONSTANT_VECTOR ||
-        !_rows.IsValid(0)) {
-      return;
-    }
-    const GeometryRow row{_rows, 0};
-    if (row.IsPoint()) {
-      _constant = PointOf(row);
-      if (_constant.empty) {
-        _constant.at[0] = _constant.at[1] = kNaN;
-      }
-      _xs = _constant.at.data();
-      _ys = _constant.at.data() + 1;
-      _sel = duckdb::ConstantVector::ZeroSelectionVector();
-    }
-  }
+  PointColumn(const duckdb::Vector& rows, duckdb::idx_t count);
 
   PointColumn(const PointColumn&) = delete;
   PointColumn& operator=(const PointColumn&) = delete;
@@ -73,9 +55,20 @@ class PointColumn {
   }
 
  private:
-  static constexpr double kNaN = std::numeric_limits<double>::quiet_NaN();
+  struct Decoded {
+    explicit Decoded(duckdb::idx_t count)
+      : coordinates{std::make_unique_for_overwrite<double[]>(2 * count)},
+        validity{count} {}
+
+    std::unique_ptr<double[]> coordinates;
+    duckdb::ValidityMask validity;
+  };
+
+  void ReadConstant();
+  void Decode(duckdb::idx_t count);
 
   GeometryRows _rows;
+  std::optional<Decoded> _decoded;
   Vertex _constant;
   const double* _xs = nullptr;
   const double* _ys = nullptr;

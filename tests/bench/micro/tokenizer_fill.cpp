@@ -980,7 +980,7 @@ Tokenizer::ptr MakeCollation() {
 
 Tokenizer::ptr MakeGeoJsonPoint() {
   return GeoJsonTokenizer::Make({.type = GeoJsonTokenizer::Type::Point,
-                                 .coding = GeoJsonTokenizer::Coding::S2Point},
+                                 .coding = GeoJsonTokenizer::Coding::Wkb},
                                 tests::MakeCtx());
 }
 
@@ -993,7 +993,7 @@ Tokenizer::ptr MakeGeoJsonShape() {
 Tokenizer::ptr MakeGeoJsonPointWkb() {
   return GeoJsonTokenizer::Make(
     {.type = GeoJsonTokenizer::Type::Point,
-     .coding = GeoJsonTokenizer::Coding::S2Point},
+     .coding = GeoJsonTokenizer::Coding::Wkb},
     tests::MakeCtx(duckdb::LogicalTypeId::GEOMETRY));
 }
 

@@ -73,11 +73,13 @@ class PlaneCentroid {
   void End() noexcept {}
 
   std::optional<Point> Result() const noexcept {
+    double corners = 3;
     for (const auto& balance : {_area, _length, _points}) {
-      if (balance.total != 0) {
-        return Point{_base.x + balance.sum.x / balance.total,
-                     _base.y + balance.sum.y / balance.total};
+      if (const auto total = corners * balance.total; total != 0) {
+        return Point{_base.x + balance.sum.x / total,
+                     _base.y + balance.sum.y / total};
       }
+      --corners;
     }
     return std::nullopt;
   }
@@ -99,7 +101,7 @@ class PlaneCentroid {
       const auto dx = to.x - from.x;
       const auto dy = to.y - from.y;
       const auto segment = std::sqrt(dx * dx + dy * dy);
-      _length.Add((from.x + to.x) / 2, (from.y + to.y) / 2, segment);
+      _length.Add(from.x + to.x, from.y + to.y, segment);
       length += segment;
       from = to;
     }
@@ -116,8 +118,7 @@ class PlaneCentroid {
       const auto to = At(vertices, at);
       const auto area = (from.x - origin.x) * (to.y - origin.y) -
                         (to.x - origin.x) * (from.y - origin.y);
-      ring.Add((origin.x + from.x + to.x) / 3, (origin.y + from.y + to.y) / 3,
-               area);
+      ring.Add(origin.x + from.x + to.x, origin.y + from.y + to.y, area);
       from = to;
     }
     const double sign = (ring.total > 0) == _shell ? 1 : -1;

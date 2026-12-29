@@ -22,22 +22,18 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
+#include <bit>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 
 namespace irs::geo {
 
 inline float RoundedDown(double value) noexcept {
-  constexpr auto kLargest = std::numeric_limits<float>::max();
-  if (value > kLargest) {
-    return kLargest;
-  }
-  if (value < -kLargest) {
-    return -std::numeric_limits<float>::infinity();
-  }
   const auto rounded = static_cast<float>(value);
-  return rounded <= value ? rounded : std::nextafter(rounded, -kLargest);
+  const auto bits = std::bit_cast<int32_t>(rounded);
+  const auto below = bits - ((bits >> 31) | 1);
+  return rounded <= value ? rounded : std::bit_cast<float>(below);
 }
 
 inline float RoundedUp(double value) noexcept { return -RoundedDown(-value); }
@@ -60,6 +56,14 @@ struct FloatBox {
   }
   static constexpr FloatBox Nowhere() noexcept {
     return Of(kInfinity, kInfinity);
+  }
+
+  bool IsFinite() const noexcept {
+    bool finite = true;
+    for (size_t axis = 0; axis != Axes; ++axis) {
+      finite &= low[axis] > -kInfinity && high[axis] < kInfinity;
+    }
+    return finite;
   }
 
   void Add(const FloatBox& other) noexcept {

@@ -292,9 +292,7 @@ bool SpaceShape::IsOver(const Face& face,
   for (const auto& ring :
        std::span{_rings}.subspan(face.first_ring, face.rings)) {
     const auto place =
-      Cross({us + ring.first, vs + ring.first, us + ring.first + 1,
-             vs + ring.first + 1, ring.size - 1},
-            at);
+      CrossPath({us + ring.first, vs + ring.first, ring.size}, at);
     if (place.on_edge) {
       return true;
     }

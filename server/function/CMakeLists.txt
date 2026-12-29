@@ -171,6 +171,8 @@ target_sources(
         window/order_index.cpp
 )
 
+sdb_unfused_sources(sereneserver "function/(spatial|types/geometr)")
+
 sdb_unity_sources(
     sereneserver
     function

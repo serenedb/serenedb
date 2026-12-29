@@ -38,8 +38,6 @@
 #include "iresearch/utils/geo/shape_writer.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 

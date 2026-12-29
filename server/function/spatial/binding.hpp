@@ -216,7 +216,8 @@ struct GlobeState final : FunctionLocalState {
         ConstantVector::IsNull(args.data[on_left ? 0 : 1])) {
       return false;
     }
-    const irs::geo::PointColumn points{args.data[on_left ? 1 : 0]};
+    const auto count = args.size();
+    const irs::geo::PointColumn points{args.data[on_left ? 1 : 0], count};
     if (!points.IsReadable()) {
       return false;
     }
@@ -228,7 +229,6 @@ struct GlobeState final : FunctionLocalState {
     result.SetVectorType(VectorType::FLAT_VECTOR);
     auto* out = FlatVector::GetDataMutableUnsafe<bool>(result);
     auto& valid = result.BufferMutable().GetValidityMask();
-    const auto count = args.size();
     constexpr idx_t kAtOnce = 64;
     std::array<irs::geo::Point, kAtOnce> degrees;
     std::array<S2Point, kAtOnce> places;

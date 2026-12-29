@@ -117,15 +117,10 @@ bool ShapeConverter::Holds(const Ring& outer,
   if (!outer.box.Covers(inner.box)) {
     return false;
   }
-  const geo::Edges edges{
-    _xs.data() + outer.first,
-    _ys.data() + outer.first,
-    _xs.data() + outer.first + 1,
-    _ys.data() + outer.first + 1,
-    outer.size - 1,
-  };
+  const geo::Vertices path{_xs.data() + outer.first, _ys.data() + outer.first,
+                           outer.size};
   for (auto at = inner.first; at != inner.first + inner.size; ++at) {
-    const auto place = geo::Cross(edges, {_xs[at], _ys[at]});
+    const auto place = geo::CrossPath(path, {_xs[at], _ys[at]});
     if (!place.on_edge) {
       return place.odd;
     }

@@ -228,7 +228,7 @@ class CollectorOf final : public ShapeJoin::Collector {
   std::span<const uint32_t> Read(const duckdb::Vector& shapes,
                                  duckdb::idx_t count,
                                  const double* distances) final {
-    const ShapeJoin::Probed probed{shapes, distances};
+    const ShapeJoin::Probed probed{shapes, count, distances};
     _found.Read(_space, probed, count, _reach, _keeps_empty);
     _distances = distances;
     return _found.Rows();
@@ -318,15 +318,14 @@ class PreparedShapes {
     }
   }
 
-  const Shape* Find(uint32_t entry, const string_t& blob) {
-    if (const auto* const shape =
-          _shapes[entry].load(std::memory_order_acquire)) {
-      return shape;
-    }
-    constexpr uint8_t kFewUses = 2;
+  const Shape* Peek(uint32_t entry) const noexcept {
+    return _shapes[entry].load(std::memory_order_acquire);
+  }
+
+  const Shape* Find(uint32_t entry, const string_t& blob, uint8_t few_uses) {
     auto& uses = _uses[entry];
     if (const auto used = uses.load(std::memory_order_relaxed);
-        used != kFewUses) {
+        used < few_uses) {
       uses.store(static_cast<uint8_t>(used + 1), std::memory_order_relaxed);
       return nullptr;
     }
@@ -412,11 +411,18 @@ class CheckerOf : public ShapeJoin::Checker {
   template<typename Holds>
   size_t KeepIf(std::span<ShapePair> pairs, bool one_per_row,
                 Holds&& holds) const {
+    return KeepIf(pairs, one_per_row, holds,
+                  [](const Shape&, const ShapePair&) {});
+  }
+
+  template<typename Holds, typename OnPrepared>
+  size_t KeepIf(std::span<ShapePair> pairs, bool one_per_row, Holds&& holds,
+                OnPrepared&& on_prepared) const {
     const bool reads_shapes = !_entries.are_points;
     size_t kept = 0;
     for (size_t at = 0; at != pairs.size(); ++at) {
       if (reads_shapes) {
-        PrefetchShapes(pairs.subspan(at));
+        PrefetchShapes(pairs.subspan(at), on_prepared);
       }
       const auto pair = pairs[at];
       if (one_per_row && kept != 0 && pairs[kept - 1].row == pair.row) {
@@ -438,16 +444,26 @@ class CheckerOf : public ShapeJoin::Checker {
     return _shape_of_row;
   }
 
-  const Shape& ShapeOfEntry(uint32_t entry) {
+  const Shape* PreparedEntry(uint32_t entry, uint8_t few_uses) const {
+    if (!_entries.prepared) {
+      return nullptr;
+    }
+    if (const auto* const shape = _entries.prepared->Peek(entry)) {
+      return shape;
+    }
     const auto blob = _entries.BlobOf(entry);
-    if (_entries.prepared &&
-        blob.GetSize() >= PreparedShapes<Shape>::kLeastBytes) {
-      if (const auto* const shape = _entries.prepared->Find(entry, blob)) {
-        return *shape;
-      }
+    return blob.GetSize() >= PreparedShapes<Shape>::kLeastBytes
+             ? _entries.prepared->Find(entry, blob, few_uses)
+             : nullptr;
+  }
+
+  const Shape& ShapeOfEntry(uint32_t entry) {
+    constexpr uint8_t kFewUses = 2;
+    if (const auto* const shape = PreparedEntry(entry, kFewUses)) {
+      return *shape;
     }
     if (_entry != entry) {
-      _shape_of_entry.Read(GeometryRow{blob});
+      _shape_of_entry.Read(GeometryRow{_entries.BlobOf(entry)});
       _entry = entry;
     }
     return _shape_of_entry;
@@ -466,19 +482,29 @@ class CheckerOf : public ShapeJoin::Checker {
   const Entries<Space, Shape>& _entries;
 
  private:
-  void PrefetchShapes(std::span<const ShapePair> pairs) const noexcept {
+  template<typename OnPrepared>
+  void PrefetchShapes(std::span<const ShapePair> pairs,
+                      OnPrepared&& on_prepared) const {
     constexpr size_t kRowsAhead = 12;
     constexpr size_t kShapesAhead = 4;
     constexpr size_t kMostBytes = 8 * ABSL_CACHELINE_SIZE;
+    const auto prepared = [&](const ShapePair& pair) {
+      return _entries.prepared ? _entries.prepared->Peek(pair.entry) : nullptr;
+    };
     if (pairs.size() > kRowsAhead) {
-      __builtin_prefetch(_entries.rows.Data()[pairs[kRowsAhead].entry] +
-                         _entries.shape_offset);
+      const auto& pair = pairs[kRowsAhead];
+      if (const auto* const shape = prepared(pair)) {
+        on_prepared(*shape, pair);
+      } else {
+        __builtin_prefetch(_entries.rows.Data()[pair.entry] +
+                           _entries.shape_offset);
+      }
     }
-    if (pairs.size() > kShapesAhead) {
-      const auto shape = _entries.BlobOf(pairs[kShapesAhead].entry);
-      const auto bytes = std::min<size_t>(shape.GetSize(), kMostBytes);
+    if (pairs.size() > kShapesAhead && !prepared(pairs[kShapesAhead])) {
+      const auto blob = _entries.BlobOf(pairs[kShapesAhead].entry);
+      const auto bytes = std::min<size_t>(blob.GetSize(), kMostBytes);
       for (size_t at = 0; at < bytes; at += ABSL_CACHELINE_SIZE) {
-        __builtin_prefetch(shape.GetData() + at);
+        __builtin_prefetch(blob.GetData() + at);
       }
     }
   }
@@ -532,15 +558,31 @@ class RelationChecker final : public CheckerOf<OnPlane, RelateShape> {
     if (!_point_in_entry.Decide()) {
       return KeepIf(pairs, one_per_row, holds);
     }
-    return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
-      const auto& area = ShapeOfEntry(pair.entry);
-      return IsArea(area) ? _point_in_entry.Hold(
-                              area.Shape().Locate(probed.points.At(pair.row)))
-                          : holds(pair);
-    });
+    return KeepIf(
+      pairs, one_per_row,
+      [&](const ShapePair& pair) {
+        const auto found = Locate(pair.entry, probed.points.At(pair.row));
+        return found ? _point_in_entry.Hold(*found) : holds(pair);
+      },
+      [&](const RelateShape& area, const ShapePair& pair) {
+        if (const auto* const stripes = area.Shape().PreparedStripes()) {
+          stripes->Prefetch(probed.points.At(pair.row));
+        }
+      });
   }
 
  private:
+  std::optional<Location> Locate(uint32_t entry, const Point& point) const {
+    constexpr uint8_t kFewUses = 16;
+    if (const auto* const area = PreparedEntry(entry, kFewUses)) {
+      return IsArea(*area) ? std::optional{area->Shape().Locate(point)}
+                           : std::nullopt;
+    }
+    PointInArea area{point, _entries.tree->Bounds().IsFinite()};
+    BlobStream{_entries.BlobOf(entry), area}.Read();
+    return area.Found();
+  }
+
   static bool IsArea(const RelateShape& shape) noexcept {
     return shape.Has(2) && !shape.Has(1) && !shape.Has(0) &&
            !shape.Shape().HasNaN();
@@ -656,7 +698,7 @@ class ProbeOf final : public ShapeJoin::Probe {
   const ShapeJoin::Probed& Begin(const duckdb::Vector& shapes,
                                  duckdb::idx_t count,
                                  const double* distances) final {
-    auto& probed = _probed.emplace(shapes, distances);
+    auto& probed = _probed.emplace(shapes, count, distances);
     probed.batch = ++_batches;
     if (!_entries.tree) {
       return probed;

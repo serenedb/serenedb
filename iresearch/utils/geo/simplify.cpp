@@ -18,8 +18,6 @@
 #include <array>
 #include <cmath>
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 
@@ -281,19 +279,16 @@ bool TopologySimplifier::Crosses(uint32_t path, uint32_t from, uint32_t to,
 
 Crossings TopologySimplifier::Pocket::Locate(
   const Point& point) const noexcept {
-  const auto in_section = Cross(section, point);
-  const auto in_lid = Cross(lid, point);
-  return {.odd = in_section.odd != in_lid.odd,
-          .on_edge = in_section.on_edge || in_lid.on_edge};
+  return CrossRing({xs, ys, size}, point);
 }
 
 double TopologySimplifier::Pocket::GapTo(const Point& point) const noexcept {
   auto least = std::numeric_limits<double>::infinity();
-  for (const auto* edges : {&section, &lid}) {
-    for (uint32_t edge = 0; edge != edges->count; ++edge) {
-      least =
-        std::min(least, GapToEdge(point, edges->From(edge), edges->To(edge)));
-    }
+  Point from{xs[size - 1], ys[size - 1]};
+  for (uint32_t at = 0; at != size; ++at) {
+    const Point to{xs[at], ys[at]};
+    least = std::min(least, GapToEdge(point, from, to));
+    from = to;
   }
   return least;
 }
@@ -367,9 +362,9 @@ void TopologySimplifier::SimplifyPath(uint32_t path) {
     bool drops = has_enough && farthest.gap <= _tolerance;
     if (drops) {
       Pocket pocket{
-        .section = {_xs + from, _ys + from, _xs + from + 1, _ys + from + 1,
-                    to - from},
-        .lid = {_xs + to, _ys + to, _xs + from, _ys + from, 1},
+        .xs = _xs + from,
+        .ys = _ys + from,
+        .size = to - from + 1,
         .box = Box::Nothing(),
       };
       for (auto at = from; at <= to; ++at) {
@@ -415,11 +410,12 @@ void TopologySimplifier::DropRingStart(uint32_t path) {
     return;
   }
   if (Side(from, to, at) != 0) {
-    const std::array xs{from.x, at.x, to.x, from.x};
-    const std::array ys{from.y, at.y, to.y, from.y};
+    const std::array xs{from.x, at.x, to.x};
+    const std::array ys{from.y, at.y, to.y};
     Pocket pocket{
-      .section = {xs.data(), ys.data(), &xs[1], &ys[1], 2},
-      .lid = {&xs[2], &ys[2], &xs[3], &ys[3], 1},
+      .xs = xs.data(),
+      .ys = ys.data(),
+      .size = xs.size(),
       .box = Box::Of(from, to),
     };
     pocket.box.Add(at);

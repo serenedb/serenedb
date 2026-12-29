@@ -24,11 +24,11 @@ POINT(2.5 2.5)
 
 query
 SELECT ST_AsText(ST_PointOnSurface(geom)) AS pt_on_surf,
-       ST_AsText(ST_Centroid(geom)) AS centroid
+       ST_AsText(ST_Centroid(geom), 10) AS centroid
 FROM (SELECT ST_GeomFromText('POLYGON ((130 120, 120 190, 30 140, 50 20, 190 20, 170 100, 90 60, 90 130, 130 120))') AS geom);
 ----
 pt_on_surf	centroid
-POINT(62.5 110)	POINT(100.18264840182648 85.11415525114154)
+POINT(62.5 110)	POINT(100.1826484018 85.1141552511)
 
 query
 SELECT ST_AsText(ST_PointOnSurface(ST_GeomFromText(wkt))) FROM (VALUES

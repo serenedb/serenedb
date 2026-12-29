@@ -193,6 +193,7 @@ target_sources(
     iresearch
     PRIVATE
         geo/accessors.cpp
+        geo/area_locator.cpp
         geo/box_clipper.cpp
         geo/box_shape.cpp
         geo/boxes.cpp
@@ -231,6 +232,7 @@ target_sources(
         geo/plane_distance.cpp
         geo/plane_result.cpp
         geo/plane_shape.cpp
+        geo/point_column.cpp
         geo/point_inside.cpp
         geo/polygon_hull.cpp
         geo/polygon_triangles.cpp
@@ -261,6 +263,7 @@ target_sources(
 )
 
 if(IRESEARCH_BENCH)
+    sdb_unfused_sources(iresearch "utils/geo/")
     return()
 endif()
 
@@ -283,3 +286,4 @@ target_sources(
         icu/segment/block_masks.cpp
         icu/segment/case.cpp
 )
+sdb_unfused_sources(iresearch "utils/geo/")

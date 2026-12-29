@@ -28,8 +28,6 @@
 #include "iresearch/utils/geo/longitudes.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
 
-#pragma clang fp contract(off)
-
 namespace irs::geo {
 namespace {
 

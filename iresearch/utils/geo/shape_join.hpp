@@ -59,8 +59,9 @@ class ShapeJoin {
   };
 
   struct Probed {
-    Probed(const duckdb::Vector& vector, const double* distances)
-      : shapes{vector}, points{vector}, distances{distances} {}
+    Probed(const duckdb::Vector& vector, duckdb::idx_t count,
+           const double* distances)
+      : shapes{vector}, points{vector, count}, distances{distances} {}
 
     GeometryRows shapes;
     PointColumn points;

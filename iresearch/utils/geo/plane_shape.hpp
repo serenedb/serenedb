@@ -26,135 +26,13 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/geo/area_locator.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
 
 namespace irs::geo {
-
-enum class Role : uint8_t {
-  Point,
-  Line,
-  Shell,
-  Hole,
-};
-
-enum class Location : uint8_t {
-  Interior,
-  Boundary,
-  Exterior,
-};
-
-struct Run {
-  bool IsRing() const noexcept {
-    return role == Role::Shell || role == Role::Hole;
-  }
-
-  Box box;
-  uint32_t first;
-  uint32_t size;
-  uint32_t element;
-  uint32_t polygonal;
-  Role role;
-};
-
-struct Edges {
-  Point From(uint32_t edge) const noexcept { return {x0[edge], y0[edge]}; }
-  Point To(uint32_t edge) const noexcept { return {x1[edge], y1[edge]}; }
-
-  const double* x0;
-  const double* y0;
-  const double* x1;
-  const double* y1;
-  uint32_t count;
-};
-
-struct Crossings {
-  bool odd;
-  bool on_edge;
-};
-
-Crossings Cross(const Edges& edges, const Point& point) noexcept;
-
-struct InAreas {
-  Location Merged() const noexcept {
-    if (inside) {
-      return Location::Interior;
-    }
-    return boundaries == 0 ? Location::Exterior : Location::Boundary;
-  }
-
-  bool inside = false;
-  uint32_t boundaries = 0;
-};
-
-class Stripes {
- public:
-  Stripes(std::span<const Run> runs, const double* xs, const double* ys,
-          const Box& bounds);
-
-  InAreas Locate(const Point& point,
-                 std::optional<uint32_t> skipped) const noexcept;
-
- private:
-  struct Group {
-    uint32_t first;
-    uint32_t edges;
-    uint32_t polygonal;
-  };
-
-  uint32_t StripeOf(double y) const noexcept {
-    const auto stripe = (y - _low) * _per_unit;
-    return stripe > 0 ? static_cast<uint32_t>(
-                          std::min(stripe, static_cast<double>(_last)))
-                      : 0;
-  }
-
-  double _low;
-  double _per_unit;
-  uint32_t _last;
-  std::vector<uint32_t> _stripes;
-  std::vector<Group> _groups;
-  ScratchVector<double> _edges;
-  uint32_t _capacity;
-};
-
-template<typename OnPolygon>
-void ForEachPolygon(std::span<const Run> runs, OnPolygon&& on_polygon) {
-  for (size_t at = 0; at != runs.size();) {
-    if (runs[at].role != Role::Shell) {
-      ++at;
-      continue;
-    }
-    auto end = at + 1;
-    while (end != runs.size() && runs[end].role == Role::Hole) {
-      ++end;
-    }
-    if (!on_polygon(runs.subspan(at, end - at))) {
-      return;
-    }
-    at = end;
-  }
-}
-
-class AreaLocator {
- public:
-  void Clear() noexcept {
-    _located = 0;
-    _stripes.reset();
-  }
-
-  InAreas Locate(std::span<const Run> rings, const double* xs, const double* ys,
-                 const Box& bounds, const Point& point,
-                 std::optional<uint32_t> skipped = std::nullopt);
-  void Prepare(std::span<const Run> rings, const double* xs, const double* ys,
-               const Box& bounds);
-
- private:
-  std::optional<Stripes> _stripes;
-  uint32_t _located = 0;
-};
 
 class PlaneShape {
  public:
@@ -205,6 +83,10 @@ class PlaneShape {
 
   Location Locate(const Point& point) const {
     return LocateInAreas(point, std::nullopt).Merged();
+  }
+
+  const Stripes* PreparedStripes() const noexcept {
+    return _locator.Prepared();
   }
 
   InAreas LocateInAreas(const Point& point,

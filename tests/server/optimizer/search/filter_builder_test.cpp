@@ -24,6 +24,7 @@
 #include <s2/s1chord_angle.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -3396,12 +3397,17 @@ TEST_F(SearchFilterBuilderTest, test_Geo_Distances) {
   const auto near = NearOnPlane("POINT(10 20)", 5);
   expect(kPlaneColumn, near, "ST_DWithin(g, 'POINT(10 20)', 5)",
          "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)");
-  for (const std::string_view op : {"<", "<=", "="}) {
-    expect(
-      kPlaneColumn, near,
-      absl::StrCat("ST_Distance(g, 'POINT(10 20)') ", op, " 5"),
-      absl::StrCat("(st_distance(g, 'POINT(10 20)'::GEOMETRY) ", op, " 5)"));
-  }
+  expect(kPlaneColumn, near, "ST_Distance(g, 'POINT(10 20)') <= 5",
+         "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)");
+  expect(kPlaneColumn, NearOnPlane("POINT(10 20)", std::nextafter(5., 0.)),
+         "ST_Distance(g, 'POINT(10 20)') < 5",
+         "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 4.999999999999999)");
+  irs::BooleanFilter exactly;
+  AddGeoFilter(exactly, near, "st_dwithin(g, 'POINT(10 20)'::GEOMETRY, 5)");
+  AddGeoFilter(exactly, near, "(st_distance(g, 'POINT(10 20)'::GEOMETRY) = 5)");
+  AssertFilter(exactly,
+               "SELECT * FROM foo WHERE ST_Distance(g, 'POINT(10 20)') = 5",
+               kPlaneColumn, true, on_plane);
 
   const auto close = NearOnGlobe("POINT(10 20)", 500);
   expect(kGlobeColumn, close, "ST_DWithin(g, 'POINT(10 20)', 500)",

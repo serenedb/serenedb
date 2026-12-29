@@ -40,7 +40,6 @@ namespace {
 constexpr size_t kWindowWords = STANDARD_VECTOR_SIZE / 64;
 constexpr size_t kLoadRanges = 64;
 constexpr size_t kRunsPerPart = size_t{1} << 16;
-constexpr size_t kMostParts = size_t{1} << 14;
 
 }  // namespace
 
@@ -460,7 +459,7 @@ void GroupCounts::TakeBins() {
                         (static_cast<double>(taken) /
                          static_cast<double>(std::max(_rows, uint64_t{1}))));
   _parts = std::min(std::bit_ceil(std::max(runs / kRunsPerPart, _threads)),
-                    kMostParts);
+                    TopFloor::kMostParts);
   const size_t bytes =
     HashRunDivider::BytesFor(runs, _parts, _joined_bins, _threads);
   const size_t held = _memory->GetMinimumReservation();
@@ -493,13 +492,14 @@ void GroupCounts::RunPass(Pass& pass, size_t thread) {
     if (!top) {
       top = std::make_unique<TopKeys>(_limit, _spare_ties, _floor);
     }
-    top->Count([&](const auto& use) IRS_FORCE_INLINE {
-      for (const auto& divider : pass.dividers) {
-        if (divider) {
-          divider->ForEachChunk(part, use);
-        }
-      }
-    });
+    top->Count(pass.number * pass.parts + part, _passes * pass.parts,
+               [&](const auto& use) IRS_FORCE_INLINE {
+                 for (const auto& divider : pass.dividers) {
+                   if (divider) {
+                     divider->ForEachChunk(part, use);
+                   }
+                 }
+               });
   });
   pass.steps.Run(3, 1, [&](size_t) { EndPass(pass); });
 }
@@ -535,7 +535,7 @@ bool GroupCounts::Settle() {
       candidates.Clear();
     }
   }
-  CompactCounts(*_found);
+  CompactCounts(*_found, _passes * _parts);
   const auto left_out = static_cast<uint64_t>(_floor.LeastKept() - 1);
   const auto kth =
     _found->CanRaiseFloor() ? static_cast<uint64_t>(_floor.Proven()) : 0;

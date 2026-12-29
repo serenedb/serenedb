@@ -1,0 +1,83 @@
+show-column-names false
+
+# description: groups with equal counts at the edge of a LIMIT: a statement that counts first finds the same ones in every run, at most as many as the limit and 16 to spare
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE counted_once (k BIGINT NOT NULL, v BIGINT NOT NULL)
+
+statement ok
+INSERT INTO counted_once SELECT r * 7919, r FROM range(4000000) t(r)
+
+statement ok
+CREATE TABLE some_thrice (k BIGINT NOT NULL, v BIGINT NOT NULL)
+
+statement ok
+INSERT INTO some_thrice SELECT CASE WHEN r < 6000 THEN r % 2000 ELSE r END * 7919, r FROM range(4000000) t(r)
+
+statement ok
+CREATE TABLE returned (name TEXT, k BIGINT, c BIGINT)
+
+statement ok
+SET profiling_renderer_settings = {'deterministic': true}
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) AS c, sum(v) FROM counted_once GROUP BY k ORDER BY c DESC LIMIT 10
+----
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: c DESC
+      HASH_GROUP_BY (est=2528482, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
+        TABLE_SCAN (est=4000000, rows=10266, time=0.000000s) Table: counted_once; Projections: k, v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT k, count(*) AS c, sum(v) FROM some_thrice GROUP BY k ORDER BY c DESC LIMIT 10
+----
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    TOP_N (est=10, rows=10, time=0.000000s) Top: 10; Order By: c DESC
+      HASH_GROUP_BY (est=2528482, rows=26, time=0.000000s) Groups: #0; Aggregates: count_star(), sum_no_overflow(#1); Group Limit: 10; Top Groups: counted first
+        TABLE_SCAN (est=4000000, rows=10318, time=0.000000s) Table: some_thrice; Projections: k, v
+          Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+
+statement ok
+SET threads = 4
+
+control substitution on
+
+foreach name counted_once some_thrice
+
+
+foreach run 1 2 3 4 5 6 7 8 9 10 11 12
+
+
+statement ok
+INSERT INTO returned SELECT '${name}', k, c FROM (SELECT k, count(*) AS c, sum(v) FROM ${name} GROUP BY k ORDER BY c DESC LIMIT 10)
+
+
+endloop
+
+
+endloop
+
+control substitution off
+
+query
+SELECT name, count(*), min(c), max(c), count(DISTINCT k) BETWEEN 10 AND 26 FROM returned GROUP BY name ORDER BY name
+----
+counted_once	120	1	1	t
+some_thrice	120	3	3	t
+
+statement ok
+DROP TABLE counted_once
+
+statement ok
+DROP TABLE some_thrice
+
+statement ok
+DROP TABLE returned

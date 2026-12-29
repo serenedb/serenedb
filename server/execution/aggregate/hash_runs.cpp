@@ -180,7 +180,8 @@ size_t TopKeys::Loads::Select(HashRuns runs, LoadRange taken,
   return count;
 }
 
-void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count) {
+void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count,
+                           size_t parts) {
   const size_t rounds = least == 1 ? 1 : kShifts.size();
   for (size_t round = 1; round < rounds && count > kFewRuns; ++round) {
     _finer.Restart(count, kShifts[round]);
@@ -207,7 +208,7 @@ void TopKeys::CountExactly(uint64_t least, uint64_t* runs, size_t count) {
     }
   }
   if (_candidates.Size() != known && _candidates.CanRaiseFloor()) {
-    CompactCounts(_candidates);
+    CompactCounts(_candidates, parts);
   }
 }
 

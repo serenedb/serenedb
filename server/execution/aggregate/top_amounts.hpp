@@ -25,11 +25,14 @@
 
 #include <algorithm>
 #include <atomic>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 #include <span>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/utils/debug/assert.hpp"
@@ -41,11 +44,18 @@ namespace irs {
 
 class TopFloor {
  public:
+  static constexpr size_t kMostParts = size_t{1} << 14;
+
   explicit TopFloor(int64_t start) { Restart(start); }
 
   int64_t Proven() const { return _proven.load(std::memory_order_relaxed); }
   int64_t LeastKept() const {
     return std::max(Proven(), _least_kept.load(std::memory_order_relaxed));
+  }
+  int64_t LeastKept(size_t part) const {
+    const int64_t ties = _ties.load(std::memory_order_relaxed);
+    const auto last_part = kLastPart - static_cast<size_t>(ties & kLastPart);
+    return std::max(LeastKept(), (ties >> kPartBits) + (part > last_part));
   }
 
   void Raise(int64_t proven, bool holds_enough_ties) {
@@ -54,12 +64,21 @@ class TopFloor {
       RaiseTo(_least_kept, proven + 1);
     }
   }
+  void RaiseTies(int64_t amount, size_t part) {
+    SDB_ASSERT(part <= kLastPart);
+    RaiseTo(_ties,
+            amount << kPartBits | static_cast<int64_t>(kLastPart - part));
+  }
   void Restart(int64_t start) {
     _proven.store(start, std::memory_order_relaxed);
     _least_kept.store(start, std::memory_order_relaxed);
+    _ties.store(0, std::memory_order_relaxed);
   }
 
  private:
+  static constexpr int kPartBits = std::countr_zero(kMostParts);
+  static constexpr size_t kLastPart = kMostParts - 1;
+
   static void RaiseTo(std::atomic<int64_t>& amount, int64_t raised) {
     if (amount.load(std::memory_order_relaxed) < raised) {
       amount.fetch_max(raised, std::memory_order_relaxed);
@@ -68,6 +87,7 @@ class TopFloor {
 
   ABSL_CACHELINE_ALIGNED std::atomic<int64_t> _proven;
   std::atomic<int64_t> _least_kept;
+  std::atomic<int64_t> _ties;
 };
 
 template<typename Word>
@@ -146,6 +166,7 @@ class TopCandidates {
 
   size_t Size() const { return _size; }
   bool CanRaiseFloor() const { return _size >= _limit; }
+  void StartPart(size_t part) { _part = part; }
   int64_t LeastKept() const { return std::max(_floor.Proven(), _least_kept); }
   std::span<Item> Items() { return {_items.data(), _size}; }
 
@@ -169,8 +190,9 @@ class TopCandidates {
     _least_kept = kUnknown;
   }
 
-  template<typename ReadAmounts>
-  void Compact(const ReadAmounts& read_amounts, bool keeps_unknown) {
+  template<typename ReadAmounts, typename Before = std::nullptr_t>
+  void Compact(const ReadAmounts& read_amounts, bool keeps_unknown,
+               const Before& before = nullptr) {
     int64_t* const amounts = RoomFor(_amounts, _size);
     read_amounts(Items(), amounts);
     if (CanRaiseFloor()) {
@@ -194,12 +216,18 @@ class TopCandidates {
       kept += keeps;
       known += keeps && is_known;
     }
-    for (size_t i = kept; least > proven && i < _size && known < _most_ties;
-         ++i) {
-      const bool ties = amounts[i] == proven;
-      items[kept] = items[i];
-      kept += ties;
-      known += ties;
+    const size_t room = _most_ties - std::min(_most_ties, known);
+    if (least > proven && room != 0) {
+      size_t end = kept;
+      for (size_t i = kept; i < _size; ++i) {
+        items[end] = items[i];
+        end += amounts[i] == proven;
+      }
+      const size_t last = std::min(end, kept + room);
+      if constexpr (!std::is_same_v<Before, std::nullptr_t>) {
+        std::nth_element(items + kept, items + last, items + end, before);
+      }
+      kept = last;
     }
     _size = kept;
   }
@@ -220,9 +248,12 @@ class TopCandidates {
     const bool holds_enough_ties = _drops_ties && kth != kUnknown &&
                                    kth != std::numeric_limits<int64_t>::max() &&
                                    has_enough_ties();
-    _floor.Raise(kth, holds_enough_ties);
+    _floor.Raise(kth, holds_enough_ties && !_part);
     if (holds_enough_ties) {
       _least_kept = kth + 1;
+      if (_part) {
+        _floor.RaiseTies(kth, *_part);
+      }
     }
   }
 
@@ -232,6 +263,7 @@ class TopCandidates {
   const bool _drops_ties;
   size_t _size = 0;
   int64_t _least_kept = kUnknown;
+  std::optional<size_t> _part;
   ScratchVector<Item> _items;
   ScratchVector<int64_t> _amounts;
   ordering::BestValues<int64_t> _best;

@@ -62,6 +62,9 @@ class HashRun {
   }
   static size_t BinOf(uint64_t run) { return run >> 48; }
   static size_t PartOf(uint64_t run) { return run >> kLengthBits; }
+  static uint64_t PartFirst(uint64_t key, int part_bits) {
+    return std::rotr(key, static_cast<int>(kLengthBits) + part_bits);
+  }
 
  private:
   static constexpr size_t kLengthBits = 12;
@@ -189,14 +192,18 @@ struct KeyCount {
 
 using KeyCandidates = TopCandidates<KeyCount>;
 
-inline void CompactCounts(KeyCandidates& candidates) {
+inline void CompactCounts(KeyCandidates& candidates, size_t parts) {
+  const auto place = [bits = std::countr_zero(parts)](const KeyCount& key) {
+    return HashRun::PartFirst(key.key, bits);
+  };
   candidates.Compact(
     [](std::span<const KeyCount> keys, int64_t* counts) {
       absl::c_transform(keys, counts, [](const KeyCount& key) {
         return static_cast<int64_t>(key.count);
       });
     },
-    false);
+    false,
+    [&](const KeyCount& l, const KeyCount& r) { return place(l) < place(r); });
 }
 
 class TopKeys {
@@ -207,7 +214,7 @@ class TopKeys {
       _candidates{floor, limit, spare_ties, true} {}
 
   template<typename ForEachChunk>
-  void Count(const ForEachChunk& for_each_chunk);
+  void Count(size_t part, size_t parts, const ForEachChunk& for_each_chunk);
 
   KeyCandidates& Candidates() { return _candidates; }
 
@@ -231,10 +238,11 @@ class TopKeys {
   static constexpr std::array<size_t, 4> kShifts{24, 41, 33, 28};
   static constexpr size_t kFewRuns = 1024;
 
-  uint64_t LeastKept() const {
-    return static_cast<uint64_t>(_floor.LeastKept());
+  uint64_t LeastKept(size_t part) const {
+    return static_cast<uint64_t>(
+      std::max(_floor.LeastKept(part), _candidates.LeastKept()));
   }
-  void CountExactly(uint64_t least, uint64_t* runs, size_t count);
+  void CountExactly(uint64_t least, uint64_t* runs, size_t count, size_t parts);
 
   const size_t _most_ties;
   TopFloor& _floor;
@@ -247,16 +255,18 @@ class TopKeys {
 };
 
 template<typename ForEachChunk>
-void TopKeys::Count(const ForEachChunk& for_each_chunk) {
+void TopKeys::Count(size_t part, size_t parts,
+                    const ForEachChunk& for_each_chunk) {
   size_t runs = 0;
   for_each_chunk([&](HashRuns chunk) { runs += chunk.size(); });
   if (runs == 0) {
     return;
   }
+  _candidates.StartPart(part);
   _loads.Restart(runs, kShifts[0]);
   for_each_chunk([&](HashRuns chunk) { _loads.Add(chunk); });
   const auto count_taken = [&] {
-    const uint64_t least = LeastKept();
+    const uint64_t least = LeastKept(part);
     const auto taken = _rounds.Taken(least);
     if (!_loads.Reach(taken.low)) {
       return;
@@ -266,10 +276,10 @@ void TopKeys::Count(const ForEachChunk& for_each_chunk) {
     for_each_chunk([&](HashRuns chunk) {
       count += _loads.Select(chunk, taken, left + count);
     });
-    CountExactly(least, left, count);
+    CountExactly(least, left, count, parts);
   };
   _rounds.TakeAll();
-  if (LeastKept() == 1 && _rounds.Start(_loads.All(), _most_ties, 0)) {
+  if (LeastKept(part) == 1 && _rounds.Start(_loads.All(), _most_ties, 0)) {
     count_taken();
     _rounds.TakeRest();
   }

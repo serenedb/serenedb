@@ -1,6 +1,6 @@
 from testlib.bench import api
 
-FILES = ("vertices", "kron", "urand", "params")
+FILES = ("vertices", "kron", "urand")
 
 
 class Gap(api.SqlBenchmark):
@@ -15,9 +15,13 @@ class Gap(api.SqlBenchmark):
         sql = (self.dir / "generate.sql").read_text().replace("{{scale}}", str(scale))
         recipe = api.file_digest(self.dir / "generate.sql")[:12]
         self.folder = env.prepared(f"gap_{scale}_{recipe}", lambda tmp: env.shell(sql, tmp))
+        self.sources = env.shell("SELECT graph, source FROM 'params.parquet'", self.folder)
 
     def inputs(self, env):
         return tuple(self.folder / f"{name}.parquet" for name in FILES)
 
     def substitutions(self, env):
         return {name: api.sql_string(self.folder / f"{name}.parquet") for name in FILES}
+
+    def parameters(self, env):
+        return {f"{row['graph']}_source": row["source"] for row in self.sources}

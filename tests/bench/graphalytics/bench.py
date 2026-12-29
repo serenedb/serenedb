@@ -46,11 +46,15 @@ class Graphalytics(api.SqlBenchmark):
         return (self.folder / "vertices.parquet", self.folder / "edges.parquet")
 
     def substitutions(self, env):
-        graph = self.graph
         return {
             "vertices": api.sql_string(self.folder / "vertices.parquet"),
             "edges": api.sql_string(self.folder / "edges.parquet"),
-            "directed": graph["directed"],
+            "directed": self.graph["directed"],
+        }
+
+    def parameters(self, env):
+        graph = self.graph
+        return {
             "bfs_source": graph["bfs.source-vertex"],
             "sssp_source": graph.get("sssp.source-vertex", graph["bfs.source-vertex"]),
             "pr_damping": graph["pr.damping-factor"],

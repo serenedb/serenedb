@@ -115,26 +115,12 @@ SELECT
 """
 
 
-class SnbInstance(api.SqlInstance):
-    def bind(self, parameters):
-        self.parameters = parameters
-        return self
-
-    def run(self, case):
-        sql = api.substitute(case.sql, self.parameters)
-        return api.Outcome(api.digest(self.conn.query(sql), case.check))
-
-    def explain(self, case):
-        return super().explain(api.Case(case.id, api.substitute(case.sql, self.parameters)))
-
-
 class LdbcSnb(api.SqlBenchmark):
     name = "ldbc-snb"
     scales = {"smoke": ("sf0.1",), "ci": ("sf0.1",), "sf1": ("sf1",)}
     large_scale = "sf1"
     cost = {"smoke": 600.0, "ci": 1200.0, "sf1": 3600.0}
     disk_gb = {"smoke": (0.1, 1.0), "ci": (0.1, 1.0), "sf1": (0.5, 6.0)}
-    instance = SnbInstance
 
     def prepare(self, env):
         (sf,) = env.params
@@ -159,7 +145,6 @@ class LdbcSnb(api.SqlBenchmark):
     def substitutions(self, env):
         return {name: api.sql_string(self.folder / f"{name}.parquet") for name in NAMES}
 
-    def open(self, env, side):
+    def parameters(self, env):
         parameters = json.loads((self.folder / "parameters.json").read_text())
-        return super().open(env, side).bind({k: api.sql_string(v) if isinstance(v, str) else v
-                                             for k, v in parameters.items()})
+        return {k: api.sql_string(v) if isinstance(v, str) else v for k, v in parameters.items()}

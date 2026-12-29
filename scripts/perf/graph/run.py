@@ -74,17 +74,6 @@ def files_of(engine, bench):
     return [load] if load else [], queries
 
 
-def parameters(bench, env):
-    values = dict(bench.substitutions(env))
-    if bench.name == "gap":
-        for row in env.shell("SELECT graph, source FROM 'params.parquet'", bench.folder):
-            values[f"{row['graph']}_source"] = row["source"]
-    if bench.name == "ldbc-snb":
-        for key, value in json.loads((bench.folder / "parameters.json").read_text()).items():
-            values[key] = api.sql_string(value) if isinstance(value, str) else value
-    return values
-
-
 def machine_load():
     out = subprocess.run(["top", "-b", "-n", "2", "-d", "1", "-o", "%CPU", "-w", "200"], capture_output=True,
                          text=True).stdout
@@ -323,7 +312,7 @@ def main():
                   data_root=suite.data_root(SimpleNamespace(bench_data=args.datasets)), work=out.work,
                   prep=Binaries(args.serened.parent), log=log)
     bench.prepare(env)
-    params = parameters(bench, env)
+    params = {**bench.substitutions(env), **bench.parameters(env)}
     checks = {case.id: case.check for case in api.parse_cases((bench.dir / bench.queries).read_text())}
     stored = home / "reference" / f"{bench.name}-{bench.folder.name}.json"
     reference = json.loads(stored.read_text()) if stored.is_file() else {}

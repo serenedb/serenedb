@@ -17,5 +17,3 @@ FROM (
     SELECT dst, src, weight FROM read_parquet({{urand}})
 )
 ORDER BY src, dst;
-
-INSERT INTO params SELECT graph, source FROM read_parquet({{params}});

@@ -1,27 +1,19 @@
 -- kron/bfs
-WITH RECURSIVE bfs(v, depth) USING KEY (v) AS (
-    SELECT source, 0 FROM params WHERE graph = 'kron'
-    UNION
-    SELECT e.dst, min(b.depth) + 1
-    FROM bfs AS b
-    JOIN kron AS e ON e.src = b.v
-    WHERE NOT EXISTS (SELECT 1 FROM recurring.bfs AS r WHERE r.v = e.dst)
-    GROUP BY e.dst
-)
-SELECT depth, count(*) AS vertices FROM bfs GROUP BY depth;
+SELECT depth, count(*) AS vertices
+FROM GRAPH_TABLE (
+    kron_graph
+    MATCH p = ANY SHORTEST (s WHERE s.id = {{kron_source}})-[e]->*(v)
+    COLUMNS (path_length(p) AS depth)
+) AS b
+GROUP BY depth;
 
 -- kron/sssp
-WITH RECURSIVE sssp(v, dist) USING KEY (v) AS (
-    SELECT source, CAST(0 AS DOUBLE) FROM params WHERE graph = 'kron'
-    UNION
-    SELECT e.dst, min(s.dist + e.weight)
-    FROM sssp AS s
-    JOIN kron AS e ON e.src = s.v
-    LEFT JOIN recurring.sssp AS r ON r.v = e.dst
-    GROUP BY e.dst, r.dist
-    HAVING r.dist IS NULL OR min(s.dist + e.weight) < r.dist
-)
-SELECT count(*) AS reached, max(dist) AS farthest, sum(dist) AS total FROM sssp;
+SELECT count(distance) AS reached, max(distance) AS farthest, sum(distance) AS total
+FROM GRAPH_TABLE (
+    shortest_paths(kron_graph, sources := id = {{kron_source}}, weight := weight)
+    MATCH (v)
+    COLUMNS (v.distance)
+) AS s;
 
 -- kron/pr
 WITH RECURSIVE
@@ -47,58 +39,37 @@ pr(v, rank, delta, it) USING KEY (v) AS (
 SELECT count(*) AS vertices, sum(rank) AS total, max(rank) AS top, max(it) AS iterations FROM pr;
 
 -- kron/cc
-WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
-    SELECT id, id FROM vertex
-    UNION
-    SELECT e.dst, min(c.comp)
-    FROM cc AS c
-    JOIN kron AS e ON e.src = c.v
-    JOIN recurring.cc AS r ON r.v = e.dst
-    GROUP BY e.dst, r.comp
-    HAVING min(c.comp) < r.comp
-)
-SELECT count(*) AS components, max(size) AS largest FROM (SELECT comp, count(*) AS size FROM cc GROUP BY comp) AS c;
+SELECT count(*) AS components, max(size) AS largest
+FROM (
+    SELECT component, count(*) AS size
+    FROM GRAPH_TABLE (connected_components(kron_graph) MATCH (v) COLUMNS (v.component)) AS c
+    GROUP BY component
+) AS sizes;
 
 -- kron/tc
-WITH
-degree AS (SELECT src AS v, count(*) AS d FROM kron GROUP BY src),
-ranked AS (SELECT v, row_number() OVER (ORDER BY d, v) AS r FROM degree),
-fwd AS (
-    SELECT e.src AS a, e.dst AS b, rb.r AS rb
-    FROM kron AS e
-    JOIN ranked AS ra ON ra.v = e.src
-    JOIN ranked AS rb ON rb.v = e.dst
-    WHERE ra.r < rb.r
-)
-SELECT count(*) AS triangles
-FROM fwd AS x
-JOIN fwd AS y ON y.a = x.a AND y.rb > x.rb
-JOIN fwd AS z ON z.a = x.b AND z.b = y.b;
+SELECT CAST(sum(triangles) AS BIGINT) // 3 AS triangles
+FROM GRAPH_TABLE (triangle_count(kron_graph) MATCH (v) COLUMNS (v.triangles)) AS t;
+
+-- kron/bc
+SELECT count(*) AS vertices, max(score) AS top, sum(score) AS total
+FROM GRAPH_TABLE (betweenness_centrality(kron_graph, samples := 4) MATCH (v) COLUMNS (v.score)) AS b;
 
 -- urand/bfs
-WITH RECURSIVE bfs(v, depth) USING KEY (v) AS (
-    SELECT source, 0 FROM params WHERE graph = 'urand'
-    UNION
-    SELECT e.dst, min(b.depth) + 1
-    FROM bfs AS b
-    JOIN urand AS e ON e.src = b.v
-    WHERE NOT EXISTS (SELECT 1 FROM recurring.bfs AS r WHERE r.v = e.dst)
-    GROUP BY e.dst
-)
-SELECT depth, count(*) AS vertices FROM bfs GROUP BY depth;
+SELECT depth, count(*) AS vertices
+FROM GRAPH_TABLE (
+    urand_graph
+    MATCH p = ANY SHORTEST (s WHERE s.id = {{urand_source}})-[e]->*(v)
+    COLUMNS (path_length(p) AS depth)
+) AS b
+GROUP BY depth;
 
 -- urand/sssp
-WITH RECURSIVE sssp(v, dist) USING KEY (v) AS (
-    SELECT source, CAST(0 AS DOUBLE) FROM params WHERE graph = 'urand'
-    UNION
-    SELECT e.dst, min(s.dist + e.weight)
-    FROM sssp AS s
-    JOIN urand AS e ON e.src = s.v
-    LEFT JOIN recurring.sssp AS r ON r.v = e.dst
-    GROUP BY e.dst, r.dist
-    HAVING r.dist IS NULL OR min(s.dist + e.weight) < r.dist
-)
-SELECT count(*) AS reached, max(dist) AS farthest, sum(dist) AS total FROM sssp;
+SELECT count(distance) AS reached, max(distance) AS farthest, sum(distance) AS total
+FROM GRAPH_TABLE (
+    shortest_paths(urand_graph, sources := id = {{urand_source}}, weight := weight)
+    MATCH (v)
+    COLUMNS (v.distance)
+) AS s;
 
 -- urand/pr
 WITH RECURSIVE
@@ -124,30 +95,17 @@ pr(v, rank, delta, it) USING KEY (v) AS (
 SELECT count(*) AS vertices, sum(rank) AS total, max(rank) AS top, max(it) AS iterations FROM pr;
 
 -- urand/cc
-WITH RECURSIVE cc(v, comp) USING KEY (v) AS (
-    SELECT id, id FROM vertex
-    UNION
-    SELECT e.dst, min(c.comp)
-    FROM cc AS c
-    JOIN urand AS e ON e.src = c.v
-    JOIN recurring.cc AS r ON r.v = e.dst
-    GROUP BY e.dst, r.comp
-    HAVING min(c.comp) < r.comp
-)
-SELECT count(*) AS components, max(size) AS largest FROM (SELECT comp, count(*) AS size FROM cc GROUP BY comp) AS c;
+SELECT count(*) AS components, max(size) AS largest
+FROM (
+    SELECT component, count(*) AS size
+    FROM GRAPH_TABLE (connected_components(urand_graph) MATCH (v) COLUMNS (v.component)) AS c
+    GROUP BY component
+) AS sizes;
 
 -- urand/tc
-WITH
-degree AS (SELECT src AS v, count(*) AS d FROM urand GROUP BY src),
-ranked AS (SELECT v, row_number() OVER (ORDER BY d, v) AS r FROM degree),
-fwd AS (
-    SELECT e.src AS a, e.dst AS b, rb.r AS rb
-    FROM urand AS e
-    JOIN ranked AS ra ON ra.v = e.src
-    JOIN ranked AS rb ON rb.v = e.dst
-    WHERE ra.r < rb.r
-)
-SELECT count(*) AS triangles
-FROM fwd AS x
-JOIN fwd AS y ON y.a = x.a AND y.rb > x.rb
-JOIN fwd AS z ON z.a = x.b AND z.b = y.b;
+SELECT CAST(sum(triangles) AS BIGINT) // 3 AS triangles
+FROM GRAPH_TABLE (triangle_count(urand_graph) MATCH (v) COLUMNS (v.triangles)) AS t;
+
+-- urand/bc
+SELECT count(*) AS vertices, max(score) AS top, sum(score) AS total
+FROM GRAPH_TABLE (betweenness_centrality(urand_graph, samples := 4) MATCH (v) COLUMNS (v.score)) AS b;

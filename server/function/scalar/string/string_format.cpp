@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/string_format.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/strings/str_cat.h>

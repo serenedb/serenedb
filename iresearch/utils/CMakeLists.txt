@@ -112,7 +112,6 @@ sdb_unity_sources(
     error/exception_format_value.cpp
     error/parser_exception.cpp
     error/query_location.cpp
-    error/string_format.cpp
 )
 
 sdb_unity_sources(

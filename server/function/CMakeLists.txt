@@ -65,6 +65,7 @@ target_sources(
         aggregate/otel.cpp
         scalar/string/pg_formatting.cpp
         scalar/string/pg_string.cpp
+        scalar/string/string_format.cpp
         scalar/timestamptz/bucket.cpp
         scalar/timestamptz/current.cpp
         scalar/timestamptz/date_add.cpp

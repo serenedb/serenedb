@@ -9,10 +9,10 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/utils/error/string_format.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 #include "server/function/scalar/string/functions.hpp"
 #include "server/function/scalar/string/simple_printf.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 #include "server/planner/expression/function.hpp"
 
 namespace duckdb {

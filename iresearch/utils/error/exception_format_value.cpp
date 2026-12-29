@@ -16,8 +16,8 @@
 #include "iresearch/types/name/identifier.hpp"
 #include "iresearch/types/uhugeint.hpp"
 #include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/error/string_format.hpp"
 #include "iresearch/utils/helper.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 
 namespace duckdb {
 

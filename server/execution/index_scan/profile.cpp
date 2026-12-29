@@ -32,7 +32,7 @@
 #include <utility>
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/error/string_format.hpp"
+#include "server/function/scalar/string/string_format.hpp"
 
 namespace sdb::connector {
 namespace {

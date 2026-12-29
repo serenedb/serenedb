@@ -71,8 +71,8 @@ bool MaySeeRows(duckdb::ClientContext& context, const catalog::RunScope* scope,
   return allowed;
 }
 
-bool IndexesUseOwnCode(const catalog::CatalogView& view,
-                       const catalog::Object& table) {
+bool IndexesUseTypesOrFunctions(const catalog::CatalogView& view,
+                                const catalog::Object& table) {
   bool found = false;
   const auto oid = table.header.oid;
   view.VersionOf(oid).ForEachIndex(oid, [&](const catalog::Object& index) {
@@ -196,7 +196,8 @@ RowRules::RowRules(duckdb::ClientContext& context,
     absl::c_any_of(domains,
                    [](const auto& cast) { return cast->IsParallelUnsafe(); }) ||
     absl::c_any_of(generated, unsafe) || absl::c_any_of(checks, unsafe) ||
-    (IndexesUseOwnCode(ConnectionContext::Get(context).View(), object) &&
+    (IndexesUseTypesOrFunctions(ConnectionContext::Get(context).View(),
+                                object) &&
      IsParallelUnsafe(
        context, *object.RunningAs<search::Store>().CurrentLayout()->Config()));
 }

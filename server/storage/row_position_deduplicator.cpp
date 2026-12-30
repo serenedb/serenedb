@@ -37,23 +37,6 @@ constexpr uint32_t kPageShift = irs::DocumentMask::kChunkShift;
 constexpr uint32_t kPageLow = (uint32_t{1} << kPageShift) - 1;
 static_assert(kPageShift <= kRowPositionDocBits);
 
-using GatheredPositions = std::array<int64_t, STANDARD_VECTOR_SIZE>;
-
-const int64_t* PositionsOf(const duckdb::Vector& rows, duckdb::idx_t count,
-                           GatheredPositions& gathered) {
-  duckdb::UnifiedVectorFormat format;
-  rows.ToUnifiedFormat(format);
-  const auto* positions = duckdb::UnifiedVectorFormat::GetData<int64_t>(format);
-  if (!format.sel->IsSet()) {
-    return positions;
-  }
-  SDB_ASSERT(count <= gathered.size());
-  for (duckdb::idx_t i = 0; i < count; ++i) {
-    gathered[i] = positions[format.sel->get_index(i)];
-  }
-  return gathered.data();
-}
-
 bool IsRun(const int64_t* positions, uint32_t count) {
   int64_t other = positions[count - 1] ^ (positions[0] + count - 1);
   if (other == 0) {
@@ -107,8 +90,17 @@ uint64_t* RowPositionDeduplicator::WordsOf(uint32_t segment,
 duckdb::idx_t RowPositionDeduplicator::Register(duckdb::DataChunk& chunk,
                                                 duckdb::idx_t rowid) {
   const auto count = chunk.size();
-  GatheredPositions gathered;
-  const auto* const positions = PositionsOf(chunk.data[rowid], count, gathered);
+  duckdb::UnifiedVectorFormat format;
+  chunk.data[rowid].ToUnifiedFormat(format);
+  const auto* positions = duckdb::UnifiedVectorFormat::GetData<int64_t>(format);
+  std::array<int64_t, STANDARD_VECTOR_SIZE> gathered;
+  if (format.sel->IsSet()) {
+    SDB_ASSERT(count <= gathered.size());
+    for (duckdb::idx_t i = 0; i < count; ++i) {
+      gathered[i] = positions[format.sel->get_index(i)];
+    }
+    positions = gathered.data();
+  }
   duckdb::SelectionVector keep;
   duckdb::idx_t kept = 0;
   auto cached = std::numeric_limits<uint64_t>::max();

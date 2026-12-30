@@ -1526,6 +1526,10 @@ void ExpressionBinder::ExpandSubqueryArguments(
   std::vector<identifier_set_t> lambda_params;
   ReplaceMacroParameters(expr, lambda_params, call);
   if (expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
+    if (auto& array = downCast<SubqueryExpression>(*expr);
+        array.GetSubqueryType() == SubqueryType::ARRAY) {
+      expr = array.ArrayAsScalar();
+    }
     auto& subquery = downCast<SubqueryExpression>(*expr);
     const auto subquery_type = subquery.GetSubqueryType();
     if (subquery_type == SubqueryType::SCALAR ||

@@ -109,9 +109,6 @@ std::string NameOfPart(const Object& object, Oid part) {
   if (part == 0 || part == header.oid) {
     return header.name;
   }
-  if (part == OwnTypesOf(object).array) {
-    return absl::StrCat("_", header.name);
-  }
   if (const auto* table = object.If<TableDefinition>()) {
     const auto it =
       absl::c_find_if(table->constraints, [&](const Constraint& constraint) {
@@ -1030,7 +1027,11 @@ Printer::Printer(const Lookup& reader, bool pretty)
 
 duckdb::QualifiedName Printer::NameOf(const Object& object, Oid part) const {
   const auto& header = object.header;
-  duckdb::QualifiedName name{Identifier{NameOfPart(object, part)}};
+  ArrayNames arrays;
+  duckdb::QualifiedName name{
+    Identifier{part != 0 && part == OwnTypesOf(object).array
+                 ? ArrayTypeName(_view.VersionOf(header.oid), object, arrays)
+                 : NameOfPart(object, part)}};
   const auto in_place = [&](Oid oid) {
     if (oid == 0 || oid == _home) {
       return;
@@ -1085,15 +1086,16 @@ duckdb::QualifiedName Printer::NameOf(
   return name;
 }
 
-bool Printer::CallsOnlyBuiltin(const Identifier& name,
-                               const ArgumentNames& arguments) const {
-  if (!_caller) {
+bool Printer::CallsOnly(Oid schema, const Identifier& name,
+                        const ArgumentNames& arguments) const {
+  const auto* names = _reader ? _reader : _caller;
+  if (!names) {
     return true;
   }
   const duckdb::QualifiedName call{name};
   return absl::c_all_of(
-    _caller->FindFunctions({.name = call}, arguments),
-    [](const Object* found) { return IsBuiltin(found->header.oid); });
+    names->FindFunctions({.name = call}, arguments),
+    [&](const Object* found) { return found->header.parent == schema; });
 }
 
 void Printer::WriteDivision(duckdb::FunctionExpression& call) const {

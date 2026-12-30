@@ -4757,6 +4757,24 @@ def test_what_a_pivot_reads_while_it_is_planned_can_be_ended(conn, step, slow_re
         other.close()
 
 
+def test_the_time_limit_of_a_describe_ends_with_it(conn):
+    try:
+        assert statuses(_simple(conn, "BEGIN")) == ["T"]
+        _suspend(conn, "sp_kept", "SELECT * FROM range(5000)")
+        assert not errors(_simple(conn, "SET LOCAL statement_timeout = '1s'"))
+        conn.parse("", "SELECT * FROM range($1::int)")
+        conn.bind("", "", params=(b"3",))
+        conn.describe("P", "")
+        conn.sync()
+        m = conn.drain_to_ready()
+        assert types(m) == ["1", "2", "T", "Z"], errors(m)
+        time.sleep(1.2)
+        m = _page(conn, "sp_kept", 2)
+        assert types(m) == ["D", "D", "s", "Z"], errors(m)
+    finally:
+        conn.run("ROLLBACK")
+
+
 # ---------------------------------------------------------------------------
 # DDL under the extended protocol.
 #

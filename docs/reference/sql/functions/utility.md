@@ -141,7 +141,7 @@ Returns the name of the database in use.
 
 #### `current_query()`
 
-Returns the text of the query that calls it.
+Returns the text of the query that calls it. In an option of a `COPY` to or from the client, the text is empty.
 
 <SqlLogicTest id="reference/sql/functions/utility/current_query" />
 

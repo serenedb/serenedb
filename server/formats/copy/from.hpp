@@ -27,8 +27,6 @@
 namespace duckdb {
 
 struct CopyFromRules {
-  CopyDialectKind dialect = CopyDialectKind::PG_COPY;
-  bool detects_dialect = false;
   CopyFormatOptions options;
   std::string table;
   std::vector<std::string> names;
@@ -37,6 +35,8 @@ struct CopyFromRules {
   std::vector<std::unique_ptr<Expression>> defaults;
   bool protocol = true;
   bool end_marker_stripped = false;
+  CopyDialectKind dialect = CopyDialectKind::PG_COPY;
+  bool detects_dialect = false;
 
   bool Text() const { return options.format == CopyFormat::TEXT; }
 };

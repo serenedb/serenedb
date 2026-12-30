@@ -96,9 +96,22 @@ struct IndexElement {
   const duckdb::ParsedExpression* expression = nullptr;
 };
 
-std::vector<IndexElement> IndexElements(const catalog::IndexDefinition& index);
-std::vector<int16_t> IndexAttnums(const catalog::Object& index,
-                                  const catalog::Object& relation);
+inline auto IndexElements(const catalog::IndexDefinition& index) {
+  const auto element = std::views::transform([](const auto& key) {
+    return IndexElement{.column = key.column,
+                        .expression = key.expression.get()};
+  });
+  return std::views::concat(index.keys | element, index.included | element);
+}
+
+inline auto IndexAttnums(const catalog::Object& index,
+                         const catalog::Object& relation) {
+  return IndexElements(index.As<catalog::IndexDefinition>()) |
+         std::views::transform([&relation](const IndexElement& element) {
+           return AttnumOf(relation, element.column);
+         });
+}
+
 std::vector<std::string> IndexAttributeNames(const catalog::CatalogView& view,
                                              const catalog::Object& index);
 std::vector<std::string> KeyAttributeNames(const catalog::Object& table,

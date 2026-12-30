@@ -36,7 +36,9 @@ std::vector<char*> CommandArgv(int argc, char** argv, const char* command) {
   return args;
 }
 
-bool SelectTests(bool (*mine)(std::string_view file)) {
+int RunGoogleTests(int& argc, char** argv,
+                   bool (*mine)(std::string_view file)) {
+  ::testing::InitGoogleTest(&argc, argv);
   const auto& unit = *::testing::UnitTest::GetInstance();
   absl::btree_set<std::string> others;
   for (int i = 0; i < unit.total_test_suite_count(); ++i) {
@@ -50,14 +52,14 @@ bool SelectTests(bool (*mine)(std::string_view file)) {
       std::cerr << "test suite " << suite.name()
                 << " has tests in more than one serenedb test command: "
                    "give it a name of its own\n";
-      return false;
+      return EXIT_FAILURE;
     }
     if (other) {
       others.emplace(suite.name());
     }
   }
   if (others.empty()) {
-    return true;
+    return RUN_ALL_TESTS();
   }
   std::string filter = GTEST_FLAG_GET(filter);
   const auto dash = filter.find('-');
@@ -69,7 +71,7 @@ bool SelectTests(bool (*mine)(std::string_view file)) {
   }
   GTEST_FLAG_SET(
     filter, absl::StrCat(positive.empty() ? "*" : positive, "-", negative));
-  return true;
+  return RUN_ALL_TESTS();
 }
 
 }  // namespace sdb::test

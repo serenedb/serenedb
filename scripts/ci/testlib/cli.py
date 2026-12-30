@@ -266,7 +266,7 @@ class ChangedTests:
             for uid in uids:
                 (self.globs if "*" in uid else self.ids)[uid].add(name)
         if compiled and name.startswith("third_party/croaring/tests/") and name.endswith((".c", ".cpp")):
-            self.ids[f"croaring:{parts[-1].rsplit('.', 1)[0]}"].add(name)
+            self.globs[f"gtest:croaring-tests:Croaring_{parts[-1].rsplit('.', 1)[0]}.*"].add(name)
             return
         if not compiled or not name.endswith(CPP_SOURCES):
             return

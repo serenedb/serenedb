@@ -3,19 +3,6 @@
 BUILD_IMAGE=$(python3 "$(dirname "${BASH_SOURCE[0]}")/ci.py" image)
 export BUILD_IMAGE
 
-sdb_test_targets() {
-	local suites=()
-	while (($#)); do
-		[[ "$1" == --suite ]] && suites+=("$2") && shift
-		shift
-	done
-	((${#suites[@]})) || suites=(croaring)
-	local suite
-	for suite in "${suites[@]}"; do
-		[[ "$suite" != croaring ]] || echo croaring-tests
-	done
-}
-
 sdb_config() {
 	CONFIG="$1"
 	shift
@@ -56,9 +43,6 @@ sdb_config() {
 	esac
 	if [[ "$CONFIG" == perf || "$CONFIG" == dev ]]; then
 		EXTRA_CMAKE_FLAGS="-DSDB_BENCH_MICRO=ON"
-	fi
-	if [[ "$SDB_GTEST" == On ]]; then
-		mapfile -t -O "${#TARGETS[@]}" TARGETS < <(sdb_test_targets "$@" | sort -u)
 	fi
 	BUILD_DIR="build_${CONFIG}"
 	ARCH="$(uname -m)"

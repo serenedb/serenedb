@@ -55,7 +55,6 @@ FETCH_ATTEMPTS = 4
 FETCH_SECONDS = 30
 
 EXCLUDED = {
-    "third_party/cmocka",  # upstream remote, no serenedb version branches
     "third_party/postgres",  # upstream remote, no serenedb version branches
     "third_party/yaclib",  # upstream remote, no serenedb version branches
 }

@@ -1,85 +1,127 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: Use sequences over different runs
-
-# standard sequence
 statement ok
-CREATE SEQUENCE seq
+CREATE SEQUENCE seq;
 
-# more complex sequence
 statement ok
 CREATE SEQUENCE seq_cycle INCREMENT 1 MAXVALUE 3 START 2 CYCLE;
 
 query
-SELECT nextval('seq')
+SELECT nextval('seq');
 ----
+nextval
 1
 
+loop read 0 2
+
 query
-SELECT nextval('seq_cycle')
+SELECT currval('seq');
 ----
+currval
+1
+
+endloop
+
+query
+SELECT nextval('seq_cycle');
+----
+nextval
 2
 
-# restart and check that sequence still works
+loop restart 0 2
+
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
-statement error connection closed
+statement error
 SELECT 1;
+----
+connection closed
+
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
+endloop
+
 query
-SELECT nextval('seq')
+SELECT nextval('seq');
 ----
+nextval
 2
 
 query
-SELECT nextval('seq_cycle')
+SELECT currval('seq');
 ----
+currval
+2
+
+query
+SELECT nextval('seq_cycle');
+----
+nextval
 3
 
-# again
+query
+SELECT currval('seq_cycle');
+----
+currval
+3
+
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
-statement error connection closed
+statement error
 SELECT 1;
+----
+connection closed
+
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 query
-SELECT nextval('seq'), nextval('seq')
+SELECT nextval('seq'), nextval('seq');
 ----
+nextval	nextval
 3	4
 
 query
-SELECT nextval('seq_cycle')
+SELECT nextval('seq_cycle');
 ----
+nextval
 1
 
-# drop sequence
+query
+SELECT currval('seq'), currval('seq_cycle');
+----
+currval	currval
+4	1
+
 statement ok
 DROP SEQUENCE seq;
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
 
-statement error connection closed
+statement error
 SELECT 1;
+----
+connection closed
+
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# verify that sequence is gone
 statement error
-SELECT nextval('seq')
+SELECT nextval('seq');
+----
+db error: ERROR: relation "seq" does not exist
+HINT: Did you mean "seq_cycle"?
 
-# other sequence is still there
-statement ok
-SELECT nextval('seq_cycle')
+
+query
+SELECT nextval('seq_cycle');
+----
+nextval
+2

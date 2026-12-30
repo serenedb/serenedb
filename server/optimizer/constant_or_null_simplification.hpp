@@ -20,7 +20,8 @@ class NotNullExpressionAnalyzer;
 
 class ConstantOrNullSimplification {
  public:
-  explicit ConstantOrNullSimplification(ClientContext& context);
+  explicit ConstantOrNullSimplification(ClientContext& context_p)
+    : context(context_p) {}
 
   std::unique_ptr<LogicalOperator> Optimize(
     std::unique_ptr<LogicalOperator> op);

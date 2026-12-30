@@ -186,42 +186,25 @@ class HttpSession final : public StreamTransport<HttpSession>,
   // whole query and starve the pool under concurrent requests.
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunQuery(
     std::string_view sql, bool /*writes*/) final {
-    // Connection::Query() captures execution exceptions into the result's
-    // ErrorData; the manual drive must do the same (table functions
-    // THROW_SQL_ERROR), preserving the typed exception so the handlers'
-    // sqlstate->ES-error mapping still works. Connection() itself can throw
-    // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
-    // as an ErrorData result too, not an escaped exception.
-    try {
-      KickSend();
-      auto& conn = Connection();
-      co_return co_await Drive(conn.Submit(sql, MaterializedQuery()));
-    } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
-    }
+    return RunSubmitted(
+      [this, sql] { return Connection().Submit(sql, MaterializedQuery()); });
   }
 
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunPrepared(
     duckdb::PreparedStatement& statement) final {
-    try {
-      KickSend();
+    return RunSubmitted([&statement] {
       std::vector<duckdb::Value> params;
-      co_return co_await Drive(statement.Submit(params, MaterializedQuery()));
-    } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
-    }
+      return statement.Submit(params, MaterializedQuery());
+    });
   }
+
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunStatement(
     std::unique_ptr<duckdb::SQLStatement> statement) final {
-    try {
-      KickSend();
-      auto& conn = Connection();
-      co_return co_await Drive(
-        conn.Submit(std::move(statement), MaterializedQuery()));
-    } catch (const std::exception& ex) {
-      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
-    }
+    return RunSubmitted([this, statement = std::move(statement)] mutable {
+      return Connection().Submit(std::move(statement), MaterializedQuery());
+    });
   }
+
   PreparedCache& PreparedSlot(PreparedSlotId slot) final {
     const auto index = static_cast<size_t>(slot);
     SDB_ASSERT(index < _prepared.size());
@@ -257,6 +240,23 @@ class HttpSession final : public StreamTransport<HttpSession>,
     parameters.result_eagerness = duckdb::ResultEagerness::FORCED;
     parameters.caller_drives = true;
     return parameters;
+  }
+
+  // Connection::Query() captures execution exceptions into the result's
+  // ErrorData; the manual drive must do the same (table functions
+  // THROW_SQL_ERROR), preserving the typed exception so the handlers'
+  // sqlstate->ES-error mapping still works. Connection() itself can throw
+  // (unknown / NOLOGIN role) -- keep it under the same guard so that surfaces
+  // as an ErrorData result too, not an escaped exception.
+  template<typename Submit>
+  yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunSubmitted(
+    Submit submit) {
+    try {
+      KickSend();
+      co_return co_await Drive(submit());
+    } catch (const std::exception& ex) {
+      co_return std::make_unique<duckdb::QueryResult>(duckdb::ErrorData{ex});
+    }
   }
 
   yaclib::Task<std::unique_ptr<duckdb::QueryResult>> Drive(

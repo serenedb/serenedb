@@ -305,12 +305,8 @@ bool MatchRecognizeContainsClassifier(const ParsedExpression& expr) {
   if (IsClassifier(expr) || IsClassifierField(expr)) {
     return true;
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || MatchRecognizeContainsClassifier(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr,
+                                            MatchRecognizeContainsClassifier);
 }
 
 static void ScopeToVariable(std::unique_ptr<ParsedExpression>& expr,
@@ -401,12 +397,10 @@ static bool FindUniversalReference(
       return true;
     }
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
+  return ParsedExpressionIterator::AnyChild(
     expr, [&](const ParsedExpression& child) {
-      found = found || FindUniversalReference(child, universal, spelled);
+      return FindUniversalReference(child, universal, spelled);
     });
-  return found;
 }
 
 //! What reads the rows of one pattern variable cannot also read the whole match
@@ -491,12 +485,7 @@ static bool ContainsStep(const ParsedExpression& expr) {
       return true;
     }
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || ContainsStep(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, ContainsStep);
 }
 
 static bool ContainsNavigation(const ParsedExpression& expr) {
@@ -506,12 +495,7 @@ static bool ContainsNavigation(const ParsedExpression& expr) {
       return true;
     }
   }
-  bool found = false;
-  ParsedExpressionIterator::EnumerateChildren(
-    expr, [&](const ParsedExpression& child) {
-      found = found || ContainsNavigation(child);
-    });
-  return found;
+  return ParsedExpressionIterator::AnyChild(expr, ContainsNavigation);
 }
 
 //! An aggregate reads the rows of the match and a navigation reads one of them,
@@ -600,10 +584,6 @@ std::string MatchRecognizeNavigationVariable(
 //===--------------------------------------------------------------------===//
 // DEFINE
 //===--------------------------------------------------------------------===//
-std::unique_ptr<Expression> MatchRecognizeConditionInputs::Project(
-  std::unique_ptr<Expression> value, std::string_view base) {
-  return ProjectAs(std::move(value), generated.Reserve(base));
-}
 
 std::unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(
   std::unique_ptr<Expression> value, const std::string& name) {
@@ -637,20 +617,6 @@ std::unique_ptr<Expression> MatchRecognizeConditionInputs::ProjectAs(
     Identifier(name), type,
     ColumnBinding(projection.projection_index, ProjectionIndex(index)));
 }
-
-MatchRecognizeDefineBinder::MatchRecognizeDefineBinder(
-  Binder& binder, ClientContext& context, BoundSelectNode& node,
-  MatchRecognizeConditionInputs& inputs_p,
-  const WindowExpression& window_template_p,
-  const irs::containers::FlatHashSet<std::string>& symbols_p,
-  const irs::containers::FlatHashMap<std::string, std::string>& universal_p,
-  const std::unique_ptr<Expression>& match_number_p)
-  : SelectBinder(binder, context, node),
-    inputs(inputs_p),
-    window_template(window_template_p),
-    symbols(symbols_p),
-    universal(universal_p),
-    match_number(match_number_p) {}
 
 BindResult MatchRecognizeDefineBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -916,9 +882,9 @@ BindResult MatchRecognizeDefineBinder::BindNeighbour(
   auto& window = downCast<WindowExpression>(*neighbour);
   window.SetQualifiedName(Identifier{function_name == "PREV" ? "lag" : "lead"});
   window.reference = {.builtin = sdb::catalog::Kind::WindowFunction};
-  window.GetArgumentsMutable().push_back(std::move(inner));
+  window.GetArgumentsMutable().emplace_back(std::move(inner));
   if (arguments.size() == 2) {
-    window.GetArgumentsMutable().push_back(
+    window.GetArgumentsMutable().emplace_back(
       std::move(arguments[1].GetExpressionMutable()));
   }
   // While a variable's own condition is being settled, the row it denotes is
@@ -1013,20 +979,6 @@ BindResult MatchRecognizeDefineBinder::BindNavigated(
 //===--------------------------------------------------------------------===//
 // MEASURES
 //===--------------------------------------------------------------------===//
-MatchRecognizeMeasureBinder::MatchRecognizeMeasureBinder(
-  Binder& binder, ClientContext& context, BoundSelectNode& node,
-  std::string state_p, const MatchRecognizeConfig& config_p,
-  const irs::containers::FlatHashMap<std::string, std::vector<std::string>>&
-    symbols_p,
-  const irs::containers::FlatHashMap<std::string, std::string>& universal_p,
-  bool all_rows)
-  : SelectBinder(binder, context, node),
-    state(std::move(state_p)),
-    config(config_p),
-    symbols(symbols_p),
-    universal(universal_p),
-    one_row(!all_rows),
-    running(all_rows) {}
 
 BindResult MatchRecognizeMeasureBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
@@ -1139,11 +1091,6 @@ BindResult MatchRecognizeMeasureBinder::BindExpression(
     return BindGenerated(expr_ptr, depth, root_expression);
   }
   return SelectBinder::BindExpression(expr_ptr, depth, root_expression);
-}
-
-BindResult MatchRecognizeMeasureBinder::BindAggregate(
-  FunctionExpression& expr, const sdb::catalog::Object& function, idx_t depth) {
-  return BindOverMatch(expr, depth);
 }
 
 BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression& expr,

@@ -16,6 +16,7 @@
 #include <iterator>
 #include <string_view>
 
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/execution/join/filter_pushdown.hpp"
@@ -62,10 +63,7 @@ static constexpr SpatialPredicate SPATIAL_PREDICATES[] = {
 static const SpatialPredicate* FindSpatialPredicate(
   const BoundFunctionExpression& call) {
   const std::string_view name = call.Function().GetName();
-  const auto* predicate = absl::c_find_if(
-    SPATIAL_PREDICATES,
-    [&](const SpatialPredicate& each) { return each.name == name; });
-  return predicate == std::end(SPATIAL_PREDICATES) ? nullptr : predicate;
+  return irs::FindBy(SPATIAL_PREDICATES, &SpatialPredicate::name, name);
 }
 
 static std::unique_ptr<Expression> GetInversePredicate(
@@ -148,19 +146,14 @@ static bool IsSpatialJoinPredicate(
 // Look through GEOMETRY->GEOMETRY casts down to a plain column reference
 static bool TryGetProbeColumnBinding(const Expression& expr,
                                      ColumnBinding& binding) {
-  std::reference_wrapper<const Expression> current = expr;
-  while (BoundCastExpression::IsCast(current.get())) {
-    auto& child = BoundCastExpression::Child(
-      downCast<BoundFunctionExpression>(current.get()));
-    if (child.GetReturnType().id() != LogicalTypeId::GEOMETRY) {
-      return false;
-    }
-    current = child;
-  }
-  if (current.get().GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
+  const auto& column =
+    BoundCastExpression::BelowCasts(expr, [](const auto&, const auto& child) {
+      return child.GetReturnType().id() == LogicalTypeId::GEOMETRY;
+    });
+  if (column.GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
     return false;
   }
-  binding = downCast<BoundColumnRefExpression>(current.get()).Binding();
+  binding = downCast<BoundColumnRefExpression>(column).Binding();
   return true;
 }
 
@@ -405,9 +398,8 @@ static void TrySwapAnyJoin(OptimizerPassInput& input,
 
   if (spatial_join->join_type == JoinType::INNER && !extra_predicates.empty()) {
     // Create a filter on top of the spatial join for the extra predicates
-    auto filter = std::make_unique<LogicalFilter>();
-    filter->expressions = std::move(extra_predicates);
-    filter->children.push_back(std::move(spatial_join));
+    auto filter = std::make_unique<LogicalFilter>(std::move(extra_predicates),
+                                                  std::move(spatial_join));
 
     // Replace the operator
     plan = std::move(filter);

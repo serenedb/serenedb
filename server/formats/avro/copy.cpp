@@ -22,14 +22,18 @@
 #include "iresearch/types/blob.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/string_copy.hpp"
 #include "iresearch/types/timestamp.hpp"
 #include "iresearch/types/uuid.hpp"
+#include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/json/document.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
+#include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/serializer/memory_stream.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
@@ -673,15 +677,14 @@ class AvroValueEncoder final : public AvroColumnEncoder {
 
   void Write(idx_t begin, idx_t end, data_ptr_t* cursors,
              const const_data_ptr_t* limits) const override {
-    if constexpr (std::is_same_v<OP, AvroBytesOp>) {
-      if (limits) {
-        nullable ? WriteRows<true, true>(begin, end, cursors, limits)
-                 : WriteRows<false, true>(begin, end, cursors, limits);
-        return;
-      }
-    }
-    nullable ? WriteRows<true, false>(begin, end, cursors, limits)
-             : WriteRows<false, false>(begin, end, cursors, limits);
+    const bool has_limits = std::is_same_v<OP, AvroBytesOp> && limits;
+    irs::ResolveFlags(
+      {nullable, has_limits},
+      [&]<bool NULLABLE, bool LIMITED> IRS_FORCE_INLINE {
+        if constexpr (!LIMITED || std::is_same_v<OP, AvroBytesOp>) {
+          WriteRows<NULLABLE, LIMITED>(begin, end, cursors, limits);
+        }
+      });
   }
 
  private:
@@ -830,12 +833,8 @@ class AvroStructEncoder final : public AvroColumnEncoder {
 
  private:
   optional_ptr<const AvroColumnEncoder> RejectingChild(idx_t row) const {
-    for (auto& child : children) {
-      if (child->Rejects(row)) {
-        return child.get();
-      }
-    }
-    return nullptr;
+    return irs::FindIf(children,
+                       [&](const auto& child) { return child->Rejects(row); });
   }
 
  private:
@@ -983,18 +982,12 @@ std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
 
 std::unique_ptr<AvroColumnEncoder> CreateAvroDecimalEncoder(
   const AvroWriteSchema& schema) {
-  switch (schema.type.InternalType()) {
-    case PhysicalType::INT16:
-      return CreateAvroDecimalEncoder<int16_t>(schema);
-    case PhysicalType::INT32:
-      return CreateAvroDecimalEncoder<int32_t>(schema);
-    case PhysicalType::INT64:
-      return CreateAvroDecimalEncoder<int64_t>(schema);
-    case PhysicalType::INT128:
-      return CreateAvroDecimalEncoder<hugeint_t>(schema);
-    default:
+  return irs::ResolveOr<DecimalTypes>(
+    schema.type.InternalType(),
+    [&]<typename T> { return CreateAvroDecimalEncoder<T>(schema); },
+    [&] {
       throw NotImplementedException("Unsupported decimal physical type");
-  }
+    });
 }
 
 const AvroTypeInfo& AvroTypeOf(const LogicalType& type) {

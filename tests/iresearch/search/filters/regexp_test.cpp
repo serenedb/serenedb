@@ -31,7 +31,6 @@
 #include "iresearch/search/filters/regexp.hpp"
 #include "iresearch/search/filters/rules/optimizer.hpp"
 #include "iresearch/search/filters/term.hpp"
-#include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/queries/multiterm.hpp"
 #include "iresearch/utils/error/sql_exception.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"
@@ -1110,9 +1109,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_literal) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor v;
-    const auto source =
-      irs::MakePatternSource(term, irs::PatternKind::RegexpPerl);
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), v);
+    tests::VisitPattern(segment, *reader, term, irs::PatternKind::RegexpPerl,
+                        v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(1, v.visit_calls_counter());
   }
@@ -1130,8 +1128,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_prefix) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("ab.*"));
     tests::EmptyFilterVisitor v;
-    const auto source = irs::MakePatternSource(p, irs::PatternKind::RegexpPerl);
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), v);
+    tests::VisitPattern(segment, *reader, p, irs::PatternKind::RegexpPerl, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(6, v.visit_calls_counter());
   }
@@ -1149,8 +1146,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_wildcard_like) {
   {
     auto p = irs::ViewCast<irs::byte_type>(std::string_view("a.c.*"));
     tests::EmptyFilterVisitor v;
-    const auto source = irs::MakePatternSource(p, irs::PatternKind::RegexpPerl);
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), v);
+    tests::VisitPattern(segment, *reader, p, irs::PatternKind::RegexpPerl, v);
     ASSERT_EQ(1, v.prepare_calls_counter());
     ASSERT_EQ(5, v.visit_calls_counter());
   }
@@ -1645,9 +1641,8 @@ TEST_P(RegexpFilterTestCase, by_regexp_visit_with_syntax) {
 
   auto p = irs::ViewCast<irs::byte_type>(std::string_view("\\d+"));
   {
-    const auto source = irs::MakePatternSource(p, irs::PatternKind::RegexpPerl);
     tests::EmptyFilterVisitor v;
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), v);
+    tests::VisitPattern(segment, *reader, p, irs::PatternKind::RegexpPerl, v);
   }
   ASSERT_THROW(irs::MakePatternSource(p, irs::PatternKind::RegexpPosixEre),
                irs::SqlException);

@@ -29,7 +29,9 @@ struct ExpressionBarrier {
   //! Whether evaluating this expression is observable from the outside, and it
   //! must therefore be wrapped in a barrier before it can be pushed into a
   //! secure view
-  static bool Required(const Expression& expr);
+  static bool Required(const Expression& expr) {
+    return expr.CanThrow() || expr.IsVolatile() || expr.HasSubquery();
+  }
   //! Wrap the given expression in a barrier
   static std::unique_ptr<Expression> Wrap(std::unique_ptr<Expression> expr);
 };

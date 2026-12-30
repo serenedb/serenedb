@@ -25,7 +25,6 @@
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/compiler.hpp"
 
 namespace irs {
 
@@ -59,12 +58,14 @@ struct FilterVisitor {
   virtual bool Visit(score_t boost) = 0;
 };
 
-inline void VisitTerms(const SegmentView& segment, const TermReader& field,
-                       SeekTermIterator& terms, FilterVisitor& visitor) {
+template<typename Terms, typename Visitor, typename... Args>
+void VisitTermsOf(const SegmentView& segment, const TermReader& reader,
+                  Visitor& visitor, const Args&... args) {
+  Terms terms{reader, args...};
   if (!terms.next()) {
     return;
   }
-  visitor.Prepare(segment, field, terms);
+  visitor.Prepare(segment, reader, terms.GetImpl());
   VisitTerms(terms, visitor);
 }
 

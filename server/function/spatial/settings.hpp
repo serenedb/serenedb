@@ -24,8 +24,12 @@ struct AxisOrder final : FunctionData {
   static std::unique_ptr<FunctionData> Bind(BindScalarFunctionInput& input);
   static const AxisOrder& Get(const ExpressionState& state);
 
-  std::unique_ptr<FunctionData> Copy() const final;
-  bool Equals(const FunctionData& other) const final;
+  std::unique_ptr<FunctionData> Copy() const final {
+    return std::make_unique<AxisOrder>(always_xy);
+  }
+  bool Equals(const FunctionData& other) const final {
+    return always_xy == downCast<AxisOrder>(other).always_xy;
+  }
 
   sgl::vertex_xy ToLatLon(const sgl::vertex_xy& vertex) const {
     return always_xy ? sgl::vertex_xy{vertex.y, vertex.x} : vertex;

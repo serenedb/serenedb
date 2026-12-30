@@ -26,18 +26,6 @@
 
 namespace duckdb {
 
-PlanEnumerator::PlanEnumerator(QueryGraphManager& query_graph_manager,
-                               CostModel& cost_model,
-                               const QueryGraphEdges& query_graph)
-  : query_graph(query_graph),
-    query_graph_manager(query_graph_manager),
-    cost_model(cost_model) {}
-
-const reference_map_t<JoinRelationSet, std::unique_ptr<DPJoinNode>>&
-PlanEnumerator::GetPlans() const {
-  return plans;
-}
-
 const std::vector<std::reference_wrapper<NeighborInfo>>&
 PlanEnumerator::GetConnections(JoinRelationSet& left, JoinRelationSet& right) {
   auto [entry, inserted] = connection_cache[left].try_emplace(right);
@@ -62,7 +50,7 @@ PlanEnumerator::GetAllNeighborRelationSets(
   const auto count = (idx_t{1} << neighbors.size()) - 1;
   subsets.reserve(count);
   for (const auto neighbor : neighbors) {
-    subsets.push_back(set_manager.GetJoinRelation(neighbor));
+    subsets.emplace_back(set_manager.GetJoinRelation(neighbor));
   }
   for (idx_t i = 0; i < subsets.size(); i++) {
     auto& subset = subsets[i].get();
@@ -70,7 +58,7 @@ PlanEnumerator::GetAllNeighborRelationSets(
       absl::c_upper_bound(neighbors, subset.relations[subset.count - 1]);
     for (auto next = static_cast<idx_t>(greater - neighbors.begin());
          next < neighbors.size(); next++) {
-      subsets.push_back(set_manager.Union(subset, subsets[next]));
+      subsets.emplace_back(set_manager.Union(subset, subsets[next]));
     }
   }
   SDB_ASSERT(subsets.size() == count);
@@ -98,7 +86,7 @@ std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
                                                     right.set)) {
       continue;
     }
-    applicable_connections.push_back(connection);
+    applicable_connections.emplace_back(connection);
     optional_ptr<JoinCandidate> candidate;
     for (auto& entry : candidates) {
       if (entry.join_operator == connection.join_operator &&
@@ -113,9 +101,7 @@ std::unique_ptr<DPJoinNode> PlanEnumerator::CreateJoinTree(
       candidate->join_operator = connection.join_operator;
       candidate->generated_cross_product = connection.generated_cross_product;
     }
-    candidate->predicates.insert(candidate->predicates.end(),
-                                 connection.predicates.begin(),
-                                 connection.predicates.end());
+    candidate->predicates.append_range(connection.predicates);
     idx_t priority = 0;
     if (!connection.predicates.empty()) {
       priority = 3;
@@ -219,6 +205,12 @@ bool PlanEnumerator::TryEmitPair(
   return true;
 }
 
+bool PlanEnumerator::TryEmitConnected(JoinRelationSet& left,
+                                      JoinRelationSet& right) {
+  const auto& connections = GetConnections(left, right);
+  return connections.empty() || TryEmitPair(left, right, connections);
+}
+
 bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
   const auto num_relations =
     query_graph_manager.relation_manager.NumRelations();
@@ -251,14 +243,8 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
     // do a connectedness check before we can emit it
     auto& neighbor_relation =
       query_graph_manager.set_manager.GetJoinRelation(neighbor);
-    auto& connections = GetConnections(node, neighbor_relation);
-    if (!connections.empty()) {
-      if (!TryEmitPair(node, neighbor_relation, connections)) {
-        return false;
-      }
-    }
-
-    if (!EnumerateCmpRecursive(node, neighbor_relation, exclusion_set)) {
+    if (!TryEmitConnected(node, neighbor_relation) ||
+        !EnumerateCmpRecursive(node, neighbor_relation, exclusion_set)) {
       return false;
     }
 
@@ -267,34 +253,27 @@ bool PlanEnumerator::EmitCSG(JoinRelationSet& node) {
   return true;
 }
 
-bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
-                                           JoinRelationSet& right,
-                                           irs::DynamicBitset& exclusion_set) {
-  // get the neighbors of the second relation under the exclusion set
-  const auto neighbors = query_graph.GetNeighbors(right, exclusion_set);
+template<typename Emit, typename Enumerate>
+bool PlanEnumerator::EnumerateGrown(JoinRelationSet& set,
+                                    irs::DynamicBitset& exclusion_set,
+                                    Emit&& emit, Enumerate&& enumerate) {
+  const auto neighbors = query_graph.GetNeighbors(set, exclusion_set);
   if (neighbors.empty()) {
     return true;
   }
 
   auto& all_subset = GetAllNeighborRelationSets(neighbors);
-  std::vector<std::reference_wrapper<JoinRelationSet>> union_sets;
-  union_sets.reserve(all_subset.size());
+  std::vector<std::reference_wrapper<JoinRelationSet>> grown_sets;
+  grown_sets.reserve(all_subset.size());
   for (auto& neighbor : all_subset) {
-    // emit the combinations of this node and its neighbors
-    auto& combined_set =
-      query_graph_manager.set_manager.Union(right, neighbor.get());
-    // If combined_set.count == right.count, This means we found a neighbor that
+    auto& grown = query_graph_manager.set_manager.Union(set, neighbor.get());
+    // If grown.count == set.count, This means we found a neighbor that
     // has been present before This means we didn't set exclusion_set correctly.
-    D_ASSERT(combined_set.count > right.count);
-    if (plans.find(combined_set) != plans.end()) {
-      auto& connections = GetConnections(left, combined_set);
-      if (!connections.empty()) {
-        if (!TryEmitPair(left, combined_set, connections)) {
-          return false;
-        }
-      }
+    D_ASSERT(grown.count > set.count);
+    if (plans.contains(grown) && !emit(grown)) {
+      return false;
     }
-    union_sets.push_back(combined_set);
+    grown_sets.emplace_back(grown);
   }
 
   for (const auto neighbor : neighbors) {
@@ -305,55 +284,27 @@ bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
       exclusion_set.unset(neighbor.index);
     }
   };
+  return absl::c_all_of(grown_sets, enumerate);
+}
 
-  // recursively enumerate the sets
-  for (idx_t i = 0; i < union_sets.size(); i++) {
-    if (!EnumerateCmpRecursive(left, union_sets[i], exclusion_set)) {
-      return false;
-    }
-  }
-  return true;
+bool PlanEnumerator::EnumerateCmpRecursive(JoinRelationSet& left,
+                                           JoinRelationSet& right,
+                                           irs::DynamicBitset& exclusion_set) {
+  return EnumerateGrown(
+    right, exclusion_set,
+    [&](JoinRelationSet& grown) { return TryEmitConnected(left, grown); },
+    [&](JoinRelationSet& grown) {
+      return EnumerateCmpRecursive(left, grown, exclusion_set);
+    });
 }
 
 bool PlanEnumerator::EnumerateCSGRecursive(JoinRelationSet& node,
                                            irs::DynamicBitset& exclusion_set) {
-  // find neighbors of S under the exclusion set
-  const auto neighbors = query_graph.GetNeighbors(node, exclusion_set);
-  if (neighbors.empty()) {
-    return true;
-  }
-
-  auto& all_subset = GetAllNeighborRelationSets(neighbors);
-  std::vector<std::reference_wrapper<JoinRelationSet>> union_sets;
-  union_sets.reserve(all_subset.size());
-  for (auto& neighbor : all_subset) {
-    // emit the combinations of this node and its neighbors
-    auto& new_set = query_graph_manager.set_manager.Union(node, neighbor.get());
-    D_ASSERT(new_set.count > node.count);
-    if (plans.find(new_set) != plans.end()) {
-      if (!EmitCSG(new_set)) {
-        return false;
-      }
-    }
-    union_sets.push_back(new_set);
-  }
-
-  for (const auto neighbor : neighbors) {
-    exclusion_set.set(neighbor.index);
-  }
-  const absl::Cleanup restore = [&] {
-    for (const auto neighbor : neighbors) {
-      exclusion_set.unset(neighbor.index);
-    }
-  };
-
-  // recursively enumerate the sets
-  for (idx_t i = 0; i < union_sets.size(); i++) {
-    if (!EnumerateCSGRecursive(union_sets[i], exclusion_set)) {
-      return false;
-    }
-  }
-  return true;
+  return EnumerateGrown(
+    node, exclusion_set, [&](JoinRelationSet& grown) { return EmitCSG(grown); },
+    [&](JoinRelationSet& grown) {
+      return EnumerateCSGRecursive(grown, exclusion_set);
+    });
 }
 
 bool PlanEnumerator::SolveJoinOrderExactly() {
@@ -393,7 +344,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
     join_relations;  // T in the paper
   for (idx_t i = 0; i < query_graph_manager.relation_manager.NumRelations();
        i++) {
-    join_relations.push_back(
+    join_relations.emplace_back(
       query_graph_manager.set_manager.GetJoinRelation(RelationIndex(i)));
   }
   struct PairCost {
@@ -426,7 +377,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
       auto left = join_relations[i];
       for (idx_t j = i + 1; j < join_relations.size(); j++) {
         auto right = join_relations[j];
-        auto key = std::make_pair(&left.get(), &right.get());
+        const std::pair key{&left.get(), &right.get()};
         auto entry = pair_costs.find(key);
         if (entry == pair_costs.end()) {
           PairCost pair_cost;
@@ -510,7 +461,7 @@ bool PlanEnumerator::SolveJoinOrderApproximately() {
     D_ASSERT(best_right > best_left);
     join_relations.erase(join_relations.begin() + (int64_t)best_right);
     join_relations.erase(join_relations.begin() + (int64_t)best_left);
-    join_relations.push_back(new_set);
+    join_relations.emplace_back(new_set);
   }
   return true;
 }

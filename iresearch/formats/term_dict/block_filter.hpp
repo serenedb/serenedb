@@ -34,6 +34,7 @@
 #include "iresearch/formats/term_dict/block.hpp"
 #include "iresearch/utils/automaton/regexp_acceptor.hpp"
 #include "iresearch/utils/bits/byte_set.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/string/string.hpp"
@@ -471,8 +472,7 @@ class InfixFilter {
       const auto symbol = SymbolAt(decoder, code);
       _codes[code] = Pieces(symbol);
       for (size_t i = 0; i != symbol.size(); ++i) {
-        holders[symbol[i]] +=
-          symbol.substr(0, i).find(symbol[i]) == bytes_view::npos;
+        holders[symbol[i]] += !symbol.substr(0, i).contains(symbol[i]);
       }
     }
     const auto anchor =
@@ -480,7 +480,7 @@ class InfixFilter {
         return holders[lhs] < holders[rhs];
       });
     for (size_t code = 0; code != fsst::kEscape; ++code) {
-      if (SymbolAt(decoder, code).find(anchor) != bytes_view::npos) {
+      if (SymbolAt(decoder, code).contains(anchor)) {
         _anchors.Add(static_cast<byte_type>(code));
       }
     }
@@ -502,7 +502,7 @@ class InfixFilter {
 
   uint64_t Pieces(bytes_view symbol) const noexcept {
     const size_t m = _infix.size();
-    uint64_t pieces = symbol.find(_infix) != bytes_view::npos;
+    uint64_t pieces = symbol.contains(_infix);
     for (size_t k = 1; k != m; ++k) {
       const auto rest = _infix.substr(k);
       if (symbol.size() >= rest.size() ? symbol.starts_with(rest)
@@ -546,7 +546,7 @@ class InfixFilter {
   void PrefixHits(const BlockView& view) {
     _prefix_hits.clear();
     const auto prefix = Prefix(view);
-    _prefix_holds = prefix.find(_infix) != bytes_view::npos;
+    _prefix_holds = prefix.contains(_infix);
     if (_prefix_holds) {
       return;
     }

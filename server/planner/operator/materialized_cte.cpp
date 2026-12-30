@@ -31,17 +31,4 @@ bool CTEFilterDependency::MatchesConsumers(
   return row_scans == 1 && domain_scans == 1;
 }
 
-InsertionOrderPreservingMap<std::string>
-LogicalMaterializedCTE::ParamsToString() const {
-  InsertionOrderPreservingMap<std::string> result;
-  result["CTE Name"] = ctename.GetIdentifierName();
-  result["Table Index"] = absl::StrCat(table_index.index);
-  SetParamsEstimatedCardinality(result);
-  return result;
-}
-
-std::vector<TableIndex> LogicalMaterializedCTE::GetTableIndex() const {
-  return std::vector<TableIndex>{table_index};
-}
-
 }  // namespace duckdb

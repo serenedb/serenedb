@@ -33,7 +33,6 @@
 namespace irs::pg {
 
 inline constexpr size_t kMoneyText = sizeof("-$92,233,720,368,547,758.08") - 1;
-inline constexpr int64_t kMoneyThousand = 100'000;
 
 std::optional<irs::pg::SqlErrorData> TryParseMoney(std::string_view text,
                                                    duckdb::hugeint_t& money);

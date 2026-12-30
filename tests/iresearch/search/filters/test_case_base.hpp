@@ -37,8 +37,8 @@
 #include "iresearch/search/scorers/score_function.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
 #include "iresearch/search/scorers/tfidf.hpp"
+#include "iresearch/search/terms/acceptor.hpp"
 #include "iresearch/utils/basic_types.hpp"
-#include "iresearch/utils/meta/singleton.hpp"
 #include "iresearch/utils/meta/type_limits.hpp"
 #include "tests/iresearch/index/index_test.hpp"
 #include "tests/iresearch/tests_shared.hpp"
@@ -66,6 +66,18 @@ void VisitTermSet(const irs::SegmentView& segment, const irs::TermReader& field,
     return;
   }
   irs::VisitTerms(itr, visitor);
+}
+
+inline void VisitPattern(const irs::SegmentView& segment,
+                         const irs::TermReader& field, irs::bytes_view pattern,
+                         irs::PatternKind kind, irs::FilterVisitor& visitor) {
+  const auto source = irs::MakePatternSource(pattern, kind);
+  const auto terms = source->Iterator(field);
+  if (!terms->next()) {
+    return;
+  }
+  visitor.Prepare(segment, field, *terms);
+  irs::VisitTerms(*terms, visitor);
 }
 
 template<typename F>
@@ -625,26 +637,6 @@ class FilterTestCaseBase : public IndexTestBase {
                              std::span<const irs::SegmentView> index,
                              ScoredDocs& result, Costs& result_costs,
                              std::string_view source_location);
-};
-
-struct EmptyTermReader : irs::Singleton<EmptyTermReader>, irs::TermReader {
-  irs::SeekTermIterator::ptr iterator() const final {
-    return irs::SeekTermIterator::empty();
-  }
-
-  const irs::FieldMeta& meta() const final {
-    static irs::FieldMeta gEmpty;
-    return gEmpty;
-  }
-
-  // total number of terms
-  size_t size() const final { return 0; }
-
-  // total number of documents
-  uint64_t docs_count() const final { return 0; }
-
-  irs::bytes_view min() const final { return {}; }
-  irs::bytes_view max() const final { return {}; }
 };
 
 class EmptyFilterVisitor : public irs::FilterVisitor {

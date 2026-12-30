@@ -1,0 +1,34 @@
+control substitution on
+
+statement ok
+SET GLOBAL threads = 4;
+
+statement ok
+COPY (SELECT 1 AS p, 42 AS v) TO '${__TEST_DIR__}/occupied.parquet'
+(FORMAT PARQUET, PARTITION_BY (p), FILENAME_PATTERN 'part_{i}');
+
+foreach workers 1 4
+
+statement ok
+SET SESSION threads = ${workers};
+
+statement error
+COPY (SELECT i FROM range(4096) t(i)) TO '${__TEST_DIR__}/occupied.parquet'
+(FORMAT PARQUET, PRESERVE_ORDER true, USE_TMP_FILE true);
+----
+db error: ERROR: Could not rename file "<slt:ignore>/tmp_occupied.parquet" to "<slt:ignore>/occupied.parquet": Is a directory
+
+
+query
+SELECT count(*) AS temporary_files FROM glob('${__TEST_DIR__}/tmp_occupied.parquet');
+----
+temporary_files
+0
+
+query
+SELECT v FROM read_parquet('${__TEST_DIR__}/occupied.parquet/p=1/part_0.parquet');
+----
+v
+42
+
+endloop

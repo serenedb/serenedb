@@ -58,7 +58,9 @@ class TreeRenderer {
   //! writes straight to the output stream), so it is never created for the
   //! string-producing paths. Formats can override this to provide a
   //! highlighting-aware sink.
-  virtual std::unique_ptr<BaseTreeRenderer> GetPrintRenderer();
+  virtual std::unique_ptr<BaseTreeRenderer> GetPrintRenderer() {
+    return std::make_unique<PrinterTreeRenderer>();
+  }
   //! Create a renderer for the given format, consulting the pluggable registry
   //! and configuring built-ins from the client's "profiling_renderer_settings".
   //! Matched case-insensitively; throws if unknown, nullptr for "no_output".

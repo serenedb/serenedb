@@ -112,25 +112,9 @@ class ParquetDecodeUtils {
   }
 
   //===--------------------------------------------------------------------===//
-  // Zigzag and varint, through EncodingUtil
+  // Varint, through EncodingUtil
   //===--------------------------------------------------------------------===//
  public:
-  template<typename UNSIGNED>
-  static
-    typename std::enable_if<std::is_unsigned<UNSIGNED>::value,
-                            typename std::make_signed<UNSIGNED>::type>::type
-    ZigzagToInt(UNSIGNED x) {
-    return EncodingUtil::ZigZagDecode(x);
-  }
-
-  template<typename SIGNED>
-  static
-    typename std::enable_if<std::is_signed<SIGNED>::value,
-                            typename std::make_unsigned<SIGNED>::type>::type
-    IntToZigzag(SIGNED x) {
-    return EncodingUtil::ZigZagEncode(x);
-  }
-
   template<typename T>
   static T VarintDecode(ByteBuffer& buf) {
     buf.available(1);

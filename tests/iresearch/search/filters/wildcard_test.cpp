@@ -27,7 +27,6 @@
 #include "iresearch/search/filters/prefix.hpp"
 #include "iresearch/search/filters/rules/optimizer.hpp"
 #include "iresearch/search/filters/term.hpp"
-#include "iresearch/search/filters/visitor.hpp"
 #include "iresearch/search/filters/wildcard.hpp"
 #include "iresearch/search/queries/multiterm.hpp"
 #include "tests/iresearch/search/filters/test_case_base.hpp"
@@ -442,9 +441,8 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto term = irs::ViewCast<irs::byte_type>(std::string_view("abc"));
     tests::EmptyFilterVisitor visitor;
-    const auto source =
-      irs::MakePatternSource(term, irs::PatternKind::Wildcard);
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), visitor);
+    tests::VisitPattern(segment, *reader, term, irs::PatternKind::Wildcard,
+                        visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(1, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{
@@ -458,9 +456,8 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto prefix = irs::ViewCast<irs::byte_type>(std::string_view("ab%"));
     tests::EmptyFilterVisitor visitor;
-    const auto source =
-      irs::MakePatternSource(prefix, irs::PatternKind::Wildcard);
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), visitor);
+    tests::VisitPattern(segment, *reader, prefix, irs::PatternKind::Wildcard,
+                        visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(6, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{
@@ -478,9 +475,8 @@ TEST_P(WildcardFilterTestCase, visit) {
   {
     auto wildcard = irs::ViewCast<irs::byte_type>(std::string_view("a_c%"));
     tests::EmptyFilterVisitor visitor;
-    const auto source =
-      irs::MakePatternSource(wildcard, irs::PatternKind::Wildcard);
-    irs::VisitTerms(segment, *reader, *source->Iterator(*reader), visitor);
+    tests::VisitPattern(segment, *reader, wildcard, irs::PatternKind::Wildcard,
+                        visitor);
     ASSERT_EQ(1, visitor.prepare_calls_counter());
     ASSERT_EQ(5, visitor.visit_calls_counter());
     ASSERT_EQ((std::vector<std::pair<std::string_view, irs::score_t>>{

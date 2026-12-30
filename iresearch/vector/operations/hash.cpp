@@ -14,6 +14,7 @@
 #include "iresearch/types/hash.hpp"
 
 #include "iresearch/types/null_value.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/value_operations.hpp"
 #include "iresearch/utils/compiler.hpp"
@@ -126,7 +127,7 @@ void StructLoopHash(const Vector& input, Vector& hashes,
   if (children.empty()) {
     // an empty struct has no fields to hash: for the first hash every row gets
     // the same constant value.
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       hashes.SetVectorType(VectorType::CONSTANT_VECTOR);
       FlatVector::SetSize(hashes, count_t(count));
       *ConstantVector::GetData<hash_t>(hashes) =
@@ -135,8 +136,8 @@ void StructLoopHash(const Vector& input, Vector& hashes,
     return;
   }
   idx_t col_no = 0;
-  if (HAS_RSEL) {
-    if (FIRST_HASH) {
+  if constexpr (HAS_RSEL) {
+    if constexpr (FIRST_HASH) {
       VectorOperations::Hash(children[col_no++], hashes, *rsel, count);
     } else {
       VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
@@ -145,7 +146,7 @@ void StructLoopHash(const Vector& input, Vector& hashes,
       VectorOperations::CombineHash(hashes, children[col_no++], *rsel, count);
     }
   } else {
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       VectorOperations::Hash(children[col_no++], hashes, count);
     } else {
       VectorOperations::CombineHash(hashes, children[col_no++], count);
@@ -220,7 +221,7 @@ struct ListHashOp {
       if (idata.validity.RowIsValid(lidx) && entry.length > 0) {
         unprocessed.set_index(remaining++, ridx);
         cursor.set_index(ridx, entry.offset);
-      } else if (FIRST_HASH) {
+      } else if constexpr (FIRST_HASH) {
         hdata[ridx] = HashOp::NULL_HASH;
       }
       // Empty or NULL non-first elements have no effect.
@@ -233,7 +234,7 @@ struct ListHashOp {
 
     // Merge the first position hash into the main hash
     idx_t position = 1;
-    if (FIRST_HASH) {
+    if constexpr (FIRST_HASH) {
       remaining = 0;
       for (idx_t i = 0; i < count; ++i) {
         const auto ridx = unprocessed.get_index(i);
@@ -306,14 +307,14 @@ struct ArrayHashOp {
       for (idx_t i = 0; i < count; i++) {
         auto lidx = idata.sel->get_index(i);
         if (idata.validity.RowIsValid(lidx)) {
-          if (FIRST_HASH) {
+          if constexpr (FIRST_HASH) {
             hdata[i] = 0;
           }
           for (idx_t j = 0; j < array_size; j++) {
             auto offset = lidx * array_size + j;
             hdata[i] = CombineHashScalar(hdata[i], chdata[offset]);
           }
-        } else if (FIRST_HASH) {
+        } else if constexpr (FIRST_HASH) {
           hdata[i] = HashOp::NULL_HASH;
         }
       }
@@ -336,7 +337,7 @@ struct ArrayHashOp {
           VectorOperations::Hash(dict_vec, array_hashes, array_size);
           auto ahdata = FlatVector::GetDataMutable<hash_t>(array_hashes);
 
-          if (FIRST_HASH) {
+          if constexpr (FIRST_HASH) {
             hdata[ridx] = 0;
           }
           // Combine the hashes of the array
@@ -345,7 +346,7 @@ struct ArrayHashOp {
             // Clear the hash for the next iteration
             ahdata[j] = 0;
           }
-        } else if (FIRST_HASH) {
+        } else if constexpr (FIRST_HASH) {
           hdata[ridx] = HashOp::NULL_HASH;
         }
       }
@@ -357,62 +358,28 @@ template<bool HAS_RSEL>
 void HashTypeSwitch(const Vector& input, Vector& result,
                     const SelectionVector* rsel, idx_t count) {
   D_ASSERT(result.GetType().id() == LogicalType::HASH);
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedLoopHash<HAS_RSEL, int8_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT16:
-      TemplatedLoopHash<HAS_RSEL, int16_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT32:
-      TemplatedLoopHash<HAS_RSEL, int32_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT64:
-      TemplatedLoopHash<HAS_RSEL, int64_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedLoopHash<HAS_RSEL, uint8_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedLoopHash<HAS_RSEL, uint16_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedLoopHash<HAS_RSEL, uint32_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedLoopHash<HAS_RSEL, uint64_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::INT128:
-      TemplatedLoopHash<HAS_RSEL, hugeint_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedLoopHash<HAS_RSEL, uhugeint_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedLoopHash<HAS_RSEL, float>(input, result, rsel, count);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedLoopHash<HAS_RSEL, double>(input, result, rsel, count);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedLoopHash<HAS_RSEL, interval_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedLoopHash<HAS_RSEL, string_t>(input, result, rsel, count);
-      break;
-    case PhysicalType::STRUCT:
-      StructLoopHash<HAS_RSEL, true>(input, result, rsel, count);
-      break;
-    case PhysicalType::LIST:
-      NestedLoopHash<ListHashOp, HAS_RSEL, true>(input, result, rsel, count);
-      break;
-    case PhysicalType::ARRAY:
-      NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel, count);
-      break;
-    default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for hash");
-  }
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    input.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedLoopHash<HAS_RSEL, T>(input, result, rsel, count);
+    },
+    [&] {
+      switch (input.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          StructLoopHash<HAS_RSEL, true>(input, result, rsel, count);
+          break;
+        case PhysicalType::LIST:
+          NestedLoopHash<ListHashOp, HAS_RSEL, true>(input, result, rsel,
+                                                     count);
+          break;
+        case PhysicalType::ARRAY:
+          NestedLoopHash<ArrayHashOp, HAS_RSEL, true>(input, result, rsel,
+                                                      count);
+          break;
+        default:
+          throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+      }
+    });
 }
 
 template<bool HAS_RSEL, typename T, bool INPUT_IS_ALREADY_HASH>
@@ -443,7 +410,7 @@ void TightLoopCombineHashConstant(
 }
 
 template<bool HAS_RSEL, bool HAS_SEL, typename T, bool INPUT_IS_ALREADY_HASH>
-static inline void TightLoopCombineHash(
+inline void TightLoopCombineHash(
   const T* IRS_RESTRICT ldata, hash_t* IRS_RESTRICT const hash_data,
   const SelectionVector* IRS_RESTRICT const rsel, const idx_t count,
   const SelectionVector* IRS_RESTRICT const sel_vector,
@@ -517,64 +484,28 @@ template<bool HAS_RSEL>
 void CombineHashTypeSwitch(Vector& hashes, const Vector& input,
                            const SelectionVector* rsel, idx_t count) {
   D_ASSERT(hashes.GetType().id() == LogicalType::HASH);
-  switch (input.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      TemplatedLoopCombineHash<HAS_RSEL, int8_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT16:
-      TemplatedLoopCombineHash<HAS_RSEL, int16_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT32:
-      TemplatedLoopCombineHash<HAS_RSEL, int32_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT64:
-      TemplatedLoopCombineHash<HAS_RSEL, int64_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT8:
-      TemplatedLoopCombineHash<HAS_RSEL, uint8_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT16:
-      TemplatedLoopCombineHash<HAS_RSEL, uint16_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT32:
-      TemplatedLoopCombineHash<HAS_RSEL, uint32_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT64:
-      TemplatedLoopCombineHash<HAS_RSEL, uint64_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INT128:
-      TemplatedLoopCombineHash<HAS_RSEL, hugeint_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::UINT128:
-      TemplatedLoopCombineHash<HAS_RSEL, uhugeint_t>(input, hashes, rsel,
-                                                     count);
-      break;
-    case PhysicalType::FLOAT:
-      TemplatedLoopCombineHash<HAS_RSEL, float>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::DOUBLE:
-      TemplatedLoopCombineHash<HAS_RSEL, double>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::INTERVAL:
-      TemplatedLoopCombineHash<HAS_RSEL, interval_t>(input, hashes, rsel,
-                                                     count);
-      break;
-    case PhysicalType::VARCHAR:
-      TemplatedLoopCombineHash<HAS_RSEL, string_t>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::STRUCT:
-      StructLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::LIST:
-      NestedLoopHash<ListHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
-      break;
-    case PhysicalType::ARRAY:
-      NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel, count);
-      break;
-    default:
-      throw InvalidTypeException(input.GetType(), "Invalid type for hash");
-  }
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    input.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      TemplatedLoopCombineHash<HAS_RSEL, T>(input, hashes, rsel, count);
+    },
+    [&] {
+      switch (input.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          StructLoopHash<HAS_RSEL, false>(input, hashes, rsel, count);
+          break;
+        case PhysicalType::LIST:
+          NestedLoopHash<ListHashOp, HAS_RSEL, false>(input, hashes, rsel,
+                                                      count);
+          break;
+        case PhysicalType::ARRAY:
+          NestedLoopHash<ArrayHashOp, HAS_RSEL, false>(input, hashes, rsel,
+                                                       count);
+          break;
+        default:
+          throw InvalidTypeException(input.GetType(), "Invalid type for hash");
+      }
+    });
 }
 
 }  // namespace
@@ -605,10 +536,6 @@ void VectorOperations::Hash(const Vector& input, Vector& result,
   } else {
     HashTypeSwitch<true>(input, result, &sel, count);
   }
-}
-
-void VectorOperations::Hash(const Vector& input, Vector& result) {
-  Hash(input, result, input.size());
 }
 
 void VectorOperations::CombineHash(Vector& hashes, const Vector& input,

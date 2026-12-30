@@ -27,7 +27,9 @@ class LogicalDependentJoin : public LogicalComparisonJoin {
     LogicalOperatorType::LOGICAL_DEPENDENT_JOIN;
 
  public:
-  explicit LogicalDependentJoin(JoinType type);
+  explicit LogicalDependentJoin(JoinType join_type)
+    : LogicalComparisonJoin(join_type,
+                            LogicalOperatorType::LOGICAL_DEPENDENT_JOIN) {}
 
   //! The condition of the dependent join, if any
   std::unique_ptr<Expression> condition;

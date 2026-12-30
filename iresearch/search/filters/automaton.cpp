@@ -35,10 +35,6 @@ namespace irs {
 AutomatonOptions::AutomatonOptions(bytes_view pattern, PatternKind kind)
   : pattern{pattern}, source{MakePatternSource(pattern, kind)}, kind{kind} {}
 
-AutomatonOptions::AutomatonOptions(bytes_view pattern,
-                                   TermAcceptorSource::ptr source)
-  : pattern{pattern}, source{std::move(source)}, kind{PatternKind::Fused} {}
-
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().source);

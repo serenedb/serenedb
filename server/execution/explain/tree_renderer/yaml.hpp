@@ -16,11 +16,6 @@
 
 namespace duckdb {
 
-class LogicalOperator;
-class PhysicalOperator;
-class Pipeline;
-struct PipelineRenderNode;
-
 class YAMLTreeRenderer : public TreeRenderer {
  public:
   explicit YAMLTreeRenderer() {}
@@ -29,7 +24,9 @@ class YAMLTreeRenderer : public TreeRenderer {
  public:
   void Render(const ProfilingNode& op, BaseTreeRenderer& ss) override;
 
-  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override;
+  void ToStreamInternal(RenderTree& root, BaseTreeRenderer& ss) override {
+    RenderRecursive(root, ss, 0, 0, 0);
+  }
   bool UsesRawKeyNames() override { return false; }
 
  private:

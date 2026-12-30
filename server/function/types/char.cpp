@@ -72,13 +72,11 @@ bool CharToInteger(duckdb::Vector& source, duckdb::Vector& result,
   return true;
 }
 
-constexpr size_t kNameSize = 64;
-
 std::optional<duckdb::string_t> CharOfName(duckdb::string_t name,
                                            int64_t place) {
   const auto text = name.AsView();
   const auto index = static_cast<uint64_t>(place);
-  if (index >= std::max(text.size(), kNameSize)) {
+  if (index >= std::max(text.size(), kNameDataLen)) {
     return std::nullopt;
   }
   char buffer[kCharText];

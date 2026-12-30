@@ -182,7 +182,7 @@ duckdb::idx_t EmitFromUnit(ScanGlobalState& g, ColScanLocalState& l,
       }
       l.winner_reader->NoteKeys(output);
     }
-    if (l.first_unit) [[unlikely]] {
+    if (l.first_unit && !g.trial->IsDecided()) [[unlikely]] {
       output.SetChildCardinality(produced);
       if (g.trial->Look(*l.first_unit, output)) {
         LeaveFirstUnit(g, l, l.doc_cursor + take);

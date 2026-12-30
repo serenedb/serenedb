@@ -22,6 +22,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -105,7 +106,7 @@ KeySample KeySampler::Summarize(size_t top) const {
   static constexpr size_t kSlotsPerRun = 2;
   static constexpr double kFrequentKeys = 256;
   KeySample sample;
-  std::vector<HashRuns> looks;
+  std::vector<const KeyLook*> looks;
   size_t runs = 0;
   double rows_per_window = 0;
   size_t places = 0;
@@ -117,7 +118,7 @@ KeySample KeySampler::Summarize(size_t top) const {
     if (!place.look) {
       continue;
     }
-    looks.push_back(place.look->Runs());
+    looks.push_back(place.look.get());
     runs += place.look->Runs().size();
     rows_per_window += static_cast<double>(place.look->Rows()) /
                        static_cast<double>(place.windows);
@@ -134,9 +135,9 @@ KeySample KeySampler::Summarize(size_t top) const {
   const size_t mask = keys.size() - 1;
   std::array<Load, kLoads> loads{};
   uint8_t number = 0;
-  for (const auto look : looks) {
+  for (const auto* const look : looks) {
     ++number;
-    for (const uint64_t run : look) {
+    for (const uint64_t run : look->Runs()) {
       const uint64_t key = HashRun::KeyOf(run);
       size_t slot = HashRun::PartOf(run) & mask;
       while (keys[slot].met.places != 0 && keys[slot].key != key) {
@@ -150,10 +151,24 @@ KeySample KeySampler::Summarize(size_t top) const {
       load.met.In(number);
     }
   }
+  std::array<size_t, kMostPlaces> once{};
   for (const auto& key : keys) {
     sample.keys += key.met.places != 0;
-    sample.once += key.met.places == 1;
     sample.twice += key.met.places == 2;
+    if (key.met.places == 1) {
+      sample.once += 1;
+      ++once[key.met.last_place - 1];
+    }
+  }
+  double squares = 0;
+  for (size_t i = 0; i < looks.size(); ++i) {
+    const double expected =
+      sample.once / sample.rows * static_cast<double>(looks[i]->Rows());
+    squares += std::pow(static_cast<double>(once[i]) - expected, 2);
+  }
+  if (looks.size() > 1) {
+    sample.error_of_once =
+      std::sqrt(squares * sample.places / (sample.places - 1));
   }
   const auto last =
     std::partition(loads.begin(), loads.end(), [&](const Load& load) {

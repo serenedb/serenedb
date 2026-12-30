@@ -188,29 +188,72 @@ void TopGroups::StartTrial(duckdb::ClientContext& context, size_t places,
 
 void TopGroups::Leave(duckdb::ClientContext& context, size_t place,
                       size_t windows) {
-  if (const auto sample = _sampler->Leave(place, windows, _limit);
-      sample && PaysToCount(context, *sample)) {
-    _counts_first.store(true, std::memory_order_relaxed);
+  if (IsDecided()) {
+    return;
+  }
+  const auto sample = _sampler->Leave(place, windows, _limit);
+  if (!sample) {
+    return;
+  }
+  if (const auto pays = PaysToCount(context, *sample)) {
+    _sampler->Stop();
+    _counts_first.store(*pays, std::memory_order_relaxed);
   }
 }
 
-bool TopGroups::PaysToCount(duckdb::ClientContext& context,
-                            const KeySample& sample) const {
+std::optional<bool> TopGroups::PaysToCount(duckdb::ClientContext& context,
+                                           const KeySample& sample) const {
   static const char* const kLog = std::getenv("RULE_LOG");
   static const bool kForce = std::getenv("FORCE_COUNT");
+  static const auto knob = [](const char* name, double usual) {
+    const char* const value = std::getenv(name);
+    return value ? std::atof(value) : usual;
+  };
+  static const double kGroup = knob("ROWS_PER_GROUP", 4);
+  static const double kAggregate = knob("ROWS_PER_AGGREGATE", 0.25);
+  static const double kWinner = knob("ROWS_PER_WINNER", 2);
+  static const double kFixed = knob("ROWS_PER_THREAD", 200000);
+  static const double kMargin = knob("MARGIN", 0.1);
   const double threads = duckdb::TaskScheduler::QueryThreads(context);
+  const double groups = sample.places > 1 ? sample.Groups() : 0;
   if (kLog) {
     fprintf(stderr,
             "seen places %.0f rows %.0f runs %.0f keys %.0f once %.0f twice "
             "%.0f topruns %.0f toprows %.0f "
-            "table %.0f groups %.0f estimate 0 width %zu threads %.0f\n",
+            "table %.0f groups %.0f estimate %.0f width %zu threads %.0f\n",
             sample.places, sample.rows, sample.runs, sample.keys, sample.once,
             sample.twice, sample.runs_of_top, sample.rows_of_top,
-            sample.rows_of_table, sample.places > 0 ? sample.Groups() : 0.0,
+            sample.rows_of_table, groups, sample.error_of_once,
             _bytes_per_group, threads);
     fflush(stderr);
+    if (kLog[0] == '1') {
+      return std::nullopt;
+    }
   }
-  return kForce && sample.places > 0;
+  if (kForce) {
+    return sample.places > 0;
+  }
+  if (sample.rows == 0) {
+    return std::nullopt;
+  }
+  const auto gain = [&](double once) {
+    const double other_rows = sample.rows - sample.rows_of_top;
+    const double saved = kGroup * once + kAggregate * _aggregates * other_rows;
+    const double read =
+      (sample.rows + sample.runs) / 2 + kWinner * sample.rows_of_top;
+    return (saved - read) / sample.rows;
+  };
+  const auto pays = [&](double gained) {
+    return gained >= kMargin &&
+           gained * sample.rows_of_table >= kFixed * threads;
+  };
+  if (pays(gain(sample.once - 2 * sample.error_of_once))) {
+    return true;
+  }
+  if (!pays(gain(sample.once + 2 * sample.error_of_once))) {
+    return false;
+  }
+  return std::nullopt;
 }
 
 bool TopGroups::ReadsAgain(duckdb::Pipeline& pipeline, duckdb::Event& event,

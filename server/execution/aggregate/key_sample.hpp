@@ -63,6 +63,7 @@ struct KeySample {
   double runs = 0;
   double keys = 0;
   double once = 0;
+  double error_of_once = 0;
   double twice = 0;
   double runs_of_top = 0;
   double rows_of_top = 0;
@@ -78,6 +79,8 @@ class KeySampler {
              size_t places, size_t windows)
     : _context{context}, _keys{keys}, _places{places}, _windows{windows} {}
 
+  bool IsOver() const { return _is_over.load(std::memory_order_relaxed); }
+  void Stop() { _is_over.store(true, std::memory_order_relaxed); }
   bool Look(size_t place, duckdb::DataChunk& rows);
   std::optional<KeySample> Leave(size_t place, size_t windows, size_t top);
 
@@ -96,6 +99,7 @@ class KeySampler {
   const size_t _windows;
   std::array<Place, kMostPlaces> _looks;
   std::atomic<size_t> _over{0};
+  std::atomic<bool> _is_over{false};
 };
 
 }  // namespace irs

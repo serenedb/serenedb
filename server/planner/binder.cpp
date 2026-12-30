@@ -69,6 +69,7 @@
 #include "server/parser/statement/reindex.hpp"
 #include "server/parser/statement/select.hpp"
 #include "server/parser/statement/set.hpp"
+#include "server/parser/statement/set_constraints.hpp"
 #include "server/parser/statement/truncate.hpp"
 #include "server/parser/statement/update.hpp"
 #include "server/parser/statement/use.hpp"

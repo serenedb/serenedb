@@ -71,7 +71,7 @@ void SetAnn(tests::IndexOptions& opts, irs::AnnInfo ann) {
       }
       return col;
     },
-    DEFAULT_ROW_GROUP_SIZE, std::move(anns));
+    duckdb::DEFAULT_ROW_GROUP_SIZE, std::move(anns));
 }
 
 tests::IndexOptions MakeWriterOptions(irs::VectorMetric metric,

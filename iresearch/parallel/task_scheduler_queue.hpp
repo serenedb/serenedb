@@ -42,7 +42,7 @@ class TaskSchedulerQueue {
   static constexpr idx_t NO_TOP = std::numeric_limits<uint32_t>::max();
   static constexpr int64_t TURN_NANOS = 10000000;
 
-  TaskSchedulerQueue();
+  TaskSchedulerQueue() {}
   ~TaskSchedulerQueue();
 
  public:
@@ -51,11 +51,13 @@ class TaskSchedulerQueue {
   void Publish(SchedulerAccount& account);
   bool Dequeue(SchedulerAccount& account, std::shared_ptr<Task>& task);
   bool DequeueFromProducer(ProducerToken& token, std::shared_ptr<Task>& task);
-  void Charge(SchedulerAccount& account, int64_t used_nanos);
+  void Charge(SchedulerAccount& account, int64_t used_nanos) {
+    account.vruntime.fetch_add(used_nanos, std::memory_order_relaxed);
+  }
   bool HasListed() const;
   bool HasArrivals() const;
   bool TakeArrival();
-  void Arrived();
+  void Arrived() { arrivals_leaving.fetch_sub(1, std::memory_order_relaxed); }
   std::shared_ptr<SchedulerAccount> Select()
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
   void Refresh() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);

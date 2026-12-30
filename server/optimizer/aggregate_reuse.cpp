@@ -52,17 +52,10 @@ struct AggregateJoinCandidate {
 
 optional_idx GetInvertibleReferenceIndex(const Expression& expression,
                                          LogicalOperator& input) {
-  auto result = GetDirectReferenceIndex(expression, input);
-  if (result.IsValid() || !BoundCastExpression::IsCast(expression)) {
-    return result;
-  }
-  auto& cast = downCast<BoundFunctionExpression>(expression);
-  if (!BoundCastExpression::CastIsInvertible(
-        BoundCastExpression::SourceType(cast),
-        BoundCastExpression::TargetType(cast))) {
-    return optional_idx();
-  }
-  return GetInvertibleReferenceIndex(BoundCastExpression::Child(cast), input);
+  return GetDirectReferenceIndex(
+    BoundCastExpression::BelowCasts(expression,
+                                    BoundCastExpression::KeepsValuesDistinct),
+    input);
 }
 
 std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator& op,
@@ -111,11 +104,10 @@ std::optional<TableColumnOrigin> GetTableColumnOrigin(LogicalOperator& op,
     }
     auto binding = op.GetColumnBindings()[output_idx];
     for (auto& child : op.children) {
-      auto bindings = child->GetColumnBindings();
-      auto entry = absl::c_find(bindings, binding);
-      if (entry != bindings.end()) {
-        return GetTableColumnOrigin(
-          *child, NumericCast<idx_t>(entry - bindings.begin()), allow_filtered);
+      const auto index =
+        ColumnBinding::IndexOf(child->GetColumnBindings(), binding);
+      if (index.IsValid()) {
+        return GetTableColumnOrigin(*child, index.GetIndex(), allow_filtered);
       }
     }
     return std::nullopt;
@@ -190,7 +182,7 @@ bool HasCompleteGrouping(const LogicalAggregate& aggregate) {
     return false;
   }
   for (idx_t group_idx = 0; group_idx < aggregate.groups.size(); group_idx++) {
-    if (grouping_set.find(ProjectionIndex(group_idx)) == grouping_set.end()) {
+    if (!grouping_set.contains(ProjectionIndex(group_idx))) {
       return false;
     }
   }
@@ -354,8 +346,8 @@ static std::optional<ColumnBinding> PromoteAggregateBinding(
       throw InternalException(
         "Aggregate state is not exposed by the filter child");
     }
-    filter.projection_map.push_back(
-      ProjectionIndex(NumericCast<idx_t>(entry - bindings.begin())));
+    filter.projection_map.emplace_back(
+      NumericCast<idx_t>(entry - bindings.begin()));
     filter.ResolveOperatorTypes();
   }
   return child_binding;
@@ -436,14 +428,13 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
   const LogicalType& state_type, bool apply) {
   if (op->type == LogicalOperatorType::LOGICAL_PROJECTION) {
     auto& projection = downCast<LogicalProjection>(*op);
-    auto bindings = projection.GetColumnBindings();
-    auto key_entry = absl::c_find(bindings, key_binding);
-    if (projection.children.size() != 1 || key_entry == bindings.end()) {
+    const auto key_idx =
+      ColumnBinding::IndexOf(projection.GetColumnBindings(), key_binding);
+    if (projection.children.size() != 1 || !key_idx.IsValid()) {
       return std::nullopt;
     }
-    auto key_idx = NumericCast<idx_t>(key_entry - bindings.begin());
-    auto child_idx = GetDirectReferenceIndex(*projection.expressions[key_idx],
-                                             *projection.children[0]);
+    auto child_idx = GetDirectReferenceIndex(
+      *projection.expressions[key_idx.GetIndex()], *projection.children[0]);
     if (!child_idx.IsValid()) {
       return std::nullopt;
     }
@@ -466,13 +457,13 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
   }
   if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
     auto& filter = downCast<LogicalFilter>(*op);
-    auto bindings = filter.GetColumnBindings();
-    auto key_entry = absl::c_find(bindings, key_binding);
-    if (filter.children.size() != 1 || key_entry == bindings.end()) {
+    const auto key_idx =
+      ColumnBinding::IndexOf(filter.GetColumnBindings(), key_binding);
+    if (filter.children.size() != 1 || !key_idx.IsValid()) {
       return std::nullopt;
     }
     auto child_bindings = filter.children[0]->GetColumnBindings();
-    idx_t child_key_idx = NumericCast<idx_t>(key_entry - bindings.begin());
+    auto child_key_idx = key_idx.GetIndex();
     if (!filter.projection_map.empty()) {
       child_key_idx = filter.projection_map[child_key_idx].GetIndex();
     }
@@ -489,8 +480,8 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
         throw InternalException(
           "Validated aggregate payload is not exposed by its child plan");
       }
-      filter.projection_map.push_back(ProjectionIndex(
-        NumericCast<idx_t>(payload_entry - child_bindings.begin())));
+      filter.projection_map.emplace_back(
+        NumericCast<idx_t>(payload_entry - child_bindings.begin()));
       filter.ResolveOperatorTypes();
     }
     return payload;
@@ -528,8 +519,7 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
     }
     if (!inner_aggregate->grouping_sets.empty() &&
         (inner_aggregate->grouping_sets[0].size() != 1 ||
-         inner_aggregate->grouping_sets[0].find(ProjectionIndex(0)) ==
-           inner_aggregate->grouping_sets[0].end())) {
+         !inner_aggregate->grouping_sets[0].contains(ProjectionIndex(0)))) {
       return std::nullopt;
     }
     auto group_binding =
@@ -621,17 +611,13 @@ static std::optional<ColumnBinding> PromoteReusableAggregate(
   return std::nullopt;
 }
 
-AggregateReuseOptimizer::AggregateReuseOptimizer(Optimizer& optimizer_p)
-  : optimizer(optimizer_p) {}
-
-void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& op) {
-  if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
-    auto& cte = downCast<LogicalMaterializedCTE>(op);
-    cte_definitions.emplace(cte.table_index.index, cte);
-  }
-  for (auto& child : op.children) {
-    CollectCTEs(*child);
-  }
+void AggregateReuseOptimizer::CollectCTEs(LogicalOperator& plan) {
+  LogicalOperatorVisitor::EnumerateOperators(plan, [&](LogicalOperator& op) {
+    if (op.type == LogicalOperatorType::LOGICAL_MATERIALIZED_CTE) {
+      auto& cte = downCast<LogicalMaterializedCTE>(op);
+      cte_definitions.emplace(cte.table_index.index, cte);
+    }
+  });
 }
 
 void AggregateReuseOptimizer::VisitOperator(

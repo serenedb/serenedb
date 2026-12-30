@@ -140,8 +140,6 @@ namespace tests {
 
 struct IncompatibleAttribute : irs::Attribute {};
 
-REGISTER_ATTRIBUTE(IncompatibleAttribute);
-
 std::string IndexTestBase::to_string(
   const testing::TestParamInfo<index_test_context>& info) {
   return std::string{std::get<0>(info.param).name};

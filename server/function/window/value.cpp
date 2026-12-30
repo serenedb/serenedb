@@ -23,12 +23,12 @@
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/subtract.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/math/lower_bound.hpp"
 #include "iresearch/utils/math/numeric_cast.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
-#include "server/execution/collection/key_type_axis.hpp"
 #include "server/function/binder.hpp"
 #include "server/function/scalar/operator/interpolate.hpp"
 #include "server/function/window/aggregator/aggregator.hpp"
@@ -47,7 +47,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 class WindowValueGlobalState : public WindowExecutorGlobalState {
  public:
-  using WindowCollectionPtr = std::unique_ptr<WindowCollection>;
   WindowValueGlobalState(
     ClientContext& client, const WindowExecutor& executor,
     const idx_t payload_count, const ValidityMask& partition_mask,
@@ -817,10 +816,10 @@ void WindowLeadLagExecutor::GetData(ExecutionContext& context,
         i += width;
         row_idx += width;
       } else {
-        for (idx_t nulls = std::min(delta, target_limit); nulls--;
-             ++i, ++row_idx) {
-          FlatVector::SetNull(result, i, true);
-        }
+        const auto width = std::min(delta, target_limit);
+        FlatVector::SetNulls(result, i, i + width);
+        i += width;
+        row_idx += width;
       }
     } else {
       if (!delta) {
@@ -1357,12 +1356,6 @@ struct WindowFillExecutor : public WindowValueExecutor {
 
 namespace {
 
-using FillTypes =
-  KeyTypeAxis<PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
-              PhysicalType::INT64, PhysicalType::INT128, PhysicalType::UINT8,
-              PhysicalType::UINT16, PhysicalType::UINT32, PhysicalType::UINT64,
-              PhysicalType::UINT128, PhysicalType::FLOAT, PhysicalType::DOUBLE>;
-
 constexpr idx_t kFillBatch = 64;
 constexpr idx_t kMinKeptFillGap = 4;
 
@@ -1522,15 +1515,8 @@ FillFiniteFunction GetFillFiniteFunction(const LogicalType& type) {
       return IsFiniteCell<double>;
     case LogicalTypeId::DATE:
       return IsFiniteCell<date_t>;
-    case LogicalTypeId::TIMESTAMP:
-    case LogicalTypeId::TIMESTAMP_TZ:
-    case LogicalTypeId::TIMESTAMP_TZ_NS:
-    case LogicalTypeId::TIMESTAMP_SEC:
-    case LogicalTypeId::TIMESTAMP_MS:
-    case LogicalTypeId::TIMESTAMP_NS:
-      return IsFiniteCell<timestamp_t>;
     default:
-      return nullptr;
+      return type.IsTimestamp() ? IsFiniteCell<timestamp_t> : nullptr;
   }
 }
 
@@ -1729,11 +1715,11 @@ void WindowFillLocalState::Finalizer(ExecutionContext& context,
   lfstate.ignore_nulls = &collection->validities[gfstate.value_idx];
   lfstate.order_cursor =
     std::make_unique<WindowCursor>(*collection, gfstate.order_idx);
-  lfstate.order = irs::Resolve<FillTypes>(
+  lfstate.order = irs::Resolve<NumericTypes>(
     order_type.InternalType(), []<typename T> -> std::unique_ptr<FillOrder> {
       return std::make_unique<TypedFillOrder<T>>();
     });
-  lfstate.values = irs::Resolve<FillTypes>(
+  lfstate.values = irs::Resolve<NumericTypes>(
     value_type.InternalType(), [&]<typename T> -> std::unique_ptr<FillValues> {
       return std::make_unique<TypedFillValues<T>>(value_type);
     });

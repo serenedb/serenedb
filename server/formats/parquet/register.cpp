@@ -91,7 +91,6 @@ struct ParquetWriteBindData : public TableFunctionData {
     duckdb_parquet::CompressionCodec::ZSTD;
   std::vector<std::pair<std::string, std::string>> kv_metadata;
   idx_t row_group_size = DEFAULT_ROW_GROUP_SIZE;
-  idx_t row_group_size_bytes = std::numeric_limits<idx_t>::max();
 
   //! Encryption configuration
   std::shared_ptr<ParquetEncryptionConfig> encryption_config;
@@ -437,10 +436,9 @@ static void ParquetWriteSink(ExecutionContext& context,
   // append data to the local (buffered) chunk collection
   local_state.buffer.Append(local_state.append_state, input);
 
-  if (local_state.buffer.Count() >= bind_data.row_group_size ||
-      local_state.buffer.SizeInBytes() >= bind_data.row_group_size_bytes) {
-    // if the chunk collection exceeds a certain size (rows/bytes) we flush it
-    // to the parquet file
+  if (local_state.buffer.Count() >= bind_data.row_group_size) {
+    // if the chunk collection exceeds a certain size we flush it to the parquet
+    // file
     local_state.append_state.current_chunk_state.handles.clear();
     global_state.writer->Flush(local_state.buffer);
     local_state.buffer.InitializeAppend(local_state.append_state);
@@ -590,29 +588,9 @@ void RegisterParquet(BuiltinFunctions& loader) {
   single_file_set.AddFunction(ParquetScanFunction::GetSingleFileFunction());
   loader.AddFunction(std::move(single_file_set));
 
-  // parquet_metadata
-  ParquetMetaDataFunction meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(meta_fun));
-
-  // parquet_schema
-  ParquetSchemaFunction schema_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(schema_fun));
-
-  // parquet_key_value_metadata
-  ParquetKeyValueMetadataFunction kv_meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(kv_meta_fun));
-
-  // parquet_file_metadata
-  ParquetFileMetadataFunction file_meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(file_meta_fun));
-
-  // parquet_bloom_probe
-  ParquetBloomProbeFunction bloom_probe_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(bloom_probe_fun));
-
-  // parquet_full_metadata
-  ParquetFullMetadataFunction full_meta_fun;
-  loader.AddFunction(MultiFileReader::CreateFunctionSet(full_meta_fun));
+  for (auto& function : ParquetMetadataFunctions()) {
+    loader.AddFunction(MultiFileReader::CreateFunctionSet(function));
+  }
 
   // variant_to_parquet_variant
   loader.AddFunction(VariantColumnWriter::GetTransformFunction());

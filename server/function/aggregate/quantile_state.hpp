@@ -52,7 +52,7 @@ namespace duckdb {
 //! alive re-use it across finalize calls.
 template<typename INPUT_TYPE>
 struct FlattenedQuantileValues : FunctionLocalState {
-  FlattenedQuantileValues() : capacity(0) {}
+  FlattenedQuantileValues() {}
 
   static std::unique_ptr<FunctionLocalState> Init(const BoundAggregateFunction&,
                                                   optional_ptr<FunctionData>) {
@@ -94,7 +94,7 @@ struct FlattenedQuantileValues : FunctionLocalState {
   //! into the chunk's string heap
   DataChunk chunk;
   //! The allocated capacity of the chunk
-  idx_t capacity;
+  idx_t capacity{0};
 };
 
 template<typename INPUT_TYPE>
@@ -554,7 +554,7 @@ struct QuantileWindowValuesOf<string_t> {
 };
 
 template<typename T>
-using QuantileWindowValues = typename QuantileWindowValuesOf<T>::Type;
+using QuantileWindowValues = QuantileWindowValuesOf<T>::Type;
 
 struct RankWithNext : std::array<idx_t, 2> {
   explicit RankWithNext(const idx_t rank) : array{rank, rank + 1} {}
@@ -576,7 +576,7 @@ struct WindowQuantileState {
     CursorType& entering;
     IncludedType& entering_included;
 
-    inline void Neither(idx_t begin, idx_t end) {}
+    void Neither(idx_t begin, idx_t end) {}
 
     inline void Left(idx_t begin, idx_t end) {
       for (; begin < end; ++begin) {
@@ -594,7 +594,7 @@ struct WindowQuantileState {
       }
     }
 
-    inline void Both(idx_t begin, idx_t end) {}
+    void Both(idx_t begin, idx_t end) {}
   };
 
   void UpdateFrames(const WindowPartitionInput& partition, CursorType& data,

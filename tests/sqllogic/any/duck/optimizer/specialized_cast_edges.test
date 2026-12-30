@@ -1,0 +1,55 @@
+statement ok
+CREATE TEMP TABLE signed_values AS SELECT * FROM (VALUES (-128::BIGINT), (127), (0), (NULL)) t(i);
+
+query
+SELECT i::TINYINT AS casted, TRY_CAST(i AS TINYINT) AS tried, 127::BIGINT::TINYINT AS constant_value
+FROM signed_values ORDER BY i DESC NULLS LAST;
+----
+casted	tried	constant_value
+127	127	127
+0	0	127
+-128	-128	127
+NULL	NULL	127
+
+statement ok
+INSERT INTO signed_values VALUES (-129), (128);
+
+query
+SELECT i FROM signed_values WHERE i IS NOT NULL AND TRY_CAST(i AS TINYINT) IS NULL ORDER BY i;
+----
+i
+-129
+128
+
+statement ok
+CREATE TEMP TABLE unsigned_values AS SELECT * FROM (VALUES (0::BIGINT), (255)) t(i);
+
+query
+SELECT i::UTINYINT AS casted, TRY_CAST(i AS UTINYINT) AS tried FROM unsigned_values ORDER BY i;
+----
+casted	tried
+0	0
+255	255
+
+statement ok
+INSERT INTO unsigned_values VALUES (-1), (256);
+
+query
+SELECT i FROM unsigned_values WHERE TRY_CAST(i AS UTINYINT) IS NULL ORDER BY i;
+----
+i
+-1
+256
+
+query
+SELECT i::BOOLEAN AS flag FROM (VALUES (0::INTEGER), (1)) t(i) ORDER BY i;
+----
+flag
+f
+t
+
+query
+SELECT sum(i::TINYINT) AS total FROM (SELECT i::HUGEINT AS i FROM range(128) t(i)) t;
+----
+total
+8128

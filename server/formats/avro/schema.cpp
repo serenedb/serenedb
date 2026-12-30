@@ -418,7 +418,7 @@ AvroType SchemaParser::Union(const JSONNode& array, std::string_view space) {
 AvroType SchemaParser::Reference(std::string_view name,
                                  std::string_view space) {
   auto entry = named.end();
-  if (!space.empty() && name.find('.') == std::string_view::npos) {
+  if (!space.empty() && !name.contains('.')) {
     entry = named.find(absl::StrCat(space, ".", name));
   }
   if (entry == named.end()) {

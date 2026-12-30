@@ -25,7 +25,7 @@ struct IntervalValueConversion {
 
   template<bool CHECKED>
   static interval_t PlainRead(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       plain_data.available(PARQUET_INTERVAL_SIZE);
     }
     auto res =
@@ -36,7 +36,7 @@ struct IntervalValueConversion {
 
   template<bool CHECKED>
   static void PlainSkip(ByteBuffer& plain_data, ColumnReader& reader) {
-    if (CHECKED) {
+    if constexpr (CHECKED) {
       plain_data.inc(PARQUET_INTERVAL_SIZE);
     } else {
       plain_data.unsafe_inc(PARQUET_INTERVAL_SIZE);

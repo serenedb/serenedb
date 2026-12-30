@@ -176,10 +176,8 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(
   key_scan_rows.Initialize(Allocator::Get(context), op.hash_key_types);
   std::vector<LogicalType> comparison_types;
   comparison_types.reserve(op.payload_types.size() * 2);
-  comparison_types.insert(comparison_types.end(), op.payload_types.begin(),
-                          op.payload_types.end());
-  comparison_types.insert(comparison_types.end(), op.payload_types.begin(),
-                          op.payload_types.end());
+  comparison_types.append_range(op.payload_types);
+  comparison_types.append_range(op.payload_types);
   for (auto& comparison : op.payload_comparisons) {
     if (comparison) {
       comparison_rows.InitializeEmpty(comparison_types);
@@ -624,8 +622,8 @@ bool RecursiveCTEKeyedState::TryReuseChangedGroupCandidates(
   return true;
 }
 
-idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(bool update_partial_indexes,
-                                                    bool collect_metrics) {
+idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(
+  bool update_partial_indexes) {
   D_ASSERT(key_delta);
   auto& delta = *key_delta;
   ColumnDataScanState previous_scan_state;
@@ -714,22 +712,9 @@ idx_t RecursiveCTEKeyedState::FinalizeUsingKeyDelta(bool update_partial_indexes,
                      *FlatVector::IncrementalSelectionVector(), row_count,
                      delta.key_scan_rows);
     if (update_partial_indexes) {
-      const auto index_start =
-        collect_metrics ? TimePoint::Tick() : TimePoint();
-      for (auto& index : partial_key_indexes) {
-        index->AddGroups(delta.key_scan_rows,
-                         *FlatVector::IncrementalSelectionVector(),
-                         group_addresses,
-                         *FlatVector::IncrementalSelectionVector(), row_count);
-      }
-      if (collect_metrics) {
-        const auto index_end = TimePoint::Tick();
-        const auto elapsed_ns =
-          NumericCast<idx_t>(TimePoint::ElapsedNanos(index_start, index_end));
-        index_work_ns += elapsed_ns;
-        GetEpochMetrics().RecordPartialIndexMaintenance(elapsed_ns);
-        metrics.RecordPartialIndexBuild(NumericCast<idx_t>(elapsed_ns / 1000));
-      }
+      index_work_ns += AddToPartialIndexes(
+        delta.key_scan_rows, *FlatVector::IncrementalSelectionVector(),
+        group_addresses, row_count);
     }
     CopySelectedAddresses(group_addresses,
                           *FlatVector::IncrementalSelectionVector(), row_count,

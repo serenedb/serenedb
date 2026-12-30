@@ -1,0 +1,53 @@
+statement ok
+CREATE TEMP TABLE signs AS
+SELECT i::TINYINT AS n1, i::SMALLINT AS n2, i::INTEGER AS n3,
+       i::BIGINT AS n4, i::HUGEINT AS n5, abs(i)::UTINYINT AS n6,
+       abs(i)::USMALLINT AS n7, abs(i)::UINTEGER AS n8, abs(i)::UBIGINT AS n9,
+       abs(i)::UHUGEINT AS n10, i::FLOAT AS n11, i::DOUBLE AS n12,
+       NULL::INT AS absent
+FROM (VALUES (-2), (-1), (0), (1), (2), (3), (NULL)) t(i);
+
+query
+SELECT sum(sign(n1)) AS s1, sum(sign(n2)) AS s2, sum(sign(n3)) AS s3,
+       sum(sign(n4)) AS s4, sum(sign(n5)) AS s5, sum(sign(n6)) AS s6,
+       sum(sign(n7)) AS s7, sum(sign(n8)) AS s8, sum(sign(n9)) AS s9,
+       sum(sign(n10)) AS s10, sum(sign(n11)) AS s11, sum(sign(n12)) AS s12,
+       count(sign(absent)) AS missing
+FROM signs;
+----
+s1	s2	s3	s4	s5	s6	s7	s8	s9	s10	s11	s12	missing
+1	1	1	1	1	5	5	5	5	5	1	1	0
+
+query
+SELECT sign(n5) AS direction, count(*) AS rows_seen, min(n1) AS low, max(n4) AS high,
+       sum(abs(n2)) AS magnitude, sum(sign(n10)) AS positive
+FROM signs GROUP BY sign(n5)
+ORDER BY direction NULLS LAST;
+----
+direction	rows_seen	low	high	magnitude	positive
+-1	2	-2	-1	3	2
+0	1	0	0	0	0
+1	3	1	3	6	3
+NULL	1	NULL	NULL	NULL	NULL
+
+query
+SELECT n1, sign(n11) AS single_sign, sign(n12) AS double_sign
+FROM signs WHERE sign(n1) = sign(n8) AND sign(n2) <> 0
+ORDER BY n1;
+----
+n1	single_sign	double_sign
+1	1	1
+2	1	1
+3	1	1
+
+query
+SELECT id, sign(f) AS single_sign, sign(d) AS double_sign
+FROM (VALUES (1, 'NaN'::FLOAT, 'NaN'::DOUBLE), (2, '-Infinity', 'Infinity'),
+             (3, '0', '-0'), (4, NULL, NULL)) t(id, f, d)
+ORDER BY id;
+----
+id	single_sign	double_sign
+1	0	0
+2	-1	1
+3	0	0
+4	NULL	NULL

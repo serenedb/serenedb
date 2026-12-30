@@ -13,8 +13,9 @@
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/interval.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
+#include "iresearch/types/powers_of_ten.hpp"
 #include "iresearch/types/time.hpp"
-#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/aggregate/algebraic/functions.hpp"
@@ -67,11 +68,6 @@ struct KahanAvgState {
     this->err += other.err;
   }
 };
-
-long double ToLongDouble(const hugeint_t value) {
-  return static_cast<long double>(value.upper) * 0x1p64L +
-         static_cast<long double>(value.lower);
-}
 
 struct AverageDecimalBindData : public FunctionData {
   explicit AverageDecimalBindData(long double scale) : scale(scale) {}
@@ -150,7 +146,7 @@ struct HugeintAverageOperation : AverageOperation<ADD> {
       finalize_data.ReturnNull();
       return;
     }
-    target = static_cast<T>(ToLongDouble(state.value) /
+    target = static_cast<T>(Hugeint::Cast<long double>(state.value) /
                             GetAverageDivident<long double>(
                               state.count, finalize_data.input.bind_data));
   }
@@ -170,7 +166,7 @@ struct DiscreteAverageOperation : AverageOperation<AddToHugeint>,
     } else {
       hugeint_t remainder;
       if (!Hugeint::TryCast(
-            Hugeint::DivMod(state.value, state.count, remainder), target)) {
+            hugeint_t::DivMod(state.value, state.count, remainder), target)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
                         ERR_MSG("Average out of range"));
       }
@@ -366,9 +362,9 @@ struct TimeTZAverageOperation : AverageOperation<AddToHugeint> {
     if (state.count == 0) {
       finalize_data.ReturnNull();
     } else {
-      uint64_t remainder;
+      hugeint_t remainder;
       auto micros = Hugeint::Cast<int64_t>(
-        Hugeint::DivModPositive(state.value, state.count, remainder));
+        hugeint_t::DivMod(state.value, state.count, remainder));
       // Round the result
       micros += (remainder > (state.count / 2));
       target = dtime_tz_t(dtime_t(micros), 0);
@@ -376,40 +372,40 @@ struct TimeTZAverageOperation : AverageOperation<AddToHugeint> {
   }
 };
 
-template<typename STATE, typename INPUT, typename RESULT, typename OP>
-AggregateFunction MakeAverage(const LogicalType& type,
-                              const LogicalType& result) {
-  AggregateFunction function =
-    AggregateFunction::UnaryAggregate<STATE, INPUT, RESULT, OP>(type, result);
-  function.GetSignature().GetParameter(0) = {"x", type};
-  return function;
-}
+template<typename T>
+struct AverageOf {
+  using STATE = AvgState<int64_t>;
+  using OP = IntegerAverageOperation;
+};
+
+template<typename T>
+  requires(sizeof(T) >= sizeof(int32_t))
+struct AverageOf<T> {
+  using STATE = AvgState<hugeint_t>;
+  using OP = SmallIntegerAverageOperation;
+};
+
+template<>
+struct AverageOf<hugeint_t> {
+  using STATE = AvgState<hugeint_t>;
+  using OP = HugeintAverageOperation<CheckedAdd>;
+};
+
+template<>
+struct AverageOf<interval_t> {
+  using STATE = IntervalAvgState;
+  using OP = IntervalAverageOperation;
+};
 
 AggregateFunction GetAverageAggregate(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT8:
-      return MakeAverage<AvgState<int64_t>, int8_t, double,
-                         IntegerAverageOperation>(LogicalType::TINYINT,
-                                                  LogicalType::DOUBLE);
-    case PhysicalType::INT16:
-      return MakeAverage<AvgState<int64_t>, int16_t, double,
-                         IntegerAverageOperation>(LogicalType::SMALLINT,
-                                                  LogicalType::DOUBLE);
-    case PhysicalType::INT32:
-      return MakeAverage<AvgState<hugeint_t>, int32_t, double,
-                         SmallIntegerAverageOperation>(LogicalType::INTEGER,
-                                                       LogicalType::DOUBLE);
-    case PhysicalType::INT64:
-      return MakeAverage<AvgState<hugeint_t>, int64_t, double,
-                         SmallIntegerAverageOperation>(LogicalType::BIGINT,
-                                                       LogicalType::DOUBLE);
-    case PhysicalType::INT128:
-      return MakeAverage<AvgState<hugeint_t>, hugeint_t, double,
-                         HugeintAverageOperation<CheckedAdd>>(
-        LogicalType::HUGEINT, LogicalType::DOUBLE);
-    default:
-      SDB_UNREACHABLE();
-  }
+  return irs::Resolve<DecimalTypes::With<int8_t, interval_t>>(
+    type, []<typename T> {
+      using RESULT =
+        std::conditional_t<std::is_same_v<T, interval_t>, interval_t, double>;
+      return AggregateFunction::UnaryAggregate<
+        typename AverageOf<T>::STATE, T, RESULT, typename AverageOf<T>::OP>(
+        PrimitiveToLogicalType<T>(), PrimitiveToLogicalType<RESULT>());
+    });
 }
 
 std::unique_ptr<FunctionData> BindDecimalAvg(
@@ -422,13 +418,14 @@ std::unique_ptr<FunctionData> BindDecimalAvg(
   function.SetName("avg");
   function.GetArguments()[0] = std::move(decimal_type);
   return std::make_unique<AverageDecimalBindData>(
-    ToLongDouble(Hugeint::POWERS_OF_TEN[scale]));
+    Hugeint::Cast<long double>(kPowersOfTen<hugeint_t>[scale]));
 }
 
 template<typename TIMESTAMP>
-AggregateFunction MakeTimestampAverage(const LogicalType& type) {
-  return MakeAverage<AvgState<hugeint_t>, int64_t, int64_t,
-                     TimestampAverageOperation<TIMESTAMP>>(type, type);
+AggregateFunction GetTimestampAverage(const LogicalType& type) {
+  return AggregateFunction::UnaryAggregate<
+    AvgState<hugeint_t>, int64_t, int64_t,
+    TimestampAverageOperation<TIMESTAMP>>(type, type);
 }
 
 }  // namespace
@@ -441,55 +438,64 @@ AggregateFunctionSet AvgFun::GetFunctions() {
     FunctionNullHandling::DEFAULT_NULL_HANDLING, nullptr, BindDecimalAvg);
   decimal_avg.GetSignature().AddParameter("x", LogicalTypeId::DECIMAL);
   avg.AddFunction(decimal_avg);
-  avg.AddFunction(GetAverageAggregate(PhysicalType::INT8));
-  avg.AddFunction(GetAverageAggregate(PhysicalType::INT16));
-  avg.AddFunction(GetAverageAggregate(PhysicalType::INT32));
-  avg.AddFunction(GetAverageAggregate(PhysicalType::INT64));
-  avg.AddFunction(GetAverageAggregate(PhysicalType::INT128));
-  avg.AddFunction(MakeAverage<IntervalAvgState, interval_t, interval_t,
-                              IntervalAverageOperation>(LogicalType::INTERVAL,
-                                                        LogicalType::INTERVAL));
+  for (const auto type :
+       {PhysicalType::INT8, PhysicalType::INT16, PhysicalType::INT32,
+        PhysicalType::INT64, PhysicalType::INT128, PhysicalType::INTERVAL}) {
+    avg.AddFunction(GetAverageAggregate(type));
+  }
   avg.AddFunction(
-    MakeAverage<AvgState<double>, double, double, NumericAverageOperation>(
+    AggregateFunction::UnaryAggregate<AvgState<double>, double, double,
+                                      NumericAverageOperation>(
       LogicalType::DOUBLE, LogicalType::DOUBLE));
   avg.AddFunction(
-    MakeAverage<AvgState<double>, float, double, NumericAverageOperation>(
+    AggregateFunction::UnaryAggregate<AvgState<double>, float, double,
+                                      NumericAverageOperation>(
       LogicalType::FLOAT, LogicalType::DOUBLE));
 
-  auto date_avg = MakeAverage<
+  auto date_avg = AggregateFunction::UnaryAggregate<
     AvgState<hugeint_t>, int32_t, int64_t,
     TimestampAverageOperation<date_t, timestamp_t, Interval::MICROS_PER_DAY>>(
     LogicalType::DATE, LogicalType::TIMESTAMP);
   date_avg.SetFallible();
   avg.AddFunction(std::move(date_avg));
-  avg.AddFunction(MakeTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
+  avg.AddFunction(GetTimestampAverage<timestamp_t>(LogicalType::TIMESTAMP));
   avg.AddFunction(
-    MakeTimestampAverage<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
+    GetTimestampAverage<timestamp_tz_t>(LogicalType::TIMESTAMP_TZ));
   avg.AddFunction(
-    MakeTimestampAverage<timestamp_sec_t>(LogicalType::TIMESTAMP_S));
+    GetTimestampAverage<timestamp_sec_t>(LogicalType::TIMESTAMP_S));
   avg.AddFunction(
-    MakeTimestampAverage<timestamp_ms_t>(LogicalType::TIMESTAMP_MS));
+    GetTimestampAverage<timestamp_ms_t>(LogicalType::TIMESTAMP_MS));
   avg.AddFunction(
-    MakeTimestampAverage<timestamp_ns_t>(LogicalType::TIMESTAMP_NS));
+    GetTimestampAverage<timestamp_ns_t>(LogicalType::TIMESTAMP_NS));
   avg.AddFunction(
-    MakeTimestampAverage<timestamp_tz_ns_t>(LogicalType::TIMESTAMP_TZ_NS));
-
+    GetTimestampAverage<timestamp_tz_ns_t>(LogicalType::TIMESTAMP_TZ_NS));
   avg.AddFunction(
-    MakeAverage<AvgState<hugeint_t>, int64_t, interval_t, TimeAverageOperation>(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, interval_t,
+                                      TimeAverageOperation>(
       LogicalType::TIME, LogicalType::INTERVAL));
-  avg.AddFunction(MakeAverage<AvgState<hugeint_t>, dtime_tz_t, dtime_tz_t,
-                              TimeTZAverageOperation>(LogicalType::TIME_TZ,
-                                                      LogicalType::TIME_TZ));
-  avg.AddFunction(MakeAverage<AvgState<hugeint_t>, int64_t, int64_t,
-                              DiscreteAverageOperation>(LogicalType::TIME_NS,
-                                                        LogicalType::TIME_NS));
+  avg.AddFunction(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, dtime_tz_t,
+                                      dtime_tz_t, TimeTZAverageOperation>(
+      LogicalType::TIME_TZ, LogicalType::TIME_TZ));
+  avg.AddFunction(
+    AggregateFunction::UnaryAggregate<AvgState<hugeint_t>, int64_t, int64_t,
+                                      DiscreteAverageOperation>(
+      LogicalType::TIME_NS, LogicalType::TIME_NS));
+  avg.ApplyToFunctions([](AggregateFunction& function) {
+    auto& argument = function.GetSignature().GetParameter(0);
+    argument = {"x", argument.GetType()};
+  });
 
   return avg;
 }
 
 AggregateFunction FAvgFun::GetFunction() {
-  return MakeAverage<KahanAvgState, double, double, KahanAverageOperation>(
-    LogicalType::DOUBLE, LogicalType::DOUBLE);
+  auto function =
+    AggregateFunction::UnaryAggregate<KahanAvgState, double, double,
+                                      KahanAverageOperation>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE);
+  function.GetSignature().GetParameter(0) = {"x", LogicalType::DOUBLE};
+  return function;
 }
 
 }  // namespace duckdb

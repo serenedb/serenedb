@@ -1,0 +1,67 @@
+statement ok
+CREATE VIEW probes AS
+SELECT * FROM (VALUES
+  (1, 'a', {'n': 1, 'tag': 'left'}),
+  (2, 'a', {'n': 1, 'tag': 'right'}),
+  (3, 'a', {'n': 2, 'tag': 'left'}),
+  (4, 'a', NULL),
+  (5, 'b', {'n': 1, 'tag': 'left'}),
+  (6, 'c', {'n': 1, 'tag': 'left'})
+) p(id, g, k);
+
+statement ok
+CREATE VIEW candidates AS
+SELECT * FROM (VALUES
+  (10, 'a', {'n': 1, 'tag': 'middle'}),
+  (11, 'a', {'n': 1, 'tag': 'right'}),
+  (12, 'a', NULL),
+  (13, 'b', {'n': 1, 'tag': 'left'})
+) c(id, g, k);
+
+query
+SELECT p.id AS probe, c.id AS candidate
+FROM probes p LEFT JOIN candidates c ON p.g = c.g AND p.k <= c.k
+ORDER BY p.id, c.id;
+----
+probe	candidate
+1	10
+1	11
+2	11
+3	NULL
+4	NULL
+5	13
+6	NULL
+
+query
+SELECT p.id AS probe, c.id AS candidate
+FROM probes p FULL JOIN candidates c ON p.g = c.g AND p.k >= c.k
+ORDER BY p.id NULLS LAST, c.id;
+----
+probe	candidate
+1	NULL
+2	10
+2	11
+3	10
+3	11
+4	NULL
+5	13
+6	NULL
+NULL	12
+
+query
+SELECT p.id FROM probes p SEMI JOIN candidates c ON p.g = c.g AND p.k < c.k
+ORDER BY p.id;
+----
+id
+1
+
+query
+SELECT p.id FROM probes p ANTI JOIN candidates c ON p.g = c.g AND p.k < c.k
+ORDER BY p.id;
+----
+id
+2
+3
+4
+5
+6

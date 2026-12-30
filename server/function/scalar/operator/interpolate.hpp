@@ -59,7 +59,7 @@ constexpr Ordered<T> ToUnsigned(const T value) {
 template<typename T>
 constexpr Ordered<T> Distance(const T left, const T right) {
   const auto distance = ToUnsigned(right) - ToUnsigned(left);
-  return IRS_UNPREDICTABLE(left < right) ? distance : -distance;
+  return __builtin_unpredictable(left < right) ? distance : -distance;
 }
 
 struct Ratio {

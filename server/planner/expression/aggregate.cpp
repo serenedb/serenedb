@@ -34,13 +34,8 @@ BoundAggregateExpression::BoundAggregateExpression(
     children(std::move(children)),
     bind_info(std::move(bind_info)),
     aggr_type(aggr_type),
-    state_export_mode(AggregateStateExportMode::NONE),
     filter(std::move(filter)) {
   D_ASSERT(!this->function.GetName().empty());
-}
-
-bool BoundAggregateExpression::IsNodeVolatile() const {
-  return function.GetStability() == FunctionStability::VOLATILE;
 }
 
 std::string BoundAggregateExpression::ToString() const {

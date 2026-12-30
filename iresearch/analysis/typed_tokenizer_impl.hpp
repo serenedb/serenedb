@@ -23,6 +23,7 @@
 #include "iresearch/analysis/expand_tokens.hpp"
 #include "iresearch/analysis/process_tokens.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
+#include "iresearch/utils/compiler.hpp"
 
 namespace irs::analysis {
 

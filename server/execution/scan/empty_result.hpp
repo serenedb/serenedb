@@ -29,7 +29,9 @@ class PhysicalEmptyResult : public PhysicalOperator {
 
  public:
   SourceResultType GetDataInternal(ExecutionContext& context, DataChunk& chunk,
-                                   OperatorSourceInput& input) const override;
+                                   OperatorSourceInput& input) const override {
+    return SourceResultType::FINISHED;
+  }
 
   bool IsSource() const override { return true; }
 

@@ -137,4 +137,15 @@ struct PairAggregate {
   }
 };
 
+template<typename STATE, typename OP, typename RESULT = double>
+AggregateFunction MakePairAggregate() {
+  auto result =
+    AggregateFunction::BinaryAggregate<STATE, double, double, RESULT, OP>(
+      LogicalType::DOUBLE, LogicalType::DOUBLE,
+      PrimitiveToLogicalType<RESULT>());
+  result.GetSignature().GetParameter(0).SetName("y");
+  result.GetSignature().GetParameter(1).SetName("x");
+  return result;
+}
+
 }  // namespace duckdb

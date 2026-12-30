@@ -11,9 +11,8 @@
 
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/decimal.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
-#include "iresearch/utils/debug/unreachable.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/serializer/deserializer.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -306,9 +305,7 @@ AggregateFunction MakeSum(const LogicalType& type, const LogicalType& result) {
   return function;
 }
 
-bool HasNoOverflowVariant(PhysicalType type) {
-  return type == PhysicalType::INT32 || type == PhysicalType::INT64;
-}
+using NoOverflowTypes = PhysicalTypeAxis<int32_t, int64_t>;
 
 AggregateFunction GetSumAggregateNoOverflow(PhysicalType type);
 
@@ -337,17 +334,11 @@ std::unique_ptr<FunctionData> SumNoOverflowBind(
   auto& arguments = input.GetArguments();
   const auto type = arguments[0]->GetReturnType().InternalType();
   auto logical = BindLogicalSum(input.GetClientContext(), arguments);
-  if (HasNoOverflowVariant(type)) {
+  if (NoOverflowTypes::Contains(type)) {
     UseSumNoOverflow(logical.function, type);
   }
   input.GetBoundFunction() = std::move(logical.function);
   return std::move(logical.bind_data);
-}
-
-void SumNoOverflowSerialize(Serializer& serializer,
-                            const optional_ptr<FunctionData> bind_data,
-                            const BoundAggregateFunction& function) {
-  return;
 }
 
 std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
@@ -361,7 +352,7 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
   }
   const auto type = arguments[0]->GetReturnType().InternalType();
   auto logical = BindLogicalSum(context, arguments);
-  SDB_ENSURE(HasNoOverflowVariant(type) && !logical.bind_data &&
+  SDB_ENSURE(NoOverflowTypes::Contains(type) && !logical.bind_data &&
                (return_type.IsAggregateState() ||
                 logical.function.GetReturnType() == return_type),
              "the logical signature of sum can't be read back");
@@ -374,24 +365,16 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(
 AggregateFunction MakeInternal(AggregateFunction function) {
   function.SetName("sum_no_overflow");
   function.SetBindCallback(SumNoOverflowBind);
-  function.SetSerializeCallback(SumNoOverflowSerialize);
   function.SetDeserializeCallback(SumNoOverflowDeserialize);
   return function;
 }
 
 AggregateFunction GetSumAggregateNoOverflow(PhysicalType type) {
-  switch (type) {
-    case PhysicalType::INT32:
-      return MakeInternal(MakeSum<SumState<int64_t>, int32_t, hugeint_t,
-                                  SumOperation<RegularAdd>>(
-        LogicalType::INTEGER, LogicalType::HUGEINT));
-    case PhysicalType::INT64:
-      return MakeInternal(MakeSum<SumState<int64_t>, int64_t, hugeint_t,
-                                  SumOperation<RegularAdd>>(
-        LogicalType::BIGINT, LogicalType::HUGEINT));
-    default:
-      SDB_UNREACHABLE();
-  }
+  return irs::Resolve<NoOverflowTypes>(type, []<typename T> {
+    return MakeInternal(
+      MakeSum<SumState<int64_t>, T, hugeint_t, SumOperation<RegularAdd>>(
+        PrimitiveToLogicalType<T>(), LogicalType::HUGEINT));
+  });
 }
 
 AggregateFunction GetSumAggregateNoOverflowDecimal() {
@@ -415,30 +398,10 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
   auto internal_type = numeric_stats.GetType().InternalType();
   hugeint_t max_negative = 0;
   hugeint_t max_positive = 0;
-  switch (internal_type) {
-    case PhysicalType::BOOL:
-      max_negative = NumericStats::GetMinUnsafe<bool>(numeric_stats) ? 1 : 0;
-      max_positive = NumericStats::GetMaxUnsafe<bool>(numeric_stats) ? 1 : 0;
-      break;
-    case PhysicalType::INT16:
-      max_negative = NumericStats::GetMinUnsafe<int16_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<int16_t>(numeric_stats);
-      break;
-    case PhysicalType::INT32:
-      max_negative = NumericStats::GetMinUnsafe<int32_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<int32_t>(numeric_stats);
-      break;
-    case PhysicalType::INT64:
-      max_negative = NumericStats::GetMinUnsafe<int64_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<int64_t>(numeric_stats);
-      break;
-    case PhysicalType::INT128:
-      max_negative = NumericStats::GetMinUnsafe<hugeint_t>(numeric_stats);
-      max_positive = NumericStats::GetMaxUnsafe<hugeint_t>(numeric_stats);
-      break;
-    default:
-      throw InternalException("Unsupported type for propagate sum stats");
-  }
+  irs::Resolve<DecimalTypes::With<bool>>(internal_type, [&]<typename T> {
+    max_negative = NumericStats::GetMinUnsafe<T>(numeric_stats);
+    max_positive = NumericStats::GetMaxUnsafe<T>(numeric_stats);
+  });
 
   const auto max_card = Hugeint::Convert(input.node_stats->max_cardinality);
   hugeint_t wide_negative = 0;
@@ -453,7 +416,7 @@ std::unique_ptr<BaseStatistics> SumPropagateStats(
   const bool sum_fits_in_int64 =
     wide_negative > std::numeric_limits<int64_t>::min() &&
     wide_positive < std::numeric_limits<int64_t>::max();
-  if (HasNoOverflowVariant(internal_type) && sum_fits_in_int64) {
+  if (NoOverflowTypes::Contains(internal_type) && sum_fits_in_int64) {
     UseSumNoOverflow(expr.FunctionMutable(), internal_type);
   }
 
@@ -478,34 +441,18 @@ std::unique_ptr<BaseStatistics> CountIfPropagateStats(
 }
 
 AggregateFunction GetSumAggregate(PhysicalType type) {
-  auto function = [&] {
-    switch (type) {
-      case PhysicalType::BOOL:
-        return MakeSum<SumState<int64_t>, bool, hugeint_t,
-                       SumOperation<RegularAdd>>(LogicalType::BOOLEAN,
-                                                 LogicalType::HUGEINT);
-      case PhysicalType::INT16:
-        return MakeSum<SumState<int64_t>, int16_t, hugeint_t,
-                       SumOperation<RegularAdd>>(LogicalType::SMALLINT,
-                                                 LogicalType::HUGEINT);
-      case PhysicalType::INT32:
-        return MakeSum<SumState<hugeint_t>, int32_t, hugeint_t,
-                       SumToHugeintOperation>(LogicalType::INTEGER,
-                                              LogicalType::HUGEINT);
-      case PhysicalType::INT64:
-        return MakeSum<SumState<hugeint_t>, int64_t, hugeint_t,
-                       SumToHugeintOperation>(LogicalType::BIGINT,
-                                              LogicalType::HUGEINT);
-      case PhysicalType::INT128:
-        return MakeSum<SumState<hugeint_t>, hugeint_t, hugeint_t,
-                       SumOperation<CheckedAdd>>(LogicalType::HUGEINT,
-                                                 LogicalType::HUGEINT);
-      default:
-        SDB_UNREACHABLE();
-    }
-  }();
-  function.SetStatisticsCallback(SumPropagateStats);
-  return function;
+  return irs::Resolve<DecimalTypes::With<bool>>(type, []<typename T> {
+    constexpr bool IS_NARROW = sizeof(T) <= sizeof(int16_t);
+    using STATE = SumState<std::conditional_t<IS_NARROW, int64_t, hugeint_t>>;
+    using OP = std::conditional_t<
+      IS_NARROW, SumOperation<RegularAdd>,
+      std::conditional_t<std::is_same_v<T, hugeint_t>, SumOperation<CheckedAdd>,
+                         SumToHugeintOperation>>;
+    auto function = MakeSum<STATE, T, hugeint_t, OP>(
+      PrimitiveToLogicalType<T>(), LogicalType::HUGEINT);
+    function.SetStatisticsCallback(SumPropagateStats);
+    return function;
+  });
 }
 
 AggregateFunction GetDecimalSumAggregate(PhysicalType type) {

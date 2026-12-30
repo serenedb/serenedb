@@ -1,0 +1,90 @@
+statement ok
+CREATE TABLE bookings(id int, booked text DEFAULT 'unknown');
+
+statement ok
+INSERT INTO bookings VALUES (1, '2024-02-29'), (2, NULL);
+
+statement error
+ALTER TABLE bookings ALTER COLUMN booked TYPE date USING booked::date;
+----
+db error: ERROR: default for column "booked" cannot be cast automatically to type date
+
+
+statement ok
+INSERT INTO bookings(id) VALUES (3);
+
+query
+SELECT id, booked FROM bookings ORDER BY id;
+----
+id	booked
+1	2024-02-29
+2	NULL
+3	unknown
+
+statement error
+ALTER TABLE bookings ALTER COLUMN booked DROP DEFAULT,
+  ALTER COLUMN booked TYPE date USING nullif(booked, 'unknown')::date,
+  ALTER COLUMN booked TYPE timestamp USING nullif(booked, 'unknown')::timestamp;
+----
+db error: ERROR: cannot alter type of column "booked" twice
+
+
+statement ok
+INSERT INTO bookings(id) VALUES (4);
+
+query
+SELECT id, booked FROM bookings WHERE id = 4;
+----
+id	booked
+4	unknown
+
+statement ok
+ALTER TABLE bookings ALTER COLUMN booked DROP DEFAULT,
+  ALTER COLUMN booked TYPE date USING nullif(booked, 'unknown')::date,
+  ALTER COLUMN booked SET DEFAULT DATE '2024-03-01',
+  ADD COLUMN cancelled date DEFAULT nullif(DATE '2024-02-29', DATE '2024-02-29');
+
+statement ok
+INSERT INTO bookings(id) VALUES (5);
+
+statement ok
+INSERT INTO bookings VALUES (6, DEFAULT, DATE '2024-03-02');
+
+query
+SELECT id, booked, cancelled FROM bookings ORDER BY id;
+----
+id	booked	cancelled
+1	2024-02-29	NULL
+2	NULL	NULL
+3	NULL	NULL
+4	NULL	NULL
+5	2024-03-01	NULL
+6	2024-03-01	2024-03-02
+
+statement ok
+CREATE TABLE rates(starts date, ends date GENERATED ALWAYS AS (starts + 1) STORED);
+
+onlyif postgres
+statement error
+ALTER TABLE rates ALTER COLUMN ends DROP DEFAULT;
+----
+db error: ERROR: column "ends" of relation "rates" is a generated column
+HINT: Use ALTER TABLE ... ALTER COLUMN ... DROP EXPRESSION instead.
+
+
+onlyif serenedb
+statement error
+ALTER TABLE rates ALTER COLUMN ends DROP DEFAULT;
+----
+db error: ERROR: cannot set a default for generated column "ends"
+
+
+statement ok
+INSERT INTO rates(starts) VALUES (DATE '2024-02-29'), (NULL);
+
+query
+SELECT starts, ends FROM rates ORDER BY starts NULLS LAST;
+----
+starts	ends
+2024-02-29	2024-03-01
+NULL	NULL

@@ -51,7 +51,6 @@ namespace irs::codecs {
 namespace {
 
 using duckdb::const_data_ptr_t;
-using duckdb::data_ptr_t;
 using duckdb::idx_t;
 using duckdb::validity_t;
 
@@ -162,7 +161,7 @@ struct FixedSizeAppender {
       segment.stats.AddCounts(0, copy);
     } else {
       SDB_ASSERT(!data.sel->IsSet());
-      WithAvx512([&]() IRS_FORCE_INLINE {
+      WithAvx512([&] IRS_FORCE_INLINE {
         Stats stats{checkpoint_data.has_sum};
         Copy(stats, data.validity, source, target, offset, copy);
         stats.AddRows(source, data.validity, offset, offset + copy);
@@ -261,8 +260,7 @@ struct ValidityAppender {
     if (!data.sel->IsSet()) {
       duckdb::ValidityMask{entries, kMaxRows}.SliceInPlace(
         data.validity, segment.count, offset, append);
-      const auto valid =
-        duckdb::CountValid(data.validity, offset, offset + append);
+      const auto valid = data.validity.CountValid(offset, offset + append);
       stats.AddCounts(append - valid, valid);
       segment.count += append;
       return append;
@@ -322,12 +320,9 @@ void ValidityScan(const ColumnSegment& segment, ColumnScanState& state,
   const auto* input =
     ValidityEntries(segment, ScanBase(state), start, scan_count);
   auto& result_mask = duckdb::FlatVector::ValidityMutable(result);
-  if (entire && start % duckdb::ValidityMask::BITS_PER_VALUE == 0) {
-    AlignedScan(input, start, result_mask, scan_count);
-    return;
-  }
-  UnalignedScan(input, segment.count, start, result_mask, result_offset,
-                scan_count);
+  result_mask.SliceInPlace(
+    duckdb::ValidityMask{const_cast<validity_t*>(input), segment.count},
+    entire ? 0 : result_offset, start, scan_count);
 }
 
 void ValiditySelect(const ColumnSegment& segment, ColumnScanState& state,
@@ -713,7 +708,7 @@ constexpr Codec kString{
   .type = duckdb::CompressionType::COMPRESSION_UNCOMPRESSED,
   .compression = {&kChunks<nullptr, StringAppender>, 1},
   .decompression = kStringDecompression,
-  .outputs = TablesOf([]<ColumnOutput O>() {
+  .outputs = TablesOf([]<ColumnOutput O> {
     if constexpr (O == ColumnOutput::ByteLength ||
                   O == ColumnOutput::NonZeroLength) {
       return &kStringLengths<O>;
@@ -738,7 +733,7 @@ const Codec* UncompressedCodec(duckdb::PhysicalType physical) {
       return &kString;
     default:
       return Resolve<NumericAxis>(
-        physical, [&]<typename T>() -> const Codec* { return &kFixedSize<T>; });
+        physical, [&]<typename T> -> const Codec* { return &kFixedSize<T>; });
   }
 }
 

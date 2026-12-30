@@ -35,7 +35,7 @@
 namespace duckdb {
 namespace {
 
-static constexpr int64_t MAX_APPROX_K = 1000000;
+constexpr int64_t MAX_APPROX_K = 1000000;
 
 struct ApproxTopKString {
   ApproxTopKString() : str(UINT32_C(0)), hash(0) {}
@@ -139,7 +139,7 @@ struct InternalApproxTopKState {
       // we can always add this entry
       auto& val = stored_values[values.size()];
       val.index = values.size();
-      values.push_back(val);
+      values.emplace_back(val);
     }
     auto& value = values.back().get();
     if (value.count > 0) {
@@ -665,7 +665,7 @@ void ApproxTopKImportState(AggregateImportInputData& input) {
 
       auto& val = target.stored_values[target.values.size()];
       val.index = target.values.size();
-      target.values.push_back(val);
+      target.values.emplace_back(val);
 
       const auto key = values.Key(idx);
       val.Assign(ApproxTopKString(key, Hash(key)), values.Value(idx),

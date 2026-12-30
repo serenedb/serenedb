@@ -11,9 +11,9 @@
 
 #pragma once
 
-#include <cmath>
+#include <type_traits>
+#include <utility>
 
-#include "iresearch/types/cast_rows.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/types/type_util.hpp"
@@ -25,11 +25,25 @@ namespace duckdb {
 //! The uhugeint class contains static operations for the UINT128 type
 class Uhugeint {
  public:
-  //! Convert a uhugeint object to a string
-  static std::string ToString(uhugeint_t input);
-
   template<typename T>
-  static bool TryCast(uhugeint_t input, T& result);
+  static bool TryCast(uhugeint_t input, T& result) {
+    if constexpr (std::is_same_v<T, uhugeint_t>) {
+      result = input;
+    } else if constexpr (std::is_same_v<T, hugeint_t>) {
+      if (!std::in_range<int64_t>(input.upper)) {
+        return false;
+      }
+      result = hugeint_t(static_cast<int64_t>(input.upper), input.lower);
+    } else if constexpr (std::is_floating_point_v<T>) {
+      result = uhugeint_t::ToFloat<T>(input.ToUint128());
+    } else {
+      if (input.upper != 0 || !std::in_range<T>(input.lower)) {
+        return false;
+      }
+      result = static_cast<T>(input.lower);
+    }
+    return true;
+  }
 
   template<typename T>
   static T Cast(uhugeint_t input) {
@@ -39,7 +53,24 @@ class Uhugeint {
   }
 
   template<typename T>
-  static bool TryConvert(T value, uhugeint_t& result);
+  static bool TryConvert(T value, uhugeint_t& result) {
+    if constexpr (std::is_same_v<T, uhugeint_t>) {
+      result = value;
+    } else if constexpr (std::is_floating_point_v<T>) {
+      if (!(value >= 0 && value < 0x1p128)) {
+        return false;
+      }
+      result = uhugeint_t::FromUint128(uhugeint_t::FromFloat(value));
+    } else {
+      if constexpr (std::is_signed_v<T>) {
+        if (value < 0) {
+          return false;
+        }
+      }
+      result = uhugeint_t(static_cast<uint64_t>(value));
+    }
+    return true;
+  }
 
   template<typename T>
   static uhugeint_t Convert(T value) {
@@ -51,28 +82,9 @@ class Uhugeint {
     return result;
   }
 
-  static bool TryNegate(uhugeint_t input, uhugeint_t& result) {
-    result = -input;
-    return true;
-  }
-
-  // "The negative of an unsigned quantity is computed by subtracting its value
-  // from 2^n, where n is the number of bits in the promoted operand."
-  template<bool CHECK_OVERFLOW = true>
-  inline static void NegateInPlace(uhugeint_t& input) {
-    if (!TryNegate(input, input)) {
-      throw OutOfRangeException("UHUGEINT is out of range");
-    }
-  }
   [[noreturn, gnu::noinline]] static void ThrowOutOfRange(const char* format,
                                                           uhugeint_t lhs,
                                                           uhugeint_t rhs);
-
-  template<bool CHECK_OVERFLOW = true>
-  inline static uhugeint_t Negate(uhugeint_t input) {
-    NegateInPlace<CHECK_OVERFLOW>(input);
-    return input;
-  }
 
   static bool TryMultiply(uhugeint_t lhs, uhugeint_t rhs, uhugeint_t& result) {
     if ((lhs.upper | rhs.upper) == 0) [[likely]] {
@@ -96,40 +108,12 @@ class Uhugeint {
     return true;
   }
 
-  template<bool CHECK_OVERFLOW = true>
-  inline static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
+  static uhugeint_t Multiply(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result;
     if (!TryMultiply(lhs, rhs, result)) {
       ThrowOutOfRange("Overflow in UHUGEINT multiplication: %s * %s", lhs, rhs);
     }
     return result;
-  }
-
-  static bool TryDivMod(uhugeint_t lhs, uhugeint_t rhs, uhugeint_t& result,
-                        uhugeint_t& remainder) {
-    if (rhs == 0) {
-      return false;
-    }
-    result = DivMod(lhs, rhs, remainder);
-    return true;
-  }
-
-  template<bool CHECK_OVERFLOW = true>
-  inline static uhugeint_t Divide(uhugeint_t lhs, uhugeint_t rhs) {
-    // division between two same-size unsigned integers can only go wrong with
-    // division by zero
-    if (rhs == 0) {
-      ThrowOutOfRange("Division of UHUGEINT by zero: %s / %s", lhs, rhs);
-    }
-    return Divide<false>(lhs, rhs);
-  }
-
-  template<bool CHECK_OVERFLOW = true>
-  inline static uhugeint_t Modulo(uhugeint_t lhs, uhugeint_t rhs) {
-    if (rhs == 0) {
-      ThrowOutOfRange("Modulo of UHUGEINT by zero: %s %% %s", lhs, rhs);
-    }
-    return Modulo<false>(lhs, rhs);
   }
 
   static bool TryAddInPlace(uhugeint_t& lhs, uhugeint_t rhs) {
@@ -140,8 +124,7 @@ class Uhugeint {
     return !overflow;
   }
 
-  template<bool CHECK_OVERFLOW = true>
-  inline static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
+  static uhugeint_t Add(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TryAddInPlace(result, rhs)) {
       ThrowOutOfRange("Overflow in UHUGEINT addition: %s + %s", lhs, rhs);
@@ -157,200 +140,13 @@ class Uhugeint {
     return !overflow;
   }
 
-  template<bool CHECK_OVERFLOW = true>
-  inline static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
+  static uhugeint_t Subtract(uhugeint_t lhs, uhugeint_t rhs) {
     uhugeint_t result = lhs;
     if (!TrySubtractInPlace(result, rhs)) {
       ThrowOutOfRange("Underflow in UHUGEINT subtraction: %s - %s", lhs, rhs);
     }
     return result;
   }
-
-  // DivMod -> returns the result of the division (lhs / rhs), and fills up the
-  // remainder
-  static uhugeint_t DivMod(uhugeint_t lhs, uhugeint_t rhs,
-                           uhugeint_t& remainder) {
-    return uhugeint_t::DivMod(lhs, rhs, remainder);
-  }
-
-  // comparison operators
-  static bool Equals(uhugeint_t lhs, uhugeint_t rhs) { return lhs == rhs; }
-
-  static bool NotEquals(uhugeint_t lhs, uhugeint_t rhs) { return lhs != rhs; }
-
-  static bool GreaterThan(uhugeint_t lhs, uhugeint_t rhs) { return lhs > rhs; }
-
-  static bool GreaterThanEquals(uhugeint_t lhs, uhugeint_t rhs) {
-    return lhs >= rhs;
-  }
-
-  static bool LessThan(uhugeint_t lhs, uhugeint_t rhs) { return lhs < rhs; }
-
-  static bool LessThanEquals(uhugeint_t lhs, uhugeint_t rhs) {
-    return lhs <= rhs;
-  }
-
-  static constexpr uint8_t CACHED_POWERS_OF_TEN = 39;
-  static const uhugeint_t POWERS_OF_TEN[CACHED_POWERS_OF_TEN];
 };
-
-template<>
-inline void Uhugeint::NegateInPlace<false>(uhugeint_t& input) {
-  input = -input;
-}
-
-template<>
-inline uhugeint_t Uhugeint::Multiply<false>(uhugeint_t lhs, uhugeint_t rhs) {
-  return lhs * rhs;
-}
-
-template<>
-inline uhugeint_t Uhugeint::Divide<false>(uhugeint_t lhs, uhugeint_t rhs) {
-  return lhs / rhs;
-}
-
-template<>
-inline uhugeint_t Uhugeint::Modulo<false>(uhugeint_t lhs, uhugeint_t rhs) {
-  return lhs % rhs;
-}
-
-template<>
-inline uhugeint_t Uhugeint::Add<false>(uhugeint_t lhs, uhugeint_t rhs) {
-  return lhs + rhs;
-}
-
-template<>
-inline uhugeint_t Uhugeint::Subtract<false>(uhugeint_t lhs, uhugeint_t rhs) {
-  return lhs - rhs;
-}
-
-template<typename DST>
-inline bool UhugeintTryCastInteger(uhugeint_t input, DST& result) {
-  if (input.upper != 0 ||
-      input.lower > uint64_t(NumericLimits<DST>::Maximum())) {
-    return false;
-  }
-  result = static_cast<DST>(input.lower);
-  return true;
-}
-
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, int8_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, int16_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, int32_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, int64_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, uint8_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, uint16_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, uint32_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, uint64_t& result) {
-  return UhugeintTryCastInteger(input, result);
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, hugeint_t& result) {
-  if (input.upper > uint64_t(std::numeric_limits<int64_t>::max())) {
-    return false;
-  }
-  result = hugeint_t(static_cast<int64_t>(input.upper), input.lower);
-  return true;
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, uhugeint_t& result) {
-  result = input;
-  return true;
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, float& result) {
-  result = irs::casts::WideToFloating<float>(input.upper, input.lower);
-  return true;
-}
-template<>
-inline bool Uhugeint::TryCast(uhugeint_t input, double& result) {
-  result = irs::casts::WideToFloating<double>(input.upper, input.lower);
-  return true;
-}
-
-template<typename SRC>
-inline bool UhugeintTryConvertInteger(SRC value, uhugeint_t& result) {
-  if constexpr (std::is_signed_v<SRC>) {
-    if (value < 0) {
-      return false;
-    }
-  }
-  result = uhugeint_t(static_cast<uint64_t>(value));
-  return true;
-}
-
-template<>
-inline bool Uhugeint::TryConvert(int8_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(int16_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(int32_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(int64_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(uint8_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(uint16_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(uint32_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(uint64_t value, uhugeint_t& result) {
-  return UhugeintTryConvertInteger(value, result);
-}
-template<>
-inline bool Uhugeint::TryConvert(uhugeint_t value, uhugeint_t& result) {
-  result = value;
-  return true;
-}
-template<>
-inline bool Uhugeint::TryConvert(double value, uhugeint_t& result) {
-  if (!(value >= 0 && value < 0x1p128)) {
-    return false;
-  }
-  const double upper = std::floor(value * 0x1p-64);
-  result = uhugeint_t(static_cast<uint64_t>(upper),
-                      static_cast<uint64_t>(value - upper * 0x1p64));
-  return true;
-}
-template<>
-inline bool Uhugeint::TryConvert(float value, uhugeint_t& result) {
-  return TryConvert(static_cast<double>(value), result);
-}
 
 }  // namespace duckdb

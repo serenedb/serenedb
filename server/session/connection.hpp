@@ -62,8 +62,9 @@ class Connection {
   template<typename... Args>
   std::unique_ptr<QueryResult> Query(std::string_view query, Args... args) {
     identifier_map_t<BoundParameterData> values;
-    (values.emplace(Identifier{absl::StrCat(values.size() + 1)},
-                    BoundParameterData{Value::CreateValue<Args>(args)}),
+    (values.emplace(
+       Identifier{absl::StrCat(values.size() + 1)},
+       BoundParameterData{Value::CreateValue<Args>(std::move(args))}),
      ...);
     QueryParameters parameters;
     parameters.statement_args = values;

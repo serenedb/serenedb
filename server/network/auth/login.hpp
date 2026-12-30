@@ -56,10 +56,6 @@ struct LoginPeer {
 
 bool IsRoleMember(std::string_view member, std::string_view group);
 
-std::optional<uint32_t> PeerUid(int fd);
-
-std::string LocalUserName(uint32_t uid);
-
 std::vector<std::string> ReloadAuthConfig();
 
 bool CertificateMatches(const hba::Rule& rule, const PeerCertificate& cert,

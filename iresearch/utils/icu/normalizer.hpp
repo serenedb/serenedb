@@ -28,11 +28,11 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/icu/segment/block_masks.hpp"
 #include "iresearch/utils/icu/utf8_utils.hpp"
 
-namespace duckdb {
-namespace text {
+namespace duckdb::text {
 
 enum class NormalizationForm : uint8_t {
   NFC,
@@ -98,6 +98,15 @@ class Normalizer {
              : GetNormalityFrom(form, input, std::countr_zero(unsafe));
   }
 
+  static constexpr uint32_t FIRST_HANGUL_SYLLABLE = 0xAC00;
+  static constexpr uint32_t LAST_HANGUL_SYLLABLE = 0xD7A3;
+  static constexpr bool IsHangulSyllable(uint32_t c) {
+    return c >= FIRST_HANGUL_SYLLABLE && c <= LAST_HANGUL_SYLLABLE;
+  }
+  static bool IsCanonicallyOrdered(std::span<const uint32_t> text);
+  static void DecomposeHangul(std::span<const uint32_t> text,
+                              std::vector<uint32_t>& output);
+
   static constexpr size_t StripMarksBound(size_t size) { return 2 * size; }
   static size_t StripMarks(std::string_view input, char* output);
 
@@ -113,5 +122,4 @@ class Normalizer {
                                     std::string_view input, size_t first);
 };
 
-}  // namespace text
-}  // namespace duckdb
+}  // namespace duckdb::text

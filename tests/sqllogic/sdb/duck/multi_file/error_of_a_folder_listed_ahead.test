@@ -1,0 +1,42 @@
+# A scan lists folders while it reads the files before them. A file that can't be found fails the queries that need it, and no others.
+
+control substitution on
+
+system ok
+for d in $(seq 1000 1599); do mkdir -p $__TEST_DIR__/ahead/$d && echo $d > $__TEST_DIR__/ahead/$d/data.csv; done; cd $__TEST_DIR__/ahead/1520 && rm data.csv && ln -s data.csv data.csv
+
+
+statement ok
+SET threads = 1;
+
+
+query
+SELECT count(*) AS n FROM (SELECT content FROM read_text('${__TEST_DIR__}/ahead/*/data.csv') WHERE length(content) > 0 LIMIT 100);
+----
+n
+100
+
+
+statement error
+SELECT count(*) AS n FROM read_text('${__TEST_DIR__}/ahead/*/data.csv') WHERE length(content) > 0;
+----
+<REGEX>:.*Failed to get stats for path ".*/ahead/1520/data.csv": Too many levels of symbolic links.*
+
+
+# With several threads the folder is listed while the files before it are read.
+
+statement ok
+SET threads = 32;
+
+
+query
+SELECT count(*) AS n FROM (SELECT * FROM read_csv('${__TEST_DIR__}/ahead/*/data.csv', header = false) LIMIT 100);
+----
+n
+100
+
+
+statement error
+SELECT count(*) AS n FROM read_csv('${__TEST_DIR__}/ahead/*/data.csv', header = false);
+----
+<REGEX>:.*Failed to get stats for path ".*/ahead/1520/data.csv": Too many levels of symbolic links.*

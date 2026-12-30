@@ -54,29 +54,6 @@ IRS_FORCE_INLINE inline uint64_t RoundToWhole(double value) {
          std::bit_cast<uint64_t>(kBias);
 }
 
-template<std::floating_point Dst, Integer Upper>
-IRS_FORCE_INLINE Dst WideToFloating(Upper upper, uint64_t lower) {
-  constexpr uint64_t kSigned = std::signed_integral<Upper>;
-  const auto bits = static_cast<uint64_t>(upper);
-  const bool far = bits + (kSigned << 38) >= uint64_t{1} << (38 + kSigned);
-  const uint64_t high = far ? static_cast<uint64_t>(upper >> 26) : bits;
-  const uint64_t low =
-    far ? bits << 38 | lower >> 26 | ((lower & 0x3FFFFFF) != 0) : lower;
-  const double head = WholeToDouble(high << 13 | low >> 51) * 0x1p51;
-  const double tail = WholeToDouble(low & (kMaxWhole - 1));
-  const double scale = far ? 0x1p26 : 1.0;
-  const double sum = head + tail;
-  if constexpr (std::same_as<Dst, double>) {
-    return sum * scale;
-  } else {
-    const double dropped = tail - (sum - head);
-    const auto image = std::bit_cast<uint64_t>(sum);
-    const uint64_t odd = image + ((dropped > 0) == (sum > 0) ? 1 : -1);
-    const bool even = dropped != 0 && (image & 1) == 0;
-    return static_cast<Dst>(std::bit_cast<double>(even ? odd : image) * scale);
-  }
-}
-
 template<Integer Src, Integer Dst>
 bool ConvertRows(const Src* IRS_RESTRICT in, size_t rows,
                  Dst* IRS_RESTRICT out) {

@@ -150,7 +150,7 @@ json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, js
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
 lock_configuration	off	Whether configurations can be altered.
-lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
+lock_timeout	0	The longest a statement waits for an advisory lock (milliseconds without a unit). 0 disables the timeout.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
@@ -441,7 +441,7 @@ json_strict_paths	off	Whether the JSON path functions (->, ->>, json_extract, js
 late_materialization_lookup_max_rows	2048	The maximum amount of rows in the LIMIT/TOP_N/SAMPLE operator for which a scan that can look up rows by their row id is late materialized through a LOOKUP_JOIN. 0 disables the LOOKUP_JOIN: late materialization then joins on the row ids, up to late_materialization_max_rows.
 late_materialization_max_rows	50	The maximum amount of rows in the LIMIT/SAMPLE operator for which we trigger late materialization.
 lock_configuration	off	Whether configurations can be altered.
-lock_timeout	0	Not used. Added for PostgreSQL compatibility only.
+lock_timeout	0	The longest a statement waits for an advisory lock (milliseconds without a unit). 0 disables the timeout.
 logging_level	<slt:ignore>	Determines which 'severity' of log messages will be logged.
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.

@@ -800,6 +800,7 @@ BoundStatement Binder::Bind(BaseTableRef& ref, TableRefUse use,
   auto relation =
     found ? std::move(*found)
           : GetRelation(name, ref.reference, ref.seen, ref.query_location, at);
+  GetStatementProperties().reads_relation = true;
 
   if (const auto* remote = std::get_if<RemoteRelation>(&relation)) {
     if (remote->object->text.empty()) {

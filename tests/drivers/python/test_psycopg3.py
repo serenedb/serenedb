@@ -1633,19 +1633,19 @@ def test_unenforced_setting_warns_unless_it_gets_its_default():
             cur.execute("RESET DateStyle")
             cur.execute("SET IntervalStyle = 'sql_standard'")
             cur.execute("SET IntervalStyle = 'postgres'")
-            cur.execute("SET lock_timeout = 5")
-            cur.execute("SET lock_timeout = 5")
-            cur.execute("SET lock_timeout = 0")
-            cur.execute("SET lock_timeout = '6s'")
-            cur.execute("RESET lock_timeout")
-            cur.execute("SET lock_timeout = '7s'")
+            cur.execute("SET idle_in_transaction_session_timeout = 5")
+            cur.execute("SET idle_in_transaction_session_timeout = 5")
+            cur.execute("SET idle_in_transaction_session_timeout = 0")
+            cur.execute("SET idle_in_transaction_session_timeout = '6s'")
+            cur.execute("RESET idle_in_transaction_session_timeout")
+            cur.execute("SET idle_in_transaction_session_timeout = '7s'")
             cur.execute("RESET ALL")
-            cur.execute("SET lock_timeout = '8s'")
+            cur.execute("SET idle_in_transaction_session_timeout = '8s'")
             cur.execute("DISCARD ALL")
-            cur.execute("SHOW lock_timeout")
+            cur.execute("SHOW idle_in_transaction_session_timeout")
             assert cur.fetchone() == ("0",)
         assert notices == [
-            'parameter "lock_timeout" is accepted for compatibility but is '
+            'parameter "idle_in_transaction_session_timeout" is accepted for compatibility but is '
             "not enforced by serened"
         ] * 4, notices
     finally:

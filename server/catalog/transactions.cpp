@@ -449,14 +449,8 @@ std::vector<int32_t> Transactions::AwaitPlace(duckdb::ClientContext& context,
     });
     return processes.empty();
   };
-  const auto ready = [&] { return left() || context.IsInterrupted(); };
-  {
-    duckdb::TaskScheduler::BlockingScope blocking;
-    auto& mutex = duckdb::ClientContext::AwaitMutex();
-    absl::MutexLock lock{&mutex};
-    mutex.AwaitWithTimeout(absl::Condition{&ready}, timeout);
-  }
-  context.InterruptCheck();
+  absl::MutexLock lock{&duckdb::ClientContext::AwaitMutex()};
+  context.AwaitFor(left, timeout);
   return processes;
 }
 

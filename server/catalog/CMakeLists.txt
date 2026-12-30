@@ -1,6 +1,7 @@
 target_sources(
     sereneserver
     PRIVATE
+        advisory_locks.cpp
         builtin.cpp
         builtin_text.cpp
         commit.cpp
@@ -29,11 +30,13 @@ target_sources(
         lookup.cpp
         names.cpp
         pg_catalog/functions/acl.cpp
+        pg_catalog/functions/advisory_lock.cpp
         pg_catalog/functions/backup.cpp
         pg_catalog/functions/column_size.cpp
         pg_catalog/functions/dbsize.cpp
         pg_catalog/functions/description.cpp
         pg_catalog/functions/format_type.cpp
+        pg_catalog/functions/hash.cpp
         pg_catalog/functions/input_check.cpp
         pg_catalog/functions/macros.cpp
         pg_catalog/functions/misc.cpp
@@ -41,6 +44,7 @@ target_sources(
         pg_catalog/functions/pg_config.cpp
         pg_catalog/functions/pg_hba_file_rules.cpp
         pg_catalog/functions/pg_ident_file_mappings.cpp
+        pg_catalog/functions/pg_lock_status.cpp
         pg_catalog/functions/pg_prepared_statement.cpp
         pg_catalog/functions/pg_show_all_settings.cpp
         pg_catalog/functions/regproc.cpp

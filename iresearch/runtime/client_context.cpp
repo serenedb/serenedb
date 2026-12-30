@@ -93,11 +93,18 @@ absl::Mutex& ClientContext::AwaitMutex() { return gAwaitMutex; }
 
 void ClientContext::Notify() { absl::MutexLock wake{gAwaitMutex}; }
 
-void ClientContext::Block(const absl::Condition& ready) {
+bool ClientContext::Block(const absl::Condition& ready, absl::Duration limit) {
   TaskScheduler::BlockingScope blocking;
-  while (!gAwaitMutex.AwaitWithTimeout(ready, TimeLeft()) || IsInterrupted()) {
+  const auto until = absl::Now() + limit;
+  while (!gAwaitMutex.AwaitWithTimeout(
+           ready, std::min(TimeLeft(), until - absl::Now())) ||
+         IsInterrupted()) {
     InterruptCheck();
+    if (absl::Now() >= until) {
+      return false;
+    }
   }
+  return true;
 }
 
 void ClientContext::ClearInterrupt() {

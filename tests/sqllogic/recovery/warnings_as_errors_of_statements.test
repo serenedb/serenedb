@@ -46,9 +46,9 @@ db error: ERROR: SET LOCAL can only be used in transaction blocks
 
 
 statement error
-SET lock_timeout = '5s';
+SET idle_in_transaction_session_timeout = '5s';
 ----
-db error: ERROR: parameter "lock_timeout" is accepted for compatibility but is not enforced by serened
+db error: ERROR: parameter "idle_in_transaction_session_timeout" is accepted for compatibility but is not enforced by serened
 
 
 statement ok

@@ -53,7 +53,8 @@ Session::Session(Login login)
     _slot{Transactions::Get().JoinSession(_login)},
     _current{.place = _login.database, .path = _login.path},
     _session_role{_login.role},
-    _objects{_login.objects} {
+    _objects{_login.objects},
+    _advisory{_login.process} {
   if (_objects) {
     Transactions::Get().SetObjects(_slot, _objects);
   }
@@ -198,6 +199,7 @@ void Session::EndTransaction(duckdb::ClientContext& context,
   _after_commit.reset();
   _slot.place_before.store(0, std::memory_order_seq_cst);
   Transactions::Get().PlaceLeft();
+  _advisory.EndTransaction();
   ConnectionContext::Get(context).OnTransactionEnd(committed);
 }
 

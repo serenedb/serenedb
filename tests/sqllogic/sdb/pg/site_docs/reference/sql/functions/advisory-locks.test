@@ -1,0 +1,78 @@
+# DOCS_TEST: session
+
+# DOCS_TEST_BODY
+
+query
+SELECT pg_try_advisory_lock(42) AS got;
+----
+got
+t
+
+query
+SELECT pg_advisory_unlock(42) AS unlocked;
+----
+unlocked
+t
+
+# DOCS_TEST: transaction
+
+statement ok
+CREATE TABLE releases (version INTEGER PRIMARY KEY);
+
+# DOCS_TEST_BODY
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_advisory_xact_lock(hashtext('releases'));
+
+statement ok
+INSERT INTO releases SELECT coalesce(max(version), 0) + 1 FROM releases;
+
+statement ok
+COMMIT;
+
+# DOCS_TEST: list
+
+statement ok
+SELECT pg_advisory_lock(7), pg_advisory_lock_shared(1, 42);
+
+# DOCS_TEST_BODY
+
+query
+SELECT classid, objid, objsubid, mode, granted FROM pg_locks WHERE pid = pg_backend_pid() ORDER BY objid;
+----
+classid	objid	objsubid	mode	granted
+0	7	1	ExclusiveLock	t
+1	42	2	ShareLock	t
+
+# DOCS_TEST: rows
+
+statement ok
+SELECT pg_advisory_unlock_all();
+
+statement ok
+CREATE TABLE jobs (id BIGINT PRIMARY KEY, done BOOLEAN DEFAULT false);
+
+statement ok
+INSERT INTO jobs (id) SELECT * FROM generate_series(1, 100);
+
+# DOCS_TEST_BODY
+
+query
+SELECT id, pg_try_advisory_lock(id) AS got FROM (SELECT id FROM jobs WHERE NOT done ORDER BY id LIMIT 1) AS next;
+----
+id	got
+1	t
+
+# DOCS_TEST_END
+
+query
+SELECT count(*) AS locks FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid();
+----
+locks
+1
+
+statement ok
+SELECT pg_advisory_unlock_all();

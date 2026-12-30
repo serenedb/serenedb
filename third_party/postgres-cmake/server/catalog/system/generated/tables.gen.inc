@@ -902,6 +902,25 @@ inline constexpr SystemSqlColumn kPgIdentFileMappingsColumns[] = {
   {"error", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
 };
 inline constexpr SystemSql kPgIdentFileMappingsSql{kPgIdentFileMappingsFunction, "pg_catalog", "pg_ident_file_mappings", 0, 0, 0, '\0', '\0', true, 0x0, false, kPgIdentFileMappingsColumns};
+inline constexpr SystemSqlColumn kPgLockStatusColumns[] = {
+  {"locktype", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
+  {"database", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"relation", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"page", irs::pg::kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"tuple", irs::pg::kInt2, 0, false, false, 0, 0, SystemKey::None},
+  {"virtualxid", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
+  {"transactionid", irs::pg::kXid, 0, false, false, 0, 0, SystemKey::None},
+  {"classid", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"objid", irs::pg::kOid, 0, false, false, 0, 0, SystemKey::None},
+  {"objsubid", irs::pg::kInt2, 0, false, false, 0, 0, SystemKey::None},
+  {"virtualtransaction", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
+  {"pid", irs::pg::kInt4, 0, false, false, 0, 0, SystemKey::None},
+  {"mode", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
+  {"granted", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"fastpath", irs::pg::kBool, 0, false, false, 0, 0, SystemKey::None},
+  {"waitstart", irs::pg::kTimestamptz, 0, false, false, 0, 0, SystemKey::None},
+};
+inline constexpr SystemSql kPgLockStatusSql{kPgLockStatusFunction, "pg_catalog", "pg_lock_status", 0, 0, 0, '\0', '\0', false, 0x0, false, kPgLockStatusColumns};
 inline constexpr SystemSqlColumn kPgPreparedStatementColumns[] = {
   {"name", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},
   {"statement", irs::pg::kText, 0, false, false, 100, 0, SystemKey::None},

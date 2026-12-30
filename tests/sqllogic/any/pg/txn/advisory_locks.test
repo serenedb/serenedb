@@ -1,0 +1,335 @@
+# Locks of numbers that the applications agree on: https://www.postgresql.org/docs/18/explicit-locking.html#ADVISORY-LOCKS
+statement ok
+SELECT pg_advisory_lock(10);
+
+query
+SELECT pg_try_advisory_lock(10) AS again;
+----
+again
+t
+
+connection other
+query
+SELECT pg_try_advisory_lock(10) AS taken, pg_try_advisory_lock_shared(10) AS shared, pg_try_advisory_lock(11) AS free;
+----
+taken	shared	free
+f	f	t
+
+# It was taken twice, so it is free after the second unlock.
+query
+SELECT pg_advisory_unlock(10) AS first;
+----
+first
+t
+
+connection other
+query
+SELECT pg_try_advisory_lock(10) AS taken;
+----
+taken
+f
+
+query
+SELECT pg_advisory_unlock(10) AS second;
+----
+second
+t
+
+connection other
+query
+SELECT pg_try_advisory_lock(10) AS taken;
+----
+taken
+t
+
+query
+SELECT pg_advisory_unlock(10) AS not_mine, pg_advisory_unlock_shared(10) AS not_shared;
+----
+not_mine	not_shared
+f	f
+
+connection other
+statement ok
+SELECT pg_advisory_unlock_all();
+
+query
+SELECT pg_try_advisory_lock(10) AS free;
+----
+free
+t
+
+statement ok
+SELECT pg_advisory_unlock_all();
+
+# Two numbers of 32 bits are other locks than one of 64.
+statement ok
+SELECT pg_advisory_lock(0, 5), pg_advisory_lock(-1, -2), pg_advisory_lock(-7), pg_advisory_lock_shared(9223372036854775807);
+
+connection other
+query
+SELECT pg_try_advisory_lock(5) AS one, pg_try_advisory_lock(0, 5) AS two, pg_try_advisory_lock(5, 0) AS turned, pg_try_advisory_lock(-1, -2) AS negative, pg_try_advisory_lock(-7) AS below_zero;
+----
+one	two	turned	negative	below_zero
+t	f	t	f	f
+
+query
+SELECT classid, objid, objsubid, mode, granted, relation IS NULL AS no_relation, waitstart IS NULL AS no_wait, d.datname = current_database() AS here FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE l.locktype = 'advisory' AND l.pid = pg_backend_pid() ORDER BY classid, objid, objsubid;
+----
+classid	objid	objsubid	mode	granted	no_relation	no_wait	here
+0	5	2	ExclusiveLock	t	t	t	t
+2147483647	4294967295	1	ShareLock	t	t	t	t
+4294967295	4294967289	1	ExclusiveLock	t	t	t	t
+4294967295	4294967294	2	ExclusiveLock	t	t	t	t
+
+statement ok
+SELECT pg_advisory_unlock_all();
+
+connection other
+statement ok
+SELECT pg_advisory_unlock_all();
+
+query
+SELECT pg_advisory_lock(NULL) IS NULL AS null_key, pg_try_advisory_lock(1, NULL) AS null_part, pg_advisory_unlock(NULL::BIGINT) AS null_unlock;
+----
+null_key	null_part	null_unlock
+t	NULL	NULL
+
+# Many sessions can share a lock, and a holder can have it in both ways.
+statement ok
+SELECT pg_advisory_lock_shared(20);
+
+connection other
+query
+SELECT pg_try_advisory_lock_shared(20) AS shared, pg_try_advisory_lock(20) AS alone;
+----
+shared	alone
+t	f
+
+query
+SELECT pg_try_advisory_lock(20) AS alone;
+----
+alone
+f
+
+connection other
+query
+SELECT pg_advisory_unlock(20) AS wrong_way, pg_advisory_unlock_shared(20) AS shared;
+----
+wrong_way	shared
+f	t
+
+query
+SELECT pg_try_advisory_lock(20) AS alone, pg_advisory_unlock_shared(20) AS shared;
+----
+alone	shared
+t	t
+
+connection other
+query
+SELECT pg_try_advisory_lock_shared(20) AS shared;
+----
+shared
+f
+
+query
+SELECT pg_advisory_unlock(20) AS alone;
+----
+alone
+t
+
+connection other
+query
+SELECT pg_try_advisory_lock_shared(20) AS shared, pg_advisory_unlock_shared(20) AS unlocked;
+----
+shared	unlocked
+t	t
+
+# A lock of a transaction ends with it, by COMMIT, ROLLBACK or an error, and can't be unlocked before.
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_advisory_xact_lock(30), pg_advisory_xact_lock_shared(31), pg_advisory_lock(32);
+
+query
+SELECT pg_try_advisory_xact_lock(33) AS taken, pg_try_advisory_xact_lock_shared(34) AS shared, pg_advisory_unlock(30) AS unlocked;
+----
+taken	shared	unlocked
+t	t	f
+
+connection other
+query
+SELECT pg_try_advisory_lock(30) AS a, pg_try_advisory_lock(31) AS b, pg_try_advisory_lock_shared(31) AS c, pg_try_advisory_lock(33) AS d, pg_try_advisory_lock(34) AS e;
+----
+a	b	c	d	e
+f	f	t	f	f
+
+statement ok
+COMMIT;
+
+connection other
+query
+SELECT pg_try_advisory_lock(30) AS a, pg_try_advisory_lock(31) AS b, pg_try_advisory_lock(32) AS session, pg_try_advisory_lock(33) AS d, pg_try_advisory_lock(34) AS e;
+----
+a	b	session	d	e
+t	t	f	t	t
+
+connection other
+statement ok
+SELECT pg_advisory_unlock_all();
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_advisory_xact_lock(40), pg_advisory_lock(41);
+
+statement ok
+ROLLBACK;
+
+connection other
+query
+SELECT pg_try_advisory_xact_lock(40) AS transaction, pg_try_advisory_xact_lock(41) AS session;
+----
+transaction	session
+t	f
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_advisory_xact_lock(42);
+
+statement error
+SELECT 1 / (SELECT 0);
+----
+<REGEX>:(?is).*division by zero.*
+
+
+connection other
+query
+SELECT pg_try_advisory_xact_lock(42) AS after_the_error;
+----
+after_the_error
+t
+
+statement ok
+ROLLBACK;
+
+# Outside a block the transaction is the statement.
+statement ok
+SELECT pg_advisory_xact_lock(43);
+
+connection other
+query
+SELECT pg_try_advisory_xact_lock(43) AS free;
+----
+free
+t
+
+# In one session both kinds of the same lock are counted for themselves.
+statement ok
+SELECT pg_advisory_unlock_all();
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT pg_advisory_lock(44), pg_advisory_xact_lock(44);
+
+query
+SELECT pg_advisory_unlock(44) AS session, pg_advisory_unlock(44) AS transaction;
+----
+session	transaction
+t	f
+
+connection other
+query
+SELECT pg_try_advisory_xact_lock(44) AS free;
+----
+free
+f
+
+statement ok
+COMMIT;
+
+connection other
+query
+SELECT pg_try_advisory_xact_lock(44) AS free;
+----
+free
+t
+
+# One lock per row.
+statement ok
+CREATE TABLE adl_jobs (id BIGINT PRIMARY KEY);
+
+statement ok
+INSERT INTO adl_jobs SELECT * FROM generate_series(100, 2999);
+
+query
+SELECT count(*) AS locked, count(*) FILTER (WHERE got) AS got FROM (SELECT pg_try_advisory_lock(id) AS got FROM adl_jobs) q;
+----
+locked	got
+2900	2900
+
+connection other
+query
+SELECT count(*) AS free FROM (SELECT pg_try_advisory_xact_lock(id) AS got FROM adl_jobs) q WHERE got;
+----
+free
+0
+
+query
+SELECT count(*) AS locks FROM pg_locks WHERE locktype = 'advisory' AND pid = pg_backend_pid();
+----
+locks
+2900
+
+statement ok
+DISCARD ALL;
+
+connection other
+query
+SELECT count(*) AS free FROM (SELECT pg_try_advisory_xact_lock(id) AS got FROM adl_jobs) q WHERE got;
+----
+free
+2900
+
+query
+SELECT count(*) AS locks FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE locktype = 'advisory' AND datname = current_database();
+----
+locks
+0
+
+# The usual way to lock a name.
+query
+SELECT hashtext('migrations') AS a, hashtext('') AS empty, hashtextextended('migrations', 0) AS wide, hashtextextended('x', 5) AS seeded, hashtext(NULL) IS NULL AS of_null;
+----
+a	empty	wide	seeded	of_null
+331260518	-1477818771	4637455633556087398	-7702025156960005626	t
+
+query
+SELECT string_agg(hashtext(repeat('ab7Ж', n) || substr('xyzäöü0123456', 1, n))::text, ',' ORDER BY n) AS lengths FROM generate_series(0, 13) AS g(n);
+----
+lengths
+-1477818771,-671453319,-102575045,1600027422,1618715009,1291567664,-1803079945,1137480475,1705034846,1906271459,558535174,489386420,-656816853,-1661918489
+
+statement ok
+BEGIN;
+
+query
+SELECT pg_try_advisory_xact_lock(hashtext('migrations')) AS got;
+----
+got
+t
+
+connection other
+query
+SELECT pg_try_advisory_xact_lock(hashtext('migrations')) AS got;
+----
+got
+f
+
+statement ok
+COMMIT;

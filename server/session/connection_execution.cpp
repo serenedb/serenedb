@@ -728,14 +728,17 @@ std::unique_ptr<duckdb::QueryResult> ConnectionContext::SubmitStatement(
     parser_timer.Reset();
     Transaction().BeginStatement();
     Transaction().CountStatement();
-    if (is_query) {
-      Transaction().Queried();
-    }
     duckdb::PreparedStatement::VerifyParameters(
       ArgumentsOf(parameters), statement->named_param_map, this);
     const auto command = pg::BuildCommandTag(executed, *this).tag;
     auto prepared = CreatePreparedStatement(std::move(statement), parameters);
-    CheckWrites(prepared->properties, command);
+    const auto& properties = prepared->properties;
+    const bool only_locks =
+      properties.takes_lock && !properties.reads_relation && !properties.writes;
+    if (is_query && !only_locks) {
+      Transaction().Queried();
+    }
+    CheckWrites(properties, command);
     result = SubmitPlan(lock, std::move(prepared), parameters);
   } catch (const std::exception& ex) {
     result = std::make_unique<duckdb::QueryResult>(Failed(ex, query));

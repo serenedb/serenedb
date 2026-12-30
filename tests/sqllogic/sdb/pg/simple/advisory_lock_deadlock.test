@@ -1,0 +1,114 @@
+# The statement that would close a circle of waiting sessions fails at once, and the others go on.
+statement ok
+CREATE VIEW adk_waiting AS SELECT l.objid, l.mode, l.pid FROM pg_locks l JOIN pg_database d ON d.oid = l.database WHERE l.locktype = 'advisory' AND NOT l.granted AND d.datname = current_database();
+
+connection a
+statement ok
+SELECT pg_advisory_lock(1);
+
+connection b
+statement ok
+SELECT pg_advisory_lock(2, 7);
+
+connection c
+statement ok
+SELECT pg_advisory_lock_shared(3);
+
+connection a
+statement async ok
+SELECT pg_advisory_lock(2, 7);
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM adk_waiting;
+----
+waiting
+1
+
+connection b
+statement async ok
+SELECT pg_advisory_lock(3);
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM adk_waiting;
+----
+waiting
+2
+
+connection c
+statement error
+SELECT pg_advisory_lock_shared(1);
+----
+<REGEX>:(?s)db error: ERROR: deadlock detected
+DETAIL: Process \d+ waits for ShareLock on advisory lock \[\d+,0,1,1\]; blocked by process \d+\.
+Process \d+ waits for ExclusiveLock on advisory lock \[\d+,2,7,2\]; blocked by process \d+\.
+Process \d+ waits for ExclusiveLock on advisory lock \[\d+,0,3,1\]; blocked by process \d+\..*
+
+
+connection c
+statement error (40P01)
+SELECT pg_advisory_lock(1);
+
+query
+SELECT objid, mode FROM adk_waiting ORDER BY objid;
+----
+objid	mode
+3	ExclusiveLock
+7	ExclusiveLock
+
+connection c
+query
+SELECT pg_advisory_unlock(1) AS never_got_it, pg_advisory_unlock_shared(3) AS kept;
+----
+never_got_it	kept
+f	t
+
+connection b
+query
+SELECT pg_advisory_unlock(3) AS got, pg_advisory_unlock(2, 7) AS own;
+----
+got	own
+t	t
+
+connection a
+query
+SELECT pg_advisory_unlock(2, 7) AS got, pg_advisory_unlock(1) AS own;
+----
+got	own
+t	t
+
+# Two sessions that share a lock can't both go on to have it alone.
+connection a
+statement ok
+SELECT pg_advisory_lock_shared(9);
+
+connection b
+statement ok
+SELECT pg_advisory_lock_shared(9);
+
+connection a
+statement async ok
+SELECT pg_advisory_lock(9);
+
+query ok retry 80 backoff 250ms
+SELECT count(*) AS waiting FROM adk_waiting;
+----
+waiting
+1
+
+connection b
+statement error (40P01)
+SELECT pg_advisory_lock(9);
+
+connection b
+query
+SELECT pg_try_advisory_lock(9) AS alone, pg_advisory_unlock_shared(9) AS shared;
+----
+alone	shared
+f	t
+
+connection a
+query
+SELECT pg_advisory_unlock(9) AS alone, pg_advisory_unlock_shared(9) AS shared;
+----
+alone	shared
+t	t

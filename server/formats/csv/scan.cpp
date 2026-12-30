@@ -31,6 +31,7 @@
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/types/bignum.hpp"
+#include "iresearch/types/cast/function_set.hpp"
 #include "iresearch/types/date.hpp"
 #include "iresearch/types/operator/cast.hpp"
 #include "iresearch/types/operator/comparison.hpp"
@@ -1717,10 +1718,22 @@ void CsvScan::CheckDomain(const CsvScanColumn& column, idx_t from, idx_t count,
   Vector values(output.data[column.output_column], decoded, decoded_count);
   Vector base(base_type, decoded_count);
   VectorOperations::Cast(global.context, values, base, decoded_count);
+  GetCastFunctionInput input(global.context);
+  const auto cast =
+    CastFunctionSet::Get().GetCastFunction(base_type, *column.domain, input);
+  std::unique_ptr<FunctionLocalState> state;
+  if (cast.HasInitLocalState()) {
+    CastLocalStateParameters parameters(global.context, cast.GetCastData());
+    state = cast.InitLocalState(parameters);
+  }
+  const auto try_cast = [&](Vector& source, Vector& result, idx_t rows,
+                            std::string& message) {
+    CastParameters parameters(cast.GetCastData(), false, &message, state.get());
+    return cast.Cast(source, result, rows, parameters);
+  };
   Vector checked(*column.domain, decoded_count);
   std::string message;
-  if (VectorOperations::TryCast(global.context, base, checked, decoded_count,
-                                &message)) {
+  if (try_cast(base, checked, decoded_count, message)) {
     return;
   }
   const auto base_validity = base.Validity();
@@ -1729,31 +1742,39 @@ void CsvScan::CheckDomain(const CsvScanColumn& column, idx_t from, idx_t count,
     Vector value(base, i, i + 1);
     Vector value_checked(*column.domain, 1);
     std::string text;
-    VectorOperations::TryCast(global.context, value, value_checked, 1, &text);
+    try_cast(value, value_checked, 1, text);
     return text;
   };
+  const bool nested = column.type.ContainsDomain();
   std::optional<std::string> null_message;
-  bool found = false;
+  bool first = true;
   idx_t lines_now = DConstants::INVALID_INDEX;
   for (idx_t i = 0; i < decoded_count; i++) {
     const bool is_null = !base_validity.IsValid(i);
+    const bool cast_alone = is_null || nested;
+    if (!cast_alone && checked_validity.IsValid(i)) {
+      continue;
+    }
     if (is_null && !null_message) {
       null_message = row_message(i);
     }
-    if (is_null ? null_message->empty() : checked_validity.IsValid(i)) {
+    std::string text;
+    if (is_null) {
+      text = *null_message;
+    } else if (nested || !global.ignore_errors) {
+      text = row_message(i);
+    }
+    if (cast_alone && text.empty()) {
       continue;
     }
     const idx_t row = SourceRow(decoded.get_index(i));
     if (!global.ignore_errors) {
-      ReportCast(column, is_null ? *null_message : row_message(i), row,
-                 SourceRow(from + count - 1), !found, lines_now);
+      ReportCast(column, text, row, SourceRow(from + count - 1), first,
+                 lines_now);
     }
-    found = true;
+    first = false;
     failed[row] = true;
     rows_failed = true;
-  }
-  if (!found) {
-    VectorOperations::Cast(global.context, base, checked, decoded_count);
   }
 }
 

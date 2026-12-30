@@ -122,15 +122,28 @@ void PanoramaLevelLayout(const PanoramaLayout& p, uint8_t* codes, size_t n,
 
 #pragma float_control(precise, off, push)
 
-template<bool kAllActive, size_t kWidth>
+template<bool kAllActive, size_t kWidth, VectorMetric M>
 IRS_FORCE_INLINE void LevelDots(const float* IRS_RESTRICT query,
                                 const float* IRS_RESTRICT storage,
                                 const uint32_t* active, size_t num_active,
                                 size_t level_width,
                                 float* IRS_RESTRICT dots) noexcept {
+  constexpr size_t kPrefetchAhead = 8;
   const size_t width = kWidth > 0 ? kWidth : level_width;
+  const size_t row_bytes = width * sizeof(float);
   size_t i = 0;
   for (; i + 4 <= num_active; i += 4) {
+    if constexpr (!kAllActive) {
+      const size_t end = std::min(i + kPrefetchAhead + 4, num_active);
+      for (size_t k = i + kPrefetchAhead; k < end; k++) {
+        const auto* row =
+          reinterpret_cast<const char*>(storage + active[k] * width);
+        for (size_t b = 0; b < row_bytes; b += 64) {
+          __builtin_prefetch(row + b);
+        }
+        __builtin_prefetch(row + row_bytes - 1);
+      }
+    }
     const float* y0 = storage + (kAllActive ? (i + 0) : active[i + 0]) * width;
     const float* y1 = storage + (kAllActive ? (i + 1) : active[i + 1]) * width;
     const float* y2 = storage + (kAllActive ? (i + 2) : active[i + 2]) * width;
@@ -142,10 +155,21 @@ IRS_FORCE_INLINE void LevelDots(const float* IRS_RESTRICT query,
 #pragma clang loop vectorize(enable) interleave(enable)
     for (size_t j = 0; j < width; j++) {
       const float q = query[j];
-      dp0 += q * y0[j];
-      dp1 += q * y1[j];
-      dp2 += q * y2[j];
-      dp3 += q * y3[j];
+      if constexpr (M == VectorMetric::L2Sqr) {
+        const float t0 = q - y0[j];
+        const float t1 = q - y1[j];
+        const float t2 = q - y2[j];
+        const float t3 = q - y3[j];
+        dp0 += t0 * t0;
+        dp1 += t1 * t1;
+        dp2 += t2 * t2;
+        dp3 += t3 * t3;
+      } else {
+        dp0 += q * y0[j];
+        dp1 += q * y1[j];
+        dp2 += q * y2[j];
+        dp3 += q * y3[j];
+      }
     }
     dots[i + 0] = dp0;
     dots[i + 1] = dp1;
@@ -157,7 +181,12 @@ IRS_FORCE_INLINE void LevelDots(const float* IRS_RESTRICT query,
     float dp = 0;
 #pragma clang loop vectorize(enable) interleave(enable)
     for (size_t j = 0; j < width; j++) {
-      dp += query[j] * yj[j];
+      if constexpr (M == VectorMetric::L2Sqr) {
+        const float t = query[j] - yj[j];
+        dp += t * t;
+      } else {
+        dp += query[j] * yj[j];
+      }
     }
     dots[i] = dp;
   }
@@ -174,19 +203,15 @@ IRS_FORCE_INLINE void Prune(float* IRS_RESTRICT exact,
 #pragma clang loop vectorize(assume_safety) interleave(enable)
   for (uint32_t i = 0; i < num_active; i++) {
     const uint32_t idx = kAllActive ? i : active[i];
-    if constexpr (M != VectorMetric::L2Sqr) {
-      exact[idx] += dots[i];
-    } else {
-      exact[idx] -= 2.0f * dots[i];
-    }
+    exact[idx] += dots[i];
     const float cum_sum = level_cums[idx];
-    float bound;
+    float lower_bound;
     if constexpr (M != VectorMetric::L2Sqr) {
-      bound = -cum_sum * query_cum_norm;
+      lower_bound = exact[idx] + cum_sum * query_cum_norm;
     } else {
-      bound = 2.0f * cum_sum * query_cum_norm;
+      const float gap = cum_sum - query_cum_norm;
+      lower_bound = exact[idx] + gap * gap;
     }
-    const float lower_bound = exact[idx] - bound;
     if constexpr (M == VectorMetric::L2Sqr) {
       byteset[i] = (threshold > lower_bound) ? 1 : 0;
     } else {
@@ -229,16 +254,10 @@ size_t PanoramaFilter(const PanoramaLayout& p, const uint8_t* codes,
                       float threshold) {
   const size_t count = std::min(len, p.batch_size);
   const float* level_cums = cums + p.batch_size;
-  const float q_norm = query_cums[0] * query_cums[0];
   size_t num_active = 0;
   for (size_t i = 0; i < count; i++) {
     active[num_active] = static_cast<uint32_t>(i);
-    const float cum_sum = cums[i];
-    if constexpr (M != VectorMetric::L2Sqr) {
-      exact[i] = 0.0f;
-    } else {
-      exact[i] = cum_sum * cum_sum + q_norm;
-    }
+    exact[i] = 0.0f;
     num_active += 1;
   }
   const bool first_full = num_active == count;
@@ -251,8 +270,8 @@ size_t PanoramaFilter(const PanoramaLayout& p, const uint8_t* codes,
       std::min(p.level_width_floats, p.d - level * p.level_width_floats);
     const auto run = [&]<bool kAllActive>() {
       ResolveLevelWidth<8>(width, [&]<size_t kWidth>() {
-        LevelDots<kAllActive, kWidth>(query_level, storage, active.data(),
-                                      num_active, width, dots.data());
+        LevelDots<kAllActive, kWidth, M>(query_level, storage, active.data(),
+                                         num_active, width, dots.data());
       });
       Prune<kAllActive, M>(
         exact.data(), dots.data(), level_cums, byteset.data(), active.data(),

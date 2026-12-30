@@ -268,14 +268,6 @@ constexpr float kAdEpsilonFactor = 1.0f;
 constexpr int kXBatch = 4096;
 constexpr int kYBatch = 1024;
 
-struct AssignScratch {
-  std::vector<float> y_trail;
-  std::vector<float> y_pdx;
-  std::vector<float> x_norms;
-  std::vector<float> y_norms;
-  std::vector<float> partial_ip;
-};
-
 struct PairCounts {
   int64_t total = 0;
   int64_t pruned = 0;
@@ -407,6 +399,29 @@ int AdaptDPrime(int d, int d_prime, PairCounts counts) {
 
 }  // namespace
 
+PrunedAssignment::PrunedAssignment(int d)
+  : _ad_coeff{AdThresholds(d, static_cast<double>(kAdEpsilonFactor) / d)},
+    _d{d},
+    _d_prime{std::min(
+      d / 2, std::max(kDPrimeMin, static_cast<int>(static_cast<float>(d) *
+                                                   kDPrimeFraction)))} {}
+
+void PrunedAssignment::Assign(const float* x, int n, const float* y, int k,
+                              float* tau, int32_t* assignments) {
+  const auto counts = AssignPrunedDispatch(
+    x, n, _d, y, k, tau, assignments, _d_prime, _ad_coeff.data(), _scratch);
+  _total += counts.total;
+  _pruned += counts.pruned;
+}
+
+void PrunedAssignment::Adapt() {
+  if (_total != 0) {
+    _d_prime = AdaptDPrime(_d, _d_prime, {.total = _total, .pruned = _pruned});
+  }
+  _total = 0;
+  _pruned = 0;
+}
+
 std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
                               const KMeansParams& params) {
   SDB_ASSERT(n >= k);
@@ -516,19 +531,13 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
       RenormL2(yt.data(), k_in, d_in);
     }
   }
-  int d_prime = std::max(
-    kDPrimeMin, static_cast<int>(static_cast<float>(d) * kDPrimeFraction));
-  d_prime = std::min(d_prime, d / 2);
-  const auto ad_coeff =
-    AdThresholds(d, static_cast<double>(kAdEpsilonFactor) / d);
+  PrunedAssignment pruning{d};
   std::vector<int32_t> assignments(n_in, 0);
   std::vector<float> best(n_in, std::numeric_limits<float>::max());
   std::vector<float> hassign(k_in);
   std::vector<int64_t> labels(n_in);
   std::vector<float> distances(n_in);
-  AssignScratch scratch;
   for (uint32_t iter = 0; iter < params.niter; ++iter) {
-    PairCounts counts;
     if (iter == 0) {
       NearestL2(xt.data(), n_in, yt.data(), k_in, d_in, distances.data(),
                 labels.data());
@@ -547,9 +556,8 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
         }
         best[i] = tau;
       }
-      counts = AssignPrunedDispatch(xt.data(), n, d, yt.data(), k, best.data(),
-                                    assignments.data(), d_prime,
-                                    ad_coeff.data(), scratch);
+      pruning.Assign(xt.data(), n, yt.data(), k, best.data(),
+                     assignments.data());
     }
     absl::c_fill(hassign, 0.0f);
     for (int i = 0; i < n; ++i) {
@@ -563,9 +571,7 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
     if (params.spherical) {
       RenormL2(yt.data(), k_in, d_in);
     }
-    if (iter != 0) {
-      d_prime = AdaptDPrime(d, d_prime, counts);
-    }
+    pruning.Adapt();
   }
   std::vector<float> centroids(k_in * d_in);
   ApplyRotationTransposed(r, d_in, k_in, yt.data(), centroids.data());

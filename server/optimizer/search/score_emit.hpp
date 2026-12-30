@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <memory>
@@ -39,7 +40,7 @@ namespace sdb::connector {
 // distance kernels), so the emit is applied directly -- no negation here.
 enum class ScoreEmit : uint8_t {
   Identity,  // score        (cosine_similarity, inner_product)
-  SqrtNeg,   // sqrt(0 - score) (l2_distance / `<->` / l2_norm)
+  SqrtNeg,   // sqrt(max(0 - score, 0)) (l2_distance / `<->` / l2_norm)
   OneMinus,  // 1 - score    (cosine_distance)
   Negate,    // -score       (negative_ip)
   ZeroMinus,
@@ -54,7 +55,7 @@ inline float ApplyScoreEmit(ScoreEmit emit, float score) {
     case ScoreEmit::Identity:
       return score;
     case ScoreEmit::SqrtNeg:
-      return std::sqrt(0.0F - score);
+      return std::sqrt(std::max(0.0F - score, 0.0F));
     case ScoreEmit::OneMinus:
       return 1.0F - score;
     case ScoreEmit::Negate:

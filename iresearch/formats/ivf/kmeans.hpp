@@ -35,6 +35,32 @@ struct KMeansParams {
   bool inner_product = false;
 };
 
+struct AssignScratch {
+  std::vector<float> y_trail;
+  std::vector<float> y_pdx;
+  std::vector<float> x_norms;
+  std::vector<float> y_norms;
+  std::vector<float> partial_ip;
+};
+
+class PrunedAssignment {
+ public:
+  explicit PrunedAssignment(int d);
+
+  void Assign(const float* x, int n, const float* y, int k, float* tau,
+              int32_t* assignments);
+
+  void Adapt();
+
+ private:
+  AssignScratch _scratch;
+  std::vector<float> _ad_coeff;
+  int64_t _total = 0;
+  int64_t _pruned = 0;
+  int _d;
+  int _d_prime;
+};
+
 std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
                               const KMeansParams& params);
 

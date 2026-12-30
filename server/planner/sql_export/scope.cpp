@@ -158,8 +158,7 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(
               child.relation_alias,
               LogicalPlanSQLExportHelpers::FieldIdentifier(i)};
       entries.emplace(field.source_binding,
-                      ResolvedSQLColumnReference{std::move(names), field.type,
-                                                 field.optimizer_type});
+                      ResolvedSQLColumnReference{std::move(names), field.type});
     }
   }
   BoundExpressionSQLExportContext result;
@@ -174,24 +173,6 @@ LogicalPlanSQLExportHelpers::CreateBindingContext(
     return {};
   };
   return result;
-}
-
-void LogicalPlanSQLExportHelpers::PropagateSemanticTypes(
-  std::vector<LogicalPlanSQLExportField>& fields,
-  const std::vector<std::reference_wrapper<const LogicalPlanSQLExportedChild>>&
-    children) {
-  for (auto& field : fields) {
-    for (auto& child : children) {
-      for (auto& child_field : child.get().relation.fields) {
-        if (field.source_binding != child_field.source_binding ||
-            field.type == child_field.type) {
-          continue;
-        }
-        field.optimizer_type = field.type;
-        field.type = child_field.type;
-      }
-    }
-  }
 }
 
 std::unique_ptr<TableRef> LogicalPlanSQLExportHelpers::CreateSubquery(

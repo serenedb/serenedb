@@ -819,7 +819,12 @@ std::string SQLFormatter::FormatMultiline(
       } else {
         write_space();
       }
-      absl::StrAppend(&result, "$", tokens[i + 1].text);
+      result += '$';
+      if (const auto& name = tokens[i + 1]; IsOpaque(name)) {
+        opaque.Append(result, name.text);
+      } else {
+        result += name.text;
+      }
       at_line_start = false;
       prev_was_keyword = false;
       prev_keyword.clear();

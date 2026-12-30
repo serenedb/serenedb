@@ -25,16 +25,17 @@ class PhysicalCrossProduct : public CachingPhysicalOperator {
  public:
   PhysicalCrossProduct(PhysicalPlan& physical_plan,
                        std::vector<LogicalType> types, PhysicalOperator& left,
-                       PhysicalOperator& right, idx_t estimated_cardinality);
+                       PhysicalOperator& right, OrderPreservationType order,
+                       idx_t estimated_cardinality);
+
+  const OrderPreservationType order;
 
  public:
   // Operator Interface
   std::unique_ptr<OperatorState> GetOperatorState(
     ExecutionContext& context) const override;
 
-  OrderPreservationType OperatorOrder() const override {
-    return OrderPreservationType::NO_ORDER;
-  }
+  OrderPreservationType OperatorOrder() const override { return order; }
   bool ParallelOperator() const override { return true; }
 
  protected:

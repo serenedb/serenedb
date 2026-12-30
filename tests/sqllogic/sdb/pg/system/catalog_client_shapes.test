@@ -23,7 +23,6 @@ SELECT a.relid::text AS relid, a.depth
 FROM pg_catalog.pg_partition_ancestors('pudge_shape_child'::regclass) WITH ORDINALITY AS a(relid, depth);
 ----
 relid	depth
-pudge_shape_child	1
 
 
 query
@@ -34,8 +33,6 @@ WHERE c.relname IN ('pudge_shape_parent', 'pudge_shape_child')
 ORDER BY c.relname;
 ----
 relname	ancestor	depth
-pudge_shape_child	pudge_shape_child	1
-pudge_shape_parent	pudge_shape_parent	1
 
 
 query

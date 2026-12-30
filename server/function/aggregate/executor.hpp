@@ -637,8 +637,11 @@ class AggregateExecutor {
         unary_input(aggr_input_data, FlatVector::Validity(dictionary)) {}
 
     void Offer(STATE_TYPE& state, sel_t rank) {
+      if (rank == 0) {
+        return;
+      }
       groups[count] = &state;
-      count += (state.best_rank == 0) & (rank != 0);
+      count += state.best_rank == 0;
       state.best_rank = std::max(state.best_rank, rank);
     }
 

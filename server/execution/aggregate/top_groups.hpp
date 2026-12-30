@@ -45,17 +45,15 @@ namespace irs {
 
 class TopGroups {
  public:
-  TopGroups(GroupKeys keys, size_t bytes_per_group, size_t limit,
-            size_t aggregates, bool depends_on_order)
+  TopGroups(GroupKeys keys, size_t limit, size_t aggregates,
+            bool depends_on_order)
     : _keys{std::move(keys)},
-      _bytes_per_group{bytes_per_group},
       _limit{limit},
       _aggregates{aggregates},
       _depends_on_order{depends_on_order} {}
 
   static std::shared_ptr<TopGroups> TryCreate(
-    const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input,
-    size_t bytes_per_group);
+    const duckdb::GroupedAggregateData& data, duckdb::PhysicalOperator& input);
 
   void Start() {
     _read = Read::Trial;
@@ -101,7 +99,6 @@ class TopGroups {
   bool PaysToCount(const KeySample& sample, size_t threads) const;
 
   const GroupKeys _keys;
-  const size_t _bytes_per_group;
   const size_t _limit;
   const size_t _aggregates;
   const bool _depends_on_order;

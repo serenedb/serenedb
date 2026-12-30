@@ -15,11 +15,8 @@
 
 namespace duckdb {
 
-ArrowArrayScanState::ArrowArrayScanState(ClientContext& context)
-  : context(context) {}
-
 ArrowArrayScanState& ArrowArrayScanState::GetChild(idx_t child_idx) {
-  const auto [entry, added] = children.try_emplace(child_idx, context);
+  const auto [entry, added] = children.try_emplace(child_idx);
   auto& child = entry->second;
   if (added) {
     child.utf8_validation = utf8_validation;

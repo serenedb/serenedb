@@ -82,8 +82,9 @@ class TemporalCast {
   static constexpr bool COARSENS_TIMESTAMP = [] {
     if constexpr (IS_TIMESTAMP<SRC> && IS_TIMESTAMP<DST>) {
       return SRC::PRECISION > DST::PRECISION;
+    } else {
+      return false;
     }
-    return false;
   }();
 
   template<typename SRC, typename DST>

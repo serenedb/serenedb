@@ -34,8 +34,8 @@ struct ArrowEnumData : public ArrowScalarBaseData<TGT> {
     dict_options.arrow_offset_size = ArrowOffsetSize::REGULAR;
     auto enum_data = ArrowAppender::InitializeChild(
       LogicalType::VARCHAR, EnumType::GetSize(type), dict_options);
-    enum_data->AppendChild(EnumType::GetValuesInsertOrder(type), 0,
-                           EnumType::GetSize(type));
+    enum_data->append_vector(*enum_data, EnumType::GetValuesInsertOrder(type),
+                             0, EnumType::GetSize(type));
     result.child_data.push_back(std::move(enum_data));
   }
 

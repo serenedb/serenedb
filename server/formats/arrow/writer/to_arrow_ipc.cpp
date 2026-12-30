@@ -147,9 +147,7 @@ OperatorResultType ToArrowIPCFunction::Function(ExecutionContext& context,
   } else {
     if (!local_state.appender) {
       local_state.appender = std::make_unique<ArrowAppender>(
-        input.GetTypes(), data.chunk_size, data.options,
-        ArrowTypeExtensionData::GetExtensionTypes(context.client,
-                                                  input.GetTypes()));
+        input.GetTypes(), data.chunk_size, data.options);
     }
 
     local_state.appender->Append(input, 0, input.size());

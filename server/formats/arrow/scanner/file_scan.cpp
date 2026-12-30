@@ -115,7 +115,7 @@ ArrowFile::ArrowFile(ClientContext& context, const OpenFileInfo& file)
   const bool has_footer = reader.TryReadFooter();
   factory->GetFileSchema(schema_root);
   DeduplicateChildNames(schema_root.arrow_schema);
-  ArrowTableFunction::PopulateArrowTableSchema(context, arrow_table,
+  ArrowTableFunction::PopulateArrowTableSchema(arrow_table,
                                                schema_root.arrow_schema);
   names = arrow_table.GetNames();
   types = arrow_table.GetTypes();

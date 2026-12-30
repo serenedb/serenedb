@@ -191,12 +191,13 @@ IRS_FORCE_INLINE uint32_t CountExcluded(Excludes& excludes,
                                         const doc_id_t* docs, uint32_t len) {
   if constexpr (requires { excludes.CountMasked(docs, len); }) {
     return excludes.CountMasked(docs, len);
+  } else {
+    uint32_t excluded = 0;
+    for (uint32_t i = 0; i != len; ++i) {
+      excluded += static_cast<uint32_t>(IsExcluded(excludes, docs[i]));
+    }
+    return excluded;
   }
-  uint32_t excluded = 0;
-  for (uint32_t i = 0; i != len; ++i) {
-    excluded += static_cast<uint32_t>(IsExcluded(excludes, docs[i]));
-  }
-  return excluded;
 }
 
 }  // namespace irs::detail

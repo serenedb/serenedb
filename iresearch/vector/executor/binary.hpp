@@ -116,10 +116,12 @@ struct BinarySelectAdapter {
       using COMPLEMENT = typename FOLDED::COMPLEMENT;
       if constexpr (FOLDED::SWAP_OPERANDS) {
         return !COMPLEMENT::Operation(right, left);
+      } else {
+        return !COMPLEMENT::Operation(left, right);
       }
-      return !COMPLEMENT::Operation(left, right);
+    } else {
+      return Operation(left, right);
     }
-    return Operation(left, right);
   }
 };
 

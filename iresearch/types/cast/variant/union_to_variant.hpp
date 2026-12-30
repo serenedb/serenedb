@@ -41,30 +41,31 @@ bool ConvertUnionToVariant(
 
   if constexpr (IGNORE_NULLS) {
     return true;
-  }
-
-  //! For some reason we can have nulls in members, so we need this check
-  //! So we are sure that we handled all nulls
-  auto values_offset_data = OffsetData::GetValues(result.offsets);
-  auto blob_offset_data = OffsetData::GetBlob(result.offsets);
-  for (idx_t i = 0; i < count; i++) {
-    bool is_null = true;
-    for (idx_t child_idx = 1; child_idx < children.size() && is_null;
-         child_idx++) {
-      const auto& member = member_data[child_idx - 1];
-      is_null = member.vec.GetType().id() == LogicalTypeId::SQLNULL ||
-                !member.source_format.validity.RowIsValid(member[i]);
+  } else {
+    //! For some reason we can have nulls in members, so we need this check
+    //! So we are sure that we handled all nulls
+    auto values_offset_data = OffsetData::GetValues(result.offsets);
+    auto blob_offset_data = OffsetData::GetBlob(result.offsets);
+    for (idx_t i = 0; i < count; i++) {
+      bool is_null = true;
+      for (idx_t child_idx = 1; child_idx < children.size() && is_null;
+           child_idx++) {
+        const auto& member = member_data[child_idx - 1];
+        is_null = member.vec.GetType().id() == LogicalTypeId::SQLNULL ||
+                  !member.source_format.validity.RowIsValid(member[i]);
+      }
+      if (!is_null) {
+        continue;
+      }
+      //! This row is NULL entirely
+      auto result_index = selvec ? selvec->get_index(i) : i;
+      auto& blob_offset = blob_offset_data[result_index];
+      HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
+                                    blob_offset, values_index_selvec, i,
+                                    is_root);
     }
-    if (!is_null) {
-      continue;
-    }
-    //! This row is NULL entirely
-    auto result_index = selvec ? selvec->get_index(i) : i;
-    auto& blob_offset = blob_offset_data[result_index];
-    HandleVariantNull<WRITE_DATA>(result, result_index, values_offset_data,
-                                  blob_offset, values_index_selvec, i, is_root);
+    return true;
   }
-  return true;
 }
 
 }  // namespace variant

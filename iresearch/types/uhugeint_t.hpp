@@ -19,6 +19,8 @@
 #include <string>
 #include <type_traits>
 
+#include "iresearch/utils/compiler.hpp"
+
 namespace duckdb {
 
 // Forward declaration to allow conversion between hugeint and uhugeint
@@ -114,56 +116,58 @@ struct uhugeint_t : Int128Operators {  // NOLINT
     return FromUint128(quotient);
   }
 
-  static absl::uint128 DivModUint128(absl::uint128 dividend,
-                                     absl::uint128 divisor,
-                                     absl::uint128& remainder) {
-    const auto dividend_high = absl::Uint128High64(dividend);
-    const auto dividend_low = absl::Uint128Low64(dividend);
-    const auto divisor_high = absl::Uint128High64(divisor);
-    const auto divisor_low = absl::Uint128Low64(divisor);
-    if (divisor_high == 0) {
-      if ((divisor_low & (divisor_low - 1)) == 0) {
-        if (divisor_low == 0) {
-          remainder = dividend;
-          return 0;
-        }
-        const auto shift = std::countr_zero(divisor_low);
-        remainder = dividend_low & (divisor_low - 1);
-        return absl::MakeUint128(
-          dividend_high >> shift,
-          (dividend_low >> shift) | (dividend_high << 1 << (63 - shift)));
-      }
-      if (dividend_high == 0) {
-        remainder = dividend_low % divisor_low;
-        return dividend_low / divisor_low;
-      }
-      uint64_t low_remainder;
-      if (dividend_high < divisor_low) {
-        const auto quotient = Divide128By64(dividend_high, dividend_low,
-                                            divisor_low, low_remainder);
-        remainder = low_remainder;
-        return quotient;
-      }
-      uint64_t high_remainder;
-      const auto quotient_high =
-        Divide128By64(0, dividend_high, divisor_low, high_remainder);
-      const auto quotient_low =
-        Divide128By64(high_remainder, dividend_low, divisor_low, low_remainder);
-      remainder = low_remainder;
-      return absl::MakeUint128(quotient_high, quotient_low);
+  //! A division by zero gives zero and leaves the dividend as the remainder
+  IRS_FORCE_INLINE static absl::uint128 DivModUint128(
+    absl::uint128 dividend, absl::uint128 divisor, absl::uint128& remainder) {
+    if (absl::Uint128High64(divisor) != 0) {
+      const auto quotient = WideQuotient(dividend, divisor);
+      remainder = dividend - absl::uint128(quotient) * divisor;
+      return quotient;
     }
-    if (divisor_low == 0) [[unlikely]] {
-      if ((divisor_high & (divisor_high - 1)) == 0) {
-        remainder =
-          absl::MakeUint128(dividend_high & (divisor_high - 1), dividend_low);
-        return dividend_high >> std::countr_zero(divisor_high);
-      }
-      remainder = absl::MakeUint128(dividend_high % divisor_high, dividend_low);
-      return dividend_high / divisor_high;
+    const auto by = absl::Uint128Low64(divisor);
+    if (by == 0) [[unlikely]] {
+      remainder = dividend;
+      return 0;
     }
-    const auto quotient = WideQuotient(dividend, divisor);
-    remainder = dividend - absl::uint128(quotient) * divisor;
-    return quotient;
+    auto high = absl::Uint128High64(dividend);
+    const auto low = absl::Uint128Low64(dividend);
+    if (high == 0) {
+      remainder = low % by;
+      return low / by;
+    }
+    uint64_t quotient_high = 0;
+    if (high >= by) {
+      quotient_high = high / by;
+      high %= by;
+    }
+    uint64_t rest;
+    const auto quotient_low = Divide128By64(high, low, by, rest);
+    remainder = rest;
+    return absl::MakeUint128(quotient_high, quotient_low);
+  }
+
+  //! The nearest number, rounded once
+  template<typename T>
+  static T ToFloat(absl::uint128 value) {
+    const auto high = absl::Uint128High64(value);
+    if (high == 0) {
+      return static_cast<T>(absl::Uint128Low64(value));
+    }
+    const auto shift = std::countl_zero(high);
+    const auto scaled = value << shift;
+    const auto top =
+      absl::Uint128High64(scaled) | (absl::Uint128Low64(scaled) != 0);
+    const auto scale = std::bit_cast<double>(uint64_t(1023 + 64 - shift) << 52);
+    return static_cast<T>(top) * static_cast<T>(scale);
+  }
+  //! Drops the fraction of a number of at least 0 and less than 2^128
+  static absl::uint128 FromFloat(double value) {
+    if (value < 0x1p63) {
+      return static_cast<uint64_t>(static_cast<int64_t>(value));
+    }
+    const auto bits = std::bit_cast<uint64_t>(value);
+    const auto digits = (bits & ((uint64_t{1} << 52) - 1)) | uint64_t{1} << 52;
+    return absl::uint128(digits) << ((bits >> 52) - 1075);
   }
 
   std::string ToString() const;
@@ -182,13 +186,16 @@ struct uhugeint_t : Int128Operators {  // NOLINT
                       lower - rhs.lower);
   }
   uhugeint_t operator/(const uhugeint_t& rhs) const {
-    absl::uint128 remainder;
-    return FromUint128(DivModUint128(ToUint128(), rhs.ToUint128(), remainder));
+    if ((upper | rhs.upper) == 0 && rhs.lower != 0) {
+      return lower / rhs.lower;
+    }
+    return FromUint128(Quotient(ToUint128(), rhs.ToUint128()));
   }
   uhugeint_t operator%(const uhugeint_t& rhs) const {
-    absl::uint128 remainder;
-    DivModUint128(ToUint128(), rhs.ToUint128(), remainder);
-    return FromUint128(remainder);
+    if ((upper | rhs.upper) == 0 && rhs.lower != 0) {
+      return lower % rhs.lower;
+    }
+    return FromUint128(Remainder(ToUint128(), rhs.ToUint128()));
   }
   uhugeint_t operator-() const {
     return uhugeint_t(uint64_t(0) - upper - (lower != 0), uint64_t(0) - lower);
@@ -217,43 +224,31 @@ struct uhugeint_t : Int128Operators {  // NOLINT
     const;  // NOLINT: Allow implicit conversion from `uhugeint_t`
 
  private:
-  [[gnu::noinline, gnu::const]] static uint64_t WideQuotient(
-    absl::uint128 dividend, absl::uint128 divisor) {
-    if (divisor > dividend) {
-      return 0;
-    }
+  IRS_NO_INLINE static absl::uint128 Quotient(absl::uint128 dividend,
+                                              absl::uint128 divisor) {
+    absl::uint128 remainder;
+    return DivModUint128(dividend, divisor, remainder);
+  }
+  IRS_NO_INLINE static absl::uint128 Remainder(absl::uint128 dividend,
+                                               absl::uint128 divisor) {
+    absl::uint128 remainder;
+    DivModUint128(dividend, divisor, remainder);
+    return remainder;
+  }
+  //! For a divisor of more than 64 bits: its highest 64 bits give the quotient
+  //! or one more
+  IRS_FORCE_INLINE static uint64_t WideQuotient(absl::uint128 dividend,
+                                                absl::uint128 divisor) {
     const auto shift = std::countl_zero(absl::Uint128High64(divisor));
-    const auto quotient_bits =
-      shift - std::countl_zero(absl::Uint128High64(dividend));
-    if (quotient_bits < 4) {
-      auto shifted = divisor << quotient_bits;
-      uint64_t quotient = 0;
-      auto rest = dividend;
-      for (int bit = quotient_bits; bit >= 0; bit--) {
-        const auto difference = rest - shifted;
-        const bool fits = rest >= shifted;
-        quotient = (quotient << 1) | fits;
-        rest = absl::MakeUint128(
-          fits ? absl::Uint128High64(difference) : absl::Uint128High64(rest),
-          fits ? absl::Uint128Low64(difference) : absl::Uint128Low64(rest));
-        shifted >>= 1;
-      }
-      return quotient;
-    }
-    const auto halved = dividend >> 1;
-    uint64_t estimate_remainder;
-    const auto estimate =
-      Divide128By64(absl::Uint128High64(halved), absl::Uint128Low64(halved),
-                    absl::Uint128High64(divisor << shift), estimate_remainder);
-    auto quotient =
-      absl::Uint128Low64((absl::uint128(estimate) << shift) >> 63);
-    if (quotient != 0) {
-      quotient--;
-    }
-    if (dividend - absl::uint128(quotient) * divisor >= divisor) {
-      quotient++;
-    }
-    return quotient;
+    const auto scaled = divisor << shift;
+    const auto high = absl::Uint128High64(dividend) >> 1 >> (63 - shift);
+    const auto rest = dividend << shift;
+    uint64_t rest_high;
+    const auto quotient = Divide128By64(high, absl::Uint128High64(rest),
+                                        absl::Uint128High64(scaled), rest_high);
+    const auto product = absl::uint128(quotient) * absl::Uint128Low64(scaled);
+    return quotient -
+           (product > absl::MakeUint128(rest_high, absl::Uint128Low64(rest)));
   }
   static uint64_t Divide128By64(uint64_t high, uint64_t low, uint64_t divisor,
                                 uint64_t& remainder) {
@@ -264,9 +259,10 @@ struct uhugeint_t : Int128Operators {  // NOLINT
             : [divisor] "r"(divisor), "a"(low), "d"(high));
     return quotient;
 #else
-    const auto dividend = absl::MakeUint128(high, low);
-    remainder = absl::Uint128Low64(dividend % divisor);
-    return absl::Uint128Low64(dividend / divisor);
+    const auto quotient =
+      absl::Uint128Low64(absl::MakeUint128(high, low) / divisor);
+    remainder = low - quotient * divisor;
+    return quotient;
 #endif
   }
 };

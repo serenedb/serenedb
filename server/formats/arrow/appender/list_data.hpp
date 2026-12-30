@@ -89,7 +89,7 @@ struct ArrowListData {
 
     auto& child = ListVector::GetChild(input);
     if (in_order) {
-      child_data.AppendChild(child, first, next);
+      child_data.append_vector(child_data, child, first, next);
     } else {
       using irs::simd::U32x8;
       constexpr auto LANES = irs::simd::kLanes<U32x8>;
@@ -107,7 +107,8 @@ struct ArrowListData {
         }
         target += length;
       }
-      child_data.AppendChild(Vector(child, rows, elements), 0, elements);
+      child_data.append_vector(child_data, Vector(child, rows, elements), 0,
+                               elements);
     }
     append_data.row_count = end;
   }

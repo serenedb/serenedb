@@ -138,26 +138,28 @@ static std::string CastExceptionText(SRC input) {
   if constexpr (std::is_same_v<SRC, string_t>) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    magic_enum::enum_name(GetTypeId<DST>()));
-  }
-  if constexpr (std::is_same_v<SRC, bignum_t> && std::is_same_v<DST, double>) {
+  } else if constexpr (std::is_same_v<SRC, bignum_t> &&
+                       std::is_same_v<DST, double>) {
     return absl::StrCat("Could not convert bignum '",
                         ConvertToString::Operation(input), "' to Double");
   } else if constexpr (std::is_same_v<SRC, bignum_t>) {
     return absl::StrCat("BIGNUM value ", ConvertToString::Operation(input),
                         " is out of range for type ",
                         magic_enum::enum_name(GetTypeId<DST>()));
-  }
-  if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
+  } else {
+    if (TypeIsNumber<SRC>() && TypeIsNumber<DST>()) {
+      return absl::StrCat(
+        "Type ", magic_enum::enum_name(GetTypeId<SRC>()), " with value ",
+        ConvertToString::Operation<SRC>(input),
+        " can't be cast because the value is out of range for "
+        "the destination type ",
+        magic_enum::enum_name(GetTypeId<DST>()));
+    }
     return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
                         " with value ", ConvertToString::Operation<SRC>(input),
-                        " can't be cast because the value is out of range for "
-                        "the destination type ",
+                        " can't be cast to the destination type ",
                         magic_enum::enum_name(GetTypeId<DST>()));
   }
-  return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
-                      " with value ", ConvertToString::Operation<SRC>(input),
-                      " can't be cast to the destination type ",
-                      magic_enum::enum_name(GetTypeId<DST>()));
 }
 
 template<typename SRC>
@@ -166,11 +168,12 @@ static std::string CastExceptionText(SRC input,
   if constexpr (std::is_same<SRC, string_t>::value) {
     return CastStringExceptionText(ConvertToString::Operation<SRC>(input),
                                    target_type.ToString());
+  } else {
+    return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
+                        " with value ", ConvertToString::Operation<SRC>(input),
+                        " can't be cast to the destination type ",
+                        target_type.ToString());
   }
-  return absl::StrCat("Type ", magic_enum::enum_name(GetTypeId<SRC>()),
-                      " with value ", ConvertToString::Operation<SRC>(input),
-                      " can't be cast to the destination type ",
-                      target_type.ToString());
 }
 
 template<typename SRC>

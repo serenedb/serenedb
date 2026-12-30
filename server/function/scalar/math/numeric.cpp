@@ -598,7 +598,7 @@ inline T RoundDivide(T input, T power_of_ten) {
     if constexpr (std::is_same<T, hugeint_t>::value) {
       // hugeint division and modulo both run a full DivMod and discard half of
       // the result
-      quotient = Hugeint::DivMod(input, power_of_ten, remainder);
+      quotient = hugeint_t::DivMod(input, power_of_ten, remainder);
     } else {
       quotient = UnsafeNumericCast<T>(input / power_of_ten);
       remainder = UnsafeNumericCast<T>(input % power_of_ten);

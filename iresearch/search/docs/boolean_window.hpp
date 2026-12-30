@@ -120,8 +120,9 @@ class BooleanWindow : public Root,
       _at = at;
       n += copied;
       return at != size;
+    } else {
+      return false;
     }
-    return false;
   }
 
   IRS_NO_INLINE uint32_t Slow(doc_id_t begin, doc_id_t end,

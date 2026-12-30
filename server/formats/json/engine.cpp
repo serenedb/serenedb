@@ -1893,10 +1893,11 @@ JsonRecordResult JsonScan::DirectFields(simdjson::ondemand::document& document,
       if (!found[column]) {
         if constexpr (!CHECKS) {
           return JsonRecordResult::RETRY;
+        } else {
+          pending = JsonObjectError::MISSING;
+          pending_key = global.key_names[column];
+          break;
         }
-        pending = JsonObjectError::MISSING;
-        pending_key = global.key_names[column];
-        break;
       }
     }
   }

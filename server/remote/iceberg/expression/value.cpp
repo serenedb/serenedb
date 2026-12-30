@@ -128,8 +128,9 @@ static DeserializeResult ReadBytes(const string_t& blob,
   }
   if constexpr (sizeof...(PROMOTED) != 0) {
     return ReadBytes<PROMOTED...>(blob, type);
+  } else {
+    return DeserializeError(blob, type);
   }
-  return DeserializeError(blob, type);
 }
 
 //! FIXME: because of schema evolution, there are rules for inferring the

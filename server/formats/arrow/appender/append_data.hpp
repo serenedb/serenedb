@@ -19,7 +19,6 @@
 #include "server/formats/arrow/appender.hpp"
 #include "server/formats/arrow/arrow.hpp"
 #include "server/formats/arrow/buffer.hpp"
-#include "server/formats/arrow/table_schema.hpp"
 #include "server/session/client_properties.hpp"
 
 namespace duckdb {
@@ -71,14 +70,6 @@ struct ArrowAppendData {
  public:
   void AppendValidity(const UnifiedVectorFormat& format, idx_t from, idx_t to);
 
-  //! Append a (child) vector, routing it through the Arrow extension's
-  //! duckdb_to_arrow conversion first when one is set. Container appenders must
-  //! call this instead of append_vector so nested extension types (e.g.
-  //! arrow.bool8 BOOLEAN) get the same conversion the top-level appender
-  //! applies, keeping the data layout in sync with the schema declared by
-  //! SetArrowFormat.
-  void AppendChild(const Vector& input, idx_t from, idx_t to);
-
   template<typename F>
   void FinalizeChildren(ArrowArray& result, F&& type_of) {
     child_arrays.reserve(child_data.size());
@@ -99,8 +90,6 @@ struct ArrowAppendData {
   //! function pointers for construction
   initialize_t initialize = nullptr;
   append_vector_t append_vector = nullptr;
-  //! Arrow Extension Type information
-  std::shared_ptr<ArrowTypeExtensionData> extension_data = nullptr;
   finalize_t finalize = nullptr;
 
   //! child data (if any)

@@ -37,17 +37,19 @@ FilterPropagateResult CombineConjunction(FilterPropagateResult result,
       return result;
     }
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  switch (child_result) {
-    case FilterPropagateResult::NO_PRUNING_POSSIBLE:
-    case FilterPropagateResult::FILTER_ALWAYS_TRUE:
-    case FilterPropagateResult::FILTER_TRUE_OR_NULL:
-      return child_result;
-    case FilterPropagateResult::FILTER_FALSE_OR_NULL:
-      return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ? child_result
-                                                                  : result;
-    default:
-      return result;
+  } else {
+    switch (child_result) {
+      case FilterPropagateResult::NO_PRUNING_POSSIBLE:
+      case FilterPropagateResult::FILTER_ALWAYS_TRUE:
+      case FilterPropagateResult::FILTER_TRUE_OR_NULL:
+        return child_result;
+      case FilterPropagateResult::FILTER_FALSE_OR_NULL:
+        return result == FilterPropagateResult::FILTER_ALWAYS_FALSE
+                 ? child_result
+                 : result;
+      default:
+        return result;
+    }
   }
 }
 
@@ -56,9 +58,10 @@ bool IsTerminal(FilterPropagateResult result) {
   if constexpr (IS_AND) {
     return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
            result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+  } else {
+    return result == FilterPropagateResult::NO_PRUNING_POSSIBLE ||
+           result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
   }
-  return result == FilterPropagateResult::NO_PRUNING_POSSIBLE ||
-         result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
 }
 
 //! The opposite of a condition that no row fulfils isn't known: it can be NULL

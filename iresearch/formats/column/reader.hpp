@@ -72,12 +72,13 @@ inline size_t ConsecutiveRunLength(const Rows& rows, size_t i) noexcept {
   SDB_ASSERT(i < rows.size());
   if constexpr (requires { typename Rows::contiguous_range_tag; }) {
     return rows.size() - i;
+  } else {
+    size_t run = 1;
+    while (i + run < rows.size() && rows[i + run] == rows[i + run - 1] + 1) {
+      ++run;
+    }
+    return run;
   }
-  size_t run = 1;
-  while (i + run < rows.size() && rows[i + run] == rows[i + run - 1] + 1) {
-    ++run;
-  }
-  return run;
 }
 
 struct ColumnBlockMeta {

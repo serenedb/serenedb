@@ -69,8 +69,9 @@ struct BasicPhysicalTypeAxis : irs::Axis<GetTypeId<TYPES>()...> {
           return f.template operator()<BOOL>();
         } else if constexpr (!BOOL_AS_BYTE) {
           break;
+        } else {
+          [[fallthrough]];
         }
-        [[fallthrough]];
       case INT8:
         if constexpr (Contains(INT8)) {
           return f.template operator()<INT8>();

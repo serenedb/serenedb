@@ -316,8 +316,9 @@ struct ScalarExecutor {
     const std::array<const sel_t*, 2>& selections, idx_t row) {
     if constexpr (SELECTION_MASK & (uint64_t(1) << INPUT_INDEX)) {
       return selections[INPUT_INDEX][row];
+    } else {
+      return row;
     }
-    return row;
   }
 
   template<uint64_t SELECTION_MASK, typename RESULT_TYPE, typename ADAPTER,
@@ -666,8 +667,9 @@ struct ScalarExecutor {
     inline idx_t Result(idx_t count) const {
       if constexpr (HAS_TRUE_SELECTION) {
         return true_count;
+      } else {
+        return count - false_count;
       }
-      return count - false_count;
     }
 
     sel_t* true_selection;
@@ -733,8 +735,9 @@ struct ScalarExecutor {
   static inline bool SelectOperation(ADAPTER& adapter, const ARGS&... args) {
     if constexpr (NO_NULL) {
       return adapter.OperationNoNull(args...);
+    } else {
+      return adapter.Operation(args...);
     }
-    return adapter.Operation(args...);
   }
 
   template<typename SINK, typename ADAPTER, typename... ARGS, size_t... Is>
@@ -920,17 +923,18 @@ struct ScalarExecutor {
       return SelectGenericConstantLoop<false, false>(
         constant, data, *generic_format.sel, generic_format.validity, sel,
         count, sink, adapter);
-    }
-    auto constant = *ConstantVector::GetData<RIGHT_TYPE>(inputs[1].get());
-    auto data = UnifiedVectorFormat::GetData<LEFT_TYPE>(generic_format);
-    if (can_have_null) {
-      return SelectGenericConstantLoop<true, true>(
+    } else {
+      auto constant = *ConstantVector::GetData<RIGHT_TYPE>(inputs[1].get());
+      auto data = UnifiedVectorFormat::GetData<LEFT_TYPE>(generic_format);
+      if (can_have_null) {
+        return SelectGenericConstantLoop<true, true>(
+          constant, data, *generic_format.sel, generic_format.validity, sel,
+          count, sink, adapter);
+      }
+      return SelectGenericConstantLoop<true, false>(
         constant, data, *generic_format.sel, generic_format.validity, sel,
         count, sink, adapter);
     }
-    return SelectGenericConstantLoop<true, false>(
-      constant, data, *generic_format.sel, generic_format.validity, sel, count,
-      sink, adapter);
   }
 
   template<bool NO_NULL, typename SINK, typename ADAPTER, typename... ARGS,
@@ -1041,10 +1045,11 @@ struct ScalarExecutor {
       StaticSelectionSink<false, true> sink(true_sel, false_sel);
       return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
         inputs, sel, count, profile, sink, adapter, indices);
+    } else {
+      RuntimeSelectionSink sink(true_sel, false_sel);
+      return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
+        inputs, sel, count, profile, sink, adapter, indices);
     }
-    RuntimeSelectionSink sink(true_sel, false_sel);
-    return SelectInternal<POLICY, decltype(sink), ADAPTER, ARGS...>(
-      inputs, sel, count, profile, sink, adapter, indices);
   }
 
   template<typename POLICY, typename ADAPTER, typename... ARGS, size_t... Is>

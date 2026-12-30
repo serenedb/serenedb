@@ -411,10 +411,11 @@ class JsonDirectDecoder {
                                      : unknown_error)) {
           if constexpr (RETRY_ON_PENDING) {
             return JsonFieldsEnd::RETRY;
+          } else {
+            NoteError(
+              known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN,
+              *hint, escaped, pending, pending_key);
           }
-          NoteError(
-            known ? JsonObjectError::DUPLICATE : JsonObjectError::UNKNOWN,
-            *hint, escaped, pending, pending_key);
         }
         if (!known || found[column] >= hint->strength) {
           if (!skip(field)) {

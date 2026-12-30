@@ -574,13 +574,14 @@ void RowBins::AddRows(typename BINS::Word words[], uint32_t bins_of_rows[],
       BINS::Add(words, bins_of_rows[i], chunk_amounts[i]);
     }
     return;
-  }
-  for (idx_t i = 0; i < count; i++) {
-    const auto row = rows[i];
-    const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
-    BINS::Add(words, bin, amount_of(row));
-    if constexpr (POSITIONAL) {
-      bins_of_rows[i] = bin;
+  } else {
+    for (idx_t i = 0; i < count; i++) {
+      const auto row = rows[i];
+      const auto bin = uint32_t(Load<hash_t>(row + offset) & mask);
+      BINS::Add(words, bin, amount_of(row));
+      if constexpr (POSITIONAL) {
+        bins_of_rows[i] = bin;
+      }
     }
   }
 }

@@ -18,7 +18,6 @@
 #include "iresearch/types/interval.hpp"
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uuid.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "server/formats/arrow/appender/append_data.hpp"
 #include "server/formats/arrow/appender/bool_data.hpp"
 #include "server/formats/arrow/appender/enum_data.hpp"
@@ -30,10 +29,10 @@
 #include "server/formats/arrow/appender/struct_data.hpp"
 #include "server/formats/arrow/appender/union_data.hpp"
 #include "server/formats/arrow/appender/varchar_data.hpp"
+#include "server/formats/arrow/appender/variant_data.hpp"
 #include "server/formats/arrow/buffer.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/table_schema.hpp"
-#include "server/formats/arrow/type_extension.hpp"
 
 namespace duckdb {
 
@@ -41,24 +40,13 @@ namespace duckdb {
 // ArrowAppender
 //===--------------------------------------------------------------------===//
 
-ArrowAppender::ArrowAppender(
-  std::vector<LogicalType> types_p, const idx_t initial_capacity,
-  ClientProperties options,
-  irs::containers::FlatHashMap<idx_t,
-                               const std::shared_ptr<ArrowTypeExtensionData>>
-    extension_type_cast)
+ArrowAppender::ArrowAppender(std::vector<LogicalType> types_p,
+                             const idx_t initial_capacity,
+                             ClientProperties options)
   : types(std::move(types_p)), options(options) {
-  for (idx_t i = 0; i < types.size(); i++) {
-    // Pass any explicit per-column extension override through to
-    // InitializeChild; when none is supplied it auto-resolves the extension
-    // (and applies the bitshift_boolean gate) so children of nested types pick
-    // up the same extension SetArrowFormat uses for the schema.
-    auto extension_it = extension_type_cast.find(i);
-    std::shared_ptr<ArrowTypeExtensionData> extension =
-      extension_it != extension_type_cast.end() ? extension_it->second
-                                                : nullptr;
-    root_data.push_back(
-      InitializeChild(types[i], initial_capacity, options, extension));
+  root_data.reserve(types.size());
+  for (const auto& type : types) {
+    root_data.push_back(InitializeChild(type, initial_capacity, options));
   }
 }
 
@@ -69,7 +57,7 @@ void ArrowAppender::Append(DataChunk& input, idx_t from, idx_t to) {
   D_ASSERT(types == input.GetTypes());
   D_ASSERT(to >= from);
   for (idx_t i = 0; i < input.ColumnCount(); i++) {
-    root_data[i]->AppendChild(input.data[i], from, to);
+    root_data[i]->append_vector(*root_data[i], input.data[i], from, to);
   }
   row_count += to - from;
 }
@@ -132,20 +120,7 @@ ArrowArray* ArrowAppender::FinalizeChild(
   result->buffers[0] = append_data.GetValidityBuffer().data();
 
   if (append_data.finalize) {
-    // An extension type's appender tree was initialized (and appended) with the
-    // extension's INTERNAL (storage) type -- see InitializeChild -- so it must
-    // also be finalized with that type: a nested finalizer (struct/list/map)
-    // sizes its child walk from the type it is given, and the LOGICAL type's
-    // shape need not match the storage-built child_data (e.g. a canonical Arrow
-    // extension over struct storage whose logical type has a different child
-    // count).
-    if (append_data.extension_data) {
-      append_data.finalize(append_data,
-                           append_data.extension_data->GetInternalType(),
-                           result.get());
-    } else {
-      append_data.finalize(append_data, type, result.get());
-    }
+    append_data.finalize(append_data, type, result.get());
   }
 
   append_data.array = std::move(result);
@@ -197,7 +172,11 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
       InitializeAppenderForType<ArrowNullData>(append_data);
       break;
     case LogicalTypeId::BOOLEAN:
-      InitializeAppenderForType<ArrowBoolData>(append_data);
+      if (append_data.options.arrow_lossless_conversion) {
+        InitializeAppenderForType<ArrowScalarData<int8_t, bool>>(append_data);
+      } else {
+        InitializeAppenderForType<ArrowBoolData>(append_data);
+      }
       break;
     case LogicalTypeId::TINYINT:
       InitializeAppenderForType<ArrowScalarData<int8_t>>(append_data);
@@ -311,6 +290,7 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
     case LogicalTypeId::BLOB:
     case LogicalTypeId::BIT:
     case LogicalTypeId::BIGNUM:
+    case LogicalTypeId::GEOMETRY:
       if (type.id() != LogicalTypeId::VARCHAR &&
           append_data.options.arrow_output_version >=
             ArrowFormatVersion::V1_4) {
@@ -366,6 +346,9 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
     case LogicalTypeId::MAP:
       InitializeAppenderForType<ArrowMapData>(append_data);
       break;
+    case LogicalTypeId::VARIANT:
+      InitializeAppenderForType<ArrowVariantData>(append_data);
+      break;
     default:
       throw NotImplementedException(
         "Unsupported type in Arrow Conversion: %s\n", type.ToString());
@@ -373,33 +356,11 @@ static void InitializeFunctionPointers(ArrowAppendData& append_data,
 }
 
 std::unique_ptr<ArrowAppendData> ArrowAppender::InitializeChild(
-  const LogicalType& type, const idx_t capacity, ClientProperties& options,
-  const std::shared_ptr<ArrowTypeExtensionData>& extension_type) {
+  const LogicalType& type, const idx_t capacity,
+  const ClientProperties& options) {
   auto result = std::make_unique<ArrowAppendData>(options);
-
-  // Resolve the effective extension. An explicit override (from the top-level
-  // appender) wins. Otherwise auto-resolve from RuntimeConfig so nested
-  // children use the same extension SetArrowFormat declares in the schema.
-  // BOOLEAN stays plain bit-packed when arrow_lossless_conversion is off (the
-  // bitshift_boolean gate), applied here so it holds at every nesting level.
-  std::shared_ptr<ArrowTypeExtensionData> effective_extension = extension_type;
-  const bool bitshift_boolean =
-    type.id() == LogicalTypeId::BOOLEAN && !options.arrow_lossless_conversion;
-  if (bitshift_boolean) {
-    effective_extension = nullptr;
-  } else if (!effective_extension && options.client_context &&
-             HasArrowExtension(type)) {
-    effective_extension = GetArrowExtension(type).GetTypeExtension();
-  }
-
-  LogicalType array_type = type;
-  if (effective_extension) {
-    array_type = effective_extension->GetInternalType();
-  }
-  InitializeFunctionPointers(*result, array_type);
-  result->extension_data = effective_extension;
-
-  result->initialize(*result, array_type, capacity);
+  InitializeFunctionPointers(*result, type);
+  result->initialize(*result, type, capacity);
   return result;
 }
 

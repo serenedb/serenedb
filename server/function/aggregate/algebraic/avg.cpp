@@ -166,7 +166,7 @@ struct DiscreteAverageOperation
     } else {
       hugeint_t remainder;
       if (!Hugeint::TryCast(
-            Hugeint::DivMod(state.value, state.count, remainder), target)) {
+            hugeint_t::DivMod(state.value, state.count, remainder), target)) {
         throw OutOfRangeException("Average out of range");
       }
       // Round the result
@@ -395,9 +395,9 @@ struct TimeTZAverageOperation
     if (state.count == 0) {
       finalize_data.ReturnNull();
     } else {
-      uint64_t remainder;
+      hugeint_t remainder;
       auto micros = Hugeint::Cast<int64_t>(
-        Hugeint::DivModPositive(state.value, state.count, remainder));
+        hugeint_t::DivMod(state.value, state.count, remainder));
       // Round the result
       micros += (remainder > (state.count / 2));
       target = dtime_tz_t(dtime_t(micros), 0);

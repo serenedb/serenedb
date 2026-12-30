@@ -611,8 +611,9 @@ IRS_FORCE_INLINE void CompareRows(const DistanceBatch& batch, int64_t* out) {
       if constexpr (kBytes) {
         out[at] = kImpossible;
         continue;
+      } else {
+        budget.Spend(std::max<uint32_t>(size, y.GetSize()) / kWordChunks);
       }
-      budget.Spend(std::max<uint32_t>(size, y.GetSize()) / kWordChunks);
     } else if (size <= kBlock) {
       const uint32_t stored =
         kConstant ? constant_stored : std::max(size, kInlined);

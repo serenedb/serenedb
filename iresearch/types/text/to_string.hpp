@@ -86,17 +86,13 @@ class NumericHelper {
   static std::string ToString(T value) {
     if constexpr (std::is_floating_point_v<T>) {
       return absl::StrFormat("%f", value);
-    } else {
+    } else if constexpr (std::is_integral_v<T>) {
       return absl::StrCat(value);
+    } else {
+      return value.ToString();
     }
   }
 };
-
-template<>
-std::string NumericHelper::ToString(hugeint_t value);
-
-template<>
-std::string NumericHelper::ToString(uhugeint_t value);
 
 struct DateToStringCast {
   static idx_t YearLength(int32_t& year, idx_t& year_length, bool& add_bc) {

@@ -151,15 +151,16 @@ class Targeter {
         _states[++depth] = next;
       }
       return depth;
-    }
-    for (; depth != path.size(); ++depth) {
-      const auto next = _a->Step(_states[depth], path[depth]);
-      if (!A::Alive(next)) {
-        return depth;
+    } else {
+      for (; depth != path.size(); ++depth) {
+        const auto next = _a->Step(_states[depth], path[depth]);
+        if (!A::Alive(next)) {
+          return depth;
+        }
+        _states[depth + 1] = next;
       }
-      _states[depth + 1] = next;
+      return depth;
     }
-    return depth;
   }
 
   bool NextTarget(bytes_view path, size_t& depth, size_t floor) {

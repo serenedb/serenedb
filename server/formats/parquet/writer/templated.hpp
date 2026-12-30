@@ -48,9 +48,7 @@ static void TemplatedWritePlain(Vector& col, ColumnWriterStatistics* stats,
 
     if constexpr (COPY_DIRECTLY_FROM_VECTOR) {
       continue;
-    }
-
-    if constexpr (std::is_arithmetic_v<TGT>) {
+    } else if constexpr (std::is_arithmetic_v<TGT>) {
       local_write[local_write_count++] = target_value;
       if (local_write_count == STANDARD_VECTOR_SIZE) {
         ser.WriteData(data_ptr_cast(local_write),
@@ -66,9 +64,7 @@ static void TemplatedWritePlain(Vector& col, ColumnWriterStatistics* stats,
     ser.WriteData(const_data_ptr_cast(&ptr[chunk_start]),
                   (chunk_end - chunk_start) * sizeof(TGT));
     return;
-  }
-
-  if constexpr (std::is_arithmetic_v<TGT>) {
+  } else if constexpr (std::is_arithmetic_v<TGT>) {
     ser.WriteData(data_ptr_cast(local_write), local_write_count * sizeof(TGT));
   }
   // Else we already wrote to stream

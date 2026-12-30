@@ -220,8 +220,9 @@ template<typename FORM, typename ARCH>
   if constexpr (std::is_same_v<FORM, NumberText::Json>) {
     memcpy(out, ".0", 2);
     return out + 2;
+  } else {
+    return out;
   }
-  return out;
 }
 
 template<typename FORM, typename ARCH, typename T>
@@ -248,8 +249,9 @@ template<typename FORM, typename ARCH, typename T>
       if constexpr (LAYOUT::POINT_ZERO) {
         memcpy(out + point, ".0", 2);
         return out + point + 2;
+      } else {
+        return out + point;
       }
-      return out + point;
     }
     WriteWithPoint(out, digits, point);
     return out + count + 1;

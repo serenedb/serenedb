@@ -462,8 +462,7 @@ ClickHouseResult::ClickHouseResult(
   std::span<const ClickHouseType* const> sources)
   : _context{channel.context},
     _exchange{channel, request},
-    _sources{sources.begin(), sources.end()},
-    _state{std::make_unique<duckdb::ArrowArrayWrapper>(), channel.context} {
+    _sources{sources.begin(), sources.end()} {
   if (ReadMessage() != ArrowIpcMessageType::SCHEMA) {
     _exchange.ThrowBroken("the answer has no Arrow schema");
   }
@@ -479,8 +478,7 @@ ClickHouseResult::ClickHouseResult(
   for (idx_t i = 0; i != types.size(); ++i) {
     Align(*_schema->children[i], types[i]);
   }
-  duckdb::ArrowTableFunction::PopulateArrowTableSchema(_context, _arrow,
-                                                       *_schema.get());
+  duckdb::ArrowTableFunction::PopulateArrowTableSchema(_arrow, *_schema.get());
   const auto& wire = _arrow.GetTypes();
   if (types.empty()) {
     _types = wire;

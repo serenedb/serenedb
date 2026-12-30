@@ -179,12 +179,13 @@ static void ICUCollateFunction(DataChunk& args, ExpressionState& state,
       if constexpr (!HEX) {
         return StringVector::AddStringOrBlob(
           result, const_char_ptr_cast(key.data()), key.size());
+      } else {
+        auto str_result = StringVector::EmptyString(result, key.size() * 2);
+        absl::BytesToHexStringInternal<true>(
+          key.data(), str_result.GetDataWriteable(), key.size());
+        str_result.Finalize();
+        return str_result;
       }
-      auto str_result = StringVector::EmptyString(result, key.size() * 2);
-      absl::BytesToHexStringInternal<true>(
-        key.data(), str_result.GetDataWriteable(), key.size());
-      str_result.Finalize();
-      return str_result;
     });
 }
 

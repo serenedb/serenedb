@@ -171,9 +171,10 @@ static bool SplitListParts(const string_t& input, idx_t& child_end,
       downCast<StringToListBoundCastData>(*parameters.cast_data)
         .array_delimiter,
       child_end, child, parameters);
+  } else {
+    return VectorStringToList::SplitStringList(input, child_end, child,
+                                               parameters);
   }
-  return VectorStringToList::SplitStringList(input, child_end, child,
-                                             parameters);
 }
 
 template<bool CUSTOM_DELIMITER>

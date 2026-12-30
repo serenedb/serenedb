@@ -1778,14 +1778,15 @@ struct JSONPathCapture {
     if constexpr (RawJSONOutput(OUTPUT)) {
       result = KeepJSONText(arena, source.Original(text), matches.borrowed);
       return simdjson::SUCCESS;
-    }
-    if (trailing && !validate) {
-      FindJSONLenientTokens(text.data(), text.size(), *trailing, nullptr);
-      if (!trailing->empty()) {
-        return simdjson::TAPE_ERROR;
+    } else {
+      if (trailing && !validate) {
+        FindJSONLenientTokens(text.data(), text.size(), *trailing, nullptr);
+        if (!trailing->empty()) {
+          return simdjson::TAPE_ERROR;
+        }
       }
+      return KeepMinifiedJSON(arena, text, result, matches.borrowed);
     }
-    return KeepMinifiedJSON(arena, text, result, matches.borrowed);
   }
   template<typename CONTAINER>
   simdjson::error_code Container(CONTAINER& container, bool object, T& result,
@@ -1795,12 +1796,13 @@ struct JSONPathCapture {
       if constexpr (OUTPUT == JSONPathOutput::SCALAR) {
         valid = false;
         return simdjson::SUCCESS;
+      } else {
+        std::string_view text;
+        if (auto error = container.raw_json().get(text)) {
+          return error;
+        }
+        return Text(text, result);
       }
-      std::string_view text;
-      if (auto error = container.raw_json().get(text)) {
-        return error;
-      }
-      return Text(text, result);
     } else if constexpr (OUTPUT == JSONPathOutput::EXISTS) {
       result = true;
     } else if constexpr (OUTPUT == JSONPathOutput::TYPE) {
@@ -2218,33 +2220,34 @@ class JSONPathWalker {
     }
     if constexpr (EXHAUSTIVE) {
       return simdjson::SUCCESS;
-    }
-    active.clear();
-    frames.clear();
-    active.push_back(0);
-    remaining =
-      tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
-    if (auto error = Enter(document, type, 0, 1, 0)) {
-      return error;
-    }
-    while (!frames.empty() && remaining != 0) {
-      const idx_t id = frames.size() - 1;
-      auto& frame = frames[id];
-      if (frame.done ||
-          (frame.object ? frame.member == ondemand::object_iterator()
-                        : frame.element == ondemand::array_iterator())) {
-        active.resize(frame.restore);
-        frames.pop_back();
-        if (!frames.empty()) {
-          Advance(frames.back());
-        }
-        continue;
-      }
-      if (auto error = frame.object ? NextMember(id) : NextElement(id)) {
+    } else {
+      active.clear();
+      frames.clear();
+      active.push_back(0);
+      remaining =
+        tree.Wildcard() ? std::numeric_limits<idx_t>::max() : tree.PathCount();
+      if (auto error = Enter(document, type, 0, 1, 0)) {
         return error;
       }
+      while (!frames.empty() && remaining != 0) {
+        const idx_t id = frames.size() - 1;
+        auto& frame = frames[id];
+        if (frame.done ||
+            (frame.object ? frame.member == ondemand::object_iterator()
+                          : frame.element == ondemand::array_iterator())) {
+          active.resize(frame.restore);
+          frames.pop_back();
+          if (!frames.empty()) {
+            Advance(frames.back());
+          }
+          continue;
+        }
+        if (auto error = frame.object ? NextMember(id) : NextElement(id)) {
+          return error;
+        }
+      }
+      return simdjson::SUCCESS;
     }
-    return simdjson::SUCCESS;
   }
 
  private:

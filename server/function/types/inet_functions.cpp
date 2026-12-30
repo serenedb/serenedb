@@ -795,24 +795,25 @@ static void AbbrevFunction(DataChunk& args, ExpressionState& state,
         char buffer[INET_MAX_LENGTH + 1];
         return StringVector::AddString(result, buffer,
                                        ipaddress_to_string(inet, buffer));
-      }
-      uint8_t bytes[16] = {};
-      for (idx_t i = 0; i < 8; i++) {
-        if (inet.type == INET_IP_ADDRESS_V6) {
-          bytes[i] = static_cast<uint8_t>(inet.address.upper >> (56 - 8 * i));
-          bytes[8 + i] =
-            static_cast<uint8_t>(inet.address.lower >> (56 - 8 * i));
-        } else if (i < 4) {
-          bytes[i] = static_cast<uint8_t>(inet.address.lower >> (24 - 8 * i));
-        }
-      }
-      std::string text;
-      if (inet.type == INET_IP_ADDRESS_V6) {
-        AppendCidrAbbrevV6(bytes, inet.mask, text);
       } else {
-        AppendCidrAbbrevV4(bytes, inet.mask, text);
+        uint8_t bytes[16] = {};
+        for (idx_t i = 0; i < 8; i++) {
+          if (inet.type == INET_IP_ADDRESS_V6) {
+            bytes[i] = static_cast<uint8_t>(inet.address.upper >> (56 - 8 * i));
+            bytes[8 + i] =
+              static_cast<uint8_t>(inet.address.lower >> (56 - 8 * i));
+          } else if (i < 4) {
+            bytes[i] = static_cast<uint8_t>(inet.address.lower >> (24 - 8 * i));
+          }
+        }
+        std::string text;
+        if (inet.type == INET_IP_ADDRESS_V6) {
+          AppendCidrAbbrevV6(bytes, inet.mask, text);
+        } else {
+          AppendCidrAbbrevV4(bytes, inet.mask, text);
+        }
+        return StringVector::AddString(result, text);
       }
-      return StringVector::AddString(result, text);
     });
 }
 

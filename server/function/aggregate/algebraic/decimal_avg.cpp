@@ -106,7 +106,7 @@ struct DecimalAvgOperation {
 
     uhugeint_t remainder;
     uhugeint_t q =
-      Uhugeint::DivMod(abs_sum, uhugeint_t(state.count), remainder);
+      uhugeint_t::DivMod(abs_sum, uhugeint_t(state.count), remainder);
     auto r64 = remainder.lower;
 
     // Banker's rounding (round-half-to-even).

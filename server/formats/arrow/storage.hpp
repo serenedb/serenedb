@@ -9,21 +9,19 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/types/text/to_string.hpp"
+#pragma once
 
-#include "iresearch/types/hugeint.hpp"
-#include "iresearch/types/uhugeint.hpp"
+#include <cstdint>
 
 namespace duckdb {
 
-template<>
-std::string NumericHelper::ToString(hugeint_t value) {
-  return Hugeint::ToString(value);
-}
-
-template<>
-std::string NumericHelper::ToString(uhugeint_t value) {
-  return Uhugeint::ToString(value);
-}
+//! What the format of a field doesn't say about the values of an extension
+enum class ArrowStorage : uint8_t {
+  PLAIN,
+  //! A BOOLEAN takes a byte instead of a bit
+  BOOLEAN_BYTES,
+  //! The value of a VARIANT comes before its metadata
+  VALUE_FIRST,
+};
 
 }  // namespace duckdb

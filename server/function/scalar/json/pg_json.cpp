@@ -752,8 +752,7 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
     }
     state.items = state.values.item_count;
     return;
-  }
-  if constexpr (Function == JsonSetFunction::EachText) {
+  } else if constexpr (Function == JsonSetFunction::EachText) {
     state.values.named = true;
     MatchJson<JSONPathOutput::TEXT_RAW>(
       state.parser, json, WildcardTree(duckdb::JSONPathStepType::MEMBERS),
@@ -768,20 +767,22 @@ void ExtractItems(JsonSetState& state, std::string_view json) {
     }
     state.items = state.values.item_count;
     return;
+  } else {
+    duckdb::ListVector::SetListSize(state.keys, 0);
+    state.names.key_rows = 0;
+    state.names.key_expected = 1;
+    MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(),
+                                    state.names);
+    if (state.names.root == duckdb::JSONValueType::ARRAY) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("cannot call json_object_keys on an array"));
+    }
+    if (state.names.root != duckdb::JSONValueType::OBJECT) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("cannot call json_object_keys on a scalar"));
+    }
+    state.items = state.names.values[0].length;
   }
-  duckdb::ListVector::SetListSize(state.keys, 0);
-  state.names.key_rows = 0;
-  state.names.key_expected = 1;
-  MatchJson<JSONPathOutput::KEYS>(state.parser, json, RootTree(), state.names);
-  if (state.names.root == duckdb::JSONValueType::ARRAY) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("cannot call json_object_keys on an array"));
-  }
-  if (state.names.root != duckdb::JSONValueType::OBJECT) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-                    ERR_MSG("cannot call json_object_keys on a scalar"));
-  }
-  state.items = state.names.values[0].length;
 }
 
 template<JsonSetFunction Function>

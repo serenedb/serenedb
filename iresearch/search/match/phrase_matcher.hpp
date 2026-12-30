@@ -383,16 +383,18 @@ class PhraseMatcher {
         }
       }
       return static_cast<uint32_t>(std::min<uint64_t>(by_occurrence, kMaxFreq));
+    } else {
+      return freq;
     }
-    return freq;
   }
 
   uint32_t FreqBoundOf(uint32_t freq) const noexcept {
     if constexpr (HasIntervals) {
       return static_cast<uint32_t>(
         std::min<uint64_t>(uint64_t{freq} * _freq_scale, kMaxFreq));
+    } else {
+      return freq;
     }
-    return freq;
   }
 
   std::pair<uint32_t, uint32_t> Offsets() const noexcept
@@ -587,12 +589,13 @@ class PhraseMatcher {
       if (after.matches != 0 && before.matches != 0) {
         if constexpr (!HasFreq) {
           return 1;
-        }
-        phrase_freq += after.matches * before.matches;
-        if constexpr (HasBoost) {
-          _phrase_boost = std::max(
-            _phrase_boost,
-            std::min({after.boost, before.boost, Traits::Boost(*lead_it)}));
+        } else {
+          phrase_freq += after.matches * before.matches;
+          if constexpr (HasBoost) {
+            _phrase_boost = std::max(
+              _phrase_boost,
+              std::min({after.boost, before.boost, Traits::Boost(*lead_it)}));
+          }
         }
       }
       if (after.exhausted || before.exhausted) {

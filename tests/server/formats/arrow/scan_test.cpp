@@ -33,7 +33,6 @@
 #include "iresearch/vector/vector.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/type_info.hpp"
-#include "server/session/connection.hpp"
 #include "tests/iresearch/guarded_memory.hpp"
 
 namespace sdb {
@@ -75,8 +74,7 @@ TEST(ArrowScanTest, arrow_slice_reads_only_its_bitmap_bytes) {
 }
 
 TEST(ArrowScanTest, arrow_dictionary_with_unknown_null_count) {
-  duckdb::Connection connection;
-  duckdb::ArrowArrayScanState state{*connection.context};
+  duckdb::ArrowArrayScanState state;
   state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
   const int32_t values[] = {10, 20, 30};
   const void* dictionary_buffers[] = {nullptr, values};
@@ -108,8 +106,7 @@ TEST(ArrowScanTest, arrow_dictionary_with_unknown_null_count) {
 }
 
 TEST(ArrowScanTest, durations_under_null_are_not_converted) {
-  duckdb::Connection connection;
-  duckdb::ArrowArrayScanState state{*connection.context};
+  duckdb::ArrowArrayScanState state;
   state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
   const uint8_t validity = 0b10;
   const int64_t seconds[] = {std::numeric_limits<int64_t>::min(), 5};
@@ -135,8 +132,7 @@ TEST(ArrowScanTest, durations_under_null_are_not_converted) {
 }
 
 TEST(ArrowScanTest, intervals_of_days_and_milliseconds) {
-  duckdb::Connection connection;
-  duckdb::ArrowArrayScanState state{*connection.context};
+  duckdb::ArrowArrayScanState state;
   state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
   const int32_t values[] = {1, 0, 0, 1, -3, 1500};
   const void* buffers[] = {nullptr, values};
@@ -157,8 +153,7 @@ TEST(ArrowScanTest, intervals_of_days_and_milliseconds) {
 }
 
 TEST(ArrowScanTest, fixed_size_values_of_a_null_struct_are_null) {
-  duckdb::Connection connection;
-  duckdb::ArrowArrayScanState state{*connection.context};
+  duckdb::ArrowArrayScanState state;
   state.owned_data = std::make_shared<duckdb::ArrowArrayWrapper>();
   const uint8_t child_validity = 0b11;
   const void* child_buffers[] = {&child_validity, "abcdefgh"};

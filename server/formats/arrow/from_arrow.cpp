@@ -19,6 +19,7 @@
 #include <span>
 
 #include "iresearch/types/blob.hpp"
+#include "iresearch/types/geometry.hpp"
 #include "iresearch/types/limits.hpp"
 #include "iresearch/types/logical_type_axis.hpp"
 #include "iresearch/types/operator/cast.hpp"
@@ -42,6 +43,7 @@
 #include "server/formats/arrow/aux_data.hpp"
 #include "server/formats/arrow/scan.hpp"
 #include "server/formats/arrow/string_view_type.hpp"
+#include "server/formats/arrow/variant.hpp"
 #include "server/formats/values/parsers.hpp"
 #include "simdutf.h"
 
@@ -848,6 +850,24 @@ static void ConvertDecimals(Vector& vector, ArrowArray& array, idx_t offset,
     });
 }
 
+//! Points to the bytes in Arrow's buffer where they already are in our form
+static void NormalizeGeometries(Vector& vector, idx_t size) {
+  auto* geometries = FlatVector::GetDataMutable<string_t>(vector);
+  const auto& validity = FlatVector::Validity(vector);
+  auto& heap = StringVector::GetStringHeap(vector);
+  std::string error;
+  for (idx_t row = 0; row < size; row++) {
+    if (!validity.RowIsValid(row)) {
+      continue;
+    }
+    const auto wkb = geometries[row];
+    if (!Geometry::TryNormalizeBinary(wkb, geometries[row], heap,
+                                      MixedDimensions::REJECT, error)) {
+      throw InvalidInputException(error);
+    }
+  }
+}
+
 template<typename ROWS>
 static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
                                     idx_t chunk_offset, idx_t size,
@@ -865,6 +885,11 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
       ConstantVector::SetNull(vector, count_t(size));
       break;
     case LogicalTypeId::BOOLEAN: {
+      if (arrow_type.GetStorage() == ArrowStorage::BOOLEAN_BYTES) {
+        ConvertValues<int8_t, bool>(vector, array, offset, size, rows,
+                                    [](int8_t value) { return value != 0; });
+        break;
+      }
       auto* target = FlatVector::GetDataMutable<uint8_t>(vector);
       const auto* bits = ArrowBufferData<const uint8_t>(array, 1);
       if constexpr (ROWS::SELECTED) {
@@ -906,6 +931,7 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
     case LogicalTypeId::BLOB:
     case LogicalTypeId::BIT:
     case LogicalTypeId::BIGNUM:
+    case LogicalTypeId::GEOMETRY:
     case LogicalTypeId::VARCHAR: {
       const auto& string_info = arrow_type.GetTypeInfo<ArrowStringInfo>();
       const auto utf8 = vector.GetType().id() == LogicalTypeId::VARCHAR;
@@ -938,6 +964,9 @@ static bool ColumnArrowToDuckDBFlat(Vector& vector, ArrowArray& array,
           }
           break;
         }
+      }
+      if (vector.GetType().id() == LogicalTypeId::GEOMETRY) {
+        NormalizeGeometries(vector, size);
       }
       break;
     }
@@ -1024,36 +1053,25 @@ static void ArrowChildToDuckDB(Vector& child, ArrowArray& array,
   }
 }
 
+static void ArrowToDuckDBStruct(Vector& vector, ArrowArray& array,
+                                idx_t chunk_offset,
+                                ArrowArrayScanState& array_state, idx_t size,
+                                const ArrowType& arrow_type,
+                                int64_t nested_offset) {
+  auto& struct_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
+  auto& children = StructVector::GetEntries(vector);
+  auto& validity = FlatVector::ValidityMutable(vector);
+  for (idx_t i = 0; i < NumericCast<idx_t>(array.n_children); i++) {
+    ArrowChildToDuckDB(children[i], array, i, chunk_offset, array_state, size,
+                       struct_info.GetChild(i), nested_offset, validity);
+  }
+}
+
 void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
   Vector& vector, ArrowArray& array, idx_t chunk_offset,
   ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
-  int64_t nested_offset, ValidityMask* parent_mask, uint64_t parent_offset,
-  bool ignore_extensions) {
+  int64_t nested_offset, ValidityMask* parent_mask, uint64_t parent_offset) {
   D_ASSERT(!array.dictionary);
-  if (!ignore_extensions && arrow_type.HasExtension()) {
-    if (arrow_type.extension_data->arrow_to_duckdb) {
-      // Convert the storage and then call the cast function
-      // `size` is the child's own count, which for a nested child is not
-      // bounded by STANDARD_VECTOR_SIZE -- size the storage vector for it (as
-      // ArrowAppendData::AppendChild does).
-      Vector input_data(arrow_type.extension_data->GetInternalType(),
-                        std::max<idx_t>(size, STANDARD_VECTOR_SIZE));
-      // Every caller has already established this column's top-level validity
-      // on `vector` -- transfer it onto the storage vector, since the cast
-      // function is responsible for carrying it through to its result (a
-      // conversion that rebuilds the result does not preserve the pre-set
-      // validity, and a spec-clean writer need not mirror a parent NULL in the
-      // storage children's own validity).
-      FlatVector::CopyValidity(input_data, vector, size);
-      ColumnArrowToDuckDB(input_data, array, chunk_offset, array_state, size,
-                          arrow_type, nested_offset, parent_mask, parent_offset,
-                          /*ignore_extensions*/ true);
-      arrow_type.extension_data->arrow_to_duckdb(array_state.context,
-                                                 input_data, vector, size);
-      return;
-    }
-  }
-
   switch (vector.GetType().id()) {
     case LogicalTypeId::LIST: {
       ArrowToDuckDBList(vector, array, chunk_offset, array_state, size,
@@ -1076,18 +1094,19 @@ void ArrowToDuckDBConversion::ColumnArrowToDuckDB(
     }
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::TUPLE: {
-      //! Fill the children
-      auto& struct_info = arrow_type.GetTypeInfo<ArrowStructInfo>();
-      auto& child_entries = StructVector::GetEntries(vector);
-      auto& struct_validity_mask = FlatVector::ValidityMutable(vector);
-      for (idx_t child_idx = 0;
-           child_idx < NumericCast<idx_t>(array.n_children); child_idx++) {
-        ArrowChildToDuckDB(child_entries[child_idx], array, child_idx,
-                           chunk_offset, array_state, size,
-                           struct_info.GetChild(child_idx), nested_offset,
-                           struct_validity_mask);
-      }
+      ArrowToDuckDBStruct(vector, array, chunk_offset, array_state, size,
+                          arrow_type, nested_offset);
       break;
+    }
+    case LogicalTypeId::VARIANT: {
+      // The size of a nested child isn't bounded by STANDARD_VECTOR_SIZE
+      Vector storage(ArrowVariant::StorageType(),
+                     std::max<idx_t>(size, STANDARD_VECTOR_SIZE));
+      FlatVector::CopyValidity(storage, vector, size);
+      ArrowToDuckDBStruct(storage, array, chunk_offset, array_state, size,
+                          arrow_type, nested_offset);
+      ArrowVariant::FromStorage(storage, arrow_type.GetStorage(), size, vector);
+      return;
     }
     case LogicalTypeId::UNION: {
       const auto* const type_ids =
@@ -1302,9 +1321,7 @@ static bool GatherDictionaryRows(Vector& vector, ArrowArray& array,
   const auto dictionary_length = NumericCast<idx_t>(dictionary.length);
   if (!array_state.CacheOutdated(array.dictionary) || dictionary_length == 0 ||
       vector.GetType().IsNested() ||
-      dictionary_type.GetPhysicalType() != ArrowArrayPhysicalType::DEFAULT ||
-      (dictionary_type.HasExtension() &&
-       dictionary_type.extension_data->arrow_to_duckdb)) {
+      dictionary_type.GetPhysicalType() != ArrowArrayPhysicalType::DEFAULT) {
     return false;
   }
   if (array_state.gathered_dictionary.get() != array.dictionary) {
@@ -1395,9 +1412,7 @@ static void ArrowColumnToDuckDB(ArrowScanLocalState& scan_state,
   }
   auto array_physical_type = arrow_type.GetPhysicalType();
   if (rows && array_physical_type == ArrowArrayPhysicalType::DEFAULT &&
-      !vector.GetType().IsNested() &&
-      !(arrow_type.HasExtension() &&
-        arrow_type.extension_data->arrow_to_duckdb)) {
+      !vector.GetType().IsNested()) {
     ArrowSelectedRows selected{*rows};
     SetValidityRows(vector, array, scan_state.chunk_offset, count,
                     parent_array.offset, -1, selected);

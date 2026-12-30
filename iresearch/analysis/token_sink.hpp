@@ -526,14 +526,15 @@ class TokenSink : util::Noncopyable {
         if constexpr (Stable) {
           slot = term;
           continue;
-        }
-        const auto size = term.GetSize();
-        const char* data = term.GetData();
-        if (size <= duckdb::string_t::INLINE_LENGTH ||
-            (data >= vbeg && data + size <= vend)) [[likely]] {
-          slot = term;
         } else {
-          slot = CopyTerm(data, size);
+          const auto size = term.GetSize();
+          const char* data = term.GetData();
+          if (size <= duckdb::string_t::INLINE_LENGTH ||
+              (data >= vbeg && data + size <= vend)) [[likely]] {
+            slot = term;
+          } else {
+            slot = CopyTerm(data, size);
+          }
         }
       }
       remaining -= static_cast<uint32_t>(dst.size());

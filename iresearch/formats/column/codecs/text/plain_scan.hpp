@@ -173,8 +173,9 @@ bool ReadsWholeStrings(const ColumnSegment& segment, ColumnScanState& state) {
   if constexpr (kMeasuresCodes<Leaf> && O == ColumnOutput::Substring) {
     const auto& scan = utils::downCast<PlainScan<Leaf>>(*state.scan_state);
     return !HeadsSave(scan.entries.header, segment.column);
+  } else {
+    return false;
   }
-  return false;
 }
 
 template<typename Leaf, ColumnOutput O>

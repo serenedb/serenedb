@@ -91,9 +91,6 @@ class ColumnDataCollectionSerializer {
   idx_t body_length = 0;
   ArrowBatchMeasure batch_measure{};
   std::vector<LogicalType> types;
-  irs::containers::FlatHashMap<idx_t,
-                               const std::shared_ptr<ArrowTypeExtensionData>>
-    extension_types;
   ArrowIpcBytes header;
 };
 

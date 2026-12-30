@@ -227,28 +227,29 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
     }
     sink.template Emit<Layout>(raw);
     return true;
+  } else {
+    if (compose) {
+      ComposeInto<kForm>(bytes, _norm_buf);
+      bytes = _norm_buf;
+    }
+    sink.template Emit<Layout>(
+      Normalizer::Utf8Bound(kForm, CaseBound<C>(bytes.size())),
+      [&](byte_type* out) IRS_FORCE_INLINE {
+        bool expanded = false;
+        const auto n = ConvertCase<C>(bytes, out, expanded);
+        if (normality == Normality::CLEAN && !expanded) {
+          return n;
+        }
+        const std::string_view converted{reinterpret_cast<const char*>(out), n};
+        if (Normalizer::IsNormalized(kForm, converted)) [[likely]] {
+          return n;
+        }
+        ComposeInto<kForm>(converted, _norm_buf);
+        std::memcpy(out, _norm_buf.data(), _norm_buf.size());
+        return _norm_buf.size();
+      });
+    return true;
   }
-  if (compose) {
-    ComposeInto<kForm>(bytes, _norm_buf);
-    bytes = _norm_buf;
-  }
-  sink.template Emit<Layout>(
-    Normalizer::Utf8Bound(kForm, CaseBound<C>(bytes.size())),
-    [&](byte_type* out) IRS_FORCE_INLINE {
-      bool expanded = false;
-      const auto n = ConvertCase<C>(bytes, out, expanded);
-      if (normality == Normality::CLEAN && !expanded) {
-        return n;
-      }
-      const std::string_view converted{reinterpret_cast<const char*>(out), n};
-      if (Normalizer::IsNormalized(kForm, converted)) [[likely]] {
-        return n;
-      }
-      ComposeInto<kForm>(converted, _norm_buf);
-      std::memcpy(out, _norm_buf.data(), _norm_buf.size());
-      return _norm_buf.size();
-    });
-  return true;
 }
 
 template<TokenLayout Layout, Case C, NormForm F, typename Sink>

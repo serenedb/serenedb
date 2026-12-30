@@ -13,25 +13,21 @@
 
 #include <span>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/types/logical_type.hpp"
+#include "iresearch/vector/data_chunk.hpp"
 #include "server/formats/arrow/arrow.hpp"
-#include "server/formats/arrow/to_arrow_schema.hpp"
+#include "server/session/client_properties.hpp"
 
 namespace duckdb {
 
 struct ArrowAppendData;
-
-class ArrowTypeExtensionData;
 
 //! The ArrowAppender class can be used to incrementally construct an arrow
 //! array by appending data chunks into it
 class ArrowAppender {
  public:
   ArrowAppender(std::vector<LogicalType> types_p, const idx_t initial_capacity,
-                ClientProperties options,
-                irs::containers::FlatHashMap<
-                  idx_t, const std::shared_ptr<ArrowTypeExtensionData>>
-                  extension_type_cast);
+                ClientProperties options);
   ~ArrowAppender();
 
  public:
@@ -48,8 +44,8 @@ class ArrowAppender {
   static ArrowArray* FinalizeChild(
     const LogicalType& type, std::unique_ptr<ArrowAppendData> append_data_p);
   static std::unique_ptr<ArrowAppendData> InitializeChild(
-    const LogicalType& type, const idx_t capacity, ClientProperties& options,
-    const std::shared_ptr<ArrowTypeExtensionData>& extension_type = nullptr);
+    const LogicalType& type, const idx_t capacity,
+    const ClientProperties& options);
 
  private:
   //! The types of the chunks that will be appended in

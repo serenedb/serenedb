@@ -45,8 +45,7 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
     res->IPCFactory().InitReader();
     res->IPCFactory().GetFileSchema(res->schema_root);
 
-    PopulateArrowTableSchema(context, res->arrow_table,
-                             res->schema_root.arrow_schema);
+    PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
     names = StringsToIdentifiers(res->arrow_table.GetNames());
     return_types = res->arrow_table.GetTypes();
     res->all_types = return_types;

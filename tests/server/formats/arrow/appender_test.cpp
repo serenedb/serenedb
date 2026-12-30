@@ -59,14 +59,12 @@ void CheckListViews(duckdb::ArrowOffsetSize offset_size) {
               backwards.size());
 
   duckdb::ArrowAppender appender{
-    types,
-    chunk.size(),
+    types, chunk.size(),
     duckdb::ClientProperties{
       .arrow_offset_size = offset_size,
       .arrow_use_list_view = true,
       .arrow_output_version = duckdb::ArrowFormatVersion::V1_4,
-    },
-    {}};
+    }};
   appender.Append(chunk, 0, 2);
   appender.Append(chunk, 2, chunk.size());
   auto array = appender.Finalize();
@@ -102,7 +100,7 @@ TEST(ArrowAppenderTest, list_views_hold_the_elements_of_selected_rows) {
 TEST(ArrowAppenderTest, the_bitmap_starts_with_the_first_null) {
   const std::vector types{duckdb::LogicalType(duckdb::LogicalType::VARCHAR),
                           duckdb::LogicalType(duckdb::LogicalType::BOOLEAN)};
-  duckdb::ArrowAppender appender{types, 200, duckdb::ClientProperties{}, {}};
+  duckdb::ArrowAppender appender{types, 200, duckdb::ClientProperties{}};
   for (const bool with_null : {false, true}) {
     duckdb::DataChunk chunk;
     chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);

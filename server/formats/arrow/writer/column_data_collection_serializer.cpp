@@ -56,9 +56,7 @@ ArrowIpcBytes CopyBytes(Allocator& allocator, const std::string& bytes) {
 ArrowSchemaWrapper CreateArrowIpcSchema(std::span<const LogicalType> types,
                                         std::span<const Identifier> names,
                                         ClientProperties& options) {
-  ArrowSchemaWrapper schema;
-  ArrowConverter::ToArrowSchema(schema.get(), types,
-                                IdentifiersToStrings(names), options);
+  auto schema = ToArrowSchema(types, names, options);
   for (int64_t i = 0; i < schema->n_children; i++) {
     CheckEncodableField(*schema->children[i], schema->children[i]->name);
   }
@@ -83,14 +81,11 @@ void ColumnDataCollectionSerializer::Init(
       options.client_context, allocator, compression);
   }
   types = logical_types;
-  extension_types = ArrowTypeExtensionData::GetExtensionTypes(
-    *options.client_context, logical_types);
 }
 
 std::unique_ptr<ArrowAppender> ColumnDataCollectionSerializer::NewAppender(
   idx_t capacity) const {
-  return std::make_unique<ArrowAppender>(types, capacity, options,
-                                         extension_types);
+  return std::make_unique<ArrowAppender>(types, capacity, options);
 }
 
 void ColumnDataCollectionSerializer::SetHeader(const std::string& message) {

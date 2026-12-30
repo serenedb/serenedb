@@ -16,17 +16,11 @@
 
 namespace duckdb {
 
-//===--------------------------------------------------------------------===//
-// String Conversion
-//===--------------------------------------------------------------------===//
-std::string Hugeint::ToString(hugeint_t input) {
+std::string hugeint_t::ToString() const {
   char buffer[NumberText::SLACK];
-  return std::string(buffer, NumberText::WriteSigned(input, buffer));
+  return std::string(buffer, NumberText::WriteSigned(*this, buffer));
 }
 
-//===--------------------------------------------------------------------===//
-// hugeint_t operators
-//===--------------------------------------------------------------------===//
 hugeint_t::operator uhugeint_t() const {
   return {static_cast<uint64_t>(this->upper), this->lower};
 }
@@ -40,7 +34,5 @@ hugeint_t::operator uhugeint_t() const {
                                                           hugeint_t rhs) {
   throw OutOfRangeException(format, lhs.ToString(), rhs.ToString());
 }
-
-std::string hugeint_t::ToString() const { return Hugeint::ToString(*this); }
 
 }  // namespace duckdb

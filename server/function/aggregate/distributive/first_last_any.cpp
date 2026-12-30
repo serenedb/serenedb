@@ -230,8 +230,9 @@ struct FirstFunction : public FirstFunctionBase {
         state.is_set = true;
         state.value_is_valid = false;
         return true;
+      } else {
+        return false;
       }
-      return false;
     });
   }
 

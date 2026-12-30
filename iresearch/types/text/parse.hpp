@@ -750,28 +750,29 @@ struct TextParse {
         if (buf[pos] == separator) {
           if constexpr (!EXPONENT) {
             return false;
-          }
-          const bool number_before_period = pos > start_pos;
-          pos++;
-          const idx_t start_digit = pos;
-          while (pos < len && absl::ascii_isdigit(buf[pos])) {
-            if (!OP::template HandleDecimal<STATE, NEGATIVE>(
-                  state, static_cast<uint8_t>(buf[pos] - '0'))) {
-              return false;
-            }
+          } else {
+            const bool number_before_period = pos > start_pos;
             pos++;
-            if (pos != len && buf[pos] == '_') {
-              pos++;
-              if (pos == len || !absl::ascii_isdigit(buf[pos])) {
+            const idx_t start_digit = pos;
+            while (pos < len && absl::ascii_isdigit(buf[pos])) {
+              if (!OP::template HandleDecimal<STATE, NEGATIVE>(
+                    state, static_cast<uint8_t>(buf[pos] - '0'))) {
                 return false;
               }
+              pos++;
+              if (pos != len && buf[pos] == '_') {
+                pos++;
+                if (pos == len || !absl::ascii_isdigit(buf[pos])) {
+                  return false;
+                }
+              }
             }
-          }
-          if (!number_before_period && pos == start_digit) {
-            return false;
-          }
-          if (pos >= len) {
-            break;
+            if (!number_before_period && pos == start_digit) {
+              return false;
+            }
+            if (pos >= len) {
+              break;
+            }
           }
         }
         if (absl::ascii_isspace(buf[pos])) {
@@ -1134,8 +1135,9 @@ struct TextParse {
       if (base == 10 && ptr != end && (*ptr == '.' || (*ptr | 0x20) == 'e')) {
         if constexpr (STRICT) {
           return Failed(TextFailure::SYNTAX, ptr - value);
+        } else {
+          return IntegerWithFraction<T>(value, size, out);
         }
-        return IntegerWithFraction<T>(value, size, out);
       }
     }
     if (ptr == first) {
@@ -1144,17 +1146,18 @@ struct TextParse {
     if constexpr (PREFIX) {
       StoreInteger<T>(magnitude, negative, out);
       return Parsed(ptr - value);
-    }
-    if (!STRICT || base == 10) {
-      while (ptr != end && absl::ascii_isspace(*ptr)) {
-        ptr++;
+    } else {
+      if (!STRICT || base == 10) {
+        while (ptr != end && absl::ascii_isspace(*ptr)) {
+          ptr++;
+        }
       }
+      if (ptr != end) {
+        return Failed(TextFailure::SYNTAX, ptr - value);
+      }
+      StoreInteger<T>(magnitude, negative, out);
+      return Parsed(size);
     }
-    if (ptr != end) {
-      return Failed(TextFailure::SYNTAX, ptr - value);
-    }
-    StoreInteger<T>(magnitude, negative, out);
-    return Parsed(size);
   }
 
   static bool HasFraction(const char* ptr, const char* end) {
@@ -1407,11 +1410,12 @@ struct TextParse {
       if (*ptr == '+') {
         if constexpr (STRICT) {
           return Failed(TextFailure::SYNTAX, ptr - value);
-        }
-        ptr++;
-        if (ptr != end &&
-            (*ptr == '+' || *ptr == '-' || absl::ascii_isspace(*ptr))) {
-          return Failed(TextFailure::SYNTAX, ptr - value);
+        } else {
+          ptr++;
+          if (ptr != end &&
+              (*ptr == '+' || *ptr == '-' || absl::ascii_isspace(*ptr))) {
+            return Failed(TextFailure::SYNTAX, ptr - value);
+          }
         }
       }
       if (STRICT && LeadingZero(ptr, end - ptr)) {

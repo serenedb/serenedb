@@ -96,7 +96,6 @@ sdb_unity_sources(
     types/string_type.cpp
     types/text/number.cpp
     types/text/timestamp.cpp
-    types/text/to_string.cpp
     types/time.cpp
     types/timestamp.cpp
     types/uhugeint.cpp

@@ -279,38 +279,38 @@ bool PathHierarchyTokenizerImpl<Reverse, SingleChar, NoReplacement>::DoFill(
                                                delimiter, _options.replacement);
     }
     return true;
-  }
-
-  size_t prefix_start = 0;
-  if (_options.skip > 0) {
-    size_t scan_from = 0;
-    const size_t skip_steps =
-      _options.skip + IsDelimAt<SingleChar>(value, 0, delimiter);
-    for (size_t i = 0; i < skip_steps; ++i) {
-      const size_t next_delim =
-        FindNextDelim<SingleChar>(value, scan_from, delimiter);
-      if (next_delim == std::string_view::npos) {
-        return true;
-      }
-      prefix_start = next_delim;
-      scan_from = next_delim + delimiter.size();
-    }
-  }
-  size_t search_from = prefix_start;
-  size_t ndelims = 0;
-  if (IsDelimAt<SingleChar>(value, search_from, delimiter)) {
-    search_from += delimiter.size();
-    ndelims = 1;
-  }
-  if constexpr (NoReplacement) {
-    EmitPrefixViews<Layout, SingleChar>(sink, value, prefix_start, search_from,
-                                        delimiter);
   } else {
-    EmitReplacedPrefixes<Layout, SingleChar>(sink, value, prefix_start,
-                                             search_from, ndelims, delimiter,
-                                             _options.replacement);
+    size_t prefix_start = 0;
+    if (_options.skip > 0) {
+      size_t scan_from = 0;
+      const size_t skip_steps =
+        _options.skip + IsDelimAt<SingleChar>(value, 0, delimiter);
+      for (size_t i = 0; i < skip_steps; ++i) {
+        const size_t next_delim =
+          FindNextDelim<SingleChar>(value, scan_from, delimiter);
+        if (next_delim == std::string_view::npos) {
+          return true;
+        }
+        prefix_start = next_delim;
+        scan_from = next_delim + delimiter.size();
+      }
+    }
+    size_t search_from = prefix_start;
+    size_t ndelims = 0;
+    if (IsDelimAt<SingleChar>(value, search_from, delimiter)) {
+      search_from += delimiter.size();
+      ndelims = 1;
+    }
+    if constexpr (NoReplacement) {
+      EmitPrefixViews<Layout, SingleChar>(sink, value, prefix_start,
+                                          search_from, delimiter);
+    } else {
+      EmitReplacedPrefixes<Layout, SingleChar>(sink, value, prefix_start,
+                                               search_from, ndelims, delimiter,
+                                               _options.replacement);
+    }
+    return true;
   }
-  return true;
 }
 
 }  // namespace irs::analysis

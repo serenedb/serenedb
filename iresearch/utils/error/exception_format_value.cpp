@@ -32,10 +32,10 @@ ExceptionFormatValue::ExceptionFormatValue(idx_t uint_val)
     int_val(Hugeint::Convert(uint_val)) {}
 ExceptionFormatValue::ExceptionFormatValue(hugeint_t huge_val)
   : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
-    str_val(Hugeint::ToString(huge_val)) {}
+    str_val(huge_val.ToString()) {}
 ExceptionFormatValue::ExceptionFormatValue(uhugeint_t uhuge_val)
   : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
-    str_val(Uhugeint::ToString(uhuge_val)) {}
+    str_val(uhuge_val.ToString()) {}
 ExceptionFormatValue::ExceptionFormatValue(std::string str_val)
   : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
     str_val(std::move(str_val)) {}

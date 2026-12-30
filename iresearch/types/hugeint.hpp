@@ -25,9 +25,6 @@ namespace duckdb {
 //! The Hugeint class contains static operations for the INT128 type
 class Hugeint {
  public:
-  //! Convert a hugeint object to a string
-  static std::string ToString(hugeint_t input);
-
   template<typename T>
   static bool TryCast(hugeint_t input, T& result) {
     if constexpr (std::is_same_v<T, hugeint_t>) {
@@ -38,9 +35,12 @@ class Hugeint {
       }
       result = uhugeint_t(static_cast<uint64_t>(input.upper), input.lower);
     } else if constexpr (std::is_floating_point_v<T>) {
-      result = input.FitsInt64()
-                 ? static_cast<T>(static_cast<int64_t>(input.lower))
-                 : static_cast<T>(static_cast<__int128>(input.ToInt128()));
+      if (input.FitsInt64()) {
+        result = static_cast<T>(static_cast<int64_t>(input.lower));
+      } else {
+        const auto size = uhugeint_t::ToFloat<T>(input.Magnitude());
+        result = input.upper < 0 ? -size : size;
+      }
     } else if constexpr (std::is_same_v<T, uint64_t>) {
       if (input.upper != 0) {
         return false;
@@ -71,7 +71,12 @@ class Hugeint {
       if (!(std::abs(value) < T{0x1p127})) {
         return false;
       }
-      result = hugeint_t::FromInt128(static_cast<__int128>(value));
+      if (std::abs(value) < T{0x1p63}) {
+        result = hugeint_t(static_cast<int64_t>(value));
+      } else {
+        const auto size = uhugeint_t::FromFloat(std::abs(value));
+        result = hugeint_t::FromUint128(value < 0 ? -size : size);
+      }
     } else if constexpr (std::is_signed_v<T>) {
       result = hugeint_t(static_cast<int64_t>(value));
     } else {
@@ -99,59 +104,37 @@ class Hugeint {
     return true;
   }
 
-  static void NegateInPlace(hugeint_t& input) {
-    if (!TryNegate(input, input)) {
-      ThrowNegateOutOfRange();
-    }
-  }
   [[noreturn, gnu::noinline]] static void ThrowNegateOutOfRange();
   [[noreturn, gnu::noinline]] static void ThrowOutOfRange(const char* format,
                                                           hugeint_t lhs,
                                                           hugeint_t rhs);
 
   static hugeint_t Negate(hugeint_t input) {
-    NegateInPlace(input);
+    if (!TryNegate(input, input)) {
+      ThrowNegateOutOfRange();
+    }
     return input;
   }
 
   static bool TryMultiply(hugeint_t lhs, hugeint_t rhs, hugeint_t& result) {
-    if (lhs.FitsInt64() && rhs.FitsInt64()) [[likely]] {
-      result =
-        hugeint_t::FromInt128(absl::int128(static_cast<int64_t>(lhs.lower)) *
-                              static_cast<int64_t>(rhs.lower));
+    if (lhs.FitsInt64()) {
+      std::swap(lhs, rhs);
+    }
+    const auto factor = static_cast<int64_t>(rhs.lower);
+    if (lhs.FitsInt64()) [[likely]] {
+      result = hugeint_t::FromInt128(
+        absl::int128(static_cast<int64_t>(lhs.lower)) * factor);
       return true;
     }
-    const auto lhs_sign =
-      hugeint_t(lhs.upper >> 63, static_cast<uint64_t>(lhs.upper >> 63));
-    const auto rhs_sign =
-      hugeint_t(rhs.upper >> 63, static_cast<uint64_t>(rhs.upper >> 63));
-    const auto left = ((lhs ^ lhs_sign) - lhs_sign).ToUint128();
-    const auto right = ((rhs ^ rhs_sign) - rhs_sign).ToUint128();
-    const auto left_high = absl::Uint128High64(left);
-    const auto right_high = absl::Uint128High64(right);
-    if (left_high != 0 && right_high != 0) {
-      return false;
+    if (!rhs.FitsInt64()) [[unlikely]] {
+      return TryMultiplyWide(lhs, rhs, result);
     }
-    const auto narrow =
-      left_high != 0 ? absl::Uint128Low64(right) : absl::Uint128Low64(left);
-    const auto wide_low =
-      left_high != 0 ? absl::Uint128Low64(left) : absl::Uint128Low64(right);
-    const auto low = absl::uint128(wide_low) * narrow;
-    const auto high = absl::uint128(left_high | right_high) * narrow;
-    uint64_t top;
-    if (absl::Uint128High64(high) != 0 ||
-        __builtin_add_overflow(absl::Uint128High64(low),
-                               absl::Uint128Low64(high), &top)) {
-      return false;
-    }
-    const auto sign = lhs_sign ^ rhs_sign;
-    const auto product = absl::MakeUint128(top, absl::Uint128Low64(low));
-    if (top >> 63 != 0 &&
-        (sign.upper == 0 || product != absl::uint128(1) << 127)) {
-      return false;
-    }
-    result = (hugeint_t::FromUint128(product) ^ sign) - sign;
-    return true;
+    const auto low = absl::uint128(lhs.lower) * rhs.lower;
+    const auto high = absl::int128(lhs.upper) * factor +
+                      absl::int128(absl::Uint128High64(low)) -
+                      absl::int128(lhs.lower & (factor >> 63));
+    result = hugeint_t(static_cast<int64_t>(high), absl::Uint128Low64(low));
+    return high == static_cast<int64_t>(high);
   }
 
   static hugeint_t Multiply(hugeint_t lhs, hugeint_t rhs) {
@@ -162,96 +145,30 @@ class Hugeint {
     return result;
   }
 
-  static bool TryDivMod(hugeint_t lhs, hugeint_t rhs, hugeint_t& result,
-                        hugeint_t& remainder) {
-    if (rhs == 0) {
-      return false;
-    }
-    if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-      return false;
-    }
-    result = DivMod(lhs, rhs, remainder);
-    return true;
-  }
-
-  static hugeint_t Divide(hugeint_t lhs, hugeint_t rhs) {
-    // No division by zero
-    if (rhs == 0) {
-      ThrowOutOfRange("Division of HUGEINT by zero: %s / %s", lhs, rhs);
-    }
-
-    // division only has one reason to overflow: MINIMUM / -1
-    if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-      ThrowOutOfRange("Overflow in HUGEINT division: %s / %s", lhs, rhs);
-    }
-    return lhs / rhs;
-  }
-
-  static hugeint_t Modulo(hugeint_t lhs, hugeint_t rhs) {
-    // No division by zero
-    if (rhs == 0) {
-      ThrowOutOfRange("Modulo of HUGEINT by zero: %s %% %s", lhs, rhs);
-    }
-
-    // division only has one reason to overflow: MINIMUM / -1
-    if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-      ThrowOutOfRange("Overflow in HUGEINT modulo: %s %% %s", lhs, rhs);
-    }
-    return lhs % rhs;
-  }
-
   static bool TryAddInPlace(hugeint_t& lhs, hugeint_t rhs) {
     __int128 sum;
-    if (__builtin_add_overflow(static_cast<__int128>(lhs.ToInt128()),
-                               static_cast<__int128>(rhs.ToInt128()), &sum)) {
-      return false;
-    }
+    const bool overflow =
+      __builtin_add_overflow(static_cast<__int128>(lhs.ToInt128()),
+                             static_cast<__int128>(rhs.ToInt128()), &sum);
     lhs = hugeint_t::FromInt128(absl::int128(sum));
-    return true;
+    return !overflow;
   }
 
   static hugeint_t Add(hugeint_t lhs, hugeint_t rhs) {
-    if (!TryAddInPlace(lhs, rhs)) {
+    auto result = lhs;
+    if (!TryAddInPlace(result, rhs)) {
       ThrowOutOfRange("Overflow in HUGEINT addition: %s + %s", lhs, rhs);
     }
-    return lhs;
+    return result;
   }
 
   static bool TrySubtractInPlace(hugeint_t& lhs, hugeint_t rhs) {
     __int128 difference;
-    if (__builtin_sub_overflow(static_cast<__int128>(lhs.ToInt128()),
-                               static_cast<__int128>(rhs.ToInt128()),
-                               &difference)) {
-      return false;
-    }
+    const bool overflow = __builtin_sub_overflow(
+      static_cast<__int128>(lhs.ToInt128()),
+      static_cast<__int128>(rhs.ToInt128()), &difference);
     lhs = hugeint_t::FromInt128(absl::int128(difference));
-    return true;
-  }
-
-  static hugeint_t Subtract(hugeint_t lhs, hugeint_t rhs) {
-    if (!TrySubtractInPlace(lhs, rhs)) {
-      ThrowOutOfRange("Underflow in HUGEINT subtraction: %s - %s", lhs, rhs);
-    }
-    return lhs;
-  }
-
-  // DivMod -> returns the result of the division (lhs / rhs), and fills up the
-  // remainder
-  static hugeint_t DivMod(hugeint_t lhs, hugeint_t rhs, hugeint_t& remainder) {
-    return hugeint_t::DivMod(lhs, rhs, remainder);
-  }
-  // DivMod but lhs MUST be positive, and rhs is a uint64_t
-  static hugeint_t DivModPositive(hugeint_t lhs, uint64_t rhs,
-                                  uint64_t& remainder) {
-    D_ASSERT(lhs.upper >= 0);
-    if (rhs == 0) {
-      remainder = 0;
-      return hugeint_t(0);
-    }
-    absl::uint128 rest;
-    const auto quotient = uhugeint_t::DivModUint128(lhs.ToUint128(), rhs, rest);
-    remainder = absl::Uint128Low64(rest);
-    return hugeint_t::FromUint128(quotient);
+    return !overflow;
   }
 
   static hugeint_t Abs(hugeint_t n) {
@@ -259,6 +176,17 @@ class Hugeint {
       return Negate(n);
     }
     return n;
+  }
+
+ private:
+  IRS_NO_INLINE static bool TryMultiplyWide(hugeint_t lhs, hugeint_t rhs,
+                                            hugeint_t& result) {
+    __int128 product;
+    const bool overflow =
+      __builtin_mul_overflow(static_cast<__int128>(lhs.ToInt128()),
+                             static_cast<__int128>(rhs.ToInt128()), &product);
+    result = hugeint_t::FromInt128(absl::int128(product));
+    return !overflow;
   }
 };
 

@@ -91,9 +91,6 @@ struct ArrowRunEndEncodingState {
 struct ArrowScanLocalState;
 struct ArrowArrayScanState {
  public:
-  explicit ArrowArrayScanState(ClientContext& context);
-
- public:
   // Hold ownership over the Arrow Arrays owned by DuckDB to allow for zero-copy
   std::shared_ptr<ArrowArrayWrapper> owned_data;
   irs::containers::NodeHashMap<idx_t, ArrowArrayScanState> children;
@@ -105,7 +102,6 @@ struct ArrowArrayScanState {
   idx_t gathered_rows = 0;
   //! Run-end-encoding state
   ArrowRunEndEncodingState run_end_encoding;
-  ClientContext& context;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 
  public:
@@ -136,12 +132,8 @@ struct ArrowScanExpression {
 
 struct ArrowScanLocalState : public LocalTableFunctionState {
  public:
-  explicit ArrowScanLocalState(std::unique_ptr<ArrowArrayWrapper> current_chunk,
-                               ClientContext& context)
-    : chunk(current_chunk.release()), context(context) {}
-
- public:
-  std::shared_ptr<ArrowArrayWrapper> chunk;
+  std::shared_ptr<ArrowArrayWrapper> chunk =
+    std::make_shared<ArrowArrayWrapper>();
   idx_t chunk_offset = 0;
   idx_t batch_index = 0;
   idx_t row_number = 0;
@@ -156,7 +148,6 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
   std::vector<bool> filtered_columns;
   irs::containers::NodeHashMap<idx_t, ArrowScanExpression> column_expressions;
   std::vector<SelectionVector> filter_rows;
-  ClientContext& context;
   Utf8Validation utf8_validation = Utf8Validation::STRICT_UTF8;
 
  public:
@@ -167,7 +158,7 @@ struct ArrowScanLocalState : public LocalTableFunctionState {
     }
   }
   ArrowArrayScanState& GetState(idx_t child_idx) {
-    const auto [state, added] = array_states.try_emplace(child_idx, context);
+    const auto [state, added] = array_states.try_emplace(child_idx);
     if (added) {
       state->second.utf8_validation = utf8_validation;
     }
@@ -208,11 +199,13 @@ struct ArrowToDuckDBConversion {
     int64_t nested_offset = -1, ValidityMask* parent_mask = nullptr,
     uint64_t parent_offset = 0);
 
-  static void ColumnArrowToDuckDB(
-    Vector& vector, ArrowArray& array, idx_t chunk_offset,
-    ArrowArrayScanState& array_state, idx_t size, const ArrowType& arrow_type,
-    int64_t nested_offset = -1, ValidityMask* parent_mask = nullptr,
-    uint64_t parent_offset = 0, bool ignore_extensions = false);
+  static void ColumnArrowToDuckDB(Vector& vector, ArrowArray& array,
+                                  idx_t chunk_offset,
+                                  ArrowArrayScanState& array_state, idx_t size,
+                                  const ArrowType& arrow_type,
+                                  int64_t nested_offset = -1,
+                                  ValidityMask* parent_mask = nullptr,
+                                  uint64_t parent_offset = 0);
 
   static void ColumnArrowToDuckDBDictionary(
     Vector& vector, ArrowArray& array, idx_t chunk_offset,
@@ -267,8 +260,7 @@ struct ArrowTableFunction {
   //! Scan Function
   static void ArrowScanFunction(ClientContext& context,
                                 TableFunctionInput& data, DataChunk& output);
-  static void PopulateArrowTableSchema(ClientContext& context,
-                                       ArrowTableSchema& arrow_table,
+  static void PopulateArrowTableSchema(ArrowTableSchema& arrow_table,
                                        const ArrowSchema& arrow_schema);
 
  protected:

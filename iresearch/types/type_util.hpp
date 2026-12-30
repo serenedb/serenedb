@@ -103,11 +103,11 @@ bool StorageTypeCompatible(PhysicalType type) {
 
   if constexpr (std::is_same<TYPE, int8_t>::value) {
     return type == PhysicalType::INT8 || type == PhysicalType::BOOL;
-  }
-  if constexpr (std::is_same<TYPE, uint8_t>::value) {
+  } else if constexpr (std::is_same<TYPE, uint8_t>::value) {
     return type == PhysicalType::UINT8 || type == PhysicalType::BOOL;
+  } else {
+    return type == GetTypeId<T>();
   }
-  return type == GetTypeId<T>();
 }
 
 template<typename T>

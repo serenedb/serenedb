@@ -45,8 +45,9 @@ void ArrowUnionData::Append(ArrowAppendData& append_data, const Vector& input,
     type_ids[i] = tag.IsValid() ? tag.GetValue() : union_tag_t{0};
   }
   for (idx_t i = 0; i < append_data.child_data.size(); ++i) {
-    append_data.child_data[i]->AppendChild(UnionVector::GetMember(input, i),
-                                           from, to);
+    auto& child_data = *append_data.child_data[i];
+    child_data.append_vector(child_data, UnionVector::GetMember(input, i), from,
+                             to);
   }
   append_data.row_count += size;
 }

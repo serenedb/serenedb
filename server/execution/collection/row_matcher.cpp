@@ -278,8 +278,9 @@ static idx_t GenericNestedMatch(Vector& lhs_vector,
       SelectComparison<OP>(sliced, key, sel, count, &sel, &no_match_sel_offset);
     no_match_count += count - match_count;
     return match_count;
+  } else {
+    return SelectComparison<OP>(sliced, key, sel, count, &sel, nullptr);
   }
-  return SelectComparison<OP>(sliced, key, sel, count, &sel, nullptr);
 }
 
 void RowMatcher::Initialize(const bool no_match_sel,

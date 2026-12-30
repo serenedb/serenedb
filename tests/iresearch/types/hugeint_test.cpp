@@ -20,7 +20,11 @@
 
 #include <gtest/gtest.h>
 
+#include <initializer_list>
 #include <limits>
+#include <random>
+#include <type_traits>
+#include <vector>
 
 #include "iresearch/types/hugeint.hpp"
 #include "iresearch/types/powers_of_ten.hpp"
@@ -151,6 +155,83 @@ TEST(hugeint_test, powers_of_ten) {
   EXPECT_EQ(kPowersOfTen<double>[22], 1e22);
   EXPECT_EQ(kPowersOfTen<double>[23], 1e23);
   EXPECT_EQ(kPowersOfTen<double>[38], 1e38);
+}
+
+std::vector<unsigned __int128> EdgesAndRandomNumbers() {
+  std::mt19937_64 rng{42};
+  std::vector<unsigned __int128> numbers;
+  for (int bit = 0; bit < 128; ++bit) {
+    const auto power = static_cast<unsigned __int128>(1) << bit;
+    const auto random = static_cast<unsigned __int128>(rng()) << 64 | rng();
+    for (const auto number :
+         {power, power - 1, power + 1, power | (random & (power - 1))}) {
+      numbers.push_back(number);
+      numbers.push_back(-number);
+    }
+  }
+  return numbers;
+}
+
+template<typename T, typename Native, typename Checked>
+void CalculatesLikeTheCompiler() {
+  const auto of = [](Native value) {
+    return T::FromUint128(static_cast<unsigned __int128>(value));
+  };
+  const auto numbers = EdgesAndRandomNumbers();
+  for (const auto left : numbers) {
+    const auto a = static_cast<Native>(left);
+    const auto lhs = of(a);
+    ASSERT_EQ(Checked::template Cast<double>(lhs), static_cast<double>(a));
+    ASSERT_EQ(Checked::template Cast<float>(lhs), static_cast<float>(a));
+    T back;
+    if (Checked::TryConvert(static_cast<double>(a), back)) {
+      ASSERT_EQ(back, of(static_cast<Native>(static_cast<double>(a))));
+    }
+    for (const auto right : numbers) {
+      const auto b = static_cast<Native>(right);
+      const auto rhs = of(b);
+      const auto pair = [&] { return lhs.ToString() + " " + rhs.ToString(); };
+      ASSERT_EQ(lhs < rhs, a < b) << pair();
+      ASSERT_EQ(lhs == rhs, a == b) << pair();
+      Native expected;
+      auto result = lhs;
+      const bool adds = !__builtin_add_overflow(a, b, &expected);
+      ASSERT_EQ(Checked::TryAddInPlace(result, rhs), adds) << pair();
+      ASSERT_EQ(result, of(expected)) << pair();
+      ASSERT_EQ(lhs + rhs, of(expected)) << pair();
+      result = lhs;
+      const bool subtracts = !__builtin_sub_overflow(a, b, &expected);
+      ASSERT_EQ(Checked::TrySubtractInPlace(result, rhs), subtracts) << pair();
+      ASSERT_EQ(result, of(expected)) << pair();
+      ASSERT_EQ(lhs - rhs, of(expected)) << pair();
+      const bool multiplies = !__builtin_mul_overflow(a, b, &expected);
+      ASSERT_EQ(Checked::TryMultiply(lhs, rhs, result), multiplies) << pair();
+      ASSERT_TRUE(!multiplies || result == of(expected)) << pair();
+      ASSERT_EQ(lhs * rhs, of(expected)) << pair();
+      if (b == 0 || (!multiplies && b == static_cast<Native>(-1))) {
+        continue;
+      }
+      ASSERT_EQ(lhs / rhs, of(a / b)) << pair();
+      ASSERT_EQ(lhs % rhs, of(a % b)) << pair();
+      ASSERT_EQ(T::DivMod(lhs, rhs, result), of(a / b)) << pair();
+      ASSERT_EQ(result, of(a % b)) << pair();
+    }
+  }
+}
+
+TEST(hugeint_test, calculates_like_the_compiler) {
+  CalculatesLikeTheCompiler<hugeint_t, __int128, Hugeint>();
+  CalculatesLikeTheCompiler<uhugeint_t, unsigned __int128, Uhugeint>();
+}
+
+TEST(hugeint_test, division_by_zero_keeps_the_dividend) {
+  hugeint_t remainder;
+  EXPECT_EQ(hugeint_t::DivMod(-7, 0, remainder), hugeint_t{0});
+  EXPECT_EQ(remainder, hugeint_t{-7});
+  EXPECT_EQ(hugeint_t{-7} / hugeint_t{0}, hugeint_t{0});
+  EXPECT_EQ(hugeint_t{-7} % hugeint_t{0}, hugeint_t{-7});
+  EXPECT_EQ(uhugeint_t{7} / uhugeint_t{0}, uhugeint_t{0});
+  EXPECT_EQ(uhugeint_t{7} % uhugeint_t{0}, uhugeint_t{7});
 }
 
 }  // namespace

@@ -23,7 +23,6 @@
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/buffer.hpp"
 #include "server/formats/arrow/arrow.hpp"
-#include "server/formats/arrow/schema_metadata.hpp"
 #include "server/formats/arrow/table_schema.hpp"
 #include "server/formats/arrow/type_info.hpp"
 #include "server/formats/arrow/wrapper.hpp"
@@ -35,8 +34,7 @@
 namespace duckdb {
 
 void ArrowTableFunction::PopulateArrowTableSchema(
-  ClientContext& context, ArrowTableSchema& arrow_table,
-  const ArrowSchema& arrow_schema) {
+  ArrowTableSchema& arrow_table, const ArrowSchema& arrow_schema) {
   std::vector<std::string> names;
   names.reserve(static_cast<idx_t>(arrow_schema.n_children));
   // We first gather the column names and deduplicate them
@@ -60,7 +58,7 @@ void ArrowTableFunction::PopulateArrowTableSchema(
     if (!schema.release) {
       throw InvalidInputException("arrow_scan: released schema passed");
     }
-    auto arrow_type = ArrowType::GetArrowLogicalType(context, schema);
+    auto arrow_type = ArrowType::GetArrowLogicalType(schema);
     arrow_table.AddColumn(col_idx, std::move(arrow_type), names[col_idx]);
   }
 }
@@ -83,8 +81,7 @@ std::unique_ptr<FunctionData> ArrowTableFunction::ArrowScanBind(
   auto factory = downCast<ArrowScanFactory>(input.ref.bind_info);
   auto res = std::make_unique<ArrowScanFunctionData>(std::move(factory));
   res->factory->GetSchema(res->schema_root.arrow_schema);
-  PopulateArrowTableSchema(context, res->arrow_table,
-                           res->schema_root.arrow_schema);
+  PopulateArrowTableSchema(res->arrow_table, res->schema_root.arrow_schema);
   names = StringsToIdentifiers(res->arrow_table.GetNames());
   return_types = res->arrow_table.GetTypes();
   res->all_types = return_types;
@@ -211,8 +208,7 @@ static void InitializeScanFilters(ClientContext& context,
 std::unique_ptr<ArrowScanLocalState>
 ArrowTableFunction::ArrowScanCreateLocalState(ClientContext& context,
                                               TableFunctionInitInput& input) {
-  auto result = std::make_unique<ArrowScanLocalState>(
-    std::make_unique<ArrowArrayWrapper>(), context);
+  auto result = std::make_unique<ArrowScanLocalState>();
   result->column_ids = input.column_ids;
   result->filters = input.filters.get();
   auto& bind_data = downCast<ArrowScanFunctionData>(*input.bind_data);

@@ -153,8 +153,8 @@ static bool FilterRejectsNull(const Expression& filter, const Expression& expr,
                     through_expressions);
 }
 
-static bool JoinOutputPreservesChildNonNullability(JoinType join_type,
-                                                   idx_t child_idx) {
+bool JoinOutputPreservesChildNonNullability(JoinType join_type,
+                                            idx_t child_idx) {
   switch (join_type) {
     case JoinType::INNER:
       return child_idx < 2;

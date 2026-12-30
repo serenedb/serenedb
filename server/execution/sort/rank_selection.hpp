@@ -98,7 +98,7 @@ class RankSelection {
     T ValueOf(size_t part) const { return static_cast<T>(part + kLeast); }
 
    private:
-    static constexpr int kLeast = std::numeric_limits<T>::min();
+    static constexpr auto kLeast = std::numeric_limits<T>::min();
   };
 
   class SampledParts {

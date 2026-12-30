@@ -2851,7 +2851,7 @@ int ShellState::ProcessInput(InputMode mode) {
       next = 0;
     }
     const auto line_end = input.find('\n', *next);
-    line = input.substr(*next, line_end - *next);
+    line.assign(input, *next, line_end - *next);
     next = line_end == std::string::npos ? std::nullopt
                                          : std::optional{line_end + 1};
     // if we are receiving input after a query was interrupted

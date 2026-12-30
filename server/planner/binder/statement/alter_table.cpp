@@ -321,6 +321,29 @@ class TableAlteration final {
         AddConstraints();
       }
     }
+    Finish();
+  }
+
+  void Retype(const LogicalType& changed) {
+    for (const auto& before : _before.As<TableDefinition>().columns) {
+      if (!sdb::catalog::HoldsType(before.type, changed.Oid())) {
+        continue;
+      }
+      const Identifier name{before.name};
+      auto& column = ColumnToChange(name);
+      auto type = sdb::catalog::Retyped(before.type, changed);
+      if (column.content == Column::Content::Virtual) {
+        column.type = std::move(type);
+        continue;
+      }
+      RequireNotSorted(column);
+      Convert(column, std::move(type),
+              std::make_unique<ColumnRefExpression>(name));
+    }
+    Finish();
+  }
+
+  void Finish() {
     _table.NameConstraints();
     if (_table.session_object && !sdb::catalog::IsSession(_before.header.oid)) {
       ThrowUsesTemporary(_binder, *_table.session_object,
@@ -443,6 +466,11 @@ class TableAlteration final {
                      "\" is used by generated column \"", other.name, "\"."));
       }
     }
+    RequireNotSorted(column);
+    return column;
+  }
+
+  void RequireNotSorted(const Column& column) {
     for (const auto& key : Definition().sort) {
       if (sdb::catalog::Reads(*key.expression, column.oid)) {
         THROW_SQL_ERROR(
@@ -452,7 +480,6 @@ class TableAlteration final {
                   _before.header.name, "\""));
       }
     }
-    return column;
   }
 
   void Convert(Column& column, LogicalType type,
@@ -1265,6 +1292,15 @@ void BindTypes(Binder& binder, AlterTableInfo& info) {
 }
 
 }  // namespace
+
+void ConvertRowsOfType(ClientContext& context, const RunScope* scope, Oid table,
+                       Oid type) {
+  const auto binder = BinderToRun(context, scope);
+  Change draft{context, scope};
+  TableAlteration alteration{*binder, draft, draft.Get(table)};
+  alteration.Retype(TypeOf(draft.Get(type)));
+  alteration.Apply(scope);
+}
 
 BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info) {
   auto found = FindTarget(binder, info.target, AclMode::Own);

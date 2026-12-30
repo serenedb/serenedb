@@ -587,6 +587,13 @@ bool HoldsType(const duckdb::LogicalType& type, Oid part) {
     });
 }
 
+duckdb::LogicalType Retyped(const duckdb::LogicalType& type,
+                            const duckdb::LogicalType& part) {
+  auto retyped = type;
+  Retype{part}.Type(retyped);
+  return retyped;
+}
+
 std::shared_ptr<const Definition> Retyped(const Object& object,
                                           const duckdb::LogicalType& row) {
   std::shared_ptr<const Definition> retyped;

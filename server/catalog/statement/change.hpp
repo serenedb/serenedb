@@ -48,6 +48,7 @@ enum class TypeChange : uint8_t {
   Fields,
   FieldTypes,
   Labels,
+  Positions,
 };
 
 class Change final {
@@ -88,6 +89,8 @@ class Change final {
                     std::shared_ptr<const Definition> definition);
   void PutLabels(const Object& before,
                  std::shared_ptr<const Definition> definition);
+  std::vector<Oid> MoveLabels(const Object& before,
+                              std::shared_ptr<const Definition> definition);
   void Drop(Oid oid);
   void ReplaceRows(Oid table) { _emptied.push_back(table); }
   void Send(RemoteChange change) { _operations.push_back(std::move(change)); }
@@ -109,7 +112,7 @@ class Change final {
   const Object& Add(Object object);
   void AddUser(Oid user);
   void Follow(const Object& before, const Object& after);
-  void FollowType(const Object& after, TypeChange change);
+  std::vector<Oid> FollowType(const Object& after, TypeChange change);
   void Claim(const Object& relation,
              std::shared_ptr<const TableDefinition> after) const;
   void ClaimLayouts() const;

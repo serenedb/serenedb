@@ -182,6 +182,7 @@ class Labels final {
       place = Find(neighbor->value) +
               (neighbor->place == AlterEnumInfo::Place::After);
     }
+    _in_the_middle = place != _labels.end();
     _labels.insert(place, add.value);
   }
 
@@ -191,6 +192,7 @@ class Labels final {
     *label = rename.new_value;
   }
 
+  bool InTheMiddle() const { return _in_the_middle; }
   LogicalType Type() const { return EnumOf(_labels); }
 
  private:
@@ -211,6 +213,7 @@ class Labels final {
   }
 
   std::vector<std::string_view> _labels;
+  bool _in_the_middle = false;
 };
 
 class CreateEnum final : public LabelCommand {
@@ -319,16 +322,29 @@ BoundStatement BindAlterEnum(Binder& binder, AlterEnumInfo& info) {
   std::visit([&](const auto& action) { labels.Do(action); }, info.action);
   auto after = std::make_shared<TypeDefinition>(definition);
   after->type = labels.Type();
-  return BindChange(binder, kAlterType,
-                    [oid = object.header.oid, before = object.definition,
-                     after = std::shared_ptr<const TypeDefinition>{
-                       std::move(after)}](Change& change) {
-                      const auto& now = change.Get(oid);
-                      if (now.definition != before) {
-                        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
-                      }
-                      change.PutLabels(now, after);
-                    });
+  const bool moves = labels.InTheMiddle() || after->type.InternalType() !=
+                                               definition.type.InternalType();
+  return BindRun(
+    binder, kAlterType,
+    [oid = object.header.oid, before = object.definition,
+     after = std::shared_ptr<const TypeDefinition>{std::move(after)}, moves,
+     scope = binder.GetRunScope()](ClientContext& context) {
+      Change change{context, scope.get()};
+      const auto& now = change.Get(oid);
+      if (now.definition != before) {
+        sdb::catalog::ThrowConcurrentUpdate(now.header.name);
+      }
+      std::vector<sdb::catalog::Oid> tables;
+      if (moves) {
+        tables = change.MoveLabels(now, after);
+      } else {
+        change.PutLabels(now, after);
+      }
+      std::move(change).Apply();
+      for (const auto table : tables) {
+        ConvertRowsOfType(context, scope.get(), table, oid);
+      }
+    });
 }
 
 BoundStatement BindAlterDomain(Binder& binder, AlterDomainInfo& info) {

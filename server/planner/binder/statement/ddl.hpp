@@ -103,6 +103,9 @@ BoundStatement BindAlterSettings(Binder& binder, AlterSettingsInfo& info);
 BoundStatement BindAlterSubscription(Binder& binder,
                                      AlterSubscriptionInfo& info);
 BoundStatement BindAlterTable(Binder& binder, AlterTableInfo& info);
+void ConvertRowsOfType(ClientContext& context,
+                       const sdb::catalog::RunScope* scope,
+                       sdb::catalog::Oid table, sdb::catalog::Oid type);
 BoundStatement BindDefaultPrivileges(Binder& binder,
                                      DefaultPrivilegesInfo& info);
 BoundStatement BindGrant(Binder& binder, GrantInfo& info);

@@ -80,7 +80,7 @@ combined
 query
 SELECT count(*) AS unchanged FROM clis_texts
 WHERE [finalize(low), finalize(high), finalize(earliest), finalize(any_text), finalize(all_texts), finalize(of_low), finalize(of_high), finalize(items)[1]]
-  = list_resize([], 8, 'a value of more than twelve bytes ' || (9 - id));
+  = list_resize([]::VARCHAR[], 8, 'a value of more than twelve bytes ' || (9 - id));
 ----
 unchanged
 3

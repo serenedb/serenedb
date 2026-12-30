@@ -40,7 +40,11 @@
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/list.hpp"
+#include "server/execution/expression/executor.hpp"
 #include "server/optimizer/expression_heuristics.hpp"
+#include "server/planner/expression/constant.hpp"
+#include "server/planner/expression/iterator.hpp"
+#include "server/planner/expression/reference.hpp"
 #include "server/planner/filter/expression_filter.hpp"
 
 namespace irs {
@@ -141,21 +145,47 @@ duckdb::TableFilterState& ColFilterStateCache::State(
   return *e.state;
 }
 
-bool ColFilterStateCache::AdmitsNull(duckdb::ClientContext& context,
-                                     const duckdb::TableFilter& filter,
-                                     const duckdb::LogicalType& type) {
-  auto& e = Find(filter);
-  if (!e.admits_null) {
-    duckdb::Vector null_row{type, 1};
-    null_row.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
-    duckdb::ConstantVector::SetNull(null_row, true);
-    duckdb::SelectionVector sel;
-    duckdb::idx_t approved = 1;
-    State(context, filter)
-      .executor->FilterSelection(sel, null_row, 1, approved);
-    e.admits_null = approved != 0;
+static NullVerdict TryOnNull(duckdb::ClientContext& context,
+                             std::unique_ptr<duckdb::Expression> condition,
+                             const duckdb::LogicalType& type) {
+  duckdb::ExpressionIterator::VisitExpressionMutable<
+    duckdb::BoundReferenceExpression>(
+    condition, [&](const auto&, std::unique_ptr<duckdb::Expression>& column) {
+      column =
+        std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value{type});
+    });
+  duckdb::Value passes;
+  if (!condition->IsFoldable() ||
+      !duckdb::ExpressionExecutor::TryEvaluateFoldable(context, *condition,
+                                                       passes)) {
+    return NullVerdict::Unknown;
   }
-  return *e.admits_null;
+  return !passes.IsNull() && duckdb::BooleanValue::Get(passes)
+           ? NullVerdict::Passes
+           : NullVerdict::Drops;
+}
+
+NullVerdict ColFilterStateCache::OnNull(duckdb::ClientContext& context,
+                                        const duckdb::TableFilter& filter,
+                                        const duckdb::LogicalType& type) {
+  auto& e = Find(filter);
+  if (e.on_null) {
+    return *e.on_null;
+  }
+  const auto& condition =
+    *utils::downCast<duckdb::ExpressionFilter>(filter).expr;
+  if (condition.CanThrow()) {
+    e.on_null = TryOnNull(context, condition.Copy(), type);
+    return *e.on_null;
+  }
+  duckdb::Vector null_row{type, 1};
+  null_row.SetVectorType(duckdb::VectorType::CONSTANT_VECTOR);
+  duckdb::ConstantVector::SetNull(null_row, true);
+  duckdb::SelectionVector sel;
+  duckdb::idx_t approved = 1;
+  State(context, filter).executor->FilterSelection(sel, null_row, 1, approved);
+  e.on_null = approved != 0 ? NullVerdict::Passes : NullVerdict::Drops;
+  return *e.on_null;
 }
 
 irs::ColumnReader::VectorScratch& ColFilterStateCache::Scratch(

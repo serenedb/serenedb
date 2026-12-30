@@ -120,7 +120,7 @@ MERGE INTO shelf
     USING (slot)
     WHEN MATCHED THEN UPDATE
     WHEN NOT MATCHED BY SOURCE THEN DELETE
-    RETURNING merge_action, *;
+    RETURNING merge_action, shelf.*;
 ----
 merge_action	slot
 DELETE	2

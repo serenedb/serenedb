@@ -164,7 +164,7 @@ id	v	rel
 23	v23	dr_plain
 
 query ?? rowsort
-DELETE FROM dr USING dr_src WHERE dr.id = dr_src.id + 3 AND dr_src.id BETWEEN 100 AND 130 RETURNING *;
+DELETE FROM dr USING dr_src WHERE dr.id = dr_src.id + 3 AND dr_src.id BETWEEN 100 AND 130 RETURNING dr.*;
 ----
 id	v
 108	v108
@@ -173,7 +173,7 @@ id	v
 129	v129
 
 query ?? rowsort
-DELETE FROM dr_plain USING dr_src WHERE dr_plain.id = dr_src.id + 3 AND dr_src.id BETWEEN 100 AND 130 RETURNING *;
+DELETE FROM dr_plain USING dr_src WHERE dr_plain.id = dr_src.id + 3 AND dr_src.id BETWEEN 100 AND 130 RETURNING dr_plain.*;
 ----
 id	v
 108	v108

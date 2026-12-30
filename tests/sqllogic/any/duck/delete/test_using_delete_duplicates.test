@@ -55,7 +55,7 @@ statement ok
 create table integers_copy as select * from integers;
 
 query rowsort delete_result_1
-DELETE FROM integers USING range(100) RETURNING *;
+DELETE FROM integers USING range(100) RETURNING integers.*;
 ----
 
 query rowsort delte_result_1
@@ -72,7 +72,7 @@ statement ok
 create or replace table t2_copy as select * from t2;
 
 query rowsort delete_result_small
-delete from t2 using t1 where a=b returning *;
+delete from t2 using t1 where a=b returning t2.*;
 ----
 
 query rowsort delete_result_small
@@ -95,7 +95,7 @@ statement ok
 create or replace table t2_copy as select * from t2;
 
 query rowsort delete_result_small_2
-delete from t2 using t1 where a=b returning *;
+delete from t2 using t1 where a=b returning t2.*;
 ----
 
 query rowsort delete_result_small_2
@@ -118,7 +118,7 @@ statement ok
 create or replace table t2_copy as select * from t2;
 
 query rowsort delete_result
-delete from t2 using t1 where a=b returning *;
+delete from t2 using t1 where a=b returning t2.*;
 ----
 
 query rowsort delete_result;

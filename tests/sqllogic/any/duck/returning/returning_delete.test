@@ -560,7 +560,7 @@ INSERT INTO merge_source VALUES (1), (2);
 query rowsort
 MERGE INTO merge_gen_target USING merge_source ON merge_gen_target.id = merge_source.id
 WHEN MATCHED THEN DELETE
-RETURNING *, merge_action;
+RETURNING merge_gen_target.*, merge_action;
 ----
 1	10	20	DELETE
 2	20	40	DELETE

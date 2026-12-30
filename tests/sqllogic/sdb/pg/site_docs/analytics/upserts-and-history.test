@@ -240,7 +240,7 @@ USING delivery
 ON stock.item = delivery.item
 WHEN MATCHED THEN UPDATE
 WHEN NOT MATCHED THEN INSERT
-RETURNING merge_action, *;
+RETURNING merge_action(), stock.*;
 ----
 merge_action	item	quantity
 INSERT	desk	1
@@ -259,7 +259,7 @@ ON stock.item = delivery.item
 WHEN MATCHED THEN UPDATE
 WHEN NOT MATCHED THEN INSERT
 WHEN NOT MATCHED BY SOURCE THEN DELETE
-RETURNING merge_action, *;
+RETURNING merge_action(), stock.*;
 ----
 merge_action	item	quantity
 DELETE	chair	2
@@ -274,7 +274,7 @@ MERGE INTO stock
 USING delivery
 ON stock.item = delivery.item
 WHEN NOT MATCHED THEN INSERT
-RETURNING merge_action, *;
+RETURNING merge_action(), stock.*;
 ----
 merge_action	item	quantity
 INSERT	desk	1

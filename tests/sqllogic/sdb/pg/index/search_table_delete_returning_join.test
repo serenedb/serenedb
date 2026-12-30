@@ -62,7 +62,7 @@ statement ok
 BEGIN;
 
 query ???? rowsort
-DELETE FROM rj USING rj_big WHERE rj.a = rj_big.id AND rj.a < 4 RETURNING *;
+DELETE FROM rj USING rj_big WHERE rj.a = rj_big.id AND rj.a < 4 RETURNING rj.*;
 ----
 a	b	c	t
 0	0	0	t0
@@ -71,7 +71,7 @@ a	b	c	t
 3	30	300	t3
 
 query ???? rowsort
-DELETE FROM rj_plain USING rj_big WHERE rj_plain.a = rj_big.id AND rj_plain.a < 4 RETURNING *;
+DELETE FROM rj_plain USING rj_big WHERE rj_plain.a = rj_big.id AND rj_plain.a < 4 RETURNING rj_plain.*;
 ----
 a	b	c	t
 0	0	0	t0
@@ -156,7 +156,7 @@ statement ok
 BEGIN;
 
 query ??? rowsort
-DELETE FROM rk USING rj_big WHERE rk.n = rj_big.id AND rk.n < 3 RETURNING *;
+DELETE FROM rk USING rj_big WHERE rk.n = rj_big.id AND rk.n < 3 RETURNING rk.*;
 ----
 k	n	x
 k0	0	0
@@ -164,7 +164,7 @@ k1	1	7
 k2	2	14
 
 query ??? rowsort
-DELETE FROM rk_plain USING rj_big WHERE rk_plain.n = rj_big.id AND rk_plain.n < 3 RETURNING *;
+DELETE FROM rk_plain USING rj_big WHERE rk_plain.n = rj_big.id AND rk_plain.n < 3 RETURNING rk_plain.*;
 ----
 k	n	x
 k0	0	0

@@ -27,14 +27,18 @@ bool IsSelectionOfRows(const Vector& column) {
 
 std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(
   const BoundReferenceExpression& expr, ExpressionExecutorState& root) {
-  auto result = std::make_unique<ExpressionState>(expr, root);
+  auto result = std::make_unique<ReferenceState>(expr, root);
   result->only_column = expr.Index();
   result->Finalize();
-  auto& column_reads = root.column_reads;
-  if (column_reads.size() <= expr.Index()) {
-    column_reads.resize(expr.Index() + 1);
+  const auto [first, is_first] =
+    root.first_reads.try_emplace(expr.Index(), result.get());
+  if (!is_first) {
+    auto& gathered = first->second->gathered;
+    if (!gathered) {
+      gathered = std::make_shared<GatheredColumn>();
+    }
+    result->gathered = gathered;
   }
-  column_reads[expr.Index()].count++;
   return result;
 }
 
@@ -49,25 +53,25 @@ void ExpressionExecutor::Execute(const BoundReferenceExpression& expr,
       lazy_columns->Load(*chunk, expr.Index(), sel, count, result)) {
     return;
   }
-  const auto& column = chunk->data[expr.Index()];
+  const auto& column = Column(expr.Index());
   if (sel) {
     result.Slice(column, *sel, count);
     return;
   }
   result.Reference(column);
-  auto& reads = state->root.column_reads[expr.Index()];
-  if (reads.count < 2 || !IsSelectionOfRows(column)) {
+  auto* const gathered = downCast<ReferenceState>(*state).gathered.get();
+  if (!gathered || !IsSelectionOfRows(column)) {
     return;
   }
-  if (reads.run == state->root.run &&
-      reads.selection == column.GetBufferRef()) {
-    result.SetBuffer(reads.values);
+  if (gathered->run == state->root.run &&
+      gathered->selection == column.GetBufferRef()) {
+    result.SetBuffer(gathered->values);
     return;
   }
   result.Flatten();
-  reads.run = state->root.run;
-  reads.selection = column.GetBufferRef();
-  reads.values = result.GetBufferRef();
+  gathered->run = state->root.run;
+  gathered->selection = column.GetBufferRef();
+  gathered->values = result.GetBufferRef();
 }
 
 }  // namespace duckdb

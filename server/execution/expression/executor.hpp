@@ -189,6 +189,9 @@ class ExpressionExecutor {
   void Execute(const BoundReferenceExpression& expr, ExpressionState* state,
                const SelectionVector* sel, idx_t count, Vector& result);
 
+  const Vector& Column(idx_t index) const {
+    return dictionary_entries ? *dictionary_entries : chunk->data[index];
+  }
   optional_ptr<const Vector> DictionaryColumn(const Expression& expr,
                                               ExpressionState& state) const;
   bool TryExecuteOnDictionary(const Expression& expr, ExpressionState& state,
@@ -223,6 +226,7 @@ class ExpressionExecutor {
   //! The states of the expression executor; this holds any intermediates and
   //! temporary states of expressions
   std::vector<std::unique_ptr<ExpressionExecutorState>> states;
+  optional_ptr<const Vector> dictionary_entries;
   DebugVectorVerification debug_vector_verification =
     DebugVectorVerification::NONE;
 

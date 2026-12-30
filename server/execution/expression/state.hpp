@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/data_chunk.hpp"
@@ -131,11 +132,16 @@ struct ExecuteFunctionState : public ExpressionState {
   DictionaryResult argument_result;
 };
 
-struct ColumnReads {
-  idx_t count = 0;
+struct GatheredColumn {
   idx_t run = 0;
   std::shared_ptr<VectorBuffer> selection;
   std::shared_ptr<VectorBuffer> values;
+};
+
+struct ReferenceState final : public ExpressionState {
+  using ExpressionState::ExpressionState;
+
+  std::shared_ptr<GatheredColumn> gathered;
 };
 
 struct UndecidedRows {
@@ -154,7 +160,7 @@ struct ExpressionExecutorState {
 
   std::unique_ptr<ExpressionState> root_state;
   ExpressionExecutor* executor = nullptr;
-  std::vector<ColumnReads> column_reads;
+  irs::containers::FlatHashMap<idx_t, ReferenceState*> first_reads;
   idx_t run = 0;
 
   void Verify();

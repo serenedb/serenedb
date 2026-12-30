@@ -618,7 +618,7 @@ optional_ptr<const Vector> ExpressionExecutor::DictionaryColumn(
       lazy_columns || expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
     return nullptr;
   }
-  const auto& column = chunk->data[state.only_column.GetIndex()];
+  const auto& column = Column(state.only_column.GetIndex());
   if (column.GetVectorType() != VectorType::DICTIONARY_VECTOR) {
     return nullptr;
   }
@@ -654,12 +654,8 @@ bool ExpressionExecutor::TryExecuteOnDictionary(const Expression& expr,
   return state.dictionary_result->TryEvaluate(
     values, count, result,
     [&](const Vector& entries, idx_t entry_count, Vector& output) {
-      DataChunk entry_chunk;
-      entry_chunk.InitializeEmpty(chunk->GetTypes());
-      entry_chunk.data[state.only_column.GetIndex()].Reference(entries);
-      entry_chunk.SetCardinalityUnsafe(entry_count);
-      auto* const rows = std::exchange(chunk, &entry_chunk);
-      const absl::Cleanup restore_chunk = [&] { chunk = rows; };
+      const auto rows = std::exchange(dictionary_entries, &entries);
+      const absl::Cleanup restore = [&] { dictionary_entries = rows; };
       Execute(expr, &state, nullptr, entry_count, output);
     });
 }

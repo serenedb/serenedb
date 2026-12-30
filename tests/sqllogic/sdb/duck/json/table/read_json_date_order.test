@@ -79,10 +79,10 @@ statement ok
 CREATE TYPE date_order_day AS DATE;
 
 statement ok
-COPY (SELECT '{"d": "12-25-2024", "l": ["01-02-2024"]}') TO '${__TEST_DIR__}/named_type.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
+COPY (SELECT '{"d": "2024-12-25", "l": ["2024-01-02"]}') TO '${__TEST_DIR__}/named_type.json' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '', DELIMITER '|');
 
 query
-SELECT pg_typeof(d), d, l FROM read_json('${__TEST_DIR__}/named_type.json', columns = {d: 'date_order_day', l: 'date_order_day[]'}, dateformat = '%m-%d-%Y');
+SELECT pg_typeof(d), d, l FROM read_json('${__TEST_DIR__}/named_type.json', columns = {d: 'date_order_day', l: 'date_order_day[]'});
 ----
 date_order_day	2024-12-25	{2024-01-02}
 

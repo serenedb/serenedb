@@ -11,6 +11,7 @@
 
 #include "iresearch/types/cast/nested_to_varchar.hpp"
 
+#include <memory>
 #include <optional>
 #include <vector>
 
@@ -70,8 +71,8 @@ class ChildTexts {
       _tags.emplace(UnionVector::GetTags(values));
       _members.reserve(rule.members.size());
       for (idx_t i = 0; i < rule.members.size(); i++) {
-        _members.emplace_back(UnionVector::GetMember(values, i),
-                              rule.members[i]);
+        _members.push_back(std::make_unique<ChildTexts>(
+          UnionVector::GetMember(values, i), rule.members[i]));
       }
     }
   }
@@ -81,7 +82,7 @@ class ChildTexts {
       return AS_IS;
     }
     if (_tags) {
-      return _members[(*_tags)[row].GetValue()].Of(row);
+      return _members[(*_tags)[row].GetValue()]->Of(row);
     }
     if (!_variants) {
       return _rule.text;
@@ -102,7 +103,7 @@ class ChildTexts {
   VectorValidityIterator _validity;
   std::optional<VectorIterator<union_tag_t>> _tags;
   std::optional<VectorIterator<VectorVariantType>> _variants;
-  std::vector<ChildTexts> _members;
+  std::vector<std::unique_ptr<ChildTexts>> _members;
 };
 
 struct QuotedChildCastData : public BoundCastData {

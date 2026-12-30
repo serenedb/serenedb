@@ -96,9 +96,7 @@ class SingleIterator : public SeekTermIterator {
 };
 
 template<typename A>
-SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a,
-                                const TermWalk& walk) {
-  SDB_ASSERT(walk.blocks == TermBlocks{});
+SeekTermIterator::ptr SingleFor(const SingleTermReader& field, const A& a) {
   if constexpr (A::kHasPayload) {
     typename A::PayloadType payload{};
     if (a.Matches(field.min(), payload)) {
@@ -136,30 +134,28 @@ SeekTermIterator::ptr SingleTermReader::iterator() const {
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(const RegexpAcceptor& a,
-                                                 const TermWalk& walk) const {
-  return SingleFor(*this, a, walk);
+                                                 const TermWalk&) const {
+  return SingleFor(*this, a);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(const LevenshteinAcceptor& a,
-                                                 const TermWalk& walk) const {
-  return a.Visit(
-    [&](const auto& typed) { return SingleFor(*this, typed, walk); });
+                                                 const TermWalk&) const {
+  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a, const TermWalk& walk) const {
-  return a.Visit(
-    [&](const auto& typed) { return SingleFor(*this, typed, walk); });
+  const LevenshteinPrefixAcceptor& a, const TermWalk&) const {
+  return a.Visit([&](const auto& typed) { return SingleFor(*this, typed); });
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(const RegexpConjunction& a,
-                                                 const TermWalk& walk) const {
-  return SingleFor(*this, a, walk);
+                                                 const TermWalk&) const {
+  return SingleFor(*this, a);
 }
 
 SeekTermIterator::ptr SingleTermReader::iterator(const FuzzyConjunction& a,
-                                                 const TermWalk& walk) const {
-  return SingleFor(*this, a, walk);
+                                                 const TermWalk&) const {
+  return SingleFor(*this, a);
 }
 
 void SingleTermReader::LookupBatch(size_t count, TermAt term,

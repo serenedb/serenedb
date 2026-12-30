@@ -303,10 +303,7 @@ class AcceptorIterator : public SeekTermIterator {
       _filter{MakeFilter(a)},
       _targets{a, field.KeyPrefix().size()},
       _blocks{WalkBlocks(field, a, walk.blocks)},
-      _stops{walk.stops},
-      _ask_loads{walk.ask_loads},
-      _loads{walk.stops ? walk.ask_loads - 1
-                        : std::numeric_limits<uint32_t>::max()} {
+      _budget{walk.budget} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
@@ -436,10 +433,12 @@ class AcceptorIterator : public SeekTermIterator {
 
   IRS_NO_INLINE bool StopsAt(uint32_t block) {
     SDB_ASSERT(block >= _blocks.begin);
-    _loads = _ask_loads;
-    if (block >= _blocks.end ||
-        !(*_stops)(block - _blocks.begin + 1,
-                   {.begin = block, .end = _blocks.end})) {
+    _loads = std::numeric_limits<uint32_t>::max();
+    if (_budget && block < _blocks.end) {
+      _loads = (*_budget)(block - _blocks.begin + 1,
+                          {.begin = block, .end = _blocks.end});
+    }
+    if (_loads != 0) {
       return false;
     }
     _masks.StopAt(block);
@@ -1303,9 +1302,8 @@ class AcceptorIterator : public SeekTermIterator {
   bool _in_region = false;
   bool _prunes = false;
   TermBlocks _blocks;
-  std::optional<TermWalk::Stops> _stops;
-  uint32_t _ask_loads;
-  uint32_t _loads;
+  std::optional<TermWalk::Budget> _budget;
+  uint32_t _loads = 0;
 };
 
 template<typename A>

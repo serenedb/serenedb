@@ -49,15 +49,15 @@ class PieceTermReader final : public TermReader {
 
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a,
-                                 const TermWalk& walk) const final;
+                                 const TermWalk&) const final;
   SeekTermIterator::ptr iterator(const LevenshteinAcceptor& a,
-                                 const TermWalk& walk) const final;
+                                 const TermWalk&) const final;
   SeekTermIterator::ptr iterator(const LevenshteinPrefixAcceptor& a,
-                                 const TermWalk& walk) const final;
+                                 const TermWalk&) const final;
   SeekTermIterator::ptr iterator(const RegexpConjunction& a,
-                                 const TermWalk& walk) const final;
+                                 const TermWalk&) const final;
   SeekTermIterator::ptr iterator(const FuzzyConjunction& a,
-                                 const TermWalk& walk) const final;
+                                 const TermWalk&) const final;
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;

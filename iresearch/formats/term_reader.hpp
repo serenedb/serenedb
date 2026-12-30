@@ -51,8 +51,6 @@ struct PostingsHandles {
 };
 
 struct TermBlocks {
-  bool operator==(const TermBlocks&) const = default;
-
   TermBlocks Part(size_t part, size_t parts) const {
     SDB_ASSERT(part < parts);
     const auto cut = [&](size_t i) {
@@ -66,11 +64,10 @@ struct TermBlocks {
 };
 
 struct TermWalk {
-  using Stops = absl::FunctionRef<bool(uint32_t passed, TermBlocks left)>;
+  using Budget = absl::FunctionRef<uint32_t(uint32_t passed, TermBlocks left)>;
 
   TermBlocks blocks;
-  std::optional<Stops> stops;
-  uint32_t ask_loads = 1;
+  std::optional<Budget> budget;
 };
 
 struct TermReader {

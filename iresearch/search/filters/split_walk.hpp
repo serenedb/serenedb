@@ -45,24 +45,23 @@ void SplitWalk(const PrepareContext& ctx, const AutomatonOptions& pattern,
   uint64_t loads = 0;
   uint64_t parts = 0;
   TermBlocks rest;
-  const auto splits = [&](uint32_t passed, TermBlocks left) {
-    loads += kAskLoads;
+  const auto budget = [&](uint32_t passed, TermBlocks left) {
     const auto more = loads * (left.end - left.begin) / passed;
+    loads += kAskLoads;
     if (more < 2 * kPartLoads ||
         ctx.unprepared->load(std::memory_order_relaxed) >=
           duckdb::TaskScheduler::QueryThreads(*ctx.client) ||
         !Runtime::Get().Scheduler().HasFreeWorkers()) {
-      return false;
+      return kAskLoads;
     }
     parts = more / kPartLoads;
     rest = left;
-    return true;
+    return uint32_t{0};
   };
   TermWalk walk;
   if (ctx.client && pattern.pattern.size() <= kMaxPattern &&
       (!ctx.collector || !ctx.collector->Counts())) {
-    walk.stops = splits;
-    walk.ask_loads = kAskLoads;
+    walk.budget = budget;
   }
   collect(*pattern.source->Iterator(field, walk), words);
   if (parts == 0) {

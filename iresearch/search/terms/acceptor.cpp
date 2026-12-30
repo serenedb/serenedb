@@ -98,8 +98,7 @@ class LiteralSetSource final : public TermAcceptorSource {
   bool ok() const noexcept final { return true; }
 
   SeekTermIterator::ptr Iterator(const TermReader& reader,
-                                 const TermWalk& walk) const final {
-    SDB_ASSERT(walk.blocks == TermBlocks{});
+                                 const TermWalk&) const final {
     if (_acceptor->Literals().empty()) {
       return SeekTermIterator::empty();
     }
@@ -268,7 +267,6 @@ class ConjunctionSource final : public TermAcceptorSource {
     if (!_residual && _bounds.lower.empty() && _bounds.upper.empty()) {
       return _driver->Iterator(reader, walk);
     }
-    SDB_ASSERT(walk.blocks == TermBlocks{});
     auto it =
       _driver ? _driver->Iterator(reader) : reader.IteratorUntil(_bounds.upper);
     return std::make_unique<BoundedTermIterator>(

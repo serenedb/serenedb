@@ -191,9 +191,7 @@ SeekTermIterator::ptr Only(const PieceTermReader& field,
 }
 
 template<typename A>
-SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a,
-                               const TermWalk& walk) {
-  SDB_ASSERT(walk.blocks == TermBlocks{});
+SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a) {
   std::vector<uint32_t> matches;
   std::vector<byte_type> payloads;
   for (size_t i = 0; i != field.size(); ++i) {
@@ -211,9 +209,7 @@ SeekTermIterator::ptr Filtered(const PieceTermReader& field, const A& a,
 }
 
 template<typename A>
-SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a,
-                           const TermWalk& walk) {
-  SDB_ASSERT(walk.blocks == TermBlocks{});
+SeekTermIterator::ptr Walk(const PieceTermReader& field, const A& a) {
   std::vector<uint32_t> matches;
   std::vector<byte_type> payloads;
   std::vector<typename A::State> states{a.Start()};
@@ -288,32 +284,31 @@ SeekTermIterator::ptr PieceTermReader::iterator() const {
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(const RegexpAcceptor& a,
-                                                const TermWalk& walk) const {
-  return Filtered(*this, a, walk);
+                                                const TermWalk&) const {
+  return Filtered(*this, a);
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(const LevenshteinAcceptor& a,
-                                                const TermWalk& walk) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed, walk); });
+                                                const TermWalk&) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(
-  const LevenshteinPrefixAcceptor& a, const TermWalk& walk) const {
-  return a.Visit([&](const auto& typed) { return Walk(*this, typed, walk); });
+  const LevenshteinPrefixAcceptor& a, const TermWalk&) const {
+  return a.Visit([&](const auto& typed) { return Walk(*this, typed); });
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(const RegexpConjunction& a,
-                                                const TermWalk& walk) const {
-  return Filtered(*this, a, walk);
+                                                const TermWalk&) const {
+  return Filtered(*this, a);
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator(const FuzzyConjunction& a,
-                                                const TermWalk& walk) const {
+                                                const TermWalk&) const {
   if (a.HasPatterns()) {
-    return Filtered(*this, a, walk);
+    return Filtered(*this, a);
   }
-  return a.Visit(
-    [&](const auto& dfa) { return Walk(*this, dfa.Fuzzy(), walk); });
+  return a.Visit([&](const auto& dfa) { return Walk(*this, dfa.Fuzzy()); });
 }
 
 PostingMeta PieceTermReader::Lookup(bytes_view term) const {

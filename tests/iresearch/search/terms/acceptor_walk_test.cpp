@@ -163,17 +163,17 @@ class AcceptorWalkIndexTestCase : public tests::IndexTestBase {
                  << ", loads per question: " << ask_loads);
     bool split = false;
     irs::TermBlocks rest;
-    const auto stops = [&](uint32_t passed, irs::TermBlocks left) {
+    const auto budget = [&](uint32_t passed, irs::TermBlocks left) {
       EXPECT_FALSE(split);
       EXPECT_NE(0, passed);
       EXPECT_LT(left.begin, left.end);
       split = refusals == 0;
       refusals -= !split;
       rest = left;
-      return split;
+      return split ? 0 : ask_loads;
     };
     std::vector<Match> matches;
-    collect(*make_walk({.stops = stops, .ask_loads = ask_loads}), matches);
+    collect(*make_walk({.budget = budget}), matches);
     for (uint32_t i = 0; split && i != parts; ++i) {
       collect(*make_walk({.blocks = rest.Part(i, parts)}), matches);
     }

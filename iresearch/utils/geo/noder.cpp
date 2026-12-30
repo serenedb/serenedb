@@ -22,6 +22,7 @@
 
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/debug/fault_points.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 
 namespace irs::geo {
 namespace {

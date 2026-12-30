@@ -17,6 +17,7 @@
 #include <cmath>
 
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/unreachable.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace irs::geo {

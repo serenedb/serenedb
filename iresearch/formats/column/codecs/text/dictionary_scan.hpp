@@ -714,6 +714,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     entries.dictionary =
       std::make_shared<duckdb::DictionaryEntry>(std::move(view));
     entries.dictionary->id = owner->id;
+    entries.dictionary->ordered_id = owner->ordered_id;
     entries.dictionary->cached_texts =
       std::shared_ptr<const duckdb::CachedTexts>{cached, &cached->Texts()};
     entries.values =

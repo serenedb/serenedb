@@ -9,12 +9,17 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/base/prefetch.h>
+
+#include <array>
 #include <bit>
+#include <span>
 
 #include "iresearch/runtime/config.hpp"
 #include "iresearch/types/null_value.hpp"
 #include "iresearch/types/operator/comparison.hpp"
 #include "iresearch/utils/error/exception.hpp"
+#include "iresearch/vector/dictionary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
 #include "server/function/aggregate/distributive_function_utils.hpp"
@@ -188,22 +193,21 @@ using MaxOperation = NumericMinMaxBase<Max>;
 struct BaseMinMaxStringState {
   string_t value;
   bool is_set;
-  //! Must be wide enough for std::bit_ceil(MAX_STRING_SIZE), which does not fit
-  //! in a uint32_t
-  idx_t alloc_size;
+  uint8_t alloc_bits;
 
   void Assign(string_t input, AggregateInputData& input_data) {
     if (input.IsInlined() || input_data.borrow_strings) {
       value = input;
-      alloc_size = 0;
+      alloc_bits = 0;
     } else {
       auto len = input.GetSize();
       char* ptr;
-      if (alloc_size >= len) {
+      if (idx_t{1} << alloc_bits >= len) {
         ptr = value.GetDataWriteable();
       } else {
-        alloc_size = std::bit_ceil(len);
-        ptr = char_ptr_cast(input_data.allocator.Allocate(alloc_size));
+        alloc_bits = static_cast<uint8_t>(std::bit_width(len - 1));
+        ptr =
+          char_ptr_cast(input_data.allocator.Allocate(idx_t{1} << alloc_bits));
       }
       memcpy(ptr, input.GetData(), len);
       value = string_t(ptr, UnsafeNumericCast<uint32_t>(len));
@@ -212,10 +216,16 @@ struct BaseMinMaxStringState {
 };
 
 struct MinMaxStringState : BaseMinMaxStringState {
+  bool is_unread;
+  sel_t ordered_entry;
+  uint64_t ordered_id;
+
   //! The value is exported with the aggregate's return type - it can be e.g. a
   //! VARCHAR, BLOB or BIT value
   using STATE_TYPE = OptionalStateType<StateString<StateReturnType>>;
 };
+
+static_assert(sizeof(MinMaxStringState) == 2 * sizeof(string_t));
 
 struct StringMinMaxBase : public MinMaxBase {
   template<typename INPUT_TYPE, typename STATE>
@@ -268,6 +278,50 @@ struct StringMinMaxOperation : public StringMinMaxBase {
     if (COMPARE::template Operation<INPUT_TYPE>(input, state.value)) {
       Assign(state, input, input_data);
     }
+  }
+
+  static bool UpdateOrdered(const Vector& texts, Vector& states,
+                            AggregateInputData& input_data, idx_t count) {
+    const auto ordered_id = DictionaryVector::OrderedId(texts);
+    if (ordered_id == 0) {
+      return false;
+    }
+    const auto& entries = DictionaryVector::SelVector(texts);
+    const auto& dictionary = DictionaryVector::Child(texts);
+    const auto values = FlatVector::GetData<string_t>(dictionary);
+    const auto& validity = FlatVector::Validity(dictionary);
+    UnifiedVectorFormat format;
+    states.ToUnifiedFormat(format);
+    const auto targets =
+      UnifiedVectorFormat::GetData<MinMaxStringState*>(format);
+    std::array<MinMaxStringState*, STANDARD_VECTOR_SIZE> improved;
+    idx_t improved_count = 0;
+    SDB_ASSERT(count <= improved.size());
+    for (idx_t row = 0; row < count; ++row) {
+      const auto entry = static_cast<sel_t>(entries.get_index(row));
+      auto& state = *targets[format.sel->get_index(row)];
+      const bool loses = state.ordered_id == ordered_id &&
+                         !COMPARE::Operation(entry, state.ordered_entry);
+      if (loses || !validity.RowIsValid(entry)) {
+        continue;
+      }
+      state.ordered_id = ordered_id;
+      state.ordered_entry = entry;
+      improved[improved_count] = &state;
+      improved_count += !state.is_unread;
+      state.is_unread = true;
+    }
+    const auto unread = std::span{improved}.first(improved_count);
+    for (const auto* state : unread) {
+      absl::PrefetchToLocalCache(values[state->ordered_entry].GetData());
+    }
+    AggregateUnaryInput unary_input{input_data, validity};
+    for (auto* state : unread) {
+      state->is_unread = false;
+      Operation<string_t, MinMaxStringState, StringMinMaxOperation>(
+        *state, values[state->ordered_entry], unary_input);
+    }
+    return true;
   }
 };
 

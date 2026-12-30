@@ -57,6 +57,8 @@ class DictionaryEntry {
  public:
   explicit DictionaryEntry(Vector vector) : data(std::move(vector)) {}
 
+  void SetOrdered();
+
  public:
   Vector data;
   //! Optional id to uniquely identify re-occurring dictionaries
@@ -71,6 +73,7 @@ class DictionaryEntry {
   mutable std::shared_ptr<TextHashes> cached_hashes;
   mutable bool looked_for_hashes = false;
   std::weak_ptr<const CachedTexts> cached_texts;
+  uint64_t ordered_id = 0;
 };
 
 //! The DictionaryBuffer holds a selection vector and a reference to a
@@ -187,6 +190,11 @@ struct DictionaryVector {
     VerifyDictionary(vector);
     const auto& dict_buffer = downCast<DictionaryBuffer>(vector.Buffer());
     return dict_buffer.GetDictionaryId();
+  }
+  static uint64_t OrderedId(const Vector& vector) {
+    return vector.GetVectorType() == VectorType::DICTIONARY_VECTOR
+             ? downCast<DictionaryBuffer>(vector.Buffer()).GetEntry().ordered_id
+             : 0;
   }
   static inline bool CanCacheHashes(const LogicalType& type) {
     return type.InternalType() == PhysicalType::VARCHAR;

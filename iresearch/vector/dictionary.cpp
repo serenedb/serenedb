@@ -189,6 +189,11 @@ std::shared_ptr<VectorBuffer> DictionaryBuffer::FlattenSliceInternal(
   return entry->data.BufferMutable().FlattenSlice(type, sel, count);
 }
 
+void DictionaryEntry::SetOrdered() {
+  static std::atomic<uint64_t> last_id{0};
+  ordered_id = last_id.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+
 std::shared_ptr<DictionaryEntry> DictionaryVector::CreateReusableDictionary(
   const LogicalType& type, const idx_t& size) {
   auto entry = std::make_shared<DictionaryEntry>(Vector(type, size));

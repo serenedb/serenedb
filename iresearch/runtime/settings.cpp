@@ -94,9 +94,11 @@ void Settings::ThrowNotOneOf(std::string_view name, std::string_view text,
                  absl::AsciiStrToLower(absl::StrJoin(values, ", ")), "."));
 }
 
-void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo&,
+void AllocatorBackgroundThreadsSetting::OnSet(SettingCallbackInfo& info,
                                               Value& input) {
-  Heap::SetBackgroundThreads(BooleanValue::Get(input));
+  if (!info.only_checks) {
+    Heap::SetBackgroundThreads(BooleanValue::Get(input));
+  }
 }
 
 uint64_t AllocatorFlushThresholdSetting::Number(std::string_view,

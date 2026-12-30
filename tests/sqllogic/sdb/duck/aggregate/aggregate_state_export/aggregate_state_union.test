@@ -48,6 +48,47 @@ db error: ERROR: cannot cast the state of arg_max(integer, varchar COLLATE nocas
 
 
 
+# nor do ordered states made by hand whose buffers hold different columns
+statement error
+SELECT count(*) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 1::UINTEGER, 'v2': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 2, 'v1': 2}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY integer NULLS LAST) to the state of list(integer ORDER BY uinteger NULLS LAST)
+
+
+statement error
+SELECT count(*) FROM (
+	SELECT to_aggregate_state([{'v0': 2, 'v1': 2}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 1::UINTEGER, 'v2': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY uinteger NULLS LAST) to the state of list(integer ORDER BY integer NULLS LAST)
+
+
+statement error
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 5}, {'v0': 3, 'v1': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'v0': 2, 'x': 3}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+db error: ERROR: cannot cast the state of list(integer ORDER BY integer NULLS LAST) to the state of list(integer ORDER BY integer NULLS LAST)
+
+
+query
+SELECT finalize(combine_aggr(s)) FROM (
+	SELECT to_aggregate_state([{'v0': 1, 'v1': 5}, {'v0': 3, 'v1': 1}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}]) AS s
+	UNION ALL
+	SELECT to_aggregate_state([{'V0': 2, 'V1': 3}], 'list', ['INTEGER'], NULL, [{'column': 1, 'order': 'ASC NULLS LAST'}])
+) t;
+----
+{3,2,1}
+
+
 statement ok
 CREATE TEMP TABLE varchar_key_states AS SELECT arg_max(1, 'Z') EXPORT_STATE AS s;
 

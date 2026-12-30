@@ -164,8 +164,8 @@ void SplitByNonSpaceFill(duckdb::string_t raw, TokenSink& sink,
 
 template<TokenLayout Layout, Case C, bool Letters, bool KnownAscii,
          typename Progress = classify::NoProgress>
-void SplitByNonAlnumFill(duckdb::string_t raw, TokenSink& sink,
-                         Progress progress = {}) {
+void SplitByNonAlnumFill(duckdb::string_t raw, const char* valid_text,
+                         TokenSink& sink, Progress progress = {}) {
   if constexpr (KnownAscii && !Letters) {
     SplitByNonAlphaFill<Layout, C, false>(raw, sink, progress);
   } else {
@@ -188,8 +188,9 @@ void SplitByNonAlnumFill(duckdb::string_t raw, TokenSink& sink,
     if constexpr (KnownAscii) {
       SplitByNonLetter(raw, emit, progress);
     } else {
-      ForEachAlnumRunBest<Letters>(reinterpret_cast<const byte_type*>(base),
-                                   raw.GetSize(), emit, progress);
+      ForEachAlnumRunBest<Letters>(
+        reinterpret_cast<const byte_type*>(valid_text ? valid_text : base),
+        raw.GetSize(), emit, progress);
     }
   }
 }

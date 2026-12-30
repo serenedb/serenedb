@@ -53,8 +53,6 @@ class IcebergTableSchema {
   const LogicalType& GetColumnTypeFromFieldId(idx_t field_id) const;
 
   bool Equals(const IcebergTableSchema& other) const;
-  void GetFieldIdValues(child_list_t<Value>& values) const;
-  Value GetFieldIds() const;
 
  private:
   void InvalidateSourceIdMap();

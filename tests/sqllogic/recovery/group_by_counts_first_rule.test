@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, also behind a WHERE that keeps a part of every row group, and reads the table once where they belong to few or to frequent ones, which are cheap to group and would be read twice, sooner where the key has to be computed, and where counting would save little for the number of threads, because a selective WHERE leaves little to group or the table is small; a table whose first rows all have one key counts first once enough others have come; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT counts its keys first where many rows belong to rare groups, however many belong to frequent ones, also behind a WHERE that keeps a part of every row group, and reads the table once where there are few groups, up to about 43,000 equally frequent ones, where nearly all rows belong to frequent ones, where a computed key would have to be computed twice for many rows, and where the rows are few for the number of threads; a table whose first rows all have one key counts first once enough others have come; a prepared statement decides anew each time it is executed; a rare key with the greatest of all hashes doesn't bring a second plain read
 
 statement ok
 CREATE TABLE shapes AS
@@ -10,9 +10,9 @@ SELECT h1 % 1000000000 AS rare, struct_pack(rare := h1 % 1000000000, percent := 
        CASE WHEN h2 % 100 < 30 THEN h3 % 10 ELSE h1 % 1000000000 END AS third_in_ten,
        CASE WHEN h2 % 100 < 50 THEN h3 % 1000 ELSE h1 % 1000000000 END AS half_in_thousand,
        CASE WHEN h2 % 100 < 60 THEN h3 % 10 ELSE h1 % 1000000000 END AS most_in_ten,
-       CASE WHEN h2 % 100 < 90 THEN h3 % 100 ELSE h1 % 1000000000 END AS most_in_hundred,
+       CASE WHEN h2 % 100 < 95 THEN h3 % 100 ELSE h1 % 1000000000 END AS nearly_all_in_hundred,
        host, 'https://' || host || '/page/' || i % 1000 AS url,
-       'group ' || h1 % 60000 AS many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
+       'group ' || h1 % 50000 AS many, 'group ' || h1 % 38000 AS less_than_many, 'group ' || h1 % 5000 AS few, h2 % 100 AS percent, i % 1000 AS duration
 FROM (SELECT *, CASE WHEN h2 % 100 < 45 THEN 'often' || h3 % 10 WHEN h2 % 100 < 65 THEN 'known' || h3 % 100 ELSE 'rare' || h1 % 1000000000 END AS host
       FROM (SELECT i, hash(i) AS h1, hash(i + 10000000) AS h2, hash(i + 20000000) AS h3 FROM range(2000000) r(i)) q) q;
 
@@ -27,7 +27,7 @@ foreach threads 1 4
 statement ok
 SET threads = ${threads};
 
-foreach key rare (fields).rare repeated third_in_ten half_in_thousand host many rare,duration phrase
+foreach key rare (fields).rare repeated third_in_ten half_in_thousand most_in_ten host many rare,duration phrase
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
@@ -49,7 +49,7 @@ counted first
 
 endloop
 
-foreach key most_in_ten most_in_hundred split_part(url,'/',3) few
+foreach key nearly_all_in_hundred split_part(url,'/',3) less_than_many few
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/counts_first.json';
@@ -71,31 +71,9 @@ pruned while combining
 
 endloop
 
-foreach least 1 99
-
-statement ok
-SET profiling_output = '${__TEST_DIR__}/counts_first.json';
-
-query
-SELECT count(*) AS rows FROM (SELECT rare, count(*), sum(duration) FROM shapes WHERE percent >= ${least} GROUP BY rare ORDER BY count(*) DESC LIMIT 10) q;
-----
-rows
-10
-
-statement ok
-SET profiling_output = '${__TEST_DIR__}/other.json';
-
-query
-SELECT (regexp_extract(content, '"Top Groups": *"([\w ]+)"', 1) = 'counted first') = (${least} = 1) AS as_expected FROM read_text('${__TEST_DIR__}/counts_first.json');
-----
-as_expected
-t
-
 endloop
 
-endloop
-
-foreach threads,least,starts 1,85,true 1,95,false 4,85,false
+foreach threads,least,starts 1,80,true 1,90,false 4,80,true 4,90,false 16,1,true 16,80,false
 
 statement ok
 SET threads = ${threads};
@@ -176,7 +154,7 @@ endloop
 foreach name,key ordinary,150002 greatest_hash,8273811411650234755
 
 statement ok
-CREATE TABLE ${name} AS SELECT CASE WHEN i % 100 = 0 THEN -6774320697062352532 WHEN i = 150002 THEN ${key} ELSE i END AS k FROM range(300000) r(i);
+CREATE TABLE ${name} AS SELECT CASE WHEN i % 100 = 0 THEN -6774320697062352532 WHEN i = 150002 THEN ${key} ELSE i END AS k FROM range(400000) r(i);
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/${name}.json';
@@ -185,7 +163,7 @@ query
 SELECT k, count(*) FROM ${name} GROUP BY k ORDER BY count(*) DESC LIMIT 1;
 ----
 k	count
--6774320697062352532	3000
+-6774320697062352532	4000
 
 statement ok
 SET profiling_output = '${__TEST_DIR__}/other.json';
@@ -193,7 +171,7 @@ SET profiling_output = '${__TEST_DIR__}/other.json';
 endloop
 
 query
-SELECT count(DISTINCT rows) AS numbers_of_rows, max(rows::BIGINT) < 300000 AS fewer_than_all
+SELECT count(DISTINCT rows) AS numbers_of_rows, max(rows::BIGINT) < 400000 AS fewer_than_all
 FROM (SELECT regexp_extract(content, '"total_rows_scanned": *(\d+)', 1) AS rows FROM read_text(['${__TEST_DIR__}/ordinary.json', '${__TEST_DIR__}/greatest_hash.json'])) q;
 ----
 numbers_of_rows	fewer_than_all

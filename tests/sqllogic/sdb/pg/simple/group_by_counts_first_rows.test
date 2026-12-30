@@ -8,13 +8,13 @@ SET threads = 1;
 statement ok
 CREATE TABLE events AS
 SELECT i, CASE WHEN i % 4 = 0 THEN floor(sqrt(i / 4)) ELSE 1000 + i * 7919 % 150000 END::INTEGER AS visitor, CASE WHEN i % 5 = 0 THEN 'none' ELSE (i * 7919 % 150000)::TEXT END AS number
-FROM range(400000) r(i);
+FROM range(500000) r(i);
 
 statement ok
 PREPARE frequent (INTEGER) AS SELECT visitor, count(*) AS c, first(i) AS first, last(i) AS last FROM events WHERE i < $1 GROUP BY visitor ORDER BY count(*) DESC LIMIT 5;
 
 query
-EXECUTE frequent(400000);
+EXECUTE frequent(500000);
 ----
 visitor	c	first	last
 315	631	396900	399420
@@ -24,7 +24,7 @@ visitor	c	first	last
 311	623	386884	389372
 
 query
-EXECUTE frequent(300000);
+EXECUTE frequent(400000);
 ----
 visitor	c	first	last
 272	545	295936	298112
@@ -34,7 +34,7 @@ visitor	c	first	last
 268	537	287296	289440
 
 query
-EXECUTE frequent(400000);
+EXECUTE frequent(500000);
 ----
 visitor	c	first	last
 315	631	396900	399420
@@ -44,7 +44,7 @@ visitor	c	first	last
 311	623	386884	389372
 
 statement ok
-CREATE TABLE greatest_hash AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(300000) r(i);
+CREATE TABLE greatest_hash AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(400000) r(i);
 
 foreach threads 1 4
 
@@ -79,7 +79,7 @@ db error: ERROR: Could not convert string 'none' to INT32 when casting from sour
 
 
 statement error
-SELECT visitor, count(*), bitstring_agg(i, 0, 399998) FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
+SELECT visitor, count(*), bitstring_agg(i, 0, 499998) FROM events GROUP BY visitor ORDER BY count(*) DESC LIMIT 1;
 ----
 db error: ERROR: Value 399999 is outside of provided min and max range (0 <-> 399998)
 

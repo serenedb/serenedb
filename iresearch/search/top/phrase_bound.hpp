@@ -81,13 +81,20 @@ class PhraseBound {
 
   template<typename Slots>
   const BlockIndex* Index(Slots& slots) {
-    auto* const leaf = _source && _stored ? slots.BoundLeaf() : nullptr;
-    return leaf ? leaf->Blocks() : nullptr;
+    if constexpr (Slots::kHasLeaves) {
+      auto* const leaf = _source && _stored ? slots.BoundLeaf() : nullptr;
+      return leaf ? leaf->Blocks() : nullptr;
+    } else {
+      return nullptr;
+    }
   }
 
   template<typename Slots>
   score_t Score(const Slots& slots, BoundPair bound) {
-    return ScoreOf({.freq = slots.FreqBoundOf(bound.freq), .norm = bound.norm});
+    if constexpr (Slots::kHasLeaves) {
+      bound.freq = slots.FreqBoundOf(bound.freq);
+    }
+    return ScoreOf(bound);
   }
 
   score_t ScoreOf(BoundPair bound) {

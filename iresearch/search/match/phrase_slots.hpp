@@ -222,6 +222,7 @@ class PhraseSlots {
 
   static constexpr bool kHasFreqBound =
     requires(Matcher& m) { m.DocFreqBound(); };
+  static constexpr bool kHasLeaves = true;
 
   uint32_t FreqBound()
     requires(kHasFreqBound)
@@ -300,6 +301,8 @@ class PhraseSlots {
   {
     return _matcher.FreqBoundOf(freq);
   }
+
+  uint32_t LeastNorm(uint32_t freq) const noexcept { return freq; }
 
   Leaf* BoundLeaf() noexcept {
     if constexpr (kVariadic) {

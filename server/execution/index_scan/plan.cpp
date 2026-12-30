@@ -371,9 +371,10 @@ void NullMissingDistances(duckdb::Vector& distances, duckdb::idx_t count) {
 
 template<typename RowOf>
 void FillPlaces(const search::StoreVersion& version, uint32_t seg,
-                duckdb::idx_t count, duckdb::Vector& out, RowOf&& row_of) {
-  duckdb::FlatVector::SetSize(out, count);
-  auto* places = duckdb::FlatVector::GetDataMutable<duckdb::row_t>(out);
+                duckdb::idx_t count, duckdb::Vector& out, duckdb::idx_t at,
+                RowOf&& row_of) {
+  duckdb::FlatVector::SetSize(out, at + count);
+  auto* places = duckdb::FlatVector::GetDataMutable<duckdb::row_t>(out) + at;
   search::RowPlaces place{version};
   for (duckdb::idx_t i = 0; i != count; ++i) {
     places[i] =
@@ -781,12 +782,19 @@ ScanShape DecideShape(const ScanGlobalState& g, const ScanBindData& ss) {
   return ScanShape::Stream;
 }
 
+static duckdb::Vector* RequestedColumn(duckdb::DataChunk& output,
+                                       duckdb::idx_t slot) {
+  const bool requested = slot != duckdb::DConstants::INVALID_INDEX &&
+                         output.data[slot].GetBufferRef();
+  return requested ? &output.data[slot] : nullptr;
+}
+
 void WriteVirtualColumns(ScanGlobalState& g, duckdb::idx_t num_rows,
-                         duckdb::Vector* scores, duckdb::DataChunk& output) {
-  if (g.tableoid_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    auto* tableoid_data = duckdb::FlatVector::GetDataMutable<int64_t>(
-      output.data[g.tableoid_output_idx]);
-    std::fill_n(tableoid_data, num_rows, g.tableoid_value);
+                         duckdb::Vector* scores, duckdb::DataChunk& output,
+                         duckdb::idx_t at) {
+  if (auto* out = RequestedColumn(output, g.tableoid_output_idx)) {
+    std::fill_n(duckdb::FlatVector::GetDataMutable<int64_t>(*out) + at,
+                num_rows, g.tableoid_value);
   }
   if (g.empty_output_idx != duckdb::DConstants::INVALID_INDEX) {
     duckdb::ConstantVector::SetNull(output.data[g.empty_output_idx],
@@ -810,19 +818,18 @@ void WriteVirtualColumns(ScanGlobalState& g, duckdb::idx_t num_rows,
   }
 }
 
-void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
-                       std::span<const irs::doc_id_t> docs,
-                       duckdb::DataChunk& output) {
-  if (g.doc_address_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    FillRowPositions(seg, docs, output.data[g.doc_address_output_idx]);
+static void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
+                              std::span<const irs::doc_id_t> docs,
+                              duckdb::DataChunk& output, duckdb::idx_t at) {
+  if (auto* out = RequestedColumn(output, g.doc_address_output_idx)) {
+    FillRowPositions(seg, docs, *out, at);
   }
-  if (g.row_id_output_idx != duckdb::DConstants::INVALID_INDEX) {
-    auto& out = output.data[g.row_id_output_idx];
+  if (auto* out = RequestedColumn(output, g.row_id_output_idx)) {
     if (g.view.version->insertion_order) {
-      FillPlaces(*g.view.version, seg, docs.size(), out,
+      FillPlaces(*g.view.version, seg, docs.size(), *out, at,
                  [&](duckdb::idx_t i) { return docs[i]; });
     } else {
-      FillRowPositions(seg, docs, out);
+      FillRowPositions(seg, docs, *out, at);
     }
   }
 }
@@ -837,7 +844,7 @@ void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
   if (g.row_id_output_idx != duckdb::DConstants::INVALID_INDEX) {
     auto& out = output.data[g.row_id_output_idx];
     if (g.view.version->insertion_order) {
-      FillPlaces(*g.view.version, seg, count, out, [&](duckdb::idx_t i) {
+      FillPlaces(*g.view.version, seg, count, out, 0, [&](duckdb::idx_t i) {
         return first + static_cast<irs::doc_id_t>(sel ? sel->get_index(i) : i);
       });
     } else {
@@ -855,9 +862,9 @@ void FetchLocalState::EnsureHitBatcher(const ScanGlobalState& g) {
   }
 }
 
-void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
-                       uint32_t seg, std::span<const irs::doc_id_t> docs,
-                       duckdb::DataChunk& output) {
+static void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
+                              uint32_t seg, std::span<const irs::doc_id_t> docs,
+                              duckdb::DataChunk& output) {
   if (f.offsets_entries.empty()) {
     return;
   }
@@ -974,6 +981,21 @@ void BuildFetchedCopy(ScanGlobalState& g) {
   }
 }
 
+void WriteComputedColumns(FetchLocalState& f, ScanGlobalState& g, uint32_t seg,
+                          std::span<const irs::doc_id_t> docs,
+                          duckdb::Vector* scores, duckdb::DataChunk& output,
+                          duckdb::idx_t at) {
+  SDB_ASSERT(at == 0 ||
+             (!g.ScanScore() && !g.ScanExplain() && f.offsets_entries.empty()));
+  WriteChunkOffsets(f, g, seg, docs, output);
+  WriteChunkExplain(f, g, seg, docs, scores, output);
+  WriteRowPositions(g, seg, docs, output, at);
+  WriteVirtualColumns(g, docs.size(), scores, output, at);
+  if (g.ScanScore() && g.vector_scorer && g.vector_scorer->PerRow()) {
+    NullMissingDistances(output.data[g.score_output_idx], docs.size());
+  }
+}
+
 duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
                              FetchLocalState& f, duckdb::DataChunk& output) {
   SDB_IF_FAILURE("SearchIncludeFetchFault") {
@@ -990,13 +1012,7 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
     batch.pk->Flatten();
     f.pk_column = batch.pk;
   }
-  WriteChunkOffsets(f, g, batch.seg, batch.docs, output);
-  WriteChunkExplain(f, g, batch.seg, batch.docs, batch.score_vec, output);
-  WriteRowPositions(g, batch.seg, batch.docs, output);
-  WriteVirtualColumns(g, batch.count, batch.score_vec, output);
-  if (g.ScanScore() && g.vector_scorer && g.vector_scorer->PerRow()) {
-    NullMissingDistances(output.data[g.score_output_idx], batch.count);
-  }
+  WriteComputedColumns(f, g, batch.seg, batch.docs, batch.score_vec, output);
   return batch.count;
 }
 

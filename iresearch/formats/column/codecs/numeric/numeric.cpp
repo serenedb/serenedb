@@ -318,7 +318,7 @@ class DeltaReader final : public FrameReader<T> {
           return this->SourceLanes(row);
         }
       }
-      return this->SourceItem(row);
+      return this->SourceItem(row, next);
     }();
     if (this->_source_opens != _opens || item.at + 1 < _summed) {
       _opens = this->_source_opens;
@@ -673,7 +673,7 @@ class DictionaryReader final : public FrameReader<T> {
       Widen(this->Data(m) + (row - m.frame.first_entry) * this->_f.stored, 1,
             this->_f.stored, &code);
     } else {
-      const auto item = this->SourceItem(row);
+      const auto item = this->SourceItem(row, next);
       Widen(item.source + size_t{item.at} * this->_f.stored, 1, this->_f.stored,
             &code);
     }

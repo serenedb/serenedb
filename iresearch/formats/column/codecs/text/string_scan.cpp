@@ -106,6 +106,18 @@ uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept {
   return distinct;
 }
 
+size_t MostInOneVector(std::span<const duckdb::idx_t> rows) noexcept {
+  size_t most = 0;
+  for (size_t begin = 0, end = 0; begin < rows.size(); begin = end) {
+    while (end < rows.size() &&
+           rows[end] - rows[begin] < STANDARD_VECTOR_SIZE) {
+      ++end;
+    }
+    most = std::max(most, end - begin);
+  }
+  return most;
+}
+
 void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
                    duckdb::Vector& result) {
   const auto& heap = source.GetBufferRef()->GetAuxiliaryData();

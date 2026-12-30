@@ -750,6 +750,7 @@ duckdb::RandomEngine& SampleRandom(const ScanGlobalState& g, ScanLocalState& l);
 
 struct FetchLocalState {
   std::unique_ptr<irs::HitBatcher> hit_batcher;
+  std::vector<irs::doc_id_t> docs;
   std::vector<FieldEntry> offsets_entries;
   std::vector<highlight::HitRange> offsets_doc_scratch;
   uint32_t offsets_prepped_seg = std::numeric_limits<uint32_t>::max();
@@ -807,7 +808,6 @@ struct RankedLocalState : public ScanLocalState, FetchLocalState {
   bool published = false;
   bool emitter = false;
   duckdb::idx_t emitted = 0;
-  duckdb::DataChunk fetch_tmp;
   std::unique_ptr<duckdb::DataChunk> answer_chunk;
   std::vector<uint32_t> answer_order;
   duckdb::SelectionVector emit_sel;
@@ -893,16 +893,15 @@ irs::detail::TableFilter* BeginColumnVerify(const irs::SegmentView& seg,
 ScanChecks ColumnChecks(const ScanGlobalState& g);
 
 void WriteVirtualColumns(ScanGlobalState& g, duckdb::idx_t num_rows,
-                         duckdb::Vector* scores, duckdb::DataChunk& output);
-void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
-                       std::span<const irs::doc_id_t> docs,
-                       duckdb::DataChunk& output);
+                         duckdb::Vector* scores, duckdb::DataChunk& output,
+                         duckdb::idx_t at = 0);
 void WriteRowPositions(const ScanGlobalState& g, uint32_t seg,
                        irs::doc_id_t first, const duckdb::SelectionVector* sel,
                        duckdb::idx_t count, duckdb::DataChunk& output);
-void WriteChunkOffsets(FetchLocalState& f, const ScanGlobalState& g,
-                       uint32_t seg, std::span<const irs::doc_id_t> docs,
-                       duckdb::DataChunk& output);
+void WriteComputedColumns(FetchLocalState& f, ScanGlobalState& g, uint32_t seg,
+                          std::span<const irs::doc_id_t> docs,
+                          duckdb::Vector* scores, duckdb::DataChunk& output,
+                          duckdb::idx_t at = 0);
 void BuildOffsetsOutputs(ScanGlobalState& g);
 void BuildFetchedCopy(ScanGlobalState& g);
 duckdb::idx_t EmitReadyBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
@@ -911,10 +910,11 @@ duckdb::idx_t FinalizeBatch(duckdb::ClientContext& ctx, ScanGlobalState& g,
                             FetchLocalState& f, duckdb::DataChunk& output,
                             duckdb::idx_t collected);
 void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
-                std::span<const irs::ScoreDoc> hits, bool rebind,
+                FetchLocalState& l, uint32_t seg,
+                std::span<const irs::ScoreDoc> hits,
+                std::span<const irs::ColumnstoreProjection> projections,
                 duckdb::DataChunk& chunk, std::unique_ptr<duckdb::Vector>& pk,
-                duckdb::idx_t& appended);
+                duckdb::idx_t at);
 void EnsureIndexSource(duckdb::ClientContext& ctx, const ScanGlobalState& g,
                        FetchLocalState& f);
 inline ScoreEmit ScoreEmitOf(const ScanGlobalState& g) noexcept {
@@ -940,14 +940,12 @@ struct FetchedHits {
 void SortByAddress(std::span<irs::ScoreDoc> hits);
 std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
   const ScanGlobalState& g, std::span<const irs::ScoreDoc> hits);
-void PrefetchColumns(
-  const ScanGlobalState& g, FetchLocalState& l,
-  std::span<const irs::ScoreDoc> hits,
-  std::span<const ScanGlobalState::TopKState::FetchUnit> units);
-void PlanFetch(ScanGlobalState& g, FetchLocalState& l);
+void PrefetchColumns(const ScanGlobalState& g,
+                     std::span<const irs::ScoreDoc> hits);
+void PlanFetch(ScanGlobalState& g);
 FetchedHits FetchHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
-                      FetchLocalState& l, duckdb::DataChunk& tmp, uint32_t seg,
-                      std::span<const irs::ScoreDoc> hits, bool rebind);
+                      FetchLocalState& l, uint32_t seg,
+                      std::span<const irs::ScoreDoc> hits);
 void MaterializeHits(duckdb::ClientContext& ctx, const ScanGlobalState& g,
                      RankedLocalState& l, const duckdb::DataChunk& fetched,
                      duckdb::Vector& pk, std::span<const irs::ScoreDoc> hits,

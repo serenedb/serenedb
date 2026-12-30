@@ -323,6 +323,7 @@ class ColumnReader {
     void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
       _ctx.SetCache(std::move(cache));
     }
+    void SetKeepsAtOnce() noexcept { _ctx.SetKeepsAtOnce(); }
 
     const ScanColumn& Column() const noexcept { return _column; }
 

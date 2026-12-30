@@ -570,6 +570,8 @@ uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,
 
 uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept;
 
+size_t MostInOneVector(std::span<const duckdb::idx_t> rows) noexcept;
+
 struct HeapReference {
   std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
   const duckdb::AuxiliaryDataSet* target = nullptr;

@@ -308,7 +308,7 @@ class FrameReader {
       return Data(m);
     }
     ScratchVector<uint8_t> admitted;
-    if (_slot.cache && Admitted()) {
+    if (_slot.cache && (Admitted() || _slot.keeps_at_once)) {
       if (_segment_key.empty()) {
         _segment_key = SegmentCacheKey(_slot.cache_id, _slot.file_offset);
       }
@@ -387,12 +387,13 @@ class FrameReader {
     return src + (row - m.frame.first_entry) * (Shuffled() ? 1 : _f.stored);
   }
 
-  Item SourceItem(uint64_t row) {
+  Item SourceItem(uint64_t row, uint64_t next) {
     const auto f = FrameOf(row);
     const auto at = static_cast<uint32_t>(row - uint64_t{f} * _per_frame);
     const size_t need = (size_t{at} + 1) * _f.stored;
     if (f != _source_frame || need > _source_len) {
-      OpenSource(f, Meta(f), need, false);
+      const auto m = Meta(f);
+      OpenSource(f, m, next < EndRow(f) ? m.frame.raw_len : need, false);
     }
     return {.source = _source, .at = at};
   }

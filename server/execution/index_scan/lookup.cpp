@@ -54,7 +54,9 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> LookupInitGlobal(
 
 struct LookupLocalState final : duckdb::LocalTableFunctionState,
                                 FetchLocalState {
-  duckdb::DataChunk tmp;
+  std::vector<duckdb::idx_t> outputs;
+  std::vector<irs::ColumnstoreProjection> projections;
+  size_t projections_before = 0;
   duckdb::DataChunk fetched;
   std::unique_ptr<duckdb::Vector> pk;
   irs::ordering::SortBuffer<irs::ordering::WordRow> rows;
@@ -62,13 +64,35 @@ struct LookupLocalState final : duckdb::LocalTableFunctionState,
 };
 
 std::unique_ptr<duckdb::LocalTableFunctionState> LookupInitLocal(
-  duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
+  duckdb::ExecutionContext&, duckdb::TableFunctionInitInput& input,
   duckdb::GlobalTableFunctionState* global_state) {
   const auto& g = irs::utils::downCast<ScanGlobalState>(*global_state);
   auto state = std::make_unique<LookupLocalState>();
-  state->tmp.Initialize(context.client, g.projected_types);
-  state->fetched.Initialize(context.client, g.projected_types);
+  state->outputs = input.projection_ids;
+  std::vector<bool> is_output(g.projected_types.size());
+  for (const auto output : state->outputs) {
+    is_output[output] = true;
+  }
+  const auto is_read = [&](const irs::ColumnstoreProjection& projection) {
+    return is_output[projection.output_slot];
+  };
+  absl::c_copy_if(g.cs_projections, std::back_inserter(state->projections),
+                  is_read);
+  state->projections_before =
+    absl::c_find_if(g.cs_projections, is_read) - g.cs_projections.begin();
+  state->fetched.InitializeEmpty(g.projected_types);
   return state;
+}
+
+std::span<const irs::ScoreDoc> ShareOf(const ScanGlobalState& g,
+                                       const LookupLocalState& l) {
+  const auto rows_before = [&](size_t projections) {
+    return irs::math::DivCeil64(l.hits.size() * projections,
+                                std::max<size_t>(g.cs_projections.size(), 1));
+  };
+  const auto begin = rows_before(l.projections_before);
+  const auto end = rows_before(l.projections_before + l.projections.size());
+  return std::span{l.hits}.subspan(begin, end - begin);
 }
 
 duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
@@ -77,6 +101,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
                                           duckdb::DataChunk& output) {
   auto& g = irs::utils::downCast<ScanGlobalState>(*data.global_state);
   auto& l = irs::utils::downCast<LookupLocalState>(*data.local_state);
+  SDB_ASSERT(l.outputs.size() == output.ColumnCount());
   const auto count = input.size();
   const auto addresses = input.data[0].Values<int64_t>();
   auto* const rows = l.rows.Start(count);
@@ -90,10 +115,10 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
     l.hits[r] = {.doc = RowPositionDoc(order[r].word),
                  .segment_idx = RowPositionIndex(order[r].word)};
   }
-  if (g.remote) {
-    PrefetchColumns(g, l, l.hits, FetchUnitsOf(g, l.hits));
+  PrefetchColumns(g, ShareOf(g, l));
+  for (duckdb::idx_t c = 0; c < output.ColumnCount(); ++c) {
+    l.fetched.data[l.outputs[c]].Reference(output.data[c]);
   }
-  l.fetched.Reset();
   duckdb::idx_t appended = 0;
   std::span<const irs::ScoreDoc> hits = l.hits;
   while (!hits.empty()) {
@@ -102,8 +127,9 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
       absl::c_find_if(hits,
                       [&](const auto& hit) { return hit.segment_idx != seg; }) -
       hits.begin());
-    AppendHits(context.client, g, l, l.tmp, seg, hits.first(in_segment), true,
+    AppendHits(context.client, g, l, seg, hits.first(in_segment), l.projections,
                l.fetched, l.pk, appended);
+    appended += in_segment;
     hits = hits.subspan(in_segment);
   }
   auto found = count;
@@ -120,9 +146,7 @@ duckdb::OperatorResultType LookupFunction(duckdb::ExecutionContext& context,
                       [](const auto& row) { return row.row; });
   }
   for (duckdb::idx_t c = 0; c < output.ColumnCount(); ++c) {
-    output.data[c].Reference(l.fetched.data[g.output_projection_ids.empty()
-                                              ? c
-                                              : g.output_projection_ids[c]]);
+    output.data[c].Reference(l.fetched.data[l.outputs[c]]);
   }
   output.SetChildCardinality(found);
   return duckdb::OperatorResultType::NEED_MORE_INPUT;
@@ -246,9 +270,11 @@ std::unique_ptr<duckdb::LogicalGet> IResearchGetLookupSource(
   return source;
 }
 
-duckdb::TableFunction IResearchGetLookupFunction(duckdb::ClientContext&,
-                                                 const duckdb::LogicalGet&) {
+duckdb::TableFunction IResearchGetLookupFunction(
+  duckdb::ClientContext&, const duckdb::LogicalGet& get) {
   duckdb::TableFunction lookup;
+  lookup.projection_pushdown =
+    irs::utils::downCast<ScanBindData>(*get.bind_data).relation.OnTable();
   lookup.init_global = LookupInitGlobal;
   lookup.init_local = LookupInitLocal;
   lookup.in_out_function = LookupFunction;

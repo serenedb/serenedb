@@ -120,6 +120,9 @@ struct DictionaryFetch final : SegmentScanState {
     frames.decoded = CachedDictionary(segment.cache_slot);
     room = duckdb::GlobalObjectCache::Get().CanAdmit(
       segment.cache_slot.cache, DictionaryBytes(frames.header));
+    late_read = segment.cache_slot.keeps_at_once;
+    first_look =
+      !Sorted(Leaf::kCodec) && late_read && !SecondTouch(segment.cache_slot);
   }
 
   void Read(data_ptr_t base, const idx_t* rows, idx_t count,
@@ -150,6 +153,8 @@ struct DictionaryFetch final : SegmentScanState {
       }
       return kept;
     }));
+    judged = Sorted(Leaf::kCodec) && late_read ? MostInOneVector({rows, count})
+                                               : count;
   }
 
   IRS_FORCE_INLINE uint32_t ReadOne(data_ptr_t base, idx_t row) {
@@ -172,21 +177,32 @@ struct DictionaryFetch final : SegmentScanState {
 
   bool PlanBatch(const_data_ptr_t base) {
     auto& order = frames.order;
-    absl::c_sort(order, [](const EntryAt& l, const EntryAt& r) {
+    const auto by_entry = [](const EntryAt& l, const EntryAt& r) {
       return l.entry > r.entry;
-    });
+    };
+    const auto batch = std::span{order}.first(std::min(judged, order.size()));
+    absl::c_sort(batch, by_entry);
+    const bool whole = PaysWhole(base, batch);
+    if (batch.size() != order.size()) {
+      absl::c_sort(order, by_entry);
+    }
+    return whole;
+  }
+
+  bool PaysWhole(const_data_ptr_t base, std::span<const EntryAt> batch) const {
     const auto& h = frames.header;
     if (!room) {
       if constexpr (Sorted(Leaf::kCodec)) {
         return 2 * (frames.leaf.Walked() +
-                    DistinctEntries(order) * kMeanChainWalk) >=
+                    DistinctEntries(batch) * kMeanChainWalk) >=
                h.entry_count;
       } else if (Distinct()) {
         return false;
       }
     }
-    return 2 * (frames.leaf.DecodedBytes() + TouchedBytes(h, base, order)) >=
-           h.raw_bytes;
+    const auto needed =
+      frames.leaf.DecodedBytes() + TouchedBytes(h, base, batch);
+    return (first_look ? needed : 2 * needed) >= h.raw_bytes;
   }
 
   bool Whole() const noexcept {
@@ -224,7 +240,10 @@ struct DictionaryFetch final : SegmentScanState {
 
   FetchFrames<Leaf> frames;
   std::shared_ptr<duckdb::DictionaryEntry> lengths;
+  size_t judged = 0;
   bool room = false;
+  bool late_read = false;
+  bool first_look = false;
   std::optional<RowCodes> code_frames;
 };
 
@@ -693,7 +712,7 @@ struct Outputs<LeafT, ColumnOutput::Values> final : duckdb::TextLookup {
     if (!nullable) {
       entries.values[kNullEntry] = entries.values[kFirstEntry];
     }
-    if (!SecondRead()) {
+    if (!SecondRead() && !cache_slot.keeps_at_once) {
       return;
     }
     const auto bytes = entries.CacheBytes();

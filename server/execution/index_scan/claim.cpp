@@ -677,8 +677,9 @@ static void ChooseFirstUnits(ScanGlobalState& g,
                                    : 16;
   static constexpr double kGoldenRatio = 0.6180339887498949;
   const size_t units = g.units.Size();
-  if (units < 2 * irs::KeySampler::kLeastPlaces ||
-      (g.workers == 1 && g.trial->DependsOnOrder())) {
+  static const size_t kLeastUnits =
+    std::getenv("LEAST_UNITS") ? std::atoi(std::getenv("LEAST_UNITS")) : 32;
+  if (units < kLeastUnits || (g.workers == 1 && g.trial->DependsOnOrder())) {
     g.trial = nullptr;
     return;
   }

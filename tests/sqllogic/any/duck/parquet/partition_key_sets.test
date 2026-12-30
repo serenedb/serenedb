@@ -1,0 +1,63 @@
+control substitution on
+
+statement ok
+COPY (SELECT 7 AS site, 1 AS id, 'one' AS label)
+TO '${__TEST_DIR__}/one' (FORMAT parquet, PARTITION_BY (site));
+
+
+statement ok
+COPY (SELECT 9 AS site, 2 AS id, 100::SMALLINT AS qty)
+TO '${__TEST_DIR__}/two' (FORMAT parquet, PARTITION_BY (site));
+
+
+statement ok
+COPY (SELECT 9 AS zone, 3 AS id, 99999::BIGINT AS qty)
+TO '${__TEST_DIR__}/three' (FORMAT parquet, PARTITION_BY (zone));
+
+
+query
+SELECT * FROM read_parquet(['${__TEST_DIR__}/one/*/*.parquet', '${__TEST_DIR__}/three/*/*.parquet'],
+    union_by_name = true)
+ORDER BY id;
+----
+id	label	qty
+1	one	NULL
+3	NULL	99999
+
+
+query
+SELECT site, id, label, qty FROM read_parquet(['${__TEST_DIR__}/one/*/*.parquet', '${__TEST_DIR__}/two/*/*.parquet'],
+    union_by_name = true)
+ORDER BY id;
+----
+site	id	label	qty
+7	1	one	NULL
+9	2	NULL	100
+
+
+query
+SELECT site, id, label, qty FROM read_parquet(['${__TEST_DIR__}/one/*/*.parquet', '${__TEST_DIR__}/two/*/*.parquet'],
+    union_by_name = true, hive_types = {'site':'VARCHAR'})
+WHERE site = '9' AND label IS NULL ORDER BY id;
+----
+site	id	label	qty
+9	2	NULL	100
+
+
+query
+SELECT id, label, qty FROM read_parquet('${__TEST_DIR__}/*/*/*.parquet', union_by_name = true)
+WHERE label IS NULL AND qty > 100 ORDER BY id;
+----
+id	label	qty
+3	NULL	99999
+
+
+query
+SELECT id, site, typeof(site) AS site_type
+FROM read_parquet(['${__TEST_DIR__}/one/*/*.parquet', '${__TEST_DIR__}/two/*/*.parquet'],
+    union_by_name = true, hive_types_autocast = false)
+ORDER BY id;
+----
+id	site	site_type
+1	7	VARCHAR
+2	9	VARCHAR

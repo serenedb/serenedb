@@ -412,6 +412,7 @@ class Builder {
             .field = reader->meta().id,
             .dict = reader->meta().dict,
             .slop = phrase.slop,
+            .max_width = phrase.max_width,
             .phrase = std::move(words),
           };
         } else {

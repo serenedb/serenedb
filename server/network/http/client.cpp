@@ -46,6 +46,7 @@
 #include "iresearch/types/value.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/debug/assert.hpp"
+#include "iresearch/utils/debug/fault_points.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/math/random_engine.hpp"
 #include "iresearch/utils/meta/enum_util.hpp"
@@ -1059,6 +1060,9 @@ bool Exchange::Attempt() {
     }
     if (reused) {
       LogConnection(_options, "connection_cache_hit", url);
+      SDB_IF_FAILURE("http_reused_connection_closed") {
+        _connection->stream.Close();
+      }
     }
     for (bool fresh = !reused;; fresh = true) {
       if (fresh) {
@@ -1099,7 +1103,7 @@ bool Exchange::Attempt() {
       }
       const bool unsent = connection.stream.BytesSent() == sent_before;
       if (!fresh && connection.stream.BytesReceived() == received_before &&
-          (unsent || !_request.once)) {
+          (unsent || Repeatable())) {
         key = std::move(connection.key);
         Drop(false);
         continue;
@@ -1260,6 +1264,7 @@ void Exchange::Log() {
   if (!Logged()) {
     return;
   }
+  SDB_IF_FAILURE("slow_http_log") { absl::SleepFor(absl::Milliseconds(500)); }
   auto* logger = _options.logger.get();
   auto map = [](auto&& each) {
     std::vector<std::pair<std::string, std::string>> fields;

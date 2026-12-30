@@ -298,8 +298,8 @@ class PrunedPhrase : public Root {
   uint32_t _skip = 0;
   uint32_t _least_freq = 1;
   score_t _least_score = std::numeric_limits<score_t>::lowest();
-  [[no_unique_address]] Admit<Table> _admit;
   bool _normed;
+  [[no_unique_address]] Admit<Table> _admit;
 };
 
 }  // namespace irs::top

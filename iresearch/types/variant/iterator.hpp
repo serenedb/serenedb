@@ -175,6 +175,9 @@ class VariantNode {
   //! UNSHREDDED: 0-based index into the 'values' array of the unshredded
   //! component
   uint32_t value_index = 0;
+  //! SHREDDED OBJECT: 1-based index into the unshredded component holding the
+  //! leftover fields (0 means there is no leftover object to merge)
+  uint32_t overlay_value_index = 0;
   //! The row this value belongs to (used for the unshredded component / overlay
   //! lookups)
   idx_t row = 0;
@@ -184,9 +187,6 @@ class VariantNode {
   optional_ptr<const RecursiveUnifiedVectorFormat> shredded_format;
   //! SHREDDED: the (logical) index into shredded_format
   idx_t shredded_index = 0;
-  //! SHREDDED OBJECT: 1-based index into the unshredded component holding the
-  //! leftover fields (0 means there is no leftover object to merge)
-  uint32_t overlay_value_index = 0;
 
   friend class VariantIterator;
   friend class VariantArrayIterator;

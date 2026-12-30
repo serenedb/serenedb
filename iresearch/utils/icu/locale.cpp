@@ -135,8 +135,8 @@ struct ParsedLocale {
   std::string variant;
   std::string charset;
   bool has_charset = false;
-  std::string keywords;
   bool posix_modifier = false;
+  std::string keywords;
   std::string_view rest;
 };
 

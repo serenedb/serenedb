@@ -64,8 +64,8 @@ struct RoleAccess {
   Oid role = 0;
   Oid database = 0;
   RoleOption options = RoleOption::None;
-  duckdb::RoleCapability predefined = duckdb::RoleCapability::None;
   bool superuser = false;
+  duckdb::RoleCapability predefined = duckdb::RoleCapability::None;
   std::span<const Oid> closure;
   std::span<const Oid> settable;
   std::span<const Oid> administered;

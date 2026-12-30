@@ -631,8 +631,8 @@ class AlpRdCompressionState {
   AlpRdDictionary _dictionary;
   uint32_t _actual_dictionary_size_bytes = 0;
   uint32_t _next_vector_byte_index_start = 0;
-  duckdb::StatsWriter<T> _stats_writer;
   uint16_t _exceptions_count = 0;
+  duckdb::StatsWriter<T> _stats_writer;
   idx_t _vector_idx = 0;
   idx_t _nulls_idx = 0;
   idx_t _data_bytes_used = 0;

@@ -31,8 +31,8 @@
 namespace sdb::pg {
 
 struct BuiltinProc {
-  int32_t oid;
   std::string_view name;
+  int32_t oid;
   int16_t nargs;
   int32_t rettype;
   std::array<int32_t, 3> argtypes;
@@ -46,10 +46,10 @@ struct BuiltinProc {
 
 struct BuiltinCollation {
   int32_t oid;
-  std::string_view name;
   char provider;
-  std::string_view locale;
   bool deterministic = true;
+  std::string_view name;
+  std::string_view locale;
 };
 
 std::span<const irs::pg::BuiltinType> BuiltinTypes();

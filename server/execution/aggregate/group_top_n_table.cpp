@@ -602,12 +602,12 @@ class GroupTopNGlobalSinkState : public GlobalSinkState {
   const idx_t most_bytes;
   std::unique_ptr<PartitionedGroups> partitioned;
   bool has_left_memory = false;
+  bool may_exceed_bound = false;
   std::vector<std::shared_ptr<ArenaAllocator>> allocators;
   std::vector<std::unique_ptr<KeptGroups>> runs;
   irs::PairwiseMerge<std::vector<data_ptr_t>> collected;
   std::vector<TopGroups> parts;
   idx_t row_count = 0;
-  bool may_exceed_bound = false;
 
  private:
   void StartJudging(const GroupTopNTable& top_n);

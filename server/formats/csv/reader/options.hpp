@@ -90,8 +90,6 @@ struct CSVReaderOptions {
   std::vector<LogicalType> sql_type_list;
   //! User-defined name list
   std::vector<Identifier> name_list;
-  //! If the names and types were set by the columns parameter
-  bool columns_set = false;
   //! Types considered as candidates for auto-detection ordered by ascending
   //! specificity (~ from low to high)
   std::vector<LogicalType> auto_type_candidates = {
@@ -136,6 +134,8 @@ struct CSVReaderOptions {
     CSVBuffer::ROWS_PER_BUFFER * max_line_size_default;
   //! Decimal separator when reading as numeric
   std::string decimal_separator = ".";
+  //! If the names and types were set by the columns parameter
+  bool columns_set = false;
   //! Whether header names shall be normalized
   bool normalize_names = false;
   bool escape_sequences = false;

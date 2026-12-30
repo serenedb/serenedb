@@ -147,8 +147,8 @@ struct EmitRun {
 };
 
 struct EmitRunEnds {
-  uint32_t begin;
   const uint32_t* ends;
+  uint32_t begin;
   uint32_t count;
   uint32_t pos;
 };

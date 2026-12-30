@@ -665,6 +665,7 @@ class SortedMerge {
   bool _takes_rounds = true;
   bool _in_rounds = false;
   bool _has_tree = false;
+  uint32_t _call = 0;
   size_t _next_border = 0;
   Border<Item> _nearest{};
   size_t _last_round = _round_rows;
@@ -673,7 +674,6 @@ class SortedMerge {
   StretchWatch _watch;
   size_t _run = 0;
   size_t _given = 0;
-  uint32_t _call = 0;
 };
 
 template<typename Source>

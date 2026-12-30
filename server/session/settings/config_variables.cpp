@@ -225,16 +225,16 @@ using ResetVariableCallback = void (*)(duckdb::ClientContext& context,
 struct VariableDescription {
   duckdb::SettingAccess access;
   LogicalTypeId type;
+  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
+  // The callback acts on the session or the server, or reads an object that can
+  // still be created before the value is set
+  bool only_when_set = false;
   std::string_view description;
   duckdb::Value (*default_value)() = nullptr;
   SetVariableCallback set_callback = nullptr;
   ResetVariableCallback reset_callback = nullptr;
-  duckdb::SetScope scope = duckdb::SetScope::AUTOMATIC;
   uint64_t (*number)(std::string_view name,
                      const duckdb::Value& value) = nullptr;
-  // The callback acts on the session or the server, or reads an object that can
-  // still be created before the value is set
-  bool only_when_set = false;
 };
 
 struct NamedVariable {

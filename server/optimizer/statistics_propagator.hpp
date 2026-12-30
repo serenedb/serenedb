@@ -223,13 +223,11 @@ class StatisticsPropagator {
  private:
   Optimizer& optimizer;
   ClientContext& context;
-  StatisticsPropagationMode mode;
   //! Reference to the owning pointer so root replacements remain visible
   std::unique_ptr<LogicalOperator>& root;
   //! The map of ColumnBinding -> statistics for the various nodes
   column_binding_map_t<std::unique_ptr<BaseStatistics>> statistics_map;
   optional_ptr<const std::vector<BaseStatistics>> lambda_columns;
-  bool types_resolved = true;
   std::vector<std::reference_wrapper<std::unique_ptr<LogicalOperator>>> path;
   optional_ptr<LogicalOperator> uncompressed;
   //! The statistics of a materialized CTE definition, which hold for every
@@ -248,6 +246,8 @@ class StatisticsPropagator {
   bool emptied_operators = false;
   //! Node stats for the current node
   std::unique_ptr<NodeStatistics> node_stats;
+  StatisticsPropagationMode mode;
+  bool types_resolved = true;
   //! Whether statistics changed which relations a filter depends on
   bool filter_bindings_changed = false;
   bool inside_try = false;

@@ -588,9 +588,6 @@ class JoinHashTable {
   //! Matches the same rows as the row_matcher, but also returns a vector for no
   //! matches
   std::unique_ptr<RowMatcher> row_matcher_probe_no_match_sel;
-  //! Is true if there are predicates that are not equality predicates and we
-  //! need to use the matchers during probing
-  bool needs_chain_matcher;
 
   //! If there is more than one element in the chain, we need to scan the next
   //! elements of the chain
@@ -606,6 +603,9 @@ class JoinHashTable {
   idx_t pointer_offset;
   //! A constant false column for initialising right outer joins
   Vector vfound;
+  //! Is true if there are predicates that are not equality predicates and we
+  //! need to use the matchers during probing
+  bool needs_chain_matcher;
   //! The join type of the HT
   JoinType join_type;
   //! Whether or not the HT has been finalized

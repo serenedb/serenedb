@@ -59,8 +59,8 @@ struct DomainRow {
 
 struct DomainNotNull {
   Oid oid = 0;
-  std::string_view name;
   bool validated = true;
+  std::string_view name;
 };
 
 struct DomainNotNullRow {

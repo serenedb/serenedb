@@ -368,6 +368,7 @@ class Store final : public catalog::Running,
   bool _on_disk;
   bool _read_only;
   bool _remote;
+  catalog::Oid _id;
   std::atomic<bool> _dropped{false};
   std::atomic<uint32_t> _reindex_state{0};
   uint64_t _serial;
@@ -394,7 +395,6 @@ class Store final : public catalog::Running,
   std::atomic<uint64_t> _piece_bytes{0};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};
-  catalog::Oid _id;
   std::atomic<uint64_t> _piece_requests{0};
   std::atomic<uint64_t> _cleanup_requests{0};
   std::atomic<uint32_t> _merges{0};

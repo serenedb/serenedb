@@ -182,6 +182,7 @@ class GroupPruning {
   const PrunedValue value;
   const bool strict;
   const bool nulls_first;
+  const PhysicalType sign_type;
   const idx_t state_offset;
   const idx_t limit;
 
@@ -194,7 +195,6 @@ class GroupPruning {
   std::atomic<double> sampled_amount{0};
   std::atomic<idx_t> sampled_rows{0};
   std::atomic<bool> unsound{false};
-  const PhysicalType sign_type;
 };
 
 class TopCandidates {

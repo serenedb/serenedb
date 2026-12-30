@@ -38,8 +38,8 @@ struct HnswHeader {
   VectorMetric metric = VectorMetric::L2Sqr;
   VectorQuantization quant = VectorQuantization::None;
   uint32_t record_size = 0;
-  uint64_t rows = 0;
   bool rotated = false;
+  uint64_t rows = 0;
 };
 
 struct HnswGraphFrames {

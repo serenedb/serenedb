@@ -79,8 +79,8 @@ struct Emit {
 struct Candidate {
   uint32_t segment;
   irs::doc_id_t doc;
-  size_t slot;
   uint32_t query;
+  size_t slot;
 };
 
 constexpr uint32_t kRescoreRound = 8;

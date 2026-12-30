@@ -60,8 +60,8 @@ constexpr std::string_view kChangedColumn = "changed column ";
 struct SimpleType {
   std::string_view name;
   LogicalTypeId type;
-  std::string_view wire;
   ClickHouseTime time = ClickHouseTime::None;
+  std::string_view wire;
 };
 
 constexpr SimpleType kSimpleTypes[] = {

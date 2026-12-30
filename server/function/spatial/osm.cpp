@@ -292,6 +292,7 @@ std::unique_ptr<GlobalTableFunctionState> InitGlobal(
 struct LocalState final : LocalTableFunctionState {
   BlockDecompressor decompressor;
   int32_t granularity;
+  ParseState state = ParseState::Block;
   std::unique_ptr<FileBlock> block;
   std::vector<std::string> string_table;
   int64_t lat_offset;
@@ -355,8 +356,6 @@ struct LocalState final : LocalTableFunctionState {
     DenseNodes,
     End,
   };
-
-  ParseState state = ParseState::Block;
 
   // Returns false if there is data left to read but we've reached the capacity
   // Returns true if block is empty and we are done

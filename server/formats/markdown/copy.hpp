@@ -41,6 +41,7 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
   bool header = true;
   bool escape_pipes = true;
   bool escape_newlines = true;
+  int32_t blank_lines = 1;
 
   // Common options
   std::string null_value;
@@ -52,7 +53,6 @@ struct WriteMarkdownBindData final : public CopyRowsBindData {
   std::string content_column = "content";
   std::string title_column = "title";
   std::string level_column = "level";
-  int32_t blank_lines = 1;
 
   // Blocks mode column names (configurable) - uses md_block naming
   std::string kind_column = "kind";

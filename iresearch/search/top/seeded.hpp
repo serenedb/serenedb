@@ -83,11 +83,11 @@ class Seeded : public Root {
     _threshold = kth - std::abs(kth) * 0x1p-20f;
   }
 
-  uint32_t _k;
   Root::ptr _exact;
   MakeRest _make_rest;
   SeedRest _rest;
   std::vector<ScoreDoc> _hits;
+  uint32_t _k;
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   bool _seeded = false;
   bool _final = false;

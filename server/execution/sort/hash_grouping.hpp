@@ -151,7 +151,6 @@ class HashGrouping {
   std::vector<Batch> batches;
   std::vector<idx_t> batch_begins;
   const idx_t max_sort_rows;
-  const bool has_single_hash;
   const idx_t count;
   const idx_t unit_rows;
   const idx_t units;
@@ -162,6 +161,7 @@ class HashGrouping {
   std::atomic<bool> collided{false};
   std::atomic<bool> sorted_collided{false};
   std::atomic<bool> unordered{false};
+  const bool has_single_hash;
   bool needs_sort = false;
   bool sorts_faster = false;
 

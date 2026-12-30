@@ -87,6 +87,7 @@ struct ParserContext {
   bool default_bytes{false};
   bool has_gap{false};
   Modifier last_mod{Modifier::None};
+  bool _built_is_blank = false;
   const FieldProvider* fields{nullptr};
   irs::BooleanFilter* current_root;
   irs::analysis::Tokenizer* tokenizer;
@@ -627,7 +628,6 @@ struct ParserContext {
   ClauseList _list;
   const irs::analysis::Tokenizer* _tokens_for{nullptr};
   irs::Filter::ptr _built;
-  bool _built_is_blank = false;
   std::vector<OpenGroup> _open;
 
   void AddTermTo(irs::BooleanFilter& node, irs::Occur occur,

@@ -316,40 +316,40 @@ struct CodePointSet {
 
 struct SoutheastAsianEngine {
   BreakDictionaryId dictionary;
+  bool thai;
   CodePointSet word;
   CodePointSet marks;
   CodePointSet end_word;
   CodePointSet begin_word;
-  bool thai;
 };
 
 const SoutheastAsianEngine& GetEngine(BreakDictionaryId id) {
   static const SoutheastAsianEngine engines[] = {
-    {BreakDictionaryId::CJ, {}, {}, {}, {}, false},
+    {BreakDictionaryId::CJ, false, {}, {}, {}, {}},
     {BreakDictionaryId::THAI,
+     true,
      {break_engine_thai_word, break_engine_thai_word_count},
      {break_engine_thai_marks, break_engine_thai_marks_count},
      {break_engine_thai_end_word, break_engine_thai_end_word_count},
-     {break_engine_thai_begin_word, break_engine_thai_begin_word_count},
-     true},
+     {break_engine_thai_begin_word, break_engine_thai_begin_word_count}},
     {BreakDictionaryId::LAO,
+     false,
      {break_engine_lao_word, break_engine_lao_word_count},
      {break_engine_lao_marks, break_engine_lao_marks_count},
      {break_engine_lao_end_word, break_engine_lao_end_word_count},
-     {break_engine_lao_begin_word, break_engine_lao_begin_word_count},
-     false},
+     {break_engine_lao_begin_word, break_engine_lao_begin_word_count}},
     {BreakDictionaryId::BURMESE,
+     false,
      {break_engine_burmese_word, break_engine_burmese_word_count},
      {break_engine_burmese_marks, break_engine_burmese_marks_count},
      {break_engine_burmese_end_word, break_engine_burmese_end_word_count},
-     {break_engine_burmese_begin_word, break_engine_burmese_begin_word_count},
-     false},
+     {break_engine_burmese_begin_word, break_engine_burmese_begin_word_count}},
     {BreakDictionaryId::KHMER,
+     false,
      {break_engine_khmer_word, break_engine_khmer_word_count},
      {break_engine_khmer_marks, break_engine_khmer_marks_count},
      {break_engine_khmer_end_word, break_engine_khmer_end_word_count},
-     {break_engine_khmer_begin_word, break_engine_khmer_begin_word_count},
-     false},
+     {break_engine_khmer_begin_word, break_engine_khmer_begin_word_count}},
   };
   return engines[static_cast<size_t>(id)];
 }

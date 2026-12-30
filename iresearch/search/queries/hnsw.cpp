@@ -139,9 +139,9 @@ void WithHnswDist(const HnswData& data, std::span<const float> query,
     if (panorama && !data.tails.empty()) {
       dist.bound = {.width = kHnswCodeLevel,
                     .query_step = kHnswPanoramaLevel,
+                    .row_stride = HnswCodeTails(d),
                     .query = panorama->tails,
-                    .rows = data.tails.data(),
-                    .row_stride = HnswCodeTails(d)};
+                    .rows = data.tails.data()};
     }
     fn(dist);
     return;
@@ -586,7 +586,6 @@ HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
                      AnnQueryCache* cache)
   : QueryBuilderImpl{segment, static_cast<uint32_t>(segment.Docs()),
                      QueryKind::Ann},
-    _metric{opts.metric},
     _data{&data},
     _cache{cache},
     _inner{std::move(inner)},
@@ -597,6 +596,7 @@ HnswQuery::HnswQuery(const SegmentView& segment, const HnswData& data,
         : segment.Docs() - segment.LiveDocs()},
     _exact{segment.Column(opts.column_id)},
     _query{opts.query.size()},
+    _metric{opts.metric},
     _d{static_cast<uint32_t>(opts.query.size())},
     _record_size{record_size},
     _ef{limits.ef},

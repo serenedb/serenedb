@@ -88,7 +88,6 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
              std::vector<score_t>& spreads) const;
 
-  VectorMetric _metric;
   const HnswData* _data;
   std::optional<Lazy<PreparedDistance>> _distance;
   AnnQueryCache* _cache;
@@ -97,6 +96,7 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
   uint64_t _index_part_postings;
   const ColumnReader* _exact;
   containers::Fixed<float> _query;
+  VectorMetric _metric;
   uint32_t _d;
   uint32_t _record_size;
   uint32_t _ef;

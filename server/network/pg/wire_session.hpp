@@ -365,6 +365,7 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   bool _require_tls = false;
   ProxyMode _proxy = ProxyMode::Off;
   uint32_t _max_message = kDefaultMaxMessageBytes;
+  uint32_t _max_conn = 0;
   std::atomic<uint32_t>* _active = nullptr;
   std::chrono::milliseconds _auth_timeout{0};
   std::span<const hba::Subnet> _proxy_from;
@@ -393,7 +394,6 @@ class PgWireSession final : public StreamTransport<PgWireSession>,
   std::shared_ptr<WireSinkContext> _wire_ctx;
   std::shared_ptr<IoResumer> _feeder_task;
   std::atomic<bool> _feeder_done{true};
-  uint32_t _max_conn = 0;
   // Prepared-statement + portal stores (named + anon slots) and the cross-store
   // close cascade; see ProtocolState.
   ProtocolState _proto;

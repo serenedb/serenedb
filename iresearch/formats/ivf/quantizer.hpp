@@ -95,9 +95,9 @@ class QuantizerWriter {
 struct QuantizerLevelBound {
   uint32_t width = 0;
   uint32_t query_step = 0;
+  uint32_t row_stride = 0;
   std::span<const float> query;
   const float* rows = nullptr;
-  uint32_t row_stride = 0;
 };
 
 class QuantizerReader {

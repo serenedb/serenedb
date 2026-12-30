@@ -37,10 +37,10 @@ struct RoleAttributes {
 
   sdb::catalog::RoleOption set = sdb::catalog::RoleOption::None;
   sdb::catalog::RoleOption clear = sdb::catalog::RoleOption::None;
+  bool null_password = false;
   std::optional<int32_t> connection_limit;
   std::optional<timestamp_tz_t> valid_until;
   std::optional<std::string> password;
-  bool null_password = false;
 };
 
 struct CreateRoleInfo final

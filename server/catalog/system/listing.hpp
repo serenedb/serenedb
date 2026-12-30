@@ -70,9 +70,9 @@ struct ListedSchema {
   std::string name;
   sdb::catalog::Oid database_oid = 0;
   sdb::catalog::Oid oid = 0;
+  bool temporary = false;
   const sdb::catalog::CatalogView* view = nullptr;
   const sdb::catalog::Object* server = nullptr;
-  bool temporary = false;
 };
 
 struct ListedCatalog {

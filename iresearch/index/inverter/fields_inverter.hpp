@@ -693,8 +693,8 @@ class FieldInverter : util::Noncopyable {
   }
 
   struct DocState {
-    doc_id_t last_doc{doc_limits::kInvalid};
     FieldStats stats;
+    doc_id_t last_doc{doc_limits::kInvalid};
     uint32_t last_pos{0};
     uint32_t offs{0};
     uint32_t last_start_offs{0};

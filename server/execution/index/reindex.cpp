@@ -120,10 +120,10 @@ struct Refreshed {
 struct ReindexRun {
   catalog::Oid place_oid = 0;
   catalog::Oid index_oid = 0;
+  bool manual = false;
   std::string place;
   std::string schema;
   std::string name;
-  bool manual = false;
   duckdb::timestamp_t start;
   duckdb::timestamp_t finish;
   std::optional<Refreshed> done;

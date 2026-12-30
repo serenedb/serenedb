@@ -61,8 +61,8 @@ struct AttributeRow {
   }
 
   Oid relid = 0;
-  std::string_view name;
   int16_t attnum = 0;
+  std::string_view name;
   const duckdb::LogicalType& type;
   const SystemSqlColumn* system = nullptr;
   mutable std::optional<ColumnType> described;

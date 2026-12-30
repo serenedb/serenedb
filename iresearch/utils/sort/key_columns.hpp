@@ -277,9 +277,9 @@ class KeyColumns {
     }
     void Clear();
 
-    duckdb::PhysicalType type;
     duckdb::OrderModifiers modifiers;
     duckdb::OrderModifiers key_modifiers;
+    duckdb::PhysicalType type;
     bool is_text;
     bool is_encoded;
     size_t words_per_row;

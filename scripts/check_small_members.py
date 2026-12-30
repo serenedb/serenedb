@@ -1,45 +1,46 @@
-"""A new flag, enum or 32-bit member is declared beside the small members its class already has.
-
-Between two members of 8 bytes a bool costs 8 bytes itself. Only members that a change adds are checked: the lines
-that differ from HEAD, over which CI stages the change.
-"""
+"""The flags, enums and 32-bit members of a class are declared beside each other: between two members of 8 bytes a bool
+costs 8 bytes itself. The state of an aggregate that has a STATE_TYPE keeps the order that it describes."""
 import functools
 import re
 import subprocess
 
-from sources import NOT_NEWLINE, ROOT, changed_lines
+from sources import NOT_NEWLINE, ROOT
 
-SMALL = re.compile(r"(?:std::)?(?:bool|char|float|int|unsigned|u?int(?:8|16|32)_t)|(?:irs::)?doc_id_t|sel_t")
+SMALL = re.compile(r"(?:std::)?(?:bool|char|float|int|unsigned|u?int(?:8|16|32)_t)|unsigned (?:char|int)")
 WIDE_ENUM = re.compile(r"(?:std::)?(?:u?int64_t|size_t|ptrdiff_t)")
 OPENING = re.compile(r"[;({]")
 BRACKET = re.compile(r"[(){}]")
 OTHER_BRANCH = re.compile(r"^[ \t]*#[ \t]*(?:else|elif)\b.*?(?=^[ \t]*#[ \t]*endif\b)", re.M | re.S)
 DIRECTIVE = re.compile(r"^[ \t]*#(?:[^\n]*\\\n)*[^\n]*", re.M)
 CLASS_HEAD = re.compile(r"\b(class|struct|union)\b(?!.*\benum\b)[^=]*$", re.S)
+ACCESS = re.compile(r"\b(public|protected|private)\s*:(?!:)")
 ANNOTATION = re.compile(r"\b(?:alignas|decltype|[A-Z][A-Z0-9_]+)\s*\([^()]*\)|\[\[.*?\]\]"
                         r"|\b(?:public|protected|private)\s*:", re.S)
 TEMPLATE_ARGUMENTS = re.compile(r"<[^<>]*>")
 NOT_A_MEMBER = re.compile(r"(?:using|typedef|friend|static|constexpr|inline|template|enum|class|struct|union|namespace|"
                           r"extern|return)\b|.*\boperator\b", re.S)
-MEMBER = re.compile(r"(?:(?:mutable|const|volatile)\s+)*(?P<type>[\w:]+)(?P<rest>.*?)(?P<name>\w+)(?:\s*:\s*\w+)?$",
-                    re.S)
+WRAPPED = re.compile(r"\bstd::(?:(?:array|atomic|optional)<\s*([\w:]+)\s*(?:,[^<>]*)?>|atomic_(\w+))\s*\w+$")
+MEMBER = re.compile(r"(?:(?:mutable|const|volatile)\s+)*(?P<type>[\w:]+)(?P<rest>.*?)(?P<name>\w+)"
+                    r"(?:\s*:\s*\w+|(?P<array>\s*\[[^\]]*\]))?$", re.S)
 
 
 @functools.cache
-def enums():
-    """The names of the enums that take at most 4 bytes, without those that a class elsewhere has too."""
+def small_names():
+    """The enums that take at most 4 bytes and the aliases of small types: names that always mean one, and names that
+    mean something else in other places."""
     found = subprocess.run(
         ["git", "grep", "--untracked", "-hoE",
-         r"(enum( class| struct)?|class|struct) +[A-Za-z_]\w*( *: *[a-z0-9_:]+)?", "--", "server", "iresearch"],
-        cwd=ROOT, capture_output=True, text=True).stdout
-    small, classes_too = set(), set()
+         r"(enum( class| struct)?|class|struct) +[A-Za-z_]\w*( *: *[a-z0-9_:]+)?|using +\w+ *= *[^;]+;",
+         "--", "server", "iresearch"], cwd=ROOT, capture_output=True, text=True).stdout
+    small, others = set(), set()
     for line in found.splitlines():
+        if alias := re.match(r"using +(\w+) *= *(.*);", line):
+            (small if SMALL.fullmatch(alias[2]) else others).add(alias[1])
+            continue
         declared = re.match(r"(enum)?.*? +(\w+)(?: *: *(\S+))?$", line)
-        if not declared[1]:
-            classes_too.add(declared[2])
-        elif not WIDE_ENUM.fullmatch(declared[3] or ""):
-            small.add(declared[2])
-    return small - classes_too
+        is_small = declared[1] and not WIDE_ENUM.fullmatch(declared[3] or "")
+        (small if is_small else others).add(declared[2])
+    return small - others, small & others
 
 
 def spaces(match):
@@ -66,7 +67,7 @@ def without_arguments(text):
 
 
 def classes(code, pairs, start, end, kind=None):
-    """The declarations of each class between two offsets, which may be a class themselves: lists of (offset, text)."""
+    """The classes between two offsets, which may be a class themselves: (kind, list of declarations (offset, text))."""
     declarations = []
     begin = at = start
     while found := OPENING.search(code, at, end):
@@ -89,45 +90,61 @@ def classes(code, pairs, start, end, kind=None):
         elif not re.match(r"\s*[;,{=:]", code[at:at + 200]):
             begin = at
     if kind in ("class", "struct"):
-        yield declarations
+        yield kind, declarations
 
 
-def data_members(declarations):
-    """The members that take part in the layout: (offset of the name, whether it is small, name)."""
+def is_small(kind):
+    """Whether a type takes at most 4 bytes, or None where its name means different things."""
+    names, ambiguous = small_names()
+    name = kind.rsplit("::", 1)[-1]
+    return None if name in ambiguous else SMALL.fullmatch(kind) is not None or name in names
+
+
+def data_members(kind, declarations):
+    """The members that take part in the layout: (offset of the name, access where it is small, name), without the
+    ones that may fill a gap: arrays, atomics and optionals of a small type, and types of an ambiguous name."""
+    access = "public" if kind == "struct" else "private"
     for begin, text in declarations:
-        guarded = "_GUARDED_BY" in text
+        access = (ACCESS.findall(text) or [access])[-1]
         kept = ANNOTATION.sub(spaces, text)
         declared = re.split(r"[={]", kept, maxsplit=1)[0].rstrip()
         plain = without_arguments(declared).strip()
         if not plain or "(" in plain or NOT_A_MEMBER.match(plain):
             if re.search(r"\}\s*\w+\s*$", kept) or re.search(r"\(\s*\*", plain):
-                yield begin, False, ""
+                yield begin, None, ""
+            continue
+        if (wrapped := WRAPPED.search(declared)) and is_small(wrapped[1] or wrapped[2]) is not False:
             continue
         member = MEMBER.match(plain)
         if not member or "<" in declared or re.search(r"[*&]", member["rest"]):
-            yield begin, False, ""
+            yield begin, None, ""
             continue
-        small = SMALL.fullmatch(member["type"]) or member["type"].rsplit("::", 1)[-1] in enums()
-        yield begin + declared.rfind(member["name"]), bool(small) and not guarded, member["name"]
+        small = is_small(member["type"])
+        if small is None or small and member["array"]:
+            continue
+        yield (begin + declared.rfind(member["name"]), access if small and "_GUARDED_BY" not in text else None,
+               member["name"])
 
 
 def check(source):
     if not re.search(r"\b(?:class|struct)\b", source.code):
         return
-    changed = changed_lines(source.path)
-    if changed is not None and not changed:
-        return
     code = DIRECTIVE.sub(spaces, OTHER_BRANCH.sub(spaces, source.code))
     pairs = closings(code)
     if pairs is None:
         return
-    for declarations in classes(code, pairs, 0, len(code)):
-        members = list(data_members(declarations))
-        small = [i for i, (_, is_small, _) in enumerate(members) if is_small]
-        apart = [i for i in small if len(small) > 1 and i - 1 not in small and i + 1 not in small]
-        new = [i for i in apart if changed is None or source.line(members[i][0]) in changed]
-        for i in new[1:] if new and new[0] == small[0] and len(new) > 1 else new:
-            offset, _, name = members[i]
-            others = ", ".join([members[other][2] for other in small if other != i][:5])
-            yield source.line(offset), (f"{name} stands apart from the other small members of its class: "
-                                        f"declare it beside {others}")
+    for kind, declarations in classes(code, pairs, 0, len(code)):
+        if any("using STATE_TYPE" in text for _, text in declarations):
+            continue
+        members = list(data_members(kind, declarations))
+        small = {i for i, (_, access, _) in enumerate(members) if access}
+        for access in ("public", "protected", "private"):
+            group = [i for i in sorted(small) if members[i][1] == access]
+            apart = [i for i in group if i - 1 not in small and i + 1 not in small]
+            if len(group) < 2:
+                continue
+            for i in apart[1:] if len(apart) > 1 and apart[0] == group[0] else apart:
+                offset, _, name = members[i]
+                others = ", ".join([members[other][2] for other in group if other != i][:5])
+                yield source.line(offset), (f"{name} stands apart from the other small members of its class: "
+                                            f"declare it beside {others}")

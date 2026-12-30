@@ -105,8 +105,8 @@ struct ConfigurationOption {
   std::string_view name;
   std::string_view description;
   LogicalType type;
-  SettingScopeTarget scope = SettingScopeTarget::GLOBAL_ONLY;
   SettingAccess access;
+  SettingScopeTarget scope = SettingScopeTarget::GLOBAL_ONLY;
   bool is_debug = false;
   bool is_deprecated = false;
   bool no_reset_all = false;

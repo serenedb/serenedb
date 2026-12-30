@@ -112,8 +112,8 @@ class TermReaderImpl final : public TermReader {
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;
-  bool _has_score_bounds;
   DictIndex _index;
+  bool _has_score_bounds;
   uint32_t _first_block = 0;
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;

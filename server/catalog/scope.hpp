@@ -27,8 +27,8 @@
 namespace sdb::catalog {
 
 struct NameScope {
-  Oid place = 0;
   SearchPathPtr path;
+  Oid place = 0;
   Oid user_schema_role = 0;
   bool session_objects = true;
 };

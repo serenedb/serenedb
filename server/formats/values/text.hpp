@@ -52,8 +52,8 @@ struct ValueTextState {
   ValueTextFraming framing;
   uint8_t width = 0;
   uint8_t scale = 0;
-  NumberText::IntegerChoice choice{false, true};
   int digits = 0;
+  NumberText::IntegerChoice choice{false, true};
 };
 
 inline bool PostgresFloatShortest(int8_t extra_float_digits) {

@@ -116,8 +116,10 @@ def test_a_check_names_the_place(check, name, path, text, line, words):
         "  bool a;\n  absl::Mutex m;\n  bool b ABSL_GUARDED_BY(m);\n",
         "  bool a;\n  void* p;\n  static constexpr bool kB = true;\n  std::optional<bool> c;\n  bool F();\n",
         "  bool a;\n  void F(bool b) {\n    bool c = b;\n    void* p = &c;\n    bool d = p;\n  }\n  bool e;\n",
-        "  bool a;\n  char b[8];\n  bool* c;\n  union {\n    bool d;\n    void* e;\n    float f;\n  } g;\n",
+        "  bool a;\n  std::array<uint8_t, 2> i;\n  std::atomic_bool j;\n  char b[1];\n  uint32_t h;\n  bool* c;\n  union {\n    bool d;\n    void* e;\n    float f;\n  } g;\n",
         "};\n\nbool a;\nvoid* b;\nbool c;\n\nstruct B {\n",
+        "  using STATE_TYPE = B<int>;\n\n  bool a;\n  void* b;\n  bool c;\n",
+        "  Oid a;\n  void* b;\n  std::span<bool> c;\n private:\n  bool d;\n",
     ]),
 ])
 def test_clean_files_pass_and_stay_as_they_are(check, path, text):
@@ -131,27 +133,6 @@ def test_one_run_finds_everything_in_a_file(check):
         "check-no-anon-namespace-in-headers]"]
     assert "a.hpp:4: use fast_float::from_chars" in found
     assert written == "namespace {\n\ntemplate <typename T>\nint x = std::stoi(s);\n\n}  // namespace\n"
-
-
-def test_small_members_that_a_change_does_not_add_stay(check, tmp_path):
-    def git(*args):
-        subprocess.run(["git", "-c", "user.name=a", "-c", "user.email=a@b", *args], cwd=tmp_path, check=True,
-                       capture_output=True)
-
-    only = ("--only", "check-small-members")
-    old = "struct A {\n" + "".join(f"  bool a{i};\n  void* p{i};\n" for i in range(9)) + "};\n"
-    git("init", "-q")
-    (tmp_path / "server").mkdir()
-    (tmp_path / "server/a.hpp").write_text(old)
-    git("add", ".")
-    git("commit", "-q", "-m", "a")
-    assert check("server/a.hpp", old, *only)[0] == ""
-    added = check("server/a.hpp", old.replace("};", "  bool b;\n};"), *only)[0]
-    assert [line.split(" ")[1] for line in added.splitlines()] == ["b"]
-    first = check("server/a.hpp", old.replace("{\n", "{\n  bool c;\n  void* q;\n", 1), *only)[0]
-    assert [line.split(" ")[1] for line in first.splitlines()] == ["c"]
-    git("mv", "server/a.hpp", "server/b.hpp")
-    assert check("server/b.hpp", old, *only)[0] == ""
 
 
 def test_skip_and_a_wrong_name(check):

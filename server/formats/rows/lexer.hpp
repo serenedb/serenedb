@@ -46,9 +46,9 @@ struct RowDialect {
 
   bool operator==(const RowDialect& other) const = default;
 
-  char delimiter = ',';
   char delimiter_tail[3] = {};
   idx_t delimiter_size = 1;
+  char delimiter = ',';
   bool distinct_delimiter = true;
   char quote = '\0';
   char escape = '\0';

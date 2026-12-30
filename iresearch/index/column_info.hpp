@@ -167,8 +167,6 @@ struct AnnInfo {
     friend bool operator==(const Quantizer&, const Quantizer&) = default;
   };
 
-  AnnKind kind = AnnKind::Ivf;
-
   field_id index_id = field_limits::invalid();
   field_id column_id = field_limits::invalid();
 
@@ -178,6 +176,7 @@ struct AnnInfo {
   VectorMetric metric = VectorMetric::L2Sqr;
   Quantizer quant;
 
+  AnnKind kind = AnnKind::Ivf;
   float sample_factor = 0;
 
   uint32_t posting_size = 0;

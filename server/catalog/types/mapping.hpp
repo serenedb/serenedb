@@ -105,8 +105,8 @@ uint32_t CatalogTypeOid(const duckdb::LogicalType& type);
 
 struct PgTypeMapping {
   int32_t oid;
-  duckdb::LogicalType (*logical)();
   bool registered;
+  duckdb::LogicalType (*logical)();
 };
 
 std::span<const PgTypeMapping> PgTypeMappings();

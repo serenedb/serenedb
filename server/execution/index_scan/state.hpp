@@ -363,13 +363,13 @@ class ScanUnits {
   std::vector<uint64_t> _run_groups;
   std::vector<uint32_t> _live;
   uint32_t _size = 0;
+  uint32_t _workers = 1;
   std::vector<uint32_t> _slices;
   std::vector<uint32_t> _slice_runs;
   std::unique_ptr<SlotCell[]> _slots;
   std::vector<OrderEntry> _sorted_runs;
   std::unique_ptr<RunOrder[]> _orders;
   std::unique_ptr<std::atomic_uint32_t[]> _left;
-  uint32_t _workers = 1;
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _next{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t _done{0};
 };
@@ -484,11 +484,9 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::span<const irs::SegmentView> reader;
   search::ReadView view;
   size_t total_segments = 0;
-  bool remote = false;
   const VectorScorerOptions* vector_scorer = nullptr;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
-  bool empty_answer = false;
   std::optional<VectorScorerOptions> owned_vector_scorer;
   duckdb::ScanSamplingInfo sampling;
   duckdb::optional_idx sample_seed;
@@ -531,10 +529,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
 
   std::vector<irs::ColumnstoreProjection> cs_projections;
   std::vector<duckdb::idx_t> lookup_projected_columns;
-  bool needs_lookup = false;
 
   const duckdb::TableFilterSet* pushed_filters = nullptr;
-  bool has_lookup_filter = false;
   struct ColFilter {
     irs::field_id field;
     const duckdb::TableFilter* filter;
@@ -559,7 +555,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::vector<DeferredCheck> deferred_checks;
   std::shared_ptr<duckdb::DynamicFilterData> score_dynamic_filter;
   std::shared_ptr<duckdb::DynamicFilterData> order_dynamic_filter;
-  float score_static_floor = std::numeric_limits<float>::lowest();
   const irs::Scorer* prune_scorer = nullptr;
 
   const irs::Filter* filter = nullptr;
@@ -568,17 +563,25 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   std::shared_ptr<const irs::Filter> owned_index_only;
   std::vector<std::shared_ptr<irs::Scorer>> owned_where_scorers;
   std::unique_ptr<irs::Scorer> scorer_obj;
-  bool needs_terms = false;
   std::vector<irs::QueryBuilder::ptr> queries;
   std::optional<irs::StatsArena> stats_arena;
   std::optional<irs::PreparedCollector> collector;
   irs::explain::StatsIndex explain_stats;
   const irs::Scorer* stats_scorer = nullptr;
+  bool remote = false;
+  bool needs_terms = false;
+  float score_static_floor = std::numeric_limits<float>::lowest();
+  bool has_lookup_filter = false;
+  bool needs_lookup = false;
+  bool empty_answer = false;
   uint32_t collect_threads = 1;
   std::atomic_uint32_t thread_slots{0};
 
   bool stats_stage = false;
   uint32_t head_prefetch_min = 0;
+  bool ahead_projected = false;
+  uint32_t ahead_rgs = 0;
+  bool order_strict = false;
   std::atomic_uint32_t prepare_next{0};
   ScanBarrier stats_barrier;
 
@@ -589,9 +592,7 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   uint64_t fold_rgs = 0;
   std::vector<irs::field_id> ahead_fields;
   std::vector<irs::field_id> ahead_projections;
-  bool ahead_projected = false;
   uint64_t ahead_bytes = 0;
-  uint32_t ahead_rgs = 0;
   std::atomic_uint32_t worker_count{0};
 
   std::vector<uint32_t> segment_order;
@@ -602,7 +603,6 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   ABSL_CACHELINE_ALIGNED std::atomic_uint32_t ahead_unit{0};
   ABSL_CACHELINE_ALIGNED std::atomic_uint64_t counted{0};
   duckdb::LogicalType order_type;
-  bool order_strict = false;
   ScanKnownKeys known_keys;
 
   bool Ordered() const noexcept { return ordered; }
@@ -629,12 +629,12 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     std::atomic<irs::score_t> global_kth_score{
       std::numeric_limits<irs::score_t>::lowest()};
     uint32_t pool = 0;
+    uint32_t verify_first = std::numeric_limits<uint32_t>::max();
     std::vector<irs::ScoreDoc> hits;
     std::unique_ptr<std::atomic_uint32_t[]> accepted;
     std::atomic_uint32_t claimers{0};
     std::atomic_uint32_t published{0};
     std::atomic_bool merge_taken{false};
-    uint32_t verify_first = std::numeric_limits<uint32_t>::max();
 
     struct FetchUnit {
       uint32_t seg;
@@ -794,8 +794,8 @@ struct StreamLocalState final : public ScanLocalState, FetchLocalState {
   uint64_t stop_row = 0;
   bool unit_done = true;
   bool started = false;
-  uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
   bool sample_keeps = false;
+  uint64_t sample_vector = std::numeric_limits<uint64_t>::max();
 
   void ReleasePlans() final { root = nullptr; }
 };

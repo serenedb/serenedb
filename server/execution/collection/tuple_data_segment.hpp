@@ -51,11 +51,11 @@ struct TupleDataChunkPart {
   //! Pointer/index/offset of the heap block
   uint32_t heap_block_index;
   uint32_t heap_block_offset;
+  //! Tuple count for this chunk part
+  uint32_t count;
   data_ptr_t base_heap_ptr;
   //! Total heap size for this chunk part
   idx_t total_heap_size;
-  //! Tuple count for this chunk part
-  uint32_t count;
   //! Lock for recomputing heap pointers
   std::reference_wrapper<absl::Mutex> lock;
 

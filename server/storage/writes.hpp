@@ -128,6 +128,8 @@ struct StoreWrites {
   bool replaces_rows = false;
   bool insertion_order = false;
   bool alone = false;
+  bool merge_inserted = false;
+  bool removed_rows = false;
   // The keys the table enforces, and what this transaction's rows were
   // checked against: the keys of the rows it still buffers, how many of those
   // rows and of its own segments were checked, and the committed rows all of
@@ -170,7 +172,6 @@ struct StoreWrites {
   };
   std::vector<RemovedKeys> removed_keys;
   duckdb::StringHeap removed_heap;
-  bool removed_rows = false;
   std::vector<std::vector<duckdb::string_t>> statement_references;
   irs::containers::FlatHashMap<irs::field_id, std::vector<duckdb::string_t>>
     kept_references;

@@ -272,8 +272,8 @@ class ProductQuantizerWriter final : public QuantizerWriter {
 
   uint32_t _d;
   uint32_t _niter;
-  PqCodebook _pq;
   bool _trained = false;
+  PqCodebook _pq;
   size_t _lane = 0;
   size_t _coded = 0;
   std::vector<float> _centroid;
@@ -967,8 +967,8 @@ class ProductQuantizer8Writer final : public QuantizerWriter {
 
   uint32_t _d;
   uint32_t _niter;
-  PqCodebook _pq;
   bool _trained = false;
+  PqCodebook _pq;
   std::vector<float> _cent_t;
   std::vector<float> _cnorm;
   std::vector<float> _mid;

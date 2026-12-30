@@ -157,12 +157,12 @@ class RecursiveCTEState : public GlobalSinkState {
   const PhysicalRecursiveCTE& op;
   ClientContext& context;
   const bool allow_executor_reuse;
-  RecursiveCTEMetrics metrics;
-  RecursiveCTESchedulerState scheduler;
-  RecursiveCTEEpochProgress epoch_progress;
   //! Whether invariant recursive meta-pipelines have already been materialized
   //! for this state
   bool invariant_meta_pipelines_materialized = false;
+  RecursiveCTEMetrics metrics;
+  RecursiveCTESchedulerState scheduler;
+  RecursiveCTEEpochProgress epoch_progress;
   //! Optional epoch distributions and capacity metrics, allocated only when
   //! structured logging is active
   std::unique_ptr<RecursiveCTEEpochMetrics> epoch_metrics;

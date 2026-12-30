@@ -94,12 +94,12 @@ struct SearchSpec {
 struct ScoreSpec {
   std::optional<irs::ScorerOptions> text;
   float static_floor = std::numeric_limits<float>::lowest();
+  bool top_n_consumed = false;
   std::shared_ptr<const duckdb::Expression> top_k_expr;
   std::shared_ptr<const duckdb::Expression> top_offset_expr;
   std::optional<VectorScorerOptions> vector;
   std::optional<irs::ScorerOptions> prune;
   std::optional<duckdb::OrderType> order;
-  bool top_n_consumed = false;
   std::optional<size_t> top_k;
   size_t top_offset = 0;
 

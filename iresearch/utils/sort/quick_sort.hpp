@@ -33,8 +33,7 @@
 #include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/sort/moves.hpp"
 
-namespace irs::ordering {
-namespace detail {
+namespace irs::ordering::detail {
 
 inline constexpr size_t kSmallSort = 32;
 inline constexpr size_t kPivotRecursion = 64;
@@ -406,5 +405,4 @@ void SortByComparing(T* items, size_t n, const Less& less) {
   QuickSort<T>(items, n, nullptr, limit, less);
 }
 
-}  // namespace detail
-}  // namespace irs::ordering
+}  // namespace irs::ordering::detail

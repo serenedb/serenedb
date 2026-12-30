@@ -11,13 +11,15 @@
 
 #pragma once
 
+#include <absl/functional/function_ref.h>
+
 #include <functional>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/constants.hpp"
 #include "iresearch/utils/containers/bitset.hpp"
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/memory/optional_ptr.hpp"
 #include "server/optimizer/join_order/join_node.hpp"
@@ -34,7 +36,10 @@ struct NeighborInfo {
  public:
   NeighborInfo(optional_ptr<JoinRelationSet> neighbor,
                optional_ptr<JoinOrderOperator> join_operator,
-               bool generated_cross_product);
+               bool generated_cross_product)
+    : neighbor(neighbor),
+      join_operator(join_operator),
+      generated_cross_product(generated_cross_product) {}
 
  public:
   optional_ptr<JoinRelationSet> neighbor;
@@ -50,8 +55,7 @@ class QueryGraphEdges {
   //! Contains a node with info about neighboring relations and child edge infos
   struct QueryEdge {
     std::vector<std::unique_ptr<NeighborInfo>> neighbors;
-    irs::containers::FlatHashMap<RelationIndex, std::unique_ptr<QueryEdge>>
-      children;
+    irs::containers::NodeHashMap<RelationIndex, QueryEdge> children;
   };
 
  public:
@@ -68,7 +72,7 @@ class QueryGraphEdges {
   //! Enumerate all neighbors of a given JoinRelationSet node
   void EnumerateNeighbors(
     JoinRelationSet& node,
-    const std::function<bool(NeighborInfo&)>& callback) const;
+    absl::FunctionRef<bool(NeighborInfo&)> callback) const;
   //! Create an edge in the edge_set
   void CreateEdge(JoinRelationSet& left, JoinRelationSet& right,
                   optional_ptr<JoinPredicate> predicate,
@@ -80,8 +84,8 @@ class QueryGraphEdges {
   optional_ptr<QueryEdge> GetQueryEdge(JoinRelationSet& left);
 
   void EnumerateNeighborsDFS(
-    JoinRelationSet& node, std::reference_wrapper<QueryEdge> info, idx_t index,
-    const std::function<bool(NeighborInfo&)>& callback) const;
+    JoinRelationSet& node, std::reference_wrapper<const QueryEdge> info,
+    idx_t index, absl::FunctionRef<bool(NeighborInfo&)> callback) const;
 
  private:
   QueryEdge root;

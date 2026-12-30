@@ -11,6 +11,8 @@
 
 #pragma once
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
@@ -25,7 +27,7 @@ namespace duckdb {
 
 class ExtraOperatorInfo {
  public:
-  ExtraOperatorInfo() : file_filters(""), sample_options(nullptr) {}
+  ExtraOperatorInfo() : sample_options(nullptr) {}
   ExtraOperatorInfo(ExtraOperatorInfo&& extra_info) noexcept = default;
   ExtraOperatorInfo& operator=(ExtraOperatorInfo&& extra_info) noexcept =
     default;
@@ -45,6 +47,23 @@ class ExtraOperatorInfo {
   optional_idx filtered_files;
   //! Sample options that have been pushed down into the table scan
   std::unique_ptr<SampleOptions> sample_options;
+
+  //! What EXPLAIN shows of the sample and of the files that are left
+  template<typename MAP>
+  void AddParams(MAP& params) const {
+    if (sample_options) {
+      params["Sample Method"] =
+        absl::StrCat("System: ", sample_options->sample_size.ToString(),
+                     sample_options->is_percentage ? "%" : " rows");
+    }
+    if (!file_filters.empty()) {
+      params["File Filters"] = file_filters;
+      if (filtered_files.IsValid() && total_files.IsValid()) {
+        params["Scanning Files"] =
+          absl::StrCat(filtered_files.GetIndex(), "/", total_files.GetIndex());
+      }
+    }
+  }
 
   ExtraOperatorInfo Copy() const {
     ExtraOperatorInfo copy;

@@ -32,9 +32,15 @@ class PhysicalPartitionedAggregate : public PhysicalOperator {
   PhysicalPartitionedAggregate(
     PhysicalPlan& physical_plan, ClientContext& context,
     std::vector<LogicalType> types,
-    std::vector<std::unique_ptr<Expression>> expressions,
-    std::vector<std::unique_ptr<Expression>> groups,
-    std::vector<column_t> partitions, idx_t estimated_cardinality);
+    std::vector<std::unique_ptr<Expression>> aggregates_p,
+    std::vector<std::unique_ptr<Expression>> groups_p,
+    std::vector<column_t> partitions_p, idx_t estimated_cardinality)
+    : PhysicalOperator(physical_plan,
+                       PhysicalOperatorType::PARTITIONED_AGGREGATE,
+                       std::move(types), estimated_cardinality),
+      partitions(std::move(partitions_p)),
+      groups(std::move(groups_p)),
+      aggregates(std::move(aggregates_p)) {}
 
   //! The partitions over which this is grouped
   std::vector<column_t> partitions;
@@ -72,7 +78,9 @@ class PhysicalPartitionedAggregate : public PhysicalOperator {
 
   InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 
-  OperatorPartitionInfo RequiredPartitionInfo() const override;
+  OperatorPartitionInfo RequiredPartitionInfo() const override {
+    return OperatorPartitionInfo::PartitionColumns(partitions);
+  }
   bool IsSink() const override { return true; }
 
   bool ParallelSink() const override { return true; }

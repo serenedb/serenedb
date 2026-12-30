@@ -182,7 +182,7 @@ class MultiTermVisitor : util::Noncopyable {
                    const TermReader& field)
     : _state{state}, _thread{ctx.thread}, _positions{ctx.needs_terms} {
     _state.Prepare(&field);
-    if (ctx.collector == nullptr) {
+    if (!ctx.collector) {
       return;
     }
     const auto record = ctx.Record();
@@ -197,7 +197,7 @@ class MultiTermVisitor : util::Noncopyable {
   void Visit(bytes_view term, const PostingMeta& meta, score_t boost,
              TermReader::PositionsOf positions) {
     const byte_type* stats = _stats;
-    if (_collector != nullptr) {
+    if (_collector) {
       stats = _collector->Collect(_thread, term, meta);
     }
     if (_positions) {

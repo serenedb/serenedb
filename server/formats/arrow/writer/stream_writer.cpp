@@ -22,8 +22,7 @@
 #include "server/formats/arrow/ipc/file_format.hpp"
 #include "server/formats/arrow/schema_util.hpp"
 
-namespace duckdb {
-namespace ext_arrow {
+namespace duckdb::ext_arrow {
 namespace {
 
 constexpr char kTotalCompressedSize[] = "total_compressed_size";
@@ -305,5 +304,4 @@ bool ArrowStreamWriter::IsSizeMetadataKey(const std::string& key) {
   return key == kTotalCompressedSize || key == kTotalUncompressedSize;
 }
 
-}  // namespace ext_arrow
-}  // namespace duckdb
+}  // namespace duckdb::ext_arrow

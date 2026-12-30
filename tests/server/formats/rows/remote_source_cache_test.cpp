@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/io/cache/caching_file_system_wrapper.hpp"
+#include "iresearch/io/cache/cached_file.hpp"
 #include "server/formats/rows/remote.hpp"
 #include "tests/iresearch/io/cache/external_file_cache_test_utils.hpp"
 
@@ -33,16 +33,16 @@ TEST_F(RemoteRowSourceCacheTest,
                                          Value::BOOLEAN(true)};
   CountingSourceFileSystem fs;
   TestFile file(test_dir() / "remote_row_source_ahead.bin", 40 * BLOCK);
-  auto wrapper =
-    std::make_shared<CachingFileSystemWrapper>(fs, CachingMode::ALWAYS_CACHE);
   OpenFileInfo info(file.path);
   info.extended_info = std::make_shared<ExtendedOpenFileInfo>();
   info.extended_info->options["validate_external_file_cache"] =
     Value::BOOLEAN(false);
-  auto handle = wrapper->OpenFile(info, FileFlags::FILE_FLAGS_READ);
+  FileOpenFlags flags = FileFlags::FILE_FLAGS_READ;
+  flags.SetCachingMode(CachingMode::ALWAYS_CACHE);
+  auto handle = CachedFile::Open(fs, info, flags, nullptr);
   RemoteRowSource source(*handle, 40 * BLOCK, Allocator::DefaultAllocator(),
                          irs::Runtime::Get().Scheduler());
-  ASSERT_TRUE(CachingFileSystemWrapper::CachingHandle(*handle));
+  ASSERT_TRUE(CachedFile::HandleOf(*handle));
   auto cursor = source.Cursor();
   fs.Hold(true);
   absl::Cleanup release = [&] { fs.Hold(false); };

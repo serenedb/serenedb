@@ -116,10 +116,6 @@ void LMJelinekMercer::Explain(const ScoreContext& ctx,
     out);
 }
 
-std::string LMJelinekMercer::ToString() const {
-  return absl::StrCat("lm_jm(lambda=", _lambda, ")");
-}
-
 bool LMJelinekMercer::equals(const Scorer& other) const noexcept {
   if (!Scorer::equals(other)) {
     return false;

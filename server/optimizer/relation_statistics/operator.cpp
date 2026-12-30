@@ -12,7 +12,17 @@
 #include "iresearch/types/operator/multiply.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/relation_statistics/helper.hpp"
-#include "server/planner/operator/list.hpp"
+#include "server/planner/operator/aggregate.hpp"
+#include "server/planner/operator/column_data_get.hpp"
+#include "server/planner/operator/comparison_join.hpp"
+#include "server/planner/operator/dummy_scan.hpp"
+#include "server/planner/operator/empty_result.hpp"
+#include "server/planner/operator/expression_get.hpp"
+#include "server/planner/operator/get.hpp"
+#include "server/planner/operator/limit.hpp"
+#include "server/planner/operator/projection.hpp"
+#include "server/planner/operator/unnest.hpp"
+#include "server/planner/operator/window.hpp"
 
 namespace duckdb {
 
@@ -20,30 +30,8 @@ static std::optional<RelationStats> ProjectChildStats(
   LogicalOperator& op,
   const std::vector<std::reference_wrapper<const RelationStats>>& children,
   idx_t cardinality) {
-  RelationStats result;
-  result.cardinality = cardinality;
-  result.stats_initialized = true;
-  result.table_name = Identifier(op.GetName());
-  std::vector<RelationColumnLookup> lookups;
-  lookups.reserve(children.size());
-  for (auto& child : children) {
-    lookups.emplace_back(child.get());
-  }
-  for (auto& binding : op.GetColumnBindings()) {
-    optional_ptr<const RelationColumnStats> source;
-    for (auto& lookup : lookups) {
-      source = lookup.GetColumnStats(binding);
-      if (source) {
-        break;
-      }
-    }
-    if (!source) {
-      return {};
-    }
-    result.columns.emplace_back(binding, source->distinct_count, source->name);
-  }
-  result.Verify(op.GetColumnBindings());
-  return result;
+  return RelationStatisticsHelper::OutputStats(
+    Identifier(op.GetName()), cardinality, op.GetColumnBindings(), children);
 }
 
 static idx_t JoinCardinality(LogicalComparisonJoin& join,
@@ -84,29 +72,11 @@ static std::optional<RelationStats> ExtractGetWithChildStats(
 }
 
 static std::optional<RelationStats> ExtractUnnestStats(
-  LogicalOperator& op, const RelationStats& child_stats) {
-  auto& unnest = downCast<LogicalUnnest>(op);
-  RelationStats result;
-  result.cardinality = child_stats.cardinality;
-  result.stats_initialized = true;
-  result.table_name = Identifier(op.GetName());
-  RelationColumnLookup child_columns(child_stats);
-  for (auto& binding : op.GetColumnBindings()) {
-    auto child_column = child_columns.GetColumnStats(binding);
-    if (child_column) {
-      result.columns.emplace_back(binding, child_column->distinct_count,
-                                  child_column->name);
-    } else if (binding.table_index == unnest.unnest_index) {
-      result.columns.emplace_back(
-        binding,
-        DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-        Identifier("unnest"));
-    } else {
-      return {};
-    }
-  }
-  result.Verify(op.GetColumnBindings());
-  return result;
+  LogicalUnnest& unnest, const RelationStats& child_stats) {
+  return RelationStatisticsHelper::OutputStats(
+    Identifier(unnest.GetName()), child_stats.cardinality,
+    unnest.GetColumnBindings(), {{child_stats}},
+    {unnest.unnest_index, child_stats.cardinality, "unnest"});
 }
 
 static std::optional<RelationStats> ExtractComparisonJoinStats(
@@ -115,34 +85,11 @@ static std::optional<RelationStats> ExtractComparisonJoinStats(
   if (child_stats.size() != 2) {
     return {};
   }
-  auto cardinality = JoinCardinality(join, child_stats[0], child_stats[1]);
-  auto result = ProjectChildStats(join, child_stats, cardinality);
-  if (result || join.join_type != JoinType::MARK) {
-    return result;
-  }
-
-  RelationStats mark_result;
-  mark_result.cardinality = cardinality;
-  mark_result.stats_initialized = true;
-  mark_result.table_name = Identifier(join.GetName());
-  RelationColumnLookup left_columns(child_stats[0].get());
-  for (auto& binding : join.GetColumnBindings()) {
-    auto column = left_columns.GetColumnStats(binding);
-    if (column) {
-      mark_result.columns.emplace_back(binding, column->distinct_count,
-                                       column->name);
-    } else if (binding.table_index == join.mark_index) {
-      mark_result.columns.emplace_back(
-        binding,
-        DistinctCount(std::min<idx_t>(cardinality, 3),
-                      DistinctCountSource::CARDINALITY),
-        Identifier("mark"));
-    } else {
-      return {};
-    }
-  }
-  mark_result.Verify(join.GetColumnBindings());
-  return mark_result;
+  const auto cardinality =
+    JoinCardinality(join, child_stats[0], child_stats[1]);
+  return RelationStatisticsHelper::OutputStats(
+    Identifier(join.GetName()), cardinality, join.GetColumnBindings(),
+    child_stats, {join.mark_index, std::min<idx_t>(cardinality, 3), "mark"});
 }
 
 static std::optional<RelationStats> ExtractCrossProductStats(
@@ -158,22 +105,6 @@ static std::optional<RelationStats> ExtractCrossProductStats(
     cardinality = std::numeric_limits<idx_t>::max();
   }
   return ProjectChildStats(op, child_stats, cardinality);
-}
-
-RelationStats RelationStatisticsHelper::ExtractExplainStats(
-  LogicalOperator& op) {
-  RelationStats result;
-  result.cardinality = 3;
-  result.stats_initialized = true;
-  result.table_name = Identifier(op.GetName());
-  for (auto& binding : op.GetColumnBindings()) {
-    result.columns.emplace_back(
-      binding,
-      DistinctCount(result.cardinality, DistinctCountSource::CARDINALITY),
-      Identifier("explain"));
-  }
-  result.Verify(op.GetColumnBindings());
-  return result;
 }
 
 std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
@@ -228,7 +159,8 @@ std::optional<RelationStats> RelationStatisticsHelper::ExtractOperatorStats(
       return ProjectChildStats(op, child_stats, cardinality);
     }
     case LogicalOperatorType::LOGICAL_UNNEST:
-      return ExtractUnnestStats(op, child_stats[0].get());
+      return ExtractUnnestStats(downCast<LogicalUnnest>(op),
+                                child_stats[0].get());
     case LogicalOperatorType::LOGICAL_LIMIT: {
       if (child_stats.size() != 1) {
         return {};

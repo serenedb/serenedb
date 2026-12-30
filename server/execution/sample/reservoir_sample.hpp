@@ -48,8 +48,10 @@ class PhysicalReservoirSample : public PhysicalOperator {
                       OperatorSinkInput& input) const override;
   std::unique_ptr<GlobalSinkState> GetGlobalSinkState(
     ClientContext& context) const override;
-  SinkCombineResultType Combine(ExecutionContext& context,
-                                OperatorSinkCombineInput& input) const override;
+  SinkCombineResultType Combine(
+    ExecutionContext& context, OperatorSinkCombineInput& input) const override {
+    return SinkCombineResultType::FINISHED;
+  }
   SinkFinalizeType Finalize(Pipeline& pipeline, Event& event,
                             ClientContext& context,
                             OperatorSinkFinalizeInput& input) const override;

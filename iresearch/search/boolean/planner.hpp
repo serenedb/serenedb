@@ -395,8 +395,8 @@ Result<Family> Make(const BooleanQuery& query, const Ctx& ctx,
 namespace irs::detail {
 
 template<typename Family, typename Ctx>
-typename Family::Result BooleanMaker<Family, Ctx>::Make(
-  const BooleanQuery& query, const Ctx& ctx) {
+Family::Result BooleanMaker<Family, Ctx>::Make(const BooleanQuery& query,
+                                               const Ctx& ctx) {
   if constexpr (kProbePlan<Family>) {
     if constexpr (kScoredPlan<Family, Ctx>) {
       const auto& segment = query.Segment();

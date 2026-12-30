@@ -29,9 +29,7 @@ class JoinRef : public TableRef {
 
  public:
   explicit JoinRef(JoinRefType ref_type = JoinRefType::REGULAR)
-    : TableRef(TableReferenceType::JOIN),
-      type(JoinType::INNER),
-      ref_type(ref_type) {}
+    : TableRef(TableReferenceType::JOIN), ref_type(ref_type) {}
 
   //! The left hand side of the join
   std::unique_ptr<TableRef> left;
@@ -40,7 +38,7 @@ class JoinRef : public TableRef {
   //! The join condition
   std::unique_ptr<ParsedExpression> condition;
   //! The join type
-  JoinType type;
+  JoinType type{JoinType::INNER};
   //! Join condition type
   JoinRefType ref_type;
   //! Whether or not this is an implicit cross join

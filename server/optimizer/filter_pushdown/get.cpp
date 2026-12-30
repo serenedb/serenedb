@@ -11,6 +11,8 @@
 
 #include "server/planner/operator/get.hpp"
 
+#include <ranges>
+
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/optimizer/filter_pushdown.hpp"
 #include "server/optimizer/in_clause_rewriter.hpp"
@@ -127,9 +129,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownGet(
     i--;
   }
   auto restore_barrier_filters = [&] {
-    for (auto& barrier_filter : barrier_filters) {
-      filters.push_back(std::move(barrier_filter));
-    }
+    filters.append_range(std::views::as_rvalue(barrier_filters));
     barrier_filters.clear();
   };
   auto push_remaining_filters = [&] {

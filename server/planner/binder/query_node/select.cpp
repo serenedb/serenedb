@@ -19,6 +19,7 @@
 #include <utility>
 
 #include "iresearch/types/limits.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/parser_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/string/util.hpp"
@@ -562,10 +563,7 @@ static void NameAfterSubquery(const BoundSelectNode& node,
     }
     part = node.groups.group_expressions[column.column_index].get();
   }
-  while (BoundCastExpression::IsCast(*part)) {
-    part =
-      &BoundCastExpression::Child(downCast<BoundFunctionExpression>(*part));
-  }
+  part = &BoundCastExpression::BelowCasts(*part);
   if (part->GetExpressionClass() != ExpressionClass::BOUND_SUBQUERY) {
     return;
   }

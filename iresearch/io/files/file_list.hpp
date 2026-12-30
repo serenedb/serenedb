@@ -131,7 +131,9 @@ class MultiFileList {
 
   //! Virtual functions for subclasses
  public:
-  virtual std::vector<OpenFileInfo> GetAllFiles() const;
+  virtual std::vector<OpenFileInfo> GetAllFiles() const {
+    return MultiFileList::GetDisplayFileList();
+  }
   virtual std::vector<OpenFileInfo> GetSchemaFiles(ClientContext& context,
                                                    idx_t max_files) const;
   virtual FileExpandResult GetExpandResult() const = 0;
@@ -141,7 +143,9 @@ class MultiFileList {
   //! Get the file count - anything under "min_exact_count" is allowed to be
   //! incomplete (i.e. `NOT_ALL_FILES_KNOWN`) This allows us to get a rough idea
   //! of the file count
-  virtual MultiFileCount GetFileCount(idx_t min_exact_count = 0) const;
+  virtual MultiFileCount GetFileCount(idx_t min_exact_count = 0) const {
+    return MultiFileCount(GetTotalFileCount());
+  }
   virtual std::vector<OpenFileInfo> GetDisplayFileList(
     optional_idx max_files = optional_idx()) const;
   //! Expands one more path if fewer than count files are known and no other
@@ -157,7 +161,7 @@ class MultiFileList {
  protected:
   //! Whether or not the file at the index is available instantly - or if this
   //! requires additional I/O
-  virtual bool FileIsAvailable(idx_t i) const;
+  virtual bool FileIsAvailable(idx_t i) const { return true; }
   //! Get the i-th expanded file
   virtual OpenFileInfo GetFile(idx_t i) const = 0;
 };
@@ -176,9 +180,9 @@ class SimpleMultiFileList : public MultiFileList {
   explicit SimpleMultiFileList(std::vector<OpenFileInfo> paths);
 
   //! Main MultiFileList API
-  std::vector<OpenFileInfo> GetAllFiles() const override;
+  std::vector<OpenFileInfo> GetAllFiles() const override { return paths; }
   FileExpandResult GetExpandResult() const override;
-  idx_t GetTotalFileCount() const override;
+  idx_t GetTotalFileCount() const override { return paths.size(); }
 
  protected:
   //! Main MultiFileList API

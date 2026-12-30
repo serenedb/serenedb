@@ -38,10 +38,6 @@ struct PipelineScheduleStageStack {
 using pipeline_schedule_stage_map_t =
   reference_map_t<Pipeline, PipelineScheduleStageStack>;
 
-PipelineScheduleStage::PipelineScheduleStage(
-  PipelineScheduleStageType type_p, std::shared_ptr<Pipeline> pipeline_p)
-  : type(type_p), pipeline(std::move(pipeline_p)) {}
-
 static idx_t AddStage(PipelineSchedule& result, PipelineScheduleStageType type,
                       const std::shared_ptr<Pipeline>& pipeline) {
   result.stages.emplace_back(type, pipeline);
@@ -148,10 +144,6 @@ std::vector<PipelineScheduleEdge> PipelineSchedule::GetCycle(
   return {};
 }
 
-bool PipelineSchedule::HasCycle(PipelineScheduleGraph graph) const {
-  return !GetCycle(graph).empty();
-}
-
 static PipelineScheduleStageStack AddBasePipeline(
   PipelineSchedule& result, const std::shared_ptr<Pipeline>& pipeline) {
   auto initialize =
@@ -245,7 +237,7 @@ static void AddMetaPipeline(PipelineSchedule& result,
       // Certain functions must be eagerly initialized during scheduling. Record
       // them here so the schedule consumer initializes the function before it
       // starts scheduling events.
-      result.initialize_on_schedule_pipelines.push_back(*pipeline);
+      result.initialize_on_schedule_pipelines.emplace_back(*pipeline);
     }
   }
 }

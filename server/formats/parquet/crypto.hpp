@@ -36,7 +36,6 @@ struct FunctionParameters;
 class ThriftFileTransport;
 using duckdb_parquet::PageType;
 class Allocator;
-class BufferedFileWriter;
 
 class ParquetKeys {
  public:
@@ -64,13 +63,15 @@ struct CryptoMetaData {
   void Initialize(std::string_view unique_file_identifier_p,
                   int16_t row_group_ordinal = -1, int16_t column_ordinal = -1,
                   int8_t module = -1, int16_t page_ordinal = -1);
-  void ClearAdditionalAuthenticatedData();
-  void SetModule(int8_t module_p);
+  void ClearAdditionalAuthenticatedData() {
+    additional_authenticated_data = nullptr;
+  }
+  void SetModule(int8_t module_p) { module = module_p; }
   std::string AuthenticatedData(const ParquetModule& written);
-  bool IsEmpty() const;
+  bool IsEmpty() const { return unique_file_identifier.empty(); }
 
  public:
-  std::string unique_file_identifier = "";
+  std::string unique_file_identifier;
   int8_t module;
   int16_t row_group_ordinal;
   int16_t column_ordinal;
@@ -83,13 +84,16 @@ struct CryptoMetaData {
 
 class ParquetAdditionalAuthenticatedData {
  public:
-  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator);
+  explicit ParquetAdditionalAuthenticatedData(Allocator& allocator)
+    : additional_authenticated_data(allocator, INITIAL_CAPACITY) {}
 
  public:
-  const_data_ptr_t data() const;
-  idx_t size() const;
+  const_data_ptr_t data() const {
+    return additional_authenticated_data.GetData();
+  }
+  idx_t size() const { return additional_authenticated_data.GetPosition(); }
   idx_t GetPrefixSize() const;
-  void Rewind();
+  void Rewind() { additional_authenticated_data.SetPosition(GetPrefixSize()); }
   void WriteParquetAAD(const CryptoMetaData& crypto_meta_data);
 
  private:
@@ -111,12 +115,15 @@ class ParquetAdditionalAuthenticatedData {
 class ParquetEncryptionConfig {
  public:
   ParquetEncryptionConfig(ClientContext& context, const Value& arg);
-  ParquetEncryptionConfig(std::string footer_key);
+  ParquetEncryptionConfig(std::string footer_key_p)
+    : footer_key(std::move(footer_key_p)) {}
 
  public:
   static std::shared_ptr<ParquetEncryptionConfig> Create(ClientContext& context,
-                                                         const Value& arg);
-  const std::string& GetFooterKey() const;
+                                                         const Value& arg) {
+    return std::make_shared<ParquetEncryptionConfig>(context, arg);
+  }
+  const std::string& GetFooterKey() const { return footer_key; }
 
  private:
   //! The encryption key used for the footer
@@ -134,7 +141,6 @@ class ParquetCrypto {
 
   // Module types for encryption
   static constexpr int8_t FOOTER = 0;
-  static constexpr int8_t COLUMN_METADATA = 1;
   static constexpr int8_t DATA_PAGE = 2;
   static constexpr int8_t DICTIONARY_PAGE = 3;
   static constexpr int8_t DATA_PAGE_HEADER = 4;
@@ -146,8 +152,6 @@ class ParquetCrypto {
 
   // Standard AAD length for file
   static constexpr int32_t UNIQUE_FILE_ID_LEN = 8;
-  // Maximum Parquet AAD suffix bytes
-  static constexpr int32_t AAD_MAX_SUFFIX_BYTES = 7;
 
  public:
   //! Decrypts the module at the transport's location

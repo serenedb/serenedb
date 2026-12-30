@@ -121,7 +121,9 @@ class BM25 final : public irs::ScorerBase<BM25, BM25Stats> {
 
   bool equals(const Scorer& other) const noexcept final;
 
-  std::string ToString() const final;
+  std::string ToString() const final {
+    return absl::StrCat("bm25(k1=", _k, ", b=", _b, ")");
+  }
 
   Options GetOptions() const noexcept {
     return {.k1 = _k,

@@ -67,7 +67,7 @@ http::Options HttpOptions(duckdb::optional_ptr<duckdb::FileOpener> opener,
   if (!opener) {
     return options;
   }
-  if (!Setting(opener, "httpfs_connection_caching", true)) {
+  if (!Setting<duckdb::HttpfsConnectionCachingSetting>(opener)) {
     options.keep_alive = false;
   }
   if (secret_types.empty()) {

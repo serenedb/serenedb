@@ -13,9 +13,6 @@
 
 namespace duckdb {
 
-UpdateBinder::UpdateBinder(Binder& binder, ClientContext& context)
-  : ExpressionBinder(binder, context) {}
-
 BindResult UpdateBinder::BindExpression(
   std::unique_ptr<ParsedExpression>& expr_ptr, idx_t depth,
   bool root_expression) {
@@ -27,10 +24,6 @@ BindResult UpdateBinder::BindExpression(
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }
-}
-
-std::string UpdateBinder::UnsupportedAggregateMessage() {
-  return "aggregate functions are not allowed in UPDATE";
 }
 
 }  // namespace duckdb

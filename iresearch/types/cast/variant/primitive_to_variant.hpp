@@ -16,6 +16,8 @@
 #include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/variant/type_axis.hpp"
 #include "iresearch/utils/compiler.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 
 namespace duckdb::variant {
 
@@ -153,11 +155,13 @@ bool ConvertPrimitiveToVariant(
           });
       }
       case LogicalTypeId::TYPE:
-        throw NotImplementedException("Cannot convert TYPE to VARIANT");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                        ERR_MSG("Cannot convert TYPE to VARIANT"));
       default:
-        throw NotImplementedException(
-          "Invalid LogicalType (%s) for ConvertToVariant",
-          magic_enum::enum_name(type.id()));
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INTERNAL_ERROR),
+          ERR_MSG("Invalid LogicalType (", magic_enum::enum_name(type.id()),
+                  ") for ConvertToVariant"));
     }
   };
   return irs::ResolveOr<FixedVariantTypes::Join<TextVariantTypes>>(

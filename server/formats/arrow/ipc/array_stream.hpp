@@ -13,7 +13,6 @@
 
 #include <functional>
 
-#include "iresearch/utils/error/data.hpp"
 #include "server/formats/arrow/ipc/base_stream_reader.hpp"
 
 namespace duckdb::ext_arrow {
@@ -37,7 +36,7 @@ class IpcArrayStream {
       func();
       return 0;
     } catch (std::exception& e) {
-      last_msg = ErrorData(e).RawMessage();
+      last_msg = e.what();
       return EIO;
     }
   }

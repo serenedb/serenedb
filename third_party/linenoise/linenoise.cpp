@@ -1925,7 +1925,7 @@ int Linenoise::Edit() {
 }
 
 #ifdef LINENOISE_LOGGING
-void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionFormatValue> &values) {
+void Linenoise::LogMessage(std::string_view message) {
 	static FILE *lndebug_fp = NULL;
 	if (!lndebug_fp) {
 		std::string path;
@@ -1936,8 +1936,7 @@ void Linenoise::LogMessageRecursive(std::string_view msg, std::vector<ExceptionF
 #endif
 		lndebug_fp = fopen(path.c_str(), "a");
 	}
-	auto log_message = Exception::FormatMessage(msg, values);
-	fwrite(log_message.data(), 1, log_message.size(), lndebug_fp);
+	fwrite(message.data(), 1, message.size(), lndebug_fp);
 	fflush(lndebug_fp);
 }
 #endif

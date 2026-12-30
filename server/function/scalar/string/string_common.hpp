@@ -31,8 +31,6 @@
 
 namespace duckdb {
 
-//! Decodes one codepoint and returns its length - throws an InternalException
-//! on invalid UTF-8
 idx_t DecodeCodepoint(const char* input, idx_t size, int32_t& codepoint);
 //! Writes a pattern whose wildcards are escaped by 'escape' as one with
 //! backslashes, which takes up to twice its size, and returns the length

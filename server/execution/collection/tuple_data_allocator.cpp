@@ -15,6 +15,8 @@
 
 #include "iresearch/io/buffer/block_handle.hpp"
 #include "iresearch/io/buffer/manager.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/sync/atomic.hpp"
 #include "server/execution/collection/radix_partitioning.hpp"
 #include "server/execution/collection/tuple_data_segment.hpp"
@@ -645,8 +647,9 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(
           break;
         default:
           D_ASSERT(properties == TupleDataPinProperties::INVALID);
-          throw InternalException(
-            "Encountered TupleDataPinProperties::INVALID");
+          THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INTERNAL_ERROR),
+            ERR_MSG("Encountered TupleDataPinProperties::INVALID"));
       }
       handles.erase(it);
       found_handle = true;

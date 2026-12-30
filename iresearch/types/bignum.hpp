@@ -21,6 +21,8 @@
 #include "iresearch/types/bignum_t.hpp"
 #include "iresearch/types/logical_type.hpp"
 #include "iresearch/utils/constants.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/helper.hpp"
 #include "iresearch/utils/string/util.hpp"
 #include "iresearch/vector/string.hpp"
@@ -175,7 +177,8 @@ struct IntCastToBignum {
 struct HugeintCastToBignum {
   template<typename SRC>
   static inline bignum_t Operation(SRC input, StringHeap& heap) {
-    throw InternalException("Unsupported type for cast to BIGNUM");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for cast to BIGNUM"));
   }
 };
 
@@ -183,7 +186,8 @@ struct TryCastToBignum {
   template<typename SRC, typename DST>
   static inline bool Operation(SRC input, DST& result, Vector& result_vector,
                                CastParameters& parameters) {
-    throw InternalException("Unsupported type for try cast to BIGNUM");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Unsupported type for try cast to BIGNUM"));
   }
 };
 

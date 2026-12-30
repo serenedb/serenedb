@@ -1,0 +1,191 @@
+show-column-names false
+
+control substitution on
+
+foreach format %Y-%m-%d %d.%m.%Y %m/%d/%Y %Y%m%d %d-%m-%y %y/%m/%d %-d_%-m_%Y D:%Y%m%d
+
+query
+SELECT count(*), count(*) FILTER (strptime(strftime(d, '${format}'), '${format}') = d), count(*) FILTER (try_strptime(strftime(d, '${format}'), '${format}') = d) FROM (SELECT DATE '1969-01-01' + (i * 7)::INTEGER AS d FROM range(5000) r(i)) t;
+----
+5000	5000	5000
+
+endloop
+
+foreach format %Y-%m-%dT%H:%M:%S %Y%m%d%H%M%S %d.%m.%Y_%H:%M:%S %Y-%m-%dT%H:%M:%S.%f %Y-%m-%dT%H:%M:%S.%fZ %y%m%d%I%M%S%p %I:%M:%S.%f,%p,%d/%m/%Y
+
+query
+SELECT count(*), count(*) FILTER (strptime(strftime(s, '${format}'), '${format}') = s), count(*) FILTER (try_strptime(strftime(s, '${format}'), '${format}') = s) FROM (SELECT TIMESTAMP '1969-12-30 23:59:58' + INTERVAL (i * 7919) SECOND AS s FROM range(5000) r(i)) t;
+----
+5000	5000	5000
+
+endloop
+
+query
+SELECT count(*), count(*) FILTER (strptime(strftime(s, '%Y-%m-%d %H:%M:%S.%f'), '%Y-%m-%d %H:%M:%S.%f') = s) FROM (SELECT TIMESTAMP '1969-12-30 23:59:58' + INTERVAL (i * 7919000017) MICROSECOND AS s FROM range(5000) r(i)) t;
+----
+5000	5000
+
+statement ok
+CREATE TABLE days AS SELECT * FROM (VALUES (1, '01/02/2020'), (2, '1/2/2020'), (3, ' 01/02/2020'), (4, '01/02/2020 '), (5, '31/02/2020'), (6, '29/02/2020'), (7, '29/02/2021'), (8, '00/01/2020'), (9, '32/01/2020'), (10, '01/13/2020'), (11, '01/00/2020'), (12, '01-02-2020'), (13, '01/02-2020'), (14, '01/02/0001'), (15, '01/02/20'), (16, 'infinity'), (17, NULL), (18, '01/02/2020x'), (19, ''), (20, '01/02/20200'), (21, '0a/02/2020'), (22, '01/02/202:'), (23, '29/02/1900'), (24, '29/02/2000'), (25, '31/12/9999')) t(i, d);
+
+query
+SELECT i, try_strptime(d, '%d/%m/%Y') FROM days ORDER BY i;
+----
+1	2020-02-01 00:00:00
+2	2020-02-01 00:00:00
+3	2020-02-01 00:00:00
+4	2020-02-01 00:00:00
+5	NULL
+6	2020-02-29 00:00:00
+7	NULL
+8	NULL
+9	NULL
+10	NULL
+11	NULL
+12	NULL
+13	NULL
+14	0001-02-01 00:00:00
+15	0020-02-01 00:00:00
+16	infinity
+17	NULL
+18	NULL
+19	NULL
+20	NULL
+21	NULL
+22	NULL
+23	NULL
+24	2000-02-29 00:00:00
+25	9999-12-31 00:00:00
+
+query
+SELECT i, try_strptime(d || ' 11:59:60', '%d/%m/%Y %H:%M:%S'), try_strptime(d || ' 24:00:00', '%d/%m/%Y %H:%M:%S'), try_strptime(d || ' 23:59:59', '%d/%m/%Y %H:%M:%S') FROM days WHERE i IN (1, 2, 4, 5, 14, 15, 17, 25) ORDER BY i;
+----
+1	NULL	NULL	2020-02-01 23:59:59
+2	NULL	NULL	2020-02-01 23:59:59
+4	NULL	NULL	2020-02-01 23:59:59
+5	NULL	NULL	NULL
+14	NULL	NULL	0001-02-01 23:59:59
+15	NULL	NULL	0020-02-01 23:59:59
+17	NULL	NULL	NULL
+25	NULL	NULL	9999-12-31 23:59:59
+
+query
+SELECT i, count(*), min(s), max(s) FROM (SELECT i, try_strptime(d, '%d/%m/%Y') AS s FROM range(100) r(n), days) t WHERE s IS NOT NULL GROUP BY 1 ORDER BY 1;
+----
+1	100	2020-02-01 00:00:00	2020-02-01 00:00:00
+2	100	2020-02-01 00:00:00	2020-02-01 00:00:00
+3	100	2020-02-01 00:00:00	2020-02-01 00:00:00
+4	100	2020-02-01 00:00:00	2020-02-01 00:00:00
+6	100	2020-02-29 00:00:00	2020-02-29 00:00:00
+14	100	0001-02-01 00:00:00	0001-02-01 00:00:00
+15	100	0020-02-01 00:00:00	0020-02-01 00:00:00
+16	100	infinity	infinity
+24	100	2000-02-29 00:00:00	2000-02-29 00:00:00
+25	100	9999-12-31 00:00:00	9999-12-31 00:00:00
+
+foreach form %d/%m/%Y %d/%m/%Y_%H:%M:%S
+
+query
+SELECT count(*), count(read), count(*) FILTER (read = s) FROM (SELECT s, try_strptime(CASE WHEN i % 1000 < 400 THEN NULL WHEN i % 256 < 3 THEN 'none' WHEN i % 7 = 0 THEN 'x' || strftime(s, '${form}') ELSE strftime(s, '${form}') END, '${form}') AS read FROM (SELECT i, TIMESTAMP '1969-12-25' + INTERVAL (i * 11) DAY AS s FROM range(5000) r(i)) t) t;
+----
+5000	2546	2546
+
+endloop
+
+query
+SELECT count(*), count(*) FILTER (try_strptime(CASE i % 3 WHEN 0 THEN strftime(s, '%Y-%m-%d %H:%M:%S.%f') WHEN 1 THEN left(strftime(s, '%Y-%m-%d %H:%M:%S.%f'), 23) ELSE left(strftime(s, '%Y-%m-%d %H:%M:%S.%f'), 21) END, '%Y-%m-%d %H:%M:%S.%f') = s) FROM (SELECT i, TIMESTAMP '1969-12-25 23:59:58' + INTERVAL (i * 7919500) MILLISECOND AS s FROM range(3000) r(i)) t;
+----
+3000	3000
+
+query
+SELECT i, t, try_strptime(t, '%d.%m.%y'), try_strptime(t, ['%d.%m.%y', '%d.%m.%Y', '%Y']) FROM (VALUES (1, '01.02.68'), (2, '01.02.69'), (3, '01.02.00'), (4, '01.02.99'), (5, '01.02.1999'), (6, '1.2.99'), (7, '2024'), (8, '01.02.9')) v(i, t) ORDER BY i;
+----
+1	01.02.68	2068-02-01 00:00:00	2068-02-01 00:00:00
+2	01.02.69	1969-02-01 00:00:00	1969-02-01 00:00:00
+3	01.02.00	2000-02-01 00:00:00	2000-02-01 00:00:00
+4	01.02.99	1999-02-01 00:00:00	1999-02-01 00:00:00
+5	01.02.1999	NULL	1999-02-01 00:00:00
+6	1.2.99	1999-02-01 00:00:00	1999-02-01 00:00:00
+7	2024	NULL	2024-01-01 00:00:00
+8	01.02.9	2009-02-01 00:00:00	2009-02-01 00:00:00
+
+query
+SELECT i, t, try_strptime(t, '%I:%M %p'), try_strptime(t, '%H:%M') FROM (VALUES (1, '12:00 AM'), (2, '12:00 pm'), (3, '01:30 Am'), (4, '11:59 pM'), (5, '00:10 AM'), (6, '13:10 PM'), (7, '12:60 AM'), (8, '01:00 XM'), (9, '01:00 AN'), (10, '1:00 PM'), (11, '23:15'), (12, '7:05')) v(i, t) ORDER BY i;
+----
+1	12:00 AM	1900-01-01 00:00:00	NULL
+2	12:00 pm	1900-01-01 12:00:00	NULL
+3	01:30 Am	1900-01-01 01:30:00	NULL
+4	11:59 pM	1900-01-01 23:59:00	NULL
+5	00:10 AM	NULL	NULL
+6	13:10 PM	NULL	NULL
+7	12:60 AM	NULL	NULL
+8	01:00 XM	NULL	NULL
+9	01:00 AN	NULL	NULL
+10	1:00 PM	1900-01-01 13:00:00	NULL
+11	23:15	NULL	1900-01-01 23:15:00
+12	7:05	NULL	1900-01-01 07:05:00
+
+query
+SELECT i, try_strptime(t, '%Y-%m-%d %H:%M:%S.%f'), try_strptime(t, '%Y-%m-%d %H:%M:%S.%g') FROM (VALUES (1, '2020-01-02 03:04:05.6'), (2, '2020-01-02 03:04:05.67'), (3, '2020-01-02 03:04:05.678'), (4, '2020-01-02 03:04:05.6789'), (5, '2020-01-02 03:04:05.67890'), (6, '2020-01-02 03:04:05.678901'), (7, '2020-01-02 03:04:05.6789012'), (8, '2020-01-02 03:04:05.'), (9, '2020-01-02 03:04:05'), (10, '2020-01-02 03:04:05.a'), (11, '2020-01-02 03:04:05.6 '), (12, '1960-01-02 03:04:05.000001')) v(i, t) ORDER BY i;
+----
+1	2020-01-02 03:04:05.6	2020-01-02 03:04:05.6
+2	2020-01-02 03:04:05.67	2020-01-02 03:04:05.67
+3	2020-01-02 03:04:05.678	2020-01-02 03:04:05.678
+4	2020-01-02 03:04:05.6789	NULL
+5	2020-01-02 03:04:05.6789	NULL
+6	2020-01-02 03:04:05.678901	NULL
+7	NULL	NULL
+8	NULL	NULL
+9	NULL	NULL
+10	NULL	NULL
+11	2020-01-02 03:04:05.6	2020-01-02 03:04:05.6
+12	1960-01-02 03:04:05.000001	NULL
+
+query
+SELECT i, t, try_strptime(t, '%Y'), try_strptime(t, '%m-%Y'), try_strptime(t, '%Y%m') FROM (VALUES (1, '2024'), (2, '02-2024'), (3, '202402'), (4, '24'), (5, '202413')) v(i, t) ORDER BY i;
+----
+1	2024	2024-01-01 00:00:00	NULL	NULL
+2	02-2024	NULL	2024-02-01 00:00:00	NULL
+3	202402	NULL	NULL	2024-02-01 00:00:00
+4	24	0024-01-01 00:00:00	NULL	NULL
+5	202413	NULL	NULL	NULL
+
+query
+SELECT (try_strptime(t, '%Y-%m-%d') < TIMESTAMP '0001-01-01')::INTEGER FROM (VALUES ('0000-12-31'), ('0001-01-01')) v(t) ORDER BY t;
+----
+1
+0
+
+query
+SELECT i, try_strptime(t, 'epoch%Y'), try_strptime(t, '-%Y'), try_strptime(t, ' %Y'), try_strptime(t, '%Y %m') FROM (VALUES (1, 'epoch2024'), (2, '-2024'), (3, ' 2024'), (4, '2024 02'), (5, '2024  02')) v(i, t) ORDER BY i;
+----
+1	NULL	NULL	NULL	NULL
+2	NULL	2024-01-01 00:00:00	NULL	NULL
+3	NULL	NULL	NULL	NULL
+4	NULL	NULL	NULL	2024-02-01 00:00:00
+5	NULL	NULL	NULL	2024-02-01 00:00:00
+
+query
+SELECT strptime(d, '%d/%m/%Y') FROM days WHERE i IN (1, 6, 14, 16, 17, 25) ORDER BY i;
+----
+2020-02-01 00:00:00
+2020-02-29 00:00:00
+0001-02-01 00:00:00
+infinity
+NULL
+9999-12-31 00:00:00
+
+statement error
+SELECT strptime(d, '%d/%m/%Y') FROM days WHERE i IN (1, 5, 6, 10) ORDER BY i;
+----
+<REGEX>:.*Date out of range: 2020-2-31.*
+
+
+statement error
+SELECT strptime(d, '%d/%m/%Y') FROM days WHERE i IN (1, 6, 10) ORDER BY i;
+----
+<REGEX>:(?s).*Could not parse string "01/13/2020" according to format specifier "%d/%m/%Y".*Month out of range, expected a value between 1 and 12.*
+
+
+statement ok
+DROP TABLE days;

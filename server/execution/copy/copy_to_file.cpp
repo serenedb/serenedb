@@ -14,6 +14,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/functional/function_ref.h>
+#include <absl/hash/hash.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -75,10 +76,10 @@ namespace duckdb {
 // Utility Declarations
 //===--------------------------------------------------------------------===//
 struct VectorOfValuesHashFunction {
-  uint64_t operator()(std::span<const Value> values) const {
-    hash_t result = 0;
+  size_t operator()(std::span<const Value> values) const {
+    size_t result = 0;
     for (auto& val : values) {
-      result ^= val.Hash();
+      result = absl::HashOf(result, val.Hash());
     }
     return result;
   }

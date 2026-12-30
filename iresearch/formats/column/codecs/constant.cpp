@@ -242,16 +242,15 @@ void Filter(const ColumnSegment& segment, ColumnScanState& state,
 }
 
 FrameRuns RunsAt(const ColumnSegment&, ColumnScanState& state,
-                 duckdb::TableFilterState*) {
+                 duckdb::TableFilterState*, bool) {
   const auto& rows = utils::downCast<Scanned>(*state.scan_state).rows;
   return {.ends = {&rows, 1}, .end = rows};
 }
 
 template<typename T>
-void RunValues(const ColumnSegment& segment, ColumnScanState& state, uint32_t,
-               std::span<const uint64_t>, idx_t count, duckdb::Vector& result,
-               idx_t at) {
-  Scan<T>(segment, state, count, result, at,
+void RunValues(const ColumnSegment& segment, ColumnScanState& state,
+               const PickedRuns& picked, duckdb::Vector& result, idx_t at) {
+  Scan<T>(segment, state, picked.count, result, at,
           duckdb::ScanVectorType::SCAN_FLAT_VECTOR);
 }
 

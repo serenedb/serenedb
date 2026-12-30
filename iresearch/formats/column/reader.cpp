@@ -819,6 +819,12 @@ void ScanWithSpare(duckdb::ValidityMask& result, duckdb::ValidityMask& spare,
   spare = std::move(result);
 }
 
+void Note(std::atomic<uint32_t>& note, uint64_t rows) noexcept {
+  if (note.load(std::memory_order_relaxed) != rows) {
+    note.store(static_cast<uint32_t>(rows), std::memory_order_relaxed);
+  }
+}
+
 }  // namespace
 
 void ColumnReader::NewOutputVector(ScanState& s) const {
@@ -925,7 +931,8 @@ void ColumnReader::OpenAt(ScanState& s, uint64_t row) const {
 }
 
 std::optional<codecs::FrameRuns> ColumnReader::Runs(
-  ScanState& s, uint64_t row, duckdb::TableFilterState* filter_state) const {
+  ScanState& s, uint64_t row, duckdb::TableFilterState* filter_state,
+  bool few_rows) const {
   const auto window = Locate(row, s.window);
   const auto& block = _segments[window.block];
   const auto runs_at = Functions(window.block, s.column).runs;
@@ -933,10 +940,13 @@ std::optional<codecs::FrameRuns> ColumnReader::Runs(
     return std::nullopt;
   }
   OpenAt(s, row);
-  auto runs = runs_at(*s.segments.back(), s.st, filter_state);
+  auto runs = runs_at(*s.segments.back(), s.st, filter_state, few_rows);
+  if (runs.ends.empty() && runs.begin == row - window.begin) {
+    return std::nullopt;
+  }
   if (row == window.begin && !runs.ends.empty()) {
-    NoteDifferentRows(window.block, runs.ends.size() * block.tuple_count /
-                                      (runs.end - runs.begin));
+    Note(_notes[window.block].runs,
+         runs.ends.size() * block.tuple_count / (runs.end - runs.begin));
   }
   runs.begin += window.begin;
   runs.end += window.begin;
@@ -953,9 +963,22 @@ codecs::BlockEntries ColumnReader::Entries(
   OpenAt(s, row);
   const auto entries = entries_of(*s.segments.back(), s.st, filter_state);
   if (entries.total != 0) {
-    NoteDifferentRows(block, entries.total);
+    Note(_notes[block].entries, entries.total);
   }
   return entries;
+}
+
+bool ColumnReader::FilterRuns(ScanState& s, const codecs::PickedRuns& picked,
+                              duckdb::TableFilterState& filter_state,
+                              duckdb::SelectionVector& passed,
+                              duckdb::idx_t& kept) const {
+  const auto& segment = *s.segments.back();
+  const auto filter_runs = segment.function.filter_runs;
+  if (!filter_runs) {
+    return false;
+  }
+  kept = filter_runs(segment, s.st, picked, filter_state, passed);
+  return true;
 }
 
 void ColumnReader::EntryValues(ScanState& s, uint32_t first,
@@ -965,20 +988,17 @@ void ColumnReader::EntryValues(ScanState& s, uint32_t first,
   segment.function.entry_values(segment, s.st, first, count, result);
 }
 
-void ColumnReader::RunValues(ScanState& s, uint32_t first,
-                             std::span<const uint64_t> ended,
-                             duckdb::idx_t count, duckdb::Vector& result,
-                             duckdb::idx_t at) const {
+void ColumnReader::RunValues(ScanState& s, const codecs::PickedRuns& picked,
+                             duckdb::Vector& result, duckdb::idx_t at) const {
   const auto& segment = *s.segments.back();
-  segment.function.run_values(segment, s.st, first, ended, count, result, at);
+  segment.function.run_values(segment, s.st, picked, result, at);
 }
 
-void ColumnReader::NoteDifferentRows(size_t block,
-                                     uint64_t rows) const noexcept {
-  auto& note = _notes[block].different_rows;
-  if (note.load(std::memory_order_relaxed) != rows) {
-    note.store(static_cast<uint32_t>(rows), std::memory_order_relaxed);
-  }
+bool ColumnReader::NullsApart(size_t block) const noexcept {
+  const auto& segment = _segments[block];
+  return segment.statistics.CanHaveNull() &&
+         segment.codec->decompression.validity ==
+           codecs::CompressionValidity::RequiresValidity;
 }
 
 uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
@@ -992,12 +1012,12 @@ uint64_t ColumnReader::DifferentRows(bool alone) const noexcept {
   }
   uint64_t rows = 0;
   for (size_t block = 0; block != _segments.size(); ++block) {
-    const auto& segment = _segments[block];
-    const auto noted =
-      alone || segment.codec->decompression.runs
-        ? _notes[block].different_rows.load(std::memory_order_relaxed)
-        : 0;
-    rows += noted != 0 ? noted : segment.tuple_count;
+    const auto& notes = _notes[block];
+    auto noted = alone ? notes.entries.load(std::memory_order_relaxed) : 0;
+    if (noted == 0) {
+      noted = notes.runs.load(std::memory_order_relaxed);
+    }
+    rows += noted != 0 ? noted : _segments[block].tuple_count;
   }
   return rows;
 }

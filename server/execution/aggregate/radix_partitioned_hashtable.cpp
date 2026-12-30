@@ -1775,8 +1775,12 @@ void MaybeRepartition(ClientContext& context, RadixHTGlobalSinkState& gstate,
   }
 
   // We're out-of-sync with the global radix bits, repartition
+  const auto reads_rows_again =
+    !combine && gstate.radix_ht.op.group_limit.limit.IsValid();
   ht.SetRadixBits(global_radix_bits);
-  ht.Repartition();
+  ht.Repartition(reads_rows_again
+                   ? TupleDataPinProperties::KEEP_EVERYTHING_PINNED
+                   : TupleDataPinProperties::UNPIN_AFTER_DONE);
 }
 
 static void AbandonRows(ClientContext& context, RadixHTGlobalSinkState& gstate,
@@ -1937,7 +1941,15 @@ SinkResultType RadixPartitionedHashTable::SinkGroups(
   }
 
   auto& ht = *lstate.ht;
-  const auto limit_use = gstate.limit_use.load(std::memory_order_acquire);
+  auto limit_use = gstate.limit_use.load(std::memory_order_acquire);
+  SDB_IF_FAILURE("limit_groups_once_divided") {
+    if (gstate.first_groups && lstate.table_count == 1) {
+      limit_use = LimitUse::UNDECIDED;
+    } else if (gstate.first_groups && !lstate.first_groups) {
+      auto& pool = BufferPool::Get();
+      pool.MissingFor(gstate.context, pool.GetMaxMemory());
+    }
+  }
   if (gstate.found_groups) {
     if (!lstate.found_groups) {
       lstate.found_groups = std::make_unique<irs::FoundGroups>(

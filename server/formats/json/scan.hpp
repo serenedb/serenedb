@@ -58,7 +58,6 @@ struct JSONScanData : public TableFunctionData {
 
   //! The set of keys to extract (case sensitive)
   std::vector<std::string> key_names;
-  bool names_differ_only_in_case = false;
   //! For JSONRecordType::FEATURES: where each column reads its value from, in
   //! bind order
   std::vector<JSONFeatureColumn> feature_columns;
@@ -81,6 +80,7 @@ struct JSONScanData : public TableFunctionData {
   bool has_unseen_files = false;
   //! Whether the structure describes every record of the files it comes from
   bool saw_every_record = false;
+  bool names_differ_only_in_case = false;
   //! The detected structure - only set when "keep_structure" is set and the
   //! schema was auto-detected
   std::unique_ptr<JSONStructureNode> structure;

@@ -182,7 +182,7 @@ The standard `pg_indexes` view also lists them (alongside the primary-key index)
 
 <DocCallout type="info">
 
-An inverted index on a table has no storage of its own, so `pg_relation_size()` and `pg_indexes_size()` count it as `0`; its data is part of `pg_relation_size()` of the table. `pg_relation_size()` of an inverted index on a view returns its size on disk, and `pg_indexes_size()` of a view returns `0`.
+An inverted index on a table has no storage of its own. Its bytes count toward `pg_relation_size()` of the table, so `pg_relation_size()` of the index and `pg_indexes_size()` of the table both return `0`. For an inverted index on a view, `pg_relation_size()` returns the index's size on disk. Both `pg_indexes_size()` and `pg_total_relation_size()` of the view return the sum of its indexes' sizes.
 
 </DocCallout>
 

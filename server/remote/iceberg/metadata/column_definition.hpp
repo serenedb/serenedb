@@ -43,6 +43,7 @@ struct IcebergColumnDefinition {
 
   rest_api_objects::StructField ToRESTObject() const;
   MultiFileColumnDefinition GetMultiFileColumnDefinition() const;
+  Value GetFieldIds(bool with_nullability) const;
   std::unique_ptr<IcebergColumnDefinition> Copy() const;
   bool Equals(const IcebergColumnDefinition& other) const;
   void SetWriteDefault(const Value& default_value, idx_t iceberg_version);

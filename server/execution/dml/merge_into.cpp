@@ -14,6 +14,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include <optional>
+
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/utils/sync/lazy.hpp"
@@ -586,66 +588,57 @@ void PhysicalMergeInto::ComputeMatches(const MergeIntoGlobalState& global_state,
                                        MergeIntoLocalState& local_state,
                                        DataChunk& chunk) const {
   auto& match_results = local_state.match_results;
-
-  // for each row, figure out if we have generated a match or not
   auto& matched = match_results[0];
   auto& not_matched = match_results[1];
   auto& not_matched_by_source = match_results[2];
-
-  matched.count = 0;
+  const auto rows = chunk.size();
+  matched.count = rows;
   not_matched.count = 0;
   not_matched_by_source.count = 0;
 
   // The first row-ID component is also the target-presence marker and must be
   // non-NULL for target rows.
-  auto row_id_validity = chunk.data[row_id_index].Validity();
+  const auto targets = chunk.data[row_id_index].Validity();
+  std::optional<VectorValidityIterator> sources;
   if (source_marker.IsValid()) {
-    // source marker - check both row id and source marker
-    auto source_marker_validity =
-      chunk.data[source_marker.GetIndex()].Validity();
-    for (idx_t i = 0; i < chunk.size(); i++) {
-      if (!source_marker_validity.IsValid(i)) {
-        // source marker is NULL - no source match
-        not_matched_by_source.sel.set_index(not_matched_by_source.count++, i);
-      } else if (!row_id_validity.IsValid(i)) {
-        // target marker is NULL - no target match
-        not_matched.sel.set_index(not_matched.count++, i);
-      } else {
-        // match
-        matched.sel.set_index(matched.count++, i);
-      }
+    sources = chunk.data[source_marker.GetIndex()].Validity();
+  }
+  const auto* removed = global_state.RemovedRows();
+  std::optional<VectorIterator<int64_t>> row_ids;
+  if (removed) {
+    row_ids = chunk.data[row_id_index].Values<int64_t>();
+  }
+  if (removed || targets.CanHaveNull() || (sources && sources->CanHaveNull())) {
+    idx_t both = 0;
+    idx_t only_source = 0;
+    idx_t only_target = 0;
+    for (idx_t i = 0; i < rows; ++i) {
+      const bool has_source = !sources || sources->IsValid(i);
+      const bool has_target =
+        targets.IsValid(i) &&
+        !(removed && removed->Contains(row_ids->GetValueUnsafe(i)));
+      matched.sel.set_index(both, i);
+      not_matched.sel.set_index(only_source, i);
+      not_matched_by_source.sel.set_index(only_target, i);
+      both += has_source && has_target;
+      only_source += has_source && !has_target;
+      only_target += !has_source;
     }
-  } else {
-    // no source marker - only check row-ids
-    for (idx_t i = 0; i < chunk.size(); i++) {
-      if (row_id_validity.IsValid(i)) {
-        // match
-        matched.sel.set_index(matched.count++, i);
-      } else {
-        // no match
-        not_matched.sel.set_index(not_matched.count++, i);
-      }
-    }
+    matched.count = both;
+    not_matched.count = only_source;
+    not_matched_by_source.count = only_target;
   }
 
-  if (const auto* removed = global_state.RemovedRows()) {
-    const auto row_ids = chunk.data[row_id_index].Values<int64_t>();
-    const auto count = std::exchange(matched.count, 0);
-    for (idx_t m = 0; m < count; ++m) {
-      const auto i = matched.sel.get_index(m);
-      auto& target =
-        removed->Contains(row_ids.GetValueUnsafe(i)) ? not_matched : matched;
-      target.sel.set_index(target.count++, i);
-    }
-  }
-
-  // reset and slice chunks
   for (auto& match : match_results) {
     if (match.count == 0) {
       continue;
     }
     match.chunk->Reset();
-    match.chunk->Slice(chunk, match.sel, match.count);
+    if (match.count == rows) {
+      match.chunk->Reference(chunk);
+    } else {
+      match.chunk->Slice(chunk, match.sel, match.count);
+    }
   }
 }
 

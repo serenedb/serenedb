@@ -43,7 +43,7 @@ struct alignas(kIndexAlignment) Header {
 };
 
 #ifdef __APPLE__
-constexpr std::size_t kCapacity = std::size_t{4} << 20;
+constexpr std::size_t kCapacity = std::size_t{8} << 20;
 
 struct Region {
   Header header{.capacity = kCapacity};

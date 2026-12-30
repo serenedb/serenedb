@@ -457,6 +457,56 @@ def test_a_test_waits_as_many_times_longer_as_its_build_runs_slower(monkeypatch,
     assert argvs[0][argvs[0].index("--retry-scale") + 1] == "8"
 
 
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_record_can_ask_for_the_platform_it_needs(monkeypatch, tmp_path, platform):
+    monkeypatch.setattr(sqllogic, "runner_binary", lambda ctx: "sqllogictest")
+    monkeypatch.setattr(sqllogic.sys, "platform", platform)
+    ctx = SimpleNamespace(root=tmp_path, config=SimpleNamespace(slowdown=1.0),
+                          timing=SimpleNamespace(expect=lambda unit: 1.0))
+    args = SimpleNamespace(override=False)
+    server = SimpleNamespace(host="127.0.0.1", port=1, ssl_port=None, pid=lambda: 1, alive=lambda: True,
+                             stop=lambda: None)
+    argvs = [sqllogic._runner_args(ctx, args, "sdb/a.test", "pg-wire-simple", server, {})]
+
+    def spawn(argv, **kwargs):
+        argvs.append(argv)
+        raise InterruptedError
+
+    monkeypatch.setattr(fuzz, "Server", lambda *args, **kwargs: SimpleNamespace(start=lambda: server))
+    monkeypatch.setattr(fuzz.proc, "spawn", spawn)
+    r = SimpleNamespace(env={}, exec=lambda argv, **kwargs: argvs.append(argv), log=tmp_path / "log.txt",
+                        outcome=lambda res: Outcome(PASSED, ""), dir=tmp_path, profile_dir=tmp_path,
+                        deadline=math.inf, cancelled=lambda: False)
+    sqllogic._duck_run(ctx, args, "duck/a.test")(r)
+    with pytest.raises(InterruptedError):
+        fuzz._cancellation_run(ctx, ["sdb/a.test"], "pg-wire-simple", 60)(r)
+    labels = [[argv[i + 1] for i, arg in enumerate(argv) if arg == "--label"] for argv in argvs]
+    assert labels == [["serenedb", platform], ["duckdb", platform], ["serenedb", platform]]
+
+
+@pytest.mark.parametrize("cores, threads", [(3, 8), (8, 0), (64, 0)])
+def test_a_sql_test_can_count_on_eight_threads_however_few_cores_the_machine_has(
+        monkeypatch, tmp_path, cores, threads):
+    started = []
+
+    def start(*args, threads, **kwargs):
+        started.append(threads)
+        raise InterruptedError
+
+    monkeypatch.setattr(sqllogic, "cpu_count", lambda: cores)
+    for name in ("Server", "ServerPool", "RestartingServer"):
+        monkeypatch.setattr(sqllogic, name, start)
+    ctx = SimpleNamespace(jobs=1, config=SimpleNamespace(units_per_server=4))
+    args = SimpleNamespace(server=None, servers=1)
+    r = SimpleNamespace(dir=tmp_path, profile_dir=tmp_path)
+    for run in (lambda: sqllogic.fixture_factories(ctx, args)["servers"](ctx),
+                lambda: sqllogic._private_run(ctx, args, "sdb/a.test", "pg-wire-simple", None)(r),
+                lambda: sqllogic._recovery_run(ctx, args, "recovery/a.test")(r)):
+        with pytest.raises(InterruptedError):
+            run()
+    assert started == [threads] * 3
+
+
 def test_a_shared_serened_crash_is_found_elsewhere_by_its_signature_and_a_test_by_its_name(monkeypatch, tmp_path):
     rows = [{"unit": "server:servers:0", "suite": "server", "status": CRASHED, "attempt": 0,
              "signature": "SIGSEGV in x"},
@@ -694,6 +744,7 @@ def test_the_duck_suite_runs_every_duck_file_on_duckdb_with_bounded_threads(monk
                         outcome=lambda res: Outcome(PASSED, ""))
     assert units[0].run(r).status == PASSED
     assert calls == [(["slt", "duck/any/a.test", "--engine", "duckdb", "--jobs", "1", "--label", "duckdb",
+                       "--label", sys.platform,
                        "--shutdown-timeout", "60", "--retry-scale", "1"], sqllogic.THREADS, base)]
     monkeypatch.delenv("DUCKDB_LIB_DIR")
     with pytest.raises(SystemExit, match="DUCKDB_LIB_DIR"):

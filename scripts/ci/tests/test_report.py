@@ -86,6 +86,15 @@ def test_a_failed_job_finds_its_arm64_and_check_results():
     assert "- ❌ **tsan**: failure before any test result" in body
 
 
+def test_a_job_that_got_no_machine_makes_the_run_red_and_a_skipped_one_does_not():
+    needs = {"perf": {"result": "success"}, "macos": {"result": "abandoned"}, "release": {"result": "skipped"}}
+    body, summary = report.build_report([shard("perf")], [unit("perf", "passed")], needs, "https://example.com/runs/1")
+    assert "- ❌ **macos**: GitHub had no machine for it" in body
+    assert "release" not in body
+    assert summary["verdict"].startswith("❌")
+    assert report.statuses(needs)["tests"] == "failure"
+
+
 def test_the_benchmarks_stay_out_of_the_verdict_and_the_status_of_the_tests(tmp_path, monkeypatch):
     shards = [shard("perf"), shard("bench")]
     needs = {"perf": {"result": "success"}, "bench": {"result": "failure"}}

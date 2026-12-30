@@ -250,7 +250,6 @@ template<typename T, typename PARSE>
 bool LeanParses(const LeanSource& source, idx_t count, PARSE parse) {
   D_ASSERT(!source.rows);
   const LeanFields fields(source);
-  T out;
   for (idx_t row = source.first; row < source.first + count; row++) {
     const char* value;
     idx_t size;
@@ -259,7 +258,7 @@ bool LeanParses(const LeanSource& source, idx_t count, PARSE parse) {
       case LeanField::VALUE:
         if ((quoted && source.doubled &&
              memchr(value, source.escape_probe, size)) ||
-            !parse(value, size, out)) {
+            !TakesValue<T>(parse, value, size)) {
           return false;
         }
         break;
@@ -2552,7 +2551,7 @@ bool CsvScan::ColumnParses(idx_t column, idx_t first, idx_t count) const {
   }
   auto context = sniff_context;
   context.limit = values.limit;
-  return WithValueCheck(
+  return WithValueParser<TextForm::DuckDBStrict>(
     sniffed.type, context, [&]<typename T>(ParsedAs<T>, auto parse) {
       if constexpr (std::is_same_v<T, date_t> ||
                     std::is_same_v<T, timestamp_t>) {

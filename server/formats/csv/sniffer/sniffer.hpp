@@ -162,6 +162,7 @@ class CSVSniffer {
   //! Number of lines sniffed in this sniffer
   idx_t lines_sniffed;
   std::optional<CSVError> Detect();
+  HasType DetectedDates() const;
   //! Sets the result options
   void SetResultOptions() const;
   void SetFileOptions(const DialectOptions& sniffed) const;

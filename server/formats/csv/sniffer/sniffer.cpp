@@ -89,30 +89,41 @@ void MatchAndReplaceUserSetVariables(DialectOptions& original,
                     "Timestamp Format", error);
   }
 }
+
+HasType CSVSniffer::DetectedDates() const {
+  HasType found;
+  for (const auto& type : detected_types) {
+    found.date |= type.id() == LogicalTypeId::DATE;
+    found.timestamp |= type.id() == LogicalTypeId::TIMESTAMP;
+  }
+  return found;
+}
+
 // Set the CSV Options in the reference
 void CSVSniffer::SetResultOptions() const {
-  bool found_date = false;
-  bool found_timestamp = false;
-  for (auto& type : detected_types) {
-    if (type == LogicalType::DATE) {
-      found_date = true;
-    } else if (type == LogicalType::TIMESTAMP) {
-      found_timestamp = true;
-    }
-  }
+  const auto found = DetectedDates();
   MatchAndReplaceUserSetVariables(
     options.dialect_options, best_candidate->GetStateMachine().dialect_options,
-    options.sniffer_user_mismatch_error, found_date, found_timestamp);
+    options.sniffer_user_mismatch_error, found.date, found.timestamp);
   options.dialect_options.num_cols =
     best_candidate->GetStateMachine().dialect_options.num_cols;
 }
 
 void CSVSniffer::SetFileOptions(const DialectOptions& sniffed) const {
   auto& dialect = options.dialect_options;
-  for (auto& [type, format] : dialect.date_format) {
-    if (absl::c_linear_search(detected_types, LogicalType(type))) {
-      format.Set(sniffed.date_format.at(type).GetValue(), false);
+  const auto take_format = [&](LogicalTypeId type) {
+    auto& kept = dialect.date_format.at(type);
+    const auto& format = sniffed.date_format.at(type).GetValue();
+    if (kept.GetValue().format_specifier != format.format_specifier) {
+      kept.Set(format, false);
     }
+  };
+  const auto found = DetectedDates();
+  if (found.date) {
+    take_format(LogicalTypeId::DATE);
+  }
+  if (found.timestamp) {
+    take_format(LogicalTypeId::TIMESTAMP);
   }
   if (!sniffed.header.GetValue()) {
     dialect.header.Set(false, false);

@@ -290,7 +290,6 @@ static bool ParsesWithoutDetection(const LogicalType& type,
 template<typename T, typename PARSE>
 static idx_t FirstUnparsed(const string_t* values, const ValidityMask& validity,
                            idx_t row, idx_t end, PARSE&& parse) {
-  T out;
   for (; row < end; row++) {
     if (!validity.RowIsValid(row)) {
       continue;
@@ -299,7 +298,7 @@ static idx_t FirstUnparsed(const string_t* values, const ValidityMask& validity,
     if constexpr (requires { parse.limit; }) {
       parse.limit = TextParse::Limit(text);
     }
-    if (!parse(text.GetData(), text.GetSize(), out)) {
+    if (!TakesValue<T>(parse, text.GetData(), text.GetSize())) {
       break;
     }
   }
@@ -309,11 +308,12 @@ static idx_t FirstUnparsed(const string_t* values, const ValidityMask& validity,
 static idx_t FirstUnparsedValue(const LogicalType& type, const string_t* values,
                                 const ValidityMask& validity, idx_t row,
                                 idx_t end, const ValueParseContext& context) {
-  WithValueCheck(type, context, [&](auto parsed, auto parse) {
-    row = FirstUnparsed<typename decltype(parsed)::type>(values, validity, row,
-                                                         end, parse);
-    return true;
-  });
+  WithValueParser<TextForm::DuckDBStrict>(
+    type, context, [&](auto parsed, auto parse) {
+      row = FirstUnparsed<typename decltype(parsed)::type>(values, validity,
+                                                           row, end, parse);
+      return true;
+    });
   return row;
 }
 

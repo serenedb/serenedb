@@ -1,6 +1,6 @@
 control substitution on
 
-# description: GROUP BY ... ORDER BY count(*) DESC LIMIT over more groups than fit into memory counts its keys first: it writes no temporary files while 8 bytes per row fit, and only these when they don't
+# description: GROUP BY ... ORDER BY count(*) DESC LIMIT over more groups than fit into memory counts its keys first: it writes no temporary files while 8 bytes per row fit, and only these when they don't; a frequent group whose list has to leave memory comes back whole
 
 statement ok
 SET temp_directory = '${__TEST_DIR__}/counts_first_tmp';
@@ -55,3 +55,22 @@ numbers	texts	short_of_memory
 0	0	t
 
 endloop
+
+statement ok
+SET threads = 4;
+
+statement ok
+SET memory_limit = '4GB';
+
+statement ok
+CREATE TABLE lists AS SELECT CASE WHEN hash(i) % 10 < 3 THEN 77 ELSE i * 1000003 END::BIGINT AS k, i::BIGINT AS v FROM range(1000000) r(i);
+
+statement ok
+SET memory_limit = '60MB';
+
+query
+SELECT count(*) AS groups, max(c) AS most, max(length(positions)) AS longest
+FROM (SELECT k, count(*) AS c, string_agg(v::VARCHAR, ',') AS positions FROM lists GROUP BY k ORDER BY count(*) DESC LIMIT 200) q;
+----
+groups	most	longest
+200	299875	2065883

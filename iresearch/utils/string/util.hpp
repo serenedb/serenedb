@@ -112,10 +112,9 @@ class StringUtil {
 
   static constexpr double kSimilarityThreshold = 0.5;
 
-  //! Get the top-n strings (sorted by the given score distance) from a set of
-  //! scores. The scores should be normalized between 0.0 and 1.0, where 1.0 is
-  //! the highest score At least one entry is returned (if there is one).
-  //! Strings are only returned if they have a score higher than the threshold.
+  //! The strings with the n highest scores, the highest first: at least one if
+  //! there is any, and otherwise only those with a score of the threshold or
+  //! more
   static std::vector<std::string> TopNStrings(
     std::vector<std::pair<std::string, double>> scores, idx_t n = 5,
     double threshold = kSimilarityThreshold);

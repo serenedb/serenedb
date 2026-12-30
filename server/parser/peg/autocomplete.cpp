@@ -39,7 +39,7 @@ bool PreferCaseMatching(SuggestionState suggestion_state) {
 static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
   std::vector<AutoCompleteCandidate> available_suggestions,
   const std::string& prefix, AutoCompleteParameters& parameters) {
-  std::vector<std::pair<std::string, idx_t>> scores;
+  std::vector<std::pair<std::string, double>> scores;
   scores.reserve(available_suggestions.size());
 
   case_insensitive_map_t<idx_t> matches;
@@ -82,7 +82,7 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
     }
     score += match_score;
     suggestion.score = match_score;
-    scores.emplace_back(std::move(str), score);
+    scores.emplace_back(std::move(str), -static_cast<double>(score));
   }
   idx_t fuzzy_suggestion_count = parameters.max_suggestion_count;
   if (parameters.suggestion_contains_files) {
@@ -92,7 +92,8 @@ static std::vector<AutoCompleteSuggestion> ComputeSuggestions(
     parameters.max_exact_suggestion_count, fuzzy_suggestion_count);
 
   std::vector<AutoCompleteSuggestion> results;
-  auto top_strings = StringUtil::TopNStrings(scores, suggestion_count, 999);
+  auto top_strings =
+    StringUtil::TopNStrings(std::move(scores), suggestion_count, -999);
   for (auto& result : top_strings) {
     auto entry = matches.find(result);
     if (entry == matches.end()) {

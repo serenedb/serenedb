@@ -409,31 +409,22 @@ std::string StringUtil::CandidatesErrorMessage(
   std::span<const std::string> strings, std::string_view target,
   std::string_view message_prefix, idx_t n) {
   static constexpr idx_t kThreshold = 5;
-  std::vector<std::pair<std::string_view, idx_t>> distances;
-  distances.reserve(strings.size());
+  std::vector<std::pair<std::string, double>> scores;
+  scores.reserve(strings.size());
   idx_t best = std::numeric_limits<idx_t>::max();
-  idx_t worst = kThreshold;
   for (const std::string_view str : strings) {
     const idx_t limit = std::max(best, kThreshold);
     const idx_t distance =
       irs::EditDistance(irs::kLcs, irs::TextUnit::ByteToLower,
                         str.substr(0, target.size()), target, limit);
     if (distance <= limit) {
-      distances.emplace_back(str, distance);
+      scores.emplace_back(str, -static_cast<double>(distance));
       best = std::min(best, distance);
-      worst = std::max(worst, distance);
     }
   }
-  const auto score_of = [&](idx_t distance) {
-    return 1.0 - static_cast<double>(distance) / static_cast<double>(worst);
-  };
-  std::vector<std::pair<std::string, double>> scores;
-  scores.reserve(distances.size());
-  for (const auto& [str, distance] : distances) {
-    scores.emplace_back(str, score_of(distance));
-  }
   return CandidatesMessage(
-    TopNStrings(std::move(scores), n, score_of(kThreshold)), message_prefix);
+    TopNStrings(std::move(scores), n, -static_cast<double>(kThreshold)),
+    message_prefix);
 }
 
 //! Converts a single JSON value to its string representation: scalars become

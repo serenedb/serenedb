@@ -58,8 +58,8 @@
 
 namespace duckdb::ext_arrow {
 
-inline constexpr idx_t ARROW_BATCH_STATS_MIN_ESTIMATE = 64;
-inline constexpr idx_t ARROW_BATCH_STATS_ALLOCATION_ALIGNMENT = 64;
+inline constexpr int64_t ARROW_BATCH_STATS_MIN_ESTIMATE = 64;
+inline constexpr int64_t ARROW_BATCH_STATS_ALLOCATION_ALIGNMENT = 64;
 
 struct ArrowBatchStats {
   // Set by ArrowBatchStatsInit
@@ -147,10 +147,8 @@ static inline void ArrowBatchStatsAdd(struct ArrowBatchStats* stats,
 
 static inline int64_t ArrowBatchStatsPeakReadMemoryBytes(
   const struct ArrowBatchStats* stats) {
-  const int64_t pair =
-    stats->max_batch_pair_peak > ARROW_BATCH_STATS_MIN_ESTIMATE
-      ? stats->max_batch_pair_peak
-      : ARROW_BATCH_STATS_MIN_ESTIMATE;
+  const auto pair =
+    std::max(stats->max_batch_pair_peak, ARROW_BATCH_STATS_MIN_ESTIMATE);
   return pair + (ARROW_BATCH_STATS_ALLOCATION_ALIGNMENT - 1) *
                   stats->allocations_per_batch;
 }

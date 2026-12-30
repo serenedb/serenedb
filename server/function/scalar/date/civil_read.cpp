@@ -21,6 +21,7 @@
 #include "server/function/scalar/date/civil_read.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/dynamic_annotations.h>
 #include <absl/strings/ascii.h>
 
 #include <iterator>
@@ -129,6 +130,16 @@ bool AllOfSize(std::span<const duckdb::string_t> texts, uint32_t size) {
   return all;
 }
 
+void AllowReadingNulls(const duckdb::string_t* texts,
+                       const duckdb::ValidityMask& validity, size_t begin,
+                       size_t end) {
+  for (size_t row = begin; row < end; ++row) {
+    if (!validity.RowIsValid(row)) {
+      ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(texts + row, sizeof *texts);
+    }
+  }
+}
+
 const duckdb::string_t* GatherTexts(
   const ReadPlan& plan, const duckdb::string_t& example,
   const duckdb::UnifiedVectorFormat& input, size_t begin, size_t rows,
@@ -138,9 +149,12 @@ const duckdb::string_t* GatherTexts(
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(input);
   const uint32_t size = plan.layout.size;
   if (!input.sel->IsSet() && (!plan.inlined || rows % 2 == 0)) {
-    const bool checks_size = plan.inlined && !plan.cuts_longer;
-    if (checks_size || (input.validity.CheckAllValid(begin + rows, begin) &&
-                        AllOfSize({texts + begin, rows}, size))) {
+    if (plan.inlined && !plan.cuts_longer) {
+      AllowReadingNulls(texts, input.validity, begin, begin + rows);
+      return texts + begin;
+    }
+    if (input.validity.CheckAllValid(begin + rows, begin) &&
+        AllOfSize({texts + begin, rows}, size)) {
       return texts + begin;
     }
   }

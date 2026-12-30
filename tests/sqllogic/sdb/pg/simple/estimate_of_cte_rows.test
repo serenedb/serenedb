@@ -17,9 +17,8 @@ EXPLAIN (FORMAT compact) WITH ins AS (INSERT INTO ecr_new SELECT * FROM ecr_rows
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: ins; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT; Run To Completion: true
-  PROJECTION (est=20000) Projections: cust
-    INSERT
-      IRESEARCH_SCAN (est=20000) Table: ecr_rows; Projections: id, cust
+  INSERT
+    IRESEARCH_SCAN (est=20000) Table: ecr_rows; Projections: id, cust
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     HASH_JOIN (est=200) Join Type: INNER; Conditions: cust = id
       CTE_SCAN (est=20000) CTE Index: 0
@@ -30,9 +29,8 @@ EXPLAIN (FORMAT compact) WITH del AS (DELETE FROM ecr_rows RETURNING cust) SELEC
 ----
 QUERY PLAN
 CTE (est=1) CTE Name: del; Table Index: 0; Execution Mode: PIPELINE_DEPENDENT; Run To Completion: true
-  PROJECTION (est=20000) Projections: cust
-    DELETE Table: ecr_rows; Row Ids: ASSUME_UNIQUE
-      IRESEARCH_SCAN (est=20000) Table: ecr_rows
+  DELETE Table: ecr_rows; Row Ids: ASSUME_UNIQUE
+    IRESEARCH_SCAN (est=20000) Table: ecr_rows; Projections: rowid, cust
   UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
     HASH_JOIN (est=200) Join Type: INNER; Conditions: cust = id
       CTE_SCAN (est=20000) CTE Index: 0

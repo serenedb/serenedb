@@ -35,9 +35,12 @@ class PipeFile : private PipeFileSystemHolder, public FileHandle {
                     FileCompressionType candidate_p)
     : FileHandle(pipe_fs, child_handle_p->path, child_handle_p->GetFlags()),
       child_handle(std::move(child_handle_p)),
-      context(context_p),
-      codecs(codecs_p),
-      candidate(std::move(candidate_p)) {}
+      context(context_p) {
+    if (codecs_p) {
+      reader = std::make_unique<FileStreamReader>(*codecs_p, path,
+                                                  std::move(candidate_p));
+    }
+  }
 
   std::unique_ptr<FileHandle> child_handle;
 
@@ -53,46 +56,12 @@ class PipeFile : private PipeFileSystemHolder, public FileHandle {
 
  private:
   QueryContext context;
-  optional_ptr<FileSystem> codecs;
-  FileCompressionType candidate;
-  char small[FileStreamDecoder::SIGNATURE_SIZE];
-  std::string_view remaining;
+  std::unique_ptr<FileStreamReader> reader;
 };
 
 int64_t PipeFile::ReadChunk(void* buffer, int64_t nr_bytes) {
-  if (!nr_bytes) {
-    return 0;
-  }
-  if (codecs) {
-    auto* prefix = NumericCast<idx_t>(nr_bytes) >= sizeof(small)
-                     ? static_cast<char*>(buffer)
-                     : small;
-    idx_t size = 0;
-    FileCompressionType detected;
-    do {
-      const auto n =
-        child_handle->Read(context, prefix + size, sizeof(small) - size);
-      size += NumericCast<idx_t>(n);
-      detected = FileStreamDecoder::Detect({prefix, size}, !n, candidate);
-    } while (detected.IsAutoDetect());
-    auto registry = std::exchange(codecs, nullptr);
-    if (detected.IsCompressed()) {
-      auto fs = registry->GetCompressedFileSystem(detected, path);
-      child_handle =
-        fs->OpenCompressedFile(context, std::move(child_handle), false);
-      downCast<CompressedFile>(*child_handle).Prime({prefix, size});
-    } else if (prefix == buffer || !size) {
-      return NumericCast<int64_t>(size);
-    } else {
-      remaining = {small, size};
-    }
-  }
-  if (!remaining.empty()) {
-    auto count =
-      std::min<idx_t>(remaining.size(), NumericCast<idx_t>(nr_bytes));
-    memcpy(buffer, remaining.data(), count);
-    remaining.remove_prefix(count);
-    return NumericCast<int64_t>(count);
+  if (reader) {
+    return reader->Read(context, *child_handle, buffer, nr_bytes);
   }
   return child_handle->Read(context, buffer,
                             UnsafeNumericCast<idx_t>(nr_bytes));

@@ -25,6 +25,17 @@ namespace duckdb {
 
 static constexpr idx_t DIRECT_READ_BYTES = 1 << 16;
 
+FileCompressionType FileStreamDecoder::Verify(
+  const FileCompressionType& candidate, idx_t size,
+  absl::FunctionRef<void(char*, idx_t)> read) {
+  char prefix[SIGNATURE_SIZE];
+  size = std::min<idx_t>(size, sizeof(prefix));
+  if (size) {
+    read(prefix, size);
+  }
+  return Detect({prefix, size}, true, candidate);
+}
+
 FileCompressionType FileStreamDecoder::Detect(
   std::string_view prefix, bool at_eof, const FileCompressionType& candidate) {
   constexpr std::string_view gzip = "\x1f\x8b";
@@ -71,10 +82,11 @@ void FileStreamDecoder::Start(const FileCompressionType& type,
   }
 }
 
-std::string_view FileStreamDecoder::Probe(std::string_view& input) {
+std::string_view FileStreamDecoder::Probe(
+  std::string_view& input, const FileCompressionType& candidate) {
   D_ASSERT(Detecting() && !input.empty());
-  if (!size && input.size() >= sizeof(prefix)) {
-    Start(Detect(input, false, FileCompressionType::AUTO_DETECT), *registry);
+  if (!size && input.size() > sizeof(prefix)) {
+    Start(Detect(input, false, candidate), *registry);
     return {};
   }
   auto n = std::min(input.size(), sizeof(prefix) - size);
@@ -82,7 +94,7 @@ std::string_view FileStreamDecoder::Probe(std::string_view& input) {
   size += NumericCast<uint8_t>(n);
   input.remove_prefix(n);
   std::string_view bytes(prefix, size);
-  Start(Detect(bytes, false, FileCompressionType::AUTO_DETECT), *registry);
+  Start(Detect(bytes, false, candidate), *registry);
   if (decoder) {
     buffered = bytes;
     return {};
@@ -194,25 +206,22 @@ std::unique_ptr<PiecedFile> CreatePiecedFile(
   return compressed ? compressed->CreatePieces(level) : nullptr;
 }
 
-struct CompressedFile::ReadState {
-  ReadState(CompressedFileSystem& fs, std::string_view path)
-    : decoder(path),
-      input_size(fs.InBufferSize()),
-      output_size(fs.OutBufferSize()),
-      input(std::make_unique_for_overwrite<char[]>(input_size)),
-      output(std::make_unique_for_overwrite<char[]>(output_size)) {
-    decoder.Start(fs);
-  }
+FileStreamReader::FileStreamReader(CompressedFileSystem& fs,
+                                   std::string_view path)
+  : decoder(path),
+    input_size(fs.InBufferSize()),
+    output_size(fs.OutBufferSize()) {
+  decoder.Start(fs);
+}
 
-  FileStreamDecoder decoder;
-  // various buffers & views
-  const idx_t input_size;
-  const idx_t output_size;
-  std::unique_ptr<char[]> input;
-  std::unique_ptr<char[]> output;
-  std::string_view encoded;
-  std::string_view decoded;
-};
+FileStreamReader::FileStreamReader(FileSystem& codecs, std::string_view path,
+                                   FileCompressionType candidate)
+  : decoder(path),
+    candidate(std::move(candidate)),
+    input_size(DIRECT_READ_BYTES),
+    output_size(DIRECT_READ_BYTES) {
+  decoder.Start(FileCompressionType::AUTO_DETECT, codecs);
+}
 
 CompressedFile::CompressedFile(CompressedFileSystem& fs,
                                std::unique_ptr<FileHandle>&& child_handle_p)
@@ -255,7 +264,6 @@ void CompressedFile::Initialize(QueryContext context, bool write) {
 
   this->context = context;
   this->write = write;
-  compressed_bytes_read = 0;
   compressed_bytes_consumed.store(0, std::memory_order_relaxed);
   if (write) {
     pieced = compressed_fs.CreatePieces(std::nullopt);
@@ -269,7 +277,7 @@ void CompressedFile::Initialize(QueryContext context, bool write) {
       child_handle->Write(context, head.data(), head.size());
     }
   } else {
-    reader = std::make_unique<ReadState>(compressed_fs, path);
+    reader = std::make_unique<FileStreamReader>(compressed_fs, path);
     if (ignore_checksums) {
       reader->decoder.IgnoreChecksums();
     }
@@ -284,56 +292,83 @@ void CompressedFile::IgnoreChecksums() {
   }
 }
 
-void CompressedFile::Prime(std::string_view bytes) {
-  D_ASSERT(bytes.size() <= reader->input_size);
-  memcpy(reader->input.get(), bytes.data(), bytes.size());
-  reader->encoded = {reader->input.get(), bytes.size()};
-  compressed_bytes_read += bytes.size();
+int64_t CompressedFile::ReadData(void* buffer, int64_t remaining) {
+  return reader ? reader->Read(context, *child_handle, buffer, remaining,
+                               &compressed_bytes_consumed)
+                : 0;
 }
 
-int64_t CompressedFile::ReadData(void* buffer, int64_t remaining) {
+int64_t FileStreamReader::Read(QueryContext context, FileHandle& child,
+                               void* buffer, int64_t remaining,
+                               std::atomic<idx_t>* progress) {
   std::span destination(static_cast<char*>(buffer),
                         NumericCast<idx_t>(remaining));
   const bool direct = destination.size() >= DIRECT_READ_BYTES;
-  while (reader && !destination.empty()) {
-    auto& state = *reader;
+  while (!destination.empty()) {
     // first check if there are decoded bytes available in the internal buffer
-    if (!state.decoded.empty()) {
+    if (!decoded.empty()) {
       // there are! copy them into the output buffer
-      const auto available = std::min(destination.size(), state.decoded.size());
-      memcpy(destination.data(), state.decoded.data(), available);
-      state.decoded.remove_prefix(available);
+      const auto available = std::min(destination.size(), decoded.size());
+      memcpy(destination.data(), decoded.data(), available);
+      decoded.remove_prefix(available);
       destination = destination.subspan(available);
-      continue;
-    }
-    // ran out of buffer: read more data from the child stream if none available
-    if (!state.decoder.HasInput(state.encoded)) {
-      // empty input buffer: refill from the start
-      auto size =
-        child_handle->Read(context, state.input.get(), state.input_size);
-      if (size <= 0) {
-        state.decoder.Finish();
-        reader.reset();
+      if (!decoder.IsCompressed()) {
         break;
       }
-      state.encoded = {state.input.get(), NumericCast<idx_t>(size)};
-      compressed_bytes_read += state.encoded.size();
+      continue;
+    }
+    if (eof) {
+      break;
+    }
+    if (decoder.Detecting()) {
+      char header[FileStreamDecoder::SIGNATURE_SIZE];
+      const auto n = child.Read(context, header, decoder.ProbeSize());
+      if (!n) {
+        eof = true;
+        decoded = decoder.Finish();
+      } else {
+        std::string_view bytes(header, NumericCast<idx_t>(n));
+        decoded = decoder.Probe(bytes, candidate);
+      }
+      continue;
+    }
+    if (!decoder.IsCompressed()) {
+      return child.Read(context, buffer, destination.size());
+    }
+    // ran out of buffer: read more data from the child stream if none available
+    if (!decoder.HasInput(encoded)) {
+      // empty input buffer: refill from the start
+      if (!input) {
+        input = std::make_unique_for_overwrite<char[]>(input_size);
+      }
+      auto size = child.Read(context, input.get(), input_size);
+      if (size <= 0) {
+        decoder.Finish();
+        eof = true;
+        break;
+      }
+      encoded = {input.get(), NumericCast<idx_t>(size)};
+      bytes_read += encoded.size();
     }
 
+    if (!direct && !output) {
+      output = std::make_unique_for_overwrite<char[]>(output_size);
+    }
     auto target = direct
                     ? destination.first(std::min<idx_t>(
                         destination.size(), NumericLimits<uint32_t>::Maximum()))
-                    : std::span(state.output.get(), state.output_size);
-    const auto produced = state.decoder.Decode(state.encoded, target);
+                    : std::span(output.get(), output_size);
+    const auto produced = decoder.Decode(encoded, target);
     if (direct) {
       destination = destination.subspan(produced);
     } else {
-      state.decoded = {target.data(), produced};
+      decoded = {target.data(), produced};
     }
     // the input that remains in the buffer has not been consumed by the
     // decompressor yet
-    compressed_bytes_consumed.store(
-      compressed_bytes_read - state.encoded.size(), std::memory_order_relaxed);
+    if (progress) {
+      progress->store(bytes_read - encoded.size(), std::memory_order_relaxed);
+    }
   }
   return remaining - NumericCast<int64_t>(destination.size());
 }

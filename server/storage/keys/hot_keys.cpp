@@ -48,7 +48,8 @@ void HotKeys::Add(std::span<const KeyedRow> rows) {
                            row.doc};
         });
       if (!is_new) {
-        previous.emplace(row.doc, std::exchange(it->second, row.doc));
+        previous.emplace(row.doc, it->second);
+        it->second = row.doc;
       }
     }
   }

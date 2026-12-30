@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/column/codecs/text/values.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -47,6 +49,9 @@ Values::Values(ColumnDataCheckpointData& data) {
     last_distinct == 0 ? rows : std::min(rows, last_distinct);
   distinct.reserve(expected);
   _codes.reserve(expected);
+  if (rows > kMostMissed) {
+    _recent.resize(kRecent);
+  }
   for (const auto& chunk : data.rows.chunks) {
     Add(chunk.data);
   }
@@ -68,81 +73,141 @@ Values::Recent& Values::RecentOf(const Words& words) noexcept {
   return _recent[ScatteredSlot(words[0] ^ words[1], ScatterShift(kRecent))];
 }
 
+uint32_t Values::RecentCode(const string_t& text) noexcept {
+  const auto words = std::bit_cast<Words>(text);
+  const auto& recent = RecentOf(words);
+  const auto difference =
+    (recent.words[0] ^ words[0]) | (recent.words[1] ^ words[1]);
+  return difference == 0 ? recent.code : 0;
+}
+
+template<bool kNulls>
+uint32_t Values::SplitBySameBytes(const Texts& texts, uint64_t first,
+                                  std::span<uint32_t> run_of, Runs& runs) {
+  const auto* last = _last;
+  auto [head, tail] = last ? std::bit_cast<Words>(*last) : kNoText;
+  uint32_t count = 0;
+  uint64_t nulls = 0;
+  uint64_t bytes = 0;
+  for (uint32_t i = 0; i < run_of.size(); ++i) {
+    const auto entry = texts[first + i];
+    if (kNulls && !entry.IsValid()) {
+      run_of[i] = Runs::kNull;
+      ++nulls;
+      continue;
+    }
+    const auto& text = entry.GetValueUnsafe();
+    const auto [text_head, text_tail] = std::bit_cast<Words>(text);
+    runs.begins[count] = i;
+    count += ((text_head ^ head) | (text_tail ^ tail)) != 0;
+    run_of[i] = Runs::kLast + count;
+    head = text_head;
+    tail = text_tail;
+    last = &text;
+    bytes += text.GetSize();
+  }
+  _last = last;
+  null_count += nulls;
+  raw += bytes;
+  return count;
+}
+
+template<bool kNulls>
+uint32_t Values::SplitByEqualTexts(const Texts& texts, uint64_t first,
+                                   std::span<uint32_t> run_of, Runs& runs) {
+  const auto* last = _last;
+  uint32_t count = 0;
+  uint64_t nulls = 0;
+  uint64_t bytes = 0;
+  for (uint32_t i = 0; i < run_of.size(); ++i) {
+    const auto entry = texts[first + i];
+    if (kNulls && !entry.IsValid()) {
+      run_of[i] = Runs::kNull;
+      ++nulls;
+      continue;
+    }
+    const auto& text = entry.GetValueUnsafe();
+    bytes += text.GetSize();
+    if (!last || text != *last) {
+      runs.fresh[count++] = text;
+      last = &text;
+    }
+    run_of[i] = Runs::kLast + count;
+  }
+  _last = last;
+  null_count += nulls;
+  raw += bytes;
+  return count;
+}
+
+template<bool kNulls>
+void Values::AddRows(const Texts& texts, std::span<uint32_t> rows) {
+  Runs runs;
+  runs.code_of[Runs::kNull] = 0;
+  auto* const code_of = runs.code_of.data() + Runs::kFirst;
+  for (uint64_t first = 0; first < rows.size(); first += kRowsTogether) {
+    const auto out = rows.subspan(
+      first, std::min<uint64_t>(kRowsTogether, rows.size() - first));
+    const auto nulls = null_count;
+    const bool looks_at_recent = !_recent.empty();
+    const auto count = looks_at_recent
+                         ? SplitBySameBytes<kNulls>(texts, first, out, runs)
+                         : SplitByEqualTexts<kNulls>(texts, first, out, runs);
+    if (count == 0 && null_count == nulls) {
+      absl::c_fill(out, _last_code);
+      continue;
+    }
+    uint32_t fresh = count;
+    if (looks_at_recent) {
+      fresh = 0;
+      for (uint32_t run = 0; run < count; ++run) {
+        const auto& text = texts[first + runs.begins[run]].GetValueUnsafe();
+        const auto code = RecentCode(text);
+        code_of[run] = code;
+        if (code == 0) {
+          runs.fresh[fresh] = text;
+          runs.fresh_runs[fresh++] = run;
+        }
+      }
+      _found += count - fresh;
+      _missed += fresh;
+    }
+    duckdb::VectorOperations::Hash(
+      duckdb::PhysicalType::VARCHAR,
+      duckdb::const_data_ptr_cast(runs.fresh.data()), fresh,
+      runs.hashes.data());
+    for (uint32_t i = 0; i < fresh; ++i) {
+      const auto& text = runs.fresh[i];
+      const auto code = CodeOf({text, runs.hashes[i]});
+      if (looks_at_recent) {
+        const auto words = std::bit_cast<Words>(text);
+        RecentOf(words) = {words, code};
+        code_of[runs.fresh_runs[i]] = code;
+      } else {
+        code_of[i] = code;
+      }
+    }
+    runs.code_of[Runs::kLast] = _last_code;
+    for (auto& code : out) {
+      code = runs.code_of[code];
+    }
+    _last_code = runs.code_of[Runs::kLast + count];
+    if (_missed >= kMostMissed && _found < _missed * kFoundPerMissed) {
+      _recent.clear();
+    }
+  }
+}
+
 void Values::Add(const duckdb::Vector& input) {
   const auto base = codes.size();
   codes.resize(base + input.size());
-  const auto values = input.Values<string_t>();
-  const auto* last = _last;
-  const bool looks_at_recent =
-    _looked_up < kFewestLookedUp || _found * kMostPerFound >= _looked_up;
-  uint64_t nulls = 0;
-  uint64_t bytes = 0;
-  uint64_t found = 0;
-  constexpr uint32_t kNull = 0;
-  constexpr uint32_t kLast = 1;
-  std::array<uint32_t, kLast + 1 + kHashedTogether> code_of;
-  code_of[kNull] = 0;
-  code_of[kLast] = _last_code;
-  std::array<string_t, kHashedTogether> fresh;
-  std::array<uint32_t, kHashedTogether> places;
-  std::array<duckdb::hash_t, kHashedTogether> hashes;
-  for (uint64_t begin = 0; begin < input.size(); begin += kHashedTogether) {
-    const std::span out{codes.data() + base + begin,
-                        std::min(kHashedTogether, input.size() - begin)};
-    uint32_t place = kLast;
-    uint32_t fresh_count = 0;
-    for (uint64_t i = 0; i < out.size(); ++i) {
-      const auto entry = values[begin + i];
-      if (!entry.IsValid()) {
-        out[i] = kNull;
-        ++nulls;
-        continue;
-      }
-      const auto& value = entry.GetValueUnsafe();
-      bytes += value.GetSize();
-      uint32_t code = 0;
-      if (looks_at_recent) {
-        const auto [head, tail] = std::bit_cast<Words>(value);
-        const auto& recent = RecentOf({head, tail});
-        const auto difference =
-          (recent.words[0] ^ head) | (recent.words[1] ^ tail);
-        code = difference == 0 ? recent.code : 0;
-      }
-      if (code != 0) {
-        last = &value;
-        code_of[++place] = code;
-        ++found;
-      } else if (!last || value != *last) {
-        last = &value;
-        fresh[fresh_count] = value;
-        places[fresh_count++] = ++place;
-      }
-      out[i] = place;
-    }
-    duckdb::VectorOperations::Hash(duckdb::PhysicalType::VARCHAR,
-                                   duckdb::const_data_ptr_cast(fresh.data()),
-                                   fresh_count, hashes.data());
-    for (uint32_t i = 0; i < fresh_count; ++i) {
-      const auto code = CodeOf({fresh[i], hashes[i]});
-      code_of[places[i]] = code;
-      if (looks_at_recent) {
-        const auto words = std::bit_cast<Words>(fresh[i]);
-        RecentOf(words) = {words, code};
-      }
-    }
-    for (auto& code : out) {
-      code = code_of[code];
-    }
-    code_of[kLast] = code_of[place];
+  const std::span rows{codes.data() + base, input.size()};
+  const auto texts = input.Values<string_t>();
+  if (texts.CanHaveNull()) {
+    AddRows<true>(texts, rows);
+  } else {
+    AddRows<false>(texts, rows);
   }
-  if (looks_at_recent) {
-    _looked_up += input.size() - nulls;
-    _found += found;
-  }
-  _last = last;
-  _last_code = code_of[kLast];
-  null_count += nulls;
-  raw += bytes;
 }
 
 }  // namespace irs::codecs::text

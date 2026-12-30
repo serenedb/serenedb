@@ -1407,8 +1407,17 @@ TEST_F(ColCodecsTest, NamedCodecSealsEverySegment) {
   }
 }
 
-TEST_F(ColCodecsTest, EveryRowGetsTheCodeOfItsText) {
+class ColTextValuesTest : public ColCodecsTest,
+                          public ::testing::WithParamInterface<bool> {};
+
+INSTANTIATE_TEST_SUITE_P(Nulls, ColTextValuesTest, ::testing::Bool(),
+                         [](const auto& info) {
+                           return info.param ? "WithNulls" : "WithoutNulls";
+                         });
+
+TEST_P(ColTextValuesTest, EveryRowGetsTheCodeOfItsText) {
   constexpr uint64_t kRows = 10'000;
+  const bool has_nulls = GetParam();
   tests::WriteScratch scratch{TestEnv::MemoryRoot()};
   auto& ctx = scratch.Ctx();
   const auto flush = [](const irs::codecs::Codec&, duckdb::BaseStatistics,
@@ -1439,7 +1448,7 @@ TEST_F(ColCodecsTest, EveryRowGetsTheCodeOfItsText) {
         current = absl::StrCat(
           number % 3 == 0 ? "" : "longer than twelve bytes ", number);
       }
-      if (random() % 7 == 0) {
+      if (has_nulls && random() % 7 == 0) {
         ++nulls;
       } else {
         bytes += current.size();

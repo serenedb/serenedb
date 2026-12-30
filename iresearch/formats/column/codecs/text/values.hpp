@@ -42,6 +42,7 @@
 #include "iresearch/types/string_type.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/memory/default_init_allocator.hpp"
+#include "iresearch/vector/iterator.hpp"
 #include "iresearch/vector/vector.hpp"
 
 namespace irs::codecs::text {
@@ -78,13 +79,16 @@ class Values final : public State {
 
  private:
   static constexpr uint64_t kMinRepeat = 2;
-  static constexpr uint64_t kHashedTogether = 128;
-  static constexpr size_t kRecent = 512;
-  static constexpr uint64_t kFewestLookedUp = 1024;
-  static constexpr uint64_t kMostPerFound = 4;
+  static constexpr uint32_t kRowsTogether = 128;
+  static constexpr size_t kRecent = 2048;
+  static constexpr uint64_t kMostMissed = 512;
+  static constexpr uint64_t kFoundPerMissed = 4;
 
   using Distinct = std::vector<duckdb::string_t>;
+  using Texts = duckdb::VectorIterator<duckdb::string_t>;
   using Words = std::array<uint64_t, 2>;
+
+  static constexpr Words kNoText{~uint64_t{0}, ~uint64_t{0}};
 
   struct Hashed {
     const duckdb::string_t& value;
@@ -96,9 +100,30 @@ class Values final : public State {
     uint32_t code;
   };
 
+  struct Runs {
+    static constexpr uint32_t kNull = 0;
+    static constexpr uint32_t kLast = 1;
+    static constexpr uint32_t kFirst = 2;
+
+    std::array<uint32_t, kFirst + kRowsTogether> code_of;
+    std::array<uint32_t, kRowsTogether + 1> begins;
+    std::array<duckdb::string_t, kRowsTogether> fresh;
+    std::array<uint32_t, kRowsTogether> fresh_runs;
+    std::array<duckdb::hash_t, kRowsTogether> hashes;
+  };
+
   void Add(const duckdb::Vector& input);
+  template<bool kNulls>
+  void AddRows(const Texts& texts, std::span<uint32_t> rows);
+  template<bool kNulls>
+  uint32_t SplitBySameBytes(const Texts& texts, uint64_t first,
+                            std::span<uint32_t> run_of, Runs& runs);
+  template<bool kNulls>
+  uint32_t SplitByEqualTexts(const Texts& texts, uint64_t first,
+                             std::span<uint32_t> run_of, Runs& runs);
   uint32_t CodeOf(const Hashed& key);
   Recent& RecentOf(const Words& words) noexcept;
+  uint32_t RecentCode(const duckdb::string_t& text) noexcept;
 
   struct Hash {
     using is_transparent = void;
@@ -126,9 +151,9 @@ class Values final : public State {
 
   containers::FlatHashSet<uint32_t, Hash, Eq> _codes{0, Hash{&distinct},
                                                      Eq{&distinct}};
-  std::array<Recent, kRecent> _recent{};
-  uint64_t _looked_up = 0;
+  std::vector<Recent> _recent;
   uint64_t _found = 0;
+  uint64_t _missed = 0;
   uint32_t _last_code = 0;
   const duckdb::string_t* _last = nullptr;
 };

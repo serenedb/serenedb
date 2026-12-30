@@ -384,7 +384,11 @@ struct Elements {
   std::array<uint8_t, kChunk> is_valid;
 };
 
+constexpr idx_t kSampledRows = 256;
+
 struct Rows {
+  Rows First(idx_t most) const { return {selected, std::min(count, most)}; }
+
   const sel_t* selected = nullptr;
   idx_t count = 0;
 };
@@ -833,6 +837,50 @@ bool HashSmallLists(const Column& lists, const sel_t* rows, idx_t begin,
   }
 }
 
+template<bool kRows, bool kSel, bool kNulls>
+IRS_NO_INLINE idx_t HashEachList(const list_entry_t* IRS_RESTRICT entries,
+                                 const validity_t* IRS_RESTRICT validity,
+                                 const sel_t* IRS_RESTRICT rows,
+                                 const sel_t* IRS_RESTRICT sel, idx_t begin,
+                                 idx_t count, const hash_t* IRS_RESTRICT words,
+                                 uint8_t* IRS_RESTRICT is_valid,
+                                 hash_t* IRS_RESTRICT out) {
+  idx_t sizes = 0;
+  for (idx_t i = 0; i < count; ++i) {
+    const auto at = kRows ? idx_t{rows[begin + i]} : begin + i;
+    const auto row = kSel ? idx_t{sel[at]} : at;
+    const auto [offset, length] = entries[row];
+    const bool valid = !kNulls || IsValid(validity, row);
+    const auto size = ValueOrNull(valid, length, 0);
+    out[i] = HashElements(size == 0 ? words : words + offset, size);
+    if constexpr (kNulls) {
+      is_valid[i] = valid;
+    }
+    sizes |= size;
+  }
+  return sizes;
+}
+
+void HashScatteredWords(const Column& lists, const sel_t* rows, idx_t begin,
+                        idx_t count, uint8_t* is_valid, hash_t* out) {
+  auto& elements = *lists.elements;
+  const auto* words = ValuesOf<hash_t>(elements.column);
+  if (HashSmallLists(lists, rows, begin, count, elements.sizes, words, 0,
+                     is_valid, out)) {
+    return;
+  }
+  const auto* sel = lists.sel;
+  irs::Resolve(rows, [&]<bool kRows> IRS_FORCE_INLINE {
+    irs::Resolve(sel, [&]<bool kSel> IRS_FORCE_INLINE {
+      irs::Resolve(is_valid, [&]<bool kNulls> IRS_FORCE_INLINE {
+        elements.sizes = HashEachList<kRows, kSel, kNulls>(
+          ValuesOf<list_entry_t>(lists), lists.validity, rows, sel, begin,
+          count, words, is_valid, out);
+      });
+    });
+  });
+}
+
 template<bool kArray>
 const list_entry_t* EntriesOf(const Column& column, const sel_t* rows,
                               idx_t begin, idx_t count, bool has_nulls) {
@@ -998,11 +1046,11 @@ const hash_t* ElementHashes(Column& column, const sel_t* rows, idx_t begin,
     const auto size = std::min(kChunk, count - at);
     const bool has_nulls = MayHaveNulls(column, rows, begin + at, size);
     const bool are_scattered = has_nulls || !column.IsFlat(rows);
-    if (kArray || !elements.are_words || !are_scattered ||
-        !HashSmallLists(column, rows, begin + at, size, elements.sizes,
-                        ValuesOf<hash_t>(elements.column), 0,
-                        has_nulls ? elements.is_valid.data() : nullptr,
-                        out + at)) {
+    if (!kArray && elements.are_words && are_scattered) {
+      HashScatteredWords(column, rows, begin + at, size,
+                         has_nulls ? elements.is_valid.data() : nullptr,
+                         out + at);
+    } else {
       HashLists(elements,
                 EntriesOf<kArray>(column, rows, begin + at, size, has_nulls),
                 size, out + at);
@@ -1022,7 +1070,8 @@ bool LoadsAllElements(const Column& column, Rows rows) {
   constexpr idx_t kLongestLists = 32;
   const auto& elements = *column.elements;
   const auto count = elements.count;
-  if (elements.are_words || count > rows.count * kLongestLists) {
+  if (elements.are_words || rows.count == 0 ||
+      count > rows.count * kLongestLists) {
     return false;
   }
   const bool are_in_order = column.IsFlat(rows.selected) && !column.validity;
@@ -1030,16 +1079,19 @@ bool LoadsAllElements(const Column& column, Rows rows) {
     return !are_in_order;
   }
   const auto* entries = ValuesOf<list_entry_t>(column);
+  const auto sample = rows.First(kSampledRows);
   idx_t used = 0;
-  for (idx_t begin = 0; begin < rows.count; begin += kMaskRows) {
-    const auto size = std::min(kMaskRows, rows.count - begin);
-    const auto valid = ValidRows(column, rows.selected, begin, size);
-    ForEachRow(column, rows.selected, begin, size,
+  for (idx_t begin = 0; begin < sample.count; begin += kMaskRows) {
+    const auto size = std::min(kMaskRows, sample.count - begin);
+    const auto valid = ValidRows(column, sample.selected, begin, size);
+    ForEachRow(column, sample.selected, begin, size,
                [&](idx_t i, idx_t row) IRS_FORCE_INLINE {
                  used += ValueOrNull(valid >> i & 1, entries[row].length, 0);
                });
   }
-  return are_in_order ? used > kLeastRepeats * count : used * 5 >= count * 2;
+  const auto used_by_all = used * rows.count / sample.count;
+  return are_in_order ? used_by_all > kLeastRepeats * count
+                      : used_by_all * 5 >= count * 2;
 }
 
 void LoadElements(Column& column, Rows rows) {
@@ -1156,78 +1208,100 @@ void SetLoads(Column& column, const Vector& vector, Rows rows, Room& room) {
   }
 }
 
-bool AreCostlyToHash(const Column& column, PhysicalType type, const sel_t* rows,
-                     idx_t count) {
+bool AreCostlyToHash(const Column& column, PhysicalType type, Rows rows) {
   constexpr idx_t kShortList = 2;
   const auto is_valid = [&](idx_t row) {
     return !column.validity || IsValid(column.validity, row);
   };
   if (type == PhysicalType::VARCHAR) {
     idx_t longer = 0;
-    ForEachRow(column, rows, 0, count, [&](idx_t, idx_t row) IRS_FORCE_INLINE {
-      longer += is_valid(row) && !ValuesOf<string_t>(column)[row].IsInlined();
-    });
+    ForEachRow(column, rows.selected, 0, rows.count,
+               [&](idx_t, idx_t row) IRS_FORCE_INLINE {
+                 longer += is_valid(row) &&
+                           !ValuesOf<string_t>(column)[row].IsInlined();
+               });
     return longer != 0;
   }
   if (type == PhysicalType::LIST && column.elements->column.IsNumber()) {
     idx_t elements = 0;
-    ForEachRow(column, rows, 0, count, [&](idx_t, idx_t row) IRS_FORCE_INLINE {
-      elements +=
-        is_valid(row) ? ValuesOf<list_entry_t>(column)[row].length : 0;
-    });
-    return elements > kShortList * count;
+    ForEachRow(column, rows.selected, 0, rows.count,
+               [&](idx_t, idx_t row) IRS_FORCE_INLINE {
+                 elements += is_valid(row)
+                               ? ValuesOf<list_entry_t>(column)[row].length
+                               : 0;
+               });
+    return elements > kShortList * rows.count;
   }
   return !TypeIsConstantSize(type) || type == PhysicalType::INTERVAL;
+}
+
+std::span<const sel_t> UsedValues(const Column& column, Rows rows, Room& room) {
+  if (!rows.selected) {
+    return {column.sel, rows.count};
+  }
+  auto* values = room.Make<sel_t>(rows.count);
+  for (idx_t i = 0; i < rows.count; ++i) {
+    values[i] = column.sel[rows.selected[i]];
+  }
+  return {values, rows.count};
+}
+
+struct ValueRange {
+  explicit ValueRange(std::span<const sel_t> values) {
+    for (const auto value : values) {
+      first = std::min(first, value);
+      last = std::max(last, value);
+    }
+  }
+  idx_t Size() const { return idx_t{last} - first + 1; }
+
+  sel_t first = std::numeric_limits<sel_t>::max();
+  sel_t last = 0;
+};
+
+idx_t MarkUsed(std::span<const sel_t> values, const ValueRange& range,
+               uint8_t* is_used) {
+  const std::span marks{is_used, range.Size()};
+  absl::c_fill(marks, 0);
+  for (const auto value : values) {
+    marks[value - range.first] = 1;
+  }
+  return absl::c_count(marks, 1);
+}
+
+bool SeemRepeated(std::span<const sel_t> sample, idx_t most_values,
+                  uint8_t* is_used) {
+  const ValueRange range{sample};
+  return range.Size() <= most_values &&
+         MarkUsed(sample, range, is_used) <= sample.size() - sample.size() / 8;
 }
 
 bool HashRepeatedValues(Column& column, PhysicalType type, Rows rows,
                         Room& room) {
   constexpr idx_t kFewestRows = 64;
-  constexpr idx_t kSample = 256;
   constexpr idx_t kMostValuesPerRow = 4;
   constexpr idx_t kLeastRepeats = 2;
-  const auto sample = std::min(rows.count, kSample);
-  if (rows.count < kFewestRows ||
-      !AreCostlyToHash(column, type, rows.selected, sample)) {
+  const auto sample = rows.First(kSampledRows);
+  if (rows.count < kFewestRows || !AreCostlyToHash(column, type, sample)) {
     return false;
   }
-  auto first = std::numeric_limits<sel_t>::max();
-  sel_t last = 0;
-  auto previous = first;
-  idx_t ascents = 0;
-  ForEachRow(column, rows.selected, 0, rows.count,
-             [&](idx_t, idx_t row) IRS_FORCE_INLINE {
-               const auto value = static_cast<sel_t>(row);
-               ascents += value > previous;
-               previous = value;
-               first = std::min(first, value);
-               last = std::max(last, value);
-             });
-  const auto range = idx_t{last} - first + 1;
-  if (ascents + 1 == rows.count || range > kMostValuesPerRow * rows.count) {
+  const auto most_values = kMostValuesPerRow * rows.count;
+  auto* is_used = room.Make<uint8_t>(most_values);
+  if (!SeemRepeated(UsedValues(column, sample, room), most_values, is_used)) {
     return false;
   }
-  auto* is_used = room.Make<uint8_t>(range);
-  std::fill_n(is_used, range, 0);
-  idx_t used = 0;
-  const auto mark = [&](idx_t begin, idx_t end) {
-    ForEachRow(column, rows.selected, begin, end - begin,
-               [&](idx_t, idx_t row) IRS_FORCE_INLINE {
-                 used += is_used[row - first] ^ 1;
-                 is_used[row - first] = 1;
-               });
-  };
-  mark(0, sample);
-  if (used > sample - sample / 8) {
+  const auto used_values = UsedValues(column, rows, room);
+  const ValueRange range{used_values};
+  if (range.Size() > most_values) {
     return false;
   }
-  mark(sample, rows.count);
+  const auto used = MarkUsed(used_values, range, is_used);
   if (used * kLeastRepeats > rows.count) {
     return false;
   }
   auto* values = room.Make<sel_t>(used + 1);
-  for (idx_t i = 0, at = 0; i < range; ++i) {
-    values[at] = static_cast<sel_t>(first + i);
+  for (idx_t i = 0, at = 0; i < range.Size(); ++i) {
+    values[at] = static_cast<sel_t>(range.first + i);
     at += is_used[i];
   }
   auto dictionary = column;
@@ -1237,7 +1311,7 @@ bool HashRepeatedValues(Column& column, PhysicalType type, Rows rows,
   }
   const auto* hashed =
     dictionary.hashes(dictionary, values, 0, used, room.Make<hash_t>(used));
-  auto* hashes = room.Make<hash_t>(idx_t{last} + 1);
+  auto* hashes = room.Make<hash_t>(idx_t{range.last} + 1);
   for (idx_t i = 0; i < used; ++i) {
     hashes[values[i]] = hashed[i];
   }

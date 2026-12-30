@@ -6,7 +6,7 @@ statement ok
 SET temp_directory = '${__TEST_DIR__}/counts_first_tmp';
 
 statement ok
-CREATE TABLE events AS
+CREATE TABLE events WITH (row_group_size = 40960) AS
 SELECT CASE WHEN i % 10 = 0 THEN i % 1000 ELSE i END AS k, 'some longer text of a key ' || CASE WHEN i % 10 = 0 THEN i % 1000 ELSE i END AS t, i
 FROM range(3000000) r(i);
 
@@ -63,7 +63,7 @@ statement ok
 SET memory_limit = '4GB';
 
 statement ok
-CREATE TABLE lists AS SELECT CASE WHEN hash(i) % 10 < 3 THEN 77 ELSE i * 1000003 END::BIGINT AS k, i::BIGINT AS v FROM range(1000000) r(i);
+CREATE TABLE lists WITH (row_group_size = 20480) AS SELECT CASE WHEN hash(i) % 10 < 3 THEN 77 ELSE i * 1000003 END::BIGINT AS k, i::BIGINT AS v FROM range(1000000) r(i);
 
 statement ok
 SET memory_limit = '60MB';

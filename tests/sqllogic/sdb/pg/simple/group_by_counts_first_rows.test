@@ -6,7 +6,7 @@ statement ok
 SET threads = 1;
 
 statement ok
-CREATE TABLE events AS
+CREATE TABLE events WITH (row_group_size = 8192) AS
 SELECT i, CASE WHEN i % 4 = 0 THEN floor(sqrt(i / 4)) ELSE 1000 + i * 7919 % 150000 END::INTEGER AS visitor, CASE WHEN i % 5 = 0 THEN 'none' ELSE (i * 7919 % 150000)::TEXT END AS number
 FROM range(500000) r(i);
 
@@ -44,7 +44,7 @@ visitor	c	first	last
 348	697	484416	487200
 
 statement ok
-CREATE TABLE greatest_hash AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(400000) r(i);
+CREATE TABLE greatest_hash WITH (row_group_size = 8192) AS SELECT i, CASE i % 100 WHEN 0 THEN 8273811411650234755 WHEN 1 THEN -6774320697062352532 ELSE i END AS k FROM range(400000) r(i);
 
 foreach threads 1 4
 

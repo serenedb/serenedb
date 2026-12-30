@@ -252,6 +252,7 @@ TEST(ArrowScanTest, arrow_unions_by_type_id) {
                 .buffers = {ids.data(), offsets.data()}};
   EXPECT_EQ(Read(Array(4, 2, dense), type_of("+ud:5,9")),
             (Rows{"-6", "NULL", "2", "4"}));
+  EXPECT_EQ(Read(Array(1, 1, dense), type_of("+ud:5,9")), (Rows{"6"}));
 
   Columns sparse{.children = {&first_member, &second_member},
                  .buffers = {ids.data()}};
@@ -262,6 +263,7 @@ TEST(ArrowScanTest, arrow_unions_by_type_id) {
   EXPECT_THROW(Read(Array(6, 0, dense), type_of("+ud:5,9")), irs::SqlException);
   EXPECT_THROW(Read(Array(4, 2, dense), type_of("+ud:5,8")), irs::SqlException);
   EXPECT_THROW(type_of("+ud:5,5"), irs::SqlException);
+  EXPECT_THROW(type_of("+ux:5,9"), irs::SqlException);
   EXPECT_THROW(type_of("+ud:5"), irs::SqlException);
   EXPECT_THROW(type_of("+ud:5,128"), irs::SqlException);
 }

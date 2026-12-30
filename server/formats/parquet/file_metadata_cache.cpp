@@ -49,11 +49,6 @@ idx_t ParquetFileMetadataCache::UnaccountedMemory() const {
   if (!footer->copy.IsAccounted()) {
     memory += footer->size;
   }
-  {
-    const absl::MutexLock guard{_geo_lock};
-    memory += _geo_metadata ? _geo_metadata->MemoryUsage() : 0;
-  }
-
   memory += validation.version_tag.size();
 
   return memory;

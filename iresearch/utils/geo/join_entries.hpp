@@ -239,7 +239,7 @@ class PreparedShapes {
  public:
   static constexpr size_t kLeastBytes = 1024;
 
-  PreparedShapes(uint32_t entries, duckdb::SharedBudget* budget)
+  PreparedShapes(uint32_t entries, duckdb::SharedBudget& budget)
     : _shapes{std::make_unique<std::atomic<const Shape*>[]>(entries)},
       _uses{std::make_unique<std::atomic<uint8_t>[]>(entries)},
       _budget{budget} {}
@@ -247,11 +247,7 @@ class PreparedShapes {
   PreparedShapes(const PreparedShapes&) = delete;
   PreparedShapes& operator=(const PreparedShapes&) = delete;
 
-  ~PreparedShapes() {
-    if (_budget) {
-      _budget->Free(_charged.load(std::memory_order_relaxed));
-    }
-  }
+  ~PreparedShapes() { _budget.Free(_charged.load(std::memory_order_relaxed)); }
 
   const Shape* Peek(uint32_t entry) const noexcept {
     return _shapes[entry].load(std::memory_order_acquire);
@@ -295,15 +291,12 @@ class PreparedShapes {
   }
 
   bool HasRoomFor(size_t blob_bytes) noexcept {
-    if (!_budget) {
-      return true;
-    }
     constexpr size_t kBytesPerByte = 6;
     constexpr size_t kPartOfMemory = 4;
     const auto bytes = kBytesPerByte * blob_bytes;
     if (_charged.load(std::memory_order_relaxed) + bytes >
-          _budget->Limit() / kPartOfMemory ||
-        _budget->TryCharge(bytes)) {
+          _budget.Limit() / kPartOfMemory ||
+        _budget.TryCharge(bytes)) {
       return false;
     }
     _charged.fetch_add(bytes, std::memory_order_relaxed);
@@ -312,7 +305,7 @@ class PreparedShapes {
 
   std::unique_ptr<std::atomic<const Shape*>[]> _shapes;
   std::unique_ptr<std::atomic<uint8_t>[]> _uses;
-  duckdb::SharedBudget* _budget;
+  duckdb::SharedBudget& _budget;
   std::atomic<size_t> _charged = 0;
   std::atomic<bool> _is_full = false;
   std::array<Stripe, 64> _stripes;

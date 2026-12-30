@@ -151,8 +151,9 @@ class NearestProbe final : public ShapeJoin::Probe,
     }
     if constexpr (std::is_same_v<Shape, PlaneShape>) {
       return this->ShapeOfRow(*_probed, row).IsFinite();
+    } else {
+      return true;
     }
-    return true;
   }
 
   static bool IsNowhere(const FloatBox<Space::kAxes>& box) noexcept {

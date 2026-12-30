@@ -579,7 +579,7 @@ bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
 
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
-  return state ? 100 * downCast<OsmScan>(*state).blobs.Progress() : 0;
+  return 100 * downCast<OsmScan>(*state).blobs.Progress();
 }
 
 std::unique_ptr<NodeStatistics> EstimateElements(ClientContext&,

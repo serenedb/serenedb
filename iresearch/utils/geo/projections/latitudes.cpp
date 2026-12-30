@@ -184,8 +184,7 @@ LatitudeSeries::LatitudeSeries(Way way, double flattening) noexcept {
 }
 
 Figure::Figure(double flattening) noexcept
-  : _flattening{flattening},
-    _e2{flattening * (2 - flattening)},
+  : _e2{flattening * (2 - flattening)},
     _e{std::sqrt(_e2)},
     _polar{Authalic(1)},
     _conformal{LatitudeSeries::Way::ConformalToGeographic, flattening},

@@ -195,9 +195,6 @@ void ReadSingleAvroFileFunction(ClientContext& context,
 double ReadSingleAvroFileProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  if (!global_state) {
-    return 0;
-  }
   return 100.0 * downCast<ReadSingleAvroFileGlobalState>(*global_state)
                    .global->Progress();
 }

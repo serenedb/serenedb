@@ -1,0 +1,92 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# A definition that names no usable system is an error, which this function turns into a NULL.
+onlyif postgres
+statement ok
+CREATE FUNCTION moved(x float8, y float8, system text) RETURNS text LANGUAGE plpgsql AS $$ BEGIN RETURN ST_AsText(ST_Transform(ST_Point(x, y), 'EPSG:4326', system), 3); EXCEPTION WHEN OTHERS THEN RETURN NULL; END $$;
+
+
+skipif postgres
+statement ok
+CREATE FUNCTION moved(x float8, y float8, system text) RETURNS text LANGUAGE sql AS 'SELECT TRY(ST_AsText(ST_Transform(ST_Point(x, y), ''EPSG:4326'', system), 3))';
+
+
+# WKT 1: a cone with a single parallel, a Mercator map that is true to scale away from the equator, a polar map with
+# both a parallel and a scale, which contradict each other, quotes in a name, a code that can't be one, and a parameter
+# that is there many times.
+query
+SELECT what, moved(11, 48, format('PROJCS["%s",GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["%s"],PARAMETER["central_meridian",9],PARAMETER["false_easting",500000],PARAMETER["false_northing",0],%s]', name, method, rest)) AS moved FROM (VALUES
+  (1, 'one parallel', 'x', 'Lambert_Conformal_Conic', 'PARAMETER["standard_parallel_1",46],PARAMETER["latitude_of_origin",46],PARAMETER["scale_factor",0.999],UNIT["metre",1]'),
+  (2, 'mercator at 40 degrees', 'x', 'Mercator_1SP', 'PARAMETER["latitude_of_origin",40],PARAMETER["scale_factor",1],UNIT["metre",1]'),
+  (3, 'polar map by its parallel', 'x', 'Polar_Stereographic', 'PARAMETER["latitude_of_origin",70],PARAMETER["scale_factor",1],UNIT["metre",1]'),
+  (4, 'polar map by its scale', 'x', 'Polar_Stereographic', 'PARAMETER["latitude_of_origin",90],PARAMETER["scale_factor",0.994],UNIT["metre",1]'),
+  (5, 'polar map by both', 'x', 'Polar_Stereographic', 'PARAMETER["latitude_of_origin",70],PARAMETER["scale_factor",0.994],UNIT["metre",1]'),
+  (6, 'quoted name', 'the ""own"" one', 'Transverse_Mercator', 'PARAMETER["latitude_of_origin",0],PARAMETER["scale_factor",0.9996],UNIT["metre",1]'),
+  (7, 'code below zero', 'x', 'Transverse_Mercator', 'PARAMETER["latitude_of_origin",0],PARAMETER["scale_factor",0.9996],UNIT["metre",1],AUTHORITY["EPSG",-1]'),
+  (8, 'repeated parameter', 'x', 'Transverse_Mercator', 'PARAMETER["latitude_of_origin",0],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],PARAMETER["scale_factor",0.9996],UNIT["metre",1]')) v(n, what, name, method, rest) ORDER BY n;
+----
+what	moved
+one parallel	POINT(649177.506 224037.727)
+mercator at 40 degrees	POINT(670787.714 4660234.641)
+polar map by its parallel	POINT(666010.902 -4753930.245)
+polar map by its scale	POINT(670143.263 -4872265.565)
+polar map by both	NULL
+quoted name	POINT(649187.875 5318235.614)
+code below zero	POINT(649187.875 5318235.614)
+repeated parameter	POINT(649187.875 5318235.614)
+
+
+# WKT 2: methods known by their code only, and the view of a satellite, swept along either axis.
+query
+SELECT method, moved(11, 48, format('PROJCRS["x",BASEGEOGCRS["WGS 84",DATUM["World Geodetic System 1984",ELLIPSOID["WGS 84",6378137,298.257223563]]],CONVERSION["x",METHOD[%s],PARAMETER["Latitude of natural origin",%s],PARAMETER["Longitude of natural origin",9],PARAMETER["%s",%s],PARAMETER["False easting",500000],PARAMETER["False northing",0]],CS[Cartesian,2],AXIS["easting",east],AXIS["northing",north],LENGTHUNIT["metre",1]]', method, latitude, name, value)) AS moved FROM (VALUES
+  (1, '"Transverse Mercator",ID["EPSG",9807]', 0, 'Scale factor at natural origin', 0.9996),
+  (2, '"A map of our own",ID["EPSG",9807]', 0, 'Scale factor at natural origin', 0.9996),
+  (3, '"A view of our own",ID["EPSG",9840]', 40, 'Scale factor at natural origin', 1),
+  (4, '"Geostationary Satellite (Sweep Y)"', 0, 'Satellite Height', 35785831),
+  (5, '"Geostationary Satellite (Sweep X)"', 0, 'Satellite Height', 35785831)) v(n, method, latitude, name, value) ORDER BY n;
+----
+method	moved
+"Transverse Mercator",ID["EPSG",9807]	POINT(649187.875 5318235.614)
+"A map of our own",ID["EPSG",9807]	POINT(649187.875 5318235.614)
+"A view of our own",ID["EPSG",9840]	POINT(649220.399 887686.349)
+"Geostationary Satellite (Sweep Y)"	POINT(640929.742 4431996.42)
+"Geostationary Satellite (Sweep X)"	POINT(639850.307 4432030.438)
+
+
+# PROJJSON: the lengths of the ellipsoid in a unit of their own.
+query
+SELECT ellipsoid, moved(11, 48, format('{"type":"ProjectedCRS","name":"x","base_crs":{"name":"x","datum":{"type":"GeodeticReferenceFrame","name":"x","ellipsoid":{"name":"x",%s}},"coordinate_system":{"subtype":"ellipsoidal","axis":[{"name":"Latitude","abbreviation":"Lat","direction":"north","unit":"degree"},{"name":"Longitude","abbreviation":"Lon","direction":"east","unit":"degree"}]}},"conversion":{"name":"x","method":{"name":"Transverse Mercator"},"parameters":[{"name":"Latitude of natural origin","value":0,"unit":"degree"},{"name":"Longitude of natural origin","value":9,"unit":"degree"},{"name":"Scale factor at natural origin","value":0.9996,"unit":"unity"},{"name":"False easting","value":500000,"unit":"metre"},{"name":"False northing","value":0,"unit":"metre"}]},"coordinate_system":{"subtype":"Cartesian","axis":[{"name":"Easting","abbreviation":"E","direction":"east","unit":"metre"},{"name":"Northing","abbreviation":"N","direction":"north","unit":"metre"}]}}', ellipsoid)) AS moved FROM (VALUES
+  (1, '"semi_major_axis":6378137,"inverse_flattening":298.257223563'),
+  (2, '"semi_major_axis":{"value":6378.137,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000}},"inverse_flattening":298.257223563'),
+  (3, '"semi_major_axis":{"value":6378.137,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000}},"semi_minor_axis":{"value":6356.752314245179,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000}}')) v(n, ellipsoid) ORDER BY n;
+----
+ellipsoid	moved
+"semi_major_axis":6378137,"inverse_flattening":298.257223563	POINT(649187.875 5318235.614)
+"semi_major_axis":{"value":6378.137,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000}},"inverse_flattening":298.257223563	POINT(649187.875 5318235.614)
+"semi_major_axis":{"value":6378.137,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000}},"semi_minor_axis":{"value":6356.752314245179,"unit":{"type":"LinearUnit","name":"kilometre","conversion_factor":1000}}	POINT(649187.875 5318235.614)
+
+
+# A name that only a deprecated system has, a lonely plus sign, a compound system without a part, and an unknown name of the OGC.
+query
+SELECT system, moved(15, 60, system) AS moved FROM (VALUES (1, 'EPSG:2400'), (2, 'RT90 2.5 gon W'), (3, 'rt90 2.5 GON w'), (4, '+proj=utm +zone=33 +datum=WGS84'), (5, '+proj=utm + +zone=33 +datum=WGS84'), (6, 'OGC:CRS84'), (7, 'OGC:CRS85'), (8, 'COMPD_CS["of nothing"]')) v(n, system) ORDER BY n;
+----
+system	moved
+EPSG:2400	POINT(1455074.111 6653716.566)
+RT90 2.5 gon W	POINT(1455074.111 6653716.566)
+rt90 2.5 GON w	POINT(1455074.111 6653716.566)
++proj=utm +zone=33 +datum=WGS84	POINT(500000 6651411.19)
++proj=utm + +zone=33 +datum=WGS84	POINT(500000 6651411.19)
+OGC:CRS84	POINT(15 60)
+OGC:CRS85	NULL
+COMPD_CS["of nothing"]	NULL
+
+
+# The modified grid of Krovak counts to the south and to the west, also when the definition doesn't list its axes.
+query
+SELECT moved(15, 50, 'PROJCS["x",GEOGCS["x",DATUM["x",SPHEROID["Bessel 1841",6377397.155,299.1528128]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]],PROJECTION["Krovak_Modified"],PARAMETER["latitude_of_center",49.5],PARAMETER["longitude_of_center",24.8333333333333],PARAMETER["azimuth",30.2881397527778],PARAMETER["pseudo_standard_parallel_1",78.5],PARAMETER["scale_factor",0.9999],PARAMETER["false_easting",5000000],PARAMETER["false_northing",5000000],UNIT["metre",1]]') AS modified;
+----
+modified
+POINT(6058219.561 5703105.674)

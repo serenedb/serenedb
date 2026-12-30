@@ -74,9 +74,6 @@ class CoordinateSystem {
   Area AreaOfUse() const noexcept;
 
   CoordinateSystem Horizontal() const noexcept;
-  bool IsProjected() const noexcept {
-    return Horizontal()._kind == Kind::Projected;
-  }
   bool IsLonLat() const noexcept {
     const auto kind = Horizontal()._kind;
     return kind == Kind::Geographic || kind == Kind::Geographic3D;

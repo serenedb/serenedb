@@ -17,6 +17,8 @@
 #include <optional>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -86,9 +88,7 @@ bool CoverageChecker::GoesInside(uint32_t node, const Point& toward) const {
     }
     auto from = shape.At((vertex == ring.first ? closing : vertex) - 1);
     auto to = shape.At(vertex + 1);
-    if (toward == from || toward == to) {
-      return false;
-    }
+    SDB_ASSERT(toward != from && toward != to);
     if (!_coverage->IsAreaOnRight(run)) {
       std::swap(from, to);
     }
@@ -128,10 +128,8 @@ bool CoverageChecker::Interferes(uint32_t vertex, uint32_t other) const {
   const auto to = shape.At(vertex + 1);
   const auto other_from = shape.At(other);
   const auto other_to = shape.At(other + 1);
-  if ((from == other_from && to == other_to) ||
-      (from == other_to && to == other_from)) {
-    return false;
-  }
+  SDB_ASSERT((from != other_from || to != other_to) &&
+             (from != other_to || to != other_from));
   const auto meeting = MeetingOf(from, to, other_from, other_to);
   if (meeting.count == 2 || meeting.proper) {
     return true;

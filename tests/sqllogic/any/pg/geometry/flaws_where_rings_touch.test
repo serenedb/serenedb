@@ -1,0 +1,22 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# With flag 1 a shell may touch itself around a hole, but not where that cuts its inside in two.
+query
+SELECT ST_IsValid(g, 1) AS valid, (ST_IsValidDetail(g, 1)).reason, ST_AsText((ST_IsValidDetail(g, 1)).location) AS place, (ST_IsValidDetail(g, 0)).reason AS without_flag FROM unnest(ARRAY['POLYGON((0 0, 5 0, 3 3, 7 3, 5 0, 10 0, 10 10, 0 10, 0 0))', 'POLYGON((0 0, 10 0, 5 5, 10 10, 0 10, 5 5, 0 0))']::geometry[]) g;
+----
+valid	reason	place	without_flag
+t	NULL	NULL	Ring Self-intersection
+f	Interior is disconnected	POINT(5 5)	Ring Self-intersection
+
+
+# The inner polygon touches the border of the outer one with every corner. In a hole it may.
+query
+SELECT ST_IsValid(g) AS valid, (ST_IsValidDetail(g)).reason, ST_AsText((ST_IsValidDetail(g)).location) AS place FROM unnest(ARRAY['MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0)), ((0 5, 5 0, 10 5, 0 5)))', 'MULTIPOLYGON(((0 5, 5 0, 10 5, 5 10, 0 5)), ((0 0, 10 0, 10 10, 0 10, 0 0)))', 'MULTIPOLYGON(((0 0, 10 0, 10 10, 0 10, 0 0), (2 2, 2 8, 8 8, 8 2, 2 2)), ((2 5, 5 2, 8 5, 5 8, 2 5)))']::geometry[]) g;
+----
+valid	reason	place
+f	Nested shells	POINT(0 5)
+f	Nested shells	POINT(0 5)
+t	NULL	NULL

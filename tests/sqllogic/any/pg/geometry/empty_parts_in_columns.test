@@ -1,0 +1,82 @@
+# Columns of shapes some of whose parts are empty: whole chunks of polygons
+# without a ring, lines without a corner beside others, and NULL.
+
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+statement ok
+CREATE TABLE epc_plots AS SELECT i AS id, CASE WHEN i < 6000 THEN CASE WHEN i % 2 = 0 THEN 'MULTIPOLYGON(EMPTY)'::geometry ELSE 'MULTIPOLYGON(EMPTY, EMPTY)' END WHEN i % 5 = 0 THEN 'MULTIPOLYGON(EMPTY, EMPTY)' ELSE ('MULTIPOLYGON(((0 0, 9 0, 9 ' || i || ', 0 0), (2 1, 4 1, 4 2, 2 1)), EMPTY, ((10 0, 11 0, 11 ' || i || ', 10 0)))')::geometry END AS g FROM generate_series(0, 39999) AS s(i);
+
+
+query
+SELECT count(*) AS rows, count(ST_XMin(g)) AS with_corners, sum(ST_XMin(g)) AS west, sum(ST_XMax(g)) AS east, sum(ST_NPoints(g)) AS corners FROM epc_plots;
+----
+rows	with_corners	west	east	corners
+40000	27200	0	299200	326400
+
+
+query
+SELECT count(ST_XMin(moved)) AS with_corners, sum(ST_XMin(moved)) AS west, sum(ST_NPoints(moved)) AS corners FROM (SELECT ST_Translate(g, 1, 1) AS moved FROM epc_plots) AS t;
+----
+with_corners	west	corners
+27200	27200	326400
+
+
+statement ok
+DROP TABLE epc_plots;
+
+
+statement ok
+CREATE TABLE epc_paths AS SELECT i AS id, line AS g, line::geography AS h FROM (SELECT i, CASE WHEN i % 7 = 0 THEN 'MULTILINESTRING(EMPTY)'::geometry WHEN i % 3 = 0 THEN ('MULTILINESTRING(EMPTY, (0 0, 0.5 0, 0.5 ' || 0.1 + i / 100000.0 || '))')::geometry ELSE ('MULTILINESTRING((3 3, 3.5 3, 3.5 ' || 3.4 + i / 100000.0 || '), EMPTY, (3 5, 3.5 5))')::geometry END AS line FROM generate_series(0, 39999) AS s(i)) AS t;
+
+
+query
+SELECT count(ST_XMin(g)) AS with_corners, sum(ST_XMin(g)) AS west, sum(ST_XMax(g)) AS east, sum(ST_NPoints(g)) AS corners FROM epc_paths;
+----
+with_corners	west	east	corners
+34285	68568	85710.5	148567
+
+
+# PostGIS fails on distances to a geography with an empty part.
+skipif postgres
+query
+SELECT count(*) FILTER (WHERE ST_DWithin(h, 'POINT(3 3)'::geography, 10)) AS near, count(*) FILTER (WHERE ST_DWithin(h, 'POINT(13 3)'::geography, 10)) AS far, count(*) FILTER (WHERE h && 'POINT(3.2 3)'::geography) AS in_box FROM epc_paths;
+----
+near	far	in_box
+22856	0	22856
+
+
+statement ok
+DROP TABLE epc_paths;
+
+
+# Every seventh line is NULL.
+statement ok
+CREATE TABLE epc_tracks AS SELECT i AS id, CASE WHEN i % 7 <> 0 THEN ('LINESTRING(' || i % 50 || ' 10, ' || i % 50 + 0.4 || ' ' || 10 + i / 100000.0 || ')')::geography END AS g FROM generate_series(0, 39999) AS s(i);
+
+
+query
+SELECT count(*) AS rows, count(g) AS lines, count(*) FILTER (WHERE ST_DWithin(g, 'POINT(7 10)'::geography, 10)) AS near, count(*) FILTER (WHERE g && 'POINT(70 10)'::geography) AS far FROM epc_tracks;
+----
+rows	lines	near	far
+40000	34285	685	0
+
+
+query
+SELECT count(*) AS near FROM epc_tracks WHERE ST_DWithin(g, 'POINT(7 10)'::geography, 10);
+----
+near
+685
+
+
+query
+SELECT count(*) AS near FROM epc_tracks WHERE ST_DWithin(g, 'POINT(70 10)'::geography, 10);
+----
+near
+0
+
+
+statement ok
+DROP TABLE epc_tracks;

@@ -194,13 +194,6 @@ class GeometryExtent {
     return !(x_min > other.x_max || x_max < other.x_min);
   }
 
-  bool IntersectsXYZM(const GeometryExtent& other) const {
-    return !(x_min > other.x_max || x_max < other.x_min ||
-             y_min > other.y_max || y_max < other.y_min ||
-             z_min > other.z_max || z_max < other.z_min ||
-             m_min > other.m_max || m_max < other.m_min);
-  }
-
   bool ContainsXY(const GeometryExtent& other, GeometryModel model) const {
     if (!(y_min <= other.y_min && y_max >= other.y_max)) {
       return false;

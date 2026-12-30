@@ -99,6 +99,9 @@ std::optional<Voronoi::Wall> Voronoi::WallBetween(uint32_t site, uint32_t other,
   const auto clip = [&](double from, double step, double least, double most,
                         FrameSide at_least, FrameSide at_most) {
     if (step == 0) {
+      if (from < least || from > most) {
+        high.along = -kInfinity;
+      }
       return;
     }
     const Stop to_least{(least - from) / step, at_least};

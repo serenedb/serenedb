@@ -85,3 +85,12 @@ to_one_shape	to_one_point
 
 statement error Tolerance cannot be less than zero|negative
 SELECT ST_DWithin('POINT(1 1)'::geometry, 'LINESTRING(0 0, 1 1)'::geometry, -1);
+
+
+# A shape of 301 empty points is large, but nowhere.
+query
+SELECT count(ST_Distance(p, nowhere)) AS distances, count(*) FILTER (WHERE ST_DWithin(p, nowhere, 5)) AS near, count(*) AS rows
+FROM (SELECT ST_Point(x, y) AS p FROM generate_series(0, 30) AS x, generate_series(0, 30) AS y) AS points, (SELECT ('MULTIPOINT(' || repeat('EMPTY,', 300) || 'EMPTY)')::geometry AS nowhere) AS e;
+----
+distances	near	rows
+0	0	961

@@ -240,26 +240,38 @@ class Polyconic {
       return {x, 0};
     }
     const auto e2 = _figure.SquaredEccentricity();
-    const auto squared = x * x + y * y;
-    const auto latitude = Newton(y, 1e-12, [&](double guess) {
-      const Turn at{guess};
-      const auto product = at.sin * at.cos;
-      const auto root = std::sqrt(1 - e2 * at.sin * at.sin);
-      const auto c = at.sin * root / at.cos;
-      const auto arc = _arc.To(guess, at);
-      const auto sum = arc * arc + squared;
-      const auto slope = (1 - e2) / (root * root * root);
-      return -(2 * arc + c * sum - 2 * y * (c * arc + 1)) /
-             (e2 * product * (sum - 2 * y * arc) / c +
-              2 * (y - arc) * (c * slope - 1 / product) - 2 * slope);
-    });
+    const auto up = std::abs(y);
+    double below = 0;
+    double above = kHalfPi;
+    const auto latitude =
+      Newton(std::min(up, kQuarterPi), kEnough, [&](double guess) {
+        const Turn at{guess};
+        const auto normal = _figure.NormalRadius(at.sin);
+        const auto radius = normal * at.cos / at.sin;
+        const auto rest = up - _arc.To(guess, at);
+        const auto miss = x * x + rest * (rest - 2 * radius);
+        (miss < 0 ? below : above) = guess;
+        const auto bend = e2 * at.cos * at.cos * normal * normal * normal -
+                          normal / (at.sin * at.sin);
+        const auto slope =
+          2 * (_figure.MeridianRadius(at.sin) * (radius - rest) - rest * bend);
+        const auto next = guess - miss / slope;
+        return guess -
+               (next >= below && next <= above ? next : (below + above) / 2);
+      });
     const Turn at{latitude};
-    return {Arcsine(x * at.sin / _figure.ParallelRadius(at)) / at.sin,
-            latitude};
+    const auto radius = _figure.ParallelRadius(at) / at.sin;
+    const auto turn =
+      std::atan2(x, radius - (up - _arc.To(latitude, at))) / at.sin;
+    if (!(std::abs(turn) <= std::numbers::pi + kEnough)) {
+      return {kNoPlace, kNoPlace};
+    }
+    return {turn, std::copysign(latitude, y)};
   }
 
  private:
   static constexpr double kEquator = 1e-10;
+  static constexpr double kEnough = 1e-13;
 
   Figure _figure;
   MeridianArc _arc;

@@ -156,6 +156,36 @@ statement ok
 DROP TABLE gpc_points;
 
 
+# A path that isn't one of a field of the box, of another field, or of two different boxes describes no box, and a
+# description of a column that can't hold shapes changes nothing.
+statement ok
+CREATE TABLE gpc_odd AS SELECT i AS id, ST_AsBinary(ST_Point(i, -i)) AS g, {'xmin': i::double, 'ymin': -i::double, 'xmax': i::double, 'ymax': -i::double} AS bbox FROM range(5000) t(i);
+
+
+foreach name,path short,["bbox"] field,["bbox";"xmin"] boxes,["other";"ymin"] whole,["bbox";"ymin"]
+
+
+statement ok
+COPY (SELECT * FROM gpc_odd ORDER BY id) TO '${__TEST_DIR__}/gpo_${name}.parquet' (FORMAT parquet, ROW_GROUP_SIZE 2048, KV_METADATA {geo: gpc_geo(replace(gpc_paths('bbox'), '["bbox", "ymin"]', replace('${path}', ';', ', ')), '}, "id": {"encoding": "WKB", "geometry_types": []')});
+
+
+endloop
+
+
+query
+SELECT substr(parse_filename(filename, true), 5) AS file, typeof(id) AS id, typeof(g) AS shape, count(*) AS rows FROM read_parquet('${__TEST_DIR__}/gpo_*.parquet', filename = true) WHERE g && 'POINT(4500 -4500)'::geometry GROUP BY ALL ORDER BY file;
+----
+file	id	shape	rows
+boxes	BIGINT	GEOMETRY	1
+field	BIGINT	GEOMETRY	1
+short	BIGINT	GEOMETRY	1
+whole	BIGINT	GEOMETRY	1
+
+
+statement ok
+DROP TABLE gpc_odd;
+
+
 statement ok
 DROP FUNCTION gpc_geo;
 

@@ -84,3 +84,24 @@ id
 
 statement ok
 DROP TABLE typed;
+
+
+# A VARIANT knows whether it holds a GEOMETRY or a GEOGRAPHY.
+query
+SELECT shape, variant_typeof(shape) AS type, shape::text AS text FROM (VALUES ('POINT(1 2)'::geometry::variant), ('POINT(1 2)'::geography::variant)) AS v(shape) ORDER BY type;
+----
+shape	type	text
+"POINT(1 2)"	GEOGRAPHY	POINT(1 2)
+"POINT(1 2)"	GEOMETRY	POINT(1 2)
+
+
+statement error
+SELECT 'POINT(1 2)'::geometry::variant::integer;
+----
+db error: ERROR: Can't convert VARIANT(GEOMETRY) value 'POINT(1 2)' to 'INTEGER'
+
+
+statement error
+SELECT 'POINT(1 2)'::geography::variant::integer;
+----
+db error: ERROR: Can't convert VARIANT(GEOGRAPHY) value 'POINT(1 2)' to 'INTEGER'

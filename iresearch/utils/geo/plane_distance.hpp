@@ -30,6 +30,7 @@
 #include "iresearch/utils/geo/area_locator.hpp"
 #include "iresearch/utils/geo/edge_tree.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
+#include "iresearch/utils/geo/nearest_edge.hpp"
 #include "iresearch/utils/geo/plane.hpp"
 #include "iresearch/utils/geo/plane_shape.hpp"
 
@@ -77,6 +78,8 @@ class DistanceToPoint {
   void Begin(duckdb::GeometryShape shape, uint32_t parts) noexcept;
   void Part(const Vertices& vertices) noexcept;
   void End() noexcept {}
+
+  void ReadPrepared(const PlaneShape& shape, NearestEdge& edges);
 
   std::optional<double> Found() noexcept;
 

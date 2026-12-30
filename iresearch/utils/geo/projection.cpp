@@ -466,9 +466,6 @@ double Overlap(const Area& left, const Area& right) noexcept {
 }
 
 const DatumShift* Datum::MainShift(const Area& area) const noexcept {
-  if (own) {
-    return &*own;
-  }
   const DatumShift* best = nullptr;
   double most = 0;
   for (const auto& shift : known) {
@@ -544,7 +541,7 @@ Reprojection::Reprojection(const ProjectionSpec& from, const ProjectionSpec& to)
     _after{to.datum, SmallerOf(from.area, to.area)},
     _changes_datum{(!_before.shifts.empty() || !_after.shifts.empty()) &&
                    _before.shifts != _after.shifts},
-    _changes_height{from.has_height || to.has_height} {}
+    _changes_height{from.has_height && to.has_height} {}
 
 void Reprojection::ChangeDatum(double* xs, double* ys, double* zs,
                                size_t count) const noexcept {

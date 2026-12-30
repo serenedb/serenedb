@@ -103,7 +103,6 @@ class ShapeJoin {
   virtual std::unique_ptr<Probe> StartProbing() const = 0;
   virtual std::unique_ptr<Checker> StartChecking() const = 0;
 
-  virtual uint32_t Count() const noexcept = 0;
   virtual Row RowOf(uint32_t entry) const noexcept = 0;
   virtual std::optional<FloatBox<2>> Bounds() const noexcept = 0;
 };

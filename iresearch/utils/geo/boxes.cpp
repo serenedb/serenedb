@@ -26,6 +26,7 @@
 #include <utility>
 
 #include "iresearch/types/geometry.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/box_rows.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/sphere.hpp"
@@ -130,10 +131,7 @@ void Intersect(const duckdb::Vector& left, const duckdb::Vector& right,
     Intersect<Model>(right, left, count, result);
     return;
   }
-  if (constant(right) && duckdb::ConstantVector::IsNull(right)) {
-    duckdb::ConstantVector::SetNull(result, duckdb::count_t{count});
-    return;
-  }
+  SDB_ASSERT(!constant(right) || !duckdb::ConstantVector::IsNull(right));
   const bool all_constant = constant(left) && constant(right);
   const auto rows = all_constant ? idx_t{1} : count;
   const typename Model::Rows left_rows{left};

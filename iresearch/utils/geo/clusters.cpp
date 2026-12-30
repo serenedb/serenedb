@@ -30,6 +30,7 @@
 #include <utility>
 
 #include "iresearch/parallel/parallel_for.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 
 namespace irs::geo {
@@ -316,6 +317,38 @@ void CenterClusters::Assign(uint32_t member) noexcept {
   _lower[member] = second;
 }
 
+void CenterClusters::AssignAll() noexcept {
+  for (uint32_t member = 0; member != _places.size(); ++member) {
+    Assign(member);
+  }
+}
+
+void CenterClusters::FillEmpty() {
+  std::vector<uint8_t> is_used;
+  while (true) {
+    is_used.assign(_centers.size(), 0);
+    for (const auto center : _center_of) {
+      is_used[center] = 1;
+    }
+    const auto empty = absl::c_find(is_used, 0);
+    if (empty == is_used.end()) {
+      return;
+    }
+    size_t farthest = 0;
+    double most = 0;
+    for (size_t member = 0; member != _places.size(); ++member) {
+      const auto gap = Gap(_places[member], _centers[_center_of[member]]);
+      if (gap > most) {
+        most = gap;
+        farthest = member;
+      }
+    }
+    SDB_ASSERT(most > 0);
+    _centers[static_cast<size_t>(empty - is_used.begin())] = _places[farthest];
+    AssignAll();
+  }
+}
+
 bool CenterClusters::MoveCenters() {
   std::vector<Place> sums(_centers.size(), Place{});
   std::vector<double> totals(_centers.size(), 0);
@@ -329,10 +362,6 @@ bool CenterClusters::MoveCenters() {
   std::vector<double> moved(_centers.size());
   double most = 0;
   for (size_t at = 0; at != _centers.size(); ++at) {
-    if (totals[at] == 0) {
-      moved[at] = 0;
-      continue;
-    }
     auto next = sums[at];
     for (auto& value : next) {
       value /= totals[at];
@@ -354,12 +383,14 @@ void CenterClusters::Settle(duckdb::ClientContext& context) {
   _center_of.resize(count);
   _upper.resize(count);
   _lower.resize(count);
-  for (uint32_t member = 0; member != count; ++member) {
-    Assign(member);
-  }
+  AssignAll();
   _half_gaps.resize(_centers.size());
-  for (int round = 0; round != kMostRounds && MoveCenters(); ++round) {
+  for (int round = 0; round != kMostRounds; ++round) {
     context.InterruptCheck();
+    FillEmpty();
+    if (!MoveCenters()) {
+      break;
+    }
     for (size_t at = 0; at != _centers.size(); ++at) {
       auto least = kInfinity;
       for (size_t other = 0; other != _centers.size(); ++other) {

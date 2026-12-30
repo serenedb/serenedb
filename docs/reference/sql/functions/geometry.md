@@ -1563,7 +1563,7 @@ A text is an identifier such as `EPSG:25833`, a name such as `WGS 84 / UTM zone 
 
 <SqlLogicTest id="reference/sql/functions/geometry/st_transform_rows" />
 
-Only the vertices are converted, so a long segment ends up straight in the new system: [`ST_Segmentize`](#st_segmentize-function) adds vertices before. Z is kept as it is, except to and from geocentric systems. A geometry without an SRID, and a system that isn't known, are an error.
+Only the vertices are converted, so a long segment ends up straight in the new system: [`ST_Segmentize`](#st_segmentize-function) adds vertices before. Z is kept as it is, except to and from geocentric systems, and between three-dimensional systems with different datums. A geometry without an SRID, a system that isn't known, a place that a system can't show, such as the far side of the globe on an orthographic map, and a position beyond the edge of a map are an error.
 
 Between two datums, `ST_Transform` uses the transformation of the EPSG registry that is most accurate at each place, without grid files. Where the most accurate one needs a grid file, as from DHDN to ETRS89 in Germany, the result can be off by up to a few meters. The movement of continents between the epochs of two global systems isn't taken into account.
 
@@ -1859,14 +1859,16 @@ Calling one of these reports that the function does not exist.
 -   **`ST_Buffer` and `ST_Intersection` of a `GEOGRAPHY`** compute on the globe, where PostGIS projects both to one flat plane.
 -   **`ST_Area` of a `GEOGRAPHY` on a sphere** is that of the sphere, 0.2% more exact.
 -   **`<<->>`** is the distance in all axes that both have, M included. PostGIS adds the difference in M after it found the nearest places without it.
--   **`ST_Transform`** has no grid files and doesn't move coordinates between epochs, see [above](#st_transform-function).
--   **Clusters** are numbered in the order of their first rows.
+-   **`ST_Transform`** has no grid files and doesn't move coordinates between epochs, see [above](#st_transform-function). It is exact near the poles of world maps and in the middle of Van der Grinten's, where PostGIS is off by up to kilometers, and it refuses positions beyond the edge of a map for which PostGIS returns some other place.
+-   **Clusters** are numbered in the order of their first rows. `ST_ClusterKMeans` may split the rows in another way, and none of its `k` clusters is empty as long as there are enough different places.
 -   **`ST_MemCollect`** is the same as `ST_Collect`, also for a single geometry.
 -   **`ST_MakeValid`** reports an option it doesn't know, which PostGIS ignores. A `MULTILINESTRING` that has a line without length loses only that line, and its other lines aren't split. `ST_Node` treats such a line the same way.
 -   **`ST_IsValidReason` and `ST_IsValidDetail`** give the place of the problem with `flags` too.
 -   **`ST_Buffer`** applies `side` to lines only, where PostGIS changes polygons too, and keeps every part of a `GEOMETRYCOLLECTION`. With `side` or flat ends it covers everything within the distance also where a line bends more tightly than the distance or crosses itself, and a closed line has no ends. `ST_OffsetCurve` of a closed line is closed.
 -   **`ST_Split`** returns the parts of a line in their order along it, and splits it every time it passes the point.
--   **`ST_Subdivide`** cuts at vertices where it can and puts a point into one part only, so its parts differ.
+-   **`ST_Subdivide`** cuts at vertices where it can and puts a point into one part only, so its parts differ. It keeps the lines and points beside the polygons of a `GEOMETRYCOLLECTION`.
+-   **`ST_LargestEmptyCircle`** finds the best center itself, where PostGIS stops within `tolerance` of it, also in a `boundary` without area.
+-   **`ST_ConcaveHull`** of polygons is their convex hull for a `fraction` of 1. For smaller ones only the edges across their bays count, so PostGIS fits closer with the same `fraction`.
 -   **`ST_Snap`** gives a vertex it adds the height and measure the edge has there when `reference` has no Z.
 -   **M coordinates** are kept by the functions that only remove, reorder or shift vertices, such as `ST_Simplify`, `ST_SimplifyPreserveTopology`, `ST_Normalize` and `ST_Snap`.
 -   **`ST_Intersection(geom)`** as an aggregate has no counterpart in PostGIS.

@@ -28,6 +28,12 @@ namespace irs::geo {
 
 inline constexpr double kPi = std::numbers::pi;
 inline constexpr double kPrecise = 1e-13;
+inline constexpr double kEdge = 1e-9;
+
+inline bool IsNearEquator(double sin) noexcept {
+  constexpr double kNear = 0.5;
+  return std::abs(sin) < kNear;
+}
 
 class Sinusoidal {
  public:
@@ -110,32 +116,42 @@ class MollweideShape {
     return {2 * radius / kPi, radius / sin, p};
   }
 
-  static double Half(double sum, double guess) noexcept {
-    if (std::abs(sum) >= kPi) {
-      return std::copysign(kHalfPi, sum);
+  static Turn Half(double p, double latitude) noexcept {
+    constexpr double kEnough = 1e-13;
+    const auto sin = std::sin(latitude);
+    if (IsNearEquator(sin)) {
+      const auto sum = p * sin;
+      return Turn{Newton(sum / 2, kEnough,
+                         [&](double at) {
+                           const Turn turn{at};
+                           return (at + turn.sin - sum) / (1 + turn.cos);
+                         }) /
+                  2};
     }
-    constexpr double kEnough = 1e-12;
-    return Newton(guess, kEnough,
-                  [&](double at) {
-                    const Turn turn{at};
-                    return (at + turn.sin - sum) / (1 + turn.cos);
-                  }) /
-           2;
+    const auto rest = kPi - p + p * ShortOfPole(latitude);
+    const auto root = std::cbrt(6 * rest);
+    const auto short_of_pole =
+      Newton(root * (1 + root * root / 60), kEnough, [&](double at) {
+        return at == 0
+                 ? 0
+                 : (MinusSine(at) - rest) / (2 * Square(std::sin(at / 2)));
+      });
+    const Turn half{short_of_pole / 2};
+    return {std::copysign(half.cos, latitude), half.sin};
   }
 
   Place Forward(double turn, double latitude) const noexcept {
-    const Turn at{Half(_p * std::sin(latitude), latitude)};
+    const auto at = Half(_p, latitude);
     return {_x * turn * at.cos, _y * at.sin};
   }
 
   Place Inverse(double x, double y) const noexcept {
-    const auto angle = Arcsine(y / _y);
+    const auto angle = ArcsineWithin(y / _y);
     const auto turn = x / (_x * std::cos(angle));
-    constexpr double kEdge = kPi + 1e-9;
-    if (std::abs(y / _y) > kEdge / kPi || std::abs(turn) > kEdge) {
+    if (std::abs(turn) > kPi + kEdge) {
       return {kNoPlace, kNoPlace};
     }
-    return {turn, Arcsine((2 * angle + std::sin(2 * angle)) / _p)};
+    return {turn, ArcsineWithin((2 * angle + std::sin(2 * angle)) / _p)};
   }
 
  private:
@@ -203,12 +219,11 @@ struct Eckert2 {
 
   Place Inverse(double x, double y) const noexcept {
     const auto root = 2 - std::abs(y) / kHigh;
-    const auto sin = (4 - root * root) / 3;
-    constexpr double kBeyond = 1.0000001;
-    if (sin > kBeyond) {
+    if (root < 1 - kEdge) {
       return {kNoPlace, kNoPlace};
     }
-    return {x / (kWide * root), std::copysign(Arcsine(sin), y)};
+    return {x / (kWide * root),
+            std::copysign(Arcsine((4 - root * root) / 3), y)};
   }
 };
 
@@ -240,29 +255,42 @@ struct Eckert4 {
   static constexpr double kHigh = 1.32650042817700232218;
   static constexpr double kSum = 2 + kHalfPi;
 
+  static Turn AngleAt(double latitude) noexcept {
+    const auto sin = std::sin(latitude);
+    if (IsNearEquator(sin)) {
+      const auto goal = kSum * sin;
+      return Turn{Newton(goal / 4, kPrecise, [&](double at) {
+        const Turn now{at};
+        return (at + now.sin * (now.cos + 2) - goal) /
+               (2 * now.cos * (1 + now.cos));
+      })};
+    }
+    const auto rest = kSum * ShortOfPole(latitude);
+    const auto root = std::sqrt(rest);
+    const Turn short_of_pole{
+      Newton(root * (1 - root / 3), kPrecise, [&](double at) {
+        const auto now = std::sin(at);
+        return at == 0 ? 0
+                       : (MinusSine(2 * at) / 2 + 4 * Square(std::sin(at / 2)) -
+                          rest) /
+                           (2 * now * (1 + now));
+      })};
+    return {std::copysign(short_of_pole.cos, latitude), short_of_pole.sin};
+  }
+
   Place Forward(double turn, double latitude) const noexcept {
-    const auto goal = kSum * std::sin(latitude);
-    const auto l2 = latitude * latitude;
-    const auto angle =
-      Newton(latitude * (0.895168 + l2 * (0.0218849 + l2 * 0.00826809)), 1e-12,
-             [&](double at) {
-               const Turn now{at};
-               return (at + now.sin * (now.cos + 2) - goal) /
-                      (1 + now.cos * (now.cos + 2) - now.sin * now.sin);
-             });
-    return {kWide * turn * (1 + std::cos(angle)), kHigh * std::sin(angle)};
+    const auto at = AngleAt(latitude);
+    return {kWide * turn * (1 + at.cos), kHigh * at.sin};
   }
 
   Place Inverse(double x, double y) const noexcept {
-    const auto sin = y / kHigh;
-    constexpr double kBeyond = 1 + 1e-12;
-    if (std::abs(sin) > kBeyond) {
+    const auto angle = ArcsineWithin(y / kHigh);
+    const Turn at{angle};
+    const auto turn = x / (kWide * (1 + at.cos));
+    if (std::abs(turn) > kPi + kEdge) {
       return {kNoPlace, kNoPlace};
     }
-    const auto angle = Arcsine(sin);
-    const auto cos = std::cos(angle);
-    return {x / (kWide * (1 + cos)),
-            Arcsine((angle + std::sin(angle) * (cos + 2)) / kSum)};
+    return {turn, ArcsineWithin((angle + at.sin * (at.cos + 2)) / kSum)};
   }
 };
 
@@ -302,7 +330,7 @@ struct Eckert6 {
     const auto scale = Scale();
     const auto angle = y / (2 * scale);
     return {x / (scale * (1 + std::cos(angle))),
-            Arcsine((angle + std::sin(angle)) / kSum)};
+            ArcsineWithin((angle + std::sin(angle)) / kSum)};
   }
 };
 
@@ -329,8 +357,7 @@ class Winkel2 {
     : _cos{std::cos(spec.first_parallel * kDegree)} {}
 
   Place Forward(double turn, double latitude) const noexcept {
-    const Turn at{
-      MollweideShape::Half(kPi * std::sin(latitude), 1.8 * latitude)};
+    const auto at = MollweideShape::Half(kPi, latitude);
     return {turn * (at.cos + _cos) / 2,
             kQuarterPi * (at.sin + latitude * 2 / kPi)};
   }
@@ -472,9 +499,6 @@ struct Robinson {
 
   Place Forward(double turn, double latitude) const noexcept {
     const auto degrees = std::abs(latitude) / kDegree;
-    if (!(degrees <= 91)) {
-      return {kNoPlace, kNoPlace};
-    }
     const auto node =
       std::min(static_cast<size_t>(degrees / 5 + 1e-14), kNodes);
     const auto rest = degrees - 5 * static_cast<double>(node);
@@ -609,30 +633,27 @@ struct VanDerGrinten {
   static constexpr double kTiny = 1e-10;
 
   Place Forward(double turn, double latitude) const noexcept {
-    const auto p2 = std::min(std::abs(latitude / kHalfPi), 1.0);
+    const auto sin = std::min(std::abs(latitude / kHalfPi), 1.0);
     if (std::abs(latitude) <= kTiny) {
       return {turn, 0};
     }
-    if (std::abs(turn) <= kTiny || std::abs(p2 - 1) < kTiny) {
-      return {0, std::copysign(kPi * std::tan(std::asin(p2) / 2), latitude)};
+    if (std::abs(turn) <= kTiny || 1 - sin < kTiny) {
+      return {0, std::copysign(kPi * std::tan(std::asin(sin) / 2), latitude)};
     }
+    const auto cos = std::sqrt((1 - sin) * (1 + sin));
     const auto a = std::abs(kPi / turn - turn / kPi) / 2;
     const auto a2 = a * a;
-    const auto root = std::sqrt(1 - p2 * p2);
-    const auto g = root / (p2 + root - 1);
-    const auto p = Square(g * (2 / p2 - 1));
-    const auto difference = g - p;
-    const auto sum = p + a2;
+    const auto g = cos * (1 + cos) / (sin * (1 + cos - sin));
+    const auto p = g * (2 / sin - 1);
+    const auto p2 = p * p;
+    const auto more = 4 * g * g * (1 - sin) / (sin * sin);
+    const auto between = a * (p2 - g);
     const auto x =
-      std::abs(a * difference +
-               std::sqrt(a2 * difference * difference - sum * (g * g - p))) /
-      sum;
-    const auto y = 1 - x * (x + 2 * a);
-    if (y < -kTiny) {
-      return {kNoPlace, kNoPlace};
-    }
-    return {std::copysign(kPi * x, turn),
-            std::copysign(kPi * std::sqrt(std::max(y, 0.0)), latitude)};
+      more / (between + std::sqrt(between * between + (p2 + a2) * more));
+    const auto y =
+      (a2 * (2 * g - 1) + g * g) /
+      (p * (a2 + g) + a * std::sqrt((a2 + 1) * more + a2 * Square(g - 1)));
+    return {std::copysign(kPi * x, turn), std::copysign(kPi * y, latitude)};
   }
 
   Place Inverse(double x, double y) const noexcept {
@@ -757,11 +778,10 @@ struct FlatPolarQuartic {
 
   Place Inverse(double x, double y) const noexcept {
     const auto sin = y / kHigh;
-    constexpr double kBeyond = 1.000001;
-    if (std::abs(sin) > kBeyond) {
+    if (sin * sin > 0.5 + kEdge) {
       return {kNoPlace, kNoPlace};
     }
-    const auto angle = 2 * Arcsine(sin);
+    const auto angle = 2 * std::asin(sin);
     return {x / (kWide * (1 + 2 * std::cos(angle) / std::cos(angle / 2))),
             Arcsine((std::sin(angle / 2) + std::sin(angle)) / kSum)};
   }
@@ -769,9 +789,16 @@ struct FlatPolarQuartic {
 
 class GoodeLobes {
  public:
+  struct Shared {
+    double by = 0;
+    double from = 0;
+  };
+
   struct Lobe {
     double east;
     double centre;
+    Shared to_west{};
+    Shared to_east{};
   };
 
   GoodeLobes(std::span<const Lobe> north, std::span<const Lobe> south) noexcept
@@ -798,16 +825,18 @@ class GoodeLobes {
         ? Place{apart / std::cos(y), y}
         : _mollweide.Inverse(apart, y - (y < 0 ? -_lift : _lift));
     const auto longitude = turn + lobe.centre;
-    constexpr double kClose = 1e-10;
-    constexpr double kShared = 30 * kDegree;
     const auto lobes = y >= 0 ? _north : _south;
     const auto at = static_cast<size_t>(
       absl::c_find_if(
         lobes, [&](const Lobe& known) { return known.east == lobe.east; }) -
       lobes.begin());
     const auto west = at == 0 ? -kPi : lobes[at - 1].east;
-    const auto beside = std::abs(latitude) >= 60 * kDegree ? kShared : kClose;
-    if (longitude < west - beside || longitude > lobe.east + beside) {
+    const auto beside = [&](const Shared& shared) {
+      const bool is_shared = std::abs(latitude) >= shared.from - kEdge;
+      return (is_shared ? shared.by : 0) + kEdge;
+    };
+    if (longitude < west - beside(lobe.to_west) ||
+        longitude > lobe.east + beside(lobe.to_east)) {
       return {kNoPlace, kNoPlace};
     }
     return {longitude, latitude};
@@ -833,8 +862,12 @@ class GoodeLobes {
 };
 
 struct Goode : GoodeLobes {
-  static constexpr Lobe kNorth[] = {{-40 * kDegree, -100 * kDegree},
-                                    {180 * kDegree, 30 * kDegree}};
+  static constexpr Shared kGreenland{30 * kDegree, 60 * kDegree};
+  static constexpr Shared kEastGreenland{10 * kDegree, 60 * kDegree};
+  static constexpr Shared kSiberia{20 * kDegree, 50 * kDegree};
+  static constexpr Lobe kNorth[] = {
+    {-40 * kDegree, -100 * kDegree, {}, kGreenland},
+    {180 * kDegree, 30 * kDegree, kEastGreenland, kSiberia}};
   static constexpr Lobe kSouth[] = {{-100 * kDegree, -160 * kDegree},
                                     {-20 * kDegree, -60 * kDegree},
                                     {80 * kDegree, 20 * kDegree},
@@ -844,12 +877,16 @@ struct Goode : GoodeLobes {
 };
 
 struct GoodeOcean : GoodeLobes {
-  static constexpr Lobe kNorth[] = {{-90 * kDegree, -140 * kDegree},
-                                    {60 * kDegree, -10 * kDegree},
-                                    {180 * kDegree, 130 * kDegree}};
-  static constexpr Lobe kSouth[] = {{-60 * kDegree, -110 * kDegree},
-                                    {90 * kDegree, 20 * kDegree},
-                                    {180 * kDegree, 150 * kDegree}};
+  static constexpr Shared kBering{20 * kDegree, 50 * kDegree};
+  static constexpr Shared kKerguelen{10 * kDegree, 40 * kDegree};
+  static constexpr Lobe kNorth[] = {
+    {-90 * kDegree, -140 * kDegree, kBering},
+    {60 * kDegree, -10 * kDegree},
+    {180 * kDegree, 130 * kDegree, {}, kBering}};
+  static constexpr Lobe kSouth[] = {
+    {-60 * kDegree, -110 * kDegree},
+    {90 * kDegree, 20 * kDegree, {}, kKerguelen},
+    {180 * kDegree, 150 * kDegree}};
 
   explicit GoodeOcean(const ProjectionSpec&) noexcept
     : GoodeLobes{kNorth, kSouth} {}

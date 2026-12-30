@@ -364,9 +364,6 @@ static std::unique_ptr<FunctionData> ReadSingleJSONFileCombineSchema(
 static double ReadSingleJSONFileProgress(
   ClientContext& context, const FunctionData* bind_data,
   const GlobalTableFunctionState* global_state) {
-  if (!global_state) {
-    return 0;
-  }
   return 100.0 * downCast<ReadSingleJSONFileGlobalState>(*global_state)
                    .global->Progress();
 }

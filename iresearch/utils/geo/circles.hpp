@@ -69,6 +69,7 @@ class Circles {
   void Search(double tolerance, double enough);
   void Push(const Point& center, double half);
   void Try(const Point& center);
+  void TryInside(const Point& center);
   void Keep(const Point& center, const Point& nearest, double radius);
   void Refine(double step);
   void CollectBounds(double step, double margin);

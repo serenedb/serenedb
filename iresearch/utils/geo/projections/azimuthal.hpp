@@ -265,6 +265,9 @@ class AzimuthalEquidistant {
 
   Place Inverse(double x, double y) const noexcept {
     const auto radius = std::hypot(x, y);
+    if (_spheroid.Flattening() == 0 && radius > std::numbers::pi + kCentre) {
+      return {kNoPlace, kNoPlace};
+    }
     if (_side != 0) {
       return {std::atan2(x, -_side * y),
               _side * _arc.Latitude(_arc.To(kHalfPi) - radius)};
@@ -598,8 +601,12 @@ class TwoPointEquidistant {
     const auto second = std::cos(std::hypot(y, x - half));
     const auto sum = (first + second) * std::tan(half);
     const auto difference = first - second;
-    const auto up = std::copysign(
-      Arccosine(std::hypot(sum, difference) / (2 * std::sin(half))), y);
+    const auto cos = std::hypot(sum, difference) / (2 * std::sin(half));
+    constexpr double kMost = 1 + 1e-12;
+    if (cos > kMost) {
+      return {kNoPlace, kNoPlace};
+    }
+    const auto up = std::copysign(Arccosine(cos), y);
     const Turn at{up};
     const Turn along{-std::atan2(difference, sum) - _start};
     return {std::atan2(at.cos * along.sin,

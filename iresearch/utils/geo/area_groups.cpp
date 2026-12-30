@@ -30,6 +30,8 @@
 #include <tuple>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
+
 namespace irs::geo {
 namespace {
 
@@ -264,9 +266,7 @@ bool AreaGroups::Covers(uint32_t item, uint32_t other) const noexcept {
   for (const auto& run : RunsOf(_items[item])) {
     const auto crossings = CrossPath(
       {_areas->Xs() + run.first, _areas->Ys() + run.first, run.size}, point);
-    if (crossings.on_edge) {
-      return true;
-    }
+    SDB_ASSERT(!crossings.on_edge);
     inside ^= crossings.odd;
   }
   return inside;

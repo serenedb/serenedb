@@ -25,13 +25,17 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <type_traits>
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/box_order.hpp"
+#include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/join_entries.hpp"
+#include "iresearch/utils/geo/nearest_edge.hpp"
 #include "iresearch/utils/geo/nearest_probe.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -316,14 +320,39 @@ class DistanceChecker final : public CheckerOf<OnPlane, PlaneShape> {
         return squared < kInfinity && std::sqrt(squared) <= limit_of(pair);
       });
     }
-    return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
+    const auto holds = [&](const ShapePair& pair, double limit) {
       return _distance.Within(ShapeOfRow(probed, pair.row),
-                              ShapeOfEntry(pair.entry), limit_of(pair));
+                              ShapeOfEntry(pair.entry), limit);
+    };
+    if (probed.points.IsReadable()) {
+      return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
+        const auto point = probed.points.At(pair.row);
+        const auto limit = limit_of(pair);
+        const auto near =
+          point.IsFinite() ? IsNear(point, pair.entry, limit) : std::nullopt;
+        return near ? *near : holds(pair, limit);
+      });
+    }
+    return KeepIf(pairs, one_per_row, [&](const ShapePair& pair) {
+      return holds(pair, limit_of(pair));
     });
   }
 
  private:
+  std::optional<bool> IsNear(const Point& point, uint32_t entry, double limit) {
+    constexpr uint8_t kFewUses = 2;
+    DistanceToPoint found{point, limit, limit};
+    if (const auto* const shape = PreparedEntry(entry, kFewUses)) {
+      found.ReadPrepared(*shape, _edges);
+    } else {
+      GeometryRow{_entries.BlobOf(entry)}.Read(found);
+    }
+    const auto distance = found.Found();
+    return distance ? std::optional{*distance <= limit} : std::nullopt;
+  }
+
   PlaneDistance _distance;
+  NearestEdge _edges;
 };
 
 class GlobeChecker final : public CheckerOf<OnGlobe, GlobeShape> {
@@ -513,8 +542,9 @@ class JoinOf final : public ShapeJoin {
     const bool finds_nearest = _entries.rule.nearest != 0;
     if ((_entries.rule.decides || finds_nearest) &&
         largest >= PreparedShapes<Shape>::kLeastBytes) {
+      SDB_ASSERT(allocator.Budget());
       _entries.prepared = std::make_unique<PreparedShapes<Shape>>(
-        _entries.count, allocator.Budget());
+        _entries.count, *allocator.Budget());
     }
     for (uint32_t entry = 0; finds_nearest && entry != count; ++entry) {
       if (!_entries.tree->BoxOf(entry).IsFinite()) {
@@ -537,7 +567,6 @@ class JoinOf final : public ShapeJoin {
                                  : nullptr;
   }
 
-  uint32_t Count() const noexcept final { return _entries.count; }
   Row RowOf(uint32_t entry) const noexcept final {
     return _entries.rows.Data()[entry];
   }

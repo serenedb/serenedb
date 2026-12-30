@@ -77,10 +77,6 @@ class GeoParquetFileMetadata {
 
   const GeoParquetColumn* Find(std::string_view name) const;
 
-  idx_t MemoryUsage() const noexcept {
-    return sizeof(*this) + _columns.size() * sizeof(GeoParquetColumn);
-  }
-
  private:
   irs::containers::FlatHashMap<std::string, GeoParquetColumn> _columns;
 };

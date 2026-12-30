@@ -20,6 +20,7 @@
 #include <cstdint>
 
 #include "iresearch/utils/bits/simd.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 
 namespace irs::geo {
 namespace {
@@ -116,10 +117,8 @@ void KeepFarVertices(const double* xs, const double* ys, uint32_t count,
     uint32_t from;
     uint32_t to;
   };
+  SDB_ASSERT(count > 1);
   kept.assign(count, 0);
-  if (count == 0) {
-    return;
-  }
   kept.front() = 1;
   kept.back() = 1;
   const auto squared = tolerance * tolerance;
@@ -233,7 +232,7 @@ std::optional<Point> TopologySimplifier::Next(const Path& own, uint32_t vertex,
     } else if (At(start) == At(end)) {
       vertex = start;
     } else {
-      return std::nullopt;
+      break;
     }
     if (_kept[vertex] != 0 && At(vertex) != at) {
       return At(vertex);

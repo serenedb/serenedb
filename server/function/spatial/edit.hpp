@@ -26,6 +26,7 @@
 #include <type_traits>
 #include <utility>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/evaluate.hpp"
 #include "iresearch/utils/geo/geometry_rows.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
@@ -83,9 +84,7 @@ bool EditAllVertices(std::span<const Vector> args, idx_t count, Vector& result,
   return [&]<size_t... I>(std::index_sequence<I...>) {
     const std::tuple<irs::geo::Argument<Arguments>...> arguments{
       args[I + 1]...};
-    if (!(std::get<I>(arguments).IsValid(0) && ...)) {
-      return false;
-    }
+    SDB_ASSERT((std::get<I>(arguments).IsValid(0) && ...));
     auto edit = make_edit(writer, std::get<I>(arguments)[0]...);
     return irs::geo::GeometryRows{args[0]}.MapVertices(
       count, result, [&](const irs::geo::Vertices& vertices) {

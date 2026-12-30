@@ -64,13 +64,20 @@ class TransverseMercator {
     const auto cosh = std::sqrt(1 + sinh * sinh);
     const auto change =
       _to_rectifying.At(tan / size, across.cos / size, sinh, cosh);
-    return {_scale * (std::asinh(sinh) + change.y),
+    const auto east = std::asinh(sinh);
+    if (!(std::abs(east) <= kFarthest)) {
+      return {kNoPlace, kNoPlace};
+    }
+    return {_scale * (east + change.y),
             _scale * (std::atan2(tan, across.cos) + change.x) - _origin};
   }
 
   Place Inverse(double x, double y) const noexcept {
     const auto along = (y + _origin) / _scale;
     const auto across = x / _scale;
+    if (!(std::abs(across) <= kFarthest)) {
+      return {kNoPlace, kNoPlace};
+    }
     const auto grown = std::exp(across);
     const auto change =
       _to_conformal.At(std::sin(along), std::cos(along),
@@ -83,6 +90,8 @@ class TransverseMercator {
   }
 
  private:
+  static constexpr double kFarthest = 2.623395162778;
+
   Figure _figure;
   LatitudeSeries _to_rectifying;
   LatitudeSeries _to_conformal;
@@ -199,14 +208,15 @@ class ObliqueMercator {
       const auto w = _e / Power(latitude);
       const auto s = (w - 1 / w) / 2;
       const auto t = (w + 1 / w) / 2;
-      const Turn across{_b * (turn - _shift)};
+      const auto apart = std::remainder(turn - _shift, 2 * std::numbers::pi);
+      const Turn across{_b * apart};
       const auto up = (s * _skew.sin - across.sin * _skew.cos) / t;
       if (std::abs(std::abs(up) - 1) < kPole) {
         return {kNoPlace, kNoPlace};
       }
       v = _along / 2 * std::log((1 - up) / (1 + up));
       u = std::abs(across.cos) < kRight
-            ? _a * (turn - _shift)
+            ? _a * apart
             : _along *
                 std::atan2(s * _skew.cos + across.sin * _skew.sin, across.cos);
     } else {

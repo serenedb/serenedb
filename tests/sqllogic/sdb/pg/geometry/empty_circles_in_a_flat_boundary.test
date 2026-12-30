@@ -1,0 +1,14 @@
+# A boundary without area is the lines it consists of: the best center is where the distances to the lines on both
+# sides are equal, t = sqrt(109) / (47 / sqrt(26) + sqrt(109)) of the way from (0 0) to (10 3).
+query
+SELECT ST_AsText((c).center, 3) AS center, round((c).radius::numeric, 3) AS radius, round((10 * t)::numeric, 3) AS expected_x, round((47 / sqrt(26.0) * t)::numeric, 3) AS expected_radius FROM (SELECT ST_LargestEmptyCircle('MULTILINESTRING((0 0, 1 5), (10 3, 12 7))'::geometry, 0.0001, 'POLYGON((0 0, 10 3, 7 2.1, 0 0))'::geometry) AS c, sqrt(109.0) / (47 / sqrt(26.0) + sqrt(109.0)) AS t) AS q;
+----
+center	radius	expected_x	expected_radius
+POINT(5.311 1.593)	4.895	5.311	4.895
+
+
+query
+SELECT ST_AsText((c).center, 3) AS center, ST_AsText((c).nearest) AS nearest, round((c).radius::numeric, 3) AS radius FROM (SELECT ST_LargestEmptyCircle('MULTIPOINT(0 0, 10 0)'::geometry, 0.0001, 'POLYGON((0 0, 10 0, 7 0, 0 0))'::geometry) AS c) AS q;
+----
+center	nearest	radius
+POINT(5 0)	POINT(0 0)	5.000

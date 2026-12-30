@@ -72,10 +72,31 @@ Candidate NearestVertex(const PlaneShape& vertices,
                         const PlaneShape& edges,
                         const EdgeTree::Leaf& edge_leaf,
                         double limit) noexcept {
+  Candidate nearest{.squared = limit, .vertex = 0, .edge = 0};
   const auto count = edge_leaf.edges;
-  const auto next = edge_leaf.connected ? 1 : 0;
+  const auto next = edge_leaf.connected ? 1U : 0U;
   const auto* __restrict xs = edges.Xs() + edge_leaf.first;
   const auto* __restrict ys = edges.Ys() + edge_leaf.first;
+  auto box = Box::Nothing();
+  for (uint32_t at = 0; at != count + next; ++at) {
+    box.Add(Point{xs[at], ys[at]});
+  }
+  const auto vertex_count = vertex_leaf.edges + (vertex_leaf.connected ? 1 : 0);
+  const auto* __restrict vertex_xs = vertices.Xs() + vertex_leaf.first;
+  const auto* __restrict vertex_ys = vertices.Ys() + vertex_leaf.first;
+  std::array<double, EdgeTree::kFanout + 1> bounds;
+  uint64_t is_near = 0;
+  for (uint32_t at = 0; at != vertex_count; ++at) {
+    const auto x = vertex_xs[at];
+    const auto y = vertex_ys[at];
+    const auto dx = std::max(std::max(box.low.x - x, x - box.high.x), 0.0);
+    const auto dy = std::max(std::max(box.low.y - y, y - box.high.y), 0.0);
+    bounds[at] = dx * dx + dy * dy;
+    is_near |= uint64_t{bounds[at] < limit};
+  }
+  if (is_near == 0) {
+    return nearest;
+  }
   std::array<double, EdgeTree::kFanout> from_xs;
   std::array<double, EdgeTree::kFanout> from_ys;
   std::array<double, EdgeTree::kFanout> dxs;
@@ -93,11 +114,12 @@ Candidate NearestVertex(const PlaneShape& vertices,
     dys[edge] = has_ends ? dy : 0;
     lengths[edge] = has_ends ? length : 0;
   }
-  Candidate nearest{.squared = limit, .vertex = 0, .edge = 0};
-  const auto last =
-    vertex_leaf.first + vertex_leaf.edges + (vertex_leaf.connected ? 1 : 0);
-  for (auto vertex = vertex_leaf.first; vertex != last; ++vertex) {
-    const auto [x, y] = vertices.At(vertex);
+  for (uint32_t at = 0; at != vertex_count; ++at) {
+    if (!(bounds[at] < nearest.squared)) {
+      continue;
+    }
+    const auto x = vertex_xs[at];
+    const auto y = vertex_ys[at];
     std::array<double, EdgeTree::kFanout> squared;
     for (uint32_t edge = 0; edge != count; ++edge) {
       const auto px = x - from_xs[edge];
@@ -113,7 +135,7 @@ Candidate NearestVertex(const PlaneShape& vertices,
     for (uint32_t edge = 0; edge != count; ++edge) {
       if (squared[edge] < nearest.squared) {
         nearest = {.squared = squared[edge],
-                   .vertex = vertex,
+                   .vertex = vertex_leaf.first + at,
                    .edge = edge_leaf.first + edge};
       }
     }
@@ -393,22 +415,37 @@ void DistanceToPoint::AddPath(const Vertices& path, bool is_ring) noexcept {
     _is_plain &= at(0).IsFinite() && at(last).IsFinite();
     Add(at(last), at(0), SquaredGap(_point, at(last), at(0)));
   }
+  struct Corners {
+    Lanes xs;
+    Lanes ys;
+  };
   const bool is_packed = path.Stride() == sizeof(double);
-  const auto lanes = [&](size_t axis, duckdb::idx_t first) -> Lanes {
-    if (is_packed && first + kLanes <= path.size()) {
-      return simd::Load<Lanes>(path.DataAt(axis, first));
+  const bool is_paired =
+    path.Stride() == 2 * sizeof(double) &&
+    path.DataAt(1, 0) == path.DataAt(0, 0) + sizeof(double);
+  const auto corners = [&](duckdb::idx_t first) -> Corners {
+    if (first + kLanes <= path.size()) {
+      if (is_packed) {
+        return {simd::Load<Lanes>(path.DataAt(0, first)),
+                simd::Load<Lanes>(path.DataAt(1, first))};
+      }
+      if (is_paired) {
+        const auto both =
+          simd::Load<simd::Vec<double, 2 * kLanes>>(path.DataAt(0, first));
+        return {__builtin_shufflevector(both, both, 0, 2, 4, 6),
+                __builtin_shufflevector(both, both, 1, 3, 5, 7)};
+      }
     }
-    return [&]<size_t... I>(std::index_sequence<I...>) {
-      return Lanes{path.At(axis, std::min(first + I, last))...};
+    return [&]<size_t... I>(std::index_sequence<I...>) -> Corners {
+      return {Lanes{path.X(std::min(first + I, last))...},
+              Lanes{path.Y(std::min(first + I, last))...}};
     }(std::make_index_sequence<kLanes>{});
   };
   const auto [x, y] = _point;
   for (duckdb::idx_t first = 0; first < last && !(_limit < _enough);
        first += kLanes) {
-    const auto xs = lanes(0, first);
-    const auto ys = lanes(1, first);
-    const auto next_xs = lanes(0, first + 1);
-    const auto next_ys = lanes(1, first + 1);
+    const auto [xs, ys] = corners(first);
+    const auto [next_xs, next_ys] = corners(first + 1);
     const auto px = x - xs;
     const auto py = y - ys;
     const auto qx = x - next_xs;
@@ -441,6 +478,16 @@ void DistanceToPoint::AddPath(const Vertices& path, bool is_ring) noexcept {
       }
     }
   }
+}
+
+void DistanceToPoint::ReadPrepared(const PlaneShape& shape,
+                                   NearestEdge& edges) {
+  if (shape.HasAreas() && shape.Locate(_point) != Location::Exterior) {
+    _is_met = true;
+    return;
+  }
+  const auto [squared, from, to] = edges.Find(shape, _point, _limit, _enough);
+  Add(from, to, squared);
 }
 
 std::optional<double> DistanceToPoint::Found() noexcept {

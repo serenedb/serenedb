@@ -27,6 +27,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/shredding.hpp"
 #include "iresearch/utils/sort/unstable_sort.hpp"
 #include "iresearch/vector/list.hpp"
@@ -155,9 +156,7 @@ bool GeometryRows::MapVertices(
   std::array<duckdb::const_data_ptr_t, kAxes> from{};
   for (size_t axis = 0; axis != kAxes; ++axis) {
     if (HasAxis(arrays.layout.vertex, axis)) {
-      if (!arrays.axes[axis]) {
-        return false;
-      }
+      SDB_ASSERT(arrays.axes[axis]);
       from[axis] = duckdb::const_data_ptr_cast(arrays.axes[axis] + first);
     }
   }

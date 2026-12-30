@@ -138,11 +138,9 @@ class LineSet {
   }
 
   void DropLast() {
+    SDB_ASSERT(!_has_z);
     _xs.pop_back();
     _ys.pop_back();
-    if (_has_z) {
-      _zs.pop_back();
-    }
   }
 
   void MirrorY() noexcept {

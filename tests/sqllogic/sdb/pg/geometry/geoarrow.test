@@ -558,6 +558,46 @@ SELECT g FROM '${__TEST_DIR__}/gga_bad.arrow';
 db error: ERROR: Invalid JSON in GeoArrow metadata
 
 
+# Only the rows that a filter keeps are read.
+statement ok
+COPY (SELECT i AS id, CASE WHEN i % 10 <> 0 THEN ST_AsBinary(ST_MakeLine(ST_Point(i, 1), ST_Point(i, 2))) END AS g FROM range(5000) t(i)) TO '${__TEST_DIR__}/ggf_wkb.arrow' (FORMAT arrow, FIELD_METADATA gga_type('wkb'));
+
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i % 10 <> 0 THEN ST_AsText(ST_MakeLine(ST_Point(i, 1), ST_Point(i, 2))) END AS g FROM range(5000) t(i)) TO '${__TEST_DIR__}/ggf_wkt.arrow' (FORMAT arrow, FIELD_METADATA gga_type('wkt'));
+
+
+statement ok
+COPY (SELECT i AS id, CASE WHEN i % 10 <> 0 THEN [gga_xy(i, 1), gga_xy(i, 2)] END AS g FROM range(5000) t(i)) TO '${__TEST_DIR__}/ggf_linestring.arrow' (FORMAT arrow, FIELD_METADATA gga_type('linestring'));
+
+
+foreach name wkb wkt linestring
+
+
+query
+SELECT id, ST_AsText(g) AS shape FROM read_arrow('${__TEST_DIR__}/ggf_${name}.arrow') WHERE id IN (7, 10, 2500, 4999) ORDER BY id;
+----
+id	shape
+7	LINESTRING(7 1,7 2)
+10	NULL
+2500	NULL
+4999	LINESTRING(4999 1,4999 2)
+
+
+endloop
+
+
+# Metadata that is no object
+statement ok
+COPY (SELECT gga_xy(1, 1) AS g) TO '${__TEST_DIR__}/ggo_list.arrow' (FORMAT arrow, FIELD_METADATA gga_type('point', '[]'));
+
+
+statement error
+SELECT * FROM read_arrow('${__TEST_DIR__}/ggo_list.arrow');
+----
+db error: ERROR: Invalid GeoArrow metadata: not a JSON object
+
+
 foreach name authority number default name_only projjson null arcs ellipsoid planar other
 
 

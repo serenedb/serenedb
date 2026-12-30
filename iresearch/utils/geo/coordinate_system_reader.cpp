@@ -29,6 +29,7 @@
 #include <vector>
 
 #include "iresearch/utils/containers/find.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/coordinate_system_tables.hpp"
 #include "iresearch/utils/geo/proj_string.hpp"
 #include "iresearch/utils/geo/projection_methods.hpp"
@@ -188,6 +189,7 @@ constexpr NamedCode kMethods[] = {
   {"Van_der_Grinten_I", 22},
   {"Vertical_Near_Side_Perspective", 9838},
   {"Local", 1130},
+  {"Orthographic", 9840},
   {"Goode_Homolosine", kGoode},
   {"Gnomonic_Ellipsoidal", 32},
   {"IGAC_Plano_Cartesiano", 1052},
@@ -244,9 +246,7 @@ std::optional<KnownDatum> FittingDatum(uint16_t row, double radius,
   constexpr double kMostMetres = 1;
   constexpr double kMostFlattening = 1e-8;
   const auto* system = SystemOf(row);
-  if (!system) {
-    return std::nullopt;
-  }
+  SDB_ASSERT(system);
   const auto datum = CoordinateSystem::Find(system->srid)->GetDatum();
   return std::abs(datum.radius - radius) < kMostMetres &&
              std::abs(datum.flattening - flattening) < kMostFlattening
@@ -576,6 +576,9 @@ uint16_t Builder::Resolve(uint16_t method) {
     case kMercator:
       if (Find(8801).value_or(0) == 0) {
         return 9804;
+      }
+      if (Find(8805).value_or(1) != 1) {
+        return kUnsupported;
       }
       Rename(8801, 8823);
       return 9805;

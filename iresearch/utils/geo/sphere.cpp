@@ -34,6 +34,7 @@
 #include <string>
 
 #include "iresearch/types/geometry_crs.hpp"
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/geojson_reader.hpp"
 #include "iresearch/vector/executor/unary.hpp"
@@ -267,11 +268,8 @@ void SphereBox::AddPoints(const Vertices& vertices) noexcept {
     }
     const auto x = vertices.X(i);
     const auto y = vertices.Y(i);
-    if (IsOnGlobe(x, y)) {
-      Add({x, x}, y, y);
-    } else {
-      Add(Longitudes::All(), -kPole, kPole);
-    }
+    SDB_ASSERT(IsOnGlobe(x, y));
+    Add({x, x}, y, y);
     AddHeights(vertices, i);
     ++_vertices;
   }
@@ -289,7 +287,6 @@ void SphereBox::AddLine(const Vertices& vertices) noexcept {
   double south = kInfinity;
   double north = -kInfinity;
   double widest = 0;
-  bool on_globe = true;
   auto before = vertices.X(_type == GeometryType::POLYGON ? count - 1 : 0);
   for (idx_t i = 0; i != count; ++i) {
     const auto x = vertices.X(i);
@@ -299,12 +296,8 @@ void SphereBox::AddLine(const Vertices& vertices) noexcept {
     south = std::min(south, y);
     north = std::max(north, y);
     widest = std::max(widest, std::abs(x - before));
-    on_globe &= IsOnGlobe(x, y);
+    SDB_ASSERT(IsOnGlobe(x, y));
     before = x;
-  }
-  if (!on_globe) {
-    Add(Longitudes::All(), -kPole, kPole);
-    return;
   }
 
   const auto for_each_edge = [&](auto&& edge) {

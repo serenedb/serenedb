@@ -394,9 +394,6 @@ void EdgeOverlay::LabelConnected(size_t input) {
     const auto half = _open.back();
     _open.pop_back();
     const auto where = ViewsOf(half)[input].on;
-    if (_is_line[input] && where != Where::Outside) {
-      continue;
-    }
     for (auto other = _graph.NextAround(half); other != half;
          other = _graph.NextAround(other)) {
       auto& view = ViewsOf(other)[input];
@@ -620,9 +617,9 @@ bool EdgeOverlay::IsAreaPlausible(OverlayKind kind,
     case OverlayKind::SymmetricDifference:
       return less(area, left + right);
     case OverlayKind::Union:
-      return less(left, area) && less(right, area) && less(area, left + right);
+      break;
   }
-  return true;
+  return less(left, area) && less(right, area) && less(area, left + right);
 }
 
 bool EdgeOverlay::Prepare(const Noding& noding) {
@@ -631,7 +628,6 @@ bool EdgeOverlay::Prepare(const Noding& noding) {
   for (size_t input = 0; input != 2; ++input) {
     const auto* shape = _shapes[input];
     _is_area[input] = shape && shape->HasAreas();
-    _is_line[input] = shape && !shape->HasAreas() && shape->HasLines();
     has_z |= shape && shape->HasZ();
   }
   _lines.Clear(has_z);

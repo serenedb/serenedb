@@ -127,8 +127,7 @@ struct Named {
   double value;
 };
 
-constexpr double Sexagesimal(double degrees, double minutes,
-                             double seconds) noexcept {
+consteval double Sexagesimal(double degrees, double minutes, double seconds) {
   return degrees + minutes / 60 + seconds / 3600;
 }
 
@@ -172,8 +171,6 @@ constexpr Named kUnits[] = {
   {"ind-ft", 0.30479841},
   {"ind-ch", 20.11669506},
 };
-
-constexpr double kWinkelParallel = 50.4597762521898;
 
 struct NamedProjection {
   std::string_view name;
@@ -579,16 +576,16 @@ std::string Reader::Finish() {
   _spec.radius = _radius;
   _spec.flattening = _flattening;
   _spec.has_height = _spec.kind == Kind::Geocentric;
-  if (_is_authalic) {
+  if (_is_authalic || _spec.kind == Kind::Miller ||
+      _spec.kind == Kind::VanDerGrinten) {
     _spec.radius *= std::sqrt(Figure{_flattening}.PolarAuthalic() / 2);
     _spec.flattening = 0;
   }
-  const bool has_first = !std::isnan(_spec.first_parallel);
-  if (!has_first) {
-    _spec.first_parallel =
-      _spec.kind == Kind::WinkelTripel ? kWinkelParallel : 0;
+  if (std::isnan(_spec.first_parallel)) {
+    _spec.first_parallel = 0;
   }
-  if (std::isnan(_spec.second_parallel)) {
+  const bool has_one_parallel = std::isnan(_spec.second_parallel);
+  if (has_one_parallel) {
     _spec.second_parallel = _spec.first_parallel;
   }
   constexpr double kApart = 1e-10;
@@ -621,7 +618,7 @@ std::string Reader::Finish() {
       }
       break;
     case Kind::LambertConic:
-      if (!_latitude) {
+      if (has_one_parallel && !_latitude) {
         _latitude = _spec.first_parallel;
       }
       break;
@@ -964,9 +961,6 @@ void Writer::Projection(const ProjectionSpec& spec) {
     case Kind::Geostationary:
       Add("lon_0", spec.longitude);
       Add("h", spec.height);
-      if (spec.is_variant) {
-        Add("sweep", "x");
-      }
       break;
     case Kind::ColombiaUrban:
       Origin(spec);

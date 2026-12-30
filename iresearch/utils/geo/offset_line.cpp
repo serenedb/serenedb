@@ -88,14 +88,11 @@ void OffsetLine::AddSections(std::span<const Point> ring,
   }
   const auto next = [&](size_t at) { return at + 1 == edges ? 0 : at + 1; };
   const auto start_after = [&](size_t end) {
-    auto start = end;
-    do {
-      const auto before = start == 0 ? edges - 1 : start - 1;
-      if (_places[start] != kApart && _places[before] == kApart) {
-        return start;
-      }
-      start = next(start);
-    } while (start != end);
+    auto before = end;
+    auto start = next(end);
+    while (_places[start] == kApart || _places[before] != kApart) {
+      before = std::exchange(start, next(start));
+    }
     return start;
   };
   const auto end_after = [&](size_t start) {
@@ -164,9 +161,6 @@ void OffsetLine::Compute(std::span<const Point> line, double distance,
   std::vector<Point> curve{curves.Curve().begin(), curves.Curve().end()};
   if (on_right) {
     absl::c_reverse(curve);
-  }
-  if (curve.empty()) {
-    return;
   }
   PlaneShape shape;
   _xs.clear();

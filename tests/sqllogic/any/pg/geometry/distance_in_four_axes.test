@@ -1,0 +1,54 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Two journeys side by side: only positions of the same time are 3 apart.
+query
+SELECT round((a <<->> b)::numeric, 6) AS together FROM (SELECT ST_MakeLine(ST_MakePoint(i, 0, 0, i) ORDER BY i) AS a, ST_MakeLine(ST_MakePoint(i, 3, 0, i) ORDER BY i) AS b FROM generate_series(0, 200) i) l;
+----
+together
+3.000000
+
+
+# PostGIS looks for the nearest places first and adds the difference in time then.
+onlyif postgres
+query
+SELECT round((a <<->> late)::numeric, 6) AS later, round(sqrt(3 * 3 + 100 * 100)::numeric, 6) AS expected FROM (SELECT ST_MakeLine(ST_MakePoint(i, 0, 0, i) ORDER BY i) AS a, ST_MakeLine(ST_MakePoint(i, 3, 0, i + 100) ORDER BY i) AS late FROM generate_series(0, 200) i) l;
+----
+later	expected
+100.044990	100.044990
+
+
+# 100 later is as far as 50 back in space and 50 in time.
+skipif postgres
+query
+SELECT round((a <<->> late)::numeric, 6) AS later, round(sqrt(3 * 3 + 50 * 50 + 50 * 50)::numeric, 6) AS expected FROM (SELECT ST_MakeLine(ST_MakePoint(i, 0, 0, i) ORDER BY i) AS a, ST_MakeLine(ST_MakePoint(i, 3, 0, i + 100) ORDER BY i) AS late FROM generate_series(0, 200) i) l;
+----
+later	expected
+70.774289	70.774289
+
+
+# Which points lie in an area doesn't depend on its heights and measures.
+statement ok
+CREATE TABLE dfa_areas AS SELECT i AS id, CASE WHEN i % 2 = 0 THEN ST_Force4D(ST_Buffer(ST_Point(i * 10, 0), 4, 2), i, 1) ELSE ST_Force3DZ(ST_Buffer(ST_Point(i * 10, 0), 4, 2), i) END AS g FROM generate_series(0, 299) AS s(i);
+
+
+statement ok
+CREATE TABLE dfa_spots AS SELECT i AS id, ST_Point(i * 0.5, i % 7) AS g FROM generate_series(0, 5999) AS s(i);
+
+
+query
+SELECT ST_Zmflag(a.g) AS axes, count(*) AS inside, count(*) FILTER (WHERE ST_Contains(ST_Force2D(a.g), s.g)) AS in_two_axes FROM dfa_spots s JOIN dfa_areas a ON ST_Contains(a.g, s.g) GROUP BY 1 ORDER BY 1;
+----
+axes	inside	in_two_axes
+2	1113	1113
+3	1111	1111
+
+
+statement ok
+DROP TABLE dfa_areas;
+
+
+statement ok
+DROP TABLE dfa_spots;

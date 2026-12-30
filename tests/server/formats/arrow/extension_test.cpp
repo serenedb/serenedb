@@ -209,6 +209,21 @@ TEST(ArrowExtensionTest, values_of_another_format_are_refused) {
                duckdb::InvalidInputException);
 }
 
+TEST(ArrowExtensionTest, a_collection_is_a_list_of_shapes) {
+  const auto collection = [](std::string format) {
+    auto field = Field(std::move(format), "geoarrow.geometrycollection", "", 1);
+    auto& shapes = *field->children[0];
+    duckdb::ArrowSchemaInitOwned(shapes, "+ud:1", "shapes", 1);
+    auto& points = *shapes.children[0];
+    duckdb::ArrowSchemaInitOwned(points, "+s", "1", 2);
+    duckdb::ArrowSchemaInitOwned(*points.children[0], "g", "x", 0);
+    duckdb::ArrowSchemaInitOwned(*points.children[1], "g", "y", 0);
+    return field;
+  };
+  EXPECT_EQ(LogicalType::GEOMETRY(), TypeOf(collection("+l")));
+  EXPECT_THROW(TypeOf(collection("+s")), irs::SqlException);
+}
+
 TEST(ArrowExtensionTest, the_parts_of_a_variant_are_found_by_name) {
   const auto variant =
     [](std::vector<std::pair<std::string, std::string>> parts) {

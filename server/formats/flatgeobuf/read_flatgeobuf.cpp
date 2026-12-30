@@ -412,9 +412,6 @@ bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
 
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
-  if (!state) {
-    return 0;
-  }
   const auto& scan = downCast<FlatGeobufScan>(*state);
   if (!scan.file->HasTree()) {
     return scan.file->Progress();

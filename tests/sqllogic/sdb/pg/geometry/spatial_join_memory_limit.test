@@ -36,3 +36,39 @@ FROM boxes a JOIN boxes b ON ST_Intersects(a.geom, b.geom);
 ----
 n	len
 50000	100477780
+
+
+# Shapes that many rows ask for are kept prepared, as far as the memory suffices: 400 circles with 2,000 corners would
+# take more than a quarter of the limit. The others give the same answer without it.
+statement ok
+CREATE TABLE circles AS SELECT i AS id, ST_Buffer(ST_Point(i % 20 * 10, i // 20 * 10), 4, 500) AS g FROM range(400) r(i);
+
+
+statement ok
+CREATE TABLE places AS SELECT i AS id, ST_Point(i % 500 * 0.4, i // 500 * 0.4) AS g FROM range(250000) r(i);
+
+
+statement ok
+SET memory_limit = '64MiB';
+
+
+statement ok
+CREATE TABLE limited AS SELECT p.id AS place, c.id AS circle FROM places p JOIN circles c ON ST_Contains(c.g, p.g);
+
+
+statement ok
+RESET memory_limit;
+
+
+query
+SELECT count(*) AS rows, count(DISTINCT circle) AS circles, (SELECT count(*) FROM places p JOIN circles c ON ST_Contains(c.g, p.g)) AS unlimited FROM limited;
+----
+rows	circles	unlimited
+116347	400	116347
+
+
+query
+SELECT count(*) AS different FROM ((FROM limited EXCEPT SELECT p.id, c.id FROM places p JOIN circles c ON ST_Contains(c.g, p.g)) UNION ALL (SELECT p.id, c.id FROM places p JOIN circles c ON ST_Contains(c.g, p.g) EXCEPT FROM limited)) t;
+----
+different
+0

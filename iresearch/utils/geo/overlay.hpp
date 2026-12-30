@@ -128,7 +128,6 @@ class EdgeOverlay {
 
   std::array<const PlaneShape*, 2> _shapes{};
   std::array<bool, 2> _is_area{};
-  std::array<bool, 2> _is_line{};
   std::array<bool, 2> _has_edges{};
   std::array<bool, 2> _is_cut{};
   std::optional<Box> _clip;

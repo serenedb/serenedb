@@ -24,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/geo/longitudes.hpp"
 
 namespace irs::geo {
@@ -225,9 +226,7 @@ double Astroid(double x, double y) noexcept {
   const auto p = Square(x);
   const auto q = Square(y);
   const auto r = (p + q - 1) / 6;
-  if (q == 0 && r <= 0) {
-    return 0;
-  }
+  SDB_ASSERT(q != 0 || r > 0);
   const auto s = p * q / 4;
   const auto r2 = Square(r);
   const auto r3 = r * r2;

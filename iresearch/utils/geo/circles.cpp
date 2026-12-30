@@ -195,11 +195,14 @@ void Circles::Keep(const Point& center, const Point& nearest, double radius) {
 }
 
 void Circles::Try(const Point& center) {
-  if (_region->Locate(center) == Location::Exterior) {
-    return;
+  if (_region->Locate(center) != Location::Exterior) {
+    TryInside(center);
   }
-  const auto edge =
-    _edges.Find(*_obstacles, center, kInfinity, _farthest * _farthest);
+}
+
+void Circles::TryInside(const Point& center) {
+  const auto known = std::max(_farthest, 0.0);
+  const auto edge = _edges.Find(*_obstacles, center, kInfinity, known * known);
   if (const auto gap = std::sqrt(edge.squared); gap > _farthest) {
     Keep(center, FootOn(center, edge.from, edge.to), gap);
   }
@@ -209,9 +212,12 @@ void Circles::Push(const Point& center, double half) {
   const auto reach = half * std::numbers::sqrt2;
   const bool is_outside = _region->Locate(center) == Location::Exterior;
   const bool is_own = _obstacles == _region;
-  if (is_outside && !is_own &&
-      _edges.Find(*_region, center, reach * reach).squared >= reach * reach) {
-    return;
+  if (is_outside && !is_own) {
+    const auto beside = _edges.Find(*_region, center, reach * reach);
+    if (beside.squared >= reach * reach) {
+      return;
+    }
+    TryInside(FootOn(center, beside.from, beside.to));
   }
   const auto edge = _edges.Find(*_obstacles, center);
   const auto gap = std::sqrt(edge.squared);
@@ -407,7 +413,9 @@ void Circles::SearchBetweenPoints() {
     Try(_region->At(at));
   }
   _sites.Read(*_obstacles, _obstacles->Runs());
-  if (!_voronoi.Read(_sites.Points(), _region->Bounds())) {
+  const auto& [low, high] = _region->Bounds();
+  const auto size = std::max(high.x - low.x, high.y - low.y);
+  if (!_voronoi.Read(_sites.Points(), _region->Bounds().Grown(size))) {
     return;
   }
   _walls.Clear(/*has_z=*/false);

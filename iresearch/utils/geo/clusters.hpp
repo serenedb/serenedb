@@ -94,6 +94,8 @@ class CenterClusters {
   static double Gap(const Place& left, const Place& right) noexcept;
   void Seed(uint32_t count);
   void Assign(uint32_t member) noexcept;
+  void AssignAll() noexcept;
+  void FillEmpty();
   bool MoveCenters();
   void Settle(duckdb::ClientContext& context);
   bool SplitWide(double max_radius);

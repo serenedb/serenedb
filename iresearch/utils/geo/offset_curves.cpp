@@ -63,15 +63,7 @@ Point Moved(const Point& from, double distance, double angle) noexcept {
 std::optional<Point> CrossingWithEdge(const Point& from, const Point& to,
                                       const Point& start,
                                       const Point& end) noexcept {
-  const auto start_side = Side(from, to, start);
-  if (start_side == 0) {
-    return start;
-  }
-  const auto end_side = Side(from, to, end);
-  if (end_side == 0) {
-    return end;
-  }
-  if (start_side * end_side > 0) {
+  if (Side(from, to, start) * Side(from, to, end) > 0) {
     return std::nullopt;
   }
   return LinesCrossing(from, to, start, end);

@@ -1,0 +1,117 @@
+onlyif postgres
+statement ok
+CREATE EXTENSION IF NOT EXISTS postgis;
+
+
+# Shapes on opposite sides of the globe share nothing.
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((0 0, 1 0, 1 1, 0 0))'::geography, 'POLYGON((170 0, 171 0, 171 1, 170 0))'::geography)) AS areas, ST_AsText(ST_Intersection('POLYGON((0 0, 1 0, 1 1, 0 0))'::geography, 'LINESTRING(170 0, 171 0)'::geography)) AS area_and_line;
+----
+areas	area_and_line
+POLYGON EMPTY	LINESTRING EMPTY
+
+
+# A polygon reaches over the horizon along one line and comes back on it.
+query
+SELECT ST_AsText(ST_Intersection('POLYGON((-10 -10, 10 -10, 10 10, -10 10, -10 -10))'::geography, 'POLYGON((0 -5, 5 -5, 5 0, 100 0, 5 0, 5 5, 0 5, 0 -5))'::geography), 3) AS shared;
+----
+shared
+GEOMETRYCOLLECTION(POLYGON((5 0,5 -5,0 -5,0 5,5 5,5 0)),LINESTRING(5 0,10 0))
+
+
+# A ring in the other direction is turned around together with its heights.
+query
+SELECT ST_AsText(ST_SnapToGrid(ST_Intersection(ring::geography, 'POLYGON((-10 -10, 10 -10, 10 10, -10 10, -10 -10))'::geography)::geometry, 0.001)) AS shared FROM unnest(ARRAY['POLYGON Z ((0 0 1, 0 2 2, 2 2 3, 2 0 4, 0 0 1))', 'POLYGON Z ((0 0 1, 2 0 4, 2 2 3, 0 2 2, 0 0 1))']) ring;
+----
+shared
+POLYGON Z ((0 0 1,0 2 2,2 2 3,2 0 4,0 0 1))
+POLYGON Z ((0 0 1,0 2 2,2 2 3,2 0 4,0 0 1))
+
+
+# A line of one point is as far away as the point.
+query
+SELECT ST_Distance(ST_MakeLine(ARRAY[at])::geography, 'POINT(1 2)'::geography) = ST_Distance('POINT(1 1)'::geography, 'POINT(1 2)'::geography) AS same FROM unnest(ARRAY[ST_MakePoint(1, 1), ST_MakePoint(1, 1, 5)]) at;
+----
+same
+t
+t
+
+
+# The ring starts at 180 0 and ends at -180 0, which are one place.
+query
+SELECT ST_AsText(ring) AS ring, round((ST_Area(ring) / 1e6)::numeric, 3) AS km2, round((ST_Area(closed) / 1e6)::numeric, 3) AS closed_km2, ST_Covers(ring, 'POINT(-175 2)'::geography) AS covers_inside, ST_Covers(ring, 'POINT(-165 2)'::geography) AS covers_outside, ST_Distance(ring, 'POINT(179 1)'::geography) = ST_Distance(closed, 'POINT(179 1)'::geography) AS as_far FROM (SELECT 'POLYGON((180 0, -170 0, -170 10, 180 0))'::geography AS closed, '010300000001000000040000000000000000806640000000000000000000000000004065c0000000000000000000000000004065c0000000000000244000000000008066c00000000000000000'::geography AS ring) r;
+----
+ring	km2	closed_km2	covers_inside	covers_outside	as_far
+POLYGON((180 0,-170 0,-170 10,-180 0))	618642.564	618642.564	t	f	t
+
+
+# From a pole to a line around the equator.
+query
+SELECT ST_DWithin('POINT(0 90)'::geography, line, 1000) AS at_1_km, ST_DWithin(line, 'POINT(0 90)'::geography, 1000) AS turned, ST_DWithin('POINT(0 90)'::geography, line, 10100000) AS at_10100_km, round(ST_Distance('POINT(0 90)'::geography, line)::numeric, -3) AS distance FROM (SELECT ST_MakeLine(ST_MakePoint(-180 + 9 * i, 0) ORDER BY i)::geography AS line FROM generate_series(0, 39) i) l;
+----
+at_1_km	turned	at_10100_km	distance
+f	f	t	10002000
+
+
+statement ok
+CREATE TABLE globe_lines AS SELECT * FROM (VALUES (1, (SELECT ST_MakeLine(ST_MakePoint(-177 + 2 * i, 0) ORDER BY i) FROM generate_series(0, 177) i)::geography), (2, 'LINESTRING(0 40, 1 40)')) t(id, geog);
+
+
+statement ok
+CREATE TABLE globe_places AS SELECT i AS id, ST_MakePoint(-180 + 3.6 * i, i % 5)::geography AS geog FROM generate_series(0, 99) i;
+
+
+# Places up to one degree from a line that goes around the globe but for six degrees, where the first place is.
+query
+SELECT l.id, count(*) AS places, min(p.id) AS first, max(p.id) AS last, sum(p.id) AS total FROM globe_places p JOIN globe_lines l ON ST_DWithin(p.geog, l.geog, 120000) GROUP BY l.id ORDER BY l.id;
+----
+id	places	first	last	total
+1	39	1	96	1920
+
+
+query
+SELECT count(*) AS places, min(i) AS first, max(i) AS last, sum(i) AS total FROM generate_series(1, 99) i WHERE i % 5 <= 1;
+----
+places	first	last	total
+39	1	96	1920
+
+
+# Only one side of a long line grows, the other one with a negative distance.
+query
+SELECT round((ST_Area(l) / 1e9)::numeric, 1) AS area_on_left, round((ST_Area(r) / 1e9)::numeric, 1) AS area_on_right, ST_Covers(l, 'POINT(2 0.05)'::geography) AS left_has_north, ST_Covers(r, 'POINT(2 0.05)'::geography) AS right_has_north, ST_Covers(r, 'POINT(2 -0.05)'::geography) AS right_has_south FROM (SELECT ST_Buffer('LINESTRING(0 0, 4 0)'::geography, 10000, 'side=left') AS l, ST_Buffer('LINESTRING(0 0, 4 0)'::geography, -10000, 'side=left') AS r) b;
+----
+area_on_left	area_on_right	left_has_north	right_has_north	right_has_south
+4.5	4.5	t	f	t
+
+
+statement ok
+CREATE TABLE globe_shops AS SELECT * FROM (VALUES (1, 'POINT(0 0)'::geography), (2, 'LINESTRING(10 0, 12 3)'), (3, 'POLYGON((100 10, 110 10, 110 20, 100 20, 100 10))'), (4, 'POINT(-179.5 0)'), (5, 'LINESTRING(0 89, 90 89, 180 89)')) t(id, geog);
+
+
+statement ok
+CREATE TABLE globe_people AS SELECT * FROM (VALUES (1, 'LINESTRING(1 1, 2 2)'::geography), (2, 'POLYGON((13 3, 14 3, 14 4, 13 3))'), (3, 'POINT(105 15)'), (4, 'LINESTRING(179 0, 179.9 1)'), (5, 'POINT(-90 89.5)'), (6, 'POLYGON((90 10, 95 10, 95 12, 90 10))')) t(id, geog);
+
+
+# The nearest shapes, also inside an area, over the meridian of 180 degrees and over a pole.
+query
+SELECT p.id, n.id AS nearest, round(n.gap::numeric, 1) AS distance FROM globe_people p CROSS JOIN LATERAL (SELECT s.id, s.geog <-> p.geog AS gap FROM globe_shops s ORDER BY s.geog <-> p.geog LIMIT 1) n ORDER BY p.id;
+----
+id	nearest	distance
+1	1	157249.6
+2	2	111042.7
+3	3	0.0
+4	4	123977.6
+5	5	117942.4
+6	3	543796.1
+
+
+query
+SELECT p.id, string_agg(n.id::text, ' ' ORDER BY n.gap) AS nearest, (SELECT string_agg(id::text, ' ' ORDER BY gap) FROM (SELECT s.id, ST_Distance(s.geog, p.geog) AS gap FROM globe_shops s ORDER BY 2 LIMIT 3) compared) AS compared FROM globe_people p CROSS JOIN LATERAL (SELECT s.id, s.geog <-> p.geog AS gap FROM globe_shops s ORDER BY s.geog <-> p.geog LIMIT 3) n GROUP BY p.id, p.geog ORDER BY p.id;
+----
+id	nearest	compared
+1	1 2 5	1 2 5
+2	2 1 3	2 1 3
+3	3 5 4	3 5 4
+4	4 3 5	4 3 5
+5	5 3 2	5 3 2
+6	3 5 2	3 5 2

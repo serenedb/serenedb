@@ -57,6 +57,29 @@ inline double Arcsine(double sin) noexcept {
   return std::asin(std::clamp(sin, -1.0, 1.0));
 }
 
+inline double ArcsineWithin(double sin) noexcept {
+  constexpr double kMost = 1 + 1e-13;
+  return std::abs(sin) <= kMost ? Arcsine(sin) : kNoPlace;
+}
+
+inline double MinusSine(double angle) noexcept {
+  constexpr double kSmall = 0.5;
+  constexpr int kLastPower = 16;
+  if (std::abs(angle) >= kSmall) {
+    return angle - std::sin(angle);
+  }
+  const auto squared = angle * angle;
+  double sum = 1;
+  for (int power = kLastPower; power != 2; power -= 2) {
+    sum = 1 - squared / (power * (power + 1)) * sum;
+  }
+  return angle * squared / 6 * sum;
+}
+
+inline double ShortOfPole(double latitude) noexcept {
+  return 2 * Square(std::sin((kHalfPi - std::abs(latitude)) / 2));
+}
+
 inline double Arccosine(double cos) noexcept {
   return std::acos(std::clamp(cos, -1.0, 1.0));
 }
@@ -119,7 +142,6 @@ class Figure {
   explicit Figure(double flattening) noexcept;
 
   bool IsSphere() const noexcept { return _e2 == 0; }
-  double Flattening() const noexcept { return _flattening; }
   double Eccentricity() const noexcept { return _e; }
   double SquaredEccentricity() const noexcept { return _e2; }
 
@@ -175,7 +197,6 @@ class Figure {
   }
 
  private:
-  double _flattening;
   double _e2;
   double _e;
   double _polar;
@@ -233,7 +254,8 @@ Place InvertByNewton(const Projection& projection, double x, double y,
   double turn_by_y = 0;
   double latitude_by_x = 0;
   double latitude_by_y = 0;
-  auto [turn, latitude] = guess;
+  auto turn = std::clamp(guess.x, -std::numbers::pi, std::numbers::pi);
+  auto latitude = std::clamp(guess.y, -kHalfPi, kHalfPi);
   auto missed = std::numeric_limits<double>::infinity();
   for (int at = 0; at != kMostSteps; ++at) {
     const auto reached = projection.Forward(turn, latitude);

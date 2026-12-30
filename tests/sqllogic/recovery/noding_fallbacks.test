@@ -14,6 +14,18 @@ statement ok
 CREATE TABLE fallback_expected AS SELECT * FROM fallback_results;
 
 
+# Two groups of overlapping shapes far from each other, and a polygon whose hole lies outside of the box that cuts it
+statement ok
+CREATE VIEW fallback_apart AS SELECT ST_NumGeometries(united) AS parts, round(ST_Area(united)::NUMERIC, 6) AS area, ST_NumGeometries(clipped) AS box_parts, round(ST_Area(clipped)::NUMERIC, 6) AS box_area FROM (SELECT ST_Union(ST_Translate(g, x, 0)) AS united FROM (SELECT ST_Buffer(ST_Point(i * 0.5, i % 3), 1, 8) AS g FROM generate_series(1, 40) i) AS shapes, (VALUES (0), (1000)) AS places(x)) AS a, (SELECT ST_ClipByBox2D('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0), (8 4, 9 4, 9 5, 8 4), (4 4, 5 4, 5 5, 4 4))'::geometry, ST_MakeEnvelope(1, 1, 6, 6)) AS clipped) AS b;
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
+
+
 query
 SELECT round(sum(ST_Area(clean))::NUMERIC, 6) AS area, count(*) FILTER (WHERE NOT ST_IsValid(clean)) AS invalid FROM (SELECT ST_CoverageClean(a) OVER (ORDER BY id) AS clean FROM fallback_shapes WHERE id < 12) s;
 ----
@@ -23,6 +35,13 @@ area	invalid
 
 statement ok
 SET sdb_faults = 'geo_exact_noding';
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
 
 
 query
@@ -41,6 +60,13 @@ area	invalid
 
 statement ok
 SET sdb_faults = 'geo_snapped_noding';
+
+
+query
+SELECT parts, area, box_parts, box_area FROM fallback_apart;
+----
+parts	area	box_parts	box_area
+2	154.837295	1	24.500000
 
 
 query

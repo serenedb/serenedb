@@ -1,0 +1,32 @@
+# No number lies between the borders of the middle point's cell: it has none, and its neighbours share the frame.
+query
+SELECT ST_NumGeometries(cells) AS cells, ST_Area(cells) AS area, ST_AsText(ST_Envelope(cells)) AS frame FROM (SELECT ST_VoronoiPolygons('MULTIPOINT(1.0000000000000002 1, 1.0000000000000004 1, 1.0000000000000007 1)'::geometry, 0, 'POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'::geometry) AS cells) v;
+----
+cells	area	frame
+2	4	POLYGON((0 0,0 2,2 2,2 0,0 0))
+
+
+# Squares of these distances are smaller than any number and round to a few of them.
+statement ok
+CREATE TABLE near_places AS SELECT * FROM (VALUES (1, ST_MakePoint(0, 0)), (2, ST_MakePoint(1, 0))) t(id, geom);
+
+
+statement ok
+CREATE TABLE near_visitors AS SELECT i AS id, ST_MakePoint(i * 2.667e-162, 0) AS geom FROM generate_series(1, 10) i;
+
+
+query
+SELECT string_agg(n.id::text, ' ' ORDER BY v.id) AS nearest FROM near_visitors v CROSS JOIN LATERAL (SELECT p.id FROM near_places p ORDER BY p.geom <-> v.geom LIMIT 1) n;
+----
+nearest
+1 1 1 1 1 1 1 1 1 1
+
+
+# There is no middle between a place and one that is none.
+query
+SELECT x, ST_AsText(ST_GeometricMedian(ST_Collect(ST_MakePoint(x, 0), ST_MakePoint(1, 1)))) AS median FROM unnest(ARRAY['NaN', 'Infinity', '1']::float8[]) x ORDER BY x;
+----
+x	median
+1	POINT(1 0.5)
+Infinity	POINT EMPTY
+NaN	POINT EMPTY

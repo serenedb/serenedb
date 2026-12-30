@@ -25,6 +25,7 @@
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/geo/centroid.hpp"
 #include "iresearch/utils/geo/measures.hpp"
+#include "iresearch/utils/geo/nearest_edge.hpp"
 #include "iresearch/utils/geo/plane_distance.hpp"
 #include "iresearch/utils/geo/point_column.hpp"
 #include "iresearch/utils/geo/shape_writer.hpp"
@@ -61,9 +62,14 @@ struct PlaneState final : FunctionLocalState {
       }
       const irs::geo::Point at{point.at[0], point.at[1]};
       const auto& other = from_left ? right_row : left_row;
-      if (at.IsFinite() && !(from_left ? right : left).IsRepeated(other)) {
+      auto& argument = from_left ? right : left;
+      if (at.IsFinite()) {
         irs::geo::DistanceToPoint found{at, enough, farthest};
-        other.Read(found);
+        if (argument.IsRepeated(other)) {
+          found.ReadPrepared(argument.Of(other), edges);
+        } else {
+          other.Read(found);
+        }
         if (const auto distance = found.Found()) {
           return *distance;
         }
@@ -77,6 +83,7 @@ struct PlaneState final : FunctionLocalState {
   ShapeArgument<PlaneShape> left;
   ShapeArgument<PlaneShape> right;
   irs::geo::PlaneDistance distance;
+  irs::geo::NearestEdge edges;
 };
 
 template<typename Result, typename OnSquared, typename OnNothing>

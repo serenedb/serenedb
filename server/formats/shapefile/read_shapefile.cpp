@@ -577,9 +577,6 @@ bool TakesFilter(ClientContext&, const LogicalGet&, Expression&) {
 
 double ProgressOf(ClientContext&, const FunctionData*,
                   const GlobalTableFunctionState* state) {
-  if (!state) {
-    return 0;
-  }
   const auto& scan = downCast<ShapefileScan>(*state);
   return scan.count == 0
            ? 100

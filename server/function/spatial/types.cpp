@@ -75,8 +75,6 @@ void PropagateTypes(BoundSimpleFunction& function,
     auto& parameter = function.GetArguments()[at];
     if (HasGeo(parameter)) {
       parameter = WithCRS(parameter, crs);
-    } else if (TypeVisitor::Contains(parameter, LogicalTypeId::ANY)) {
-      parameter = type;
     }
   }
   if (HasGeo(function.GetReturnType())) {

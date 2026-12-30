@@ -38,3 +38,4 @@ for round in $(seq "$rounds"); do
 	done
 done
 ./stop
+[[ -f $PROBE_OUT/armbench.txt ]] || bash "$(dirname "$0")/armbench/run.sh" >"$PROBE_OUT/armbench.txt" 2>&1

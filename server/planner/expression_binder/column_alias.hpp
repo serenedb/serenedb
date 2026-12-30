@@ -24,7 +24,8 @@ struct SelectBindState;
 //! columnref.
 class ColumnAliasBinder {
  public:
-  explicit ColumnAliasBinder(SelectBindState& bind_state);
+  explicit ColumnAliasBinder(SelectBindState& bind_state)
+    : bind_state(bind_state) {}
 
   std::unique_ptr<ParsedExpression> ResolveAlias(Binder& binder,
                                                  ColumnRefExpression& colref);

@@ -170,7 +170,12 @@ TEST(GcpCredentialsTest, SignsAServiceAccountAssertion) {
 
   Directory directory;
   const auto path = directory.Write("key.json", json);
-  EXPECT_EQ(FromFile(path), FromFile(path));
+  auto kept = FromFile(path);
+  token = kept->Current();
+  ASSERT_TRUE(token);
+  directory.Write("key.json", "{}");
+  EXPECT_EQ(kept->Refresh(token.get()), token);
+  directory.Write("key.json", json);
   EXPECT_THROW(FromFile(directory.Path("missing.json")), duckdb::IOException);
   EXPECT_THROW(FromJson(R"({"type": "service_account"})"),
                duckdb::InvalidConfigurationException);

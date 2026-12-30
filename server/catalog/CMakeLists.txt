@@ -73,6 +73,7 @@ target_sources(
         pg_catalog/tables/pg_language.cpp
         pg_catalog/tables/pg_namespace.cpp
         pg_catalog/tables/pg_opclass.cpp
+        pg_catalog/tables/pg_opfamily.cpp
         pg_catalog/tables/pg_proc.cpp
         pg_catalog/tables/pg_range.cpp
         pg_catalog/tables/pg_replication_origin.cpp
@@ -99,6 +100,8 @@ target_sources(
         sdb/tables/contributors.cpp
         sdb/tables/flags.cpp
         sdb/tables/licenses.cpp
+        sdb/tables/merges.cpp
+        sdb/tables/merges_history.cpp
         sdb/tables/metrics.cpp
         sdb/tables/progress.cpp
         sdb/views/pg_stat_progress_create_table_as.cpp

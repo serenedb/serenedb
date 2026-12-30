@@ -44,4 +44,4 @@ SELECT (0.1::FLOAT)::VARIANT::JSON::VARCHAR AS v, (0.1::FLOAT)::VARIANT::VARCHAR
   {'f': 0.1::FLOAT, 'l': [2.2::FLOAT, 'inf'::FLOAT, 'nan'::FLOAT], 'd': 0.1::DOUBLE}::VARIANT::JSON::VARCHAR AS s;
 ----
 v	t	s
-0.1	0.1	{"d":0.1,"f":0.1,"l":[2.2,Infinity,NaN]}
+0.1	0.1	{"d":0.1,"f":0.1,"l":[2.2,"Infinity","NaN"]}

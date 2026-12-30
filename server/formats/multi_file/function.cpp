@@ -13,11 +13,13 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
+#include <cmath>
 #include <mutex>
 #include <ranges>
 
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/io/files/file_system.hpp"
+#include "iresearch/parallel/parallel_for.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/runtime/client_context.hpp"
@@ -29,6 +31,7 @@
 #include "iresearch/utils/sort/ordered_words.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "server/catalog/role_capability.hpp"
+#include "server/execution/progress_data.hpp"
 #include "server/execution/scan/row_group_reorderer.hpp"
 #include "server/formats/multi_file/data.hpp"
 #include "server/formats/multi_file/lookup_tasks.hpp"
@@ -45,14 +48,6 @@
 #include "server/session/settings/settings.hpp"
 
 namespace duckdb {
-
-MultiFileGlobalState::MultiFileGlobalState(MultiFileList& file_list_p)
-  : file_list(file_list_p) {}
-
-MultiFileGlobalState::MultiFileGlobalState(
-  std::unique_ptr<MultiFileList> owned_file_list_p)
-  : file_list(*owned_file_list_p),
-    owned_file_list(std::move(owned_file_list_p)) {}
 
 MultiFileGlobalState::~MultiFileGlobalState() {
   if (read_ahead) {
@@ -321,12 +316,28 @@ class MultiFileFunction : public TableFunction {
 
   static bool TakeFile(MultiFileGlobalState& gstate, OpenFileInfo& file) {
     if (gstate.files_wanted.load(std::memory_order_relaxed) ==
-          gstate.files_taken ||
+          gstate.files_taken.load(std::memory_order_relaxed) ||
         !gstate.file_list.Scan(gstate.file_list_scan, file)) {
       return false;
     }
-    gstate.files_taken++;
+    gstate.files_taken.fetch_add(1, std::memory_order_relaxed);
     return true;
+  }
+
+  static void ListFilesAhead(const MultiFileGlobalState& gstate) {
+    constexpr idx_t kAhead = 16;
+    const auto taken = gstate.files_taken.load(std::memory_order_relaxed);
+    const auto readers = gstate.one_row_files ? 0 : gstate.max_threads - 1;
+    const auto ahead =
+      kAhead *
+      (gstate.shows_progress.load(std::memory_order_relaxed) ? taken : readers);
+    if (ahead == 0) {
+      return;
+    }
+    const auto files = std::min(
+      taken + ahead, gstate.files_wanted.load(std::memory_order_relaxed));
+    for (idx_t i = 0; i < kAhead && gstate.file_list.ExpandAhead(files); i++) {
+    }
   }
 
   // Queries the metadataprovider for another file to scan, updating the
@@ -795,7 +806,7 @@ class MultiFileFunction : public TableFunction {
         intermediate_chunk_types.push_back(expression->GetReturnType());
       } else if (local_id.IsRowIdColumn()) {
         //! FIXME: should this generically check for all virtual columns??
-        intermediate_chunk_types.push_back(LogicalType::ROW_TYPE);
+        intermediate_chunk_types.emplace_back(LogicalType::ROW_TYPE);
       } else {
         auto& col = local_columns[primary_index];
         //! FIXME: do we need to check whether the MultiFileInfo implementation
@@ -868,7 +879,7 @@ class MultiFileFunction : public TableFunction {
     if (bind_data.file_list->GetExpandResult() ==
           FileExpandResult::SINGLE_FILE &&
         bind_data.reader_bind.schema.empty()) {
-      if (bind_data.IsHivePartitioningColumn(
+      if (bind_data.reader_bind.FindHivePartition(
             order.column_idx.GetPrimaryIndex())) {
         return optional_idx();
       }
@@ -906,48 +917,6 @@ class MultiFileFunction : public TableFunction {
       return local_id;
     }
     return optional_idx();
-  }
-
-  //! Runs work(file_idx) for every file of the scan, on as many threads as the
-  //! query has
-  class PlanFileTask final : public BaseExecutorTask {
-   public:
-    PlanFileTask(TaskExecutor& executor, std::atomic<idx_t>& next_file,
-                 idx_t file_count, const std::function<void(idx_t)>& work)
-      : BaseExecutorTask(executor),
-        next_file(next_file),
-        file_count(file_count),
-        work(work) {}
-
-    TaskExecutionResult ExecuteTaskStep() override {
-      const auto file_idx = next_file++;
-      if (file_idx >= file_count) {
-        return TaskExecutionResult::TASK_FINISHED;
-      }
-      work(file_idx);
-      return next_file < file_count ? TaskExecutionResult::TASK_NOT_FINISHED
-                                    : TaskExecutionResult::TASK_FINISHED;
-    }
-
-    std::string TaskType() const override { return "PlanFileTask"; }
-
-   private:
-    std::atomic<idx_t>& next_file;
-    const idx_t file_count;
-    const std::function<void(idx_t)>& work;
-  };
-
-  static void ForEachFile(ClientContext& context, idx_t file_count,
-                          const std::function<void(idx_t)>& work) {
-    std::atomic<idx_t> next_file{0};
-    const auto task_count =
-      std::min<idx_t>(file_count, TaskScheduler::QueryThreads(context));
-    TaskExecutor executor(context);
-    for (idx_t i = 0; i < task_count; i++) {
-      executor.ScheduleTask(
-        std::make_unique<PlanFileTask>(executor, next_file, file_count, work));
-    }
-    executor.WorkOnTasks();
   }
 
   //! The partitions of one file of a planned scan, with the statistics of the
@@ -991,7 +960,7 @@ class MultiFileFunction : public TableFunction {
       if (opened) {
         reader_data.reader->SetPartitionsToScan(
           std::move(reader_data.planned_partitions),
-          std::move(reader_data.planned_sampling));
+          reader_data.planned_sampling);
         reader_data.reader->PrepareReader(context, *gstate.global_state);
         if (gstate.read_ahead) {
           reader_data.reader->PrepareReadAhead(context, *gstate.global_state);
@@ -1108,7 +1077,7 @@ class MultiFileFunction : public TableFunction {
     // the files are opened and their partitions listed in parallel, as a scan
     // opens the files it reads
     std::vector<FilePartitions> listed(gstate.readers.size());
-    ForEachFile(context, listed.size(), [&](idx_t file_idx) {
+    irs::ParallelFor(context, listed.size(), [&](size_t file_idx) {
       ListFilePartitions(context, bind_data, gstate, file_idx,
                          listed[file_idx]);
     });
@@ -1352,14 +1321,14 @@ class MultiFileFunction : public TableFunction {
     OpenFileInfo file;
     absl::MutexLock guard(gstate.lock);
     gstate.files_done += finished;
-    job.run_begin = gstate.files_taken;
+    job.run_begin = gstate.files_taken.load(std::memory_order_relaxed);
     while (job.run.size() < gstate.run_files && TakeFile(gstate, file)) {
       if (gstate.held_memory) {
         const auto bytes = ListedBytes(file);
         if (!job.hold.TryGrow(*gstate.held_memory,
                               bytes.IsValid() ? bytes.GetIndex() : 0)) {
           gstate.file_list_scan.current_file_idx--;
-          gstate.files_taken--;
+          gstate.files_taken.fetch_sub(1, std::memory_order_relaxed);
           break;
         }
       }
@@ -1604,6 +1573,9 @@ class MultiFileFunction : public TableFunction {
     const auto result =
       ClaimNextJobInternal(context, bind_data, gstate, job, takes_runs);
     job.retired.clear();
+    if (result == MultiFileClaimResult::CLAIMED) {
+      ListFilesAhead(gstate);
+    }
     return result;
   }
 
@@ -1740,7 +1712,8 @@ class MultiFileFunction : public TableFunction {
       bind_data.interface->InitializeGlobalState(context, bind_data, *result);
     result->max_threads = TaskScheduler::QueryThreads(context);
     result->claims_in_order = MultiFileGlobalState::ClaimsInOrder(context);
-    result->files_taken = result->readers.size();
+    result->files_taken.store(result->readers.size(),
+                              std::memory_order_relaxed);
 
     // Ensure all readers are initialized and FileListScan is sync with readers
     // list
@@ -1782,7 +1755,8 @@ class MultiFileFunction : public TableFunction {
 
     if (input.row_limit.IsValid() && whole_file_column.IsValid()) {
       result->files_wanted.store(
-        std::max<idx_t>(input.row_limit.GetIndex(), result->files_taken),
+        std::max<idx_t>(input.row_limit.GetIndex(),
+                        result->files_taken.load(std::memory_order_relaxed)),
         std::memory_order_relaxed);
     }
 
@@ -1910,7 +1884,7 @@ class MultiFileFunction : public TableFunction {
   static MultiFileReaderData& GetLookupReader(
     ClientContext& context, const MultiFileBindData& bind_data,
     MultiFileGlobalState& gstate, idx_t file_index) {
-    auto& reader_data = [&]() -> MultiFileReaderData& {
+    auto& reader_data = [&] -> MultiFileReaderData& {
       absl::MutexLock guard(gstate.lock);
       if (gstate.readers.size() <= file_index) {
         gstate.readers.resize(file_index + 1);
@@ -2055,14 +2029,15 @@ class MultiFileFunction : public TableFunction {
                         *lstate.workspaces[0], group, result);
       }
     } else {
-      RunLookupTasks(
-        context.client, tasks, lstate.groups.size(),
-        [&](idx_t task, idx_t group) {
-          LookupFileGroup(context.client, bind_data, gstate, lstate,
-                          *lstate.workspaces[task], lstate.groups[group],
-                          result);
-        },
-        pool);
+      auto workers = irs::QueryWorkers(context.client);
+      workers.queue = pool;
+      workers.width = tasks;
+      irs::ParallelFor(workers, lstate.groups.size(),
+                       [&](size_t group, size_t worker) {
+                         LookupFileGroup(context.client, bind_data, gstate,
+                                         lstate, *lstate.workspaces[worker],
+                                         lstate.groups[group], result);
+                       });
     }
     output.SetCardinalityUnsafe(result.found);
     return OperatorResultType::NEED_MORE_INPUT;
@@ -2409,11 +2384,8 @@ class MultiFileFunction : public TableFunction {
     // a hive partitioning column overrides any file column of the same name -
     // the statistics stored in the file describe the overridden column and can
     // even have a different type, so they cannot be used here
-    for (auto& hive_partitioning_index :
-         bind_data.reader_bind.hive_partitioning_indexes) {
-      if (hive_partitioning_index.index == primary_index) {
-        return nullptr;
-      }
+    if (bind_data.reader_bind.FindHivePartition(primary_index)) {
+      return nullptr;
     }
 
     // NOTE: we do not want to parse the file metadata for the sole purpose of
@@ -2461,23 +2433,19 @@ class MultiFileFunction : public TableFunction {
       // the planned partitions are claimed across the files - the claims made
       // tell the progress
       absl::MutexLock parallel_lock(gstate.lock);
-      if (gstate.planned_files.empty()) {
-        return 100.0;
-      }
-      return 100.0 * static_cast<double>(gstate.planned_claim) /
-             static_cast<double>(gstate.planned_files.size());
+      return Percent(gstate.planned_claim, gstate.planned_files.size());
     }
 
+    gstate.shows_progress.store(true, std::memory_order_relaxed);
     auto count_info = gstate.file_list.GetFileCount();
-    auto total_count = count_info.count;
+    const auto total_count = count_info.EstimateTotal();
     if (total_count == 0) {
       return count_info.type == FileExpansionType::ALL_FILES_EXPANDED ? 100.0
                                                                       : 0.0;
     }
     if (gstate.one_row_files) {
       absl::MutexLock guard(gstate.lock);
-      return 100.0 * static_cast<double>(gstate.files_done) /
-             static_cast<double>(total_count);
+      return 100.0 * static_cast<double>(gstate.files_done) / total_count;
     }
     absl::MutexLock parallel_lock(gstate.lock);
     double total_progress =
@@ -2520,7 +2488,7 @@ class MultiFileFunction : public TableFunction {
         gstate.completed_file_index++;
       }
     }
-    return total_progress / static_cast<double>(total_count);
+    return total_progress / total_count;
   }
 
   static std::unique_ptr<NodeStatistics> MultiFileCardinality(
@@ -2551,13 +2519,11 @@ class MultiFileFunction : public TableFunction {
         return std::make_unique<NodeStatistics>(cardinality);
       }
     }
-    // get the file count - for >500 files we allow an estimate
-    auto count_info = data.file_list->GetFileCount(500);
-    idx_t estimated_file_count = count_info.count;
-    if (count_info.type != FileExpansionType::ALL_FILES_EXPANDED) {
-      // not all files have been expanded - it's probably twice as many files
-      estimated_file_count *= 2;
-    }
+    // get the file count - for >500 files we allow an estimate: at most twice
+    // as many, as the folders that are not listed yet can be empty
+    const auto listed = data.file_list->GetFileCount(500);
+    const auto estimated_file_count = static_cast<idx_t>(std::llround(
+      std::min(listed.EstimateTotal(), 2 * static_cast<double>(listed.count))));
     return data.interface->GetCardinality(context, data, estimated_file_count);
   }
 
@@ -2734,14 +2700,15 @@ class ScannedFilePartition final : public PartitionRowGroup {
 
   optionally_owned_ptr<const BaseStatistics> GetColumnStatistics(
     const StorageIndex& storage_index) final {
-    if (bind_data.IsHivePartitioningColumn(storage_index.GetPrimaryIndex())) {
+    if (bind_data.reader_bind.FindHivePartition(
+          storage_index.GetPrimaryIndex())) {
       return {};
     }
     return file->GetColumnStatistics(storage_index);
   }
 
   bool MinMaxIsExact(const StorageIndex& storage_index) final {
-    return !bind_data.IsHivePartitioningColumn(
+    return !bind_data.reader_bind.FindHivePartition(
              storage_index.GetPrimaryIndex()) &&
            file->MinMaxIsExact(storage_index);
   }

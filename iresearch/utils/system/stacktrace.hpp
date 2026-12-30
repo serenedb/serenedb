@@ -23,7 +23,7 @@ class StackTrace {
   static std::string GetStacktracePointers(idx_t max_depth = 120);
   static std::string ResolveStacktraceSymbols(std::string_view pointers);
 
-  inline static std::string GetStackTrace(idx_t max_depth = 120) {
+  static std::string GetStackTrace(idx_t max_depth = 120) {
     return ResolveStacktraceSymbols(GetStacktracePointers(max_depth));
   }
 };

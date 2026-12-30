@@ -73,8 +73,6 @@ int64_t PipeFileSystem::Write(FileHandle& handle, void* buffer,
   return pipe.WriteChunk(buffer, nr_bytes);
 }
 
-int64_t PipeFileSystem::GetFileSize(FileHandle& handle) { return 0; }
-
 timestamp_t PipeFileSystem::GetLastModifiedTime(FileHandle& handle) {
   auto& child_handle = *downCast<PipeFile>(handle).child_handle;
   return child_handle.file_system.GetLastModifiedTime(child_handle);
@@ -83,8 +81,6 @@ timestamp_t PipeFileSystem::GetLastModifiedTime(FileHandle& handle) {
 bool PipeFileSystem::WritesMayBlock(FileHandle& handle) {
   return downCast<PipeFile>(handle).child_handle->WritesMayBlock();
 }
-
-void PipeFileSystem::FileSync(FileHandle& handle) {}
 
 std::unique_ptr<FileHandle> PipeFileSystem::OpenPipe(
   QueryContext context, std::unique_ptr<FileHandle> handle) {

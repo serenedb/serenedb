@@ -95,7 +95,7 @@ class AnchorExpression : public PatternExpression {
     : PatternExpression(ExpressionType::ANCHOR), at_end(at_end_p) {}
 
  public:
-  std::string ToString() const override;
+  std::string ToString() const override { return at_end ? "$" : "^"; }
 
   bool Equals(const ParsedExpression& other) const override;
 

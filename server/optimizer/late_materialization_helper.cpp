@@ -81,7 +81,7 @@ std::vector<ProjectionIndex> LateMaterializationHelper::GetOrInsertRowIds(
     }
     // row id is not yet projected - push it and return the new index
     row_id_index = ProjectionIndex(column_ids.size());
-    column_ids.push_back(ColumnIndex(row_id_column_id));
+    column_ids.emplace_back(row_id_column_id);
     if (!get.projection_ids.empty()) {
       get.projection_ids.push_back(row_id_index);
     }

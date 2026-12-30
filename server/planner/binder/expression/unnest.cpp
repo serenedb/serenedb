@@ -146,22 +146,19 @@ static void NameFields(std::span<const std::unique_ptr<Expression>> fields,
   }
 }
 
-void SelectBinder::ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {
-  // Extract the unnests and check if any match the column index.
-  auto check_unnests = [&](const BoundUnnestMap& unnests) {
-    for (auto& node_pair : unnests) {
-      auto& unnest_node = node_pair.second;
-
-      if (unnest_node.index == column_binding.table_index) {
-        if (column_binding.column_index < unnest_node.expressions.size()) {
-          throw BinderException(
-            "UNNEST in lambda expressions is not supported");
-        }
-      }
+void ThrowIfUnnestInLambda(const BoundUnnestMap& unnests,
+                           const ColumnBinding& column_binding) {
+  for (auto& [_, unnest] : unnests) {
+    if (unnest.index == column_binding.table_index &&
+        column_binding.column_index < unnest.expressions.size()) {
+      throw BinderException("UNNEST in lambda expressions is not supported");
     }
-  };
-  check_unnests(node.unnests.SelectList());
-  check_unnests(node.unnests.GroupBy());
+  }
+}
+
+void SelectBinder::ThrowIfUnnestInLambda(const ColumnBinding& column_binding) {
+  duckdb::ThrowIfUnnestInLambda(node.unnests.SelectList(), column_binding);
+  duckdb::ThrowIfUnnestInLambda(node.unnests.GroupBy(), column_binding);
 }
 
 static void AddUnnestExpression(Binder& binder, BoundUnnestMap& unnests,
@@ -176,7 +173,7 @@ static void AddUnnestExpression(Binder& binder, BoundUnnestMap& unnests,
     unnest_table_index = unnest_node.index;
     unnest_column_index =
       ColumnBinding::PushExpression(unnest_node.expressions, std::move(result));
-    unnests.insert(std::make_pair(current_level, std::move(unnest_node)));
+    unnests.emplace(current_level, std::move(unnest_node));
   } else {
     unnest_table_index = entry->second.index;
     unnest_column_index = ColumnBinding::PushExpression(

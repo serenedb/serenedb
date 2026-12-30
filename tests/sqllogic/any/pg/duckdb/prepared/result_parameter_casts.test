@@ -1,0 +1,104 @@
+statement ok
+PREPARE nested_casts AS
+SELECT $1::integer::bigint::varchar AS txt, $1::integer + $1::bigint AS doubled;
+
+query
+EXECUTE nested_casts(-153);
+----
+txt	doubled
+-153	-306
+
+query
+EXECUTE nested_casts(NULL);
+----
+txt	doubled
+NULL	NULL
+
+query
+EXECUTE nested_casts(2147483647);
+----
+txt	doubled
+2147483647	4294967294
+
+statement ok
+CREATE TABLE bound_rows(x BIGINT);
+
+statement ok
+PREPARE add_bound AS INSERT INTO bound_rows VALUES ($1);
+
+statement count 1
+EXECUTE add_bound(1);
+
+statement count 1
+EXECUTE add_bound(2);
+
+statement count 1
+EXECUTE add_bound(3);
+
+statement count 1
+EXECUTE add_bound(4);
+
+statement ok
+PREPARE read_bound AS SELECT x, x * 2 AS doubled FROM bound_rows WHERE x > $1 ORDER BY x;
+
+query
+EXECUTE read_bound(2);
+----
+x	doubled
+3	6
+4	8
+
+query
+EXECUTE read_bound(4);
+----
+x	doubled
+
+query
+EXECUTE read_bound(1);
+----
+x	doubled
+2	4
+3	6
+4	8
+
+statement ok
+PREPARE count_bound AS SELECT count(x) AS n FROM bound_rows WHERE x > $1;
+
+query
+EXECUTE count_bound(2);
+----
+n
+2
+
+statement ok
+PREPARE scale_sum AS SELECT sum(x) * $1 - $2 AS scaled FROM bound_rows;
+
+query
+EXECUTE scale_sum(3, 5);
+----
+scaled
+25
+
+query
+EXECUTE scale_sum(-2, 0);
+----
+scaled
+-20
+
+statement ok
+CREATE TABLE products(i INTEGER, j INTEGER);
+
+statement ok
+PREPARE insert_pair AS INSERT INTO products SELECT $1::integer, $2::integer RETURNING *, i * j AS i_times_j;
+
+query
+EXECUTE insert_pair(2, 3);
+----
+i	j	i_times_j
+2	3	6
+
+query
+EXECUTE insert_pair(7, NULL);
+----
+i	j	i_times_j
+7	NULL	NULL

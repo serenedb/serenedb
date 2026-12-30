@@ -343,8 +343,17 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
 
   {"pg_relation_is_publishable", {{"a"}}, "false"},
   {.name = "pg_partition_ancestors",
-   .parameters = {{"relid"}},
-   .query = "SELECT CAST(relid AS regclass) AS relid"},
+   .parameters = {{"partitionid"}},
+   .query = "SELECT CAST(partitionid AS regclass) AS relid WHERE false"},
+  {"pg_partition_root", {{"relation"}}, "CAST(NULL AS regclass)"},
+  {.name = "pg_partition_tree",
+   .parameters = {{"rootrelid"}},
+   .query =
+   R"(SELECT CAST(rootrelid AS regclass) AS relid,
+             CAST(NULL AS regclass) AS parentrelid,
+             CAST(NULL AS BOOLEAN) AS isleaf,
+             CAST(NULL AS INTEGER) AS level
+      WHERE false)"},
   {"pg_indexam_progress_phasename", {{"a"}, {"b"}}, "CAST(NULL AS TEXT)"},
   {"pg_statistics_obj_is_visible", {{"a"}}, "CAST(NULL AS BOOLEAN)"},
   {"pg_conversion_is_visible", {{"a"}},
@@ -415,17 +424,13 @@ constexpr duckdb::BuiltinMacro kMacros[] = {
                       round_even(secs * 1000000, 0)::BIGINT))"},
   {"sdb_json_value", {{"v"}},
    R"(CASE WHEN v IS NULL THEN 'null'
-           WHEN typeof(v) = 'JSON' OR typeof(v) LIKE 'DECIMAL%'
-             THEN CAST(v AS VARCHAR)
+           WHEN typeof(v) = 'JSON' THEN CAST(v AS VARCHAR)
            WHEN typeof(v) = 'TIMESTAMP'
              THEN '"' || replace(CAST(v AS VARCHAR), ' ', 'T') || '"'
            WHEN typeof(v) = 'TIMESTAMP WITH TIME ZONE'
              THEN '"' || regexp_replace(replace(CAST(v AS VARCHAR), ' ', 'T'),
                                         '([+-][0-9][0-9])$', '\1:00') || '"'
-           ELSE invoke(lambda j:
-                         CASE WHEN j IN ('NaN', 'Infinity', '-Infinity')
-                              THEN '"' || j || '"' ELSE j END,
-                       CAST(to_json(v) AS VARCHAR)) END)"},
+           ELSE CAST(to_json(v) AS VARCHAR) END)"},
   {"sdb_json_array", {{"elements"}},
    R"(CAST('[' || array_to_string(list_transform(elements, lambda e, i:
         CASE WHEN i > 1 AND e IS NOT NULL AND

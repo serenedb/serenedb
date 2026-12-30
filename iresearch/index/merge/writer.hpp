@@ -46,7 +46,8 @@ class MergeWriter : public util::Noncopyable {
   using ReaderCtx = MergeInput;
 
   MergeWriter(std::shared_ptr<const SegmentDirectory> directory,
-              const SegmentWriterOptions& options);
+              const SegmentWriterOptions& options)
+    : _directory{std::move(directory)}, _options{options} {}
 
   void Reset(std::span<const SegmentView> sources);
 

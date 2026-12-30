@@ -17,20 +17,13 @@
 #include <type_traits>
 
 #include "iresearch/types/operator/comparison.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/meta/dispatch.hpp"
 #include "iresearch/vector/constant.hpp"
 #include "iresearch/vector/flat.hpp"
 #include "iresearch/vector/row_mask.hpp"
 #include "iresearch/vector/vector.hpp"
-
-#if defined(_MSC_VER)
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE __declspec(noinline)
-#elif defined(__GNUC__)
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE __attribute__((noinline))
-#else
-#define DUCKDB_SCALAR_EXECUTOR_NOINLINE
-#endif
 
 namespace duckdb {
 
@@ -296,18 +289,19 @@ struct ScalarExecutor {
     const std::array<const sel_t*, 2>& selections, idx_t row) {
     if constexpr (SELECTION_MASK & (uint64_t(1) << INPUT_INDEX)) {
       return selections[INPUT_INDEX][row];
+    } else {
+      return row;
     }
-    return row;
   }
 
   template<uint64_t SELECTION_MASK, typename RESULT_TYPE, typename ADAPTER,
            typename LEFT_TYPE, typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNullable(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<UnifiedVectorFormat, 2>& formats,
     const std::array<const sel_t*, 2>& selections,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     auto& left_validity = formats[0].validity;
     auto& right_validity = formats[1].validity;
@@ -327,10 +321,10 @@ struct ScalarExecutor {
   template<typename RESULT_TYPE, typename ADAPTER, typename LEFT_TYPE,
            typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNullableSwitch(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<UnifiedVectorFormat, 2>& formats,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     std::array<const sel_t*, 2> selections = {
       {formats[0].sel->data(), formats[1].sel->data()}};
@@ -367,10 +361,10 @@ struct ScalarExecutor {
   template<uint64_t SELECTION_MASK, typename RESULT_TYPE, typename ADAPTER,
            typename LEFT_TYPE, typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNoNull(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<const sel_t*, 2>& selections,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     auto left_selection = selections[0];
     auto right_selection = selections[1];
@@ -401,10 +395,10 @@ struct ScalarExecutor {
   template<typename RESULT_TYPE, typename ADAPTER, typename LEFT_TYPE,
            typename RIGHT_TYPE>
   static void ExecuteGenericBinaryNoNullSwitch(
-    const LEFT_TYPE* __restrict left_data,
-    const RIGHT_TYPE* __restrict right_data,
+    const LEFT_TYPE* IRS_RESTRICT left_data,
+    const RIGHT_TYPE* IRS_RESTRICT right_data,
     const std::array<UnifiedVectorFormat, 2>& formats,
-    RESULT_TYPE* __restrict result_data, idx_t count,
+    RESULT_TYPE* IRS_RESTRICT result_data, idx_t count,
     ValidityMask& result_validity, ADAPTER& adapter) {
     std::array<const sel_t*, 2> selections = {
       {formats[0].sel->data(), formats[1].sel->data()}};
@@ -592,7 +586,7 @@ struct ScalarExecutor {
 
   template<uint64_t CONSTANT_MASK, typename... ARGS, typename MATCH,
            size_t... Is>
-  DUCKDB_SCALAR_EXECUTOR_NOINLINE static RowMask MatchRows(
+  IRS_NO_INLINE static RowMask MatchRows(
     const std::array<VectorRef, sizeof...(ARGS)>& inputs, idx_t count,
     const MATCH& match, std::index_sequence<Is...>) {
     static constexpr bool ANY_BITS = (... && COMPARES_ANY_BITS<ARGS>);
@@ -665,5 +659,3 @@ struct ScalarExecutor {
 };
 
 }  // namespace duckdb
-
-#undef DUCKDB_SCALAR_EXECUTOR_NOINLINE

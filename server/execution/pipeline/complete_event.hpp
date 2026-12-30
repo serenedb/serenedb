@@ -19,12 +19,13 @@ class Executor;
 
 class PipelineCompleteEvent : public Event {
  public:
-  PipelineCompleteEvent(Executor& executor, bool complete_pipeline_p);
+  PipelineCompleteEvent(Executor& executor, bool complete_pipeline_p)
+    : Event(executor), complete_pipeline(complete_pipeline_p) {}
 
   bool complete_pipeline;
 
  public:
-  void Schedule() override;
+  void Schedule() override {}
   void FinalizeFinish() override;
 };
 

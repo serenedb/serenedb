@@ -29,6 +29,7 @@
 #include "iresearch/formats/segment_file.hpp"
 #include "iresearch/io/buffer/manager.hpp"
 #include "iresearch/runtime/runtime.hpp"
+#include "iresearch/utils/containers/find.hpp"
 #include "iresearch/utils/debug/assert.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
@@ -113,27 +114,18 @@ void SegmentReader::AddColumn(std::unique_ptr<const ColumnReader> column) {
   const bool ok = _by_id.try_emplace(added->Id(), std::move(column)).second;
   SDB_ENSURE(ok, "columns: duplicate column field_id ", added->Id());
   _columns.push_back(added);
+#ifndef IRESEARCH_NO_VECTOR
+  const auto& type = added->Type();
+  if (type.id() == duckdb::LogicalTypeId::LIST &&
+      duckdb::ListType::GetChildType(type).id() ==
+        duckdb::LogicalTypeId::ARRAY) {
+    _entries.try_emplace(added->Id());
+  }
+#endif
 }
 
 const ColumnReader* SegmentReader::Column(field_id id) const noexcept {
-  const auto it = _by_id.find(id);
-  return it == _by_id.end() ? nullptr : it->second.get();
-}
-
-uint64_t NullRowBytes(const duckdb::LogicalType& type) {
-  if (type.InternalType() == duckdb::PhysicalType::STRUCT &&
-      type.id() != duckdb::LogicalTypeId::VARIANT) {
-    uint64_t bytes = 0;
-    for (const auto& [name, child] : duckdb::StructType::GetChildTypes(type)) {
-      bytes += NullRowBytes(child);
-    }
-    return bytes;
-  }
-  if (type.InternalType() == duckdb::PhysicalType::ARRAY) {
-    return duckdb::ArrayType::GetSize(type) *
-           NullRowBytes(duckdb::ArrayType::GetChildType(type));
-  }
-  return duckdb::GetTypeIdSize(type.InternalType());
+  return irs::FindIn(_by_id, id);
 }
 
 uint64_t SegmentReader::DecodedBytes(field_id id) const noexcept {
@@ -175,13 +167,11 @@ void SegmentReader::Adopt(IndexInputs inputs, HnswBases& hnsw,
 #ifndef IRESEARCH_NO_VECTOR
   for (auto& [id, entry] : meta.hnsw) {
     missing();
-    _hnsw.emplace(id, std::make_unique<HnswIndex>(std::move(entry), id, hnsw,
-                                                  *_index_file));
+    _hnsw.try_emplace(id, std::move(entry), id, hnsw, *_index_file);
   }
   for (const auto& [id, ivf] : meta.ivf) {
     missing();
-    _centroids.emplace(id,
-                       std::make_unique<CentroidsTree>(ivf, id, *_index_file));
+    _centroids.try_emplace(id, ivf, id, *_index_file);
   }
 #else
   SDB_ASSERT(meta.hnsw.empty() && meta.ivf.empty());
@@ -250,8 +240,7 @@ const HnswIndex* SegmentReader::Hnsw(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  const auto it = _hnsw.find(field);
-  return it == _hnsw.end() ? nullptr : it->second.get();
+  return irs::FindIn(_hnsw, field);
 #endif
 }
 
@@ -260,14 +249,24 @@ const CentroidsTree* SegmentReader::Centroids(
 #ifdef IRESEARCH_NO_VECTOR
   return nullptr;
 #else
-  const auto it = _centroids.find(field);
-  return it == _centroids.end() ? nullptr : it->second.get();
+  return irs::FindIn(_centroids, field);
 #endif
 }
 
-PieceTermReader& SegmentReader::AddPiece(FieldMeta meta, uint32_t width) {
-  return _pieces.emplace_back(*this, std::move(meta), width);
+#ifndef IRESEARCH_NO_VECTOR
+const AnnEntries* SegmentReader::Entries(field_id column) const {
+  const auto it = _entries.find(column);
+  if (it == _entries.end()) {
+    return nullptr;
+  }
+  return it->second
+    .Get([&] {
+      ReadContext ctx{*this};
+      return std::make_unique<const AnnEntries>(*Column(column), ctx);
+    })
+    .get();
 }
+#endif
 
 void SegmentReader::SealPiece(PieceTermReader& reader, uint64_t docs,
                               uint64_t total_freq) {

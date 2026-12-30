@@ -466,10 +466,7 @@ class AggregateFunctionRewriterInternal : public LogicalOperatorVisitor {
 
     auto proj = std::make_unique<LogicalProjection>(
       proj_index, std::move(projection_expressions));
-    if (op->has_estimated_cardinality) {
-      proj->SetEstimatedCardinality(op->estimated_cardinality);
-    }
-    proj->children.push_back(std::move(op));
+    proj->PutOnTopOf(std::move(op));
     op = std::move(proj);
   }
 

@@ -63,7 +63,7 @@ void CombineAnswers(const Vector& left, const Vector& right, Vector& result,
 
 struct NotOperator {
   template<typename TA, typename TR>
-  static inline TR Operation(TA left) {
+  static TR Operation(TA left) {
     return !left;
   }
 };

@@ -11,6 +11,7 @@
 
 #include "iresearch/types/operator/add.hpp"
 #include "iresearch/types/operator/multiply.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/utils/error/exception.hpp"
 #include "server/execution/aggregate/clustered.hpp"
 #include "server/function/aggregate/distributive/functions.hpp"
@@ -70,7 +71,7 @@ struct CountFunction : public BaseCountFunction {
 
   static bool IgnoreNull() { return true; }
 
-  static inline void CountFlatLoop(STATE** __restrict states,
+  static inline void CountFlatLoop(STATE** IRS_RESTRICT states,
                                    const ValidityMask& mask, idx_t count) {
     if (mask.CanHaveNull()) {
       idx_t base_idx = 0;
@@ -106,7 +107,7 @@ struct CountFunction : public BaseCountFunction {
   }
   using STATE_PTR = STATE* const*;
 
-  static inline void CountScatterLoop(STATE_PTR __restrict states,
+  static inline void CountScatterLoop(STATE_PTR IRS_RESTRICT states,
                                       const SelectionVector& isel,
                                       const SelectionVector& ssel,
                                       ValidityMask& mask, idx_t count) {
@@ -235,35 +236,6 @@ struct CountFunction : public BaseCountFunction {
       states.ToUnifiedFormat(sdata);
       CountScatterLoop(UnifiedVectorFormat::GetData<STATE*>(sdata), *idata.sel,
                        *sdata.sel, idata.validity, count);
-    }
-  }
-
-  static inline void CountFlatUpdateLoop(STATE& result,
-                                         const ValidityMask& mask,
-                                         idx_t count) {
-    idx_t base_idx = 0;
-    auto entry_count = ValidityMask::EntryCount(count);
-    for (idx_t entry_idx = 0; entry_idx < entry_count; entry_idx++) {
-      auto validity_entry = mask.GetValidityEntry(entry_idx);
-      idx_t next =
-        std::min<idx_t>(base_idx + ValidityMask::BITS_PER_VALUE, count);
-      if (ValidityMask::AllValid(validity_entry)) {
-        // all valid
-        result += UnsafeNumericCast<STATE>(next - base_idx);
-        base_idx = next;
-      } else if (ValidityMask::NoneValid(validity_entry)) {
-        // nothing valid: skip all
-        base_idx = next;
-        continue;
-      } else {
-        // partially valid: need to check individual elements for validity
-        idx_t start = base_idx;
-        for (; base_idx < next; base_idx++) {
-          if (ValidityMask::RowIsValid(validity_entry, base_idx - start)) {
-            result++;
-          }
-        }
-      }
     }
   }
 };

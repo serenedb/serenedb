@@ -27,7 +27,7 @@ namespace duckdb {
 template<bool IS_AND>
 FilterPropagateResult CombineConjunction(FilterPropagateResult result,
                                          FilterPropagateResult child_result) {
-  if (IS_AND) {
+  if constexpr (IS_AND) {
     if (child_result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
         child_result == FilterPropagateResult::FILTER_FALSE_OR_NULL) {
       return child_result;
@@ -37,28 +37,44 @@ FilterPropagateResult CombineConjunction(FilterPropagateResult result,
       return result;
     }
     return FilterPropagateResult::NO_PRUNING_POSSIBLE;
-  }
-  switch (child_result) {
-    case FilterPropagateResult::NO_PRUNING_POSSIBLE:
-    case FilterPropagateResult::FILTER_ALWAYS_TRUE:
-    case FilterPropagateResult::FILTER_TRUE_OR_NULL:
-      return child_result;
-    case FilterPropagateResult::FILTER_FALSE_OR_NULL:
-      return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ? child_result
-                                                                  : result;
-    default:
-      return result;
+  } else {
+    switch (child_result) {
+      case FilterPropagateResult::NO_PRUNING_POSSIBLE:
+      case FilterPropagateResult::FILTER_ALWAYS_TRUE:
+      case FilterPropagateResult::FILTER_TRUE_OR_NULL:
+        return child_result;
+      case FilterPropagateResult::FILTER_FALSE_OR_NULL:
+        return result == FilterPropagateResult::FILTER_ALWAYS_FALSE
+                 ? child_result
+                 : result;
+      default:
+        return result;
+    }
   }
 }
 
 template<bool IS_AND>
 bool IsTerminal(FilterPropagateResult result) {
-  if (IS_AND) {
+  if constexpr (IS_AND) {
     return result == FilterPropagateResult::FILTER_ALWAYS_FALSE ||
            result == FilterPropagateResult::FILTER_FALSE_OR_NULL;
+  } else {
+    return result == FilterPropagateResult::NO_PRUNING_POSSIBLE ||
+           result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
   }
-  return result == FilterPropagateResult::NO_PRUNING_POSSIBLE ||
-         result == FilterPropagateResult::FILTER_ALWAYS_TRUE;
+}
+
+//! The opposite of a condition that no row fulfils isn't known: it can be NULL
+//! instead of false, and then the opposite is NULL too
+inline FilterPropagateResult NotVerdict(FilterPropagateResult child_result) {
+  switch (child_result) {
+    case FilterPropagateResult::FILTER_ALWAYS_TRUE:
+      return FilterPropagateResult::FILTER_ALWAYS_FALSE;
+    case FilterPropagateResult::FILTER_TRUE_OR_NULL:
+      return FilterPropagateResult::FILTER_FALSE_OR_NULL;
+    default:
+      return FilterPropagateResult::NO_PRUNING_POSSIBLE;
+  }
 }
 
 template<bool IS_AND>

@@ -29,7 +29,7 @@
 #include <ranges>
 
 #include "iresearch/types/operator/comparison.hpp"
-#include "iresearch/types/type_util.hpp"
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/utils/bits/words.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "iresearch/vector/operations/operations.hpp"
@@ -125,6 +125,8 @@ uint64_t TypedInList<string_t>::MatchWord(const string_t* values,
   return found;
 }
 
+using ListTypes = NumericTypes::With<bool, string_t>;
+
 }  // namespace
 
 ConstantInList::ConstantInList(const BoundOperatorExpression& expr)
@@ -133,12 +135,9 @@ ConstantInList::ConstantInList(const BoundOperatorExpression& expr)
       Literals(expr), [](const Value& literal) { return literal.IsNull(); })) {}
 
 bool ConstantInList::Supports(const LogicalType& type) {
-  const auto physical_type = type.InternalType();
-  if (physical_type == PhysicalType::VARCHAR) {
-    return StringType::GetCollation(type).empty();
-  }
-  return TypeIsConstantSize(physical_type) &&
-         physical_type != PhysicalType::INTERVAL;
+  return ListTypes::Contains(type.InternalType()) &&
+         (type.InternalType() != PhysicalType::VARCHAR ||
+          StringType::GetCollation(type).empty());
 }
 
 bool ConstantInList::Supports(const BoundOperatorExpression& expr) {
@@ -160,11 +159,10 @@ std::unique_ptr<ConstantInList> ConstantInList::TryCreate(
   if (!Supports(expr)) {
     return nullptr;
   }
-  return VisitPhysicalType<true>(
+  return irs::Resolve<ListTypes::BoolAsByte>(
     expr.GetChildren()[0]->GetReturnType().InternalType(),
-    [&]<typename T>() -> std::unique_ptr<ConstantInList> {
-      using Stored = std::conditional_t<std::is_same_v<T, bool>, int8_t, T>;
-      return std::make_unique<TypedInList<Stored>>(expr);
+    [&]<typename T> -> std::unique_ptr<ConstantInList> {
+      return std::make_unique<TypedInList<T>>(expr);
     });
 }
 

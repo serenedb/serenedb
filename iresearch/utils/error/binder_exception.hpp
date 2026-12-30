@@ -23,11 +23,13 @@ namespace duckdb {
 
 class BinderException : public Exception {
  public:
-  explicit BinderException(const std::string& msg);
+  explicit BinderException(const std::string& msg)
+    : Exception(ExceptionType::BINDER, msg) {}
 
   explicit BinderException(
     const irs::containers::FlatHashMap<std::string, std::string>& extra_info,
-    const std::string& msg);
+    const std::string& msg)
+    : Exception(extra_info, ExceptionType::BINDER, msg) {}
 
   template<typename... ARGS>
   explicit BinderException(const std::string& msg, ARGS&&... params)
@@ -48,6 +50,8 @@ class BinderException : public Exception {
   static BinderException ColumnNotFound(
     const Identifier& name, std::span<const Identifier> similar_bindings,
     QueryLocation location = {});
+  static BinderException MissingName(std::string_view sqlstate,
+                                     const std::string& message);
   static BinderException Unsupported(QueryLocation location,
                                      const std::string& message);
   static BinderException Unsupported(const Located auto& at,

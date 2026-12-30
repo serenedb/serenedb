@@ -891,9 +891,7 @@ EXPLAIN (FORMAT compact) SELECT count(*) FROM sj_few f WHERE f.id > 100 AND EXIS
 QUERY PLAN
 UNGROUPED_AGGREGATE (est=1) Aggregates: count_star()
   HASH_JOIN (est=80) Join Type: RIGHT_SEMI; Conditions: ref = ref
-    PROJECTION (est=168679) Projections: ref
-      HASH_GROUP_BY (est=168679) Groups: #0, #1
-        IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: v, id; Column Filter: (id <= 13993)
+    IRESEARCH_SCAN (est=200000) Table: sj_plain; Projections: id; Column Filter: (id <= 13993)
     IRESEARCH_SCAN (est=400) Table: sj_few; Projections: ref
       Index Filter:
         Granular Range {Field: id(numeric); Range: >100}

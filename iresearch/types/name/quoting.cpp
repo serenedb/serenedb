@@ -54,19 +54,20 @@ bool IsTakenByPostgres(std::string_view word) {
   return absl::c_binary_search(kPostgresTakenWords, word);
 }
 
-void AppendQuoted(std::string* out, std::string_view text, char quote) {
+void AppendQuoted(std::string* out, std::string_view text, char quote,
+                  char escape) {
   const auto start = out->size();
   out->resize_and_overwrite(
-    start + text.size() + CsvEscapes(text, quote, quote) + 2,
+    start + text.size() + CsvEscapes(text, quote, escape) + 2,
     [&](char* data, size_t size) {
-      CsvWriteQuoted(data + start, text, quote, quote);
+      CsvWriteQuoted(data + start, text, quote, escape);
       return size;
     });
 }
 
 std::string Quoted(std::string_view text, char quote) {
   std::string result;
-  AppendQuoted(&result, text, quote);
+  AppendQuoted(&result, text, quote, quote);
   return result;
 }
 
@@ -89,14 +90,6 @@ std::string SQLIdentifier::ToString(std::string_view identifier) {
 
 std::string SQLLabel::ToString(std::string_view label) {
   return IsPlainWord(label) ? std::string{label} : Quoted(label, '"');
-}
-
-std::string SQLQuotedIdentifier::ToString(std::string_view identifier) {
-  return Quoted(identifier, '"');
-}
-
-std::string SQLString::ToString(std::string_view literal) {
-  return Quoted(literal, '\'');
 }
 
 std::string IdentifierPathToSQL(std::span<const Identifier> path) {

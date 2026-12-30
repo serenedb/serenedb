@@ -14,8 +14,10 @@
 
 #include "iresearch/types/operator/comparison.hpp"
 
+#include "iresearch/types/physical_type_axis.hpp"
 #include "iresearch/types/uhugeint_t.hpp"
 #include "iresearch/types/variant/variant.hpp"
+#include "iresearch/utils/compiler.hpp"
 #include "iresearch/vector/array.hpp"
 #include "iresearch/vector/executor/binary.hpp"
 #include "iresearch/vector/flat.hpp"
@@ -34,60 +36,13 @@ template<typename OP>
 static bool TryPrimitiveComparisonExecute(const Vector& left,
                                           const Vector& right, Vector& result) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      BinaryExecutor::Execute<int8_t, int8_t, bool, OP>(left, right, result);
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      BinaryExecutor::Execute<T, T, bool, OP>(left, right, result);
       return true;
-    case PhysicalType::INT16:
-      BinaryExecutor::Execute<int16_t, int16_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INT32:
-      BinaryExecutor::Execute<int32_t, int32_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INT64:
-      BinaryExecutor::Execute<int64_t, int64_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::UINT8:
-      BinaryExecutor::Execute<uint8_t, uint8_t, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::UINT16:
-      BinaryExecutor::Execute<uint16_t, uint16_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    case PhysicalType::UINT32:
-      BinaryExecutor::Execute<uint32_t, uint32_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    case PhysicalType::UINT64:
-      BinaryExecutor::Execute<uint64_t, uint64_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    case PhysicalType::INT128:
-      BinaryExecutor::Execute<hugeint_t, hugeint_t, bool, OP>(left, right,
-                                                              result);
-      return true;
-    case PhysicalType::UINT128:
-      BinaryExecutor::Execute<uhugeint_t, uhugeint_t, bool, OP>(left, right,
-                                                                result);
-      return true;
-    case PhysicalType::FLOAT:
-      BinaryExecutor::Execute<float, float, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::DOUBLE:
-      BinaryExecutor::Execute<double, double, bool, OP>(left, right, result);
-      return true;
-    case PhysicalType::INTERVAL:
-      BinaryExecutor::Execute<interval_t, interval_t, bool, OP>(left, right,
-                                                                result);
-      return true;
-    case PhysicalType::VARCHAR:
-      BinaryExecutor::Execute<string_t, string_t, bool, OP>(left, right,
-                                                            result);
-      return true;
-    default:
-      return false;
-  }
+    },
+    [] { return false; });
 }
 
 template<typename PREDICATE>
@@ -723,84 +678,35 @@ static void DistinctComparatorTypeSwitch(const Vector& left,
                                          idx_t sel_count) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
   const auto comp = ExpressionType::COMPARE_NOT_DISTINCT_FROM;
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      DistinctComparatorExecute::Execute<int8_t>(left, right, result_data,
-                                                 lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT16:
-      DistinctComparatorExecute::Execute<int16_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT32:
-      DistinctComparatorExecute::Execute<int32_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT64:
-      DistinctComparatorExecute::Execute<int64_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT8:
-      DistinctComparatorExecute::Execute<uint8_t>(left, right, result_data,
-                                                  lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT16:
-      DistinctComparatorExecute::Execute<uint16_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT32:
-      DistinctComparatorExecute::Execute<uint32_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT64:
-      DistinctComparatorExecute::Execute<uint64_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INT128:
-      DistinctComparatorExecute::Execute<hugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::UINT128:
-      DistinctComparatorExecute::Execute<uhugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::FLOAT:
-      DistinctComparatorExecute::Execute<float>(left, right, result_data,
-                                                lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::DOUBLE:
-      DistinctComparatorExecute::Execute<double>(left, right, result_data,
-                                                 lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::INTERVAL:
-      DistinctComparatorExecute::Execute<interval_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::VARCHAR:
-      DistinctComparatorExecute::Execute<string_t>(left, right, result_data,
-                                                   lhs_sel, rhs_sel, sel_count);
-      break;
-    case PhysicalType::STRUCT:
-      if (left.GetType().id() == LogicalTypeId::UNION) {
-        UnionComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                        comp);
-      } else {
-        StructComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      DistinctComparatorExecute::Execute<T>(left, right, result_data, lhs_sel,
+                                            rhs_sel, sel_count);
+    },
+    [&] {
+      switch (left.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          if (left.GetType().id() == LogicalTypeId::UNION) {
+            UnionComparator(left, right, result_data, lhs_sel, rhs_sel,
+                            sel_count, comp);
+          } else {
+            StructComparator(left, right, result_data, lhs_sel, rhs_sel,
+                             sel_count, comp);
+          }
+          break;
+        case PhysicalType::LIST:
+          ListComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
                          comp);
+          break;
+        case PhysicalType::ARRAY:
+          ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
+                          comp);
+          break;
+        default:
+          throw InternalException("Invalid type for comparator");
       }
-      break;
-    case PhysicalType::LIST:
-      ListComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                     comp);
-      break;
-    case PhysicalType::ARRAY:
-      ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                      comp);
-      break;
-    default:
-      throw InternalException("Invalid type for comparator");
-  }
+    });
 }
 
 static void ComparatorTypeSwitch(const Vector& left, const Vector& right,
@@ -810,90 +716,35 @@ static void ComparatorTypeSwitch(const Vector& left, const Vector& right,
                                  idx_t sel_count, const ExpressionType comp,
                                  ValidityMask& validity) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      StandardComparatorExecute::Execute<int8_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT16:
-      StandardComparatorExecute::Execute<int16_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT32:
-      StandardComparatorExecute::Execute<int32_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT64:
-      StandardComparatorExecute::Execute<int64_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT8:
-      StandardComparatorExecute::Execute<uint8_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT16:
-      StandardComparatorExecute::Execute<uint16_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT32:
-      StandardComparatorExecute::Execute<uint32_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT64:
-      StandardComparatorExecute::Execute<uint64_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INT128:
-      StandardComparatorExecute::Execute<hugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::UINT128:
-      StandardComparatorExecute::Execute<uhugeint_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::FLOAT:
-      StandardComparatorExecute::Execute<float>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::DOUBLE:
-      StandardComparatorExecute::Execute<double>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::INTERVAL:
-      StandardComparatorExecute::Execute<interval_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::VARCHAR:
-      StandardComparatorExecute::Execute<string_t>(
-        left, right, result_data, lhs_sel, rhs_sel, sel_count, validity);
-      break;
-    case PhysicalType::STRUCT:
-      if (left.GetType().id() == LogicalTypeId::UNION) {
-        UnionComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                        comp, validity);
-      } else {
-        StructComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
+  irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      StandardComparatorExecute::Execute<T>(left, right, result_data, lhs_sel,
+                                            rhs_sel, sel_count, validity);
+    },
+    [&] {
+      switch (left.GetType().InternalType()) {
+        case PhysicalType::STRUCT:
+          if (left.GetType().id() == LogicalTypeId::UNION) {
+            UnionComparator(left, right, result_data, lhs_sel, rhs_sel,
+                            sel_count, comp, validity);
+          } else {
+            StructComparator(left, right, result_data, lhs_sel, rhs_sel,
+                             sel_count, comp, validity);
+          }
+          break;
+        case PhysicalType::LIST:
+          ListComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
                          comp, validity);
+          break;
+        case PhysicalType::ARRAY:
+          ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
+                          comp, validity);
+          break;
+        default:
+          throw InternalException("Invalid type for comparator");
       }
-      break;
-    case PhysicalType::LIST:
-      ListComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                     comp, validity);
-      break;
-    case PhysicalType::ARRAY:
-      ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count,
-                      comp, validity);
-      break;
-    default:
-      throw InternalException("Invalid type for comparator");
-  }
-}
-
-template<typename T, typename OP>
-static void ComparatorExecute(const Vector& left, const Vector& right,
-                              Vector& result, idx_t count) {
-  BinaryExecutor::Execute<T, T, int8_t, OP>(left, right, result, count);
+    });
 }
 
 template<typename OP>
@@ -901,53 +752,13 @@ static bool TryPrimitiveComparatorExecute(const Vector& left,
                                           const Vector& right, Vector& result,
                                           idx_t count) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      ComparatorExecute<int8_t, OP>(left, right, result, count);
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      BinaryExecutor::Execute<T, T, int8_t, OP>(left, right, result, count);
       return true;
-    case PhysicalType::INT16:
-      ComparatorExecute<int16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT32:
-      ComparatorExecute<int32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT64:
-      ComparatorExecute<int64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT8:
-      ComparatorExecute<uint8_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT16:
-      ComparatorExecute<uint16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT32:
-      ComparatorExecute<uint32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT64:
-      ComparatorExecute<uint64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT128:
-      ComparatorExecute<hugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT128:
-      ComparatorExecute<uhugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::FLOAT:
-      ComparatorExecute<float, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::DOUBLE:
-      ComparatorExecute<double, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INTERVAL:
-      ComparatorExecute<interval_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::VARCHAR:
-      ComparatorExecute<string_t, OP>(left, right, result, count);
-      return true;
-    default:
-      return false;
-  }
+    },
+    [] { return false; });
 }
 
 void VectorOperations::ComparatorFill(const Vector& left, const Vector& right,
@@ -973,11 +784,11 @@ void VectorOperations::Comparator(const Vector& left, const Vector& right,
 }
 
 template<typename T, typename OP>
-static void DistinctExecuteGenericLoop(const T* __restrict ldata,
-                                       const T* __restrict rdata,
-                                       int8_t* __restrict result_data,
-                                       const SelectionVector* __restrict lsel,
-                                       const SelectionVector* __restrict rsel,
+static void DistinctExecuteGenericLoop(const T* IRS_RESTRICT ldata,
+                                       const T* IRS_RESTRICT rdata,
+                                       int8_t* IRS_RESTRICT result_data,
+                                       const SelectionVector* IRS_RESTRICT lsel,
+                                       const SelectionVector* IRS_RESTRICT rsel,
                                        idx_t count, const ValidityMask& lmask,
                                        const ValidityMask& rmask) {
   for (idx_t i = 0; i < count; i++) {
@@ -990,9 +801,12 @@ static void DistinctExecuteGenericLoop(const T* __restrict ldata,
 }
 
 template<typename T, typename OP, bool LEFT_FLAT, bool LEFT_NULLS>
-static void DistinctExecuteConstantRightLoop(
-  const T* __restrict ldata, const T& rvalue, int8_t* __restrict result_data,
-  const SelectionVector& lsel, idx_t count, const ValidityMask& lmask) {
+static void DistinctExecuteConstantRightLoop(const T* IRS_RESTRICT ldata,
+                                             const T& rvalue,
+                                             int8_t* IRS_RESTRICT result_data,
+                                             const SelectionVector& lsel,
+                                             idx_t count,
+                                             const ValidityMask& lmask) {
   for (idx_t i = 0; i < count; i++) {
     const auto lindex = LEFT_FLAT ? i : lsel.get_index(i);
     result_data[i] = OP::template Operation<T>(
@@ -1005,8 +819,8 @@ static constexpr bool COMPARES_FLAT =
   std::is_integral_v<T> && sizeof(T) >= sizeof(int32_t);
 
 template<typename T, typename RIGHT>
-static void CompareFlat(const T* __restrict ldata, const RIGHT right,
-                        int8_t* __restrict result_data, const idx_t count) {
+static void CompareFlat(const T* IRS_RESTRICT ldata, const RIGHT right,
+                        int8_t* IRS_RESTRICT result_data, const idx_t count) {
   for (idx_t i = 0; i < count; i++) {
     const T rvalue = right(i);
     result_data[i] =
@@ -1099,53 +913,13 @@ static bool TryPrimitiveDistinctComparatorExecute(const Vector& left,
                                                   const Vector& right,
                                                   Vector& result, idx_t count) {
   D_ASSERT(left.GetType().InternalType() == right.GetType().InternalType());
-  switch (left.GetType().InternalType()) {
-    case PhysicalType::BOOL:
-    case PhysicalType::INT8:
-      DistinctExecute<int8_t, OP>(left, right, result, count);
+  return irs::ResolveOr<PrimitiveTypes::BoolAsByte>(
+    left.GetType().InternalType(),
+    [&]<typename T> IRS_FORCE_INLINE {
+      DistinctExecute<T, OP>(left, right, result, count);
       return true;
-    case PhysicalType::INT16:
-      DistinctExecute<int16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT32:
-      DistinctExecute<int32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT64:
-      DistinctExecute<int64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT8:
-      DistinctExecute<uint8_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT16:
-      DistinctExecute<uint16_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT32:
-      DistinctExecute<uint32_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT64:
-      DistinctExecute<uint64_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INT128:
-      DistinctExecute<hugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::UINT128:
-      DistinctExecute<uhugeint_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::FLOAT:
-      DistinctExecute<float, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::DOUBLE:
-      DistinctExecute<double, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::INTERVAL:
-      DistinctExecute<interval_t, OP>(left, right, result, count);
-      return true;
-    case PhysicalType::VARCHAR:
-      DistinctExecute<string_t, OP>(left, right, result, count);
-      return true;
-    default:
-      return false;
-  }
+    },
+    [] { return false; });
 }
 
 void VectorOperations::DistinctComparatorFill(const Vector& left,

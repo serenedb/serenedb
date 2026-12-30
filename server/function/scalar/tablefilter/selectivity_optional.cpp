@@ -21,16 +21,6 @@
 
 namespace duckdb {
 
-SelectivityStats::SelectivityStats(const idx_t n_vectors_to_check,
-                                   const float selectivity_threshold)
-  : n_vectors_to_check(n_vectors_to_check),
-    selectivity_threshold(selectivity_threshold),
-    status(FilterStatus::ACTIVE),
-    tuples_accepted(0),
-    tuples_processed(0),
-    vectors_processed(0),
-    pause_multiplier(0) {}
-
 void SelectivityStats::Update(idx_t accepted, idx_t processed) {
   vectors_processed++;
   tuples_accepted += accepted;
@@ -72,9 +62,6 @@ void SelectivityStats::FilterChanged() {
   status = FilterStatus::ACTIVE;
 }
 
-bool SelectivityStats::IsActive() const {
-  return status == FilterStatus::ACTIVE;
-}
 double SelectivityStats::GetSelectivity() const {
   if (tuples_processed == 0) {
     return 0.0;
@@ -82,13 +69,6 @@ double SelectivityStats::GetSelectivity() const {
   return static_cast<double>(tuples_accepted) /
          static_cast<double>(tuples_processed);
 }
-
-SelectivityOptionalFilterFunctionData::SelectivityOptionalFilterFunctionData(
-  std::unique_ptr<Expression> child_filter_expr_p,
-  float selectivity_threshold_p, idx_t n_vectors_to_check_p)
-  : child_filter_expr(std::move(child_filter_expr_p)),
-    selectivity_threshold(selectivity_threshold_p),
-    n_vectors_to_check(n_vectors_to_check_p) {}
 
 std::unique_ptr<FunctionData> SelectivityOptionalFilterFunctionData::Copy()
   const {

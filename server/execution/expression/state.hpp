@@ -50,7 +50,8 @@ class DictionaryResult {
 };
 
 struct ExpressionState {
-  ExpressionState(const Expression& expr, ExpressionExecutorState& root);
+  ExpressionState(const Expression& expr, ExpressionExecutorState& root)
+    : expr(expr), root(root) {}
   virtual ~ExpressionState() = default;
 
   const Expression& expr;
@@ -99,8 +100,8 @@ struct OperandState : public ExpressionState {
 
 struct ExecuteFunctionState : public ExpressionState {
  public:
-  ExecuteFunctionState(const Expression& expr, ExpressionExecutorState& root);
-  ~ExecuteFunctionState() override;
+  ExecuteFunctionState(const Expression& expr, ExpressionExecutorState& root)
+    : ExpressionState(expr, root) {}
 
  public:
   static optional_ptr<FunctionLocalState> GetFunctionState(
@@ -149,7 +150,7 @@ struct UndecidedRows {
 };
 
 struct ExpressionExecutorState {
-  ExpressionExecutorState();
+  ExpressionExecutorState() {}
 
   std::unique_ptr<ExpressionState> root_state;
   ExpressionExecutor* executor = nullptr;

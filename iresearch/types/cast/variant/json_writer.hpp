@@ -35,8 +35,8 @@ namespace duckdb {
 
 class VariantJSONWriter {
  public:
-  explicit VariantJSONWriter(optional_ptr<ClientContext> context = nullptr);
-  ~VariantJSONWriter();
+  explicit VariantJSONWriter(optional_ptr<ClientContext> context_p = nullptr)
+    : writer(JSONWriteFlags::QUOTE_INF_AND_NAN), context(context_p) {}
 
   std::optional<string_t> Write(const UnifiedVariantVectorData& variant,
                                 idx_t row, uint32_t values_idx,

@@ -19,7 +19,8 @@ namespace duckdb {
 //! RETURNING statement
 class ReturningBinder : public ExpressionBinder {
  public:
-  ReturningBinder(Binder& binder, ClientContext& context);
+  ReturningBinder(Binder& binder, ClientContext& context)
+    : ExpressionBinder(binder, context) {}
 
  protected:
   BindResult BindExpression(std::unique_ptr<ParsedExpression>& expr_ptr,

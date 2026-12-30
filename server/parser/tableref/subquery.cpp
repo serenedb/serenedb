@@ -23,8 +23,6 @@ std::string SubqueryRef::ToString() const {
     column_name_alias);
 }
 
-SubqueryRef::SubqueryRef() : TableRef(TableReferenceType::SUBQUERY) {}
-
 SubqueryRef::SubqueryRef(std::unique_ptr<SelectStatement> subquery_p,
                          Identifier alias_p)
   : TableRef(TableReferenceType::SUBQUERY), subquery(std::move(subquery_p)) {

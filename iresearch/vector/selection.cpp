@@ -37,8 +37,6 @@ SelectionData::SelectionData(idx_t count) {
 #endif
 }
 
-SelectionData::~SelectionData() = default;
-
 namespace {
 
 constexpr idx_t WORD_ROWS = 64;
@@ -157,15 +155,22 @@ idx_t SelectMaskRows(const uint64_t* mask, idx_t count, sel_t* result,
   };
   idx_t result_count = 0;
   const auto write_word = [&](uint64_t bits, idx_t word) {
+    auto first = UnsafeNumericCast<sel_t>(word * WORD_ROWS);
+    if (bits == ~uint64_t(0)) {
+      for (idx_t j = 0; j < WORD_ROWS; j++) {
+        result[result_count + j] = row_of(first + UnsafeNumericCast<sel_t>(j));
+      }
+      result_count += WORD_ROWS;
+      return;
+    }
     if (UnsafeNumericCast<idx_t>(std::popcount(bits)) <= SPARSE_ROWS) {
       for (; bits != 0; bits &= bits - 1) {
         result[result_count++] =
-          row_of(UnsafeNumericCast<sel_t>(word * 64 + std::countr_zero(bits)));
+          row_of(first + UnsafeNumericCast<sel_t>(std::countr_zero(bits)));
       }
       return;
     }
-    for (auto first = UnsafeNumericCast<sel_t>(word * 64); bits != 0;
-         bits >>= 8, first += 8) {
+    for (; bits != 0; bits >>= 8, first += 8) {
       const auto& positions = SET_BIT_POSITIONS[bits & 0xFF];
       for (idx_t j = 0; j < 8; j++) {
         result[result_count + j] = row_of(first + positions[j]);
@@ -202,7 +207,7 @@ idx_t SelectionVector::SelectMask(const uint64_t* mask, idx_t count,
 }
 
 void SelectionVector::Verify(idx_t count, idx_t vector_size) const {
-#ifdef D_ASSERT_IS_ENABLED
+#ifdef DEBUG
   DUCKDB_DEBUG_VERIFY_GUARD();
   D_ASSERT(vector_size >= 1);
   for (idx_t i = 0; i < count; i++) {

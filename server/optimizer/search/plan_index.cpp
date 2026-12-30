@@ -56,9 +56,7 @@ bool PadsWithNulls(const duckdb::LogicalOperator& op, size_t child) {
   }
   const auto join_type =
     irs::utils::downCast<duckdb::LogicalJoin>(op).join_type;
-  return child == 0 ? duckdb::IsRightOuterJoin(join_type)
-                    : duckdb::IsLeftOuterJoin(join_type) ||
-                        join_type == duckdb::JoinType::SINGLE;
+  return duckdb::PadsSide(join_type, child);
 }
 
 bool BelowNullPadding(const duckdb::LogicalOperator& op,
@@ -422,10 +420,6 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::ClientContext& context,
   return ShowThrough(*_producers.find(table.index)->second.projection,
                      std::move(column));
 }
-
-void PlanIndex::Add(duckdb::LogicalOperator& op) { Register(op, true); }
-
-void PlanIndex::AddTree(duckdb::LogicalOperator& op) { Visit(op, true); }
 
 void PlanIndex::Visit(duckdb::LogicalOperator& op, bool padded) {
   Register(op, padded);

@@ -102,9 +102,8 @@ class FilterPushdown {
   std::unique_ptr<LogicalOperator> SplitProjection(
     std::unique_ptr<LogicalOperator> op,
     std::vector<std::unique_ptr<Expression>> split_expressions);
-  //! Push down a LogicalProjection op
-  std::unique_ptr<LogicalOperator> PushdownUnnest(
-    std::unique_ptr<LogicalOperator> op);
+  std::unique_ptr<LogicalOperator> PushdownExpansion(
+    std::unique_ptr<LogicalOperator> op, TableIndex generated);
   //! Push down a LogicalSetOperation op
   std::unique_ptr<LogicalOperator> PushdownSetOperation(
     std::unique_ptr<LogicalOperator> op);
@@ -203,6 +202,7 @@ class FilterPushdown {
   //! combiner. Returns FilterResult::UNSATISFIABLE if the subtree should be
   //! stripped, or FilterResult::SUCCESS otherwise
   FilterResult PushFilters();
+  static bool AgreesOnEqualValues(const Expression& expr);
 
   template<typename OP, typename F>
   static bool ReferencesExpression(OP& op, const Expression& filter,

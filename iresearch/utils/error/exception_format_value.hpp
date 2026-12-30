@@ -14,6 +14,7 @@
 #include <ostream>
 #include <span>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "iresearch/types/hugeint_t.hpp"
@@ -33,12 +34,18 @@ enum class ExceptionFormatValueType : uint8_t {
 };
 
 struct ExceptionFormatValue {
-  ExceptionFormatValue(double dbl_val);       // NOLINT
-  ExceptionFormatValue(int64_t int_val);      // NOLINT
-  ExceptionFormatValue(idx_t uint_val);       // NOLINT
-  ExceptionFormatValue(std::string str_val);  // NOLINT
-  ExceptionFormatValue(hugeint_t hg_val);     // NOLINT
-  ExceptionFormatValue(uhugeint_t uhg_val);   // NOLINT
+  ExceptionFormatValue(double dbl_val)
+    : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_DOUBLE),
+      dbl_val(dbl_val) {}  // NOLINT
+  ExceptionFormatValue(int64_t int_val)
+    : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_INTEGER),
+      int_val(int_val) {}                // NOLINT
+  ExceptionFormatValue(idx_t uint_val);  // NOLINT
+  ExceptionFormatValue(std::string str_val)
+    : type(ExceptionFormatValueType::FORMAT_VALUE_TYPE_STRING),
+      str_val(std::move(str_val)) {}         // NOLINT
+  ExceptionFormatValue(hugeint_t hg_val);    // NOLINT
+  ExceptionFormatValue(uhugeint_t uhg_val);  // NOLINT
 
   ExceptionFormatValueType type;
 
@@ -49,7 +56,11 @@ struct ExceptionFormatValue {
  public:
   template<typename T>
   static ExceptionFormatValue CreateFormatValue(const T& value) {
-    return int64_t(value);
+    if constexpr (std::is_unsigned_v<T>) {
+      return idx_t{value};
+    } else {
+      return int64_t(value);
+    }
   }
   template<size_t N>
   static ExceptionFormatValue CreateFormatValue(const char (&value)[N]) {
@@ -87,9 +98,6 @@ ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
 template<>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
   const std::string_view& value);
-template<>
-ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
-  const idx_t& value);
 template<>
 ExceptionFormatValue ExceptionFormatValue::CreateFormatValue(
   const hugeint_t& value);

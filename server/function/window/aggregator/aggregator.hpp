@@ -99,7 +99,7 @@ class WindowAggregator {
   explicit WindowAggregator(const BoundWindowExpression& wexpr);
   WindowAggregator(const BoundWindowExpression& wexpr,
                    WindowSharedExpressions& shared);
-  virtual ~WindowAggregator();
+  virtual ~WindowAggregator() = default;
 
   // Threading states
   virtual std::unique_ptr<GlobalSinkState> GetGlobalState(
@@ -175,7 +175,7 @@ class WindowAggregatorLocalState : public LocalSinkState {
   explicit WindowAggregatorLocalState(ExecutionContext& context);
 
   void Sink(ExecutionContext& context, WindowAggregatorGlobalState& gastate,
-            DataChunk& sink_chunk, DataChunk& coll_chunk, idx_t row_idx);
+            DataChunk& sink_chunk, DataChunk& coll_chunk, idx_t input_idx) {}
   virtual void Finalize(ExecutionContext& context,
                         WindowAggregatorGlobalState& gastate,
                         CollectionPtr collection);

@@ -15,6 +15,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <ranges>
 
 #include "iresearch/types/expression_type.hpp"
 #include "iresearch/utils/debug/d_assert.hpp"
@@ -49,35 +50,14 @@ static bool IsSupportedUnnestTop(LogicalOperatorType type) {
          type == LogicalOperatorType::LOGICAL_UNNEST;
 }
 
-static optional_idx FindBindingIndex(const std::vector<ColumnBinding>& bindings,
-                                     const ColumnBinding& binding) {
-  auto entry = absl::c_find(bindings, binding);
-  if (entry == bindings.end()) {
-    return optional_idx();
-  }
-  return NumericCast<idx_t>(entry - bindings.begin());
-}
-
 static idx_t CountUniqueBindings(const std::vector<ColumnBinding>& bindings) {
   std::vector<ColumnBinding> unique_bindings;
   for (auto& binding : bindings) {
-    if (!FindBindingIndex(unique_bindings, binding).IsValid()) {
+    if (!ColumnBinding::IndexOf(unique_bindings, binding).IsValid()) {
       unique_bindings.push_back(binding);
     }
   }
   return unique_bindings.size();
-}
-
-static idx_t CountCTERefs(LogicalOperator& op, TableIndex cte_index) {
-  idx_t result = 0;
-  if (op.type == LogicalOperatorType::LOGICAL_CTE_REF &&
-      downCast<LogicalCTERef>(op).cte_index == cte_index) {
-    result++;
-  }
-  for (auto& child : op.children) {
-    result += CountCTERefs(*child, cte_index);
-  }
-  return result;
 }
 
 static bool IsCTERef(LogicalOperator& op, TableIndex cte_index) {
@@ -107,9 +87,9 @@ void UnnestRewriterPlanUpdater::VisitExpression(
 
   if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
     auto& bound_column_ref = downCast<BoundColumnRefExpression>(*expr);
-    for (idx_t i = 0; i < replace_bindings.size(); i++) {
-      if (bound_column_ref.Binding() == replace_bindings[i].old_binding) {
-        bound_column_ref.BindingMutable() = replace_bindings[i].new_binding;
+    for (auto& replace_binding : replace_bindings) {
+      if (bound_column_ref.Binding() == replace_binding.old_binding) {
+        bound_column_ref.BindingMutable() = replace_binding.new_binding;
         break;
       }
     }
@@ -250,7 +230,7 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
     }
     auto current_bindings = projection.GetColumnBindings();
     for (auto& binding : traced_bindings) {
-      auto binding_idx = FindBindingIndex(current_bindings, binding);
+      auto binding_idx = ColumnBinding::IndexOf(current_bindings, binding);
       if (!binding_idx.IsValid()) {
         continue;
       }
@@ -283,10 +263,10 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
   auto aggregate_bindings = aggregate.GetColumnBindings();
   auto aggregate_child_bindings = aggregate.children[0]->GetColumnBindings();
   for (auto& binding : traced_bindings) {
-    auto aggregate_idx = FindBindingIndex(aggregate_bindings, binding);
+    auto aggregate_idx = ColumnBinding::IndexOf(aggregate_bindings, binding);
     optional_idx source_idx;
     if (!aggregate_idx.IsValid()) {
-      source_idx = FindBindingIndex(aggregate_child_bindings, binding);
+      source_idx = ColumnBinding::IndexOf(aggregate_child_bindings, binding);
     } else {
       if (aggregate_idx.GetIndex() >= aggregate.groups.size()) {
         return false;
@@ -299,7 +279,8 @@ static bool GetInlineDedupColumns(LogicalMaterializedCTE& domain_cte,
       if (colref.Depth() != 0) {
         return false;
       }
-      source_idx = FindBindingIndex(aggregate_child_bindings, colref.Binding());
+      source_idx =
+        ColumnBinding::IndexOf(aggregate_child_bindings, colref.Binding());
     }
     if (!source_idx.IsValid() ||
         source_idx.GetIndex() >= source_bindings.size()) {
@@ -333,7 +314,7 @@ static bool JoinsEachRowWithItself(
   for (auto& op : path) {
     auto& projection = downCast<LogicalProjection>(*op.get());
     const auto column =
-      FindBindingIndex(projection.GetColumnBindings(), binding);
+      ColumnBinding::IndexOf(projection.GetColumnBindings(), binding);
     if (!column.IsValid() ||
         projection.expressions[column.GetIndex()]->GetExpressionType() !=
           ExpressionType::BOUND_COLUMN_REF) {
@@ -343,10 +324,10 @@ static bool JoinsEachRowWithItself(
                 *projection.expressions[column.GetIndex()])
                 .Binding();
   }
-  const auto key = FindBindingIndex(dedup_bindings, binding);
-  const auto column =
-    FindBindingIndex(join.children[domain_side]->GetColumnBindings(),
-                     downCast<BoundColumnRefExpression>(domain_key).Binding());
+  const auto key = ColumnBinding::IndexOf(dedup_bindings, binding);
+  const auto column = ColumnBinding::IndexOf(
+    join.children[domain_side]->GetColumnBindings(),
+    downCast<BoundColumnRefExpression>(domain_key).Binding());
   const auto domain_bindings = domain.GetColumnBindings();
   if (!key.IsValid() || !column.IsValid() ||
       column.GetIndex() >= domain_bindings.size() ||
@@ -375,7 +356,8 @@ void UnnestRewriter::RewriteCandidate(
   }
   auto& domain_cte = downCast<LogicalMaterializedCTE>(*candidate);
   if (domain_cte.materialize != CTEMaterialize::CTE_MATERIALIZE_DEFAULT ||
-      CountCTERefs(*candidate, domain_cte.table_index) != 2) {
+      LogicalOperatorVisitor::CountCTEReaders(*candidate,
+                                              domain_cte.table_index) != 2) {
     return;
   }
 
@@ -385,10 +367,10 @@ void UnnestRewriter::RewriteCandidate(
          topmost_ptr->get()->children.size() == 1 &&
          topmost_ptr->get()->children[0]->type !=
            LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
-    topmost_ptr = &topmost_ptr->get()->children[0];
+    topmost_ptr = topmost_ptr->get()->children.data();
     topmost_depth++;
   }
-  auto& topmost_op = *topmost_ptr->get();
+  auto& topmost_op = **topmost_ptr;
   if (!IsSupportedUnnestTop(topmost_op.type) ||
       topmost_op.children.size() != 1 ||
       topmost_op.children[0]->type !=
@@ -593,8 +575,8 @@ void UnnestRewriter::UpdateRHSBindings(
   auto& top_proj = downCast<LogicalProjection>(*path_to_unnest.front().get());
   std::vector<ColumnBinding> source_lhs_bindings;
   source_lhs_bindings.reserve(lhs_bindings.size());
-  for (idx_t i = 0; i < lhs_bindings.size(); i++) {
-    source_lhs_bindings.push_back(lhs_bindings[i].binding);
+  for (auto& lhs_binding : lhs_bindings) {
+    source_lhs_bindings.push_back(lhs_binding.binding);
   }
   // References above the RHS projection path should point at the LHS columns
   // exposed by the top projection. Expressions inside the path itself still
@@ -646,9 +628,7 @@ void UnnestRewriter::UpdateRHSBindings(
     }
 
     // add the existing expressions again
-    for (auto& expr : existing_expressions) {
-      proj.expressions.push_back(std::move(expr));
-    }
+    proj.expressions.append_range(std::views::as_rvalue(existing_expressions));
 
     proj.ResolveOperatorTypes();
   }

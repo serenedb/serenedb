@@ -228,10 +228,12 @@ bool TopGroups::PaysToCount(const KeySample& sample, size_t threads) const {
   if (kLog) {
     fprintf(stderr,
             "seen places %.0f rows %.0f runs %.0f once %.0f toprows %.0f table "
-            "%.0f groups %.0f threads %zu aggregates %zu texts %d gain %.3f\n",
+            "%.0f groups %.0f threads %zu aggregates %zu texts %d gain %.3f "
+            "twice %.0f thrice %.0f\n",
             sample.places, sample.rows, sample.runs, sample.rare_keys,
             sample.rows_of_winners, sample.rows_of_table, sample.groups,
-            threads, _aggregates, static_cast<int>(has_texts), gain);
+            threads, _aggregates, static_cast<int>(has_texts), gain,
+            sample.twice, sample.thrice);
     fflush(stderr);
   }
   if (kWay) {

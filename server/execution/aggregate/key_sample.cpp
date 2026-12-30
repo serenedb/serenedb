@@ -147,6 +147,8 @@ KeySample KeySampler::Summarize(size_t rows_of_table, size_t limit) const {
   const auto once = static_cast<double>(met[0]);
   sample.runs = static_cast<double>(runs);
   sample.rare_keys = once;
+  sample.twice = static_cast<double>(met[1]);
+  sample.thrice = static_cast<double>(met[2]);
   sample.groups = static_cast<double>(absl::c_accumulate(met, int64_t{0})) +
                   (sample.places - 1) / sample.places * once * once /
                     static_cast<double>(2 * (met[1] + 1));

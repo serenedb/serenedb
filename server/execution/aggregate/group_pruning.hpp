@@ -160,6 +160,12 @@ class GroupPruning {
   void ReadAmounts(const data_ptr_t rows[], idx_t count, int64_t amounts[],
                    int64_t unset) const;
 
+  int64_t NthLargest(int64_t amounts[], idx_t count) const;
+
+  void RaiseFloor(const int64_t kept) {
+    floor.Raise(kept, strict && kept != std::numeric_limits<int64_t>::min() &&
+                        kept != std::numeric_limits<int64_t>::max());
+  }
   bool FloorIsAbove(const double amount) const {
     return double(floor.LeastKept()) - double(strict) > amount;
   }
@@ -196,9 +202,9 @@ class GroupPruning {
   const PhysicalType sign_type;
 };
 
-class RowCandidates {
+class TopCandidates {
  public:
-  explicit RowCandidates(GroupPruning& pruning_p)
+  explicit TopCandidates(GroupPruning& pruning_p)
     : pruning(pruning_p),
       top(pruning.floor, pruning.limit, 0, pruning.strict) {}
 
@@ -211,7 +217,8 @@ class RowCandidates {
       Shrink();
     }
   }
-  std::span<data_ptr_t> Finish();
+  idx_t Finish();
+  data_ptr_t* Rows() { return top.Items().data(); }
 
  private:
   idx_t FirstCompaction() const {
@@ -221,7 +228,7 @@ class RowCandidates {
   void Shrink();
 
   GroupPruning& pruning;
-  irs::TopCandidates<data_ptr_t> top;
+  irs::TopByAmount<data_ptr_t> top;
   idx_t maximum = 0;
   idx_t next_compaction = 0;
   bool filtering = false;

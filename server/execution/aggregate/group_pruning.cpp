@@ -129,6 +129,12 @@ void GroupPruning::ReadAmounts(const data_ptr_t rows[], const idx_t count,
   });
 }
 
+int64_t GroupPruning::NthLargest(int64_t amounts[], const idx_t count) const {
+  D_ASSERT(count >= limit && limit != 0);
+  irs::ordering::Select(amounts, count, limit - 1, std::greater{});
+  return amounts[limit - 1];
+}
+
 void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
   static constexpr idx_t SAMPLED_GROUPS = 65536;
   const auto sampled = std::min<idx_t>(table.Count(), SAMPLED_GROUPS);
@@ -155,8 +161,7 @@ void GroupPruning::Sample(const GroupedAggregateHashTable& table) {
     sampled_rows.fetch_add(known, std::memory_order_relaxed);
   }
   if (limit != 0) {
-    irs::ordering::Select(amounts.get(), found, limit - 1, std::greater{});
-    floor.Raise(amounts[limit - 1], false);
+    floor.Raise(NthLargest(amounts.get(), found), false);
   }
 }
 
@@ -227,7 +232,7 @@ void GroupPruning::Reset() {
   unsound = false;
 }
 
-void RowCandidates::Reset(const idx_t partition_rows) {
+void TopCandidates::Reset(const idx_t partition_rows) {
   maximum = std::max<idx_t>(
     std::max<idx_t>(8 * pruning.limit, 2 * STANDARD_VECTOR_SIZE),
     partition_rows / 16);
@@ -240,7 +245,7 @@ void RowCandidates::Reset(const idx_t partition_rows) {
   gave_up = false;
 }
 
-void RowCandidates::Offer(const data_ptr_t group_rows[],
+void TopCandidates::Offer(const data_ptr_t group_rows[],
                           const data_ptr_t row_locations[], const idx_t count) {
   if (gave_up) {
     return;
@@ -270,7 +275,7 @@ void RowCandidates::Offer(const data_ptr_t group_rows[],
   }
 }
 
-void RowCandidates::Shrink() {
+void TopCandidates::Shrink() {
   Compact();
   if (top.Size() > maximum) {
     gave_up = true;
@@ -280,7 +285,7 @@ void RowCandidates::Shrink() {
   next_compaction = std::max<idx_t>(2 * top.Size(), FirstCompaction());
 }
 
-void RowCandidates::Compact() {
+void TopCandidates::Compact() {
   if (!distinct) {
     const auto rows = top.Items();
     irs::ordering::UnstableSort(rows);
@@ -295,10 +300,10 @@ void RowCandidates::Compact() {
   filtering = true;
 }
 
-std::span<data_ptr_t> RowCandidates::Finish() {
+idx_t TopCandidates::Finish() {
   D_ASSERT(!gave_up);
   Compact();
-  return top.Items();
+  return top.Size();
 }
 
 static constexpr idx_t MINIMUM_BIN_BITS = 6;

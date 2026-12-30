@@ -121,7 +121,7 @@ class HeaviestFirst {
       _heavy[count] = load;
       count += load > least;
     }
-    if (count < bins) {
+    if (count <= bins) {
       return false;
     }
     ordering::Select(_heavy.data(), count, bins - 1, std::greater{});
@@ -153,12 +153,11 @@ class HeaviestFirst {
 };
 
 template<typename Item>
-class TopCandidates {
+class TopByAmount {
  public:
   static constexpr int64_t kUnknown = std::numeric_limits<int64_t>::min();
 
-  TopCandidates(TopFloor& floor, size_t limit, size_t spare_ties,
-                bool drops_ties)
+  TopByAmount(TopFloor& floor, size_t limit, size_t spare_ties, bool drops_ties)
     : _floor{floor},
       _limit{limit},
       _most_ties{limit + spare_ties},

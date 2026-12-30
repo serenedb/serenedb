@@ -9,69 +9,48 @@
 /// Copyright holder is Stichting DuckDB Foundation
 ////////////////////////////////////////////////////////////////////////////////
 
-#include "iresearch/io/files/file_system.hpp"
-#include "iresearch/utils/error/exception.hpp"
-#include "iresearch/utils/meta/down_cast.hpp"
-#include "iresearch/vector/vector.hpp"
+#include <span>
+#include <vector>
+
+#include "iresearch/io/files/path.hpp"
+#include "iresearch/vector/data_chunk.hpp"
+#include "iresearch/vector/iterator.hpp"
+#include "iresearch/vector/writer.hpp"
 #include "server/function/scalar/string/functions.hpp"
 
 namespace duckdb {
 namespace {
 
-struct PathJoinBindData : public FunctionData {
-  explicit PathJoinBindData(idx_t path_count_p) : path_count(path_count_p) {}
-
-  idx_t path_count;
-
- public:
-  std::unique_ptr<FunctionData> Copy() const override {
-    return std::make_unique<PathJoinBindData>(path_count);
+void JoinRow(std::span<const VectorIterator<string_t>> inputs, idx_t row,
+             VectorWriter<string_t>& writer) {
+  const auto first = inputs.front()[row];
+  if (!first.IsValid()) {
+    writer.WriteNull();
+    return;
   }
-
-  bool Equals(const FunctionData& other) const override {
-    auto& o = downCast<PathJoinBindData>(other);
-    return path_count == o.path_count;
-  }
-};
-
-// Process one output row; returns false if any input is NULL.
-static bool ProcessRow(idx_t row_idx,
-                       std::span<const VectorIterator<string_t>> inputs,
-                       idx_t col_count, std::string& out_result) {
-  Path out_path;
-  for (idx_t col_idx = 0; col_idx < col_count; col_idx++) {
-    auto& vdata = inputs[col_idx];
-    auto input_val = vdata[row_idx];
-    if (!input_val.IsValid()) {
-      return false;
+  auto path = Path::FromString(first.GetValue().AsView());
+  for (const auto& input : inputs.subspan(1)) {
+    const auto part = input[row];
+    if (!part.IsValid()) {
+      writer.WriteNull();
+      return;
     }
-    auto input_value = input_val.GetValue().GetString();
-    if (col_idx == 0) {
-      out_path = Path::FromString(input_value);
-    } else {
-      out_path = out_path.Join(input_value);
-    }
+    path = path.Join(Path::FromString(part.GetValue().AsView()));
   }
-  out_result = out_path.ToString();
-  return true;
+  writer.WriteValue(string_t{path.ToString()});
 }
 
-void PathJoinFunction(DataChunk& args, ExpressionState& state, Vector& result) {
-  auto count = args.size();
-  auto col_count = args.ColumnCount();
+void PathJoinFunction(DataChunk& args, ExpressionState&, Vector& result) {
+  const auto count = args.size();
   std::vector<VectorIterator<string_t>> inputs;
-  for (idx_t col_idx = 0; col_idx < args.ColumnCount(); col_idx++) {
-    inputs.emplace_back(args.data[col_idx].Values<string_t>());
+  inputs.reserve(args.ColumnCount());
+  for (const auto& column : args.data) {
+    inputs.emplace_back(column);
   }
 
-  auto result_data = FlatVector::Writer<string_t>(result, count);
-  for (idx_t row_idx = 0; row_idx < count; row_idx++) {
-    std::string joined;
-    if (!ProcessRow(row_idx, inputs, col_count, joined)) {
-      result_data.WriteNull();
-      continue;
-    }
-    result_data.WriteValue(string_t(joined));
+  auto writer = FlatVector::Writer<string_t>(result, count);
+  for (idx_t row = 0; row < count; ++row) {
+    JoinRow(inputs, row, writer);
   }
 }
 

@@ -138,3 +138,21 @@ file://localhost/a/b
 
 statement error only supports localhost authority
 SELECT path_join('file://otherhost');
+
+show-column-names true
+
+query
+SELECT id, path_join(base_dir, part) AS joined_path
+FROM (VALUES
+  (1, NULL, 'ignored'),
+  (2, 's3://warehouse/archive/old', '../reports/quarterly-summary.csv'),
+  (3, 'archive', NULL),
+  (4, 'reports', './summary.csv')
+) AS paths(id, base_dir, part)
+ORDER BY id;
+----
+id	joined_path
+1	NULL
+2	s3://warehouse/archive/reports/quarterly-summary.csv
+3	NULL
+4	reports/summary.csv

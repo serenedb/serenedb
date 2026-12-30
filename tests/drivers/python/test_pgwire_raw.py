@@ -2535,6 +2535,10 @@ def test_a_declared_cursor_is_a_portal(conn):
     conn.sync()
     msgs = conn.drain_to_ready()
     assert _numbers(msgs) == [1, 2] and types(msgs)[-2] == "s", msgs
+    conn.execute("cur", max_rows=2)
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert _numbers(msgs) == [3] and tags(msgs) == [_cstr("SELECT 1")], msgs
     conn.send("C", b"P" + _cstr("cur"))
     conn.sync()
     assert types(conn.drain_to_ready()) == ["3", "Z"]

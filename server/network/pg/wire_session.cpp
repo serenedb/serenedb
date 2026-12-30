@@ -122,6 +122,12 @@ inline constexpr sdb::pg::CommandTag kDeclareTag{
   .effective_type = duckdb::StatementType::DECLARE_CURSOR_STATEMENT,
 };
 
+inline constexpr sdb::pg::CommandTag kSelectTag{
+  .tag = "SELECT",
+  .effective_type = duckdb::StatementType::SELECT_STATEMENT,
+  .rowcount = true,
+};
+
 inline bool PlannedParamType(const duckdb::PreparedStatement& prepared,
                              size_t id, duckdb::LogicalType& type) {
   return prepared.TryGetParameterType(absl::AlphaNum(id + 1).Piece(), type) &&
@@ -2568,6 +2574,21 @@ yaclib::Task<> PgWireSession::RunCursorStatement(
 
 yaclib::Task<> PgWireSession::ExecuteCursorStatement(Portal& portal,
                                                      uint64_t max_rows) {
+  if (portal.cursor) {
+    duckdb::FetchStatement fetch;
+    fetch.cursor = duckdb::Identifier{portal.cursor->Declared().name};
+    fetch.query = portal.stmt->Text();
+    fetch.target.count = max_rows == 0 ? duckdb::FetchTarget::kAll
+                                       : static_cast<int64_t>(max_rows);
+    const auto rows =
+      co_await Fetch(fetch, portal.bind_info.output_formats, false);
+    if (rows == max_rows) {
+      WriteEmptyFrame(this->_send, PQ_MSG_PORTAL_SUSPENDED);
+    } else {
+      WriteCommandComplete(this->_send, kSelectTag, rows);
+    }
+    co_return {};
+  }
   if (portal.stmt->Declares()) {
     PlanPortal(portal);
     OpenCursor(portal.stmt, portal.plan, portal.bind_info.param_values);

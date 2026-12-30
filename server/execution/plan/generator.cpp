@@ -38,14 +38,15 @@ void PhysicalPlan::AddSample(SampleOptions& sample) {
   }
 }
 
-void PhysicalPlan::AddSamplesOf(const PhysicalPlan& other) {
-  samples.insert(samples.end(), other.samples.begin(), other.samples.end());
-}
-
 void PhysicalPlan::SeedSamples(RandomEngine& random) {
   for (SampleOptions& sample : samples) {
     sample.SetSeed(random.NextRandomInteger());
   }
+}
+
+void PhysicalPlan::Include(const PhysicalPlan& other) {
+  samples.append_range(other.samples);
+  parallel_unsafe |= other.parallel_unsafe;
 }
 
 PhysicalPlanGenerator::PhysicalPlanGenerator(ClientContext& context)

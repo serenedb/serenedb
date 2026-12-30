@@ -259,6 +259,10 @@ duckdb::BoundCastInfo BindDomainCast(duckdb::BindCastInput& input,
   if (!data->not_null && data->checks.empty()) {
     return duckdb::DefaultCasts::Reinterpreting(std::move(data->base_cast));
   }
+  input.parallel_unsafe |=
+    absl::c_any_of(data->checks, [](const DomainCheck& check) {
+      return check.expression->IsParallelUnsafe();
+    });
   return {DomainCast, std::move(data), InitDomainCast};
 }
 

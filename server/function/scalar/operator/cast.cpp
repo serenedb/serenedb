@@ -74,6 +74,17 @@ static bool BoundCastCanThrow(const BoundCastInfo& bound_cast,
   return BoundCastExpression::CastCanThrow(source_type, target_type, try_cast);
 }
 
+template<typename FUNC>
+static void SetCastProperties(FUNC& function, const BoundCastInfo& bound_cast,
+                              const LogicalType& source_type,
+                              const LogicalType& target_type, bool try_cast) {
+  if (BoundCastCanThrow(bound_cast, source_type, target_type, try_cast)) {
+    function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
+  }
+  SetCastNullHandling(function, target_type);
+  function.SetParallelUnsafe(bound_cast.IsParallelUnsafe());
+}
+
 struct CastFunctionData : public FunctionData {
   CastFunctionData(LogicalType source_type_p, LogicalType target_type_p,
                    BoundCastInfo bound_cast_p, bool try_cast_p,
@@ -195,10 +206,7 @@ static std::unique_ptr<FunctionData> CastFunctionDeserialize(
   auto bound_cast =
     is_default_cast ? BindDefaultCastScalarFunction(source_type, target_type)
                     : BindCastScalarFunction(context, source_type, target_type);
-  if (BoundCastCanThrow(bound_cast, source_type, target_type, try_cast)) {
-    function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
-  }
-  SetCastNullHandling(function, target_type);
+  SetCastProperties(function, bound_cast, source_type, target_type, try_cast);
   return std::make_unique<CastFunctionData>(
     source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
 }
@@ -228,17 +236,12 @@ static std::unique_ptr<Expression> CreateCastExpression(
   std::vector<std::unique_ptr<Expression>> children;
   children.push_back(std::move(child));
 
-  auto can_throw =
-    BoundCastCanThrow(bound_cast, source_type, target_type, try_cast);
-  auto function_data = std::make_unique<CastFunctionData>(
-    source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
-
   auto scalar_function = CastFun::GetFunction();
   scalar_function.SetReturnType(target_type);
-  if (can_throw) {
-    scalar_function.SetErrorMode(FunctionErrors::CAN_THROW_RUNTIME_ERROR);
-  }
-  SetCastNullHandling(scalar_function, target_type);
+  SetCastProperties(scalar_function, bound_cast, source_type, target_type,
+                    try_cast);
+  auto function_data = std::make_unique<CastFunctionData>(
+    source_type, target_type, std::move(bound_cast), try_cast, is_default_cast);
 
   BoundScalarFunction bound_function(scalar_function);
   bound_function.GetArguments() = {source_type};

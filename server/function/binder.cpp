@@ -755,10 +755,8 @@ void Finish(ClientContext& context, optional_ptr<Binder> binder,
         ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()), " takes ",
                 type.ToString(), ", not VARIANT: add an explicit cast"));
     }
-    argument = binder ? BoundCastExpression::AddCastToType(
-                          *binder, std::move(argument), type)
-                      : BoundCastExpression::AddCastToType(
-                          context, std::move(argument), type);
+    argument = BoundCastExpression::AddCastToType(context, binder,
+                                                  std::move(argument), type);
   }
 }
 

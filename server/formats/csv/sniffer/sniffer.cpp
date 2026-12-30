@@ -234,7 +234,8 @@ bool CSVSniffer::MatchesColumns(std::span<const CSVColumnInfo> columns) const {
     }
   }
   const idx_t rows = RowsPerFile() - has_header;
-  if ((rows > 0 && !TypesMatch(*scanner, columns, rows)) ||
+  if (scanner->HintsAtOtherDialect() ||
+      (rows > 0 && !TypesMatch(*scanner, columns, rows)) ||
       scanner->HintsAtOtherDialect()) {
     return false;
   }

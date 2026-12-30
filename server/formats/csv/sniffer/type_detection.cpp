@@ -313,15 +313,22 @@ static idx_t FirstUnsettled(const StrpTimeFormat& format,
                             const string_t* values,
                             const ValidityMask& validity, idx_t row,
                             idx_t end) {
+  if (format.Empty()) {
+    return FirstUnparsed<T>(
+      values, validity, row, end, [](const char* value, idx_t size, T& out) {
+        TextParsed parsed;
+        return (TextParse::FastTemporal(value, size, out, parsed) &&
+                parsed.Ok()) ||
+               (StartsWithLongYear(value, size) &&
+                TextParse::Temporal<TextForm::DuckDBStrict>(value, size, out)
+                  .Ok());
+      });
+  }
   StrpTimeFormat::ParseResult result;
   return FirstUnparsed<T>(
     values, validity, row, end, [&](const char* value, idx_t size, T& out) {
-      if (!format.Empty()) {
-        return format.Plans().Read({value, size}, out) ||
-               (format.Parse(value, size, result, true) && result.TryTo(out));
-      }
-      return StartsWithLongYear(value, size) &&
-             TextParse::Temporal<TextForm::DuckDBStrict>(value, size, out).Ok();
+      return format.Plans().Read({value, size}, out) ||
+             (format.Parse(value, size, result, true) && result.TryTo(out));
     });
 }
 

@@ -263,10 +263,10 @@ bool ColumnWriter::Compress(const duckdb::LogicalType& type,
     .ctx = &ctx,
     .flush = flush,
     .params = _options.codec_params,
+    .has_sum = has_sum,
     .tuning = tuning,
     .disabled = _disabled,
     .rows = rows,
-    .has_sum = has_sum,
   };
   codecs::Compress(Enabled(method, type) ? method : COMPRESSION_AUTO, data);
   return flushed && !needs_validity;

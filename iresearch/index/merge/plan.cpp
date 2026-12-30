@@ -433,11 +433,11 @@ uint64_t MergePlan::AddColumns() {
       _columns->Open(id, *_col_writer);
       AddUnit({
         .kind = MergeUnitKind::Column,
+        .slot = slot,
         .id = id,
         .cost = part_cost,
         .rows = std::min<uint64_t>(_docs, row_group_size),
         .reads = reads,
-        .slot = slot,
       });
       continue;
     }
@@ -446,8 +446,8 @@ uint64_t MergePlan::AddColumns() {
       MergeUnit unit{
         .kind = MergeUnitKind::ColumnCopy,
         .part = part,
-        .id = id,
         .slot = slot,
+        .id = id,
       };
       for (auto i = starts[part]; i != starts[part + 1]; ++i) {
         const auto& range = ranges[i];

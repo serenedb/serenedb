@@ -554,10 +554,10 @@ HnswCodeDistFactory MakeCodeFactory(const bstring& codes, uint32_t record_size,
     .codes = codes.data(),
     .record_size = record_size,
     .d = d,
+    .rows = resident ? static_cast<uint32_t>(rows) : 0,
     .stats = &stats,
     .centroid = centroid.empty() ? nullptr : centroid.data(),
-    .resident = resident,
-    .rows = resident ? static_cast<uint32_t>(rows) : 0};
+    .resident = resident};
   SDB_ENSURE(factory.CanRekey(),
              "hnsw: quantizer produced a code layout the build cannot score "
              "(Decode/SetQuery round-trip failed) for quant kind ",
@@ -1305,8 +1305,8 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     .metric = _info.metric,
     .quant = _info.quant.kind,
     .record_size = _record_size,
-    .rows = _rows,
     .rotated = !_rotation.empty(),
+    .rows = _rows,
   };
   const auto write_floats = [&](std::span<const float> values) {
     out.WriteData(reinterpret_cast<const byte_type*>(values.data()),

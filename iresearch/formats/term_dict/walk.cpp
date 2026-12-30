@@ -283,12 +283,12 @@ class AcceptorIterator : public SeekTermIterator {
     : _a{&a},
       _trie{UsesTrie(field.Index(), a) ? &field.Index().Trie() : nullptr},
       _k{field.KeyPrefix().size()},
-      _by_literal{MatchesByLiteral(a)},
       _cursor{field},
       _masks{field.Index(), a},
       _plan{field, _masks, a, _trie},
       _filter{MakeFilter(a)},
-      _targets{a, field.KeyPrefix().size()} {
+      _targets{a, field.KeyPrefix().size()},
+      _by_literal{MatchesByLiteral(a)} {
     if constexpr (A::kHasPayload) {
       _pay.value = {&_payload, sizeof(_payload)};
     }
@@ -900,8 +900,8 @@ class AcceptorIterator : public SeekTermIterator {
       const auto child_live = LiveRangeOf(*_a, next);
       Level below{
         .up = &here,
-        .node = child,
         .run = {.first = 0, .base = 0},
+        .node = child,
         .seps = 0,
         .end = 0,
         .known = false,
@@ -1106,8 +1106,8 @@ class AcceptorIterator : public SeekTermIterator {
             const auto level = static_cast<uint32_t>(_frames.size() - 1);
             Level top{
               .up = nullptr,
-              .node = f.node,
               .run = f.run,
+              .node = f.node,
               .seps = f.seps,
               .end = f.end,
               .known = true,

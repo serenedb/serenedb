@@ -33,7 +33,9 @@ BoundCastInfo BindCastInput::GetCastFunction(const LogicalType& source,
   GetCastFunctionInput input(context);
   input.scope = scope;
   input.query_location = query_location;
-  return function_set.GetCastFunction(source, target, input);
+  auto cast = function_set.GetCastFunction(source, target, input);
+  parallel_unsafe |= cast.IsParallelUnsafe();
+  return cast;
 }
 
 BindCastFunction::BindCastFunction(bind_cast_function_t function_p,
@@ -70,7 +72,11 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     BindCastInput input(*this, bind_function.info.get(), get_input.context);
     input.scope = get_input.scope;
     input.query_location = get_input.query_location;
-    return bind_function.function(input, source, target);
+    auto cast = bind_function.function(input, source, target);
+    if (input.parallel_unsafe) {
+      cast.SetParallelUnsafe();
+    }
+    return cast;
   };
 
   // Registered casts can have different semantics, so only their own statistics
@@ -86,12 +92,13 @@ BoundCastInfo CastFunctionSet::GetCastFunction(
     return type.id() == LogicalTypeId::VARCHAR && type.IsNamed() &&
            !type.IsJSONType();
   };
-  const bool from_name =
-    names_text(source) && target.id() != LogicalTypeId::UNION;
-  if (from_name || names_text(target)) {
-    return DefaultCasts::Reinterpreting(GetCastFunction(
-      from_name ? source.WithoutName() : source,
-      names_text(target) ? target.WithoutName() : target, get_input));
+  if (names_text(source) && target.id() != LogicalTypeId::UNION) {
+    return DefaultCasts::Reinterpreting(
+      GetCastFunction(source.WithoutName(), target, get_input));
+  }
+  if (names_text(target)) {
+    return DefaultCasts::Reinterpreting(
+      GetCastFunction(source, target.WithoutName(), get_input));
   }
 
   // Built-in casts inherit generic propagation unless they provide a more

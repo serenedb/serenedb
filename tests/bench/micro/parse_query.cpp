@@ -60,6 +60,7 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/meta/down_cast.hpp"
 #include "server/function/builtin/loader.hpp"
 #include "server/parser/expression/constant.hpp"
@@ -240,7 +241,7 @@ void ParseMalformed(benchmark::State& state) {
     duckdb::Parser parser{options};
     try {
       parser.ParseQuery(query);
-    } catch (const duckdb::ParserException&) {
+    } catch (const irs::SyntaxError&) {
       continue;
     }
     state.SkipWithError("the malformed query parsed");

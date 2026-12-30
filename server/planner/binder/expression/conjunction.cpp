@@ -20,12 +20,12 @@ namespace duckdb {
 BindResult ExpressionBinder::BindExpression(ConjunctionExpression& expr,
                                             idx_t depth) {
   // first try to bind the children of the case expression
-  ErrorData error;
+  std::unique_ptr<irs::pg::SqlErrorData> error;
   std::vector<std::unique_ptr<Expression>> children;
   for (auto& child : expr.GetChildrenMutable()) {
     children.push_back(BindChild(child, depth, error));
   }
-  if (error.HasError()) {
+  if (error) {
     return BindResult(std::move(error));
   }
   // the children have been successfully resolved

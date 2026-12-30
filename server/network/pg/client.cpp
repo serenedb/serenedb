@@ -274,8 +274,7 @@ void Connection::ResetError() noexcept {
 
 void Connection::ClientError(int errcode, std::string_view message) {
   if (_error.errmsg.empty()) {
-    _error.errcode = errcode;
-    _error.errmsg = message;
+    _error = {.errcode = errcode, .errmsg = std::string{message}};
   }
   absl::StrAppend(&_text, message, "\n");
 }
@@ -549,8 +548,8 @@ bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
   TlsSettings settings;
   try {
     settings = MakeTlsSettings(conninfo);
-  } catch (const SqlException& ex) {
-    ConnectFailed(identity, ex.message(), ERRCODE_CONNECTION_FAILURE);
+  } catch (const irs::SqlError& ex) {
+    ConnectFailed(identity, ex.Message(), ERRCODE_CONNECTION_FAILURE);
     return false;
   }
   if (conninfo.sslnegotiation == SslNegotiation::Postgres) {

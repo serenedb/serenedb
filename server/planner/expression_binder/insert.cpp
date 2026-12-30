@@ -11,6 +11,8 @@
 
 #include "server/planner/expression_binder/insert.hpp"
 
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "server/planner/expression/default.hpp"
 
 namespace duckdb {
@@ -21,11 +23,14 @@ BindResult InsertBinder::BindExpression(
   auto& expr = *expr_ptr;
   switch (expr.GetExpressionClass()) {
     case ExpressionClass::DEFAULT:
-      return BindResult(
-        BinderException::Unsupported(expr, "DEFAULT is not allowed here!"));
+      return BIND_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("DEFAULT is not allowed here!"),
+                        CURSOR_POS(expr));
     case ExpressionClass::WINDOW:
-      return BindResult(BinderException::Unsupported(
-        expr, "INSERT statement cannot contain window functions!"));
+      return BIND_ERROR(
+        ERR_CODE(ERRCODE_WINDOWING_ERROR),
+        ERR_MSG("INSERT statement cannot contain window functions!"),
+        CURSOR_POS(expr));
     default:
       return ExpressionBinder::BindExpression(expr_ptr, depth);
   }

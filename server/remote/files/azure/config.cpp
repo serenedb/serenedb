@@ -30,7 +30,6 @@
 #include "iresearch/io/cache/object_cache.hpp"
 #include "iresearch/runtime/runtime.hpp"
 #include "iresearch/utils/error/errcodes.hpp"
-#include "iresearch/utils/error/exception.hpp"
 #include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/utils/hash/crypto.hpp"
 #include "iresearch/utils/string/url.hpp"
@@ -51,13 +50,14 @@ constexpr const char* kPrefixes[] = {"azure://", "az://", "abfss://",
                                      "abfs://"};
 
 [[noreturn]] void Malformed(std::string_view url) {
-  throw duckdb::IOException(
-    "The URL %s does not match the expected formats: (azure|az)://<container>/"
-    "[<path>] or the fully qualified one: (abfs[s]|azure|az)://<storage "
-    "account>.<endpoint>/<container>/[<path>] or "
-    "abfs[s]://<container>@<storage "
-    "account>.<endpoint>/[<path>]",
-    std::string{url});
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG(
+      "The URL ", url,
+      " does not match the expected formats: (azure|az)://<container>/[<path>] "
+      "or the fully qualified one: (abfs[s]|azure|az)://<storage "
+      "account>.<endpoint>/<container>/[<path>] or "
+      "abfs[s]://<container>@<storage account>.<endpoint>/[<path>]"));
 }
 
 std::string Setting(duckdb::optional_ptr<duckdb::FileOpener> opener,
@@ -100,8 +100,9 @@ void Apply(const ConnectionString& connection, Service service,
   if (!connection.key.empty()) {
     config.auth = AuthKind::SharedKey;
     if (!absl::Base64Unescape(connection.key, &config.key)) {
-      throw duckdb::InvalidInputException(
-        "The AccountKey of the Azure connection string is not base64");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("The AccountKey of the Azure connection string is not base64"));
     }
   } else if (!connection.sas.empty()) {
     config.auth = AuthKind::Sas;
@@ -223,8 +224,10 @@ Url Url::Parse(std::string_view url) {
     known = known || absl::StartsWith(url, prefix);
   }
   if (!known) {
-    throw duckdb::IOException(
-      "URL needs to start with azure:// or az:// or abfss:// or abfs://");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "URL needs to start with azure:// or az:// or abfss:// or abfs://"));
   }
   Url result;
   const auto begin = url.find("//") + 2;
@@ -322,8 +325,8 @@ ConnectionString ConnectionString::Parse(std::string_view text) {
     }
   }
   if (result.account.empty() && result.blob.empty() && result.dfs.empty()) {
-    throw duckdb::InvalidInputException(
-      "A invalid connection string has been provided.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("A invalid connection string has been provided."));
   }
   if (result.dfs.empty()) {
     result.dfs =

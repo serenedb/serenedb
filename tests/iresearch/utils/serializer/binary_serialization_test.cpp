@@ -25,7 +25,7 @@
 #include <vector>
 
 #include "gtest/gtest.h"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/sql_exception.hpp"
 #include "iresearch/utils/memory/allocator.hpp"
 #include "iresearch/utils/serializer/binary_deserializer.hpp"
 #include "iresearch/utils/serializer/binary_serializer.hpp"
@@ -226,7 +226,7 @@ TEST(BinarySerializationTest, DeletedAndAddedProperties) {
   v2.p5 = std::make_unique<Complex>(2, "foo");
   WriteWithoutDefaults(stream, v2);
   EXPECT_THROW(BinaryDeserializer::Deserialize<FooV1>(stream),
-               duckdb::SerializationException);
+               irs::DataCorrupted);
 
   WriteWithoutDefaults(stream, v2);
   new_reader = BinaryDeserializer::Deserialize<FooV2>(stream);

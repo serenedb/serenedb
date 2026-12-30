@@ -14,7 +14,8 @@
 
 #include "iresearch/types/blob.hpp"
 #include "iresearch/utils/bits/digits.hpp"
-#include "iresearch/utils/error/exception.hpp"
+#include "iresearch/utils/error/errcodes.hpp"
+#include "iresearch/utils/error/sql_exception_macro.hpp"
 #include "iresearch/vector/executor/unary.hpp"
 #include "iresearch/vector/operations/operations.hpp"
 #include "server/function/scalar/string/digits.hpp"
@@ -71,9 +72,10 @@ struct FromDigitsOperator {
     const auto valid = DIGIT_BITS == 4 ? irs::HexToBytes(digits, output)
                                        : irs::BitsToBytes(digits, output);
     if (valid != digits.size()) {
-      throw InvalidInputException("Invalid input for %s digit: %s",
-                                  DIGIT_BITS == 4 ? "hex" : "binary",
-                                  digits.substr(valid, 1));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+        ERR_MSG("Invalid input for ", DIGIT_BITS == 4 ? "hex" : "binary",
+                " digit: ", digits.substr(valid, 1)));
     }
     target.Finalize();
     return target;
